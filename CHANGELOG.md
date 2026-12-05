@@ -9,3 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Repository scaffolding, license and contribution conventions.
+- CMake build (C11) with pinned prebuilt wgpu-native, GLFW and stb fetched at configure time.
+- GPU context (instance, adapter, device) with software-adapter fallback for CI.
+- `hem-cli` with `--version`, `--gpu-info` and a GPU compute self-test.
+- `hem` desktop app: window, WebGPU surface on macOS/Windows/Linux (X11 + Wayland) and the
+  tactical viewport backdrop; `--smoke-test` with offscreen PNG screenshot.
+- CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.

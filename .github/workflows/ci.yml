@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LINUX_PACKAGES: >-
+    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+    libwayland-dev libxkbcommon-dev wayland-protocols
+    mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-gcc,    os: ubuntu-24.04,     cc: gcc,   gpu: true,  gui: true }
+          - { name: linux-clang,  os: ubuntu-24.04,     cc: clang, gpu: true,  gui: false }
+          - { name: windows-msvc, os: windows-latest,   cc: cl,    gpu: true,  gui: false }
+          - { name: macos-arm64,  os: macos-15,         cc: clang, gpu: false, gui: false }
+          - { name: macos-x64,    os: macos-15-intel,   cc: clang, gpu: false, gui: false }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $LINUX_PACKAGES
+
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ matrix.name }}-${{ hashFiles('cmake/*.cmake') }}
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" != "Windows" ]; then export CC=${{ matrix.cc }}; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Version
+        shell: bash
+        run: |
+          exe=build/hem-cli; [ -f build/Release/hem-cli.exe ] && exe=build/Release/hem-cli.exe
+          $exe --version
+
+      - name: Unit tests
+        run: ctest --test-dir build -C Release -L unit --output-on-failure
+
+      - name: GPU tests (software adapter)
+        if: matrix.gpu
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
+
+      - name: GPU tests (probe Metal, non-blocking)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
+
+      - name: GUI smoke test (xvfb)
+        if: matrix.gui
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
+
+      - name: Upload smoke screenshot
+        if: matrix.gui && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshot-${{ matrix.name }}
+          path: build/smoke.png
+          if-no-files-found: warn
+
+  sanitize:
+    name: sanitize (asan+ubsan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
+      - name: Configure
+        env:
+          CC: clang
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Unit tests
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build -L unit --output-on-failure
+      - name: GPU tests
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build -L gpu --output-on-failure
+
+  lint:
+    name: lint (clang-format)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: clang-format
+        run: |
+          files=$(git ls-files '*.c' '*.h')
+          clang-format-18 -i $files
+          git diff > format.patch
+          if [ -s format.patch ]; then
+            echo "::error::clang-format changes needed (see format-patch artifact)"
+            cat format.patch
+            exit 1
+          fi
+      - name: Upload format patch
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: format-patch
+          path: format.patch
