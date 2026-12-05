@@ -13,16 +13,19 @@ typedef struct HemRgba {
     ((HemRgba){(unsigned char)(((hex) >> 16) & 0xFF), (unsigned char)(((hex) >> 8) & 0xFF),        \
                (unsigned char)((hex) & 0xFF), 255})
 
-/* palette */
-#define HEM_COL_BG       0x07090A /* window background */
-#define HEM_COL_PANEL    0x0D1110 /* panel body */
-#define HEM_COL_HEADER   0x121815 /* panel header */
-#define HEM_COL_BORDER   0x1F2A24 /* 1px borders / dividers */
-#define HEM_COL_ACCENT   0x5BFF8F /* phosphor green: highlights, active */
-#define HEM_COL_WARN     0xFFB000 /* amber: running, warnings, selection */
+/* palette (minimal / flat: surfaces separated by spacing and tone, not borders) */
+#define HEM_COL_BG       0x090B0A /* app background */
+#define HEM_COL_PANEL    0x111514 /* panel surface */
+#define HEM_COL_HEADER   0x161B19 /* raised surface: inputs, idle controls */
+#define HEM_COL_BORDER   0x1F2623 /* hairlines where a divider is still needed */
+#define HEM_COL_HOVER    0x1D2421 /* control hover */
+#define HEM_COL_PRESSED  0x262E2A /* control pressed / selected */
+#define HEM_COL_TITLE    0xE7EEEA /* titles and primary text */
+#define HEM_COL_ACCENT   0x5BFF8F /* green: primary actions, active state */
+#define HEM_COL_WARN     0xFFB000 /* amber: running, warnings */
 #define HEM_COL_ALERT    0xFF3B30 /* red: errors, instability */
-#define HEM_COL_TEXT     0x9DB5A5 /* body text */
-#define HEM_COL_TEXT_DIM 0x4A5A50 /* disabled */
+#define HEM_COL_TEXT     0xB9C6BF /* body text */
+#define HEM_COL_TEXT_DIM 0x66736C /* secondary labels */
 
 /* shape: radius never exceeds 12px; the minimal style uses at most 8px */
 #define HEM_UI_RADIUS_MAX 12.0f

@@ -139,20 +139,20 @@ static void load_path(App *app, const char *path) {
 
 static void compute_layout(App *app) {
     const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
-    const float g = 8.0f * s; /* gap between floating panels */
+    const float gap = 8.0f * s; /* gap between floating panels */
     const float top = 44.0f * s, log_h = 132.0f * s;
     float left = 300.0f * s, right = 360.0f * s;
     if (left + right > W * 0.7f) {
         left = W * 0.3f;
         right = W * 0.36f;
     }
-    const float body_y = g + top + g;
-    const float body_h = H - body_y - g - log_h - g;
-    app->r_status = (HemRect){g, g, W - 2 * g, top};
-    app->r_left = (HemRect){g, body_y, left, body_h};
-    app->r_right = (HemRect){W - g - right, body_y, right, body_h};
-    app->r_log = (HemRect){g, H - g - log_h, W - 2 * g, log_h};
-    app->r_view = (HemRect){g + left + g, body_y, W - left - right - 4 * g, body_h};
+    const float body_y = gap + top + gap;
+    const float body_h = H - body_y - gap - log_h - gap;
+    app->r_status = (HemRect){gap, gap, W - 2 * gap, top};
+    app->r_left = (HemRect){gap, body_y, left, body_h};
+    app->r_right = (HemRect){W - gap - right, body_y, right, body_h};
+    app->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
+    app->r_view = (HemRect){gap + left + gap, body_y, W - left - right - 4 * gap, body_h};
 
     app->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
