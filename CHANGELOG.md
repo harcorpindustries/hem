@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Added
 - Interactive desktop app (`hem`): tactical dark theme (pointy corners, radius <= 12 px,
   chamfered action buttons, corner brackets), embedded JetBrains Mono font, HiDPI aware.
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source/probe markers and colour bar.
 - Oscilloscope probe plot (min/max envelope, per-trace normalisation, log scale) and log panel.
 - Non-blocking GPU readback for probe streaming and slice statistics.
+- Logarithmic slice colour scale (40 dB default) with auto range that ignores the source cells.
 
 ## [0.3.0] - 2026-12-05
 
@@ -62,7 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/harcorpindustries/hem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/harcorpindustries/hem/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/harcorpindustries/hem/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/harcorpindustries/hem/releases/tag/v0.1.0
