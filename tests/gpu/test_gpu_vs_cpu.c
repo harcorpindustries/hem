@@ -122,6 +122,7 @@ static void build_scene(HemScene *s, int mode) {
             }
             s->boundary[HEM_FACE_ZMIN] = s->boundary[HEM_FACE_ZMAX] = HEM_BC_CPML;
             s->pml.cells = 6;
+            pw->box_max[0] = pw->box_max[1] = 1.0; /* periodic axes span the full period */
             pw->box_min[2] = 0.006;
             pw->box_max[2] = 1.0;
         } else {

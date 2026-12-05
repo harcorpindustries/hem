@@ -223,15 +223,17 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->bind[HEM_K_ADVANCE] = make_bind_group(g, g->pipe[HEM_K_ADVANCE], ba, 1);
     const BindSpec bsh[] = {{0, g->params}, {2, g->H}};
     const BindSpec bse[] = {{0, g->params}, {1, g->E}};
-    const BindSpec bth[] = {{0, g->params}, {2, g->H}, {4, g->mat_h}, {5, g->coef}, {14, g->inc_e}};
-    const BindSpec bte[] = {{0, g->params}, {1, g->E}, {3, g->mat_e}, {5, g->coef}, {15, g->inc_h}};
+    const BindSpec bth[] = {{0, g->params}, {2, g->H},      {4, g->mat_h},
+                            {5, g->coef},   {14, g->inc_e}, {15, g->inc_h}};
+    const BindSpec bte[] = {{0, g->params}, {1, g->E},      {3, g->mat_e},
+                            {5, g->coef},   {14, g->inc_e}, {15, g->inc_h}};
     const BindSpec bih[] = {{0, g->params}, {14, g->inc_e}, {15, g->inc_h}};
     const BindSpec bie[] = {
         {0, g->params}, {10, g->counter}, {14, g->inc_e}, {15, g->inc_h}, {16, g->inc_wave}};
     g->bind[HEM_K_SYNC_H] = make_bind_group(g, g->pipe[HEM_K_SYNC_H], bsh, 2);
     g->bind[HEM_K_SYNC_E] = make_bind_group(g, g->pipe[HEM_K_SYNC_E], bse, 2);
-    g->bind[HEM_K_TFSF_H] = make_bind_group(g, g->pipe[HEM_K_TFSF_H], bth, 5);
-    g->bind[HEM_K_TFSF_E] = make_bind_group(g, g->pipe[HEM_K_TFSF_E], bte, 5);
+    g->bind[HEM_K_TFSF_H] = make_bind_group(g, g->pipe[HEM_K_TFSF_H], bth, 6);
+    g->bind[HEM_K_TFSF_E] = make_bind_group(g, g->pipe[HEM_K_TFSF_E], bte, 6);
     g->bind[HEM_K_INC_H] = make_bind_group(g, g->pipe[HEM_K_INC_H], bih, 3);
     g->bind[HEM_K_INC_E] = make_bind_group(g, g->pipe[HEM_K_INC_E], bie, 5);
     g->bind[HEM_K_DFT] = NULL; /* per monitor, below */
