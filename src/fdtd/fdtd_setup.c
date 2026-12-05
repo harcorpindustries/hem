@@ -156,6 +156,7 @@ uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
     b += 2ull * s->psi_count * sizeof(float);
     b += 2ull * s->inc_len * sizeof(float) + (uint64_t)s->steps * sizeof(float);
     b += s->dft_count * sizeof(float);
+    b += (uint64_t)s->ndisp * (2u * sizeof(uint32_t) + (2u * HEM_MAX_POLES + 1u) * sizeof(float));
     return b;
 }
 
@@ -267,6 +268,87 @@ static int build_plane_wave(const HemScene *scene, HemFdtdSetup *o, char *err, s
     }
     for (uint32_t s = 0; s < o->steps; ++s) {
         o->inc_wave[s] = (float)hem_waveform_eval(&pw->wave, (double)(s + 1) * o->dt);
+    }
+    return 0;
+}
+
+static void pole_coefficients(const HemPole *q, double dt, float out[4]) {
+    double c1 = 0.0, c2 = 0.0, c3 = 0.0;
+    if (q->type == HEM_POLE_DEBYE) {
+        /* exponential integrator: exact for E held constant over the step */
+        const double e = exp(-dt / q->tau);
+        c1 = e;
+        c3 = HEM_EPS0 * q->delta_eps * (1.0 - e);
+    } else {
+        double w0 = 0.0, a;
+        if (q->type == HEM_POLE_DRUDE) {
+            const double wp = 2.0 * 3.14159265358979323846 * q->fp;
+            a = wp * wp;
+        } else {
+            w0 = 2.0 * 3.14159265358979323846 * q->f0;
+            a = q->delta_eps * w0 * w0;
+        }
+        /* central differences of P'' + gamma P' + w0^2 P = eps0 a E at step n */
+        const double den = 1.0 + 0.5 * q->gamma * dt;
+        c1 = (2.0 - w0 * w0 * dt * dt) / den;
+        c2 = -(1.0 - 0.5 * q->gamma * dt) / den;
+        c3 = HEM_EPS0 * a * dt * dt / den;
+    }
+    out[0] = (float)c1;
+    out[1] = (float)c2;
+    out[2] = (float)c3;
+    out[3] = 0.0f;
+}
+
+static int build_dispersion(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
+    int any = 0;
+    for (int m = 0; m < scene->n_materials; ++m) {
+        if (scene->materials[m].npoles > 0 && !scene->materials[m].pec) {
+            any = 1;
+        }
+    }
+    if (!any) {
+        return 0;
+    }
+    o->pole_tab = (float *)calloc((size_t)o->n_coef * HEM_MAX_POLES * 4, sizeof(float));
+    if (!o->pole_tab) {
+        set_err(err, err_size, "out of memory (dispersion)");
+        return -1;
+    }
+    for (int m = 0; m < scene->n_materials; ++m) {
+        const HemMaterial *mat = &scene->materials[m];
+        for (int p = 0; p < mat->npoles && !mat->pec; ++p) {
+            pole_coefficients(&mat->poles[p], o->dt,
+                              &o->pole_tab[((size_t)m * HEM_MAX_POLES + (size_t)p) * 4]);
+        }
+    }
+    /* count, then fill the entries */
+    for (int pass = 0; pass < 2; ++pass) {
+        uint32_t k = 0;
+        for (uint64_t c = 0; c < o->n; ++c) {
+            for (uint32_t comp = 0; comp < 3; ++comp) {
+                const uint32_t m = (o->mat_e[c] >> (8 * comp)) & 0xFFu;
+                if (scene->materials[m].npoles > 0 && !scene->materials[m].pec) {
+                    if (pass == 1) {
+                        o->disp_idx[k] = (uint32_t)((uint64_t)comp * o->n + c);
+                        o->disp_mat[k] = m;
+                    }
+                    ++k;
+                }
+            }
+        }
+        if (pass == 0) {
+            o->ndisp = k;
+            if (!k) {
+                return 0;
+            }
+            o->disp_idx = (uint32_t *)calloc(k, sizeof(uint32_t));
+            o->disp_mat = (uint32_t *)calloc(k, sizeof(uint32_t));
+            if (!o->disp_idx || !o->disp_mat) {
+                set_err(err, err_size, "out of memory (dispersion)");
+                return -1;
+            }
+        }
     }
     return 0;
 }
@@ -453,7 +535,8 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         }
     }
 
-    if (build_plane_wave(scene, o, err, err_size) != 0 || build_monitors(scene, o, err, err_size)) {
+    if (build_plane_wave(scene, o, err, err_size) != 0 || build_monitors(scene, o, err, err_size) ||
+        build_dispersion(scene, o, err, err_size) != 0) {
         hem_fdtd_setup_free(o);
         return -1;
     }
@@ -472,5 +555,8 @@ void hem_fdtd_setup_free(HemFdtdSetup *s) {
     free(s->pml_prof);
     free(s->inc_wave);
     free(s->mon);
+    free(s->disp_idx);
+    free(s->disp_mat);
+    free(s->pole_tab);
     memset(s, 0, sizeof *s);
 }

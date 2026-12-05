@@ -336,6 +336,38 @@ double hem_waveform_eval(const HemWaveform *w, double t) {
     return 0.0;
 }
 
+void hem_material_eps(const HemMaterial *m, double f, double *re, double *im) {
+    const double w = 2.0 * HEM_PI * f;
+    double r = m->eps_r, i = 0.0;
+    for (int p = 0; p < m->npoles; ++p) {
+        const HemPole *q = &m->poles[p];
+        double num, dr, di; /* num / (dr + j di) */
+        if (q->type == HEM_POLE_DEBYE) {
+            num = q->delta_eps;
+            dr = 1.0;
+            di = w * q->tau;
+        } else if (q->type == HEM_POLE_DRUDE) {
+            const double wp = 2.0 * HEM_PI * q->fp;
+            num = wp * wp;
+            dr = -w * w;
+            di = w * q->gamma;
+        } else {
+            const double w0 = 2.0 * HEM_PI * q->f0;
+            num = q->delta_eps * w0 * w0;
+            dr = w0 * w0 - w * w;
+            di = w * q->gamma;
+        }
+        const double den = dr * dr + di * di;
+        r += num * dr / den;
+        i -= num * di / den;
+    }
+    if (m->sigma > 0.0 && w > 0.0) {
+        i -= m->sigma / (w * HEM_EPS0);
+    }
+    *re = r;
+    *im = i;
+}
+
 /* ---------------------------------------------------------------- misc */
 
 static const char *const k_comp_names[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};

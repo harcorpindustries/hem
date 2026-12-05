@@ -194,6 +194,45 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
         }
         const cJSON *pec = cJSON_GetObjectItemCaseSensitive(it, "pec");
         m.pec = cJSON_IsTrue(pec);
+        const cJSON *poles = cJSON_GetObjectItemCaseSensitive(it, "poles");
+        if (poles) {
+            if (!cJSON_IsArray(poles)) {
+                return fail(c, "material '%s': 'poles' must be an array", name);
+            }
+            const cJSON *pj;
+            cJSON_ArrayForEach(pj, poles) {
+                if (m.npoles >= HEM_MAX_POLES) {
+                    return fail(c, "material '%s': at most %d poles", name, HEM_MAX_POLES);
+                }
+                HemPole *q = &m.poles[m.npoles++];
+                memset(q, 0, sizeof *q);
+                const char *t = get_string(pj, "type");
+                if (!t) {
+                    return fail(c, "material '%s': pole needs 'type'", name);
+                }
+                if (strcmp(t, "lorentz") == 0) {
+                    q->type = HEM_POLE_LORENTZ;
+                } else if (strcmp(t, "drude") == 0) {
+                    q->type = HEM_POLE_DRUDE;
+                } else if (strcmp(t, "debye") == 0) {
+                    q->type = HEM_POLE_DEBYE;
+                } else {
+                    return fail(c, "material '%s': unknown pole '%s' (lorentz, drude, debye)",
+                                name, t);
+                }
+                if (get_number(c, pj, "delta_eps", &q->delta_eps, 0, name) < 0 ||
+                    get_number(c, pj, "f0", &q->f0, 0, name) < 0 ||
+                    get_number(c, pj, "fp", &q->fp, 0, name) < 0 ||
+                    get_number(c, pj, "gamma", &q->gamma, 0, name) < 0 ||
+                    get_number(c, pj, "tau", &q->tau, 0, name) < 0) {
+                    return -1;
+                }
+            }
+            /* "eps_inf" is accepted as an alias of eps_r for dispersive materials */
+            if (get_number(c, it, "eps_inf", &m.eps_r, 0, name) < 0) {
+                return -1;
+            }
+        }
         if (hem_scene_add_material(s, &m) < 0) {
             return fail(c, "material '%s': too many materials", name);
         }
