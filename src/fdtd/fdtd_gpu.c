@@ -109,8 +109,8 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->mat_h = make_buffer_from(gpu, "fdtd-mat-h", s->mat_h, s->n * sizeof(uint32_t), st);
     g->coef = make_buffer_from(gpu, "fdtd-coef", s->coef, (uint64_t)s->n_coef * 16u, st);
     g->src_idx = make_buffer_from(gpu, "fdtd-src-idx", s->src_idx, (uint64_t)s->nsrc * 4u, st);
-    g->src_wave = make_buffer_from(gpu, "fdtd-src-wave", s->src_wave,
-                                   (uint64_t)s->steps * s->nsrc * 4u, st);
+    g->src_wave =
+        make_buffer_from(gpu, "fdtd-src-wave", s->src_wave, (uint64_t)s->steps * s->nsrc * 4u, st);
     g->probe_idx =
         make_buffer_from(gpu, "fdtd-probe-idx", s->probe_idx, (uint64_t)s->nprobe * 4u, st);
     g->probe_out = make_buffer(gpu, "fdtd-probe-out", (uint64_t)s->steps * s->nprobe * 4u,
@@ -254,8 +254,8 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
             wgpuComputePipelineRelease(g->pipe[k]);
         }
     }
-    WGPUBuffer *bufs[] = {&g->params,   &g->E,        &g->H,         &g->mat_e,
-                          &g->mat_h,    &g->coef,     &g->src_idx,   &g->src_wave,
+    WGPUBuffer *bufs[] = {&g->params,    &g->E,         &g->H,       &g->mat_e,
+                          &g->mat_h,     &g->coef,      &g->src_idx, &g->src_wave,
                           &g->probe_idx, &g->probe_out, &g->counter};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (*bufs[i]) {

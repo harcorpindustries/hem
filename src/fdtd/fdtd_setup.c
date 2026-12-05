@@ -26,8 +26,8 @@ static void set_err(char *err, size_t n, const char *fmt, ...) {
     va_end(ap);
 }
 
-void hem_fdtd_node_pos(const HemFdtdSetup *s, HemComponent comp, uint32_t i, uint32_t j,
-                       uint32_t k, double pos[3]) {
+void hem_fdtd_node_pos(const HemFdtdSetup *s, HemComponent comp, uint32_t i, uint32_t j, uint32_t k,
+                       double pos[3]) {
     pos[0] = s->origin[0] + ((double)i + k_half[comp][0]) * s->dx;
     pos[1] = s->origin[1] + ((double)j + k_half[comp][1]) * s->dy;
     pos[2] = s->origin[2] + ((double)k + k_half[comp][2]) * s->dz;
@@ -79,9 +79,9 @@ static void compute_coefficients(const HemMaterial *m, double dt, float out[4]) 
 }
 
 uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
-    uint64_t b = 6ull * s->n * sizeof(float);       /* fields */
-    b += 2ull * s->n * sizeof(uint32_t);            /* materials */
-    b += (uint64_t)s->n_coef * 4 * sizeof(float);   /* coefficients */
+    uint64_t b = 6ull * s->n * sizeof(float);     /* fields */
+    b += 2ull * s->n * sizeof(uint32_t);          /* materials */
+    b += (uint64_t)s->n_coef * 4 * sizeof(float); /* coefficients */
     b += (uint64_t)s->steps * s->nsrc * sizeof(float);
     b += (uint64_t)s->steps * s->nprobe * sizeof(float);
     return b;
@@ -94,8 +94,9 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
     }
     for (int f = 0; f < 6; ++f) {
         if (scene->boundary[f] != HEM_BC_PEC) {
-            set_err(err, err_size, "boundary: CPML is not available yet (planned for v0.3); "
-                                   "use \"pec\"");
+            set_err(err, err_size,
+                    "boundary: CPML is not available yet (planned for v0.3); "
+                    "use \"pec\"");
             return -1;
         }
     }

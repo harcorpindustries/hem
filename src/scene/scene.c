@@ -164,8 +164,8 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
     }
     for (int i = 0; i < s->n_materials; ++i) {
         const HemMaterial *m = &s->materials[i];
-        if (!m->pec && (!(m->eps_r > 0.0) || !(m->mu_r > 0.0) || m->sigma < 0.0 ||
-                        m->sigma_m < 0.0)) {
+        if (!m->pec &&
+            (!(m->eps_r > 0.0) || !(m->mu_r > 0.0) || m->sigma < 0.0 || m->sigma_m < 0.0)) {
             set_err(err, err_size, "material '%s': invalid parameters", m->name);
             return -1;
         }
@@ -207,8 +207,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             break;
         }
         if (!ok) {
-            set_err(err, err_size, "source '%s': waveform frequency parameters missing",
-                    src->name);
+            set_err(err, err_size, "source '%s': waveform frequency parameters missing", src->name);
             return -1;
         }
     }

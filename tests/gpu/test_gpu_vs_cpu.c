@@ -119,8 +119,8 @@ static void test_gpu_matches_cpu(void) {
     HemGpu gpu;
     HemGpuOptions opt;
     hem_gpu_options_from_env(&opt);
-    int gpu_ok = hem_gpu_create_instance(&gpu, &opt) == 0 &&
-                 hem_gpu_create_device(&gpu, &opt, NULL) == 0;
+    int gpu_ok =
+        hem_gpu_create_instance(&gpu, &opt) == 0 && hem_gpu_create_device(&gpu, &opt, NULL) == 0;
     CHECK(gpu_ok);
     if (gpu_ok) {
         HemFdtdGpu g;

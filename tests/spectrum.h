@@ -8,8 +8,8 @@
 #define SPEC_PI 3.14159265358979323846
 
 /* Hann-windowed DFT power of a mean-removed series x[offset + stride*i], i < count. */
-static inline double spectrum_power(const float *x, size_t stride, size_t offset, size_t count, double dt,
-                             double f) {
+static inline double spectrum_power(const float *x, size_t stride, size_t offset, size_t count,
+                                    double dt, double f) {
     double mean = 0.0;
     for (size_t i = 0; i < count; ++i) {
         mean += x[offset + stride * i];
@@ -27,7 +27,8 @@ static inline double spectrum_power(const float *x, size_t stride, size_t offset
 }
 
 /* Sum of the power of `nchan` interleaved channels. */
-static inline double spectrum_power_sum(const float *x, size_t nchan, size_t count, double dt, double f) {
+static inline double spectrum_power_sum(const float *x, size_t nchan, size_t count, double dt,
+                                        double f) {
     double p = 0.0;
     for (size_t c = 0; c < nchan; ++c) {
         p += spectrum_power(x, nchan, c, count, dt, f);
@@ -37,7 +38,7 @@ static inline double spectrum_power_sum(const float *x, size_t nchan, size_t cou
 
 /* Frequency of the strongest peak in [lo, hi]: coarse scan + golden-section refinement. */
 static inline double spectrum_peak(const float *x, size_t nchan, size_t count, double dt, double lo,
-                            double hi) {
+                                   double hi) {
     const int N = 240;
     double best_f = lo, best_p = -1.0;
     for (int i = 0; i <= N; ++i) {

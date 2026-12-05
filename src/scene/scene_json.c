@@ -120,7 +120,7 @@ static int parse_boundaries(Ctx *c, const cJSON *root, HemScene *s) {
         return 0;
     }
     if (cJSON_IsString(b)) {
-        HemBoundary k;
+        HemBoundary k = HEM_BC_PEC;
         if (parse_boundary_kind(c, b->valuestring, &k) < 0) {
             return -1;
         }
@@ -238,8 +238,7 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
                 }
             }
         } else {
-            return fail(c, "object '%s': unknown type '%s' (box, sphere, cylinder)", sh.name,
-                        type);
+            return fail(c, "object '%s': unknown type '%s' (box, sphere, cylinder)", sh.name, type);
         }
         if (hem_scene_add_shape(s, &sh) < 0) {
             return fail(c, "out of memory");

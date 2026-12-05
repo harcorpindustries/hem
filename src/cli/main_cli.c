@@ -105,8 +105,8 @@ static int cmd_run(int argc, char **argv) {
     hem_scene_free(&scene);
 
     int rc = 1;
-    float *probes = (float *)calloc((size_t)setup.steps * (setup.nprobe ? setup.nprobe : 1),
-                                    sizeof(float));
+    float *probes =
+        (float *)calloc((size_t)setup.steps * (setup.nprobe ? setup.nprobe : 1), sizeof(float));
     double t0 = hem_clock_seconds();
     if (use_cpu) {
         HemFdtdCpu cpu;

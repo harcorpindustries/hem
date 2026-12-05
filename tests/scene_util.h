@@ -8,7 +8,7 @@
 #include <string.h>
 
 static inline void tu_set_domain(HemScene *s, double x0, double y0, double z0, double x1, double y1,
-                          double z1, double cell) {
+                                 double z1, double cell) {
     s->domain_min[0] = x0;
     s->domain_min[1] = y0;
     s->domain_min[2] = z0;
@@ -19,7 +19,7 @@ static inline void tu_set_domain(HemScene *s, double x0, double y0, double z0, d
 }
 
 static inline void tu_add_source(HemScene *s, HemComponent c, double x, double y, double z,
-                          const HemWaveform *w) {
+                                 const HemWaveform *w) {
     HemSource src;
     memset(&src, 0, sizeof src);
     snprintf(src.name, sizeof src.name, "src%d", s->n_sources);

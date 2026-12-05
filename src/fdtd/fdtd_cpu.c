@@ -32,8 +32,7 @@ void hem_fdtd_cpu_free(HemFdtdCpu *cpu) {
 static void update_h(const HemFdtdSetup *s, const float *E, float *H) {
     const uint32_t nx = s->nx, ny = s->ny, nz = s->nz;
     const size_t n = (size_t)s->n, sxy = (size_t)nx * ny;
-    const float idx = (float)(1.0 / s->dx), idy = (float)(1.0 / s->dy),
-                idz = (float)(1.0 / s->dz);
+    const float idx = (float)(1.0 / s->dx), idy = (float)(1.0 / s->dy), idz = (float)(1.0 / s->dz);
     const float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
     for (uint32_t k = 0; k < nz; ++k) {
@@ -64,8 +63,7 @@ static void update_h(const HemFdtdSetup *s, const float *E, float *H) {
 static void update_e(const HemFdtdSetup *s, float *E, const float *H) {
     const uint32_t nx = s->nx, ny = s->ny, nz = s->nz;
     const size_t n = (size_t)s->n, sxy = (size_t)nx * ny;
-    const float idx = (float)(1.0 / s->dx), idy = (float)(1.0 / s->dy),
-                idz = (float)(1.0 / s->dz);
+    const float idx = (float)(1.0 / s->dx), idy = (float)(1.0 / s->dy), idz = (float)(1.0 / s->dz);
     float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     const float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
     for (uint32_t k = 0; k < nz; ++k) {

@@ -50,8 +50,8 @@ void hem_fdtd_setup_free(HemFdtdSetup *s);
 void hem_fdtd_node_for(const HemFdtdSetup *s, HemComponent comp, const double pos[3],
                        uint32_t ijk[3]);
 /** Physical position of a component node. */
-void hem_fdtd_node_pos(const HemFdtdSetup *s, HemComponent comp, uint32_t i, uint32_t j,
-                       uint32_t k, double pos[3]);
+void hem_fdtd_node_pos(const HemFdtdSetup *s, HemComponent comp, uint32_t i, uint32_t j, uint32_t k,
+                       double pos[3]);
 
 /** Bytes of GPU memory the solver needs (fields + materials + tables). */
 uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s);

@@ -25,9 +25,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define A 0.20
-#define B 0.15
-#define D 0.10
+#define A    0.20
+#define B    0.15
+#define D    0.10
 #define CELL 0.005
 
 typedef struct Mode {
@@ -97,7 +97,8 @@ int main(int argc, char **argv) {
         HemGpu gpu;
         HemGpuOptions opt;
         hem_gpu_options_from_env(&opt);
-        if (hem_gpu_create_instance(&gpu, &opt) == 0 && hem_gpu_create_device(&gpu, &opt, NULL) == 0) {
+        if (hem_gpu_create_instance(&gpu, &opt) == 0 &&
+            hem_gpu_create_device(&gpu, &opt, NULL) == 0) {
             HemFdtdGpu g;
             if (hem_fdtd_gpu_init(&g, &gpu, &setup) == 0) {
                 hem_fdtd_gpu_run(&g, setup.steps);
@@ -145,7 +146,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nmodes; ++i) {
         double fa = analytic_freq(modes[i]);
         double fy = yee_freq(modes[i], setup.dt);
-        double fm = spectrum_peak(probes, setup.nprobe, setup.steps, setup.dt, 0.97 * fa, 1.03 * fa);
+        double fm =
+            spectrum_peak(probes, setup.nprobe, setup.steps, setup.dt, 0.97 * fa, 1.03 * fa);
         double ea = fabs(fm - fa) / fa;
         double ey = fabs(fm - fy) / fy;
         int pass = finite && ea < 5e-3 && ey < 5e-4;
@@ -156,8 +158,8 @@ int main(int argc, char **argv) {
                ey * 100, pass ? "PASS" : "FAIL");
         len += snprintf(table + len, sizeof table - (size_t)len,
                         "| %d%d%d | %.5f | %.5f | %.5f | %.4f %% | %.4f %% | %s |\n", modes[i].m,
-                        modes[i].n, modes[i].p, fa * 1e-9, fy * 1e-9, fm * 1e-9, ea * 100,
-                        ey * 100, pass ? "PASS" : "FAIL");
+                        modes[i].n, modes[i].p, fa * 1e-9, fy * 1e-9, fm * 1e-9, ea * 100, ey * 100,
+                        pass ? "PASS" : "FAIL");
     }
     if (!finite) {
         printf("non-finite field values detected (instability)\n");

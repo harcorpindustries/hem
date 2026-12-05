@@ -13,11 +13,11 @@
 extern "C" {
 #endif
 
-#define HEM_NAME_MAX           48
-#define HEM_SCENE_SCHEMA       1
-#define HEM_MAX_MATERIALS      255
-#define HEM_MATERIAL_VACUUM    0
-#define HEM_MATERIAL_PEC       1
+#define HEM_NAME_MAX        48
+#define HEM_SCENE_SCHEMA    1
+#define HEM_MAX_MATERIALS   255
+#define HEM_MATERIAL_VACUUM 0
+#define HEM_MATERIAL_PEC    1
 
 /* physical constants */
 #define HEM_C0   299792458.0
@@ -28,7 +28,14 @@ typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ }
 
 typedef enum HemBoundary { HEM_BC_PEC = 0, HEM_BC_CPML = 1 } HemBoundary;
 /* boundary face order */
-enum { HEM_FACE_XMIN = 0, HEM_FACE_XMAX, HEM_FACE_YMIN, HEM_FACE_YMAX, HEM_FACE_ZMIN, HEM_FACE_ZMAX };
+enum {
+    HEM_FACE_XMIN = 0,
+    HEM_FACE_XMAX,
+    HEM_FACE_YMIN,
+    HEM_FACE_YMAX,
+    HEM_FACE_ZMIN,
+    HEM_FACE_ZMAX
+};
 
 typedef struct HemMaterial {
     char name[HEM_NAME_MAX];
@@ -107,7 +114,7 @@ typedef struct HemScene {
 void hem_scene_init(HemScene *s);
 void hem_scene_free(HemScene *s);
 
-int hem_scene_add_material(HemScene *s, const HemMaterial *m); /* returns index or -1 */
+int hem_scene_add_material(HemScene *s, const HemMaterial *m);    /* returns index or -1 */
 int hem_scene_find_material(const HemScene *s, const char *name); /* index or -1 */
 int hem_scene_add_shape(HemScene *s, const HemShape *shape);
 int hem_scene_add_source(HemScene *s, const HemSource *src);
