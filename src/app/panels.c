@@ -223,7 +223,8 @@ static void scene_panel(App *app) {
         app->request_load = 1;
     }
     nk_layout_row_dynamic(ctx, S(24), 2);
-    if (hem_ui_button(ctx, "RELOAD", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+    if (hem_ui_button(ctx, "RELOAD", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
         app->request_reload = 1;
     }
     if (hem_ui_button(ctx, "DEMO", HEM_ICON_DEMO, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
@@ -516,7 +517,7 @@ static void control_panel(App *app) {
     /* leave room below the plot for up to 4 legend rows + the log toggle + padding */
     const int legend_rows =
         sim->has_setup ? (int)(sim->setup.nprobe < HEM_MAX_PLOT_PROBES ? sim->setup.nprobe
-                                                                        : HEM_MAX_PLOT_PROBES)
+                                                                       : HEM_MAX_PLOT_PROBES)
                        : 0;
     float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) -
                       S(22.0f * (float)legend_rows + 56.0f);
