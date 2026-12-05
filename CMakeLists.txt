@@ -86,6 +86,7 @@ if(HEM_BUILD_APP)
     src/app/edit.c
     src/app/logbuf.c
     src/app/panels.c
+    src/app/results.c
     src/app/sim.c
     src/app/slice.c
     src/app/ui_render.c

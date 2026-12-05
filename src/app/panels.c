@@ -1046,7 +1046,12 @@ static void viewport_overlay(App *app) {
 }
 
 void hem_panels_build(App *app) {
-    viewport_overlay(app);
+    if (app->view_mode == 0) {
+        viewport_overlay(app);
+    } else {
+        hem_results_view(app);
+    }
+    hem_results_tabs(app);
     status_bar(app);
     scene_panel(app);
     control_panel(app);

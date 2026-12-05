@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Results in the app: a Field / Far field / S-parameters switch on the viewport.
+- Far-field view: polar bistatic RCS in two full planes per frequency, with peak, backscatter
+  and forward values. The pattern is computed automatically when a run with a far-field box
+  completes and can be exported as CSV.
+- S-parameter view: an interactive sweep that drives each port in turn, |S| and phase plots,
+  a Smith chart, a hover readout, and Touchstone / CSV export.
+- `hem_sparams_alloc` / `hem_sparams_add_column` for drivers that run the per-port
+  simulations themselves.
+
 ## [0.10.0] - 2026-12-06
 
 ### Added

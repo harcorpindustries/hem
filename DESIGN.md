@@ -251,6 +251,30 @@ yet, such as names and dispersion poles, are shown as read-only key–value rows
   - Info text: title colour at the top left, with a dim second line.
 - The legacy **Effects** toggle (scanlines and vignette) is off by default.
 
+### Results views
+
+- **View switch:** a segmented control in the viewport's top-right corner switches between
+  **Field**, **Far field** and **S-parameters** (`src/app/results.c`). The results views
+  replace the field slice and keep the same rounded card behind them.
+- **Empty states:** when there is nothing to show, the view gives a centred title-colour
+  line and a dim hint naming the scene block or example that would enable it.
+- **Far field:**
+  - A polar plot of bistatic RCS over a 40 dB range, with rings every 10 dB and spokes
+    every 30°. The two great-circle planes (φ 0°/180° and φ 90°/270°) are drawn as trace
+    colours 1 and 2.
+  - A segmented frequency picker.
+  - A side bar with peak, backscatter and forward values in mono.
+- **S-parameters:**
+  - **Run sweep** (primary) drives each port in turn and turns into **Cancel sweep**
+    (danger) with a pulsing warn tag while it runs.
+  - |S| (dB) and phase are plotted against frequency, with a Smith chart of the S_ii
+    terms.
+  - Clicking a legend entry toggles its trace.
+  - Hovering a plot shows a cursor readout box (`HEADER` fill, 6 px radius, mono text in
+    the trace colours) and marks the same frequency on the Smith chart.
+- **Plot styling:** plot wells use `#0C0F0E`, grid lines `#1C2420` with a brighter
+  `#27312C` for outer rings and axes, and labels use the small font in text dim.
+
 ### Log
 
 The log uses the mono font with a dim timestamp `[T+mm:ss.mmm]`, and the level tag is

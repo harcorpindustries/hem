@@ -1,0 +1,602 @@
+/*
+ * Results views shown in place of the field viewport: far-field RCS (polar) and
+ * S-parameters (magnitude, phase, Smith chart). Everything is drawn with Nuklear
+ * primitives in the minimal style of DESIGN.md.
+ */
+#include "app/app.h"
+#include "app/theme.h"
+#include "app/ui_theme.h"
+#include "app/ui_widgets.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#define S(x)   ((x) * app->scale)
+#define RS_PI  3.14159265358979323846
+#define NO_BG  nk_rgba(0, 0, 0, 0)
+#define GRID   0x1C2420
+#define GRID_2 0x27312C
+
+static const unsigned k_colors[6] = {0x5BFF8F, 0xFFB000, 0x00D8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF};
+
+static struct nk_rect rr(HemRect r) {
+    return nk_rect(r.x, r.y, r.w, r.h);
+}
+
+static const struct nk_user_font *small_font(struct nk_context *ctx) {
+    const struct nk_user_font *f = hem_theme_font_small();
+    return f ? f : ctx->style.font;
+}
+
+static float text_w(const struct nk_user_font *f, const char *s) {
+    return f->width(f->userdata, f->height, s, (int)strlen(s));
+}
+
+/* align: 0 left, 1 centre, 2 right of x; vertically centred on y */
+static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
+                    const char *s, unsigned col, int align) {
+    const float w = text_w(f, s);
+    const float x0 = align == 1 ? x - w * 0.5f : (align == 2 ? x - w : x);
+    nk_draw_text(cv, nk_rect(x0, y - f->height * 0.5f, w + 2, f->height), s, (int)strlen(s), f,
+                 NO_BG, hem_nk(col, 255));
+}
+
+static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
+    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    const struct nk_user_font *tf =
+        hem_theme_font_title() ? hem_theme_font_title() : app->nk.style.font;
+    const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
+    text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
+    text_at(cv, app->nk.style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+}
+
+/* ------------------------------------------------------------------ view tabs */
+
+void hem_results_tabs(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const HemRect v = app->r_view;
+    const float w = S(330), h = S(28);
+    const struct nk_rect r = nk_rect(v.x + v.w - w - S(12), v.y + S(10), w, h);
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
+        static const char *const items[3] = {"Field", "Far field", "S-parameters"};
+        nk_layout_row_dynamic(ctx, h, 1);
+        app->view_mode = hem_ui_segmented(ctx, items, 3, app->view_mode, app->scale);
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
+/* ------------------------------------------------------------------ far field */
+
+/* dBsm of plane p (0: phi 0/180, 1: phi 90/270) at angle a in [0, 360) degrees measured from
+ * +theta = 0, sweeping through phi = p*90 first and back through phi = p*90 + 180. */
+static float plane_value(const HemSim *sim, int f, int p, int ai) {
+    const int n = HEM_FF_POINTS - 1; /* samples per 180 deg */
+    int cut = p, t = ai;
+    if (ai > n) {
+        cut = p + 2;
+        t = 2 * n - ai;
+    }
+    return sim->ff_dbsm[((size_t)f * HEM_FF_CUTS + (size_t)cut) * HEM_FF_POINTS + (size_t)t];
+}
+
+/* Look-up of a direction given as (theta, phi) in degrees on one of the four cuts. */
+static float cut_value(const HemSim *sim, int f, double theta, double phi) {
+    const int cut = ((int)lround(phi / 90.0) % 4 + 4) % 4;
+    const int t = (int)lround(theta / 180.0 * (HEM_FF_POINTS - 1));
+    return sim->ff_dbsm[((size_t)f * HEM_FF_CUTS + (size_t)cut) * HEM_FF_POINTS + (size_t)t];
+}
+
+/* Spherical angles of an axis direction (axis 0..2, sign +-1) in degrees. */
+static void axis_angles(int axis, int sign, double *theta, double *phi) {
+    if (axis == 2) {
+        *theta = sign > 0 ? 0.0 : 180.0;
+        *phi = 0.0;
+    } else {
+        *theta = 90.0;
+        *phi = axis == 0 ? (sign > 0 ? 0.0 : 180.0) : (sign > 0 ? 90.0 : 270.0);
+    }
+}
+
+static void polar_plot(App *app, struct nk_rect b, int f) {
+    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    const struct nk_user_font *sf = small_font(&app->nk);
+    const HemSim *sim = &app->sim;
+    const int n = HEM_FF_POINTS - 1;
+    float vmax = -1e30f;
+    for (int p = 0; p < 2; ++p) {
+        for (int a = 0; a < 2 * n; ++a) {
+            const float v = plane_value(sim, f, p, a);
+            vmax = v > vmax ? v : vmax;
+        }
+    }
+    const float top = 5.0f * ceilf(vmax / 5.0f), range = 40.0f;
+    const float cx = b.x + b.w * 0.5f, cy = b.y + b.h * 0.5f;
+    const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(26);
+    if (R < S(40)) {
+        return;
+    }
+    /* rings every 10 dB, spokes every 30 deg */
+    char buf[32];
+    for (int k = 0; k <= 4; ++k) {
+        const float r = R * (float)(4 - k) / 4.0f;
+        nk_stroke_circle(cv, nk_rect(cx - r, cy - r, 2 * r, 2 * r), 1.0f,
+                         hem_nk(k == 0 ? GRID_2 : GRID, 255));
+        if (k < 4) {
+            snprintf(buf, sizeof buf, "%.0f", (double)(top - 10.0f * (float)k));
+            text_at(cv, sf, cx + S(4), cy - r + S(8), buf, HEM_COL_TEXT_DIM, 0);
+        }
+    }
+    for (int d = 0; d < 360; d += 30) {
+        const float a = (float)(d * RS_PI / 180.0);
+        nk_stroke_line(cv, cx, cy, cx + R * sinf(a), cy - R * cosf(a), 1.0f, hem_nk(GRID, 255));
+        snprintf(buf, sizeof buf, "%d\xc2\xb0", d <= 180 ? d : d - 360);
+        text_at(cv, sf, cx + (R + S(14)) * sinf(a), cy - (R + S(12)) * cosf(a), buf,
+                HEM_COL_TEXT_DIM, 1);
+    }
+    /* traces: two full planes */
+    float pts[2 * (2 * (HEM_FF_POINTS - 1) + 1)];
+    for (int p = 0; p < 2; ++p) {
+        int m = 0;
+        for (int a = 0; a <= 2 * n; ++a) {
+            const float v = plane_value(sim, f, p, a % (2 * n));
+            float r = (v - (top - range)) / range;
+            r = r < 0.0f ? 0.0f : (r > 1.0f ? 1.0f : r);
+            const float ang = (float)(a * 180.0 / n * RS_PI / 180.0);
+            pts[m++] = cx + R * r * sinf(ang);
+            pts[m++] = cy - R * r * cosf(ang);
+        }
+        nk_stroke_polyline(cv, pts, m / 2, S(1.6f), hem_nk(k_colors[p], 235));
+    }
+}
+
+static void far_field_view(App *app, struct nk_rect area) {
+    struct nk_context *ctx = &app->nk;
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene || !sim->scene.far_field.enabled) {
+        empty_state(app, area, "No far-field box in this scene",
+                    "Add a \"far_field\" block with a box and frequencies, "
+                    "as in examples/plane_wave_sphere.json");
+        return;
+    }
+    if (!sim->ff_ready) {
+        empty_state(app, area, "Far field not computed yet",
+                    "Run the simulation to completion; the pattern is computed at the end");
+        return;
+    }
+    if (app->ff_freq >= sim->ff_nfreq) {
+        app->ff_freq = 0;
+    }
+    /* controls: frequency picker + export */
+    char labels[HEM_MAX_DFT_FREQS][24];
+    const char *items[HEM_MAX_DFT_FREQS];
+    for (int f = 0; f < sim->ff_nfreq; ++f) {
+        snprintf(labels[f], sizeof labels[f], "%.3g GHz", sim->ff_freq[f] * 1e-9);
+        items[f] = labels[f];
+    }
+    nk_layout_row_template_begin(ctx, S(26));
+    nk_layout_row_template_push_static(ctx, S(80.0f * (float)sim->ff_nfreq));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_static(ctx, S(110));
+    nk_layout_row_template_end(ctx);
+    app->ff_freq = hem_ui_segmented(ctx, items, sim->ff_nfreq, app->ff_freq, app->scale);
+    nk_spacing(ctx, 1);
+    if (hem_ui_button(ctx, "Export .csv", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
+        app->request_export_ff = 1;
+    }
+    const struct nk_rect c = nk_window_get_content_region(ctx);
+    const float used = nk_widget_bounds(ctx).y - c.y;
+    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return;
+    }
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const float side = S(210);
+    struct nk_rect plot = nk_rect(b.x, b.y, b.w - side, b.h);
+    polar_plot(app, plot, app->ff_freq);
+
+    /* side bar: legend and key values */
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
+    float y = b.y + S(16);
+    const float x = b.x + b.w - side + S(8);
+    static const char *const plane_names[2] = {"\xcf\x86 = 0\xc2\xb0 / 180\xc2\xb0 plane",
+                                               "\xcf\x86 = 90\xc2\xb0 / 270\xc2\xb0 plane"};
+    for (int p = 0; p < 2; ++p) {
+        nk_fill_rect(cv, nk_rect(x, y - S(1), S(14), S(3)), 1.0f, hem_nk(k_colors[p], 255));
+        text_at(cv, f, x + S(22), y, plane_names[p], HEM_COL_TEXT, 0);
+        y += S(22);
+    }
+    y += S(10);
+    char buf[64];
+    const HemPlaneWave *pw = &sim->scene.plane_wave;
+    const int fi = app->ff_freq;
+    float vmax = -1e30f;
+    double tmax = 0.0, pmax = 0.0;
+    for (int cut = 0; cut < HEM_FF_CUTS; ++cut) {
+        for (int t = 0; t < HEM_FF_POINTS; ++t) {
+            const float v =
+                sim->ff_dbsm[((size_t)fi * HEM_FF_CUTS + (size_t)cut) * HEM_FF_POINTS + (size_t)t];
+            if (v > vmax) {
+                vmax = v;
+                tmax = 180.0 * t / (HEM_FF_POINTS - 1);
+                pmax = cut * 90.0;
+            }
+        }
+    }
+    struct {
+        const char *label;
+        double value;
+        int show;
+    } rows[3];
+    double th, ph;
+    rows[0].label = "Peak";
+    rows[0].value = vmax;
+    rows[0].show = 1;
+    axis_angles(pw->axis, -pw->direction, &th, &ph);
+    rows[1].label = "Backscatter";
+    rows[1].value = cut_value(sim, fi, th, ph);
+    rows[1].show = pw->enabled;
+    axis_angles(pw->axis, pw->direction, &th, &ph);
+    rows[2].label = "Forward";
+    rows[2].value = cut_value(sim, fi, th, ph);
+    rows[2].show = pw->enabled;
+    for (int i = 0; i < 3; ++i) {
+        if (!rows[i].show) {
+            continue;
+        }
+        text_at(cv, f, x, y, rows[i].label, HEM_COL_TEXT_DIM, 0);
+        snprintf(buf, sizeof buf, "%.2f dBsm", rows[i].value);
+        text_at(cv, mf, b.x + b.w - S(4), y, buf, HEM_COL_TITLE, 2);
+        y += S(20);
+    }
+    snprintf(buf, sizeof buf, "at \xce\xb8 %.0f\xc2\xb0  \xcf\x86 %.0f\xc2\xb0", tmax, pmax);
+    text_at(cv, small_font(ctx), x, y, buf, HEM_COL_TEXT_DIM, 0);
+    y += S(26);
+    text_at(cv, small_font(ctx), x, y, "Bistatic RCS, 40 dB range", HEM_COL_TEXT_DIM, 0);
+}
+
+/* ------------------------------------------------------------------ S-parameters */
+
+static double sp_db(const HemSParams *sp, int f, int i, int j) {
+    const double re = sp->s[f][i][j][0], im = sp->s[f][i][j][1];
+    return 10.0 * log10(re * re + im * im + 1e-30);
+}
+
+static double sp_phase(const HemSParams *sp, int f, int i, int j) {
+    return atan2(sp->s[f][i][j][1], sp->s[f][i][j][0]) * 180.0 / RS_PI;
+}
+
+static int trace_visible(const App *app, int idx) {
+    return !((app->sp_hidden >> idx) & 1u);
+}
+
+/* Cartesian plot of every visible S_ij against frequency; returns the hovered frequency
+ * index or -1. */
+static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ymax, double ystep,
+                   const char *ylabel) {
+    struct nk_context *ctx = &app->nk;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *sf = small_font(ctx);
+    const HemSParams *sp = &app->sim.sp;
+    const float l = b.x + S(44), r = b.x + b.w - S(8), t = b.y + S(8), bt = b.y + b.h - S(20);
+    if (r - l < S(40) || bt - t < S(30)) {
+        return -1;
+    }
+    nk_fill_rect(cv, nk_rect(l, t, r - l, bt - t), 0, hem_nk(0x0C0F0E, 255));
+    char buf[32];
+    for (double y = ymin; y <= ymax + 1e-9; y += ystep) {
+        const float py = bt - (float)((y - ymin) / (ymax - ymin)) * (bt - t);
+        nk_stroke_line(cv, l, py, r, py, 1.0f, hem_nk(GRID, 255));
+        snprintf(buf, sizeof buf, "%.0f", y);
+        text_at(cv, sf, l - S(6), py, buf, HEM_COL_TEXT_DIM, 2);
+    }
+    text_at(cv, sf, b.x, t + S(2), ylabel, HEM_COL_TEXT_DIM, 0);
+    const double f0 = sp->freq[0], f1 = sp->freq[sp->nfreq - 1];
+    const double fspan = f1 > f0 ? f1 - f0 : 1.0;
+    for (int k = 0; k <= 5; ++k) {
+        const float px = l + (r - l) * (float)k / 5.0f;
+        nk_stroke_line(cv, px, t, px, bt, 1.0f, hem_nk(GRID, 255));
+        snprintf(buf, sizeof buf, "%.3g", (f0 + fspan * k / 5.0) * 1e-9);
+        text_at(cv, sf, px, bt + S(10), buf, HEM_COL_TEXT_DIM, 1);
+    }
+    const struct nk_rect old_clip = cv->clip;
+    nk_push_scissor(cv, nk_rect(l, t, r - l, bt - t));
+    static float pts[2 * 2048];
+    const int nf = sp->nfreq < 2048 ? sp->nfreq : 2048;
+    for (int i = 0; i < sp->nports; ++i) {
+        for (int j = 0; j < sp->nports; ++j) {
+            const int idx = i * sp->nports + j;
+            if (!trace_visible(app, idx)) {
+                continue;
+            }
+            int m = 0;
+            for (int f = 0; f < nf; ++f) {
+                const double v = phase ? sp_phase(sp, f, i, j) : sp_db(sp, f, i, j);
+                double y = (v - ymin) / (ymax - ymin);
+                y = y < -0.05 ? -0.05 : (y > 1.05 ? 1.05 : y);
+                pts[m++] = l + (float)((sp->freq[f] - f0) / fspan) * (r - l);
+                pts[m++] = bt - (float)y * (bt - t);
+            }
+            nk_stroke_polyline(cv, pts, m / 2, S(1.5f), hem_nk(k_colors[idx % 6], 235));
+        }
+    }
+    nk_push_scissor(cv, old_clip);
+    /* hover cursor */
+    const struct nk_input *in = &ctx->input;
+    if (in->mouse.pos.x >= l && in->mouse.pos.x <= r && in->mouse.pos.y >= t &&
+        in->mouse.pos.y <= bt) {
+        const double fx = f0 + (in->mouse.pos.x - l) / (r - l) * fspan;
+        int best = 0;
+        for (int f = 1; f < sp->nfreq; ++f) {
+            if (fabs(sp->freq[f] - fx) < fabs(sp->freq[best] - fx)) {
+                best = f;
+            }
+        }
+        return best;
+    }
+    return -1;
+}
+
+static void smith_chart(App *app, struct nk_rect b, int hover_f) {
+    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    const struct nk_user_font *sf = small_font(&app->nk);
+    const HemSParams *sp = &app->sim.sp;
+    const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(14);
+    if (R < S(40)) {
+        return;
+    }
+    const float cx = b.x + b.w * 0.5f, cy = b.y + b.h * 0.5f;
+    nk_fill_circle(cv, nk_rect(cx - R, cy - R, 2 * R, 2 * R), hem_nk(0x0C0F0E, 255));
+    /* constant resistance circles: centre r/(1+r), radius 1/(1+r) */
+    static const double rs[4] = {0.0, 0.5, 1.0, 2.0};
+    for (int k = 0; k < 4; ++k) {
+        const double c = rs[k] / (1.0 + rs[k]), rad = 1.0 / (1.0 + rs[k]);
+        const float px = cx + (float)c * R, pr = (float)rad * R;
+        nk_stroke_circle(cv, nk_rect(px - pr, cy - pr, 2 * pr, 2 * pr), 1.0f,
+                         hem_nk(k == 0 ? GRID_2 : GRID, 255));
+    }
+    /* constant reactance arcs: centre (1, 1/x), radius 1/|x|, clipped to the unit circle */
+    static const double xs[6] = {0.5, 1.0, 2.0, -0.5, -1.0, -2.0};
+    for (int k = 0; k < 6; ++k) {
+        float pts[2 * 96];
+        int m = 0;
+        const double rad = 1.0 / fabs(xs[k]);
+        for (int s = 0; s < 96; ++s) {
+            const double a = 2.0 * RS_PI * s / 95.0;
+            const double u = 1.0 + rad * cos(a), v = 1.0 / xs[k] + rad * sin(a);
+            if (u * u + v * v <= 1.0 + 1e-9) {
+                pts[m++] = cx + (float)u * R;
+                pts[m++] = cy - (float)v * R;
+            } else if (m >= 4) {
+                nk_stroke_polyline(cv, pts, m / 2, 1.0f, hem_nk(GRID, 255));
+                m = 0;
+            } else {
+                m = 0;
+            }
+        }
+        if (m >= 4) {
+            nk_stroke_polyline(cv, pts, m / 2, 1.0f, hem_nk(GRID, 255));
+        }
+    }
+    nk_stroke_line(cv, cx - R, cy, cx + R, cy, 1.0f, hem_nk(GRID_2, 255));
+    text_at(cv, sf, cx - R, cy - S(8), "0", HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, cx + R, cy - S(8), "\xe2\x88\x9e", HEM_COL_TEXT_DIM, 2);
+    /* reflection traces S_ii */
+    static float pts[2 * 2048];
+    const int nf = sp->nfreq < 2048 ? sp->nfreq : 2048;
+    for (int i = 0; i < sp->nports; ++i) {
+        const int idx = i * sp->nports + i;
+        if (!trace_visible(app, idx)) {
+            continue;
+        }
+        int m = 0;
+        for (int f = 0; f < nf; ++f) {
+            double u = sp->s[f][i][i][0], v = sp->s[f][i][i][1];
+            const double mag = sqrt(u * u + v * v);
+            if (mag > 1.0) {
+                u /= mag;
+                v /= mag;
+            }
+            pts[m++] = cx + (float)u * R;
+            pts[m++] = cy - (float)v * R;
+        }
+        nk_stroke_polyline(cv, pts, m / 2, S(1.6f), hem_nk(k_colors[idx % 6], 240));
+        if (hover_f >= 0 && hover_f < nf) {
+            const float d = S(6);
+            nk_fill_circle(
+                cv, nk_rect(pts[2 * hover_f] - d * 0.5f, pts[2 * hover_f + 1] - d * 0.5f, d, d),
+                hem_nk(k_colors[idx % 6], 255));
+        }
+    }
+}
+
+static void sparams_view(App *app, struct nk_rect area) {
+    struct nk_context *ctx = &app->nk;
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene || sim->scene.n_ports == 0) {
+        empty_state(app, area, "No ports in this scene",
+                    "Add lumped \"ports\" and an \"sparams\" sweep, "
+                    "as in examples/parallel_plate_ports.json");
+        return;
+    }
+    char buf[160];
+    /* controls */
+    nk_layout_row_template_begin(ctx, S(26));
+    nk_layout_row_template_push_static(ctx, S(130));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_static(ctx, S(110));
+    nk_layout_row_template_push_static(ctx, S(100));
+    nk_layout_row_template_end(ctx);
+    if (sim->sweep_active) {
+        if (hem_ui_button(ctx, "Cancel sweep", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_sweep_cancel = 1;
+        }
+        snprintf(buf, sizeof buf, "Driving port %d of %d (%s)", sim->sweep_port + 1, sim->sp.nports,
+                 sim->sp.name[sim->sweep_port]);
+        hem_ui_tag(ctx, buf, HEM_COL_WARN, 1, app->scale);
+    } else {
+        if (hem_ui_button(ctx, "Run sweep", HEM_ICON_PLAY, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_sweep = 1;
+        }
+        if (sim->sp_ready) {
+            snprintf(buf, sizeof buf, "%d ports, %d points, %.3g to %.3g GHz", sim->sp.nports,
+                     sim->sp.nfreq, sim->sp.freq[0] * 1e-9, sim->sp.freq[sim->sp.nfreq - 1] * 1e-9);
+        } else if (sim->scene.sparams.nfreq < 1) {
+            snprintf(buf, sizeof buf, "The scene needs an \"sparams\" sweep (start, stop, points)");
+        } else {
+            snprintf(buf, sizeof buf, "One run per port; %d ports", sim->scene.n_ports);
+        }
+        hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    }
+    const int can_export = sim->sp_ready && !sim->sweep_active;
+    if (can_export) {
+        if (hem_ui_button(ctx, "Touchstone", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_export_sp = 1;
+        }
+        if (hem_ui_button(ctx, "CSV", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_export_sp = 2;
+        }
+    } else {
+        nk_spacing(ctx, 2);
+    }
+    const struct nk_rect c = nk_window_get_content_region(ctx);
+    const float used = nk_widget_bounds(ctx).y - c.y;
+    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return;
+    }
+    if (!sim->sp_ready) {
+        empty_state(app, b, sim->sweep_active ? "Sweep running" : "No S-parameters yet",
+                    sim->sweep_active ? "Results appear when every port has been driven"
+                                      : "Press Run sweep to drive each port in turn");
+        return;
+    }
+    const HemSParams *sp = &sim->sp;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    /* legend row at the bottom: click to toggle */
+    const float leg_h = S(22);
+    const struct nk_user_font *f = ctx->style.font;
+    float lx = b.x + S(44);
+    const float ly = b.y + b.h - leg_h * 0.5f;
+    for (int i = 0; i < sp->nports; ++i) {
+        for (int j = 0; j < sp->nports; ++j) {
+            const int idx = i * sp->nports + j;
+            if (idx >= 32) {
+                continue;
+            }
+            snprintf(buf, sizeof buf, "S%d%d", i + 1, j + 1);
+            const float w = S(18) + text_w(f, buf) + S(16);
+            const struct nk_rect hit = nk_rect(lx, ly - leg_h * 0.5f, w, leg_h);
+            const int vis = trace_visible(app, idx);
+            nk_fill_rect(cv, nk_rect(lx, ly - S(1.5f), S(12), S(3)), 1.0f,
+                         hem_nk(k_colors[idx % 6], vis ? 255 : 60));
+            text_at(cv, f, lx + S(18), ly, buf, vis ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 0);
+            if (nk_input_is_mouse_click_in_rect(&ctx->input, NK_BUTTON_LEFT, hit)) {
+                app->sp_hidden ^= 1u << idx;
+            }
+            lx += w;
+        }
+    }
+    /* plots: magnitude (top) and phase (bottom) on the left, Smith chart on the right */
+    const float body_h = b.h - leg_h - S(4);
+    const float smith_w = body_h < b.w * 0.42f ? body_h : b.w * 0.42f;
+    const float pw = b.w - smith_w - S(12);
+    double lo = 0.0;
+    for (int fi = 0; fi < sp->nfreq; ++fi) {
+        for (int i = 0; i < sp->nports; ++i) {
+            for (int j = 0; j < sp->nports; ++j) {
+                if (trace_visible(app, i * sp->nports + j)) {
+                    const double v = sp_db(sp, fi, i, j);
+                    lo = v < lo ? v : lo;
+                }
+            }
+        }
+    }
+    lo = lo < -60.0 ? -60.0 : 10.0 * floor(lo / 10.0 - 0.001);
+    if (lo > -10.0) {
+        lo = -10.0;
+    }
+    const int h1 = xy_plot(app, nk_rect(b.x, b.y, pw, body_h * 0.58f), 0, lo, 0.0,
+                           lo < -30.0 ? 10.0 : 5.0, "dB");
+    const int h2 = xy_plot(app, nk_rect(b.x, b.y + body_h * 0.58f, pw, body_h * 0.42f), 1, -180.0,
+                           180.0, 90.0, "deg");
+    const int hover = h1 >= 0 ? h1 : h2;
+    smith_chart(app, nk_rect(b.x + pw + S(12), b.y, smith_w, body_h), hover);
+    text_at(cv, small_font(ctx), b.x + pw * 0.5f + S(22), b.y + body_h * 0.58f - S(6), "GHz",
+            HEM_COL_TEXT_DIM, 1);
+    if (hover >= 0) {
+        /* readout box */
+        const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
+        float bx = ctx->input.mouse.pos.x + S(14), by = ctx->input.mouse.pos.y + S(14);
+        int rows = 1;
+        for (int k = 0; k < sp->nports * sp->nports && k < 32; ++k) {
+            rows += trace_visible(app, k);
+        }
+        const float bw = S(210), bh = S(18) * (float)rows + S(8);
+        if (bx + bw > b.x + b.w) {
+            bx -= bw + S(28);
+        }
+        if (by + bh > b.y + b.h) {
+            by -= bh + S(28);
+        }
+        nk_fill_rect(cv, nk_rect(bx, by, bw, bh), S(6), hem_nk(HEM_COL_HEADER, 245));
+        snprintf(buf, sizeof buf, "%.4g GHz", sp->freq[hover] * 1e-9);
+        float yy = by + S(13);
+        text_at(cv, mf, bx + S(8), yy, buf, HEM_COL_TITLE, 0);
+        for (int i = 0; i < sp->nports; ++i) {
+            for (int j = 0; j < sp->nports; ++j) {
+                const int idx = i * sp->nports + j;
+                if (idx >= 32 || !trace_visible(app, idx)) {
+                    continue;
+                }
+                yy += S(18);
+                snprintf(buf, sizeof buf, "S%d%d %7.2f dB %7.1f\xc2\xb0", i + 1, j + 1,
+                         sp_db(sp, hover, i, j), sp_phase(sp, hover, i, j));
+                text_at(cv, mf, bx + S(8), yy, buf, k_colors[idx % 6], 0);
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ entry */
+
+void hem_results_view(App *app) {
+    if (app->view_mode == 0) {
+        return;
+    }
+    struct nk_context *ctx = &app->nk;
+    const HemRect v = app->r_view;
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(16), S(12)));
+    if (nk_begin(ctx, "results", rr(v), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
+        const struct nk_user_font *tf =
+            hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+        nk_layout_row_dynamic(ctx, S(28), 1);
+        struct nk_rect tb;
+        if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
+            text_at(nk_window_get_canvas(ctx), tf, tb.x, tb.y + tb.h * 0.5f,
+                    app->view_mode == 1 ? "Far-field RCS" : "S-parameters", HEM_COL_TITLE, 0);
+        }
+        const struct nk_rect area = nk_window_get_content_region(ctx);
+        if (app->view_mode == 1) {
+            far_field_view(app, area);
+        } else {
+            sparams_view(app, area);
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}

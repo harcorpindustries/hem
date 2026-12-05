@@ -2,6 +2,8 @@
 
 #include "hem/hem.h"
 
+#include "fdtd/nf2ff.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +30,13 @@ static void release_run(HemSim *sim) {
     sim->probe_upto = 0;
 }
 
+static void clear_far_field(HemSim *sim) {
+    free(sim->ff_dbsm);
+    sim->ff_dbsm = NULL;
+    sim->ff_ready = 0;
+    sim->ff_nfreq = 0;
+}
+
 static void release_all(HemSim *sim) {
     release_run(sim);
     if (sim->has_setup) {
@@ -42,6 +51,8 @@ static void release_all(HemSim *sim) {
 
 void hem_sim_destroy(HemSim *sim) {
     release_all(sim);
+    clear_far_field(sim);
+    hem_sparams_free(&sim->sp);
     hem_readback_destroy(&sim->probe_rb);
 }
 
@@ -75,6 +86,10 @@ static int adopt_scene(HemSim *sim, HemScene *scene, const char *label) {
         return -1;
     }
     release_all(sim);
+    clear_far_field(sim);
+    hem_sparams_free(&sim->sp);
+    sim->sp_ready = 0;
+    sim->sweep_active = 0;
     sim->scene = *scene;
     sim->has_scene = 1;
     sim->setup = setup;
@@ -101,6 +116,7 @@ int hem_sim_apply(HemSim *sim) {
     if (sim->has_setup) {
         hem_fdtd_setup_free(&sim->setup);
     }
+    clear_far_field(sim);
     sim->setup = setup;
     sim->has_setup = 1;
     sim->error[0] = '\0';
@@ -216,6 +232,140 @@ static void run_steps(HemSim *sim, uint32_t n) {
         sim->state = HEM_SIM_DONE;
         HEM_INFO("solver: run complete (%u steps, %.3g s simulated)", sim->setup.steps,
                  hem_sim_time(sim));
+        sim->completed_pending = 1;
+    }
+}
+
+/* RCS cuts (phi = 0 and 90 deg) at every far-field frequency from the finished run. */
+static void compute_far_field(HemSim *sim) {
+    const HemFdtdSetup *g = &sim->setup;
+    clear_far_field(sim);
+    if (!g->nf2ff || !g->dft_count) {
+        return;
+    }
+    const HemFdtdMonitor *m = &g->mon[g->ff_mon[0]];
+    const int nf = (int)m->nfreq;
+    float *dft = (float *)malloc((size_t)g->dft_count * sizeof(float));
+    sim->ff_dbsm = (float *)malloc((size_t)nf * HEM_FF_CUTS * HEM_FF_POINTS * sizeof(float));
+    if (!dft || !sim->ff_dbsm || hem_fdtd_gpu_read_dft(&sim->solver, dft) != 0) {
+        HEM_FAIL("far field: readback failed");
+        free(dft);
+        clear_far_field(sim);
+        return;
+    }
+    const double t0 = hem_clock_seconds();
+    const double pi = 3.14159265358979323846;
+    for (int f = 0; f < nf; ++f) {
+        sim->ff_freq[f] = m->freq[f];
+        for (int cut = 0; cut < HEM_FF_CUTS; ++cut) {
+            for (int t = 0; t < HEM_FF_POINTS; ++t) {
+                double out[3] = {0.0, 0.0, 0.0};
+                const double th = pi * (double)t / (double)(HEM_FF_POINTS - 1);
+                hem_nf2ff_rcs(g, dft, (uint32_t)f, th, cut * pi * 0.5, out);
+                sim->ff_dbsm[((size_t)f * HEM_FF_CUTS + (size_t)cut) * HEM_FF_POINTS + (size_t)t] =
+                    (float)(10.0 * log10(out[0] + 1e-30));
+            }
+        }
+    }
+    free(dft);
+    sim->ff_nfreq = nf;
+    sim->ff_ready = 1;
+    HEM_INFO("far field: %d frequencies, %d cuts in %.2f s", nf, HEM_FF_CUTS,
+             hem_clock_seconds() - t0);
+}
+
+static void set_excite(HemSim *sim, int j) {
+    for (int p = 0; p < sim->scene.n_ports; ++p) {
+        sim->scene.ports[p].excite = p == j;
+    }
+}
+
+static void restore_excite(HemSim *sim) {
+    for (int p = 0; p < sim->scene.n_ports && p < HEM_MAX_PORTS; ++p) {
+        sim->scene.ports[p].excite = sim->sweep_saved_excite[p];
+    }
+}
+
+int hem_sim_sweep_start(HemSim *sim) {
+    char err[256];
+    if (!sim->has_scene) {
+        return -1;
+    }
+    hem_sparams_free(&sim->sp);
+    sim->sp_ready = 0;
+    if (hem_sparams_alloc(&sim->scene, &sim->sp, err, sizeof err) != 0) {
+        HEM_WARN("%s", err);
+        snprintf(sim->error, sizeof sim->error, "%s", err);
+        return -1;
+    }
+    for (int p = 0; p < sim->scene.n_ports && p < HEM_MAX_PORTS; ++p) {
+        sim->sweep_saved_excite[p] = sim->scene.ports[p].excite;
+    }
+    sim->sweep_active = 1;
+    sim->sweep_port = 0;
+    set_excite(sim, 0);
+    if (hem_sim_apply(sim) != 0) {
+        sim->sweep_active = 0;
+        restore_excite(sim);
+        hem_sparams_free(&sim->sp);
+        return -1;
+    }
+    HEM_INFO("sparams: sweep started, %d ports x %d frequencies", sim->sp.nports, sim->sp.nfreq);
+    sim->state = HEM_SIM_RUNNING;
+    return 0;
+}
+
+void hem_sim_sweep_cancel(HemSim *sim) {
+    if (!sim->sweep_active) {
+        return;
+    }
+    sim->sweep_active = 0;
+    restore_excite(sim);
+    hem_sparams_free(&sim->sp);
+    hem_sim_apply(sim);
+    HEM_WARN("sparams: sweep cancelled");
+}
+
+static void sweep_collect(HemSim *sim) {
+    const HemFdtdSetup *g = &sim->setup;
+    const int j = sim->sweep_port;
+    const int np = sim->sp.nports;
+    float *v = (float *)calloc((size_t)g->steps * (size_t)np, sizeof(float));
+    if (!v || (int)g->nport != np || hem_fdtd_gpu_read_ports(&sim->solver, v) != 0 ||
+        hem_sparams_add_column(&sim->sp, j, &sim->scene.ports[j].wave, g, v) != 0) {
+        free(v);
+        HEM_FAIL("sparams: could not read the port voltages for port %d", j + 1);
+        hem_sim_sweep_cancel(sim);
+        return;
+    }
+    free(v);
+    HEM_INFO("sparams: port %d/%d done", j + 1, np);
+    if (j + 1 < np) {
+        sim->sweep_port = j + 1;
+        set_excite(sim, j + 1);
+        if (hem_sim_apply(sim) != 0) {
+            hem_sim_sweep_cancel(sim);
+            return;
+        }
+        sim->state = HEM_SIM_RUNNING;
+        return;
+    }
+    sim->sweep_active = 0;
+    restore_excite(sim);
+    sim->sp_ready = 1;
+    HEM_INFO("sparams: sweep complete");
+    hem_sim_apply(sim);
+}
+
+static void handle_completion(HemSim *sim) {
+    if (!sim->completed_pending) {
+        return;
+    }
+    sim->completed_pending = 0;
+    if (sim->sweep_active) {
+        sweep_collect(sim);
+    } else {
+        compute_far_field(sim);
     }
 }
 
@@ -228,12 +378,17 @@ void hem_sim_frame(HemSim *sim) {
     }
     hem_gpu_pump(sim->gpu);
     pump_probes(sim);
+    handle_completion(sim);
 }
 
 void hem_sim_step(HemSim *sim, uint32_t n) {
     if (sim->state == HEM_SIM_READY || sim->state == HEM_SIM_PAUSED) {
         run_steps(sim, n);
+        if (sim->solver.step >= sim->setup.steps && sim->state != HEM_SIM_DONE) {
+            sim->completed_pending = 1;
+        }
         sim->state = sim->solver.step >= sim->setup.steps ? HEM_SIM_DONE : HEM_SIM_PAUSED;
+        handle_completion(sim);
     }
 }
 

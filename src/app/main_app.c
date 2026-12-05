@@ -139,6 +139,7 @@ static void output_path(const App *app, const char *suffix, char *out, size_t n)
 
 static void apply_edits(App *app) {
     HemSim *sim = &app->sim;
+    hem_sim_sweep_cancel(sim);
     if (hem_sim_apply(sim) != 0) {
         return;
     }
@@ -244,6 +245,59 @@ static void export_fields(App *app) {
     }
     free(E);
     free(H);
+}
+
+static void export_sparams(App *app, int csv) {
+    HemSim *sim = &app->sim;
+    if (!sim->sp_ready) {
+        return;
+    }
+    char path[600], suffix[32];
+    if (csv) {
+        output_path(app, "_sparams.csv", path, sizeof path);
+        if (hem_sparams_write_csv(path, &sim->sp) != 0) {
+            HEM_FAIL("export: cannot write %s", path);
+            return;
+        }
+    } else {
+        snprintf(suffix, sizeof suffix, ".s%dp", sim->sp.nports);
+        output_path(app, suffix, path, sizeof path);
+        const int rc = hem_sparams_write_touchstone(path, &sim->sp);
+        if (rc != 0) {
+            HEM_WARN("export: Touchstone needs one reference impedance for all ports; "
+                     "use CSV instead");
+            return;
+        }
+    }
+    HEM_INFO("S-parameters written to %s", path);
+}
+
+static void export_far_field(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->ff_ready) {
+        return;
+    }
+    char path[600];
+    output_path(app, "_farfield.csv", path, sizeof path);
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        HEM_FAIL("export: cannot write %s", path);
+        return;
+    }
+    fprintf(f, "freq_hz,phi_deg,theta_deg,rcs_dbsm\n");
+    for (int fi = 0; fi < sim->ff_nfreq; ++fi) {
+        for (int c = 0; c < HEM_FF_CUTS; ++c) {
+            for (int t = 0; t < HEM_FF_POINTS; ++t) {
+                fprintf(
+                    f, "%.6e,%d,%.1f,%.3f\n", sim->ff_freq[fi], c * 90,
+                    180.0 * t / (HEM_FF_POINTS - 1),
+                    (double)sim->ff_dbsm[((size_t)fi * HEM_FF_CUTS + (size_t)c) * HEM_FF_POINTS +
+                                         (size_t)t]);
+            }
+        }
+    }
+    fclose(f);
+    HEM_INFO("far field written to %s", path);
 }
 
 static void export_probes(App *app) {
@@ -575,7 +629,7 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
     if (sc[2] > 0 && sc[3] > 0) {
         wgpuRenderPassEncoderSetScissorRect(pass, sc[0], sc[1], sc[2], sc[3]);
         hem_backdrop_draw(&app->backdrop, pass);
-        if (app->sim.has_solver && app->r_slice.w > 0.0f) {
+        if (app->view_mode == 0 && app->sim.has_solver && app->r_slice.w > 0.0f) {
             hem_slice_draw(&app->slice, pass);
         }
     }
@@ -822,6 +876,23 @@ int main(int argc, char **argv) {
         if (app.request_delete) {
             app.request_delete = 0;
             hem_app_delete_selected(&app);
+        }
+        if (app.request_sweep) {
+            app.request_sweep = 0;
+            app.scene_dirty = 0; /* the sweep re-applies the in-memory scene */
+            hem_sim_sweep_start(&app.sim);
+        }
+        if (app.request_sweep_cancel) {
+            app.request_sweep_cancel = 0;
+            hem_sim_sweep_cancel(&app.sim);
+        }
+        if (app.request_export_ff) {
+            app.request_export_ff = 0;
+            export_far_field(&app);
+        }
+        if (app.request_export_sp) {
+            export_sparams(&app, app.request_export_sp == 2);
+            app.request_export_sp = 0;
         }
         if (app.request_export_fields) {
             app.request_export_fields = 0;
