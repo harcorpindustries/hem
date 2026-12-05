@@ -458,6 +458,15 @@ static int present_frame(App *app) {
         configure_surface(app);
         return 0;
     default:
+        if ((int)st.status == (int)WGPUSurfaceGetCurrentTextureStatus_Occluded) {
+            /* window hidden (behind other windows, another Space, minimised): skip drawing,
+             * keep the simulation running, and avoid spinning */
+            if (st.texture) {
+                wgpuTextureRelease(st.texture);
+            }
+            glfwWaitEventsTimeout(0.016);
+            return 0;
+        }
         HEM_FAIL("surface: get current texture failed (%d)", (int)st.status);
         return -1;
     }
