@@ -272,6 +272,13 @@ static void scene_panel(App *app) {
             nk_tree_pop(ctx);
         }
         if (nk_tree_push(ctx, NK_TREE_TAB, "SOURCES", NK_MAXIMIZED)) {
+            if (sc->plane_wave.enabled) {
+                snprintf(buf, sizeof buf, "~~ PLANE WAVE %c%c  E%c",
+                         sc->plane_wave.direction > 0 ? '+' : '-', "XYZ"[sc->plane_wave.axis],
+                         "xyz"[sc->plane_wave.polarization]);
+                nk_layout_row_dynamic(ctx, S(16), 1);
+                hem_ui_label(ctx, buf, HEM_COL_WARN, NK_TEXT_LEFT);
+            }
             for (int i = 0; i < sc->n_sources; ++i) {
                 snprintf(buf, sizeof buf, "<> %-12s %s", sc->sources[i].name,
                          hem_component_name(sc->sources[i].component));
@@ -661,6 +668,38 @@ static void viewport_overlay(App *app) {
                          255);
             snprintf(buf, sizeof buf, "%c ^ %.0f mm", "XYZ"[va], len_v * 1e3);
             overlay_text(cv, f, r.x + S(6), r.y + S(4), buf, HEM_COL_TEXT_DIM, 255);
+
+            /* TFSF box: dashed amber outline where the plane cuts it */
+            if (g->tfsf) {
+                const int32_t idx2 = 2 * app->view.index;
+                const int a = app->view.axis;
+                if (idx2 >= g->tf_lo2[a] && idx2 <= g->tf_hi2[a]) {
+                    uint32_t pw_, ph_;
+                    hem_slice_dims(g, a, &pw_, &ph_);
+                    const int32_t big = 0x3FFFFFF;
+                    float u0 = g->tf_lo2[ua] < -big ? 0.0f : (float)g->tf_lo2[ua] * 0.5f;
+                    float u1 = g->tf_hi2[ua] > big ? (float)(pw_ - 1) : (float)g->tf_hi2[ua] * 0.5f;
+                    float v0 = g->tf_lo2[va] < -big ? 0.0f : (float)g->tf_lo2[va] * 0.5f;
+                    float v1 = g->tf_hi2[va] > big ? (float)(ph_ - 1) : (float)g->tf_hi2[va] * 0.5f;
+                    const float x0 = r.x + (u0 + 0.5f) / (float)pw_ * r.w;
+                    const float x1 = r.x + (u1 + 0.5f) / (float)pw_ * r.w;
+                    const float y0 = r.y + r.h - (v0 + 0.5f) / (float)ph_ * r.h;
+                    const float y1 = r.y + r.h - (v1 + 0.5f) / (float)ph_ * r.h;
+                    const struct nk_color bc = hem_nk(HEM_COL_WARN, 200);
+                    const float dash = S(6);
+                    for (float x = x0; x < x1; x += 2 * dash) {
+                        float xe = fminf(x + dash, x1);
+                        nk_stroke_line(cv, x, y0, xe, y0, 1.0f, bc);
+                        nk_stroke_line(cv, x, y1, xe, y1, 1.0f, bc);
+                    }
+                    for (float y = y1; y < y0; y += 2 * dash) {
+                        float ye = fminf(y + dash, y0);
+                        nk_stroke_line(cv, x0, y, x0, ye, 1.0f, bc);
+                        nk_stroke_line(cv, x1, y, x1, ye, 1.0f, bc);
+                    }
+                    overlay_text(cv, f, x0 + S(4), y1 + S(2), "TF/SF", HEM_COL_WARN, 200);
+                }
+            }
 
             /* sources: amber diamonds; probes: green reticles */
             for (int i = 0; i < sim->scene.n_sources; ++i) {

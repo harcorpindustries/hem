@@ -45,6 +45,7 @@ add_library(hem_core STATIC
   src/fdtd/fdtd_gpu.c
   src/io/image_png.c
   src/io/out_csv.c
+  src/io/out_vti.c
 )
 add_dependencies(hem_core hem_shaders)
 target_include_directories(hem_core

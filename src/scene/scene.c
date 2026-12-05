@@ -51,6 +51,7 @@ void hem_scene_free(HemScene *s) {
     free(s->shapes);
     free(s->sources);
     free(s->probes);
+    free(s->monitors);
     memset(s, 0, sizeof *s);
 }
 
@@ -108,6 +109,27 @@ int hem_scene_add_probe(HemScene *s, const HemProbe *probe) {
     }
     s->probes[s->n_probes] = *probe;
     return s->n_probes++;
+}
+
+int hem_scene_add_monitor(HemScene *s, const HemMonitor *m) {
+    if (grow((void **)&s->monitors, &s->cap_monitors, s->n_monitors, sizeof *m) != 0) {
+        return -1;
+    }
+    s->monitors[s->n_monitors] = *m;
+    return s->n_monitors++;
+}
+
+static int waveform_ok(const HemWaveform *w) {
+    switch (w->type) {
+    case HEM_WAVE_GAUSSIAN:
+        return w->f_max > 0.0;
+    case HEM_WAVE_MOD_GAUSSIAN:
+        return w->f0 > 0.0 && w->bandwidth > 0.0;
+    case HEM_WAVE_RICKER:
+    case HEM_WAVE_SINE:
+        return w->f0 > 0.0;
+    }
+    return 0;
 }
 
 double hem_scene_dt(const HemScene *s) {
@@ -192,6 +214,52 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
     }
+    for (int a = 0; a < 3; ++a) {
+        int lo = s->boundary[2 * a] == HEM_BC_PERIODIC,
+            hi = s->boundary[2 * a + 1] == HEM_BC_PERIODIC;
+        if (lo != hi) {
+            set_err(err, err_size, "boundaries: periodic must be set on both %c faces", "xyz"[a]);
+            return -1;
+        }
+    }
+    if (s->plane_wave.enabled) {
+        const HemPlaneWave *pw = &s->plane_wave;
+        if (pw->axis < 0 || pw->axis > 2 || pw->polarization < 0 || pw->polarization > 2 ||
+            pw->axis == pw->polarization || (pw->direction != 1 && pw->direction != -1)) {
+            set_err(err, err_size, "plane_wave: invalid direction or polarization");
+            return -1;
+        }
+        if (s->boundary[2 * pw->axis] == HEM_BC_PERIODIC) {
+            set_err(err, err_size, "plane_wave: propagation axis cannot be periodic");
+            return -1;
+        }
+        if (!waveform_ok(&pw->wave)) {
+            set_err(err, err_size, "plane_wave: waveform frequency parameters missing");
+            return -1;
+        }
+        if (pw->has_box) {
+            for (int a = 0; a < 3; ++a) {
+                if (!(pw->box_max[a] > pw->box_min[a])) {
+                    set_err(err, err_size, "plane_wave: box max must exceed min");
+                    return -1;
+                }
+            }
+        }
+    }
+    for (int i = 0; i < s->n_monitors; ++i) {
+        const HemMonitor *m = &s->monitors[i];
+        if (m->axis < 0 || m->axis > 2 || m->nfreq < 1 || m->nfreq > HEM_MAX_DFT_FREQS ||
+            m->position < s->domain_min[m->axis] || m->position > s->domain_max[m->axis]) {
+            set_err(err, err_size, "monitor '%s': invalid plane or frequencies", m->name);
+            return -1;
+        }
+        for (int f = 0; f < m->nfreq; ++f) {
+            if (!(m->freq[f] > 0.0)) {
+                set_err(err, err_size, "monitor '%s': frequencies must be positive", m->name);
+                return -1;
+            }
+        }
+    }
     for (int i = 0; i < s->n_sources; ++i) {
         const HemSource *src = &s->sources[i];
         if (src->component > HEM_EZ) {
@@ -202,21 +270,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             set_err(err, err_size, "source '%s': position outside domain", src->name);
             return -1;
         }
-        const HemWaveform *w = &src->wave;
-        int ok = 1;
-        switch (w->type) {
-        case HEM_WAVE_GAUSSIAN:
-            ok = w->f_max > 0.0;
-            break;
-        case HEM_WAVE_MOD_GAUSSIAN:
-            ok = w->f0 > 0.0 && w->bandwidth > 0.0;
-            break;
-        case HEM_WAVE_RICKER:
-        case HEM_WAVE_SINE:
-            ok = w->f0 > 0.0;
-            break;
-        }
-        if (!ok) {
+        if (!waveform_ok(&src->wave)) {
             set_err(err, err_size, "source '%s': waveform frequency parameters missing", src->name);
             return -1;
         }

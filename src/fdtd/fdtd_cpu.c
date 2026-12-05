@@ -5,6 +5,7 @@
  */
 #include "fdtd/fdtd.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,7 +20,15 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
     if (s->nprobe) {
         cpu->probe_out = (float *)calloc((size_t)s->steps * s->nprobe, sizeof(float));
     }
-    if (!cpu->E || !cpu->H || !cpu->psiE || !cpu->psiH || (s->nprobe && !cpu->probe_out)) {
+    if (s->tfsf) {
+        cpu->inc_e = (float *)calloc(s->inc_len, sizeof(float));
+        cpu->inc_h = (float *)calloc(s->inc_len, sizeof(float));
+    }
+    if (s->dft_count) {
+        cpu->dft = (float *)calloc((size_t)s->dft_count, sizeof(float));
+    }
+    if (!cpu->E || !cpu->H || !cpu->psiE || !cpu->psiH || (s->nprobe && !cpu->probe_out) ||
+        (s->tfsf && (!cpu->inc_e || !cpu->inc_h)) || (s->dft_count && !cpu->dft)) {
         hem_fdtd_cpu_free(cpu);
         return -1;
     }
@@ -32,6 +41,9 @@ void hem_fdtd_cpu_free(HemFdtdCpu *cpu) {
     free(cpu->psiE);
     free(cpu->psiH);
     free(cpu->probe_out);
+    free(cpu->inc_e);
+    free(cpu->inc_h);
+    free(cpu->dft);
     memset(cpu, 0, sizeof *cpu);
 }
 
@@ -131,15 +143,19 @@ static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const flo
     float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     const float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
     for (uint32_t k = 0; k < nz; ++k) {
-        const int ik = k > 0 && k + 1 < nz;
+        const int ik = (k > 0 || s->periodic[2]) && k + 1 < nz;
         const long sk = hem_pml_slot(k, nz, s->np[2]);
         const float *pz = L->pe[2] + 4 * (size_t)k;
+        /* offset to the k-1 plane (wraps to nz-2 on a periodic axis) */
+        const size_t okm = k > 0 ? sxy : (size_t)0 - sxy * (nz - 2);
         for (uint32_t j = 0; j < ny; ++j) {
-            const int ij = j > 0 && j + 1 < ny;
+            const int ij = (j > 0 || s->periodic[1]) && j + 1 < ny;
             const long sj = hem_pml_slot(j, ny, s->np[1]);
             const float *py = L->pe[1] + 4 * (size_t)j;
+            const size_t ojm = j > 0 ? (size_t)nx : (size_t)0 - (size_t)nx * (ny - 2);
             for (uint32_t i = 0; i < nx; ++i) {
-                const int ii = i > 0 && i + 1 < nx;
+                const int ii = (i > 0 || s->periodic[0]) && i + 1 < nx;
+                const size_t oim = i > 0 ? (size_t)1 : (size_t)0 - (size_t)(nx - 2);
                 const long si = hem_pml_slot(i, nx, s->np[0]);
                 const float *px = L->pe[0] + 4 * (size_t)i;
                 const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
@@ -149,21 +165,202 @@ static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const flo
                 const uint32_t m = s->mat_e[c];
                 if (i + 1 < nx && ij && ik) {
                     const float *cf = &s->coef[(m & 0xFFu) * 4];
-                    float ty = cpml((Hz[c] - Hz[c - nx]) * L->idy, py, psi, sj, L->off[2] + iy);
-                    float tz = cpml((Hy[c] - Hy[c - sxy]) * L->idz, pz, psi, sk, L->off[4] + iz);
+                    float ty = cpml((Hz[c] - Hz[c - ojm]) * L->idy, py, psi, sj, L->off[2] + iy);
+                    float tz = cpml((Hy[c] - Hy[c - okm]) * L->idz, pz, psi, sk, L->off[4] + iz);
                     Ex[c] = cf[0] * Ex[c] + cf[1] * (ty - tz);
                 }
                 if (j + 1 < ny && ii && ik) {
                     const float *cf = &s->coef[((m >> 8) & 0xFFu) * 4];
-                    float tz = cpml((Hx[c] - Hx[c - sxy]) * L->idz, pz, psi, sk, L->off[5] + iz);
-                    float tx = cpml((Hz[c] - Hz[c - 1]) * L->idx, px, psi, si, L->off[0] + ix);
+                    float tz = cpml((Hx[c] - Hx[c - okm]) * L->idz, pz, psi, sk, L->off[5] + iz);
+                    float tx = cpml((Hz[c] - Hz[c - oim]) * L->idx, px, psi, si, L->off[0] + ix);
                     Ey[c] = cf[0] * Ey[c] + cf[1] * (tz - tx);
                 }
                 if (k + 1 < nz && ii && ij) {
                     const float *cf = &s->coef[((m >> 16) & 0xFFu) * 4];
-                    float tx = cpml((Hy[c] - Hy[c - 1]) * L->idx, px, psi, si, L->off[1] + ix);
-                    float ty = cpml((Hx[c] - Hx[c - nx]) * L->idy, py, psi, sj, L->off[3] + iy);
+                    float tx = cpml((Hy[c] - Hy[c - oim]) * L->idx, px, psi, si, L->off[1] + ix);
+                    float ty = cpml((Hx[c] - Hx[c - ojm]) * L->idy, py, psi, sj, L->off[3] + iy);
                     Ez[c] = cf[0] * Ez[c] + cf[1] * (tx - ty);
+                }
+            }
+        }
+    }
+}
+
+/* Copy node 0 onto node n-1 along every periodic axis (all three components). */
+static void periodic_sync(const HemFdtdSetup *s, float *F) {
+    if (!s->periodic[0] && !s->periodic[1] && !s->periodic[2]) {
+        return;
+    }
+    const uint32_t n[3] = {s->nx, s->ny, s->nz};
+    for (uint32_t k = 0; k < n[2]; ++k) {
+        for (uint32_t j = 0; j < n[1]; ++j) {
+            for (uint32_t i = 0; i < n[0]; ++i) {
+                const uint32_t q[3] = {i, j, k};
+                uint32_t src[3] = {i, j, k};
+                int target = 0;
+                for (int a = 0; a < 3; ++a) {
+                    if (s->periodic[a] && q[a] == n[a] - 1) {
+                        src[a] = 0;
+                        target = 1;
+                    }
+                }
+                if (!target) {
+                    continue;
+                }
+                const size_t c = i + (size_t)n[0] * (j + (size_t)n[1] * k);
+                const size_t c0 = src[0] + (size_t)n[0] * (src[1] + (size_t)n[1] * src[2]);
+                for (int comp = 0; comp < 3; ++comp) {
+                    F[(size_t)comp * s->n + c] = F[(size_t)comp * s->n + c0];
+                }
+            }
+        }
+    }
+}
+
+/* Incident field of component `comp` (E if !is_h) at a doubled coordinate. */
+static float inc_value(const HemFdtdSetup *s, const float *inc, int is_h, int comp,
+                       const int32_t x2[3]) {
+    if ((uint32_t)comp != (is_h ? s->pw_h : s->pw_e)) {
+        return 0.0f;
+    }
+    const uint32_t n[3] = {s->nx, s->ny, s->nz};
+    const int32_t np2 = 2 * (int32_t)(n[s->pw_axis] - 1);
+    const int32_t s2 = s->pw_dir > 0 ? x2[s->pw_axis] : np2 - x2[s->pw_axis];
+    const int32_t m = (is_h ? (s2 - 1) / 2 : s2 / 2) + (int32_t)s->inc_off;
+    const float v = inc[m];
+    return is_h ? v * s->pw_hsign : v;
+}
+
+static int e_updated(const HemFdtdSetup *s, int a, const uint32_t q[3]) {
+    const uint32_t n[3] = {s->nx, s->ny, s->nz};
+    for (int b = 0; b < 3; ++b) {
+        if (b == a) {
+            if (q[b] + 1 >= n[b]) {
+                return 0;
+            }
+        } else if (!((q[b] > 0 || s->periodic[b]) && q[b] + 1 < n[b])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int h_updated(const HemFdtdSetup *s, int a, const uint32_t q[3]) {
+    const uint32_t n[3] = {s->nx, s->ny, s->nz};
+    for (int b = 0; b < 3; ++b) {
+        if (b != a && q[b] + 1 >= n[b]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int near_face(const HemFdtdSetup *s, const uint32_t q[3]) {
+    for (int a = 0; a < 3; ++a) {
+        const int32_t v = (int32_t)q[a];
+        if ((s->tf_face_lo[a] >= 0 && v >= s->tf_face_lo[a] - 1 && v <= s->tf_face_lo[a] + 1) ||
+            (s->tf_face_hi[a] >= 0 && v >= s->tf_face_hi[a] - 1 && v <= s->tf_face_hi[a] + 1)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* TFSF consistency corrections. is_h selects the H pass (uses E_inc) or E pass (uses H_inc). */
+static void tfsf_correct(const HemFdtdSetup *s, float *F, const float *inc, int is_h) {
+    const float inv[3] = {(float)(1.0 / s->dx), (float)(1.0 / s->dy), (float)(1.0 / s->dz)};
+    const uint32_t *mat = is_h ? s->mat_h : s->mat_e;
+    for (uint32_t k = s->tf_rlo[2]; k <= s->tf_rhi[2]; ++k) {
+        for (uint32_t j = s->tf_rlo[1]; j <= s->tf_rhi[1]; ++j) {
+            for (uint32_t i = s->tf_rlo[0]; i <= s->tf_rhi[0]; ++i) {
+                const uint32_t q[3] = {i, j, k};
+                if (!near_face(s, q)) {
+                    continue;
+                }
+                const size_t c = i + (size_t)s->nx * (j + (size_t)s->ny * k);
+                for (int a = 0; a < 3; ++a) {
+                    if (is_h ? !h_updated(s, a, q) : !e_updated(s, a, q)) {
+                        continue;
+                    }
+                    const int b = (a + 1) % 3, cc = (a + 2) % 3;
+                    int32_t x2[3] = {2 * (int32_t)i, 2 * (int32_t)j, 2 * (int32_t)k};
+                    if (is_h) {
+                        x2[b] += 1;
+                        x2[cc] += 1;
+                    } else {
+                        x2[a] += 1;
+                    }
+                    const int self = hem_tfsf_inside(s, x2);
+                    /* neighbours: (component, axis, offset, sign, weight) */
+                    const int comp[4] = {cc, cc, b, b};
+                    const int ax[4] = {b, b, cc, cc};
+                    const int off[4] = {1, -1, 1, -1};
+                    const float sg[4] = {1.0f, -1.0f, -1.0f, 1.0f};
+                    float acc = 0.0f;
+                    for (int t = 0; t < 4; ++t) {
+                        int32_t y2[3] = {x2[0], x2[1], x2[2]};
+                        y2[ax[t]] += off[t];
+                        const int nb = hem_tfsf_inside(s, y2);
+                        if (nb != self) {
+                            acc += sg[t] * inv[ax[t]] * inc_value(s, inc, !is_h, comp[t], y2) *
+                                   (float)(self - nb);
+                        }
+                    }
+                    if (acc != 0.0f) {
+                        const float *cf = &s->coef[((mat[c] >> (8 * a)) & 0xFFu) * 4];
+                        F[(size_t)a * s->n + c] += is_h ? -cf[3] * acc : cf[1] * acc;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void inc_update_h(const HemFdtdSetup *s, const float *e, float *h) {
+    for (uint32_t m = 0; m + 1 < s->inc_len; ++m) {
+        h[m] -= s->inc_ch * (e[m + 1] - e[m]);
+    }
+}
+
+static void inc_update_e(const HemFdtdSetup *s, float *e, const float *h, uint32_t step) {
+    for (uint32_t m = 1; m + 1 < s->inc_len; ++m) {
+        e[m] -= s->inc_ce * (h[m] - h[m - 1]);
+    }
+    e[s->inc_src] = s->inc_wave[step];
+}
+
+static void dft_accumulate(const HemFdtdSetup *s, const float *E, float *dft, uint32_t step) {
+    for (uint32_t mi = 0; mi < s->nmon; ++mi) {
+        const HemFdtdMonitor *m = &s->mon[mi];
+        const size_t cells = (size_t)m->w * m->h;
+        for (uint32_t f = 0; f < m->nfreq; ++f) {
+            const float ph = (float)(step + 1u) * m->wdt[f];
+            const float cr = cosf(ph), si = sinf(ph);
+            for (uint32_t v = 0; v < m->h; ++v) {
+                for (uint32_t u = 0; u < m->w; ++u) {
+                    uint32_t q[3];
+                    if (m->axis == 0) {
+                        q[0] = m->index;
+                        q[1] = u;
+                        q[2] = v;
+                    } else if (m->axis == 1) {
+                        q[0] = u;
+                        q[1] = m->index;
+                        q[2] = v;
+                    } else {
+                        q[0] = u;
+                        q[1] = v;
+                        q[2] = m->index;
+                    }
+                    const size_t c = q[0] + (size_t)s->nx * (q[1] + (size_t)s->ny * q[2]);
+                    const size_t cell = u + (size_t)m->w * v;
+                    for (int comp = 0; comp < 3; ++comp) {
+                        const float val = E[(size_t)comp * s->n + c];
+                        float *d =
+                            dft + m->offset + ((size_t)(f * 3u + (uint32_t)comp) * 2u) * cells;
+                        d[cell] += val * cr;
+                        d[cells + cell] -= val * si;
+                    }
                 }
             }
         }
@@ -177,9 +374,26 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
     for (uint32_t it = 0; it < nsteps && cpu->step < s->steps; ++it) {
         const uint32_t step = cpu->step;
         update_h(s, &L, cpu->E, cpu->H, cpu->psiH);
+        if (s->tfsf) {
+            tfsf_correct(s, cpu->H, cpu->inc_e, 1);
+        }
+        periodic_sync(s, cpu->H);
+        if (s->tfsf) {
+            inc_update_h(s, cpu->inc_e, cpu->inc_h);
+        }
         update_e(s, &L, cpu->E, cpu->H, cpu->psiE);
+        if (s->tfsf) {
+            tfsf_correct(s, cpu->E, cpu->inc_h, 0);
+        }
         for (uint32_t q = 0; q < s->nsrc; ++q) {
             cpu->E[s->src_idx[q]] += s->src_wave[(size_t)step * s->nsrc + q];
+        }
+        periodic_sync(s, cpu->E);
+        if (s->tfsf) {
+            inc_update_e(s, cpu->inc_e, cpu->inc_h, step);
+        }
+        if (s->dft_count) {
+            dft_accumulate(s, cpu->E, cpu->dft, step);
         }
         for (uint32_t p = 0; p < s->nprobe; ++p) {
             uint32_t code = s->probe_idx[p];

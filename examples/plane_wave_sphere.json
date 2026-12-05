@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "name": "Plane wave scattering from a dielectric sphere (TFSF box)",
+  "domain": { "min": [-0.05, -0.05, -0.05], "max": [0.05, 0.05, 0.05], "cell": 0.001 },
+  "time": { "steps": 1200, "courant": 0.99 },
+  "boundaries": "cpml",
+  "pml": { "cells": 10 },
+  "materials": [ { "name": "ceramic", "eps_r": 6.0, "sigma": 0.001 } ],
+  "objects": [
+    { "name": "sphere", "type": "sphere", "material": "ceramic", "center": [0, 0, 0], "radius": 0.015 }
+  ],
+  "plane_wave": {
+    "direction": "+x", "polarization": "z",
+    "box": { "min": [-0.035, -0.035, -0.035], "max": [0.035, 0.035, 0.035] },
+    "waveform": { "type": "modulated_gaussian", "f0": 6.0e9, "bandwidth": 6.0e9, "amplitude": 1.0 }
+  },
+  "probes": [
+    { "name": "forward", "component": "Ez", "position": [0.025, 0, 0] },
+    { "name": "back-scatter", "component": "Ez", "position": [-0.042, 0, 0] }
+  ],
+  "monitors": [
+    { "name": "xy_plane", "type": "dft_plane", "normal": "z", "position": 0.0,
+      "frequencies": [4e9, 6e9, 8e9] }
+  ]
+}

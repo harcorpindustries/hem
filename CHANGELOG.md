@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Periodic boundaries (`"periodic"` on both faces of an axis).
+- Axis-aligned plane waves with a total-field/scattered-field box (`"plane_wave"`): any
+  direction and polarisation, closed boxes or one-sided injection, exact 1-D incident grid.
+- DFT plane monitors (`"monitors"`, type `dft_plane`, up to 8 frequencies) on GPU and CPU.
+- VTK ImageData output: `hem-cli run --out-dir` writes monitors as `<name>.vti`,
+  `--fields-vti` writes a full E/H snapshot (raw appended binary, ParaView-ready).
+- Validation: plane wave on a dielectric half-space vs Fresnel |R| and |T| (3-9 GHz), TFSF
+  leakage, DFT monitor consistency; GPU-vs-CPU checks for periodic + plane-wave scenes.
+- GUI: plane wave listed under sources and the TF/SF box drawn on the slice.
+- Examples: `fresnel_halfspace.json`, `plane_wave_sphere.json`.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

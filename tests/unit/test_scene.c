@@ -201,6 +201,65 @@ static void test_cpml_setup(void) {
     hem_scene_free(&s);
 }
 
+static void test_plane_wave_setup(void) {
+    HemScene s;
+    char err[256];
+    const char *txt =
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.01,0.01,0.1],\"cell\":0.001},"
+        "\"time\":{\"steps\":100},"
+        "\"boundaries\":{\"x-\":\"periodic\",\"x+\":\"periodic\",\"y-\":\"periodic\","
+        "\"y+\":\"periodic\",\"z-\":\"cpml\",\"z+\":\"cpml\"},\"pml\":{\"cells\":8},"
+        "\"plane_wave\":{\"direction\":\"-z\",\"polarization\":\"y\","
+        "\"box\":{\"min\":[0,0,-1],\"max\":[0.01,0.01,0.08]},"
+        "\"waveform\":{\"type\":\"ricker\",\"f0\":5e9}},"
+        "\"monitors\":[{\"name\":\"mz\",\"normal\":\"z\",\"position\":0.05,"
+        "\"frequencies\":[1e9,2e9]}]}";
+    int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "parse: %s\n", err);
+        return;
+    }
+    CHECK(s.plane_wave.enabled && s.plane_wave.axis == 2 && s.plane_wave.direction == -1);
+    CHECK(s.plane_wave.polarization == 1 && s.plane_wave.has_box);
+    CHECK(s.boundary[HEM_FACE_XMIN] == HEM_BC_PERIODIC);
+    CHECK(s.n_monitors == 1 && s.monitors[0].nfreq == 2 && s.monitors[0].axis == 2);
+    HemFdtdSetup g;
+    rc = hem_fdtd_setup_build(&s, &g, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc == 0) {
+        CHECK(g.periodic[0] && g.periodic[1] && !g.periodic[2]);
+        CHECK(g.nx == 11 && g.ny == 11 && g.nz == 117);
+        CHECK(g.tfsf == 1 && g.pw_axis == 2 && g.pw_e == 1 && g.pw_h == 0);
+        /* k = -z, E = +y: H = k x E / eta = (-z) x y = +x */
+        CHECK(g.pw_hsign == 1.0f);
+        CHECK(g.tf_face_lo[2] == -1 && g.tf_face_hi[2] == 88);
+        CHECK(g.tf_face_lo[0] == -1 && g.tf_face_hi[0] == -1);
+        CHECK(g.tf_rlo[2] == 87 && g.tf_rhi[2] == 89);
+        CHECK(g.inc_src + 20 == g.inc_off && g.inc_len > g.inc_off + g.nz);
+        CHECK(g.inc_wave != NULL);
+        CHECK(g.nmon == 1 && g.mon[0].index == 58 && g.mon[0].w == 11 && g.mon[0].h == 11);
+        CHECK(g.dft_count == 2ull * 6 * 11 * 11);
+        hem_fdtd_setup_free(&g);
+    } else {
+        fprintf(stderr, "setup: %s\n", err);
+    }
+    hem_scene_free(&s);
+
+    /* invalid: periodic on one side only; plane wave along a periodic axis */
+    const char *bad1 = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+                       "\"time\":{\"steps\":10},\"boundaries\":{\"x-\":\"periodic\"}}";
+    CHECK(hem_scene_parse_json(bad1, &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "periodic") != NULL);
+    const char *bad2 =
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+        "\"time\":{\"steps\":10},\"boundaries\":{\"z-\":\"periodic\",\"z+\":\"periodic\"},"
+        "\"plane_wave\":{\"direction\":\"+z\",\"polarization\":\"x\","
+        "\"waveform\":{\"type\":\"ricker\",\"f0\":1e9}}}";
+    CHECK(hem_scene_parse_json(bad2, &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "plane_wave") != NULL);
+}
+
 int main(void) {
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
@@ -208,5 +267,6 @@ int main(void) {
     RUN_TEST(test_components);
     RUN_TEST(test_voxelization);
     RUN_TEST(test_cpml_setup);
+    RUN_TEST(test_plane_wave_setup);
     return TEST_EXIT();
 }

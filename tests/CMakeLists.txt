@@ -26,6 +26,12 @@ hem_test_exe(val_cpml validation/val_cpml.c)
 add_test(NAME validation.cpml.cpu COMMAND val_cpml)
 set_tests_properties(validation.cpml.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
 
+hem_test_exe(val_fresnel validation/val_fresnel.c)
+add_test(NAME validation.fresnel.cpu COMMAND val_fresnel)
+set_tests_properties(validation.fresnel.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.fresnel.gpu COMMAND val_fresnel --gpu)
+set_tests_properties(validation.fresnel.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
 hem_test_exe(val_dipole validation/val_dipole.c)
 add_test(NAME validation.dipole.cpu COMMAND val_dipole)
 set_tests_properties(validation.dipole.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
@@ -43,11 +49,19 @@ add_test(NAME gpu.cli_run
 add_test(NAME gpu.cli_run_sphere
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json --steps 300
                  -o ${CMAKE_BINARY_DIR}/sphere_probes.csv)
+add_test(NAME gpu.cli_run_plane_wave
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/plane_wave_sphere.json --steps 300
+                 -o ${CMAKE_BINARY_DIR}/pw_probes.csv --out-dir ${CMAKE_BINARY_DIR}
+                 --fields-vti ${CMAKE_BINARY_DIR}/pw_fields.vti)
+add_test(NAME unit.cli_run_fresnel_cpu
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/fresnel_halfspace.json --cpu --steps 400
+                 -o ${CMAKE_BINARY_DIR}/fresnel_probes.csv --out-dir ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.cli_run_fresnel_cpu PROPERTIES LABELS "unit")
 add_test(NAME gpu.cli_run_dipole
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dipole_freespace.json --steps 200
                  -o ${CMAKE_BINARY_DIR}/dipole_probes.csv)
 set_tests_properties(gpu.selftest gpu.info gpu.vs_cpu gpu.cli_run gpu.cli_run_sphere
-                     gpu.cli_run_dipole PROPERTIES LABELS "gpu")
+                     gpu.cli_run_dipole gpu.cli_run_plane_wave PROPERTIES LABELS "gpu")
 add_test(NAME unit.cli_run_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --cpu --steps 200
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_cpu.csv)
