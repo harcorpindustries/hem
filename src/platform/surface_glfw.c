@@ -42,7 +42,8 @@ WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window) {
         return NULL;
     }
     id view = ((MsgSendId)objc_msgSend)(ns_window, sel_registerName("contentView"));
-    id layer = ((MsgSendId)objc_msgSend)((id)objc_getClass("CAMetalLayer"), sel_registerName("layer"));
+    id layer =
+        ((MsgSendId)objc_msgSend)((id)objc_getClass("CAMetalLayer"), sel_registerName("layer"));
     if (!view || !layer) {
         HEM_FAIL("surface: could not create CAMetalLayer");
         return NULL;

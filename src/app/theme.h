@@ -14,15 +14,15 @@ typedef struct HemRgba {
                (unsigned char)((hex) & 0xFF), 255})
 
 /* palette */
-#define HEM_COL_BG         0x07090A /* window background */
-#define HEM_COL_PANEL      0x0D1110 /* panel body */
-#define HEM_COL_HEADER     0x121815 /* panel header */
-#define HEM_COL_BORDER     0x1F2A24 /* 1px borders / dividers */
-#define HEM_COL_ACCENT     0x5BFF8F /* phosphor green: highlights, active */
-#define HEM_COL_WARN       0xFFB000 /* amber: running, warnings, selection */
-#define HEM_COL_ALERT      0xFF3B30 /* red: errors, instability */
-#define HEM_COL_TEXT       0x9DB5A5 /* body text */
-#define HEM_COL_TEXT_DIM   0x4A5A50 /* disabled */
+#define HEM_COL_BG       0x07090A /* window background */
+#define HEM_COL_PANEL    0x0D1110 /* panel body */
+#define HEM_COL_HEADER   0x121815 /* panel header */
+#define HEM_COL_BORDER   0x1F2A24 /* 1px borders / dividers */
+#define HEM_COL_ACCENT   0x5BFF8F /* phosphor green: highlights, active */
+#define HEM_COL_WARN     0xFFB000 /* amber: running, warnings, selection */
+#define HEM_COL_ALERT    0xFF3B30 /* red: errors, instability */
+#define HEM_COL_TEXT     0x9DB5A5 /* body text */
+#define HEM_COL_TEXT_DIM 0x4A5A50 /* disabled */
 
 /* shape: pointy UI, radius never exceeds 12px */
 #define HEM_UI_RADIUS_MAX 12.0f

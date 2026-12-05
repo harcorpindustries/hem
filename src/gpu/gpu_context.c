@@ -289,8 +289,8 @@ int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface com
     gpu->limits = dl;
 
     HEM_INFO("gpu: %s [%s, %s] vendor='%s'", gpu->adapter_name,
-             hem_gpu_backend_name(gpu->backend_type),
-             hem_gpu_adapter_type_name(gpu->adapter_type), gpu->adapter_vendor);
+             hem_gpu_backend_name(gpu->backend_type), hem_gpu_adapter_type_name(gpu->adapter_type),
+             gpu->adapter_vendor);
     HEM_INFO("gpu: maxStorageBufferBindingSize=%llu MiB maxBufferSize=%llu MiB",
              (unsigned long long)(gpu->limits.maxStorageBufferBindingSize >> 20),
              (unsigned long long)(gpu->limits.maxBufferSize >> 20));
