@@ -102,7 +102,7 @@ static void status_bar(App *app) {
         gpu_w = S(60);
     }
     nk_layout_row_push(ctx, gpu_w);
-    snprintf(buf, sizeof buf, "GPU %s [%s]", app->gpu.adapter_name,
+    snprintf(buf, sizeof buf, "GPU %.96s [%s]", app->gpu.adapter_name,
              hem_gpu_backend_name(app->gpu.backend_type));
     hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
 
@@ -224,7 +224,7 @@ static void scene_panel(App *app) {
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, S(64));
     nk_layout_row_template_end(ctx);
-    nk_flags ev = nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD | NK_EDIT_SIG_ENTER,
+    nk_flags ev = nk_edit_string_zero_terminated(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER,
                                                  app->path_edit, (int)sizeof app->path_edit,
                                                  nk_filter_default);
     if (hem_ui_button_chamfer(ctx, "LOAD", HEM_COL_ACCENT, 0, app->scale) ||

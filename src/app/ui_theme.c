@@ -102,7 +102,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->slider.bar_filled = hem_nk(HEM_COL_ACCENT, 200);
 
     s->progress.rounding = r0;
-    s->progress.rounding_cursor = r0;
+    s->progress.cursor_rounding = r0;
     s->progress.border = 1.0f * scale;
     s->progress.border_color = hem_nk(HEM_COL_BORDER, 255);
     s->progress.normal = nk_style_item_color(hem_nk(0x0A0E0C, 255));

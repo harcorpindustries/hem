@@ -78,7 +78,6 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/backdrop.c
     src/app/logbuf.c
-    src/app/nk_impl.c
     src/app/panels.c
     src/app/sim.c
     src/app/slice.c
@@ -87,9 +86,14 @@ if(HEM_BUILD_APP)
     src/platform/surface_glfw.c
   )
   add_dependencies(hem hem_app_embeds)
+
+  # Nuklear implementation: third-party code, built without the project's warning flags
+  add_library(hem_nuklear STATIC src/app/nk_impl.c)
+  target_include_directories(hem_nuklear PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_include_directories(hem_nuklear SYSTEM PUBLIC ${HEM_NUKLEAR_DIR})
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR})
-  target_link_libraries(hem PRIVATE hem_core glfw)
+  target_link_libraries(hem PRIVATE hem_core hem_nuklear glfw)
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
   endif()
@@ -97,11 +101,6 @@ if(HEM_BUILD_APP)
     target_link_libraries(hem PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Metal" objc)
   endif()
   hem_set_warnings(hem)
-  # third-party implementation unit: not subject to project warnings
-  # (on MSVC the header is already silenced through /external:W0)
-  if(NOT MSVC)
-    set_source_files_properties(src/app/nk_impl.c PROPERTIES COMPILE_OPTIONS "-w")
-  endif()
 endif()
 
 # ---------------------------------------------------------------- tests
