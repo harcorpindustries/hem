@@ -20,6 +20,7 @@ typedef struct HemFdtdGpu {
     HemGpu *gpu;
     const HemFdtdSetup *s;
     WGPUBuffer params, E, H, mat_e, mat_h, coef, src_idx, src_wave, probe_idx, probe_out, counter;
+    WGPUBuffer prof, psi_e, psi_h;
     WGPUComputePipeline pipe[HEM_K_COUNT];
     WGPUBindGroup bind[HEM_K_COUNT];
     uint32_t step;

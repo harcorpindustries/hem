@@ -37,10 +37,17 @@ static double max_diff(const float *a, const float *b, size_t n) {
     return m;
 }
 
-static void build_scene(HemScene *s) {
+static void build_scene(HemScene *s, int with_cpml) {
     hem_scene_init(s);
     tu_set_domain(s, 0, 0, 0, 0.096, 0.08, 0.064, 0.002);
     s->steps = 220;
+    if (with_cpml) {
+        for (int f = 0; f < 6; ++f) {
+            s->boundary[f] = (f == HEM_FACE_YMIN) ? HEM_BC_PEC : HEM_BC_CPML;
+        }
+        s->pml.cells = 6;
+        s->pml.kappa_max = 3.0;
+    }
     HemMaterial diel;
     memset(&diel, 0, sizeof diel);
     snprintf(diel.name, sizeof diel.name, "diel");
@@ -99,9 +106,9 @@ static void build_scene(HemScene *s) {
     tu_add_probe(s, HEM_EY, 0.02, 0.02, 0.05);
 }
 
-static void test_gpu_matches_cpu(void) {
+static void run_compare(int with_cpml) {
     HemScene scene;
-    build_scene(&scene);
+    build_scene(&scene, with_cpml);
     char err[256];
     HemFdtdSetup setup;
     int built = hem_fdtd_setup_build(&scene, &setup, err, sizeof err);
@@ -152,7 +159,7 @@ static void test_gpu_matches_cpu(void) {
             }
             dp = fmax(dp, d / ref);
         }
-        printf("max |E| %.4e  max |H| %.4e\n", ref_e, ref_h);
+        printf("[%s] max |E| %.4e  max |H| %.4e\n", with_cpml ? "cpml" : "pec", ref_e, ref_h);
         printf("relative max diff: E %.3e  H %.3e  probes %.3e\n", de, dh, dp);
         CHECK(ref_e > 0.0 && ref_h > 0.0);
         CHECK(de < 1e-4);
@@ -168,7 +175,16 @@ static void test_gpu_matches_cpu(void) {
     hem_fdtd_setup_free(&setup);
 }
 
+static void test_gpu_matches_cpu_pec(void) {
+    run_compare(0);
+}
+
+static void test_gpu_matches_cpu_cpml(void) {
+    run_compare(1);
+}
+
 int main(void) {
-    RUN_TEST(test_gpu_matches_cpu);
+    RUN_TEST(test_gpu_matches_cpu_pec);
+    RUN_TEST(test_gpu_matches_cpu_cpml);
     return TEST_EXIT();
 }

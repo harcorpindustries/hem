@@ -29,6 +29,11 @@ void hem_scene_init(HemScene *s) {
     for (int i = 0; i < 6; ++i) {
         s->boundary[i] = HEM_BC_PEC;
     }
+    s->pml.cells = 10;
+    s->pml.order = 3.0;
+    s->pml.sigma_factor = 1.0;
+    s->pml.kappa_max = 1.0;
+    s->pml.alpha_max = 0.05;
     HemMaterial vac;
     memset(&vac, 0, sizeof vac);
     copy_name(vac.name, "vacuum");
@@ -153,6 +158,12 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             set_err(err, err_size, "domain: at least 2 cells are required on every axis");
             return -1;
         }
+    }
+    if (s->pml.cells < 1 || s->pml.cells > 64 || !(s->pml.order >= 0.0) ||
+        !(s->pml.sigma_factor >= 0.0) || !(s->pml.kappa_max >= 1.0) ||
+        !(s->pml.alpha_max >= 0.0)) {
+        set_err(err, err_size, "pml: invalid settings");
+        return -1;
     }
     if (!(s->courant > 0.0 && s->courant <= 1.0)) {
         set_err(err, err_size, "time: courant must be in (0, 1]");

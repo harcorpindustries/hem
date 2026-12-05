@@ -90,6 +90,16 @@ typedef struct HemProbe {
     double position[3];
 } HemProbe;
 
+/** Convolutional PML (CFS-CPML, Roden & Gedney) settings, applied on faces set to CPML.
+ *  The PML is added outside the user domain. */
+typedef struct HemPmlSettings {
+    int cells;           /* thickness in cells (default 10) */
+    double order;        /* polynomial grading order m (default 3) */
+    double sigma_factor; /* sigma_max = factor * 0.8 (m + 1) / (eta0 d) (default 1) */
+    double kappa_max;    /* default 1 */
+    double alpha_max;    /* CFS alpha, S/m (default 0.05) */
+} HemPmlSettings;
+
 typedef struct HemScene {
     char name[96];
     double domain_min[3];
@@ -99,6 +109,7 @@ typedef struct HemScene {
     long steps;      /* number of time steps (> 0), or 0 to use duration */
     double duration; /* simulated time in s when steps == 0 */
     HemBoundary boundary[6];
+    HemPmlSettings pml;
 
     HemMaterial *materials;
     int n_materials, cap_materials;
