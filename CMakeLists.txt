@@ -86,6 +86,7 @@ if(HEM_BUILD_APP)
     src/app/slice.c
     src/app/ui_render.c
     src/app/ui_theme.c
+    src/app/ui_widgets.c
     src/platform/surface_glfw.c
   )
   add_dependencies(hem hem_app_embeds)

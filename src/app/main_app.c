@@ -6,6 +6,7 @@
 #include "app/app.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
+#include "app/ui_widgets.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
 
@@ -657,6 +658,12 @@ int main(int argc, char **argv) {
         hem_sim_frame(&app.sim);
         compute_layout(&app);
         hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v);
+        {
+            static double last = 0.0;
+            const double now = glfwGetTime();
+            hem_ui_frame(last > 0.0 ? now - last : 1.0 / 60.0);
+            last = now;
+        }
         hem_panels_build(&app);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         if (present_frame(&app) != 0) {

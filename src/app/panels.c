@@ -4,6 +4,7 @@
  */
 #include "app/app.h"
 #include "app/ui_theme.h"
+#include "app/ui_widgets.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -57,23 +58,12 @@ static void status_bar(App *app) {
     snprintf(buf, sizeof buf, "HEM // FDTD v%s", hem_version_string());
     hem_ui_label(ctx, buf, HEM_COL_ACCENT, NK_TEXT_LEFT);
 
-    /* status indicator: square lamp, blinking amber while running */
+    /* status tag with a pulsing dot while running */
     nk_layout_row_push(ctx, S(14));
-    {
-        struct nk_rect b;
-        if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
-            const int blink = ((long)(hem_clock_seconds() * 2.0)) & 1;
-            unsigned c = state_color(sim->state);
-            unsigned char a = (sim->state == HEM_SIM_RUNNING && blink) ? 90 : 255;
-            const float sz = S(8);
-            nk_fill_rect(nk_window_get_canvas(ctx),
-                         nk_rect(b.x + (b.w - sz) * 0.5f, b.y + (b.h - sz) * 0.5f, sz, sz), 0,
-                         hem_nk(c, a));
-        }
-    }
+    nk_spacing(ctx, 1);
     nk_layout_row_push(ctx, S(170));
-    snprintf(buf, sizeof buf, "STATUS: %s", hem_sim_state_name(sim->state));
-    hem_ui_label(ctx, buf, state_color(sim->state), NK_TEXT_LEFT);
+    hem_ui_tag(ctx, hem_sim_state_name(sim->state), state_color(sim->state),
+               sim->state == HEM_SIM_RUNNING, app->scale);
 
     nk_layout_row_push(ctx, S(190));
     if (sim->has_setup) {
@@ -227,15 +217,15 @@ static void scene_panel(App *app) {
     nk_flags ev = nk_edit_string_zero_terminated(
         ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->path_edit,
         (int)sizeof app->path_edit, nk_filter_default);
-    if (hem_ui_button_chamfer(ctx, "LOAD", HEM_COL_ACCENT, 0, app->scale) ||
+    if (hem_ui_button(ctx, "LOAD", HEM_ICON_LOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale) ||
         (ev & NK_EDIT_COMMITTED)) {
         app->request_load = 1;
     }
     nk_layout_row_dynamic(ctx, S(24), 2);
-    if (hem_ui_button_chamfer(ctx, "RELOAD", HEM_COL_ACCENT, 0, app->scale)) {
+    if (hem_ui_button(ctx, "RELOAD", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->request_reload = 1;
     }
-    if (hem_ui_button_chamfer(ctx, "DEMO", HEM_COL_ACCENT, 0, app->scale)) {
+    if (hem_ui_button(ctx, "DEMO", HEM_ICON_DEMO, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->request_demo = 1;
     }
     nk_layout_row_dynamic(ctx, S(14), 1);
@@ -413,15 +403,16 @@ static void control_panel(App *app) {
     }
     char buf[160];
     hem_ui_section(ctx, "sim control", s);
-    nk_layout_row_dynamic(ctx, S(28), 3);
+    nk_layout_row_dynamic(ctx, S(30), 3);
     const int running = sim->state == HEM_SIM_RUNNING;
-    if (hem_ui_button_chamfer(ctx, running ? "PAUSE" : "RUN", HEM_COL_WARN, running, s)) {
+    if (hem_ui_button(ctx, running ? "PAUSE" : "RUN", running ? HEM_ICON_PAUSE : HEM_ICON_PLAY,
+                      HEM_BTN_PRIMARY, running ? HEM_COL_WARN : HEM_COL_ACCENT, s)) {
         hem_sim_toggle_run(sim);
     }
-    if (hem_ui_button_chamfer(ctx, "STEP", HEM_COL_ACCENT, 0, s)) {
+    if (hem_ui_button(ctx, "STEP", HEM_ICON_STEP, HEM_BTN_SECONDARY, HEM_COL_ACCENT, s)) {
         hem_sim_step(sim, 1);
     }
-    if (hem_ui_button_chamfer(ctx, "RESET", HEM_COL_ALERT, 0, s)) {
+    if (hem_ui_button(ctx, "RESET", HEM_ICON_RESET, HEM_BTN_DANGER, HEM_COL_ACCENT, s)) {
         hem_sim_reset(sim);
     }
     if (sim->has_setup) {
@@ -431,7 +422,7 @@ static void control_panel(App *app) {
     }
     nk_layout_row_dynamic(ctx, S(20), 2);
     nk_bool autos = sim->auto_speed;
-    if (nk_checkbox_label(ctx, "AUTO SPEED", &autos)) {
+    if (hem_ui_toggle(ctx, "AUTO SPEED", &autos, app->scale)) {
         sim->auto_speed = autos;
     }
     nk_property_int(ctx, "#STEPS/FRAME", 1, &sim->steps_per_frame, 2000, 1, 0.5f);
@@ -446,11 +437,15 @@ static void control_panel(App *app) {
     }
 
     hem_ui_section(ctx, "slice", s);
-    nk_layout_row_dynamic(ctx, S(20), 4);
+    nk_layout_row_template_begin(ctx, S(24));
+    nk_layout_row_template_push_static(ctx, S(60));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, "PLANE", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
-    static const char *const axes[3] = {"YZ", "XZ", "XY"};
-    for (int a = 0; a < 3; ++a) {
-        if (nk_option_label(ctx, axes[a], app->view.axis == a) && app->view.axis != a) {
+    {
+        static const char *const axes[3] = {"YZ", "XZ", "XY"};
+        const int a = hem_ui_segmented(ctx, axes, 3, app->view.axis, s);
+        if (a != app->view.axis) {
             app->view.axis = a;
             hem_app_default_view(app);
         }
@@ -477,7 +472,7 @@ static void control_panel(App *app) {
         nk_combo(ctx, k_cmap_items, 4, app->view.colormap, (int)S(20), nk_vec2(S(170), S(120)));
     nk_layout_row_dynamic(ctx, S(20), 2);
     nk_bool ar = app->view.auto_range;
-    if (nk_checkbox_label(ctx, "AUTO RANGE", &ar)) {
+    if (hem_ui_toggle(ctx, "AUTO RANGE", &ar, app->scale)) {
         if (!ar) {
             app->view.range = app->slice.display_range;
         }
@@ -487,16 +482,16 @@ static void control_panel(App *app) {
     nk_label(ctx, buf, NK_TEXT_RIGHT);
     if (!app->view.auto_range) {
         nk_layout_row_dynamic(ctx, S(22), 2);
-        if (hem_ui_button_chamfer(ctx, "RANGE x0.5", HEM_COL_ACCENT, 0, s)) {
+        if (hem_ui_button(ctx, "RANGE", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT, s)) {
             app->view.range *= 0.5f;
         }
-        if (hem_ui_button_chamfer(ctx, "RANGE x2", HEM_COL_ACCENT, 0, s)) {
+        if (hem_ui_button(ctx, "RANGE", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT, s)) {
             app->view.range *= 2.0f;
         }
     }
     nk_layout_row_dynamic(ctx, S(20), 2);
     nk_bool lg = app->view.log_scale;
-    if (nk_checkbox_label(ctx, "LOG SCALE", &lg)) {
+    if (hem_ui_toggle(ctx, "LOG SCALE", &lg, app->scale)) {
         app->view.log_scale = lg;
     }
     if (app->view.log_scale) {
@@ -506,13 +501,13 @@ static void control_panel(App *app) {
     }
     nk_layout_row_dynamic(ctx, S(20), 3);
     nk_bool mat = app->view.show_materials, pml = app->view.show_pml, fx = app->view.effects;
-    if (nk_checkbox_label(ctx, "MATERIAL", &mat)) {
+    if (hem_ui_toggle(ctx, "MATERIAL", &mat, app->scale)) {
         app->view.show_materials = mat;
     }
-    if (nk_checkbox_label(ctx, "PML", &pml)) {
+    if (hem_ui_toggle(ctx, "PML", &pml, app->scale)) {
         app->view.show_pml = pml;
     }
-    if (nk_checkbox_label(ctx, "FX", &fx)) {
+    if (hem_ui_toggle(ctx, "FX", &fx, app->scale)) {
         app->view.effects = fx;
     }
 
@@ -553,7 +548,7 @@ static void control_panel(App *app) {
         }
         nk_layout_row_dynamic(ctx, S(20), 2);
         nk_bool db = app->plot_db;
-        if (nk_checkbox_label(ctx, "LOG (60 dB)", &db)) {
+        if (hem_ui_toggle(ctx, "LOG (60 dB)", &db, app->scale)) {
             app->plot_db = db;
         }
     }

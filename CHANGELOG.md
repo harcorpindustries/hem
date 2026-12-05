@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Modernised UI: icon buttons in primary / secondary / danger styles with animated hover
+  glow and press feedback, letter-spaced labels and a corner notch (corners still <= 3 px);
+  segmented control for the slice plane; animated toggle switches instead of checkboxes;
+  status tag with a pulsing dot in the HUD; cleaner section headers and roomier spacing.
+
 ## [0.6.0] - 2026-12-05
 
 ### Fixed

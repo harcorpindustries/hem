@@ -46,16 +46,18 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     struct nk_style *s = &ctx->style;
     const float r0 = hem_theme_radius(HEM_UI_R0) * scale;
     const float rs = hem_theme_radius(HEM_UI_R_SM) * scale;
-    const float rm = hem_theme_radius(HEM_UI_R_MD) * scale;
+    const float rm = hem_theme_radius(HEM_UI_R_MD) * scale; /* popups */
+    s->window.popup_border = 1.0f * scale;
+    (void)rm;
     const float rl = hem_theme_radius(HEM_UI_R_LG) * scale;
     (void)rl;
 
     s->window.rounding = r0;
     s->window.border = 1.0f * scale;
     s->window.group_border = 1.0f * scale;
-    s->window.padding = nk_vec2(8 * scale, 6 * scale);
+    s->window.padding = nk_vec2(12 * scale, 10 * scale);
     s->window.group_padding = nk_vec2(4 * scale, 4 * scale);
-    s->window.spacing = nk_vec2(4 * scale, 4 * scale);
+    s->window.spacing = nk_vec2(6 * scale, 6 * scale);
     s->window.scrollbar_size = nk_vec2(6 * scale, 6 * scale);
     s->window.border_color = hem_nk(HEM_COL_BORDER, 255);
     s->window.group_border_color = hem_nk(HEM_COL_BORDER, 255);
@@ -95,7 +97,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
 
     s->slider.rounding = rs;
     s->slider.bar_height = 2.0f * scale;
-    s->slider.cursor_size = nk_vec2(8 * scale, 12 * scale);
+    s->slider.cursor_size = nk_vec2(10 * scale, 10 * scale);
     s->slider.bar_normal = hem_nk(0x24332A, 255);
     s->slider.bar_hover = hem_nk(0x2F4437, 255);
     s->slider.bar_active = hem_nk(HEM_COL_ACCENT, 180);
@@ -149,7 +151,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->tab.node_minimize_button.rounding = r0;
     s->tab.node_maximize_button.rounding = r0;
 
-    s->combo.rounding = rm;
+    s->combo.rounding = rs;
     s->combo.border = 1.0f * scale;
     s->combo.border_color = hem_nk(0x2A3A31, 255);
     s->combo.label_normal = hem_nk(HEM_COL_TEXT, 255);
@@ -190,33 +192,32 @@ int hem_ui_button_chamfer(struct nk_context *ctx, const char *label, unsigned ac
 }
 
 void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
-    nk_layout_row_dynamic(ctx, 18.0f * scale, 1);
+    nk_layout_row_dynamic(ctx, 20.0f * scale, 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
-    char buf[96];
-    int n = 0;
-    buf[n++] = '/';
-    buf[n++] = '/';
-    buf[n++] = ' ';
-    for (const char *p = title; *p && n < (int)sizeof buf - 1; ++p) {
-        char ch = *p;
-        buf[n++] = (ch >= 'a' && ch <= 'z') ? (char)(ch - 32) : ch;
+    /* accent marker */
+    const float my = b.y + b.h * 0.5f;
+    nk_fill_rect(cv, nk_rect(b.x, my - 5.0f * scale, 2.0f * scale, 10.0f * scale), 0,
+                 hem_nk(HEM_COL_ACCENT, 255));
+    /* letter-spaced uppercase title */
+    float x = b.x + 8.0f * scale;
+    for (const char *p = title; *p; ++p) {
+        char ch = (*p >= 'a' && *p <= 'z') ? (char)(*p - 32) : *p;
+        const float gw = f->width(f->userdata, f->height, &ch, 1);
+        nk_draw_text(cv, nk_rect(x, my - f->height * 0.5f, gw + 2, f->height), &ch, 1, f,
+                     nk_rgba(0, 0, 0, 0), hem_nk(0xDDEBE2, 255));
+        x += gw + 1.5f * scale;
     }
-    buf[n] = '\0';
-    const float tw = f->width(f->userdata, f->height, buf, n);
-    nk_draw_text(cv, nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height), buf, n, f,
-                 nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_ACCENT, 255));
-    const float y = b.y + b.h * 0.5f;
-    const float x0 = b.x + tw + 8.0f * scale;
-    if (x0 < b.x + b.w) {
-        nk_stroke_line(cv, x0, y, b.x + b.w, y, 1.0f * scale, hem_nk(HEM_COL_BORDER, 255));
-        nk_fill_rect(
-            cv, nk_rect(b.x + b.w - 3.0f * scale, y - 1.5f * scale, 3.0f * scale, 3.0f * scale), 0,
-            hem_nk(HEM_COL_ACCENT, 200));
+    /* fading rule to the right */
+    const float x0 = x + 8.0f * scale, x1 = b.x + b.w;
+    if (x0 < x1) {
+        nk_fill_rect_multi_color(cv, nk_rect(x0, my, x1 - x0, 1.0f * scale),
+                                 hem_nk(HEM_COL_ACCENT, 90), hem_nk(HEM_COL_ACCENT, 0),
+                                 hem_nk(HEM_COL_ACCENT, 0), hem_nk(HEM_COL_ACCENT, 90));
     }
 }
 
