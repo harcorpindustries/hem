@@ -1,7 +1,7 @@
 /*
- * Modern tactical widgets: icon buttons in four styles, segmented control,
- * toggle switch and status tag. Corners stay sharp (radius <= 3 px, plus a
- * 45-degree notch), hover/press states animate smoothly.
+ * Minimal flat widgets: filled / quiet / danger buttons (optionally icon-only with a
+ * tooltip), segmented control, toggle switch and status dot. No borders; surfaces are
+ * separated by tone. Corners <= 8 px; hover/press states animate smoothly.
  */
 #ifndef HEM_APP_UI_WIDGETS_H
 #define HEM_APP_UI_WIDGETS_H
@@ -34,6 +34,10 @@ void hem_ui_frame(double dt);
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
                   unsigned accent, float scale);
 
+/** Square icon-only button with a tooltip on hover. */
+int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,
+                       const char *tooltip, float scale);
+
 /** Segmented control; returns the (possibly changed) selected index. */
 int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count, int selected,
                      float scale);
@@ -41,7 +45,7 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
 
-/** Small tinted tag with a status dot, e.g. "RUNNING". `blink` pulses the dot. */
+/** Status dot followed by text, e.g. "Running". `blink` pulses the dot. */
 void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int blink, float scale);
 
 #endif

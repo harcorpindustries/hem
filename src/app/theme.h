@@ -24,12 +24,12 @@ typedef struct HemRgba {
 #define HEM_COL_TEXT     0x9DB5A5 /* body text */
 #define HEM_COL_TEXT_DIM 0x4A5A50 /* disabled */
 
-/* shape: pointy UI, radius never exceeds 12px */
+/* shape: radius never exceeds 12px; the minimal style uses at most 8px */
 #define HEM_UI_RADIUS_MAX 12.0f
-#define HEM_UI_R0         0.0f  /* panels, viewport, plots, status bar */
-#define HEM_UI_R_SM       2.0f  /* buttons, inputs, toggles */
-#define HEM_UI_R_MD       6.0f  /* popups, tooltips, combos */
-#define HEM_UI_R_LG       12.0f /* modal dialogs only */
+#define HEM_UI_R0         0.0f /* full-bleed areas */
+#define HEM_UI_R_SM       6.0f /* buttons, inputs, toggles */
+#define HEM_UI_R_MD       8.0f /* panels, cards, popups */
+#define HEM_UI_R_LG       8.0f /* dialogs */
 
 static inline float hem_theme_radius(float r) {
     if (r < 0.0f) {

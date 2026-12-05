@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "embed/Inter_Medium_ttf.h"
+#include "embed/Inter_Regular_ttf.h"
 #include "embed/JetBrainsMono_Regular_ttf.h"
 #include "embed/ui_wgsl.h"
 
@@ -14,25 +16,27 @@ typedef struct UiVertex {
     nk_byte col[4];
 } UiVertex;
 
+static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
+    struct nk_font_config cfg = nk_font_config(px);
+    cfg.oversample_h = 3;
+    cfg.oversample_v = 2;
+    cfg.pixel_snap = 0;
+    return nk_font_atlas_add_from_memory(&r->atlas, (void *)data, (nk_size)size, px, &cfg);
+}
+
 static int create_font(HemUiRenderer *r, float px) {
     nk_font_atlas_init_default(&r->atlas);
     nk_font_atlas_begin(&r->atlas);
-    struct nk_font_config cfg = nk_font_config(px);
-    cfg.oversample_h = 2;
-    cfg.oversample_v = 2;
-    cfg.pixel_snap = 0;
-    r->font =
-        nk_font_atlas_add_from_memory(&r->atlas, (void *)hem_embed_JetBrainsMono_Regular_ttf,
-                                      (nk_size)hem_embed_JetBrainsMono_Regular_ttf_size, px, &cfg);
-    struct nk_font_config cfg_s = nk_font_config(px * 0.85f);
-    cfg_s.oversample_h = 2;
-    cfg_s.oversample_v = 2;
-    r->font_small = nk_font_atlas_add_from_memory(
-        &r->atlas, (void *)hem_embed_JetBrainsMono_Regular_ttf,
-        (nk_size)hem_embed_JetBrainsMono_Regular_ttf_size, px * 0.85f, &cfg_s);
+    r->font = add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px);
+    r->font_title =
+        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * 1.05f);
+    r->font_small =
+        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 0.86f);
+    r->font_mono = add_font(r, hem_embed_JetBrainsMono_Regular_ttf,
+                            hem_embed_JetBrainsMono_Regular_ttf_size, px * 0.92f);
     int w = 0, h = 0;
     const void *pixels = nk_font_atlas_bake(&r->atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
-    if (!pixels || !r->font) {
+    if (!pixels || !r->font || !r->font_title || !r->font_small || !r->font_mono) {
         HEM_FAIL("ui: font atlas bake failed");
         return -1;
     }

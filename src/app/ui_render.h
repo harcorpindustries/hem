@@ -21,13 +21,15 @@ typedef struct HemUiRenderer {
     WGPUTextureView font_view;
     WGPUSampler sampler;
     struct nk_font_atlas atlas;
-    struct nk_font *font;
-    struct nk_font *font_small;
+    struct nk_font *font;       /* Inter Regular: UI text */
+    struct nk_font *font_title; /* Inter Medium: section titles */
+    struct nk_font *font_small; /* Inter Regular, smaller: captions */
+    struct nk_font *font_mono;  /* JetBrains Mono: numbers, log */
     struct nk_draw_null_texture tex_null;
     struct nk_buffer cmds, verts, idx;
 } HemUiRenderer;
 
-/** Bakes the embedded monospace font at `px` pixels (and a smaller variant). */
+/** Bakes the embedded fonts (Inter UI, Inter title/caption, JetBrains Mono) at `px` pixels. */
 int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format, float px);
 /** Convert the frame's Nuklear commands and upload them. Call before the render pass. */
 void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t fb_w,

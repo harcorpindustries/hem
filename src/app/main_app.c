@@ -105,7 +105,7 @@ static void init_view_settings(App *app) {
     app->view.log_db = 40.0f;
     app->view.show_materials = 1;
     app->view.show_pml = 1;
-    app->view.effects = 1;
+    app->view.effects = 0;
     app->zoom = 1.0f;
     app->pan_x = app->pan_y = 0.0f;
 }
@@ -139,17 +139,20 @@ static void load_path(App *app, const char *path) {
 
 static void compute_layout(App *app) {
     const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
-    const float top = 32.0f * s, log_h = 150.0f * s;
-    float left = 300.0f * s, right = 380.0f * s;
+    const float g = 8.0f * s; /* gap between floating panels */
+    const float top = 44.0f * s, log_h = 132.0f * s;
+    float left = 300.0f * s, right = 360.0f * s;
     if (left + right > W * 0.7f) {
         left = W * 0.3f;
-        right = W * 0.38f;
+        right = W * 0.36f;
     }
-    app->r_status = (HemRect){0, 0, W, top};
-    app->r_left = (HemRect){0, top, left, H - top - log_h};
-    app->r_right = (HemRect){W - right, top, right, H - top - log_h};
-    app->r_log = (HemRect){0, H - log_h, W, log_h};
-    app->r_view = (HemRect){left, top, W - left - right, H - top - log_h};
+    const float body_y = g + top + g;
+    const float body_h = H - body_y - g - log_h - g;
+    app->r_status = (HemRect){g, g, W - 2 * g, top};
+    app->r_left = (HemRect){g, body_y, left, body_h};
+    app->r_right = (HemRect){W - g - right, body_y, right, body_h};
+    app->r_log = (HemRect){g, H - g - log_h, W - 2 * g, log_h};
+    app->r_view = (HemRect){g + left + g, body_y, W - left - right - 4 * g, body_h};
 
     app->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -598,7 +601,7 @@ int main(int argc, char **argv) {
         app.scale = 1.0f;
     }
 
-    if (hem_ui_renderer_init(&app.ui, &app.gpu, app.format, 13.0f * app.scale) != 0) {
+    if (hem_ui_renderer_init(&app.ui, &app.gpu, app.format, 14.0f * app.scale) != 0) {
         goto done;
     }
     nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
@@ -607,6 +610,9 @@ int main(int argc, char **argv) {
         goto done;
     }
     hem_theme_apply(&app.nk, app.scale);
+    app.backdrop.radius = 8.0f * app.scale;
+    hem_theme_set_fonts(&app.ui.font_title->handle, &app.ui.font_mono->handle,
+                        &app.ui.font_small->handle);
     hem_sim_init(&app.sim, &app.gpu);
     init_view_settings(&app);
     app.log_follow = 1;

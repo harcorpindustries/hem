@@ -75,7 +75,8 @@ void hem_backdrop_update_rect(HemBackdrop *b, HemGpu *gpu, float x, float y, flo
     BackdropUniforms u;
     u.origin[0] = x;
     u.origin[1] = y;
-    u.pad[0] = u.pad[1] = 0.0f;
+    u.pad[0] = b->radius;
+    u.pad[1] = 0.0f;
     u.resolution[0] = width;
     u.resolution[1] = height;
     u.time = time;

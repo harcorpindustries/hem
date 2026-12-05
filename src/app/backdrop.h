@@ -8,6 +8,7 @@ typedef struct HemBackdrop {
     WGPUBindGroupLayout layout;
     WGPUBindGroup bind_group;
     WGPUBuffer uniforms;
+    float radius; /* card corner radius in framebuffer pixels */
 } HemBackdrop;
 
 int hem_backdrop_init(HemBackdrop *b, HemGpu *gpu, WGPUTextureFormat format);

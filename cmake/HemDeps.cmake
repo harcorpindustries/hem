@@ -39,6 +39,31 @@ if(HEM_BUILD_APP)
                "${HEM_FONT_FILE}")
   hem_download("https://raw.githubusercontent.com/JetBrains/JetBrainsMono/${HEM_FONT_TAG}/OFL.txt"
                "${HEM_DEPS_DIR}/fonts-${HEM_FONT_TAG}/OFL.txt")
+
+  # Inter (SIL OFL 1.1) - UI sans-serif, static TTF from the release archive
+  set(HEM_INTER_TAG "v4.1")
+  set(HEM_INTER_DIR "${HEM_DEPS_DIR}/inter-${HEM_INTER_TAG}")
+  if(NOT EXISTS "${HEM_INTER_DIR}/Inter-Regular.ttf")
+    hem_download("https://github.com/rsms/inter/releases/download/${HEM_INTER_TAG}/Inter-4.1.zip"
+                 "${HEM_DEPS_DIR}/Inter-4.1.zip")
+    file(ARCHIVE_EXTRACT INPUT "${HEM_DEPS_DIR}/Inter-4.1.zip"
+         DESTINATION "${HEM_DEPS_DIR}/inter-extract"
+         PATTERNS "*Inter-Regular.ttf" "*Inter-Medium.ttf" "*LICENSE.txt")
+    file(GLOB_RECURSE _inter_reg "${HEM_DEPS_DIR}/inter-extract/*Inter-Regular.ttf")
+    file(GLOB_RECURSE _inter_med "${HEM_DEPS_DIR}/inter-extract/*Inter-Medium.ttf")
+    file(GLOB_RECURSE _inter_lic "${HEM_DEPS_DIR}/inter-extract/*LICENSE.txt")
+    if(NOT _inter_reg OR NOT _inter_med)
+      message(FATAL_ERROR "Inter TTF files not found in the release archive")
+    endif()
+    list(GET _inter_reg 0 _inter_reg)
+    list(GET _inter_med 0 _inter_med)
+    file(COPY_FILE "${_inter_reg}" "${HEM_INTER_DIR}/Inter-Regular.ttf")
+    file(COPY_FILE "${_inter_med}" "${HEM_INTER_DIR}/Inter-Medium.ttf")
+    if(_inter_lic)
+      list(GET _inter_lic 0 _inter_lic)
+      file(COPY_FILE "${_inter_lic}" "${HEM_INTER_DIR}/OFL.txt")
+    endif()
+  endif()
 endif()
 
 # stb_image_write (single header, PNG output).
