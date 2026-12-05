@@ -39,7 +39,9 @@ void hem_fdtd_node_for(const HemFdtdSetup *s, HemComponent comp, const double po
     const uint32_t nmax[3] = {s->nx, s->ny, s->nz};
     for (int a = 0; a < 3; ++a) {
         double f = (pos[a] - s->origin[a]) / d[a] - k_half[comp][a];
-        long v = (long)floor(f + 0.5);
+        /* round half up with a small bias so exact ties resolve identically regardless of
+         * floating-point noise in the origin */
+        long v = (long)floor(f + 0.5 + 1e-6);
         /* staggered components exist up to n-2 along their staggered axis */
         long hi = (long)nmax[a] - 1 - (k_half[comp][a] > 0.0 ? 1 : 0);
         if (v < 0) {
@@ -78,12 +80,80 @@ static void compute_coefficients(const HemMaterial *m, double dt, float out[4]) 
     out[3] = (float)((dt / mu) / (1.0 + lm));
 }
 
+/* CPML profiles: grading d^m from the inner interface (d = 0) to the outer wall (d = 1). */
+static void pml_profile(const HemPmlSettings *pm, double depth, double delta, double dt,
+                        float out[4]) {
+    const double eta0 = HEM_MU0 * HEM_C0;
+    double sigma = 0.0, kappa = 1.0, alpha = 0.0;
+    if (depth > 0.0) {
+        if (depth > 1.0) {
+            depth = 1.0;
+        }
+        double g = pow(depth, pm->order);
+        double sigma_max = pm->sigma_factor * 0.8 * (pm->order + 1.0) / (eta0 * delta);
+        sigma = sigma_max * g;
+        kappa = 1.0 + (pm->kappa_max - 1.0) * g;
+        alpha = pm->alpha_max * (1.0 - depth);
+    }
+    double b = exp(-(sigma / kappa + alpha) * dt / HEM_EPS0);
+    double a = 0.0;
+    if (sigma > 0.0) {
+        a = sigma / (sigma * kappa + kappa * kappa * alpha) * (b - 1.0);
+    }
+    out[0] = (float)b;
+    out[1] = (float)a;
+    out[2] = (float)(1.0 / kappa);
+    out[3] = 0.0f;
+}
+
+static int build_pml(const HemScene *scene, HemFdtdSetup *o) {
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    for (int a = 0; a < 3; ++a) {
+        uint64_t w = o->np[a] ? 2ull * o->np[a] + 1ull : 0ull;
+        uint64_t other = 1;
+        for (int b = 0; b < 3; ++b) {
+            if (b != a) {
+                other *= n[b];
+            }
+        }
+        o->slab[a] = w * other;
+    }
+    o->psi_count = 2ull * (o->slab[0] + o->slab[1] + o->slab[2]);
+    size_t total = 2u * ((size_t)o->nx + o->ny + o->nz);
+    o->pml_prof = (float *)calloc(total * 4, sizeof(float));
+    if (!o->pml_prof) {
+        return -1;
+    }
+    size_t off = 0;
+    for (int kind = 0; kind < 2; ++kind) { /* 0: integer positions, 1: half positions */
+        for (int a = 0; a < 3; ++a) {
+            for (uint32_t i = 0; i < n[a]; ++i) {
+                double x = (double)i + (kind ? 0.5 : 0.0);
+                double depth = 0.0;
+                double lo = (double)o->pml_lo[a], hi = (double)o->pml_hi[a];
+                if (lo > 0.0 && x < lo) {
+                    depth = (lo - x) / lo;
+                }
+                double hi_start = (double)(n[a] - 1) - hi;
+                if (hi > 0.0 && x > hi_start) {
+                    depth = (x - hi_start) / hi;
+                }
+                pml_profile(&scene->pml, depth, d[a], o->dt, &o->pml_prof[(off + i) * 4]);
+            }
+            off += n[a];
+        }
+    }
+    return 0;
+}
+
 uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
     uint64_t b = 6ull * s->n * sizeof(float);     /* fields */
     b += 2ull * s->n * sizeof(uint32_t);          /* materials */
     b += (uint64_t)s->n_coef * 4 * sizeof(float); /* coefficients */
     b += (uint64_t)s->steps * s->nsrc * sizeof(float);
     b += (uint64_t)s->steps * s->nprobe * sizeof(float);
+    b += 2ull * s->psi_count * sizeof(float);
     return b;
 }
 
@@ -92,16 +162,14 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
     if (hem_scene_validate(scene, err, err_size) != 0) {
         return -1;
     }
-    for (int f = 0; f < 6; ++f) {
-        if (scene->boundary[f] != HEM_BC_PEC) {
-            set_err(err, err_size,
-                    "boundary: CPML is not available yet (planned for v0.3); "
-                    "use \"pec\"");
-            return -1;
-        }
-    }
     int nodes[3];
     hem_scene_grid_nodes(scene, nodes);
+    for (int a = 0; a < 3; ++a) {
+        o->pml_lo[a] = scene->boundary[2 * a] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
+        o->pml_hi[a] = scene->boundary[2 * a + 1] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
+        o->np[a] = o->pml_lo[a] > o->pml_hi[a] ? o->pml_lo[a] : o->pml_hi[a];
+        nodes[a] += (int)(o->pml_lo[a] + o->pml_hi[a]);
+    }
     o->nx = (uint32_t)nodes[0];
     o->ny = (uint32_t)nodes[1];
     o->nz = (uint32_t)nodes[2];
@@ -114,8 +182,11 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
     o->dy = scene->cell[1];
     o->dz = scene->cell[2];
     o->dt = hem_scene_dt(scene);
-    for (int a = 0; a < 3; ++a) {
-        o->origin[a] = scene->domain_min[a];
+    {
+        const double d[3] = {o->dx, o->dy, o->dz};
+        for (int a = 0; a < 3; ++a) {
+            o->origin[a] = scene->domain_min[a] - (double)o->pml_lo[a] * d[a];
+        }
     }
     long steps = hem_scene_step_count(scene);
     if (steps <= 0 || steps > 100000000L) {
@@ -123,6 +194,12 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         return -1;
     }
     o->steps = (uint32_t)steps;
+
+    if (build_pml(scene, o) != 0) {
+        set_err(err, err_size, "out of memory (pml)");
+        hem_fdtd_setup_free(o);
+        return -1;
+    }
 
     /* materials */
     o->n_coef = (uint32_t)scene->n_materials;
@@ -224,5 +301,6 @@ void hem_fdtd_setup_free(HemFdtdSetup *s) {
     free(s->probe_idx);
     free(s->probe_comp);
     free(s->probe_name);
+    free(s->pml_prof);
     memset(s, 0, sizeof *s);
 }

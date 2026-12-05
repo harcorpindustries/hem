@@ -142,6 +142,26 @@ static int parse_boundaries(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+static int parse_pml(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(root, "pml");
+    if (!p) {
+        return 0;
+    }
+    if (!cJSON_IsObject(p)) {
+        return fail(c, "'pml' must be an object");
+    }
+    double cells = s->pml.cells;
+    if (get_number(c, p, "cells", &cells, 0, "pml") < 0 ||
+        get_number(c, p, "order", &s->pml.order, 0, "pml") < 0 ||
+        get_number(c, p, "sigma_factor", &s->pml.sigma_factor, 0, "pml") < 0 ||
+        get_number(c, p, "kappa_max", &s->pml.kappa_max, 0, "pml") < 0 ||
+        get_number(c, p, "alpha_max", &s->pml.alpha_max, 0, "pml") < 0) {
+        return -1;
+    }
+    s->pml.cells = (int)cells;
+    return 0;
+}
+
 static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "materials");
     if (!arr) {
@@ -384,9 +404,9 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
         snprintf(s->name, sizeof s->name, "%s", name);
     }
     if (parse_domain(&c, root, s) < 0 || parse_time(&c, root, s) < 0 ||
-        parse_boundaries(&c, root, s) < 0 || parse_materials(&c, root, s) < 0 ||
-        parse_objects(&c, root, s) < 0 || parse_sources(&c, root, s) < 0 ||
-        parse_probes(&c, root, s) < 0) {
+        parse_boundaries(&c, root, s) < 0 || parse_pml(&c, root, s) < 0 ||
+        parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
+        parse_sources(&c, root, s) < 0 || parse_probes(&c, root, s) < 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

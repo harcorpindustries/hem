@@ -10,7 +10,9 @@
 typedef struct GpuParams {
     uint32_t nx, ny, nz, n;
     float inv_dx, inv_dy, inv_dz;
-    uint32_t nsrc, nprobe, total_steps, pad0, pad1;
+    uint32_t nsrc, nprobe, total_steps;
+    uint32_t npx, npy, npz;
+    uint32_t sx, sy, sz;
 } GpuParams;
 
 static WGPUBuffer make_buffer(HemGpu *gpu, const char *label, uint64_t size, WGPUBufferUsage usage,
@@ -101,6 +103,17 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     p.nsrc = s->nsrc;
     p.nprobe = s->nprobe;
     p.total_steps = s->steps;
+    p.npx = s->np[0];
+    p.npy = s->np[1];
+    p.npz = s->np[2];
+    p.sx = (uint32_t)s->slab[0];
+    p.sy = (uint32_t)s->slab[1];
+    p.sz = (uint32_t)s->slab[2];
+    if (s->psi_count * sizeof(float) > gpu->limits.maxStorageBufferBindingSize ||
+        s->psi_count >= 0xFFFFFFFFull) {
+        HEM_FAIL("fdtd: CPML auxiliary fields exceed the device buffer limit");
+        return -1;
+    }
 
     g->params = make_buffer_from(gpu, "fdtd-params", &p, sizeof p, WGPUBufferUsage_Uniform);
     g->E = make_buffer(gpu, "fdtd-E", field_bytes, st | WGPUBufferUsage_CopySrc, NULL);
@@ -115,10 +128,15 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         make_buffer_from(gpu, "fdtd-probe-idx", s->probe_idx, (uint64_t)s->nprobe * 4u, st);
     g->probe_out = make_buffer(gpu, "fdtd-probe-out", (uint64_t)s->steps * s->nprobe * 4u,
                                st | WGPUBufferUsage_CopySrc, NULL);
+    g->prof = make_buffer_from(gpu, "fdtd-pml-prof", s->pml_prof,
+                               2ull * (s->nx + s->ny + s->nz) * 16u, st);
+    g->psi_e = make_buffer(gpu, "fdtd-psi-e", s->psi_count * 4u, st, NULL);
+    g->psi_h = make_buffer(gpu, "fdtd-psi-h", s->psi_count * 4u, st, NULL);
     uint32_t zero[4] = {0, 0, 0, 0};
     g->counter = make_buffer_from(gpu, "fdtd-counter", zero, sizeof zero, st);
     if (!g->params || !g->E || !g->H || !g->mat_e || !g->mat_h || !g->coef || !g->src_idx ||
-        !g->src_wave || !g->probe_idx || !g->probe_out || !g->counter) {
+        !g->src_wave || !g->probe_idx || !g->probe_out || !g->counter || !g->prof || !g->psi_e ||
+        !g->psi_h) {
         HEM_FAIL("fdtd: GPU buffer allocation failed");
         hem_fdtd_gpu_destroy(g);
         return -1;
@@ -146,15 +164,17 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     }
     wgpuShaderModuleRelease(mod);
 
-    const BindSpec bh[] = {{0, g->params}, {1, g->E}, {2, g->H}, {4, g->mat_h}, {5, g->coef}};
-    const BindSpec be[] = {{0, g->params}, {1, g->E}, {2, g->H}, {3, g->mat_e}, {5, g->coef}};
+    const BindSpec bh[] = {{0, g->params}, {1, g->E},     {2, g->H},     {4, g->mat_h},
+                           {5, g->coef},   {11, g->prof}, {13, g->psi_h}};
+    const BindSpec be[] = {{0, g->params}, {1, g->E},     {2, g->H},     {3, g->mat_e},
+                           {5, g->coef},   {11, g->prof}, {12, g->psi_e}};
     const BindSpec bs[] = {
         {0, g->params}, {1, g->E}, {6, g->src_idx}, {7, g->src_wave}, {10, g->counter}};
     const BindSpec bp[] = {{0, g->params},    {1, g->E},         {2, g->H},
                            {8, g->probe_idx}, {9, g->probe_out}, {10, g->counter}};
     const BindSpec ba[] = {{10, g->counter}};
-    g->bind[HEM_K_UPDATE_H] = make_bind_group(g, g->pipe[HEM_K_UPDATE_H], bh, 5);
-    g->bind[HEM_K_UPDATE_E] = make_bind_group(g, g->pipe[HEM_K_UPDATE_E], be, 5);
+    g->bind[HEM_K_UPDATE_H] = make_bind_group(g, g->pipe[HEM_K_UPDATE_H], bh, 7);
+    g->bind[HEM_K_UPDATE_E] = make_bind_group(g, g->pipe[HEM_K_UPDATE_E], be, 7);
     g->bind[HEM_K_SOURCES] = make_bind_group(g, g->pipe[HEM_K_SOURCES], bs, 5);
     g->bind[HEM_K_PROBES] = make_bind_group(g, g->pipe[HEM_K_PROBES], bp, 6);
     g->bind[HEM_K_ADVANCE] = make_bind_group(g, g->pipe[HEM_K_ADVANCE], ba, 1);
@@ -254,9 +274,9 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
             wgpuComputePipelineRelease(g->pipe[k]);
         }
     }
-    WGPUBuffer *bufs[] = {&g->params,    &g->E,         &g->H,       &g->mat_e,
-                          &g->mat_h,     &g->coef,      &g->src_idx, &g->src_wave,
-                          &g->probe_idx, &g->probe_out, &g->counter};
+    WGPUBuffer *bufs[] = {&g->params,  &g->E,       &g->H,        &g->mat_e,     &g->mat_h,
+                          &g->coef,    &g->src_idx, &g->src_wave, &g->probe_idx, &g->probe_out,
+                          &g->counter, &g->prof,    &g->psi_e,    &g->psi_h};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (*bufs[i]) {
             wgpuBufferRelease(*bufs[i]);

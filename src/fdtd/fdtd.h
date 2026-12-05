@@ -6,6 +6,16 @@
  *   Ex (i+1/2, j, k)   Ey (i, j+1/2, k)   Ez (i, j, k+1/2)
  *   Hx (i, j+1/2, k+1/2)   Hy (i+1/2, j, k+1/2)   Hz (i+1/2, j+1/2, k)
  * Field storage: E = [Ex | Ey | Ez], H = [Hx | Hy | Hz], each block n = nx*ny*nz floats.
+ *
+ * CPML (CFS, Roden & Gedney 2000): the grid is extended by `pml_lo/pml_hi` cells on CPML
+ * faces. Each axis a has 1-D profiles (b, a, 1/kappa, 0) for integer (E-derivative) and
+ * half-integer (H-derivative) positions, stored as vec4 in `pml_prof`:
+ *   [Ex-axis nx | Ey-axis ny | Ez-axis nz | Hx-axis nx | Hy-axis ny | Hz-axis nz]
+ * Auxiliary psi fields live in slabs of width W_a = 2*np_a + 1 along axis a covering both
+ * sides (slot(i) = i for i < np, np + i + np + 1 - n for i >= n-1-np). Slab sizes
+ *   Sx = Wx*ny*nz, Sy = nx*Wy*nz, Sz = nx*ny*Wz  (0 when np_a == 0)
+ * psiE = [Ey_x | Ez_x | Ex_y | Ez_y | Ex_z | Ey_z],  psiH = [Hy_x | Hz_x | Hx_y | Hz_y | Hx_z |
+ * Hy_z] where X_a is the psi for the a-derivative in the X update.
  */
 #ifndef HEM_FDTD_H
 #define HEM_FDTD_H
@@ -24,6 +34,13 @@ typedef struct HemFdtdSetup {
     double dx, dy, dz, dt;
     double origin[3];
     uint32_t steps;
+
+    /* CPML */
+    uint32_t pml_lo[3], pml_hi[3]; /* PML cells on the low / high face of each axis */
+    uint32_t np[3];                /* slab half-width per axis (max of lo, hi), 0 = none */
+    uint64_t slab[3];              /* Sx, Sy, Sz */
+    uint64_t psi_count;            /* floats per psi buffer = 2 (Sx + Sy + Sz) */
+    float *pml_prof;               /* 2 (nx + ny + nz) vec4 */
 
     /* packed material indices per node: byte 0/1/2 = x/y/z component */
     uint32_t *mat_e;
@@ -58,9 +75,24 @@ uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s);
 
 /* ------------------------------------------------------------ CPU reference */
 
+/** Slab slot along an axis with n nodes and half-width np; -1 outside the PML slabs. */
+static inline long hem_pml_slot(uint32_t i, uint32_t n, uint32_t np) {
+    if (np == 0) {
+        return -1;
+    }
+    if (i < np) {
+        return (long)i;
+    }
+    if (i + np + 1 >= n) {
+        return (long)(np + i + np + 1 - n);
+    }
+    return -1;
+}
+
 typedef struct HemFdtdCpu {
     const HemFdtdSetup *s;
     float *E, *H;
+    float *psiE, *psiH;
     float *probe_out; /* [step * nprobe + p] */
     uint32_t step;
 } HemFdtdCpu;

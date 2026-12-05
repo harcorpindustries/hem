@@ -143,6 +143,10 @@ static void test_voxelization(void) {
         uint32_t ijk[3];
         hem_fdtd_node_for(&g, HEM_EX, pos, ijk);
         CHECK(ijk[0] == 5 && ijk[1] == 10 && ijk[2] == 0);
+        /* exact half-cell ties always round up */
+        double tie[3] = {0.0, 0.0, 0.014};
+        hem_fdtd_node_for(&g, HEM_EZ, tie, ijk); /* Ez z-node at k + 1/2: f = 6.5 */
+        CHECK(ijk[2] == 7);
         hem_fdtd_setup_free(&g);
     } else {
         fprintf(stderr, "setup: %s\n", err);
@@ -150,15 +154,50 @@ static void test_voxelization(void) {
     hem_scene_free(&s);
 }
 
-static void test_cpml_not_yet(void) {
+static void test_cpml_setup(void) {
     HemScene s;
     char err[256];
-    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
-                      "\"time\":{\"steps\":10},\"boundaries\":\"cpml\"}";
-    CHECK(hem_scene_parse_json(txt, &s, err, sizeof err) == 0);
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.1,0.08,0.06],"
+                      "\"cell\":0.01},\"time\":{\"steps\":10},"
+                      "\"boundaries\":{\"x-\":\"cpml\",\"x+\":\"cpml\",\"z+\":\"cpml\"},"
+                      "\"pml\":{\"cells\":4,\"order\":2}}";
+    int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "parse: %s\n", err);
+        return;
+    }
+    CHECK(s.pml.cells == 4);
+    CHECK_NEAR(s.pml.order, 2.0, 0.0);
     HemFdtdSetup g;
-    CHECK(hem_fdtd_setup_build(&s, &g, err, sizeof err) != 0);
-    CHECK(strstr(err, "CPML") != NULL);
+    rc = hem_fdtd_setup_build(&s, &g, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc == 0) {
+        /* 10 + 8 cells in x, 8 in y, 6 + 4 in z -> nodes = cells + 1 */
+        CHECK(g.nx == 19 && g.ny == 9 && g.nz == 11);
+        CHECK(g.pml_lo[0] == 4 && g.pml_hi[0] == 4 && g.pml_lo[2] == 0 && g.pml_hi[2] == 4);
+        CHECK(g.np[0] == 4 && g.np[1] == 0 && g.np[2] == 4);
+        CHECK_NEAR(g.origin[0], -0.04, 1e-12);
+        CHECK_NEAR(g.origin[2], 0.0, 1e-12);
+        CHECK(g.slab[0] == 9ull * 9 * 11 && g.slab[1] == 0 && g.slab[2] == 19ull * 9 * 9);
+        CHECK(g.psi_count == 2 * (g.slab[0] + g.slab[2]));
+        /* profiles: outside the PML b = 1, a = 0, 1/kappa = 1 */
+        const float *pex = g.pml_prof; /* E-type, x axis */
+        CHECK(pex[9 * 4 + 0] == 1.0f && pex[9 * 4 + 1] == 0.0f && pex[9 * 4 + 2] == 1.0f);
+        /* inside: b in (0, 1), a < 0; deeper is stronger */
+        CHECK(pex[1 * 4 + 0] > 0.0f && pex[1 * 4 + 0] < 1.0f && pex[1 * 4 + 1] < 0.0f);
+        CHECK(pex[1 * 4 + 0] < pex[3 * 4 + 0]);
+        /* symmetric on both x faces (E position i vs nx-1-i) */
+        CHECK_NEAR(pex[2 * 4 + 0], pex[(19 - 1 - 2) * 4 + 0], 1e-6);
+        /* slots */
+        CHECK(hem_pml_slot(0, 19, 4) == 0 && hem_pml_slot(3, 19, 4) == 3);
+        CHECK(hem_pml_slot(4, 19, 4) == -1 && hem_pml_slot(13, 19, 4) == -1);
+        CHECK(hem_pml_slot(14, 19, 4) == 4 && hem_pml_slot(18, 19, 4) == 8);
+        CHECK(hem_pml_slot(5, 19, 0) == -1);
+        hem_fdtd_setup_free(&g);
+    } else {
+        fprintf(stderr, "setup: %s\n", err);
+    }
     hem_scene_free(&s);
 }
 
@@ -168,6 +207,6 @@ int main(void) {
     RUN_TEST(test_waveforms);
     RUN_TEST(test_components);
     RUN_TEST(test_voxelization);
-    RUN_TEST(test_cpml_not_yet);
+    RUN_TEST(test_cpml_setup);
     return TEST_EXIT();
 }

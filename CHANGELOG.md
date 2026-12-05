@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- CFS-CPML absorbing boundaries (Roden & Gedney) per face, added outside the user domain;
+  configurable thickness, grading order, sigma factor, kappa_max and alpha_max (`"pml"`).
+- Validation: CPML reflection vs a large reference domain (< -60 dB) and Hertzian dipole
+  fields vs the exact time-domain solution at three radii.
+- GPU-vs-CPU agreement test with CPML; example `examples/dipole_freespace.json`.
+
+### Changed
+- Scenes with `"cpml"` boundaries are now accepted (previously rejected).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
