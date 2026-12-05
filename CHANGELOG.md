@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
 ### Changed
 - Minimal / flat UI redesign: Inter as the UI typeface (JetBrains Mono for numbers and the
   log), floating borderless panels with 8 px corners separated by spacing, quiet title-case
@@ -120,7 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/harcorpindustries/hem/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/harcorpindustries/hem/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/harcorpindustries/hem/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/harcorpindustries/hem/compare/v0.4.0...v0.5.0
