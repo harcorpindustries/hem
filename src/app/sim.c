@@ -86,6 +86,30 @@ static int adopt_scene(HemSim *sim, HemScene *scene, const char *label) {
     return hem_sim_reset(sim);
 }
 
+int hem_sim_apply(HemSim *sim) {
+    char err[512];
+    if (!sim->has_scene) {
+        return -1;
+    }
+    HemFdtdSetup setup;
+    if (hem_fdtd_setup_build(&sim->scene, &setup, err, sizeof err) != 0) {
+        HEM_FAIL("apply: %s", err);
+        snprintf(sim->error, sizeof sim->error, "%s", err);
+        return -1;
+    }
+    release_run(sim);
+    if (sim->has_setup) {
+        hem_fdtd_setup_free(&sim->setup);
+    }
+    sim->setup = setup;
+    sim->has_setup = 1;
+    sim->error[0] = '\0';
+    HEM_INFO("scene '%s' updated: grid %ux%ux%u (%.2f M nodes), %u steps, dt %.3g s",
+             sim->scene.name, setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.steps,
+             setup.dt);
+    return hem_sim_reset(sim);
+}
+
 int hem_sim_load_file(HemSim *sim, const char *path) {
     char err[512];
     HemScene scene;

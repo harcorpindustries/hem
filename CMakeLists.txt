@@ -40,6 +40,7 @@ add_library(hem_core STATIC
   src/gpu/readback.c
   src/scene/scene.c
   src/scene/scene_json.c
+  src/scene/scene_json_write.c
   src/fdtd/fdtd_setup.c
   src/fdtd/fdtd_cpu.c
   src/fdtd/fdtd_gpu.c

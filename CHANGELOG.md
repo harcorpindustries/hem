@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Scene editing in the app: editable properties for grid and time, materials, objects,
+  sources and probes, with Apply (rebuilds the grid) and Revert.
+- Save the edited scene as JSON from the app, and the `hem_scene_to_json` /
+  `hem_scene_save_json` C API (lossless round trip, unit-tested on every example).
+- Export from the app: the current E/H fields as `.vti` and the probe time series as `.csv`.
 - `DESIGN.md` documenting the minimal UI: palette, shape scale, typography, layout,
   components, motion and keyboard shortcuts.
 

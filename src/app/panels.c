@@ -190,67 +190,154 @@ static void selectable_row(App *app, int kind, int index, const char *text) {
     }
 }
 
+/* ------------------------------------------------------------ property editors */
+
+/* Editors write straight into the in-memory scene and mark it dirty; "Apply" rebuilds the
+ * grid. Values are shown in display units (`unit` converts SI -> display). */
+
+static void edit_row_label(App *app, const char *k) {
+    struct nk_context *ctx = &app->nk;
+    nk_layout_row_begin(ctx, NK_DYNAMIC, S(22), 2);
+    nk_layout_row_push(ctx, 0.40f);
+    hem_ui_label(ctx, k, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    nk_layout_row_push(ctx, 0.60f);
+}
+
+static void edit_num(App *app, const char *k, double *v, double unit, double lo, double hi,
+                     double step) {
+    struct nk_context *ctx = &app->nk;
+    edit_row_label(app, k);
+    double d = *v * unit;
+    const double before = d;
+    nk_property_double(ctx, "#", lo, &d, hi, step, (float)(step * 0.25));
+    nk_layout_row_end(ctx);
+    if (d != before) {
+        *v = d / unit;
+        app->scene_dirty = 1;
+    }
+}
+
+static void edit_vec3(App *app, const char *k, double v[3], double unit, double lo, double hi,
+                      double step) {
+    struct nk_context *ctx = &app->nk;
+    static const char *const axes[3] = {"#X ", "#Y ", "#Z "};
+    nk_layout_row_dynamic(ctx, S(16), 1);
+    hem_ui_label(ctx, k, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, S(22), 3);
+    for (int i = 0; i < 3; ++i) {
+        double d = v[i] * unit;
+        const double before = d;
+        nk_property_double(ctx, axes[i], lo, &d, hi, step, (float)(step * 0.25));
+        if (d != before) {
+            v[i] = d / unit;
+            app->scene_dirty = 1;
+        }
+    }
+}
+
+static int edit_combo(App *app, const char *k, int value, const char **items, int count) {
+    struct nk_context *ctx = &app->nk;
+    edit_row_label(app, k);
+    const float w = nk_widget_width(ctx);
+    const int nv = nk_combo(ctx, items, count, value, (int)S(22),
+                            nk_vec2(w, S(24) * (float)(count < 8 ? count : 8) + S(14)));
+    nk_layout_row_end(ctx);
+    if (nv != value) {
+        app->scene_dirty = 1;
+    }
+    return nv;
+}
+
+static void edit_waveform(App *app, HemWaveform *w) {
+    static const char *waves[4] = {"Gaussian", "Mod. Gaussian", "Ricker", "CW"};
+    w->type = (HemWaveformType)edit_combo(app, "Waveform", (int)w->type, waves, 4);
+    edit_num(app, "Amplitude", &w->amplitude, 1.0, -1e9, 1e9, 0.1);
+    if (w->type == HEM_WAVE_GAUSSIAN) {
+        edit_num(app, "f max (GHz)", &w->f_max, 1e-9, 1e-3, 1e4, 0.1);
+    } else {
+        edit_num(app, "f0 (GHz)", &w->f0, 1e-9, 1e-3, 1e4, 0.1);
+    }
+    if (w->type == HEM_WAVE_MOD_GAUSSIAN) {
+        edit_num(app, "Bandwidth (GHz)", &w->bandwidth, 1e-9, 1e-3, 1e4, 0.1);
+    }
+}
+
 static void properties(App *app) {
     struct nk_context *ctx = &app->nk;
-    const HemScene *sc = &app->sim.scene;
+    HemScene *sc = &app->sim.scene;
     const float s = app->scale;
     if (!app->sim.has_scene || app->sel_kind == 0) {
         nk_layout_row_dynamic(ctx, S(16), 1);
-        hem_ui_label(ctx, "select an item above", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        hem_ui_label(ctx, "Select an item above to edit it", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         return;
     }
-    if (app->sel_kind == 1 && app->sel_index < sc->n_materials) {
-        const HemMaterial *m = &sc->materials[app->sel_index];
+    const double mm = 1e3;
+    static const char *e_comps[3] = {"Ex", "Ey", "Ez"};
+    static const char *all_comps[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};
+    static const char *axes[3] = {"X", "Y", "Z"};
+    if (app->sel_kind == 5) {
+        if (sc->steps > 0) {
+            double st = (double)sc->steps;
+            edit_num(app, "Steps", &st, 1.0, 10.0, 1e8, 100.0);
+            sc->steps = (long)(st + 0.5);
+        } else {
+            edit_num(app, "Duration (ns)", &sc->duration, 1e9, 1e-3, 1e6, 0.1);
+        }
+        edit_num(app, "Courant", &sc->courant, 1.0, 0.05, 1.0, 0.01);
+        edit_vec3(app, "Cell size (mm)", sc->cell, mm, 1e-3, 1e4, 0.1);
+        edit_vec3(app, "Domain min (mm)", sc->domain_min, mm, -1e6, 1e6, 1.0);
+        edit_vec3(app, "Domain max (mm)", sc->domain_max, mm, -1e6, 1e6, 1.0);
+    } else if (app->sel_kind == 1 && app->sel_index < sc->n_materials) {
+        HemMaterial *m = &sc->materials[app->sel_index];
         kv(ctx, "Name", m->name, s);
-        kv(ctx, "Type", m->pec ? "PEC" : "Dielectric", s);
-        if (!m->pec) {
-            kvf(ctx, "eps_r", s, "%.4g", m->eps_r);
-            kvf(ctx, "mu_r", s, "%.4g", m->mu_r);
-            kvf(ctx, "sigma", s, "%.4g S/m", m->sigma);
-            kvf(ctx, "sigma_m", s, "%.4g ohm/m", m->sigma_m);
+        if (app->sel_index < 2) {
+            kv(ctx, "Type", m->pec ? "PEC (built-in)" : "Vacuum (built-in)", s);
+        } else if (m->pec) {
+            kv(ctx, "Type", "PEC", s);
+        } else {
+            kv(ctx, "Type", m->npoles ? "Dispersive" : "Dielectric", s);
+            edit_num(app, m->npoles ? "eps inf" : "eps r", &m->eps_r, 1.0, 1.0, 1e4, 0.1);
+            edit_num(app, "mu r", &m->mu_r, 1.0, 1.0, 1e4, 0.1);
+            edit_num(app, "sigma (S/m)", &m->sigma, 1.0, 0.0, 1e8, 0.001);
+            edit_num(app, "sigma m (ohm/m)", &m->sigma_m, 1.0, 0.0, 1e8, 1.0);
+            if (m->npoles) {
+                kvf(ctx, "Poles", s, "%d (edit in JSON)", m->npoles);
+            }
         }
     } else if (app->sel_kind == 2 && app->sel_index < sc->n_shapes) {
-        const HemShape *sh = &sc->shapes[app->sel_index];
+        HemShape *sh = &sc->shapes[app->sel_index];
         static const char *const types[3] = {"Box", "Sphere", "Cylinder"};
+        const char *names[HEM_MAX_MATERIALS];
+        for (int i = 0; i < sc->n_materials; ++i) {
+            names[i] = sc->materials[i].name;
+        }
         kv(ctx, "Name", sh->name, s);
         kv(ctx, "Type", types[sh->type], s);
-        kv(ctx, "Material", sc->materials[sh->material].name, s);
+        sh->material = edit_combo(app, "Material", sh->material, names, sc->n_materials);
         if (sh->type == HEM_SHAPE_BOX) {
-            kvf(ctx, "Min (mm)", s, "%.1f %.1f %.1f", sh->min[0] * 1e3, sh->min[1] * 1e3,
-                sh->min[2] * 1e3);
-            kvf(ctx, "Max (mm)", s, "%.1f %.1f %.1f", sh->max[0] * 1e3, sh->max[1] * 1e3,
-                sh->max[2] * 1e3);
+            edit_vec3(app, "Min (mm)", sh->min, mm, -1e6, 1e6, 0.5);
+            edit_vec3(app, "Max (mm)", sh->max, mm, -1e6, 1e6, 0.5);
         } else {
-            kvf(ctx, "Center (mm)", s, "%.1f %.1f %.1f", sh->center[0] * 1e3, sh->center[1] * 1e3,
-                sh->center[2] * 1e3);
-            kvf(ctx, "Radius", s, "%.2f mm", sh->radius * 1e3);
+            edit_vec3(app, sh->type == HEM_SHAPE_SPHERE ? "Center (mm)" : "Base center (mm)",
+                      sh->center, mm, -1e6, 1e6, 0.5);
+            edit_num(app, "Radius (mm)", &sh->radius, mm, 1e-3, 1e6, 0.1);
             if (sh->type == HEM_SHAPE_CYLINDER) {
-                kvf(ctx, "Height", s, "%.2f mm (%c)", sh->height * 1e3, "XYZ"[sh->axis]);
+                edit_num(app, "Height (mm)", &sh->height, mm, 1e-3, 1e6, 0.5);
+                sh->axis = edit_combo(app, "Axis", sh->axis, axes, 3);
             }
         }
     } else if (app->sel_kind == 3 && app->sel_index < sc->n_sources) {
-        const HemSource *src = &sc->sources[app->sel_index];
-        static const char *const waves[4] = {"Gaussian", "Mod. Gaussian", "Ricker", "CW"};
+        HemSource *src = &sc->sources[app->sel_index];
         kv(ctx, "Name", src->name, s);
-        kv(ctx, "Component", hem_component_name(src->component), s);
-        kvf(ctx, "Position (mm)", s, "%.1f %.1f %.1f", src->position[0] * 1e3,
-            src->position[1] * 1e3, src->position[2] * 1e3);
-        kv(ctx, "Waveform", waves[src->wave.type], s);
-        kvf(ctx, "Amplitude", s, "%.4g A", src->wave.amplitude);
-        if (src->wave.type == HEM_WAVE_GAUSSIAN) {
-            kvf(ctx, "f max", s, "%.4g GHz", src->wave.f_max * 1e-9);
-        } else {
-            kvf(ctx, "f0", s, "%.4g GHz", src->wave.f0 * 1e-9);
-        }
-        if (src->wave.type == HEM_WAVE_MOD_GAUSSIAN) {
-            kvf(ctx, "Bandwidth", s, "%.4g GHz", src->wave.bandwidth * 1e-9);
-        }
+        src->component =
+            (HemComponent)edit_combo(app, "Component", (int)src->component % 3, e_comps, 3);
+        edit_vec3(app, "Position (mm)", src->position, mm, -1e6, 1e6, 0.5);
+        edit_waveform(app, &src->wave);
     } else if (app->sel_kind == 4 && app->sel_index < sc->n_probes) {
-        const HemProbe *p = &sc->probes[app->sel_index];
+        HemProbe *p = &sc->probes[app->sel_index];
         kv(ctx, "Name", p->name, s);
-        kv(ctx, "Component", hem_component_name(p->component), s);
-        kvf(ctx, "Position (mm)", s, "%.1f %.1f %.1f", p->position[0] * 1e3, p->position[1] * 1e3,
-            p->position[2] * 1e3);
+        p->component = (HemComponent)edit_combo(app, "Component", (int)p->component, all_comps, 6);
+        edit_vec3(app, "Position (mm)", p->position, mm, -1e6, 1e6, 0.5);
     }
 }
 
@@ -273,10 +360,13 @@ static void scene_panel(App *app) {
         (ev & NK_EDIT_COMMITTED)) {
         app->request_load = 1;
     }
-    nk_layout_row_dynamic(ctx, S(24), 2);
+    nk_layout_row_dynamic(ctx, S(24), 3);
     if (hem_ui_button(ctx, "Reload", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->scale)) {
         app->request_reload = 1;
+    }
+    if (hem_ui_button(ctx, "Save", HEM_ICON_SAVE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+        app->request_save = 1;
     }
     if (hem_ui_button(ctx, "Demo", HEM_ICON_DEMO, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->request_demo = 1;
@@ -293,6 +383,7 @@ static void scene_panel(App *app) {
         nk_layout_row_dynamic(ctx, S(18), 1);
         hem_ui_label(ctx, sc->name, HEM_COL_TEXT, NK_TEXT_LEFT);
         char buf[160];
+        selectable_row(app, 5, 0, "Grid and time");
         snprintf(buf, sizeof buf, "Materials  %d", sc->n_materials);
         if (nk_tree_push_hashed(ctx, NK_TREE_NODE, buf, NK_MAXIMIZED, "materials", 9, 0)) {
             for (int i = 0; i < sc->n_materials; ++i) {
@@ -328,7 +419,7 @@ static void scene_panel(App *app) {
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "Port %s (%c, %.0f ohm)%s", sc->ports[i].name,
-                         "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
+                         "XYZ"[sc->ports[i].axis], sc->ports[i].impedance,
                          sc->ports[i].excite ? " *" : "");
                 nk_layout_row_dynamic(ctx, S(16), 1);
                 hem_ui_label(ctx, buf, HEM_COL_WARN, NK_TEXT_LEFT);
@@ -351,6 +442,19 @@ static void scene_panel(App *app) {
         }
     }
     hem_ui_section(ctx, "Properties", app->scale);
+    if (app->scene_dirty) {
+        nk_layout_row_dynamic(ctx, S(20), 1);
+        hem_ui_tag(ctx, "Edited, not applied yet", HEM_COL_WARN, 0, app->scale);
+        nk_layout_row_dynamic(ctx, S(26), 2);
+        if (hem_ui_button(ctx, "Apply", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_apply = 1;
+        }
+        if (hem_ui_button(ctx, "Revert", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_revert = 1;
+        }
+    }
     properties(app);
     nk_end(ctx);
 }
@@ -503,6 +607,15 @@ static void control_panel(App *app) {
         kvf(ctx, "Cell", s, "%.3g x %.3g x %.3g mm", g->dx * 1e3, g->dy * 1e3, g->dz * 1e3);
         kvf(ctx, "Time step", s, "%.4g ps", g->dt * 1e12);
         kvf(ctx, "PML", s, "%u / %u / %u cells", g->np[0], g->np[1], g->np[2]);
+        nk_layout_row_dynamic(ctx, S(24), 2);
+        if (hem_ui_button(ctx, "Fields .vti", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          s)) {
+            app->request_export_fields = 1;
+        }
+        if (hem_ui_button(ctx, "Probes .csv", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          s)) {
+            app->request_export_probes = 1;
+        }
     }
 
     hem_ui_section(ctx, "Field view", s);
@@ -531,7 +644,7 @@ static void control_panel(App *app) {
         hem_ui_label(ctx, "Slice", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         nk_slider_int(ctx, 0, &app->view.index, (int)nmax[app->view.axis] - 1, 1);
         snprintf(buf, sizeof buf, "%c=%.2f mm", "XYZ"[app->view.axis],
-                 (g->origin[app->view.axis] + app->view.index * d[app->view.axis]) * 1e3);
+                 (g->origin[app->view.axis] + app->view.index *d[app->view.axis]) * 1e3);
         nk_label(ctx, buf, NK_TEXT_RIGHT);
     }
     nk_layout_row_dynamic(ctx, S(22), 2);
@@ -816,8 +929,8 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %.2f mm  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->view.axis],
-                     (g->origin[app->view.axis] + app->view.index * d[app->view.axis]) * 1e3,
-                     k_comp_items[app->view.component], (double)app -> slice.display_range,
+                     (g->origin[app->view.axis] + app->view.index *d[app->view.axis]) * 1e3,
+                     k_comp_items[app->view.component], (double)app->slice.display_range,
                      unit_for(app->view.component));
             overlay_text(cv, f, v.x + S(14), v.y + S(10), buf, HEM_COL_TITLE, 255);
             snprintf(buf, sizeof buf,
@@ -837,7 +950,7 @@ static void viewport_overlay(App *app) {
                 double pv = g->origin[va] + app->cursor_v * d[va];
                 snprintf(buf, sizeof buf, "%c %7.2f mm  %c %7.2f mm  %s %+.3e %s", "XYZ"[ua],
                          pu * 1e3, "XYZ"[va], pv * 1e3, k_comp_items[app->view.component],
-                         app -> slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
+                         app->slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);

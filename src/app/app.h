@@ -42,7 +42,7 @@ typedef struct App {
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice;
 
     char path_edit[512];
-    int sel_kind; /* 0 none, 1 material, 2 object, 3 source, 4 probe */
+    int sel_kind; /* 0 none, 1 material, 2 object, 3 source, 4 probe, 5 grid and time */
     int sel_index;
     int plot_hidden[HEM_MAX_PLOT_PROBES];
     int plot_db;
@@ -52,6 +52,9 @@ typedef struct App {
     double t_start;
     long frame;
     int request_reload, request_demo, request_load;
+    int request_apply, request_revert, request_save;
+    int request_export_fields, request_export_probes;
+    int scene_dirty; /* in-memory scene edited since the grid was last built */
 } App;
 
 /** Default slice placement for the loaded scene (plane through the first source). */
