@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### Added
 - Periodic boundaries (`"periodic"` on both faces of an axis).
 - Axis-aligned plane waves with a total-field/scattered-field box (`"plane_wave"`): any
@@ -77,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/harcorpindustries/hem/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/harcorpindustries/hem/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/harcorpindustries/hem/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/harcorpindustries/hem/compare/v0.1.0...v0.2.0
