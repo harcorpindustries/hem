@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
 ### Added
 
 - Results in the app: a Field / Far field / S-parameters switch on the viewport.
@@ -15,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   completes and can be exported as CSV.
 - S-parameter view: an interactive sweep that drives each port in turn, |S| and phase plots,
   a Smith chart, a hover readout, and Touchstone / CSV export.
+- Release packages now include the example scenes in `examples/`.
 - `hem_sparams_alloc` / `hem_sparams_add_column` for drivers that run the per-port
   simulations themselves.
 
@@ -156,7 +159,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/harcorpindustries/hem/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/harcorpindustries/hem/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/harcorpindustries/hem/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/harcorpindustries/hem/compare/v0.7.0...v0.8.0
