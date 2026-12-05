@@ -171,7 +171,7 @@ static void save_scene(App *app) {
 }
 
 static void open_dialog(App *app) {
-    char path[1024];
+    char path[sizeof app->path_edit];
     const HemDialogResult r = hem_dialog_open_json("Open scene", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         load_path(app, path);
@@ -213,10 +213,10 @@ static void save_as_dialog(App *app) {
         }
         snprintf(name + j, sizeof name - j, "%s", j ? ".json" : "scene.json");
     }
-    char path[1024];
+    char path[sizeof app->path_edit];
     const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
     if (r == HEM_DIALOG_OK) {
-        snprintf(app->path_edit, sizeof app->path_edit, "%s", path);
+        memcpy(app->path_edit, path, sizeof path);
         save_scene(app);
     } else if (r == HEM_DIALOG_UNAVAILABLE) {
         HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
