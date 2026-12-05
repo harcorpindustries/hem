@@ -24,12 +24,12 @@
 
 #include <math.h>
 
-#define CELL 1.0e-3
-#define NY   4
-#define NZ   8
-#define LX   0.30
-#define X1   0.10
-#define X2   0.20
+#define CELL  1.0e-3
+#define NY    4
+#define NZ    8
+#define LX    0.30
+#define X1    0.10
+#define X2    0.20
 #define RPORT 300.0
 
 typedef struct Cx {
@@ -117,7 +117,8 @@ int main(int argc, char **argv) {
         const Cx Zin = cmul(cx(Z, 0.0), cdiv(cadd(cx(1, 0), e2), csub(cx(1, 0), e2)));
         const Cx Z1 = cdiv(cmul(cx(Z, 0), Zin), cadd(cx(Z, 0), Zin));
         const Cx V1 = cdiv(Z1, cadd(Z1, cx(RPORT, 0)));
-        const Cx V2 = cdiv(cmul(cmul(V1, cadd(cx(1, 0), G2)), cexpj(-beta * L)), cadd(cx(1, 0), e2));
+        const Cx V2 =
+            cdiv(cmul(cmul(V1, cadd(cx(1, 0), G2)), cexpj(-beta * L)), cadd(cx(1, 0), e2));
         const Cx S11x = csub(cmul(cx(2, 0), V1), cx(1, 0));
         const Cx S21x = cmul(cx(2, 0), V2);
         const double s11 = hypot(sp.s[fi][0][0][0], sp.s[fi][0][0][1]);

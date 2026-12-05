@@ -223,7 +223,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     static const char *const entry[HEM_K_COUNT] = {
         "update_h",     "update_e",  "apply_sources", "record_probes", "advance_step",
         "sync_h",       "sync_e",    "tfsf_h",        "tfsf_e",        "inc_update_h",
-        "inc_update_e", "dft_plane", "disp_pre",      "disp_post", "port_voltage"};
+        "inc_update_e", "dft_plane", "disp_pre",      "disp_post",     "port_voltage"};
     for (int k = 0; k < HEM_K_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);
@@ -482,7 +482,7 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
                           &g->coef,     &g->src_idx,  &g->src_wave, &g->probe_idx, &g->probe_out,
                           &g->counter,  &g->prof,     &g->psi_e,    &g->psi_h,     &g->inc_e,
                           &g->inc_h,    &g->inc_wave, &g->dft,      &g->disp_idx,  &g->disp_mat,
-                          &g->pole_tab, &g->disp_p,   &g->disp_dp,   &g->port_edge, &g->port_tab,
+                          &g->pole_tab, &g->disp_p,   &g->disp_dp,  &g->port_edge, &g->port_tab,
                           &g->port_v};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (*bufs[i]) {

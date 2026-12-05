@@ -508,7 +508,8 @@ static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *sp = cJSON_GetObjectItemCaseSensitive(root, "sparams");
     if (sp) {
         double pts = 0.0;
-        if (!cJSON_IsObject(sp) || get_number(c, sp, "start", &s->sparams.f_start, 1, "sparams") < 0 ||
+        if (!cJSON_IsObject(sp) ||
+            get_number(c, sp, "start", &s->sparams.f_start, 1, "sparams") < 0 ||
             get_number(c, sp, "stop", &s->sparams.f_stop, 1, "sparams") < 0 ||
             get_number(c, sp, "points", &pts, 1, "sparams") < 0) {
             return fail(c, "sparams: needs 'start', 'stop' and 'points'");

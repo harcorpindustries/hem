@@ -392,7 +392,7 @@ static void test_port_setup(void) {
     if (rc == 0) {
         /* 8 edges in series, 4 unique periodic columns (node y=4 mirrors y=0) */
         CHECK(g.nport == 1 && g.port_cnt[0] == 32 && g.nport_edge == 32);
-        CHECK_NEAR(g.port_scale[0], 0.001 / 4.0, 1e-12);
+        CHECK_NEAR(g.port_scale[0] / (0.001 / 4.0), 1.0, 1e-6); /* stored as float */
         CHECK(g.port_mat[0] == 3 && g.n_coef == 4);
         /* edge conductivity sigma = dz / (R_e dx dy), R_e = 100 * 4 / 8 = 50 ohm -> 20 S/m */
         const double sig = 0.001 / (50.0 * 0.001 * 0.001);

@@ -357,7 +357,8 @@ static int build_ports(const HemScene *scene, HemFdtdSetup *o, char *err, size_t
         }
     }
     if (extra) {
-        uint32_t *si = (uint32_t *)realloc(o->src_idx, (size_t)(o->nsrc + extra) * sizeof(uint32_t));
+        uint32_t *si =
+            (uint32_t *)realloc(o->src_idx, (size_t)(o->nsrc + extra) * sizeof(uint32_t));
         if (si) {
             o->src_idx = si;
         }
@@ -733,8 +734,8 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         }
     }
 
-    if (build_ports(scene, o, err, err_size) != 0 || build_plane_wave(scene, o, err, err_size) != 0 ||
-        build_monitors(scene, o, err, err_size) ||
+    if (build_ports(scene, o, err, err_size) != 0 ||
+        build_plane_wave(scene, o, err, err_size) != 0 || build_monitors(scene, o, err, err_size) ||
         build_dispersion(scene, o, err, err_size) != 0) {
         hem_fdtd_setup_free(o);
         return -1;

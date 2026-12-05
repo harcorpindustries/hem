@@ -64,10 +64,10 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
         return -1;
     }
     for (int f = 0; f < nf; ++f) {
-        out->freq[f] = nf == 1 ? scene->sparams.f_start
-                               : scene->sparams.f_start + (scene->sparams.f_stop -
-                                                           scene->sparams.f_start) *
-                                                              (double)f / (double)(nf - 1);
+        out->freq[f] =
+            nf == 1 ? scene->sparams.f_start
+                    : scene->sparams.f_start + (scene->sparams.f_stop - scene->sparams.f_start) *
+                                                   (double)f / (double)(nf - 1);
     }
     for (int p = 0; p < np; ++p) {
         out->z0[p] = scene->ports[p].impedance;

@@ -281,7 +281,7 @@ static void scene_panel(App *app) {
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "[] PORT %-8s %c %.0f ohm%s", sc->ports[i].name,
-                         "XYZ"[sc->ports[i].axis], sc->ports[i].impedance,
+                         "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
                          sc->ports[i].excite ? " *" : "");
                 nk_layout_row_dynamic(ctx, S(16), 1);
                 hem_ui_label(ctx, buf, HEM_COL_WARN, NK_TEXT_LEFT);
