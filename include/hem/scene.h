@@ -26,7 +26,7 @@ extern "C" {
 
 typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
 
-typedef enum HemBoundary { HEM_BC_PEC = 0, HEM_BC_CPML = 1 } HemBoundary;
+typedef enum HemBoundary { HEM_BC_PEC = 0, HEM_BC_CPML = 1, HEM_BC_PERIODIC = 2 } HemBoundary;
 /* boundary face order */
 enum {
     HEM_FACE_XMIN = 0,
@@ -84,6 +84,35 @@ typedef struct HemSource {
     HemWaveform wave;
 } HemSource;
 
+/** Axis-aligned plane wave injected with a total-field/scattered-field (TFSF) box.
+ *  The box may extend beyond the domain: faces outside the grid are not used, which gives a
+ *  one-sided injection (e.g. for half-space reflection problems). Periodic axes always span
+ *  the full period. */
+typedef struct HemPlaneWave {
+    int enabled;
+    int axis;         /* propagation axis 0..2 */
+    int direction;    /* +1 or -1 */
+    int polarization; /* E-field axis 0..2, != axis */
+    int has_box;      /* 0: default box inset 4 cells from the domain */
+    double box_min[3];
+    double box_max[3];
+    HemWaveform wave; /* amplitude in V/m */
+} HemPlaneWave;
+
+#define HEM_MAX_DFT_FREQS 8
+
+typedef enum HemMonitorType { HEM_MONITOR_DFT_PLANE = 0 } HemMonitorType;
+
+/** Running DFT of Ex, Ey, Ez on a grid plane at up to 8 frequencies. */
+typedef struct HemMonitor {
+    char name[HEM_NAME_MAX];
+    HemMonitorType type;
+    int axis;        /* plane normal */
+    double position; /* coordinate along the normal */
+    int nfreq;
+    double freq[HEM_MAX_DFT_FREQS];
+} HemMonitor;
+
 typedef struct HemProbe {
     char name[HEM_NAME_MAX];
     HemComponent component;
@@ -119,6 +148,9 @@ typedef struct HemScene {
     int n_sources, cap_sources;
     HemProbe *probes;
     int n_probes, cap_probes;
+    HemMonitor *monitors;
+    int n_monitors, cap_monitors;
+    HemPlaneWave plane_wave;
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
@@ -130,6 +162,7 @@ int hem_scene_find_material(const HemScene *s, const char *name); /* index or -1
 int hem_scene_add_shape(HemScene *s, const HemShape *shape);
 int hem_scene_add_source(HemScene *s, const HemSource *src);
 int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
+int hem_scene_add_monitor(HemScene *s, const HemMonitor *m);
 
 /** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);

@@ -154,7 +154,168 @@ uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
     b += (uint64_t)s->steps * s->nsrc * sizeof(float);
     b += (uint64_t)s->steps * s->nprobe * sizeof(float);
     b += 2ull * s->psi_count * sizeof(float);
+    b += 2ull * s->inc_len * sizeof(float) + (uint64_t)s->steps * sizeof(float);
+    b += s->dft_count * sizeof(float);
     return b;
+}
+
+/* Levi-Civita sign of an axis permutation. */
+static int levi(int a, int b, int c) {
+    if ((a == 0 && b == 1 && c == 2) || (a == 1 && b == 2 && c == 0) ||
+        (a == 2 && b == 0 && c == 1)) {
+        return 1;
+    }
+    return -1;
+}
+
+#define HEM_TF_INF 0x3FFFFFFF
+
+static int build_plane_wave(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
+    const HemPlaneWave *pw = &scene->plane_wave;
+    for (int a = 0; a < 3; ++a) {
+        o->tf_lo2[a] = -HEM_TF_INF;
+        o->tf_hi2[a] = HEM_TF_INF;
+        o->tf_face_lo[a] = o->tf_face_hi[a] = -1;
+    }
+    if (!pw->enabled) {
+        return 0;
+    }
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    o->tfsf = 1;
+    o->pw_axis = (uint32_t)pw->axis;
+    o->pw_e = (uint32_t)pw->polarization;
+    o->pw_h = 3u - o->pw_axis - o->pw_e;
+    o->pw_dir = pw->direction;
+    o->pw_hsign = (float)(pw->direction * levi(pw->axis, pw->polarization, (int)o->pw_h));
+
+    for (int a = 0; a < 3; ++a) {
+        if (o->periodic[a]) {
+            o->tf_rlo[a] = 0;
+            o->tf_rhi[a] = n[a] - 1;
+            continue;
+        }
+        /* interior (non-PML) node range */
+        const long in_lo = (long)o->pml_lo[a], in_hi = (long)n[a] - 1 - (long)o->pml_hi[a];
+        double bmin, bmax;
+        if (pw->has_box) {
+            bmin = pw->box_min[a];
+            bmax = pw->box_max[a];
+        } else {
+            bmin = scene->domain_min[a] + 4.0 * d[a];
+            bmax = scene->domain_max[a] - 4.0 * d[a];
+        }
+        const long lo = (long)floor((bmin - o->origin[a]) / d[a] + 0.5 + 1e-6);
+        const long hi = (long)floor((bmax - o->origin[a]) / d[a] + 0.5 + 1e-6);
+        /* a face beyond the physical domain is absent (one-sided injection) */
+        const int has_lo = bmin >= scene->domain_min[a];
+        const int has_hi = bmax <= scene->domain_max[a];
+        if ((has_lo && lo < in_lo + 1) || (has_hi && hi > in_hi - 1)) {
+            set_err(err, err_size,
+                    "plane_wave: box faces on %c must lie inside the domain, at least one cell "
+                    "away from the boundary/PML",
+                    "xyz"[a]);
+            return -1;
+        }
+        if (has_lo && has_hi && hi <= lo) {
+            set_err(err, err_size, "plane_wave: box is empty along %c", "xyz"[a]);
+            return -1;
+        }
+        if (has_lo) {
+            o->tf_lo2[a] = (int32_t)(2 * lo);
+            o->tf_face_lo[a] = (int32_t)lo;
+        }
+        if (has_hi) {
+            o->tf_hi2[a] = (int32_t)(2 * hi);
+            o->tf_face_hi[a] = (int32_t)hi;
+        }
+        if (has_lo && has_hi) {
+            o->tf_rlo[a] = (uint32_t)(lo - 1);
+            o->tf_rhi[a] = (uint32_t)(hi + 1);
+        } else if (has_lo) {
+            o->tf_rlo[a] = (uint32_t)(lo - 1);
+            o->tf_rhi[a] = (uint32_t)(lo + 1);
+        } else if (has_hi) {
+            o->tf_rlo[a] = (uint32_t)(hi - 1);
+            o->tf_rhi[a] = (uint32_t)(hi + 1);
+        } else {
+            o->tf_rlo[a] = 0;
+            o->tf_rhi[a] = n[a] - 1;
+        }
+    }
+    const int p = pw->axis;
+    if (o->tf_face_lo[p] < 0 && o->tf_face_hi[p] < 0) {
+        set_err(err, err_size, "plane_wave: the box needs at least one face across the "
+                               "propagation axis inside the domain");
+        return -1;
+    }
+
+    /* 1-D incident grid along the propagation axis; long enough that the backward wave of
+     * the hard source and the far end never reflect back into the 3-D region in time. */
+    const double ratio = HEM_C0 * o->dt / d[p];
+    const uint32_t travel = (uint32_t)ceil(ratio * (double)o->steps) + 60u;
+    o->inc_off = travel;
+    o->inc_src = travel - 20u;
+    o->inc_len = travel + n[p] + travel;
+    o->inc_ce = (float)(o->dt / (HEM_EPS0 * d[p]));
+    o->inc_ch = (float)(o->dt / (HEM_MU0 * d[p]));
+    o->inc_wave = (float *)calloc(o->steps, sizeof(float));
+    if (!o->inc_wave) {
+        set_err(err, err_size, "out of memory (plane wave)");
+        return -1;
+    }
+    for (uint32_t s = 0; s < o->steps; ++s) {
+        o->inc_wave[s] = (float)hem_waveform_eval(&pw->wave, (double)(s + 1) * o->dt);
+    }
+    return 0;
+}
+
+static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
+    o->nmon = (uint32_t)scene->n_monitors;
+    if (!o->nmon) {
+        return 0;
+    }
+    o->mon = (HemFdtdMonitor *)calloc(o->nmon, sizeof(HemFdtdMonitor));
+    if (!o->mon) {
+        set_err(err, err_size, "out of memory (monitors)");
+        return -1;
+    }
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    uint64_t off = 0;
+    for (uint32_t i = 0; i < o->nmon; ++i) {
+        const HemMonitor *m = &scene->monitors[i];
+        HemFdtdMonitor *g = &o->mon[i];
+        snprintf(g->name, sizeof g->name, "%s", m->name);
+        g->axis = (uint32_t)m->axis;
+        long idx = (long)floor((m->position - o->origin[m->axis]) / d[m->axis] + 0.5 + 1e-6);
+        if (idx < 0) {
+            idx = 0;
+        }
+        if (idx >= (long)n[m->axis]) {
+            idx = (long)n[m->axis] - 1;
+        }
+        g->index = (uint32_t)idx;
+        if (m->axis == 0) {
+            g->w = o->ny;
+            g->h = o->nz;
+        } else if (m->axis == 1) {
+            g->w = o->nx;
+            g->h = o->nz;
+        } else {
+            g->w = o->nx;
+            g->h = o->ny;
+        }
+        g->nfreq = (uint32_t)m->nfreq;
+        for (int f = 0; f < m->nfreq; ++f) {
+            g->freq[f] = m->freq[f];
+            g->wdt[f] = (float)(2.0 * 3.14159265358979323846 * m->freq[f] * o->dt);
+        }
+        g->offset = off;
+        off += (uint64_t)g->nfreq * 6u * g->w * g->h;
+    }
+    o->dft_count = off;
+    return 0;
 }
 
 int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
@@ -168,6 +329,7 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         o->pml_lo[a] = scene->boundary[2 * a] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
         o->pml_hi[a] = scene->boundary[2 * a + 1] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
         o->np[a] = o->pml_lo[a] > o->pml_hi[a] ? o->pml_lo[a] : o->pml_hi[a];
+        o->periodic[a] = scene->boundary[2 * a] == HEM_BC_PERIODIC ? 1u : 0u;
         nodes[a] += (int)(o->pml_lo[a] + o->pml_hi[a]);
     }
     o->nx = (uint32_t)nodes[0];
@@ -289,6 +451,11 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
             snprintf(o->probe_name[p], HEM_NAME_MAX, "%s", pr->name);
         }
     }
+
+    if (build_plane_wave(scene, o, err, err_size) != 0 || build_monitors(scene, o, err, err_size)) {
+        hem_fdtd_setup_free(o);
+        return -1;
+    }
     return 0;
 }
 
@@ -302,5 +469,7 @@ void hem_fdtd_setup_free(HemFdtdSetup *s) {
     free(s->probe_comp);
     free(s->probe_name);
     free(s->pml_prof);
+    free(s->inc_wave);
+    free(s->mon);
     memset(s, 0, sizeof *s);
 }

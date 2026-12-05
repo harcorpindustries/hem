@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "name": "Plane wave on a dielectric half-space (periodic x/y)",
+  "domain": { "min": [0, 0, 0], "max": [0.004, 0.004, 0.6], "cell": 0.001 },
+  "time": { "steps": 2000, "courant": 0.99 },
+  "boundaries": { "x-": "periodic", "x+": "periodic", "y-": "periodic", "y+": "periodic",
+                  "z-": "cpml", "z+": "cpml" },
+  "pml": { "cells": 12 },
+  "materials": [ { "name": "dielectric", "eps_r": 4.0 } ],
+  "objects": [
+    { "name": "half-space", "type": "box", "material": "dielectric", "min": [-1, -1, 0.25], "max": [1, 1, 10] }
+  ],
+  "plane_wave": {
+    "direction": "+z", "polarization": "x",
+    "box": { "min": [0, 0, 0.10], "max": [0.004, 0.004, 10] },
+    "waveform": { "type": "ricker", "f0": 6.0e9, "amplitude": 1.0 }
+  },
+  "probes": [
+    { "name": "reflected", "component": "Ex", "position": [0.002, 0.002, 0.05] },
+    { "name": "transmitted", "component": "Ex", "position": [0.002, 0.002, 0.30] }
+  ],
+  "monitors": [
+    { "name": "transmitted_plane", "type": "dft_plane", "normal": "z", "position": 0.30,
+      "frequencies": [4e9, 6e9, 8e9] }
+  ]
+}

@@ -9,6 +9,7 @@
 #include "gpu/gpu_context.h"
 #include "gpu/gpu_selftest.h"
 #include "io/out_csv.h"
+#include "io/out_vti.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,8 @@
 static void usage(void) {
     printf("HEM headless runner %s\n\n"
            "usage: hem-cli [options]\n"
-           "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n\n"
+           "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
+           "                   [--out-dir DIR] [--fields-vti FILE]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -27,7 +29,9 @@ static void usage(void) {
            "run options:\n"
            "  -o FILE          probe time series CSV (default: probes.csv)\n"
            "  --cpu            use the CPU reference solver instead of the GPU\n"
-           "  --steps N        override the number of time steps\n\n"
+           "  --steps N        override the number of time steps\n"
+           "  --out-dir DIR    directory for monitor outputs (<name>.vti, default .)\n"
+           "  --fields-vti F   write the final E/H fields as a .vti snapshot\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
@@ -62,6 +66,8 @@ static int cmd_run(int argc, char **argv) {
     const char *out_path = "probes.csv";
     int use_cpu = 0;
     long steps_override = 0;
+    const char *out_dir = ".";
+    const char *fields_vti = NULL;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
@@ -69,6 +75,10 @@ static int cmd_run(int argc, char **argv) {
             use_cpu = 1;
         } else if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
             steps_override = atol(argv[++i]);
+        } else if (strcmp(argv[i], "--out-dir") == 0 && i + 1 < argc) {
+            out_dir = argv[++i];
+        } else if (strcmp(argv[i], "--fields-vti") == 0 && i + 1 < argc) {
+            fields_vti = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (argv[i][0] != '-' && !scene_path) {
@@ -115,6 +125,13 @@ static int cmd_run(int argc, char **argv) {
             if (setup.nprobe) {
                 memcpy(probes, cpu.probe_out, (size_t)setup.steps * setup.nprobe * sizeof(float));
             }
+            if (dft) {
+                memcpy(dft, cpu.dft, (size_t)setup.dft_count * sizeof(float));
+            }
+            if (fE) {
+                memcpy(fE, cpu.E, (size_t)(3 * setup.n) * sizeof(float));
+                memcpy(fH, cpu.H, (size_t)(3 * setup.n) * sizeof(float));
+            }
             hem_fdtd_cpu_free(&cpu);
             rc = 0;
         }
@@ -132,6 +149,12 @@ static int cmd_run(int argc, char **argv) {
                     HEM_INFO("run: step %u / %u", solver.step, setup.steps);
                 }
                 rc = hem_fdtd_gpu_read_probes(&solver, probes) == 0 ? 0 : 1;
+                if (rc == 0 && dft && hem_fdtd_gpu_read_dft(&solver, dft) != 0) {
+                    rc = 1;
+                }
+                if (rc == 0 && fE && hem_fdtd_gpu_read_fields(&solver, fE, fH) != 0) {
+                    rc = 1;
+                }
                 hem_fdtd_gpu_destroy(&solver);
             }
             hem_gpu_destroy(&gpu);
@@ -151,7 +174,30 @@ static int cmd_run(int argc, char **argv) {
             }
         }
     }
+    if (rc == 0) {
+        for (uint32_t m = 0; m < setup.nmon; ++m) {
+            char path[1024];
+            snprintf(path, sizeof path, "%s/%s.vti", out_dir, setup.mon[m].name);
+            if (hem_write_vti_monitor(path, &setup, m, dft) == 0) {
+                HEM_INFO("run: wrote %s", path);
+            } else {
+                HEM_FAIL("run: cannot write %s", path);
+                rc = 1;
+            }
+        }
+        if (fields_vti) {
+            if (hem_write_vti_fields(fields_vti, &setup, fE, fH) == 0) {
+                HEM_INFO("run: wrote %s", fields_vti);
+            } else {
+                HEM_FAIL("run: cannot write %s", fields_vti);
+                rc = 1;
+            }
+        }
+    }
     free(probes);
+    free(dft);
+    free(fE);
+    free(fH);
     hem_fdtd_setup_free(&setup);
     return rc;
 }

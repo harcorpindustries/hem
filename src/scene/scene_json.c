@@ -74,8 +74,10 @@ static int parse_boundary_kind(Ctx *c, const char *v, HemBoundary *out) {
         *out = HEM_BC_PEC;
     } else if (strcmp(v, "cpml") == 0 || strcmp(v, "pml") == 0) {
         *out = HEM_BC_CPML;
+    } else if (strcmp(v, "periodic") == 0) {
+        *out = HEM_BC_PERIODIC;
     } else {
-        return fail(c, "boundaries: unknown kind '%s' (pec, cpml)", v);
+        return fail(c, "boundaries: unknown kind '%s' (pec, cpml, periodic)", v);
     }
     return 0;
 }
@@ -345,6 +347,108 @@ static int parse_sources(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+static int parse_axis_name(const char *v, int *axis, int *sign) {
+    if (!v) {
+        return -1;
+    }
+    int sg = 1;
+    if (v[0] == '+' || v[0] == '-') {
+        sg = v[0] == '-' ? -1 : 1;
+        ++v;
+    }
+    if ((v[0] == 'x' || v[0] == 'y' || v[0] == 'z') && v[1] == '\0') {
+        *axis = v[0] - 'x';
+        if (sign) {
+            *sign = sg;
+        }
+        return 0;
+    }
+    return -1;
+}
+
+static int parse_plane_wave(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *pw = cJSON_GetObjectItemCaseSensitive(root, "plane_wave");
+    if (!pw) {
+        return 0;
+    }
+    if (!cJSON_IsObject(pw)) {
+        return fail(c, "'plane_wave' must be an object");
+    }
+    HemPlaneWave *p = &s->plane_wave;
+    memset(p, 0, sizeof *p);
+    p->enabled = 1;
+    if (parse_axis_name(get_string(pw, "direction"), &p->axis, &p->direction) != 0) {
+        return fail(c, "plane_wave: 'direction' must be one of +x -x +y -y +z -z");
+    }
+    if (parse_axis_name(get_string(pw, "polarization"), &p->polarization, NULL) != 0) {
+        return fail(c, "plane_wave: 'polarization' must be x, y or z");
+    }
+    const cJSON *box = cJSON_GetObjectItemCaseSensitive(pw, "box");
+    if (box) {
+        if (get_vec3(c, box, "min", p->box_min, 1, "plane_wave.box") < 0 ||
+            get_vec3(c, box, "max", p->box_max, 1, "plane_wave.box") < 0) {
+            return -1;
+        }
+        p->has_box = 1;
+    }
+    return parse_waveform(c, cJSON_GetObjectItemCaseSensitive(pw, "waveform"), &p->wave,
+                          "plane_wave");
+}
+
+static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "monitors");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'monitors' must be an array");
+    }
+    int n = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        HemMonitor m;
+        memset(&m, 0, sizeof m);
+        const char *name = get_string(it, "name");
+        if (name) {
+            snprintf(m.name, sizeof m.name, "%s", name);
+        } else {
+            snprintf(m.name, sizeof m.name, "monitor%d", n);
+        }
+        ++n;
+        const char *type = get_string(it, "type");
+        if (type && strcmp(type, "dft_plane") != 0) {
+            return fail(c, "monitor '%s': unsupported type '%s' (dft_plane)", m.name, type);
+        }
+        m.type = HEM_MONITOR_DFT_PLANE;
+        if (parse_axis_name(get_string(it, "normal"), &m.axis, NULL) != 0) {
+            return fail(c, "monitor '%s': 'normal' must be x, y or z", m.name);
+        }
+        if (get_number(c, it, "position", &m.position, 1, m.name) < 0) {
+            return -1;
+        }
+        const cJSON *fr = cJSON_GetObjectItemCaseSensitive(it, "frequencies");
+        if (cJSON_IsNumber(fr)) {
+            m.nfreq = 1;
+            m.freq[0] = fr->valuedouble;
+        } else if (cJSON_IsArray(fr)) {
+            const cJSON *f;
+            cJSON_ArrayForEach(f, fr) {
+                if (!cJSON_IsNumber(f) || m.nfreq >= HEM_MAX_DFT_FREQS) {
+                    return fail(c, "monitor '%s': up to %d numeric frequencies", m.name,
+                                HEM_MAX_DFT_FREQS);
+                }
+                m.freq[m.nfreq++] = f->valuedouble;
+            }
+        } else {
+            return fail(c, "monitor '%s': missing 'frequencies'", m.name);
+        }
+        if (hem_scene_add_monitor(s, &m) < 0) {
+            return fail(c, "out of memory");
+        }
+    }
+    return 0;
+}
+
 static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "probes");
     if (!arr) {
@@ -406,7 +510,8 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
     if (parse_domain(&c, root, s) < 0 || parse_time(&c, root, s) < 0 ||
         parse_boundaries(&c, root, s) < 0 || parse_pml(&c, root, s) < 0 ||
         parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
-        parse_sources(&c, root, s) < 0 || parse_probes(&c, root, s) < 0) {
+        parse_sources(&c, root, s) < 0 || parse_plane_wave(&c, root, s) < 0 ||
+        parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

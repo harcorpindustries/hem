@@ -25,6 +25,16 @@
 
 #include "hem/scene.h"
 
+/* A DFT plane monitor on the grid. Data layout: [freq][component 0..2][re, im][cell],
+ * cell = u + w * v with (u, v) the in-plane node indices (same convention as slices). */
+typedef struct HemFdtdMonitor {
+    char name[HEM_NAME_MAX];
+    uint32_t axis, index, w, h, nfreq;
+    uint64_t offset; /* first float in the DFT buffer */
+    double freq[HEM_MAX_DFT_FREQS];
+    float wdt[HEM_MAX_DFT_FREQS]; /* 2 pi f dt */
+} HemFdtdMonitor;
+
 /* probe index flag: field lives in the H array */
 #define HEM_PROBE_H_FLAG 0x80000000u
 
@@ -41,6 +51,27 @@ typedef struct HemFdtdSetup {
     uint64_t slab[3];              /* Sx, Sy, Sz */
     uint64_t psi_count;            /* floats per psi buffer = 2 (Sx + Sy + Sz) */
     float *pml_prof;               /* 2 (nx + ny + nz) vec4 */
+
+    /* periodic axes: node n-1 mirrors node 0 */
+    uint32_t periodic[3];
+
+    /* TFSF plane wave (axis-aligned). Field points are addressed with doubled coordinates
+     * X2 = 2 * node + stagger; the total-field region is tf_lo2 <= X2 <= tf_hi2 per axis. */
+    int tfsf;
+    int32_t tf_lo2[3], tf_hi2[3];
+    int32_t tf_face_lo[3], tf_face_hi[3]; /* node index of each face, -1 if absent */
+    uint32_t tf_rlo[3], tf_rhi[3];        /* node range covered by the correction kernels */
+    uint32_t pw_axis, pw_e, pw_h;
+    int32_t pw_dir;
+    float pw_hsign;
+    uint32_t inc_len, inc_off, inc_src; /* 1-D incident grid */
+    float inc_ce, inc_ch;               /* dt / (eps0 ds), dt / (mu0 ds) */
+    float *inc_wave;                    /* [steps] hard-source value at (n+1) dt */
+
+    /* DFT plane monitors */
+    uint32_t nmon;
+    HemFdtdMonitor *mon;
+    uint64_t dft_count; /* floats */
 
     /* packed material indices per node: byte 0/1/2 = x/y/z component */
     uint32_t *mat_e;
@@ -89,10 +120,18 @@ static inline long hem_pml_slot(uint32_t i, uint32_t n, uint32_t np) {
     return -1;
 }
 
+/** Total-field test for a doubled coordinate (used by the TFSF corrections). */
+static inline int hem_tfsf_inside(const HemFdtdSetup *s, const int32_t x2[3]) {
+    return x2[0] >= s->tf_lo2[0] && x2[0] <= s->tf_hi2[0] && x2[1] >= s->tf_lo2[1] &&
+           x2[1] <= s->tf_hi2[1] && x2[2] >= s->tf_lo2[2] && x2[2] <= s->tf_hi2[2];
+}
+
 typedef struct HemFdtdCpu {
     const HemFdtdSetup *s;
     float *E, *H;
     float *psiE, *psiH;
+    float *inc_e, *inc_h; /* 1-D incident grid */
+    float *dft;
     float *probe_out; /* [step * nprobe + p] */
     uint32_t step;
 } HemFdtdCpu;

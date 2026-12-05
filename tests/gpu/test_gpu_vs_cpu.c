@@ -37,7 +37,10 @@ static double max_diff(const float *a, const float *b, size_t n) {
     return m;
 }
 
-static void build_scene(HemScene *s, int with_cpml) {
+/* mode 0: PEC walls; 1: CPML; 2: periodic x/y + one-sided plane wave + monitor;
+ * 3: CPML + closed TFSF box around the scatterers + monitor */
+static void build_scene(HemScene *s, int mode) {
+    const int with_cpml = mode == 1;
     hem_scene_init(s);
     tu_set_domain(s, 0, 0, 0, 0.096, 0.08, 0.064, 0.002);
     s->steps = 220;
@@ -101,14 +104,58 @@ static void build_scene(HemScene *s, int with_cpml) {
     w.type = HEM_WAVE_GAUSSIAN;
     w.f_max = 10e9;
     tu_add_source(s, HEM_EX, 0.06, 0.06, 0.02, &w);
+    if (mode >= 2) {
+        HemPlaneWave *pw = &s->plane_wave;
+        memset(pw, 0, sizeof *pw);
+        pw->enabled = 1;
+        pw->axis = mode == 2 ? 2 : 0;
+        pw->direction = mode == 2 ? 1 : -1;
+        pw->polarization = 1;
+        pw->wave.type = HEM_WAVE_MOD_GAUSSIAN;
+        pw->wave.f0 = 8e9;
+        pw->wave.bandwidth = 8e9;
+        pw->wave.amplitude = 1.0;
+        pw->has_box = 1;
+        if (mode == 2) {
+            for (int f = 0; f < 4; ++f) {
+                s->boundary[f] = HEM_BC_PERIODIC;
+            }
+            s->boundary[HEM_FACE_ZMIN] = s->boundary[HEM_FACE_ZMAX] = HEM_BC_CPML;
+            s->pml.cells = 6;
+            pw->box_min[2] = 0.006;
+            pw->box_max[2] = 1.0;
+        } else {
+            for (int f = 0; f < 6; ++f) {
+                s->boundary[f] = HEM_BC_CPML;
+            }
+            s->pml.cells = 6;
+            pw->box_min[0] = 0.006;
+            pw->box_min[1] = 0.006;
+            pw->box_min[2] = 0.006;
+            pw->box_max[0] = 0.09;
+            pw->box_max[1] = 0.074;
+            pw->box_max[2] = 0.058;
+        }
+        HemMonitor mon;
+        memset(&mon, 0, sizeof mon);
+        snprintf(mon.name, sizeof mon.name, "m");
+        mon.axis = 1;
+        mon.position = 0.04;
+        mon.nfreq = 3;
+        mon.freq[0] = 5e9;
+        mon.freq[1] = 8e9;
+        mon.freq[2] = 11e9;
+        hem_scene_add_monitor(s, &mon);
+    }
     tu_add_probe(s, HEM_EZ, 0.05, 0.04, 0.03);
     tu_add_probe(s, HEM_HY, 0.08, 0.02, 0.03);
     tu_add_probe(s, HEM_EY, 0.02, 0.02, 0.05);
 }
 
-static void run_compare(int with_cpml) {
+static void run_compare(int mode) {
+    static const char *const names[4] = {"pec", "cpml", "periodic+pw", "tfsf-box"};
     HemScene scene;
-    build_scene(&scene, with_cpml);
+    build_scene(&scene, mode);
     char err[256];
     HemFdtdSetup setup;
     int built = hem_fdtd_setup_build(&scene, &setup, err, sizeof err);
@@ -159,12 +206,22 @@ static void run_compare(int with_cpml) {
             }
             dp = fmax(dp, d / ref);
         }
-        printf("[%s] max |E| %.4e  max |H| %.4e\n", with_cpml ? "cpml" : "pec", ref_e, ref_h);
+        printf("[%s] max |E| %.4e  max |H| %.4e\n", names[mode], ref_e, ref_h);
         printf("relative max diff: E %.3e  H %.3e  probes %.3e\n", de, dh, dp);
         CHECK(ref_e > 0.0 && ref_h > 0.0);
         CHECK(de < 1e-4);
         CHECK(dh < 1e-4);
         CHECK(dp < 1e-4);
+        if (setup.dft_count) {
+            float *D = (float *)malloc((size_t)setup.dft_count * sizeof(float));
+            CHECK(hem_fdtd_gpu_read_dft(&g, D) == 0);
+            double ref_d = max_abs(cpu.dft, (size_t)setup.dft_count);
+            double dd = max_diff(D, cpu.dft, (size_t)setup.dft_count) / ref_d;
+            printf("[%s] dft max %.4e  relative max diff %.3e\n", names[mode], ref_d, dd);
+            CHECK(ref_d > 0.0);
+            CHECK(dd < 1e-3);
+            free(D);
+        }
         free(E);
         free(H);
         free(P);
@@ -183,8 +240,18 @@ static void test_gpu_matches_cpu_cpml(void) {
     run_compare(1);
 }
 
+static void test_gpu_matches_cpu_periodic_plane_wave(void) {
+    run_compare(2);
+}
+
+static void test_gpu_matches_cpu_tfsf_box(void) {
+    run_compare(3);
+}
+
 int main(void) {
     RUN_TEST(test_gpu_matches_cpu_pec);
     RUN_TEST(test_gpu_matches_cpu_cpml);
+    RUN_TEST(test_gpu_matches_cpu_periodic_plane_wave);
+    RUN_TEST(test_gpu_matches_cpu_tfsf_box);
     return TEST_EXIT();
 }
