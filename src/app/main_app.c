@@ -187,7 +187,7 @@ static void save_as_dialog(App *app) {
         return;
     }
     /* suggest the current file name, else one made from the scene name */
-    char name[128];
+    char name[sizeof app->path_edit];
     if (app->path_edit[0]) {
         const char *b = app->path_edit;
         for (const char *p = app->path_edit; *p; ++p) {
