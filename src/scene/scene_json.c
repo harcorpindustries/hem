@@ -468,6 +468,57 @@ static int parse_far_field(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "ports");
+    if (arr) {
+        if (!cJSON_IsArray(arr)) {
+            return fail(c, "'ports' must be an array");
+        }
+        int n = 0;
+        const cJSON *it;
+        cJSON_ArrayForEach(it, arr) {
+            HemPort p;
+            memset(&p, 0, sizeof p);
+            const char *name = get_string(it, "name");
+            if (name) {
+                snprintf(p.name, sizeof p.name, "%s", name);
+            } else {
+                snprintf(p.name, sizeof p.name, "P%d", n + 1);
+            }
+            ++n;
+            if (parse_axis_name(get_string(it, "direction"), &p.axis, NULL) != 0) {
+                return fail(c, "port '%s': 'direction' must be x, y or z", p.name);
+            }
+            p.impedance = 50.0;
+            if (get_vec3(c, it, "min", p.min, 1, p.name) < 0 ||
+                get_vec3(c, it, "max", p.max, 1, p.name) < 0 ||
+                get_number(c, it, "impedance", &p.impedance, 0, p.name) < 0) {
+                return -1;
+            }
+            p.excite = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "excite"));
+            const cJSON *w = cJSON_GetObjectItemCaseSensitive(it, "waveform");
+            if (w && parse_waveform(c, w, &p.wave, p.name) < 0) {
+                return -1;
+            }
+            if (hem_scene_add_port(s, &p) < 0) {
+                return fail(c, "too many ports (max %d)", HEM_MAX_PORTS);
+            }
+        }
+    }
+    const cJSON *sp = cJSON_GetObjectItemCaseSensitive(root, "sparams");
+    if (sp) {
+        double pts = 0.0;
+        if (!cJSON_IsObject(sp) ||
+            get_number(c, sp, "start", &s->sparams.f_start, 1, "sparams") < 0 ||
+            get_number(c, sp, "stop", &s->sparams.f_stop, 1, "sparams") < 0 ||
+            get_number(c, sp, "points", &pts, 1, "sparams") < 0) {
+            return fail(c, "sparams: needs 'start', 'stop' and 'points'");
+        }
+        s->sparams.nfreq = (int)pts;
+    }
+    return 0;
+}
+
 static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "monitors");
     if (!arr) {
@@ -585,7 +636,7 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
         parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
         parse_sources(&c, root, s) < 0 || parse_plane_wave(&c, root, s) < 0 ||
         parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0 ||
-        parse_far_field(&c, root, s) < 0) {
+        parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

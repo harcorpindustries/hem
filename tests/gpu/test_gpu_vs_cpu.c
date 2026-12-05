@@ -158,6 +158,24 @@ static void build_scene(HemScene *s, int mode) {
         mon.freq[2] = 11e9;
         hem_scene_add_monitor(s, &mon);
     }
+    if (mode == 1) {
+        HemPort port;
+        memset(&port, 0, sizeof port);
+        snprintf(port.name, sizeof port.name, "P");
+        port.axis = 2;
+        port.min[0] = 0.03;
+        port.max[0] = 0.034;
+        port.min[1] = 0.05;
+        port.max[1] = 0.052;
+        port.min[2] = 0.02;
+        port.max[2] = 0.026;
+        port.impedance = 50.0;
+        port.excite = 1;
+        port.wave.type = HEM_WAVE_GAUSSIAN;
+        port.wave.f_max = 10e9;
+        port.wave.amplitude = 1.0;
+        hem_scene_add_port(s, &port);
+    }
     tu_add_probe(s, HEM_EZ, 0.05, 0.04, 0.03);
     tu_add_probe(s, HEM_HY, 0.08, 0.02, 0.03);
     tu_add_probe(s, HEM_EY, 0.02, 0.02, 0.05);
@@ -223,6 +241,17 @@ static void run_compare(int mode) {
         CHECK(de < 1e-4);
         CHECK(dh < 1e-4);
         CHECK(dp < 1e-4);
+        if (setup.nport) {
+            float *V = (float *)malloc((size_t)setup.steps * setup.nport * sizeof(float));
+            CHECK(hem_fdtd_gpu_read_ports(&g, V) == 0);
+            const size_t nv = (size_t)setup.steps * setup.nport;
+            double ref_v = max_abs(cpu.port_v, nv);
+            double dv = max_diff(V, cpu.port_v, nv) / ref_v;
+            printf("[%s] port voltage max %.4e  relative max diff %.3e\n", names[mode], ref_v, dv);
+            CHECK(ref_v > 0.0);
+            CHECK(dv < 1e-4);
+            free(V);
+        }
         if (setup.dft_count) {
             float *D = (float *)malloc((size_t)setup.dft_count * sizeof(float));
             CHECK(hem_fdtd_gpu_read_dft(&g, D) == 0);

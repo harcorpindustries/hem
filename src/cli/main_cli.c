@@ -11,6 +11,7 @@
 #include "io/out_csv.h"
 #include "io/out_vti.h"
 #include "fdtd/nf2ff.h"
+#include "fdtd/sparams.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -21,7 +22,8 @@ static void usage(void) {
     printf("HEM headless runner %s\n\n"
            "usage: hem-cli [options]\n"
            "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
-           "                   [--out-dir DIR] [--fields-vti FILE]\n\n"
+           "                   [--out-dir DIR] [--fields-vti FILE]\n"
+           "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -253,9 +255,70 @@ static int cmd_run(int argc, char **argv) {
     return rc;
 }
 
+/* S-parameter sweep: one run per port, Touchstone + CSV output. */
+static int cmd_sparams(int argc, char **argv) {
+    const char *scene_path = NULL, *out_dir = ".";
+    int use_cpu = 0;
+    for (int i = 0; i < argc; ++i) {
+        if (strcmp(argv[i], "--cpu") == 0) {
+            use_cpu = 1;
+        } else if (strcmp(argv[i], "--out-dir") == 0 && i + 1 < argc) {
+            out_dir = argv[++i];
+        } else if (argv[i][0] != '-' && !scene_path) {
+            scene_path = argv[i];
+        } else {
+            fprintf(stderr, "sparams: unknown argument '%s'\n", argv[i]);
+            return 2;
+        }
+    }
+    if (!scene_path) {
+        fprintf(stderr, "sparams: missing scene file\n");
+        return 2;
+    }
+    char err[512];
+    HemScene scene;
+    if (hem_scene_load_json(scene_path, &scene, err, sizeof err) != 0) {
+        HEM_FAIL("scene: %s", err);
+        return 1;
+    }
+    HemSParams sp;
+    const double t0 = hem_clock_seconds();
+    int rc = hem_sparams_compute(&scene, !use_cpu, &sp, err, sizeof err);
+    hem_scene_free(&scene);
+    if (rc != 0) {
+        HEM_FAIL("sparams: %s", err);
+        return 1;
+    }
+    HEM_INFO("sparams: %d ports x %d frequencies in %.2f s", sp.nports, sp.nfreq,
+             hem_clock_seconds() - t0);
+    char path[1024];
+    snprintf(path, sizeof path, "%s/sparams.s%dp", out_dir, sp.nports);
+    int w = hem_sparams_write_touchstone(path, &sp);
+    if (w == 0) {
+        HEM_INFO("sparams: wrote %s", path);
+    } else if (w == -2) {
+        HEM_WARN("sparams: ports have different impedances; Touchstone skipped (see CSV)");
+    } else {
+        HEM_FAIL("sparams: cannot write %s", path);
+        rc = 1;
+    }
+    snprintf(path, sizeof path, "%s/sparams.csv", out_dir);
+    if (hem_sparams_write_csv(path, &sp) == 0) {
+        HEM_INFO("sparams: wrote %s", path);
+    } else {
+        HEM_FAIL("sparams: cannot write %s", path);
+        rc = 1;
+    }
+    hem_sparams_free(&sp);
+    return rc;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
         return cmd_run(argc - 2, argv + 2);
+    }
+    if (argc >= 2 && strcmp(argv[1], "sparams") == 0) {
+        return cmd_sparams(argc - 2, argv + 2);
     }
     int want_info = 0;
     int want_selftest = 0;

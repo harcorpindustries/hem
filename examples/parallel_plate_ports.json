@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "Two sheet ports on a parallel-plate line (periodic y, PEC plates in z)",
+  "domain": { "min": [0, 0, 0], "max": [0.3, 0.004, 0.008], "cell": 0.001 },
+  "time": { "steps": 4000, "courant": 0.99 },
+  "boundaries": { "x-": "cpml", "x+": "cpml", "y-": "periodic", "y+": "periodic",
+                  "z-": "pec", "z+": "pec" },
+  "pml": { "cells": 12 },
+  "ports": [
+    { "name": "P1", "direction": "z", "min": [0.1, 0, 0], "max": [0.1, 0.004, 0.008],
+      "impedance": 300, "excite": true,
+      "waveform": { "type": "gaussian", "f_max": 12e9, "amplitude": 1.0 } },
+    { "name": "P2", "direction": "z", "min": [0.2, 0, 0], "max": [0.2, 0.004, 0.008],
+      "impedance": 300,
+      "waveform": { "type": "gaussian", "f_max": 12e9, "amplitude": 1.0 } }
+  ],
+  "sparams": { "start": 1e9, "stop": 8e9, "points": 36 },
+  "probes": [ { "name": "mid", "component": "Ez", "position": [0.15, 0.002, 0.004] } ]
+}

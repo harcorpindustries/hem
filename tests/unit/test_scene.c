@@ -366,6 +366,47 @@ static void test_far_field_setup(void) {
     hem_scene_free(&s);
 }
 
+static void test_port_setup(void) {
+    HemScene s;
+    char err[256];
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.01,0.004,0.008],"
+                      "\"cell\":0.001},\"time\":{\"steps\":20},"
+                      "\"boundaries\":{\"y-\":\"periodic\",\"y+\":\"periodic\"},"
+                      "\"materials\":[{\"name\":\"d\",\"eps_r\":2}],"
+                      "\"ports\":[{\"name\":\"A\",\"direction\":\"z\",\"min\":[0.005,0,0],"
+                      "\"max\":[0.005,0.004,0.008],\"impedance\":100,\"excite\":true,"
+                      "\"waveform\":{\"type\":\"gaussian\",\"f_max\":1e10}}],"
+                      "\"sparams\":{\"start\":1e9,\"stop\":2e9,\"points\":3}}";
+    int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "parse: %s\n", err);
+        return;
+    }
+    CHECK(s.n_ports == 1 && s.ports[0].axis == 2 && s.ports[0].excite);
+    CHECK(s.sparams.nfreq == 3);
+    HemFdtdSetup g;
+    rc = hem_fdtd_setup_build(&s, &g, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc == 0) {
+        /* 8 edges in series, 4 unique periodic columns (node y=4 mirrors y=0) */
+        CHECK(g.nport == 1 && g.port_cnt[0] == 32 && g.nport_edge == 32);
+        CHECK_NEAR(g.port_scale[0] / (0.001 / 4.0), 1.0, 1e-6); /* stored as float */
+        CHECK(g.port_mat[0] == 3 && g.n_coef == 4);
+        /* edge conductivity sigma = dz / (R_e dx dy), R_e = 100 * 4 / 8 = 50 ohm -> 20 S/m */
+        const double sig = 0.001 / (50.0 * 0.001 * 0.001);
+        const double le = sig * g.dt / (2.0 * HEM_EPS0);
+        CHECK_NEAR(g.coef[3 * 4 + 0], (1.0 - le) / (1.0 + le), 1e-5);
+        CHECK(g.nsrc == 32);
+        /* every port edge carries the port material on its z byte */
+        CHECK(((g.mat_e[g.port_edge[0] - 2 * g.n] >> 16) & 0xFFu) == 3u);
+        hem_fdtd_setup_free(&g);
+    } else {
+        fprintf(stderr, "setup: %s\n", err);
+    }
+    hem_scene_free(&s);
+}
+
 int main(void) {
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
@@ -377,5 +418,6 @@ int main(void) {
     RUN_TEST(test_dispersive_material);
     RUN_TEST(test_mie_rayleigh);
     RUN_TEST(test_far_field_setup);
+    RUN_TEST(test_port_setup);
     return TEST_EXIT();
 }

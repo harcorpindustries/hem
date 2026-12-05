@@ -89,6 +89,18 @@ typedef struct HemFdtdSetup {
     uint32_t ff_mon[6];
     int32_t ff_lo[3], ff_hi[3];
 
+    /* Lumped ports: each port has its own conductive material entry (coef index
+     * port_mat[p]); excited ports add source terms to src_*; the port voltage is
+     * port_scale[p] * sum of E over its edges (edges listed in port_edge). */
+    uint32_t nport;
+    uint32_t *port_edge;
+    uint32_t nport_edge;
+    uint32_t port_off[HEM_MAX_PORTS], port_cnt[HEM_MAX_PORTS], port_mat[HEM_MAX_PORTS];
+    float port_scale[HEM_MAX_PORTS];
+    double port_z[HEM_MAX_PORTS];
+    int port_excited[HEM_MAX_PORTS];
+    char port_name[HEM_MAX_PORTS][HEM_NAME_MAX];
+
     /* DFT plane monitors */
     uint32_t nmon;
     HemFdtdMonitor *mon;
@@ -154,6 +166,7 @@ typedef struct HemFdtdCpu {
     float *inc_e, *inc_h; /* 1-D incident grid */
     float *disp_p;        /* [entry][pole][P^n, P^{n-1}] */
     float *disp_dp;       /* [entry] sum over poles of P^{n+1} - P^n */
+    float *port_v;        /* [step][port] port voltages */
     float *dft;
     float *probe_out; /* [step * nprobe + p] */
     uint32_t step;
