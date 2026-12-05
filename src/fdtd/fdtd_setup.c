@@ -164,8 +164,7 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
     hem_scene_grid_nodes(scene, nodes);
     for (int a = 0; a < 3; ++a) {
         o->pml_lo[a] = scene->boundary[2 * a] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
-        o->pml_hi[a] =
-            scene->boundary[2 * a + 1] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
+        o->pml_hi[a] = scene->boundary[2 * a + 1] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
         o->np[a] = o->pml_lo[a] > o->pml_hi[a] ? o->pml_lo[a] : o->pml_hi[a];
         nodes[a] += (int)(o->pml_lo[a] + o->pml_hi[a]);
     }

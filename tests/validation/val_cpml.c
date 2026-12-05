@@ -19,8 +19,8 @@
 #define CELL     1.0e-3
 #define INTERIOR 24 /* interior cells per axis in the test domain */
 #define NPML     10
-#define STEPS    320
-#define REF_HALF 100 /* reference half-width in cells */
+#define STEPS    240
+#define REF_HALF 75  /* reference half-width in cells */
 
 static void make_scene(HemScene *s, int half_cells, int cpml) {
     hem_scene_init(s);

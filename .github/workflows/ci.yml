@@ -63,7 +63,7 @@ jobs:
           $exe --version
 
       - name: Unit tests
-        run: ctest --test-dir build -C Release -L unit --output-on-failure
+        run: ctest --test-dir build -C Release -L unit --output-on-failure -V
 
       - name: GPU tests (software adapter where no GPU)
         if: matrix.gpu
