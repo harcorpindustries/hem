@@ -20,7 +20,7 @@
 #define INTERIOR 24 /* interior cells per axis in the test domain */
 #define NPML     10
 #define STEPS    240
-#define REF_HALF 75  /* reference half-width in cells */
+#define REF_HALF 75 /* reference half-width in cells */
 
 static void make_scene(HemScene *s, int half_cells, int cpml) {
     hem_scene_init(s);
@@ -80,17 +80,25 @@ int main(int argc, char **argv) {
                        use_gpu ? "GPU" : "CPU", NPML, STEPS);
     for (uint32_t p = 0; p < gt.nprobe; ++p) {
         double ref = 0.0, diff = 0.0;
+        uint32_t n_ref = 0, n_diff = 0;
         int finite = 1;
         for (uint32_t n = 0; n < gt.steps; ++n) {
             double a = pt[(size_t)n * gt.nprobe + p], b = pr[(size_t)n * gr.nprobe + p];
             finite &= isfinite(a) && isfinite(b);
-            ref = fmax(ref, fabs(b));
-            diff = fmax(diff, fabs(a - b));
+            if (fabs(b) > ref) {
+                ref = fabs(b);
+                n_ref = n;
+            }
+            if (fabs(a - b) > diff) {
+                diff = fabs(a - b);
+                n_diff = n;
+            }
         }
         double db = 20.0 * log10(diff / ref + 1e-30);
         int pass = finite && ref > 0.0 && db < -60.0;
         failures += !pass;
-        printf("%-12s reflection %7.2f dB  %s\n", names[p], db, pass ? "PASS" : "FAIL");
+        printf("%-12s reflection %7.2f dB  (peak |E| %.3e at step %u, max diff at step %u)  %s\n",
+               names[p], db, ref, n_ref, n_diff, pass ? "PASS" : "FAIL");
         len += snprintf(md + len, sizeof md - (size_t)len, "| %s | %.2f | %s |\n", names[p], db,
                         pass ? "PASS" : "FAIL");
     }
