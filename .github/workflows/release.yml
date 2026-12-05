@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: linux-x86_64,   os: ubuntu-24.04 }
+          - { name: windows-x86_64, os: windows-latest }
+          - { name: macos-arm64,    os: macos-15 }
+          - { name: macos-x86_64,   os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+            libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols
+
+      - name: Check tag matches project version
+        shell: bash
+        run: |
+          v=$(sed -n 's/^project(hem VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "v$v" != "${GITHUB_REF_NAME%%-*}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match CMake version $v"; exit 1
+          fi
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON -DHEM_BUILD_TESTS=OFF
+          cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: bash
+        run: |
+          pkg="hem-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          mkdir -p "dist/$pkg"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp build/Release/hem.exe build/Release/hem-cli.exe "dist/$pkg/"
+          else
+            cp build/hem build/hem-cli "dist/$pkg/"
+          fi
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "dist/$pkg/"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "$pkg.zip" "$pkg" > /dev/null
+          else
+            tar -czf "$pkg.tar.gz" "$pkg"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+
+  publish:
+    name: publish release
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: pkg-*
+          merge-multiple: true
+      - name: Release notes from CHANGELOG
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          awk -v v="$ver" '
+            $0 ~ "^## \\[" v "\\]" {p=1; next}
+            p && /^## \[/ {exit}
+            p {print}
+          ' CHANGELOG.md > notes.md
+          test -s notes.md || echo "Release ${GITHUB_REF_NAME}" > notes.md
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "${GITHUB_REF_NAME}" in *-*|v0.*) pre="--prerelease";; esac
+          gh release create "${GITHUB_REF_NAME}" dist/* --title "HEM ${GITHUB_REF_NAME}" \
+            --notes-file notes.md $pre --verify-tag
