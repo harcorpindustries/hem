@@ -57,9 +57,9 @@ static void stat_pair(struct nk_context *ctx, const char *label, const char *val
     const float vw = m->width(m->userdata, m->height, value, nv);
     nk_draw_text(cv, nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, lw + 2, f->height), label, nl, f,
                  nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
-    nk_draw_text(cv,
-                 nk_rect(b.x + lw + 8.0f * scale, b.y + (b.h - m->height) * 0.5f, vw + 2, m->height),
-                 value, nv, m, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+    nk_draw_text(
+        cv, nk_rect(b.x + lw + 8.0f * scale, b.y + (b.h - m->height) * 0.5f, vw + 2, m->height),
+        value, nv, m, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
 }
 
 static const char *state_title(HemSimState st) {
@@ -113,8 +113,8 @@ static void status_bar(App *app) {
         }
     }
     nk_layout_row_push(ctx, S(116));
-    hem_ui_tag(ctx, state_title(sim->state), state_color(sim->state),
-               sim->state == HEM_SIM_RUNNING, app->scale);
+    hem_ui_tag(ctx, state_title(sim->state), state_color(sim->state), sim->state == HEM_SIM_RUNNING,
+               app->scale);
 
     nk_layout_row_push(ctx, S(150));
     if (sim->has_setup) {
@@ -164,7 +164,7 @@ static void status_bar(App *app) {
 /* -------------------------------------------------------------- scene panel */
 
 static void kv(struct nk_context *ctx, const char *k, const char *v, float scale) {
-    nk_layout_row_begin(ctx, NK_DYNAMIC, 18.0f * scale, 2);
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 15.0f * scale, 2);
     nk_layout_row_push(ctx, 0.40f);
     hem_ui_label(ctx, k, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     nk_layout_row_push(ctx, 0.60f);
@@ -233,8 +233,8 @@ static void properties(App *app) {
         static const char *const waves[4] = {"Gaussian", "Mod. Gaussian", "Ricker", "CW"};
         kv(ctx, "Name", src->name, s);
         kv(ctx, "Component", hem_component_name(src->component), s);
-        kvf(ctx, "Position (mm)", s, "%.1f %.1f %.1f", src->position[0] * 1e3, src->position[1] * 1e3,
-            src->position[2] * 1e3);
+        kvf(ctx, "Position (mm)", s, "%.1f %.1f %.1f", src->position[0] * 1e3,
+            src->position[1] * 1e3, src->position[2] * 1e3);
         kv(ctx, "Waveform", waves[src->wave.type], s);
         kvf(ctx, "Amplitude", s, "%.4g A", src->wave.amplitude);
         if (src->wave.type == HEM_WAVE_GAUSSIAN) {
@@ -316,7 +316,8 @@ static void scene_panel(App *app) {
             }
             nk_tree_pop(ctx);
         }
-        snprintf(buf, sizeof buf, "Sources  %d", sc->n_sources + sc->n_ports + (sc->plane_wave.enabled ? 1 : 0));
+        snprintf(buf, sizeof buf, "Sources  %d",
+                 sc->n_sources + sc->n_ports + (sc->plane_wave.enabled ? 1 : 0));
         if (nk_tree_push_hashed(ctx, NK_TREE_NODE, buf, NK_MAXIMIZED, "sources", 7, 0)) {
             if (sc->plane_wave.enabled) {
                 snprintf(buf, sizeof buf, "Plane wave %c%c, E%c",
@@ -587,8 +588,8 @@ static void control_panel(App *app) {
                        : 0;
     float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) -
                       S(30.0f * (float)legend_rows + 72.0f);
-    if (remaining < S(120)) {
-        remaining = S(120);
+    if (remaining < S(64)) {
+        remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
     oscilloscope(app, remaining);
     if (sim->has_setup && sim->setup.nprobe) {
