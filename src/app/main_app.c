@@ -101,7 +101,7 @@ static void init_view_settings(App *app) {
     app->view.auto_range = 1;
     app->view.range = 1.0f;
     app->view.log_scale = 1;
-    app->view.log_db = 60.0f;
+    app->view.log_db = 40.0f;
     app->view.show_materials = 1;
     app->view.show_pml = 1;
     app->view.effects = 1;
