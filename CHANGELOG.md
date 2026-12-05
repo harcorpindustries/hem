@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Desktop app no longer exits when its window is hidden or covered on macOS (surface
+  reports "occluded"); rendering pauses while the simulation keeps running.
+
 ### Added
 - Dispersive materials via auxiliary differential equations: up to 4 Lorentz, Drude and
   Debye poles per material (`"poles"`, `"eps_inf"`), on GPU and CPU; only nodes inside
