@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Dispersive materials via auxiliary differential equations: up to 4 Lorentz, Drude and
+  Debye poles per material (`"poles"`, `"eps_inf"`), on GPU and CPU; only nodes inside
+  dispersive materials carry polarisation state.
+- `hem_material_eps()` evaluates the complex permittivity of any material.
+- Validation: Drude, Lorentz and Debye half-spaces vs the exact complex Fresnel reflection.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added

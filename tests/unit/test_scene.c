@@ -260,6 +260,52 @@ static void test_plane_wave_setup(void) {
     CHECK(strstr(err, "plane_wave") != NULL);
 }
 
+static void test_dispersive_material(void) {
+    HemScene s;
+    char err[256];
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.02,\"cell\":0.001},"
+                      "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"metal\",\"eps_inf\":1.5,"
+                      "\"poles\":[{\"type\":\"drude\",\"fp\":1e10,\"gamma\":1e9},"
+                      "{\"type\":\"debye\",\"delta_eps\":2,\"tau\":1e-11}]}],"
+                      "\"objects\":[{\"type\":\"box\",\"material\":\"metal\",\"min\":0.005,"
+                      "\"max\":0.015}]}";
+    int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "parse: %s\n", err);
+        return;
+    }
+    const HemMaterial *m = &s.materials[2];
+    CHECK(m->npoles == 2 && m->poles[0].type == HEM_POLE_DRUDE);
+    CHECK_NEAR(m->eps_r, 1.5, 0.0);
+    /* eps at 1 GHz: 1.5 + drude + debye, compared with direct evaluation */
+    double er, ei;
+    hem_material_eps(m, 1e9, &er, &ei);
+    const double w = 2 * 3.14159265358979323846 * 1e9, wp = 2 * 3.14159265358979323846 * 1e10;
+    const double dr = -w * w, di = w * 1e9, den = dr * dr + di * di;
+    const double tr = 1.0 + (w * 1e-11) * (w * 1e-11);
+    const double er_x = 1.5 + wp * wp * dr / den + 2.0 / tr;
+    const double ei_x = -wp * wp * di / den - 2.0 * w * 1e-11 / tr;
+    CHECK_NEAR(er / er_x, 1.0, 1e-12);
+    CHECK_NEAR(ei / ei_x, 1.0, 1e-12);
+    CHECK(ei < 0.0); /* lossy in the e^{jwt} convention */
+    HemFdtdSetup g;
+    rc = hem_fdtd_setup_build(&s, &g, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc == 0) {
+        CHECK(g.ndisp > 0 && g.pole_tab != NULL);
+        /* every entry belongs to material 2; Debye pole C1 = exp(-dt/tau) */
+        CHECK(g.disp_mat[0] == 2 && g.disp_mat[g.ndisp - 1] == 2);
+        CHECK_NEAR(g.pole_tab[(2 * HEM_MAX_POLES + 1) * 4 + 0], exp(-g.dt / 1e-11), 1e-6);
+        /* static limit of a Lorentz/Drude-type recursion: C1 + C2 = 1 when w0 = 0 */
+        CHECK_NEAR(g.pole_tab[(2 * HEM_MAX_POLES + 0) * 4 + 0] +
+                       g.pole_tab[(2 * HEM_MAX_POLES + 0) * 4 + 1],
+                   1.0, 1e-6);
+        hem_fdtd_setup_free(&g);
+    }
+    hem_scene_free(&s);
+}
+
 int main(void) {
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
@@ -268,5 +314,6 @@ int main(void) {
     RUN_TEST(test_voxelization);
     RUN_TEST(test_cpml_setup);
     RUN_TEST(test_plane_wave_setup);
+    RUN_TEST(test_dispersive_material);
     return TEST_EXIT();
 }

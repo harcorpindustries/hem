@@ -57,6 +57,16 @@ static void build_scene(HemScene *s, int mode) {
     diel.eps_r = 4.0;
     diel.mu_r = 1.0;
     diel.sigma = 0.05;
+    if (mode >= 2) {
+        diel.npoles = 2;
+        diel.poles[0].type = HEM_POLE_LORENTZ;
+        diel.poles[0].delta_eps = 1.5;
+        diel.poles[0].f0 = 9e9;
+        diel.poles[0].gamma = 1e9;
+        diel.poles[1].type = HEM_POLE_DEBYE;
+        diel.poles[1].delta_eps = 2.0;
+        diel.poles[1].tau = 20e-12;
+    }
     int m_diel = hem_scene_add_material(s, &diel);
     HemMaterial mag = diel;
     snprintf(mag.name, sizeof mag.name, "mag");

@@ -37,13 +37,32 @@ enum {
     HEM_FACE_ZMAX
 };
 
+#define HEM_MAX_POLES 4
+
+typedef enum HemPoleType { HEM_POLE_LORENTZ = 0, HEM_POLE_DRUDE, HEM_POLE_DEBYE } HemPoleType;
+
+/** One dispersion term of eps(w) = eps_inf + sum(poles) - j sigma / (w eps0), e^{jwt}:
+ *   Lorentz: delta_eps w0^2 / (w0^2 - w^2 + j w gamma),  w0 = 2 pi f0
+ *   Drude:   wp^2 / (-w^2 + j w gamma),                  wp = 2 pi fp
+ *   Debye:   delta_eps / (1 + j w tau)                                        */
+typedef struct HemPole {
+    HemPoleType type;
+    double delta_eps;
+    double f0;    /* Lorentz resonance, Hz */
+    double fp;    /* Drude plasma frequency, Hz */
+    double gamma; /* damping, 1/s */
+    double tau;   /* Debye relaxation time, s */
+} HemPole;
+
 typedef struct HemMaterial {
     char name[HEM_NAME_MAX];
-    double eps_r;   /* relative permittivity */
+    double eps_r;   /* relative permittivity (eps_inf for dispersive materials) */
     double mu_r;    /* relative permeability */
     double sigma;   /* electric conductivity, S/m */
     double sigma_m; /* magnetic loss, ohm/m */
     int pec;        /* perfect electric conductor */
+    int npoles;     /* dispersion terms (0 = non-dispersive) */
+    HemPole poles[HEM_MAX_POLES];
 } HemMaterial;
 
 typedef enum HemShapeType { HEM_SHAPE_BOX = 0, HEM_SHAPE_SPHERE, HEM_SHAPE_CYLINDER } HemShapeType;
@@ -185,6 +204,9 @@ double hem_waveform_delay(const HemWaveform *w);
 
 const char *hem_component_name(HemComponent c);
 int hem_component_from_name(const char *name); /* -1 if unknown */
+
+/** Complex relative permittivity of a material at frequency f (e^{jwt} convention). */
+void hem_material_eps(const HemMaterial *m, double f, double *re, double *im);
 
 /** Point-in-shape test. */
 int hem_shape_contains(const HemShape *shape, const double p[3]);

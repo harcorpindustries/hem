@@ -35,6 +35,10 @@ struct Params {
     face_lo: vec4<i32>,
     face_hi: vec4<i32>,
     tf_rlo: vec4<u32>,
+    ndisp: u32,
+    inv_dt: f32,
+    pad_d0: u32,
+    pad_d1: u32,
 };
 
 struct Monitor {
@@ -70,6 +74,11 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(16) var<storage, read> inc_wave: array<f32>;
 @group(0) @binding(17) var<storage, read_write> dft: array<f32>;
 @group(0) @binding(18) var<uniform> M: Monitor;
+@group(0) @binding(19) var<storage, read> disp_idx: array<u32>;
+@group(0) @binding(20) var<storage, read> disp_mat: array<u32>;
+@group(0) @binding(21) var<storage, read> pole_tab: array<vec4<f32>>;
+@group(0) @binding(22) var<storage, read_write> disp_p: array<f32>;
+@group(0) @binding(23) var<storage, read_write> disp_dp: array<f32>;
 
 fn is_periodic(a: u32) -> bool {
     return ((P.periodic >> a) & 1u) != 0u;
@@ -533,4 +542,39 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
             dft[base + cells + cell] = dft[base + cells + cell] - val * si;
         }
     }
+}
+
+// ------------------------------------------------------------------ dispersive media (ADE)
+
+@compute @workgroup_size(64)
+fn disp_pre(@builtin(global_invocation_id) g: vec3<u32>) {
+    let k = g.x;
+    if (k >= P.ndisp) {
+        return;
+    }
+    let e = E[disp_idx[k]];
+    let base = disp_mat[k] * 4u;
+    var d = 0.0;
+    for (var p = 0u; p < 4u; p = p + 1u) {
+        let c = pole_tab[base + p];
+        let i = k * 8u + 2u * p;
+        let pn = disp_p[i];
+        let pm = disp_p[i + 1u];
+        let pnew = c.x * pn + c.y * pm + c.z * e;
+        d = d + (pnew - pn);
+        disp_p[i + 1u] = pn;
+        disp_p[i] = pnew;
+    }
+    disp_dp[k] = d;
+}
+
+@compute @workgroup_size(64)
+fn disp_post(@builtin(global_invocation_id) g: vec3<u32>) {
+    let k = g.x;
+    if (k >= P.ndisp) {
+        return;
+    }
+    let idx = disp_idx[k];
+    let cb = coef[disp_mat[k]].y;
+    E[idx] = E[idx] - cb * disp_dp[k] * P.inv_dt;
 }

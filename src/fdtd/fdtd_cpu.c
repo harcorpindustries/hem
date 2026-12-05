@@ -27,8 +27,13 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
     if (s->dft_count) {
         cpu->dft = (float *)calloc((size_t)s->dft_count, sizeof(float));
     }
+    if (s->ndisp) {
+        cpu->disp_p = (float *)calloc((size_t)s->ndisp * 2u * HEM_MAX_POLES, sizeof(float));
+        cpu->disp_dp = (float *)calloc((size_t)s->ndisp, sizeof(float));
+    }
     if (!cpu->E || !cpu->H || !cpu->psiE || !cpu->psiH || (s->nprobe && !cpu->probe_out) ||
-        (s->tfsf && (!cpu->inc_e || !cpu->inc_h)) || (s->dft_count && !cpu->dft)) {
+        (s->tfsf && (!cpu->inc_e || !cpu->inc_h)) || (s->dft_count && !cpu->dft) ||
+        (s->ndisp && (!cpu->disp_p || !cpu->disp_dp))) {
         hem_fdtd_cpu_free(cpu);
         return -1;
     }
@@ -44,6 +49,8 @@ void hem_fdtd_cpu_free(HemFdtdCpu *cpu) {
     free(cpu->inc_e);
     free(cpu->inc_h);
     free(cpu->dft);
+    free(cpu->disp_p);
+    free(cpu->disp_dp);
     memset(cpu, 0, sizeof *cpu);
 }
 
@@ -367,6 +374,34 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, float *dft, ui
     }
 }
 
+/* ADE: advance the polarisation of every dispersive node from E^n (before the E update). */
+static void disp_pre(const HemFdtdSetup *s, const float *E, float *P, float *dP) {
+    for (uint32_t k = 0; k < s->ndisp; ++k) {
+        const float e = E[s->disp_idx[k]];
+        const float *tab = &s->pole_tab[(size_t)s->disp_mat[k] * HEM_MAX_POLES * 4];
+        float *pk = &P[(size_t)k * 2u * HEM_MAX_POLES];
+        float d = 0.0f;
+        for (int p = 0; p < HEM_MAX_POLES; ++p) {
+            const float *c = &tab[p * 4];
+            const float pn = pk[2 * p], pm = pk[2 * p + 1];
+            const float pnew = c[0] * pn + c[1] * pm + c[2] * e;
+            d += pnew - pn;
+            pk[2 * p + 1] = pn;
+            pk[2 * p] = pnew;
+        }
+        dP[k] = d;
+    }
+}
+
+/* ADE: E^{n+1} -= Cb (P^{n+1} - P^n) / dt (after the E update). */
+static void disp_post(const HemFdtdSetup *s, float *E, const float *dP) {
+    const float inv_dt = (float)(1.0 / s->dt);
+    for (uint32_t k = 0; k < s->ndisp; ++k) {
+        const float cb = s->coef[s->disp_mat[k] * 4 + 1];
+        E[s->disp_idx[k]] -= cb * dP[k] * inv_dt;
+    }
+}
+
 void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
     const HemFdtdSetup *s = cpu->s;
     Layout L;
@@ -381,7 +416,13 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         if (s->tfsf) {
             inc_update_h(s, cpu->inc_e, cpu->inc_h);
         }
+        if (s->ndisp) {
+            disp_pre(s, cpu->E, cpu->disp_p, cpu->disp_dp);
+        }
         update_e(s, &L, cpu->E, cpu->H, cpu->psiE);
+        if (s->ndisp) {
+            disp_post(s, cpu->E, cpu->disp_dp);
+        }
         if (s->tfsf) {
             tfsf_correct(s, cpu->E, cpu->inc_h, 0);
         }
