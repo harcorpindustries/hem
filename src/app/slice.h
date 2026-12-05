@@ -17,7 +17,9 @@ typedef struct HemSliceSettings {
     int component; /* 0..5 Ex..Hz, 6 |E|, 7 |H| */
     int colormap;  /* HEM_CMAP_* */
     int auto_range;
-    float range; /* manual range (field units) */
+    float range;   /* manual range (field units) */
+    int log_scale; /* logarithmic colour scale */
+    float log_db;  /* dynamic range of the log scale, dB */
     int show_materials;
     int show_pml;
     int effects;

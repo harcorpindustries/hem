@@ -300,8 +300,8 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
         int ua = st->axis == 0 ? 1 : 0, va = st->axis == 2 ? 1 : 2;
         for (int i = 0; i < sim->scene.n_sources && p.nsrc < 4; ++i) {
             uint32_t ijk[3];
-            hem_fdtd_node_for(g, sim->scene.sources[i].component,
-                              sim->scene.sources[i].position, ijk);
+            hem_fdtd_node_for(g, sim->scene.sources[i].component, sim->scene.sources[i].position,
+                              ijk);
             int dn = (int)ijk[st->axis] - idx;
             if (dn < 0) {
                 dn = -dn;
