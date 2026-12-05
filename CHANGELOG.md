@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
 ### Added
 - CFS-CPML absorbing boundaries (Roden & Gedney) per face, added outside the user domain;
   configurable thickness, grading order, sigma factor, kappa_max and alpha_max (`"pml"`).
@@ -16,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Scenes with `"cpml"` boundaries are now accepted (previously rejected).
+
+### Fixed
+- Probes and sources placed exactly halfway between two nodes now snap to the same node
+  regardless of floating-point noise in the grid origin.
 
 ## [0.2.0] - 2026-12-05
 
@@ -43,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/harcorpindustries/hem/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/harcorpindustries/hem/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/harcorpindustries/hem/releases/tag/v0.1.0
