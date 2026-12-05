@@ -160,16 +160,15 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
     if (hem_scene_validate(scene, err, err_size) != 0) {
         return -1;
     }
-    for (int f = 0; f < 6; ++f) {
-        if (scene->boundary[f] != HEM_BC_PEC) {
-            set_err(err, err_size,
-                    "boundary: CPML is not available yet (planned for v0.3); "
-                    "use \"pec\"");
-            return -1;
-        }
-    }
     int nodes[3];
     hem_scene_grid_nodes(scene, nodes);
+    for (int a = 0; a < 3; ++a) {
+        o->pml_lo[a] = scene->boundary[2 * a] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
+        o->pml_hi[a] =
+            scene->boundary[2 * a + 1] == HEM_BC_CPML ? (uint32_t)scene->pml.cells : 0u;
+        o->np[a] = o->pml_lo[a] > o->pml_hi[a] ? o->pml_lo[a] : o->pml_hi[a];
+        nodes[a] += (int)(o->pml_lo[a] + o->pml_hi[a]);
+    }
     o->nx = (uint32_t)nodes[0];
     o->ny = (uint32_t)nodes[1];
     o->nz = (uint32_t)nodes[2];

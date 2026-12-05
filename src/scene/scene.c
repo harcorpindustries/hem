@@ -160,8 +160,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         }
     }
     if (s->pml.cells < 1 || s->pml.cells > 64 || !(s->pml.order >= 0.0) ||
-        !(s->pml.sigma_factor >= 0.0) || !(s->pml.kappa_max >= 1.0) ||
-        !(s->pml.alpha_max >= 0.0)) {
+        !(s->pml.sigma_factor >= 0.0) || !(s->pml.kappa_max >= 1.0) || !(s->pml.alpha_max >= 0.0)) {
         set_err(err, err_size, "pml: invalid settings");
         return -1;
     }

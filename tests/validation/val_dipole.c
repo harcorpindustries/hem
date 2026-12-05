@@ -92,9 +92,9 @@ int main(int argc, char **argv) {
             const double I = w.amplitude * (1.0 - 2.0 * x * x) * ex;
             const double dI = w.amplitude * pi * w.f0 * x * (4.0 * x * x - 6.0) * ex;
             const double Q = w.amplitude * (tr - t0) * ex;
-            const double e_theta = dz / (4.0 * pi * HEM_EPS0) *
-                                   (dI / (HEM_C0 * HEM_C0 * r) + I / (HEM_C0 * r * r) +
-                                    Q / (r * r * r));
+            const double e_theta =
+                dz / (4.0 * pi * HEM_EPS0) *
+                (dI / (HEM_C0 * HEM_C0 * r) + I / (HEM_C0 * r * r) + Q / (r * r * r));
             const double ref = -e_theta;
             const double v = pv[(size_t)n * g.nprobe + (size_t)ri];
             finite &= isfinite(v);
@@ -118,9 +118,8 @@ int main(int argc, char **argv) {
     failures += !dec_pass;
     printf("peak decay r=%d -> r=%d: numeric %.4f analytic %.4f (err %.2f %%) %s\n", k_radii[1],
            k_radii[2], dec_num, dec_ref, dec_err * 100.0, dec_pass ? "PASS" : "FAIL");
-    len += snprintf(md + len, sizeof md - (size_t)len,
-                    "| decay %d→%d | %.2f %% | %s |\n", k_radii[1], k_radii[2], dec_err * 100.0,
-                    dec_pass ? "PASS" : "FAIL");
+    len += snprintf(md + len, sizeof md - (size_t)len, "| decay %d→%d | %.2f %% | %s |\n",
+                    k_radii[1], k_radii[2], dec_err * 100.0, dec_pass ? "PASS" : "FAIL");
     val_summary(md);
     free(pv);
     hem_fdtd_setup_free(&g);

@@ -49,9 +49,9 @@ static inline float cpml(float d, const float *pr, float *psi, long slot, size_t
 typedef struct Layout {
     uint32_t nx, ny, nz;
     size_t n, sxy;
-    size_t wx, wy, wz;              /* slab widths */
-    size_t off[6];                  /* psi block offsets */
-    const float *pe[3], *ph[3];     /* profile base per axis */
+    size_t wx, wy, wz;          /* slab widths */
+    size_t off[6];              /* psi block offsets */
+    const float *pe[3], *ph[3]; /* profile base per axis */
     float idx, idy, idz;
 } Layout;
 
@@ -83,8 +83,7 @@ static void make_layout(const HemFdtdSetup *s, Layout *L) {
     L->idz = (float)(1.0 / s->dz);
 }
 
-static void update_h(const HemFdtdSetup *s, const Layout *L, const float *E, float *H,
-                     float *psi) {
+static void update_h(const HemFdtdSetup *s, const Layout *L, const float *E, float *H, float *psi) {
     const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
     const size_t n = L->n, sxy = L->sxy;
     const float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
@@ -126,8 +125,7 @@ static void update_h(const HemFdtdSetup *s, const Layout *L, const float *E, flo
     }
 }
 
-static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const float *H,
-                     float *psi) {
+static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const float *H, float *psi) {
     const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
     const size_t n = L->n, sxy = L->sxy;
     float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;

@@ -405,9 +405,8 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
     }
     if (parse_domain(&c, root, s) < 0 || parse_time(&c, root, s) < 0 ||
         parse_boundaries(&c, root, s) < 0 || parse_pml(&c, root, s) < 0 ||
-        parse_materials(&c, root, s) < 0 ||
-        parse_objects(&c, root, s) < 0 || parse_sources(&c, root, s) < 0 ||
-        parse_probes(&c, root, s) < 0) {
+        parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
+        parse_sources(&c, root, s) < 0 || parse_probes(&c, root, s) < 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

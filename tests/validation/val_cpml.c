@@ -17,10 +17,10 @@
 #include <math.h>
 
 #define CELL     1.0e-3
-#define INTERIOR 24   /* interior cells per axis in the test domain */
+#define INTERIOR 24 /* interior cells per axis in the test domain */
 #define NPML     10
 #define STEPS    320
-#define REF_HALF 100  /* reference half-width in cells */
+#define REF_HALF 100 /* reference half-width in cells */
 
 static void make_scene(HemScene *s, int half_cells, int cpml) {
     hem_scene_init(s);
@@ -39,10 +39,10 @@ static void make_scene(HemScene *s, int half_cells, int cpml) {
     w.amplitude = 1.0;
     tu_add_source(s, HEM_EZ, 0.0, 0.0, 0.0, &w);
     const double e = (INTERIOR / 2 - 2) * CELL; /* 2 cells inside the PML interface */
-    tu_add_probe(s, HEM_EZ, e, 0.0, 0.0);      /* face */
-    tu_add_probe(s, HEM_EZ, e, e, 0.0);        /* edge */
-    tu_add_probe(s, HEM_EX, e, e, e);          /* corner */
-    tu_add_probe(s, HEM_EZ, e, e, e);          /* corner */
+    tu_add_probe(s, HEM_EZ, e, 0.0, 0.0);       /* face */
+    tu_add_probe(s, HEM_EZ, e, e, 0.0);         /* edge */
+    tu_add_probe(s, HEM_EX, e, e, e);           /* corner */
+    tu_add_probe(s, HEM_EZ, e, e, e);           /* corner */
 }
 
 int main(int argc, char **argv) {
