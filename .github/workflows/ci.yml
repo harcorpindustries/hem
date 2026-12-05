@@ -30,7 +30,7 @@ jobs:
           - { name: linux-gcc,    os: ubuntu-24.04,     cc: gcc,   gpu: true,  gui: true }
           - { name: linux-clang,  os: ubuntu-24.04,     cc: clang, gpu: true,  gui: false }
           - { name: windows-msvc, os: windows-latest,   cc: cl,    gpu: true,  gui: false }
-          - { name: macos-arm64,  os: macos-15,         cc: clang, gpu: false, gui: false }
+          - { name: macos-arm64,  os: macos-15,         cc: clang, gpu: true,  gui: false }
           - { name: macos-x64,    os: macos-15-intel,   cc: clang, gpu: false, gui: false }
     steps:
       - uses: actions/checkout@v4
@@ -65,14 +65,14 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build -C Release -L unit --output-on-failure
 
-      - name: GPU tests (software adapter)
+      - name: GPU tests (software adapter where no GPU)
         if: matrix.gpu
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
       - name: GPU tests (probe Metal, non-blocking)
-        if: runner.os == 'macOS'
+        if: matrix.name == 'macos-x64'
         continue-on-error: true
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
