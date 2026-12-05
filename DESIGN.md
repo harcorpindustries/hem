@@ -1,0 +1,265 @@
+# HEM UI Design
+
+This document describes the visual design of the HEM desktop app: the rules, tokens and
+components that make up its look. The code is the source of truth. When the two disagree,
+fix whichever one is wrong, and keep this file in step with `src/app/theme.h`.
+
+## Principles
+
+1. **Minimal and flat.** Surfaces are separated by spacing and tone, not by borders, shadows
+   or gradients. If a divider seems necessary, try more space first.
+2. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
+   near-black so the colormapped slice and plot traces carry the attention.
+3. **Colour means state.** Green, amber and red are reserved for meaning (ready / active,
+   running / warning, error / unstable). They are never used just for decoration.
+4. **Soft but tight corners.** Corners are rounded, but never more than 8 px in the current
+   style. The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
+5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
+   is set in JetBrains Mono so it doesn't jitter while it updates.
+6. **Calm motion.** Hover, press and selection changes ease in over a few frames. Only the
+   status dot of a running simulation pulses, and nothing else moves on its own.
+
+## Colour
+
+All colours are defined once, in `src/app/theme.h`. Don't put raw hex values in panel code.
+Use the `HEM_COL_*` tokens (the only exceptions are the small set of derived tones listed
+under "Derived tones" below).
+
+### Surfaces
+
+| Token | Hex | Use |
+|---|---|---|
+| `HEM_COL_BG` | `#090B0A` | App background, the gaps between panels, dark text on accent fills |
+| `HEM_COL_PANEL` | `#111514` | Panel surface (all floating panels) |
+| `HEM_COL_HEADER` | `#161B19` | Raised surface: inputs, idle buttons, sliders, combos |
+| `HEM_COL_HOVER` | `#1D2421` | Control hover, focused text field |
+| `HEM_COL_PRESSED` | `#262E2A` | Pressed control, selected list row, segmented indicator |
+| `HEM_COL_BORDER` | `#1F2623` | Hairline, only where a divider is unavoidable |
+
+### Text
+
+| Token | Hex | Use |
+|---|---|---|
+| `HEM_COL_TITLE` | `#E7EEEA` | Section titles, values, hovered or selected text |
+| `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
+| `HEM_COL_TEXT_DIM` | `#66736C` | Secondary labels, units, hints, idle tree headers |
+
+### Semantic
+
+| Token | Hex | Meaning |
+|---|---|---|
+| `HEM_COL_ACCENT` | `#5BFF8F` | Primary action, active toggle, ready / complete, INFO log tag |
+| `HEM_COL_WARN` | `#FFB000` | Running, sources, TF/SF box, WARN log tag |
+| `HEM_COL_ALERT` | `#FF3B30` | Error, numerical instability, FAIL log tag |
+
+Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
+
+| State | Colour |
+|---|---|
+| No scene | text dim |
+| Ready / Paused / Complete | accent |
+| Running | warn (pulsing dot) |
+| Unstable / Error | alert |
+
+### Derived tones
+
+These tones are used inside widgets and aren't palette tokens:
+
+| Hex | Where |
+|---|---|
+| `#0C0F0E` | Recessed wells: viewport card, segmented-control track, chart background |
+| `#252C29` → `#2F3833` | Toggle track when off (idle → hover) |
+| `#C9D2CD` | Toggle knob when off |
+| `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag) |
+| `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+
+### Plot traces
+
+Probe traces cycle through these colours, in order:
+`#5BFF8F` green, `#FFB000` amber, `#00D8FF` cyan, `#FF5E9C` pink, `#C9D9CE` grey, `#9C7BFF` violet.
+
+### Field colormaps
+
+Defined in `shaders/slice.wgsl`. **Auto** picks Night vision for magnitudes (|E|, |H|) and
+Diverging for signed components.
+
+| Name | Ramp | Default for |
+|---|---|---|
+| Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | magnitudes |
+| Diverging | cyan ← background → amber, symmetric about zero | signed components |
+| Viridis | standard perceptual viridis | user choice |
+
+Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
+onto the ramp instead.
+
+## Shape
+
+| Token | Radius | Use |
+|---|---|---|
+| `HEM_UI_R0` | 0 px | Full-bleed areas |
+| `HEM_UI_R_SM` | 6 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
+| `HEM_UI_R_MD` | 8 px | Panels, the viewport card, popups |
+| `HEM_UI_R_LG` | 8 px | Dialogs |
+| `HEM_UI_RADIUS_MAX` | 12 px | Hard cap; never exceeded |
+
+Small exceptions, all below the 6 px step: sliders and scrollbars use 3 px, progress bars
+2 px. Toggle tracks, toggle knobs and status dots are fully round (pills and circles), which
+is allowed because they are smaller than the cap. Every value is multiplied by the display
+scale, and nothing has a border (`border = 0` throughout `hem_theme_apply()`).
+
+## Typography
+
+Fonts are embedded and baked into one atlas (`src/app/ui_render.c`). The base size is 14 px
+times the display scale.
+
+| Role | Face | Size | Use |
+|---|---|---|---|
+| Body | Inter Regular | 14 px | Labels, buttons, tree rows, properties |
+| Title | Inter Medium | 14.7 px (×1.05) | Section titles via `hem_ui_section()` |
+| Small | Inter Regular | 12 px (×0.86) | Dense captions |
+| Mono | JetBrains Mono Regular | 12.9 px (×0.92) | Live values, readouts, the log |
+
+Writing rules:
+
+- **Title case** for section titles and labels ("Field view", "Auto range"). Don't use
+  all-caps or decorative prefixes.
+- **SI units with a space**: `1.91 ps`, `12.0 mm`, `4.2 GHz`, `V/m`, `A/m`.
+- **Short, plain state words**: No scene, Ready, Running, Paused, Complete, Unstable, Error.
+- **Status pairs**: a dim label followed by a bright mono value (`Step  1250 / 1500`).
+
+## Spacing and layout
+
+All sizes are in logical pixels and get multiplied by the display scale.
+
+```
+┌──────────────────────── status bar (44) ─────────────────────────┐
+└──────────────────────────────────────────────────────────────────┘
+┌─ Scene (300) ─┐ ┌──────────── viewport ───────────┐ ┌─ Simulation (360) ─┐
+│ Scene tree    │ │  rounded dot-grid card           │ │ Run · Step · Reset │
+│ Properties    │ │  field slice + overlays          │ │ Field view         │
+│               │ │                                  │ │ Probes (plot)      │
+└───────────────┘ └──────────────────────────────────┘ └────────────────────┘
+┌───────────────────────────── Log (132) ──────────────────────────┐
+└──────────────────────────────────────────────────────────────────┘
+```
+
+- **Floating panels:** each panel floats on `HEM_COL_BG` with an **8 px gap** on every side
+  (`compute_layout()` in `src/app/main_app.c`).
+- **Narrow windows:** if the two side columns would take more than 70 % of the width, they
+  shrink to 30 % and 36 %.
+- **Panel padding** is 14 × 12 px. **Widget spacing** is 8 × 7 px. Tooltips have 8 × 5 px
+  padding.
+- **Section titles** sit on a 26 px row, and key–value rows are 15 px high.
+- **Scrollbars** are 6 px wide, have no arrow buttons and a transparent track.
+- **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
+  reserves 30 px per row plus 72 px.
+
+## Components
+
+All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
+to match in `src/app/ui_theme.c`.
+
+### Buttons (`hem_ui_button`, `hem_ui_icon_button`)
+
+| Kind | Idle | Hover | Press | Label |
+|---|---|---|---|---|
+| Primary | accent fill | +14 % toward white | +18 % toward black | `HEM_COL_BG` |
+| Secondary | `HEADER` | `HOVER` | `PRESSED` | text → title |
+| Danger | `HEADER` | `#3A1A18` | `#4A1F1C` | text → `#FF7A70` |
+
+- There is **one primary button per panel**, at most. Today that is Run / Pause.
+- **Icons** are 10 px vector shapes drawn in the label colour, with a 7 px gap before any
+  text. The set is play, pause, step, reset, load, reload, demo, minus and plus.
+- **Icon-only buttons** must have a tooltip that includes the shortcut key, e.g. "Run (Space)".
+- **Destructive actions** (Reset) use Danger, so they only turn red once the pointer is on
+  them.
+
+### Segmented control (`hem_ui_segmented`)
+
+A recessed `#0C0F0E` track with a `PRESSED` indicator inset by 3 px that slides to the
+selected segment. The selected label is title colour, a hovered one is text colour, and the
+rest are dim. Use it for small exclusive sets such as the X / Y / Z plane picker.
+
+### Toggle switch (`hem_ui_toggle`)
+
+A 28 × 16 px pill whose knob slides across and whose track blends from grey to accent. The
+knob turns dark when on. The label sits 9 px to the right and brightens on hover. Use
+toggles for on/off view settings instead of checkboxes.
+
+### Status tag (`hem_ui_tag`)
+
+An 8 px dot in the state colour followed by title-colour text. While the simulation is
+running, a soft halo pulses around the dot (sin at 4 rad/s).
+
+### Section title (`hem_ui_section`)
+
+Inter Medium in title colour on a 26 px row. It has no rule, underline or background:
+spacing does the separating.
+
+### Trees and lists
+
+Collapsible `NK_TREE_NODE` headers show a count (`Objects  3`) with dim triangle markers.
+Rows are selectable with a 6 px radius: hover shows `HOVER`, and the selected row uses
+`PRESSED` with title-colour text.
+
+### Inputs, sliders, combos
+
+- **Inputs and combos:** filled `HEADER` with no border. A focused field turns `HOVER`, its
+  caret is accent, and selected text is dark on accent.
+- **Sliders:** a 4 px bar that fills in accent, with a 14 px title-colour knob that turns
+  white on hover and accent while dragged.
+
+### Viewport
+
+- **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
+  and a very soft edge falloff.
+- **Overlays:**
+  - Slice outline and axis ticks: accent at reduced alpha.
+  - TF/SF box and source markers: warn. A source marker pulses while it is radiating.
+  - Probe markers: accent.
+  - Info text: title colour at the top left, with a dim second line.
+- The legacy **Effects** toggle (scanlines and vignette) is off by default.
+
+### Log
+
+The log uses the mono font with a dim timestamp `[T+mm:ss.mmm]`, and the level tag is
+coloured by severity (INFO accent, WARN warn, FAIL alert). It follows the tail.
+
+## Motion
+
+Animation state is kept per widget in a small slot table keyed by window, label and
+position. `hem_ui_frame(dt)` advances it once per frame.
+
+Values ease exponentially toward their target: `v += (target − v) · (1 − e^(−rate·dt))`.
+
+| Transition | Rate (1/s) | Settles in about |
+|---|---|---|
+| Hover in / out | 20 | 150 ms |
+| Press | 30 | 100 ms |
+| Toggle knob, segmented indicator | 22 | 140 ms |
+
+Because the easing uses frame time, it behaves the same at any frame rate. First appearance
+never animates: toggles and segmented controls start at their current value.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Space | Run / pause |
+| R | Reset fields |
+| 1 / 2 / 3 | Slice plane X / Y / Z |
+| [ / ] | Previous / next slice |
+| F | Fit view (reset zoom and pan) |
+| Scroll / right-drag | Zoom / pan the viewport |
+
+Shortcuts are ignored while a text field has focus.
+
+## Adding UI
+
+- Take colours and radii from `theme.h`. If a new tone is truly needed, add it to the
+  palette or the derived-tones table here. Don't hard-code it in a panel.
+- Reuse the widgets in `ui_widgets.h` before writing new drawing code. Any new widget should
+  be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
+- Put live numbers in the mono font with SI units.
+- Check the result in the `gui-smoke` CI screenshot artifact. It renders at scale 1, so also
+  check sharpness on a HiDPI display.
