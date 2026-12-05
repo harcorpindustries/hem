@@ -86,8 +86,9 @@ static void status_bar(App *app) {
              sim->has_setup ? (double)hem_fdtd_setup_gpu_bytes(&sim->setup) / 1048576.0 : 0.0);
     nk_label(ctx, buf, NK_TEXT_LEFT);
 
-    const float used = S(150 + 14 + 170 + 190 + 140 + 150 + 130 + 120) + S(9 * 4);
-    float gpu_w = app->r_status.w - used - S(24);
+    /* fixed columns + inter-column spacing + window padding (see hem_theme_apply) */
+    const float used = S(150 + 14 + 170 + 190 + 140 + 150 + 130 + 120) + S(9 * 6) + S(2 * 12);
+    float gpu_w = app->r_status.w - used - S(16);
     if (gpu_w < S(60)) {
         gpu_w = S(60);
     }
@@ -512,7 +513,13 @@ static void control_panel(App *app) {
     }
 
     hem_ui_section(ctx, "probes", s);
-    float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) - S(90);
+    /* leave room below the plot for up to 4 legend rows + the log toggle + padding */
+    const int legend_rows =
+        sim->has_setup ? (int)(sim->setup.nprobe < HEM_MAX_PLOT_PROBES ? sim->setup.nprobe
+                                                                        : HEM_MAX_PLOT_PROBES)
+                       : 0;
+    float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) -
+                      S(22.0f * (float)legend_rows + 56.0f);
     if (remaining < S(120)) {
         remaining = S(120);
     }
