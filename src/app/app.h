@@ -54,8 +54,25 @@ typedef struct App {
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;
+    int request_open_dialog, request_save_as;
+    int request_add; /* HemAddKind + 1, 0 = none */
+    int request_duplicate, request_delete;
     int scene_dirty; /* in-memory scene edited since the grid was last built */
 } App;
+
+typedef enum HemAddKind {
+    HEM_ADD_BOX = 0,
+    HEM_ADD_SPHERE,
+    HEM_ADD_CYLINDER,
+    HEM_ADD_SOURCE,
+    HEM_ADD_PROBE,
+    HEM_ADD_MATERIAL
+} HemAddKind;
+
+/** Structural scene edits (src/app/edit.c); they mark the scene dirty and select the result. */
+void hem_app_add_item(App *app, HemAddKind what);
+void hem_app_duplicate_selected(App *app);
+void hem_app_delete_selected(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
 void hem_app_default_view(App *app);

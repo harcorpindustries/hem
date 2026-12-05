@@ -83,6 +83,7 @@ if(HEM_BUILD_APP)
   add_executable(hem
     src/app/main_app.c
     src/app/backdrop.c
+    src/app/edit.c
     src/app/logbuf.c
     src/app/panels.c
     src/app/sim.c
@@ -90,6 +91,7 @@ if(HEM_BUILD_APP)
     src/app/ui_render.c
     src/app/ui_theme.c
     src/app/ui_widgets.c
+    src/platform/file_dialog.c
     src/platform/surface_glfw.c
   )
   add_dependencies(hem hem_app_embeds)
@@ -103,6 +105,9 @@ if(HEM_BUILD_APP)
   target_link_libraries(hem PRIVATE hem_core hem_nuklear glfw)
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
+  endif()
+  if(WIN32)
+    target_link_libraries(hem PRIVATE comdlg32)
   endif()
   if(APPLE)
     target_link_libraries(hem PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Metal" objc)

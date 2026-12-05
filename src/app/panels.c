@@ -351,14 +351,21 @@ static void scene_panel(App *app) {
     hem_ui_section(ctx, "Scene", app->scale);
     nk_layout_row_template_begin(ctx, S(24));
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(64));
+    nk_layout_row_template_push_static(ctx, S(68));
+    nk_layout_row_template_push_static(ctx, S(28));
     nk_layout_row_template_end(ctx);
     nk_flags ev = nk_edit_string_zero_terminated(
         ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->path_edit,
         (int)sizeof app->path_edit, nk_filter_default);
-    if (hem_ui_button(ctx, "Load", HEM_ICON_LOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale) ||
-        (ev & NK_EDIT_COMMITTED)) {
+    if (ev & NK_EDIT_COMMITTED) {
         app->request_load = 1;
+    }
+    if (hem_ui_button(ctx, "Open", HEM_ICON_LOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+        app->request_open_dialog = 1;
+    }
+    if (hem_ui_icon_button(ctx, HEM_ICON_DEMO, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                           "Load the built-in demo", app->scale)) {
+        app->request_demo = 1;
     }
     nk_layout_row_dynamic(ctx, S(24), 3);
     if (hem_ui_button(ctx, "Reload", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -368,11 +375,13 @@ static void scene_panel(App *app) {
     if (hem_ui_button(ctx, "Save", HEM_ICON_SAVE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->request_save = 1;
     }
-    if (hem_ui_button(ctx, "Demo", HEM_ICON_DEMO, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
-        app->request_demo = 1;
+    if (hem_ui_button(ctx, "Save as", HEM_ICON_SAVE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
+        app->request_save_as = 1;
     }
     nk_layout_row_dynamic(ctx, S(14), 1);
-    hem_ui_label(ctx, "or drop a .json scene on the window", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    hem_ui_label(ctx, "Type a path and press Enter, or drop a .json file", HEM_COL_TEXT_DIM,
+                 NK_TEXT_LEFT);
 
     if (sim->error[0]) {
         nk_layout_row_dynamic(ctx, S(30), 1);
@@ -441,7 +450,34 @@ static void scene_panel(App *app) {
             nk_tree_pop(ctx);
         }
     }
+    if (sim->has_scene) {
+        static const char *const add_items[6] = {"Box",    "Sphere", "Cylinder",
+                                                 "Source", "Probe",  "Material"};
+        nk_layout_row_dynamic(ctx, S(24), 1);
+        const float w = nk_widget_width(ctx);
+        if (nk_combo_begin_symbol_label(ctx, "Add item", NK_SYMBOL_PLUS,
+                                        nk_vec2(w, S(24) * 6.0f + S(16)))) {
+            nk_layout_row_dynamic(ctx, S(22), 1);
+            for (int i = 0; i < 6; ++i) {
+                if (nk_combo_item_label(ctx, add_items[i], NK_TEXT_LEFT)) {
+                    app->request_add = i + 1;
+                }
+            }
+            nk_combo_end(ctx);
+        }
+    }
     hem_ui_section(ctx, "Properties", app->scale);
+    if (app->sim.has_scene && app->sel_kind >= 1 && app->sel_kind <= 4) {
+        nk_layout_row_dynamic(ctx, S(24), 2);
+        if (hem_ui_button(ctx, "Duplicate", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_duplicate = 1;
+        }
+        if (hem_ui_button(ctx, "Delete", HEM_ICON_MINUS, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->request_delete = 1;
+        }
+    }
     if (app->scene_dirty) {
         nk_layout_row_dynamic(ctx, S(20), 1);
         hem_ui_tag(ctx, "Edited, not applied yet", HEM_COL_WARN, 0, app->scale);
