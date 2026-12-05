@@ -6,6 +6,7 @@
 #include "validation/mie.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *k_scene =
@@ -407,7 +408,112 @@ static void test_port_setup(void) {
     hem_scene_free(&s);
 }
 
-int main(void) {
+/* parse -> write -> parse -> write must reproduce the same text and the same scene */
+static void check_round_trip(const HemScene *a, const char *label) {
+    char *t1 = hem_scene_to_json(a);
+    CHECK(t1 != NULL);
+    if (!t1) {
+        return;
+    }
+    HemScene b;
+    char err[256] = "";
+    const int rc = hem_scene_parse_json(t1, &b, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "%s: re-parse failed: %s\n%s\n", label, err, t1);
+        free(t1);
+        return;
+    }
+    char *t2 = hem_scene_to_json(&b);
+    CHECK(t2 != NULL && strcmp(t1, t2) == 0);
+    CHECK(strcmp(a->name, b.name) == 0);
+    CHECK(a->n_materials == b.n_materials && a->n_shapes == b.n_shapes);
+    CHECK(a->n_sources == b.n_sources && a->n_probes == b.n_probes);
+    CHECK(a->n_monitors == b.n_monitors && a->n_ports == b.n_ports);
+    CHECK(a->plane_wave.enabled == b.plane_wave.enabled);
+    CHECK(a->far_field.enabled == b.far_field.enabled);
+    CHECK(a->steps == b.steps && a->courant == b.courant);
+    CHECK(hem_scene_step_count(a) == hem_scene_step_count(&b));
+    CHECK(hem_scene_dt(a) == hem_scene_dt(&b));
+    for (int i = 0; i < 3; ++i) {
+        CHECK(a->domain_min[i] == b.domain_min[i] && a->domain_max[i] == b.domain_max[i]);
+        CHECK(a->cell[i] == b.cell[i]);
+    }
+    for (int i = 0; i < 6; ++i) {
+        CHECK(a->boundary[i] == b.boundary[i]);
+    }
+    for (int i = 0; i < a->n_materials && i < b.n_materials; ++i) {
+        CHECK(memcmp(&a->materials[i], &b.materials[i], sizeof(HemMaterial)) == 0);
+    }
+    for (int i = 0; i < a->n_shapes && i < b.n_shapes; ++i) {
+        CHECK(a->shapes[i].material == b.shapes[i].material);
+        CHECK(a->shapes[i].radius == b.shapes[i].radius);
+        CHECK(a->shapes[i].max[2] == b.shapes[i].max[2]);
+    }
+    for (int i = 0; i < a->n_sources && i < b.n_sources; ++i) {
+        CHECK(a->sources[i].wave.type == b.sources[i].wave.type);
+        CHECK(a->sources[i].wave.f0 == b.sources[i].wave.f0);
+        CHECK(a->sources[i].position[0] == b.sources[i].position[0]);
+    }
+    for (int i = 0; i < a->n_ports && i < b.n_ports; ++i) {
+        CHECK(a->ports[i].excite == b.ports[i].excite);
+        CHECK(a->ports[i].impedance == b.ports[i].impedance);
+    }
+    free(t2);
+    free(t1);
+    hem_scene_free(&b);
+}
+
+static void test_json_round_trip(const char *examples_dir) {
+    HemScene s;
+    char err[256] = "";
+    CHECK(hem_scene_parse_json(k_scene, &s, err, sizeof err) == 0);
+    check_round_trip(&s, "inline");
+    /* dispersive material with every pole type */
+    HemMaterial m;
+    memset(&m, 0, sizeof m);
+    snprintf(m.name, sizeof m.name, "blend");
+    m.eps_r = 2.25;
+    m.mu_r = 1.0;
+    m.sigma = 0.002;
+    m.npoles = 3;
+    m.poles[0] = (HemPole){HEM_POLE_LORENTZ, 1.5, 6e9, 0.0, 1.0e9, 0.0};
+    m.poles[1] = (HemPole){HEM_POLE_DRUDE, 0.0, 0.0, 3.3e9, 2.0e8, 0.0};
+    m.poles[2] = (HemPole){HEM_POLE_DEBYE, 4.0, 0.0, 0.0, 0.0, 1.0 / 3.0 * 1e-10};
+    CHECK(hem_scene_add_material(&s, &m) >= 0);
+    s.shapes[0].material = s.n_materials - 1;
+    check_round_trip(&s, "dispersive");
+    hem_scene_free(&s);
+    if (!examples_dir) {
+        return;
+    }
+    static const char *const files[] = {"demo_tactical.json",        "dielectric_sphere.json",
+                                        "dipole_freespace.json",     "fresnel_halfspace.json",
+                                        "parallel_plate_ports.json", "pec_cavity.json",
+                                        "plane_wave_sphere.json"};
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", examples_dir, files[i]);
+        const int rc = hem_scene_load_json(path, &s, err, sizeof err);
+        CHECK(rc == 0);
+        if (rc != 0) {
+            fprintf(stderr, "%s: %s\n", path, err);
+            continue;
+        }
+        check_round_trip(&s, files[i]);
+        hem_scene_free(&s);
+    }
+}
+
+static const char *g_examples_dir;
+
+static void test_round_trip(void) {
+    test_json_round_trip(g_examples_dir);
+}
+
+int main(int argc, char **argv) {
+    g_examples_dir = argc > 1 ? argv[1] : NULL;
+    RUN_TEST(test_round_trip);
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
     RUN_TEST(test_waveforms);

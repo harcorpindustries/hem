@@ -134,6 +134,24 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
         nk_stroke_line(cv, cx - 0.5f * s, cy, cx + 0.5f * s, cy, lw, c);
         nk_stroke_line(cv, cx, cy - 0.5f * s, cx, cy + 0.5f * s, lw, c);
         break;
+    case HEM_ICON_SAVE:
+        /* tray with a down arrow into it */
+        nk_stroke_line(cv, cx, cy - 0.65f * s, cx, cy + 0.05f * s, lw, c);
+        nk_fill_triangle(cv, cx - 0.36f * s, cy - 0.12f * s, cx + 0.36f * s, cy - 0.12f * s, cx,
+                         cy + 0.3f * s, c);
+        nk_stroke_line(cv, cx - 0.6f * s, cy + 0.25f * s, cx - 0.6f * s, cy + 0.65f * s, lw, c);
+        nk_stroke_line(cv, cx - 0.6f * s, cy + 0.65f * s, cx + 0.6f * s, cy + 0.65f * s, lw, c);
+        nk_stroke_line(cv, cx + 0.6f * s, cy + 0.65f * s, cx + 0.6f * s, cy + 0.25f * s, lw, c);
+        break;
+    case HEM_ICON_EXPORT:
+        /* arrow leaving a tray */
+        nk_stroke_line(cv, cx, cy + 0.3f * s, cx, cy - 0.35f * s, lw, c);
+        nk_fill_triangle(cv, cx - 0.36f * s, cy - 0.25f * s, cx + 0.36f * s, cy - 0.25f * s, cx,
+                         cy - 0.68f * s, c);
+        nk_stroke_line(cv, cx - 0.6f * s, cy + 0.25f * s, cx - 0.6f * s, cy + 0.65f * s, lw, c);
+        nk_stroke_line(cv, cx - 0.6f * s, cy + 0.65f * s, cx + 0.6f * s, cy + 0.65f * s, lw, c);
+        nk_stroke_line(cv, cx + 0.6f * s, cy + 0.65f * s, cx + 0.6f * s, cy + 0.25f * s, lw, c);
+        break;
     case HEM_ICON_NONE:
         break;
     }

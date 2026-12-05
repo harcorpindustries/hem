@@ -12,7 +12,7 @@ endfunction()
 hem_test_exe(test_core unit/test_core.c)
 hem_test_exe(test_scene unit/test_scene.c)
 add_test(NAME unit.core COMMAND test_core)
-add_test(NAME unit.scene COMMAND test_scene)
+add_test(NAME unit.scene COMMAND test_scene ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene PROPERTIES LABELS "unit")
 
 # ---------------------------------------------------------------- validation

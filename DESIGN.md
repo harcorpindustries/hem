@@ -209,6 +209,19 @@ Rows are selectable with a 6 px radius: hover shows `HOVER`, and the selected ro
 - **Sliders:** a 4 px bar that fills in accent, with a 14 px title-colour knob that turns
   white on hover and accent while dragged.
 
+### Property editors
+
+Each property row has a dim label on the left (40 %) and a filled Nuklear property field on
+the right (60 %). You can drag a field to scrub its value or click it to type. Vectors use a
+caption row followed by three fields labelled X, Y and Z. Values are shown in display units
+(mm, GHz, ns) and converted back to SI when they're written to the scene.
+
+Edits go into the in-memory scene straight away, but the grid is only rebuilt when you
+**Apply**. While there are unapplied edits, a warn-colour tag ("Edited, not applied yet")
+appears above the editors together with **Apply** (primary) and **Revert** (secondary).
+That makes Apply the one primary button in the Scene panel. Fields that can't be edited
+yet, such as names and dispersion poles, are shown as read-only key–value rows.
+
 ### Viewport
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid

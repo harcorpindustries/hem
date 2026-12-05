@@ -224,6 +224,12 @@ int hem_scene_add_port(HemScene *s, const HemPort *p);
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
 int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
 
+/** Serialise a scene to JSON (schema_version 1); free() the result. NULL on failure.
+ *  The text parses back with hem_scene_parse_json to an identical scene. */
+char *hem_scene_to_json(const HemScene *s);
+/** Write a scene as a JSON file. 0 on success, else message in err. */
+int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t err_size);
+
 /** Validate ranges and consistency. 0 if valid, else message in err. */
 int hem_scene_validate(const HemScene *s, char *err, size_t err_size);
 

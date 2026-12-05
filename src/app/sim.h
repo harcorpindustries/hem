@@ -47,6 +47,9 @@ void hem_sim_destroy(HemSim *sim);
 
 int hem_sim_load_file(HemSim *sim, const char *path);
 int hem_sim_load_text(HemSim *sim, const char *json, const char *label);
+/** Re-discretise the (edited) in-memory scene and restart. On failure the previous grid
+ *  is kept and the message is left in sim->error. */
+int hem_sim_apply(HemSim *sim);
 /** Rebuild the solver from the current scene (fields cleared). */
 int hem_sim_reset(HemSim *sim);
 

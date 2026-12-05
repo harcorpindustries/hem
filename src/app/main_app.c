@@ -9,6 +9,8 @@
 #include "app/ui_widgets.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
+#include "io/out_csv.h"
+#include "io/out_vti.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -114,12 +116,92 @@ static void after_load(App *app) {
     app->zoom = 1.0f;
     app->pan_x = app->pan_y = 0.0f;
     app->sel_kind = 0;
+    app->scene_dirty = 0;
     app->view.axis = 2;
     if (app->sim.has_scene && app->sim.scene.n_sources > 0) {
         app->view.component = (int)app->sim.scene.sources[0].component;
     }
     hem_app_default_view(app);
     app->slice.display_range = 1e-12f;
+}
+
+/* Output path next to the scene file: "<scene stem><suffix>", or "hem<suffix>" for the demo. */
+static void output_path(const App *app, const char *suffix, char *out, size_t n) {
+    char stem[512];
+    snprintf(stem, sizeof stem, "%s", app->path_edit[0] ? app->path_edit : "hem");
+    const size_t len = strlen(stem);
+    if (len > 5 && strcmp(stem + len - 5, ".json") == 0) {
+        stem[len - 5] = '\0';
+    }
+    snprintf(out, n, "%s%s", stem, suffix);
+}
+
+static void apply_edits(App *app) {
+    HemSim *sim = &app->sim;
+    if (hem_sim_apply(sim) != 0) {
+        return;
+    }
+    app->scene_dirty = 0;
+    const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
+    if ((uint32_t)app->view.index >= nmax[app->view.axis]) {
+        app->view.index = (int)(nmax[app->view.axis] / 2);
+    }
+    app->slice.display_range = 1e-12f;
+}
+
+static void save_scene(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    if (!app->path_edit[0]) {
+        HEM_WARN("save: type a file path (e.g. my_scene.json) in the path field first");
+        return;
+    }
+    char err[512];
+    if (hem_scene_save_json(&sim->scene, app->path_edit, err, sizeof err) != 0) {
+        HEM_FAIL("save: %s", err);
+        return;
+    }
+    snprintf(sim->source, sizeof sim->source, "%s", app->path_edit);
+    HEM_INFO("scene saved to %s", app->path_edit);
+}
+
+static void export_fields(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_solver) {
+        return;
+    }
+    const size_t n = (size_t)3 * sim->setup.n;
+    float *E = (float *)malloc(n * sizeof(float));
+    float *H = (float *)malloc(n * sizeof(float));
+    char path[600], suffix[64];
+    snprintf(suffix, sizeof suffix, "_fields_%u.vti", hem_sim_step_index(sim));
+    output_path(app, suffix, path, sizeof path);
+    if (!E || !H || hem_fdtd_gpu_read_fields(&sim->solver, E, H) != 0) {
+        HEM_FAIL("export: field readback failed");
+    } else if (hem_write_vti_fields(path, &sim->setup, E, H) != 0) {
+        HEM_FAIL("export: cannot write %s", path);
+    } else {
+        HEM_INFO("fields at step %u written to %s", hem_sim_step_index(sim), path);
+    }
+    free(E);
+    free(H);
+}
+
+static void export_probes(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_setup || sim->setup.nprobe == 0 || !sim->probe_hist) {
+        HEM_WARN("export: the scene has no probes");
+        return;
+    }
+    char path[600];
+    output_path(app, "_probes.csv", path, sizeof path);
+    if (hem_write_probes_csv(path, &sim->setup, sim->probe_hist, sim->probe_upto) != 0) {
+        HEM_FAIL("export: cannot write %s", path);
+    } else {
+        HEM_INFO("%u probe samples written to %s", sim->probe_upto, path);
+    }
 }
 
 static void load_demo(App *app) {
@@ -650,6 +732,26 @@ int main(int argc, char **argv) {
             } else {
                 load_demo(&app);
             }
+        }
+        if (app.request_apply) {
+            app.request_apply = 0;
+            apply_edits(&app);
+        }
+        if (app.request_revert) {
+            app.request_revert = 0;
+            app.request_reload = 1;
+        }
+        if (app.request_save) {
+            app.request_save = 0;
+            save_scene(&app);
+        }
+        if (app.request_export_fields) {
+            app.request_export_fields = 0;
+            export_fields(&app);
+        }
+        if (app.request_export_probes) {
+            app.request_export_probes = 0;
+            export_probes(&app);
         }
         if (app.request_demo) {
             app.request_demo = 0;

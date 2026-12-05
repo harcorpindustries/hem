@@ -1,0 +1,277 @@
+/*
+ * JSON scene writer (schema_version 1). The output parses back with hem_scene_parse_json to an
+ * identical scene; numbers are printed with round-trip precision.
+ */
+#include "hem/scene.h"
+
+#include <cJSON.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *const k_axis[3] = {"x", "y", "z"};
+
+static cJSON *vec3(const double v[3]) {
+    return cJSON_CreateDoubleArray(v, 3);
+}
+
+static const char *boundary_name(HemBoundary b) {
+    switch (b) {
+    case HEM_BC_CPML:
+        return "cpml";
+    case HEM_BC_PERIODIC:
+        return "periodic";
+    default:
+        return "pec";
+    }
+}
+
+static void add_nonzero(cJSON *o, const char *key, double v) {
+    if (v != 0.0) {
+        cJSON_AddNumberToObject(o, key, v);
+    }
+}
+
+static cJSON *waveform(const HemWaveform *w) {
+    static const char *const types[4] = {"gaussian", "modulated_gaussian", "ricker", "sine"};
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "type", types[(int)w->type & 3]);
+    cJSON_AddNumberToObject(o, "amplitude", w->amplitude);
+    add_nonzero(o, "f0", w->f0);
+    add_nonzero(o, "bandwidth", w->bandwidth);
+    add_nonzero(o, "f_max", w->f_max);
+    add_nonzero(o, "delay", w->delay);
+    return o;
+}
+
+static cJSON *freq_list(const double *f, int n) {
+    return cJSON_CreateDoubleArray(f, n);
+}
+
+static cJSON *box(const double mn[3], const double mx[3]) {
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "min", vec3(mn));
+    cJSON_AddItemToObject(o, "max", vec3(mx));
+    return o;
+}
+
+static cJSON *materials(const HemScene *s) {
+    static const char *const poles[3] = {"lorentz", "drude", "debye"};
+    cJSON *arr = cJSON_CreateArray();
+    /* indices 0 and 1 are the built-in "vacuum" and "pec" */
+    for (int i = 2; i < s->n_materials; ++i) {
+        const HemMaterial *m = &s->materials[i];
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", m->name);
+        if (m->pec) {
+            cJSON_AddTrueToObject(o, "pec");
+        }
+        cJSON_AddNumberToObject(o, "eps_r", m->eps_r);
+        cJSON_AddNumberToObject(o, "mu_r", m->mu_r);
+        add_nonzero(o, "sigma", m->sigma);
+        add_nonzero(o, "sigma_m", m->sigma_m);
+        if (m->npoles > 0) {
+            cJSON *pa = cJSON_AddArrayToObject(o, "poles");
+            for (int k = 0; k < m->npoles; ++k) {
+                const HemPole *p = &m->poles[k];
+                cJSON *po = cJSON_CreateObject();
+                cJSON_AddStringToObject(po, "type", poles[(int)p->type % 3]);
+                add_nonzero(po, "delta_eps", p->delta_eps);
+                add_nonzero(po, "f0", p->f0);
+                add_nonzero(po, "fp", p->fp);
+                add_nonzero(po, "gamma", p->gamma);
+                add_nonzero(po, "tau", p->tau);
+                cJSON_AddItemToArray(pa, po);
+            }
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    return arr;
+}
+
+static cJSON *objects(const HemScene *s) {
+    static const char *const types[3] = {"box", "sphere", "cylinder"};
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; i < s->n_shapes; ++i) {
+        const HemShape *sh = &s->shapes[i];
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", sh->name);
+        cJSON_AddStringToObject(o, "type", types[(int)sh->type % 3]);
+        cJSON_AddStringToObject(o, "material", s->materials[sh->material].name);
+        if (sh->type == HEM_SHAPE_BOX) {
+            cJSON_AddItemToObject(o, "min", vec3(sh->min));
+            cJSON_AddItemToObject(o, "max", vec3(sh->max));
+        } else {
+            cJSON_AddItemToObject(o, "center", vec3(sh->center));
+            cJSON_AddNumberToObject(o, "radius", sh->radius);
+            if (sh->type == HEM_SHAPE_CYLINDER) {
+                cJSON_AddNumberToObject(o, "height", sh->height);
+                cJSON_AddStringToObject(o, "axis", k_axis[sh->axis % 3]);
+            }
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    return arr;
+}
+
+static cJSON *build(const HemScene *s) {
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "schema_version", HEM_SCENE_SCHEMA);
+    cJSON_AddStringToObject(root, "name", s->name);
+
+    cJSON *d = cJSON_AddObjectToObject(root, "domain");
+    cJSON_AddItemToObject(d, "min", vec3(s->domain_min));
+    cJSON_AddItemToObject(d, "max", vec3(s->domain_max));
+    cJSON_AddItemToObject(d, "cell", vec3(s->cell));
+
+    cJSON *t = cJSON_AddObjectToObject(root, "time");
+    if (s->steps > 0) {
+        cJSON_AddNumberToObject(t, "steps", (double)s->steps);
+    } else {
+        cJSON_AddNumberToObject(t, "duration", s->duration);
+    }
+    cJSON_AddNumberToObject(t, "courant", s->courant);
+
+    static const char *const faces[6] = {"x-", "x+", "y-", "y+", "z-", "z+"};
+    cJSON *b = cJSON_AddObjectToObject(root, "boundaries");
+    int any_cpml = 0;
+    for (int i = 0; i < 6; ++i) {
+        cJSON_AddStringToObject(b, faces[i], boundary_name(s->boundary[i]));
+        any_cpml |= s->boundary[i] == HEM_BC_CPML;
+    }
+    if (any_cpml) {
+        cJSON *p = cJSON_AddObjectToObject(root, "pml");
+        cJSON_AddNumberToObject(p, "cells", s->pml.cells);
+        cJSON_AddNumberToObject(p, "order", s->pml.order);
+        cJSON_AddNumberToObject(p, "sigma_factor", s->pml.sigma_factor);
+        cJSON_AddNumberToObject(p, "kappa_max", s->pml.kappa_max);
+        cJSON_AddNumberToObject(p, "alpha_max", s->pml.alpha_max);
+    }
+
+    if (s->n_materials > 2) {
+        cJSON_AddItemToObject(root, "materials", materials(s));
+    }
+    if (s->n_shapes > 0) {
+        cJSON_AddItemToObject(root, "objects", objects(s));
+    }
+    if (s->n_sources > 0) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "sources");
+        for (int i = 0; i < s->n_sources; ++i) {
+            const HemSource *src = &s->sources[i];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", src->name);
+            cJSON_AddStringToObject(o, "type", "current");
+            cJSON_AddStringToObject(o, "component", hem_component_name(src->component));
+            cJSON_AddItemToObject(o, "position", vec3(src->position));
+            cJSON_AddItemToObject(o, "waveform", waveform(&src->wave));
+            cJSON_AddItemToArray(arr, o);
+        }
+    }
+    if (s->plane_wave.enabled) {
+        const HemPlaneWave *p = &s->plane_wave;
+        cJSON *o = cJSON_AddObjectToObject(root, "plane_wave");
+        char dir[3] = {p->direction < 0 ? '-' : '+', k_axis[p->axis % 3][0], 0};
+        cJSON_AddStringToObject(o, "direction", dir);
+        cJSON_AddStringToObject(o, "polarization", k_axis[p->polarization % 3]);
+        if (p->has_box) {
+            cJSON_AddItemToObject(o, "box", box(p->box_min, p->box_max));
+        }
+        cJSON_AddItemToObject(o, "waveform", waveform(&p->wave));
+    }
+    if (s->n_probes > 0) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "probes");
+        for (int i = 0; i < s->n_probes; ++i) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", s->probes[i].name);
+            cJSON_AddStringToObject(o, "component", hem_component_name(s->probes[i].component));
+            cJSON_AddItemToObject(o, "position", vec3(s->probes[i].position));
+            cJSON_AddItemToArray(arr, o);
+        }
+    }
+    if (s->n_monitors > 0) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "monitors");
+        for (int i = 0; i < s->n_monitors; ++i) {
+            const HemMonitor *m = &s->monitors[i];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", m->name);
+            cJSON_AddStringToObject(o, "type", "dft_plane");
+            cJSON_AddStringToObject(o, "normal", k_axis[m->axis % 3]);
+            cJSON_AddNumberToObject(o, "position", m->position);
+            cJSON_AddItemToObject(o, "frequencies", freq_list(m->freq, m->nfreq));
+            cJSON_AddItemToArray(arr, o);
+        }
+    }
+    if (s->far_field.enabled) {
+        cJSON *o = cJSON_AddObjectToObject(root, "far_field");
+        cJSON_AddItemToObject(o, "box", box(s->far_field.box_min, s->far_field.box_max));
+        cJSON_AddItemToObject(o, "frequencies", freq_list(s->far_field.freq, s->far_field.nfreq));
+    }
+    if (s->n_ports > 0) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "ports");
+        for (int i = 0; i < s->n_ports; ++i) {
+            const HemPort *p = &s->ports[i];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", p->name);
+            cJSON_AddStringToObject(o, "direction", k_axis[p->axis % 3]);
+            cJSON_AddItemToObject(o, "min", vec3(p->min));
+            cJSON_AddItemToObject(o, "max", vec3(p->max));
+            cJSON_AddNumberToObject(o, "impedance", p->impedance);
+            if (p->excite) {
+                cJSON_AddTrueToObject(o, "excite");
+            }
+            cJSON_AddItemToObject(o, "waveform", waveform(&p->wave));
+            cJSON_AddItemToArray(arr, o);
+        }
+    }
+    if (s->sparams.nfreq > 0) {
+        cJSON *o = cJSON_AddObjectToObject(root, "sparams");
+        cJSON_AddNumberToObject(o, "start", s->sparams.f_start);
+        cJSON_AddNumberToObject(o, "stop", s->sparams.f_stop);
+        cJSON_AddNumberToObject(o, "points", s->sparams.nfreq);
+    }
+    return root;
+}
+
+char *hem_scene_to_json(const HemScene *s) {
+    cJSON *root = build(s);
+    if (!root) {
+        return NULL;
+    }
+    char *text = cJSON_Print(root);
+    cJSON_Delete(root);
+    if (!text) {
+        return NULL;
+    }
+    /* hand back plain malloc memory so callers can free() it */
+    const size_t n = strlen(text);
+    char *out = (char *)malloc(n + 2);
+    if (out) {
+        memcpy(out, text, n);
+        out[n] = '\n';
+        out[n + 1] = '\0';
+    }
+    cJSON_free(text);
+    return out;
+}
+
+int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t err_size) {
+    char *text = hem_scene_to_json(s);
+    if (!text) {
+        snprintf(err, err_size, "out of memory");
+        return -1;
+    }
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        snprintf(err, err_size, "cannot write '%s'", path);
+        free(text);
+        return -1;
+    }
+    const size_t n = strlen(text);
+    const int ok = fwrite(text, 1, n, f) == n;
+    free(text);
+    if (fclose(f) != 0 || !ok) {
+        snprintf(err, err_size, "write failed for '%s'", path);
+        return -1;
+    }
+    return 0;
+}
