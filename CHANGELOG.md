@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DFT monitors generalised to sub-rectangles and arbitrary E/H component sets; H samples use
   their true time (n + 1/2) dt.
 - Validation: bistatic RCS of a dielectric sphere vs the Mie series (E- and H-plane).
+- Lumped sheet ports (`"ports"`): Thevenin voltage source with internal resistance spread
+  over a rectangle of edges, per-port GPU voltage reduction.
+- S-parameters (`"sparams"` sweep, `hem-cli sparams`): one run per port, power-wave
+  normalisation, Touchstone `.sNp` (RI) and CSV output.
+- Validation: two shunt ports on a periodic parallel-plate line vs exact transmission-line
+  theory (with the Yee dispersion relation), reciprocity and symmetry.
 
 ## [0.5.0] - 2026-12-05
 

@@ -142,6 +142,28 @@ typedef struct HemFarField {
     double freq[HEM_MAX_DFT_FREQS];
 } HemFarField;
 
+#define HEM_MAX_PORTS 8
+
+/** Lumped "sheet" port: a Thevenin source (voltage `wave`, internal resistance `impedance`)
+ *  spread over a rectangle of grid edges. Edges run along `axis` from min to max; all node
+ *  columns inside the box on the other two axes are in parallel. Port voltage is the line
+ *  integral of E along `axis`, positive in the +axis direction. */
+typedef struct HemPort {
+    char name[HEM_NAME_MAX];
+    int axis;
+    double min[3];
+    double max[3];
+    double impedance; /* ohm */
+    int excite;       /* driven in a plain run (S-parameter sweeps drive each port in turn) */
+    HemWaveform wave; /* source voltage, V */
+} HemPort;
+
+/** Linear S-parameter frequency sweep. */
+typedef struct HemSParamSweep {
+    int nfreq;
+    double f_start, f_stop;
+} HemSParamSweep;
+
 typedef struct HemProbe {
     char name[HEM_NAME_MAX];
     HemComponent component;
@@ -181,6 +203,9 @@ typedef struct HemScene {
     int n_monitors, cap_monitors;
     HemPlaneWave plane_wave;
     HemFarField far_field;
+    HemPort *ports;
+    int n_ports, cap_ports;
+    HemSParamSweep sparams;
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
@@ -193,6 +218,7 @@ int hem_scene_add_shape(HemScene *s, const HemShape *shape);
 int hem_scene_add_source(HemScene *s, const HemSource *src);
 int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
 int hem_scene_add_monitor(HemScene *s, const HemMonitor *m);
+int hem_scene_add_port(HemScene *s, const HemPort *p);
 
 /** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);

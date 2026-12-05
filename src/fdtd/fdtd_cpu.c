@@ -27,13 +27,16 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
     if (s->dft_count) {
         cpu->dft = (float *)calloc((size_t)s->dft_count, sizeof(float));
     }
+    if (s->nport) {
+        cpu->port_v = (float *)calloc((size_t)s->steps * s->nport, sizeof(float));
+    }
     if (s->ndisp) {
         cpu->disp_p = (float *)calloc((size_t)s->ndisp * 2u * HEM_MAX_POLES, sizeof(float));
         cpu->disp_dp = (float *)calloc((size_t)s->ndisp, sizeof(float));
     }
     if (!cpu->E || !cpu->H || !cpu->psiE || !cpu->psiH || (s->nprobe && !cpu->probe_out) ||
         (s->tfsf && (!cpu->inc_e || !cpu->inc_h)) || (s->dft_count && !cpu->dft) ||
-        (s->ndisp && (!cpu->disp_p || !cpu->disp_dp))) {
+        (s->ndisp && (!cpu->disp_p || !cpu->disp_dp)) || (s->nport && !cpu->port_v)) {
         hem_fdtd_cpu_free(cpu);
         return -1;
     }
@@ -51,6 +54,7 @@ void hem_fdtd_cpu_free(HemFdtdCpu *cpu) {
     free(cpu->dft);
     free(cpu->disp_p);
     free(cpu->disp_dp);
+    free(cpu->port_v);
     memset(cpu, 0, sizeof *cpu);
 }
 
@@ -448,6 +452,13 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         }
         if (s->dft_count) {
             dft_accumulate(s, cpu->E, cpu->H, cpu->dft, step);
+        }
+        for (uint32_t p = 0; p < s->nport; ++p) {
+            float acc = 0.0f;
+            for (uint32_t i = 0; i < s->port_cnt[p]; ++i) {
+                acc += cpu->E[s->port_edge[s->port_off[p] + i]];
+            }
+            cpu->port_v[(size_t)step * s->nport + p] = acc * s->port_scale[p];
         }
         for (uint32_t p = 0; p < s->nprobe; ++p) {
             uint32_t code = s->probe_idx[p];
