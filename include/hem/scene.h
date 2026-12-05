@@ -1,0 +1,145 @@
+/*
+ * HEM scene model: domain, grid, materials, geometry, sources and probes.
+ * Units are SI throughout (metres, seconds, S/m).
+ *
+ * Copyright (c) 2026 Harcorp Industries. All rights reserved.
+ */
+#ifndef HEM_SCENE_H
+#define HEM_SCENE_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define HEM_NAME_MAX           48
+#define HEM_SCENE_SCHEMA       1
+#define HEM_MAX_MATERIALS      255
+#define HEM_MATERIAL_VACUUM    0
+#define HEM_MATERIAL_PEC       1
+
+/* physical constants */
+#define HEM_C0   299792458.0
+#define HEM_MU0  1.25663706212e-6
+#define HEM_EPS0 (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
+
+typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
+
+typedef enum HemBoundary { HEM_BC_PEC = 0, HEM_BC_CPML = 1 } HemBoundary;
+/* boundary face order */
+enum { HEM_FACE_XMIN = 0, HEM_FACE_XMAX, HEM_FACE_YMIN, HEM_FACE_YMAX, HEM_FACE_ZMIN, HEM_FACE_ZMAX };
+
+typedef struct HemMaterial {
+    char name[HEM_NAME_MAX];
+    double eps_r;   /* relative permittivity */
+    double mu_r;    /* relative permeability */
+    double sigma;   /* electric conductivity, S/m */
+    double sigma_m; /* magnetic loss, ohm/m */
+    int pec;        /* perfect electric conductor */
+} HemMaterial;
+
+typedef enum HemShapeType { HEM_SHAPE_BOX = 0, HEM_SHAPE_SPHERE, HEM_SHAPE_CYLINDER } HemShapeType;
+
+typedef struct HemShape {
+    char name[HEM_NAME_MAX];
+    HemShapeType type;
+    int material;     /* index into scene materials */
+    double min[3];    /* box */
+    double max[3];    /* box */
+    double center[3]; /* sphere centre; cylinder base centre */
+    double radius;    /* sphere, cylinder */
+    double height;    /* cylinder, along axis */
+    int axis;         /* cylinder axis 0=x 1=y 2=z */
+} HemShape;
+
+typedef enum HemWaveformType {
+    HEM_WAVE_GAUSSIAN = 0, /* exp(-((t-t0)/tau)^2); spectrum -20 dB at f_max */
+    HEM_WAVE_MOD_GAUSSIAN, /* gaussian envelope * sin(2 pi f0 (t-t0)); -20 dB at f0 +- bw/2 */
+    HEM_WAVE_RICKER,       /* Ricker wavelet with peak frequency f0 */
+    HEM_WAVE_SINE          /* continuous wave at f0 with smooth ramp-up */
+} HemWaveformType;
+
+typedef struct HemWaveform {
+    HemWaveformType type;
+    double amplitude; /* current in A (current sources) */
+    double f0;        /* centre / peak / CW frequency, Hz */
+    double bandwidth; /* mod. gaussian bandwidth, Hz */
+    double f_max;     /* gaussian: frequency where spectrum is -20 dB, Hz */
+    double delay;     /* t0 in s; <= 0 selects an automatic delay */
+} HemWaveform;
+
+/** Electric current element on one E component (a Hertzian dipole of length one cell). */
+typedef struct HemSource {
+    char name[HEM_NAME_MAX];
+    HemComponent component; /* HEM_EX..HEM_EZ */
+    double position[3];
+    HemWaveform wave;
+} HemSource;
+
+typedef struct HemProbe {
+    char name[HEM_NAME_MAX];
+    HemComponent component;
+    double position[3];
+} HemProbe;
+
+typedef struct HemScene {
+    char name[96];
+    double domain_min[3];
+    double domain_max[3];
+    double cell[3];  /* dx, dy, dz */
+    double courant;  /* fraction of the 3D CFL limit, (0, 1] */
+    long steps;      /* number of time steps (> 0), or 0 to use duration */
+    double duration; /* simulated time in s when steps == 0 */
+    HemBoundary boundary[6];
+
+    HemMaterial *materials;
+    int n_materials, cap_materials;
+    HemShape *shapes;
+    int n_shapes, cap_shapes;
+    HemSource *sources;
+    int n_sources, cap_sources;
+    HemProbe *probes;
+    int n_probes, cap_probes;
+} HemScene;
+
+/** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
+void hem_scene_init(HemScene *s);
+void hem_scene_free(HemScene *s);
+
+int hem_scene_add_material(HemScene *s, const HemMaterial *m); /* returns index or -1 */
+int hem_scene_find_material(const HemScene *s, const char *name); /* index or -1 */
+int hem_scene_add_shape(HemScene *s, const HemShape *shape);
+int hem_scene_add_source(HemScene *s, const HemSource *src);
+int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
+
+/** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
+int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
+int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
+
+/** Validate ranges and consistency. 0 if valid, else message in err. */
+int hem_scene_validate(const HemScene *s, char *err, size_t err_size);
+
+/** Time step from cell sizes and Courant factor. */
+double hem_scene_dt(const HemScene *s);
+/** Number of steps (explicit or from duration). */
+long hem_scene_step_count(const HemScene *s);
+/** Grid node counts per axis. */
+void hem_scene_grid_nodes(const HemScene *s, int nodes[3]);
+
+/** Evaluate a source waveform at time t. */
+double hem_waveform_eval(const HemWaveform *w, double t);
+/** Effective delay t0 (automatic when w->delay <= 0). */
+double hem_waveform_delay(const HemWaveform *w);
+
+const char *hem_component_name(HemComponent c);
+int hem_component_from_name(const char *name); /* -1 if unknown */
+
+/** Point-in-shape test. */
+int hem_shape_contains(const HemShape *shape, const double p[3]);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HEM_SCENE_H */

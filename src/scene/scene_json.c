@@ -1,0 +1,426 @@
+/*
+ * JSON scene loader (schema_version 1).
+ */
+#include "hem/scene.h"
+
+#include <cJSON.h>
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct Ctx {
+    char *err;
+    size_t err_size;
+} Ctx;
+
+static int fail(Ctx *c, const char *fmt, ...) {
+    if (c->err && c->err_size) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(c->err, c->err_size, fmt, ap);
+        va_end(ap);
+    }
+    return -1;
+}
+
+static int get_number(Ctx *c, const cJSON *obj, const char *key, double *out, int required,
+                      const char *where) {
+    const cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (!it) {
+        return required ? fail(c, "%s: missing '%s'", where, key) : 1;
+    }
+    if (!cJSON_IsNumber(it)) {
+        return fail(c, "%s: '%s' must be a number", where, key);
+    }
+    *out = it->valuedouble;
+    return 0;
+}
+
+static int get_vec3(Ctx *c, const cJSON *obj, const char *key, double out[3], int required,
+                    const char *where) {
+    const cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (!it) {
+        return required ? fail(c, "%s: missing '%s'", where, key) : 1;
+    }
+    if (cJSON_IsNumber(it)) { /* scalar broadcast */
+        out[0] = out[1] = out[2] = it->valuedouble;
+        return 0;
+    }
+    if (!cJSON_IsArray(it) || cJSON_GetArraySize(it) != 3) {
+        return fail(c, "%s: '%s' must be an array of 3 numbers", where, key);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const cJSON *v = cJSON_GetArrayItem(it, i);
+        if (!cJSON_IsNumber(v)) {
+            return fail(c, "%s: '%s' must be an array of 3 numbers", where, key);
+        }
+        out[i] = v->valuedouble;
+    }
+    return 0;
+}
+
+static const char *get_string(const cJSON *obj, const char *key) {
+    const cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
+    return cJSON_IsString(it) ? it->valuestring : NULL;
+}
+
+static int parse_boundary_kind(Ctx *c, const char *v, HemBoundary *out) {
+    if (!v) {
+        return fail(c, "boundaries: expected a string");
+    }
+    if (strcmp(v, "pec") == 0) {
+        *out = HEM_BC_PEC;
+    } else if (strcmp(v, "cpml") == 0 || strcmp(v, "pml") == 0) {
+        *out = HEM_BC_CPML;
+    } else {
+        return fail(c, "boundaries: unknown kind '%s' (pec, cpml)", v);
+    }
+    return 0;
+}
+
+static int parse_domain(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(root, "domain");
+    if (!cJSON_IsObject(d)) {
+        return fail(c, "missing 'domain' object");
+    }
+    if (get_vec3(c, d, "min", s->domain_min, 1, "domain") < 0 ||
+        get_vec3(c, d, "max", s->domain_max, 1, "domain") < 0 ||
+        get_vec3(c, d, "cell", s->cell, 1, "domain") < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int parse_time(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(root, "time");
+    if (!cJSON_IsObject(t)) {
+        return fail(c, "missing 'time' object");
+    }
+    double steps = 0.0;
+    int rs = get_number(c, t, "steps", &steps, 0, "time");
+    int rd = get_number(c, t, "duration", &s->duration, 0, "time");
+    if (rs < 0 || rd < 0) {
+        return -1;
+    }
+    if (rs == 1 && rd == 1) {
+        return fail(c, "time: need 'steps' or 'duration'");
+    }
+    s->steps = rs == 0 ? (long)steps : 0;
+    if (get_number(c, t, "courant", &s->courant, 0, "time") < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int parse_boundaries(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *b = cJSON_GetObjectItemCaseSensitive(root, "boundaries");
+    if (!b) {
+        return 0;
+    }
+    if (cJSON_IsString(b)) {
+        HemBoundary k;
+        if (parse_boundary_kind(c, b->valuestring, &k) < 0) {
+            return -1;
+        }
+        for (int i = 0; i < 6; ++i) {
+            s->boundary[i] = k;
+        }
+        return 0;
+    }
+    if (!cJSON_IsObject(b)) {
+        return fail(c, "boundaries: expected string or object");
+    }
+    static const char *const faces[6] = {"x-", "x+", "y-", "y+", "z-", "z+"};
+    for (int i = 0; i < 6; ++i) {
+        const char *v = get_string(b, faces[i]);
+        if (v && parse_boundary_kind(c, v, &s->boundary[i]) < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "materials");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'materials' must be an array");
+    }
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        const char *name = get_string(it, "name");
+        if (!name || !name[0]) {
+            return fail(c, "material: missing 'name'");
+        }
+        if (hem_scene_find_material(s, name) >= 0) {
+            return fail(c, "material '%s': duplicate name", name);
+        }
+        HemMaterial m;
+        memset(&m, 0, sizeof m);
+        snprintf(m.name, sizeof m.name, "%s", name);
+        m.eps_r = 1.0;
+        m.mu_r = 1.0;
+        if (get_number(c, it, "eps_r", &m.eps_r, 0, name) < 0 ||
+            get_number(c, it, "mu_r", &m.mu_r, 0, name) < 0 ||
+            get_number(c, it, "sigma", &m.sigma, 0, name) < 0 ||
+            get_number(c, it, "sigma_m", &m.sigma_m, 0, name) < 0) {
+            return -1;
+        }
+        const cJSON *pec = cJSON_GetObjectItemCaseSensitive(it, "pec");
+        m.pec = cJSON_IsTrue(pec);
+        if (hem_scene_add_material(s, &m) < 0) {
+            return fail(c, "material '%s': too many materials", name);
+        }
+    }
+    return 0;
+}
+
+static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "objects");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'objects' must be an array");
+    }
+    int n = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        HemShape sh;
+        memset(&sh, 0, sizeof sh);
+        const char *name = get_string(it, "name");
+        snprintf(sh.name, sizeof sh.name, "%s", name ? name : "");
+        if (!name) {
+            snprintf(sh.name, sizeof sh.name, "object%d", n);
+        }
+        ++n;
+        const char *type = get_string(it, "type");
+        const char *mat = get_string(it, "material");
+        if (!type || !mat) {
+            return fail(c, "object '%s': needs 'type' and 'material'", sh.name);
+        }
+        sh.material = hem_scene_find_material(s, mat);
+        if (sh.material < 0) {
+            return fail(c, "object '%s': unknown material '%s'", sh.name, mat);
+        }
+        if (strcmp(type, "box") == 0) {
+            sh.type = HEM_SHAPE_BOX;
+            if (get_vec3(c, it, "min", sh.min, 1, sh.name) < 0 ||
+                get_vec3(c, it, "max", sh.max, 1, sh.name) < 0) {
+                return -1;
+            }
+        } else if (strcmp(type, "sphere") == 0) {
+            sh.type = HEM_SHAPE_SPHERE;
+            if (get_vec3(c, it, "center", sh.center, 1, sh.name) < 0 ||
+                get_number(c, it, "radius", &sh.radius, 1, sh.name) < 0) {
+                return -1;
+            }
+        } else if (strcmp(type, "cylinder") == 0) {
+            sh.type = HEM_SHAPE_CYLINDER;
+            if (get_vec3(c, it, "center", sh.center, 1, sh.name) < 0 ||
+                get_number(c, it, "radius", &sh.radius, 1, sh.name) < 0 ||
+                get_number(c, it, "height", &sh.height, 1, sh.name) < 0) {
+                return -1;
+            }
+            const char *axis = get_string(it, "axis");
+            sh.axis = 2;
+            if (axis) {
+                if (strcmp(axis, "x") == 0) {
+                    sh.axis = 0;
+                } else if (strcmp(axis, "y") == 0) {
+                    sh.axis = 1;
+                } else if (strcmp(axis, "z") != 0) {
+                    return fail(c, "object '%s': axis must be x, y or z", sh.name);
+                }
+            }
+        } else {
+            return fail(c, "object '%s': unknown type '%s' (box, sphere, cylinder)", sh.name,
+                        type);
+        }
+        if (hem_scene_add_shape(s, &sh) < 0) {
+            return fail(c, "out of memory");
+        }
+    }
+    return 0;
+}
+
+static int parse_waveform(Ctx *c, const cJSON *w, HemWaveform *out, const char *where) {
+    if (!cJSON_IsObject(w)) {
+        return fail(c, "%s: missing 'waveform' object", where);
+    }
+    memset(out, 0, sizeof *out);
+    out->amplitude = 1.0;
+    const char *type = get_string(w, "type");
+    if (!type) {
+        return fail(c, "%s: waveform needs 'type'", where);
+    }
+    if (strcmp(type, "gaussian") == 0) {
+        out->type = HEM_WAVE_GAUSSIAN;
+    } else if (strcmp(type, "modulated_gaussian") == 0) {
+        out->type = HEM_WAVE_MOD_GAUSSIAN;
+    } else if (strcmp(type, "ricker") == 0) {
+        out->type = HEM_WAVE_RICKER;
+    } else if (strcmp(type, "sine") == 0) {
+        out->type = HEM_WAVE_SINE;
+    } else {
+        return fail(c, "%s: unknown waveform '%s'", where, type);
+    }
+    if (get_number(c, w, "amplitude", &out->amplitude, 0, where) < 0 ||
+        get_number(c, w, "f0", &out->f0, 0, where) < 0 ||
+        get_number(c, w, "bandwidth", &out->bandwidth, 0, where) < 0 ||
+        get_number(c, w, "f_max", &out->f_max, 0, where) < 0 ||
+        get_number(c, w, "delay", &out->delay, 0, where) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int parse_component(Ctx *c, const cJSON *it, const char *where, HemComponent *out) {
+    const char *comp = get_string(it, "component");
+    int ci = comp ? hem_component_from_name(comp) : -1;
+    if (ci < 0) {
+        return fail(c, "%s: 'component' must be one of Ex Ey Ez Hx Hy Hz", where);
+    }
+    *out = (HemComponent)ci;
+    return 0;
+}
+
+static int parse_sources(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "sources");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'sources' must be an array");
+    }
+    int n = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        HemSource src;
+        memset(&src, 0, sizeof src);
+        const char *name = get_string(it, "name");
+        if (name) {
+            snprintf(src.name, sizeof src.name, "%s", name);
+        } else {
+            snprintf(src.name, sizeof src.name, "source%d", n);
+        }
+        ++n;
+        const char *type = get_string(it, "type");
+        if (type && strcmp(type, "current") != 0) {
+            return fail(c, "source '%s': unsupported type '%s' (current)", src.name, type);
+        }
+        if (parse_component(c, it, src.name, &src.component) < 0 ||
+            get_vec3(c, it, "position", src.position, 1, src.name) < 0 ||
+            parse_waveform(c, cJSON_GetObjectItemCaseSensitive(it, "waveform"), &src.wave,
+                           src.name) < 0) {
+            return -1;
+        }
+        if (hem_scene_add_source(s, &src) < 0) {
+            return fail(c, "out of memory");
+        }
+    }
+    return 0;
+}
+
+static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "probes");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'probes' must be an array");
+    }
+    int n = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        HemProbe p;
+        memset(&p, 0, sizeof p);
+        const char *name = get_string(it, "name");
+        if (name) {
+            snprintf(p.name, sizeof p.name, "%s", name);
+        } else {
+            snprintf(p.name, sizeof p.name, "probe%d", n);
+        }
+        ++n;
+        if (parse_component(c, it, p.name, &p.component) < 0 ||
+            get_vec3(c, it, "position", p.position, 1, p.name) < 0) {
+            return -1;
+        }
+        if (hem_scene_add_probe(s, &p) < 0) {
+            return fail(c, "out of memory");
+        }
+    }
+    return 0;
+}
+
+int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size) {
+    Ctx c = {err, err_size};
+    hem_scene_init(s);
+    cJSON *root = cJSON_Parse(text);
+    if (!root) {
+        const char *at = cJSON_GetErrorPtr();
+        fail(&c, "JSON syntax error near: %.40s", at ? at : "?");
+        hem_scene_free(s);
+        return -1;
+    }
+    int rc = -1;
+    double schema = 0.0;
+    if (!cJSON_IsObject(root)) {
+        fail(&c, "scene root must be an object");
+        goto done;
+    }
+    if (get_number(&c, root, "schema_version", &schema, 1, "scene") < 0) {
+        goto done;
+    }
+    if ((int)schema != HEM_SCENE_SCHEMA) {
+        fail(&c, "unsupported schema_version %d (expected %d)", (int)schema, HEM_SCENE_SCHEMA);
+        goto done;
+    }
+    const char *name = get_string(root, "name");
+    if (name) {
+        snprintf(s->name, sizeof s->name, "%s", name);
+    }
+    if (parse_domain(&c, root, s) < 0 || parse_time(&c, root, s) < 0 ||
+        parse_boundaries(&c, root, s) < 0 || parse_materials(&c, root, s) < 0 ||
+        parse_objects(&c, root, s) < 0 || parse_sources(&c, root, s) < 0 ||
+        parse_probes(&c, root, s) < 0) {
+        goto done;
+    }
+    rc = hem_scene_validate(s, err, err_size);
+done:
+    cJSON_Delete(root);
+    if (rc != 0) {
+        hem_scene_free(s);
+    }
+    return rc;
+}
+
+int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {
+    Ctx c = {err, err_size};
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return fail(&c, "cannot open '%s'", path);
+    }
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (len < 0 || len > (64L << 20)) {
+        fclose(f);
+        return fail(&c, "'%s': invalid size", path);
+    }
+    char *buf = (char *)malloc((size_t)len + 1);
+    if (!buf) {
+        fclose(f);
+        return fail(&c, "out of memory");
+    }
+    size_t got = fread(buf, 1, (size_t)len, f);
+    fclose(f);
+    buf[got] = '\0';
+    int rc = hem_scene_parse_json(buf, s, err, err_size);
+    free(buf);
+    return rc;
+}

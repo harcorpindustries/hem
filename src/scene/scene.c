@@ -1,0 +1,316 @@
+#include "hem/scene.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define HEM_PI 3.14159265358979323846
+
+static void set_err(char *err, size_t n, const char *fmt, ...) {
+    if (!err || n == 0) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, n, fmt, ap);
+    va_end(ap);
+}
+
+static void copy_name(char dst[HEM_NAME_MAX], const char *src) {
+    snprintf(dst, HEM_NAME_MAX, "%s", src ? src : "");
+}
+
+void hem_scene_init(HemScene *s) {
+    memset(s, 0, sizeof *s);
+    snprintf(s->name, sizeof s->name, "untitled");
+    s->courant = 0.99;
+    for (int i = 0; i < 6; ++i) {
+        s->boundary[i] = HEM_BC_PEC;
+    }
+    HemMaterial vac;
+    memset(&vac, 0, sizeof vac);
+    copy_name(vac.name, "vacuum");
+    vac.eps_r = 1.0;
+    vac.mu_r = 1.0;
+    hem_scene_add_material(s, &vac);
+    HemMaterial pec = vac;
+    copy_name(pec.name, "pec");
+    pec.pec = 1;
+    hem_scene_add_material(s, &pec);
+}
+
+void hem_scene_free(HemScene *s) {
+    free(s->materials);
+    free(s->shapes);
+    free(s->sources);
+    free(s->probes);
+    memset(s, 0, sizeof *s);
+}
+
+static int grow(void **ptr, int *cap, int count, size_t elem) {
+    if (count < *cap) {
+        return 0;
+    }
+    int ncap = *cap ? *cap * 2 : 8;
+    void *p = realloc(*ptr, (size_t)ncap * elem);
+    if (!p) {
+        return -1;
+    }
+    *ptr = p;
+    *cap = ncap;
+    return 0;
+}
+
+int hem_scene_add_material(HemScene *s, const HemMaterial *m) {
+    if (s->n_materials >= HEM_MAX_MATERIALS ||
+        grow((void **)&s->materials, &s->cap_materials, s->n_materials, sizeof *m) != 0) {
+        return -1;
+    }
+    s->materials[s->n_materials] = *m;
+    return s->n_materials++;
+}
+
+int hem_scene_find_material(const HemScene *s, const char *name) {
+    for (int i = 0; i < s->n_materials; ++i) {
+        if (strcmp(s->materials[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int hem_scene_add_shape(HemScene *s, const HemShape *shape) {
+    if (grow((void **)&s->shapes, &s->cap_shapes, s->n_shapes, sizeof *shape) != 0) {
+        return -1;
+    }
+    s->shapes[s->n_shapes] = *shape;
+    return s->n_shapes++;
+}
+
+int hem_scene_add_source(HemScene *s, const HemSource *src) {
+    if (grow((void **)&s->sources, &s->cap_sources, s->n_sources, sizeof *src) != 0) {
+        return -1;
+    }
+    s->sources[s->n_sources] = *src;
+    return s->n_sources++;
+}
+
+int hem_scene_add_probe(HemScene *s, const HemProbe *probe) {
+    if (grow((void **)&s->probes, &s->cap_probes, s->n_probes, sizeof *probe) != 0) {
+        return -1;
+    }
+    s->probes[s->n_probes] = *probe;
+    return s->n_probes++;
+}
+
+double hem_scene_dt(const HemScene *s) {
+    double inv = 1.0 / (s->cell[0] * s->cell[0]) + 1.0 / (s->cell[1] * s->cell[1]) +
+                 1.0 / (s->cell[2] * s->cell[2]);
+    return s->courant / (HEM_C0 * sqrt(inv));
+}
+
+long hem_scene_step_count(const HemScene *s) {
+    if (s->steps > 0) {
+        return s->steps;
+    }
+    double dt = hem_scene_dt(s);
+    return dt > 0.0 ? (long)ceil(s->duration / dt) : 0;
+}
+
+void hem_scene_grid_nodes(const HemScene *s, int nodes[3]) {
+    for (int a = 0; a < 3; ++a) {
+        double cells = (s->domain_max[a] - s->domain_min[a]) / s->cell[a];
+        nodes[a] = (int)floor(cells + 0.5) + 1;
+    }
+}
+
+static int inside_domain(const HemScene *s, const double p[3]) {
+    for (int a = 0; a < 3; ++a) {
+        if (p[a] < s->domain_min[a] || p[a] > s->domain_max[a]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
+    for (int a = 0; a < 3; ++a) {
+        if (!(s->domain_max[a] > s->domain_min[a])) {
+            set_err(err, err_size, "domain: max must be greater than min on axis %d", a);
+            return -1;
+        }
+        if (!(s->cell[a] > 0.0)) {
+            set_err(err, err_size, "domain: cell size must be positive");
+            return -1;
+        }
+    }
+    int nodes[3];
+    hem_scene_grid_nodes(s, nodes);
+    for (int a = 0; a < 3; ++a) {
+        if (nodes[a] < 3) {
+            set_err(err, err_size, "domain: at least 2 cells are required on every axis");
+            return -1;
+        }
+    }
+    if (!(s->courant > 0.0 && s->courant <= 1.0)) {
+        set_err(err, err_size, "time: courant must be in (0, 1]");
+        return -1;
+    }
+    if (hem_scene_step_count(s) <= 0) {
+        set_err(err, err_size, "time: steps or duration must be positive");
+        return -1;
+    }
+    for (int i = 0; i < s->n_materials; ++i) {
+        const HemMaterial *m = &s->materials[i];
+        if (!m->pec && (!(m->eps_r > 0.0) || !(m->mu_r > 0.0) || m->sigma < 0.0 ||
+                        m->sigma_m < 0.0)) {
+            set_err(err, err_size, "material '%s': invalid parameters", m->name);
+            return -1;
+        }
+    }
+    for (int i = 0; i < s->n_shapes; ++i) {
+        const HemShape *sh = &s->shapes[i];
+        if (sh->material < 0 || sh->material >= s->n_materials) {
+            set_err(err, err_size, "object '%s': invalid material", sh->name);
+            return -1;
+        }
+        if ((sh->type == HEM_SHAPE_SPHERE || sh->type == HEM_SHAPE_CYLINDER) &&
+            !(sh->radius > 0.0)) {
+            set_err(err, err_size, "object '%s': radius must be positive", sh->name);
+            return -1;
+        }
+    }
+    for (int i = 0; i < s->n_sources; ++i) {
+        const HemSource *src = &s->sources[i];
+        if (src->component > HEM_EZ) {
+            set_err(err, err_size, "source '%s': component must be Ex, Ey or Ez", src->name);
+            return -1;
+        }
+        if (!inside_domain(s, src->position)) {
+            set_err(err, err_size, "source '%s': position outside domain", src->name);
+            return -1;
+        }
+        const HemWaveform *w = &src->wave;
+        int ok = 1;
+        switch (w->type) {
+        case HEM_WAVE_GAUSSIAN:
+            ok = w->f_max > 0.0;
+            break;
+        case HEM_WAVE_MOD_GAUSSIAN:
+            ok = w->f0 > 0.0 && w->bandwidth > 0.0;
+            break;
+        case HEM_WAVE_RICKER:
+        case HEM_WAVE_SINE:
+            ok = w->f0 > 0.0;
+            break;
+        }
+        if (!ok) {
+            set_err(err, err_size, "source '%s': waveform frequency parameters missing",
+                    src->name);
+            return -1;
+        }
+    }
+    for (int i = 0; i < s->n_probes; ++i) {
+        if (!inside_domain(s, s->probes[i].position)) {
+            set_err(err, err_size, "probe '%s': position outside domain", s->probes[i].name);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------- waveforms */
+
+static double gaussian_tau(double f20db) {
+    /* |FT{exp(-(t/tau)^2)}| ~ exp(-(pi f tau)^2): -20 dB when (pi f tau)^2 = ln 10 */
+    return sqrt(log(10.0)) / (HEM_PI * f20db);
+}
+
+double hem_waveform_delay(const HemWaveform *w) {
+    if (w->delay > 0.0) {
+        return w->delay;
+    }
+    switch (w->type) {
+    case HEM_WAVE_GAUSSIAN:
+        return 4.5 * gaussian_tau(w->f_max);
+    case HEM_WAVE_MOD_GAUSSIAN:
+        return 4.5 * gaussian_tau(0.5 * w->bandwidth);
+    case HEM_WAVE_RICKER:
+        return 1.5 / w->f0;
+    case HEM_WAVE_SINE:
+        return 0.0;
+    }
+    return 0.0;
+}
+
+double hem_waveform_eval(const HemWaveform *w, double t) {
+    const double t0 = hem_waveform_delay(w);
+    const double a = w->amplitude;
+    switch (w->type) {
+    case HEM_WAVE_GAUSSIAN: {
+        double x = (t - t0) / gaussian_tau(w->f_max);
+        return a * exp(-x * x);
+    }
+    case HEM_WAVE_MOD_GAUSSIAN: {
+        double x = (t - t0) / gaussian_tau(0.5 * w->bandwidth);
+        return a * exp(-x * x) * sin(2.0 * HEM_PI * w->f0 * (t - t0));
+    }
+    case HEM_WAVE_RICKER: {
+        double x = HEM_PI * w->f0 * (t - t0);
+        return a * (1.0 - 2.0 * x * x) * exp(-x * x);
+    }
+    case HEM_WAVE_SINE: {
+        if (t <= 0.0) {
+            return 0.0;
+        }
+        double ramp_t = 3.0 / w->f0;
+        double ramp = t < ramp_t ? 0.5 * (1.0 - cos(HEM_PI * t / ramp_t)) : 1.0;
+        return a * ramp * sin(2.0 * HEM_PI * w->f0 * t);
+    }
+    }
+    return 0.0;
+}
+
+/* ---------------------------------------------------------------- misc */
+
+static const char *const k_comp_names[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};
+
+const char *hem_component_name(HemComponent c) {
+    return ((int)c >= 0 && (int)c < 6) ? k_comp_names[c] : "?";
+}
+
+int hem_component_from_name(const char *name) {
+    for (int i = 0; i < 6; ++i) {
+        if (name && (strcmp(name, k_comp_names[i]) == 0 ||
+                     (name[0] == (k_comp_names[i][0] | 0x20) && name[1] == k_comp_names[i][1] &&
+                      name[2] == '\0'))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int hem_shape_contains(const HemShape *sh, const double p[3]) {
+    switch (sh->type) {
+    case HEM_SHAPE_BOX:
+        return p[0] >= sh->min[0] && p[0] <= sh->max[0] && p[1] >= sh->min[1] &&
+               p[1] <= sh->max[1] && p[2] >= sh->min[2] && p[2] <= sh->max[2];
+    case HEM_SHAPE_SPHERE: {
+        double dx = p[0] - sh->center[0], dy = p[1] - sh->center[1], dz = p[2] - sh->center[2];
+        return dx * dx + dy * dy + dz * dz <= sh->radius * sh->radius;
+    }
+    case HEM_SHAPE_CYLINDER: {
+        int ax = sh->axis;
+        int u = (ax + 1) % 3, v = (ax + 2) % 3;
+        double h = p[ax] - sh->center[ax];
+        if (h < 0.0 || h > sh->height) {
+            return 0;
+        }
+        double du = p[u] - sh->center[u], dv = p[v] - sh->center[v];
+        return du * du + dv * dv <= sh->radius * sh->radius;
+    }
+    }
+    return 0;
+}

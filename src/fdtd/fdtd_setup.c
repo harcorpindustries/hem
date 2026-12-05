@@ -1,0 +1,227 @@
+#include "fdtd/fdtd.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* staggering offsets (in cells) per component and axis */
+static const double k_half[6][3] = {
+    {0.5, 0.0, 0.0}, /* Ex */
+    {0.0, 0.5, 0.0}, /* Ey */
+    {0.0, 0.0, 0.5}, /* Ez */
+    {0.0, 0.5, 0.5}, /* Hx */
+    {0.5, 0.0, 0.5}, /* Hy */
+    {0.5, 0.5, 0.0}, /* Hz */
+};
+
+static void set_err(char *err, size_t n, const char *fmt, ...) {
+    if (!err || !n) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, n, fmt, ap);
+    va_end(ap);
+}
+
+void hem_fdtd_node_pos(const HemFdtdSetup *s, HemComponent comp, uint32_t i, uint32_t j,
+                       uint32_t k, double pos[3]) {
+    pos[0] = s->origin[0] + ((double)i + k_half[comp][0]) * s->dx;
+    pos[1] = s->origin[1] + ((double)j + k_half[comp][1]) * s->dy;
+    pos[2] = s->origin[2] + ((double)k + k_half[comp][2]) * s->dz;
+}
+
+void hem_fdtd_node_for(const HemFdtdSetup *s, HemComponent comp, const double pos[3],
+                       uint32_t ijk[3]) {
+    const double d[3] = {s->dx, s->dy, s->dz};
+    const uint32_t nmax[3] = {s->nx, s->ny, s->nz};
+    for (int a = 0; a < 3; ++a) {
+        double f = (pos[a] - s->origin[a]) / d[a] - k_half[comp][a];
+        long v = (long)floor(f + 0.5);
+        /* staggered components exist up to n-2 along their staggered axis */
+        long hi = (long)nmax[a] - 1 - (k_half[comp][a] > 0.0 ? 1 : 0);
+        if (v < 0) {
+            v = 0;
+        }
+        if (v > hi) {
+            v = hi;
+        }
+        ijk[a] = (uint32_t)v;
+    }
+}
+
+static uint32_t material_at(const HemScene *scene, const double p[3]) {
+    int m = HEM_MATERIAL_VACUUM;
+    for (int i = 0; i < scene->n_shapes; ++i) { /* painter's order: later wins */
+        if (hem_shape_contains(&scene->shapes[i], p)) {
+            m = scene->shapes[i].material;
+        }
+    }
+    return (uint32_t)m;
+}
+
+static void compute_coefficients(const HemMaterial *m, double dt, float out[4]) {
+    if (m->pec) {
+        out[0] = 0.0f;
+        out[1] = 0.0f;
+    } else {
+        double eps = m->eps_r * HEM_EPS0;
+        double le = m->sigma * dt / (2.0 * eps);
+        out[0] = (float)((1.0 - le) / (1.0 + le));
+        out[1] = (float)((dt / eps) / (1.0 + le));
+    }
+    double mu = (m->pec ? 1.0 : m->mu_r) * HEM_MU0;
+    double lm = (m->pec ? 0.0 : m->sigma_m) * dt / (2.0 * mu);
+    out[2] = (float)((1.0 - lm) / (1.0 + lm));
+    out[3] = (float)((dt / mu) / (1.0 + lm));
+}
+
+uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
+    uint64_t b = 6ull * s->n * sizeof(float);       /* fields */
+    b += 2ull * s->n * sizeof(uint32_t);            /* materials */
+    b += (uint64_t)s->n_coef * 4 * sizeof(float);   /* coefficients */
+    b += (uint64_t)s->steps * s->nsrc * sizeof(float);
+    b += (uint64_t)s->steps * s->nprobe * sizeof(float);
+    return b;
+}
+
+int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
+    memset(o, 0, sizeof *o);
+    if (hem_scene_validate(scene, err, err_size) != 0) {
+        return -1;
+    }
+    for (int f = 0; f < 6; ++f) {
+        if (scene->boundary[f] != HEM_BC_PEC) {
+            set_err(err, err_size, "boundary: CPML is not available yet (planned for v0.3); "
+                                   "use \"pec\"");
+            return -1;
+        }
+    }
+    int nodes[3];
+    hem_scene_grid_nodes(scene, nodes);
+    o->nx = (uint32_t)nodes[0];
+    o->ny = (uint32_t)nodes[1];
+    o->nz = (uint32_t)nodes[2];
+    o->n = (uint64_t)o->nx * o->ny * o->nz;
+    if (3ull * o->n >= (uint64_t)HEM_PROBE_H_FLAG) {
+        set_err(err, err_size, "grid too large (%llu nodes)", (unsigned long long)o->n);
+        return -1;
+    }
+    o->dx = scene->cell[0];
+    o->dy = scene->cell[1];
+    o->dz = scene->cell[2];
+    o->dt = hem_scene_dt(scene);
+    for (int a = 0; a < 3; ++a) {
+        o->origin[a] = scene->domain_min[a];
+    }
+    long steps = hem_scene_step_count(scene);
+    if (steps <= 0 || steps > 100000000L) {
+        set_err(err, err_size, "time: step count out of range (%ld)", steps);
+        return -1;
+    }
+    o->steps = (uint32_t)steps;
+
+    /* materials */
+    o->n_coef = (uint32_t)scene->n_materials;
+    o->coef = (float *)calloc((size_t)o->n_coef * 4, sizeof(float));
+    o->mat_e = (uint32_t *)calloc((size_t)o->n, sizeof(uint32_t));
+    o->mat_h = (uint32_t *)calloc((size_t)o->n, sizeof(uint32_t));
+    if (!o->coef || !o->mat_e || !o->mat_h) {
+        set_err(err, err_size, "out of memory (grid %ux%ux%u)", o->nx, o->ny, o->nz);
+        hem_fdtd_setup_free(o);
+        return -1;
+    }
+    for (uint32_t m = 0; m < o->n_coef; ++m) {
+        compute_coefficients(&scene->materials[m], o->dt, &o->coef[m * 4]);
+    }
+    if (scene->n_shapes > 0) {
+        double p[3];
+        for (uint32_t k = 0; k < o->nz; ++k) {
+            for (uint32_t j = 0; j < o->ny; ++j) {
+                for (uint32_t i = 0; i < o->nx; ++i) {
+                    uint64_t c = i + (uint64_t)o->nx * (j + (uint64_t)o->ny * k);
+                    uint32_t pe = 0, ph = 0;
+                    for (int comp = 0; comp < 3; ++comp) {
+                        hem_fdtd_node_pos(o, (HemComponent)comp, i, j, k, p);
+                        pe |= material_at(scene, p) << (8 * comp);
+                        hem_fdtd_node_pos(o, (HemComponent)(comp + 3), i, j, k, p);
+                        ph |= material_at(scene, p) << (8 * comp);
+                    }
+                    o->mat_e[c] = pe;
+                    o->mat_h[c] = ph;
+                }
+            }
+        }
+    }
+
+    /* sources: E += -Cb * I(t) / (cell area normal to the component) at t = (n + 1/2) dt */
+    o->nsrc = (uint32_t)scene->n_sources;
+    if (o->nsrc) {
+        o->src_idx = (uint32_t *)calloc(o->nsrc, sizeof(uint32_t));
+        o->src_wave = (float *)calloc((size_t)o->steps * o->nsrc, sizeof(float));
+        if (!o->src_idx || !o->src_wave) {
+            set_err(err, err_size, "out of memory (source table)");
+            hem_fdtd_setup_free(o);
+            return -1;
+        }
+        const double d[3] = {o->dx, o->dy, o->dz};
+        for (uint32_t s = 0; s < o->nsrc; ++s) {
+            const HemSource *src = &scene->sources[s];
+            uint32_t ijk[3];
+            hem_fdtd_node_for(o, src->component, src->position, ijk);
+            uint64_t c = ijk[0] + (uint64_t)o->nx * (ijk[1] + (uint64_t)o->ny * ijk[2]);
+            o->src_idx[s] = (uint32_t)((uint64_t)src->component * o->n + c);
+            uint32_t mat = (o->mat_e[c] >> (8 * src->component)) & 0xFFu;
+            double cb = o->coef[mat * 4 + 1];
+            int a = (int)src->component;
+            double area = d[(a + 1) % 3] * d[(a + 2) % 3];
+            for (uint32_t n = 0; n < o->steps; ++n) {
+                double t = ((double)n + 0.5) * o->dt;
+                o->src_wave[(size_t)n * o->nsrc + s] =
+                    (float)(-cb * hem_waveform_eval(&src->wave, t) / area);
+            }
+        }
+    }
+
+    /* probes */
+    o->nprobe = (uint32_t)scene->n_probes;
+    if (o->nprobe) {
+        o->probe_idx = (uint32_t *)calloc(o->nprobe, sizeof(uint32_t));
+        o->probe_comp = (HemComponent *)calloc(o->nprobe, sizeof(HemComponent));
+        o->probe_name = calloc(o->nprobe, sizeof *o->probe_name);
+        if (!o->probe_idx || !o->probe_comp || !o->probe_name) {
+            set_err(err, err_size, "out of memory (probes)");
+            hem_fdtd_setup_free(o);
+            return -1;
+        }
+        for (uint32_t p = 0; p < o->nprobe; ++p) {
+            const HemProbe *pr = &scene->probes[p];
+            uint32_t ijk[3];
+            hem_fdtd_node_for(o, pr->component, pr->position, ijk);
+            uint64_t c = ijk[0] + (uint64_t)o->nx * (ijk[1] + (uint64_t)o->ny * ijk[2]);
+            uint32_t block = (uint32_t)pr->component % 3u;
+            uint32_t idx = (uint32_t)((uint64_t)block * o->n + c);
+            if (pr->component >= HEM_HX) {
+                idx |= HEM_PROBE_H_FLAG;
+            }
+            o->probe_idx[p] = idx;
+            o->probe_comp[p] = pr->component;
+            snprintf(o->probe_name[p], HEM_NAME_MAX, "%s", pr->name);
+        }
+    }
+    return 0;
+}
+
+void hem_fdtd_setup_free(HemFdtdSetup *s) {
+    free(s->mat_e);
+    free(s->mat_h);
+    free(s->coef);
+    free(s->src_idx);
+    free(s->src_wave);
+    free(s->probe_idx);
+    free(s->probe_comp);
+    free(s->probe_name);
+    memset(s, 0, sizeof *s);
+}

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "PEC rectangular cavity 200 x 150 x 100 mm",
+  "domain": { "min": [0, 0, 0], "max": [0.2, 0.15, 0.1], "cell": 0.005 },
+  "time": { "steps": 4000, "courant": 0.99 },
+  "boundaries": "pec",
+  "sources": [
+    { "name": "jx", "type": "current", "component": "Ex", "position": [0.074, 0.0435, 0.023],
+      "waveform": { "type": "ricker", "f0": 1.6e9, "amplitude": 1.0 } },
+    { "name": "jy", "type": "current", "component": "Ey", "position": [0.074, 0.0435, 0.023],
+      "waveform": { "type": "ricker", "f0": 1.6e9, "amplitude": 1.0 } },
+    { "name": "jz", "type": "current", "component": "Ez", "position": [0.074, 0.0435, 0.023],
+      "waveform": { "type": "ricker", "f0": 1.6e9, "amplitude": 1.0 } }
+  ],
+  "probes": [
+    { "name": "p", "component": "Ex", "position": [0.131, 0.1015, 0.067] },
+    { "name": "p", "component": "Ey", "position": [0.131, 0.1015, 0.067] },
+    { "name": "p", "component": "Ez", "position": [0.131, 0.1015, 0.067] }
+  ]
+}
