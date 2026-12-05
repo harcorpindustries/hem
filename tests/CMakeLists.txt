@@ -44,6 +44,12 @@ set_tests_properties(validation.rcs.cpu PROPERTIES LABELS "unit;validation" TIME
 add_test(NAME validation.rcs.gpu COMMAND val_rcs --gpu)
 set_tests_properties(validation.rcs.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
 
+hem_test_exe(val_ports validation/val_ports.c)
+add_test(NAME validation.ports.cpu COMMAND val_ports)
+set_tests_properties(validation.ports.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.ports.gpu COMMAND val_ports --gpu)
+set_tests_properties(validation.ports.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
 hem_test_exe(val_dipole validation/val_dipole.c)
 add_test(NAME validation.dipole.cpu COMMAND val_dipole)
 set_tests_properties(validation.dipole.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
@@ -65,6 +71,10 @@ add_test(NAME gpu.cli_run_plane_wave
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/plane_wave_sphere.json --steps 300
                  -o ${CMAKE_BINARY_DIR}/pw_probes.csv --out-dir ${CMAKE_BINARY_DIR}
                  --fields-vti ${CMAKE_BINARY_DIR}/pw_fields.vti)
+add_test(NAME unit.cli_sparams_cpu
+         COMMAND hem-cli sparams ${CMAKE_SOURCE_DIR}/examples/parallel_plate_ports.json --cpu
+                 --out-dir ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.cli_sparams_cpu PROPERTIES LABELS "unit")
 add_test(NAME unit.cli_run_fresnel_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/fresnel_halfspace.json --cpu --steps 400
                  -o ${CMAKE_BINARY_DIR}/fresnel_probes.csv --out-dir ${CMAKE_BINARY_DIR})

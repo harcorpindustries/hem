@@ -157,6 +157,7 @@ uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
     b += 2ull * s->inc_len * sizeof(float) + (uint64_t)s->steps * sizeof(float);
     b += s->dft_count * sizeof(float);
     b += (uint64_t)s->ndisp * (2u * sizeof(uint32_t) + (2u * HEM_MAX_POLES + 1u) * sizeof(float));
+    b += (uint64_t)s->nport_edge * sizeof(uint32_t) + (uint64_t)s->steps * s->nport * sizeof(float);
     return b;
 }
 
@@ -300,6 +301,138 @@ static void pole_coefficients(const HemPole *q, double dt, float out[4]) {
     out[3] = 0.0f;
 }
 
+static int build_ports(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
+    o->nport = (uint32_t)scene->n_ports;
+    if (!o->nport) {
+        return 0;
+    }
+    if (o->n_coef + o->nport > 256u) {
+        set_err(err, err_size, "ports: too many materials + ports (max 256)");
+        return -1;
+    }
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    /* node ranges and edge counts */
+    long lo[HEM_MAX_PORTS][3], hi[HEM_MAX_PORTS][3];
+    uint32_t total = 0;
+    uint32_t cols[HEM_MAX_PORTS], nedge_axis[HEM_MAX_PORTS];
+    for (uint32_t p = 0; p < o->nport; ++p) {
+        const HemPort *pt = &scene->ports[p];
+        uint32_t m = 1;
+        for (int a = 0; a < 3; ++a) {
+            lo[p][a] = (long)floor((pt->min[a] - o->origin[a]) / d[a] + 0.5 + 1e-6);
+            hi[p][a] = (long)floor((pt->max[a] - o->origin[a]) / d[a] + 0.5 + 1e-6);
+            if (a != pt->axis) {
+                long top = hi[p][a];
+                if (o->periodic[a] && top >= (long)n[a] - 1) {
+                    top = (long)n[a] - 2; /* node n-1 duplicates node 0 */
+                }
+                hi[p][a] = top;
+                m *= (uint32_t)(top - lo[p][a] + 1);
+            }
+        }
+        const long na = hi[p][pt->axis] - lo[p][pt->axis];
+        if (na < 1) {
+            set_err(err, err_size, "port '%s': shorter than one cell", pt->name);
+            return -1;
+        }
+        cols[p] = m;
+        nedge_axis[p] = (uint32_t)na;
+        total += m * (uint32_t)na;
+    }
+    o->port_edge = (uint32_t *)calloc(total, sizeof(uint32_t));
+    float *grown = (float *)realloc(o->coef, (size_t)(o->n_coef + o->nport) * 4 * sizeof(float));
+    if (!o->port_edge || !grown) {
+        set_err(err, err_size, "out of memory (ports)");
+        return -1;
+    }
+    o->coef = grown;
+    o->nport_edge = total;
+
+    /* count source entries to append */
+    uint32_t extra = 0;
+    for (uint32_t p = 0; p < o->nport; ++p) {
+        if (scene->ports[p].excite) {
+            extra += cols[p] * nedge_axis[p];
+        }
+    }
+    if (extra) {
+        uint32_t *si = (uint32_t *)realloc(o->src_idx, (size_t)(o->nsrc + extra) * sizeof(uint32_t));
+        if (si) {
+            o->src_idx = si;
+        }
+        float *sw = (float *)calloc((size_t)o->steps * (o->nsrc + extra), sizeof(float));
+        if (!si || !sw) {
+            free(sw);
+            set_err(err, err_size, "out of memory (port sources)");
+            return -1;
+        }
+        /* re-layout existing source table [step][src] for the wider row */
+        for (uint32_t st = 0; st < o->steps; ++st) {
+            for (uint32_t q = 0; q < o->nsrc; ++q) {
+                sw[(size_t)st * (o->nsrc + extra) + q] = o->src_wave[(size_t)st * o->nsrc + q];
+            }
+        }
+        free(o->src_wave);
+        o->src_wave = sw;
+    }
+    const uint32_t row = o->nsrc + extra;
+    uint32_t next_src = o->nsrc;
+
+    uint32_t k = 0;
+    for (uint32_t p = 0; p < o->nport; ++p) {
+        const HemPort *pt = &scene->ports[p];
+        const int a = pt->axis, b = (a + 1) % 3, c = (a + 2) % 3;
+        const uint32_t m = cols[p], na = nedge_axis[p];
+        /* edge resistance: na edges in series per column, m columns in parallel */
+        const double re = pt->impedance * (double)m / (double)na;
+        const double area = d[b] * d[c];
+        HemMaterial pm;
+        memset(&pm, 0, sizeof pm);
+        pm.eps_r = 1.0;
+        pm.mu_r = 1.0;
+        pm.sigma = d[a] / (re * area);
+        const uint32_t mi = o->n_coef + p;
+        compute_coefficients(&pm, o->dt, &o->coef[mi * 4]);
+        o->port_mat[p] = mi;
+        o->port_off[p] = k;
+        o->port_cnt[p] = m * na;
+        o->port_scale[p] = (float)(d[a] / (double)m);
+        o->port_z[p] = pt->impedance;
+        o->port_excited[p] = pt->excite;
+        snprintf(o->port_name[p], HEM_NAME_MAX, "%s", pt->name);
+        const float cb = o->coef[mi * 4 + 1];
+        for (long ia = lo[p][a]; ia < hi[p][a]; ++ia) {
+            for (long ib = lo[p][b]; ib <= hi[p][b]; ++ib) {
+                for (long ic = lo[p][c]; ic <= hi[p][c]; ++ic) {
+                    uint32_t q[3];
+                    q[a] = (uint32_t)ia;
+                    q[b] = (uint32_t)ib;
+                    q[c] = (uint32_t)ic;
+                    const uint64_t node = q[0] + (uint64_t)o->nx * (q[1] + (uint64_t)o->ny * q[2]);
+                    o->mat_e[node] = (o->mat_e[node] & ~(0xFFu << (8 * a))) | (mi << (8 * a));
+                    const uint32_t eidx = (uint32_t)((uint64_t)a * o->n + node);
+                    o->port_edge[k++] = eidx;
+                    if (pt->excite) {
+                        o->src_idx[next_src] = eidx;
+                        /* E += Cb * Vs / (R m A): Thevenin source split over the edges */
+                        for (uint32_t st = 0; st < o->steps; ++st) {
+                            const double t = ((double)st + 0.5) * o->dt;
+                            o->src_wave[(size_t)st * row + next_src] =
+                                (float)(cb * hem_waveform_eval(&pt->wave, t) /
+                                        (pt->impedance * (double)m * area));
+                        }
+                        ++next_src;
+                    }
+                }
+            }
+        }
+    }
+    o->nsrc = row;
+    o->n_coef += o->nport;
+    return 0;
+}
+
 static int build_dispersion(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
     int any = 0;
     for (int m = 0; m < scene->n_materials; ++m) {
@@ -328,7 +461,8 @@ static int build_dispersion(const HemScene *scene, HemFdtdSetup *o, char *err, s
         for (uint64_t c = 0; c < o->n; ++c) {
             for (uint32_t comp = 0; comp < 3; ++comp) {
                 const uint32_t m = (o->mat_e[c] >> (8 * comp)) & 0xFFu;
-                if (scene->materials[m].npoles > 0 && !scene->materials[m].pec) {
+                if (m < (uint32_t)scene->n_materials && scene->materials[m].npoles > 0 &&
+                    !scene->materials[m].pec) {
                     if (pass == 1) {
                         o->disp_idx[k] = (uint32_t)((uint64_t)comp * o->n + c);
                         o->disp_mat[k] = m;
@@ -599,7 +733,8 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         }
     }
 
-    if (build_plane_wave(scene, o, err, err_size) != 0 || build_monitors(scene, o, err, err_size) ||
+    if (build_ports(scene, o, err, err_size) != 0 || build_plane_wave(scene, o, err, err_size) != 0 ||
+        build_monitors(scene, o, err, err_size) ||
         build_dispersion(scene, o, err, err_size) != 0) {
         hem_fdtd_setup_free(o);
         return -1;
@@ -622,5 +757,6 @@ void hem_fdtd_setup_free(HemFdtdSetup *s) {
     free(s->disp_idx);
     free(s->disp_mat);
     free(s->pole_tab);
+    free(s->port_edge);
     memset(s, 0, sizeof *s);
 }

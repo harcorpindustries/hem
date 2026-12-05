@@ -52,6 +52,7 @@ void hem_scene_free(HemScene *s) {
     free(s->sources);
     free(s->probes);
     free(s->monitors);
+    free(s->ports);
     memset(s, 0, sizeof *s);
 }
 
@@ -117,6 +118,15 @@ int hem_scene_add_monitor(HemScene *s, const HemMonitor *m) {
     }
     s->monitors[s->n_monitors] = *m;
     return s->n_monitors++;
+}
+
+int hem_scene_add_port(HemScene *s, const HemPort *p) {
+    if (s->n_ports >= HEM_MAX_PORTS ||
+        grow((void **)&s->ports, &s->cap_ports, s->n_ports, sizeof *p) != 0) {
+        return -1;
+    }
+    s->ports[s->n_ports] = *p;
+    return s->n_ports++;
 }
 
 static int waveform_ok(const HemWaveform *w) {
@@ -268,6 +278,31 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
                 return -1;
             }
         }
+    }
+    for (int i = 0; i < s->n_ports; ++i) {
+        const HemPort *p = &s->ports[i];
+        if (p->axis < 0 || p->axis > 2 || !(p->impedance > 0.0) ||
+            !(p->max[p->axis] > p->min[p->axis])) {
+            set_err(err, err_size, "port '%s': needs an axis, impedance > 0 and a non-zero "
+                                   "length along the axis", p->name);
+            return -1;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (p->min[a] > p->max[a] || p->min[a] < s->domain_min[a] ||
+                p->max[a] > s->domain_max[a]) {
+                set_err(err, err_size, "port '%s': box outside the domain", p->name);
+                return -1;
+            }
+        }
+        if ((p->excite || s->sparams.nfreq > 0) && !waveform_ok(&p->wave)) {
+            set_err(err, err_size, "port '%s': waveform needed", p->name);
+            return -1;
+        }
+    }
+    if (s->sparams.nfreq > 0 && (s->n_ports < 1 || !(s->sparams.f_start > 0.0) ||
+                                 s->sparams.f_stop < s->sparams.f_start)) {
+        set_err(err, err_size, "sparams: needs ports and 0 < start <= stop");
+        return -1;
     }
     for (int i = 0; i < s->n_monitors; ++i) {
         const HemMonitor *m = &s->monitors[i];

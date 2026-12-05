@@ -37,7 +37,7 @@ struct Params {
     tf_rlo: vec4<u32>,
     ndisp: u32,
     inv_dt: f32,
-    pad_d0: u32,
+    nport: u32,
     pad_d1: u32,
 };
 
@@ -84,6 +84,11 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(21) var<storage, read> pole_tab: array<vec4<f32>>;
 @group(0) @binding(22) var<storage, read_write> disp_p: array<f32>;
 @group(0) @binding(23) var<storage, read_write> disp_dp: array<f32>;
+@group(0) @binding(24) var<storage, read> port_edge: array<u32>;
+@group(0) @binding(25) var<storage, read> port_tab: array<vec4<u32>>; // off, count, scale bits
+@group(0) @binding(26) var<storage, read_write> port_v: array<f32>;
+
+var<workgroup> port_red: array<f32, 64>;
 
 fn is_periodic(a: u32) -> bool {
     return ((P.periodic >> a) & 1u) != 0u;
@@ -603,4 +608,29 @@ fn disp_post(@builtin(global_invocation_id) g: vec3<u32>) {
     let idx = disp_idx[k];
     let cb = coef[disp_mat[k]].y;
     E[idx] = E[idx] - cb * disp_dp[k] * P.inv_dt;
+}
+
+// ------------------------------------------------------------------ lumped port voltages
+// One workgroup per port: strided sum over the port edges, then a tree reduction.
+
+@compute @workgroup_size(64)
+fn port_voltage(@builtin(workgroup_id) wg: vec3<u32>,
+                @builtin(local_invocation_index) li: u32) {
+    let p = wg.x;
+    let t = port_tab[p];
+    var acc = 0.0;
+    for (var i = li; i < t.y; i = i + 64u) {
+        acc = acc + E[port_edge[t.x + i]];
+    }
+    port_red[li] = acc;
+    workgroupBarrier();
+    for (var s = 32u; s > 0u; s = s >> 1u) {
+        if (li < s) {
+            port_red[li] = port_red[li] + port_red[li + s];
+        }
+        workgroupBarrier();
+    }
+    if (li == 0u) {
+        port_v[counter[0] * P.nport + p] = port_red[0] * bitcast<f32>(t.z);
+    }
 }

@@ -22,6 +22,7 @@ enum {
     HEM_K_DFT,
     HEM_K_DISP_PRE,
     HEM_K_DISP_POST,
+    HEM_K_PORTS,
     HEM_K_COUNT
 };
 
@@ -32,6 +33,7 @@ typedef struct HemFdtdGpu {
     WGPUBuffer prof, psi_e, psi_h;
     WGPUBuffer inc_e, inc_h, inc_wave, dft;
     WGPUBuffer disp_idx, disp_mat, pole_tab, disp_p, disp_dp;
+    WGPUBuffer port_edge, port_tab, port_v;
     WGPUBuffer *mon_ubo; /* one uniform buffer per monitor */
     WGPUBindGroup *mon_bind;
     WGPUComputePipeline pipe[HEM_K_COUNT];
@@ -47,6 +49,8 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps);
 int hem_fdtd_gpu_read_probes(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy E and H (3n floats each) into host arrays. */
 int hem_fdtd_gpu_read_fields(HemFdtdGpu *g, float *E, float *H);
+/** Wait for the GPU, then copy port voltages [steps * nport]. */
+int hem_fdtd_gpu_read_ports(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy the DFT monitor buffer (setup->dft_count floats). */
 int hem_fdtd_gpu_read_dft(HemFdtdGpu *g, float *out);
 void hem_fdtd_gpu_destroy(HemFdtdGpu *g);
