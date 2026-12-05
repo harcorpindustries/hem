@@ -550,7 +550,9 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
             let comp = code & 7u;
             var qq = q;
             if ((code & 8u) != 0u) {
-                qq[M.axis] = qq[M.axis] - 1u;
+                // no dynamically indexed vector writes (not supported by the D3D FXC backend)
+                qq = qq - vec3<u32>(select(0u, 1u, M.axis == 0u), select(0u, 1u, M.axis == 1u),
+                                    select(0u, 1u, M.axis == 2u));
             }
             let c = lin3(qq);
             var val: f32;

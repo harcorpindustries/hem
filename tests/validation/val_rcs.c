@@ -92,8 +92,7 @@ int main(int argc, char **argv) {
     }
     const double vol = (double)inside / 3.0 * g.dx * g.dy * g.dz;
     const double a_eff = cbrt(3.0 * vol / (4.0 * 3.14159265358979323846));
-    printf("nominal radius %.3f mm, volume-equivalent radius %.3f mm\n", RADIUS * 1e3,
-           a_eff * 1e3);
+    printf("nominal radius %.3f mm, volume-equivalent radius %.3f mm\n", RADIUS * 1e3, a_eff * 1e3);
 
     float *dft = (float *)calloc((size_t)g.dft_count, sizeof(float));
     int ok = 0;
