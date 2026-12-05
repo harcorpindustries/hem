@@ -336,7 +336,8 @@ static void inc_update_e(const HemFdtdSetup *s, float *e, const float *h, uint32
     e[s->inc_src] = s->inc_wave[step];
 }
 
-static void dft_accumulate(const HemFdtdSetup *s, const float *E, float *dft, uint32_t step) {
+static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H, float *dft,
+                           uint32_t step) {
     for (uint32_t mi = 0; mi < s->nmon; ++mi) {
         const HemFdtdMonitor *m = &s->mon[mi];
         const size_t cells = (size_t)m->w * m->h;
@@ -346,25 +347,33 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, float *dft, ui
             for (uint32_t v = 0; v < m->h; ++v) {
                 for (uint32_t u = 0; u < m->w; ++u) {
                     uint32_t q[3];
+                    const uint32_t uu = u + m->u0, vv = v + m->v0;
                     if (m->axis == 0) {
                         q[0] = m->index;
-                        q[1] = u;
-                        q[2] = v;
+                        q[1] = uu;
+                        q[2] = vv;
                     } else if (m->axis == 1) {
-                        q[0] = u;
+                        q[0] = uu;
                         q[1] = m->index;
-                        q[2] = v;
+                        q[2] = vv;
                     } else {
-                        q[0] = u;
-                        q[1] = v;
+                        q[0] = uu;
+                        q[1] = vv;
                         q[2] = m->index;
                     }
-                    const size_t c = q[0] + (size_t)s->nx * (q[1] + (size_t)s->ny * q[2]);
                     const size_t cell = u + (size_t)m->w * v;
-                    for (int comp = 0; comp < 3; ++comp) {
-                        const float val = E[(size_t)comp * s->n + c];
-                        float *d =
-                            dft + m->offset + ((size_t)(f * 3u + (uint32_t)comp) * 2u) * cells;
+                    for (uint32_t slot = 0; slot < m->ncomp; ++slot) {
+                        const uint32_t code = m->code[slot];
+                        const uint32_t comp = code & 7u;
+                        uint32_t qq[3] = {q[0], q[1], q[2]};
+                        if (code & HEM_MON_CODE_PREV) {
+                            qq[m->axis] -= 1u;
+                        }
+                        const size_t c = qq[0] + (size_t)s->nx * (qq[1] + (size_t)s->ny * qq[2]);
+                        const float val = comp < 3u ? E[(size_t)comp * s->n + c]
+                                                    : H[(size_t)(comp - 3u) * s->n + c];
+                        float *d = dft + m->offset +
+                                   ((size_t)(f * m->ncomp + slot) * 2u) * cells;
                         d[cell] += val * cr;
                         d[cells + cell] -= val * si;
                     }
@@ -434,7 +443,7 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
             inc_update_e(s, cpu->inc_e, cpu->inc_h, step);
         }
         if (s->dft_count) {
-            dft_accumulate(s, cpu->E, cpu->dft, step);
+            dft_accumulate(s, cpu->E, cpu->H, cpu->dft, step);
         }
         for (uint32_t p = 0; p < s->nprobe; ++p) {
             uint32_t code = s->probe_idx[p];

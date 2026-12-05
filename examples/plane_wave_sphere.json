@@ -18,6 +18,10 @@
     { "name": "forward", "component": "Ez", "position": [0.025, 0, 0] },
     { "name": "back-scatter", "component": "Ez", "position": [-0.042, 0, 0] }
   ],
+  "far_field": {
+    "box": { "min": [-0.042, -0.042, -0.042], "max": [0.042, 0.042, 0.042] },
+    "frequencies": [4e9, 6e9, 8e9]
+  },
   "monitors": [
     { "name": "xy_plane", "type": "dft_plane", "normal": "z", "position": 0.0,
       "frequencies": [4e9, 6e9, 8e9] }

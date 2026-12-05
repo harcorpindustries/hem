@@ -246,6 +246,29 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             }
         }
     }
+    if (s->far_field.enabled) {
+        const HemFarField *ff = &s->far_field;
+        if (!s->plane_wave.enabled) {
+            set_err(err, err_size, "far_field: requires a plane_wave (RCS is normalised to it)");
+            return -1;
+        }
+        if (ff->nfreq < 1 || ff->nfreq > HEM_MAX_DFT_FREQS) {
+            set_err(err, err_size, "far_field: 1 to %d frequencies", HEM_MAX_DFT_FREQS);
+            return -1;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (!(ff->box_max[a] > ff->box_min[a])) {
+                set_err(err, err_size, "far_field: box max must exceed min");
+                return -1;
+            }
+        }
+        for (int f = 0; f < ff->nfreq; ++f) {
+            if (!(ff->freq[f] > 0.0)) {
+                set_err(err, err_size, "far_field: frequencies must be positive");
+                return -1;
+            }
+        }
+    }
     for (int i = 0; i < s->n_monitors; ++i) {
         const HemMonitor *m = &s->monitors[i];
         if (m->axis < 0 || m->axis > 2 || m->nfreq < 1 || m->nfreq > HEM_MAX_DFT_FREQS ||

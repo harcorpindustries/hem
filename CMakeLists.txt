@@ -43,6 +43,7 @@ add_library(hem_core STATIC
   src/fdtd/fdtd_setup.c
   src/fdtd/fdtd_cpu.c
   src/fdtd/fdtd_gpu.c
+  src/fdtd/nf2ff.c
   src/io/image_png.c
   src/io/out_csv.c
   src/io/out_vti.c

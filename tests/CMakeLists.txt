@@ -38,6 +38,12 @@ set_tests_properties(validation.dispersive.cpu PROPERTIES LABELS "unit;validatio
 add_test(NAME validation.dispersive.gpu COMMAND val_dispersive --gpu)
 set_tests_properties(validation.dispersive.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
 
+hem_test_exe(val_rcs validation/val_rcs.c)
+add_test(NAME validation.rcs.cpu COMMAND val_rcs)
+set_tests_properties(validation.rcs.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
+add_test(NAME validation.rcs.gpu COMMAND val_rcs --gpu)
+set_tests_properties(validation.rcs.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+
 hem_test_exe(val_dipole validation/val_dipole.c)
 add_test(NAME validation.dipole.cpu COMMAND val_dipole)
 set_tests_properties(validation.dipole.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)

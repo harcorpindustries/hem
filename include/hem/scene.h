@@ -132,6 +132,16 @@ typedef struct HemMonitor {
     double freq[HEM_MAX_DFT_FREQS];
 } HemMonitor;
 
+/** Near-to-far-field box: six DFT face monitors on a closed box that must enclose the
+ *  plane-wave TF/SF box (it lies in the scattered-field region). */
+typedef struct HemFarField {
+    int enabled;
+    double box_min[3];
+    double box_max[3];
+    int nfreq;
+    double freq[HEM_MAX_DFT_FREQS];
+} HemFarField;
+
 typedef struct HemProbe {
     char name[HEM_NAME_MAX];
     HemComponent component;
@@ -170,6 +180,7 @@ typedef struct HemScene {
     HemMonitor *monitors;
     int n_monitors, cap_monitors;
     HemPlaneWave plane_wave;
+    HemFarField far_field;
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */

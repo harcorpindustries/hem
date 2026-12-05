@@ -147,7 +147,7 @@ int hem_write_vti_monitor(const char *path, const HemFdtdSetup *s, uint32_t moni
     int rc = 0;
     const float dt = (float)s->dt;
     for (uint32_t fi = 0; fi < m->nfreq && rc == 0; ++fi) {
-        const float *base = dft + m->offset + (uint64_t)fi * 6u * cells;
+        const float *base = dft + m->offset + (uint64_t)fi * m->ncomp * 2u * cells;
         for (int part = 0; part < 2 && rc == 0; ++part) { /* re, im */
             for (uint64_t c = 0; c < cells; ++c) {
                 for (int comp = 0; comp < 3; ++comp) {
