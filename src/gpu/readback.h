@@ -18,8 +18,8 @@ typedef enum HemReadbackState {
 typedef struct HemReadback {
     WGPUBuffer staging;
     uint64_t capacity;
-    uint64_t length;  /* bytes in flight / ready */
-    uint64_t tag;     /* caller data, e.g. first element index */
+    uint64_t length; /* bytes in flight / ready */
+    uint64_t tag;    /* caller data, e.g. first element index */
     volatile int state;
 } HemReadback;
 

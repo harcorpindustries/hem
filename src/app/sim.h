@@ -30,10 +30,10 @@ typedef struct HemSim {
     int has_scene, has_setup, has_solver;
     unsigned generation; /* increments whenever GPU buffers are re-created */
     HemSimState state;
-    char source[512];   /* file path or "built-in demo" */
+    char source[512]; /* file path or "built-in demo" */
     char error[512];
 
-    float *probe_hist;  /* [steps * nprobe] host copy */
+    float *probe_hist;   /* [steps * nprobe] host copy */
     uint32_t probe_upto; /* steps available on the host */
     HemReadback probe_rb;
 

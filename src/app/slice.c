@@ -14,7 +14,10 @@ typedef struct SliceParams {
     uint32_t w, h, cursor_u, cursor_v;
     float range;
     uint32_t flags, pml_x, pml_y;
-    uint32_t pml_z, pad0, pad1, pad2;
+    uint32_t pml_z;
+    float log_db;
+    uint32_t nsrc, excl;
+    uint32_t src[8];
 } SliceParams;
 
 typedef struct QuadUniforms {
@@ -281,8 +284,8 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     p.cmap = cmap == HEM_CMAP_NIGHT ? 0u : (cmap == HEM_CMAP_DIVERGING ? 1u : 2u);
     p.w = w;
     p.h = h;
-    const int has_cursor = cursor_u >= 0 && cursor_v >= 0 && (uint32_t)cursor_u < w &&
-                           (uint32_t)cursor_v < h;
+    const int has_cursor =
+        cursor_u >= 0 && cursor_v >= 0 && (uint32_t)cursor_u < w && (uint32_t)cursor_v < h;
     p.cursor_u = has_cursor ? (uint32_t)cursor_u : 0xFFFFFFFFu;
     p.cursor_v = has_cursor ? (uint32_t)cursor_v : 0xFFFFFFFFu;
     p.range = s->display_range;
@@ -290,6 +293,26 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     p.pml_x = g->pml_lo[0] | (g->pml_hi[0] << 16);
     p.pml_y = g->pml_lo[1] | (g->pml_hi[1] << 16);
     p.pml_z = g->pml_lo[2] | (g->pml_hi[2] << 16);
+    p.log_db = st->log_scale ? st->log_db : 0.0f;
+    /* sources near the plane are excluded from auto range: their own cell dominates */
+    p.excl = 6;
+    {
+        int ua = st->axis == 0 ? 1 : 0, va = st->axis == 2 ? 1 : 2;
+        for (int i = 0; i < sim->scene.n_sources && p.nsrc < 4; ++i) {
+            uint32_t ijk[3];
+            hem_fdtd_node_for(g, sim->scene.sources[i].component,
+                              sim->scene.sources[i].position, ijk);
+            int dn = (int)ijk[st->axis] - idx;
+            if (dn < 0) {
+                dn = -dn;
+            }
+            if ((uint32_t)dn <= p.excl) {
+                p.src[2 * p.nsrc] = ijk[ua];
+                p.src[2 * p.nsrc + 1] = ijk[va];
+                p.nsrc++;
+            }
+        }
+    }
     wgpuQueueWriteBuffer(s->gpu->queue, s->params, 0, &p, sizeof p);
     const uint32_t zero[4] = {0u, 0u, has_cursor ? 1u : 0u, 0u};
     wgpuQueueWriteBuffer(s->gpu->queue, s->stats, 0, zero, sizeof zero);

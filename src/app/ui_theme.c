@@ -171,9 +171,8 @@ int hem_ui_button_chamfer(struct nk_context *ctx, const char *label, unsigned ac
     const int clicked = hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const float c = 7.0f * scale;
-    const float pts[12] = {b.x + c,       b.y,           b.x + b.w,     b.y,
-                           b.x + b.w,     b.y + b.h - c, b.x + b.w - c, b.y + b.h,
-                           b.x,           b.y + b.h,     b.x,           b.y + c};
+    const float pts[12] = {b.x + c,       b.y,       b.x + b.w, b.y,       b.x + b.w, b.y + b.h - c,
+                           b.x + b.w - c, b.y + b.h, b.x,       b.y + b.h, b.x,       b.y + c};
     struct nk_color fill = active ? hem_nk(accent, pressed ? 255 : 210)
                                   : hem_nk(pressed ? 0x1F3327 : (hover ? 0x18231D : 0x111714), 255);
     struct nk_color edge = hem_nk(accent, (unsigned char)(hover || active ? 255 : 150));
@@ -182,9 +181,10 @@ int hem_ui_button_chamfer(struct nk_context *ctx, const char *label, unsigned ac
     const struct nk_user_font *f = ctx->style.font;
     const int len = (int)strlen(label);
     const float tw = f->width(f->userdata, f->height, label, len);
-    struct nk_rect tr = nk_rect(b.x + (b.w - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f, tw + 2,
-                                f->height);
-    struct nk_color text = active ? hem_nk(HEM_COL_BG, 255) : hem_nk(hover ? accent : 0xC9D9CE, 255);
+    struct nk_rect tr =
+        nk_rect(b.x + (b.w - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height);
+    struct nk_color text =
+        active ? hem_nk(HEM_COL_BG, 255) : hem_nk(hover ? accent : 0xC9D9CE, 255);
     nk_draw_text(cv, tr, label, len, f, nk_rgba(0, 0, 0, 0), text);
     return clicked;
 }
@@ -214,9 +214,9 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
     const float x0 = b.x + tw + 8.0f * scale;
     if (x0 < b.x + b.w) {
         nk_stroke_line(cv, x0, y, b.x + b.w, y, 1.0f * scale, hem_nk(HEM_COL_BORDER, 255));
-        nk_fill_rect(cv, nk_rect(b.x + b.w - 3.0f * scale, y - 1.5f * scale, 3.0f * scale,
-                                 3.0f * scale),
-                     0, hem_nk(HEM_COL_ACCENT, 200));
+        nk_fill_rect(
+            cv, nk_rect(b.x + b.w - 3.0f * scale, y - 1.5f * scale, 3.0f * scale, 3.0f * scale), 0,
+            hem_nk(HEM_COL_ACCENT, 200));
     }
 }
 

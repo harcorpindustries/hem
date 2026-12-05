@@ -86,8 +86,7 @@ void hem_app_default_view(App *app) {
     int axis = app->view.axis;
     if (sim->scene.n_sources > 0) {
         uint32_t ijk[3];
-        hem_fdtd_node_for(g, sim->scene.sources[0].component, sim->scene.sources[0].position,
-                          ijk);
+        hem_fdtd_node_for(g, sim->scene.sources[0].component, sim->scene.sources[0].position, ijk);
         app->view.index = (int)ijk[axis];
     } else {
         app->view.index = (int)nmax[axis] / 2;
@@ -101,6 +100,8 @@ static void init_view_settings(App *app) {
     app->view.colormap = HEM_CMAP_AUTO;
     app->view.auto_range = 1;
     app->view.range = 1.0f;
+    app->view.log_scale = 1;
+    app->view.log_db = 60.0f;
     app->view.show_materials = 1;
     app->view.show_pml = 1;
     app->view.effects = 1;
@@ -405,10 +406,9 @@ static void prepare_frame(App *app, float t) {
     const HemRect v = app->r_view;
     hem_backdrop_update_rect(&app->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t, app->view.effects);
     const HemRect r = app->r_slice;
-    const float rect[4] = {r.x / (float)app->fb_w * 2.0f - 1.0f,
-                           1.0f - (r.y + r.h) / (float)app->fb_h * 2.0f,
-                           (r.x + r.w) / (float)app->fb_w * 2.0f - 1.0f,
-                           1.0f - r.y / (float)app->fb_h * 2.0f};
+    const float rect[4] = {
+        r.x / (float)app->fb_w * 2.0f - 1.0f, 1.0f - (r.y + r.h) / (float)app->fb_h * 2.0f,
+        (r.x + r.w) / (float)app->fb_w * 2.0f - 1.0f, 1.0f - r.y / (float)app->fb_h * 2.0f};
     hem_slice_prepare_draw(&app->slice, rect, app->view.effects);
     hem_ui_renderer_prepare(&app->ui, &app->nk, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
 }
@@ -592,8 +592,7 @@ int main(int argc, char **argv) {
         goto done;
     }
     nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
-    if (!nk_ready ||
-        hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
+    if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
         hem_slice_init(&app.slice, &app.gpu, app.format) != 0) {
         goto done;
     }

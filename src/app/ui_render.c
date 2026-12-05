@@ -21,9 +21,9 @@ static int create_font(HemUiRenderer *r, float px) {
     cfg.oversample_h = 2;
     cfg.oversample_v = 2;
     cfg.pixel_snap = 0;
-    r->font = nk_font_atlas_add_from_memory(&r->atlas, (void *)hem_embed_JetBrainsMono_Regular_ttf,
-                                            (nk_size)hem_embed_JetBrainsMono_Regular_ttf_size, px,
-                                            &cfg);
+    r->font =
+        nk_font_atlas_add_from_memory(&r->atlas, (void *)hem_embed_JetBrainsMono_Regular_ttf,
+                                      (nk_size)hem_embed_JetBrainsMono_Regular_ttf_size, px, &cfg);
     struct nk_font_config cfg_s = nk_font_config(px * 0.85f);
     cfg_s.oversample_h = 2;
     cfg_s.oversample_v = 2;
@@ -215,8 +215,9 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
     }
     const float L = 0.0f, R = (float)fb_w, T = 0.0f, B = (float)fb_h;
     const float proj[16] = {
-        2.0f / (R - L),    0.0f, 0.0f, 0.0f, 0.0f, 2.0f / (T - B), 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
-        0.0f, (R + L) / (L - R), (T + B) / (B - T), 0.0f, 1.0f};
+        2.0f / (R - L), 0.0f, 0.0f, 0.0f, 0.0f, 2.0f / (T - B),    0.0f,
+        0.0f,           0.0f, 0.0f, 1.0f, 0.0f, (R + L) / (L - R), (T + B) / (B - T),
+        0.0f,           1.0f};
     wgpuQueueWriteBuffer(r->gpu->queue, r->uniforms, 0, proj, sizeof proj);
 }
 

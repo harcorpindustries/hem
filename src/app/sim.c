@@ -139,8 +139,7 @@ static void pump_probes(HemSim *sim) {
         const uint64_t n = hem_readback_poll(rb, sim->probe_hist + (size_t)first * s->nprobe);
         if (n) {
             const uint32_t got = (uint32_t)(n / (sizeof(float) * s->nprobe));
-            for (size_t i = (size_t)first * s->nprobe; i < (size_t)(first + got) * s->nprobe;
-                 ++i) {
+            for (size_t i = (size_t)first * s->nprobe; i < (size_t)(first + got) * s->nprobe; ++i) {
                 if (!isfinite(sim->probe_hist[i])) {
                     if (sim->state != HEM_SIM_UNSTABLE) {
                         HEM_FAIL("solver: non-finite field at step %zu - simulation unstable",

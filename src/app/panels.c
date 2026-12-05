@@ -224,9 +224,9 @@ static void scene_panel(App *app) {
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, S(64));
     nk_layout_row_template_end(ctx);
-    nk_flags ev = nk_edit_string_zero_terminated(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER,
-                                                 app->path_edit, (int)sizeof app->path_edit,
-                                                 nk_filter_default);
+    nk_flags ev = nk_edit_string_zero_terminated(
+        ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->path_edit,
+        (int)sizeof app->path_edit, nk_filter_default);
     if (hem_ui_button_chamfer(ctx, "LOAD", HEM_COL_ACCENT, 0, app->scale) ||
         (ev & NK_EDIT_COMMITTED)) {
         app->request_load = 1;
@@ -320,9 +320,9 @@ static void oscilloscope(App *app, float height) {
         const struct nk_user_font *f = ctx->style.font;
         const char *msg = "NO SIGNAL";
         float tw = f->width(f->userdata, f->height, msg, 9);
-        nk_draw_text(cv, nk_rect(b.x + (b.w - tw) * 0.5f, b.y + b.h * 0.5f - f->height, tw + 2,
-                                 f->height),
-                     msg, 9, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+        nk_draw_text(
+            cv, nk_rect(b.x + (b.w - tw) * 0.5f, b.y + b.h * 0.5f - f->height, tw + 2, f->height),
+            msg, 9, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
         return;
     }
     const uint32_t np = sim->setup.nprobe;
@@ -457,10 +457,10 @@ static void control_panel(App *app) {
         nk_label(ctx, buf, NK_TEXT_RIGHT);
     }
     nk_layout_row_dynamic(ctx, S(22), 2);
-    app->view.component = nk_combo(ctx, k_comp_items, 8, app->view.component, (int)S(20),
-                                   nk_vec2(S(150), S(200)));
-    app->view.colormap = nk_combo(ctx, k_cmap_items, 4, app->view.colormap, (int)S(20),
-                                  nk_vec2(S(170), S(120)));
+    app->view.component =
+        nk_combo(ctx, k_comp_items, 8, app->view.component, (int)S(20), nk_vec2(S(150), S(200)));
+    app->view.colormap =
+        nk_combo(ctx, k_cmap_items, 4, app->view.colormap, (int)S(20), nk_vec2(S(170), S(120)));
     nk_layout_row_dynamic(ctx, S(20), 2);
     nk_bool ar = app->view.auto_range;
     if (nk_checkbox_label(ctx, "AUTO RANGE", &ar)) {
@@ -479,6 +479,16 @@ static void control_panel(App *app) {
         if (hem_ui_button_chamfer(ctx, "RANGE x2", HEM_COL_ACCENT, 0, s)) {
             app->view.range *= 2.0f;
         }
+    }
+    nk_layout_row_dynamic(ctx, S(20), 2);
+    nk_bool lg = app->view.log_scale;
+    if (nk_checkbox_label(ctx, "LOG SCALE", &lg)) {
+        app->view.log_scale = lg;
+    }
+    if (app->view.log_scale) {
+        nk_property_float(ctx, "#dB", 10.0f, &app->view.log_db, 120.0f, 5.0f, 0.5f);
+    } else {
+        nk_spacing(ctx, 1);
     }
     nk_layout_row_dynamic(ctx, S(20), 3);
     nk_bool mat = app->view.show_materials, pml = app->view.show_pml, fx = app->view.effects;
@@ -520,10 +530,10 @@ static void control_panel(App *app) {
             snprintf(buf, sizeof buf, "%s [%s]", g->probe_name[p],
                      hem_component_name(g->probe_comp[p]));
             nk_label(ctx, buf, NK_TEXT_LEFT);
-            float last = sim->probe_upto ? sim->probe_hist[(size_t)(sim->probe_upto - 1) *
-                                                                g->nprobe +
-                                                            (uint32_t)p]
-                                         : 0.0f;
+            float last =
+                sim->probe_upto
+                    ? sim->probe_hist[(size_t)(sim->probe_upto - 1) * g->nprobe + (uint32_t)p]
+                    : 0.0f;
             snprintf(buf, sizeof buf, "%+.3e", (double)last);
             hem_ui_label(ctx, buf, k_trace_colors[p], NK_TEXT_RIGHT);
         }
@@ -646,10 +656,11 @@ static void viewport_overlay(App *app) {
                     nk_stroke_line(cv, r.x - S(5), y, r.x, y, 1.0f, hem_nk(HEM_COL_ACCENT, 160));
                 }
             }
-            snprintf(buf, sizeof buf, "%c  %.0f mm", "XYZ"[ua], len_u * 1e3);
-            overlay_text(cv, f, r.x + r.w - S(90), r.y + r.h + S(6), buf, HEM_COL_TEXT_DIM, 255);
-            snprintf(buf, sizeof buf, "%c  %.0f mm", "XYZ"[va], len_v * 1e3);
-            overlay_text(cv, f, r.x - S(4), r.y - f->height - S(4), buf, HEM_COL_TEXT_DIM, 255);
+            snprintf(buf, sizeof buf, "%c -> %.0f mm", "XYZ"[ua], len_u * 1e3);
+            overlay_text(cv, f, r.x + S(6), r.y + r.h - f->height - S(4), buf, HEM_COL_TEXT_DIM,
+                         255);
+            snprintf(buf, sizeof buf, "%c ^ %.0f mm", "XYZ"[va], len_v * 1e3);
+            overlay_text(cv, f, r.x + S(6), r.y + S(4), buf, HEM_COL_TEXT_DIM, 255);
 
             /* sources: amber diamonds; probes: green reticles */
             for (int i = 0; i < sim->scene.n_sources; ++i) {
@@ -684,14 +695,15 @@ static void viewport_overlay(App *app) {
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "XYZ"[app->view.axis],
                      (g->origin[app->view.axis] + app->view.index * d[app->view.axis]) * 1e3,
-                     k_comp_items[app->view.component], (double)app->slice.display_range,
+                     k_comp_items[app->view.component], (double)app -> slice.display_range,
                      unit_for(app->view.component));
             overlay_text(cv, f, v.x + S(14), v.y + S(10), buf, HEM_COL_ACCENT, 255);
-            snprintf(buf, sizeof buf, "ZOOM %.2fx   WHEEL zoom  RMB pan  [ ] index  1/2/3 plane  "
-                                      "SPACE run",
+            snprintf(buf, sizeof buf,
+                     "ZOOM %.2fx   WHEEL zoom  RMB pan  [ ] index  1/2/3 plane  "
+                     "SPACE run",
                      (double)app->zoom);
-            overlay_text(cv, f, v.x + S(14), v.y + S(10) + f->height + S(2), buf,
-                         HEM_COL_TEXT_DIM, 255);
+            overlay_text(cv, f, v.x + S(14), v.y + S(10) + f->height + S(2), buf, HEM_COL_TEXT_DIM,
+                         255);
 
             /* crosshair + readout */
             if (app->cursor_u >= 0) {
@@ -703,15 +715,14 @@ static void viewport_overlay(App *app) {
                 double pv = g->origin[va] + app->cursor_v * d[va];
                 snprintf(buf, sizeof buf, "%c %7.2f mm  %c %7.2f mm  %s %+.3e %s", "XYZ"[ua],
                          pu * 1e3, "XYZ"[va], pv * 1e3, k_comp_items[app->view.component],
-                         app->slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
+                         app -> slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);
                 if (bx + bw > v.x + v.w) {
                     bx = mx - bw - S(14);
                 }
-                nk_fill_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0,
-                             hem_nk(HEM_COL_BG, 225));
+                nk_fill_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0, hem_nk(HEM_COL_BG, 225));
                 nk_stroke_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0, 1.0f,
                                hem_nk(HEM_COL_ACCENT, 200));
                 overlay_text(cv, f, bx + S(6), by + S(4), buf, HEM_COL_ACCENT, 255);
@@ -719,7 +730,7 @@ static void viewport_overlay(App *app) {
 
             /* colour bar */
             const float cbw = S(180), cbh = S(8);
-            const float cbx = v.x + v.w - cbw - S(20), cby = v.y + v.h - S(34);
+            const float cbx = v.x + v.w - cbw - S(20), cby = v.y + v.h - S(26);
             const int signed_map =
                 app->view.colormap == HEM_CMAP_DIVERGING ||
                 (app->view.colormap == HEM_CMAP_AUTO && app->view.component < HEM_SLICE_ABS_E);
@@ -741,7 +752,10 @@ static void viewport_overlay(App *app) {
                              0, c);
             }
             nk_stroke_rect(cv, nk_rect(cbx, cby, cbw, cbh), 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
-            if (signed_map) {
+            if (app->view.log_scale) {
+                snprintf(buf, sizeof buf, signed_map ? "+/-%.0f dB" : "-%.0f dB",
+                         (double)app->view.log_db);
+            } else if (signed_map) {
                 snprintf(buf, sizeof buf, "-%.1e", (double)app->slice.display_range);
             } else {
                 snprintf(buf, sizeof buf, "0");
@@ -750,8 +764,9 @@ static void viewport_overlay(App *app) {
             snprintf(buf, sizeof buf, "+%.1e", (double)app->slice.display_range);
             overlay_text(cv, f, cbx + cbw - S(64), cby + cbh + S(2), buf, HEM_COL_TEXT_DIM, 255);
         } else {
-            overlay_text(cv, f, v.x + S(14), v.y + S(10), "NO SCENE LOADED  //  LOAD OR DROP A "
-                                                          "SCENE FILE",
+            overlay_text(cv, f, v.x + S(14), v.y + S(10),
+                         "NO SCENE LOADED  //  LOAD OR DROP A "
+                         "SCENE FILE",
                          HEM_COL_WARN, 255);
         }
     }

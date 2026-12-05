@@ -15,8 +15,8 @@ typedef struct HemLogLine {
 
 typedef struct HemLogBuf {
     HemLogLine lines[HEM_LOGBUF_LINES];
-    unsigned head;  /* next write slot */
-    unsigned count; /* valid lines */
+    unsigned head;   /* next write slot */
+    unsigned count;  /* valid lines */
     unsigned serial; /* increments on every append */
 } HemLogBuf;
 

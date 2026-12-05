@@ -17,7 +17,7 @@ typedef struct HemSliceSettings {
     int component; /* 0..5 Ex..Hz, 6 |E|, 7 |H| */
     int colormap;  /* HEM_CMAP_* */
     int auto_range;
-    float range;   /* manual range (field units) */
+    float range; /* manual range (field units) */
     int show_materials;
     int show_pml;
     int effects;
@@ -37,11 +37,11 @@ typedef struct HemSlice {
     WGPUSampler sampler;
     WGPUBindGroup quad_bind;
     HemReadback stats_rb;
-    float slice_max;    /* last measured max |value| on the slice */
+    float slice_max;     /* last measured max |value| on the slice */
     float display_range; /* range used for the colormap */
     float cursor_value;
     int cursor_valid;
-    int valid;          /* texture holds a slice of the current solver */
+    int valid; /* texture holds a slice of the current solver */
 } HemSlice;
 
 int hem_slice_init(HemSlice *s, HemGpu *gpu, WGPUTextureFormat target_format);

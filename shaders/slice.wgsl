@@ -19,9 +19,10 @@ struct SliceParams {
     pml_x: u32, // lo | hi << 16
     pml_y: u32,
     pml_z: u32,
-    pad0: u32,
-    pad1: u32,
-    pad2: u32,
+    log_db: f32,     // > 0: logarithmic scale with this dynamic range in dB
+    nsrc: u32,       // sources projected onto the plane (<= 4)
+    excl: u32,       // auto-range exclusion half-width around sources, in cells
+    src: array<vec4<u32>, 2>, // (u0, v0, u1, v1), (u2, v2, u3, v3)
 };
 
 @group(0) @binding(0) var<uniform> P: SliceParams;
@@ -64,8 +65,38 @@ fn field(c: u32) -> f32 {
     }
 }
 
-fn night_vision(t: f32) -> vec3<f32> {
-    let x = pow(clamp(t, 0.0, 1.0), 0.6);
+fn src_uv(i: u32) -> vec2<u32> {
+    let q = P.src[i / 2u];
+    if ((i & 1u) == 0u) {
+        return q.xy;
+    }
+    return q.zw;
+}
+
+fn near_source(u: u32, v: u32) -> bool {
+    for (var i = 0u; i < P.nsrc; i = i + 1u) {
+        let s = src_uv(i);
+        let du = select(s.x - u, u - s.x, u > s.x);
+        let dv = select(s.y - v, v - s.y, v > s.y);
+        if (du <= P.excl && dv <= P.excl) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// shape a normalised magnitude in [0, 1] (linear gamma or logarithmic)
+fn shape(t: f32) -> f32 {
+    if (P.log_db > 0.0) {
+        if (t <= 0.0) {
+            return 0.0;
+        }
+        return clamp(1.0 + 20.0 * log2(t) * 0.30103 / P.log_db, 0.0, 1.0);
+    }
+    return pow(clamp(t, 0.0, 1.0), 0.6);
+}
+
+fn night_vision(x: f32) -> vec3<f32> {
     let deep = vec3<f32>(0.035, 0.22, 0.11);
     if (x < 0.4) {
         return mix(BG, deep, x / 0.4);
@@ -77,7 +108,7 @@ fn night_vision(t: f32) -> vec3<f32> {
 }
 
 fn diverging(s: f32) -> vec3<f32> {
-    let a = pow(clamp(abs(s), 0.0, 1.0), 0.6);
+    let a = clamp(abs(s), 0.0, 1.0);
     if (s < 0.0) {
         return mix(BG, CYAN, a);
     }
@@ -123,10 +154,10 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
     let c = lin(p);
     let val = field(c);
     let mag = abs(val);
-    if (mag == mag) {
-        atomicMax(&stats[0], bitcast<u32>(mag));
-    } else {
+    if (mag != mag) {
         atomicMax(&stats[0], 0x7F800000u);
+    } else if (!near_source(u, v)) {
+        atomicMax(&stats[0], bitcast<u32>(mag));
     }
     if (u == P.cursor_u && v == P.cursor_v) {
         atomicStore(&stats[1], bitcast<u32>(val));
@@ -134,12 +165,14 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
 
     let r = max(P.range, 1e-30);
     var col: vec3<f32>;
+    let t = shape(mag / r);
+    let sgn = select(1.0, -1.0, val < 0.0);
     if (P.cmap == 0u) {
-        col = night_vision(mag / r);
+        col = night_vision(t);
     } else if (P.cmap == 1u) {
-        col = diverging(val / r);
+        col = diverging(sgn * t);
     } else {
-        col = viridis(select(mag / r, 0.5 + 0.5 * val / r, P.comp < 6u));
+        col = viridis(select(t, 0.5 + 0.5 * sgn * t, P.comp < 6u));
     }
 
     if ((P.flags & 2u) != 0u && in_pml(p)) {
