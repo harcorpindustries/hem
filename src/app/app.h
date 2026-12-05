@@ -1,0 +1,62 @@
+/* Shared state of the desktop application. */
+#ifndef HEM_APP_APP_H
+#define HEM_APP_APP_H
+
+#include "app/backdrop.h"
+#include "app/logbuf.h"
+#include "app/nk.h"
+#include "app/sim.h"
+#include "app/slice.h"
+#include "app/ui_render.h"
+#include "platform/surface_glfw.h"
+
+typedef struct HemRect {
+    float x, y, w, h;
+} HemRect;
+
+#define HEM_MAX_PLOT_PROBES 6
+
+typedef struct App {
+    GLFWwindow *window;
+    HemGpu gpu;
+    WGPUSurface surface;
+    WGPUTextureFormat format;
+    int fb_w, fb_h, win_w, win_h;
+    int configured;
+    float scale; /* framebuffer pixels per logical pixel */
+
+    struct nk_context nk;
+    HemUiRenderer ui;
+    HemBackdrop backdrop;
+    HemSlice slice;
+    HemSim sim;
+    HemLogBuf log;
+
+    HemSliceSettings view;
+    float zoom, pan_x, pan_y;
+    int panning;
+    double pan_last_x, pan_last_y;
+    double mouse_x, mouse_y; /* framebuffer pixels */
+    int cursor_u, cursor_v;  /* slice texel under the mouse, -1 if none */
+
+    HemRect r_status, r_left, r_right, r_log, r_view, r_slice;
+
+    char path_edit[512];
+    int sel_kind; /* 0 none, 1 material, 2 object, 3 source, 4 probe */
+    int sel_index;
+    int plot_hidden[HEM_MAX_PLOT_PROBES];
+    int plot_db;
+    int log_follow;
+    unsigned log_seen;
+
+    double t_start;
+    long frame;
+    int request_reload, request_demo, request_load;
+} App;
+
+/** Default slice placement for the loaded scene (plane through the first source). */
+void hem_app_default_view(App *app);
+/** Build all panels for this frame. */
+void hem_panels_build(App *app);
+
+#endif

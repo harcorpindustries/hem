@@ -1,0 +1,298 @@
+#include "app/ui_render.h"
+
+#include "hem/hem.h"
+
+#include <stddef.h>
+#include <string.h>
+
+#include "embed/JetBrainsMono_Regular_ttf.h"
+#include "embed/ui_wgsl.h"
+
+typedef struct UiVertex {
+    float pos[2];
+    float uv[2];
+    nk_byte col[4];
+} UiVertex;
+
+static int create_font(HemUiRenderer *r, float px) {
+    nk_font_atlas_init_default(&r->atlas);
+    nk_font_atlas_begin(&r->atlas);
+    struct nk_font_config cfg = nk_font_config(px);
+    cfg.oversample_h = 2;
+    cfg.oversample_v = 2;
+    cfg.pixel_snap = 0;
+    r->font = nk_font_atlas_add_from_memory(&r->atlas, (void *)hem_embed_JetBrainsMono_Regular_ttf,
+                                            (nk_size)hem_embed_JetBrainsMono_Regular_ttf_size, px,
+                                            &cfg);
+    struct nk_font_config cfg_s = nk_font_config(px * 0.85f);
+    cfg_s.oversample_h = 2;
+    cfg_s.oversample_v = 2;
+    r->font_small = nk_font_atlas_add_from_memory(
+        &r->atlas, (void *)hem_embed_JetBrainsMono_Regular_ttf,
+        (nk_size)hem_embed_JetBrainsMono_Regular_ttf_size, px * 0.85f, &cfg_s);
+    int w = 0, h = 0;
+    const void *pixels = nk_font_atlas_bake(&r->atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
+    if (!pixels || !r->font) {
+        HEM_FAIL("ui: font atlas bake failed");
+        return -1;
+    }
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.label = hem_sv("ui-font-atlas");
+    td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+    td.dimension = WGPUTextureDimension_2D;
+    td.size.width = (uint32_t)w;
+    td.size.height = (uint32_t)h;
+    td.size.depthOrArrayLayers = 1;
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.mipLevelCount = 1;
+    td.sampleCount = 1;
+    r->font_tex = wgpuDeviceCreateTexture(r->gpu->device, &td);
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = r->font_tex;
+    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    lay.bytesPerRow = (uint32_t)w * 4u;
+    lay.rowsPerImage = (uint32_t)h;
+    WGPUExtent3D ext = {(uint32_t)w, (uint32_t)h, 1};
+    wgpuQueueWriteTexture(r->gpu->queue, &dst, pixels, (size_t)w * (size_t)h * 4u, &lay, &ext);
+    r->font_view = wgpuTextureCreateView(r->font_tex, NULL);
+    nk_font_atlas_end(&r->atlas, nk_handle_id(0), &r->tex_null);
+    HEM_DEBUG("ui: font atlas %dx%d at %.1f px", w, h, (double)px);
+    return 0;
+}
+
+int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format, float px) {
+    memset(r, 0, sizeof *r);
+    r->gpu = gpu;
+    nk_buffer_init_default(&r->cmds);
+    nk_buffer_init_default(&r->verts);
+    nk_buffer_init_default(&r->idx);
+    if (create_font(r, px) != 0) {
+        return -1;
+    }
+
+    WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    sd.magFilter = WGPUFilterMode_Linear;
+    sd.minFilter = WGPUFilterMode_Linear;
+    r->sampler = wgpuDeviceCreateSampler(gpu->device, &sd);
+
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.label = hem_sv("ui-uniforms");
+    bd.size = 64;
+    bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    r->uniforms = wgpuDeviceCreateBuffer(gpu->device, &bd);
+
+    WGPUShaderModule mod = hem_gpu_shader_module(gpu, "ui", hem_embed_ui_wgsl);
+    if (!mod) {
+        return -1;
+    }
+    WGPUVertexAttribute attrs[3];
+    memset(attrs, 0, sizeof attrs);
+    attrs[0].format = WGPUVertexFormat_Float32x2;
+    attrs[0].offset = offsetof(UiVertex, pos);
+    attrs[0].shaderLocation = 0;
+    attrs[1].format = WGPUVertexFormat_Float32x2;
+    attrs[1].offset = offsetof(UiVertex, uv);
+    attrs[1].shaderLocation = 1;
+    attrs[2].format = WGPUVertexFormat_Unorm8x4;
+    attrs[2].offset = offsetof(UiVertex, col);
+    attrs[2].shaderLocation = 2;
+    WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    vbl.arrayStride = sizeof(UiVertex);
+    vbl.stepMode = WGPUVertexStepMode_Vertex;
+    vbl.attributeCount = 3;
+    vbl.attributes = attrs;
+
+    WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
+    blend.color.operation = WGPUBlendOperation_Add;
+    blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
+    blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    blend.alpha.operation = WGPUBlendOperation_Add;
+    blend.alpha.srcFactor = WGPUBlendFactor_One;
+    blend.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
+    target.format = format;
+    target.blend = &blend;
+    target.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
+    fs.module = mod;
+    fs.entryPoint = hem_sv("fs_main");
+    fs.targetCount = 1;
+    fs.targets = &target;
+    WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    pd.label = hem_sv("ui-pipeline");
+    pd.vertex.module = mod;
+    pd.vertex.entryPoint = hem_sv("vs_main");
+    pd.vertex.bufferCount = 1;
+    pd.vertex.buffers = &vbl;
+    pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    pd.primitive.cullMode = WGPUCullMode_None;
+    pd.multisample.count = 1;
+    pd.multisample.mask = 0xFFFFFFFFu;
+    pd.fragment = &fs;
+    r->pipeline = wgpuDeviceCreateRenderPipeline(gpu->device, &pd);
+    wgpuShaderModuleRelease(mod);
+    if (!r->pipeline) {
+        HEM_FAIL("ui: pipeline creation failed");
+        return -1;
+    }
+    r->layout = wgpuRenderPipelineGetBindGroupLayout(r->pipeline, 0);
+    WGPUBindGroupEntry e[3];
+    for (int i = 0; i < 3; ++i) {
+        WGPUBindGroupEntry z = WGPU_BIND_GROUP_ENTRY_INIT;
+        e[i] = z;
+        e[i].binding = (uint32_t)i;
+    }
+    e[0].buffer = r->uniforms;
+    e[0].size = 64;
+    e[1].textureView = r->font_view;
+    e[2].sampler = r->sampler;
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = r->layout;
+    bgd.entryCount = 3;
+    bgd.entries = e;
+    r->bind_group = wgpuDeviceCreateBindGroup(gpu->device, &bgd);
+    return 0;
+}
+
+static void ensure_buffer(HemGpu *gpu, WGPUBuffer *buf, uint64_t *cap, uint64_t need,
+                          WGPUBufferUsage usage, const char *label) {
+    if (*buf && *cap >= need) {
+        return;
+    }
+    if (*buf) {
+        wgpuBufferRelease(*buf);
+    }
+    uint64_t c = *cap ? *cap : 64 * 1024;
+    while (c < need) {
+        c *= 2;
+    }
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.label = hem_sv(label);
+    bd.size = c;
+    bd.usage = usage | WGPUBufferUsage_CopyDst;
+    *buf = wgpuDeviceCreateBuffer(gpu->device, &bd);
+    *cap = c;
+}
+
+void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t fb_w,
+                             uint32_t fb_h) {
+    static const struct nk_draw_vertex_layout_element layout[] = {
+        {NK_VERTEX_POSITION, NK_FORMAT_FLOAT, offsetof(UiVertex, pos)},
+        {NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, offsetof(UiVertex, uv)},
+        {NK_VERTEX_COLOR, NK_FORMAT_R8G8B8A8, offsetof(UiVertex, col)},
+        {NK_VERTEX_LAYOUT_END}};
+    struct nk_convert_config cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.vertex_layout = layout;
+    cfg.vertex_size = sizeof(UiVertex);
+    cfg.vertex_alignment = _Alignof(UiVertex);
+    cfg.tex_null = r->tex_null;
+    cfg.circle_segment_count = 22;
+    cfg.curve_segment_count = 22;
+    cfg.arc_segment_count = 22;
+    cfg.global_alpha = 1.0f;
+    cfg.shape_AA = NK_ANTI_ALIASING_ON;
+    cfg.line_AA = NK_ANTI_ALIASING_ON;
+
+    nk_buffer_clear(&r->cmds);
+    nk_buffer_clear(&r->verts);
+    nk_buffer_clear(&r->idx);
+    nk_convert(ctx, &r->cmds, &r->verts, &r->idx, &cfg);
+
+    const uint64_t vbytes = (nk_buffer_total(&r->verts) + 3u) & ~(uint64_t)3u;
+    const uint64_t ibytes = (nk_buffer_total(&r->idx) + 3u) & ~(uint64_t)3u;
+    ensure_buffer(r->gpu, &r->vbuf, &r->vcap, vbytes ? vbytes : 4, WGPUBufferUsage_Vertex,
+                  "ui-vertices");
+    ensure_buffer(r->gpu, &r->ibuf, &r->icap, ibytes ? ibytes : 4, WGPUBufferUsage_Index,
+                  "ui-indices");
+    if (vbytes) {
+        wgpuQueueWriteBuffer(r->gpu->queue, r->vbuf, 0, nk_buffer_memory_const(&r->verts),
+                             (size_t)vbytes);
+    }
+    if (ibytes) {
+        wgpuQueueWriteBuffer(r->gpu->queue, r->ibuf, 0, nk_buffer_memory_const(&r->idx),
+                             (size_t)ibytes);
+    }
+    const float L = 0.0f, R = (float)fb_w, T = 0.0f, B = (float)fb_h;
+    const float proj[16] = {
+        2.0f / (R - L),    0.0f, 0.0f, 0.0f, 0.0f, 2.0f / (T - B), 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+        0.0f, (R + L) / (L - R), (T + B) / (B - T), 0.0f, 1.0f};
+    wgpuQueueWriteBuffer(r->gpu->queue, r->uniforms, 0, proj, sizeof proj);
+}
+
+void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
+                          uint32_t fb_w, uint32_t fb_h) {
+    if (nk_buffer_total(&r->idx) == 0) {
+        return;
+    }
+    wgpuRenderPassEncoderSetPipeline(pass, r->pipeline);
+    wgpuRenderPassEncoderSetBindGroup(pass, 0, r->bind_group, 0, NULL);
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, r->vbuf, 0, r->vcap);
+    wgpuRenderPassEncoderSetIndexBuffer(pass, r->ibuf, WGPUIndexFormat_Uint16, 0, r->icap);
+    uint32_t offset = 0;
+    const struct nk_draw_command *cmd;
+    nk_draw_foreach(cmd, ctx, &r->cmds) {
+        if (!cmd->elem_count) {
+            continue;
+        }
+        float x0 = cmd->clip_rect.x, y0 = cmd->clip_rect.y;
+        float x1 = x0 + cmd->clip_rect.w, y1 = y0 + cmd->clip_rect.h;
+        if (x0 < 0.0f) {
+            x0 = 0.0f;
+        }
+        if (y0 < 0.0f) {
+            y0 = 0.0f;
+        }
+        if (x1 > (float)fb_w) {
+            x1 = (float)fb_w;
+        }
+        if (y1 > (float)fb_h) {
+            y1 = (float)fb_h;
+        }
+        if (x1 > x0 && y1 > y0) {
+            wgpuRenderPassEncoderSetScissorRect(pass, (uint32_t)x0, (uint32_t)y0,
+                                                (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
+            wgpuRenderPassEncoderDrawIndexed(pass, cmd->elem_count, 1, offset, 0, 0);
+        }
+        offset += cmd->elem_count;
+    }
+    wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, fb_w, fb_h);
+}
+
+void hem_ui_renderer_destroy(HemUiRenderer *r) {
+    if (!r->gpu) {
+        return;
+    }
+    nk_font_atlas_clear(&r->atlas);
+    nk_buffer_free(&r->cmds);
+    nk_buffer_free(&r->verts);
+    nk_buffer_free(&r->idx);
+    if (r->bind_group) {
+        wgpuBindGroupRelease(r->bind_group);
+    }
+    if (r->layout) {
+        wgpuBindGroupLayoutRelease(r->layout);
+    }
+    if (r->pipeline) {
+        wgpuRenderPipelineRelease(r->pipeline);
+    }
+    if (r->uniforms) {
+        wgpuBufferRelease(r->uniforms);
+    }
+    if (r->vbuf) {
+        wgpuBufferRelease(r->vbuf);
+    }
+    if (r->ibuf) {
+        wgpuBufferRelease(r->ibuf);
+    }
+    if (r->sampler) {
+        wgpuSamplerRelease(r->sampler);
+    }
+    if (r->font_view) {
+        wgpuTextureViewRelease(r->font_view);
+    }
+    if (r->font_tex) {
+        wgpuTextureRelease(r->font_tex);
+    }
+    memset(r, 0, sizeof *r);
+}

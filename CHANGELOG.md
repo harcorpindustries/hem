@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Interactive desktop app (`hem`): tactical dark theme (pointy corners, radius <= 12 px,
+  chamfered action buttons, corner brackets), embedded JetBrains Mono font, HiDPI aware.
+- HUD status bar: run state lamp, step, simulated time, Mcell/s, GPU memory, adapter, UTC.
+- Scene panel (materials, objects, sources, probes, properties), file loading by path or
+  drag-and-drop, built-in demo scene.
+- Simulation control: run/pause/step/reset, adaptive steps per frame, instability detection.
+- Live field slice: GPU extraction to a colormapped texture (night vision, diverging,
+  viridis) with material outlines, PML shading, auto range, zoom/pan, crosshair readout,
+  source/probe markers and colour bar.
+- Oscilloscope probe plot (min/max envelope, per-trace normalisation, log scale) and log panel.
+- Non-blocking GPU readback for probe streaming and slice statistics.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

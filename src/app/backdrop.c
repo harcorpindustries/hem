@@ -10,6 +10,8 @@ typedef struct BackdropUniforms {
     float resolution[2];
     float time;
     float effects;
+    float origin[2];
+    float pad[2];
 } BackdropUniforms;
 
 int hem_backdrop_init(HemBackdrop *b, HemGpu *gpu, WGPUTextureFormat format) {
@@ -65,7 +67,15 @@ int hem_backdrop_init(HemBackdrop *b, HemGpu *gpu, WGPUTextureFormat format) {
 
 void hem_backdrop_update(HemBackdrop *b, HemGpu *gpu, float width, float height, float time,
                          int effects) {
+    hem_backdrop_update_rect(b, gpu, 0.0f, 0.0f, width, height, time, effects);
+}
+
+void hem_backdrop_update_rect(HemBackdrop *b, HemGpu *gpu, float x, float y, float width,
+                              float height, float time, int effects) {
     BackdropUniforms u;
+    u.origin[0] = x;
+    u.origin[1] = y;
+    u.pad[0] = u.pad[1] = 0.0f;
     u.resolution[0] = width;
     u.resolution[1] = height;
     u.time = time;

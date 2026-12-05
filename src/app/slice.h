@@ -1,0 +1,58 @@
+/*
+ * Field slice view: GPU extraction of one grid plane into a colormapped
+ * texture, drawn as a textured rectangle in the viewport.
+ */
+#ifndef HEM_APP_SLICE_H
+#define HEM_APP_SLICE_H
+
+#include "app/sim.h"
+#include "gpu/readback.h"
+
+enum { HEM_CMAP_AUTO = 0, HEM_CMAP_NIGHT, HEM_CMAP_DIVERGING, HEM_CMAP_VIRIDIS };
+enum { HEM_SLICE_ABS_E = 6, HEM_SLICE_ABS_H = 7 };
+
+typedef struct HemSliceSettings {
+    int axis;      /* plane normal 0..2 */
+    int index;     /* node index along the normal */
+    int component; /* 0..5 Ex..Hz, 6 |E|, 7 |H| */
+    int colormap;  /* HEM_CMAP_* */
+    int auto_range;
+    float range;   /* manual range (field units) */
+    int show_materials;
+    int show_pml;
+    int effects;
+} HemSliceSettings;
+
+typedef struct HemSlice {
+    HemGpu *gpu;
+    WGPUComputePipeline pipe;
+    WGPUBuffer params, stats;
+    WGPUBindGroup bind;
+    unsigned bind_generation;
+    WGPUTexture tex;
+    WGPUTextureView view;
+    uint32_t w, h;
+    WGPURenderPipeline quad;
+    WGPUBuffer quad_ubo;
+    WGPUSampler sampler;
+    WGPUBindGroup quad_bind;
+    HemReadback stats_rb;
+    float slice_max;    /* last measured max |value| on the slice */
+    float display_range; /* range used for the colormap */
+    float cursor_value;
+    int cursor_valid;
+    int valid;          /* texture holds a slice of the current solver */
+} HemSlice;
+
+int hem_slice_init(HemSlice *s, HemGpu *gpu, WGPUTextureFormat target_format);
+void hem_slice_destroy(HemSlice *s);
+/** Plane dimensions (u, v) for a setup and normal axis. */
+void hem_slice_dims(const HemFdtdSetup *setup, int axis, uint32_t *w, uint32_t *h);
+/** Extract the slice on the GPU. cursor_u/v < 0 disables the probe value. */
+void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int cursor_u,
+                      int cursor_v);
+/** Upload the quad rectangle (NDC x0, y_bottom, x1, y_top); call before the pass. */
+void hem_slice_prepare_draw(HemSlice *s, const float rect_ndc[4], int effects);
+void hem_slice_draw(HemSlice *s, WGPURenderPassEncoder pass);
+
+#endif

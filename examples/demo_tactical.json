@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "name": "DEMO // dipole, dielectric sphere and PEC plate",
+  "domain": { "min": [0, 0, 0], "max": [0.12, 0.12, 0.06], "cell": 0.001 },
+  "time": { "steps": 1500, "courant": 0.99 },
+  "boundaries": "cpml",
+  "pml": { "cells": 10 },
+  "materials": [
+    { "name": "ceramic", "eps_r": 6.0, "sigma": 0.002 }
+  ],
+  "objects": [
+    { "name": "sphere", "type": "sphere", "material": "ceramic", "center": [0.08, 0.06, 0.03], "radius": 0.015 },
+    { "name": "plate", "type": "box", "material": "pec", "min": [0.025, 0.03, 0.01], "max": [0.028, 0.09, 0.05] },
+    { "name": "post", "type": "cylinder", "material": "pec", "center": [0.06, 0.095, 0.0], "radius": 0.003, "height": 0.06, "axis": "z" }
+  ],
+  "sources": [
+    { "name": "TX", "type": "current", "component": "Ez", "position": [0.045, 0.06, 0.0305],
+      "waveform": { "type": "modulated_gaussian", "f0": 10.0e9, "bandwidth": 10.0e9, "amplitude": 0.001 } }
+  ],
+  "probes": [
+    { "name": "RX-SPHERE", "component": "Ez", "position": [0.105, 0.06, 0.0305] },
+    { "name": "RX-PLATE", "component": "Ez", "position": [0.015, 0.06, 0.0305] },
+    { "name": "RX-POST", "component": "Ez", "position": [0.06, 0.105, 0.0305] },
+    { "name": "H-NEAR", "component": "Hy", "position": [0.05, 0.06, 0.0305] }
+  ]
+}

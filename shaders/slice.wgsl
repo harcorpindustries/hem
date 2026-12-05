@@ -1,0 +1,167 @@
+// Field slice extraction: one plane of the Yee grid -> colormapped RGBA texture.
+// Also tracks the max |value| on the slice and the value under the cursor.
+
+struct SliceParams {
+    nx: u32,
+    ny: u32,
+    nz: u32,
+    n: u32,
+    axis: u32,  // plane normal: 0 = x, 1 = y, 2 = z
+    index: u32, // node index along the normal
+    comp: u32,  // 0..5 = Ex..Hz, 6 = |E|, 7 = |H|
+    cmap: u32,  // 0 = night vision, 1 = diverging, 2 = viridis
+    w: u32,
+    h: u32,
+    cursor_u: u32,
+    cursor_v: u32,
+    range: f32,
+    flags: u32, // bit0 materials, bit1 pml
+    pml_x: u32, // lo | hi << 16
+    pml_y: u32,
+    pml_z: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
+};
+
+@group(0) @binding(0) var<uniform> P: SliceParams;
+@group(0) @binding(1) var<storage, read> E: array<f32>;
+@group(0) @binding(2) var<storage, read> H: array<f32>;
+@group(0) @binding(3) var<storage, read> mat_e: array<u32>;
+@group(0) @binding(4) var out_tex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(5) var<storage, read_write> stats: array<atomic<u32>>;
+
+const BG: vec3<f32> = vec3<f32>(0.027, 0.035, 0.039);
+const GREEN: vec3<f32> = vec3<f32>(0.357, 1.0, 0.561);
+const AMBER: vec3<f32> = vec3<f32>(1.0, 0.690, 0.0);
+const CYAN: vec3<f32> = vec3<f32>(0.0, 0.85, 1.0);
+
+fn ijk(u: u32, v: u32) -> vec3<u32> {
+    if (P.axis == 0u) {
+        return vec3<u32>(P.index, u, v);
+    }
+    if (P.axis == 1u) {
+        return vec3<u32>(u, P.index, v);
+    }
+    return vec3<u32>(u, v, P.index);
+}
+
+fn lin(p: vec3<u32>) -> u32 {
+    return p.x + P.nx * (p.y + P.ny * p.z);
+}
+
+fn field(c: u32) -> f32 {
+    let n = P.n;
+    switch (P.comp) {
+        case 0u: { return E[c]; }
+        case 1u: { return E[n + c]; }
+        case 2u: { return E[2u * n + c]; }
+        case 3u: { return H[c]; }
+        case 4u: { return H[n + c]; }
+        case 5u: { return H[2u * n + c]; }
+        case 6u: { return length(vec3<f32>(E[c], E[n + c], E[2u * n + c])); }
+        default: { return length(vec3<f32>(H[c], H[n + c], H[2u * n + c])); }
+    }
+}
+
+fn night_vision(t: f32) -> vec3<f32> {
+    let x = pow(clamp(t, 0.0, 1.0), 0.6);
+    let deep = vec3<f32>(0.035, 0.22, 0.11);
+    if (x < 0.4) {
+        return mix(BG, deep, x / 0.4);
+    }
+    if (x < 0.85) {
+        return mix(deep, GREEN, (x - 0.4) / 0.45);
+    }
+    return mix(GREEN, vec3<f32>(0.92, 1.0, 0.94), (x - 0.85) / 0.15);
+}
+
+fn diverging(s: f32) -> vec3<f32> {
+    let a = pow(clamp(abs(s), 0.0, 1.0), 0.6);
+    if (s < 0.0) {
+        return mix(BG, CYAN, a);
+    }
+    return mix(BG, AMBER, a);
+}
+
+fn viridis(t: f32) -> vec3<f32> {
+    let x = clamp(t, 0.0, 1.0);
+    let c0 = vec3<f32>(0.2777, 0.0054, 0.3341);
+    let c1 = vec3<f32>(0.1050, 1.4046, 1.3846);
+    let c2 = vec3<f32>(-0.3309, 0.2148, 0.0951);
+    let c3 = vec3<f32>(-4.6342, -5.7991, -19.3324);
+    let c4 = vec3<f32>(6.2283, 14.1799, 56.6906);
+    let c5 = vec3<f32>(4.7764, -13.7451, -65.3530);
+    let c6 = vec3<f32>(-5.4355, 4.6459, 26.3124);
+    return clamp(c0 + x * (c1 + x * (c2 + x * (c3 + x * (c4 + x * (c5 + x * c6))))),
+                 vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn in_pml(p: vec3<u32>) -> bool {
+    let lo = vec3<u32>(P.pml_x & 0xFFFFu, P.pml_y & 0xFFFFu, P.pml_z & 0xFFFFu);
+    let hi = vec3<u32>(P.pml_x >> 16u, P.pml_y >> 16u, P.pml_z >> 16u);
+    let n = vec3<u32>(P.nx, P.ny, P.nz);
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        if (a == P.axis) {
+            continue;
+        }
+        if (p[a] < lo[a] || p[a] + hi[a] >= n[a]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+@compute @workgroup_size(16, 16, 1)
+fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
+    let u = g.x;
+    let v = g.y;
+    if (u >= P.w || v >= P.h) {
+        return;
+    }
+    let p = ijk(u, v);
+    let c = lin(p);
+    let val = field(c);
+    let mag = abs(val);
+    if (mag == mag) {
+        atomicMax(&stats[0], bitcast<u32>(mag));
+    } else {
+        atomicMax(&stats[0], 0x7F800000u);
+    }
+    if (u == P.cursor_u && v == P.cursor_v) {
+        atomicStore(&stats[1], bitcast<u32>(val));
+    }
+
+    let r = max(P.range, 1e-30);
+    var col: vec3<f32>;
+    if (P.cmap == 0u) {
+        col = night_vision(mag / r);
+    } else if (P.cmap == 1u) {
+        col = diverging(val / r);
+    } else {
+        col = viridis(select(mag / r, 0.5 + 0.5 * val / r, P.comp < 6u));
+    }
+
+    if ((P.flags & 2u) != 0u && in_pml(p)) {
+        col = mix(col, vec3<f32>(0.10, 0.07, 0.0), 0.55);
+    }
+    if ((P.flags & 1u) != 0u) {
+        let m = mat_e[c] & 0xFFu;
+        if (m == 1u) {
+            col = mix(col, vec3<f32>(0.16, 0.21, 0.18), 0.85);
+        } else if (m != 0u) {
+            col = mix(col, GREEN, 0.10);
+        }
+        var edge = false;
+        if (u + 1u < P.w) {
+            edge = edge || ((mat_e[lin(ijk(u + 1u, v))] & 0xFFu) != m);
+        }
+        if (v + 1u < P.h) {
+            edge = edge || ((mat_e[lin(ijk(u, v + 1u))] & 0xFFu) != m);
+        }
+        if (edge) {
+            col = mix(col, GREEN, 0.75);
+        }
+    }
+    textureStore(out_tex, vec2<i32>(i32(u), i32(P.h - 1u - v)), vec4<f32>(col, 1.0));
+}

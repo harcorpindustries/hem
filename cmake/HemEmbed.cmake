@@ -7,7 +7,11 @@ function(hem_embed_files out_var)
   foreach(_rel IN LISTS ARGN)
     get_filename_component(_name "${_rel}" NAME)
     string(MAKE_C_IDENTIFIER "${_name}" _id)
-    set(_in "${CMAKE_SOURCE_DIR}/${_rel}")
+    if(IS_ABSOLUTE "${_rel}")
+      set(_in "${_rel}")
+    else()
+      set(_in "${CMAKE_SOURCE_DIR}/${_rel}")
+    endif()
     set(_out "${HEM_GENERATED_DIR}/embed/${_id}.h")
     add_custom_command(
       OUTPUT "${_out}"
