@@ -19,8 +19,9 @@ static void write_header(FILE *f, const int ext[6], const double origin[3], cons
     if (field_note) {
         fprintf(f, "<!-- %s -->\n", field_note);
     }
-    fprintf(f, "<ImageData WholeExtent=\"%d %d %d %d %d %d\" Origin=\"%.9g %.9g %.9g\" "
-               "Spacing=\"%.9g %.9g %.9g\">\n",
+    fprintf(f,
+            "<ImageData WholeExtent=\"%d %d %d %d %d %d\" Origin=\"%.9g %.9g %.9g\" "
+            "Spacing=\"%.9g %.9g %.9g\">\n",
             ext[0], ext[1], ext[2], ext[3], ext[4], ext[5], origin[0], origin[1], origin[2],
             spacing[0], spacing[1], spacing[2]);
     fprintf(f, "<Piece Extent=\"%d %d %d %d %d %d\">\n<PointData>\n", ext[0], ext[1], ext[2],

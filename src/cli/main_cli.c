@@ -117,6 +117,18 @@ static int cmd_run(int argc, char **argv) {
     int rc = 1;
     float *probes =
         (float *)calloc((size_t)setup.steps * (setup.nprobe ? setup.nprobe : 1), sizeof(float));
+    float *dft = setup.dft_count ? (float *)calloc((size_t)setup.dft_count, sizeof(float)) : NULL;
+    float *fE = fields_vti ? (float *)malloc((size_t)(3 * setup.n) * sizeof(float)) : NULL;
+    float *fH = fields_vti ? (float *)malloc((size_t)(3 * setup.n) * sizeof(float)) : NULL;
+    if ((setup.dft_count && !dft) || (fields_vti && (!fE || !fH))) {
+        HEM_FAIL("run: out of memory for outputs");
+        free(probes);
+        free(dft);
+        free(fE);
+        free(fH);
+        hem_fdtd_setup_free(&setup);
+        return 1;
+    }
     double t0 = hem_clock_seconds();
     if (use_cpu) {
         HemFdtdCpu cpu;

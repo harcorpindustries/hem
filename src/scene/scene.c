@@ -215,7 +215,8 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         }
     }
     for (int a = 0; a < 3; ++a) {
-        int lo = s->boundary[2 * a] == HEM_BC_PERIODIC, hi = s->boundary[2 * a + 1] == HEM_BC_PERIODIC;
+        int lo = s->boundary[2 * a] == HEM_BC_PERIODIC,
+            hi = s->boundary[2 * a + 1] == HEM_BC_PERIODIC;
         if (lo != hi) {
             set_err(err, err_size, "boundaries: periodic must be set on both %c faces", "xyz"[a]);
             return -1;

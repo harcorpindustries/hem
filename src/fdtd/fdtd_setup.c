@@ -245,8 +245,9 @@ static int build_plane_wave(const HemScene *scene, HemFdtdSetup *o, char *err, s
     }
     const int p = pw->axis;
     if (o->tf_face_lo[p] < 0 && o->tf_face_hi[p] < 0) {
-        set_err(err, err_size, "plane_wave: the box needs at least one face across the "
-                               "propagation axis inside the domain");
+        set_err(err, err_size,
+                "plane_wave: the box needs at least one face across the "
+                "propagation axis inside the domain");
         return -1;
     }
 

@@ -29,7 +29,7 @@ typedef struct HemFdtdGpu {
     WGPUBuffer params, E, H, mat_e, mat_h, coef, src_idx, src_wave, probe_idx, probe_out, counter;
     WGPUBuffer prof, psi_e, psi_h;
     WGPUBuffer inc_e, inc_h, inc_wave, dft;
-    WGPUBuffer *mon_ubo;   /* one uniform buffer per monitor */
+    WGPUBuffer *mon_ubo; /* one uniform buffer per monitor */
     WGPUBindGroup *mon_bind;
     WGPUComputePipeline pipe[HEM_K_COUNT];
     WGPUBindGroup bind[HEM_K_COUNT];

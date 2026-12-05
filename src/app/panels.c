@@ -273,8 +273,9 @@ static void scene_panel(App *app) {
         }
         if (nk_tree_push(ctx, NK_TREE_TAB, "SOURCES", NK_MAXIMIZED)) {
             if (sc->plane_wave.enabled) {
-                snprintf(buf, sizeof buf, "~~ PLANE WAVE %c%c  E%c", sc->plane_wave.direction > 0 ? '+' : '-',
-                         "XYZ"[sc->plane_wave.axis], "xyz"[sc->plane_wave.polarization]);
+                snprintf(buf, sizeof buf, "~~ PLANE WAVE %c%c  E%c",
+                         sc->plane_wave.direction > 0 ? '+' : '-', "XYZ"[sc->plane_wave.axis],
+                         "xyz"[sc->plane_wave.polarization]);
                 nk_layout_row_dynamic(ctx, S(16), 1);
                 hem_ui_label(ctx, buf, HEM_COL_WARN, NK_TEXT_LEFT);
             }

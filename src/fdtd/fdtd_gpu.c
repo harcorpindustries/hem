@@ -414,10 +414,10 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
             wgpuComputePipelineRelease(g->pipe[k]);
         }
     }
-    WGPUBuffer *bufs[] = {&g->params,  &g->E,       &g->H,        &g->mat_e,     &g->mat_h,
-                          &g->coef,    &g->src_idx, &g->src_wave, &g->probe_idx, &g->probe_out,
-                          &g->counter, &g->prof,    &g->psi_e,    &g->psi_h,
-                          &g->inc_e,   &g->inc_h,    &g->inc_wave, &g->dft};
+    WGPUBuffer *bufs[] = {&g->params,  &g->E,        &g->H,        &g->mat_e,     &g->mat_h,
+                          &g->coef,    &g->src_idx,  &g->src_wave, &g->probe_idx, &g->probe_out,
+                          &g->counter, &g->prof,     &g->psi_e,    &g->psi_h,     &g->inc_e,
+                          &g->inc_h,   &g->inc_wave, &g->dft};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (*bufs[i]) {
             wgpuBufferRelease(*bufs[i]);

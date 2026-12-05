@@ -110,8 +110,8 @@ int main(int argc, char **argv) {
     }
     hem_scene_free(&sr);
     hem_scene_free(&st);
-    printf("grid %ux%ux%u (x,y periodic), %u steps, 1-D incident grid %u cells, %s\n", gt.nx,
-           gt.ny, gt.nz, gt.steps, gt.inc_len, use_gpu ? "gpu" : "cpu");
+    printf("grid %ux%ux%u (x,y periodic), %u steps, 1-D incident grid %u cells, %s\n", gt.nx, gt.ny,
+           gt.nz, gt.steps, gt.inc_len, use_gpu ? "gpu" : "cpu");
 
     double t_ref, t_test;
     float *pr = val_run(&gr, use_gpu, &t_ref);
@@ -151,10 +151,11 @@ int main(int argc, char **argv) {
     const size_t np = gr.nprobe, N = gr.steps;
     int failures = 0;
     char md[2048];
-    int len = snprintf(md, sizeof md,
-                       "### Fresnel half-space eps_r=%.0f (%s)\n\n| f GHz | abs(R) | abs(T) | err R "
-                       "| err T | result |\n|---|---|---|---|---|---|\n",
-                       EPS_R, use_gpu ? "GPU" : "CPU");
+    int len =
+        snprintf(md, sizeof md,
+                 "### Fresnel half-space eps_r=%.0f (%s)\n\n| f GHz | abs(R) | abs(T) | err R "
+                 "| err T | result |\n|---|---|---|---|---|---|\n",
+                 EPS_R, use_gpu ? "GPU" : "CPU");
     for (int fi = 0; fi < 7; ++fi) {
         const double f = (3.0 + fi) * 1e9;
         const double inc = amp(pr, np, 1, N, gr.dt, f);

@@ -356,7 +356,8 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, float *dft, ui
                     const size_t cell = u + (size_t)m->w * v;
                     for (int comp = 0; comp < 3; ++comp) {
                         const float val = E[(size_t)comp * s->n + c];
-                        float *d = dft + m->offset + ((size_t)(f * 3u + (uint32_t)comp) * 2u) * cells;
+                        float *d =
+                            dft + m->offset + ((size_t)(f * 3u + (uint32_t)comp) * 2u) * cells;
                         d[cell] += val * cr;
                         d[cells + cell] -= val * si;
                     }
