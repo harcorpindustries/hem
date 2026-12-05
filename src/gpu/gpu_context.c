@@ -1,0 +1,375 @@
+#include "gpu/gpu_context.h"
+
+#include "hem/hem.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* Upper bound on event-pump iterations while waiting for a callback. */
+#define HEM_GPU_MAX_PUMP 1000000
+
+void hem_sv_copy(char *dst, size_t dst_size, WGPUStringView sv) {
+    if (dst_size == 0) {
+        return;
+    }
+    size_t n = 0;
+    if (sv.data) {
+        n = (sv.length == WGPU_STRLEN) ? strlen(sv.data) : sv.length;
+    }
+    if (n >= dst_size) {
+        n = dst_size - 1;
+    }
+    if (n) {
+        memcpy(dst, sv.data, n);
+    }
+    dst[n] = '\0';
+}
+
+static int env_flag(const char *name) {
+    const char *v = getenv(name);
+    return v && v[0] && strcmp(v, "0") != 0;
+}
+
+void hem_gpu_options_from_env(HemGpuOptions *opt) {
+    memset(opt, 0, sizeof *opt);
+    opt->force_fallback = env_flag("HEM_FORCE_FALLBACK_ADAPTER");
+    opt->validation = env_flag("HEM_GPU_VALIDATION");
+    const char *b = getenv("HEM_GPU_BACKEND");
+    if (b) {
+        if (strcmp(b, "vulkan") == 0) {
+            opt->backend = HEM_GPU_BACKEND_VULKAN;
+        } else if (strcmp(b, "metal") == 0) {
+            opt->backend = HEM_GPU_BACKEND_METAL;
+        } else if (strcmp(b, "dx12") == 0) {
+            opt->backend = HEM_GPU_BACKEND_DX12;
+        } else if (strcmp(b, "gl") == 0) {
+            opt->backend = HEM_GPU_BACKEND_GL;
+        }
+    }
+}
+
+const char *hem_gpu_backend_name(WGPUBackendType type) {
+    switch (type) {
+    case WGPUBackendType_Null:
+        return "Null";
+    case WGPUBackendType_WebGPU:
+        return "WebGPU";
+    case WGPUBackendType_D3D11:
+        return "D3D11";
+    case WGPUBackendType_D3D12:
+        return "D3D12";
+    case WGPUBackendType_Metal:
+        return "Metal";
+    case WGPUBackendType_Vulkan:
+        return "Vulkan";
+    case WGPUBackendType_OpenGL:
+        return "OpenGL";
+    case WGPUBackendType_OpenGLES:
+        return "OpenGLES";
+    default:
+        return "Unknown";
+    }
+}
+
+const char *hem_gpu_adapter_type_name(WGPUAdapterType type) {
+    switch (type) {
+    case WGPUAdapterType_DiscreteGPU:
+        return "discrete";
+    case WGPUAdapterType_IntegratedGPU:
+        return "integrated";
+    case WGPUAdapterType_CPU:
+        return "cpu";
+    default:
+        return "unknown";
+    }
+}
+
+static void on_wgpu_log(WGPULogLevel level, WGPUStringView message, void *userdata) {
+    (void)userdata;
+    char buf[1024];
+    hem_sv_copy(buf, sizeof buf, message);
+    HemLogLevel l = HEM_LOG_DEBUG;
+    if (level == WGPULogLevel_Error) {
+        l = HEM_LOG_FAIL;
+    } else if (level == WGPULogLevel_Warn) {
+        l = HEM_LOG_WARN;
+    }
+    hem_log(l, "wgpu: %s", buf);
+}
+
+int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt) {
+    memset(gpu, 0, sizeof *gpu);
+
+    wgpuSetLogCallback(on_wgpu_log, NULL);
+    wgpuSetLogLevel(WGPULogLevel_Warn);
+
+    WGPUInstanceExtras extras;
+    memset(&extras, 0, sizeof extras);
+    extras.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
+    extras.backends = WGPUInstanceBackend_All;
+    switch (opt->backend) {
+    case HEM_GPU_BACKEND_VULKAN:
+        extras.backends = WGPUInstanceBackend_Vulkan;
+        break;
+    case HEM_GPU_BACKEND_METAL:
+        extras.backends = WGPUInstanceBackend_Metal;
+        break;
+    case HEM_GPU_BACKEND_DX12:
+        extras.backends = WGPUInstanceBackend_DX12;
+        break;
+    case HEM_GPU_BACKEND_GL:
+        extras.backends = WGPUInstanceBackend_GL;
+        break;
+    default:
+        break;
+    }
+    extras.flags = opt->validation ? WGPUInstanceFlag_Validation : WGPUInstanceFlag_Default;
+    extras.dxcPath = hem_sv(NULL);
+
+    WGPUInstanceDescriptor desc = WGPU_INSTANCE_DESCRIPTOR_INIT;
+    desc.nextInChain = &extras.chain;
+    gpu->instance = wgpuCreateInstance(&desc);
+    if (!gpu->instance) {
+        HEM_FAIL("gpu: failed to create WebGPU instance");
+        return -1;
+    }
+    return 0;
+}
+
+/* ---------------------------------------------------------------- adapter */
+
+typedef struct AdapterWait {
+    int done;
+    WGPURequestAdapterStatus status;
+    WGPUAdapter adapter;
+    char message[512];
+} AdapterWait;
+
+static void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message,
+                       void *userdata1, void *userdata2) {
+    (void)userdata2;
+    AdapterWait *w = (AdapterWait *)userdata1;
+    w->status = status;
+    w->adapter = adapter;
+    hem_sv_copy(w->message, sizeof w->message, message);
+    w->done = 1;
+}
+
+static WGPUAdapter request_adapter(HemGpu *gpu, WGPUSurface surface, int force_fallback) {
+    WGPURequestAdapterOptions ao = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
+    ao.powerPreference = WGPUPowerPreference_HighPerformance;
+    ao.forceFallbackAdapter = force_fallback ? 1u : 0u;
+    ao.compatibleSurface = surface;
+
+    AdapterWait w;
+    memset(&w, 0, sizeof w);
+    WGPURequestAdapterCallbackInfo cb = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = on_adapter;
+    cb.userdata1 = &w;
+    wgpuInstanceRequestAdapter(gpu->instance, &ao, cb);
+    for (int i = 0; !w.done && i < HEM_GPU_MAX_PUMP; ++i) {
+        wgpuInstanceProcessEvents(gpu->instance);
+    }
+    if (!w.done || w.status != WGPURequestAdapterStatus_Success || !w.adapter) {
+        HEM_WARN("gpu: adapter request failed (fallback=%d): %s", force_fallback,
+                 w.message[0] ? w.message : "no adapter");
+        return NULL;
+    }
+    return w.adapter;
+}
+
+/* ---------------------------------------------------------------- device */
+
+typedef struct DeviceWait {
+    int done;
+    WGPURequestDeviceStatus status;
+    WGPUDevice device;
+    char message[512];
+} DeviceWait;
+
+static void on_device(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message,
+                      void *userdata1, void *userdata2) {
+    (void)userdata2;
+    DeviceWait *w = (DeviceWait *)userdata1;
+    w->status = status;
+    w->device = device;
+    hem_sv_copy(w->message, sizeof w->message, message);
+    w->done = 1;
+}
+
+static void on_device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason,
+                           WGPUStringView message, void *userdata1, void *userdata2) {
+    (void)device;
+    (void)userdata1;
+    (void)userdata2;
+    char buf[512];
+    hem_sv_copy(buf, sizeof buf, message);
+    if (reason == WGPUDeviceLostReason_Destroyed ||
+        reason == WGPUDeviceLostReason_CallbackCancelled) {
+        HEM_DEBUG("gpu: device released (%s)", buf);
+    } else {
+        HEM_FAIL("gpu: DEVICE LOST (reason %d): %s", (int)reason, buf);
+    }
+}
+
+static void on_uncaptured_error(WGPUDevice const *device, WGPUErrorType type,
+                                WGPUStringView message, void *userdata1, void *userdata2) {
+    (void)device;
+    (void)userdata1;
+    (void)userdata2;
+    char buf[2048];
+    hem_sv_copy(buf, sizeof buf, message);
+    HEM_FAIL("gpu: uncaptured error (type %d): %s", (int)type, buf);
+}
+
+int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface) {
+    gpu->adapter = NULL;
+    if (opt->force_fallback) {
+        gpu->adapter = request_adapter(gpu, compatible_surface, 1);
+        if (!gpu->adapter) {
+            HEM_WARN("gpu: no fallback adapter, trying default adapter");
+        }
+    }
+    if (!gpu->adapter) {
+        gpu->adapter = request_adapter(gpu, compatible_surface, 0);
+    }
+    if (!gpu->adapter) {
+        HEM_FAIL("gpu: no compatible GPU adapter found");
+        return -1;
+    }
+
+    WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+    if (wgpuAdapterGetInfo(gpu->adapter, &info) == WGPUStatus_Success) {
+        hem_sv_copy(gpu->adapter_name, sizeof gpu->adapter_name, info.device);
+        hem_sv_copy(gpu->adapter_vendor, sizeof gpu->adapter_vendor, info.vendor);
+        hem_sv_copy(gpu->adapter_driver, sizeof gpu->adapter_driver, info.description);
+        gpu->backend_type = info.backendType;
+        gpu->adapter_type = info.adapterType;
+        wgpuAdapterInfoFreeMembers(info);
+    }
+
+    WGPULimits adapter_limits = WGPU_LIMITS_INIT;
+    wgpuAdapterGetLimits(gpu->adapter, &adapter_limits);
+
+    /* Ask for the adapter's full storage-buffer capacity: FDTD grids are large. */
+    WGPULimits req = WGPU_LIMITS_INIT;
+    req.maxStorageBufferBindingSize = adapter_limits.maxStorageBufferBindingSize;
+    req.maxBufferSize = adapter_limits.maxBufferSize;
+    req.maxStorageBuffersPerShaderStage = adapter_limits.maxStorageBuffersPerShaderStage;
+    req.maxComputeWorkgroupStorageSize = adapter_limits.maxComputeWorkgroupStorageSize;
+    req.maxComputeInvocationsPerWorkgroup = adapter_limits.maxComputeInvocationsPerWorkgroup;
+
+    WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
+    dd.label = hem_sv("hem-device");
+    dd.requiredLimits = &req;
+    dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowProcessEvents;
+    dd.deviceLostCallbackInfo.callback = on_device_lost;
+    dd.uncapturedErrorCallbackInfo.callback = on_uncaptured_error;
+
+    DeviceWait w;
+    memset(&w, 0, sizeof w);
+    WGPURequestDeviceCallbackInfo cb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = on_device;
+    cb.userdata1 = &w;
+    wgpuAdapterRequestDevice(gpu->adapter, &dd, cb);
+    for (int i = 0; !w.done && i < HEM_GPU_MAX_PUMP; ++i) {
+        wgpuInstanceProcessEvents(gpu->instance);
+    }
+    if (!w.done || w.status != WGPURequestDeviceStatus_Success || !w.device) {
+        HEM_FAIL("gpu: device request failed: %s", w.message[0] ? w.message : "timeout");
+        return -1;
+    }
+    gpu->device = w.device;
+    gpu->queue = wgpuDeviceGetQueue(gpu->device);
+
+    WGPULimits dl = WGPU_LIMITS_INIT;
+    wgpuDeviceGetLimits(gpu->device, &dl);
+    gpu->limits = dl;
+
+    HEM_INFO("gpu: %s [%s, %s] vendor='%s'", gpu->adapter_name,
+             hem_gpu_backend_name(gpu->backend_type), hem_gpu_adapter_type_name(gpu->adapter_type),
+             gpu->adapter_vendor);
+    HEM_INFO("gpu: maxStorageBufferBindingSize=%llu MiB maxBufferSize=%llu MiB",
+             (unsigned long long)(gpu->limits.maxStorageBufferBindingSize >> 20),
+             (unsigned long long)(gpu->limits.maxBufferSize >> 20));
+    return 0;
+}
+
+void hem_gpu_destroy(HemGpu *gpu) {
+    if (gpu->queue) {
+        wgpuQueueRelease(gpu->queue);
+    }
+    if (gpu->device) {
+        wgpuDeviceRelease(gpu->device);
+    }
+    if (gpu->adapter) {
+        wgpuAdapterRelease(gpu->adapter);
+    }
+    if (gpu->instance) {
+        wgpuInstanceRelease(gpu->instance);
+    }
+    memset(gpu, 0, sizeof *gpu);
+}
+
+void hem_gpu_wait_idle(HemGpu *gpu) {
+    wgpuDevicePoll(gpu->device, 1u, NULL);
+}
+
+WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const char *wgsl) {
+    WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
+    src.code = hem_sv(wgsl);
+    WGPUShaderModuleDescriptor desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    desc.nextInChain = &src.chain;
+    desc.label = hem_sv(label);
+    WGPUShaderModule m = wgpuDeviceCreateShaderModule(gpu->device, &desc);
+    if (!m) {
+        HEM_FAIL("gpu: shader module '%s' failed to compile", label);
+    }
+    return m;
+}
+
+/* ---------------------------------------------------------------- readback */
+
+typedef struct MapWait {
+    int done;
+    WGPUMapAsyncStatus status;
+    char message[256];
+} MapWait;
+
+static void on_map(WGPUMapAsyncStatus status, WGPUStringView message, void *userdata1,
+                   void *userdata2) {
+    (void)userdata2;
+    MapWait *w = (MapWait *)userdata1;
+    w->status = status;
+    hem_sv_copy(w->message, sizeof w->message, message);
+    w->done = 1;
+}
+
+int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst) {
+    MapWait w;
+    memset(&w, 0, sizeof w);
+    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = on_map;
+    cb.userdata1 = &w;
+    wgpuBufferMapAsync(buffer, WGPUMapMode_Read, offset, size, cb);
+    for (int i = 0; !w.done && i < HEM_GPU_MAX_PUMP; ++i) {
+        wgpuDevicePoll(gpu->device, 1u, NULL);
+        wgpuInstanceProcessEvents(gpu->instance);
+    }
+    if (!w.done || w.status != WGPUMapAsyncStatus_Success) {
+        HEM_FAIL("gpu: buffer map failed: %s", w.message[0] ? w.message : "timeout");
+        return -1;
+    }
+    const void *src = wgpuBufferGetConstMappedRange(buffer, offset, size);
+    if (!src) {
+        wgpuBufferUnmap(buffer);
+        HEM_FAIL("gpu: mapped range is NULL");
+        return -1;
+    }
+    memcpy(dst, src, size);
+    wgpuBufferUnmap(buffer);
+    return 0;
+}

@@ -1,0 +1,71 @@
+/*
+ * GPU context: instance / adapter / device lifetime on top of wgpu-native,
+ * plus small synchronous helpers used by the solver, CLI and app.
+ */
+#ifndef HEM_GPU_CONTEXT_H
+#define HEM_GPU_CONTEXT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <webgpu/webgpu.h>
+#include <webgpu/wgpu.h>
+
+typedef enum HemGpuBackend {
+    HEM_GPU_BACKEND_ANY = 0,
+    HEM_GPU_BACKEND_VULKAN,
+    HEM_GPU_BACKEND_METAL,
+    HEM_GPU_BACKEND_DX12,
+    HEM_GPU_BACKEND_GL
+} HemGpuBackend;
+
+typedef struct HemGpuOptions {
+    int force_fallback;    /* prefer a software / fallback adapter (CI) */
+    HemGpuBackend backend; /* restrict instance backends */
+    int validation;        /* enable backend validation layers */
+} HemGpuOptions;
+
+typedef struct HemGpu {
+    WGPUInstance instance;
+    WGPUAdapter adapter;
+    WGPUDevice device;
+    WGPUQueue queue;
+    WGPULimits limits;
+    WGPUBackendType backend_type;
+    WGPUAdapterType adapter_type;
+    char adapter_name[256];
+    char adapter_vendor[128];
+    char adapter_driver[256];
+} HemGpu;
+
+/** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
+ *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1 */
+void hem_gpu_options_from_env(HemGpuOptions *opt);
+
+int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);
+/** Requests adapter + device. `compatible_surface` may be NULL (headless). */
+int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface);
+void hem_gpu_destroy(HemGpu *gpu);
+
+/** Block until all submitted GPU work has completed. */
+void hem_gpu_wait_idle(HemGpu *gpu);
+
+WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const char *wgsl);
+
+/** Map `buffer` (MapRead usage) and copy `size` bytes from `offset` into `dst`. 0 on success. */
+int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst);
+
+const char *hem_gpu_backend_name(WGPUBackendType type);
+const char *hem_gpu_adapter_type_name(WGPUAdapterType type);
+
+static inline WGPUStringView hem_sv(const char *s) {
+    WGPUStringView v;
+    v.data = s;
+    v.length = WGPU_STRLEN;
+    return v;
+}
+
+/** Copy a WGPUStringView into a NUL-terminated buffer. */
+void hem_sv_copy(char *dst, size_t dst_size, WGPUStringView sv);
+
+#endif
