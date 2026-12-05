@@ -181,9 +181,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->dft = make_buffer(gpu, "fdtd-dft", s->dft_count * 4u, st | WGPUBufferUsage_CopySrc, NULL);
     g->disp_idx = make_buffer_from(gpu, "fdtd-disp-idx", s->disp_idx, (uint64_t)s->ndisp * 4u, st);
     g->disp_mat = make_buffer_from(gpu, "fdtd-disp-mat", s->disp_mat, (uint64_t)s->ndisp * 4u, st);
-    g->pole_tab = make_buffer_from(gpu, "fdtd-pole-tab", s->pole_tab,
-                                   s->pole_tab ? (uint64_t)s->n_coef * HEM_MAX_POLES * 16u : 0u,
-                                   st);
+    g->pole_tab =
+        make_buffer_from(gpu, "fdtd-pole-tab", s->pole_tab,
+                         s->pole_tab ? (uint64_t)s->n_coef * HEM_MAX_POLES * 16u : 0u, st);
     g->disp_p = make_buffer(gpu, "fdtd-disp-p", (uint64_t)s->ndisp * 8u * 4u, st, NULL);
     g->disp_dp = make_buffer(gpu, "fdtd-disp-dp", (uint64_t)s->ndisp * 4u, st, NULL);
     uint32_t zero[4] = {0, 0, 0, 0};
@@ -203,8 +203,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         return -1;
     }
     static const char *const entry[HEM_K_COUNT] = {
-        "update_h", "update_e", "apply_sources", "record_probes", "advance_step", "sync_h",
-        "sync_e",   "tfsf_h",   "tfsf_e",        "inc_update_h",  "inc_update_e", "dft_plane", "disp_pre", "disp_post"};
+        "update_h",     "update_e",  "apply_sources", "record_probes", "advance_step",
+        "sync_h",       "sync_e",    "tfsf_h",        "tfsf_e",        "inc_update_h",
+        "inc_update_e", "dft_plane", "disp_pre",      "disp_post"};
     for (int k = 0; k < HEM_K_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);
@@ -250,8 +251,8 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->bind[HEM_K_INC_H] = make_bind_group(g, g->pipe[HEM_K_INC_H], bih, 3);
     g->bind[HEM_K_INC_E] = make_bind_group(g, g->pipe[HEM_K_INC_E], bie, 5);
     g->bind[HEM_K_DFT] = NULL; /* per monitor, below */
-    const BindSpec bdp[] = {{0, g->params},     {1, g->E},           {19, g->disp_idx},
-                            {20, g->disp_mat},  {21, g->pole_tab},   {22, g->disp_p},
+    const BindSpec bdp[] = {{0, g->params},    {1, g->E},         {19, g->disp_idx},
+                            {20, g->disp_mat}, {21, g->pole_tab}, {22, g->disp_p},
                             {23, g->disp_dp}};
     const BindSpec bdq[] = {{0, g->params},    {1, g->E},         {5, g->coef},
                             {19, g->disp_idx}, {20, g->disp_mat}, {23, g->disp_dp}};
@@ -443,11 +444,11 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
             wgpuComputePipelineRelease(g->pipe[k]);
         }
     }
-    WGPUBuffer *bufs[] = {&g->params,  &g->E,        &g->H,        &g->mat_e,     &g->mat_h,
-                          &g->coef,    &g->src_idx,  &g->src_wave, &g->probe_idx, &g->probe_out,
-                          &g->counter, &g->prof,     &g->psi_e,    &g->psi_h,     &g->inc_e,
-                          &g->inc_h,   &g->inc_wave, &g->dft,
-                          &g->disp_idx, &g->disp_mat, &g->pole_tab, &g->disp_p, &g->disp_dp};
+    WGPUBuffer *bufs[] = {&g->params,   &g->E,        &g->H,        &g->mat_e,     &g->mat_h,
+                          &g->coef,     &g->src_idx,  &g->src_wave, &g->probe_idx, &g->probe_out,
+                          &g->counter,  &g->prof,     &g->psi_e,    &g->psi_h,     &g->inc_e,
+                          &g->inc_h,    &g->inc_wave, &g->dft,      &g->disp_idx,  &g->disp_mat,
+                          &g->pole_tab, &g->disp_p,   &g->disp_dp};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (*bufs[i]) {
             wgpuBufferRelease(*bufs[i]);

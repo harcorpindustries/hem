@@ -263,13 +263,12 @@ static void test_plane_wave_setup(void) {
 static void test_dispersive_material(void) {
     HemScene s;
     char err[256];
-    const char *txt =
-        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.02,\"cell\":0.001},"
-        "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"metal\",\"eps_inf\":1.5,"
-        "\"poles\":[{\"type\":\"drude\",\"fp\":1e10,\"gamma\":1e9},"
-        "{\"type\":\"debye\",\"delta_eps\":2,\"tau\":1e-11}]}],"
-        "\"objects\":[{\"type\":\"box\",\"material\":\"metal\",\"min\":0.005,"
-        "\"max\":0.015}]}";
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.02,\"cell\":0.001},"
+                      "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"metal\",\"eps_inf\":1.5,"
+                      "\"poles\":[{\"type\":\"drude\",\"fp\":1e10,\"gamma\":1e9},"
+                      "{\"type\":\"debye\",\"delta_eps\":2,\"tau\":1e-11}]}],"
+                      "\"objects\":[{\"type\":\"box\",\"material\":\"metal\",\"min\":0.005,"
+                      "\"max\":0.015}]}";
     int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
     CHECK(rc == 0);
     if (rc != 0) {

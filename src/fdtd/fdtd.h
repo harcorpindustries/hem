@@ -71,9 +71,9 @@ typedef struct HemFdtdSetup {
     /* Dispersive media (ADE): one entry per E node in a dispersive material.
      * P^{n+1} = C1 P^n + C2 P^{n-1} + C3 E^n per pole; E^{n+1} -= Cb (sum dP) / dt. */
     uint32_t ndisp;
-    uint32_t *disp_idx;  /* index into E (component block included) */
-    uint32_t *disp_mat;  /* material index */
-    float *pole_tab;     /* [material][pole 0..3] (C1, C2, C3, 0) */
+    uint32_t *disp_idx; /* index into E (component block included) */
+    uint32_t *disp_mat; /* material index */
+    float *pole_tab;    /* [material][pole 0..3] (C1, C2, C3, 0) */
 
     /* DFT plane monitors */
     uint32_t nmon;

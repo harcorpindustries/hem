@@ -217,8 +217,8 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
                 } else if (strcmp(t, "debye") == 0) {
                     q->type = HEM_POLE_DEBYE;
                 } else {
-                    return fail(c, "material '%s': unknown pole '%s' (lorentz, drude, debye)",
-                                name, t);
+                    return fail(c, "material '%s': unknown pole '%s' (lorentz, drude, debye)", name,
+                                t);
                 }
                 if (get_number(c, pj, "delta_eps", &q->delta_eps, 0, name) < 0 ||
                     get_number(c, pj, "f0", &q->f0, 0, name) < 0 ||
