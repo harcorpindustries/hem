@@ -289,10 +289,10 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     const struct nk_user_font *f = ctx->style.font;
     const int n = (int)strlen(label);
     const float lw = f->width(f->userdata, f->height, label, n);
-    nk_draw_text(cv, nk_rect(track.x + tw + 9.0f * scale, b.y + (b.h - f->height) * 0.5f, lw + 2,
-                             f->height),
-                 label, n, f, nk_rgba(0, 0, 0, 0),
-                 mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(HEM_COL_TITLE, 255), an->hover));
+    nk_draw_text(
+        cv, nk_rect(track.x + tw + 9.0f * scale, b.y + (b.h - f->height) * 0.5f, lw + 2, f->height),
+        label, n, f, nk_rgba(0, 0, 0, 0),
+        mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(HEM_COL_TITLE, 255), an->hover));
     return changed;
 }
 
@@ -316,7 +316,7 @@ void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int bl
                  hem_nk(color, 255));
     const int n = (int)strlen(text);
     const float tw = f->width(f->userdata, f->height, text, n);
-    nk_draw_text(cv, nk_rect(b.x + dot + 8.0f * scale, b.y + (b.h - f->height) * 0.5f, tw + 2,
-                             f->height),
-                 text, n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+    nk_draw_text(
+        cv, nk_rect(b.x + dot + 8.0f * scale, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height),
+        text, n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
 }

@@ -493,7 +493,7 @@ static void control_panel(App *app) {
     if (hem_ui_toggle(ctx, "Auto speed", &autos, app->scale)) {
         sim->auto_speed = autos;
     }
-    nk_property_int(ctx, "#STEPS/FRAME", 1, &sim->steps_per_frame, 2000, 1, 0.5f);
+    nk_property_int(ctx, "#Steps/frame", 1, &sim->steps_per_frame, 2000, 1, 0.5f);
 
     if (sim->has_setup) {
         const HemFdtdSetup *g = &sim->setup;
@@ -586,7 +586,7 @@ static void control_panel(App *app) {
                                                                        : HEM_MAX_PLOT_PROBES)
                        : 0;
     float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) -
-                      S(22.0f * (float)legend_rows + 56.0f);
+                      S(30.0f * (float)legend_rows + 72.0f);
     if (remaining < S(120)) {
         remaining = S(120);
     }

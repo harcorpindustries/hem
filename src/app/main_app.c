@@ -560,7 +560,7 @@ int main(int argc, char **argv) {
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
     hem_logbuf_attach(&app.log);
-    HEM_INFO("HEM %s (%s) // FDTD SYSTEM ONLINE", hem_version_string(), hem_git_sha());
+    HEM_INFO("HEM %s (%s) started", hem_version_string(), hem_git_sha());
 
     glfwSetErrorCallback(on_glfw_error);
     if (!glfwInit()) {
