@@ -369,15 +369,14 @@ static void test_far_field_setup(void) {
 static void test_port_setup(void) {
     HemScene s;
     char err[256];
-    const char *txt =
-        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.01,0.004,0.008],"
-        "\"cell\":0.001},\"time\":{\"steps\":20},"
-        "\"boundaries\":{\"y-\":\"periodic\",\"y+\":\"periodic\"},"
-        "\"materials\":[{\"name\":\"d\",\"eps_r\":2}],"
-        "\"ports\":[{\"name\":\"A\",\"direction\":\"z\",\"min\":[0.005,0,0],"
-        "\"max\":[0.005,0.004,0.008],\"impedance\":100,\"excite\":true,"
-        "\"waveform\":{\"type\":\"gaussian\",\"f_max\":1e10}}],"
-        "\"sparams\":{\"start\":1e9,\"stop\":2e9,\"points\":3}}";
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.01,0.004,0.008],"
+                      "\"cell\":0.001},\"time\":{\"steps\":20},"
+                      "\"boundaries\":{\"y-\":\"periodic\",\"y+\":\"periodic\"},"
+                      "\"materials\":[{\"name\":\"d\",\"eps_r\":2}],"
+                      "\"ports\":[{\"name\":\"A\",\"direction\":\"z\",\"min\":[0.005,0,0],"
+                      "\"max\":[0.005,0.004,0.008],\"impedance\":100,\"excite\":true,"
+                      "\"waveform\":{\"type\":\"gaussian\",\"f_max\":1e10}}],"
+                      "\"sparams\":{\"start\":1e9,\"stop\":2e9,\"points\":3}}";
     int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
     CHECK(rc == 0);
     if (rc != 0) {
