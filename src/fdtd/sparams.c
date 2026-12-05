@@ -45,8 +45,7 @@ static void dft_at(const float *x, size_t stride, size_t off, uint32_t count, do
     *im = i * dt;
 }
 
-int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, char *err,
-                        size_t err_size) {
+int hem_sparams_alloc(const HemScene *scene, HemSParams *out, char *err, size_t err_size) {
     memset(out, 0, sizeof *out);
     const int np = scene->n_ports;
     const int nf = scene->sparams.nfreq > 0 ? scene->sparams.nfreq : 0;
@@ -73,7 +72,44 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
         out->z0[p] = scene->ports[p].impedance;
         snprintf(out->name[p], HEM_NAME_MAX, "%s", scene->ports[p].name);
     }
+    return 0;
+}
 
+int hem_sparams_add_column(HemSParams *out, int j, const HemWaveform *src_wave,
+                           const HemFdtdSetup *g, const float *port_v) {
+    const int np = out->nports;
+    /* source spectrum: Vs at (n + 1/2) dt */
+    float *vs = (float *)malloc((size_t)g->steps * sizeof(float));
+    if (!vs) {
+        return -1;
+    }
+    for (uint32_t n = 0; n < g->steps; ++n) {
+        vs[n] = (float)hem_waveform_eval(src_wave, ((double)n + 0.5) * g->dt);
+    }
+    for (int fi = 0; fi < out->nfreq; ++fi) {
+        double sr, si;
+        dft_at(vs, 1, 0, g->steps, g->dt, 0.5, out->freq[fi], &sr, &si);
+        const double den = sr * sr + si * si;
+        for (int i = 0; i < np; ++i) {
+            double vr, vi;
+            dft_at(port_v, (size_t)np, (size_t)i, g->steps, g->dt, 1.0, out->freq[fi], &vr, &vi);
+            const double br = 2.0 * vr - (i == j ? sr : 0.0);
+            const double bi = 2.0 * vi - (i == j ? si : 0.0);
+            const double k = sqrt(out->z0[j] / out->z0[i]);
+            out->s[fi][i][j][0] = den > 0.0 ? k * (br * sr + bi * si) / den : 0.0;
+            out->s[fi][i][j][1] = den > 0.0 ? k * (bi * sr - br * si) / den : 0.0;
+        }
+    }
+    free(vs);
+    return 0;
+}
+
+int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, char *err,
+                        size_t err_size) {
+    if (hem_sparams_alloc(scene, out, err, err_size) != 0) {
+        return -1;
+    }
+    const int np = out->nports;
     HemGpu gpu;
     memset(&gpu, 0, sizeof gpu);
     if (use_gpu) {
@@ -142,30 +178,9 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
             set_err(err, err_size, "sparams: solver run failed for port %d", j + 1);
         } else {
             HEM_INFO("sparams: port %d/%d done (%u steps)", j + 1, np, g.steps);
-            /* source spectrum: Vs at (n + 1/2) dt */
-            float *vs = (float *)malloc((size_t)g.steps * sizeof(float));
-            if (!vs) {
+            if (hem_sparams_add_column(out, j, &ports[j].wave, &g, v) != 0) {
+                set_err(err, err_size, "out of memory");
                 rc = -1;
-            } else {
-                for (uint32_t n = 0; n < g.steps; ++n) {
-                    vs[n] = (float)hem_waveform_eval(&ports[j].wave, ((double)n + 0.5) * g.dt);
-                }
-                for (int fi = 0; fi < nf; ++fi) {
-                    double sr, si;
-                    dft_at(vs, 1, 0, g.steps, g.dt, 0.5, out->freq[fi], &sr, &si);
-                    const double den = sr * sr + si * si;
-                    for (int i = 0; i < np; ++i) {
-                        double vr, vi;
-                        dft_at(v, (size_t)np, (size_t)i, g.steps, g.dt, 1.0, out->freq[fi], &vr,
-                               &vi);
-                        double br = 2.0 * vr - (i == j ? sr : 0.0);
-                        double bi = 2.0 * vi - (i == j ? si : 0.0);
-                        const double k = sqrt(out->z0[j] / out->z0[i]);
-                        out->s[fi][i][j][0] = k * (br * sr + bi * si) / den;
-                        out->s[fi][i][j][1] = k * (bi * sr - br * si) / den;
-                    }
-                }
-                free(vs);
             }
         }
         free(v);

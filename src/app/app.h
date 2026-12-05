@@ -57,6 +57,11 @@ typedef struct App {
     int request_open_dialog, request_save_as;
     int request_add; /* HemAddKind + 1, 0 = none */
     int request_duplicate, request_delete;
+    int view_mode;      /* 0 field, 1 far field, 2 S-parameters */
+    int ff_freq;        /* far-field frequency shown */
+    unsigned sp_hidden; /* bit i*nports+j: S_ij trace hidden */
+    int request_sweep, request_sweep_cancel;
+    int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
     int scene_dirty; /* in-memory scene edited since the grid was last built */
 } App;
 
@@ -73,6 +78,11 @@ typedef enum HemAddKind {
 void hem_app_add_item(App *app, HemAddKind what);
 void hem_app_duplicate_selected(App *app);
 void hem_app_delete_selected(App *app);
+
+/** Results views (src/app/results.c): the Field / Far field / S-parameters switch and the
+ *  plots drawn in place of the field viewport. */
+void hem_results_tabs(App *app);
+void hem_results_view(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
 void hem_app_default_view(App *app);

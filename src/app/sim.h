@@ -10,6 +10,7 @@
 
 #include "fdtd/fdtd.h"
 #include "fdtd/fdtd_gpu.h"
+#include "fdtd/sparams.h"
 #include "gpu/readback.h"
 
 typedef enum HemSimState {
@@ -40,7 +41,25 @@ typedef struct HemSim {
     int auto_speed;
     int steps_per_frame;
     double rate_mcells; /* measured Mcell-updates/s */
+
+    /* Far-field RCS cuts, computed when a run with a far-field box completes.
+     * ff_dbsm[(f * HEM_FF_CUTS + c) * HEM_FF_POINTS + t]: phi = c * 90 deg,
+     * theta = t * 180 / (HEM_FF_POINTS - 1) deg. Cuts 0 + 2 and 1 + 3 form the two full planes. */
+    int ff_ready;
+    int ff_nfreq;
+    double ff_freq[HEM_MAX_DFT_FREQS];
+    float *ff_dbsm;
+
+    /* S-parameter sweep: one interactive run per port */
+    int sweep_active, sweep_port;
+    int sweep_saved_excite[HEM_MAX_PORTS];
+    HemSParams sp;
+    int sp_ready;
+    int completed_pending; /* a run just finished; post-processing due */
 } HemSim;
+
+#define HEM_FF_POINTS 91
+#define HEM_FF_CUTS   4
 
 void hem_sim_init(HemSim *sim, HemGpu *gpu);
 void hem_sim_destroy(HemSim *sim);
@@ -54,6 +73,11 @@ int hem_sim_apply(HemSim *sim);
 int hem_sim_reset(HemSim *sim);
 
 void hem_sim_toggle_run(HemSim *sim);
+
+/** Start an S-parameter sweep (drives each port in turn). 0 on success. */
+int hem_sim_sweep_start(HemSim *sim);
+/** Abort a running sweep and restore the scene's port excitation. */
+void hem_sim_sweep_cancel(HemSim *sim);
 /** Advance the solver according to the state; call once per frame. */
 void hem_sim_frame(HemSim *sim);
 /** Single step while paused. */
