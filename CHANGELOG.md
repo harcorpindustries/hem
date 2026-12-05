@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Added
 - Scene model and JSON loader (schema v1): domain/grid, materials (eps_r, mu_r, sigma,
   sigma_m, PEC), box/sphere/cylinder objects, current sources with Gaussian, modulated
@@ -31,5 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/harcorpindustries/hem/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/harcorpindustries/hem/releases/tag/v0.1.0
