@@ -48,8 +48,13 @@ struct Monitor {
     h: u32,
     nfreq: u32,
     offset: u32,
+    u0: u32,
+    v0: u32,
+    ncomp: u32,
     pad0: u32,
     pad1: u32,
+    pad2: u32,
+    code: array<vec4<u32>, 2>, // slot codes: bits 0..2 component, bit 3 previous plane
     wdt: array<vec4<f32>, 2>,
 };
 
@@ -519,25 +524,46 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
     if (u >= M.w || v >= M.h) {
         return;
     }
+    let uu = u + M.u0;
+    let vv = v + M.v0;
     var q: vec3<u32>;
     if (M.axis == 0u) {
-        q = vec3<u32>(M.index, u, v);
+        q = vec3<u32>(M.index, uu, vv);
     } else if (M.axis == 1u) {
-        q = vec3<u32>(u, M.index, v);
+        q = vec3<u32>(uu, M.index, vv);
     } else {
-        q = vec3<u32>(u, v, M.index);
+        q = vec3<u32>(uu, vv, M.index);
     }
-    let c = lin3(q);
     let cells = M.w * M.h;
     let cell = u + M.w * v;
-    let t = f32(counter[0] + 1u);
+    // E is sampled at (step + 1) dt, H at (step + 1/2) dt
+    let t_e = f32(counter[0] + 1u);
+    let t_h = f32(counter[0]) + 0.5;
     for (var f = 0u; f < M.nfreq; f = f + 1u) {
-        let ph = t * M.wdt[f / 4u][f % 4u];
-        let cr = cos(ph);
-        let si = sin(ph);
-        for (var comp = 0u; comp < 3u; comp = comp + 1u) {
-            let val = E[comp * P.n + c];
-            let base = M.offset + (f * 3u + comp) * 2u * cells;
+        let wdt = M.wdt[f / 4u][f % 4u];
+        let cr_e = cos(t_e * wdt);
+        let si_e = sin(t_e * wdt);
+        let cr_h = cos(t_h * wdt);
+        let si_h = sin(t_h * wdt);
+        for (var slot = 0u; slot < M.ncomp; slot = slot + 1u) {
+            let code = M.code[slot / 4u][slot % 4u];
+            let comp = code & 7u;
+            var qq = q;
+            if ((code & 8u) != 0u) {
+                // no dynamically indexed vector writes (not supported by the D3D FXC backend)
+                qq = qq - vec3<u32>(select(0u, 1u, M.axis == 0u), select(0u, 1u, M.axis == 1u),
+                                    select(0u, 1u, M.axis == 2u));
+            }
+            let c = lin3(qq);
+            var val: f32;
+            if (comp < 3u) {
+                val = E[comp * P.n + c];
+            } else {
+                val = H[(comp - 3u) * P.n + c];
+            }
+            let cr = select(cr_h, cr_e, comp < 3u);
+            let si = select(si_h, si_e, comp < 3u);
+            let base = M.offset + (f * M.ncomp + slot) * 2u * cells;
             dft[base + cell] = dft[base + cell] + val * cr;
             dft[base + cells + cell] = dft[base + cells + cell] - val * si;
         }

@@ -434,6 +434,40 @@ static int parse_plane_wave(Ctx *c, const cJSON *root, HemScene *s) {
                           "plane_wave");
 }
 
+static int parse_far_field(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *ff = cJSON_GetObjectItemCaseSensitive(root, "far_field");
+    if (!ff) {
+        return 0;
+    }
+    if (!cJSON_IsObject(ff)) {
+        return fail(c, "'far_field' must be an object");
+    }
+    HemFarField *f = &s->far_field;
+    memset(f, 0, sizeof *f);
+    f->enabled = 1;
+    const cJSON *box = cJSON_GetObjectItemCaseSensitive(ff, "box");
+    if (!cJSON_IsObject(box) || get_vec3(c, box, "min", f->box_min, 1, "far_field.box") < 0 ||
+        get_vec3(c, box, "max", f->box_max, 1, "far_field.box") < 0) {
+        return fail(c, "far_field: needs 'box' with 'min' and 'max'");
+    }
+    const cJSON *fr = cJSON_GetObjectItemCaseSensitive(ff, "frequencies");
+    if (cJSON_IsNumber(fr)) {
+        f->nfreq = 1;
+        f->freq[0] = fr->valuedouble;
+    } else if (cJSON_IsArray(fr)) {
+        const cJSON *v;
+        cJSON_ArrayForEach(v, fr) {
+            if (!cJSON_IsNumber(v) || f->nfreq >= HEM_MAX_DFT_FREQS) {
+                return fail(c, "far_field: up to %d numeric frequencies", HEM_MAX_DFT_FREQS);
+            }
+            f->freq[f->nfreq++] = v->valuedouble;
+        }
+    } else {
+        return fail(c, "far_field: missing 'frequencies'");
+    }
+    return 0;
+}
+
 static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "monitors");
     if (!arr) {
@@ -550,7 +584,8 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
         parse_boundaries(&c, root, s) < 0 || parse_pml(&c, root, s) < 0 ||
         parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
         parse_sources(&c, root, s) < 0 || parse_plane_wave(&c, root, s) < 0 ||
-        parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0) {
+        parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0 ||
+        parse_far_field(&c, root, s) < 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

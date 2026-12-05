@@ -27,7 +27,9 @@ typedef struct GpuParams {
 } GpuParams;
 
 typedef struct GpuMonitor {
-    uint32_t axis, index, w, h, nfreq, offset, pad0, pad1;
+    uint32_t axis, index, w, h, nfreq, offset, u0, v0;
+    uint32_t ncomp, pad0, pad1, pad2;
+    uint32_t code[8];
     float wdt[8];
 } GpuMonitor;
 
@@ -275,14 +277,20 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
             gm.h = m->h;
             gm.nfreq = m->nfreq;
             gm.offset = (uint32_t)m->offset;
+            gm.u0 = m->u0;
+            gm.v0 = m->v0;
+            gm.ncomp = m->ncomp;
+            for (uint32_t c = 0; c < m->ncomp; ++c) {
+                gm.code[c] = m->code[c];
+            }
             for (uint32_t f = 0; f < m->nfreq; ++f) {
                 gm.wdt[f] = m->wdt[f];
             }
             g->mon_ubo[i] =
                 make_buffer_from(gpu, "fdtd-monitor", &gm, sizeof gm, WGPUBufferUsage_Uniform);
-            const BindSpec bm[] = {
-                {0, g->params}, {1, g->E}, {10, g->counter}, {17, g->dft}, {18, g->mon_ubo[i]}};
-            g->mon_bind[i] = make_bind_group(g, g->pipe[HEM_K_DFT], bm, 5);
+            const BindSpec bm[] = {{0, g->params},   {1, g->E},    {2, g->H},
+                                   {10, g->counter}, {17, g->dft}, {18, g->mon_ubo[i]}};
+            g->mon_bind[i] = make_bind_group(g, g->pipe[HEM_K_DFT], bm, 6);
             if (!g->mon_bind[i]) {
                 HEM_FAIL("fdtd: monitor bind group failed");
                 hem_fdtd_gpu_destroy(g);

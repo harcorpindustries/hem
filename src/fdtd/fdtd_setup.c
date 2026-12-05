@@ -353,8 +353,31 @@ static int build_dispersion(const HemScene *scene, HemFdtdSetup *o, char *err, s
     return 0;
 }
 
+static void plane_dims(const HemFdtdSetup *o, uint32_t axis, uint32_t *w, uint32_t *h) {
+    if (axis == 0) {
+        *w = o->ny;
+        *h = o->nz;
+    } else if (axis == 1) {
+        *w = o->nx;
+        *h = o->nz;
+    } else {
+        *w = o->nx;
+        *h = o->ny;
+    }
+}
+
+static void set_freqs(HemFdtdMonitor *g, const HemFdtdSetup *o, int nfreq, const double *freq) {
+    g->nfreq = (uint32_t)nfreq;
+    for (int f = 0; f < nfreq; ++f) {
+        g->freq[f] = freq[f];
+        g->wdt[f] = (float)(2.0 * 3.14159265358979323846 * freq[f] * o->dt);
+    }
+}
+
 static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
-    o->nmon = (uint32_t)scene->n_monitors;
+    const uint32_t nuser = (uint32_t)scene->n_monitors;
+    const uint32_t nff = scene->far_field.enabled ? 6u : 0u;
+    o->nmon = nuser + nff;
     if (!o->nmon) {
         return 0;
     }
@@ -365,8 +388,7 @@ static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, siz
     }
     const uint32_t n[3] = {o->nx, o->ny, o->nz};
     const double d[3] = {o->dx, o->dy, o->dz};
-    uint64_t off = 0;
-    for (uint32_t i = 0; i < o->nmon; ++i) {
+    for (uint32_t i = 0; i < nuser; ++i) {
         const HemMonitor *m = &scene->monitors[i];
         HemFdtdMonitor *g = &o->mon[i];
         snprintf(g->name, sizeof g->name, "%s", m->name);
@@ -379,23 +401,65 @@ static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, siz
             idx = (long)n[m->axis] - 1;
         }
         g->index = (uint32_t)idx;
-        if (m->axis == 0) {
-            g->w = o->ny;
-            g->h = o->nz;
-        } else if (m->axis == 1) {
-            g->w = o->nx;
-            g->h = o->nz;
-        } else {
-            g->w = o->nx;
-            g->h = o->ny;
+        plane_dims(o, g->axis, &g->w, &g->h);
+        g->ncomp = 3;
+        for (uint32_t c = 0; c < 3; ++c) {
+            g->code[c] = c;
         }
-        g->nfreq = (uint32_t)m->nfreq;
-        for (int f = 0; f < m->nfreq; ++f) {
-            g->freq[f] = m->freq[f];
-            g->wdt[f] = (float)(2.0 * 3.14159265358979323846 * m->freq[f] * o->dt);
+        set_freqs(g, o, m->nfreq, m->freq);
+    }
+    if (nff) {
+        const HemFarField *ff = &scene->far_field;
+        for (int a = 0; a < 3; ++a) {
+            const long lo = (long)floor((ff->box_min[a] - o->origin[a]) / d[a] + 0.5 + 1e-6);
+            const long hi = (long)floor((ff->box_max[a] - o->origin[a]) / d[a] + 0.5 + 1e-6);
+            const long in_lo = (long)o->pml_lo[a], in_hi = (long)n[a] - 1 - (long)o->pml_hi[a];
+            if (o->periodic[a] || lo < in_lo + 2 || hi > in_hi - 2 || hi - lo < 2) {
+                set_err(err, err_size,
+                        "far_field: box must lie inside the domain on %c (not periodic), at "
+                        "least two cells away from the boundary/PML",
+                        "xyz"[a]);
+                return -1;
+            }
+            if (2 * lo >= o->tf_lo2[a] || 2 * hi <= o->tf_hi2[a]) {
+                set_err(err, err_size,
+                        "far_field: box must strictly enclose the plane-wave TF/SF box on %c",
+                        "xyz"[a]);
+                return -1;
+            }
+            o->ff_lo[a] = (int32_t)lo;
+            o->ff_hi[a] = (int32_t)hi;
         }
-        g->offset = off;
-        off += (uint64_t)g->nfreq * 6u * g->w * g->h;
+        o->nf2ff = 1;
+        static const char *const fname[6] = {"_ff_x-", "_ff_x+", "_ff_y-",
+                                             "_ff_y+", "_ff_z-", "_ff_z+"};
+        for (uint32_t face = 0; face < 6; ++face) {
+            HemFdtdMonitor *g = &o->mon[nuser + face];
+            const uint32_t a = face / 2;
+            const uint32_t ua = a == 0 ? 1u : 0u, va = a == 2 ? 1u : 2u;
+            snprintf(g->name, sizeof g->name, "%s", fname[face]);
+            g->internal = 1;
+            g->axis = a;
+            g->index = (uint32_t)((face & 1) ? o->ff_hi[a] : o->ff_lo[a]);
+            g->u0 = (uint32_t)o->ff_lo[ua];
+            g->v0 = (uint32_t)o->ff_lo[va];
+            g->w = (uint32_t)(o->ff_hi[ua] - o->ff_lo[ua] + 1);
+            g->h = (uint32_t)(o->ff_hi[va] - o->ff_lo[va] + 1);
+            g->ncomp = 6;
+            g->code[0] = ua;                            /* E tangential u */
+            g->code[1] = va;                            /* E tangential v */
+            g->code[2] = 3u + ua;                       /* H tangential u, plane k (k + 1/2) */
+            g->code[3] = 3u + va;                       /* H tangential v, plane k */
+            g->code[4] = (3u + ua) | HEM_MON_CODE_PREV; /* plane k - 1 (k - 1/2) */
+            g->code[5] = (3u + va) | HEM_MON_CODE_PREV;
+            set_freqs(g, o, ff->nfreq, ff->freq);
+            o->ff_mon[face] = nuser + face;
+        }
+    }
+    uint64_t off = 0;
+    for (uint32_t i = 0; i < o->nmon; ++i) {
+        o->mon[i].offset = off;
+        off += (uint64_t)o->mon[i].nfreq * o->mon[i].ncomp * 2u * o->mon[i].w * o->mon[i].h;
     }
     o->dft_count = off;
     return 0;

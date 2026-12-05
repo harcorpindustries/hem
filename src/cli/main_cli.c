@@ -10,7 +10,9 @@
 #include "gpu/gpu_selftest.h"
 #include "io/out_csv.h"
 #include "io/out_vti.h"
+#include "fdtd/nf2ff.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +60,37 @@ static int open_gpu(HemGpu *gpu) {
         hem_gpu_destroy(gpu);
         return -1;
     }
+    return 0;
+}
+
+/* Bistatic RCS cuts: phi = 0 and phi = 90 deg planes, theta 0..180 deg in 1 deg steps. */
+static int write_farfield(const char *out_dir, const HemFdtdSetup *s, const float *dft) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/farfield.csv", out_dir);
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        HEM_FAIL("run: cannot write %s", path);
+        return -1;
+    }
+    fprintf(f, "freq_hz,phi_deg,theta_deg,rcs_m2,rcs_dbsm,rcs_theta_m2,rcs_phi_m2\n");
+    const HemFdtdMonitor *m = &s->mon[s->ff_mon[0]];
+    for (uint32_t fi = 0; fi < m->nfreq; ++fi) {
+        for (int pc = 0; pc < 2; ++pc) {
+            for (int t = 0; t <= 180; ++t) {
+                double out[3];
+                const double th = t * 3.14159265358979323846 / 180.0;
+                const double ph = pc * 3.14159265358979323846 / 2.0;
+                if (hem_nf2ff_rcs(s, dft, fi, th, ph, out) != 0) {
+                    fclose(f);
+                    return -1;
+                }
+                fprintf(f, "%.6e,%d,%d,%.6e,%.3f,%.6e,%.6e\n", m->freq[fi], pc * 90, t, out[0],
+                        10.0 * log10(out[0] + 1e-300), out[1], out[2]);
+            }
+        }
+    }
+    fclose(f);
+    HEM_INFO("run: wrote %s", path);
     return 0;
 }
 
@@ -187,7 +220,13 @@ static int cmd_run(int argc, char **argv) {
         }
     }
     if (rc == 0) {
+        if (setup.nf2ff && write_farfield(out_dir, &setup, dft) != 0) {
+            rc = 1;
+        }
         for (uint32_t m = 0; m < setup.nmon; ++m) {
+            if (setup.mon[m].internal) {
+                continue;
+            }
             char path[1024];
             snprintf(path, sizeof path, "%s/%s.vti", out_dir, setup.mon[m].name);
             if (hem_write_vti_monitor(path, &setup, m, dft) == 0) {

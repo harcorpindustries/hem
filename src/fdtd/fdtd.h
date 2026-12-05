@@ -25,12 +25,21 @@
 
 #include "hem/scene.h"
 
-/* A DFT plane monitor on the grid. Data layout: [freq][component 0..2][re, im][cell],
- * cell = u + w * v with (u, v) the in-plane node indices (same convention as slices). */
+/* A DFT monitor on a rectangle of a grid plane. Data layout:
+ *   [freq][slot 0..ncomp-1][re, im][cell],  cell = u + w * v,
+ * with (u, v) in-plane node indices relative to (u0, v0) (slice convention: normal x -> (y, z),
+ * y -> (x, z), z -> (x, y)). Each slot records one field component, optionally on the plane
+ * one node below (code bit 3), which the NF2FF transform uses to centre H on the face. */
+#define HEM_MON_MAX_COMP  6
+#define HEM_MON_CODE_PREV 8u /* slot reads plane index - 1 */
 typedef struct HemFdtdMonitor {
     char name[HEM_NAME_MAX];
     uint32_t axis, index, w, h, nfreq;
-    uint64_t offset; /* first float in the DFT buffer */
+    uint32_t u0, v0;
+    uint32_t ncomp;
+    uint32_t code[HEM_MON_MAX_COMP]; /* bits 0..2: component 0..5 (Ex..Hz), bit 3: previous plane */
+    int internal;                    /* created for NF2FF; not written as a user monitor */
+    uint64_t offset;                 /* first float in the DFT buffer */
     double freq[HEM_MAX_DFT_FREQS];
     float wdt[HEM_MAX_DFT_FREQS]; /* 2 pi f dt */
 } HemFdtdMonitor;
@@ -74,6 +83,11 @@ typedef struct HemFdtdSetup {
     uint32_t *disp_idx; /* index into E (component block included) */
     uint32_t *disp_mat; /* material index */
     float *pole_tab;    /* [material][pole 0..3] (C1, C2, C3, 0) */
+
+    /* NF2FF: indices of the six face monitors (x-, x+, y-, y+, z-, z+) and box nodes */
+    int nf2ff;
+    uint32_t ff_mon[6];
+    int32_t ff_lo[3], ff_hi[3];
 
     /* DFT plane monitors */
     uint32_t nmon;

@@ -3,6 +3,7 @@
 #include "hem_test.h"
 
 #include "fdtd/fdtd.h"
+#include "validation/mie.h"
 
 #include <math.h>
 #include <string.h>
@@ -306,6 +307,65 @@ static void test_dispersive_material(void) {
     hem_scene_free(&s);
 }
 
+static void test_mie_rayleigh(void) {
+    /* small sphere: backscatter RCS -> 4 pi k^4 a^6 ((eps-1)/(eps+2))^2 */
+    const double a = 1e-3, eps = 4.0, f = 1e9;
+    const double k = 2 * 3.14159265358979323846 * f / HEM_C0;
+    const double r = (eps - 1) / (eps + 2);
+    const double ray = 4 * 3.14159265358979323846 * pow(k, 4) * pow(a, 6) * r * r;
+    const double mie = mie_rcs(a, eps, f, 3.14159265358979323846, 0);
+    CHECK_NEAR(mie / ray, 1.0, 1e-3);
+    /* E- and H-plane agree at backscatter */
+    CHECK_NEAR(mie_rcs(0.01, eps, 5e9, 3.14159265358979323846, 0) /
+                   mie_rcs(0.01, eps, 5e9, 3.14159265358979323846, 1),
+               1.0, 1e-9);
+}
+
+static void test_far_field_setup(void) {
+    HemScene s;
+    char err[256];
+    const char *txt =
+        "{\"schema_version\":1,\"domain\":{\"min\":-0.02,\"max\":0.02,\"cell\":0.001},"
+        "\"time\":{\"steps\":10},\"boundaries\":\"cpml\",\"pml\":{\"cells\":6},"
+        "\"plane_wave\":{\"direction\":\"+z\",\"polarization\":\"x\","
+        "\"box\":{\"min\":-0.01,\"max\":0.01},\"waveform\":{\"type\":\"ricker\",\"f0\":5e9}},"
+        "\"far_field\":{\"box\":{\"min\":-0.014,\"max\":0.014},\"frequencies\":[5e9]}}";
+    int rc = hem_scene_parse_json(txt, &s, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "parse: %s\n", err);
+        return;
+    }
+    HemFdtdSetup g;
+    rc = hem_fdtd_setup_build(&s, &g, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc == 0) {
+        CHECK(g.nf2ff == 1 && g.nmon == 6);
+        CHECK(g.ff_lo[0] == 12 && g.ff_hi[0] == 40);
+        const HemFdtdMonitor *zp = &g.mon[g.ff_mon[5]];
+        CHECK(zp->axis == 2 && zp->index == 40 && zp->u0 == 12 && zp->w == 29 && zp->ncomp == 6);
+        CHECK(zp->code[0] == 0 && zp->code[3] == 4 && zp->code[4] == (3u | HEM_MON_CODE_PREV));
+        CHECK(zp->internal);
+        CHECK(g.dft_count == 6ull * 1 * 6 * 2 * 29 * 29);
+        hem_fdtd_setup_free(&g);
+    } else {
+        fprintf(stderr, "setup: %s\n", err);
+    }
+    hem_scene_free(&s);
+    /* box must enclose the TF/SF box */
+    const char *bad =
+        "{\"schema_version\":1,\"domain\":{\"min\":-0.02,\"max\":0.02,\"cell\":0.001},"
+        "\"time\":{\"steps\":10},\"boundaries\":\"cpml\",\"pml\":{\"cells\":6},"
+        "\"plane_wave\":{\"direction\":\"+z\",\"polarization\":\"x\","
+        "\"box\":{\"min\":-0.01,\"max\":0.01},\"waveform\":{\"type\":\"ricker\",\"f0\":5e9}},"
+        "\"far_field\":{\"box\":{\"min\":-0.008,\"max\":0.014},\"frequencies\":5e9}}";
+    CHECK(hem_scene_parse_json(bad, &s, err, sizeof err) == 0);
+    HemFdtdSetup g2;
+    CHECK(hem_fdtd_setup_build(&s, &g2, err, sizeof err) != 0);
+    CHECK(strstr(err, "enclose") != NULL);
+    hem_scene_free(&s);
+}
+
 int main(void) {
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
@@ -315,5 +375,7 @@ int main(void) {
     RUN_TEST(test_cpml_setup);
     RUN_TEST(test_plane_wave_setup);
     RUN_TEST(test_dispersive_material);
+    RUN_TEST(test_mie_rayleigh);
+    RUN_TEST(test_far_field_setup);
     return TEST_EXIT();
 }
