@@ -2,21 +2,32 @@
  * hem-cli: headless runner.
  */
 #include "hem/hem.h"
+#include "hem/scene.h"
 
+#include "fdtd/fdtd.h"
+#include "fdtd/fdtd_gpu.h"
 #include "gpu/gpu_context.h"
 #include "gpu/gpu_selftest.h"
+#include "io/out_csv.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void usage(void) {
     printf("HEM headless runner %s\n\n"
            "usage: hem-cli [options]\n"
+           "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n\n"
+           "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
            "  --gpu-selftest   run a compute self-test on the GPU (exit 0 on success)\n"
            "  --verbose        debug logging\n"
            "  --help           this text\n\n"
+           "run options:\n"
+           "  -o FILE          probe time series CSV (default: probes.csv)\n"
+           "  --cpu            use the CPU reference solver instead of the GPU\n"
+           "  --steps N        override the number of time steps\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
@@ -36,7 +47,119 @@ static void print_gpu_info(const HemGpu *gpu) {
     printf("max wg inv.  : %u\n", gpu->limits.maxComputeInvocationsPerWorkgroup);
 }
 
+static int open_gpu(HemGpu *gpu) {
+    HemGpuOptions opt;
+    hem_gpu_options_from_env(&opt);
+    if (hem_gpu_create_instance(gpu, &opt) != 0 || hem_gpu_create_device(gpu, &opt, NULL) != 0) {
+        hem_gpu_destroy(gpu);
+        return -1;
+    }
+    return 0;
+}
+
+static int cmd_run(int argc, char **argv) {
+    const char *scene_path = NULL;
+    const char *out_path = "probes.csv";
+    int use_cpu = 0;
+    long steps_override = 0;
+    for (int i = 0; i < argc; ++i) {
+        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+            out_path = argv[++i];
+        } else if (strcmp(argv[i], "--cpu") == 0) {
+            use_cpu = 1;
+        } else if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
+            steps_override = atol(argv[++i]);
+        } else if (strcmp(argv[i], "--verbose") == 0) {
+            hem_log_set_level(HEM_LOG_DEBUG);
+        } else if (argv[i][0] != '-' && !scene_path) {
+            scene_path = argv[i];
+        } else {
+            fprintf(stderr, "run: unknown argument '%s'\n", argv[i]);
+            return 2;
+        }
+    }
+    if (!scene_path) {
+        fprintf(stderr, "run: missing scene file\n");
+        return 2;
+    }
+
+    char err[512];
+    HemScene scene;
+    if (hem_scene_load_json(scene_path, &scene, err, sizeof err) != 0) {
+        HEM_FAIL("scene: %s", err);
+        return 1;
+    }
+    if (steps_override > 0) {
+        scene.steps = steps_override;
+    }
+    HemFdtdSetup setup;
+    if (hem_fdtd_setup_build(&scene, &setup, err, sizeof err) != 0) {
+        HEM_FAIL("setup: %s", err);
+        hem_scene_free(&scene);
+        return 1;
+    }
+    HEM_INFO("scene '%s': grid %ux%ux%u (%.2f M nodes), dt=%.4g s, %u steps, %u sources, "
+             "%u probes",
+             scene.name, setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.dt,
+             setup.steps, setup.nsrc, setup.nprobe);
+    hem_scene_free(&scene);
+
+    int rc = 1;
+    float *probes =
+        (float *)calloc((size_t)setup.steps * (setup.nprobe ? setup.nprobe : 1), sizeof(float));
+    double t0 = hem_clock_seconds();
+    if (use_cpu) {
+        HemFdtdCpu cpu;
+        if (probes && hem_fdtd_cpu_init(&cpu, &setup) == 0) {
+            hem_fdtd_cpu_run(&cpu, setup.steps);
+            if (setup.nprobe) {
+                memcpy(probes, cpu.probe_out, (size_t)setup.steps * setup.nprobe * sizeof(float));
+            }
+            hem_fdtd_cpu_free(&cpu);
+            rc = 0;
+        }
+    } else {
+        HemGpu gpu;
+        if (probes && open_gpu(&gpu) == 0) {
+            HEM_INFO("gpu memory needed: %.1f MiB",
+                     (double)hem_fdtd_setup_gpu_bytes(&setup) / (1024.0 * 1024.0));
+            HemFdtdGpu solver;
+            if (hem_fdtd_gpu_init(&solver, &gpu, &setup) == 0) {
+                uint32_t report = setup.steps / 10u ? setup.steps / 10u : 1u;
+                while (solver.step < setup.steps) {
+                    hem_fdtd_gpu_run(&solver, report);
+                    hem_gpu_wait_idle(&gpu);
+                    HEM_INFO("run: step %u / %u", solver.step, setup.steps);
+                }
+                rc = hem_fdtd_gpu_read_probes(&solver, probes) == 0 ? 0 : 1;
+                hem_fdtd_gpu_destroy(&solver);
+            }
+            hem_gpu_destroy(&gpu);
+        }
+    }
+    double elapsed = hem_clock_seconds() - t0;
+    if (rc == 0) {
+        double rate = (double)setup.n * setup.steps / (elapsed > 0 ? elapsed : 1e-9);
+        HEM_INFO("run: done in %.2f s (%.1f Mcell-updates/s, %s)", elapsed, rate * 1e-6,
+                 use_cpu ? "cpu" : "gpu");
+        if (setup.nprobe) {
+            if (hem_write_probes_csv(out_path, &setup, probes, setup.steps) == 0) {
+                HEM_INFO("run: wrote %s", out_path);
+            } else {
+                HEM_FAIL("run: cannot write %s", out_path);
+                rc = 1;
+            }
+        }
+    }
+    free(probes);
+    hem_fdtd_setup_free(&setup);
+    return rc;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "run") == 0) {
+        return cmd_run(argc - 2, argv + 2);
+    }
     int want_info = 0;
     int want_selftest = 0;
     for (int i = 1; i < argc; ++i) {
@@ -63,12 +186,8 @@ int main(int argc, char **argv) {
         usage();
         return 0;
     }
-
-    HemGpuOptions opt;
-    hem_gpu_options_from_env(&opt);
     HemGpu gpu;
-    if (hem_gpu_create_instance(&gpu, &opt) != 0 || hem_gpu_create_device(&gpu, &opt, NULL) != 0) {
-        hem_gpu_destroy(&gpu);
+    if (open_gpu(&gpu) != 0) {
         return 1;
     }
     int rc = 0;

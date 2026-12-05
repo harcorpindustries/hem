@@ -1,17 +1,46 @@
-# Unit tests (CPU only)
-add_executable(test_core unit/test_core.c)
-target_include_directories(test_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_core PRIVATE hem_core)
-hem_set_warnings(test_core)
-add_test(NAME unit.core COMMAND test_core)
-set_tests_properties(unit.core PROPERTIES LABELS "unit")
+function(hem_test_exe name)
+  add_executable(${name} ${ARGN})
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(${name} PRIVATE hem_core)
+  if(UNIX)
+    target_link_libraries(${name} PRIVATE m)
+  endif()
+  hem_set_warnings(${name})
+endfunction()
 
-# GPU tests (need an adapter; CI uses software Vulkan / WARP)
+# ---------------------------------------------------------------- unit (CPU only)
+hem_test_exe(test_core unit/test_core.c)
+hem_test_exe(test_scene unit/test_scene.c)
+add_test(NAME unit.core COMMAND test_core)
+add_test(NAME unit.scene COMMAND test_scene)
+set_tests_properties(unit.core unit.scene PROPERTIES LABELS "unit")
+
+# ---------------------------------------------------------------- validation
+hem_test_exe(val_cavity validation/val_cavity.c)
+add_test(NAME validation.cavity.cpu COMMAND val_cavity --cpu)
+set_tests_properties(validation.cavity.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.cavity.gpu COMMAND val_cavity --gpu)
+set_tests_properties(validation.cavity.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
+# ---------------------------------------------------------------- GPU (needs an adapter)
+hem_test_exe(test_gpu_vs_cpu gpu/test_gpu_vs_cpu.c)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
-set_tests_properties(gpu.selftest gpu.info PROPERTIES LABELS "gpu")
+add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
+add_test(NAME gpu.cli_run
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --steps 400
+                 -o ${CMAKE_BINARY_DIR}/pec_cavity_probes.csv)
+add_test(NAME gpu.cli_run_sphere
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dielectric_sphere.json --steps 300
+                 -o ${CMAKE_BINARY_DIR}/sphere_probes.csv)
+set_tests_properties(gpu.selftest gpu.info gpu.vs_cpu gpu.cli_run gpu.cli_run_sphere
+                     PROPERTIES LABELS "gpu")
+add_test(NAME unit.cli_run_cpu
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --cpu --steps 200
+                 -o ${CMAKE_BINARY_DIR}/pec_cavity_cpu.csv)
+set_tests_properties(unit.cli_run_cpu PROPERTIES LABELS "unit")
 
-# GUI smoke test (needs a display; CI uses xvfb)
+# ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)
   add_test(NAME gui.smoke
            COMMAND hem --smoke-test 30 --size 1280x720 --screenshot ${CMAKE_BINARY_DIR}/smoke.png)

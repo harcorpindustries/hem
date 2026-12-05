@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Scene model and JSON loader (schema v1): domain/grid, materials (eps_r, mu_r, sigma,
+  sigma_m, PEC), box/sphere/cylinder objects, current sources with Gaussian, modulated
+  Gaussian, Ricker and CW waveforms, field probes.
+- 3D Yee FDTD solver on GPU compute (WGSL) with batched submission, plus a CPU reference
+  implementation used for verification.
+- PEC outer boundaries; per-component material voxelization with lossy E/H coefficients.
+- `hem-cli run <scene.json>` writing probe time series to CSV (`--cpu`, `--steps`).
+- Validation: PEC cavity resonances vs analytical and exact discrete Yee frequencies
+  (CPU and GPU), GPU-vs-CPU field agreement test. Results are published to the CI summary.
+- Example scenes: `examples/pec_cavity.json`, `examples/dielectric_sphere.json`.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

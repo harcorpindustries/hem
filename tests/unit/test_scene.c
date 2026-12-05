@@ -1,0 +1,173 @@
+#include "hem/hem.h"
+#include "hem/scene.h"
+#include "hem_test.h"
+
+#include "fdtd/fdtd.h"
+
+#include <math.h>
+#include <string.h>
+
+static const char *k_scene =
+    "{\n"
+    "  \"schema_version\": 1,\n"
+    "  \"name\": \"unit\",\n"
+    "  \"domain\": {\"min\": [0,0,0], \"max\": [0.1,0.08,0.06], \"cell\": 0.002},\n"
+    "  \"time\": {\"steps\": 50, \"courant\": 0.9},\n"
+    "  \"boundaries\": {\"x-\": \"pec\"},\n"
+    "  \"materials\": [{\"name\": \"glass\", \"eps_r\": 4.5, \"sigma\": 0.01}],\n"
+    "  \"objects\": [\n"
+    "    {\"name\": \"ball\", \"type\": \"sphere\", \"material\": \"glass\", \"center\": "
+    "[0.05,0.04,0.03], \"radius\": 0.01},\n"
+    "    {\"type\": \"box\", \"material\": \"pec\", \"min\": [0,0,0], \"max\": [0.01,0.01,0.01]},\n"
+    "    {\"type\": \"cylinder\", \"material\": \"glass\", \"center\": [0.08,0.04,0.0], "
+    "\"radius\": 0.005, \"height\": 0.03, \"axis\": \"z\"}\n"
+    "  ],\n"
+    "  \"sources\": [{\"name\": \"s\", \"type\": \"current\", \"component\": \"Ez\", "
+    "\"position\": [0.02,0.02,0.02], \"waveform\": {\"type\": \"gaussian\", \"f_max\": 5e9}}],\n"
+    "  \"probes\": [{\"name\": \"p\", \"component\": \"hy\", \"position\": [0.05,0.04,0.03]}]\n"
+    "}\n";
+
+static void test_parse_scene(void) {
+    HemScene s;
+    char err[256] = "";
+    int rc = hem_scene_parse_json(k_scene, &s, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc != 0) {
+        fprintf(stderr, "parse error: %s\n", err);
+        return;
+    }
+    CHECK(strcmp(s.name, "unit") == 0);
+    CHECK_NEAR(s.cell[1], 0.002, 1e-15);
+    CHECK(s.steps == 50);
+    CHECK_NEAR(s.courant, 0.9, 1e-15);
+    CHECK(s.n_materials == 3);
+    CHECK(hem_scene_find_material(&s, "glass") == 2);
+    CHECK(s.n_shapes == 3);
+    CHECK(s.shapes[1].material == HEM_MATERIAL_PEC);
+    CHECK(strcmp(s.shapes[1].name, "object1") == 0);
+    CHECK(s.shapes[2].type == HEM_SHAPE_CYLINDER && s.shapes[2].axis == 2);
+    CHECK(s.n_sources == 1 && s.sources[0].component == HEM_EZ);
+    CHECK_NEAR(s.sources[0].wave.amplitude, 1.0, 0.0);
+    CHECK(s.n_probes == 1 && s.probes[0].component == HEM_HY);
+
+    int nodes[3];
+    hem_scene_grid_nodes(&s, nodes);
+    CHECK(nodes[0] == 51 && nodes[1] == 41 && nodes[2] == 31);
+    double expect_dt = 0.9 / (HEM_C0 * sqrt(3.0 / (0.002 * 0.002)));
+    CHECK_NEAR(hem_scene_dt(&s) / expect_dt, 1.0, 1e-12);
+    hem_scene_free(&s);
+}
+
+static void test_parse_errors(void) {
+    HemScene s;
+    char err[256];
+    CHECK(hem_scene_parse_json("{", &s, err, sizeof err) != 0);
+    CHECK(hem_scene_parse_json("{\"schema_version\": 7}", &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "schema_version") != NULL);
+    const char *bad_mat =
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+        "\"time\":{\"steps\":10},\"objects\":[{\"type\":\"box\",\"material\":\"nope\","
+        "\"min\":0,\"max\":0.01}]}";
+    CHECK(hem_scene_parse_json(bad_mat, &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "nope") != NULL);
+    const char *outside =
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+        "\"time\":{\"steps\":10},\"probes\":[{\"component\":\"Ex\",\"position\":[0.2,0,0]}]}";
+    CHECK(hem_scene_parse_json(outside, &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "outside") != NULL);
+}
+
+static void test_waveforms(void) {
+    HemWaveform w;
+    memset(&w, 0, sizeof w);
+    w.type = HEM_WAVE_GAUSSIAN;
+    w.f_max = 1e9;
+    w.amplitude = 2.0;
+    double t0 = hem_waveform_delay(&w);
+    CHECK(t0 > 0.0);
+    CHECK_NEAR(hem_waveform_eval(&w, t0), 2.0, 1e-12);
+    CHECK(fabs(hem_waveform_eval(&w, 0.0)) < 1e-7);
+
+    w.type = HEM_WAVE_RICKER;
+    w.f0 = 1e9;
+    w.amplitude = 1.0;
+    t0 = hem_waveform_delay(&w);
+    CHECK_NEAR(hem_waveform_eval(&w, t0), 1.0, 1e-12);
+    double sum = 0.0, dt = 1e-12;
+    for (int i = 0; i < 6000; ++i) {
+        sum += hem_waveform_eval(&w, i * dt) * dt;
+    }
+    CHECK(fabs(sum) < 1e-13); /* zero DC content */
+
+    w.type = HEM_WAVE_SINE;
+    CHECK_NEAR(hem_waveform_eval(&w, 0.0), 0.0, 0.0);
+    CHECK_NEAR(hem_waveform_eval(&w, 10.25e-9), 1.0, 1e-9);
+}
+
+static void test_components(void) {
+    CHECK(hem_component_from_name("Ex") == HEM_EX);
+    CHECK(hem_component_from_name("hz") == HEM_HZ);
+    CHECK(hem_component_from_name("Q") == -1);
+    CHECK(strcmp(hem_component_name(HEM_HY), "Hy") == 0);
+}
+
+static void test_voxelization(void) {
+    HemScene s;
+    char err[256];
+    CHECK(hem_scene_parse_json(k_scene, &s, err, sizeof err) == 0);
+    HemFdtdSetup g;
+    int rc = hem_fdtd_setup_build(&s, &g, err, sizeof err);
+    CHECK(rc == 0);
+    if (rc == 0) {
+        CHECK(g.nx == 51 && g.ny == 41 && g.nz == 31);
+        /* node at sphere centre: Ez(25, 20, 15) sits at z = 0.031 inside r = 0.01 */
+        uint64_t c = 25 + (uint64_t)g.nx * (20 + (uint64_t)g.ny * 15);
+        CHECK(((g.mat_e[c] >> 16) & 0xFF) == 2);
+        CHECK(((g.mat_h[c] >> 8) & 0xFF) == 2);
+        /* corner box is PEC */
+        uint64_t c0 = 1 + (uint64_t)g.nx * (1 + (uint64_t)g.ny * 1);
+        CHECK((g.mat_e[c0] & 0xFF) == HEM_MATERIAL_PEC);
+        /* far corner is vacuum */
+        uint64_t c1 = 45 + (uint64_t)g.nx * (35 + (uint64_t)g.ny * 25);
+        CHECK(g.mat_e[c1] == 0);
+        /* PEC coefficients zero, vacuum Cb = dt/eps0 */
+        CHECK(g.coef[HEM_MATERIAL_PEC * 4 + 0] == 0.0f && g.coef[HEM_MATERIAL_PEC * 4 + 1] == 0.0f);
+        CHECK_NEAR(g.coef[1] / (g.dt / HEM_EPS0), 1.0, 1e-6);
+        /* lossy glass: Ca < 1 */
+        CHECK(g.coef[2 * 4 + 0] < 1.0f && g.coef[2 * 4 + 0] > 0.0f);
+        /* probe Hy flagged as H, source on Ez block */
+        CHECK((g.probe_idx[0] & HEM_PROBE_H_FLAG) != 0);
+        CHECK(g.src_idx[0] >= 2 * g.n && g.src_idx[0] < 3 * g.n);
+        /* node lookup */
+        double pos[3] = {0.011, 0.02, 0.0};
+        uint32_t ijk[3];
+        hem_fdtd_node_for(&g, HEM_EX, pos, ijk);
+        CHECK(ijk[0] == 5 && ijk[1] == 10 && ijk[2] == 0);
+        hem_fdtd_setup_free(&g);
+    } else {
+        fprintf(stderr, "setup: %s\n", err);
+    }
+    hem_scene_free(&s);
+}
+
+static void test_cpml_not_yet(void) {
+    HemScene s;
+    char err[256];
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+                      "\"time\":{\"steps\":10},\"boundaries\":\"cpml\"}";
+    CHECK(hem_scene_parse_json(txt, &s, err, sizeof err) == 0);
+    HemFdtdSetup g;
+    CHECK(hem_fdtd_setup_build(&s, &g, err, sizeof err) != 0);
+    CHECK(strstr(err, "CPML") != NULL);
+    hem_scene_free(&s);
+}
+
+int main(void) {
+    RUN_TEST(test_parse_scene);
+    RUN_TEST(test_parse_errors);
+    RUN_TEST(test_waveforms);
+    RUN_TEST(test_components);
+    RUN_TEST(test_voxelization);
+    RUN_TEST(test_cpml_not_yet);
+    return TEST_EXIT();
+}

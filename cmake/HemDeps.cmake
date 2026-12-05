@@ -26,3 +26,16 @@ if(NOT EXISTS "${HEM_STB_DIR}/stb_image_write.h")
     message(FATAL_ERROR "stb_image_write download failed: ${_st}")
   endif()
 endif()
+
+# cJSON (scene files). Only cJSON.c is compiled; its own CMake project is not used.
+FetchContent_Declare(cjson
+  URL https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR _hem_no_cmake)
+FetchContent_MakeAvailable(cjson)
+add_library(hem_cjson STATIC "${cjson_SOURCE_DIR}/cJSON.c")
+target_include_directories(hem_cjson SYSTEM PUBLIC "${cjson_SOURCE_DIR}")
+set_target_properties(hem_cjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(hem_cjson PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()

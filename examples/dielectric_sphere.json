@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "Dielectric sphere in a PEC box",
+  "domain": { "min": [-0.1, -0.1, -0.1], "max": [0.1, 0.1, 0.1], "cell": 0.004 },
+  "time": { "duration": 4e-9, "courant": 0.99 },
+  "boundaries": "pec",
+  "materials": [
+    { "name": "alumina", "eps_r": 9.8, "sigma": 0.001 }
+  ],
+  "objects": [
+    { "name": "sphere", "type": "sphere", "material": "alumina", "center": [0, 0, 0], "radius": 0.03 }
+  ],
+  "sources": [
+    { "name": "dipole", "type": "current", "component": "Ez", "position": [-0.06, 0, 0],
+      "waveform": { "type": "modulated_gaussian", "f0": 2.0e9, "bandwidth": 2.0e9, "amplitude": 1.0 } }
+  ],
+  "probes": [
+    { "name": "center", "component": "Ez", "position": [0, 0, 0] },
+    { "name": "behind", "component": "Ez", "position": [0.06, 0, 0] }
+  ]
+}

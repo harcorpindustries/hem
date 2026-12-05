@@ -27,6 +27,7 @@ include(HemDeps)
 hem_embed_files(HEM_SHADER_HEADERS
   shaders/selftest.wgsl
   shaders/backdrop.wgsl
+  shaders/fdtd.wgsl
 )
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
@@ -36,14 +37,20 @@ add_library(hem_core STATIC
   src/core/version.c
   src/gpu/gpu_context.c
   src/gpu/gpu_selftest.c
+  src/scene/scene.c
+  src/scene/scene_json.c
+  src/fdtd/fdtd_setup.c
+  src/fdtd/fdtd_cpu.c
+  src/fdtd/fdtd_gpu.c
   src/io/image_png.c
+  src/io/out_csv.c
 )
 add_dependencies(hem_core hem_shaders)
 target_include_directories(hem_core
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include ${HEM_GENERATED_DIR}
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
-target_link_libraries(hem_core PUBLIC wgpu_native)
+target_link_libraries(hem_core PUBLIC wgpu_native PRIVATE hem_cjson)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
