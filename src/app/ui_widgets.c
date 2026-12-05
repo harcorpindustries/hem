@@ -78,39 +78,6 @@ static struct nk_color mix(struct nk_color a, struct nk_color b, float t) {
 
 /* ------------------------------------------------------------------ drawing helpers */
 
-/* Rectangle with small rounded corners and a 45-degree notch at the top-right corner. */
-static void notched_rect(struct nk_command_buffer *cv, struct nk_rect r, float notch,
-                         struct nk_color fill, struct nk_color edge, float line) {
-    const float pts[10] = {r.x,         r.y,       r.x + r.w - notch, r.y, r.x + r.w,
-                           r.y + notch, r.x + r.w, r.y + r.h,         r.x, r.y + r.h};
-    if (fill.a) {
-        nk_fill_polygon(cv, pts, 5, fill);
-    }
-    if (edge.a) {
-        nk_stroke_polygon(cv, pts, 5, line, edge);
-    }
-}
-
-/* Letter-spaced text drawn glyph by glyph; returns the drawn width. */
-static float spaced_width(const struct nk_user_font *f, const char *t, float spacing) {
-    float w = 0.0f;
-    const int n = (int)strlen(t);
-    for (int i = 0; i < n; ++i) {
-        w += f->width(f->userdata, f->height, t + i, 1) + (i + 1 < n ? spacing : 0.0f);
-    }
-    return w;
-}
-
-static void spaced_text(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
-                        float y, const char *t, float spacing, struct nk_color c) {
-    const int n = (int)strlen(t);
-    for (int i = 0; i < n; ++i) {
-        const float gw = f->width(f->userdata, f->height, t + i, 1);
-        nk_draw_text(cv, nk_rect(x, y, gw + 2, f->height), t + i, 1, f, nk_rgba(0, 0, 0, 0), c);
-        x += gw + spacing;
-    }
-}
-
 static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, float cy, float s,
                       struct nk_color c, float scale) {
     const float lw = 1.6f * scale;
@@ -174,8 +141,8 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
 
 /* ------------------------------------------------------------------ button */
 
-int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
-                  unsigned accent, float scale) {
+static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
+                       unsigned accent, const char *tooltip, float scale) {
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
     if (st == NK_WIDGET_INVALID) {
@@ -186,59 +153,58 @@ int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemBu
     const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
     const int clicked = hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
-    AnimSlot *an = anim_slot(ctx, label, b);
-    an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 18.0f);
+    AnimSlot *an = anim_slot(ctx, tooltip ? tooltip : label, b);
+    an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
     an->press = approach(an->press, down ? 1.0f : 0.0f, 30.0f);
 
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    const struct nk_color acc = hem_nk(accent, 255);
-    const float notch = 5.0f * scale;
-    struct nk_color fill, edge, text;
+    const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
+    struct nk_color fill, text;
     if (kind == HEM_BTN_PRIMARY) {
-        fill = mix(hem_nk(accent, 215), acc, an->hover);
-        fill = mix(fill, hem_nk(accent, 170), an->press);
-        edge = hem_nk(accent, 255);
+        fill = mix(hem_nk(accent, 255), hem_nk(0xFFFFFF, 255), 0.14f * an->hover);
+        fill = mix(fill, hem_nk(0x000000, 255), 0.18f * an->press);
         text = hem_nk(HEM_COL_BG, 255);
+    } else if (kind == HEM_BTN_DANGER) {
+        fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(0x3A1A18, 255), an->hover);
+        fill = mix(fill, hem_nk(0x4A1F1C, 255), an->press);
+        text = mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(0xFF7A70, 255), an->hover);
     } else {
-        const unsigned hov = kind == HEM_BTN_DANGER ? HEM_COL_ALERT : accent;
-        fill = mix(hem_nk(0x121915, 255), hem_nk(hov, 34), an->hover);
-        fill = mix(fill, hem_nk(hov, 60), an->press);
-        edge = mix(hem_nk(0x2A3A31, 255), hem_nk(hov, 220), an->hover);
-        text = mix(hem_nk(0xC9D9CE, 255), hem_nk(hov, 255), an->hover);
+        fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(HEM_COL_HOVER, 255), an->hover);
+        fill = mix(fill, hem_nk(HEM_COL_PRESSED, 255), an->press);
+        text = mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(HEM_COL_TITLE, 255), an->hover);
     }
-    /* soft outer glow on hover */
-    if (an->hover > 0.02f) {
-        const float g = 2.0f * scale;
-        const struct nk_color glow = kind == HEM_BTN_DANGER
-                                         ? hem_nk(HEM_COL_ALERT, (unsigned char)(40 * an->hover))
-                                         : hem_nk(accent, (unsigned char)(40 * an->hover));
-        notched_rect(cv, nk_rect(b.x - g, b.y - g, b.w + 2 * g, b.h + 2 * g), notch + g,
-                     nk_rgba(0, 0, 0, 0), glow, 2.0f * scale);
-    }
-    notched_rect(cv, b, notch, fill, edge, 1.0f * scale);
-    /* top highlight line for a subtle raised look */
-    if (kind != HEM_BTN_PRIMARY) {
-        nk_stroke_line(cv, b.x + 1, b.y + 1.0f, b.x + b.w - notch - 1, b.y + 1.0f, 1.0f,
-                       hem_nk(0xFFFFFF, (unsigned char)(10 + 10 * an->hover)));
-    }
+    nk_fill_rect(cv, b, r, fill);
 
     const struct nk_user_font *f = ctx->style.font;
-    const float spacing = 1.2f * scale;
-    const float isz = icon != HEM_ICON_NONE ? 9.0f * scale : 0.0f;
+    const float isz = icon != HEM_ICON_NONE ? 10.0f * scale : 0.0f;
     const float gap = (icon != HEM_ICON_NONE && label[0]) ? 7.0f * scale : 0.0f;
-    const float tw = label[0] ? spaced_width(f, label, spacing) : 0.0f;
+    const int n = (int)strlen(label);
+    const float tw = n ? f->width(f->userdata, f->height, label, n) : 0.0f;
     const float total = isz + gap + tw;
-    const float dy = an->press * 1.0f * scale;
     float x = b.x + (b.w - total) * 0.5f;
-    const float cy = b.y + b.h * 0.5f + dy;
+    const float cy = b.y + b.h * 0.5f;
     if (icon != HEM_ICON_NONE) {
         draw_icon(cv, icon, x + isz * 0.5f, cy, isz, text, scale);
         x += isz + gap;
     }
-    if (label[0]) {
-        spaced_text(cv, f, x, cy - f->height * 0.5f, label, spacing, text);
+    if (n) {
+        nk_draw_text(cv, nk_rect(x, cy - f->height * 0.5f, tw + 2, f->height), label, n, f,
+                     nk_rgba(0, 0, 0, 0), text);
+    }
+    if (tooltip && hover && !down) {
+        nk_tooltip(ctx, tooltip);
     }
     return clicked;
+}
+
+int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
+                  unsigned accent, float scale) {
+    return button_impl(ctx, label, icon, kind, accent, NULL, scale);
+}
+
+int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,
+                       const char *tooltip, float scale) {
+    return button_impl(ctx, "", icon, kind, accent, tooltip, scale);
 }
 
 /* ------------------------------------------------------------------ segmented control */
@@ -252,41 +218,38 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_input *in = &ctx->input;
     const struct nk_user_font *f = ctx->style.font;
+    const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
     AnimSlot *an = anim_slot(ctx, items[0], b);
     if (!an->init) {
-        an->on = (float)selected; /* animated indicator position */
+        an->on = (float)selected;
         an->init = 1;
     }
-    nk_fill_rect(cv, b, 2.0f * scale, hem_nk(0x0A0E0C, 255));
-    nk_stroke_rect(cv, b, 2.0f * scale, 1.0f * scale, hem_nk(0x24332A, 255));
+    nk_fill_rect(cv, b, r, hem_nk(0x0C0F0E, 255));
     const float sw = b.w / (float)count;
+    int hovered = -1;
     for (int i = 0; i < count; ++i) {
-        struct nk_rect s = nk_rect(b.x + sw * (float)i, b.y, sw, b.h);
-        if (nk_input_is_mouse_hovering_rect(in, s)) {
-            nk_fill_rect(cv, nk_rect(s.x + 2, s.y + 2, s.w - 4, s.h - 4), 2.0f * scale,
-                         hem_nk(HEM_COL_ACCENT, 18));
+        const struct nk_rect sr = nk_rect(b.x + sw * (float)i, b.y, sw, b.h);
+        if (nk_input_is_mouse_hovering_rect(in, sr)) {
+            hovered = i;
             if (nk_input_is_mouse_released(in, NK_BUTTON_LEFT)) {
                 selected = i;
             }
         }
     }
-    an->on = approach(an->on, (float)selected, 20.0f);
-    const float pos = an->on;
-    struct nk_rect ind = nk_rect(b.x + sw * pos + 2.0f * scale, b.y + 2.0f * scale,
-                                 sw - 4.0f * scale, b.h - 4.0f * scale);
-    nk_fill_rect(cv, ind, 2.0f * scale, hem_nk(HEM_COL_ACCENT, 46));
-    nk_stroke_rect(cv, ind, 2.0f * scale, 1.0f * scale, hem_nk(HEM_COL_ACCENT, 200));
-    nk_fill_rect(
-        cv,
-        nk_rect(ind.x + 4 * scale, ind.y + ind.h - 2.0f * scale, ind.w - 8 * scale, 1.5f * scale),
-        0, hem_nk(HEM_COL_ACCENT, 255));
+    an->on = approach(an->on, (float)selected, 22.0f);
+    const float pad = 3.0f * scale;
+    const struct nk_rect ind =
+        nk_rect(b.x + sw * an->on + pad, b.y + pad, sw - 2 * pad, b.h - 2 * pad);
+    nk_fill_rect(cv, ind, r - 1.0f * scale, hem_nk(HEM_COL_PRESSED, 255));
     for (int i = 0; i < count; ++i) {
-        const float spacing = 1.2f * scale;
-        const float tw = spaced_width(f, items[i], spacing);
-        const struct nk_color c =
-            i == selected ? hem_nk(HEM_COL_ACCENT, 255) : hem_nk(HEM_COL_TEXT, 255);
-        spaced_text(cv, f, b.x + sw * (float)i + (sw - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f,
-                    items[i], spacing, c);
+        const int n = (int)strlen(items[i]);
+        const float tw = f->width(f->userdata, f->height, items[i], n);
+        const unsigned c =
+            i == selected ? HEM_COL_TITLE : (i == hovered ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
+        nk_draw_text(cv,
+                     nk_rect(b.x + sw * (float)i + (sw - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f,
+                             tw + 2, f->height),
+                     items[i], n, f, nk_rgba(0, 0, 0, 0), hem_nk(c, 255));
     }
     return selected;
 }
@@ -311,33 +274,29 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
         an->init = 1;
     }
     an->on = approach(an->on, *value ? 1.0f : 0.0f, 22.0f);
-    an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 18.0f);
+    an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
 
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    const float tw = 26.0f * scale, th = 13.0f * scale;
+    const float tw = 28.0f * scale, th = 16.0f * scale;
     const struct nk_rect track = nk_rect(b.x, b.y + (b.h - th) * 0.5f, tw, th);
-    const struct nk_color off_fill = hem_nk(0x0A0E0C, 255);
-    const struct nk_color on_fill = hem_nk(HEM_COL_ACCENT, 60);
-    nk_fill_rect(cv, track, 2.0f * scale, mix(off_fill, on_fill, an->on));
-    nk_stroke_rect(cv, track, 2.0f * scale, 1.0f * scale,
-                   mix(mix(hem_nk(0x2A3A31, 255), hem_nk(HEM_COL_ACCENT, 140), an->hover),
-                       hem_nk(HEM_COL_ACCENT, 230), an->on));
+    const struct nk_color off = mix(hem_nk(0x252C29, 255), hem_nk(0x2F3833, 255), an->hover);
+    nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_ACCENT, 255), an->on));
     const float k = th - 4.0f * scale;
     const float kx = track.x + 2.0f * scale + (tw - k - 4.0f * scale) * an->on;
-    nk_fill_rect(cv, nk_rect(kx, track.y + 2.0f * scale, k, k), 1.5f * scale,
-                 mix(hem_nk(0x5A6B60, 255), hem_nk(HEM_COL_ACCENT, 255), an->on));
+    nk_fill_rect(cv, nk_rect(kx, track.y + 2.0f * scale, k, k), k * 0.5f,
+                 mix(hem_nk(0xC9D2CD, 255), hem_nk(HEM_COL_BG, 255), an->on));
 
     const struct nk_user_font *f = ctx->style.font;
     const int n = (int)strlen(label);
     const float lw = f->width(f->userdata, f->height, label, n);
     nk_draw_text(
-        cv, nk_rect(track.x + tw + 8.0f * scale, b.y + (b.h - f->height) * 0.5f, lw + 2, f->height),
+        cv, nk_rect(track.x + tw + 9.0f * scale, b.y + (b.h - f->height) * 0.5f, lw + 2, f->height),
         label, n, f, nk_rgba(0, 0, 0, 0),
-        mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(0xE6F2EA, 255), an->hover));
+        mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(HEM_COL_TITLE, 255), an->hover));
     return changed;
 }
 
-/* ------------------------------------------------------------------ status tag */
+/* ------------------------------------------------------------------ status */
 
 void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int blink, float scale) {
     struct nk_rect b;
@@ -346,20 +305,18 @@ void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int bl
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
-    const float spacing = 1.2f * scale;
-    const float tw = spaced_width(f, text, spacing);
-    const float pad = 8.0f * scale, dot = 6.0f * scale;
-    const float w = pad + dot + 6.0f * scale + tw + pad;
-    const float h = f->height + 6.0f * scale;
-    const struct nk_rect r = nk_rect(b.x, b.y + (b.h - h) * 0.5f, w, h);
-    nk_fill_rect(cv, r, 2.0f * scale, hem_nk(color, 28));
-    nk_stroke_rect(cv, r, 2.0f * scale, 1.0f * scale, hem_nk(color, 120));
-    float a = 1.0f;
+    const float dot = 8.0f * scale;
     if (blink) {
-        a = 0.45f + 0.55f * (0.5f + 0.5f * (float)sin(g_time * 5.0));
+        const float a = 0.5f + 0.5f * (float)sin(g_time * 4.0);
+        const float h = dot + 8.0f * scale * a;
+        nk_fill_rect(cv, nk_rect(b.x + (dot - h) * 0.5f, b.y + (b.h - h) * 0.5f, h, h), h * 0.5f,
+                     hem_nk(color, (unsigned char)(70 * (1.0f - a) + 10)));
     }
-    nk_fill_rect(cv, nk_rect(r.x + pad, r.y + (h - dot) * 0.5f, dot, dot), 1.0f * scale,
-                 hem_nk(color, (unsigned char)(255 * a)));
-    spaced_text(cv, f, r.x + pad + dot + 6.0f * scale, r.y + (h - f->height) * 0.5f, text, spacing,
-                hem_nk(color, 255));
+    nk_fill_rect(cv, nk_rect(b.x, b.y + (b.h - dot) * 0.5f, dot, dot), dot * 0.5f,
+                 hem_nk(color, 255));
+    const int n = (int)strlen(text);
+    const float tw = f->width(f->userdata, f->height, text, n);
+    nk_draw_text(
+        cv, nk_rect(b.x + dot + 8.0f * scale, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height),
+        text, n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
 }

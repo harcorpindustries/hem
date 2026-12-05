@@ -10,7 +10,8 @@ license; the HEM proprietary license does not apply to them.
 | GLFW | Windowing and input | zlib | https://github.com/glfw/glfw |
 | stb_image_write | PNG output | MIT OR Public Domain | https://github.com/nothings/stb |
 | Nuklear | Immediate-mode UI | MIT OR Public Domain | https://github.com/Immediate-Mode-UI/Nuklear |
-| JetBrains Mono | UI font (embedded) | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono |
+| Inter | UI font (embedded) | SIL Open Font License 1.1 | https://github.com/rsms/inter |
+| JetBrains Mono | numeric / log font (embedded) | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono |
 | cJSON | JSON scene files | MIT | https://github.com/DaveGamble/cJSON |
 
 Full license texts are distributed with each component's source.

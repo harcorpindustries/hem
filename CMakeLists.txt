@@ -74,6 +74,8 @@ if(HEM_BUILD_APP)
     shaders/slice_quad.wgsl
     examples/demo_tactical.json
     "${HEM_FONT_FILE}"
+    "${HEM_INTER_DIR}/Inter-Regular.ttf"
+    "${HEM_INTER_DIR}/Inter-Medium.ttf"
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 

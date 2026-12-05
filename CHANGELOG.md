@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Minimal / flat UI redesign: Inter as the UI typeface (JetBrains Mono for numbers and the
+  log), floating borderless panels with 8 px corners separated by spacing, quiet title-case
+  section headings, icon-only Run / Step / Reset with tooltips, filled primary and tonal
+  secondary buttons (6 px corners), rounded toggle switches, recessed segmented control,
+  collapsible lists with counts, monospace value columns, status dot in a flat top bar and
+  a rounded viewport card with a dot grid (scanlines and tactical brackets removed).
+
 ## [0.7.0] - 2026-12-05
 
 ### Changed
