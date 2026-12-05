@@ -45,6 +45,7 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 - Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/).
 - Versions follow [Semantic Versioning](https://semver.org/); see `CHANGELOG.md`.
 - All builds and tests run on GitHub Actions.
+- UI design rules (palette, radii, type, components, motion) are in `DESIGN.md`.
 
 ## License
 

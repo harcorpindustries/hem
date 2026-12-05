@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DESIGN.md` documenting the minimal UI: palette, shape scale, typography, layout,
+  components, motion and keyboard shortcuts.
+
 ## [0.8.0] - 2026-12-05
 
 ### Changed
