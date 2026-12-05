@@ -56,6 +56,7 @@ set_tests_properties(unit.cli_run_cpu PROPERTIES LABELS "unit")
 # ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)
   add_test(NAME gui.smoke
-           COMMAND hem --smoke-test 30 --size 1280x720 --screenshot ${CMAKE_BINARY_DIR}/smoke.png)
-  set_tests_properties(gui.smoke PROPERTIES LABELS "gui")
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke.png)
+  set_tests_properties(gui.smoke PROPERTIES LABELS "gui" TIMEOUT 600)
 endif()

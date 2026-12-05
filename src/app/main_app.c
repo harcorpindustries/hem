@@ -1,41 +1,37 @@
 /*
- * hem: interactive desktop application (M0: window, GPU surface, tactical backdrop).
+ * hem: interactive desktop application.
  */
 #include "hem/hem.h"
 
-#include "app/backdrop.h"
+#include "app/app.h"
 #include "app/theme.h"
+#include "app/ui_theme.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
-#include "platform/surface_glfw.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "embed/demo_tactical_json.h"
+
 typedef struct AppArgs {
-    int smoke_frames;       /* >0: render N frames then exit */
-    const char *screenshot; /* offscreen PNG written at exit in smoke mode */
+    int smoke_frames;       /* > 0: run N frames then exit (CI) */
+    int smoke_steps;        /* fixed solver steps per frame in smoke mode */
+    const char *screenshot; /* PNG of the final frame in smoke mode */
+    const char *scene;      /* scene file to open */
     int width, height;
 } AppArgs;
 
-typedef struct App {
-    GLFWwindow *window;
-    HemGpu gpu;
-    WGPUSurface surface;
-    WGPUTextureFormat surface_format;
-    int fb_width, fb_height;
-    int configured;
-    HemBackdrop backdrop;
-} App;
-
 static void usage(void) {
     printf("HEM %s\n\n"
-           "usage: hem [options]\n"
+           "usage: hem [scene.json] [options]\n"
            "  --version             print version and exit\n"
            "  --size WxH            initial window size (default 1600x900)\n"
-           "  --smoke-test N        render N frames and exit (CI)\n"
-           "  --screenshot FILE     with --smoke-test: write an offscreen PNG\n"
+           "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
+           "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
+           "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -44,6 +40,7 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
     a->width = 1600;
     a->height = 900;
+    a->smoke_steps = 6;
     for (int i = 1; i < argc; ++i) {
         const char *s = argv[i];
         if (strcmp(s, "--version") == 0) {
@@ -54,6 +51,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             exit(0);
         } else if (strcmp(s, "--smoke-test") == 0 && i + 1 < argc) {
             a->smoke_frames = atoi(argv[++i]);
+        } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
+            a->smoke_steps = atoi(argv[++i]);
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
@@ -63,6 +62,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
+        } else if (s[0] != '-' && !a->scene) {
+            a->scene = s;
         } else {
             fprintf(stderr, "unknown option: %s\n", s);
             usage();
@@ -71,6 +72,278 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
     }
     return 0;
 }
+
+/* ------------------------------------------------------------------ view */
+
+void hem_app_default_view(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_setup) {
+        app->view.index = 0;
+        return;
+    }
+    const HemFdtdSetup *g = &sim->setup;
+    const uint32_t nmax[3] = {g->nx, g->ny, g->nz};
+    int axis = app->view.axis;
+    if (sim->scene.n_sources > 0) {
+        uint32_t ijk[3];
+        hem_fdtd_node_for(g, sim->scene.sources[0].component, sim->scene.sources[0].position, ijk);
+        app->view.index = (int)ijk[axis];
+    } else {
+        app->view.index = (int)nmax[axis] / 2;
+    }
+}
+
+static void init_view_settings(App *app) {
+    memset(&app->view, 0, sizeof app->view);
+    app->view.axis = 2;
+    app->view.component = HEM_EZ;
+    app->view.colormap = HEM_CMAP_AUTO;
+    app->view.auto_range = 1;
+    app->view.range = 1.0f;
+    app->view.log_scale = 1;
+    app->view.log_db = 40.0f;
+    app->view.show_materials = 1;
+    app->view.show_pml = 1;
+    app->view.effects = 1;
+    app->zoom = 1.0f;
+    app->pan_x = app->pan_y = 0.0f;
+}
+
+static void after_load(App *app) {
+    app->zoom = 1.0f;
+    app->pan_x = app->pan_y = 0.0f;
+    app->sel_kind = 0;
+    app->view.axis = 2;
+    if (app->sim.has_scene && app->sim.scene.n_sources > 0) {
+        app->view.component = (int)app->sim.scene.sources[0].component;
+    }
+    hem_app_default_view(app);
+    app->slice.display_range = 1e-12f;
+}
+
+static void load_demo(App *app) {
+    if (hem_sim_load_text(&app->sim, hem_embed_demo_tactical_json, "built-in demo") == 0) {
+        after_load(app);
+    }
+}
+
+static void load_path(App *app, const char *path) {
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", path);
+    if (hem_sim_load_file(&app->sim, path) == 0) {
+        after_load(app);
+    }
+}
+
+/* ------------------------------------------------------------------ layout */
+
+static void compute_layout(App *app) {
+    const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
+    const float top = 32.0f * s, log_h = 150.0f * s;
+    float left = 300.0f * s, right = 380.0f * s;
+    if (left + right > W * 0.7f) {
+        left = W * 0.3f;
+        right = W * 0.38f;
+    }
+    app->r_status = (HemRect){0, 0, W, top};
+    app->r_left = (HemRect){0, top, left, H - top - log_h};
+    app->r_right = (HemRect){W - right, top, right, H - top - log_h};
+    app->r_log = (HemRect){0, H - log_h, W, log_h};
+    app->r_view = (HemRect){left, top, W - left - right, H - top - log_h};
+
+    app->r_slice = (HemRect){0, 0, 0, 0};
+    HemSim *sim = &app->sim;
+    if (!sim->has_setup) {
+        return;
+    }
+    const HemFdtdSetup *g = &sim->setup;
+    uint32_t w, h;
+    hem_slice_dims(g, app->view.axis, &w, &h);
+    const double d[3] = {g->dx, g->dy, g->dz};
+    const int ua = app->view.axis == 0 ? 1 : 0, va = app->view.axis == 2 ? 1 : 2;
+    const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
+    const float margin = 48.0f * s;
+    const HemRect v = app->r_view;
+    float fit = fminf((v.w - 2 * margin) / pw, (v.h - 2 * margin) / ph);
+    if (fit <= 0.0f) {
+        fit = 1e-3f;
+    }
+    fit *= app->zoom;
+    const float sw = pw * fit, sh = ph * fit;
+    app->r_slice = (HemRect){v.x + (v.w - sw) * 0.5f + app->pan_x,
+                             v.y + (v.h - sh) * 0.5f + app->pan_y, sw, sh};
+
+    app->cursor_u = app->cursor_v = -1;
+    const HemRect r = app->r_slice;
+    if (app->mouse_x >= r.x && app->mouse_x < r.x + r.w && app->mouse_y >= r.y &&
+        app->mouse_y < r.y + r.h && app->mouse_x >= v.x && app->mouse_x < v.x + v.w &&
+        app->mouse_y >= v.y && app->mouse_y < v.y + v.h) {
+        app->cursor_u = (int)((app->mouse_x - r.x) / r.w * (double)w);
+        app->cursor_v = (int)((1.0 - (app->mouse_y - r.y) / r.h) * (double)h);
+    }
+}
+
+/* True when the mouse is over the viewport and not over an open popup (e.g. a combo
+ * list) that overlaps it. The viewport overlay window itself is ignored. */
+static int mouse_in_view(const App *app) {
+    const HemRect v = app->r_view;
+    if (!(app->mouse_x >= v.x && app->mouse_x < v.x + v.w && app->mouse_y >= v.y &&
+          app->mouse_y < v.y + v.h)) {
+        return 0;
+    }
+    for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
+        if (w->popup.active && w->popup.win &&
+            nk_input_is_mouse_hovering_rect(&app->nk.input, w->popup.win->bounds)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ input */
+
+static App *app_from(GLFWwindow *w) {
+    return (App *)glfwGetWindowUserPointer(w);
+}
+
+static void on_char(GLFWwindow *w, unsigned int cp) {
+    nk_input_unicode(&app_from(w)->nk, cp);
+}
+
+static void on_scroll(GLFWwindow *w, double dx, double dy) {
+    App *app = app_from(w);
+    if (mouse_in_view(app)) {
+        float f = powf(1.15f, (float)dy);
+        float nz = app->zoom * f;
+        if (nz < 0.25f) {
+            nz = 0.25f;
+        }
+        if (nz > 40.0f) {
+            nz = 40.0f;
+        }
+        /* zoom about the mouse position */
+        const HemRect v = app->r_view;
+        float cx = (float)app->mouse_x - (v.x + v.w * 0.5f) - app->pan_x;
+        float cy = (float)app->mouse_y - (v.y + v.h * 0.5f) - app->pan_y;
+        app->pan_x -= cx * (nz / app->zoom - 1.0f);
+        app->pan_y -= cy * (nz / app->zoom - 1.0f);
+        app->zoom = nz;
+        return;
+    }
+    nk_input_scroll(&app->nk, nk_vec2((float)dx, (float)dy));
+}
+
+static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
+    (void)mods;
+    App *app = app_from(w);
+    if ((button == GLFW_MOUSE_BUTTON_RIGHT || button == GLFW_MOUSE_BUTTON_MIDDLE)) {
+        if (action == GLFW_PRESS && mouse_in_view(app)) {
+            app->panning = 1;
+            app->pan_last_x = app->mouse_x;
+            app->pan_last_y = app->mouse_y;
+        } else if (action == GLFW_RELEASE) {
+            app->panning = 0;
+        }
+    }
+}
+
+static void on_drop(GLFWwindow *w, int count, const char **paths) {
+    App *app = app_from(w);
+    if (count > 0) {
+        HEM_INFO("scene dropped: %s", paths[0]);
+        load_path(app, paths[0]);
+    }
+}
+
+static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
+    (void)scancode;
+    App *app = app_from(w);
+    struct nk_context *ctx = &app->nk;
+    const nk_bool down = action != GLFW_RELEASE;
+    const int ctrl = (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0;
+    switch (key) {
+    case GLFW_KEY_DELETE:
+        nk_input_key(ctx, NK_KEY_DEL, down);
+        break;
+    case GLFW_KEY_ENTER:
+    case GLFW_KEY_KP_ENTER:
+        nk_input_key(ctx, NK_KEY_ENTER, down);
+        break;
+    case GLFW_KEY_TAB:
+        nk_input_key(ctx, NK_KEY_TAB, down);
+        break;
+    case GLFW_KEY_BACKSPACE:
+        nk_input_key(ctx, NK_KEY_BACKSPACE, down);
+        break;
+    case GLFW_KEY_LEFT:
+        nk_input_key(ctx, NK_KEY_LEFT, down);
+        break;
+    case GLFW_KEY_RIGHT:
+        nk_input_key(ctx, NK_KEY_RIGHT, down);
+        break;
+    case GLFW_KEY_HOME:
+        nk_input_key(ctx, NK_KEY_TEXT_START, down);
+        break;
+    case GLFW_KEY_END:
+        nk_input_key(ctx, NK_KEY_TEXT_END, down);
+        break;
+    case GLFW_KEY_A:
+        nk_input_key(ctx, NK_KEY_TEXT_SELECT_ALL, down && ctrl);
+        break;
+    default:
+        break;
+    }
+    if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+        return;
+    }
+    /* global shortcuts when no text field has focus */
+    HemSim *sim = &app->sim;
+    if (key == GLFW_KEY_SPACE) {
+        hem_sim_toggle_run(sim);
+    } else if (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3) {
+        app->view.axis = key - GLFW_KEY_1;
+        hem_app_default_view(app);
+    } else if (key == GLFW_KEY_LEFT_BRACKET) {
+        app->view.index = app->view.index > 0 ? app->view.index - 1 : 0;
+    } else if (key == GLFW_KEY_RIGHT_BRACKET && sim->has_setup) {
+        const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
+        if ((uint32_t)app->view.index + 1 < nmax[app->view.axis]) {
+            app->view.index++;
+        }
+    } else if (key == GLFW_KEY_R && !ctrl) {
+        hem_sim_reset(sim);
+    } else if (key == GLFW_KEY_F) {
+        app->zoom = 1.0f;
+        app->pan_x = app->pan_y = 0.0f;
+    }
+}
+
+static void poll_input(App *app) {
+    struct nk_context *ctx = &app->nk;
+    nk_input_begin(ctx);
+    glfwPollEvents();
+    double x, y;
+    glfwGetCursorPos(app->window, &x, &y);
+    const double sx = app->win_w > 0 ? (double)app->fb_w / app->win_w : 1.0;
+    const double sy = app->win_h > 0 ? (double)app->fb_h / app->win_h : 1.0;
+    app->mouse_x = x * sx;
+    app->mouse_y = y * sy;
+    if (app->panning) {
+        app->pan_x += (float)(app->mouse_x - app->pan_last_x);
+        app->pan_y += (float)(app->mouse_y - app->pan_last_y);
+        app->pan_last_x = app->mouse_x;
+        app->pan_last_y = app->mouse_y;
+    }
+    nk_input_motion(ctx, (int)app->mouse_x, (int)app->mouse_y);
+    nk_input_button(ctx, NK_BUTTON_LEFT, (int)app->mouse_x, (int)app->mouse_y,
+                    glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+    nk_input_button(ctx, NK_BUTTON_RIGHT, (int)app->mouse_x, (int)app->mouse_y,
+                    glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+    nk_input_button(ctx, NK_BUTTON_MIDDLE, (int)app->mouse_x, (int)app->mouse_y,
+                    glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
+    nk_input_end(ctx);
+}
+
+/* ------------------------------------------------------------------ rendering */
 
 static void on_glfw_error(int code, const char *desc) {
     HEM_FAIL("glfw: error %d: %s", code, desc);
@@ -82,7 +355,6 @@ static WGPUTextureFormat pick_surface_format(App *app) {
     if (wgpuSurfaceGetCapabilities(app->surface, app->gpu.adapter, &caps) == WGPUStatus_Success &&
         caps.formatCount > 0) {
         chosen = caps.formats[0];
-        /* Prefer non-sRGB 8-bit: the theme palette is authored as sRGB values. */
         for (size_t i = 0; i < caps.formatCount; ++i) {
             if (caps.formats[i] == WGPUTextureFormat_BGRA8Unorm ||
                 caps.formats[i] == WGPUTextureFormat_RGBA8Unorm) {
@@ -96,25 +368,52 @@ static WGPUTextureFormat pick_surface_format(App *app) {
 }
 
 static void configure_surface(App *app) {
-    glfwGetFramebufferSize(app->window, &app->fb_width, &app->fb_height);
-    if (app->fb_width <= 0 || app->fb_height <= 0) {
+    glfwGetFramebufferSize(app->window, &app->fb_w, &app->fb_h);
+    glfwGetWindowSize(app->window, &app->win_w, &app->win_h);
+    if (app->fb_w <= 0 || app->fb_h <= 0) {
         app->configured = 0;
         return;
     }
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = app->gpu.device;
-    cfg.format = app->surface_format;
+    cfg.format = app->format;
     cfg.usage = WGPUTextureUsage_RenderAttachment;
-    cfg.width = (uint32_t)app->fb_width;
-    cfg.height = (uint32_t)app->fb_height;
+    cfg.width = (uint32_t)app->fb_w;
+    cfg.height = (uint32_t)app->fb_h;
     cfg.presentMode = WGPUPresentMode_Fifo;
     cfg.alphaMode = WGPUCompositeAlphaMode_Auto;
     wgpuSurfaceConfigure(app->surface, &cfg);
     app->configured = 1;
-    HEM_DEBUG("surface: configured %dx%d", app->fb_width, app->fb_height);
 }
 
-static void encode_frame(HemBackdrop *backdrop, WGPUCommandEncoder enc, WGPUTextureView target) {
+static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
+    float x0 = fmaxf(r.x, 0.0f), y0 = fmaxf(r.y, 0.0f);
+    float x1 = fminf(r.x + r.w, (float)app->fb_w), y1 = fminf(r.y + r.h, (float)app->fb_h);
+    if (x1 < x0) {
+        x1 = x0;
+    }
+    if (y1 < y0) {
+        y1 = y0;
+    }
+    out[0] = (uint32_t)x0;
+    out[1] = (uint32_t)y0;
+    out[2] = (uint32_t)(x1 - x0);
+    out[3] = (uint32_t)(y1 - y0);
+}
+
+/* Upload per-frame uniforms; must happen before encoding the pass. */
+static void prepare_frame(App *app, float t) {
+    const HemRect v = app->r_view;
+    hem_backdrop_update_rect(&app->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t, app->view.effects);
+    const HemRect r = app->r_slice;
+    const float rect[4] = {
+        r.x / (float)app->fb_w * 2.0f - 1.0f, 1.0f - (r.y + r.h) / (float)app->fb_h * 2.0f,
+        (r.x + r.w) / (float)app->fb_w * 2.0f - 1.0f, 1.0f - r.y / (float)app->fb_h * 2.0f};
+    hem_slice_prepare_draw(&app->slice, rect, app->view.effects);
+    hem_ui_renderer_prepare(&app->ui, &app->nk, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
+}
+
+static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
@@ -128,15 +427,22 @@ static void encode_frame(HemBackdrop *backdrop, WGPUCommandEncoder enc, WGPUText
     rp.colorAttachmentCount = 1;
     rp.colorAttachments = &ca;
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-    hem_backdrop_draw(backdrop, pass);
+    uint32_t sc[4];
+    clamp_rect(app, app->r_view, sc);
+    if (sc[2] > 0 && sc[3] > 0) {
+        wgpuRenderPassEncoderSetScissorRect(pass, sc[0], sc[1], sc[2], sc[3]);
+        hem_backdrop_draw(&app->backdrop, pass);
+        if (app->sim.has_solver && app->r_slice.w > 0.0f) {
+            hem_slice_draw(&app->slice, pass);
+        }
+    }
+    wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
+    hem_ui_renderer_draw(&app->ui, &app->nk, pass, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
 }
 
-static int render_frame(App *app, float t) {
-    if (!app->configured) {
-        return 0;
-    }
+static int present_frame(App *app) {
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(app->surface, &st);
     switch (st.status) {
@@ -155,16 +461,12 @@ static int render_frame(App *app, float t) {
         HEM_FAIL("surface: get current texture failed (%d)", (int)st.status);
         return -1;
     }
-
-    hem_backdrop_update(&app->backdrop, &app->gpu, (float)app->fb_width, (float)app->fb_height, t,
-                        1);
     WGPUTextureView view = wgpuTextureCreateView(st.texture, NULL);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(app->gpu.device, NULL);
-    encode_frame(&app->backdrop, enc, view);
+    encode_frame(app, enc, view);
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
     wgpuQueueSubmit(app->gpu.queue, 1, &cmd);
     wgpuSurfacePresent(app->surface);
-
     wgpuCommandBufferRelease(cmd);
     wgpuCommandEncoderRelease(enc);
     wgpuTextureViewRelease(view);
@@ -172,13 +474,9 @@ static int render_frame(App *app, float t) {
     return 0;
 }
 
-/* Render one frame into an offscreen RGBA8 texture and write it as PNG. */
-static int offscreen_screenshot(App *app, const char *path, uint32_t w, uint32_t h, float t) {
-    int rc = -1;
-    HemBackdrop bd;
-    if (hem_backdrop_init(&bd, &app->gpu, WGPUTextureFormat_RGBA8Unorm) != 0) {
-        return -1;
-    }
+/* Render the current frame offscreen and save it as PNG (smoke test). */
+static int screenshot(App *app, const char *path) {
+    const uint32_t w = (uint32_t)app->fb_w, h = (uint32_t)app->fb_h;
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.label = hem_sv("screenshot");
     td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
@@ -186,22 +484,20 @@ static int offscreen_screenshot(App *app, const char *path, uint32_t w, uint32_t
     td.size.width = w;
     td.size.height = h;
     td.size.depthOrArrayLayers = 1;
-    td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.format = app->format;
     td.mipLevelCount = 1;
     td.sampleCount = 1;
     WGPUTexture tex = wgpuDeviceCreateTexture(app->gpu.device, &td);
     WGPUTextureView view = wgpuTextureCreateView(tex, NULL);
-
     const uint32_t row = (w * 4u + 255u) & ~255u;
-    WGPUBufferDescriptor bdesc = WGPU_BUFFER_DESCRIPTOR_INIT;
-    bdesc.label = hem_sv("screenshot-readback");
-    bdesc.size = (uint64_t)row * h;
-    bdesc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
-    WGPUBuffer buf = wgpuDeviceCreateBuffer(app->gpu.device, &bdesc);
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.label = hem_sv("screenshot-readback");
+    bd.size = (uint64_t)row * h;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buf = wgpuDeviceCreateBuffer(app->gpu.device, &bd);
 
-    hem_backdrop_update(&bd, &app->gpu, (float)w, (float)h, t, 1);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(app->gpu.device, NULL);
-    encode_frame(&bd, enc, view);
+    encode_frame(app, enc, view);
     WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     src.texture = tex;
     WGPUTexelCopyBufferInfo dst = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
@@ -213,30 +509,44 @@ static int offscreen_screenshot(App *app, const char *path, uint32_t w, uint32_t
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
     wgpuQueueSubmit(app->gpu.queue, 1, &cmd);
 
-    uint8_t *pixels = (uint8_t *)malloc((size_t)row * h);
-    if (pixels && hem_gpu_map_read(&app->gpu, buf, 0, (size_t)row * h, pixels) == 0) {
-        if (hem_write_png_rgba8(path, w, h, pixels, row) == 0) {
+    int rc = -1;
+    uint8_t *px = (uint8_t *)malloc((size_t)row * h);
+    if (px && hem_gpu_map_read(&app->gpu, buf, 0, (size_t)row * h, px) == 0) {
+        if (app->format == WGPUTextureFormat_BGRA8Unorm ||
+            app->format == WGPUTextureFormat_BGRA8UnormSrgb) {
+            for (uint32_t y = 0; y < h; ++y) {
+                uint8_t *p = px + (size_t)y * row;
+                for (uint32_t x = 0; x < w; ++x, p += 4) {
+                    uint8_t t = p[0];
+                    p[0] = p[2];
+                    p[2] = t;
+                }
+            }
+        }
+        rc = hem_write_png_rgba8(path, w, h, px, row);
+        if (rc == 0) {
             HEM_INFO("screenshot: wrote %s (%ux%u)", path, w, h);
-            rc = 0;
-        } else {
-            HEM_FAIL("screenshot: could not write %s", path);
         }
     }
-    free(pixels);
+    free(px);
     wgpuCommandBufferRelease(cmd);
     wgpuCommandEncoderRelease(enc);
     wgpuBufferRelease(buf);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(tex);
-    hem_backdrop_destroy(&bd);
     return rc;
 }
+
+/* ------------------------------------------------------------------ main */
 
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
         return 2;
     }
+    static App app; /* large; keep off the stack */
+    memset(&app, 0, sizeof app);
+    hem_logbuf_attach(&app.log);
     HEM_INFO("HEM %s (%s) // FDTD SYSTEM ONLINE", hem_version_string(), hem_git_sha());
 
     glfwSetErrorCallback(on_glfw_error);
@@ -245,9 +555,6 @@ int main(int argc, char **argv) {
         return 1;
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-
-    App app;
-    memset(&app, 0, sizeof app);
     char title[128];
     snprintf(title, sizeof title, "HEM // FDTD  v%s", hem_version_string());
     app.window = glfwCreateWindow(args.width, args.height, title, NULL, NULL);
@@ -255,54 +562,129 @@ int main(int argc, char **argv) {
         glfwTerminate();
         return 1;
     }
+    glfwSetWindowSizeLimits(app.window, 1024, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
+    glfwSetWindowUserPointer(app.window, &app);
+    glfwSetCharCallback(app.window, on_char);
+    glfwSetScrollCallback(app.window, on_scroll);
+    glfwSetMouseButtonCallback(app.window, on_mouse_button);
+    glfwSetKeyCallback(app.window, on_key);
+    glfwSetDropCallback(app.window, on_drop);
 
     int rc = 1;
+    int nk_ready = 0;
     HemGpuOptions opt;
     hem_gpu_options_from_env(&opt);
     if (hem_gpu_create_instance(&app.gpu, &opt) != 0) {
         goto done;
     }
     app.surface = hem_glfw_create_surface(app.gpu.instance, app.window);
-    if (!app.surface) {
-        HEM_FAIL("surface: creation failed");
+    if (!app.surface || hem_gpu_create_device(&app.gpu, &opt, app.surface) != 0) {
         goto done;
     }
-    if (hem_gpu_create_device(&app.gpu, &opt, app.surface) != 0) {
-        goto done;
-    }
-    app.surface_format = pick_surface_format(&app);
+    app.format = pick_surface_format(&app);
     configure_surface(&app);
-    if (hem_backdrop_init(&app.backdrop, &app.gpu, app.surface_format) != 0) {
+    app.scale = app.win_w > 0 ? (float)app.fb_w / (float)app.win_w : 1.0f;
+    if (app.scale < 1.0f) {
+        app.scale = 1.0f;
+    }
+
+    if (hem_ui_renderer_init(&app.ui, &app.gpu, app.format, 13.0f * app.scale) != 0) {
         goto done;
+    }
+    nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
+    if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
+        hem_slice_init(&app.slice, &app.gpu, app.format) != 0) {
+        goto done;
+    }
+    hem_theme_apply(&app.nk, app.scale);
+    hem_sim_init(&app.sim, &app.gpu);
+    init_view_settings(&app);
+    app.log_follow = 1;
+    if (args.scene) {
+        load_path(&app, args.scene);
+    }
+    if (!app.sim.has_scene) {
+        load_demo(&app);
+    }
+    if (args.smoke_frames > 0) {
+        app.sim.auto_speed = 0;
+        app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
+        if (app.sim.state == HEM_SIM_READY) {
+            hem_sim_toggle_run(&app.sim);
+        }
     }
 
     rc = 0;
-    int frame = 0;
-    double t0 = glfwGetTime();
+    app.t_start = glfwGetTime();
     while (!glfwWindowShouldClose(app.window)) {
-        glfwPollEvents();
-        int w, h;
-        glfwGetFramebufferSize(app.window, &w, &h);
-        if (w != app.fb_width || h != app.fb_height) {
+        poll_input(&app);
+        int fw, fh;
+        glfwGetFramebufferSize(app.window, &fw, &fh);
+        if (fw != app.fb_w || fh != app.fb_h) {
             configure_surface(&app);
         }
-        if (render_frame(&app, (float)(glfwGetTime() - t0)) != 0) {
-            rc = 1;
-            break;
+        if (app.request_load) {
+            app.request_load = 0;
+            load_path(&app, app.path_edit);
         }
-        ++frame;
-        if (args.smoke_frames > 0 && frame >= args.smoke_frames) {
-            HEM_INFO("smoke: rendered %d frames", frame);
-            break;
+        if (app.request_reload) {
+            app.request_reload = 0;
+            if (app.path_edit[0]) {
+                load_path(&app, app.path_edit);
+            } else {
+                load_demo(&app);
+            }
         }
-    }
+        if (app.request_demo) {
+            app.request_demo = 0;
+            app.path_edit[0] = '\0';
+            load_demo(&app);
+        }
+        if (!app.configured) {
+            glfwWaitEventsTimeout(0.05);
+            continue;
+        }
 
-    if (rc == 0 && args.smoke_frames > 0 && args.screenshot) {
-        rc = offscreen_screenshot(&app, args.screenshot, 1280, 720, 1.25f) == 0 ? 0 : 1;
+        hem_sim_frame(&app.sim);
+        compute_layout(&app);
+        hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v);
+        hem_panels_build(&app);
+        prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
+        if (present_frame(&app) != 0) {
+            rc = 1;
+            nk_clear(&app.nk);
+            break;
+        }
+        ++app.frame;
+        const int last = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
+        if (last) {
+            HEM_INFO("smoke: %ld frames, step %u, state %s", app.frame,
+                     hem_sim_step_index(&app.sim), hem_sim_state_name(app.sim.state));
+            if (app.sim.state == HEM_SIM_UNSTABLE || app.sim.state == HEM_SIM_ERROR ||
+                !app.sim.has_solver) {
+                rc = 1;
+            }
+            if (args.screenshot && screenshot(&app, args.screenshot) != 0) {
+                rc = 1;
+            }
+        }
+        nk_clear(&app.nk);
+        if (last) {
+            break;
+        }
     }
 
 done:
+    if (app.gpu.device) {
+        hem_gpu_wait_idle(&app.gpu);
+    }
+    hem_sim_destroy(&app.sim);
+    hem_slice_destroy(&app.slice);
     hem_backdrop_destroy(&app.backdrop);
+    if (nk_ready) {
+        nk_free(&app.nk);
+    }
+    hem_ui_renderer_destroy(&app.ui);
     if (app.surface) {
         if (app.configured) {
             wgpuSurfaceUnconfigure(app.surface);
@@ -310,7 +692,10 @@ done:
         wgpuSurfaceRelease(app.surface);
     }
     hem_gpu_destroy(&app.gpu);
-    glfwDestroyWindow(app.window);
+    if (app.window) {
+        glfwDestroyWindow(app.window);
+    }
     glfwTerminate();
+    hem_log_set_sink(NULL, NULL);
     return rc;
 }

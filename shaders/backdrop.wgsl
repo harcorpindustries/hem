@@ -6,6 +6,8 @@ struct Uniforms {
     resolution: vec2<f32>,
     time: f32,
     effects: f32, // 1.0 = scanlines + vignette on
+    origin: vec2<f32>, // top-left of the drawing area in framebuffer pixels
+    pad: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -40,7 +42,7 @@ fn bracket(px: vec2<f32>, res: vec2<f32>, margin: f32, len: f32, thick: f32) -> 
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let px = in.pos.xy;
+    let px = in.pos.xy - u.origin;
     let rel = px - u.resolution * 0.5;
     var col = BG;
 

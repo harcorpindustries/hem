@@ -53,6 +53,7 @@ jobs:
             cp build/hem build/hem-cli "dist/$pkg/"
           fi
           cp README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "dist/$pkg/"
+          cp build/_deps/fonts-*/OFL.txt "dist/$pkg/LICENSE-JetBrainsMono-OFL.txt"
           cd dist
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a -tzip "$pkg.zip" "$pkg" > /dev/null

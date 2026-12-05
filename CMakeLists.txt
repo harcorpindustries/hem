@@ -37,6 +37,7 @@ add_library(hem_core STATIC
   src/core/version.c
   src/gpu/gpu_context.c
   src/gpu/gpu_selftest.c
+  src/gpu/readback.c
   src/scene/scene.c
   src/scene/scene_json.c
   src/fdtd/fdtd_setup.c
@@ -64,13 +65,38 @@ hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- app
 if(HEM_BUILD_APP)
+  hem_embed_files(HEM_APP_EMBEDS
+    shaders/ui.wgsl
+    shaders/slice.wgsl
+    shaders/slice_quad.wgsl
+    examples/demo_tactical.json
+    "${HEM_FONT_FILE}"
+  )
+  add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
+
   add_executable(hem
     src/app/main_app.c
     src/app/backdrop.c
+    src/app/logbuf.c
+    src/app/panels.c
+    src/app/sim.c
+    src/app/slice.c
+    src/app/ui_render.c
+    src/app/ui_theme.c
     src/platform/surface_glfw.c
   )
+  add_dependencies(hem hem_app_embeds)
+
+  # Nuklear implementation: third-party code, built without the project's warning flags
+  add_library(hem_nuklear STATIC src/app/nk_impl.c)
+  target_include_directories(hem_nuklear PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_include_directories(hem_nuklear SYSTEM PUBLIC ${HEM_NUKLEAR_DIR})
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(hem PRIVATE hem_core glfw)
+  target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR})
+  target_link_libraries(hem PRIVATE hem_core hem_nuklear glfw)
+  if(UNIX)
+    target_link_libraries(hem PRIVATE m)
+  endif()
   if(APPLE)
     target_link_libraries(hem PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Metal" objc)
   endif()

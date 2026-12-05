@@ -1,6 +1,20 @@
 # Source dependencies fetched at configure time (pinned).
 include(FetchContent)
 
+# Download a single file once (pinned URL).
+function(hem_download url dst)
+  if(NOT EXISTS "${dst}")
+    file(DOWNLOAD "${url}" "${dst}.part" STATUS _st TLS_VERIFY ON)
+    list(GET _st 0 _code)
+    if(NOT _code EQUAL 0)
+      file(REMOVE "${dst}.part")
+      message(FATAL_ERROR "download failed: ${url}: ${_st}")
+    endif()
+    file(RENAME "${dst}.part" "${dst}")
+  endif()
+endfunction()
+
+
 # GLFW (windowing) - only for the desktop app.
 if(HEM_BUILD_APP)
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -11,6 +25,20 @@ if(HEM_BUILD_APP)
     URL https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(glfw)
+
+  # Nuklear (immediate-mode UI, single header)
+  set(HEM_NUKLEAR_TAG "v4.13.4")
+  set(HEM_NUKLEAR_DIR "${HEM_DEPS_DIR}/nuklear-${HEM_NUKLEAR_TAG}")
+  hem_download("https://raw.githubusercontent.com/Immediate-Mode-UI/Nuklear/${HEM_NUKLEAR_TAG}/nuklear.h"
+               "${HEM_NUKLEAR_DIR}/nuklear.h")
+
+  # JetBrains Mono (SIL OFL 1.1) - UI font, embedded into the binary
+  set(HEM_FONT_TAG "v2.304")
+  set(HEM_FONT_FILE "${HEM_DEPS_DIR}/fonts-${HEM_FONT_TAG}/JetBrainsMono-Regular.ttf")
+  hem_download("https://raw.githubusercontent.com/JetBrains/JetBrainsMono/${HEM_FONT_TAG}/fonts/ttf/JetBrainsMono-Regular.ttf"
+               "${HEM_FONT_FILE}")
+  hem_download("https://raw.githubusercontent.com/JetBrains/JetBrainsMono/${HEM_FONT_TAG}/OFL.txt"
+               "${HEM_DEPS_DIR}/fonts-${HEM_FONT_TAG}/OFL.txt")
 endif()
 
 # stb_image_write (single header, PNG output).
