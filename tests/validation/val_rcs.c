@@ -6,8 +6,14 @@
  * a closed TF/SF box; the NF2FF box sits in the scattered-field region. The RCS in
  * the E-plane (phi = 0) and H-plane (phi = 90 deg) is compared with Mie at theta =
  * 0..180 deg in 10 deg steps; points more than 20 dB below the cut maximum are
- * reported but not scored. Tolerance 1.0 dB (staircased sphere, 19 cells per
- * wavelength inside the sphere at 8 GHz).
+ * reported but not scored. Tolerance 1.0 dB (19 cells per wavelength inside the
+ * sphere at 8 GHz).
+ *
+ * The voxelised sphere differs from the nominal one by up to half a cell; the
+ * dielectric-sphere backscatter (front/back-face interference) is very sensitive to
+ * that. As is standard for staircased FDTD, Mie is evaluated at the volume-equivalent
+ * radius of the voxelised sphere (counted from the E-component material map); the
+ * nominal-radius comparison is printed for reference.
  *
  * usage: val_rcs [--gpu]
  */
@@ -77,6 +83,18 @@ int main(int argc, char **argv) {
     printf("grid %ux%ux%u, %u steps, NF2FF faces %u, %s\n", g.nx, g.ny, g.nz, g.steps, g.nmon,
            use_gpu ? "gpu" : "cpu");
 
+    /* volume-equivalent radius from the three E-component material maps */
+    uint64_t inside = 0;
+    for (uint64_t c = 0; c < g.n; ++c) {
+        for (int comp = 0; comp < 3; ++comp) {
+            inside += ((g.mat_e[c] >> (8 * comp)) & 0xFFu) == 2u;
+        }
+    }
+    const double vol = (double)inside / 3.0 * g.dx * g.dy * g.dz;
+    const double a_eff = cbrt(3.0 * vol / (4.0 * 3.14159265358979323846));
+    printf("nominal radius %.3f mm, volume-equivalent radius %.3f mm\n", RADIUS * 1e3,
+           a_eff * 1e3);
+
     float *dft = (float *)calloc((size_t)g.dft_count, sizeof(float));
     int ok = 0;
     const double t0 = hem_clock_seconds();
@@ -113,19 +131,21 @@ int main(int argc, char **argv) {
     double worst = 0.0;
     char md[2048];
     int len = snprintf(md, sizeof md,
-                       "### Dielectric sphere bistatic RCS vs Mie (%s)\n\n| f GHz | cut | max abs "
-                       "dB err | backscatter FDTD / Mie dBsm | result |\n|---|---|---|---|---|\n",
-                       use_gpu ? "GPU" : "CPU");
+                       "### Dielectric sphere bistatic RCS vs Mie (%s, a_eff = %.3f mm)\n\n| f "
+                       "GHz | cut | max abs dB err | backscatter FDTD / Mie dBsm | result "
+                       "|\n|---|---|---|---|---|\n",
+                       use_gpu ? "GPU" : "CPU", a_eff * 1e3);
     for (uint32_t fi = 0; fi < 3; ++fi) {
         const double f = g.mon[g.ff_mon[0]].freq[fi];
         for (int plane = 0; plane < 2; ++plane) {
-            double mie[19], fd[19], peak = 0.0;
+            double mie[19], fd[19], mie_nom[19], peak = 0.0;
             for (int i = 0; i <= 18; ++i) {
                 const double th = i * 10.0 * 3.14159265358979323846 / 180.0;
                 double out[3];
                 hem_nf2ff_rcs(&g, dft, fi, th, plane ? 3.14159265358979323846 / 2 : 0.0, out);
                 fd[i] = out[0];
-                mie[i] = mie_rcs(RADIUS, EPS_R, f, th, plane);
+                mie[i] = mie_rcs(a_eff, EPS_R, f, th, plane);
+                mie_nom[i] = mie_rcs(RADIUS, EPS_R, f, th, plane);
                 peak = fmax(peak, mie[i]);
             }
             double cut_worst = 0.0;
@@ -138,7 +158,14 @@ int main(int argc, char **argv) {
                     ++scored;
                 }
             }
-            printf("  (dB, theta 0..180)\n");
+            printf("  (dB vs Mie at a_eff, theta 0..180)\n");
+            double nom_worst = 0.0;
+            for (int i = 0; i <= 18; ++i) {
+                if (mie_nom[i] > peak * 0.01) {
+                    nom_worst = fmax(nom_worst, fabs(10.0 * log10(fd[i] / mie_nom[i])));
+                }
+            }
+            printf("   (vs Mie at the nominal radius: max |err| %.2f dB)\n", nom_worst);
             const int pass = isfinite(cut_worst) && cut_worst < 1.0;
             failures += !pass;
             worst = fmax(worst, cut_worst);

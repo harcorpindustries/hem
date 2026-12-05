@@ -288,7 +288,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
             }
             g->mon_ubo[i] =
                 make_buffer_from(gpu, "fdtd-monitor", &gm, sizeof gm, WGPUBufferUsage_Uniform);
-            const BindSpec bm[] = {{0, g->params},  {1, g->E},   {2, g->H},
+            const BindSpec bm[] = {{0, g->params},   {1, g->E},    {2, g->H},
                                    {10, g->counter}, {17, g->dft}, {18, g->mon_ubo[i]}};
             g->mon_bind[i] = make_bind_group(g, g->pipe[HEM_K_DFT], bm, 6);
             if (!g->mon_bind[i]) {

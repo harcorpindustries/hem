@@ -431,8 +431,8 @@ static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, siz
             o->ff_hi[a] = (int32_t)hi;
         }
         o->nf2ff = 1;
-        static const char *const fname[6] = {"_ff_x-", "_ff_x+", "_ff_y-", "_ff_y+", "_ff_z-",
-                                             "_ff_z+"};
+        static const char *const fname[6] = {"_ff_x-", "_ff_x+", "_ff_y-",
+                                             "_ff_y+", "_ff_z-", "_ff_z+"};
         for (uint32_t face = 0; face < 6; ++face) {
             HemFdtdMonitor *g = &o->mon[nuser + face];
             const uint32_t a = face / 2;
@@ -446,10 +446,10 @@ static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, siz
             g->w = (uint32_t)(o->ff_hi[ua] - o->ff_lo[ua] + 1);
             g->h = (uint32_t)(o->ff_hi[va] - o->ff_lo[va] + 1);
             g->ncomp = 6;
-            g->code[0] = ua;                        /* E tangential u */
-            g->code[1] = va;                        /* E tangential v */
-            g->code[2] = 3u + ua;                   /* H tangential u, plane k (k + 1/2) */
-            g->code[3] = 3u + va;                   /* H tangential v, plane k */
+            g->code[0] = ua;                            /* E tangential u */
+            g->code[1] = va;                            /* E tangential v */
+            g->code[2] = 3u + ua;                       /* H tangential u, plane k (k + 1/2) */
+            g->code[3] = 3u + va;                       /* H tangential v, plane k */
             g->code[4] = (3u + ua) | HEM_MON_CODE_PREV; /* plane k - 1 (k - 1/2) */
             g->code[5] = (3u + va) | HEM_MON_CODE_PREV;
             set_freqs(g, o, ff->nfreq, ff->freq);

@@ -84,7 +84,8 @@ int hem_nf2ff_rcs(const HemFdtdSetup *s, const float *dft, uint32_t fi, double t
                     cr[2] = (a == 0 ? 1 : 0) * (ct == 1) - (a == 1 ? 1 : 0) * (ct == 0);
                     /* E_ct: staggered along ct, unstaggered along `other` */
                     if (i_ct + 1 < n_ct) {
-                        const double wgt = d[ua] * d[va] * ((i_o == 0 || i_o + 1 == n_o) ? 0.5 : 1.0);
+                        const double wgt =
+                            d[ua] * d[va] * ((i_o == 0 || i_o + 1 == n_o) ? 0.5 : 1.0);
                         double r[3] = {node[0], node[1], node[2]};
                         r[ct] += 0.5 * d[ct];
                         const double re = base[(size_t)(2 * t) * cells + cell];
