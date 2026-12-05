@@ -1,0 +1,26 @@
+name: Bug report
+description: Something is broken or produces wrong results
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Observed vs expected behaviour. For physics issues include the scene file and the reference you compared against.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `hem-cli --version`
+  - type: input
+    id: platform
+    attributes:
+      label: OS / GPU / backend

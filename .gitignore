@@ -1,0 +1,17 @@
+# Build output
+/build/
+/build-*/
+/out/
+/install/
+CMakeUserPresets.json
+
+# Simulation output
+*.vti
+/results/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
