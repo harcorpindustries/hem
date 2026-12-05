@@ -342,8 +342,11 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H
         const HemFdtdMonitor *m = &s->mon[mi];
         const size_t cells = (size_t)m->w * m->h;
         for (uint32_t f = 0; f < m->nfreq; ++f) {
-            const float ph = (float)(step + 1u) * m->wdt[f];
-            const float cr = cosf(ph), si = sinf(ph);
+            /* E is sampled at (step + 1) dt, H at (step + 1/2) dt */
+            const float ph_e = (float)(step + 1u) * m->wdt[f];
+            const float ph_h = ((float)step + 0.5f) * m->wdt[f];
+            const float cr_e = cosf(ph_e), si_e = sinf(ph_e);
+            const float cr_h = cosf(ph_h), si_h = sinf(ph_h);
             for (uint32_t v = 0; v < m->h; ++v) {
                 for (uint32_t u = 0; u < m->w; ++u) {
                     uint32_t q[3];
@@ -373,6 +376,8 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H
                         const float val = comp < 3u ? E[(size_t)comp * s->n + c]
                                                     : H[(size_t)(comp - 3u) * s->n + c];
                         float *d = dft + m->offset + ((size_t)(f * m->ncomp + slot) * 2u) * cells;
+                        const float cr = comp < 3u ? cr_e : cr_h;
+                        const float si = comp < 3u ? si_e : si_h;
                         d[cell] += val * cr;
                         d[cells + cell] -= val * si;
                     }

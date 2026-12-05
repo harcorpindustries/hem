@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Near-to-far-field transform (`"far_field"` box around the TF/SF box): six face DFT
   monitors (tangential E, H centred on the face) and equivalent-current integration;
   `hem-cli run` writes bistatic RCS cuts to `farfield.csv` (phi = 0 / 90 deg, 1 deg steps).
-- DFT monitors generalised to sub-rectangles and arbitrary E/H component sets.
+- DFT monitors generalised to sub-rectangles and arbitrary E/H component sets; H samples use
+  their true time (n + 1/2) dt.
 - Validation: bistatic RCS of a dielectric sphere vs the Mie series (E- and H-plane).
 
 ## [0.5.0] - 2026-12-05
