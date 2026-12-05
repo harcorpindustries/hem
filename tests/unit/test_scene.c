@@ -143,6 +143,10 @@ static void test_voxelization(void) {
         uint32_t ijk[3];
         hem_fdtd_node_for(&g, HEM_EX, pos, ijk);
         CHECK(ijk[0] == 5 && ijk[1] == 10 && ijk[2] == 0);
+        /* exact half-cell ties always round up */
+        double tie[3] = {0.0, 0.0, 0.014};
+        hem_fdtd_node_for(&g, HEM_EZ, tie, ijk); /* Ez z-node at k + 1/2: f = 6.5 */
+        CHECK(ijk[2] == 7);
         hem_fdtd_setup_free(&g);
     } else {
         fprintf(stderr, "setup: %s\n", err);

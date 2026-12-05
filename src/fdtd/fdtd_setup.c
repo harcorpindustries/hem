@@ -39,7 +39,9 @@ void hem_fdtd_node_for(const HemFdtdSetup *s, HemComponent comp, const double po
     const uint32_t nmax[3] = {s->nx, s->ny, s->nz};
     for (int a = 0; a < 3; ++a) {
         double f = (pos[a] - s->origin[a]) / d[a] - k_half[comp][a];
-        long v = (long)floor(f + 0.5);
+        /* round half up with a small bias so exact ties resolve identically regardless of
+         * floating-point noise in the origin */
+        long v = (long)floor(f + 0.5 + 1e-6);
         /* staggered components exist up to n-2 along their staggered axis */
         long hi = (long)nmax[a] - 1 - (k_half[comp][a] > 0.0 ? 1 : 0);
         if (v < 0) {
