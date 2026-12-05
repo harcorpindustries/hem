@@ -222,6 +222,24 @@ appears above the editors together with **Apply** (primary) and **Revert** (seco
 That makes Apply the one primary button in the Scene panel. Fields that can't be edited
 yet, such as names and dispersion poles, are shown as read-only key–value rows.
 
+### Scene panel actions
+
+- **File row:** the path field, then **Open** (the native file picker) and an icon-only
+  **Demo** button. Pressing Enter in the field loads the typed path.
+- **Second row:** **Reload**, **Save** and **Save as**. If no file has been chosen yet,
+  Save behaves like Save as.
+- **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
+  macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
+  available, a WARN log line explains how to type a path instead.
+- **Add item:** a combo below the scene tree offers Box, Sphere, Cylinder, Source, Probe and
+  Material. A new item gets a unique name, is placed at the domain centre, and is selected
+  right away so it can be edited.
+- **Duplicate** (secondary) and **Delete** (danger) appear above the editors whenever an
+  item is selected:
+  - A copy is shifted 4 cells along +x so it doesn't sit on top of the original.
+  - Built-in materials, and materials that an object still uses, can't be deleted. Trying
+    logs a WARN explaining why.
+
 ### Viewport
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid

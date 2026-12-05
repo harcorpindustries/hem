@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add, duplicate and delete objects, sources, probes and materials from the Scene panel.
+  New items get unique names and start at the domain centre.
+- Native file pickers for Open and Save as: NSOpenPanel / NSSavePanel on macOS, the common
+  file dialogs on Windows, and zenity or kdialog on Linux.
+- Scene editing C API: `hem_scene_remove_item`, `hem_scene_duplicate_item`,
+  `hem_scene_unique_name`, `hem_scene_item_count`.
+
 ## [0.9.0] - 2026-12-06
 
 ### Added

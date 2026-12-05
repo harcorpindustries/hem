@@ -11,6 +11,7 @@
 #include "io/image_png.h"
 #include "io/out_csv.h"
 #include "io/out_vti.h"
+#include "platform/file_dialog.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -149,13 +150,15 @@ static void apply_edits(App *app) {
     app->slice.display_range = 1e-12f;
 }
 
+static void load_path(App *app, const char *path);
+
 static void save_scene(App *app) {
     HemSim *sim = &app->sim;
     if (!sim->has_scene) {
         return;
     }
     if (!app->path_edit[0]) {
-        HEM_WARN("save: type a file path (e.g. my_scene.json) in the path field first");
+        app->request_save_as = 1; /* no file yet: ask where to save */
         return;
     }
     char err[512];
@@ -165,6 +168,60 @@ static void save_scene(App *app) {
     }
     snprintf(sim->source, sizeof sim->source, "%s", app->path_edit);
     HEM_INFO("scene saved to %s", app->path_edit);
+}
+
+static void open_dialog(App *app) {
+    char path[1024];
+    const HemDialogResult r = hem_dialog_open_json("Open scene", path, sizeof path);
+    if (r == HEM_DIALOG_OK) {
+        load_path(app, path);
+    } else if (r == HEM_DIALOG_UNAVAILABLE) {
+        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
+                 "type a path in the field and press Enter");
+    }
+}
+
+static void save_as_dialog(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    /* suggest the current file name, else one made from the scene name */
+    char name[128];
+    if (app->path_edit[0]) {
+        const char *b = app->path_edit;
+        for (const char *p = app->path_edit; *p; ++p) {
+            if (*p == '/' || *p == '\\') {
+                b = p + 1;
+            }
+        }
+        snprintf(name, sizeof name, "%s", b);
+    } else {
+        size_t j = 0;
+        for (const char *p = sim->scene.name; *p && j + 6 < sizeof name; ++p) {
+            const char ch = *p;
+            const int ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                           (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+            if (ok) {
+                name[j++] = ch;
+            } else if (j > 0 && name[j - 1] != '_') {
+                name[j++] = '_';
+            }
+        }
+        while (j > 0 && name[j - 1] == '_') {
+            --j;
+        }
+        snprintf(name + j, sizeof name - j, "%s", j ? ".json" : "scene.json");
+    }
+    char path[1024];
+    const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
+    if (r == HEM_DIALOG_OK) {
+        snprintf(app->path_edit, sizeof app->path_edit, "%s", path);
+        save_scene(app);
+    } else if (r == HEM_DIALOG_UNAVAILABLE) {
+        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
+                 "type a path in the field and press Save");
+    }
 }
 
 static void export_fields(App *app) {
@@ -744,6 +801,27 @@ int main(int argc, char **argv) {
         if (app.request_save) {
             app.request_save = 0;
             save_scene(&app);
+        }
+        if (app.request_open_dialog) {
+            app.request_open_dialog = 0;
+            open_dialog(&app);
+        }
+        if (app.request_save_as) {
+            app.request_save_as = 0;
+            save_as_dialog(&app);
+        }
+        if (app.request_add) {
+            const int what = app.request_add - 1;
+            app.request_add = 0;
+            hem_app_add_item(&app, (HemAddKind)what);
+        }
+        if (app.request_duplicate) {
+            app.request_duplicate = 0;
+            hem_app_duplicate_selected(&app);
+        }
+        if (app.request_delete) {
+            app.request_delete = 0;
+            hem_app_delete_selected(&app);
         }
         if (app.request_export_fields) {
             app.request_export_fields = 0;

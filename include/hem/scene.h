@@ -220,6 +220,25 @@ int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
 int hem_scene_add_monitor(HemScene *s, const HemMonitor *m);
 int hem_scene_add_port(HemScene *s, const HemPort *p);
 
+/* Editing: the item kinds that can be listed, duplicated and removed. */
+typedef enum HemSceneItem {
+    HEM_ITEM_MATERIAL = 0,
+    HEM_ITEM_SHAPE,
+    HEM_ITEM_SOURCE,
+    HEM_ITEM_PROBE
+} HemSceneItem;
+
+int hem_scene_item_count(const HemScene *s, HemSceneItem kind);
+/** Remove an item; later items shift down. Built-in materials and materials still used by an
+ *  object cannot be removed (-1, message in err). Object material indices are kept valid. */
+int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, size_t err_size);
+/** Append a copy of an item under a new unique name; returns its index or -1. */
+int hem_scene_duplicate_item(HemScene *s, HemSceneItem kind, int index);
+/** `base` if no item of this kind uses it, else its stem (trailing digits removed) followed by
+ *  2, 3, ...: "box" -> "box2", "box2" -> "box3". */
+void hem_scene_unique_name(const HemScene *s, HemSceneItem kind, const char *base,
+                           char out[HEM_NAME_MAX]);
+
 /** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
 int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);

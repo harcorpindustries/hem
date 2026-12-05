@@ -1,0 +1,175 @@
+/*
+ * Structural scene edits from the UI: add, duplicate and delete items. Edits change the
+ * in-memory scene only; the grid is rebuilt when the user presses Apply.
+ */
+#include "hem/hem.h"
+
+#include "app/app.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static void domain_center(const HemScene *s, double c[3], double ext[3]) {
+    for (int i = 0; i < 3; ++i) {
+        c[i] = 0.5 * (s->domain_min[i] + s->domain_max[i]);
+        ext[i] = s->domain_max[i] - s->domain_min[i];
+    }
+}
+
+static double min3(const double v[3]) {
+    double m = v[0] < v[1] ? v[0] : v[1];
+    return m < v[2] ? m : v[2];
+}
+
+/* The most recently defined user dielectric, or PEC when there is none. */
+static int default_material(const HemScene *s) {
+    for (int i = s->n_materials - 1; i >= 2; --i) {
+        if (!s->materials[i].pec) {
+            return i;
+        }
+    }
+    return HEM_MATERIAL_PEC;
+}
+
+static void select_item(App *app, HemSceneItem kind, int index) {
+    app->sel_kind = (int)kind + 1;
+    app->sel_index = index;
+    app->scene_dirty = 1;
+}
+
+void hem_app_add_item(App *app, HemAddKind what) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    HemScene *s = &sim->scene;
+    double c[3], ext[3];
+    domain_center(s, c, ext);
+    const double small = min3(ext);
+    int idx = -1;
+    HemSceneItem kind = HEM_ITEM_SHAPE;
+    switch (what) {
+    case HEM_ADD_BOX:
+    case HEM_ADD_SPHERE:
+    case HEM_ADD_CYLINDER: {
+        static const char *const base[3] = {"box", "sphere", "cylinder"};
+        HemShape sh;
+        memset(&sh, 0, sizeof sh);
+        sh.type = what == HEM_ADD_BOX      ? HEM_SHAPE_BOX
+                  : what == HEM_ADD_SPHERE ? HEM_SHAPE_SPHERE
+                                           : HEM_SHAPE_CYLINDER;
+        hem_scene_unique_name(s, HEM_ITEM_SHAPE, base[sh.type], sh.name);
+        sh.material = default_material(s);
+        for (int i = 0; i < 3; ++i) {
+            sh.min[i] = c[i] - 0.1 * ext[i];
+            sh.max[i] = c[i] + 0.1 * ext[i];
+            sh.center[i] = c[i];
+        }
+        sh.radius = (sh.type == HEM_SHAPE_SPHERE ? 0.1 : 0.08) * small;
+        sh.axis = 2;
+        sh.height = 0.3 * ext[2];
+        if (sh.type == HEM_SHAPE_CYLINDER) {
+            sh.center[2] = c[2] - 0.5 * sh.height;
+        }
+        idx = hem_scene_add_shape(s, &sh);
+        break;
+    }
+    case HEM_ADD_SOURCE: {
+        HemSource src;
+        memset(&src, 0, sizeof src);
+        kind = HEM_ITEM_SOURCE;
+        hem_scene_unique_name(s, kind, "source", src.name);
+        src.component = HEM_EZ;
+        memcpy(src.position, c, sizeof c);
+        if (s->n_sources > 0) {
+            src.wave = s->sources[0].wave;
+        } else {
+            /* resolve about 10 cells per wavelength at the top of the band */
+            const double cmax = s->cell[0] > s->cell[1]
+                                    ? (s->cell[0] > s->cell[2] ? s->cell[0] : s->cell[2])
+                                    : (s->cell[1] > s->cell[2] ? s->cell[1] : s->cell[2]);
+            src.wave.type = HEM_WAVE_GAUSSIAN;
+            src.wave.amplitude = 1.0;
+            src.wave.f_max = HEM_C0 / (10.0 * cmax);
+        }
+        idx = hem_scene_add_source(s, &src);
+        break;
+    }
+    case HEM_ADD_PROBE: {
+        HemProbe p;
+        memset(&p, 0, sizeof p);
+        kind = HEM_ITEM_PROBE;
+        hem_scene_unique_name(s, kind, "probe", p.name);
+        p.component = HEM_EZ;
+        memcpy(p.position, c, sizeof c);
+        p.position[0] += 0.25 * ext[0];
+        idx = hem_scene_add_probe(s, &p);
+        break;
+    }
+    case HEM_ADD_MATERIAL: {
+        HemMaterial m;
+        memset(&m, 0, sizeof m);
+        kind = HEM_ITEM_MATERIAL;
+        hem_scene_unique_name(s, kind, "dielectric", m.name);
+        m.eps_r = 4.0;
+        m.mu_r = 1.0;
+        idx = hem_scene_add_material(s, &m);
+        break;
+    }
+    }
+    if (idx < 0) {
+        HEM_WARN("edit: could not add the item (limit reached?)");
+        return;
+    }
+    select_item(app, kind, idx);
+}
+
+/* Nudge a copy a few cells along +x so it is visible next to the original. */
+static void offset_copy(HemScene *s, HemSceneItem kind, int i) {
+    const double dx = 4.0 * s->cell[0];
+    switch (kind) {
+    case HEM_ITEM_SHAPE:
+        s->shapes[i].min[0] += dx;
+        s->shapes[i].max[0] += dx;
+        s->shapes[i].center[0] += dx;
+        break;
+    case HEM_ITEM_SOURCE:
+        s->sources[i].position[0] += dx;
+        break;
+    case HEM_ITEM_PROBE:
+        s->probes[i].position[0] += dx;
+        break;
+    case HEM_ITEM_MATERIAL:
+        break;
+    }
+}
+
+void hem_app_duplicate_selected(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene || app->sel_kind < 1 || app->sel_kind > 4) {
+        return;
+    }
+    const HemSceneItem kind = (HemSceneItem)(app->sel_kind - 1);
+    const int idx = hem_scene_duplicate_item(&sim->scene, kind, app->sel_index);
+    if (idx < 0) {
+        HEM_WARN("edit: could not duplicate the item");
+        return;
+    }
+    offset_copy(&sim->scene, kind, idx);
+    select_item(app, kind, idx);
+}
+
+void hem_app_delete_selected(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene || app->sel_kind < 1 || app->sel_kind > 4) {
+        return;
+    }
+    char err[256];
+    const HemSceneItem kind = (HemSceneItem)(app->sel_kind - 1);
+    if (hem_scene_remove_item(&sim->scene, kind, app->sel_index, err, sizeof err) != 0) {
+        HEM_WARN("edit: %s", err);
+        return;
+    }
+    app->sel_kind = 0;
+    app->scene_dirty = 1;
+}

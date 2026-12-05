@@ -505,6 +505,51 @@ static void test_json_round_trip(const char *examples_dir) {
     }
 }
 
+static void test_scene_editing(void) {
+    HemScene s;
+    char err[256] = "";
+    CHECK(hem_scene_parse_json(k_scene, &s, err, sizeof err) == 0);
+    /* built-in and in-use materials are protected */
+    CHECK(hem_scene_remove_item(&s, HEM_ITEM_MATERIAL, HEM_MATERIAL_PEC, err, sizeof err) != 0);
+    CHECK(hem_scene_remove_item(&s, HEM_ITEM_MATERIAL, 2, err, sizeof err) != 0);
+    CHECK(strstr(err, "ball") != NULL);
+    /* removing a material re-indexes the objects that use later ones */
+    HemMaterial m;
+    memset(&m, 0, sizeof m);
+    m.eps_r = m.mu_r = 1.0;
+    snprintf(m.name, sizeof m.name, "a");
+    CHECK(hem_scene_add_material(&s, &m) == 3);
+    snprintf(m.name, sizeof m.name, "b");
+    CHECK(hem_scene_add_material(&s, &m) == 4);
+    s.shapes[0].material = 4;
+    CHECK(hem_scene_remove_item(&s, HEM_ITEM_MATERIAL, 3, err, sizeof err) == 0);
+    CHECK(s.n_materials == 4 && s.shapes[0].material == 3);
+    CHECK(strcmp(s.materials[s.shapes[0].material].name, "b") == 0);
+    CHECK(s.shapes[1].material == HEM_MATERIAL_PEC && s.shapes[2].material == 2);
+    /* duplicates get unique names */
+    CHECK(hem_scene_duplicate_item(&s, HEM_ITEM_SHAPE, 0) == 3);
+    CHECK(strcmp(s.shapes[3].name, "ball2") == 0);
+    CHECK(hem_scene_duplicate_item(&s, HEM_ITEM_SHAPE, 3) == 4);
+    CHECK(strcmp(s.shapes[4].name, "ball3") == 0);
+    CHECK(s.shapes[4].radius == s.shapes[0].radius);
+    CHECK(hem_scene_duplicate_item(&s, HEM_ITEM_PROBE, 0) == 1);
+    CHECK(strcmp(s.probes[1].name, "p2") == 0);
+    char name[HEM_NAME_MAX];
+    hem_scene_unique_name(&s, HEM_ITEM_SHAPE, "box", name);
+    CHECK(strcmp(name, "box") == 0);
+    hem_scene_unique_name(&s, HEM_ITEM_SHAPE, "ball", name);
+    CHECK(strcmp(name, "ball4") == 0);
+    /* removal shifts later items down */
+    CHECK(hem_scene_remove_item(&s, HEM_ITEM_SHAPE, 1, err, sizeof err) == 0);
+    CHECK(s.n_shapes == 4 && s.shapes[1].type == HEM_SHAPE_CYLINDER);
+    CHECK(hem_scene_remove_item(&s, HEM_ITEM_PROBE, 0, err, sizeof err) == 0);
+    CHECK(s.n_probes == 1 && strcmp(s.probes[0].name, "p2") == 0);
+    CHECK(hem_scene_remove_item(&s, HEM_ITEM_SOURCE, 5, err, sizeof err) != 0);
+    CHECK(hem_scene_validate(&s, err, sizeof err) == 0);
+    check_round_trip(&s, "edited");
+    hem_scene_free(&s);
+}
+
 static const char *g_examples_dir;
 
 static void test_round_trip(void) {
@@ -514,6 +559,7 @@ static void test_round_trip(void) {
 int main(int argc, char **argv) {
     g_examples_dir = argc > 1 ? argv[1] : NULL;
     RUN_TEST(test_round_trip);
+    RUN_TEST(test_scene_editing);
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
     RUN_TEST(test_waveforms);

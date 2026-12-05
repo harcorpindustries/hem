@@ -1,0 +1,25 @@
+/*
+ * Native file dialogs in plain C: NSOpenPanel / NSSavePanel on macOS (through the Objective-C
+ * runtime), the common item dialogs on Windows, and zenity or kdialog on Linux.
+ * Both calls block until the user closes the dialog and return paths as UTF-8.
+ */
+#ifndef HEM_PLATFORM_FILE_DIALOG_H
+#define HEM_PLATFORM_FILE_DIALOG_H
+
+#include <stddef.h>
+
+typedef enum HemDialogResult {
+    HEM_DIALOG_UNAVAILABLE = -1, /* no dialog backend on this system */
+    HEM_DIALOG_CANCELLED = 0,
+    HEM_DIALOG_OK = 1
+} HemDialogResult;
+
+/** Pick an existing .json file. */
+HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size);
+
+/** Choose a file name to save to; `default_name` pre-fills the name field. The .json
+ *  extension is added when the user leaves it off. */
+HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
+                                     size_t out_size);
+
+#endif

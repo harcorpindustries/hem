@@ -1,5 +1,6 @@
 #include "hem/scene.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -127,6 +128,148 @@ int hem_scene_add_port(HemScene *s, const HemPort *p) {
     }
     s->ports[s->n_ports] = *p;
     return s->n_ports++;
+}
+
+/* ------------------------------------------------------------- editing */
+
+static void remove_at(void *base, int *count, int index, size_t elem) {
+    char *b = (char *)base;
+    memmove(b + (size_t)index * elem, b + (size_t)(index + 1) * elem,
+            (size_t)(*count - index - 1) * elem);
+    --*count;
+}
+
+int hem_scene_item_count(const HemScene *s, HemSceneItem kind) {
+    switch (kind) {
+    case HEM_ITEM_MATERIAL:
+        return s->n_materials;
+    case HEM_ITEM_SHAPE:
+        return s->n_shapes;
+    case HEM_ITEM_SOURCE:
+        return s->n_sources;
+    case HEM_ITEM_PROBE:
+        return s->n_probes;
+    }
+    return 0;
+}
+
+static const char *item_name(const HemScene *s, HemSceneItem kind, int i) {
+    switch (kind) {
+    case HEM_ITEM_MATERIAL:
+        return s->materials[i].name;
+    case HEM_ITEM_SHAPE:
+        return s->shapes[i].name;
+    case HEM_ITEM_SOURCE:
+        return s->sources[i].name;
+    case HEM_ITEM_PROBE:
+        return s->probes[i].name;
+    }
+    return "";
+}
+
+int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, size_t err_size) {
+    if (index < 0 || index >= hem_scene_item_count(s, kind)) {
+        set_err(err, err_size, "no such item");
+        return -1;
+    }
+    switch (kind) {
+    case HEM_ITEM_MATERIAL:
+        if (index < 2) {
+            set_err(err, err_size, "'%s' is built in and cannot be deleted",
+                    s->materials[index].name);
+            return -1;
+        }
+        for (int i = 0; i < s->n_shapes; ++i) {
+            if (s->shapes[i].material == index) {
+                set_err(err, err_size, "'%s' is used by object '%s'", s->materials[index].name,
+                        s->shapes[i].name);
+                return -1;
+            }
+        }
+        remove_at(s->materials, &s->n_materials, index, sizeof *s->materials);
+        for (int i = 0; i < s->n_shapes; ++i) {
+            if (s->shapes[i].material > index) {
+                s->shapes[i].material--;
+            }
+        }
+        return 0;
+    case HEM_ITEM_SHAPE:
+        remove_at(s->shapes, &s->n_shapes, index, sizeof *s->shapes);
+        return 0;
+    case HEM_ITEM_SOURCE:
+        remove_at(s->sources, &s->n_sources, index, sizeof *s->sources);
+        return 0;
+    case HEM_ITEM_PROBE:
+        remove_at(s->probes, &s->n_probes, index, sizeof *s->probes);
+        return 0;
+    }
+    return -1;
+}
+
+static int name_used(const HemScene *s, HemSceneItem kind, const char *name) {
+    const int n = hem_scene_item_count(s, kind);
+    for (int i = 0; i < n; ++i) {
+        if (strcmp(item_name(s, kind, i), name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void hem_scene_unique_name(const HemScene *s, HemSceneItem kind, const char *base,
+                           char out[HEM_NAME_MAX]) {
+    char stem[HEM_NAME_MAX];
+    snprintf(stem, sizeof stem, "%.*s", HEM_NAME_MAX - 12, base[0] ? base : "item");
+    if (!name_used(s, kind, stem)) {
+        memcpy(out, stem, HEM_NAME_MAX);
+        return;
+    }
+    size_t len = strlen(stem);
+    while (len > 1 && isdigit((unsigned char)stem[len - 1])) {
+        stem[--len] = '\0';
+    }
+    char cand[HEM_NAME_MAX + 16];
+    for (int k = 2;; ++k) {
+        snprintf(cand, sizeof cand, "%s%d", stem, k); /* stem <= HEM_NAME_MAX - 12 chars */
+        if (!name_used(s, kind, cand)) {
+            memcpy(out, cand, HEM_NAME_MAX);
+            return;
+        }
+    }
+}
+
+int hem_scene_duplicate_item(HemScene *s, HemSceneItem kind, int index) {
+    if (index < 0 || index >= hem_scene_item_count(s, kind)) {
+        return -1;
+    }
+    char name[HEM_NAME_MAX];
+    switch (kind) {
+    case HEM_ITEM_MATERIAL: {
+        HemMaterial m = s->materials[index];
+        hem_scene_unique_name(s, kind, m.name, name);
+        memcpy(m.name, name, sizeof name);
+        return hem_scene_add_material(s, &m);
+    }
+    case HEM_ITEM_SHAPE: {
+        HemShape sh = s->shapes[index];
+        hem_scene_unique_name(s, kind, sh.name, name);
+        memcpy(sh.name, name, sizeof name);
+        return hem_scene_add_shape(s, &sh);
+    }
+    case HEM_ITEM_SOURCE: {
+        HemSource src = s->sources[index];
+        hem_scene_unique_name(s, kind, src.name, name);
+        memcpy(src.name, name, sizeof name);
+        return hem_scene_add_source(s, &src);
+    }
+    case HEM_ITEM_PROBE: {
+        HemProbe p = s->probes[index];
+        hem_scene_unique_name(s, kind, p.name, name);
+        memcpy(p.name, name, sizeof name);
+        return hem_scene_add_probe(s, &p);
+    }
+    }
+    return -1;
 }
 
 static int waveform_ok(const HemWaveform *w) {
