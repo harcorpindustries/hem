@@ -186,17 +186,24 @@ static int test_sparams(const char *examples, HemBackend backend) {
     CHECK(hem_sparams_freq_count(r) == 36);
     CHECK(fabs(hem_sparams_freq(r, 0) - 1e9) < 1.0);
     CHECK(fabs(hem_sparams_port_impedance(r, 1) - 300.0) < 1e-9);
-    double worst = 0.0;
+    /* the line runs on into the PML beyond both ports, so the two-port is lossy; it is
+     * reciprocal and symmetric: S21 = S12, S11 = S22, and passive */
+    double worst = 0.0, worst_p = 0.0;
     for (int f = 0; f < hem_sparams_freq_count(r); ++f) {
-        double s11[2], s21[2];
+        double s11[2], s21[2], s12[2], s22[2];
         CHECK(hem_sparams_get(r, f, 0, 0, s11) == 0);
         CHECK(hem_sparams_get(r, f, 1, 0, s21) == 0);
-        const double p = s11[0] * s11[0] + s11[1] * s11[1] + s21[0] * s21[0] + s21[1] * s21[1];
-        worst = fmax(worst, fabs(p - 1.0));
+        CHECK(hem_sparams_get(r, f, 0, 1, s12) == 0);
+        CHECK(hem_sparams_get(r, f, 1, 1, s22) == 0);
+        worst = fmax(worst, hypot(s21[0] - s12[0], s21[1] - s12[1]));
+        worst = fmax(worst, hypot(s11[0] - s22[0], s11[1] - s22[1]));
+        worst_p =
+            fmax(worst_p, s11[0] * s11[0] + s11[1] * s11[1] + s21[0] * s21[0] + s21[1] * s21[1]);
     }
-    printf("sparams (%s): lossless line, max | |S11|^2 + |S21|^2 - 1 | = %.4f\n",
-           backend == HEM_BACKEND_GPU ? "gpu" : "cpu", worst);
-    CHECK(worst < 0.05);
+    printf("sparams (%s): max |S21 - S12|, |S11 - S22| = %.2e, max |S11|^2 + |S21|^2 = %.4f\n",
+           backend == HEM_BACKEND_GPU ? "gpu" : "cpu", worst, worst_p);
+    CHECK(worst < 0.01);
+    CHECK(worst_p < 1.0);
     double s[2];
     CHECK(hem_sparams_get(r, 0, 2, 0, s) == -1);
     hem_sparams_destroy(r);
