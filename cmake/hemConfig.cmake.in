@@ -1,0 +1,5 @@
+# HEM SDK: provides the imported target hem::hem (shared library and public headers).
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/hemTargets.cmake")
+check_required_components(hem)

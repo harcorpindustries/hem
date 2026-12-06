@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads probes, fields, DFT planes, port voltages and radar cross-section. It also writes
   CSV and VTK files, runs S-parameter sweeps and reports on the GPU device.
   `hem/hem.h` now includes the whole API.
+- SDK: a shared library (`libhem.so`, `libhem.dylib` or `hem.dll`) that exports only the
+  public API, with the headers and a CMake package (`find_package(hem)`, target
+  `hem::hem`). Releases include it as `hem-sdk-<version>-<platform>`.
 
 ### Changed
 

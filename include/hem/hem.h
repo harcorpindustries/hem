@@ -8,6 +8,8 @@
 #ifndef HEM_HEM_H
 #define HEM_HEM_H
 
+#include "hem/export.h"
+
 #include <stdarg.h>
 #include <stddef.h>
 
@@ -26,9 +28,9 @@ extern "C" {
 /* ------------------------------------------------------------------ version */
 
 /** "MAJOR.MINOR.PATCH" */
-const char *hem_version_string(void);
+HEM_API const char *hem_version_string(void);
 /** Short git commit hash the library was built from, or "unknown". */
-const char *hem_git_sha(void);
+HEM_API const char *hem_git_sha(void);
 
 /* ------------------------------------------------------------------ logging */
 
@@ -43,15 +45,15 @@ typedef enum HemLogLevel {
  *  `t_seconds` is the time since the first log call (mission clock). */
 typedef void (*HemLogSink)(HemLogLevel level, double t_seconds, const char *message, void *user);
 
-void hem_log_set_level(HemLogLevel level);
-HemLogLevel hem_log_get_level(void);
+HEM_API void hem_log_set_level(HemLogLevel level);
+HEM_API HemLogLevel hem_log_get_level(void);
 /** Install an additional sink (e.g. GUI log panel). NULL removes it. stderr output is kept. */
-void hem_log_set_sink(HemLogSink sink, void *user);
-void hem_log(HemLogLevel level, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);
-void hem_logv(HemLogLevel level, const char *fmt, va_list ap);
-const char *hem_log_level_tag(HemLogLevel level);
+HEM_API void hem_log_set_sink(HemLogSink sink, void *user);
+HEM_API void hem_log(HemLogLevel level, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);
+HEM_API void hem_logv(HemLogLevel level, const char *fmt, va_list ap);
+HEM_API const char *hem_log_level_tag(HemLogLevel level);
 /** Seconds since the log clock started (monotonic enough for display). */
-double hem_clock_seconds(void);
+HEM_API double hem_clock_seconds(void);
 
 #define HEM_DEBUG(...) hem_log(HEM_LOG_DEBUG, __VA_ARGS__)
 #define HEM_INFO(...)  hem_log(HEM_LOG_INFO, __VA_ARGS__)

@@ -65,6 +65,34 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build -C Release -L unit --output-on-failure -V
 
+      - name: SDK (install, then build and run the API test against it)
+        shell: bash
+        run: |
+          prefix="$(pwd)/sdk-install"
+          if [ "${{ runner.os }}" = "Windows" ]; then prefix=$(cygpath -m "$prefix"); fi
+          cmake --install build --config Release --prefix "$prefix"
+          find sdk-install -type f | sort
+          cmake -S tests/sdk -B build-sdk -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build build-sdk --config Release
+          exe=build-sdk/test_api; [ -f build-sdk/Release/test_api.exe ] && exe=build-sdk/Release/test_api.exe
+          "$exe" examples build-sdk
+          # the library exports exactly the declared API
+          want=$(cat include/hem/*.h | grep -c '^HEM_API')
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            syms=$(nm -D --defined-only sdk-install/lib/libhem.so | awk '$2 ~ /[TDBR]/ {print $3}')
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            syms=$(nm -gU sdk-install/lib/libhem.dylib | awk '{print $3}' | sed 's/^_//')
+          else
+            syms=""
+          fi
+          if [ -n "$syms" ]; then
+            got=$(echo "$syms" | grep -c '^hem_' || true)
+            other=$(echo "$syms" | grep -v '^hem_' | grep -v '^_init$\|^_fini$' || true)
+            echo "exported: $got hem_* (declared $want)"
+            if [ -n "$other" ]; then echo "::error::unexpected exports:"; echo "$other" | head -20; exit 1; fi
+            if [ "$got" != "$want" ]; then echo "::error::export count $got != declared $want"; exit 1; fi
+          fi
+
       - name: GPU tests (software adapter where no GPU)
         if: matrix.gpu
         env:

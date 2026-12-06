@@ -111,12 +111,17 @@ jobs:
           stage="$(pwd)/dist/$pkg"
           if [ "${{ runner.os }}" = "Windows" ]; then stage=$(cygpath -w "$stage"); fi
           echo "STAGE=$stage" >> "$GITHUB_ENV"
+          # SDK: shared library, headers and CMake package (find_package(hem))
+          sdk="hem-sdk-v${{ steps.ver.outputs.version }}-${{ matrix.name }}"
+          cmake --install build --config Release --prefix "dist/$sdk"
           cd dist
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            7z a -tzip "$pkg.zip" "$pkg" > /dev/null
-          else
-            tar -czf "$pkg.tar.gz" "$pkg"
-          fi
+          for d in "$pkg" "$sdk"; do
+            if [ "${{ runner.os }}" = "Windows" ]; then
+              7z a -tzip "$d.zip" "$d" > /dev/null
+            else
+              tar -czf "$d.tar.gz" "$d"
+            fi
+          done
 
       - name: macOS app and DMG
         if: runner.os == 'macOS'
