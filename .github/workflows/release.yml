@@ -144,7 +144,23 @@ jobs:
 
       - name: Check packages
         shell: bash
-        run: ls -la dist
+        run: |
+          ls -la dist
+          # run the CLI from inside each package to catch broken bundles
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/*.dmg > /dev/null
+            "$mnt/HEM.app/Contents/MacOS/hem-cli" --version
+            test -f "$mnt/HEM.app/Contents/Resources/hem.icns"
+            test -d "$mnt/HEM.app/Contents/Resources/examples"
+            codesign --verify --deep --strict "$mnt/HEM.app"
+            hdiutil detach "$mnt" > /dev/null
+          elif [ "${{ runner.os }}" = "Linux" ]; then
+            x=$(mktemp -d)
+            cp dist/*.AppImage "$x/hem.AppImage"
+            (cd "$x" && ./hem.AppImage --appimage-extract > /dev/null)
+            "$x/squashfs-root/usr/bin/hem-cli" --version
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
