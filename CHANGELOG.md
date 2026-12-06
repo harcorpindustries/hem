@@ -25,9 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thin wires (`"type": "wire"`, `start`, `end`, `radius` below half a cell), using an
   effective-medium sub-cell model that generalises Umashankar-Taflove. The wire's edges are
   PEC. The H circulating round it gets mu/w and the radial E leaving it gets eps*w, with
-  w = 2/ln(d/r), so the first cell carries the inductance and capacitance of the real radius
-  at an unchanged wave speed. Wires may meet at junctions, and lumped ports placed on a wire
-  form its feed gap.
+  w = (pi/2)/(ln(d/r) + 0.05) calibrated against the exact impedance of a coaxial line. This
+  gives the line inductance and capacitance of the real radius. Scenes with thin wires run at
+  a Courant factor of at most 0.95/sqrt(max(w, 1/w)); the time step is lowered automatically
+  and the step count grows so the simulated time stays the same. Wires may meet at junctions,
+  and lumped ports placed on a wire form its feed gap.
 - Sheets (`"type": "sheet"`, a `min`/`max` rectangle that is flat along one axis): zero
   thickness PEC, or resistive with `sheet_resistance` in ohm per square.
 - Add item → Thin wire / Sheet in the app, with editable start, end, radius and resistance.

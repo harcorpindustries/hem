@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "Half-wave thin-wire dipole fed by a lumped port",
   "domain": { "min": [-0.12, -0.12, -0.15], "max": [0.12, 0.12, 0.15], "cell": 0.0025 },
-  "time": { "steps": 3000, "courant": 0.99 },
+  "time": { "steps": 3000, "courant": 0.9 },
   "boundaries": "cpml",
   "pml": { "cells": 10 },
   "objects": [

@@ -10,7 +10,8 @@
  * rho = r..d) and the wire current I (loop integral of H round the wire) give Z0 = V / I, by
  * least squares over the time window before the end-cap reflection returns.
  * Checked for r = 0.05 and 0.25 cells (Z0 within 2.5 %, and the difference within 3 % of
- * 60 ln(r2 / r1)), plus stability of a long run at r = 0.49 cells.
+ * 60 ln(r2 / r1)), plus stability of long runs at r = 0.49 and 0.01 cells (the setup lowers
+ * the Courant factor for thin wires).
  *
  * usage: val_thinwire [--gpu]
  */
@@ -29,14 +30,12 @@
 #define F_MAX 4.0e9
 #define NV    20 /* Ex edges from the wire to the wall */
 
-static double g_courant = 0.99;
-
 static void make_line(HemScene *s, double radius, long steps) {
     hem_scene_init(s);
     snprintf(s->name, sizeof s->name, "validation: thin wire TEM line");
     tu_set_domain(s, 0, 0, 0, SIDE, SIDE, LEN, CELL);
-    s->steps = (long)(steps * 0.99 / g_courant);
-    s->courant = g_courant;
+    s->steps = steps;
+    s->courant = 0.99; /* the setup lowers it as the wire radius requires */
     HemShape w;
     memset(&w, 0, sizeof w);
     w.type = HEM_SHAPE_WIRE;
@@ -156,8 +155,8 @@ static int measure(double radius, int use_gpu, double *z0) {
     return 0;
 }
 
-/* A thick (0.49 cell) wire in a small closed box over many steps must not blow up. */
-static int stable_run(int use_gpu, int *stable) {
+/* A wire in a small closed box over many steps must not blow up. */
+static int stable_run(int use_gpu, double radius, int *stable) {
     HemScene s;
     hem_scene_init(&s);
     tu_set_domain(&s, 0, 0, 0, 0.012, 0.012, 0.030, CELL);
@@ -171,7 +170,7 @@ static int stable_run(int use_gpu, int *stable) {
     w.min[1] = w.max[1] = 0.006;
     w.min[2] = 0.004;
     w.max[2] = 0.024;
-    w.radius = 0.49 * CELL;
+    w.radius = radius;
     hem_scene_add_shape(&s, &w);
     HemWaveform wf;
     memset(&wf, 0, sizeof wf);
@@ -211,8 +210,8 @@ static int stable_run(int use_gpu, int *stable) {
         }
     }
     *stable = *stable && late < 3.0 * early;
-    printf("r = 0.49 cells, %u steps: %s (early %.3e, late %.3e)\n", g.steps,
-           *stable ? "stable" : "UNSTABLE", early, late);
+    printf("r = %.2f cells, Courant %.3f, %u steps: %s (early %.3e, late %.3e)\n", radius / CELL,
+           g.courant, g.steps, *stable ? "stable" : "UNSTABLE", early, late);
     free(pr);
     hem_fdtd_setup_free(&g);
     return 0;
@@ -220,21 +219,6 @@ static int stable_run(int use_gpu, int *stable) {
 
 int main(int argc, char **argv) {
     const int use_gpu = val_parse_gpu(argc, argv);
-    for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--sweep") == 0) { /* TEMP: calibration sweep */
-            static const double rr[6] = {0.1353, 0.25, 0.4, 0.1, 0.05, 0.02};
-            static const double cc[6] = {0.99, 0.99, 0.99, 0.6, 0.6, 0.6};
-            for (int k = 0; k < 6; ++k) {
-                g_courant = cc[k];
-                double z = 0.0;
-                if (measure(rr[k] * CELL, 0, &z) == 0) {
-                    printf("SWEEP r/d %.4f w %.4f S %.2f Z %.3f Z/60-ln(R/d) %.4f\n", rr[k],
-                           2.0 / log(1.0 / rr[k]), cc[k], z, z / 60.0 - log(0.59017 * SIDE / CELL));
-                }
-            }
-            return 0;
-        }
-    }
     const double r[2] = {0.05 * CELL, 0.25 * CELL};
     double z[2];
     for (int i = 0; i < 2; ++i) {
@@ -243,10 +227,12 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    int stable = 0;
-    if (stable_run(use_gpu, &stable) != 0) {
+    int stable = 0, stable_thin = 0;
+    if (stable_run(use_gpu, 0.49 * CELL, &stable) != 0 ||
+        stable_run(use_gpu, 0.01 * CELL, &stable_thin) != 0) {
         return 1;
     }
+    stable = stable && stable_thin;
     int failures = !stable;
     char md[1024];
     int len = snprintf(md, sizeof md,

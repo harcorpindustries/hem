@@ -634,6 +634,17 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         }
     }
     long steps = hem_scene_step_count(scene);
+    o->courant = scene->courant;
+    {
+        /* thin wires need a smaller time step; keep the simulated time */
+        const double lim = hem_fdtd_thin_courant_limit(scene);
+        if (lim < scene->courant) {
+            const double f = lim / scene->courant;
+            o->dt *= f;
+            o->courant = lim;
+            steps = (long)ceil((double)steps / f);
+        }
+    }
     if (steps <= 0 || steps > 100000000L) {
         set_err(err, err_size, "time: step count out of range (%ld)", steps);
         return -1;

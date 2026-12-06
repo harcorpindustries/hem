@@ -8,10 +8,15 @@
  *
  *   H circulating round the wire (the four faces along each segment): mu_eff = mu / w
  *   E radial from the wire (the edges leaving each wire node):          eps_eff = eps w
- *   w = 2 / ln(d_p / r),  d_p: cell size away from the wire
+ *   w = (pi / 2) / (ln(d_p / r) + 0.05),  d_p: cell size away from the wire
  *
- * so the per-unit-length inductance and capacitance of the first cell are those of a wire of
- * radius r, while the local wave speed (and the stability limit) stays unchanged. The H part
+ * so the per-unit-length inductance and capacitance next to the wire are those of a wire of
+ * radius r. The constants are calibrated against the exact impedance of a wire in a square
+ * tube (validation.thinwire): a node line in the Yee lattice adds pi/2 / w - 0.05 to
+ * Z0 / 60 beyond the first cell (the continuum 1/rho integral alone would give 2 / ln(d/r)).
+ * The wave speed is unchanged, but the modified cells couple to unmodified neighbours, which
+ * limits the Courant factor to 0.95 / sqrt(max(w, 1/w)); the setup lowers the time step
+ * automatically (hem_fdtd_thin_courant_limit). The H part
  * goes through the sparse face-correction table shared with conformal PEC (conformal.c),
  * the E part through extra coefficient entries.
  *
@@ -27,6 +32,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define HEM_PI 3.14159265358979323846
+
 static void set_err(char *err, size_t n, const char *fmt, ...) {
     if (!err || !n) {
         return;
@@ -35,6 +42,10 @@ static void set_err(char *err, size_t n, const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(err, n, fmt, ap);
     va_end(ap);
+}
+
+static double wire_weight(double d, double r) {
+    return 0.5 * HEM_PI / (log(d / r) + 0.05);
 }
 
 static long node_index(const HemFdtdSetup *o, int a, double x) {
@@ -230,7 +241,7 @@ static int wire_radial(const HemScene *scene, const HemShape *sh, HemFdtdSetup *
             if (p == w) {
                 continue;
             }
-            const double wf = 2.0 / log(d[p] / sh->radius);
+            const double wf = wire_weight(d[p], sh->radius);
             for (int s = -1; s <= 1; s += 2) {
                 if ((s > 0 && q[p] + 1 >= (long)n[p]) || (s < 0 && q[p] < 1)) {
                     continue;
@@ -271,7 +282,7 @@ static int build_wire(const HemShape *sh, HemFdtdSetup *o, size_t *cap, char *er
             if (p == w) {
                 continue;
             }
-            const double wf = 2.0 / log(d[p] / sh->radius);
+            const double wf = wire_weight(d[p], sh->radius);
             for (int s = -1; s <= 1; s += 2) {
                 const long far = (long)q[p] + s;
                 if (far < 0 || far >= (long)n[p]) {
@@ -405,4 +416,23 @@ int hem_fdtd_build_thin(const HemScene *scene, HemFdtdSetup *o, char *err, size_
         }
     }
     return any_wire ? merge_faces(o, err, err_size) : 0;
+}
+
+double hem_fdtd_thin_courant_limit(const HemScene *scene) {
+    double lim = 1.0;
+    for (int i = 0; i < scene->n_shapes; ++i) {
+        const HemShape *sh = &scene->shapes[i];
+        if (sh->type != HEM_SHAPE_WIRE || !(sh->radius > 0.0)) {
+            continue;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (sh->min[a] != sh->max[a] || !(sh->radius < 0.5 * scene->cell[a])) {
+                continue; /* the wire axis, or an invalid radius reported by the setup */
+            }
+            const double w = wire_weight(scene->cell[a], sh->radius);
+            const double s = 0.95 / sqrt(w > 1.0 ? w : 1.0 / w);
+            lim = s < lim ? s : lim;
+        }
+    }
+    return lim;
 }
