@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 3D view (the **3D** tab, or press V). It shows every object, shaded by material and
+  including STL meshes, thin wires and sheets, together with source, probe and port markers,
+  the domain, PML, TF/SF and far-field boxes, and the live field slice drawn in place.
+  - Drag to orbit, right-drag to pan, scroll to zoom, and press F to fit.
+  - Click to select: ray casting against the exact shapes selects the object in the scene
+    tree, where it can be edited.
+  - X-ray mode makes the fills translucent, to see inside enclosures.
+
 ## [0.13.0] - 2026-12-06
 
 ### Added

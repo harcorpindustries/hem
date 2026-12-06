@@ -56,14 +56,18 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 void hem_results_tabs(App *app) {
     struct nk_context *ctx = &app->nk;
     const HemRect v = app->r_view;
-    const float w = S(330), h = S(28);
+    const float w = S(380), h = S(28);
     const struct nk_rect r = nk_rect(v.x + v.w - w - S(12), v.y + S(10), w, h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
-        static const char *const items[3] = {"Field", "Far field", "S-parameters"};
+        /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2 */
+        static const char *const items[4] = {"Slice", "3D", "Far field", "S-parameters"};
+        static const int mode_of[4] = {0, 3, 1, 2};
+        static const int tab_of[4] = {0, 2, 3, 1};
         nk_layout_row_dynamic(ctx, h, 1);
-        app->view_mode = hem_ui_segmented(ctx, items, 3, app->view_mode, app->scale);
+        const int tab = hem_ui_segmented(ctx, items, 4, tab_of[app->view_mode & 3], app->scale);
+        app->view_mode = mode_of[tab];
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);

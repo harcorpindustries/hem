@@ -1091,9 +1091,60 @@ static void viewport_overlay(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
+/* 3D view: toolbar (top left) and a one-line hint (bottom left). */
+static void view3d_overlay(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const HemRect v = app->r_view;
+    HemView3D *v3 = &app->v3d;
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, "view3dbar", nk_rect(v.x + S(14), v.y + S(12), S(430), S(26)),
+                 NK_WINDOW_NO_SCROLLBAR)) {
+        nk_layout_row_begin(ctx, NK_STATIC, S(26), 7);
+        nk_layout_row_push(ctx, S(88));
+        int xr = v3->xray;
+        if (hem_ui_toggle(ctx, "X-ray", &xr, app->scale)) {
+            v3->xray = xr;
+        }
+        nk_layout_row_push(ctx, S(84));
+        int sl = v3->show_slice;
+        if (hem_ui_toggle(ctx, "Slice", &sl, app->scale)) {
+            v3->show_slice = sl;
+        }
+        nk_layout_row_push(ctx, S(64));
+        if (hem_ui_button(ctx, "Fit", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale) &&
+            app->sim.has_scene) {
+            hem_view3d_reset_camera(v3, &app->sim.scene);
+        }
+        static const char *const axes[3] = {"X", "Y", "Z"};
+        for (int a = 0; a < 3; ++a) {
+            nk_layout_row_push(ctx, S(36));
+            if (hem_ui_button(ctx, axes[a], HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                              app->scale)) {
+                hem_view3d_look_along(v3, a);
+            }
+        }
+        nk_layout_row_end(ctx);
+    }
+    nk_end(ctx);
+    if (nk_begin(ctx, "view3dhint", nk_rect(v.x + S(14), v.y + v.h - S(28), v.w - S(28), S(18)),
+                 NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT | NK_WINDOW_BACKGROUND)) {
+        nk_layout_row_dynamic(ctx, S(18), 1);
+        hem_ui_label(ctx,
+                     "Drag: orbit    Right-drag: pan    Scroll: zoom    Click: select    F: fit",
+                     HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
 void hem_panels_build(App *app) {
     if (app->view_mode == 0) {
         viewport_overlay(app);
+    } else if (app->view_mode == 3) {
+        view3d_overlay(app);
     } else {
         hem_results_view(app);
     }

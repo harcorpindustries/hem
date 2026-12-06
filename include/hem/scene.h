@@ -266,6 +266,8 @@ unsigned hem_mesh_triangle_count(const HemMesh *mesh);
 const char *hem_mesh_path(const HemMesh *mesh);
 void hem_mesh_set_path(HemMesh *mesh, const char *path);
 /** Bounding box in file units (before scale / translate). */
+/** The mesh's triangles as loaded ([ntri][3][xyz], file units). */
+const float *hem_mesh_raw_triangles(const HemMesh *mesh, unsigned *ntri);
 void hem_mesh_raw_bounds(const HemMesh *mesh, double min[3], double max[3]);
 /** Point-in-mesh test for the mesh placed with `scale` and `translate`. */
 int hem_mesh_contains(HemMesh *mesh, double scale, const double translate[3], const double p[3]);
