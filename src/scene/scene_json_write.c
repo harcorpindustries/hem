@@ -127,6 +127,9 @@ static cJSON *build(const HemScene *s) {
     cJSON_AddItemToObject(d, "min", vec3(s->domain_min));
     cJSON_AddItemToObject(d, "max", vec3(s->domain_max));
     cJSON_AddItemToObject(d, "cell", vec3(s->cell));
+    if (s->conformal) {
+        cJSON_AddBoolToObject(d, "conformal", 1);
+    }
 
     cJSON *t = cJSON_AddObjectToObject(root, "time");
     if (s->steps > 0) {

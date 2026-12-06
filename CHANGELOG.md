@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Conformal PEC (Dey-Mittra): with `"conformal": true` in `domain`, curved metal (spheres,
+  cylinders, STL meshes, unaligned boxes) is no longer staircased. Each H face cut by a PEC
+  surface is updated from the contour integral over its open part, and edges that are only
+  partly inside the metal are reopened. Faces with a tiny open area are raised to a floor
+  that keeps the scheme stable at the scene's Courant factor; use a Courant factor of 0.5 or
+  less for the best accuracy.
+  It works the same way on the GPU (one sparse kernel after the H update) and the CPU reference.
+- Conformal PEC toggle under *Grid and time* in the app, plus a log line with the number of
+  cut faces.
+- Validation `validation.conformal`: the TM101 and TE101 resonances of a spherical PEC cavity
+  (20 cells per radius) against the analytic values. The error falls from -2.5 % / -1.8 %
+  staircased to under 0.1 % conformal.
+- Example `pec_sphere_conformal.json`.
+
 ## [0.12.0] - 2026-12-06
 
 ### Added

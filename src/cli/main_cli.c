@@ -147,6 +147,10 @@ static int cmd_run(int argc, char **argv) {
              "%u probes",
              scene.name, setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.dt,
              setup.steps, setup.nsrc, setup.nprobe);
+    if (setup.nconf) {
+        HEM_INFO("conformal PEC: %u cut faces, %u reopened edges, %u faces stabilised", setup.nconf,
+                 setup.conf_edges, setup.conf_clamped);
+    }
     hem_scene_free(&scene);
 
     int rc = 1;

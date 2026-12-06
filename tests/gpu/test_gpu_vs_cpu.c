@@ -38,8 +38,13 @@ static double max_diff(const float *a, const float *b, size_t n) {
 }
 
 /* mode 0: PEC walls; 1: CPML; 2: periodic x/y + one-sided plane wave + monitor;
- * 3: CPML + closed TFSF box around the scatterers + monitor */
+ * 3: CPML + closed TFSF box around the scatterers + monitor; 4: mode 0 with a conformal PEC
+ * sphere */
 static void build_scene(HemScene *s, int mode) {
+    const int conformal = mode == 4;
+    if (conformal) {
+        mode = 0;
+    }
     const int with_cpml = mode == 1;
     hem_scene_init(s);
     tu_set_domain(s, 0, 0, 0, 0.096, 0.08, 0.064, 0.002);
@@ -84,6 +89,11 @@ static void build_scene(HemScene *s, int mode) {
     sph.center[1] = 0.04;
     sph.center[2] = 0.03;
     sph.radius = 0.015;
+    if (conformal) {
+        sph.material = HEM_MATERIAL_PEC;
+        s->conformal = 1;
+        s->courant = 0.7;
+    }
     hem_scene_add_shape(s, &sph);
     HemShape box;
     memset(&box, 0, sizeof box);
@@ -182,7 +192,7 @@ static void build_scene(HemScene *s, int mode) {
 }
 
 static void run_compare(int mode) {
-    static const char *const names[4] = {"pec", "cpml", "periodic+pw", "tfsf-box"};
+    static const char *const names[5] = {"pec", "cpml", "periodic+pw", "tfsf-box", "conformal"};
     HemScene scene;
     build_scene(&scene, mode);
     char err[256];
@@ -193,6 +203,10 @@ static void run_compare(int mode) {
     if (built != 0) {
         fprintf(stderr, "setup: %s\n", err);
         return;
+    }
+    if (mode == 4) {
+        printf("[conformal] %u cut faces, %u reopened edges\n", setup.nconf, setup.conf_edges);
+        CHECK(setup.nconf > 0);
     }
 
     HemFdtdCpu cpu;
@@ -288,10 +302,15 @@ static void test_gpu_matches_cpu_tfsf_box(void) {
     run_compare(3);
 }
 
+static void test_gpu_matches_cpu_conformal(void) {
+    run_compare(4);
+}
+
 int main(void) {
     RUN_TEST(test_gpu_matches_cpu_pec);
     RUN_TEST(test_gpu_matches_cpu_cpml);
     RUN_TEST(test_gpu_matches_cpu_periodic_plane_wave);
     RUN_TEST(test_gpu_matches_cpu_tfsf_box);
+    RUN_TEST(test_gpu_matches_cpu_conformal);
     return TEST_EXIT();
 }

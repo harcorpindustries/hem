@@ -23,6 +23,7 @@ enum {
     HEM_K_DISP_PRE,
     HEM_K_DISP_POST,
     HEM_K_PORTS,
+    HEM_K_CONFORMAL,
     HEM_K_COUNT
 };
 
@@ -34,6 +35,7 @@ typedef struct HemFdtdGpu {
     WGPUBuffer inc_e, inc_h, inc_wave, dft;
     WGPUBuffer disp_idx, disp_mat, pole_tab, disp_p, disp_dp;
     WGPUBuffer port_edge, port_tab, port_v;
+    WGPUBuffer conf;
     WGPUBuffer *mon_ubo; /* one uniform buffer per monitor */
     WGPUBindGroup *mon_bind;
     WGPUComputePipeline pipe[HEM_K_COUNT];

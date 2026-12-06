@@ -93,6 +93,13 @@ static int parse_domain(Ctx *c, const cJSON *root, HemScene *s) {
         get_vec3(c, d, "cell", s->cell, 1, "domain") < 0) {
         return -1;
     }
+    const cJSON *cf = cJSON_GetObjectItemCaseSensitive(d, "conformal");
+    if (cf) {
+        if (!cJSON_IsBool(cf)) {
+            return fail(c, "domain: 'conformal' must be true or false");
+        }
+        s->conformal = cJSON_IsTrue(cf);
+    }
     return 0;
 }
 

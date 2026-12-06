@@ -17,6 +17,13 @@ void hem_sim_init(HemSim *sim, HemGpu *gpu) {
     hem_readback_init(&sim->probe_rb);
 }
 
+static void log_conformal(const HemFdtdSetup *s) {
+    if (s->nconf) {
+        HEM_INFO("conformal PEC: %u cut faces, %u reopened edges, %u faces stabilised", s->nconf,
+                 s->conf_edges, s->conf_clamped);
+    }
+}
+
 static void release_run(HemSim *sim) {
     if (sim->has_solver) {
         hem_gpu_wait_idle(sim->gpu);
@@ -102,6 +109,7 @@ static int adopt_scene(HemSim *sim, HemScene *scene, const char *label) {
     sim->error[0] = '\0';
     HEM_INFO("scene '%s': grid %ux%ux%u (%.2f M nodes), %u steps, dt %.3g s", sim->scene.name,
              setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.steps, setup.dt);
+    log_conformal(&setup);
     return hem_sim_reset(sim);
 }
 
@@ -127,6 +135,7 @@ int hem_sim_apply(HemSim *sim) {
     HEM_INFO("scene '%s' updated: grid %ux%ux%u (%.2f M nodes), %u steps, dt %.3g s",
              sim->scene.name, setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.steps,
              setup.dt);
+    log_conformal(&setup);
     return hem_sim_reset(sim);
 }
 
