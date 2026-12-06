@@ -46,6 +46,7 @@ typedef struct HemSolverOptions {
      * environment variables are applied first; these fields can only switch features on. */
     int force_fallback_adapter; /* prefer a software adapter */
     int gpu_validation;         /* enable backend validation layers (slow) */
+    double reserved[8];         /* zero; room for new fields within 1.x */
 } HemSolverOptions;
 
 /** Defaults: automatic backend, hardware adapter, no validation. */
@@ -69,6 +70,7 @@ typedef struct HemSolverInfo {
     int far_field;          /* 1 when the scene has a near-to-far-field box */
     int far_field_nfreq;    /* far-field frequencies */
     unsigned subcell_faces; /* conformal / thin-wire face corrections */
+    double reserved[8];     /* zero; room for new fields within 1.x */
 } HemSolverInfo;
 
 /** Discretise `scene` and allocate the solver. NULL on failure (message in err). */
@@ -117,6 +119,7 @@ typedef struct HemMonitorInfo {
     double origin[3];  /* position of in-plane node (0, 0) */
     int nfreq;
     double freq[HEM_MAX_DFT_FREQS];
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemMonitorInfo;
 
 HEM_API int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *info);
@@ -183,6 +186,7 @@ typedef struct HemDeviceInfo {
     char adapter_type[32]; /* "discrete", "integrated", "cpu" or "unknown" */
     uint64_t max_buffer_bytes;
     uint64_t max_storage_binding_bytes;
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemDeviceInfo;
 
 /** Open the GPU that a solver with these options would use and describe it. */
