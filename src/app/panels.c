@@ -445,9 +445,9 @@ static void scene_panel(App *app) {
         }
         snprintf(buf, sizeof buf, "Objects  %d", sc->n_shapes);
         if (nk_tree_push_hashed(ctx, NK_TREE_NODE, buf, NK_MAXIMIZED, "objects", 7, 0)) {
-            static const char *const types[4] = {"Box", "Sph", "Cyl", "STL"};
+            static const char *const types[6] = {"Box", "Sph", "Cyl", "STL", "Wir", "Sht"};
             for (int i = 0; i < sc->n_shapes; ++i) {
-                snprintf(buf, sizeof buf, "%-3s %-12s %s", types[sc->shapes[i].type],
+                snprintf(buf, sizeof buf, "%-3s %-12s %s", types[(int)sc->shapes[i].type % 6],
                          sc->shapes[i].name, sc->materials[sc->shapes[i].material].name);
                 selectable_row(app, 2, i, buf);
             }

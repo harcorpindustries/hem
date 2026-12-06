@@ -766,7 +766,7 @@ void hem_view3d_reset_camera(HemView3D *v, const HemScene *scene) {
         r += h * h;
     }
     r = sqrt(r);
-    v->dist = 1.15 * r / sin(0.5 * v->fov);
+    v->dist = 0.92 * r / sin(0.5 * v->fov);
     v->yaw = -0.9;
     v->pitch = 0.45;
     v->framed = 1;

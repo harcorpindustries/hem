@@ -73,8 +73,11 @@ fn vs_plane(@builtin(vertex_index) vi: u32) -> PlaneOut {
 
 @fragment
 fn fs_plane(i: PlaneOut) -> @location(0) vec4<f32> {
-    let a = u.params.y;
-    return vec4<f32>(textureSample(tex, smp, i.uv).rgb * a, a);
+    // dark (near-zero field) parts fade out so geometry behind the plane stays visible
+    let c = textureSample(tex, smp, i.uv).rgb;
+    let l = max(c.r, max(c.g, c.b));
+    let a = u.params.y * (0.12 + 0.88 * smoothstep(0.03, 0.30, l));
+    return vec4<f32>(c * a, a);
 }
 
 // ---------------------------------------------------------------- blit to the viewport
