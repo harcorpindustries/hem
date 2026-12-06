@@ -53,6 +53,7 @@ jobs:
             cp build/hem build/hem-cli "dist/$pkg/"
           fi
           cp README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "dist/$pkg/"
+          cp -R examples "dist/$pkg/examples"
           cp build/_deps/fonts-*/OFL.txt "dist/$pkg/LICENSE-JetBrainsMono-OFL.txt"
           cp build/_deps/inter-*/OFL.txt "dist/$pkg/LICENSE-Inter-OFL.txt" 2>/dev/null || true
           cd dist
