@@ -23,9 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RADIUS  0.05
-#define CELL    0.0025
-#define COURANT 0.7
+#define RADIUS 0.05
+#define CELL   0.0025
+static double COURANT = 0.7;
 
 static const double k_ka[2] = {2.743707, 4.493409};
 static const char *const k_mode[2] = {"TM101", "TE101"};
@@ -138,6 +138,32 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
             steps = atol(argv[++i]);
+        }
+    }
+    {
+        int sweep = 0; /* TEMP: tuning sweep */
+        for (int i = 1; i < argc; ++i) {
+            sweep |= strcmp(argv[i], "--sweep") == 0;
+        }
+        if (sweep) {
+            static const double cs[3] = {0.7, 0.5, 0.35};
+            static const double cl[4] = {1.0, 0.5, 0.25, 0.0};
+            for (int a = 0; a < 3; ++a) {
+                for (int b = 0; b < 4; ++b) {
+                    COURANT = cs[a];
+                    hem_conf_clamp_tuning = cl[b];
+                    Result r;
+                    memset(&r, 0, sizeof r);
+                    long ns = (long)(steps * 0.7 / cs[a]);
+                    if (run(1, use_gpu, ns, &r) == 0) {
+                        printf("SWEEP S=%.2f clamp=%.2f stable=%d TM %+.3f %% TE %+.3f %% "
+                               "clamped %u/%u\n",
+                               cs[a], cl[b], r.stable, r.err[0] * 100, r.err[1] * 100, r.clamped,
+                               r.nconf);
+                    }
+                }
+            }
+            return 0;
         }
     }
     Result st, cf;

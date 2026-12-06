@@ -134,6 +134,7 @@ typedef struct HemFdtdSetup {
 } HemFdtdSetup;
 
 #define HEM_CONF_STRIDE 9u
+extern double hem_conf_clamp_tuning; /* TEMP */
 
 /** Painter's-order material index at a point (vacuum when no shape contains it). */
 uint32_t hem_fdtd_material_at(const HemScene *scene, const double p[3]);

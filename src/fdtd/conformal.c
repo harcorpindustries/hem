@@ -32,6 +32,8 @@
 #define L_EPS      1e-3 /* edge fractions closer than this to 0 or 1 snap */
 #define BISECT_ITS 30
 
+double hem_conf_clamp_tuning = 1.0; /* TEMP */
+
 typedef struct EdgeFrac {
     uint32_t e; /* E index (component block included) */
     float l;    /* open (outside metal) length fraction */
@@ -190,7 +192,8 @@ static int build_faces(Ctx *c, double courant) {
     const uint32_t n[3] = {o->nx, o->ny, o->nz};
     const uint64_t stride[3] = {1, o->nx, (uint64_t)o->nx * o->ny};
     const double d[3] = {o->dx, o->dy, o->dz};
-    const double s2 = courant * courant;
+    double s2 = courant * courant;
+    s2 *= hem_conf_clamp_tuning; /* TEMP: tuning sweep */
     size_t cap = 0;
     for (int a = 0; a < 3; ++a) {
         const int b = (a + 1) % 3, cc = (a + 2) % 3;
