@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--record FILE.mp4` writes every frame to an H.264 video at 30 fps through ffmpeg (no
   audio). Together they produce a reproducible demo video.
 
+### Fixed
+
+- Greek letters (θ, φ, Ω) rendered as "?" in the far-field legend and readouts: the font
+  atlas now includes the Greek and general punctuation ranges.
+- Thin-wire and sheet rows in the scene tree read past the type-label table.
+
 ## [0.13.0] - 2026-12-06
 
 ### Added

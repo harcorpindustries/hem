@@ -21,10 +21,12 @@ typedef struct HemUiRenderer {
     WGPUTextureView font_view;
     WGPUSampler sampler;
     struct nk_font_atlas atlas;
-    struct nk_font *font;       /* Inter Regular: UI text */
-    struct nk_font *font_title; /* Inter Medium: section titles */
-    struct nk_font *font_small; /* Inter Regular, smaller: captions */
-    struct nk_font *font_mono;  /* JetBrains Mono: numbers, log */
+    struct nk_font *font;         /* Inter Regular: UI text */
+    struct nk_font *font_title;   /* Inter Medium: section titles */
+    struct nk_font *font_small;   /* Inter Regular, smaller: captions */
+    struct nk_font *font_mono;    /* JetBrains Mono: numbers, log */
+    struct nk_font *font_display; /* Inter Medium, large: tour captions */
+    struct nk_font *font_lead;    /* Inter Regular, large: tour caption subtitles */
     struct nk_draw_null_texture tex_null;
     struct nk_buffer cmds, verts, idx;
 } HemUiRenderer;

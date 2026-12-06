@@ -52,7 +52,7 @@ static const Entry k_script[] = {
     {OP_VIEW, 3, 0, NULL, NULL},
     {OP_ORBIT, 0, 0.25, NULL, NULL},
     {OP_CAPTION, 0, 0, "Sub-cell thin wires and resistive sheets",
-     "A half-wave dipole next to a 377 ohm sheet; the wire is 0.2 cells thick"},
+     "A half-wave dipole next to a 377 \xce\xa9 sheet; the wire is 0.2 cells thick"},
     {OP_RUN, 12, 0, NULL, NULL},
     {OP_HOLD, 0, 4.5, NULL, NULL},
     {OP_SWEEP, 40, 0, NULL, NULL},

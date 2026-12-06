@@ -16,8 +16,12 @@ typedef struct UiVertex {
     nk_byte col[4];
 } UiVertex;
 
+/* Latin-1, Greek (theta, phi, Omega, mu ...), and general punctuation (dashes, bullet). */
+static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010, 0x2027, 0};
+
 static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
     struct nk_font_config cfg = nk_font_config(px);
+    cfg.range = k_glyph_ranges;
     cfg.oversample_h = 3;
     cfg.oversample_v = 2;
     cfg.pixel_snap = 0;
@@ -34,9 +38,14 @@ static int create_font(HemUiRenderer *r, float px) {
         add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 0.86f);
     r->font_mono = add_font(r, hem_embed_JetBrainsMono_Regular_ttf,
                             hem_embed_JetBrainsMono_Regular_ttf_size, px * 0.92f);
+    r->font_display =
+        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * 1.75f);
+    r->font_lead =
+        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 1.22f);
     int w = 0, h = 0;
     const void *pixels = nk_font_atlas_bake(&r->atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
-    if (!pixels || !r->font || !r->font_title || !r->font_small || !r->font_mono) {
+    if (!pixels || !r->font || !r->font_title || !r->font_small || !r->font_mono ||
+        !r->font_display || !r->font_lead) {
         HEM_FAIL("ui: font atlas bake failed");
         return -1;
     }

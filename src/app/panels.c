@@ -1150,26 +1150,29 @@ static void tour_caption(App *app) {
     }
     struct nk_context *ctx = &app->nk;
     const HemRect v = app->r_view;
-    const float w = fminf(v.w - S(48), S(820)), h = S(74);
-    const struct nk_rect r = nk_rect(v.x + (v.w - w) * 0.5f, v.y + v.h - h - S(44), w, h);
+    const struct nk_user_font *tf = &app->ui.font_display->handle;
+    const struct nk_user_font *f = &app->ui.font_lead->handle;
+    const float pad = S(24);
+    const float tw = tf->width(tf->userdata, tf->height, t->title, (int)strlen(t->title));
+    const float sw = f->width(f->userdata, f->height, t->sub, (int)strlen(t->sub));
+    const float w = fminf(v.w - S(48), fmaxf(tw, sw) + 2 * pad + S(6));
+    const float h = tf->height + f->height + S(44);
+    const struct nk_rect r = nk_rect(v.x + (v.w - w) * 0.5f, v.y + v.h - h - S(36), w, h);
     float a = (float)(t->t_caption / 0.35);
     a = a > 1.0f ? 1.0f : a;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     if (nk_begin(ctx, "caption", r, NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
         nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD),
-                     hem_nk(HEM_COL_PANEL, (nk_byte)(235 * a)));
-        nk_fill_rect(cv, nk_rect(r.x, r.y + S(14), S(3), h - S(28)), 0,
+                     hem_nk(HEM_COL_PANEL, (nk_byte)(238 * a)));
+        nk_fill_rect(cv, nk_rect(r.x, r.y + S(16), S(4), h - S(32)), 0,
                      hem_nk(HEM_COL_ACCENT, (nk_byte)(255 * a)));
-        const struct nk_user_font *tf =
-            hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
-        const struct nk_user_font *f = ctx->style.font;
-        nk_draw_text(cv, nk_rect(r.x + S(22), r.y + S(13), w - S(40), tf->height), t->title,
+        nk_draw_text(cv, nk_rect(r.x + pad + S(6), r.y + S(16), w - 2 * pad, tf->height), t->title,
                      (int)strlen(t->title), tf, nk_rgba(0, 0, 0, 0),
                      hem_nk(HEM_COL_TITLE, (nk_byte)(255 * a)));
-        nk_draw_text(cv, nk_rect(r.x + S(22), r.y + S(19) + tf->height, w - S(40), f->height),
-                     t->sub, (int)strlen(t->sub), f, nk_rgba(0, 0, 0, 0),
-                     hem_nk(HEM_COL_TEXT, (nk_byte)(255 * a)));
+        nk_draw_text(
+            cv, nk_rect(r.x + pad + S(6), r.y + S(26) + tf->height, w - 2 * pad, f->height), t->sub,
+            (int)strlen(t->sub), f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT, (nk_byte)(255 * a)));
     }
     nk_end(ctx);
     nk_style_pop_style_item(ctx);
