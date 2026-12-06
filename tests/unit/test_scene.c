@@ -490,7 +490,7 @@ static void test_json_round_trip(const char *examples_dir) {
     static const char *const files[] = {"demo_tactical.json",        "dielectric_sphere.json",
                                         "dipole_freespace.json",     "fresnel_halfspace.json",
                                         "parallel_plate_ports.json", "pec_cavity.json",
-                                        "plane_wave_sphere.json"};
+                                        "plane_wave_sphere.json",    "stl_corner_reflector.json"};
     for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
         char path[1024];
         snprintf(path, sizeof path, "%s/%s", examples_dir, files[i]);
@@ -550,6 +550,255 @@ static void test_scene_editing(void) {
     hem_scene_free(&s);
 }
 
+/* ------------------------------------------------------------------ meshes */
+
+/* Icosphere of radius r (subdivisions: 0 -> 20 triangles, each level x4). */
+static float *icosphere(double r, int subdiv, unsigned *ntri) {
+    const double t = (1.0 + sqrt(5.0)) / 2.0;
+    /* unit-ish icosahedron vertices from the golden ratio t */
+    static const double k_v[12][3] = {{-1, 1, 0}, {1, 1, 0}, {-1, -1, 0}, {1, -1, 0},
+                                      {0, -1, 1}, {0, 1, 1}, {0, -1, -1}, {0, 1, -1},
+                                      {1, 0, -1}, {1, 0, 1}, {-1, 0, -1}, {-1, 0, 1}};
+    /* which coordinate carries t: the second for x-y verts, third for y-z, first for z-x */
+    double v0[12][3];
+    for (int i = 0; i < 12; ++i) {
+        const int tpos = i < 4 ? 1 : (i < 8 ? 2 : 0);
+        for (int a = 0; a < 3; ++a) {
+            v0[i][a] = k_v[i][a] * (a == tpos ? t : 1.0);
+        }
+    }
+    static const int f0[20][3] = {{0, 11, 5}, {0, 5, 1},  {0, 1, 7},   {0, 7, 10}, {0, 10, 11},
+                                  {1, 5, 9},  {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8},
+                                  {3, 9, 4},  {3, 4, 2},  {3, 2, 6},   {3, 6, 8},  {3, 8, 9},
+                                  {4, 9, 5},  {2, 4, 11}, {6, 2, 10},  {8, 6, 7},  {9, 8, 1}};
+    unsigned n = 20;
+    for (int k = 0; k < subdiv; ++k) {
+        n *= 4;
+    }
+    double *tri = (double *)malloc((size_t)n * 9 * sizeof(double));
+    unsigned m = 0;
+    for (int f = 0; f < 20; ++f) {
+        for (int c = 0; c < 3; ++c) {
+            const double *p = v0[f0[f][c]];
+            const double l = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            for (int a = 0; a < 3; ++a) {
+                tri[m * 9 + (unsigned)(c * 3 + a)] = p[a] / l;
+            }
+        }
+        ++m;
+    }
+    for (int k = 0; k < subdiv; ++k) {
+        double *nt = (double *)malloc((size_t)m * 4 * 9 * sizeof(double));
+        unsigned q = 0;
+        for (unsigned f = 0; f < m; ++f) {
+            const double *A = &tri[f * 9], *B = &tri[f * 9 + 3], *C = &tri[f * 9 + 6];
+            double mid[3][3];
+            const double *pairs[3][2];
+            pairs[0][0] = A;
+            pairs[0][1] = B;
+            pairs[1][0] = B;
+            pairs[1][1] = C;
+            pairs[2][0] = C;
+            pairs[2][1] = A;
+            for (int e = 0; e < 3; ++e) {
+                double l = 0.0;
+                for (int a = 0; a < 3; ++a) {
+                    mid[e][a] = 0.5 * (pairs[e][0][a] + pairs[e][1][a]);
+                    l += mid[e][a] * mid[e][a];
+                }
+                for (int a = 0; a < 3; ++a) {
+                    mid[e][a] /= sqrt(l);
+                }
+            }
+            const double *out[4][3];
+            out[0][0] = A;
+            out[0][1] = mid[0];
+            out[0][2] = mid[2];
+            out[1][0] = B;
+            out[1][1] = mid[1];
+            out[1][2] = mid[0];
+            out[2][0] = C;
+            out[2][1] = mid[2];
+            out[2][2] = mid[1];
+            out[3][0] = mid[0];
+            out[3][1] = mid[1];
+            out[3][2] = mid[2];
+            for (int o = 0; o < 4; ++o) {
+                for (int c = 0; c < 3; ++c) {
+                    for (int a = 0; a < 3; ++a) {
+                        nt[q * 9 + (unsigned)(c * 3 + a)] = out[o][c][a];
+                    }
+                }
+                ++q;
+            }
+        }
+        free(tri);
+        tri = nt;
+        m = q;
+    }
+    float *res = (float *)malloc((size_t)m * 9 * sizeof(float));
+    for (size_t i = 0; i < (size_t)m * 9; ++i) {
+        res[i] = (float)(tri[i] * r);
+    }
+    free(tri);
+    *ntri = m;
+    return res;
+}
+
+static void write_stl_binary(const char *path, const float *tri, unsigned n) {
+    FILE *f = fopen(path, "wb");
+    unsigned char hdr[80];
+    memset(hdr, 0, sizeof hdr);
+    fwrite(hdr, 1, 80, f);
+    unsigned char cnt[4];
+    for (int b = 0; b < 4; ++b) {
+        cnt[b] = (unsigned char)((n >> (8 * b)) & 0xFF);
+    }
+    fwrite(cnt, 1, 4, f);
+    for (unsigned t = 0; t < n; ++t) {
+        const float normal[3] = {0, 0, 0};
+        fwrite(normal, sizeof(float), 3, f); /* little-endian hosts only, fine for tests */
+        fwrite(&tri[(size_t)t * 9], sizeof(float), 9, f);
+        const unsigned char attr[2] = {0, 0};
+        fwrite(attr, 1, 2, f);
+    }
+    fclose(f);
+}
+
+static void write_stl_ascii(const char *path, const float *tri, unsigned n) {
+    FILE *f = fopen(path, "w");
+    fprintf(f, "solid test\n");
+    for (unsigned t = 0; t < n; ++t) {
+        fprintf(f, "  facet normal 0 0 0\n    outer loop\n");
+        for (int c = 0; c < 3; ++c) {
+            const float *v = &tri[(size_t)t * 9 + (size_t)(c * 3)];
+            fprintf(f, "      vertex %.9g %.9g %.9g\n", (double)v[0], (double)v[1], (double)v[2]);
+        }
+        fprintf(f, "    endloop\n  endfacet\n");
+    }
+    fprintf(f, "endsolid test\n");
+    fclose(f);
+}
+
+static void test_mesh_sphere(void) {
+    const double R = 10.0; /* file units: mm */
+    unsigned n = 0;
+    float *tri = icosphere(R, 3, &n);
+    CHECK(n == 1280);
+    write_stl_binary("hem_test_sphere_bin.stl", tri, n);
+    write_stl_ascii("hem_test_sphere_ascii.stl", tri, n);
+    char err[256] = "";
+    HemMesh *mb = hem_mesh_load_stl("hem_test_sphere_bin.stl", err, sizeof err);
+    HemMesh *ma = hem_mesh_load_stl("hem_test_sphere_ascii.stl", err, sizeof err);
+    CHECK(mb != NULL && ma != NULL);
+    if (!mb || !ma) {
+        fprintf(stderr, "stl: %s\n", err);
+        free(tri);
+        return;
+    }
+    CHECK(hem_mesh_triangle_count(mb) == 1280 && hem_mesh_triangle_count(ma) == 1280);
+    CHECK(hem_mesh_load_stl("does_not_exist.stl", err, sizeof err) == NULL);
+    /* placed in metres: scale 1e-3, centre (0.05, 0.04, 0.03) */
+    const double tr[3] = {0.05, 0.04, 0.03};
+    const double Rm = R * 1e-3;
+    unsigned seed = 12345u;
+    int compared = 0, wrong_b = 0, wrong_a = 0;
+    for (int i = 0; i < 20000; ++i) {
+        double p[3], d2 = 0.0;
+        for (int a = 0; a < 3; ++a) {
+            seed = seed * 1664525u + 1013904223u;
+            const double u = (double)(seed >> 8) / 16777216.0;
+            p[a] = tr[a] + (2.0 * u - 1.0) * 1.3 * Rm;
+            d2 += (p[a] - tr[a]) * (p[a] - tr[a]);
+        }
+        const double rr = sqrt(d2);
+        if (fabs(rr - Rm) < 0.02 * Rm) {
+            continue; /* faceting band */
+        }
+        const int inside = rr < Rm;
+        wrong_b += hem_mesh_contains(mb, 1e-3, tr, p) != inside;
+        wrong_a += hem_mesh_contains(ma, 1e-3, tr, p) != inside;
+        ++compared;
+    }
+    CHECK(compared > 15000);
+    CHECK(wrong_b == 0 && wrong_a == 0);
+    if (wrong_b || wrong_a) {
+        fprintf(stderr, "mesh sphere: %d / %d wrong (binary), %d (ascii)\n", wrong_b, compared,
+                wrong_a);
+    }
+    /* grid-aligned rays through vertices and edges of an axis-aligned cube */
+    static const float cube[12 * 9] = {
+        0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, /* z = 0 */
+        0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1, /* z = 1 */
+        0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, /* y = 0 */
+        0, 1, 0, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, /* y = 1 */
+        0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, /* x = 0 */
+        1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1  /* x = 1 */
+    };
+    HemMesh *mc = hem_mesh_from_triangles(cube, 12);
+    const double zero[3] = {0.0, 0.0, 0.0};
+    const double in_pts[4][3] = {
+        {0.5, 0.5, 0.5}, {0.5, 0.25, 0.25}, {0.1, 0.5, 0.5}, {0.9, 0.75, 0.75}};
+    const double out_pts[4][3] = {
+        {1.5, 0.5, 0.5}, {-0.5, 0.5, 0.5}, {0.5, 1.5, 0.5}, {0.5, 0.5, -0.25}};
+    for (int i = 0; i < 4; ++i) {
+        CHECK(hem_mesh_contains(mc, 1.0, zero, in_pts[i]) == 1);
+        CHECK(hem_mesh_contains(mc, 1.0, zero, out_pts[i]) == 0);
+    }
+    hem_mesh_release(mc);
+    hem_mesh_release(ma);
+    hem_mesh_release(mb);
+
+    /* a scene object voxelises like the analytic sphere */
+    static const char *k_mesh_scene =
+        "{\"schema_version\":1,\"name\":\"mesh\",\"domain\":{\"min\":[0,0,0],"
+        "\"max\":[0.1,0.08,0.06],\"cell\":0.001},\"time\":{\"steps\":10},"
+        "\"materials\":[{\"name\":\"glass\",\"eps_r\":4}],\"objects\":["
+        "{\"name\":\"ball\",\"type\":\"mesh\",\"file\":\"hem_test_sphere_bin.stl\","
+        "\"material\":\"glass\",\"scale\":0.001,\"translate\":[0.05,0.04,0.03]}]}";
+    static const char *k_ref_scene =
+        "{\"schema_version\":1,\"name\":\"ref\",\"domain\":{\"min\":[0,0,0],"
+        "\"max\":[0.1,0.08,0.06],\"cell\":0.001},\"time\":{\"steps\":10},"
+        "\"materials\":[{\"name\":\"glass\",\"eps_r\":4}],\"objects\":["
+        "{\"name\":\"ball\",\"type\":\"sphere\",\"material\":\"glass\","
+        "\"center\":[0.05,0.04,0.03],\"radius\":0.01}]}";
+    HemScene sm, sr;
+    CHECK(hem_scene_parse_json(k_mesh_scene, &sm, err, sizeof err) == 0);
+    if (sm.n_shapes != 1) {
+        fprintf(stderr, "mesh scene: %s\n", err);
+        free(tri);
+        return;
+    }
+    CHECK(sm.shapes[0].type == HEM_SHAPE_MESH && sm.shapes[0].scale == 0.001);
+    CHECK(hem_scene_parse_json(k_ref_scene, &sr, err, sizeof err) == 0);
+    HemFdtdSetup gm, gr;
+    CHECK(hem_fdtd_setup_build(&sm, &gm, err, sizeof err) == 0);
+    CHECK(hem_fdtd_setup_build(&sr, &gr, err, sizeof err) == 0);
+    long cm = 0, cr = 0, diff = 0;
+    for (uint32_t c = 0; c < gm.n; ++c) {
+        const int a = (gm.mat_e[c] & 0xFF) != 0, b = (gr.mat_e[c] & 0xFF) != 0;
+        cm += a;
+        cr += b;
+        diff += a != b;
+    }
+    CHECK(cr > 3000);
+    CHECK(labs(cm - cr) < cr / 50); /* within 2 % of the analytic volume */
+    CHECK(diff < cr / 10);          /* differences only on the faceted surface */
+    printf("mesh sphere: %ld nodes vs %ld analytic, %ld differ\n", cm, cr, diff);
+    hem_fdtd_setup_free(&gm);
+    hem_fdtd_setup_free(&gr);
+    /* editing and saving keep the mesh alive */
+    CHECK(hem_scene_duplicate_item(&sm, HEM_ITEM_SHAPE, 0) == 1);
+    CHECK(hem_scene_remove_item(&sm, HEM_ITEM_SHAPE, 0, err, sizeof err) == 0);
+    CHECK(hem_mesh_triangle_count(sm.shapes[0].mesh) == 1280);
+    check_round_trip(&sm, "mesh");
+    hem_scene_free(&sm);
+    hem_scene_free(&sr);
+    free(tri);
+    remove("hem_test_sphere_bin.stl");
+    remove("hem_test_sphere_ascii.stl");
+}
+
 static const char *g_examples_dir;
 
 static void test_round_trip(void) {
@@ -560,6 +809,7 @@ int main(int argc, char **argv) {
     g_examples_dir = argc > 1 ? argv[1] : NULL;
     RUN_TEST(test_round_trip);
     RUN_TEST(test_scene_editing);
+    RUN_TEST(test_mesh_sphere);
     RUN_TEST(test_parse_scene);
     RUN_TEST(test_parse_errors);
     RUN_TEST(test_waveforms);

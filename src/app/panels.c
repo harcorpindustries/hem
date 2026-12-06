@@ -306,7 +306,7 @@ static void properties(App *app) {
         }
     } else if (app->sel_kind == 2 && app->sel_index < sc->n_shapes) {
         HemShape *sh = &sc->shapes[app->sel_index];
-        static const char *const types[3] = {"Box", "Sphere", "Cylinder"};
+        static const char *const types[4] = {"Box", "Sphere", "Cylinder", "Mesh (STL)"};
         const char *names[HEM_MAX_MATERIALS];
         for (int i = 0; i < sc->n_materials; ++i) {
             names[i] = sc->materials[i].name;
@@ -314,7 +314,23 @@ static void properties(App *app) {
         kv(ctx, "Name", sh->name, s);
         kv(ctx, "Type", types[sh->type], s);
         sh->material = edit_combo(app, "Material", sh->material, names, sc->n_materials);
-        if (sh->type == HEM_SHAPE_BOX) {
+        if (sh->type == HEM_SHAPE_MESH) {
+            const char *path = hem_mesh_path(sh->mesh);
+            const char *base = path;
+            for (const char *p = path; *p; ++p) {
+                if (*p == '/' || *p == '\\') {
+                    base = p + 1;
+                }
+            }
+            kv(ctx, "File", base, s);
+            kvf(ctx, "Triangles", s, "%u", hem_mesh_triangle_count(sh->mesh));
+            edit_num(app, "Scale (to m)", &sh->scale, 1.0, 1e-9, 1e6, 0.0001);
+            edit_vec3(app, "Offset (mm)", sh->translate, mm, -1e6, 1e6, 0.5);
+            double mn[3], mx[3];
+            hem_mesh_raw_bounds(sh->mesh, mn, mx);
+            kvf(ctx, "Size (mm)", s, "%.1f x %.1f x %.1f", (mx[0] - mn[0]) * sh->scale * mm,
+                (mx[1] - mn[1]) * sh->scale * mm, (mx[2] - mn[2]) * sh->scale * mm);
+        } else if (sh->type == HEM_SHAPE_BOX) {
             edit_vec3(app, "Min (mm)", sh->min, mm, -1e6, 1e6, 0.5);
             edit_vec3(app, "Max (mm)", sh->max, mm, -1e6, 1e6, 0.5);
         } else {
@@ -408,7 +424,7 @@ static void scene_panel(App *app) {
         }
         snprintf(buf, sizeof buf, "Objects  %d", sc->n_shapes);
         if (nk_tree_push_hashed(ctx, NK_TREE_NODE, buf, NK_MAXIMIZED, "objects", 7, 0)) {
-            static const char *const types[3] = {"Box", "Sph", "Cyl"};
+            static const char *const types[4] = {"Box", "Sph", "Cyl", "STL"};
             for (int i = 0; i < sc->n_shapes; ++i) {
                 snprintf(buf, sizeof buf, "%-3s %-12s %s", types[sc->shapes[i].type],
                          sc->shapes[i].name, sc->materials[sc->shapes[i].material].name);
@@ -451,16 +467,20 @@ static void scene_panel(App *app) {
         }
     }
     if (sim->has_scene) {
-        static const char *const add_items[6] = {"Box",    "Sphere", "Cylinder",
-                                                 "Source", "Probe",  "Material"};
+        static const char *const add_items[7] = {"Box",   "Sphere",   "Cylinder",     "Source",
+                                                 "Probe", "Material", "Mesh (STL)..."};
         nk_layout_row_dynamic(ctx, S(24), 1);
         const float w = nk_widget_width(ctx);
         if (nk_combo_begin_symbol_label(ctx, "Add item", NK_SYMBOL_PLUS,
-                                        nk_vec2(w, S(24) * 6.0f + S(16)))) {
+                                        nk_vec2(w, S(24) * 7.0f + S(16)))) {
             nk_layout_row_dynamic(ctx, S(22), 1);
-            for (int i = 0; i < 6; ++i) {
+            for (int i = 0; i < 7; ++i) {
                 if (nk_combo_item_label(ctx, add_items[i], NK_TEXT_LEFT)) {
-                    app->request_add = i + 1;
+                    if (i == 6) {
+                        app->request_add_mesh = 1;
+                    } else {
+                        app->request_add = i + 1;
+                    }
                 }
             }
             nk_combo_end(ctx);

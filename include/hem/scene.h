@@ -65,18 +65,30 @@ typedef struct HemMaterial {
     HemPole poles[HEM_MAX_POLES];
 } HemMaterial;
 
-typedef enum HemShapeType { HEM_SHAPE_BOX = 0, HEM_SHAPE_SPHERE, HEM_SHAPE_CYLINDER } HemShapeType;
+typedef enum HemShapeType {
+    HEM_SHAPE_BOX = 0,
+    HEM_SHAPE_SPHERE,
+    HEM_SHAPE_CYLINDER,
+    HEM_SHAPE_MESH
+} HemShapeType;
+
+/** Reference-counted triangle mesh (STL). Inside tests use the even-odd rule, so meshes
+ *  should be closed and separate parts must not overlap. */
+typedef struct HemMesh HemMesh;
 
 typedef struct HemShape {
     char name[HEM_NAME_MAX];
     HemShapeType type;
-    int material;     /* index into scene materials */
-    double min[3];    /* box */
-    double max[3];    /* box */
-    double center[3]; /* sphere centre; cylinder base centre */
-    double radius;    /* sphere, cylinder */
-    double height;    /* cylinder, along axis */
-    int axis;         /* cylinder axis 0=x 1=y 2=z */
+    int material;        /* index into scene materials */
+    double min[3];       /* box */
+    double max[3];       /* box */
+    double center[3];    /* sphere centre; cylinder base centre */
+    double radius;       /* sphere, cylinder */
+    double height;       /* cylinder, along axis */
+    int axis;            /* cylinder axis 0=x 1=y 2=z */
+    HemMesh *mesh;       /* mesh: geometry (the scene holds a reference) */
+    double scale;        /* mesh: file units -> metres (e.g. 0.001 for mm) */
+    double translate[3]; /* mesh: offset in metres, applied after scaling */
 } HemShape;
 
 typedef enum HemWaveformType {
@@ -238,6 +250,21 @@ int hem_scene_duplicate_item(HemScene *s, HemSceneItem kind, int index);
  *  2, 3, ...: "box" -> "box2", "box2" -> "box3". */
 void hem_scene_unique_name(const HemScene *s, HemSceneItem kind, const char *base,
                            char out[HEM_NAME_MAX]);
+
+/* Meshes: load (binary or ASCII STL) or wrap triangles [ntri][3][xyz]; each returns one
+ * reference. hem_scene_add_shape takes its own reference, so release yours afterwards. */
+HemMesh *hem_mesh_load_stl(const char *path, char *err, size_t err_size);
+HemMesh *hem_mesh_from_triangles(const float *xyz, unsigned ntri);
+void hem_mesh_retain(HemMesh *mesh);
+void hem_mesh_release(HemMesh *mesh);
+unsigned hem_mesh_triangle_count(const HemMesh *mesh);
+/** Absolute path of the source file ("" for meshes made from triangles). */
+const char *hem_mesh_path(const HemMesh *mesh);
+void hem_mesh_set_path(HemMesh *mesh, const char *path);
+/** Bounding box in file units (before scale / translate). */
+void hem_mesh_raw_bounds(const HemMesh *mesh, double min[3], double max[3]);
+/** Point-in-mesh test for the mesh placed with `scale` and `translate`. */
+int hem_mesh_contains(HemMesh *mesh, double scale, const double translate[3], const double p[3]);
 
 /** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);

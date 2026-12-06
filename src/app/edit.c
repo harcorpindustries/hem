@@ -124,11 +124,63 @@ void hem_app_add_item(App *app, HemAddKind what) {
     select_item(app, kind, idx);
 }
 
+void hem_app_add_mesh(App *app, const char *stl_path) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    char err[512];
+    HemMesh *mesh = hem_mesh_load_stl(stl_path, err, sizeof err);
+    if (!mesh) {
+        HEM_WARN("mesh: %s", err);
+        return;
+    }
+    HemScene *s = &sim->scene;
+    double c[3], ext[3], mn[3], mx[3];
+    domain_center(s, c, ext);
+    hem_mesh_raw_bounds(mesh, mn, mx);
+    double size = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        size = mx[a] - mn[a] > size ? mx[a] - mn[a] : size;
+    }
+    /* STL has no units: files much larger than the domain in metres are taken to be mm */
+    HemShape sh;
+    memset(&sh, 0, sizeof sh);
+    sh.type = HEM_SHAPE_MESH;
+    sh.mesh = mesh;
+    sh.scale = size > 5.0 * min3(ext) ? 1e-3 : 1.0;
+    for (int a = 0; a < 3; ++a) {
+        sh.translate[a] = c[a] - 0.5 * (mn[a] + mx[a]) * sh.scale;
+    }
+    sh.material = default_material(s);
+    const char *base = stl_path;
+    for (const char *p = stl_path; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            base = p + 1;
+        }
+    }
+    char stem[HEM_NAME_MAX];
+    snprintf(stem, sizeof stem, "%s", base);
+    char *dot = strrchr(stem, '.');
+    if (dot && dot != stem) {
+        *dot = '\0';
+    }
+    hem_scene_unique_name(s, HEM_ITEM_SHAPE, stem, sh.name);
+    const int idx = hem_scene_add_shape(s, &sh);
+    HEM_INFO("mesh: %u triangles from %s (scale %g)", hem_mesh_triangle_count(mesh), base,
+             sh.scale);
+    hem_mesh_release(mesh);
+    if (idx >= 0) {
+        select_item(app, HEM_ITEM_SHAPE, idx);
+    }
+}
+
 /* Nudge a copy a few cells along +x so it is visible next to the original. */
 static void offset_copy(HemScene *s, HemSceneItem kind, int i) {
     const double dx = 4.0 * s->cell[0];
     switch (kind) {
     case HEM_ITEM_SHAPE:
+        s->shapes[i].translate[0] += dx;
         s->shapes[i].min[0] += dx;
         s->shapes[i].max[0] += dx;
         s->shapes[i].center[0] += dx;

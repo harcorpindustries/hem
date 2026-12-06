@@ -14,6 +14,14 @@ typedef enum HemDialogResult {
     HEM_DIALOG_OK = 1
 } HemDialogResult;
 
+/** Pick an existing file with extension `ext` (no dot, e.g. "stl"); `desc` names the type. */
+HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
+                                     char *out, size_t out_size);
+
+/** Pick an existing file with extension `ext` (no dot, e.g. "stl"); `desc` names the type. */
+HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
+                                     char *out, size_t out_size);
+
 /** Pick an existing .json file. */
 HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size);
 
