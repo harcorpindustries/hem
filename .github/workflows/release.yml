@@ -3,6 +3,11 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,13 +17,23 @@ jobs:
     name: package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64,   os: ubuntu-24.04 }
-          - { name: windows-x86_64, os: windows-latest }
-          - { name: macos-arm64,    os: macos-15 }
-          - { name: macos-x86_64,   os: macos-15-intel }
+          - { name: linux-x86_64,   os: ubuntu-24.04,   arch: x86_64 }
+          - { name: windows-x86_64, os: windows-latest, arch: x86_64 }
+          - { name: macos-arm64,    os: macos-15,       arch: arm64 }
+          - { name: macos-x86_64,   os: macos-15-intel, arch: x86_64 }
+    env:
+      # optional signing material; every step degrades gracefully when it is absent
+      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,25 +42,62 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
-            libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols
+            libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols file
 
-      - name: Check tag matches project version
+      - name: Version
+        id: ver
         shell: bash
         run: |
           v=$(sed -n 's/^project(hem VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          if [ "v$v" != "${GITHUB_REF_NAME%%-*}" ]; then
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$v" != "${GITHUB_REF_NAME%%-*}" ]; then
             echo "::error::tag ${GITHUB_REF_NAME} does not match CMake version $v"; exit 1
           fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Configure and build
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON -DHEM_BUILD_TESTS=OFF
-          cmake --build build --config Release --parallel
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-      - name: Package
+      - name: Icons
         shell: bash
         run: |
-          pkg="hem-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          python -m pip install --quiet "pillow==11.*"
+          python packaging/make_icons.py build-icons
+
+      - name: Configure and build
+        shell: bash
+        run: |
+          extra=""
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            extra="-DHEM_WINDOWS_ICON=$(pwd)/build-icons/hem.ico"
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON -DHEM_BUILD_TESTS=OFF $extra
+          cmake --build build --config Release --parallel
+
+      - name: Import macOS signing certificate
+        if: runner.os == 'macOS' && env.MACOS_CERT_P12 != ''
+        run: |
+          echo "$MACOS_CERT_P12" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
+          rm cert.p12
+
+      - name: Sign Windows binaries
+        if: runner.os == 'Windows' && env.WINDOWS_CERT_PFX != ''
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $st.FullName sign /f cert.pfx /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 build\Release\hem.exe build\Release\hem-cli.exe
+          Remove-Item cert.pfx
+
+      - name: Archive
+        shell: bash
+        run: |
+          pkg="hem-v${{ steps.ver.outputs.version }}-${{ matrix.name }}"
           mkdir -p "dist/$pkg"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp build/Release/hem.exe build/Release/hem-cli.exe "dist/$pkg/"
@@ -56,11 +108,58 @@ jobs:
           cp -R examples "dist/$pkg/examples"
           cp build/_deps/fonts-*/OFL.txt "dist/$pkg/LICENSE-JetBrainsMono-OFL.txt"
           cp build/_deps/inter-*/OFL.txt "dist/$pkg/LICENSE-Inter-OFL.txt" 2>/dev/null || true
+          stage="$(pwd)/dist/$pkg"
+          if [ "${{ runner.os }}" = "Windows" ]; then stage=$(cygpath -w "$stage"); fi
+          echo "STAGE=$stage" >> "$GITHUB_ENV"
           cd dist
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a -tzip "$pkg.zip" "$pkg" > /dev/null
           else
             tar -czf "$pkg.tar.gz" "$pkg"
+          fi
+
+      - name: macOS app and DMG
+        if: runner.os == 'macOS'
+        run: packaging/macos/make_app.sh build build-icons "${{ steps.ver.outputs.version }}" dist ${{ matrix.arch }}
+
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DAppVersion=${{ steps.ver.outputs.version }}" "/DStage=$env:STAGE" `
+            "/DOutDir=$PWD\dist" "/DIconFile=$PWD\build-icons\hem.ico" packaging\windows\hem.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:WINDOWS_CERT_PFX) {
+            [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+            $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+            & $st.FullName sign /f cert.pfx /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 (Get-ChildItem dist\*-setup.exe)
+            Remove-Item cert.pfx
+          }
+
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: packaging/linux/make_appimage.sh build build-icons "${{ steps.ver.outputs.version }}" dist
+
+      - name: Check packages
+        shell: bash
+        run: |
+          ls -la dist
+          # run the CLI from inside each package to catch broken bundles
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/*.dmg > /dev/null
+            "$mnt/HEM.app/Contents/MacOS/hem-cli" --version
+            test -f "$mnt/HEM.app/Contents/Resources/hem.icns"
+            test -d "$mnt/HEM.app/Contents/Resources/examples"
+            codesign --verify --deep --strict "$mnt/HEM.app"
+            hdiutil detach "$mnt" > /dev/null
+          elif [ "${{ runner.os }}" = "Linux" ]; then
+            x=$(mktemp -d)
+            cp dist/*.AppImage "$x/hem.AppImage"
+            (cd "$x" && ./hem.AppImage --appimage-extract > /dev/null)
+            "$x/squashfs-root/usr/bin/hem-cli" --version
           fi
 
       - uses: actions/upload-artifact@v4
@@ -69,9 +168,20 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.AppImage
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.name == 'linux-x86_64'
+        with:
+          name: icons
+          path: build-icons/icon_1024.png
 
   publish:
     name: publish release
+    if: github.ref_type == 'tag'
     needs: package
     runs-on: ubuntu-24.04
     steps:

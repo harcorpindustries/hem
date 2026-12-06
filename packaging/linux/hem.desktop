@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HEM
+GenericName=Electromagnetic simulator
+Comment=GPU-accelerated 3D FDTD electromagnetic simulator
+Exec=hem %f
+Icon=hem
+Terminal=false
+Categories=Science;Physics;Engineering;

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Installable packages: `HEM.app` in a `.dmg` for macOS, an installer for Windows (per-user
+  by default, with Start menu shortcuts) and an AppImage for Linux, all with a new
+  application icon. Signing and notarization run when the signing secrets are configured
+  (see `packaging/README.md`).
+
+### Changed
+
+- On Windows, `hem.exe` is a GUI application: no console window opens next to it.
+- Exports fall back to the home folder when the scene's folder is read-only, for example
+  the bundled examples inside an installed app.
+
 ## [0.14.0] - 2026-12-06
 
 ### Added

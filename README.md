@@ -25,6 +25,19 @@ Windows (D3D12 / Vulkan) and Linux (Vulkan).
 | v0.5.0 | Materials, TFSF plane waves, DFT monitors, VTI export |
 | v0.6.0 | Dispersive media, near-to-far-field, RCS, ports and S-parameters |
 
+## Install
+
+Download a package from the [releases](https://github.com/harcorpindustries/hem/releases)
+page:
+
+- **macOS:** open the `.dmg` and drag HEM to Applications.
+- **Windows:** run the `-setup.exe`. It installs for the current user and adds HEM to the
+  Start menu.
+- **Linux:** `chmod +x` the `.AppImage` and run it.
+
+Each package also includes `hem-cli` and the example scenes. See `packaging/README.md` for
+the unsigned-build prompts.
+
 ## Building
 
 Requirements: CMake ≥ 3.24, a C11 compiler (Clang, GCC or MSVC). Dependencies
