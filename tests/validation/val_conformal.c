@@ -6,8 +6,9 @@
  * resonances are compared with the analytic values
  *   TM101: k a = 2.743707 (zero of d/dr [r j1(kr)])
  *   TE101: k a = 4.493409 (zero of j1)
- * for the staircased mesh and the conformal (Dey-Mittra) mesh. The conformal run must be
- * within 0.3 % of analytic, more accurate than the staircase, and stay stable.
+ * for the staircased mesh and the conformal (Dey-Mittra) mesh at Courant 0.5. The conformal
+ * run must be within 0.2 % of analytic (Yee dispersion alone is about -0.08 %) and more
+ * accurate than the staircase. A second conformal run at Courant 0.99 must stay stable.
  *
  * usage: val_conformal [--gpu] [--steps N]
  */
@@ -25,7 +26,7 @@
 
 #define RADIUS 0.05
 #define CELL   0.0025
-static double COURANT = 0.7;
+static double COURANT = 0.5;
 
 static const double k_ka[2] = {2.743707, 4.493409};
 static const char *const k_mode[2] = {"TM101", "TE101"};
@@ -134,45 +135,30 @@ static int run(int conformal, int use_gpu, long steps, Result *r) {
 
 int main(int argc, char **argv) {
     const int use_gpu = val_parse_gpu(argc, argv);
-    long steps = 16000;
+    long steps = 20000;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
             steps = atol(argv[++i]);
         }
     }
-    {
-        int sweep = 0; /* TEMP: tuning sweep */
-        for (int i = 1; i < argc; ++i) {
-            sweep |= strcmp(argv[i], "--sweep") == 0;
-        }
-        if (sweep) {
-            static const double cs[3] = {0.7, 0.5, 0.35};
-            static const double cl[4] = {1.0, 0.5, 0.25, 0.0};
-            for (int a = 0; a < 3; ++a) {
-                for (int b = 0; b < 4; ++b) {
-                    COURANT = cs[a];
-                    hem_conf_clamp_tuning = cl[b];
-                    Result r;
-                    memset(&r, 0, sizeof r);
-                    long ns = (long)(steps * 0.7 / cs[a]);
-                    if (run(1, use_gpu, ns, &r) == 0) {
-                        printf("SWEEP S=%.2f clamp=%.2f stable=%d TM %+.3f %% TE %+.3f %% "
-                               "clamped %u/%u\n",
-                               cs[a], cl[b], r.stable, r.err[0] * 100, r.err[1] * 100, r.clamped,
-                               r.nconf);
-                    }
-                }
-            }
-            return 0;
-        }
-    }
+    int failures = 0;
     Result st, cf;
     memset(&st, 0, sizeof st);
     memset(&cf, 0, sizeof cf);
+    Result hi;
+    memset(&hi, 0, sizeof hi);
     if (run(0, use_gpu, steps, &st) != 0 || run(1, use_gpu, steps, &cf) != 0) {
         return 1;
     }
-    int failures = 0;
+    COURANT = 0.99;
+    if (run(1, use_gpu, steps, &hi) != 0) {
+        return 1;
+    }
+    printf("conformal at Courant 0.99: %s (TM101 %+.3f %%, TE101 %+.3f %%)\n",
+           hi.stable ? "stable" : "UNSTABLE", hi.err[0] * 100, hi.err[1] * 100);
+    if (!hi.stable) {
+        failures++;
+    }
     if (cf.nconf == 0) {
         printf("no conformal faces were generated\n");
         failures++;
@@ -183,13 +169,13 @@ int main(int argc, char **argv) {
     }
     char table[1024];
     int len = snprintf(table, sizeof table,
-                       "### Conformal PEC: spherical cavity (%s, %ld steps)\n\n"
+                       "### Conformal PEC: spherical cavity (%s, %ld steps, Courant 0.5)\n\n"
                        "| mode | analytic GHz | staircase GHz | err | conformal GHz | err | result "
                        "|\n|---|---|---|---|---|---|---|\n",
                        use_gpu ? "GPU" : "CPU", steps);
     for (int m = 0; m < 2; ++m) {
         const double fa = k_ka[m] * HEM_C0 / (2.0 * SPEC_PI * RADIUS);
-        const int pass = cf.stable && fabs(cf.err[m]) < 3e-3 && fabs(cf.err[m]) < fabs(st.err[m]);
+        const int pass = cf.stable && fabs(cf.err[m]) < 2e-3 && fabs(cf.err[m]) < fabs(st.err[m]);
         failures += !pass;
         printf("%s: analytic %.5f GHz  staircase %.5f GHz (%+.3f %%)  conformal %.5f GHz "
                "(%+.3f %%)  %s\n",

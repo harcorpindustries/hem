@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "Conformal PEC sphere: plane wave scattering",
   "domain": { "min": [-0.05, -0.05, -0.05], "max": [0.05, 0.05, 0.05], "cell": 0.001, "conformal": true },
-  "time": { "steps": 1700, "courant": 0.7 },
+  "time": { "steps": 2400, "courant": 0.5 },
   "boundaries": "cpml",
   "pml": { "cells": 10 },
   "objects": [

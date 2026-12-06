@@ -15,8 +15,9 @@
  *   H += sum_e Db s_e / d_e (1 - l_e / A) E_e
  *
  * so the main kernels stay unchanged. Faces with a tiny open area would force a much smaller
- * time step; their area is raised to S^2 * max(l_e) (S = Courant factor), the local stability
- * bound of a cut cell, so the scheme stays stable at the scene's time step.
+ * time step; their area is raised to 0.5 S^2 max(l_e) (S = Courant factor), which keeps the
+ * scheme stable at the scene's time step (0.25 S^2 max(l_e) is not stable at S = 0.7, see
+ * validation.conformal). Accuracy is best for S <= 0.5, where few faces need the floor.
  *
  * The surface is found from the scene geometry itself: node states come from the painter's
  * order material lookup and edge crossings are located by bisection, so spheres, cylinders,
@@ -31,8 +32,7 @@
 
 #define L_EPS      1e-3 /* edge fractions closer than this to 0 or 1 snap */
 #define BISECT_ITS 30
-
-double hem_conf_clamp_tuning = 1.0; /* TEMP */
+#define CLAMP_K    0.5 /* open area floor: CLAMP_K * S^2 * max(l_e), measured stable */
 
 typedef struct EdgeFrac {
     uint32_t e; /* E index (component block included) */
@@ -192,8 +192,7 @@ static int build_faces(Ctx *c, double courant) {
     const uint32_t n[3] = {o->nx, o->ny, o->nz};
     const uint64_t stride[3] = {1, o->nx, (uint64_t)o->nx * o->ny};
     const double d[3] = {o->dx, o->dy, o->dz};
-    double s2 = courant * courant;
-    s2 *= hem_conf_clamp_tuning; /* TEMP: tuning sweep */
+    const double s2 = CLAMP_K * courant * courant;
     size_t cap = 0;
     for (int a = 0; a < 3; ++a) {
         const int b = (a + 1) % 3, cc = (a + 2) % 3;
