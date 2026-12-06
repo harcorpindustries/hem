@@ -391,7 +391,9 @@ static LineCache *line_for(HemMesh *m, double y, double z) {
         }
         L->x[L->n++] = v[0] + u * (v[3] - v[0]) + w * (v[6] - v[0]);
     }
-    qsort(L->x, (size_t)L->n, sizeof(double), cmp_double);
+    if (L->n > 1) {
+        qsort(L->x, (size_t)L->n, sizeof(double), cmp_double);
+    }
     return L;
 }
 
