@@ -47,11 +47,12 @@ static id nsstring(const char *utf8) {
                                     utf8);
 }
 
-static HemDialogResult run_panel(id panel, const char *title, char *out, size_t out_size) {
+static HemDialogResult run_panel(id panel, const char *title, const char *ext, char *out,
+                                 size_t out_size) {
     ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setTitle:"), nsstring(title));
     ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setMessage:"), nsstring(title));
     id types = ((MsgIdObj)objc_msgSend)(cls("NSArray"), sel_registerName("arrayWithObject:"),
-                                        nsstring("json"));
+                                        nsstring(ext));
     ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setAllowedFileTypes:"), types);
     /* bring the app forward so the panel is not hidden behind other windows */
     id app = ((MsgId)objc_msgSend)(cls("NSApplication"), sel_registerName("sharedApplication"));
@@ -70,7 +71,9 @@ static HemDialogResult run_panel(id panel, const char *title, char *out, size_t 
     return HEM_DIALOG_OK;
 }
 
-HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size) {
+HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
+                                     char *out, size_t out_size) {
+    (void)desc;
     void *pool = objc_autoreleasePoolPush();
     id panel = ((MsgId)objc_msgSend)(cls("NSOpenPanel"), sel_registerName("openPanel"));
     HemDialogResult r = HEM_DIALOG_UNAVAILABLE;
@@ -78,10 +81,14 @@ HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_si
         ((MsgVoidBool)objc_msgSend)(panel, sel_registerName("setCanChooseFiles:"), 1);
         ((MsgVoidBool)objc_msgSend)(panel, sel_registerName("setCanChooseDirectories:"), 0);
         ((MsgVoidBool)objc_msgSend)(panel, sel_registerName("setAllowsMultipleSelection:"), 0);
-        r = run_panel(panel, title, out, out_size);
+        r = run_panel(panel, title, ext, out, out_size);
     }
     objc_autoreleasePoolPop(pool);
     return r;
+}
+
+HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size) {
+    return hem_dialog_open_file(title, "json", "Scene files", out, out_size);
 }
 
 HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
@@ -93,7 +100,7 @@ HemDialogResult hem_dialog_save_json(const char *title, const char *default_name
         ((MsgVoidBool)objc_msgSend)(panel, sel_registerName("setCanCreateDirectories:"), 1);
         ((MsgVoidObj)objc_msgSend)(panel, sel_registerName("setNameFieldStringValue:"),
                                    nsstring(default_name));
-        r = run_panel(panel, title, out, out_size);
+        r = run_panel(panel, title, "json", out, out_size);
     }
     objc_autoreleasePoolPop(pool);
     if (r == HEM_DIALOG_OK) {
@@ -126,20 +133,35 @@ static HemDialogResult finish(BOOL ok, const wchar_t *wpath, char *out, size_t o
     return HEM_DIALOG_OK;
 }
 
-HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size) {
+HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
+                                     char *out, size_t out_size) {
     wchar_t wpath[MAX_PATH * 4] = L"";
     wchar_t wtitle[256] = L"";
     to_wide(title, wtitle, 256);
+    /* "<desc> (*.ext)|*.ext|All files (*.*)|*.*||" with '|' turned into NULs */
+    char filter[256];
+    snprintf(filter, sizeof filter, "%s (*.%s)|*.%s|All files (*.*)|*.*||", desc, ext, ext);
+    wchar_t wfilter[256];
+    to_wide(filter, wfilter, 256);
+    for (int i = 0; i < 256 && wfilter[i]; ++i) {
+        if (wfilter[i] == L'|') {
+            wfilter[i] = L'\0';
+        }
+    }
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
     ofn.hwndOwner = GetActiveWindow();
-    ofn.lpstrFilter = k_filter;
+    ofn.lpstrFilter = wfilter;
     ofn.lpstrFile = wpath;
     ofn.nMaxFile = (DWORD)(sizeof wpath / sizeof wpath[0]);
     ofn.lpstrTitle = wtitle;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
     return finish(GetOpenFileNameW(&ofn), wpath, out, out_size);
+}
+
+HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size) {
+    return hem_dialog_open_file(title, "json", "Scene files", out, out_size);
 }
 
 HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
@@ -214,19 +236,24 @@ static void shell_quote(const char *s, char *out, size_t n) {
 }
 
 static HemDialogResult linux_dialog(int save, const char *title, const char *default_name,
-                                    char *out, size_t out_size) {
-    char qt[300], qn[600], cmd[1200];
+                                    const char *ext, const char *desc, char *out, size_t out_size) {
+    char qt[300], qn[600], qf[200], qk[200], cmd[1600];
+    char tmp[160];
+    snprintf(tmp, sizeof tmp, "%.60s | *.%.20s", desc, ext);
+    shell_quote(tmp, qf, sizeof qf);
+    snprintf(tmp, sizeof tmp, "%.60s (*.%.20s)", desc, ext);
+    shell_quote(tmp, qk, sizeof qk);
     shell_quote(title, qt, sizeof qt);
     shell_quote(default_name ? default_name : "", qn, sizeof qn);
     if (have("zenity")) {
         snprintf(cmd, sizeof cmd,
                  "zenity --file-selection %s --title=%s %s%s "
-                 "--file-filter='Scene files | *.json' --file-filter='All files | *' 2>/dev/null",
+                 "--file-filter=%s --file-filter='All files | *' 2>/dev/null",
                  save ? "--save --confirm-overwrite" : "", qt, save ? "--filename=" : "",
-                 save ? qn : "");
+                 save ? qn : "", qf);
     } else if (have("kdialog")) {
-        snprintf(cmd, sizeof cmd, "kdialog --title %s %s %s 'Scene files (*.json)' 2>/dev/null", qt,
-                 save ? "--getsavefilename" : "--getopenfilename", save ? qn : ".");
+        snprintf(cmd, sizeof cmd, "kdialog --title %s %s %s %s 2>/dev/null", qt,
+                 save ? "--getsavefilename" : "--getopenfilename", save ? qn : ".", qk);
     } else {
         return HEM_DIALOG_UNAVAILABLE;
     }
@@ -243,13 +270,18 @@ static HemDialogResult linux_dialog(int save, const char *title, const char *def
     return HEM_DIALOG_OK;
 }
 
+HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
+                                     char *out, size_t out_size) {
+    return linux_dialog(0, title, NULL, ext, desc, out, out_size);
+}
+
 HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size) {
-    return linux_dialog(0, title, NULL, out, out_size);
+    return hem_dialog_open_file(title, "json", "Scene files", out, out_size);
 }
 
 HemDialogResult hem_dialog_save_json(const char *title, const char *default_name, char *out,
                                      size_t out_size) {
-    return linux_dialog(1, title, default_name, out, out_size);
+    return linux_dialog(1, title, default_name, "json", "Scene files", out, out_size);
 }
 
 #endif

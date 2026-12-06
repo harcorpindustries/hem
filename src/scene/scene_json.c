@@ -13,6 +13,7 @@
 typedef struct Ctx {
     char *err;
     size_t err_size;
+    const char *base; /* directory of the scene file, with trailing separator, or "" */
 } Ctx;
 
 static int fail(Ctx *c, const char *fmt, ...) {
@@ -298,10 +299,32 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
                     return fail(c, "object '%s': axis must be x, y or z", sh.name);
                 }
             }
+        } else if (strcmp(type, "mesh") == 0) {
+            sh.type = HEM_SHAPE_MESH;
+            sh.scale = 1.0;
+            const char *file = get_string(it, "file");
+            if (!file || !file[0]) {
+                return fail(c, "object '%s': mesh needs 'file' (an STL path)", sh.name);
+            }
+            if (get_number(c, it, "scale", &sh.scale, 0, sh.name) < 0 ||
+                get_vec3(c, it, "translate", sh.translate, 0, sh.name) < 0) {
+                return -1;
+            }
+            const int absolute = file[0] == '/' || file[0] == '\\' || (file[0] && file[1] == ':');
+            char path[2048];
+            snprintf(path, sizeof path, "%s%s", absolute ? "" : c->base, file);
+            char merr[512];
+            sh.mesh = hem_mesh_load_stl(path, merr, sizeof merr);
+            if (!sh.mesh) {
+                return fail(c, "object '%s': %s", sh.name, merr);
+            }
         } else {
-            return fail(c, "object '%s': unknown type '%s' (box, sphere, cylinder)", sh.name, type);
+            return fail(c, "object '%s': unknown type '%s' (box, sphere, cylinder, mesh)", sh.name,
+                        type);
         }
-        if (hem_scene_add_shape(s, &sh) < 0) {
+        const int added = hem_scene_add_shape(s, &sh);
+        hem_mesh_release(sh.mesh); /* the scene holds its own reference */
+        if (added < 0) {
             return fail(c, "out of memory");
         }
     }
@@ -604,8 +627,9 @@ static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
-int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size) {
-    Ctx c = {err, err_size};
+static int parse_scene(const char *text, const char *base, HemScene *s, char *err,
+                       size_t err_size) {
+    Ctx c = {err, err_size, base};
     hem_scene_init(s);
     cJSON *root = cJSON_Parse(text);
     if (!root) {
@@ -648,8 +672,12 @@ done:
     return rc;
 }
 
+int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size) {
+    return parse_scene(text, "", s, err, err_size);
+}
+
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {
-    Ctx c = {err, err_size};
+    Ctx c = {err, err_size, ""};
     FILE *f = fopen(path, "rb");
     if (!f) {
         return fail(&c, "cannot open '%s'", path);
@@ -669,7 +697,21 @@ int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_siz
     size_t got = fread(buf, 1, (size_t)len, f);
     fclose(f);
     buf[got] = '\0';
-    int rc = hem_scene_parse_json(buf, s, err, err_size);
+    /* relative mesh paths resolve against the scene file's directory */
+    char base[1024];
+    snprintf(base, sizeof base, "%s", path);
+    char *cut = NULL;
+    for (char *p = base; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            cut = p;
+        }
+    }
+    if (cut) {
+        cut[1] = '\0';
+    } else {
+        base[0] = '\0';
+    }
+    int rc = parse_scene(buf, base, s, err, err_size);
     free(buf);
     return rc;
 }

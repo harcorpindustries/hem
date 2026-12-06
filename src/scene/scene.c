@@ -48,6 +48,9 @@ void hem_scene_init(HemScene *s) {
 }
 
 void hem_scene_free(HemScene *s) {
+    for (int i = 0; i < s->n_shapes; ++i) {
+        hem_mesh_release(s->shapes[i].mesh);
+    }
     free(s->materials);
     free(s->shapes);
     free(s->sources);
@@ -94,6 +97,7 @@ int hem_scene_add_shape(HemScene *s, const HemShape *shape) {
         return -1;
     }
     s->shapes[s->n_shapes] = *shape;
+    hem_mesh_retain(shape->mesh);
     return s->n_shapes++;
 }
 
@@ -194,6 +198,7 @@ int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, 
         }
         return 0;
     case HEM_ITEM_SHAPE:
+        hem_mesh_release(s->shapes[index].mesh);
         remove_at(s->shapes, &s->n_shapes, index, sizeof *s->shapes);
         return 0;
     case HEM_ITEM_SOURCE:
@@ -359,6 +364,11 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         const HemShape *sh = &s->shapes[i];
         if (sh->material < 0 || sh->material >= s->n_materials) {
             set_err(err, err_size, "object '%s': invalid material", sh->name);
+            return -1;
+        }
+        if (sh->type == HEM_SHAPE_MESH && (!sh->mesh || !(sh->scale > 0.0))) {
+            set_err(err, err_size, "object '%s': mesh needs geometry and a positive scale",
+                    sh->name);
             return -1;
         }
         if ((sh->type == HEM_SHAPE_SPHERE || sh->type == HEM_SHAPE_CYLINDER) &&
@@ -609,6 +619,8 @@ int hem_shape_contains(const HemShape *sh, const double p[3]) {
         double du = p[u] - sh->center[u], dv = p[v] - sh->center[v];
         return du * du + dv * dv <= sh->radius * sh->radius;
     }
+    case HEM_SHAPE_MESH:
+        return hem_mesh_contains(sh->mesh, sh->scale, sh->translate, p);
     }
     return 0;
 }

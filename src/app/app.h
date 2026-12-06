@@ -56,6 +56,7 @@ typedef struct App {
     int request_export_fields, request_export_probes;
     int request_open_dialog, request_save_as;
     int request_add; /* HemAddKind + 1, 0 = none */
+    int request_add_mesh;
     int request_duplicate, request_delete;
     int view_mode;      /* 0 field, 1 far field, 2 S-parameters */
     int ff_freq;        /* far-field frequency shown */
@@ -76,6 +77,8 @@ typedef enum HemAddKind {
 
 /** Structural scene edits (src/app/edit.c); they mark the scene dirty and select the result. */
 void hem_app_add_item(App *app, HemAddKind what);
+/** Add an STL mesh object, centred in the domain (mm units assumed for large files). */
+void hem_app_add_mesh(App *app, const char *stl_path);
 void hem_app_duplicate_selected(App *app);
 void hem_app_delete_selected(App *app);
 

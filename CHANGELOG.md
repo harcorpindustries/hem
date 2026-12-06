@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- STL import: `"type": "mesh"` objects (binary or ASCII STL, `file` relative to the scene,
+  `scale` to metres and `translate`). They are voxelised by ray casting with a binned
+  acceleration grid. Closed meshes are required, and separate parts must not overlap.
+- Add item → Mesh (STL)... in the app, with a native file picker. A new mesh is centred in the
+  domain, millimetres are assumed for large files, and scale and offset are editable.
+- Mesh C API: `hem_mesh_load_stl`, `hem_mesh_from_triangles`, `hem_mesh_contains`, and the
+  retain / release functions.
+- Example `stl_corner_reflector.json`: a trihedral corner reflector under plane-wave
+  illumination with far-field RCS.
+
 ### Fixed
 
 - The far-field transform no longer freezes the window after a run (about 8 s on the

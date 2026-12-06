@@ -869,6 +869,17 @@ int main(int argc, char **argv) {
             app.request_add = 0;
             hem_app_add_item(&app, (HemAddKind)what);
         }
+        if (app.request_add_mesh) {
+            app.request_add_mesh = 0;
+            char stl[sizeof app.path_edit];
+            const HemDialogResult r =
+                hem_dialog_open_file("Add STL mesh", "stl", "STL meshes", stl, sizeof stl);
+            if (r == HEM_DIALOG_OK) {
+                hem_app_add_mesh(&app, stl);
+            } else if (r == HEM_DIALOG_UNAVAILABLE) {
+                HEM_WARN("no native file dialog available (on Linux install zenity or kdialog)");
+            }
+        }
         if (app.request_duplicate) {
             app.request_duplicate = 0;
             hem_app_duplicate_selected(&app);
