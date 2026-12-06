@@ -1,0 +1,19 @@
+# Public struct sizes in bytes, lp64 data model. Must not change within a major version:
+# new fields replace part of a struct's reserved array.
+HemPole 64
+HemMaterial 408
+HemShape 328
+HemWaveform 80
+HemSource 192
+HemPlaneWave 216
+HemMonitor 168
+HemFarField 160
+HemPort 264
+HemSParamSweep 40
+HemProbe 112
+HemPmlSettings 72
+HemScene 936
+HemSolverOptions 80
+HemSolverInfo 440
+HemMonitorInfo 200
+HemDeviceInfo 752

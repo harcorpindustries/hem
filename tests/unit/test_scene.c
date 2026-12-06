@@ -477,9 +477,9 @@ static void test_json_round_trip(const char *examples_dir) {
     m.mu_r = 1.0;
     m.sigma = 0.002;
     m.npoles = 3;
-    m.poles[0] = (HemPole){HEM_POLE_LORENTZ, 1.5, 6e9, 0.0, 1.0e9, 0.0};
-    m.poles[1] = (HemPole){HEM_POLE_DRUDE, 0.0, 0.0, 3.3e9, 2.0e8, 0.0};
-    m.poles[2] = (HemPole){HEM_POLE_DEBYE, 4.0, 0.0, 0.0, 0.0, 1.0 / 3.0 * 1e-10};
+    m.poles[0] = (HemPole){.type = HEM_POLE_LORENTZ, .delta_eps = 1.5, .f0 = 6e9, .gamma = 1.0e9};
+    m.poles[1] = (HemPole){.type = HEM_POLE_DRUDE, .fp = 3.3e9, .gamma = 2.0e8};
+    m.poles[2] = (HemPole){.type = HEM_POLE_DEBYE, .delta_eps = 4.0, .tau = 1.0 / 3.0 * 1e-10};
     CHECK(hem_scene_add_material(&s, &m) >= 0);
     s.shapes[0].material = s.n_materials - 1;
     check_round_trip(&s, "dispersive");

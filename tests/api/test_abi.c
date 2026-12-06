@@ -11,7 +11,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define ENTRY(T) {#T, sizeof(T)}
+#define ENTRY(T)                                                                                   \
+    { #T, sizeof(T) }
 
 static const struct {
     const char *name;
