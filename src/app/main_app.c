@@ -26,6 +26,7 @@ typedef struct AppArgs {
     const char *screenshot; /* PNG of the final frame in smoke mode */
     const char *scene;      /* scene file to open */
     int width, height;
+    int view3d; /* start in the 3D view */
 } AppArgs;
 
 static void usage(void) {
@@ -36,6 +37,7 @@ static void usage(void) {
            "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
            "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+           "  --view 3d             start in the 3D view\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -57,6 +59,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->smoke_frames = atoi(argv[++i]);
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
             a->smoke_steps = atoi(argv[++i]);
+        } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
+            a->view3d = strcmp(argv[++i], "3d") == 0;
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
@@ -883,6 +887,9 @@ int main(int argc, char **argv) {
     }
     if (!app.sim.has_scene) {
         load_demo(&app);
+    }
+    if (args.view3d) {
+        app.view_mode = 3;
     }
     if (args.smoke_frames > 0) {
         app.sim.auto_speed = 0;

@@ -87,7 +87,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-screenshot-${{ matrix.name }}
-          path: build/smoke.png
+          path: build/smoke*.png
           if-no-files-found: warn
 
   sanitize:

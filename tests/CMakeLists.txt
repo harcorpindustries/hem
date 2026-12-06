@@ -113,4 +113,13 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke.png)
   set_tests_properties(gui.smoke PROPERTIES LABELS "gui" TIMEOUT 600)
+  add_test(NAME gui.smoke_3d
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
+                   --smoke-test 60 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d.png)
+  add_test(NAME gui.smoke_3d_wire
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/thin_wire_dipole.json --view 3d
+                   --smoke-test 40 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_wire.png)
+  set_tests_properties(gui.smoke_3d gui.smoke_3d_wire PROPERTIES LABELS "gui" TIMEOUT 600)
 endif()
