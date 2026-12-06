@@ -122,4 +122,8 @@ if(HEM_BUILD_APP)
                    --smoke-test 40 --smoke-steps 6 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_wire.png)
   set_tests_properties(gui.smoke_3d gui.smoke_3d_wire PROPERTIES LABELS "gui" TIMEOUT 600)
+  add_test(NAME gui.tour_record
+           COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4
+                   --size 1600x900)
+  set_tests_properties(gui.tour_record PROPERTIES LABELS "gui" TIMEOUT 2400)
 endif()

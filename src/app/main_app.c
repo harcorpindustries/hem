@@ -1,6 +1,9 @@
 /*
  * hem: interactive desktop application.
  */
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* popen for --record */
+#endif
 #include "hem/hem.h"
 
 #include "app/app.h"
@@ -26,7 +29,9 @@ typedef struct AppArgs {
     const char *screenshot; /* PNG of the final frame in smoke mode */
     const char *scene;      /* scene file to open */
     int width, height;
-    int view3d; /* start in the 3D view */
+    int view3d;         /* start in the 3D view */
+    const char *tour;   /* examples directory for the scripted tour */
+    const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
 } AppArgs;
 
 static void usage(void) {
@@ -38,6 +43,8 @@ static void usage(void) {
            "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
            "  --view 3d             start in the 3D view\n"
+           "  --tour DIR            play the scripted tour over the examples in DIR\n"
+           "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -59,6 +66,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->smoke_frames = atoi(argv[++i]);
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
             a->smoke_steps = atoi(argv[++i]);
+        } else if (strcmp(s, "--tour") == 0 && i + 1 < argc) {
+            a->tour = argv[++i];
+        } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
+            a->record = argv[++i];
         } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
             a->view3d = strcmp(argv[++i], "3d") == 0;
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
@@ -332,6 +343,10 @@ static void load_path(App *app, const char *path) {
     }
 }
 
+void hem_app_load(App *app, const char *path) {
+    load_path(app, path);
+}
+
 /* ------------------------------------------------------------------ layout */
 
 static void compute_layout(App *app) {
@@ -571,6 +586,9 @@ static void poll_input(App *app) {
     const double sy = app->win_h > 0 ? (double)app->fb_h / app->win_h : 1.0;
     app->mouse_x = x * sx;
     app->mouse_y = y * sy;
+    if (app->tour.active) { /* the tour drives the view: keep the pointer out of it */
+        app->mouse_x = app->mouse_y = -1e5;
+    }
     if (app->orbiting) {
         const double dx = app->mouse_x - app->pan_last_x, dy = app->mouse_y - app->pan_last_y;
         app->orbit_travel += fabs(dx) + fabs(dy);
@@ -752,11 +770,11 @@ static int present_frame(App *app) {
     return 0;
 }
 
-/* Render the current frame offscreen and save it as PNG (smoke test). */
-static int screenshot(App *app, const char *path) {
+/* Render the current frame offscreen into RGBA rows (stride *row bytes). malloc'd. */
+static uint8_t *capture_frame(App *app, uint32_t *row_out) {
     const uint32_t w = (uint32_t)app->fb_w, h = (uint32_t)app->fb_h;
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
-    td.label = hem_sv("screenshot");
+    td.label = hem_sv("capture");
     td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
     td.dimension = WGPUTextureDimension_2D;
     td.size.width = w;
@@ -769,7 +787,7 @@ static int screenshot(App *app, const char *path) {
     WGPUTextureView view = wgpuTextureCreateView(tex, NULL);
     const uint32_t row = (w * 4u + 255u) & ~255u;
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    bd.label = hem_sv("screenshot-readback");
+    bd.label = hem_sv("capture-readback");
     bd.size = (uint64_t)row * h;
     bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
     WGPUBuffer buf = wgpuDeviceCreateBuffer(app->gpu.device, &bd);
@@ -787,7 +805,6 @@ static int screenshot(App *app, const char *path) {
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
     wgpuQueueSubmit(app->gpu.queue, 1, &cmd);
 
-    int rc = -1;
     uint8_t *px = (uint8_t *)malloc((size_t)row * h);
     if (px && hem_gpu_map_read(&app->gpu, buf, 0, (size_t)row * h, px) == 0) {
         if (app->format == WGPUTextureFormat_BGRA8Unorm ||
@@ -801,18 +818,91 @@ static int screenshot(App *app, const char *path) {
                 }
             }
         }
-        rc = hem_write_png_rgba8(path, w, h, px, row);
-        if (rc == 0) {
-            HEM_INFO("screenshot: wrote %s (%ux%u)", path, w, h);
-        }
+    } else {
+        free(px);
+        px = NULL;
     }
-    free(px);
     wgpuCommandBufferRelease(cmd);
     wgpuCommandEncoderRelease(enc);
     wgpuBufferRelease(buf);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(tex);
+    *row_out = row;
+    return px;
+}
+
+/* Render the current frame offscreen and save it as PNG (smoke test). */
+static int screenshot(App *app, const char *path) {
+    uint32_t row = 0;
+    uint8_t *px = capture_frame(app, &row);
+    int rc = px ? hem_write_png_rgba8(path, (uint32_t)app->fb_w, (uint32_t)app->fb_h, px, row) : -1;
+    free(px);
+    if (rc == 0) {
+        HEM_INFO("screenshot: wrote %s (%dx%d)", path, app->fb_w, app->fb_h);
+    }
     return rc;
+}
+
+/* ------------------------------------------------------------------ video recording */
+
+#ifdef _WIN32
+#define hem_popen  _popen
+#define hem_pclose _pclose
+#define HEM_PIPE_W "wb"
+#else
+#define hem_popen  popen
+#define hem_pclose pclose
+#define HEM_PIPE_W "w"
+#endif
+
+typedef struct Recorder {
+    FILE *pipe;
+    uint32_t w, h;
+    long frames;
+} Recorder;
+
+/* Append the current frame; the first call fixes the size and starts ffmpeg. */
+static int record_frame(App *app, Recorder *r, const char *path) {
+    if (!r->pipe) {
+        r->w = (uint32_t)app->fb_w & ~1u;
+        r->h = (uint32_t)app->fb_h & ~1u;
+        char cmd[2048];
+        snprintf(cmd, sizeof cmd,
+                 "ffmpeg -y -loglevel error -f rawvideo -pix_fmt rgba -s %ux%u -r 30 -i - "
+                 "-vf \"scale=1920:-2:flags=lanczos\" -c:v libx264 -preset slow -crf 16 "
+                 "-pix_fmt yuv420p -movflags +faststart -an \"%s\"",
+                 r->w, r->h, path);
+        r->pipe = hem_popen(cmd, HEM_PIPE_W);
+        if (!r->pipe) {
+            HEM_FAIL("record: could not start ffmpeg");
+            return -1;
+        }
+        HEM_INFO("record: %ux%u at 30 fps -> %s", r->w, r->h, path);
+    }
+    if ((uint32_t)app->fb_w < r->w || (uint32_t)app->fb_h < r->h) {
+        return 0; /* window shrank: skip rather than corrupt the stream */
+    }
+    uint32_t row = 0;
+    uint8_t *px = capture_frame(app, &row);
+    if (!px) {
+        return -1;
+    }
+    for (uint32_t y = 0; y < r->h; ++y) {
+        fwrite(px + (size_t)y * row, 1, (size_t)r->w * 4u, r->pipe);
+    }
+    free(px);
+    r->frames++;
+    return 0;
+}
+
+static int record_finish(Recorder *r) {
+    if (!r->pipe) {
+        return 0;
+    }
+    const int rc = hem_pclose(r->pipe);
+    HEM_INFO("record: %ld frames (%.1f s), ffmpeg exit %d", r->frames, r->frames / 30.0, rc);
+    r->pipe = NULL;
+    return rc == 0 ? 0 : -1;
 }
 
 /* ------------------------------------------------------------------ main */
@@ -824,6 +914,8 @@ int main(int argc, char **argv) {
     }
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
+    Recorder rec;
+    memset(&rec, 0, sizeof rec);
     hem_logbuf_attach(&app.log);
     HEM_INFO("HEM %s (%s) started", hem_version_string(), hem_git_sha());
 
@@ -891,6 +983,13 @@ int main(int argc, char **argv) {
     if (args.view3d) {
         app.view_mode = 3;
     }
+    if (args.tour) {
+        hem_tour_start(&app.tour, args.tour);
+    }
+    if (args.record) {
+        app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
+    }
+
     if (args.smoke_frames > 0) {
         app.sim.auto_speed = 0;
         app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
@@ -999,13 +1098,19 @@ int main(int argc, char **argv) {
             continue;
         }
 
+        /* while recording, time advances by exactly one video frame per frame */
+        const double frame_dt = args.record ? 1.0 / 30.0 : 0.0;
+        int tour_done = 0;
+        if (app.tour.active) {
+            tour_done = hem_tour_update(&app, frame_dt > 0.0 ? frame_dt : 1.0 / 60.0);
+        }
         hem_sim_frame(&app.sim);
         compute_layout(&app);
         hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v);
         {
             static double last = 0.0;
             const double now = glfwGetTime();
-            hem_ui_frame(last > 0.0 ? now - last : 1.0 / 60.0);
+            hem_ui_frame(frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0));
             last = now;
         }
         hem_panels_build(&app);
@@ -1016,6 +1121,15 @@ int main(int argc, char **argv) {
             break;
         }
         ++app.frame;
+        if (args.record && record_frame(&app, &rec, args.record) != 0) {
+            rc = 1;
+            nk_clear(&app.nk);
+            break;
+        }
+        if (args.tour && tour_done) {
+            nk_clear(&app.nk);
+            break;
+        }
         const int last = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
         if (last) {
             HEM_INFO("smoke: %ld frames, step %u, state %s", app.frame,
@@ -1035,6 +1149,9 @@ int main(int argc, char **argv) {
     }
 
 done:
+    if (record_finish(&rec) != 0) {
+        rc = 1;
+    }
     if (app.gpu.device) {
         hem_gpu_wait_idle(&app.gpu);
     }

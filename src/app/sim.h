@@ -52,6 +52,7 @@ typedef struct HemSim {
     int ff_busy, ff_done, ff_total; /* transform in progress, spread across frames */
     float *ff_dft;
     double ff_t0;
+    double ff_budget; /* seconds of far-field work per frame (default 10 ms) */
 
     /* S-parameter sweep: one interactive run per port */
     int sweep_active, sweep_port;
