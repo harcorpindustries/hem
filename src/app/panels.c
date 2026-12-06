@@ -1128,15 +1128,50 @@ static void view3d_overlay(App *app) {
         nk_layout_row_end(ctx);
     }
     nk_end(ctx);
-    if (nk_begin(ctx, "view3dhint", nk_rect(v.x + S(14), v.y + v.h - S(28), v.w - S(28), S(18)),
-                 NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT | NK_WINDOW_BACKGROUND)) {
-        nk_layout_row_dynamic(ctx, S(18), 1);
-        hem_ui_label(ctx,
-                     "Drag: orbit    Right-drag: pan    Scroll: zoom    Click: select    F: fit",
-                     HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    if (!app->tour.active) {
+        if (nk_begin(ctx, "view3dhint", nk_rect(v.x + S(14), v.y + v.h - S(28), v.w - S(28), S(18)),
+                     NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT | NK_WINDOW_BACKGROUND)) {
+            nk_layout_row_dynamic(ctx, S(18), 1);
+            hem_ui_label(
+                ctx, "Drag: orbit    Right-drag: pan    Scroll: zoom    Click: select    F: fit",
+                HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        }
+        nk_end(ctx);
+    }
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
+/* Tour caption: a card centred near the bottom of the viewport, fading in on change. */
+static void tour_caption(App *app) {
+    const HemTour *t = &app->tour;
+    if (!t->active || !t->title[0]) {
+        return;
+    }
+    struct nk_context *ctx = &app->nk;
+    const HemRect v = app->r_view;
+    const float w = fminf(v.w - S(48), S(820)), h = S(74);
+    const struct nk_rect r = nk_rect(v.x + (v.w - w) * 0.5f, v.y + v.h - h - S(44), w, h);
+    float a = (float)(t->t_caption / 0.35);
+    a = a > 1.0f ? 1.0f : a;
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    if (nk_begin(ctx, "caption", r, NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD),
+                     hem_nk(HEM_COL_PANEL, (nk_byte)(235 * a)));
+        nk_fill_rect(cv, nk_rect(r.x, r.y + S(14), S(3), h - S(28)), 0,
+                     hem_nk(HEM_COL_ACCENT, (nk_byte)(255 * a)));
+        const struct nk_user_font *tf =
+            hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+        const struct nk_user_font *f = ctx->style.font;
+        nk_draw_text(cv, nk_rect(r.x + S(22), r.y + S(13), w - S(40), tf->height), t->title,
+                     (int)strlen(t->title), tf, nk_rgba(0, 0, 0, 0),
+                     hem_nk(HEM_COL_TITLE, (nk_byte)(255 * a)));
+        nk_draw_text(cv, nk_rect(r.x + S(22), r.y + S(19) + tf->height, w - S(40), f->height),
+                     t->sub, (int)strlen(t->sub), f, nk_rgba(0, 0, 0, 0),
+                     hem_nk(HEM_COL_TEXT, (nk_byte)(255 * a)));
     }
     nk_end(ctx);
-    nk_style_pop_vec2(ctx);
     nk_style_pop_style_item(ctx);
 }
 
@@ -1153,4 +1188,5 @@ void hem_panels_build(App *app) {
     scene_panel(app);
     control_panel(app);
     log_panel(app);
+    tour_caption(app);
 }

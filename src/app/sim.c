@@ -13,6 +13,7 @@ void hem_sim_init(HemSim *sim, HemGpu *gpu) {
     memset(sim, 0, sizeof *sim);
     sim->gpu = gpu;
     sim->auto_speed = 1;
+    sim->ff_budget = 0.010;
     sim->steps_per_frame = 4;
     hem_readback_init(&sim->probe_rb);
 }
@@ -405,7 +406,7 @@ static void handle_completion(HemSim *sim) {
 }
 
 void hem_sim_frame(HemSim *sim) {
-    far_field_step(sim, 0.010);
+    far_field_step(sim, sim->ff_budget);
     if (!sim->has_solver) {
         return;
     }

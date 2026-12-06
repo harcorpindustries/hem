@@ -76,6 +76,10 @@ jobs:
         continue-on-error: true
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
+      - name: Install ffmpeg (tour recording test)
+        if: matrix.gui
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+
       - name: GUI smoke test (xvfb)
         if: matrix.gui
         env:
@@ -87,7 +91,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-screenshot-${{ matrix.name }}
-          path: build/smoke*.png
+          path: |
+            build/smoke*.png
+            build/tour.mp4
           if-no-files-found: warn
 
   sanitize:

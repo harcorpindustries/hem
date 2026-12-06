@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Click to select: ray casting against the exact shapes selects the object in the scene
     tree, where it can be edited.
   - X-ray mode makes the fills translucent, to see inside enclosures.
+- `--tour DIR` plays a captioned, scripted tour over the bundled examples, and
+  `--record FILE.mp4` writes every frame to an H.264 video at 30 fps through ffmpeg (no
+  audio). Together they produce a reproducible demo video.
 
 ## [0.13.0] - 2026-12-06
 

@@ -94,6 +94,7 @@ if(HEM_BUILD_APP)
     src/app/sim.c
     src/app/slice.c
     src/app/view3d.c
+    src/app/tour.c
     src/app/ui_render.c
     src/app/ui_theme.c
     src/app/ui_widgets.c

@@ -7,6 +7,7 @@
 #include "app/nk.h"
 #include "app/sim.h"
 #include "app/slice.h"
+#include "app/tour.h"
 #include "app/ui_render.h"
 #include "app/view3d.h"
 #include "platform/surface_glfw.h"
@@ -31,6 +32,7 @@ typedef struct App {
     HemBackdrop backdrop;
     HemSlice slice;
     HemView3D v3d;
+    HemTour tour;
     HemSim sim;
     HemLogBuf log;
 
@@ -96,6 +98,8 @@ void hem_results_view(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
 void hem_app_default_view(App *app);
+/** Load a scene file (same as Open). */
+void hem_app_load(App *app, const char *path);
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);
 
