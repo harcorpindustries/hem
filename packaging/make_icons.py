@@ -54,8 +54,12 @@ def render(size=1024):
         y0 = cy + sgn * gap / 2
         y1 = cy + sgn * (gap / 2 + arm_h)
         top, bot = min(y0, y1), max(y0, y1)
-        d.rounded_rectangle((cx - arm_w / 2, top, cx + arm_w / 2, bot), radius=int(arm_w / 2),
-                            fill=(231, 238, 234, 255))
+        # rectangle plus round end caps (a rounded_rectangle with radius = w/2 leaves a seam)
+        hw = arm_w / 2
+        col = (231, 238, 234, 255)
+        d.rectangle((cx - hw, top + hw, cx + hw, bot - hw), fill=col)
+        for yc in (top + hw, bot - hw):
+            d.ellipse((cx - hw, yc - hw, cx + hw, yc + hw), fill=col)
     fr = S * 0.022
     d.ellipse((cx - fr, cy - fr, cx + fr, cy + fr), fill=WARN + (255,))
 
