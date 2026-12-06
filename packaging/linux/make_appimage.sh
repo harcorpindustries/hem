@@ -4,6 +4,8 @@
 # usage: make_appimage.sh BUILD_DIR ICON_DIR VERSION OUT_DIR
 set -euo pipefail
 build=$1 icons=$2 version=$3 out=$4
+mkdir -p "$out"
+out=$(cd "$out" && pwd) # the script changes directory below
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
@@ -23,7 +25,6 @@ cp -R "$root/examples" "$appdir/usr/share/hem/examples"
 cp "$root/README.md" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$appdir/usr/share/hem/"
 cp "$icons/icon_256.png" "$work/hem.png"
 
-mkdir -p "$out"
 cd "$work"
 LINUXDEPLOY_OUTPUT_VERSION="$version" ARCH=x86_64 \
   ./linuxdeploy --appimage-extract-and-run --appdir "$appdir" \
