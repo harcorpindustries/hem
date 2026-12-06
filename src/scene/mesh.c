@@ -421,3 +421,10 @@ int hem_mesh_contains(HemMesh *m, double scale, const double tr[3], const double
     }
     return ((L->n - lo) & 1) != 0;
 }
+
+const float *hem_mesh_raw_triangles(const HemMesh *m, unsigned *ntri) {
+    if (ntri) {
+        *ntri = m ? m->ntri : 0;
+    }
+    return m ? m->raw : NULL;
+}

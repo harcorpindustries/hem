@@ -76,6 +76,7 @@ if(HEM_BUILD_APP)
     shaders/ui.wgsl
     shaders/slice.wgsl
     shaders/slice_quad.wgsl
+    shaders/view3d.wgsl
     examples/demo_tactical.json
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
@@ -92,6 +93,7 @@ if(HEM_BUILD_APP)
     src/app/results.c
     src/app/sim.c
     src/app/slice.c
+    src/app/view3d.c
     src/app/ui_render.c
     src/app/ui_theme.c
     src/app/ui_widgets.c

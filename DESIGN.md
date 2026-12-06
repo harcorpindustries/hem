@@ -251,11 +251,37 @@ yet, such as names and dispersion poles, are shown as read-only key–value rows
   - Info text: title colour at the top left, with a dim second line.
 - The legacy **Effects** toggle (scanlines and vignette) is off by default.
 
+### 3D view
+
+`src/app/view3d.c`, `shaders/view3d.wgsl`. Rendered offscreen with 4× MSAA and depth, then
+composited (premultiplied) over the backdrop card, so the dot grid shows through.
+
+- **Shading:** two-sided head-light diffuse with a soft rim. No specular, shadows or
+  gradients.
+- **Object colours:** PEC `#A9B4C0`. Other materials cycle `#4FA3FF`, `#FF8A3D`, `#B07CFF`,
+  `#3DD6C6`, `#F2D04B`, `#FF5C8A` by material index. Resistive sheets are `#D49A5A`.
+  Vacuum objects, which carve holes, are drawn as a dim outline only.
+- **Selection:** the fill is mixed 55 % toward accent, with an accent bounding box.
+- **Lines:**
+  - The domain box is text colour at 55 %, and the PML outer box is text dim.
+  - The TF/SF box is warn, and the far-field box is `#4FA3FF`.
+  - The axis triad at the domain minimum uses X `#FF5C5C`, Y accent and Z `#4FA3FF`.
+- **Markers:** sources are warn octahedra, probes `#3DD6C6`, and ports warn boxes.
+- **Field slice:** the live slice texture is drawn in place at 85 % opacity.
+- **Toolbar:** at the top left, with toggles for **X-ray** (30 % fills, no depth) and
+  **Slice**, a **Fit** button, and **X / Y / Z** buttons that look along each axis. A dim
+  one-line hint sits at the bottom left.
+- **Input:**
+  - Drag to orbit, right- or middle-drag to pan, and scroll to zoom.
+  - A click (under 4 px of travel) selects the object, source or probe under the pointer
+    by ray casting against the exact shapes. STL meshes are tested per triangle, and thin
+    wires and sheets get a 7 px tolerance. Clicking empty space clears the selection.
+
 ### Results views
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
-  **Field**, **Far field** and **S-parameters** (`src/app/results.c`). The results views
-  replace the field slice and keep the same rounded card behind them.
+  **Slice**, **3D**, **Far field** and **S-parameters** (`src/app/results.c`). The other
+  views replace the field slice and keep the same rounded card behind them.
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
 - **Far field:**
@@ -304,8 +330,10 @@ never animates: toggles and segmented controls start at their current value.
 | R | Reset fields |
 | 1 / 2 / 3 | Slice plane X / Y / Z |
 | [ / ] | Previous / next slice |
-| F | Fit view (reset zoom and pan) |
+| F | Fit view (reset zoom and pan; in 3D, reframe the domain) |
+| V | Switch between the slice and the 3D view |
 | Scroll / right-drag | Zoom / pan the viewport |
+| Drag / click (3D) | Orbit / select the object under the pointer |
 
 Shortcuts are ignored while a text field has focus.
 

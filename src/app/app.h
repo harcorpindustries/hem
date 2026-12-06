@@ -8,6 +8,7 @@
 #include "app/sim.h"
 #include "app/slice.h"
 #include "app/ui_render.h"
+#include "app/view3d.h"
 #include "platform/surface_glfw.h"
 
 typedef struct HemRect {
@@ -29,6 +30,7 @@ typedef struct App {
     HemUiRenderer ui;
     HemBackdrop backdrop;
     HemSlice slice;
+    HemView3D v3d;
     HemSim sim;
     HemLogBuf log;
 
@@ -36,6 +38,9 @@ typedef struct App {
     float zoom, pan_x, pan_y;
     int panning;
     double pan_last_x, pan_last_y;
+    int orbiting;            /* 3D view: left button held in the viewport */
+    double press_x, press_y; /* where it went down (click vs. drag) */
+    double orbit_travel;     /* pixels moved since the press */
     double mouse_x, mouse_y; /* framebuffer pixels */
     int cursor_u, cursor_v;  /* slice texel under the mouse, -1 if none */
 

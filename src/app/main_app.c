@@ -26,6 +26,7 @@ typedef struct AppArgs {
     const char *screenshot; /* PNG of the final frame in smoke mode */
     const char *scene;      /* scene file to open */
     int width, height;
+    int view3d; /* start in the 3D view */
 } AppArgs;
 
 static void usage(void) {
@@ -36,6 +37,7 @@ static void usage(void) {
            "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
            "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+           "  --view 3d             start in the 3D view\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -57,6 +59,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->smoke_frames = atoi(argv[++i]);
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
             a->smoke_steps = atoi(argv[++i]);
+        } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
+            a->view3d = strcmp(argv[++i], "3d") == 0;
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
@@ -396,6 +400,22 @@ static int mouse_in_view(const App *app) {
     return 1;
 }
 
+/* True when the mouse is over a UI window drawn on top of the viewport (tabs, toolbars). */
+static int mouse_over_overlay(const App *app) {
+    for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
+        if (!(w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED)) &&
+            strcmp(w->name_string, "viewport") != 0 && strcmp(w->name_string, "view3dhint") != 0 &&
+            nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
+            const HemRect v = app->r_view;
+            /* only windows inside the viewport count; the side panels are outside it */
+            if (w->bounds.x >= v.x - 1 && w->bounds.x + w->bounds.w <= v.x + v.w + 1) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ input */
 
 static App *app_from(GLFWwindow *w) {
@@ -408,6 +428,10 @@ static void on_char(GLFWwindow *w, unsigned int cp) {
 
 static void on_scroll(GLFWwindow *w, double dx, double dy) {
     App *app = app_from(w);
+    if (app->view_mode == 3 && mouse_in_view(app) && !mouse_over_overlay(app)) {
+        hem_view3d_zoom(&app->v3d, dy);
+        return;
+    }
     if (mouse_in_view(app)) {
         float f = powf(1.15f, (float)dy);
         float nz = app->zoom * f;
@@ -432,6 +456,23 @@ static void on_scroll(GLFWwindow *w, double dx, double dy) {
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     (void)mods;
     App *app = app_from(w);
+    if (button == GLFW_MOUSE_BUTTON_LEFT && app->view_mode == 3) {
+        if (action == GLFW_PRESS && mouse_in_view(app) && !mouse_over_overlay(app)) {
+            app->orbiting = 1;
+            app->press_x = app->pan_last_x = app->mouse_x;
+            app->press_y = app->pan_last_y = app->mouse_y;
+            app->orbit_travel = 0.0;
+        } else if (action == GLFW_RELEASE && app->orbiting) {
+            app->orbiting = 0;
+            if (app->orbit_travel < 4.0 * app->scale && app->sim.has_scene) {
+                /* a click, not a drag: select what is under the pointer */
+                const HemPick pk =
+                    hem_view3d_pick(&app->v3d, &app->sim.scene, app->mouse_x, app->mouse_y);
+                app->sel_kind = pk.kind;
+                app->sel_index = pk.index;
+            }
+        }
+    }
     if ((button == GLFW_MOUSE_BUTTON_RIGHT || button == GLFW_MOUSE_BUTTON_MIDDLE)) {
         if (action == GLFW_PRESS && mouse_in_view(app)) {
             app->panning = 1;
@@ -509,8 +550,14 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     } else if (key == GLFW_KEY_R && !ctrl) {
         hem_sim_reset(sim);
     } else if (key == GLFW_KEY_F) {
-        app->zoom = 1.0f;
-        app->pan_x = app->pan_y = 0.0f;
+        if (app->view_mode == 3 && sim->has_scene) {
+            hem_view3d_reset_camera(&app->v3d, &sim->scene);
+        } else {
+            app->zoom = 1.0f;
+            app->pan_x = app->pan_y = 0.0f;
+        }
+    } else if (key == GLFW_KEY_V) {
+        app->view_mode = app->view_mode == 3 ? 0 : 3;
     }
 }
 
@@ -524,9 +571,23 @@ static void poll_input(App *app) {
     const double sy = app->win_h > 0 ? (double)app->fb_h / app->win_h : 1.0;
     app->mouse_x = x * sx;
     app->mouse_y = y * sy;
+    if (app->orbiting) {
+        const double dx = app->mouse_x - app->pan_last_x, dy = app->mouse_y - app->pan_last_y;
+        app->orbit_travel += fabs(dx) + fabs(dy);
+        if (app->orbit_travel >= 4.0 * app->scale) {
+            hem_view3d_orbit(&app->v3d, dx / app->scale, dy / app->scale);
+        }
+        app->pan_last_x = app->mouse_x;
+        app->pan_last_y = app->mouse_y;
+    }
     if (app->panning) {
-        app->pan_x += (float)(app->mouse_x - app->pan_last_x);
-        app->pan_y += (float)(app->mouse_y - app->pan_last_y);
+        if (app->view_mode == 3) {
+            hem_view3d_pan(&app->v3d, app->mouse_x - app->pan_last_x,
+                           app->mouse_y - app->pan_last_y);
+        } else {
+            app->pan_x += (float)(app->mouse_x - app->pan_last_x);
+            app->pan_y += (float)(app->mouse_y - app->pan_last_y);
+        }
         app->pan_last_x = app->mouse_x;
         app->pan_last_y = app->mouse_y;
     }
@@ -607,10 +668,18 @@ static void prepare_frame(App *app, float t) {
         r.x / (float)app->fb_w * 2.0f - 1.0f, 1.0f - (r.y + r.h) / (float)app->fb_h * 2.0f,
         (r.x + r.w) / (float)app->fb_w * 2.0f - 1.0f, 1.0f - r.y / (float)app->fb_h * 2.0f};
     hem_slice_prepare_draw(&app->slice, rect, app->view.effects);
+    if (app->view_mode == 3) {
+        hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
+                           app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
+                           app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h, app->fb_w, app->fb_h);
+    } else {
+        app->v3d.ready = 0;
+    }
     hem_ui_renderer_prepare(&app->ui, &app->nk, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
 }
 
 static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
+    hem_view3d_encode(&app->v3d, enc);
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
@@ -631,6 +700,9 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
         hem_backdrop_draw(&app->backdrop, pass);
         if (app->view_mode == 0 && app->sim.has_solver && app->r_slice.w > 0.0f) {
             hem_slice_draw(&app->slice, pass);
+        }
+        if (app->view_mode == 3) {
+            hem_view3d_blit(&app->v3d, pass);
         }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
@@ -799,7 +871,8 @@ int main(int argc, char **argv) {
     }
     nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
     if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
-        hem_slice_init(&app.slice, &app.gpu, app.format) != 0) {
+        hem_slice_init(&app.slice, &app.gpu, app.format) != 0 ||
+        hem_view3d_init(&app.v3d, &app.gpu, app.format) != 0) {
         goto done;
     }
     hem_theme_apply(&app.nk, app.scale);
@@ -814,6 +887,9 @@ int main(int argc, char **argv) {
     }
     if (!app.sim.has_scene) {
         load_demo(&app);
+    }
+    if (args.view3d) {
+        app.view_mode = 3;
     }
     if (args.smoke_frames > 0) {
         app.sim.auto_speed = 0;
@@ -963,6 +1039,7 @@ done:
         hem_gpu_wait_idle(&app.gpu);
     }
     hem_sim_destroy(&app.sim);
+    hem_view3d_destroy(&app.v3d);
     hem_slice_destroy(&app.slice);
     hem_backdrop_destroy(&app.backdrop);
     if (nk_ready) {
