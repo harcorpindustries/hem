@@ -5,9 +5,9 @@
  * 1 mm cells), making a TEM transmission line with
  *     Z0 = 60 ln(R / r),   R = Gamma(1/4)^2 / (4 pi^1.5) D = 0.59017 D
  * (R: conformal radius of the square about its centre, exact for r << D). A 50 ohm lumped
- * port in a one-cell gap of the wire launches a pulse; 50 mm away the line voltage V (line
- * integral of Ex from the wire to the wall, with the model's ln(d / r) law in the first
- * cell) and the wire current I (loop integral of H round the wire) give Z0 = V / I, by
+ * port in a one-cell gap of the wire launches a pulse; 50 mm away the line voltage V (sum of
+ * Ex d from the wire to the wall; the model's first-cell edge carries the voltage across
+ * rho = r..d) and the wire current I (loop integral of H round the wire) give Z0 = V / I, by
  * least squares over the time window before the end-cap reflection returns.
  * Checked for r = 0.05 and 0.25 cells (Z0 within 2.5 %, and the difference within 3 % of
  * 60 ln(r2 / r1)), plus stability of a long run at r = 0.49 cells.
@@ -104,8 +104,8 @@ static int measure(double radius, int use_gpu, double *z0) {
         double v = 0.0;
         for (int k = 0; k < 2; ++k) {
             const float *ex = &pr[(size_t)n * np + (size_t)k * NV];
-            double vk = ex[0] * 0.5 * CELL * log(CELL / radius);
-            for (int i = 1; i < NV; ++i) {
+            double vk = 0.0;
+            for (int i = 0; i < NV; ++i) {
                 vk += ex[i] * CELL;
             }
             v += 0.5 * vk;

@@ -1,15 +1,19 @@
 /*
  * Sub-cell thin structures: thin PEC wires and zero-thickness sheets.
  *
- * Thin wire (Umashankar-Taflove): a PEC wire of radius r < d/2 along a grid axis. Its edges
- * are PEC. Near the wire E and H fall off as 1/rho, so Faraday's law on each of the four H
- * faces that touch a wire segment gives
+ * Thin wire: a PEC wire of radius r < d/2 along a grid axis, its edges PEC. Near the wire the
+ * fields fall off as 1/rho, which the cells next to it cannot resolve. Integrating that law
+ * over the first cell (rho from r to d_p) gives the effective-medium thin-wire model
+ * (a generalisation of Umashankar-Taflove, which only covers the E_par term below):
  *
- *   H += Db * [ 2 / (d_p ln(d_p / r)) ] E_par  instead of  Db / d_p * E_par
+ *   H circulating round the wire (the four faces along each segment): mu_eff = mu / w
+ *   E radial from the wire (the edges leaving each wire node):          eps_eff = eps w
+ *   w = 2 / ln(d_p / r),  d_p: cell size away from the wire
  *
- * for the E edge E_par parallel to the wire one cell away (d_p: spacing towards it); the
- * other terms are unchanged. The difference is added through the sparse face-correction
- * table used by conformal PEC (see conformal.c).
+ * so the per-unit-length inductance and capacitance of the first cell are those of a wire of
+ * radius r, while the local wave speed (and the stability limit) stays unchanged. The H part
+ * goes through the sparse face-correction table shared with conformal PEC (conformal.c),
+ * the E part through extra coefficient entries.
  *
  * Sheet: a zero-thickness rectangle on the grid plane nearest to it. Its tangential edges
  * become PEC, or for a resistive sheet (sheet resistance Rs, ohm/sq) get the conductivity
@@ -123,29 +127,139 @@ static int build_sheet(const HemScene *scene, const HemShape *sh, HemFdtdSetup *
     return 0;
 }
 
-static int build_wire(const HemShape *sh, HemFdtdSetup *o, size_t *cap, char *err,
-                      size_t err_size) {
-    const uint32_t n[3] = {o->nx, o->ny, o->nz};
-    const double d[3] = {o->dx, o->dy, o->dz};
-    const uint64_t stride[3] = {1, o->nx, (uint64_t)o->nx * o->ny};
+typedef struct RadialCache {
+    uint32_t base[64];
+    double w[64];
+    uint32_t idx[64];
+    int n;
+} RadialCache;
+
+/* Coefficient entry for scene material `base` with eps and sigma scaled by w. */
+static int radial_material(const HemScene *scene, HemFdtdSetup *o, RadialCache *rc, uint32_t base,
+                           double w, uint32_t *out) {
+    for (int i = 0; i < rc->n; ++i) {
+        if (rc->base[i] == base && rc->w[i] == w) {
+            *out = rc->idx[i];
+            return 0;
+        }
+    }
+    if (o->n_coef + 1u > 256u) {
+        return -1;
+    }
+    float *grown = (float *)realloc(o->coef, (size_t)(o->n_coef + 1u) * 4 * sizeof(float));
+    if (!grown) {
+        return -1;
+    }
+    o->coef = grown;
+    HemMaterial m = scene->materials[base];
+    m.eps_r *= w;
+    m.sigma *= w;
+    hem_fdtd_material_coefficients(&m, o->dt, &o->coef[o->n_coef * 4]);
+    *out = o->n_coef++;
+    if (rc->n < 64) {
+        rc->base[rc->n] = base;
+        rc->w[rc->n] = w;
+        rc->idx[rc->n] = *out;
+        rc->n++;
+    }
+    return 0;
+}
+
+static int wire_axis(const HemShape *sh) {
     int w = -1;
     for (int a = 0; a < 3; ++a) {
         if (sh->min[a] != sh->max[a]) {
             w = a;
         }
     }
-    long q0[3];
+    return w;
+}
+
+/* Node range of a wire: fixed node q0 off-axis, [k0, k1] along it. -1 if degenerate. */
+static int wire_nodes(const HemShape *sh, const HemFdtdSetup *o, long q0[3], long *k0, long *k1) {
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const int w = wire_axis(sh);
     for (int a = 0; a < 3; ++a) {
         q0[a] = clampl(node_index(o, a, sh->min[a]), 0, (long)n[a] - 1);
     }
-    long k0 = q0[w];
-    long k1 = clampl(node_index(o, w, sh->max[w]), 0, (long)n[w] - 1);
-    if (k1 < k0) {
-        long t = k0;
-        k0 = k1;
-        k1 = t;
+    *k0 = q0[w];
+    *k1 = clampl(node_index(o, w, sh->max[w]), 0, (long)n[w] - 1);
+    if (*k1 < *k0) {
+        long t = *k0;
+        *k0 = *k1;
+        *k1 = t;
     }
-    if (k1 == k0) {
+    return *k1 > *k0 ? 0 : -1;
+}
+
+/* Pass 1: every wire's own edges become PEC (before any wire touches its neighbours). */
+static int mark_wire(const HemShape *sh, HemFdtdSetup *o, char *err, size_t err_size) {
+    const uint64_t stride[3] = {1, o->nx, (uint64_t)o->nx * o->ny};
+    const int w = wire_axis(sh);
+    long q0[3], k0, k1;
+    if (wire_nodes(sh, o, q0, &k0, &k1) != 0) {
+        set_err(err, err_size, "wire '%s': shorter than one cell", sh->name);
+        return -1;
+    }
+    for (long k = k0; k < k1; ++k) {
+        uint64_t node = 0;
+        for (int a = 0; a < 3; ++a) {
+            node += stride[a] * (uint64_t)(a == w ? k : q0[a]);
+        }
+        set_mat(o, node, w, (uint32_t)sh->material);
+    }
+    return 0;
+}
+
+/* Radial E edges leaving each wire node get eps * w (unless they are PEC, ports, sheets or
+ * already handled by another wire). */
+static int wire_radial(const HemScene *scene, const HemShape *sh, HemFdtdSetup *o, RadialCache *rc,
+                       char *err, size_t err_size) {
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    const uint64_t stride[3] = {1, o->nx, (uint64_t)o->nx * o->ny};
+    const int w = wire_axis(sh);
+    long q0[3], k0, k1;
+    wire_nodes(sh, o, q0, &k0, &k1);
+    for (long k = k0; k <= k1; ++k) {
+        long q[3] = {q0[0], q0[1], q0[2]};
+        q[w] = k;
+        const uint64_t node =
+            (uint64_t)q[0] + stride[1] * (uint64_t)q[1] + stride[2] * (uint64_t)q[2];
+        for (int p = 0; p < 3; ++p) {
+            if (p == w) {
+                continue;
+            }
+            const double wf = 2.0 / log(d[p] / sh->radius);
+            for (int s = -1; s <= 1; s += 2) {
+                if ((s > 0 && q[p] + 1 >= (long)n[p]) || (s < 0 && q[p] < 1)) {
+                    continue;
+                }
+                const uint64_t en = s > 0 ? node : node - stride[p];
+                const uint32_t m = (o->mat_e[en] >> (8 * p)) & 0xFFu;
+                if ((int)m >= scene->n_materials || scene->materials[m].pec) {
+                    continue;
+                }
+                uint32_t idx;
+                if (radial_material(scene, o, rc, m, wf, &idx) != 0) {
+                    set_err(err, err_size, "wire '%s': too many materials (max 256)", sh->name);
+                    return -1;
+                }
+                set_mat(o, en, p, idx);
+            }
+        }
+    }
+    return 0;
+}
+
+static int build_wire(const HemShape *sh, HemFdtdSetup *o, size_t *cap, char *err,
+                      size_t err_size) {
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    const uint64_t stride[3] = {1, o->nx, (uint64_t)o->nx * o->ny};
+    const int w = wire_axis(sh);
+    long q0[3], k0, k1;
+    if (wire_nodes(sh, o, q0, &k0, &k1) != 0) {
         set_err(err, err_size, "wire '%s': shorter than one cell", sh->name);
         return -1;
     }
@@ -153,7 +267,6 @@ static int build_wire(const HemShape *sh, HemFdtdSetup *o, size_t *cap, char *er
         uint32_t q[3] = {(uint32_t)q0[0], (uint32_t)q0[1], (uint32_t)q0[2]};
         q[w] = (uint32_t)k;
         const uint64_t node = q[0] + stride[1] * q[1] + stride[2] * q[2];
-        set_mat(o, node, w, (uint32_t)sh->material);
         /* the four faces around this segment: perpendicular axis p, side s */
         for (int p = 0; p < 3; ++p) {
             if (p == w) {
@@ -183,19 +296,13 @@ static int build_wire(const HemShape *sh, HemFdtdSetup *o, size_t *cap, char *er
                     (uint32_t)((uint64_t)cc * o->n + fn),
                 };
                 const double sg[4] = {1.0 / d[cc], 1.0 / d[b], -1.0 / d[cc], -1.0 / d[b]};
-                const uint64_t onode = s > 0 ? node + stride[p] : node - stride[p];
-                const uint32_t outer = (uint32_t)((uint64_t)w * o->n + onode);
                 const uint32_t mh = (o->mat_h[fn] >> (8 * a)) & 0xFFu;
                 const double db = o->coef[mh * 4 + 3];
-                float c[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                int found = 0;
-                for (int t = 0; t < 4; ++t) {
-                    if (e[t] == outer) {
-                        c[t] = (float)(db * sg[t] * (1.0 - wf));
-                        found = 1;
-                    }
+                float c[4];
+                for (int t = 0; t < 4; ++t) { /* H += Db (1 - w) curl: Db -> w Db */
+                    c[t] = (float)(db * sg[t] * (1.0 - wf));
                 }
-                if (found && push_face(o, cap, (uint32_t)((uint64_t)a * o->n + fn), e, c) != 0) {
+                if (push_face(o, cap, (uint32_t)((uint64_t)a * o->n + fn), e, c) != 0) {
                     set_err(err, err_size, "out of memory (wire)");
                     return -1;
                 }
@@ -266,13 +373,20 @@ static int merge_faces(HemFdtdSetup *o, char *err, size_t err_size) {
 int hem_fdtd_build_thin(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
     size_t cap = o->nconf; /* the table may already hold conformal faces */
     int any_wire = 0;
+    RadialCache rc;
+    memset(&rc, 0, sizeof rc);
     for (int i = 0; i < scene->n_shapes; ++i) {
         const HemShape *sh = &scene->shapes[i];
-        if (sh->type == HEM_SHAPE_SHEET) {
-            if (build_sheet(scene, sh, o, err, err_size) != 0) {
-                return -1;
-            }
-        } else if (sh->type == HEM_SHAPE_WIRE) {
+        if (sh->type == HEM_SHAPE_SHEET && build_sheet(scene, sh, o, err, err_size) != 0) {
+            return -1;
+        }
+        if (sh->type == HEM_SHAPE_WIRE && mark_wire(sh, o, err, err_size) != 0) {
+            return -1;
+        }
+    }
+    for (int i = 0; i < scene->n_shapes; ++i) {
+        const HemShape *sh = &scene->shapes[i];
+        if (sh->type == HEM_SHAPE_WIRE) {
             const double d[3] = {o->dx, o->dy, o->dz};
             for (int a = 0; a < 3; ++a) {
                 if (sh->min[a] == sh->max[a] && !(sh->radius < 0.5 * d[a])) {
@@ -283,7 +397,8 @@ int hem_fdtd_build_thin(const HemScene *scene, HemFdtdSetup *o, char *err, size_
                     return -1;
                 }
             }
-            if (build_wire(sh, o, &cap, err, err_size) != 0) {
+            if (build_wire(sh, o, &cap, err, err_size) != 0 ||
+                wire_radial(scene, sh, o, &rc, err, err_size) != 0) {
                 return -1;
             }
             any_wire = 1;

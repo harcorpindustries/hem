@@ -22,10 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (20 cells per radius) against the analytic values. The error falls from -2.5 % / -1.8 %
   staircased to under 0.1 % conformal.
 - Example `pec_sphere_conformal.json`.
-- Thin wires (`"type": "wire"`, `start`, `end`, `radius` below half a cell): the
-  Umashankar-Taflove sub-cell model. The wire's edges are PEC, and the four H faces around
-  each segment use the 1/rho near field, so the wire radius sets the wire's inductance. Wires
-  may meet at junctions, and lumped ports placed on a wire form its feed gap.
+- Thin wires (`"type": "wire"`, `start`, `end`, `radius` below half a cell), using an
+  effective-medium sub-cell model that generalises Umashankar-Taflove. The wire's edges are
+  PEC. The H circulating round it gets mu/w and the radial E leaving it gets eps*w, with
+  w = 2/ln(d/r), so the first cell carries the inductance and capacitance of the real radius
+  at an unchanged wave speed. Wires may meet at junctions, and lumped ports placed on a wire
+  form its feed gap.
 - Sheets (`"type": "sheet"`, a `min`/`max` rectangle that is flat along one axis): zero
   thickness PEC, or resistive with `sheet_resistance` in ohm per square.
 - Add item → Thin wire / Sheet in the app, with editable start, end, radius and resistance.

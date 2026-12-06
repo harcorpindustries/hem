@@ -742,7 +742,7 @@ static void control_panel(App *app) {
         }
         app->view.auto_range = ar;
     }
-    snprintf(buf, sizeof buf, "+/- %.3e", (double)app -> slice.display_range);
+    snprintf(buf, sizeof buf, "+/- %.3e", (double)app->slice.display_range);
     nk_label(ctx, buf, NK_TEXT_RIGHT);
     if (!app->view.auto_range) {
         nk_layout_row_dynamic(ctx, S(22), 2);
@@ -1073,12 +1073,12 @@ static void viewport_overlay(App *app) {
                 snprintf(buf, sizeof buf, signed_map ? "+/-%.0f dB" : "-%.0f dB",
                          (double)app->view.log_db);
             } else if (signed_map) {
-                snprintf(buf, sizeof buf, "-%.1e", (double)app -> slice.display_range);
+                snprintf(buf, sizeof buf, "-%.1e", (double)app->slice.display_range);
             } else {
                 snprintf(buf, sizeof buf, "0");
             }
             overlay_text(cv, f, cbx, cby + cbh + S(2), buf, HEM_COL_TEXT_DIM, 255);
-            snprintf(buf, sizeof buf, "+%.1e", (double)app -> slice.display_range);
+            snprintf(buf, sizeof buf, "+%.1e", (double)app->slice.display_range);
             overlay_text(cv, f, cbx + cbw - S(64), cby + cbh + S(2), buf, HEM_COL_TEXT_DIM, 255);
         } else {
             overlay_text(cv, f, v.x + S(14), v.y + S(10),
