@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The far-field transform no longer freezes the window after a run (about 8 s on the
+  sphere example): it now runs across frames, and the Far field view shows its progress.
+
 ## [0.11.0] - 2026-12-06
 
 ### Added

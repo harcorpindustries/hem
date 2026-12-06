@@ -33,6 +33,10 @@ static void release_run(HemSim *sim) {
 static void clear_far_field(HemSim *sim) {
     free(sim->ff_dbsm);
     sim->ff_dbsm = NULL;
+    free(sim->ff_dft);
+    sim->ff_dft = NULL;
+    sim->ff_busy = 0;
+    sim->ff_done = sim->ff_total = 0;
     sim->ff_ready = 0;
     sim->ff_nfreq = 0;
 }
@@ -245,33 +249,52 @@ static void compute_far_field(HemSim *sim) {
     }
     const HemFdtdMonitor *m = &g->mon[g->ff_mon[0]];
     const int nf = (int)m->nfreq;
-    float *dft = (float *)malloc((size_t)g->dft_count * sizeof(float));
+    sim->ff_dft = (float *)malloc((size_t)g->dft_count * sizeof(float));
     sim->ff_dbsm = (float *)malloc((size_t)nf * HEM_FF_CUTS * HEM_FF_POINTS * sizeof(float));
-    if (!dft || !sim->ff_dbsm || hem_fdtd_gpu_read_dft(&sim->solver, dft) != 0) {
+    if (!sim->ff_dft || !sim->ff_dbsm || hem_fdtd_gpu_read_dft(&sim->solver, sim->ff_dft) != 0) {
         HEM_FAIL("far field: readback failed");
-        free(dft);
         clear_far_field(sim);
         return;
     }
-    const double t0 = hem_clock_seconds();
-    const double pi = 3.14159265358979323846;
     for (int f = 0; f < nf; ++f) {
         sim->ff_freq[f] = m->freq[f];
-        for (int cut = 0; cut < HEM_FF_CUTS; ++cut) {
-            for (int t = 0; t < HEM_FF_POINTS; ++t) {
-                double out[3] = {0.0, 0.0, 0.0};
-                const double th = pi * (double)t / (double)(HEM_FF_POINTS - 1);
-                hem_nf2ff_rcs(g, dft, (uint32_t)f, th, cut * pi * 0.5, out);
-                sim->ff_dbsm[((size_t)f * HEM_FF_CUTS + (size_t)cut) * HEM_FF_POINTS + (size_t)t] =
-                    (float)(10.0 * log10(out[0] + 1e-30));
-            }
+    }
+    sim->ff_nfreq = nf;
+    sim->ff_total = nf * HEM_FF_CUTS * HEM_FF_POINTS;
+    sim->ff_done = 0;
+    sim->ff_busy = 1;
+    sim->ff_t0 = hem_clock_seconds();
+}
+
+/* Advance the far-field transform for at most `budget` seconds (it runs across frames so the
+ * UI stays responsive). */
+static void far_field_step(HemSim *sim, double budget) {
+    if (!sim->ff_busy) {
+        return;
+    }
+    const HemFdtdSetup *g = &sim->setup;
+    const double pi = 3.14159265358979323846;
+    const double t_end = hem_clock_seconds() + budget;
+    while (sim->ff_done < sim->ff_total) {
+        const int k = sim->ff_done;
+        const int t = k % HEM_FF_POINTS;
+        const int cut = (k / HEM_FF_POINTS) % HEM_FF_CUTS;
+        const int f = k / (HEM_FF_POINTS * HEM_FF_CUTS);
+        double out[3] = {0.0, 0.0, 0.0};
+        const double th = pi * (double)t / (double)(HEM_FF_POINTS - 1);
+        hem_nf2ff_rcs(g, sim->ff_dft, (uint32_t)f, th, cut * pi * 0.5, out);
+        sim->ff_dbsm[k] = (float)(10.0 * log10(out[0] + 1e-30));
+        sim->ff_done++;
+        if ((sim->ff_done & 3) == 0 && hem_clock_seconds() > t_end) {
+            return;
         }
     }
-    free(dft);
-    sim->ff_nfreq = nf;
+    free(sim->ff_dft);
+    sim->ff_dft = NULL;
+    sim->ff_busy = 0;
     sim->ff_ready = 1;
-    HEM_INFO("far field: %d frequencies, %d cuts in %.2f s", nf, HEM_FF_CUTS,
-             hem_clock_seconds() - t0);
+    HEM_INFO("far field: %d frequencies, %d cuts in %.2f s", sim->ff_nfreq, HEM_FF_CUTS,
+             hem_clock_seconds() - sim->ff_t0);
 }
 
 static void set_excite(HemSim *sim, int j) {
@@ -370,6 +393,7 @@ static void handle_completion(HemSim *sim) {
 }
 
 void hem_sim_frame(HemSim *sim) {
+    far_field_step(sim, 0.010);
     if (!sim->has_solver) {
         return;
     }

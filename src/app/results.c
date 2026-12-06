@@ -163,6 +163,13 @@ static void far_field_view(App *app, struct nk_rect area) {
                     "as in examples/plane_wave_sphere.json");
         return;
     }
+    if (sim->ff_busy) {
+        char msg[64];
+        snprintf(msg, sizeof msg, "%d%% done",
+                 sim->ff_total ? 100 * sim->ff_done / sim->ff_total : 0);
+        empty_state(app, area, "Computing the far field", msg);
+        return;
+    }
     if (!sim->ff_ready) {
         empty_state(app, area, "Far field not computed yet",
                     "Run the simulation to completion; the pattern is computed at the end");
