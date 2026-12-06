@@ -1,0 +1,131 @@
+# C API
+
+The public API is the set of functions, types and macros declared in `include/hem/`:
+
+| Header | Contents |
+|--------|----------|
+| `hem/hem.h` | Umbrella header (include this one), version, logging |
+| `hem/scene.h` | Scene model: domain, materials, objects, sources, probes, monitors, ports; JSON load and save; STL meshes |
+| `hem/solver.h` | Solver: create from a scene, run, read results, write files; S-parameter sweeps; GPU device queries |
+| `hem/export.h` | `HEM_API` linkage macro |
+| `hem/version.h` | `HEM_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `HEM_VERSION_STRING` (generated) |
+
+Everything else in the source tree (`src/`) is internal and can change in any release.
+
+## Using the SDK
+
+Each release has an SDK archive per platform (`hem-sdk-<version>-<platform>`) with the shared
+library, the headers and a CMake package:
+
+```cmake
+find_package(hem 1 REQUIRED)        # -DCMAKE_PREFIX_PATH=/path/to/hem-sdk
+target_link_libraries(my_tool PRIVATE hem::hem)
+```
+
+| Platform | Library | Notes |
+|----------|---------|-------|
+| Linux | `lib/libhem.so` | needs a Vulkan driver at run time |
+| macOS | `lib/libhem.dylib` | install name `@rpath/libhem.<major>.dylib` |
+| Windows | `bin/hem.dll`, `lib/hem.lib` | ship `hem.dll` next to your executable |
+
+The GPU backend (wgpu-native) is linked into the library; the library exports only the
+`hem_*` functions declared in the headers.
+
+Without CMake, add `include/` to the include path and link the library. Do not define
+`HEM_STATIC` when using the shared library. Inside this source tree, the `hem_core` target is
+the same API as a static library (it defines `HEM_STATIC` for you).
+
+## Example
+
+```c
+#include <hem/hem.h>
+#include <stdio.h>
+
+static int progress(long done, long total, void *user) {
+    (void)user;
+    printf("\r%ld / %ld", done, total);
+    return 0; /* non-zero stops the run */
+}
+
+int main(void) {
+    char err[256];
+    HemScene scene;
+    if (hem_scene_load_json("plane_wave_sphere.json", &scene, err, sizeof err) != 0) {
+        fprintf(stderr, "%s\n", err);
+        return 1;
+    }
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
+    hem_scene_free(&scene);
+    if (!sv) {
+        fprintf(stderr, "%s\n", err);
+        return 1;
+    }
+    if (hem_solver_run(sv, progress, NULL) != 0) {
+        fprintf(stderr, "%s\n", hem_solver_error(sv));
+    }
+    double rcs[3];
+    if (hem_solver_rcs(sv, 0, 3.14159265358979, 0.0, rcs) == 0) {
+        printf("\nbackscatter RCS %.3e m^2 at %.2f GHz\n", rcs[0],
+               hem_solver_far_field_freq(sv, 0) * 1e-9);
+    }
+    hem_solver_destroy(sv);
+    return 0;
+}
+```
+
+Scenes can also be built in code: `hem_scene_init`, set the domain fields, then
+`hem_scene_add_material`, `hem_scene_add_shape` and so on. Zero each item struct before
+filling it in (`memset` or `= {0}`). The JSON format is described in
+[scene-format.md](scene-format.md).
+
+## Conventions
+
+- **Units.** SI throughout: metres, seconds, hertz, siemens per metre, ohms.
+- **Errors.** Functions returning `int` give 0 on success and -1 on failure. Functions that
+  create an object return NULL on failure. Where a function takes `char *err, size_t
+  err_size`, the message is written there; solver functions keep the last message, available
+  from `hem_solver_error`.
+- **Ownership.** Each `*_create` / `*_run` that returns a pointer has a matching
+  `*_destroy`. `hem_scene_init` pairs with `hem_scene_free`. A solver copies what it needs
+  from the scene, so the scene can be freed or changed right after `hem_solver_create`.
+  Meshes are reference counted (`hem_mesh_retain` / `hem_mesh_release`).
+- **Buffers.** Read functions take the buffer and its size in elements and fail if it is too
+  small; the size needed is stated next to each function.
+- **Threads.** A solver, a scene and an S-parameter result must be used from one thread at a
+  time. Separate objects can be used from separate threads. The log sink can be called from
+  any thread that uses the library.
+- **GPU selection.** `HEM_BACKEND_AUTO` uses the GPU when one is available and falls back to
+  the CPU reference solver. The environment variables `HEM_FORCE_FALLBACK_ADAPTER=1`,
+  `HEM_GPU_BACKEND=vulkan|metal|dx12|gl` and `HEM_GPU_VALIDATION=1` are honoured.
+- **Grid.** Field arrays cover the whole Yee grid, CPML layers included, with linear index
+  `i + nx * (j + ny * k)`. `hem_solver_node_position` gives the position of each component's
+  nodes (E components sit half a cell along their own axis, H components half a cell along
+  the two others).
+
+## Compatibility
+
+From 1.0.0 the API follows [Semantic Versioning](https://semver.org):
+
+- **Within a major version** (1.x), a program built against an older 1.x release works
+  with a newer 1.x library without recompiling (source and binary compatible):
+  - functions are not removed and their signatures do not change;
+  - enum values keep their numbers; new values may be added;
+  - public structs keep their size and layout. New fields take the place of part of the
+    trailing `reserved` array, and the value 0 always means the previous behaviour. This is
+    why every struct must be zeroed before use.
+  - the scene JSON `schema_version` stays 1. New optional keys may be added; files written
+    by an older 1.x release load unchanged.
+- **New features** come in minor releases (1.1, 1.2, ...). Code that uses them needs the
+  newer library: check `HEM_VERSION_MINOR` at compile time or `hem_version_string()` at
+  run time.
+- **Breaking changes** need a new major version, with a new library SONAME and a new CMake
+  package major version (`find_package(hem 1)` does not accept 2.x).
+
+Not covered: the contents of log messages, the exact numerical results (they can improve
+between releases; the validation suite bounds the error), file output layout beyond the
+documented columns, the GUI, and command-line output formatting.
+
+Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
+`HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8).

@@ -1,0 +1,441 @@
+# Scene file format (schema_version 1)
+
+A HEM scene is a single JSON object. This document describes every key the loader
+(`src/scene/scene_json.c`) accepts and every check that `hem_scene_validate`
+(`src/scene/scene.c`) applies after parsing.
+
+## General rules
+
+- Units are SI: metres, seconds, hertz, S/m, ohms, amperes, volts.
+- `schema_version` is required and must be the integer `1`.
+- Keys are case sensitive.
+- Unknown keys are ignored without a warning, at every level. A misspelled optional key
+  therefore falls back to its default silently.
+- Every key must have the JSON type listed for it: a string key given a number, a boolean
+  key given `1` or `"true"`, or a numeric key given a string is an error.
+- A **vec3** is an array of three numbers `[x, y, z]`. Every vec3 key also accepts a single
+  number, which is used for all three components (`"cell": 0.001` means
+  `[0.001, 0.001, 0.001]`).
+- Loading stops at the first error and returns one message.
+- A scene file may be at most 64 MiB.
+- Names (materials, objects, sources, probes, monitors, ports) are cut to 47 bytes. The scene
+  name is cut to 95 bytes.
+
+The loader reads the top-level keys in this order, so errors are reported in this order:
+`schema_version`, `name`, `domain`, `time`, `boundaries`, `pml`, `materials`, `objects`,
+`sources`, `plane_wave`, `probes`, `monitors`, `far_field`, `ports`, `sparams`. The order of
+keys in the file does not matter.
+
+`hem_scene_save_json` writes the same format and its output parses back to the same scene.
+
+## Top level
+
+| Key | Type | Required / default | Meaning |
+|---|---|---|---|
+| `schema_version` | number | required | Format version. Must be the integer `1`. |
+| `name` | string | `"untitled"` | Scene title. |
+| `domain` | object | required | Grid extent and cell size. See [domain](#domain). |
+| `time` | object | required | Run length and time step. See [time](#time). |
+| `boundaries` | string or object | all faces `pec` | See [boundaries](#boundaries). |
+| `pml` | object | defaults below | CPML settings. See [pml](#pml). |
+| `materials` | array | none | User materials. See [materials](#materials). |
+| `objects` | array | none | Geometry. See [objects](#objects). |
+| `sources` | array | none | Current sources. See [sources](#sources). |
+| `plane_wave` | object | disabled | TF/SF plane wave. See [plane_wave](#plane_wave). |
+| `probes` | array | none | Point field probes. See [probes](#probes). |
+| `monitors` | array | none | DFT plane monitors. See [monitors](#monitors). |
+| `far_field` | object | disabled | Near-to-far-field box. See [far_field](#far_field). |
+| `ports` | array | none | Lumped ports. See [ports](#ports). |
+| `sparams` | object | disabled | S-parameter sweep. See [sparams](#sparams). |
+
+## domain
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `min` | vec3 | required | Lower corner of the domain, m. | `max > min` on every axis. |
+| `max` | vec3 | required | Upper corner of the domain, m. | |
+| `cell` | vec3 | required | Cell size `dx, dy, dz`, m. | Each `> 0`. At least 2 cells on every axis. |
+| `conformal` | boolean | `false` | Conformal PEC: curved PEC surfaces are not staircased. | Must be `true` or `false`. |
+
+The number of cells per axis is `(max - min) / cell` rounded to the nearest integer. An extent
+that is not a whole number of cells is rounded without a warning.
+
+`conformal` belongs inside `domain`, not at the top level. It affects only objects whose
+material is PEC.
+
+## time
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `steps` | number | one of `steps` / `duration` | Number of time steps. Truncated to an integer. | |
+| `duration` | number | one of `steps` / `duration` | Simulated time, s. Used when `steps` is absent or not positive. | |
+| `courant` | number | `0.99` | Fraction of the 3D CFL limit. | `0 < courant <= 1`. |
+
+At least one of `steps` and `duration` must be present. If `steps` is positive it is used and
+`duration` is ignored. Otherwise the step count is `ceil(duration / dt)`. The resulting step
+count must be positive.
+
+The time step is `dt = courant / (c0 * sqrt(1/dx^2 + 1/dy^2 + 1/dz^2))`.
+
+## boundaries
+
+Boundary kinds:
+
+| Value | Meaning |
+|---|---|
+| `"pec"` | Perfect electric conductor wall. |
+| `"cpml"` | Convolutional PML absorber, added outside the domain. |
+| `"pml"` | Alias of `"cpml"`. |
+| `"periodic"` | Periodic boundary. |
+
+Two forms are accepted.
+
+String form: one kind for all six faces.
+
+```json
+"boundaries": "cpml"
+```
+
+Object form: one kind per face. The face keys are `x-`, `x+`, `y-`, `y+`, `z-`, `z+`. A face
+that is not listed keeps the default `pec`.
+
+```json
+"boundaries": { "x-": "cpml", "x+": "cpml", "y-": "periodic", "y+": "periodic",
+                "z-": "pec", "z+": "pec" }
+```
+
+Constraints:
+
+- An unknown kind is an error.
+- `periodic` must be set on both faces of an axis, or on neither.
+
+## pml
+
+Settings for the CFS-CPML (Roden and Gedney). They apply to every face set to `cpml`. The
+block is accepted even when no face uses CPML.
+
+| Key | Type | Default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `cells` | number | `10` | Thickness in cells. Truncated to an integer. | `1` to `64`. |
+| `order` | number | `3` | Polynomial grading order `m`. | `>= 0`. |
+| `sigma_factor` | number | `1` | Scales `sigma_max = factor * 0.8 (m + 1) / (eta0 d)`. | `>= 0`. |
+| `kappa_max` | number | `1` | Maximum coordinate stretching. | `>= 1`. |
+| `alpha_max` | number | `0.05` | Maximum CFS alpha, S/m. | `>= 0`. |
+
+## materials
+
+An array of material objects. Objects refer to materials by name.
+
+### Built-in materials
+
+Every scene has two materials that are always present and need no definition:
+
+| Name | Meaning |
+|---|---|
+| `vacuum` | `eps_r = 1`, `mu_r = 1`, lossless. Fills all space not covered by an object. |
+| `pec` | Perfect electric conductor. |
+
+A user material may not reuse the names `vacuum` or `pec`; that is a duplicate-name error.
+
+### Material keys
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | required | Unique, non-empty name. | No duplicates, including the built-ins. |
+| `eps_r` | number | `1` | Relative permittivity. For a dispersive material this is `eps_inf`. | `> 0` (unless `pec`). |
+| `eps_inf` | number | none | Alias of `eps_r`, read only when `poles` is present. If both are given, `eps_inf` wins. | |
+| `mu_r` | number | `1` | Relative permeability. | `> 0` (unless `pec`). |
+| `sigma` | number | `0` | Electric conductivity, S/m. | `>= 0` (unless `pec`). |
+| `sigma_m` | number | `0` | Magnetic loss, ohm/m. | `>= 0` (unless `pec`). |
+| `pec` | boolean | `false` | Make the material a perfect electric conductor. | When `true`, the other parameters are not checked. |
+| `poles` | array | none | Dispersion terms. | At most 4 poles. |
+
+At most 255 materials in total, including the two built-ins.
+
+### Dispersion poles
+
+The relative permittivity of a dispersive material is (time convention `e^{jwt}`):
+
+```
+eps(w) = eps_inf + sum(poles) - j sigma / (w eps0)
+```
+
+Each entry of `poles` is an object:
+
+| Key | Type | Required / default | Meaning and units |
+|---|---|---|---|
+| `type` | string | required | `"lorentz"`, `"drude"` or `"debye"`. |
+| `delta_eps` | number | `0` | Permittivity change (Lorentz, Debye). |
+| `f0` | number | `0` | Lorentz resonance frequency, Hz. |
+| `fp` | number | `0` | Drude plasma frequency, Hz. |
+| `gamma` | number | `0` | Damping, 1/s (Lorentz, Drude). |
+| `tau` | number | `0` | Debye relaxation time, s. |
+
+| Pole | Term | Keys used |
+|---|---|---|
+| Lorentz | `delta_eps w0^2 / (w0^2 - w^2 + j w gamma)`, `w0 = 2 pi f0` | `delta_eps`, `f0`, `gamma` |
+| Drude | `wp^2 / (-w^2 + j w gamma)`, `wp = 2 pi fp` | `fp`, `gamma` |
+| Debye | `delta_eps / (1 + j w tau)` | `delta_eps`, `tau` |
+
+All pole keys are read for every pole type; keys a type does not use are ignored.
+Validation requires `f0 > 0` and `gamma >= 0` for Lorentz poles, `fp > 0` and `gamma >= 0`
+for Drude poles, and `tau > 0` for Debye poles.
+
+```json
+"materials": [
+  { "name": "alumina", "eps_r": 9.8, "sigma": 0.001 },
+  { "name": "water", "eps_inf": 4.9,
+    "poles": [ { "type": "debye", "delta_eps": 74.1, "tau": 8.3e-12 } ] }
+]
+```
+
+## objects
+
+An array of shapes. Every object has these common keys:
+
+| Key | Type | Required / default | Meaning |
+|---|---|---|---|
+| `name` | string | `"object<i>"` | Name. `<i>` is the 0-based index in the array. Names need not be unique. |
+| `type` | string | required | `box`, `sphere`, `cylinder`, `mesh`, `wire` or `sheet`. |
+| `material` | string | required (see `sheet`) | Name of a built-in or user material. Must be defined in `materials` (or be built in). |
+
+### Overlap rule
+
+Objects are painted in array order. Where objects overlap, the object that comes **later** in
+the array sets the material ("later wins"). Space covered by no object is `vacuum`.
+
+`wire` and `sheet` are sub-cell objects. They are applied to grid edges, not by this volume
+painting.
+
+### box
+
+| Key | Type | Required / default | Meaning and units |
+|---|---|---|---|
+| `min` | vec3 | required | Lower corner, m. |
+| `max` | vec3 | required | Upper corner, m. |
+
+The box includes its faces.
+
+### sphere
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `center` | vec3 | required | Centre, m. | |
+| `radius` | number | required | Radius, m. | `> 0`. |
+
+### cylinder
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `center` | vec3 | required | Centre of the **base** disc, m. The cylinder extends from `center` to `center + height` along `axis`. | |
+| `radius` | number | required | Radius, m. | `> 0`. |
+| `height` | number | required | Length along the axis, m. | |
+| `axis` | string | `"z"` | Cylinder axis: `"x"`, `"y"` or `"z"`. | Any other string is an error. |
+
+### mesh (STL)
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `file` | string | required | Path to a binary or ASCII STL file. | Non-empty; the file must load. |
+| `scale` | number | `1` | Factor from file units to metres (for example `0.001` for mm). | `> 0`. |
+| `translate` | vec3 | `[0, 0, 0]` | Offset in metres, applied after scaling. | |
+
+A relative `file` path is resolved against the directory of the scene file. When a scene is
+parsed from a string (`hem_scene_parse_json`), it is resolved against the current working
+directory. A path that starts with `/` or `\`, or has `:` as its second character, is
+absolute. `hem_scene_save_json` writes the path relative to the saved file (with `/`
+separators) when the mesh is in the same folder or below it, and absolute otherwise, so a
+folder with a scene and its meshes can be moved.
+
+The inside test uses the even-odd rule. Meshes should be closed, and separate parts of one
+mesh must not overlap.
+
+### wire
+
+A thin PEC wire along one grid axis, modelled below cell size.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `start` | vec3 | required | First end point, m. | `start` and `end` must differ along exactly one axis. |
+| `end` | vec3 | required | Second end point, m. | |
+| `radius` | number | required | Wire radius, m. | `> 0`, and below half the cell size on both axes across the wire. |
+
+The material must be PEC (`"pec"` or a material with `"pec": true`). Use a `cylinder` for
+thicker conductors. Thin wires can also lower the stable Courant number; the solver reports this.
+
+### sheet
+
+A zero-thickness rectangle.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `min` | vec3 | required | Lower corner, m. | `min` and `max` equal along exactly one axis (the sheet normal). |
+| `max` | vec3 | required | Upper corner, m. | |
+| `sheet_resistance` | number | `0` | Surface resistance, ohm per square. `0` means use the material. | `>= 0`. |
+
+- If `sheet_resistance` is `0` or absent, the material must be PEC.
+- If `sheet_resistance` is positive, the sheet is resistive and the material is not used.
+  In that case `material` may be omitted; it then defaults to `vacuum`.
+
+## sources
+
+An array of electric current elements. Each one is a Hertzian dipole one cell long on one E
+component.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"source<i>"` | Name; `<i>` is the 0-based index. | |
+| `type` | string | `"current"` | Source kind. Only `"current"` is supported. | Any other string is an error. |
+| `component` | string | required | Field component: `Ex`, `Ey` or `Ez`. | `Hx`, `Hy`, `Hz` parse but fail validation. |
+| `position` | vec3 | required | Location, m. | Inside the domain (faces included). |
+| `waveform` | object | required | Time signal; amplitude is a current in A. See [waveforms](#waveforms). | |
+
+Component names are `Ex Ey Ez Hx Hy Hz`. The first letter may also be lower case (`ez`); the
+second letter must be lower case.
+
+### waveforms
+
+The `waveform` object is used by sources, `plane_wave` and ports.
+
+| Key | Type | Required / default | Meaning and units |
+|---|---|---|---|
+| `type` | string | required | `gaussian`, `modulated_gaussian`, `ricker` or `sine`. |
+| `amplitude` | number | `1` | Peak value: A for current sources, V/m for the plane wave, V for ports. |
+| `f0` | number | `0` | Centre, peak or carrier frequency, Hz. |
+| `bandwidth` | number | `0` | Bandwidth of `modulated_gaussian`, Hz. |
+| `f_max` | number | `0` | Frequency where the `gaussian` spectrum is -20 dB, Hz. |
+| `delay` | number | `0` | Time offset `t0`, s. A value `<= 0` selects an automatic delay. |
+
+| Type | Signal | Required parameters | Automatic delay |
+|---|---|---|---|
+| `gaussian` | `exp(-((t - t0) / tau)^2)`, -20 dB at `f_max` | `f_max > 0` | `4.5 tau` |
+| `modulated_gaussian` | Gaussian envelope times `sin(2 pi f0 (t - t0))`; -20 dB at `f0 +- bandwidth/2` | `f0 > 0`, `bandwidth > 0` | `4.5 tau` of the envelope |
+| `ricker` | Ricker wavelet with peak frequency `f0` | `f0 > 0` | `1.5 / f0` |
+| `sine` | Continuous wave at `f0`, with a raised-cosine ramp over `3 / f0` | `f0 > 0` | none (`0`) |
+
+Here `tau = sqrt(ln 10) / (pi f)`, with `f = f_max` for `gaussian` and `f = bandwidth / 2` for
+`modulated_gaussian`. Keys a type does not use are ignored. The required parameters are
+checked by validation.
+
+## plane_wave
+
+An axis-aligned plane wave injected through a total-field/scattered-field (TF/SF) box. At most
+one plane wave per scene.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `direction` | string | required | Propagation direction: `+x`, `-x`, `+y`, `-y`, `+z`, `-z`. A bare `x`, `y` or `z` means the `+` direction. | The propagation axis must not be periodic. |
+| `polarization` | string | required | E-field axis: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | Must differ from the propagation axis. |
+| `box` | object | inset 4 cells from the domain | TF/SF box with `min` and `max` (vec3, m; both required if `box` is given). | `max > min` on every axis. |
+| `waveform` | object | required | Incident field; amplitude in V/m. | Same checks as for sources. |
+
+The box may extend beyond the domain. Faces outside the grid are not used, which gives a
+one-sided injection (for example for half-space reflection). On periodic axes the box always
+spans the full period.
+
+## probes
+
+An array of point probes that record one field component per time step.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"probe<i>"` | Name; `<i>` is the 0-based index. Names need not be unique. | |
+| `component` | string | required | `Ex`, `Ey`, `Ez`, `Hx`, `Hy` or `Hz` (first letter may be lower case). | |
+| `position` | vec3 | required | Location, m. | Inside the domain (faces included). |
+
+## monitors
+
+An array of frequency-domain plane monitors. Each records a running DFT of `Ex`, `Ey`, `Ez`
+on one grid plane.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"monitor<i>"` | Name; `<i>` is the 0-based index. | |
+| `type` | string | `"dft_plane"` | Monitor kind. Only `"dft_plane"` is supported. | Any other string is an error. |
+| `normal` | string | required | Plane normal: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | |
+| `position` | number | required | Coordinate of the plane along the normal, m. | Within the domain extent on that axis. |
+| `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0`. |
+
+## far_field
+
+A near-to-far-field transformation box, made of six DFT face monitors. It is used for radar
+cross section and needs a plane wave.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `box` | object | required | Box with `min` and `max` (vec3, m), both required. | `max > min` on every axis. Must enclose the plane-wave TF/SF box. |
+| `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0`. |
+
+Constraints: a `plane_wave` must be present, because the RCS is normalised to it. The box lies
+in the scattered-field region, so it must enclose the TF/SF box; this is a usage rule and is
+not checked by validation.
+
+## ports
+
+An array of lumped sheet ports, at most 8. A port is a Thevenin source (voltage waveform plus
+internal resistance) spread over a rectangle of grid edges. Edges run along the port axis from
+`min` to `max`. All node columns inside the box on the other two axes are in parallel. The
+port voltage is the line integral of E along the axis, positive in the `+axis` direction.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"P<n>"` | Name; `<n>` is the **1-based** index. | |
+| `direction` | string | required | Port axis: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | |
+| `min` | vec3 | required | Lower corner of the port box, m. | `min <= max` on every axis, inside the domain. |
+| `max` | vec3 | required | Upper corner of the port box, m. | `max > min` along the port axis. |
+| `impedance` | number | `50` | Internal resistance, ohm. | `> 0`. |
+| `excite` | boolean | `false` | Drive this port in a plain run. | |
+| `waveform` | object | none | Source voltage; amplitude in V. See [waveforms](#waveforms). | Required when `excite` is `true` or when `sparams` is present. |
+
+## sparams
+
+A linear S-parameter sweep. In a sweep each port is driven in turn.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `start` | number | required | First frequency, Hz. | `> 0`. |
+| `stop` | number | required | Last frequency, Hz. | `>= start`. |
+| `points` | number | required | Number of frequencies. Truncated to an integer. | A value `<= 0` disables the sweep. |
+
+When the sweep is enabled, at least one port is required and every port needs a valid
+`waveform`.
+
+## Minimal example
+
+A dipole in free space with absorbing boundaries and one probe:
+
+```json
+{
+  "schema_version": 1,
+  "name": "Minimal dipole",
+  "domain": { "min": [-0.03, -0.03, -0.03], "max": [0.03, 0.03, 0.03], "cell": 0.001 },
+  "time": { "steps": 400 },
+  "boundaries": "cpml",
+  "sources": [
+    { "component": "Ez", "position": [0, 0, 0],
+      "waveform": { "type": "ricker", "f0": 6.0e9 } }
+  ],
+  "probes": [
+    { "component": "Ez", "position": [0.01, 0, 0] }
+  ]
+}
+```
+
+The smallest valid file needs only `schema_version`, `domain` and `time`.
+
+## Examples
+
+The `examples/` directory has complete scenes:
+
+| File | Shows |
+|---|---|
+| `dipole_freespace.json` | Current source, CPML, probes. |
+| `dielectric_sphere.json` | User material, sphere, `duration`, PEC box. |
+| `pec_cavity.json` | PEC cavity, several current sources. |
+| `fresnel_halfspace.json` | Periodic axes, one-sided TF/SF box, DFT plane monitor. |
+| `plane_wave_sphere.json` | Plane-wave scattering, `far_field`, monitor. |
+| `pec_sphere_conformal.json` | `domain.conformal`, plane wave, `far_field`. |
+| `stl_corner_reflector.json` | STL `mesh` with `scale` and `translate`. |
+| `thin_wire_dipole.json` | `wire`, resistive `sheet`, port, `sparams`. |
+| `parallel_plate_ports.json` | Per-face boundaries, periodic axis, two ports, `sparams`. |
+| `demo_tactical.json` | Sphere, box and cylinder objects with an H-field probe. |

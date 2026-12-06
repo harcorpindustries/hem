@@ -359,6 +359,32 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             set_err(err, err_size, "material '%s': invalid parameters", m->name);
             return -1;
         }
+        if (m->npoles < 0 || m->npoles > HEM_MAX_POLES) {
+            set_err(err, err_size, "material '%s': at most %d poles", m->name, HEM_MAX_POLES);
+            return -1;
+        }
+        for (int k = 0; k < m->npoles; ++k) {
+            const HemPole *q = &m->poles[k];
+            int ok = 0;
+            switch (q->type) {
+            case HEM_POLE_LORENTZ:
+                ok = q->f0 > 0.0 && q->gamma >= 0.0 && isfinite(q->delta_eps);
+                break;
+            case HEM_POLE_DRUDE:
+                ok = q->fp > 0.0 && q->gamma >= 0.0;
+                break;
+            case HEM_POLE_DEBYE:
+                ok = q->tau > 0.0 && isfinite(q->delta_eps);
+                break;
+            }
+            if (!ok) {
+                set_err(err, err_size,
+                        "material '%s': pole %d needs f0 > 0, gamma >= 0 (Lorentz), fp > 0, "
+                        "gamma >= 0 (Drude) or tau > 0 (Debye)",
+                        m->name, k + 1);
+                return -1;
+            }
+        }
     }
     for (int i = 0; i < s->n_shapes; ++i) {
         const HemShape *sh = &s->shapes[i];
@@ -383,6 +409,15 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
                         "differ along exactly one axis",
                         sh->name);
                 return -1;
+            }
+            for (int a = 0; a < 3 && sh->type == HEM_SHAPE_WIRE; ++a) {
+                if (sh->min[a] == sh->max[a] && !(sh->radius < 0.5 * s->cell[a])) {
+                    set_err(err, err_size,
+                            "wire '%s': radius must be below half a cell (use a cylinder for "
+                            "thicker conductors)",
+                            sh->name);
+                    return -1;
+                }
             }
             if (sh->type == HEM_SHAPE_SHEET) {
                 if (flat != 1) {

@@ -50,10 +50,11 @@ typedef enum HemPoleType { HEM_POLE_LORENTZ = 0, HEM_POLE_DRUDE, HEM_POLE_DEBYE 
 typedef struct HemPole {
     HemPoleType type;
     double delta_eps;
-    double f0;    /* Lorentz resonance, Hz */
-    double fp;    /* Drude plasma frequency, Hz */
-    double gamma; /* damping, 1/s */
-    double tau;   /* Debye relaxation time, s */
+    double f0;          /* Lorentz resonance, Hz */
+    double fp;          /* Drude plasma frequency, Hz */
+    double gamma;       /* damping, 1/s */
+    double tau;         /* Debye relaxation time, s */
+    double reserved[2]; /* zero; room for new fields within 1.x */
 } HemPole;
 
 typedef struct HemMaterial {
@@ -65,6 +66,7 @@ typedef struct HemMaterial {
     int pec;        /* perfect electric conductor */
     int npoles;     /* dispersion terms (0 = non-dispersive) */
     HemPole poles[HEM_MAX_POLES];
+    double reserved[8]; /* zero; room for new fields within 1.x */
 } HemMaterial;
 
 typedef enum HemShapeType {
@@ -94,6 +96,7 @@ typedef struct HemShape {
     double scale;            /* mesh: file units -> metres (e.g. 0.001 for mm) */
     double translate[3];     /* mesh: offset in metres, applied after scaling */
     double sheet_resistance; /* sheet: ohm per square; 0 = use the (PEC) material */
+    double reserved[16];     /* zero; room for new fields within 1.x */
 } HemShape;
 
 typedef enum HemWaveformType {
@@ -105,11 +108,12 @@ typedef enum HemWaveformType {
 
 typedef struct HemWaveform {
     HemWaveformType type;
-    double amplitude; /* current in A (current sources) */
-    double f0;        /* centre / peak / CW frequency, Hz */
-    double bandwidth; /* mod. gaussian bandwidth, Hz */
-    double f_max;     /* gaussian: frequency where spectrum is -20 dB, Hz */
-    double delay;     /* t0 in s; <= 0 selects an automatic delay */
+    double amplitude;   /* current in A (current sources) */
+    double f0;          /* centre / peak / CW frequency, Hz */
+    double bandwidth;   /* mod. gaussian bandwidth, Hz */
+    double f_max;       /* gaussian: frequency where spectrum is -20 dB, Hz */
+    double delay;       /* t0 in s; <= 0 selects an automatic delay */
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemWaveform;
 
 /** Electric current element on one E component (a Hertzian dipole of length one cell). */
@@ -118,6 +122,7 @@ typedef struct HemSource {
     HemComponent component; /* HEM_EX..HEM_EZ */
     double position[3];
     HemWaveform wave;
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemSource;
 
 /** Axis-aligned plane wave injected with a total-field/scattered-field (TFSF) box.
@@ -132,7 +137,8 @@ typedef struct HemPlaneWave {
     int has_box;      /* 0: default box inset 4 cells from the domain */
     double box_min[3];
     double box_max[3];
-    HemWaveform wave; /* amplitude in V/m */
+    HemWaveform wave;   /* amplitude in V/m */
+    double reserved[8]; /* zero; room for new fields within 1.x */
 } HemPlaneWave;
 
 #define HEM_MAX_DFT_FREQS 8
@@ -147,6 +153,7 @@ typedef struct HemMonitor {
     double position; /* coordinate along the normal */
     int nfreq;
     double freq[HEM_MAX_DFT_FREQS];
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemMonitor;
 
 /** Near-to-far-field box: six DFT face monitors on a closed box that must enclose the
@@ -157,6 +164,7 @@ typedef struct HemFarField {
     double box_max[3];
     int nfreq;
     double freq[HEM_MAX_DFT_FREQS];
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemFarField;
 
 #define HEM_MAX_PORTS 8
@@ -170,21 +178,24 @@ typedef struct HemPort {
     int axis;
     double min[3];
     double max[3];
-    double impedance; /* ohm */
-    int excite;       /* driven in a plain run (S-parameter sweeps drive each port in turn) */
-    HemWaveform wave; /* source voltage, V */
+    double impedance;   /* ohm */
+    int excite;         /* driven in a plain run (S-parameter sweeps drive each port in turn) */
+    HemWaveform wave;   /* source voltage, V */
+    double reserved[8]; /* zero; room for new fields within 1.x */
 } HemPort;
 
 /** Linear S-parameter frequency sweep. */
 typedef struct HemSParamSweep {
     int nfreq;
     double f_start, f_stop;
+    double reserved[2]; /* zero; room for new fields within 1.x */
 } HemSParamSweep;
 
 typedef struct HemProbe {
     char name[HEM_NAME_MAX];
     HemComponent component;
     double position[3];
+    double reserved[4]; /* zero; room for new fields within 1.x */
 } HemProbe;
 
 /** Convolutional PML (CFS-CPML, Roden & Gedney) settings, applied on faces set to CPML.
@@ -195,6 +206,7 @@ typedef struct HemPmlSettings {
     double sigma_factor; /* sigma_max = factor * 0.8 (m + 1) / (eta0 d) (default 1) */
     double kappa_max;    /* default 1 */
     double alpha_max;    /* CFS alpha, S/m (default 0.05) */
+    double reserved[4];  /* zero; room for new fields within 1.x */
 } HemPmlSettings;
 
 typedef struct HemScene {
@@ -224,6 +236,7 @@ typedef struct HemScene {
     HemPort *ports;
     int n_ports, cap_ports;
     HemSParamSweep sparams;
+    double reserved[16]; /* zero; room for new fields within 1.x */
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
