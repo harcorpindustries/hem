@@ -4,8 +4,8 @@
  * Triangles are binned on a 2D (y, z) grid, and the sorted crossings of the last few
  * grid lines are cached, so voxelising a row of nodes costs one ray.
  */
-#if !defined(_WIN32)
-#define _POSIX_C_SOURCE 200809L /* realpath */
+#if defined(__linux__)
+#define _XOPEN_SOURCE 700 /* realpath on glibc */
 #endif
 
 #include "hem/scene.h"
@@ -31,7 +31,7 @@ typedef struct LineCache {
 
 struct HemMesh {
     int refs;
-    char path[1024];
+    char path[4096];
     uint32_t ntri;
     float *raw; /* [ntri][3 vertices][xyz], file units */
     double raw_min[3], raw_max[3];
