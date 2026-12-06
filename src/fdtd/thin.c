@@ -266,7 +266,6 @@ static int build_wire(const HemShape *sh, HemFdtdSetup *o, size_t *cap, char *er
     for (long k = k0; k < k1; ++k) {
         uint32_t q[3] = {(uint32_t)q0[0], (uint32_t)q0[1], (uint32_t)q0[2]};
         q[w] = (uint32_t)k;
-        const uint64_t node = q[0] + stride[1] * q[1] + stride[2] * q[2];
         /* the four faces around this segment: perpendicular axis p, side s */
         for (int p = 0; p < 3; ++p) {
             if (p == w) {
