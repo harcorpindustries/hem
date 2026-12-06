@@ -1,0 +1,31 @@
+# Packaging
+
+The release workflow (`.github/workflows/release.yml`) builds these packages for every
+version tag. It also builds them, without publishing, for pull requests that touch this
+folder.
+
+| Platform | Packages |
+|---|---|
+| macOS (arm64, x86_64) | `HEM.app` in a drag-to-install `.dmg`, plus a `.tar.gz` of the binaries |
+| Windows x64 | Inno Setup installer (`-setup.exe`, per-user by default), plus a `.zip` |
+| Linux x86_64 | `.AppImage` (built with linuxdeploy at a pinned release), plus a `.tar.gz` |
+
+`make_icons.py` draws the application icon (Pillow) in every size the packages need.
+
+## Signing (optional)
+
+Without the secrets below, packages are unsigned: the macOS app gets an ad-hoc signature.
+Set these repository secrets to sign and notarize.
+
+| Secret | Purpose |
+|---|---|
+| `MACOS_CERT_P12` | Base64 of a "Developer ID Application" certificate (.p12) |
+| `MACOS_CERT_PASSWORD` | Password of that .p12 |
+| `MACOS_SIGN_IDENTITY` | Identity name, e.g. `Developer ID Application: Harcorp Industries (TEAMID)` |
+| `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | Notarization (an app-specific password) |
+| `WINDOWS_CERT_PFX`, `WINDOWS_CERT_PASSWORD` | Base64 of an Authenticode .pfx and its password |
+
+Unsigned builds still run:
+- **macOS:** right-click HEM and choose Open the first time, or run
+  `xattr -dr com.apple.quarantine /Applications/HEM.app`.
+- **Windows:** choose More info, then Run anyway in SmartScreen.

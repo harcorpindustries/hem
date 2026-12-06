@@ -83,6 +83,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
             a->scene = s;
+        } else if (strncmp(s, "-psn_", 5) == 0) {
+            /* process serial number some macOS launches add: ignore */
         } else {
             fprintf(stderr, "unknown option: %s\n", s);
             usage();
@@ -141,7 +143,31 @@ static void after_load(App *app) {
     app->slice.display_range = 1e-12f;
 }
 
-/* Output path next to the scene file: "<scene stem><suffix>", or "hem<suffix>" for the demo. */
+/* True when a file can be created in the directory of `path`. */
+static int dir_writable(const char *path) {
+    char probe[1100];
+    const char *slash = strrchr(path, '/');
+    const char *bslash = strrchr(path, '\\');
+    if (bslash && (!slash || bslash > slash)) {
+        slash = bslash;
+    }
+    if (slash) {
+        snprintf(probe, sizeof probe, "%.*s/.hem-write-test", (int)(slash - path), path);
+    } else {
+        snprintf(probe, sizeof probe, ".hem-write-test");
+    }
+    FILE *f = fopen(probe, "wb");
+    if (!f) {
+        return 0;
+    }
+    fclose(f);
+    remove(probe);
+    return 1;
+}
+
+/* Output path next to the scene file: "<scene stem><suffix>", or "hem<suffix>" for the demo.
+ * Falls back to the home folder when that location is read-only (e.g. the examples inside an
+ * installed app, or the working directory "/" of an app started from the desktop). */
 static void output_path(const App *app, const char *suffix, char *out, size_t n) {
     char stem[512];
     snprintf(stem, sizeof stem, "%s", app->path_edit[0] ? app->path_edit : "hem");
@@ -150,6 +176,25 @@ static void output_path(const App *app, const char *suffix, char *out, size_t n)
         stem[len - 5] = '\0';
     }
     snprintf(out, n, "%s%s", stem, suffix);
+    if (dir_writable(out)) {
+        return;
+    }
+    const char *home = getenv("HOME");
+#ifdef _WIN32
+    if (!home || !home[0]) {
+        home = getenv("USERPROFILE");
+    }
+#endif
+    if (!home || !home[0]) {
+        return;
+    }
+    const char *base = stem;
+    for (const char *p = stem; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            base = p + 1;
+        }
+    }
+    snprintf(out, n, "%s/%s%s", home, base, suffix);
 }
 
 static void apply_edits(App *app) {
