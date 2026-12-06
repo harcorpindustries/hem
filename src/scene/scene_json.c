@@ -14,10 +14,11 @@ typedef struct Ctx {
     char *err;
     size_t err_size;
     const char *base; /* directory of the scene file, with trailing separator, or "" */
+    int type_error;   /* a key had the wrong JSON type (its message is kept) */
 } Ctx;
 
 static int fail(Ctx *c, const char *fmt, ...) {
-    if (c->err && c->err_size) {
+    if (c->err && c->err_size && !c->type_error) {
         va_list ap;
         va_start(ap, fmt);
         vsnprintf(c->err, c->err_size, fmt, ap);
@@ -62,9 +63,29 @@ static int get_vec3(Ctx *c, const cJSON *obj, const char *key, double out[3], in
     return 0;
 }
 
-static const char *get_string(const cJSON *obj, const char *key) {
+/* String value of `key`, or NULL when absent. A present key of another type is an error
+ * (recorded in the context; the parse fails at the end). */
+static const char *get_string(Ctx *c, const cJSON *obj, const char *key) {
     const cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
-    return cJSON_IsString(it) ? it->valuestring : NULL;
+    if (it && !cJSON_IsString(it)) {
+        fail(c, "'%s' must be a string", key);
+        c->type_error = 1;
+        return NULL;
+    }
+    return it ? it->valuestring : NULL;
+}
+
+/* Boolean `key` into *out (unchanged when absent). -1 if present with another type. */
+static int get_bool(Ctx *c, const cJSON *obj, const char *key, int *out, const char *where) {
+    const cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (!it) {
+        return 1;
+    }
+    if (!cJSON_IsBool(it)) {
+        return fail(c, "%s: '%s' must be true or false", where, key);
+    }
+    *out = cJSON_IsTrue(it);
+    return 0;
 }
 
 static int parse_boundary_kind(Ctx *c, const char *v, HemBoundary *out) {
@@ -93,14 +114,7 @@ static int parse_domain(Ctx *c, const cJSON *root, HemScene *s) {
         get_vec3(c, d, "cell", s->cell, 1, "domain") < 0) {
         return -1;
     }
-    const cJSON *cf = cJSON_GetObjectItemCaseSensitive(d, "conformal");
-    if (cf) {
-        if (!cJSON_IsBool(cf)) {
-            return fail(c, "domain: 'conformal' must be true or false");
-        }
-        s->conformal = cJSON_IsTrue(cf);
-    }
-    return 0;
+    return get_bool(c, d, "conformal", &s->conformal, "domain") < 0 ? -1 : 0;
 }
 
 static int parse_time(Ctx *c, const cJSON *root, HemScene *s) {
@@ -144,7 +158,7 @@ static int parse_boundaries(Ctx *c, const cJSON *root, HemScene *s) {
     }
     static const char *const faces[6] = {"x-", "x+", "y-", "y+", "z-", "z+"};
     for (int i = 0; i < 6; ++i) {
-        const char *v = get_string(b, faces[i]);
+        const char *v = get_string(c, b, faces[i]);
         if (v && parse_boundary_kind(c, v, &s->boundary[i]) < 0) {
             return -1;
         }
@@ -182,7 +196,7 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
     }
     const cJSON *it;
     cJSON_ArrayForEach(it, arr) {
-        const char *name = get_string(it, "name");
+        const char *name = get_string(c, it, "name");
         if (!name || !name[0]) {
             return fail(c, "material: missing 'name'");
         }
@@ -200,8 +214,9 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
             get_number(c, it, "sigma_m", &m.sigma_m, 0, name) < 0) {
             return -1;
         }
-        const cJSON *pec = cJSON_GetObjectItemCaseSensitive(it, "pec");
-        m.pec = cJSON_IsTrue(pec);
+        if (get_bool(c, it, "pec", &m.pec, name) < 0) {
+            return -1;
+        }
         const cJSON *poles = cJSON_GetObjectItemCaseSensitive(it, "poles");
         if (poles) {
             if (!cJSON_IsArray(poles)) {
@@ -214,7 +229,7 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
                 }
                 HemPole *q = &m.poles[m.npoles++];
                 memset(q, 0, sizeof *q);
-                const char *t = get_string(pj, "type");
+                const char *t = get_string(c, pj, "type");
                 if (!t) {
                     return fail(c, "material '%s': pole needs 'type'", name);
                 }
@@ -261,14 +276,14 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
     cJSON_ArrayForEach(it, arr) {
         HemShape sh;
         memset(&sh, 0, sizeof sh);
-        const char *name = get_string(it, "name");
+        const char *name = get_string(c, it, "name");
         snprintf(sh.name, sizeof sh.name, "%s", name ? name : "");
         if (!name) {
             snprintf(sh.name, sizeof sh.name, "object%d", n);
         }
         ++n;
-        const char *type = get_string(it, "type");
-        const char *mat = get_string(it, "material");
+        const char *type = get_string(c, it, "type");
+        const char *mat = get_string(c, it, "material");
         if (type && !mat && strcmp(type, "sheet") == 0 &&
             cJSON_GetObjectItemCaseSensitive(it, "sheet_resistance")) {
             mat = "vacuum"; /* resistive sheet: the material is implied */
@@ -299,7 +314,7 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
                 get_number(c, it, "height", &sh.height, 1, sh.name) < 0) {
                 return -1;
             }
-            const char *axis = get_string(it, "axis");
+            const char *axis = get_string(c, it, "axis");
             sh.axis = 2;
             if (axis) {
                 if (strcmp(axis, "x") == 0) {
@@ -313,7 +328,7 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
         } else if (strcmp(type, "mesh") == 0) {
             sh.type = HEM_SHAPE_MESH;
             sh.scale = 1.0;
-            const char *file = get_string(it, "file");
+            const char *file = get_string(c, it, "file");
             if (!file || !file[0]) {
                 return fail(c, "object '%s': mesh needs 'file' (an STL path)", sh.name);
             }
@@ -364,7 +379,7 @@ static int parse_waveform(Ctx *c, const cJSON *w, HemWaveform *out, const char *
     }
     memset(out, 0, sizeof *out);
     out->amplitude = 1.0;
-    const char *type = get_string(w, "type");
+    const char *type = get_string(c, w, "type");
     if (!type) {
         return fail(c, "%s: waveform needs 'type'", where);
     }
@@ -390,7 +405,7 @@ static int parse_waveform(Ctx *c, const cJSON *w, HemWaveform *out, const char *
 }
 
 static int parse_component(Ctx *c, const cJSON *it, const char *where, HemComponent *out) {
-    const char *comp = get_string(it, "component");
+    const char *comp = get_string(c, it, "component");
     int ci = comp ? hem_component_from_name(comp) : -1;
     if (ci < 0) {
         return fail(c, "%s: 'component' must be one of Ex Ey Ez Hx Hy Hz", where);
@@ -412,14 +427,14 @@ static int parse_sources(Ctx *c, const cJSON *root, HemScene *s) {
     cJSON_ArrayForEach(it, arr) {
         HemSource src;
         memset(&src, 0, sizeof src);
-        const char *name = get_string(it, "name");
+        const char *name = get_string(c, it, "name");
         if (name) {
             snprintf(src.name, sizeof src.name, "%s", name);
         } else {
             snprintf(src.name, sizeof src.name, "source%d", n);
         }
         ++n;
-        const char *type = get_string(it, "type");
+        const char *type = get_string(c, it, "type");
         if (type && strcmp(type, "current") != 0) {
             return fail(c, "source '%s': unsupported type '%s' (current)", src.name, type);
         }
@@ -466,10 +481,10 @@ static int parse_plane_wave(Ctx *c, const cJSON *root, HemScene *s) {
     HemPlaneWave *p = &s->plane_wave;
     memset(p, 0, sizeof *p);
     p->enabled = 1;
-    if (parse_axis_name(get_string(pw, "direction"), &p->axis, &p->direction) != 0) {
+    if (parse_axis_name(get_string(c, pw, "direction"), &p->axis, &p->direction) != 0) {
         return fail(c, "plane_wave: 'direction' must be one of +x -x +y -y +z -z");
     }
-    if (parse_axis_name(get_string(pw, "polarization"), &p->polarization, NULL) != 0) {
+    if (parse_axis_name(get_string(c, pw, "polarization"), &p->polarization, NULL) != 0) {
         return fail(c, "plane_wave: 'polarization' must be x, y or z");
     }
     const cJSON *box = cJSON_GetObjectItemCaseSensitive(pw, "box");
@@ -529,14 +544,14 @@ static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
         cJSON_ArrayForEach(it, arr) {
             HemPort p;
             memset(&p, 0, sizeof p);
-            const char *name = get_string(it, "name");
+            const char *name = get_string(c, it, "name");
             if (name) {
                 snprintf(p.name, sizeof p.name, "%s", name);
             } else {
                 snprintf(p.name, sizeof p.name, "P%d", n + 1);
             }
             ++n;
-            if (parse_axis_name(get_string(it, "direction"), &p.axis, NULL) != 0) {
+            if (parse_axis_name(get_string(c, it, "direction"), &p.axis, NULL) != 0) {
                 return fail(c, "port '%s': 'direction' must be x, y or z", p.name);
             }
             p.impedance = 50.0;
@@ -545,7 +560,9 @@ static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
                 get_number(c, it, "impedance", &p.impedance, 0, p.name) < 0) {
                 return -1;
             }
-            p.excite = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "excite"));
+            if (get_bool(c, it, "excite", &p.excite, p.name) < 0) {
+                return -1;
+            }
             const cJSON *w = cJSON_GetObjectItemCaseSensitive(it, "waveform");
             if (w && parse_waveform(c, w, &p.wave, p.name) < 0) {
                 return -1;
@@ -582,19 +599,19 @@ static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
     cJSON_ArrayForEach(it, arr) {
         HemMonitor m;
         memset(&m, 0, sizeof m);
-        const char *name = get_string(it, "name");
+        const char *name = get_string(c, it, "name");
         if (name) {
             snprintf(m.name, sizeof m.name, "%s", name);
         } else {
             snprintf(m.name, sizeof m.name, "monitor%d", n);
         }
         ++n;
-        const char *type = get_string(it, "type");
+        const char *type = get_string(c, it, "type");
         if (type && strcmp(type, "dft_plane") != 0) {
             return fail(c, "monitor '%s': unsupported type '%s' (dft_plane)", m.name, type);
         }
         m.type = HEM_MONITOR_DFT_PLANE;
-        if (parse_axis_name(get_string(it, "normal"), &m.axis, NULL) != 0) {
+        if (parse_axis_name(get_string(c, it, "normal"), &m.axis, NULL) != 0) {
             return fail(c, "monitor '%s': 'normal' must be x, y or z", m.name);
         }
         if (get_number(c, it, "position", &m.position, 1, m.name) < 0) {
@@ -636,7 +653,7 @@ static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
     cJSON_ArrayForEach(it, arr) {
         HemProbe p;
         memset(&p, 0, sizeof p);
-        const char *name = get_string(it, "name");
+        const char *name = get_string(c, it, "name");
         if (name) {
             snprintf(p.name, sizeof p.name, "%s", name);
         } else {
@@ -656,7 +673,7 @@ static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
 
 static int parse_scene(const char *text, const char *base, HemScene *s, char *err,
                        size_t err_size) {
-    Ctx c = {err, err_size, base};
+    Ctx c = {err, err_size, base, 0};
     hem_scene_init(s);
     cJSON *root = cJSON_Parse(text);
     if (!root) {
@@ -674,11 +691,11 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
     if (get_number(&c, root, "schema_version", &schema, 1, "scene") < 0) {
         goto done;
     }
-    if ((int)schema != HEM_SCENE_SCHEMA) {
-        fail(&c, "unsupported schema_version %d (expected %d)", (int)schema, HEM_SCENE_SCHEMA);
+    if (schema != (double)HEM_SCENE_SCHEMA) {
+        fail(&c, "unsupported schema_version %g (expected %d)", schema, HEM_SCENE_SCHEMA);
         goto done;
     }
-    const char *name = get_string(root, "name");
+    const char *name = get_string(&c, root, "name");
     if (name) {
         snprintf(s->name, sizeof s->name, "%s", name);
     }
@@ -687,7 +704,7 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
         parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
         parse_sources(&c, root, s) < 0 || parse_plane_wave(&c, root, s) < 0 ||
         parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0 ||
-        parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0) {
+        parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0 || c.type_error) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);
@@ -704,7 +721,7 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
 }
 
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {
-    Ctx c = {err, err_size, ""};
+    Ctx c = {err, err_size, "", 0};
     FILE *f = fopen(path, "rb");
     if (!f) {
         return fail(&c, "cannot open '%s'", path);

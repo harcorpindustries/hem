@@ -22,8 +22,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public API, with the headers and a CMake package (`find_package(hem)`, target
   `hem::hem`). Releases include it as `hem-sdk-<version>-<platform>`.
 
+- Documentation: `docs/api.md` (C API, SDK and compatibility rules) and
+  `docs/scene-format.md` (every key of the scene file).
+- Every public struct ends with a `reserved` array, so fields can be added within 1.x
+  without changing struct sizes. A new test fails if any public struct changes size.
+
 ### Changed
 
+- Scene files are checked more strictly:
+  - A key with the wrong JSON type is an error. Before, a number given for a name or a `1`
+    given for `pec` counted as a missing key.
+  - `schema_version` must be the integer 1.
+  - Dispersion poles are range-checked.
+  - The thin-wire radius limit is checked when the scene loads, not when the run starts.
+- Saved scenes store mesh paths relative to the scene file when the mesh is in the same
+  folder or below it, so a folder with a scene and its meshes can be moved.
 - On Windows, `hem.exe` is a GUI application: no console window opens next to it.
 - `hem-cli` uses only the public API.
 - Exports fall back to the home folder when the scene's folder is read-only, for example

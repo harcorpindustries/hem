@@ -1,7 +1,12 @@
 /*
  * JSON scene writer (schema_version 1). The output parses back with hem_scene_parse_json to an
- * identical scene; numbers are printed with round-trip precision.
+ * identical scene; numbers are printed with round-trip precision. When saving to a file, mesh
+ * paths below the scene's folder are written relative to it, so the folder can be moved.
  */
+#if defined(__linux__)
+#define _XOPEN_SOURCE 700 /* realpath on glibc */
+#endif
+
 #include "hem/scene.h"
 
 #include <cJSON.h>
@@ -10,6 +15,73 @@
 #include <string.h>
 
 static const char *const k_axis[3] = {"x", "y", "z"};
+
+static int is_sep(char ch) {
+    return ch == '/' || ch == '\\';
+}
+
+/* Absolute folder of `file` with a trailing separator into out; 0 on success. */
+static int folder_of(const char *file, char *out, size_t size) {
+    char dir[2048];
+    snprintf(dir, sizeof dir, "%s", file);
+    size_t n = strlen(dir);
+    while (n > 0 && !is_sep(dir[n - 1])) {
+        --n;
+    }
+    dir[n] = '\0';
+    if (n == 0) {
+        snprintf(dir, sizeof dir, ".");
+    }
+#ifdef _WIN32
+    if (!_fullpath(out, dir, size)) {
+        return -1;
+    }
+#else
+    char abs[4096];
+    if (!realpath(dir, abs) || strlen(abs) + 2 > size) {
+        return -1;
+    }
+    snprintf(out, size, "%s", abs);
+#endif
+    n = strlen(out);
+    if (n == 0 || !is_sep(out[n - 1])) {
+        if (n + 2 > size) {
+            return -1;
+        }
+        out[n] = '/';
+        out[n + 1] = '\0';
+    }
+    return 0;
+}
+
+/* `path` relative to folder `base` (absolute, trailing separator) when it lies below it, with
+ * '/' separators; else `path` unchanged. */
+static void relative_to(const char *path, const char *base, char *out, size_t size) {
+    size_t i = 0;
+    if (base) {
+        for (; base[i]; ++i) {
+            const char a = path[i], b = base[i];
+            int same = a == b || (is_sep(a) && is_sep(b));
+#ifdef _WIN32
+            same =
+                same || (a >= 'A' && a <= 'Z' ? a + 32 : a) == (b >= 'A' && b <= 'Z' ? b + 32 : b);
+#endif
+            if (!same) {
+                break;
+            }
+        }
+    }
+    if (!base || base[i] != '\0' || path[i] == '\0') {
+        snprintf(out, size, "%s", path);
+        return;
+    }
+    snprintf(out, size, "%s", path + i);
+    for (char *q = out; *q; ++q) {
+        if (*q == '\\') {
+            *q = '/';
+        }
+    }
+}
 
 static cJSON *vec3(const double v[3]) {
     return cJSON_CreateDoubleArray(v, 3);
@@ -89,7 +161,7 @@ static cJSON *materials(const HemScene *s) {
     return arr;
 }
 
-static cJSON *objects(const HemScene *s) {
+static cJSON *objects(const HemScene *s, const char *base) {
     static const char *const types[6] = {"box", "sphere", "cylinder", "mesh", "wire", "sheet"};
     cJSON *arr = cJSON_CreateArray();
     for (int i = 0; i < s->n_shapes; ++i) {
@@ -99,7 +171,9 @@ static cJSON *objects(const HemScene *s) {
         cJSON_AddStringToObject(o, "type", types[(int)sh->type % 6]);
         cJSON_AddStringToObject(o, "material", s->materials[sh->material].name);
         if (sh->type == HEM_SHAPE_MESH) {
-            cJSON_AddStringToObject(o, "file", hem_mesh_path(sh->mesh));
+            char rel[2048];
+            relative_to(hem_mesh_path(sh->mesh), base, rel, sizeof rel);
+            cJSON_AddStringToObject(o, "file", rel);
             cJSON_AddNumberToObject(o, "scale", sh->scale);
             cJSON_AddItemToObject(o, "translate", vec3(sh->translate));
         } else if (sh->type == HEM_SHAPE_BOX || sh->type == HEM_SHAPE_SHEET) {
@@ -125,7 +199,7 @@ static cJSON *objects(const HemScene *s) {
     return arr;
 }
 
-static cJSON *build(const HemScene *s) {
+static cJSON *build(const HemScene *s, const char *base) {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "schema_version", HEM_SCENE_SCHEMA);
     cJSON_AddStringToObject(root, "name", s->name);
@@ -166,7 +240,7 @@ static cJSON *build(const HemScene *s) {
         cJSON_AddItemToObject(root, "materials", materials(s));
     }
     if (s->n_shapes > 0) {
-        cJSON_AddItemToObject(root, "objects", objects(s));
+        cJSON_AddItemToObject(root, "objects", objects(s, base));
     }
     if (s->n_sources > 0) {
         cJSON *arr = cJSON_AddArrayToObject(root, "sources");
@@ -246,8 +320,8 @@ static cJSON *build(const HemScene *s) {
     return root;
 }
 
-char *hem_scene_to_json(const HemScene *s) {
-    cJSON *root = build(s);
+static char *to_json(const HemScene *s, const char *base) {
+    cJSON *root = build(s, base);
     if (!root) {
         return NULL;
     }
@@ -268,8 +342,13 @@ char *hem_scene_to_json(const HemScene *s) {
     return out;
 }
 
+char *hem_scene_to_json(const HemScene *s) {
+    return to_json(s, NULL);
+}
+
 int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t err_size) {
-    char *text = hem_scene_to_json(s);
+    char base[4096];
+    char *text = to_json(s, folder_of(path, base, sizeof base) == 0 ? base : NULL);
     if (!text) {
         snprintf(err, err_size, "out of memory");
         return -1;

@@ -505,6 +505,81 @@ static void test_json_round_trip(const char *examples_dir) {
     }
 }
 
+/* Format rules fixed for schema 1: wrong JSON types are errors, schema_version is an integer,
+ * wire radius and dispersion poles are checked by validation, saved mesh paths are relative. */
+static void test_format_rules(const char *examples_dir) {
+    HemScene s;
+    char err[256];
+#define HEAD "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+    CHECK(hem_scene_parse_json("{\"schema_version\":1.5,\"domain\":{\"min\":0,\"max\":0.1,"
+                               "\"cell\":0.01},\"time\":{\"steps\":10}}",
+                               &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "schema_version") != NULL);
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"name\":5}", &s, err, sizeof err) !=
+          0);
+    CHECK(strstr(err, "'name' must be a string") != NULL);
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"m\","
+                                    "\"pec\":1}]}",
+                               &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "true or false") != NULL);
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"boundaries\":{\"x-\":3}}", &s, err,
+                               sizeof err) != 0);
+    /* a type error is reported even if a later check would also fail */
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"objects\":[{\"type\":\"box\","
+                                    "\"material\":7,\"min\":0,\"max\":0.01}]}",
+                               &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "'material' must be a string") != NULL);
+    /* wire radius must be below half a cell (checked when the scene is validated) */
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"objects\":[{\"type\":\"wire\","
+                                    "\"material\":\"pec\",\"start\":[0.05,0.05,0.02],"
+                                    "\"end\":[0.05,0.05,0.08],\"radius\":0.006}]}",
+                               &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "half a cell") != NULL);
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"objects\":[{\"type\":\"wire\","
+                                    "\"material\":\"pec\",\"start\":[0.05,0.05,0.02],"
+                                    "\"end\":[0.05,0.05,0.08],\"radius\":0.001}]}",
+                               &s, err, sizeof err) == 0);
+    hem_scene_free(&s);
+    /* dispersion poles are range-checked */
+    CHECK(hem_scene_parse_json(HEAD "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"d\","
+                                    "\"eps_r\":2,\"poles\":[{\"type\":\"lorentz\","
+                                    "\"delta_eps\":1,\"f0\":0,\"gamma\":1e9}]}]}",
+                               &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "pole 1") != NULL);
+#undef HEAD
+    if (!examples_dir) {
+        return;
+    }
+    /* mesh paths below the scene's folder are saved relative to it */
+    char path[1024], out[1024];
+    snprintf(path, sizeof path, "%s/stl_corner_reflector.json", examples_dir);
+    snprintf(out, sizeof out, "%s/_saved_by_test_scene.json", examples_dir);
+    CHECK(hem_scene_load_json(path, &s, err, sizeof err) == 0);
+    CHECK(hem_scene_save_json(&s, out, err, sizeof err) == 0);
+    hem_scene_free(&s);
+    FILE *f = fopen(out, "rb");
+    char text[8192] = "";
+    if (f) {
+        const size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        fclose(f);
+    }
+    CHECK(strstr(text, "\"file\":\t\"meshes/corner_reflector.stl\"") != NULL ||
+          strstr(text, "\"file\": \"meshes/corner_reflector.stl\"") != NULL);
+    /* and load back from there */
+    CHECK(hem_scene_load_json(out, &s, err, sizeof err) == 0);
+    hem_scene_free(&s);
+    remove(out);
+    /* outside the folder the absolute path is kept */
+    char *json = NULL;
+    CHECK(hem_scene_load_json(path, &s, err, sizeof err) == 0);
+    json = hem_scene_to_json(&s);
+    CHECK(json && strstr(json, "corner_reflector.stl") != NULL &&
+          strstr(json, "\"meshes/corner_reflector.stl\"") == NULL);
+    free(json);
+    hem_scene_free(&s);
+}
+
 static void test_scene_editing(void) {
     HemScene s;
     char err[256] = "";
@@ -801,6 +876,10 @@ static void test_mesh_sphere(void) {
 
 static const char *g_examples_dir;
 
+static void test_format(void) {
+    test_format_rules(g_examples_dir);
+}
+
 static void test_round_trip(void) {
     test_json_round_trip(g_examples_dir);
 }
@@ -808,6 +887,7 @@ static void test_round_trip(void) {
 int main(int argc, char **argv) {
     g_examples_dir = argc > 1 ? argv[1] : NULL;
     RUN_TEST(test_round_trip);
+    RUN_TEST(test_format);
     RUN_TEST(test_scene_editing);
     RUN_TEST(test_mesh_sphere);
     RUN_TEST(test_parse_scene);
