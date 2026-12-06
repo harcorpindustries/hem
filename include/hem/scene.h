@@ -202,6 +202,7 @@ typedef struct HemScene {
     double duration; /* simulated time in s when steps == 0 */
     HemBoundary boundary[6];
     HemPmlSettings pml;
+    int conformal; /* conformal PEC: curved metal surfaces are not staircased */
 
     HemMaterial *materials;
     int n_materials, cap_materials;

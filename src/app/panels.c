@@ -284,6 +284,12 @@ static void properties(App *app) {
             edit_num(app, "Duration (ns)", &sc->duration, 1e9, 1e-3, 1e6, 0.1);
         }
         edit_num(app, "Courant", &sc->courant, 1.0, 0.05, 1.0, 0.01);
+        nk_layout_row_dynamic(ctx, S(20), 1);
+        nk_bool conf = sc->conformal;
+        if (hem_ui_toggle(ctx, "Conformal PEC", &conf, app->scale)) {
+            sc->conformal = conf;
+            app->scene_dirty = 1;
+        }
         edit_vec3(app, "Cell size (mm)", sc->cell, mm, 1e-3, 1e4, 0.1);
         edit_vec3(app, "Domain min (mm)", sc->domain_min, mm, -1e6, 1e6, 1.0);
         edit_vec3(app, "Domain max (mm)", sc->domain_max, mm, -1e6, 1e6, 1.0);

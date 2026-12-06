@@ -22,6 +22,12 @@ set_tests_properties(validation.cavity.cpu PROPERTIES LABELS "unit;validation" T
 add_test(NAME validation.cavity.gpu COMMAND val_cavity --gpu)
 set_tests_properties(validation.cavity.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
 
+hem_test_exe(val_conformal validation/val_conformal.c)
+add_test(NAME validation.conformal.cpu COMMAND val_conformal)
+set_tests_properties(validation.conformal.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.conformal.gpu COMMAND val_conformal --gpu)
+set_tests_properties(validation.conformal.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
 hem_test_exe(val_cpml validation/val_cpml.c)
 add_test(NAME validation.cpml.cpu COMMAND val_cpml)
 set_tests_properties(validation.cpml.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 1200)

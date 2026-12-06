@@ -391,6 +391,20 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H
     }
 }
 
+/* Conformal PEC: replace the staircase curl on cut H faces (see conformal.c). */
+static void conformal_h(const HemFdtdSetup *s, const float *E, float *H) {
+    for (uint32_t f = 0; f < s->nconf; ++f) {
+        const uint32_t *r = &s->conf[(size_t)f * HEM_CONF_STRIDE];
+        float acc = 0.0f;
+        for (int t = 0; t < 4; ++t) {
+            float cf;
+            memcpy(&cf, &r[5 + t], sizeof cf);
+            acc += cf * E[r[1 + t]];
+        }
+        H[r[0]] += acc;
+    }
+}
+
 /* ADE: advance the polarisation of every dispersive node from E^n (before the E update). */
 static void disp_pre(const HemFdtdSetup *s, const float *E, float *P, float *dP) {
     for (uint32_t k = 0; k < s->ndisp; ++k) {
@@ -426,6 +440,9 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
     for (uint32_t it = 0; it < nsteps && cpu->step < s->steps; ++it) {
         const uint32_t step = cpu->step;
         update_h(s, &L, cpu->E, cpu->H, cpu->psiH);
+        if (s->nconf) {
+            conformal_h(s, cpu->E, cpu->H);
+        }
         if (s->tfsf) {
             tfsf_correct(s, cpu->H, cpu->inc_e, 1);
         }

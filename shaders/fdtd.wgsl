@@ -38,7 +38,7 @@ struct Params {
     ndisp: u32,
     inv_dt: f32,
     nport: u32,
-    pad_d1: u32,
+    nconf: u32,
 };
 
 struct Monitor {
@@ -87,6 +87,7 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(24) var<storage, read> port_edge: array<u32>;
 @group(0) @binding(25) var<storage, read> port_tab: array<vec4<u32>>; // off, count, scale bits
 @group(0) @binding(26) var<storage, read_write> port_v: array<f32>;
+@group(0) @binding(27) var<storage, read> conf: array<u32>; // H idx, 4 E idx, 4 coef bits
 
 var<workgroup> port_red: array<f32, 64>;
 
@@ -633,4 +634,19 @@ fn port_voltage(@builtin(workgroup_id) wg: vec3<u32>,
     if (li == 0u) {
         port_v[counter[0] * P.nport + p] = port_red[0] * bitcast<f32>(t.z);
     }
+}
+
+// Conformal PEC: H += sum coef * E on faces cut by a curved PEC surface (after update_h).
+@compute @workgroup_size(64)
+fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>) {
+    let f = g.x;
+    if (f >= P.nconf) {
+        return;
+    }
+    let b = f * 9u;
+    var acc = 0.0;
+    for (var t = 0u; t < 4u; t = t + 1u) {
+        acc = acc + bitcast<f32>(conf[b + 5u + t]) * E[conf[b + 1u + t]];
+    }
+    H[conf[b]] = H[conf[b]] + acc;
 }

@@ -121,7 +121,24 @@ typedef struct HemFdtdSetup {
     uint32_t *probe_idx; /* index into E, or into H with HEM_PROBE_H_FLAG */
     HemComponent *probe_comp;
     char (*probe_name)[HEM_NAME_MAX];
+
+    /* Conformal PEC (Dey-Mittra): H faces cut by a curved PEC surface. After the standard H
+     * update each listed face gets H += sum_t coef_t * E[edge_t], which replaces the plain
+     * curl with the contour integral over the open part of the face divided by its open area.
+     * Layout per face (HEM_CONF_STRIDE words): H index (component block included), four E
+     * indices, four f32 coefficients stored as bits. */
+    uint32_t nconf;
+    uint32_t *conf;
+    uint32_t conf_edges;   /* PEC edges reopened because part of them lies outside the metal */
+    uint32_t conf_clamped; /* faces whose open area was raised for stability */
 } HemFdtdSetup;
+
+#define HEM_CONF_STRIDE 9u
+
+/** Painter's-order material index at a point (vacuum when no shape contains it). */
+uint32_t hem_fdtd_material_at(const HemScene *scene, const double p[3]);
+/** Build the conformal PEC face table (no-op unless scene->conformal). 0 on success. */
+int hem_fdtd_build_conformal(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size);
 
 /** Discretise a validated scene. 0 on success. */
 int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *out, char *err, size_t err_size);

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "Conformal PEC sphere: plane wave scattering",
+  "domain": { "min": [-0.05, -0.05, -0.05], "max": [0.05, 0.05, 0.05], "cell": 0.001, "conformal": true },
+  "time": { "steps": 1700, "courant": 0.7 },
+  "boundaries": "cpml",
+  "pml": { "cells": 10 },
+  "objects": [
+    { "name": "sphere", "type": "sphere", "material": "pec", "center": [0, 0, 0], "radius": 0.02 }
+  ],
+  "plane_wave": {
+    "direction": "+x", "polarization": "z",
+    "box": { "min": [-0.035, -0.035, -0.035], "max": [0.035, 0.035, 0.035] },
+    "waveform": { "type": "modulated_gaussian", "f0": 6.0e9, "bandwidth": 6.0e9, "amplitude": 1.0 }
+  },
+  "probes": [
+    { "name": "back-scatter", "component": "Ez", "position": [-0.042, 0, 0] }
+  ],
+  "far_field": {
+    "box": { "min": [-0.042, -0.042, -0.042], "max": [0.042, 0.042, 0.042] },
+    "frequencies": [4e9, 6e9, 8e9]
+  }
+}

@@ -54,7 +54,7 @@ void hem_fdtd_node_for(const HemFdtdSetup *s, HemComponent comp, const double po
     }
 }
 
-static uint32_t material_at(const HemScene *scene, const double p[3]) {
+uint32_t hem_fdtd_material_at(const HemScene *scene, const double p[3]) {
     int m = HEM_MATERIAL_VACUUM;
     for (int i = 0; i < scene->n_shapes; ++i) { /* painter's order: later wins */
         if (hem_shape_contains(&scene->shapes[i], p)) {
@@ -158,6 +158,7 @@ uint64_t hem_fdtd_setup_gpu_bytes(const HemFdtdSetup *s) {
     b += s->dft_count * sizeof(float);
     b += (uint64_t)s->ndisp * (2u * sizeof(uint32_t) + (2u * HEM_MAX_POLES + 1u) * sizeof(float));
     b += (uint64_t)s->nport_edge * sizeof(uint32_t) + (uint64_t)s->steps * s->nport * sizeof(float);
+    b += (uint64_t)s->nconf * HEM_CONF_STRIDE * sizeof(uint32_t);
     return b;
 }
 
@@ -667,15 +668,19 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
                     uint32_t pe = 0, ph = 0;
                     for (int comp = 0; comp < 3; ++comp) {
                         hem_fdtd_node_pos(o, (HemComponent)comp, i, j, k, p);
-                        pe |= material_at(scene, p) << (8 * comp);
+                        pe |= hem_fdtd_material_at(scene, p) << (8 * comp);
                         hem_fdtd_node_pos(o, (HemComponent)(comp + 3), i, j, k, p);
-                        ph |= material_at(scene, p) << (8 * comp);
+                        ph |= hem_fdtd_material_at(scene, p) << (8 * comp);
                     }
                     o->mat_e[c] = pe;
                     o->mat_h[c] = ph;
                 }
             }
         }
+    }
+    if (hem_fdtd_build_conformal(scene, o, err, err_size) != 0) {
+        hem_fdtd_setup_free(o);
+        return -1;
     }
 
     /* sources: E += -Cb * I(t) / (cell area normal to the component) at t = (n + 1/2) dt */
@@ -759,5 +764,6 @@ void hem_fdtd_setup_free(HemFdtdSetup *s) {
     free(s->disp_mat);
     free(s->pole_tab);
     free(s->port_edge);
+    free(s->conf);
     memset(s, 0, sizeof *s);
 }
