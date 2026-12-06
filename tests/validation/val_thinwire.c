@@ -127,6 +127,24 @@ static int measure(double radius, int use_gpu, double *z0) {
         }
     }
     *z0 = sii > 0.0 ? svi / sii : 0.0;
+    {
+        double vmax = 0.0, e0 = 0.0, e1 = 0.0, hmx[4] = {0, 0, 0, 0};
+        uint32_t nv = 0;
+        for (uint32_t n = 0; n < g.steps; ++n) {
+            if (fabs(V[n]) > vmax) {
+                vmax = fabs(V[n]);
+                nv = n;
+            }
+            e0 = fmax(e0, fabs((double)pr[(size_t)n * np]));
+            e1 = fmax(e1, fabs((double)pr[(size_t)n * np + 1]));
+            for (int t = 0; t < 4; ++t) {
+                hmx[t] = fmax(hmx[t], fabs((double)pr[(size_t)n * np + 2 * NV + t]));
+            }
+        }
+        printf("  diag: vmax %.4e at step %u, imax %.4e, |Ex0| %.4e |Ex1| %.4e, H %.3e %.3e "
+               "%.3e %.3e, t_end step %.0f\n",
+               vmax, nv, imax, e0, e1, hmx[0], hmx[1], hmx[2], hmx[3], t_end / g.dt);
+    }
     printf("r = %.3f mm: %u face corrections, %.2f s, Z0 = %.2f ohm (theory %.2f)\n", radius * 1e3,
            g.nconf, el, *z0, z0_theory(radius));
     free(V);
