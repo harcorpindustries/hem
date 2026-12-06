@@ -67,7 +67,7 @@ static void release_all(HemSim *sim) {
 void hem_sim_destroy(HemSim *sim) {
     release_all(sim);
     clear_far_field(sim);
-    hem_sparams_free(&sim->sp);
+    hem_sp_free(&sim->sp);
     hem_readback_destroy(&sim->probe_rb);
 }
 
@@ -102,7 +102,7 @@ static int adopt_scene(HemSim *sim, HemScene *scene, const char *label) {
     }
     release_all(sim);
     clear_far_field(sim);
-    hem_sparams_free(&sim->sp);
+    hem_sp_free(&sim->sp);
     sim->sp_ready = 0;
     sim->sweep_active = 0;
     sim->scene = *scene;
@@ -327,9 +327,9 @@ int hem_sim_sweep_start(HemSim *sim) {
     if (!sim->has_scene) {
         return -1;
     }
-    hem_sparams_free(&sim->sp);
+    hem_sp_free(&sim->sp);
     sim->sp_ready = 0;
-    if (hem_sparams_alloc(&sim->scene, &sim->sp, err, sizeof err) != 0) {
+    if (hem_sp_alloc(&sim->scene, &sim->sp, err, sizeof err) != 0) {
         HEM_WARN("%s", err);
         snprintf(sim->error, sizeof sim->error, "%s", err);
         return -1;
@@ -343,7 +343,7 @@ int hem_sim_sweep_start(HemSim *sim) {
     if (hem_sim_apply(sim) != 0) {
         sim->sweep_active = 0;
         restore_excite(sim);
-        hem_sparams_free(&sim->sp);
+        hem_sp_free(&sim->sp);
         return -1;
     }
     HEM_INFO("sparams: sweep started, %d ports x %d frequencies", sim->sp.nports, sim->sp.nfreq);
@@ -357,7 +357,7 @@ void hem_sim_sweep_cancel(HemSim *sim) {
     }
     sim->sweep_active = 0;
     restore_excite(sim);
-    hem_sparams_free(&sim->sp);
+    hem_sp_free(&sim->sp);
     hem_sim_apply(sim);
     HEM_WARN("sparams: sweep cancelled");
 }
@@ -368,7 +368,7 @@ static void sweep_collect(HemSim *sim) {
     const int np = sim->sp.nports;
     float *v = (float *)calloc((size_t)g->steps * (size_t)np, sizeof(float));
     if (!v || (int)g->nport != np || hem_fdtd_gpu_read_ports(&sim->solver, v) != 0 ||
-        hem_sparams_add_column(&sim->sp, j, &sim->scene.ports[j].wave, g, v) != 0) {
+        hem_sp_add_column(&sim->sp, j, &sim->scene.ports[j].wave, g, v) != 0) {
         free(v);
         HEM_FAIL("sparams: could not read the port voltages for port %d", j + 1);
         hem_sim_sweep_cancel(sim);

@@ -14,6 +14,35 @@ Windows (D3D12 / Vulkan) and Linux (Vulkan).
 | `hem`      | Interactive desktop application with live field visualization |
 | `hem-cli`  | Headless runner for batch simulations and automation |
 
+## C API
+
+`#include <hem/hem.h>` gives the whole API: the scene model (`hem/scene.h`) and the solver
+(`hem/solver.h`). `hem-cli` is built from these headers alone.
+
+```c
+#include <hem/hem.h>
+
+HemScene scene;
+char err[256];
+if (hem_scene_load_json("examples/plane_wave_sphere.json", &scene, err, sizeof err) != 0) {
+    fprintf(stderr, "%s\n", err);
+    return 1;
+}
+HemSolverOptions opt;
+hem_solver_options_init(&opt); /* GPU when available, else the CPU reference solver */
+HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
+hem_scene_free(&scene); /* the solver keeps no reference to the scene */
+
+hem_solver_run(sv, NULL, NULL);
+double rcs[3];
+hem_solver_rcs(sv, 0, 3.14159265358979, 0.0, rcs); /* backscatter, first frequency */
+hem_solver_write_probes_csv(sv, "probes.csv");
+hem_solver_destroy(sv);
+```
+
+The solver also steps in chunks (`hem_solver_step`), reads fields, probes, DFT planes and port
+voltages, and writes VTK files. `hem_sparams_run` runs a full S-parameter sweep.
+
 ## Roadmap
 
 | Version | Milestone |

@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
     char err[256];
     HemSParams sp;
     double t0 = hem_clock_seconds();
-    if (hem_sparams_compute(&s, use_gpu, &sp, err, sizeof err) != 0) {
+    if (hem_sp_compute(&s, use_gpu, &sp, err, sizeof err) != 0) {
         fprintf(stderr, "sparams: %s\n", err);
         return 1;
     }
@@ -157,7 +157,7 @@ int main(int argc, char **argv) {
                     "| reciprocity / symmetry | %.1e / %.1e | | | %s |\n", recip, sym,
                     rs_pass ? "PASS" : "FAIL");
     val_summary(md);
-    hem_sparams_free(&sp);
+    hem_sp_free(&sp);
     hem_scene_free(&s);
     printf("%s\n", failures ? "VALIDATION FAILED" : "VALIDATION PASSED");
     return failures ? 1 : 0;

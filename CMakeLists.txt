@@ -36,6 +36,7 @@ add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 add_library(hem_core STATIC
   src/core/log.c
   src/core/version.c
+  src/api/solver.c
   src/gpu/gpu_context.c
   src/gpu/gpu_selftest.c
   src/gpu/readback.c
@@ -66,8 +67,8 @@ endif()
 hem_set_warnings(hem_core)
 
 # ---------------------------------------------------------------- cli
+# the CLI is a client of the public API only (no access to src/)
 add_executable(hem-cli src/cli/main_cli.c)
-target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hem-cli PRIVATE hem_core)
 hem_set_warnings(hem-cli)
 
