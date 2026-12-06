@@ -1,6 +1,7 @@
 /*
  * HEM - GPU 3D FDTD electromagnetic simulator
- * Public C API.
+ * Public C API. Including this header gives the whole API: version and logging (here), the
+ * scene model (hem/scene.h) and the solver (hem/solver.h).
  *
  * Copyright (c) 2026 Harcorp Industries. All rights reserved.
  */
@@ -60,5 +61,8 @@ double hem_clock_seconds(void);
 #ifdef __cplusplus
 }
 #endif
+
+#include "hem/scene.h"
+#include "hem/solver.h"
 
 #endif /* HEM_HEM_H */

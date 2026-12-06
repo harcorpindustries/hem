@@ -13,10 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by default, with Start menu shortcuts) and an AppImage for Linux, all with a new
   application icon. Signing and notarization run when the signing secrets are configured
   (see `packaging/README.md`).
+- Public solver API, `hem/solver.h`. It creates a solver from a scene on the GPU or the CPU
+  reference solver, steps it or runs it with a progress callback that can stop the run, and
+  reads probes, fields, DFT planes, port voltages and radar cross-section. It also writes
+  CSV and VTK files, runs S-parameter sweeps and reports on the GPU device.
+  `hem/hem.h` now includes the whole API.
 
 ### Changed
 
 - On Windows, `hem.exe` is a GUI application: no console window opens next to it.
+- `hem-cli` uses only the public API.
 - Exports fall back to the home folder when the scene's folder is read-only, for example
   the bundled examples inside an installed app.
 

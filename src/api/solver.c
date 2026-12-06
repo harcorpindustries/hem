@@ -1,0 +1,716 @@
+/*
+ * Public solver API (include/hem/solver.h) on top of the FDTD setup, the CPU reference
+ * solver and the GPU solver.
+ */
+#include "hem/solver.h"
+
+#include "hem/hem.h"
+
+#include "fdtd/fdtd.h"
+#include "fdtd/fdtd_gpu.h"
+#include "fdtd/nf2ff.h"
+#include "fdtd/sparams.h"
+#include "gpu/gpu_context.h"
+#include "gpu/gpu_selftest.h"
+#include "io/out_csv.h"
+#include "io/out_vti.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define API_PI 3.14159265358979323846
+
+struct HemSolver {
+    HemFdtdSetup setup;
+    HemBackend backend;
+    HemGpu gpu;
+    int own_gpu; /* gpu was opened by this solver */
+    HemGpu *gpu_ptr;
+    HemFdtdGpu g;
+    HemFdtdCpu cpu;
+    float *scratch; /* GPU readback staging */
+    size_t scratch_size;
+    float *dft; /* GPU: DFT buffer, valid while dft_step == g.step */
+    long dft_step;
+    char error[256];
+};
+
+static void set_err(char *err, size_t n, const char *fmt, ...) {
+    if (!err || !n) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, n, fmt, ap);
+    va_end(ap);
+}
+
+#define FAIL(sv, ...) (set_err((sv)->error, sizeof(sv)->error, __VA_ARGS__), -1)
+
+void hem_solver_options_init(HemSolverOptions *opt) {
+    memset(opt, 0, sizeof *opt);
+    opt->backend = HEM_BACKEND_AUTO;
+}
+
+static void gpu_options(const HemSolverOptions *opt, HemGpuOptions *g) {
+    hem_gpu_options_from_env(g);
+    if (opt) {
+        g->force_fallback = g->force_fallback || opt->force_fallback_adapter;
+        g->validation = g->validation || opt->gpu_validation;
+    }
+}
+
+static int open_gpu(const HemSolverOptions *opt, HemGpu *gpu) {
+    HemGpuOptions g;
+    gpu_options(opt, &g);
+    memset(gpu, 0, sizeof *gpu);
+    if (hem_gpu_create_instance(gpu, &g) != 0 || hem_gpu_create_device(gpu, &g, NULL) != 0) {
+        hem_gpu_destroy(gpu);
+        return -1;
+    }
+    return 0;
+}
+
+static float *scratch(HemSolver *sv, size_t floats) {
+    if (sv->scratch_size < floats) {
+        float *p = (float *)realloc(sv->scratch, floats * sizeof(float));
+        if (!p) {
+            return NULL;
+        }
+        sv->scratch = p;
+        sv->scratch_size = floats;
+    }
+    return sv->scratch;
+}
+
+/* Create a solver; `shared` (may be NULL) is an open GPU the solver borrows. */
+static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *opt, HemGpu *shared,
+                                char *err, size_t err_size) {
+    HemSolver *sv = (HemSolver *)calloc(1, sizeof *sv);
+    if (!sv) {
+        set_err(err, err_size, "out of memory");
+        return NULL;
+    }
+    sv->dft_step = -1;
+    if (hem_fdtd_setup_build(scene, &sv->setup, err, err_size) != 0) {
+        free(sv);
+        return NULL;
+    }
+    const HemBackend want = opt ? opt->backend : HEM_BACKEND_AUTO;
+    if (want != HEM_BACKEND_CPU) {
+        if (shared) {
+            sv->gpu_ptr = shared;
+        } else if (open_gpu(opt, &sv->gpu) == 0) {
+            sv->gpu_ptr = &sv->gpu;
+            sv->own_gpu = 1;
+        }
+        if (sv->gpu_ptr && hem_fdtd_gpu_init(&sv->g, sv->gpu_ptr, &sv->setup) == 0) {
+            sv->backend = HEM_BACKEND_GPU;
+        } else {
+            if (sv->own_gpu) {
+                hem_gpu_destroy(&sv->gpu);
+                sv->own_gpu = 0;
+            }
+            sv->gpu_ptr = NULL;
+            if (want == HEM_BACKEND_GPU) {
+                set_err(err, err_size,
+                        "no usable GPU (adapter missing, or the grid needs %.1f MiB which "
+                        "exceeds its limits)",
+                        (double)hem_fdtd_setup_gpu_bytes(&sv->setup) / 1048576.0);
+                hem_fdtd_setup_free(&sv->setup);
+                free(sv);
+                return NULL;
+            }
+            HEM_WARN("solver: no usable GPU, using the CPU reference solver");
+        }
+    }
+    if (sv->backend != HEM_BACKEND_GPU) {
+        if (hem_fdtd_cpu_init(&sv->cpu, &sv->setup) != 0) {
+            set_err(err, err_size, "out of memory for the CPU solver");
+            hem_fdtd_setup_free(&sv->setup);
+            free(sv);
+            return NULL;
+        }
+        sv->backend = HEM_BACKEND_CPU;
+    }
+    return sv;
+}
+
+HemSolver *hem_solver_create(const HemScene *scene, const HemSolverOptions *opt, char *err,
+                             size_t err_size) {
+    if (!scene) {
+        set_err(err, err_size, "no scene");
+        return NULL;
+    }
+    return solver_create(scene, opt, NULL, err, err_size);
+}
+
+void hem_solver_destroy(HemSolver *sv) {
+    if (!sv) {
+        return;
+    }
+    if (sv->backend == HEM_BACKEND_GPU) {
+        hem_fdtd_gpu_destroy(&sv->g);
+    } else {
+        hem_fdtd_cpu_free(&sv->cpu);
+    }
+    if (sv->own_gpu) {
+        hem_gpu_destroy(&sv->gpu);
+    }
+    hem_fdtd_setup_free(&sv->setup);
+    free(sv->scratch);
+    free(sv->dft);
+    free(sv);
+}
+
+static int user_monitors(const HemFdtdSetup *s) {
+    int n = 0;
+    for (uint32_t i = 0; i < s->nmon; ++i) {
+        n += !s->mon[i].internal;
+    }
+    return n;
+}
+
+void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
+    const HemFdtdSetup *s = &sv->setup;
+    memset(info, 0, sizeof *info);
+    info->backend = sv->backend;
+    snprintf(info->device, sizeof info->device, "%s",
+             sv->backend == HEM_BACKEND_GPU ? sv->gpu_ptr->adapter_name : "CPU reference");
+    info->nodes[0] = (int)s->nx;
+    info->nodes[1] = (int)s->ny;
+    info->nodes[2] = (int)s->nz;
+    for (int a = 0; a < 3; ++a) {
+        info->origin[a] = s->origin[a];
+    }
+    info->cell[0] = s->dx;
+    info->cell[1] = s->dy;
+    info->cell[2] = s->dz;
+    info->dt = s->dt;
+    info->steps = (long)s->steps;
+    info->courant = s->courant;
+    info->gpu_bytes = hem_fdtd_setup_gpu_bytes(s);
+    info->n_probes = (int)s->nprobe;
+    info->n_monitors = user_monitors(s);
+    info->n_ports = (int)s->nport;
+    info->far_field = s->nf2ff;
+    info->far_field_nfreq = s->nf2ff ? (int)s->mon[s->ff_mon[0]].nfreq : 0;
+    info->subcell_faces = s->nconf;
+}
+
+const char *hem_solver_error(const HemSolver *sv) {
+    return sv->error;
+}
+
+long hem_solver_steps_done(const HemSolver *sv) {
+    return (long)(sv->backend == HEM_BACKEND_GPU ? sv->g.step : sv->cpu.step);
+}
+
+long hem_solver_step(HemSolver *sv, long n) {
+    if (n < 0) {
+        return FAIL(sv, "negative step count");
+    }
+    const long left = (long)sv->setup.steps - hem_solver_steps_done(sv);
+    if (n > left) {
+        n = left;
+    }
+    if (n > 0) {
+        if (sv->backend == HEM_BACKEND_GPU) {
+            if (hem_fdtd_gpu_run(&sv->g, (uint32_t)n) != 0) {
+                return FAIL(sv, "GPU submission failed");
+            }
+            hem_gpu_wait_idle(sv->gpu_ptr);
+        } else {
+            hem_fdtd_cpu_run(&sv->cpu, (uint32_t)n);
+        }
+    }
+    return hem_solver_steps_done(sv);
+}
+
+int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user) {
+    const long total = (long)sv->setup.steps;
+    long chunk = total / 50;
+    if (chunk < 1) {
+        chunk = 1;
+    }
+    while (hem_solver_steps_done(sv) < total) {
+        if (hem_solver_step(sv, chunk) < 0) {
+            return -1;
+        }
+        if (progress && progress(hem_solver_steps_done(sv), total, user) != 0) {
+            break;
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ probes */
+
+const char *hem_solver_probe_name(const HemSolver *sv, int probe) {
+    if (probe < 0 || (uint32_t)probe >= sv->setup.nprobe) {
+        return "";
+    }
+    return sv->setup.probe_name[probe];
+}
+
+/* All probe rows of the run (steps * nprobe floats; rows past steps_done are zero). */
+static const float *probe_rows(HemSolver *sv) {
+    const HemFdtdSetup *s = &sv->setup;
+    if (sv->backend == HEM_BACKEND_CPU) {
+        return sv->cpu.probe_out;
+    }
+    float *buf = scratch(sv, (size_t)s->steps * (s->nprobe ? s->nprobe : 1u));
+    if (!buf || hem_fdtd_gpu_read_probes(&sv->g, buf) != 0) {
+        return NULL;
+    }
+    return buf;
+}
+
+int hem_solver_read_probes(HemSolver *sv, float *out, size_t count) {
+    const size_t need = (size_t)hem_solver_steps_done(sv) * sv->setup.nprobe;
+    if (count < need) {
+        return FAIL(sv, "probe buffer too small (%zu floats, need %zu)", count, need);
+    }
+    if (need == 0) {
+        return 0;
+    }
+    const float *rows = probe_rows(sv);
+    if (!rows) {
+        return FAIL(sv, "probe readback failed");
+    }
+    memcpy(out, rows, need * sizeof(float));
+    return 0;
+}
+
+/* ------------------------------------------------------------------ fields */
+
+/* Pointers to the full E and H arrays (3n floats each). */
+static int fields(HemSolver *sv, const float **E, const float **H) {
+    if (sv->backend == HEM_BACKEND_CPU) {
+        *E = sv->cpu.E;
+        *H = sv->cpu.H;
+        return 0;
+    }
+    const size_t n3 = (size_t)(3 * sv->setup.n);
+    float *buf = scratch(sv, 2 * n3);
+    if (!buf || hem_fdtd_gpu_read_fields(&sv->g, buf, buf + n3) != 0) {
+        return FAIL(sv, "field readback failed");
+    }
+    *E = buf;
+    *H = buf + n3;
+    return 0;
+}
+
+int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t count) {
+    const size_t n = (size_t)sv->setup.n;
+    if ((int)comp < 0 || (int)comp > 5) {
+        return FAIL(sv, "invalid field component");
+    }
+    if (count < n) {
+        return FAIL(sv, "field buffer too small (%zu floats, need %zu)", count, n);
+    }
+    const float *E, *H;
+    if (fields(sv, &E, &H) != 0) {
+        return -1;
+    }
+    const float *src = comp < HEM_HX ? E + (size_t)comp * n : H + (size_t)(comp - HEM_HX) * n;
+    memcpy(out, src, n * sizeof(float));
+    return 0;
+}
+
+void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
+                              double pos[3]) {
+    hem_fdtd_node_pos(&sv->setup, comp, (uint32_t)i, (uint32_t)j, (uint32_t)k, pos);
+}
+
+/* ------------------------------------------------------------------ DFT monitors */
+
+static const float *dft_data(HemSolver *sv) {
+    const HemFdtdSetup *s = &sv->setup;
+    if (!s->dft_count) {
+        return NULL;
+    }
+    if (sv->backend == HEM_BACKEND_CPU) {
+        return sv->cpu.dft;
+    }
+    if (sv->dft && sv->dft_step == (long)sv->g.step) {
+        return sv->dft;
+    }
+    if (!sv->dft) {
+        sv->dft = (float *)malloc((size_t)s->dft_count * sizeof(float));
+        if (!sv->dft) {
+            return NULL;
+        }
+    }
+    if (hem_fdtd_gpu_read_dft(&sv->g, sv->dft) != 0) {
+        return NULL;
+    }
+    sv->dft_step = (long)sv->g.step;
+    return sv->dft;
+}
+
+/* Internal monitor index of user monitor `m`, or -1. */
+static int monitor_index(const HemFdtdSetup *s, int m) {
+    if (m < 0) {
+        return -1;
+    }
+    int k = 0;
+    for (uint32_t i = 0; i < s->nmon; ++i) {
+        if (!s->mon[i].internal && k++ == m) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *info) {
+    const HemFdtdSetup *s = &sv->setup;
+    const int mi = monitor_index(s, monitor);
+    if (mi < 0) {
+        return -1;
+    }
+    const HemFdtdMonitor *m = &s->mon[mi];
+    const double d[3] = {s->dx, s->dy, s->dz};
+    memset(info, 0, sizeof *info);
+    snprintf(info->name, sizeof info->name, "%s", m->name);
+    info->axis = (int)m->axis;
+    info->position = s->origin[m->axis] + (double)m->index * d[m->axis];
+    info->width = (int)m->w;
+    info->height = (int)m->h;
+    const uint32_t ua = m->axis == 0 ? 1u : 0u, va = m->axis == 2 ? 1u : 2u;
+    for (int a = 0; a < 3; ++a) {
+        info->origin[a] = s->origin[a];
+    }
+    info->origin[m->axis] = info->position;
+    info->origin[ua] += (double)m->u0 * d[ua];
+    info->origin[va] += (double)m->v0 * d[va];
+    info->nfreq = (int)m->nfreq;
+    for (uint32_t f = 0; f < m->nfreq; ++f) {
+        info->freq[f] = m->freq[f];
+    }
+    return 0;
+}
+
+int hem_solver_read_monitor(HemSolver *sv, int monitor, int freq_index, float *out, size_t count) {
+    const HemFdtdSetup *s = &sv->setup;
+    const int mi = monitor_index(s, monitor);
+    if (mi < 0) {
+        return FAIL(sv, "no monitor %d", monitor);
+    }
+    const HemFdtdMonitor *m = &s->mon[mi];
+    if (freq_index < 0 || (uint32_t)freq_index >= m->nfreq) {
+        return FAIL(sv, "monitor '%s' has no frequency %d", m->name, freq_index);
+    }
+    const size_t cells = (size_t)m->w * m->h;
+    if (count < 6 * cells) {
+        return FAIL(sv, "monitor buffer too small (%zu floats, need %zu)", count, 6 * cells);
+    }
+    const float *dft = dft_data(sv);
+    if (!dft) {
+        return FAIL(sv, "DFT readback failed");
+    }
+    const float *base = dft + m->offset + (size_t)freq_index * m->ncomp * 2u * cells;
+    const float dt = (float)s->dt;
+    for (size_t i = 0; i < 6 * cells; ++i) {
+        out[i] = base[i] * dt;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ far field */
+
+double hem_solver_far_field_freq(const HemSolver *sv, int freq_index) {
+    const HemFdtdSetup *s = &sv->setup;
+    if (!s->nf2ff || freq_index < 0 || (uint32_t)freq_index >= s->mon[s->ff_mon[0]].nfreq) {
+        return 0.0;
+    }
+    return s->mon[s->ff_mon[0]].freq[freq_index];
+}
+
+int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]) {
+    const HemFdtdSetup *s = &sv->setup;
+    if (!s->nf2ff) {
+        return FAIL(sv, "the scene has no far-field box");
+    }
+    if (freq_index < 0 || (uint32_t)freq_index >= s->mon[s->ff_mon[0]].nfreq) {
+        return FAIL(sv, "no far-field frequency %d", freq_index);
+    }
+    const float *dft = dft_data(sv);
+    if (!dft) {
+        return FAIL(sv, "DFT readback failed");
+    }
+    if (hem_nf2ff_rcs(s, dft, (uint32_t)freq_index, theta, phi, out) != 0) {
+        return FAIL(sv, "far-field transform failed (it needs a plane-wave excitation)");
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ ports */
+
+int hem_solver_read_port_voltages(HemSolver *sv, float *out, size_t count) {
+    const HemFdtdSetup *s = &sv->setup;
+    const size_t need = (size_t)hem_solver_steps_done(sv) * s->nport;
+    if (count < need) {
+        return FAIL(sv, "port buffer too small (%zu floats, need %zu)", count, need);
+    }
+    if (need == 0) {
+        return 0;
+    }
+    if (sv->backend == HEM_BACKEND_CPU) {
+        memcpy(out, sv->cpu.port_v, need * sizeof(float));
+        return 0;
+    }
+    float *buf = scratch(sv, (size_t)s->steps * s->nport);
+    if (!buf || hem_fdtd_gpu_read_ports(&sv->g, buf) != 0) {
+        return FAIL(sv, "port readback failed");
+    }
+    memcpy(out, buf, need * sizeof(float));
+    return 0;
+}
+
+/* ------------------------------------------------------------------ files */
+
+int hem_solver_write_probes_csv(HemSolver *sv, const char *path) {
+    const float *rows = sv->setup.nprobe ? probe_rows(sv) : NULL;
+    if (sv->setup.nprobe && !rows) {
+        return FAIL(sv, "probe readback failed");
+    }
+    if (hem_write_probes_csv(path, &sv->setup, rows, (uint32_t)hem_solver_steps_done(sv)) != 0) {
+        return FAIL(sv, "cannot write %s", path);
+    }
+    return 0;
+}
+
+int hem_solver_write_far_field_csv(HemSolver *sv, const char *path) {
+    const HemFdtdSetup *s = &sv->setup;
+    if (!s->nf2ff) {
+        return FAIL(sv, "the scene has no far-field box");
+    }
+    const float *dft = dft_data(sv);
+    if (!dft) {
+        return FAIL(sv, "DFT readback failed");
+    }
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        return FAIL(sv, "cannot write %s", path);
+    }
+    fprintf(f, "freq_hz,phi_deg,theta_deg,rcs_m2,rcs_dbsm,rcs_theta_m2,rcs_phi_m2\n");
+    const HemFdtdMonitor *m = &s->mon[s->ff_mon[0]];
+    int rc = 0;
+    for (uint32_t fi = 0; fi < m->nfreq && rc == 0; ++fi) {
+        for (int pc = 0; pc < 2 && rc == 0; ++pc) {
+            for (int t = 0; t <= 180; ++t) {
+                double out[3];
+                if (hem_nf2ff_rcs(s, dft, fi, t * API_PI / 180.0, pc * API_PI / 2.0, out) != 0) {
+                    rc = FAIL(sv, "far-field transform failed");
+                    break;
+                }
+                fprintf(f, "%.6e,%d,%d,%.6e,%.3f,%.6e,%.6e\n", m->freq[fi], pc * 90, t, out[0],
+                        10.0 * log10(out[0] + 1e-300), out[1], out[2]);
+            }
+        }
+    }
+    if (fclose(f) != 0 && rc == 0) {
+        rc = FAIL(sv, "cannot write %s", path);
+    }
+    return rc;
+}
+
+int hem_solver_write_monitor_vti(HemSolver *sv, int monitor, const char *path) {
+    const int mi = monitor_index(&sv->setup, monitor);
+    if (mi < 0) {
+        return FAIL(sv, "no monitor %d", monitor);
+    }
+    const float *dft = dft_data(sv);
+    if (!dft) {
+        return FAIL(sv, "DFT readback failed");
+    }
+    if (hem_write_vti_monitor(path, &sv->setup, (uint32_t)mi, dft) != 0) {
+        return FAIL(sv, "cannot write %s", path);
+    }
+    return 0;
+}
+
+int hem_solver_write_fields_vti(HemSolver *sv, const char *path) {
+    const float *E, *H;
+    if (fields(sv, &E, &H) != 0) {
+        return -1;
+    }
+    if (hem_write_vti_fields(path, &sv->setup, E, H) != 0) {
+        return FAIL(sv, "cannot write %s", path);
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ S-parameters */
+
+struct HemSParamResult {
+    HemSParams sp;
+};
+
+HemSParamResult *hem_sparams_run(const HemScene *scene, const HemSolverOptions *opt,
+                                 HemProgressFn progress, void *user, char *err, size_t err_size) {
+    HemSParamResult *r = (HemSParamResult *)calloc(1, sizeof *r);
+    if (!r) {
+        set_err(err, err_size, "out of memory");
+        return NULL;
+    }
+    if (hem_sp_alloc(scene, &r->sp, err, err_size) != 0) {
+        free(r);
+        return NULL;
+    }
+    const int np = r->sp.nports;
+    /* one GPU for all the per-port runs */
+    HemGpu gpu;
+    int have_gpu = 0;
+    const HemBackend want = opt ? opt->backend : HEM_BACKEND_AUTO;
+    if (want != HEM_BACKEND_CPU) {
+        have_gpu = open_gpu(opt, &gpu) == 0;
+        if (!have_gpu && want == HEM_BACKEND_GPU) {
+            set_err(err, err_size, "no usable GPU");
+            hem_sparams_destroy(r);
+            return NULL;
+        }
+    }
+    HemSolverOptions o;
+    hem_solver_options_init(&o);
+    if (opt) {
+        o = *opt;
+    }
+    o.backend = have_gpu ? HEM_BACKEND_GPU : HEM_BACKEND_CPU;
+
+    HemScene sc = *scene; /* shallow copy with a private port array */
+    HemPort *ports = (HemPort *)malloc((size_t)np * sizeof(HemPort));
+    float *v = NULL;
+    int rc = ports ? 0 : -1;
+    if (!ports) {
+        set_err(err, err_size, "out of memory");
+    } else {
+        memcpy(ports, scene->ports, (size_t)np * sizeof(HemPort));
+        sc.ports = ports;
+    }
+    for (int j = 0; j < np && rc == 0; ++j) {
+        for (int p = 0; p < np; ++p) {
+            ports[p].excite = p == j;
+        }
+        HemSolver *sv = solver_create(&sc, &o, have_gpu ? &gpu : NULL, err, err_size);
+        if (!sv) {
+            rc = -1;
+            break;
+        }
+        const size_t n = (size_t)sv->setup.steps * (size_t)np;
+        float *nv = (float *)realloc(v, n * sizeof(float));
+        if (!nv) {
+            set_err(err, err_size, "out of memory");
+            rc = -1;
+        } else {
+            v = nv;
+        }
+        if (rc == 0 &&
+            (hem_solver_run(sv, NULL, NULL) != 0 || hem_solver_read_port_voltages(sv, v, n) != 0)) {
+            set_err(err, err_size, "port %d: %s", j + 1, sv->error);
+            rc = -1;
+        }
+        if (rc == 0 && hem_sp_add_column(&r->sp, j, &ports[j].wave, &sv->setup, v) != 0) {
+            set_err(err, err_size, "out of memory");
+            rc = -1;
+        }
+        if (rc == 0) {
+            HEM_INFO("sparams: port %d/%d done (%u steps)", j + 1, np, sv->setup.steps);
+        }
+        hem_solver_destroy(sv);
+        if (rc == 0 && progress && progress(j + 1, np, user) != 0) {
+            set_err(err, err_size, "cancelled");
+            rc = -1;
+        }
+    }
+    free(v);
+    free(ports);
+    if (have_gpu) {
+        hem_gpu_destroy(&gpu);
+    }
+    if (rc != 0) {
+        hem_sparams_destroy(r);
+        return NULL;
+    }
+    return r;
+}
+
+void hem_sparams_destroy(HemSParamResult *r) {
+    if (r) {
+        hem_sp_free(&r->sp);
+        free(r);
+    }
+}
+
+int hem_sparams_port_count(const HemSParamResult *r) {
+    return r->sp.nports;
+}
+
+int hem_sparams_freq_count(const HemSParamResult *r) {
+    return r->sp.nfreq;
+}
+
+double hem_sparams_freq(const HemSParamResult *r, int freq_index) {
+    return freq_index >= 0 && freq_index < r->sp.nfreq ? r->sp.freq[freq_index] : 0.0;
+}
+
+int hem_sparams_get(const HemSParamResult *r, int freq_index, int i, int j, double out[2]) {
+    if (freq_index < 0 || freq_index >= r->sp.nfreq || i < 0 || j < 0 || i >= r->sp.nports ||
+        j >= r->sp.nports) {
+        return -1;
+    }
+    out[0] = r->sp.s[freq_index][i][j][0];
+    out[1] = r->sp.s[freq_index][i][j][1];
+    return 0;
+}
+
+double hem_sparams_port_impedance(const HemSParamResult *r, int port) {
+    return port >= 0 && port < r->sp.nports ? r->sp.z0[port] : 0.0;
+}
+
+int hem_sparams_write_touchstone(const HemSParamResult *r, const char *path) {
+    return hem_sp_write_touchstone(path, &r->sp);
+}
+
+int hem_sparams_write_csv(const HemSParamResult *r, const char *path) {
+    return hem_sp_write_csv(path, &r->sp);
+}
+
+/* ------------------------------------------------------------------ GPU device */
+
+int hem_device_query(const HemSolverOptions *opt, HemDeviceInfo *info, char *err, size_t err_size) {
+    memset(info, 0, sizeof *info);
+    HemGpu gpu;
+    if (open_gpu(opt, &gpu) != 0) {
+        set_err(err, err_size, "no usable GPU");
+        return -1;
+    }
+    snprintf(info->name, sizeof info->name, "%s", gpu.adapter_name);
+    snprintf(info->vendor, sizeof info->vendor, "%s", gpu.adapter_vendor);
+    snprintf(info->driver, sizeof info->driver, "%s", gpu.adapter_driver);
+    snprintf(info->backend, sizeof info->backend, "%s", hem_gpu_backend_name(gpu.backend_type));
+    snprintf(info->adapter_type, sizeof info->adapter_type, "%s",
+             hem_gpu_adapter_type_name(gpu.adapter_type));
+    info->max_buffer_bytes = gpu.limits.maxBufferSize;
+    info->max_storage_binding_bytes = gpu.limits.maxStorageBufferBindingSize;
+    hem_gpu_destroy(&gpu);
+    return 0;
+}
+
+int hem_device_selftest(const HemSolverOptions *opt, char *err, size_t err_size) {
+    HemGpu gpu;
+    if (open_gpu(opt, &gpu) != 0) {
+        set_err(err, err_size, "no usable GPU");
+        return -1;
+    }
+    const int rc = hem_gpu_selftest(&gpu, 1u << 20) == 0 ? 0 : -1;
+    if (rc != 0) {
+        set_err(err, err_size, "GPU self-test produced wrong results");
+    }
+    hem_gpu_destroy(&gpu);
+    return rc;
+}

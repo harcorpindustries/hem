@@ -3,15 +3,7 @@
  */
 #include "hem/hem.h"
 #include "hem/scene.h"
-
-#include "fdtd/fdtd.h"
-#include "fdtd/fdtd_gpu.h"
-#include "gpu/gpu_context.h"
-#include "gpu/gpu_selftest.h"
-#include "io/out_csv.h"
-#include "io/out_vti.h"
-#include "fdtd/nf2ff.h"
-#include "fdtd/sparams.h"
+#include "hem/solver.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -43,56 +35,36 @@ static void usage(void) {
            hem_version_string());
 }
 
-static void print_gpu_info(const HemGpu *gpu) {
-    printf("adapter      : %s\n", gpu->adapter_name);
-    printf("vendor       : %s\n", gpu->adapter_vendor);
-    printf("driver       : %s\n", gpu->adapter_driver);
-    printf("backend      : %s\n", hem_gpu_backend_name(gpu->backend_type));
-    printf("type         : %s\n", hem_gpu_adapter_type_name(gpu->adapter_type));
-    printf("max buffer   : %llu MiB\n", (unsigned long long)(gpu->limits.maxBufferSize >> 20));
-    printf("max storage  : %llu MiB\n",
-           (unsigned long long)(gpu->limits.maxStorageBufferBindingSize >> 20));
-    printf("max wg inv.  : %u\n", gpu->limits.maxComputeInvocationsPerWorkgroup);
+static void cli_options(HemSolverOptions *opt, int use_cpu) {
+    hem_solver_options_init(opt);
+    opt->backend = use_cpu ? HEM_BACKEND_CPU : HEM_BACKEND_GPU;
 }
 
-static int open_gpu(HemGpu *gpu) {
-    HemGpuOptions opt;
-    hem_gpu_options_from_env(&opt);
-    if (hem_gpu_create_instance(gpu, &opt) != 0 || hem_gpu_create_device(gpu, &opt, NULL) != 0) {
-        hem_gpu_destroy(gpu);
+static int print_gpu_info(void) {
+    HemSolverOptions opt;
+    cli_options(&opt, 0);
+    HemDeviceInfo d;
+    char err[256];
+    if (hem_device_query(&opt, &d, err, sizeof err) != 0) {
+        HEM_FAIL("gpu: %s", err);
         return -1;
     }
+    printf("adapter      : %s\n", d.name);
+    printf("vendor       : %s\n", d.vendor);
+    printf("driver       : %s\n", d.driver);
+    printf("backend      : %s\n", d.backend);
+    printf("type         : %s\n", d.adapter_type);
+    printf("max buffer   : %llu MiB\n", (unsigned long long)(d.max_buffer_bytes >> 20));
+    printf("max storage  : %llu MiB\n", (unsigned long long)(d.max_storage_binding_bytes >> 20));
     return 0;
 }
 
-/* Bistatic RCS cuts: phi = 0 and phi = 90 deg planes, theta 0..180 deg in 1 deg steps. */
-static int write_farfield(const char *out_dir, const HemFdtdSetup *s, const float *dft) {
-    char path[1024];
-    snprintf(path, sizeof path, "%s/farfield.csv", out_dir);
-    FILE *f = fopen(path, "w");
-    if (!f) {
-        HEM_FAIL("run: cannot write %s", path);
-        return -1;
+static int report_progress(long done, long total, void *user) {
+    long *next = (long *)user;
+    if (done >= *next || done == total) {
+        HEM_INFO("run: step %ld / %ld", done, total);
+        *next = done + (total / 10 > 0 ? total / 10 : 1);
     }
-    fprintf(f, "freq_hz,phi_deg,theta_deg,rcs_m2,rcs_dbsm,rcs_theta_m2,rcs_phi_m2\n");
-    const HemFdtdMonitor *m = &s->mon[s->ff_mon[0]];
-    for (uint32_t fi = 0; fi < m->nfreq; ++fi) {
-        for (int pc = 0; pc < 2; ++pc) {
-            for (int t = 0; t <= 180; ++t) {
-                double out[3];
-                const double th = t * 3.14159265358979323846 / 180.0;
-                const double ph = pc * 3.14159265358979323846 / 2.0;
-                if (hem_nf2ff_rcs(s, dft, fi, th, ph, out) != 0) {
-                    fclose(f);
-                    return -1;
-                }
-                fprintf(f, "%.6e,%d,%d,%.6e,%.3f,%.6e,%.6e\n", m->freq[fi], pc * 90, t, out[0],
-                        10.0 * log10(out[0] + 1e-300), out[1], out[2]);
-            }
-        }
-    }
-    fclose(f);
-    HEM_INFO("run: wrote %s", path);
     return 0;
 }
 
@@ -137,129 +109,80 @@ static int cmd_run(int argc, char **argv) {
     if (steps_override > 0) {
         scene.steps = steps_override;
     }
-    HemFdtdSetup setup;
-    if (hem_fdtd_setup_build(&scene, &setup, err, sizeof err) != 0) {
+    HemSolverOptions opt;
+    cli_options(&opt, use_cpu);
+    HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
+    if (!sv) {
         HEM_FAIL("setup: %s", err);
         hem_scene_free(&scene);
         return 1;
     }
-    HEM_INFO("scene '%s': grid %ux%ux%u (%.2f M nodes), dt=%.4g s, %u steps, %u sources, "
-             "%u probes",
-             scene.name, setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.dt,
-             setup.steps, setup.nsrc, setup.nprobe);
-    if (setup.nwire) {
-        HEM_INFO("thin wires: Courant factor %.3f in use", setup.courant);
+    HemSolverInfo info;
+    hem_solver_get_info(sv, &info);
+    const double nodes = (double)info.nodes[0] * info.nodes[1] * info.nodes[2];
+    HEM_INFO("scene '%s': grid %dx%dx%d (%.2f M nodes), dt=%.4g s, %ld steps, %d probes",
+             scene.name, info.nodes[0], info.nodes[1], info.nodes[2], nodes * 1e-6, info.dt,
+             info.steps, info.n_probes);
+    if (info.subcell_faces) {
+        HEM_INFO("sub-cell: %u face corrections, Courant factor %.3f", info.subcell_faces,
+                 info.courant);
     }
-    if (setup.nconf) {
-        HEM_INFO("sub-cell: %u face corrections (%u reopened edges, %u stabilised, %u wires)",
-                 setup.nconf, setup.conf_edges, setup.conf_clamped, setup.nwire);
-    }
+    HEM_INFO("solver: %s (%s), %.1f MiB", use_cpu ? "cpu" : "gpu", info.device,
+             (double)info.gpu_bytes / (1024.0 * 1024.0));
+    const int n_monitors = info.n_monitors;
     hem_scene_free(&scene);
 
-    int rc = 1;
-    float *probes =
-        (float *)calloc((size_t)setup.steps * (setup.nprobe ? setup.nprobe : 1), sizeof(float));
-    float *dft = setup.dft_count ? (float *)calloc((size_t)setup.dft_count, sizeof(float)) : NULL;
-    float *fE = fields_vti ? (float *)malloc((size_t)(3 * setup.n) * sizeof(float)) : NULL;
-    float *fH = fields_vti ? (float *)malloc((size_t)(3 * setup.n) * sizeof(float)) : NULL;
-    if ((setup.dft_count && !dft) || (fields_vti && (!fE || !fH))) {
-        HEM_FAIL("run: out of memory for outputs");
-        free(probes);
-        free(dft);
-        free(fE);
-        free(fH);
-        hem_fdtd_setup_free(&setup);
-        return 1;
-    }
-    double t0 = hem_clock_seconds();
-    if (use_cpu) {
-        HemFdtdCpu cpu;
-        if (probes && hem_fdtd_cpu_init(&cpu, &setup) == 0) {
-            hem_fdtd_cpu_run(&cpu, setup.steps);
-            if (setup.nprobe) {
-                memcpy(probes, cpu.probe_out, (size_t)setup.steps * setup.nprobe * sizeof(float));
-            }
-            if (dft) {
-                memcpy(dft, cpu.dft, (size_t)setup.dft_count * sizeof(float));
-            }
-            if (fE) {
-                memcpy(fE, cpu.E, (size_t)(3 * setup.n) * sizeof(float));
-                memcpy(fH, cpu.H, (size_t)(3 * setup.n) * sizeof(float));
-            }
-            hem_fdtd_cpu_free(&cpu);
-            rc = 0;
-        }
+    const double t0 = hem_clock_seconds();
+    long next = 0;
+    int rc = hem_solver_run(sv, report_progress, &next) == 0 ? 0 : 1;
+    const double elapsed = hem_clock_seconds() - t0;
+    if (rc != 0) {
+        HEM_FAIL("run: %s", hem_solver_error(sv));
     } else {
-        HemGpu gpu;
-        if (probes && open_gpu(&gpu) == 0) {
-            HEM_INFO("gpu memory needed: %.1f MiB",
-                     (double)hem_fdtd_setup_gpu_bytes(&setup) / (1024.0 * 1024.0));
-            HemFdtdGpu solver;
-            if (hem_fdtd_gpu_init(&solver, &gpu, &setup) == 0) {
-                uint32_t report = setup.steps / 10u ? setup.steps / 10u : 1u;
-                while (solver.step < setup.steps) {
-                    hem_fdtd_gpu_run(&solver, report);
-                    hem_gpu_wait_idle(&gpu);
-                    HEM_INFO("run: step %u / %u", solver.step, setup.steps);
-                }
-                rc = hem_fdtd_gpu_read_probes(&solver, probes) == 0 ? 0 : 1;
-                if (rc == 0 && dft && hem_fdtd_gpu_read_dft(&solver, dft) != 0) {
-                    rc = 1;
-                }
-                if (rc == 0 && fE && hem_fdtd_gpu_read_fields(&solver, fE, fH) != 0) {
-                    rc = 1;
-                }
-                hem_fdtd_gpu_destroy(&solver);
-            }
-            hem_gpu_destroy(&gpu);
-        }
-    }
-    double elapsed = hem_clock_seconds() - t0;
-    if (rc == 0) {
-        double rate = (double)setup.n * setup.steps / (elapsed > 0 ? elapsed : 1e-9);
+        const double rate = nodes * (double)info.steps / (elapsed > 0 ? elapsed : 1e-9);
         HEM_INFO("run: done in %.2f s (%.1f Mcell-updates/s, %s)", elapsed, rate * 1e-6,
                  use_cpu ? "cpu" : "gpu");
-        if (setup.nprobe) {
-            if (hem_write_probes_csv(out_path, &setup, probes, setup.steps) == 0) {
-                HEM_INFO("run: wrote %s", out_path);
-            } else {
-                HEM_FAIL("run: cannot write %s", out_path);
-                rc = 1;
-            }
+    }
+    char path[1024];
+    if (rc == 0 && info.n_probes) {
+        rc = hem_solver_write_probes_csv(sv, out_path) == 0 ? 0 : 1;
+        if (rc == 0) {
+            HEM_INFO("run: wrote %s", out_path);
         }
     }
-    if (rc == 0) {
-        if (setup.nf2ff && write_farfield(out_dir, &setup, dft) != 0) {
-            rc = 1;
-        }
-        for (uint32_t m = 0; m < setup.nmon; ++m) {
-            if (setup.mon[m].internal) {
-                continue;
-            }
-            char path[1024];
-            snprintf(path, sizeof path, "%s/%s.vti", out_dir, setup.mon[m].name);
-            if (hem_write_vti_monitor(path, &setup, m, dft) == 0) {
-                HEM_INFO("run: wrote %s", path);
-            } else {
-                HEM_FAIL("run: cannot write %s", path);
-                rc = 1;
-            }
-        }
-        if (fields_vti) {
-            if (hem_write_vti_fields(fields_vti, &setup, fE, fH) == 0) {
-                HEM_INFO("run: wrote %s", fields_vti);
-            } else {
-                HEM_FAIL("run: cannot write %s", fields_vti);
-                rc = 1;
-            }
+    if (rc == 0 && info.far_field) {
+        snprintf(path, sizeof path, "%s/farfield.csv", out_dir);
+        rc = hem_solver_write_far_field_csv(sv, path) == 0 ? 0 : 1;
+        if (rc == 0) {
+            HEM_INFO("run: wrote %s", path);
         }
     }
-    free(probes);
-    free(dft);
-    free(fE);
-    free(fH);
-    hem_fdtd_setup_free(&setup);
+    for (int m = 0; m < n_monitors && rc == 0; ++m) {
+        HemMonitorInfo mi;
+        hem_solver_monitor_info(sv, m, &mi);
+        snprintf(path, sizeof path, "%s/%s.vti", out_dir, mi.name);
+        rc = hem_solver_write_monitor_vti(sv, m, path) == 0 ? 0 : 1;
+        if (rc == 0) {
+            HEM_INFO("run: wrote %s", path);
+        }
+    }
+    if (rc == 0 && fields_vti) {
+        rc = hem_solver_write_fields_vti(sv, fields_vti) == 0 ? 0 : 1;
+        if (rc == 0) {
+            HEM_INFO("run: wrote %s", fields_vti);
+        }
+    }
+    if (rc != 0 && hem_solver_error(sv)[0]) {
+        HEM_FAIL("run: %s", hem_solver_error(sv));
+    }
+    hem_solver_destroy(sv);
     return rc;
+}
+
+static int sweep_progress(long done, long total, void *user) {
+    (void)user;
+    HEM_INFO("sparams: %ld / %ld ports", done, total);
+    return 0;
 }
 
 /* S-parameter sweep: one run per port, Touchstone + CSV output. */
@@ -288,19 +211,22 @@ static int cmd_sparams(int argc, char **argv) {
         HEM_FAIL("scene: %s", err);
         return 1;
     }
-    HemSParams sp;
+    HemSolverOptions opt;
+    cli_options(&opt, use_cpu);
     const double t0 = hem_clock_seconds();
-    int rc = hem_sparams_compute(&scene, !use_cpu, &sp, err, sizeof err);
+    HemSParamResult *sp = hem_sparams_run(&scene, &opt, sweep_progress, NULL, err, sizeof err);
     hem_scene_free(&scene);
-    if (rc != 0) {
+    if (!sp) {
         HEM_FAIL("sparams: %s", err);
         return 1;
     }
-    HEM_INFO("sparams: %d ports x %d frequencies in %.2f s", sp.nports, sp.nfreq,
+    const int np = hem_sparams_port_count(sp);
+    HEM_INFO("sparams: %d ports x %d frequencies in %.2f s", np, hem_sparams_freq_count(sp),
              hem_clock_seconds() - t0);
+    int rc = 0;
     char path[1024];
-    snprintf(path, sizeof path, "%s/sparams.s%dp", out_dir, sp.nports);
-    int w = hem_sparams_write_touchstone(path, &sp);
+    snprintf(path, sizeof path, "%s/sparams.s%dp", out_dir, np);
+    const int w = hem_sparams_write_touchstone(sp, path);
     if (w == 0) {
         HEM_INFO("sparams: wrote %s", path);
     } else if (w == -2) {
@@ -310,13 +236,13 @@ static int cmd_sparams(int argc, char **argv) {
         rc = 1;
     }
     snprintf(path, sizeof path, "%s/sparams.csv", out_dir);
-    if (hem_sparams_write_csv(path, &sp) == 0) {
+    if (hem_sparams_write_csv(sp, path) == 0) {
         HEM_INFO("sparams: wrote %s", path);
     } else {
         HEM_FAIL("sparams: cannot write %s", path);
         rc = 1;
     }
-    hem_sparams_free(&sp);
+    hem_sparams_destroy(sp);
     return rc;
 }
 
@@ -353,17 +279,20 @@ int main(int argc, char **argv) {
         usage();
         return 0;
     }
-    HemGpu gpu;
-    if (open_gpu(&gpu) != 0) {
-        return 1;
-    }
     int rc = 0;
-    if (want_info) {
-        print_gpu_info(&gpu);
+    if (want_info && print_gpu_info() != 0) {
+        rc = 1;
     }
     if (want_selftest) {
-        rc = hem_gpu_selftest(&gpu, 1u << 20) == 0 ? 0 : 1;
+        HemSolverOptions opt;
+        cli_options(&opt, 0);
+        char err[256];
+        if (hem_device_selftest(&opt, err, sizeof err) == 0) {
+            HEM_INFO("gpu self-test passed");
+        } else {
+            HEM_FAIL("gpu self-test: %s", err);
+            rc = 1;
+        }
     }
-    hem_gpu_destroy(&gpu);
     return rc;
 }

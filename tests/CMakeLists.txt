@@ -15,6 +15,18 @@ add_test(NAME unit.core COMMAND test_core)
 add_test(NAME unit.scene COMMAND test_scene ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene PROPERTIES LABELS "unit")
 
+# public API: compiled against include/ only
+add_executable(test_api api/test_api.c)
+target_link_libraries(test_api PRIVATE hem_core)
+if(UNIX)
+  target_link_libraries(test_api PRIVATE m)
+endif()
+hem_set_warnings(test_api)
+add_test(NAME unit.api COMMAND test_api ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.api PROPERTIES LABELS "unit" TIMEOUT 600)
+add_test(NAME gpu.api COMMAND test_api ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR} --gpu)
+set_tests_properties(gpu.api PROPERTIES LABELS "gpu" TIMEOUT 900)
+
 # ---------------------------------------------------------------- validation
 hem_test_exe(val_cavity validation/val_cavity.c)
 add_test(NAME validation.cavity.cpu COMMAND val_cavity --cpu)

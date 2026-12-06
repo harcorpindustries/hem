@@ -315,14 +315,14 @@ static void export_sparams(App *app, int csv) {
     char path[600], suffix[32];
     if (csv) {
         output_path(app, "_sparams.csv", path, sizeof path);
-        if (hem_sparams_write_csv(path, &sim->sp) != 0) {
+        if (hem_sp_write_csv(path, &sim->sp) != 0) {
             HEM_FAIL("export: cannot write %s", path);
             return;
         }
     } else {
         snprintf(suffix, sizeof suffix, ".s%dp", sim->sp.nports);
         output_path(app, suffix, path, sizeof path);
-        const int rc = hem_sparams_write_touchstone(path, &sim->sp);
+        const int rc = hem_sp_write_touchstone(path, &sim->sp);
         if (rc != 0) {
             HEM_WARN("export: Touchstone needs one reference impedance for all ports; "
                      "use CSV instead");

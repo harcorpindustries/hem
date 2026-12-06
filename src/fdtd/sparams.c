@@ -24,7 +24,7 @@ static void set_err(char *err, size_t n, const char *fmt, ...) {
     va_end(ap);
 }
 
-void hem_sparams_free(HemSParams *sp) {
+void hem_sp_free(HemSParams *sp) {
     free(sp->freq);
     free(sp->s);
     memset(sp, 0, sizeof *sp);
@@ -45,7 +45,7 @@ static void dft_at(const float *x, size_t stride, size_t off, uint32_t count, do
     *im = i * dt;
 }
 
-int hem_sparams_alloc(const HemScene *scene, HemSParams *out, char *err, size_t err_size) {
+int hem_sp_alloc(const HemScene *scene, HemSParams *out, char *err, size_t err_size) {
     memset(out, 0, sizeof *out);
     const int np = scene->n_ports;
     const int nf = scene->sparams.nfreq > 0 ? scene->sparams.nfreq : 0;
@@ -58,7 +58,7 @@ int hem_sparams_alloc(const HemScene *scene, HemSParams *out, char *err, size_t 
     out->freq = (double *)calloc((size_t)nf, sizeof(double));
     out->s = calloc((size_t)nf, sizeof *out->s);
     if (!out->freq || !out->s) {
-        hem_sparams_free(out);
+        hem_sp_free(out);
         set_err(err, err_size, "out of memory");
         return -1;
     }
@@ -75,8 +75,8 @@ int hem_sparams_alloc(const HemScene *scene, HemSParams *out, char *err, size_t 
     return 0;
 }
 
-int hem_sparams_add_column(HemSParams *out, int j, const HemWaveform *src_wave,
-                           const HemFdtdSetup *g, const float *port_v) {
+int hem_sp_add_column(HemSParams *out, int j, const HemWaveform *src_wave, const HemFdtdSetup *g,
+                      const float *port_v) {
     const int np = out->nports;
     /* source spectrum: Vs at (n + 1/2) dt */
     float *vs = (float *)malloc((size_t)g->steps * sizeof(float));
@@ -104,9 +104,9 @@ int hem_sparams_add_column(HemSParams *out, int j, const HemWaveform *src_wave,
     return 0;
 }
 
-int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, char *err,
-                        size_t err_size) {
-    if (hem_sparams_alloc(scene, out, err, err_size) != 0) {
+int hem_sp_compute(const HemScene *scene, int use_gpu, HemSParams *out, char *err,
+                   size_t err_size) {
+    if (hem_sp_alloc(scene, out, err, err_size) != 0) {
         return -1;
     }
     const int np = out->nports;
@@ -118,7 +118,7 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
         if (hem_gpu_create_instance(&gpu, &opt) != 0 ||
             hem_gpu_create_device(&gpu, &opt, NULL) != 0) {
             hem_gpu_destroy(&gpu);
-            hem_sparams_free(out);
+            hem_sp_free(out);
             set_err(err, err_size, "sparams: no GPU");
             return -1;
         }
@@ -131,7 +131,7 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
         if (use_gpu) {
             hem_gpu_destroy(&gpu);
         }
-        hem_sparams_free(out);
+        hem_sp_free(out);
         set_err(err, err_size, "out of memory");
         return -1;
     }
@@ -178,7 +178,7 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
             set_err(err, err_size, "sparams: solver run failed for port %d", j + 1);
         } else {
             HEM_INFO("sparams: port %d/%d done (%u steps)", j + 1, np, g.steps);
-            if (hem_sparams_add_column(out, j, &ports[j].wave, &g, v) != 0) {
+            if (hem_sp_add_column(out, j, &ports[j].wave, &g, v) != 0) {
                 set_err(err, err_size, "out of memory");
                 rc = -1;
             }
@@ -191,12 +191,12 @@ int hem_sparams_compute(const HemScene *scene, int use_gpu, HemSParams *out, cha
         hem_gpu_destroy(&gpu);
     }
     if (rc != 0) {
-        hem_sparams_free(out);
+        hem_sp_free(out);
     }
     return rc;
 }
 
-int hem_sparams_write_touchstone(const char *path, const HemSParams *sp) {
+int hem_sp_write_touchstone(const char *path, const HemSParams *sp) {
     for (int p = 1; p < sp->nports; ++p) {
         if (fabs(sp->z0[p] - sp->z0[0]) > 1e-9 * sp->z0[0]) {
             return -2; /* Touchstone 1.1 needs one reference impedance */
@@ -236,7 +236,7 @@ int hem_sparams_write_touchstone(const char *path, const HemSParams *sp) {
     return fclose(f) == 0 ? 0 : -1;
 }
 
-int hem_sparams_write_csv(const char *path, const HemSParams *sp) {
+int hem_sp_write_csv(const char *path, const HemSParams *sp) {
     FILE *f = fopen(path, "w");
     if (!f) {
         return -1;
