@@ -29,12 +29,14 @@
 #define F_MAX 4.0e9
 #define NV    20 /* Ex edges from the wire to the wall */
 
+static double g_courant = 0.99;
+
 static void make_line(HemScene *s, double radius, long steps) {
     hem_scene_init(s);
     snprintf(s->name, sizeof s->name, "validation: thin wire TEM line");
     tu_set_domain(s, 0, 0, 0, SIDE, SIDE, LEN, CELL);
-    s->steps = steps;
-    s->courant = 0.99;
+    s->steps = (long)(steps * 0.99 / g_courant);
+    s->courant = g_courant;
     HemShape w;
     memset(&w, 0, sizeof w);
     w.type = HEM_SHAPE_WIRE;
@@ -218,6 +220,21 @@ static int stable_run(int use_gpu, int *stable) {
 
 int main(int argc, char **argv) {
     const int use_gpu = val_parse_gpu(argc, argv);
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--sweep") == 0) { /* TEMP: calibration sweep */
+            static const double rr[6] = {0.1353, 0.25, 0.4, 0.1, 0.05, 0.02};
+            static const double cc[6] = {0.99, 0.99, 0.99, 0.6, 0.6, 0.6};
+            for (int k = 0; k < 6; ++k) {
+                g_courant = cc[k];
+                double z = 0.0;
+                if (measure(rr[k] * CELL, 0, &z) == 0) {
+                    printf("SWEEP r/d %.4f w %.4f S %.2f Z %.3f Z/60-ln(R/d) %.4f\n", rr[k],
+                           2.0 / log(1.0 / rr[k]), cc[k], z, z / 60.0 - log(0.59017 * SIDE / CELL));
+                }
+            }
+            return 0;
+        }
+    }
     const double r[2] = {0.05 * CELL, 0.25 * CELL};
     double z[2];
     for (int i = 0; i < 2; ++i) {
