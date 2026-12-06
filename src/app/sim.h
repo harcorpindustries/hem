@@ -49,6 +49,9 @@ typedef struct HemSim {
     int ff_nfreq;
     double ff_freq[HEM_MAX_DFT_FREQS];
     float *ff_dbsm;
+    int ff_busy, ff_done, ff_total; /* transform in progress, spread across frames */
+    float *ff_dft;
+    double ff_t0;
 
     /* S-parameter sweep: one interactive run per port */
     int sweep_active, sweep_port;
