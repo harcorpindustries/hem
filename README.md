@@ -43,6 +43,17 @@ hem_solver_destroy(sv);
 The solver also steps in chunks (`hem_solver_step`), reads fields, probes, DFT planes and port
 voltages, and writes VTK files. `hem_sparams_run` runs a full S-parameter sweep.
 
+Each release has an SDK archive (`hem-sdk-…`) with the shared library, the headers and a
+CMake package:
+
+```cmake
+find_package(hem 1 REQUIRED)   # -DCMAKE_PREFIX_PATH=/path/to/hem-sdk
+target_link_libraries(my_tool PRIVATE hem::hem)
+```
+
+The library exports only the `hem_*` functions declared in the headers. Inside this source
+tree, link `hem_core` to use the same API as a static library.
+
 ## Roadmap
 
 | Version | Milestone |

@@ -7,6 +7,8 @@
 #ifndef HEM_SCENE_H
 #define HEM_SCENE_H
 
+#include "hem/export.h"
+
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -225,16 +227,16 @@ typedef struct HemScene {
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
-void hem_scene_init(HemScene *s);
-void hem_scene_free(HemScene *s);
+HEM_API void hem_scene_init(HemScene *s);
+HEM_API void hem_scene_free(HemScene *s);
 
-int hem_scene_add_material(HemScene *s, const HemMaterial *m);    /* returns index or -1 */
-int hem_scene_find_material(const HemScene *s, const char *name); /* index or -1 */
-int hem_scene_add_shape(HemScene *s, const HemShape *shape);
-int hem_scene_add_source(HemScene *s, const HemSource *src);
-int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
-int hem_scene_add_monitor(HemScene *s, const HemMonitor *m);
-int hem_scene_add_port(HemScene *s, const HemPort *p);
+HEM_API int hem_scene_add_material(HemScene *s, const HemMaterial *m);    /* returns index or -1 */
+HEM_API int hem_scene_find_material(const HemScene *s, const char *name); /* index or -1 */
+HEM_API int hem_scene_add_shape(HemScene *s, const HemShape *shape);
+HEM_API int hem_scene_add_source(HemScene *s, const HemSource *src);
+HEM_API int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
+HEM_API int hem_scene_add_monitor(HemScene *s, const HemMonitor *m);
+HEM_API int hem_scene_add_port(HemScene *s, const HemPort *p);
 
 /* Editing: the item kinds that can be listed, duplicated and removed. */
 typedef enum HemSceneItem {
@@ -244,67 +246,69 @@ typedef enum HemSceneItem {
     HEM_ITEM_PROBE
 } HemSceneItem;
 
-int hem_scene_item_count(const HemScene *s, HemSceneItem kind);
+HEM_API int hem_scene_item_count(const HemScene *s, HemSceneItem kind);
 /** Remove an item; later items shift down. Built-in materials and materials still used by an
  *  object cannot be removed (-1, message in err). Object material indices are kept valid. */
-int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, size_t err_size);
+HEM_API int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err,
+                                  size_t err_size);
 /** Append a copy of an item under a new unique name; returns its index or -1. */
-int hem_scene_duplicate_item(HemScene *s, HemSceneItem kind, int index);
+HEM_API int hem_scene_duplicate_item(HemScene *s, HemSceneItem kind, int index);
 /** `base` if no item of this kind uses it, else its stem (trailing digits removed) followed by
  *  2, 3, ...: "box" -> "box2", "box2" -> "box3". */
-void hem_scene_unique_name(const HemScene *s, HemSceneItem kind, const char *base,
-                           char out[HEM_NAME_MAX]);
+HEM_API void hem_scene_unique_name(const HemScene *s, HemSceneItem kind, const char *base,
+                                   char out[HEM_NAME_MAX]);
 
 /* Meshes: load (binary or ASCII STL) or wrap triangles [ntri][3][xyz]; each returns one
  * reference. hem_scene_add_shape takes its own reference, so release yours afterwards. */
-HemMesh *hem_mesh_load_stl(const char *path, char *err, size_t err_size);
-HemMesh *hem_mesh_from_triangles(const float *xyz, unsigned ntri);
-void hem_mesh_retain(HemMesh *mesh);
-void hem_mesh_release(HemMesh *mesh);
-unsigned hem_mesh_triangle_count(const HemMesh *mesh);
+HEM_API HemMesh *hem_mesh_load_stl(const char *path, char *err, size_t err_size);
+HEM_API HemMesh *hem_mesh_from_triangles(const float *xyz, unsigned ntri);
+HEM_API void hem_mesh_retain(HemMesh *mesh);
+HEM_API void hem_mesh_release(HemMesh *mesh);
+HEM_API unsigned hem_mesh_triangle_count(const HemMesh *mesh);
 /** Absolute path of the source file ("" for meshes made from triangles). */
-const char *hem_mesh_path(const HemMesh *mesh);
-void hem_mesh_set_path(HemMesh *mesh, const char *path);
-/** Bounding box in file units (before scale / translate). */
+HEM_API const char *hem_mesh_path(const HemMesh *mesh);
+HEM_API void hem_mesh_set_path(HemMesh *mesh, const char *path);
 /** The mesh's triangles as loaded ([ntri][3][xyz], file units). */
-const float *hem_mesh_raw_triangles(const HemMesh *mesh, unsigned *ntri);
-void hem_mesh_raw_bounds(const HemMesh *mesh, double min[3], double max[3]);
+HEM_API const float *hem_mesh_raw_triangles(const HemMesh *mesh, unsigned *ntri);
+/** Bounding box in file units (before scale / translate). */
+HEM_API void hem_mesh_raw_bounds(const HemMesh *mesh, double min[3], double max[3]);
 /** Point-in-mesh test for the mesh placed with `scale` and `translate`. */
-int hem_mesh_contains(HemMesh *mesh, double scale, const double translate[3], const double p[3]);
+HEM_API int hem_mesh_contains(HemMesh *mesh, double scale, const double translate[3],
+                              const double p[3]);
 
 /** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
-int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
-int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
+HEM_API int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
+HEM_API int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
 
 /** Serialise a scene to JSON (schema_version 1); free() the result. NULL on failure.
  *  The text parses back with hem_scene_parse_json to an identical scene. */
-char *hem_scene_to_json(const HemScene *s);
+HEM_API char *hem_scene_to_json(const HemScene *s);
 /** Write a scene as a JSON file. 0 on success, else message in err. */
-int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t err_size);
+HEM_API int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t err_size);
 
 /** Validate ranges and consistency. 0 if valid, else message in err. */
-int hem_scene_validate(const HemScene *s, char *err, size_t err_size);
+HEM_API int hem_scene_validate(const HemScene *s, char *err, size_t err_size);
 
 /** Time step from cell sizes and Courant factor. */
-double hem_scene_dt(const HemScene *s);
+HEM_API double hem_scene_dt(const HemScene *s);
 /** Number of steps (explicit or from duration). */
-long hem_scene_step_count(const HemScene *s);
+HEM_API long hem_scene_step_count(const HemScene *s);
 /** Grid node counts per axis. */
-void hem_scene_grid_nodes(const HemScene *s, int nodes[3]);
+HEM_API void hem_scene_grid_nodes(const HemScene *s, int nodes[3]);
 
 /** Evaluate a source waveform at time t. */
-double hem_waveform_eval(const HemWaveform *w, double t);
+HEM_API double hem_waveform_eval(const HemWaveform *w, double t);
 /** Effective delay t0 (automatic when w->delay <= 0). */
-double hem_waveform_delay(const HemWaveform *w);
+HEM_API double hem_waveform_delay(const HemWaveform *w);
 
-const char *hem_component_name(HemComponent c);
-int hem_component_from_name(const char *name); /* -1 if unknown */
+HEM_API const char *hem_component_name(HemComponent c);
+HEM_API int hem_component_from_name(const char *name); /* -1 if unknown */
 
 /** Complex relative permittivity of a material at frequency f (e^{jwt} convention). */
-void hem_material_eps(const HemMaterial *m, double f, double *re, double *im);
+HEM_API void hem_material_eps(const HemMaterial *m, double f, double *re, double *im);
 
 /** Point-in-shape test. */
-int hem_shape_contains(const HemShape *shape, const double p[3]);
+HEM_API int hem_shape_contains(const HemShape *shape, const double p[3]);
 
 #ifdef __cplusplus
 }

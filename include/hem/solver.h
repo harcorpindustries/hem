@@ -23,6 +23,8 @@
 #ifndef HEM_SOLVER_H
 #define HEM_SOLVER_H
 
+#include "hem/export.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -47,7 +49,7 @@ typedef struct HemSolverOptions {
 } HemSolverOptions;
 
 /** Defaults: automatic backend, hardware adapter, no validation. */
-void hem_solver_options_init(HemSolverOptions *opt);
+HEM_API void hem_solver_options_init(HemSolverOptions *opt);
 
 typedef struct HemSolver HemSolver;
 
@@ -70,40 +72,40 @@ typedef struct HemSolverInfo {
 } HemSolverInfo;
 
 /** Discretise `scene` and allocate the solver. NULL on failure (message in err). */
-HemSolver *hem_solver_create(const HemScene *scene, const HemSolverOptions *opt, char *err,
-                             size_t err_size);
-void hem_solver_destroy(HemSolver *sv);
+HEM_API HemSolver *hem_solver_create(const HemScene *scene, const HemSolverOptions *opt, char *err,
+                                     size_t err_size);
+HEM_API void hem_solver_destroy(HemSolver *sv);
 
-void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info);
+HEM_API void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info);
 /** Message of the most recent failure ("" if none). */
-const char *hem_solver_error(const HemSolver *sv);
+HEM_API const char *hem_solver_error(const HemSolver *sv);
 
 /** Advance up to `n` steps (clamped to the total) and wait for completion. Returns the
  *  number of steps completed so far, or -1 on failure. */
-long hem_solver_step(HemSolver *sv, long n);
+HEM_API long hem_solver_step(HemSolver *sv, long n);
 /** Steps completed so far. */
-long hem_solver_steps_done(const HemSolver *sv);
+HEM_API long hem_solver_steps_done(const HemSolver *sv);
 
 /** Progress callback: return non-zero to stop the run early. */
 typedef int (*HemProgressFn)(long steps_done, long steps_total, void *user);
 /** Run to the end, calling `progress` (may be NULL) about every 2 % of the run.
  *  0 when finished or stopped by the callback, -1 on failure. */
-int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user);
+HEM_API int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user);
 
 /* ------------------------------------------------------------------ probes */
 
-const char *hem_solver_probe_name(const HemSolver *sv, int probe);
+HEM_API const char *hem_solver_probe_name(const HemSolver *sv, int probe);
 /** Probe samples so far: out[step * n_probes + probe] for step < steps_done. The sample of
  *  step s is taken at time (s + 1) dt for E and (s + 1/2) dt for H. */
-int hem_solver_read_probes(HemSolver *sv, float *out, size_t count);
+HEM_API int hem_solver_read_probes(HemSolver *sv, float *out, size_t count);
 
 /* ------------------------------------------------------------------ fields */
 
 /** Current values of one field component: nodes[0] * nodes[1] * nodes[2] floats. */
-int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t count);
+HEM_API int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t count);
 /** Physical position of node (i, j, k) of a field component. */
-void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
-                              double pos[3]);
+HEM_API void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
+                                      double pos[3]);
 
 /* ------------------------------------------------------------------ DFT plane monitors */
 
@@ -117,35 +119,36 @@ typedef struct HemMonitorInfo {
     double freq[HEM_MAX_DFT_FREQS];
 } HemMonitorInfo;
 
-int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *info);
+HEM_API int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *info);
 /** Complex E amplitude, sum over steps of E(t) exp(-j w t) dt, of one monitor frequency:
  *  out[(comp * 2 + part) * width * height + u + width * v] with comp 0..2 = Ex, Ey, Ez and
  *  part 0 = real, 1 = imaginary. Needs 6 * width * height floats. */
-int hem_solver_read_monitor(HemSolver *sv, int monitor, int freq_index, float *out, size_t count);
+HEM_API int hem_solver_read_monitor(HemSolver *sv, int monitor, int freq_index, float *out,
+                                    size_t count);
 
 /* ------------------------------------------------------------------ far field */
 
-double hem_solver_far_field_freq(const HemSolver *sv, int freq_index);
+HEM_API double hem_solver_far_field_freq(const HemSolver *sv, int freq_index);
 /** Bistatic radar cross-section (m^2) towards (theta, phi) in radians, for the plane-wave
  *  excitation: out[0] total, out[1] theta-polarised, out[2] phi-polarised. */
-int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]);
+HEM_API int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]);
 
 /* ------------------------------------------------------------------ ports */
 
 /** Port voltages so far: out[step * n_ports + port], sampled at (step + 1) dt. */
-int hem_solver_read_port_voltages(HemSolver *sv, float *out, size_t count);
+HEM_API int hem_solver_read_port_voltages(HemSolver *sv, float *out, size_t count);
 
 /* ------------------------------------------------------------------ files */
 
 /** step,time_s,<probe>... one row per completed step. */
-int hem_solver_write_probes_csv(HemSolver *sv, const char *path);
+HEM_API int hem_solver_write_probes_csv(HemSolver *sv, const char *path);
 /** freq_hz,phi_deg,theta_deg,rcs_m2,rcs_dbsm,rcs_theta_m2,rcs_phi_m2 for phi = 0 and 90 deg,
  *  theta = 0..180 deg in 1 deg steps. */
-int hem_solver_write_far_field_csv(HemSolver *sv, const char *path);
+HEM_API int hem_solver_write_far_field_csv(HemSolver *sv, const char *path);
 /** One DFT monitor as VTK ImageData (.vti, ParaView). */
-int hem_solver_write_monitor_vti(HemSolver *sv, int monitor, const char *path);
+HEM_API int hem_solver_write_monitor_vti(HemSolver *sv, int monitor, const char *path);
 /** Current E and H on the whole grid as VTK ImageData (.vti). */
-int hem_solver_write_fields_vti(HemSolver *sv, const char *path);
+HEM_API int hem_solver_write_fields_vti(HemSolver *sv, const char *path);
 
 /* ------------------------------------------------------------------ S-parameters */
 
@@ -154,20 +157,21 @@ typedef struct HemSParamResult HemSParamResult;
 /** Run one simulation per port of `scene` (sweep from scene->sparams) and compute the
  *  S-matrix. `progress` is called after each port with (ports_done, ports_total); returning
  *  non-zero cancels the sweep (the result is then NULL). NULL on failure (message in err). */
-HemSParamResult *hem_sparams_run(const HemScene *scene, const HemSolverOptions *opt,
-                                 HemProgressFn progress, void *user, char *err, size_t err_size);
-void hem_sparams_destroy(HemSParamResult *r);
-int hem_sparams_port_count(const HemSParamResult *r);
-int hem_sparams_freq_count(const HemSParamResult *r);
-double hem_sparams_freq(const HemSParamResult *r, int freq_index);
+HEM_API HemSParamResult *hem_sparams_run(const HemScene *scene, const HemSolverOptions *opt,
+                                         HemProgressFn progress, void *user, char *err,
+                                         size_t err_size);
+HEM_API void hem_sparams_destroy(HemSParamResult *r);
+HEM_API int hem_sparams_port_count(const HemSParamResult *r);
+HEM_API int hem_sparams_freq_count(const HemSParamResult *r);
+HEM_API double hem_sparams_freq(const HemSParamResult *r, int freq_index);
 /** S[i][j] (port j driven, ports numbered from 0) as real and imaginary parts. */
-int hem_sparams_get(const HemSParamResult *r, int freq_index, int i, int j, double out[2]);
+HEM_API int hem_sparams_get(const HemSParamResult *r, int freq_index, int i, int j, double out[2]);
 /** Reference impedance of a port, ohm. */
-double hem_sparams_port_impedance(const HemSParamResult *r, int port);
+HEM_API double hem_sparams_port_impedance(const HemSParamResult *r, int port);
 /** Touchstone 1.1 (.sNp, RI format). -2 if the ports have different impedances. */
-int hem_sparams_write_touchstone(const HemSParamResult *r, const char *path);
+HEM_API int hem_sparams_write_touchstone(const HemSParamResult *r, const char *path);
 /** CSV: freq, then |S|, dB and phase for every (i, j). */
-int hem_sparams_write_csv(const HemSParamResult *r, const char *path);
+HEM_API int hem_sparams_write_csv(const HemSParamResult *r, const char *path);
 
 /* ------------------------------------------------------------------ GPU device */
 
@@ -182,9 +186,10 @@ typedef struct HemDeviceInfo {
 } HemDeviceInfo;
 
 /** Open the GPU that a solver with these options would use and describe it. */
-int hem_device_query(const HemSolverOptions *opt, HemDeviceInfo *info, char *err, size_t err_size);
+HEM_API int hem_device_query(const HemSolverOptions *opt, HemDeviceInfo *info, char *err,
+                             size_t err_size);
 /** Run a small compute self-test on that GPU. 0 when the results are correct. */
-int hem_device_selftest(const HemSolverOptions *opt, char *err, size_t err_size);
+HEM_API int hem_device_selftest(const HemSolverOptions *opt, char *err, size_t err_size);
 
 #ifdef __cplusplus
 }

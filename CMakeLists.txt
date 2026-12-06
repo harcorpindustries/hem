@@ -14,6 +14,7 @@ endif()
 option(HEM_BUILD_APP "Build the interactive desktop application" ON)
 option(HEM_BUILD_TESTS "Build tests" ON)
 option(HEM_WERROR "Treat warnings as errors" OFF)
+option(HEM_BUILD_SHARED "Build the shared library and SDK install rules" ON)
 option(HEM_SANITIZE "Build with AddressSanitizer + UBSan (GCC/Clang)" OFF)
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
@@ -33,7 +34,7 @@ hem_embed_files(HEM_SHADER_HEADERS
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
 # ---------------------------------------------------------------- core library
-add_library(hem_core STATIC
+set(HEM_CORE_SOURCES
   src/core/log.c
   src/core/version.c
   src/api/solver.c
@@ -55,16 +56,25 @@ add_library(hem_core STATIC
   src/io/out_csv.c
   src/io/out_vti.c
 )
+
+# static archive used by the app, the CLI and the tests
+add_library(hem_core STATIC ${HEM_CORE_SOURCES})
 add_dependencies(hem_core hem_shaders)
 target_include_directories(hem_core
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include ${HEM_GENERATED_DIR}
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
+target_compile_definitions(hem_core PUBLIC HEM_STATIC)
 target_link_libraries(hem_core PUBLIC wgpu_native PRIVATE hem_cjson)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
 hem_set_warnings(hem_core)
+
+# ---------------------------------------------------------------- shared library (SDK)
+if(HEM_BUILD_SHARED)
+  include(HemSdk)
+endif()
 
 # ---------------------------------------------------------------- cli
 # the CLI is a client of the public API only (no access to src/)
