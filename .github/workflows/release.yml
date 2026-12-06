@@ -17,7 +17,7 @@ jobs:
     name: package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - { name: linux-x86_64,   os: ubuntu-24.04,   arch: x86_64 }
@@ -108,7 +108,9 @@ jobs:
           cp -R examples "dist/$pkg/examples"
           cp build/_deps/fonts-*/OFL.txt "dist/$pkg/LICENSE-JetBrainsMono-OFL.txt"
           cp build/_deps/inter-*/OFL.txt "dist/$pkg/LICENSE-Inter-OFL.txt" 2>/dev/null || true
-          echo "STAGE=$(pwd)/dist/$pkg" >> "$GITHUB_ENV"
+          stage="$(pwd)/dist/$pkg"
+          if [ "${{ runner.os }}" = "Windows" ]; then stage=$(cygpath -w "$stage"); fi
+          echo "STAGE=$stage" >> "$GITHUB_ENV"
           cd dist
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a -tzip "$pkg.zip" "$pkg" > /dev/null
