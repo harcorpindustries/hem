@@ -95,6 +95,41 @@ static void build_scene(HemScene *s, int mode) {
         s->courant = 0.7;
     }
     hem_scene_add_shape(s, &sph);
+    if (conformal) { /* thin wires with a junction, a resistive and a PEC sheet */
+        HemShape w;
+        memset(&w, 0, sizeof w);
+        w.type = HEM_SHAPE_WIRE;
+        w.material = HEM_MATERIAL_PEC;
+        w.radius = 0.0002;
+        w.min[0] = 0.02;
+        w.max[0] = 0.08;
+        w.min[1] = w.max[1] = 0.03;
+        w.min[2] = w.max[2] = 0.05;
+        hem_scene_add_shape(s, &w);
+        w.min[0] = w.max[0] = 0.05;
+        w.min[2] = 0.05;
+        w.max[2] = 0.06;
+        hem_scene_add_shape(s, &w);
+        HemShape sh;
+        memset(&sh, 0, sizeof sh);
+        sh.type = HEM_SHAPE_SHEET;
+        sh.material = HEM_MATERIAL_VACUUM;
+        sh.sheet_resistance = 100.0;
+        sh.min[0] = 0.06;
+        sh.max[0] = 0.09;
+        sh.min[1] = 0.05;
+        sh.max[1] = 0.07;
+        sh.min[2] = sh.max[2] = 0.012;
+        hem_scene_add_shape(s, &sh);
+        sh.material = HEM_MATERIAL_PEC;
+        sh.sheet_resistance = 0.0;
+        sh.min[0] = 0.01;
+        sh.max[0] = 0.04;
+        sh.min[1] = sh.max[1] = 0.074;
+        sh.min[2] = 0.01;
+        sh.max[2] = 0.03;
+        hem_scene_add_shape(s, &sh);
+    }
     HemShape box;
     memset(&box, 0, sizeof box);
     box.type = HEM_SHAPE_BOX;
@@ -205,8 +240,9 @@ static void run_compare(int mode) {
         return;
     }
     if (mode == 4) {
-        printf("[conformal] %u cut faces, %u reopened edges\n", setup.nconf, setup.conf_edges);
-        CHECK(setup.nconf > 0);
+        printf("[conformal] %u face corrections, %u reopened edges, %u wires\n", setup.nconf,
+               setup.conf_edges, setup.nwire);
+        CHECK(setup.nconf > 0 && setup.nwire == 2);
     }
 
     HemFdtdCpu cpu;

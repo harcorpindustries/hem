@@ -269,6 +269,10 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
         ++n;
         const char *type = get_string(it, "type");
         const char *mat = get_string(it, "material");
+        if (type && !mat && strcmp(type, "sheet") == 0 &&
+            cJSON_GetObjectItemCaseSensitive(it, "sheet_resistance")) {
+            mat = "vacuum"; /* resistive sheet: the material is implied */
+        }
         if (!type || !mat) {
             return fail(c, "object '%s': needs 'type' and 'material'", sh.name);
         }
@@ -325,9 +329,25 @@ static int parse_objects(Ctx *c, const cJSON *root, HemScene *s) {
             if (!sh.mesh) {
                 return fail(c, "object '%s': %s", sh.name, merr);
             }
+        } else if (strcmp(type, "wire") == 0) {
+            sh.type = HEM_SHAPE_WIRE;
+            if (get_vec3(c, it, "start", sh.min, 1, sh.name) < 0 ||
+                get_vec3(c, it, "end", sh.max, 1, sh.name) < 0 ||
+                get_number(c, it, "radius", &sh.radius, 1, sh.name) < 0) {
+                return -1;
+            }
+        } else if (strcmp(type, "sheet") == 0) {
+            sh.type = HEM_SHAPE_SHEET;
+            if (get_vec3(c, it, "min", sh.min, 1, sh.name) < 0 ||
+                get_vec3(c, it, "max", sh.max, 1, sh.name) < 0 ||
+                get_number(c, it, "sheet_resistance", &sh.sheet_resistance, 0, sh.name) < 0) {
+                return -1;
+            }
         } else {
-            return fail(c, "object '%s': unknown type '%s' (box, sphere, cylinder, mesh)", sh.name,
-                        type);
+            return fail(c,
+                        "object '%s': unknown type '%s' (box, sphere, cylinder, mesh, wire, "
+                        "sheet)",
+                        sh.name, type);
         }
         const int added = hem_scene_add_shape(s, &sh);
         hem_mesh_release(sh.mesh); /* the scene holds its own reference */

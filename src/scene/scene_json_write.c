@@ -90,21 +90,28 @@ static cJSON *materials(const HemScene *s) {
 }
 
 static cJSON *objects(const HemScene *s) {
-    static const char *const types[4] = {"box", "sphere", "cylinder", "mesh"};
+    static const char *const types[6] = {"box", "sphere", "cylinder", "mesh", "wire", "sheet"};
     cJSON *arr = cJSON_CreateArray();
     for (int i = 0; i < s->n_shapes; ++i) {
         const HemShape *sh = &s->shapes[i];
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "name", sh->name);
-        cJSON_AddStringToObject(o, "type", types[(int)sh->type % 4]);
+        cJSON_AddStringToObject(o, "type", types[(int)sh->type % 6]);
         cJSON_AddStringToObject(o, "material", s->materials[sh->material].name);
         if (sh->type == HEM_SHAPE_MESH) {
             cJSON_AddStringToObject(o, "file", hem_mesh_path(sh->mesh));
             cJSON_AddNumberToObject(o, "scale", sh->scale);
             cJSON_AddItemToObject(o, "translate", vec3(sh->translate));
-        } else if (sh->type == HEM_SHAPE_BOX) {
+        } else if (sh->type == HEM_SHAPE_BOX || sh->type == HEM_SHAPE_SHEET) {
             cJSON_AddItemToObject(o, "min", vec3(sh->min));
             cJSON_AddItemToObject(o, "max", vec3(sh->max));
+            if (sh->type == HEM_SHAPE_SHEET && sh->sheet_resistance > 0.0) {
+                cJSON_AddNumberToObject(o, "sheet_resistance", sh->sheet_resistance);
+            }
+        } else if (sh->type == HEM_SHAPE_WIRE) {
+            cJSON_AddItemToObject(o, "start", vec3(sh->min));
+            cJSON_AddItemToObject(o, "end", vec3(sh->max));
+            cJSON_AddNumberToObject(o, "radius", sh->radius);
         } else {
             cJSON_AddItemToObject(o, "center", vec3(sh->center));
             cJSON_AddNumberToObject(o, "radius", sh->radius);

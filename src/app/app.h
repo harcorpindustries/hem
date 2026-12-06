@@ -72,7 +72,9 @@ typedef enum HemAddKind {
     HEM_ADD_CYLINDER,
     HEM_ADD_SOURCE,
     HEM_ADD_PROBE,
-    HEM_ADD_MATERIAL
+    HEM_ADD_MATERIAL,
+    HEM_ADD_WIRE,
+    HEM_ADD_SHEET
 } HemAddKind;
 
 /** Structural scene edits (src/app/edit.c); they mark the scene dirty and select the result. */

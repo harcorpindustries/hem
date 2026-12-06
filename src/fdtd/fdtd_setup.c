@@ -64,7 +64,7 @@ uint32_t hem_fdtd_material_at(const HemScene *scene, const double p[3]) {
     return (uint32_t)m;
 }
 
-static void compute_coefficients(const HemMaterial *m, double dt, float out[4]) {
+void hem_fdtd_material_coefficients(const HemMaterial *m, double dt, float out[4]) {
     if (m->pec) {
         out[0] = 0.0f;
         out[1] = 0.0f;
@@ -395,7 +395,7 @@ static int build_ports(const HemScene *scene, HemFdtdSetup *o, char *err, size_t
         pm.mu_r = 1.0;
         pm.sigma = d[a] / (re * area);
         const uint32_t mi = o->n_coef + p;
-        compute_coefficients(&pm, o->dt, &o->coef[mi * 4]);
+        hem_fdtd_material_coefficients(&pm, o->dt, &o->coef[mi * 4]);
         o->port_mat[p] = mi;
         o->port_off[p] = k;
         o->port_cnt[p] = m * na;
@@ -657,7 +657,7 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         return -1;
     }
     for (uint32_t m = 0; m < o->n_coef; ++m) {
-        compute_coefficients(&scene->materials[m], o->dt, &o->coef[m * 4]);
+        hem_fdtd_material_coefficients(&scene->materials[m], o->dt, &o->coef[m * 4]);
     }
     if (scene->n_shapes > 0) {
         double p[3];
@@ -678,7 +678,8 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
             }
         }
     }
-    if (hem_fdtd_build_conformal(scene, o, err, err_size) != 0) {
+    if (hem_fdtd_build_conformal(scene, o, err, err_size) != 0 ||
+        hem_fdtd_build_thin(scene, o, err, err_size) != 0) {
         hem_fdtd_setup_free(o);
         return -1;
     }
