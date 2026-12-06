@@ -18,9 +18,12 @@ void hem_sim_init(HemSim *sim, HemGpu *gpu) {
 }
 
 static void log_conformal(const HemFdtdSetup *s) {
+    if (s->nwire) {
+        HEM_INFO("thin wires: Courant factor %.3f in use", s->courant);
+    }
     if (s->nconf) {
-        HEM_INFO("conformal PEC: %u cut faces, %u reopened edges, %u faces stabilised", s->nconf,
-                 s->conf_edges, s->conf_clamped);
+        HEM_INFO("sub-cell: %u face corrections (%u reopened edges, %u stabilised, %u wires)",
+                 s->nconf, s->conf_edges, s->conf_clamped, s->nwire);
     }
 }
 

@@ -69,7 +69,9 @@ typedef enum HemShapeType {
     HEM_SHAPE_BOX = 0,
     HEM_SHAPE_SPHERE,
     HEM_SHAPE_CYLINDER,
-    HEM_SHAPE_MESH
+    HEM_SHAPE_MESH,
+    HEM_SHAPE_WIRE, /* thin PEC wire along a grid axis from min to max, radius < cell / 2 */
+    HEM_SHAPE_SHEET /* zero-thickness rectangle min..max (one axis has min == max) */
 } HemShapeType;
 
 /** Reference-counted triangle mesh (STL). Inside tests use the even-odd rule, so meshes
@@ -79,16 +81,17 @@ typedef struct HemMesh HemMesh;
 typedef struct HemShape {
     char name[HEM_NAME_MAX];
     HemShapeType type;
-    int material;        /* index into scene materials */
-    double min[3];       /* box */
-    double max[3];       /* box */
-    double center[3];    /* sphere centre; cylinder base centre */
-    double radius;       /* sphere, cylinder */
-    double height;       /* cylinder, along axis */
-    int axis;            /* cylinder axis 0=x 1=y 2=z */
-    HemMesh *mesh;       /* mesh: geometry (the scene holds a reference) */
-    double scale;        /* mesh: file units -> metres (e.g. 0.001 for mm) */
-    double translate[3]; /* mesh: offset in metres, applied after scaling */
+    int material;            /* index into scene materials */
+    double min[3];           /* box */
+    double max[3];           /* box */
+    double center[3];        /* sphere centre; cylinder base centre */
+    double radius;           /* sphere, cylinder */
+    double height;           /* cylinder, along axis */
+    int axis;                /* cylinder axis 0=x 1=y 2=z */
+    HemMesh *mesh;           /* mesh: geometry (the scene holds a reference) */
+    double scale;            /* mesh: file units -> metres (e.g. 0.001 for mm) */
+    double translate[3];     /* mesh: offset in metres, applied after scaling */
+    double sheet_resistance; /* sheet: ohm per square; 0 = use the (PEC) material */
 } HemShape;
 
 typedef enum HemWaveformType {

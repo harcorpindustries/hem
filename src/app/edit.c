@@ -106,6 +106,29 @@ void hem_app_add_item(App *app, HemAddKind what) {
         idx = hem_scene_add_probe(s, &p);
         break;
     }
+    case HEM_ADD_WIRE:
+    case HEM_ADD_SHEET: {
+        HemShape sh;
+        memset(&sh, 0, sizeof sh);
+        sh.type = what == HEM_ADD_WIRE ? HEM_SHAPE_WIRE : HEM_SHAPE_SHEET;
+        hem_scene_unique_name(s, HEM_ITEM_SHAPE, what == HEM_ADD_WIRE ? "wire" : "sheet", sh.name);
+        sh.material = HEM_MATERIAL_PEC;
+        for (int i = 0; i < 3; ++i) {
+            sh.min[i] = sh.max[i] = c[i];
+        }
+        if (what == HEM_ADD_WIRE) { /* a z-directed wire, 0.1 cell radius */
+            sh.min[2] = c[2] - 0.2 * ext[2];
+            sh.max[2] = c[2] + 0.2 * ext[2];
+            sh.radius = 0.1 * s->cell[0];
+        } else { /* a sheet in the z plane through the centre */
+            sh.min[0] = c[0] - 0.2 * ext[0];
+            sh.max[0] = c[0] + 0.2 * ext[0];
+            sh.min[1] = c[1] - 0.2 * ext[1];
+            sh.max[1] = c[1] + 0.2 * ext[1];
+        }
+        idx = hem_scene_add_shape(s, &sh);
+        break;
+    }
     case HEM_ADD_MATERIAL: {
         HemMaterial m;
         memset(&m, 0, sizeof m);

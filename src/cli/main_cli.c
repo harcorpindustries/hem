@@ -147,9 +147,12 @@ static int cmd_run(int argc, char **argv) {
              "%u probes",
              scene.name, setup.nx, setup.ny, setup.nz, (double)setup.n * 1e-6, setup.dt,
              setup.steps, setup.nsrc, setup.nprobe);
+    if (setup.nwire) {
+        HEM_INFO("thin wires: Courant factor %.3f in use", setup.courant);
+    }
     if (setup.nconf) {
-        HEM_INFO("conformal PEC: %u cut faces, %u reopened edges, %u faces stabilised", setup.nconf,
-                 setup.conf_edges, setup.conf_clamped);
+        HEM_INFO("sub-cell: %u face corrections (%u reopened edges, %u stabilised, %u wires)",
+                 setup.nconf, setup.conf_edges, setup.conf_clamped, setup.nwire);
     }
     hem_scene_free(&scene);
 

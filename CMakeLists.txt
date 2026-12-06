@@ -44,6 +44,7 @@ add_library(hem_core STATIC
   src/scene/mesh.c
   src/fdtd/fdtd_setup.c
   src/fdtd/conformal.c
+  src/fdtd/thin.c
   src/fdtd/fdtd_cpu.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c

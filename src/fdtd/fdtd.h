@@ -131,12 +131,21 @@ typedef struct HemFdtdSetup {
     uint32_t *conf;
     uint32_t conf_edges;   /* PEC edges reopened because part of them lies outside the metal */
     uint32_t conf_clamped; /* faces whose open area was raised for stability */
+    uint32_t nwire;        /* thin wires (their faces are part of the table above) */
+    double courant;        /* Courant factor in use (lowered for thin wires) */
 } HemFdtdSetup;
 
 #define HEM_CONF_STRIDE 9u
 
 /** Painter's-order material index at a point (vacuum when no shape contains it). */
 uint32_t hem_fdtd_material_at(const HemScene *scene, const double p[3]);
+/** Update coefficients (Ca, Cb, Da, Db) of a material for time step dt. */
+void hem_fdtd_material_coefficients(const HemMaterial *m, double dt, float out[4]);
+/** Thin wires and sheets: edge materials and wire face corrections, merged into the face
+ *  table. Runs after the conformal pass. 0 on success. */
+int hem_fdtd_build_thin(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size);
+/** Largest stable Courant factor for the scene's thin wires (1 when there are none). */
+double hem_fdtd_thin_courant_limit(const HemScene *scene);
 /** Build the conformal PEC face table (no-op unless scene->conformal). 0 on success. */
 int hem_fdtd_build_conformal(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size);
 

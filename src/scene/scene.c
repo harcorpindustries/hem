@@ -371,6 +371,35 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
                     sh->name);
             return -1;
         }
+        if (sh->type == HEM_SHAPE_WIRE || sh->type == HEM_SHAPE_SHEET) {
+            int flat = 0;
+            for (int a = 0; a < 3; ++a) {
+                flat += sh->min[a] == sh->max[a];
+            }
+            if (sh->type == HEM_SHAPE_WIRE &&
+                (flat != 2 || !(sh->radius > 0.0) || !s->materials[sh->material].pec)) {
+                set_err(err, err_size,
+                        "wire '%s': needs a PEC material, a positive radius and start/end that "
+                        "differ along exactly one axis",
+                        sh->name);
+                return -1;
+            }
+            if (sh->type == HEM_SHAPE_SHEET) {
+                if (flat != 1) {
+                    set_err(err, err_size,
+                            "sheet '%s': min and max must be equal along exactly one axis",
+                            sh->name);
+                    return -1;
+                }
+                if (!(sh->sheet_resistance >= 0.0) ||
+                    (sh->sheet_resistance == 0.0 && !s->materials[sh->material].pec)) {
+                    set_err(err, err_size,
+                            "sheet '%s': needs a PEC material or a positive sheet resistance",
+                            sh->name);
+                    return -1;
+                }
+            }
+        }
         if ((sh->type == HEM_SHAPE_SPHERE || sh->type == HEM_SHAPE_CYLINDER) &&
             !(sh->radius > 0.0)) {
             set_err(err, err_size, "object '%s': radius must be positive", sh->name);
@@ -621,6 +650,9 @@ int hem_shape_contains(const HemShape *sh, const double p[3]) {
     }
     case HEM_SHAPE_MESH:
         return hem_mesh_contains(sh->mesh, sh->scale, sh->translate, p);
+    case HEM_SHAPE_WIRE:
+    case HEM_SHAPE_SHEET:
+        return 0; /* sub-cell: applied to grid edges by the solver setup */
     }
     return 0;
 }

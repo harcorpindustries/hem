@@ -312,7 +312,8 @@ static void properties(App *app) {
         }
     } else if (app->sel_kind == 2 && app->sel_index < sc->n_shapes) {
         HemShape *sh = &sc->shapes[app->sel_index];
-        static const char *const types[4] = {"Box", "Sphere", "Cylinder", "Mesh (STL)"};
+        static const char *const types[6] = {"Box",        "Sphere",    "Cylinder",
+                                             "Mesh (STL)", "Thin wire", "Sheet"};
         const char *names[HEM_MAX_MATERIALS];
         for (int i = 0; i < sc->n_materials; ++i) {
             names[i] = sc->materials[i].name;
@@ -339,6 +340,20 @@ static void properties(App *app) {
         } else if (sh->type == HEM_SHAPE_BOX) {
             edit_vec3(app, "Min (mm)", sh->min, mm, -1e6, 1e6, 0.5);
             edit_vec3(app, "Max (mm)", sh->max, mm, -1e6, 1e6, 0.5);
+        } else if (sh->type == HEM_SHAPE_WIRE) {
+            edit_vec3(app, "Start (mm)", sh->min, mm, -1e6, 1e6, 0.5);
+            edit_vec3(app, "End (mm)", sh->max, mm, -1e6, 1e6, 0.5);
+            edit_num(app, "Radius (mm)", &sh->radius, mm, 1e-6, 1e6, 0.01);
+            nk_layout_row_dynamic(ctx, S(16), 1);
+            hem_ui_label(ctx, "Along one axis; radius below half a cell", HEM_COL_TEXT_DIM,
+                         NK_TEXT_LEFT);
+        } else if (sh->type == HEM_SHAPE_SHEET) {
+            edit_vec3(app, "Min (mm)", sh->min, mm, -1e6, 1e6, 0.5);
+            edit_vec3(app, "Max (mm)", sh->max, mm, -1e6, 1e6, 0.5);
+            edit_num(app, "Resistance (ohm/sq)", &sh->sheet_resistance, 1.0, 0.0, 1e9, 1.0);
+            nk_layout_row_dynamic(ctx, S(16), 1);
+            hem_ui_label(ctx, "Min = max on the normal axis; 0 ohm/sq uses the material",
+                         HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         } else {
             edit_vec3(app, sh->type == HEM_SHAPE_SPHERE ? "Center (mm)" : "Base center (mm)",
                       sh->center, mm, -1e6, 1e6, 0.5);
@@ -473,19 +488,24 @@ static void scene_panel(App *app) {
         }
     }
     if (sim->has_scene) {
-        static const char *const add_items[7] = {"Box",   "Sphere",   "Cylinder",     "Source",
-                                                 "Probe", "Material", "Mesh (STL)..."};
+        enum { N_ADD = 9 };
+        static const char *const add_items[N_ADD] = {"Box",       "Sphere",   "Cylinder",
+                                                     "Thin wire", "Sheet",    "Source",
+                                                     "Probe",     "Material", "Mesh (STL)..."};
+        static const int add_kind[N_ADD] = {HEM_ADD_BOX,   HEM_ADD_SPHERE,   HEM_ADD_CYLINDER,
+                                            HEM_ADD_WIRE,  HEM_ADD_SHEET,    HEM_ADD_SOURCE,
+                                            HEM_ADD_PROBE, HEM_ADD_MATERIAL, -1};
         nk_layout_row_dynamic(ctx, S(24), 1);
         const float w = nk_widget_width(ctx);
         if (nk_combo_begin_symbol_label(ctx, "Add item", NK_SYMBOL_PLUS,
-                                        nk_vec2(w, S(24) * 7.0f + S(16)))) {
+                                        nk_vec2(w, S(24) * (float)N_ADD + S(16)))) {
             nk_layout_row_dynamic(ctx, S(22), 1);
-            for (int i = 0; i < 7; ++i) {
+            for (int i = 0; i < N_ADD; ++i) {
                 if (nk_combo_item_label(ctx, add_items[i], NK_TEXT_LEFT)) {
-                    if (i == 6) {
+                    if (add_kind[i] < 0) {
                         app->request_add_mesh = 1;
                     } else {
-                        app->request_add = i + 1;
+                        app->request_add = add_kind[i] + 1;
                     }
                 }
             }

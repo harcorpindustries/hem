@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "Half-wave thin-wire dipole fed by a lumped port",
+  "domain": { "min": [-0.12, -0.12, -0.15], "max": [0.12, 0.12, 0.15], "cell": 0.0025 },
+  "time": { "steps": 3000, "courant": 0.9 },
+  "boundaries": "cpml",
+  "pml": { "cells": 10 },
+  "objects": [
+    { "name": "dipole", "type": "wire", "material": "pec",
+      "start": [0, 0, -0.07], "end": [0, 0, 0.0725], "radius": 0.0005 },
+    { "name": "absorber", "type": "sheet", "sheet_resistance": 377,
+      "min": [0.09, -0.06, -0.06], "max": [0.09, 0.06, 0.06] }
+  ],
+  "ports": [
+    { "name": "feed", "direction": "z", "min": [0, 0, 0], "max": [0, 0, 0.0025],
+      "impedance": 73, "excite": true,
+      "waveform": { "type": "gaussian", "f_max": 2.5e9, "amplitude": 1.0 } }
+  ],
+  "sparams": { "start": 0.5e9, "stop": 1.5e9, "points": 41 },
+  "probes": [ { "name": "near", "component": "Ez", "position": [0.04, 0, 0] } ]
+}

@@ -28,6 +28,18 @@ set_tests_properties(validation.conformal.cpu PROPERTIES LABELS "unit;validation
 add_test(NAME validation.conformal.gpu COMMAND val_conformal --gpu)
 set_tests_properties(validation.conformal.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
 
+hem_test_exe(val_thinwire validation/val_thinwire.c)
+add_test(NAME validation.thinwire.cpu COMMAND val_thinwire)
+set_tests_properties(validation.thinwire.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.thinwire.gpu COMMAND val_thinwire --gpu)
+set_tests_properties(validation.thinwire.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
+hem_test_exe(val_sheet validation/val_sheet.c)
+add_test(NAME validation.sheet.cpu COMMAND val_sheet)
+set_tests_properties(validation.sheet.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.sheet.gpu COMMAND val_sheet --gpu)
+set_tests_properties(validation.sheet.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
 hem_test_exe(val_cpml validation/val_cpml.c)
 add_test(NAME validation.cpml.cpu COMMAND val_cpml)
 set_tests_properties(validation.cpml.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
