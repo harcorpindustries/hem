@@ -1,0 +1,196 @@
+/*
+ * hem-mcp: HEM as an MCP server. Speaks JSON-RPC over stdio (one message per line), or over
+ * HTTP with --http. Logs go to stderr; stdout carries only protocol messages.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+#include "mcp/http.h"
+#include "mcp/mcp.h"
+#include "platform/paths.h"
+
+static void usage(FILE *f) {
+    fprintf(f,
+            "hem-mcp %s - HEM electromagnetic simulator as an MCP server\n"
+            "\n"
+            "usage: hem-mcp [options]\n"
+            "\n"
+            "  (no options)       serve MCP over stdio: start it from an MCP client\n"
+            "  --http PORT        serve MCP over HTTP at http://127.0.0.1:PORT/mcp instead\n"
+            "  --token TOKEN      HTTP: require 'Authorization: Bearer TOKEN'\n"
+            "  --out-dir DIR      folder for result files and relative paths\n"
+            "                     (default: hem-results in your home folder)\n"
+            "  --root DIR         only read and write files below DIR (default: anywhere)\n"
+            "  --backend B        auto (default), gpu or cpu\n"
+            "  --jobs N           simulations running at the same time (default 1)\n"
+            "  --print-config     print a client configuration for this install and exit\n"
+            "  --version          print the version and exit\n"
+            "  --help             show this help\n",
+            hem_version_string());
+}
+
+static void print_config(void) {
+    char dir[1024] = ".";
+    (void)hem_path_exe_dir(dir, sizeof dir);
+    char exe[1200];
+#if defined(_WIN32)
+    snprintf(exe, sizeof exe, "%s\\hem-mcp.exe", dir);
+#else
+    snprintf(exe, sizeof exe, "%s/hem-mcp", dir);
+#endif
+    /* JSON string escaping of the path (Windows backslashes) */
+    char esc[2400];
+    size_t o = 0;
+    for (const char *p = exe; *p && o + 2 < sizeof esc; ++p) {
+        if (*p == '\\' || *p == '"') {
+            esc[o++] = '\\';
+        }
+        esc[o++] = *p;
+    }
+    esc[o] = '\0';
+    printf("{\n  \"mcpServers\": {\n    \"hem\": {\n      \"command\": \"%s\",\n"
+           "      \"args\": []\n    }\n  }\n}\n",
+           esc);
+}
+
+static void default_out_dir(char *out, size_t size) {
+    const char *home = getenv("HOME");
+#if defined(_WIN32)
+    if (!home || !home[0]) {
+        home = getenv("USERPROFILE");
+    }
+#endif
+    snprintf(out, size, "%s/hem-results", home && home[0] ? home : ".");
+    for (char *p = out; *p; ++p) {
+        if (*p == '\\') {
+            *p = '/';
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ stdio */
+
+static void stdio_send(McpChannel *ch, const char *json) {
+    (void)ch;
+    fputs(json, stdout);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+
+static int serve_stdio(const McpConfig *cfg) {
+#if defined(_WIN32)
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    static McpChannel ch = {stdio_send, NULL, NULL};
+    McpServer *srv = mcp_server_create(cfg, &ch);
+    if (!srv) {
+        fprintf(stderr, "hem-mcp: out of memory\n");
+        return 1;
+    }
+    size_t cap = 1 << 16, len = 0;
+    char *line = (char *)malloc(cap);
+    int c;
+    while (line && (c = fgetc(stdin)) != EOF) {
+        if (c == '\n') {
+            line[len] = '\0';
+            size_t start = 0;
+            while (start < len &&
+                   (line[start] == ' ' || line[start] == '\t' || line[start] == '\r')) {
+                ++start;
+            }
+            if (start < len) {
+                mcp_server_handle(srv, line + start, &ch);
+            }
+            len = 0;
+            continue;
+        }
+        if (len + 2 > cap) {
+            cap *= 2;
+            char *p = (char *)realloc(line, cap);
+            if (!p) {
+                break;
+            }
+            line = p;
+        }
+        line[len++] = (char)c;
+    }
+    free(line);
+    mcp_server_destroy(srv);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ main */
+
+int main(int argc, char **argv) {
+    McpConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.backend = HEM_BACKEND_AUTO;
+    cfg.max_jobs = 1;
+    char out_dir[1024], examples[1024];
+    default_out_dir(out_dir, sizeof out_dir);
+    cfg.out_dir = out_dir;
+    if (hem_path_examples_dir(examples, sizeof examples) == 0) {
+        cfg.examples_dir = examples;
+    }
+    int http_port = 0;
+    const char *token = NULL;
+    for (int i = 1; i < argc; ++i) {
+        const char *a = argv[i];
+        const int more = i + 1 < argc;
+        if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
+            usage(stdout);
+            return 0;
+        } else if (strcmp(a, "--version") == 0) {
+            printf("hem-mcp %s (%s)\n", hem_version_string(), hem_git_sha());
+            return 0;
+        } else if (strcmp(a, "--print-config") == 0) {
+            print_config();
+            return 0;
+        } else if (strcmp(a, "--out-dir") == 0 && more) {
+            cfg.out_dir = argv[++i];
+        } else if (strcmp(a, "--root") == 0 && more) {
+            cfg.root = argv[++i];
+        } else if (strcmp(a, "--jobs") == 0 && more) {
+            cfg.max_jobs = atoi(argv[++i]);
+            if (cfg.max_jobs < 1) {
+                fprintf(stderr, "hem-mcp: --jobs needs a number >= 1\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--backend") == 0 && more) {
+            const char *b = argv[++i];
+            if (strcmp(b, "auto") == 0) {
+                cfg.backend = HEM_BACKEND_AUTO;
+            } else if (strcmp(b, "gpu") == 0) {
+                cfg.backend = HEM_BACKEND_GPU;
+            } else if (strcmp(b, "cpu") == 0) {
+                cfg.backend = HEM_BACKEND_CPU;
+            } else {
+                fprintf(stderr, "hem-mcp: --backend must be auto, gpu or cpu\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--http") == 0 && more) {
+            http_port = atoi(argv[++i]);
+            if (http_port <= 0 || http_port > 65535) {
+                fprintf(stderr, "hem-mcp: --http needs a port number\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--token") == 0 && more) {
+            token = argv[++i];
+        } else {
+            fprintf(stderr, "hem-mcp: unknown option '%s'\n\n", a);
+            usage(stderr);
+            return 2;
+        }
+    }
+    if (http_port) {
+        return mcp_http_serve(&cfg, http_port, token);
+    }
+    return serve_stdio(&cfg);
+}

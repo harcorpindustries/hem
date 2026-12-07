@@ -1,0 +1,133 @@
+# HEM for AI agents (MCP)
+
+`hem-mcp` makes HEM available to AI agents through the Model Context Protocol (MCP). An agent
+connected to it can do everything the app and the command line can: open and build scenes,
+check them, run them on the GPU, look at the fields, read probes, monitors, far field and
+S-parameters, and export files.
+
+## Setting it up
+
+`hem-mcp` ships with HEM:
+
+| Platform | Location |
+|----------|----------|
+| macOS | `/Applications/HEM.app/Contents/MacOS/hem-mcp` |
+| Windows | `hem-mcp.exe` next to `hem.exe` (the installer puts both in `%LOCALAPPDATA%\Programs\HEM`) |
+| Linux | `hem-mcp` next to `hem` in the archive; `usr/bin/hem-mcp` inside the AppImage |
+
+Most MCP clients take a configuration like this one:
+
+```json
+{
+  "mcpServers": {
+    "hem": {
+      "command": "/Applications/HEM.app/Contents/MacOS/hem-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+`hem-mcp --print-config` prints it with the right path for your install. The client starts
+`hem-mcp` and talks to it over stdin and stdout.
+
+### Options
+
+| Option | Meaning |
+|--------|---------|
+| `--out-dir DIR` | Folder for result files and for relative paths. Default: `hem-results` in your home folder. |
+| `--root DIR` | Read and write files only below `DIR`. Default: anywhere the user can. |
+| `--backend auto\|gpu\|cpu` | Solver used by default. `auto` takes the GPU and falls back to the CPU reference solver. |
+| `--jobs N` | Simulations that run at the same time (default 1). Others wait their turn. |
+| `--http PORT` | Serve over HTTP at `http://127.0.0.1:PORT/mcp` instead of stdio. |
+| `--token TOKEN` | With `--http`: require `Authorization: Bearer TOKEN`. |
+
+There are no built-in limits on grid size, run length, number of scenes or jobs, or the
+amount of data a tool returns. The limit is the GPU's memory: `device_info` reports it, and
+`scene_check` estimates what a scene needs.
+
+## How the tools fit together
+
+```
+examples / scene_open / scene_new        get a scene
+scene_get, scene_patch, item_*           read and edit it
+scene_check, scene_fix                   advice before a run
+run, sparams_run                         start a job (waits, with progress)
+job_status, job_wait, job_continue,      follow and steer jobs
+job_cancel, job_close
+probes, field_slice, field_at, monitor,  results (also while a job runs)
+far_field, sparams
+export                                   files: CSV, VTI (ParaView), Touchstone
+device_info, selftest, mesh_info         system and files
+```
+
+Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use
+the most recent.
+
+### Scenes
+
+Scenes use the JSON scene format (resource `hem://docs/scene-format`). Edits go through the
+same loader as files, so a bad edit is rejected with the loader's message and the scene stays
+as it was.
+
+- `scene_patch` changes top-level parts with a JSON merge patch: objects merge key by key,
+  arrays and values are replaced, `null` removes a key.
+- `item_add`, `item_update` and `item_remove` work on one entry of `materials`, `objects`,
+  `sources`, `probes`, `monitors` or `ports`, found by `name` or `index`.
+- Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
+  misspelt key is visible there.
+
+### Jobs
+
+`run` starts a job and, by default, waits for it with progress notifications. With
+`wait: false` it returns at once; `job_wait` waits later. With `steps` the run pauses at that
+step: read the fields, then `job_continue`. Cancelling the request (or `job_cancel`) stops
+the run; the results so far stay readable and the run can continue. Each finished job keeps
+its GPU memory until `job_close`.
+
+### Results
+
+- `field_slice` returns a picture of a field plane (E or H magnitude, or one component) with
+  statistics; `values: true` adds the numbers. Planes cover the whole grid, absorbing layers
+  included; `plane.origin_uv_m` and `cell_uv_m` give the coordinates.
+- `probes` gives signals and spectra with their strongest peaks (resonances).
+- `monitor` gives frequency-domain planes from DFT monitors.
+- `far_field` gives radar cross-section: backscatter, theta cuts and the maximum.
+- `sparams` gives the S-matrix in dB and phase.
+- Results that are large come back thinned to `max_points` (set 0 for all); `export` and the
+  `file` options write everything. Files are returned as links (`file://`) that can be read
+  as resources.
+
+## Example session
+
+```
+examples                                  -> pec_cavity, dipole_freespace, ...
+scene_open {example: "dipole_freespace"}  -> scene s1
+scene_check                               -> no problems; 1.2 M nodes
+item_add {list: "probes", item: {name: "far", component: "Ez", position: [0.04, 0, 0]}}
+run {steps: 300}                          -> job 1 paused at step 300
+field_slice {component: "Ez", axis: "z"}  -> picture of the outgoing wave
+job_continue                              -> job 1 done
+probes {probes: ["far"]}                  -> signal and spectrum
+export {kind: "fields_vti"}               -> file:///.../job1_fields.vti
+```
+
+## Resources and prompts
+
+| Resource | Contents |
+|----------|----------|
+| `hem://docs/scene-format` | The scene format |
+| `hem://docs/mcp` | This guide |
+| `hem://examples/{name}` | An example scene |
+| `hem://scene/{id}` | An open scene |
+| `file:///{path}` | Any file, e.g. a result |
+
+Prompts: `antenna_design`, `rcs_study`, `debug_scene`, `material_sweep`.
+
+## Protocol
+
+JSON-RPC 2.0 over stdio, one message per line, or Streamable HTTP (POST `/mcp`, answered as
+an event stream or as JSON). Protocol revisions 2025-11-25, 2025-06-18, 2025-03-26 and
+2024-11-05. The server provides tools (with structured results), resources, resource
+templates, prompts, logging, progress and cancellation. Over HTTP it listens on 127.0.0.1
+only and refuses requests from web pages of other sites (Origin check).

@@ -15,7 +15,7 @@ root=$(cd "$here/../.." && pwd)
 stage=$(mktemp -d)
 app="$stage/HEM.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$build/hem" "$build/hem-cli" "$app/Contents/MacOS/"
+cp "$build/hem" "$build/hem-cli" "$build/hem-mcp" "$app/Contents/MacOS/"
 cp -R "$root/examples" "$app/Contents/Resources/examples"
 sed "s/@VERSION@/$version/g" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 iconutil -c icns "$icons/hem.iconset" -o "$app/Contents/Resources/hem.icns"
@@ -23,7 +23,7 @@ iconutil -c icns "$icons/hem.iconset" -o "$app/Contents/Resources/hem.icns"
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   echo "signing with Developer ID"
   codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" \
-    "$app/Contents/MacOS/hem-cli"
+    "$app/Contents/MacOS/hem-cli" "$app/Contents/MacOS/hem-mcp"
   codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" "$app"
 else
   echo "no signing identity: ad-hoc signature"

@@ -1,0 +1,658 @@
+/*
+ * Run tools: simulations and S-parameter sweeps as jobs on worker threads, with progress,
+ * pausing at a step, continuing, cancelling and waiting; GPU device queries.
+ */
+#include "mcp/internal.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *const k_states[] = {"queued", "running", "paused",
+                                       "done",   "failed",  "cancelled"};
+
+const char *mcp_job_state_name(int state) {
+    return state >= 0 && state <= MCP_JOB_CANCELLED ? k_states[state] : "unknown";
+}
+
+static int active(const McpJob *j) {
+    return j->state == MCP_JOB_QUEUED || j->state == MCP_JOB_RUNNING;
+}
+
+static int backend_arg(const cJSON *args, HemBackend def, HemBackend *out, McpResult *r) {
+    const char *b = mcp_arg_str(args, "backend");
+    if (!b) {
+        *out = def;
+    } else if (strcmp(b, "auto") == 0) {
+        *out = HEM_BACKEND_AUTO;
+    } else if (strcmp(b, "gpu") == 0) {
+        *out = HEM_BACKEND_GPU;
+    } else if (strcmp(b, "cpu") == 0) {
+        *out = HEM_BACKEND_CPU;
+    } else {
+        return mcp_fail(r, "backend must be auto, gpu or cpu");
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ job registry */
+
+static McpJob *find_job(McpServer *srv, int id) {
+    McpJob *best = NULL;
+    for (int i = 0; i < srv->n_jobs; ++i) {
+        if (id > 0 ? srv->jobs[i]->id == id : 1) {
+            best = srv->jobs[i];
+        }
+    }
+    return best;
+}
+
+McpJob *mcp_job_acquire(McpServer *srv, const cJSON *args, McpResult *r) {
+    double id = 0.0;
+    if (mcp_arg_num(args, "job", &id, r) < 0) {
+        return NULL;
+    }
+    hem_mutex_lock(&srv->lock);
+    McpJob *job = find_job(srv, (int)id);
+    hem_mutex_unlock(&srv->lock);
+    if (!job) {
+        if (id > 0) {
+            mcp_fail(r, "no job %g (job_list shows them)", id);
+        } else {
+            mcp_fail(r, "no job yet: start one with run or sparams_run");
+        }
+        return NULL;
+    }
+    hem_mutex_lock(&job->lock);
+    return job;
+}
+
+void mcp_job_release(McpJob *job) {
+    hem_mutex_unlock(&job->lock);
+}
+
+static void job_free(McpJob *job) {
+    if (job->sv) {
+        hem_solver_destroy(job->sv);
+    }
+    if (job->sp) {
+        hem_sparams_destroy(job->sp);
+    }
+    hem_scene_free(&job->scene);
+    hem_mutex_destroy(&job->lock);
+    free(job);
+}
+
+void mcp_jobs_free(McpServer *srv) {
+    for (int i = 0; i < srv->n_jobs; ++i) {
+        job_free(srv->jobs[i]);
+    }
+    free(srv->jobs);
+    srv->jobs = NULL;
+    srv->n_jobs = 0;
+}
+
+/* ------------------------------------------------------------------ worker */
+
+static int sweep_progress(long done, long total, void *user) {
+    McpJob *job = (McpJob *)user;
+    job->done = done;
+    job->total = total;
+    hem_mutex_lock(&job->srv->lock);
+    hem_cond_broadcast(&job->srv->cond);
+    hem_mutex_unlock(&job->srv->lock);
+    return job->cancel;
+}
+
+static void finish(McpJob *job, int state) {
+    McpServer *srv = job->srv;
+    hem_mutex_lock(&srv->lock);
+    job->state = state;
+    job->t_end = hem_clock_seconds();
+    srv->running--;
+    job->worker = 0;
+    srv->threads--;
+    hem_cond_broadcast(&srv->cond);
+    hem_mutex_unlock(&srv->lock);
+    hem_log(state == MCP_JOB_FAILED ? HEM_LOG_WARN : HEM_LOG_INFO, "job %d %s%s%s", job->id,
+            mcp_job_state_name(state), job->error[0] ? ": " : "", job->error);
+}
+
+static void job_thread(void *arg) {
+    McpJob *job = (McpJob *)arg;
+    McpServer *srv = job->srv;
+    hem_mutex_lock(&srv->lock);
+    while (srv->running >= srv->max_jobs && !job->cancel && !srv->closing) {
+        hem_cond_wait(&srv->cond, &srv->lock, 500);
+    }
+    srv->running++;
+    if (job->cancel || srv->closing) {
+        hem_mutex_unlock(&srv->lock);
+        finish(job, MCP_JOB_CANCELLED);
+        return;
+    }
+    job->state = MCP_JOB_RUNNING;
+    if (job->t_start == 0.0) {
+        job->t_start = hem_clock_seconds();
+    }
+    hem_cond_broadcast(&srv->cond);
+    hem_mutex_unlock(&srv->lock);
+
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    opt.backend = job->backend;
+
+    if (job->kind == MCP_JOB_SPARAMS) {
+        HemSParamResult *sp =
+            hem_sparams_run(&job->scene, &opt, sweep_progress, job, job->error, sizeof job->error);
+        hem_mutex_lock(&job->lock);
+        job->sp = sp;
+        hem_mutex_unlock(&job->lock);
+        finish(job, sp ? MCP_JOB_DONE : (job->cancel ? MCP_JOB_CANCELLED : MCP_JOB_FAILED));
+        return;
+    }
+
+    hem_mutex_lock(&job->lock);
+    if (!job->sv) {
+        job->sv = hem_solver_create(&job->scene, &opt, job->error, sizeof job->error);
+        if (job->sv) {
+            hem_solver_get_info(job->sv, &job->info);
+            job->total = job->info.steps;
+            if (job->stop_at <= 0 || job->stop_at > job->total) {
+                job->stop_at = job->total;
+            }
+        }
+    }
+    hem_mutex_unlock(&job->lock);
+    if (!job->sv) {
+        if (!job->error[0]) {
+            snprintf(job->error, sizeof job->error, "solver could not be created");
+        }
+        finish(job, MCP_JOB_FAILED);
+        return;
+    }
+
+    /* step in chunks of about 0.1 s so results can be read and the job cancelled meanwhile */
+    long chunk = 8;
+    int failed = 0;
+    while (job->done < job->stop_at && !job->cancel && !srv->closing) {
+        const long n = chunk < job->stop_at - job->done ? chunk : job->stop_at - job->done;
+        const double t0 = hem_clock_seconds();
+        hem_mutex_lock(&job->lock);
+        const long done = hem_solver_step(job->sv, n);
+        if (done < 0) {
+            snprintf(job->error, sizeof job->error, "%s", hem_solver_error(job->sv));
+            failed = 1;
+        } else {
+            job->done = done;
+        }
+        hem_mutex_unlock(&job->lock);
+        if (failed) {
+            break;
+        }
+        const double dt = hem_clock_seconds() - t0;
+        if (dt < 0.05 && chunk < (1L << 20)) {
+            chunk *= 2;
+        } else if (dt > 0.3 && chunk > 1) {
+            chunk /= 2;
+        }
+        hem_mutex_lock(&srv->lock);
+        hem_cond_broadcast(&srv->cond);
+        hem_mutex_unlock(&srv->lock);
+    }
+    if (failed) {
+        finish(job, MCP_JOB_FAILED);
+    } else if (job->done >= job->total) {
+        finish(job, MCP_JOB_DONE);
+    } else if (job->cancel || srv->closing) {
+        finish(job, MCP_JOB_CANCELLED);
+    } else {
+        finish(job, MCP_JOB_PAUSED);
+    }
+}
+
+static int start_worker(McpJob *job, McpResult *r) {
+    McpServer *srv = job->srv;
+    hem_mutex_lock(&srv->lock);
+    job->state = MCP_JOB_QUEUED;
+    job->worker = 1;
+    srv->threads++;
+    hem_mutex_unlock(&srv->lock);
+    if (hem_thread_start_detached(job_thread, job) != 0) {
+        hem_mutex_lock(&srv->lock);
+        job->state = MCP_JOB_FAILED;
+        job->worker = 0;
+        srv->threads--;
+        hem_mutex_unlock(&srv->lock);
+        return mcp_fail(r, "cannot start a worker thread");
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ status */
+
+static void describe(McpJob *job, cJSON *o) {
+    cJSON_AddNumberToObject(o, "job", job->id);
+    cJSON_AddStringToObject(o, "kind", job->kind == MCP_JOB_RUN ? "run" : "sparams");
+    cJSON_AddStringToObject(o, "state", mcp_job_state_name(job->state));
+    cJSON_AddStringToObject(o, "scene", job->scene_id);
+    cJSON_AddStringToObject(o, "scene_name", job->scene_name);
+    const long done = job->done, total = job->total;
+    if (job->kind == MCP_JOB_RUN) {
+        cJSON_AddNumberToObject(o, "steps_done", (double)done);
+        cJSON_AddNumberToObject(o, "steps_total", (double)total);
+        if (job->stop_at > 0 && job->stop_at < total) {
+            cJSON_AddNumberToObject(o, "pause_at_step", (double)job->stop_at);
+        }
+        if (job->sv) {
+            cJSON_AddNumberToObject(o, "time_s", (double)done * job->info.dt);
+        }
+    } else {
+        cJSON_AddNumberToObject(o, "ports_done", (double)done);
+        cJSON_AddNumberToObject(o, "ports_total", (double)total);
+    }
+    if (total > 0) {
+        cJSON_AddNumberToObject(o, "progress", (double)done / (double)total);
+    }
+    if (job->t_start > 0.0) {
+        const double end = active(job) ? hem_clock_seconds() : job->t_end;
+        const double el = end - job->t_start;
+        cJSON_AddNumberToObject(o, "elapsed_s", el);
+        if (job->kind == MCP_JOB_RUN && job->sv && el > 0.0) {
+            const double cells =
+                (double)job->info.nodes[0] * job->info.nodes[1] * job->info.nodes[2];
+            cJSON_AddNumberToObject(o, "mcells_per_s", cells * (double)done / el * 1e-6);
+        }
+    }
+    if (job->error[0]) {
+        cJSON_AddStringToObject(o, "error", job->error);
+    }
+    if (job->sv) {
+        const HemSolverInfo *in = &job->info;
+        cJSON *s = cJSON_AddObjectToObject(o, "solver");
+        cJSON_AddStringToObject(s, "backend", in->backend == HEM_BACKEND_GPU ? "gpu" : "cpu");
+        cJSON_AddStringToObject(s, "device", in->device);
+        cJSON_AddItemToObject(s, "nodes", cJSON_CreateIntArray(in->nodes, 3));
+        cJSON_AddNumberToObject(s, "dt_s", in->dt);
+        cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
+        cJSON *res = cJSON_AddObjectToObject(o, "results");
+        cJSON *pr = cJSON_AddArrayToObject(res, "probes");
+        for (int i = 0; i < in->n_probes; ++i) {
+            cJSON_AddItemToArray(pr, cJSON_CreateString(hem_solver_probe_name(job->sv, i)));
+        }
+        cJSON *mo = cJSON_AddArrayToObject(res, "monitors");
+        for (int i = 0; i < in->n_monitors; ++i) {
+            HemMonitorInfo mi;
+            if (hem_solver_monitor_info(job->sv, i, &mi) == 0) {
+                cJSON_AddItemToArray(mo, cJSON_CreateString(mi.name));
+            }
+        }
+        if (in->far_field) {
+            cJSON *ff = cJSON_AddArrayToObject(res, "far_field_hz");
+            for (int i = 0; i < in->far_field_nfreq; ++i) {
+                cJSON_AddItemToArray(ff, cJSON_CreateNumber(hem_solver_far_field_freq(job->sv, i)));
+            }
+        }
+        cJSON_AddNumberToObject(res, "ports", in->n_ports);
+    }
+    if (job->sp) {
+        cJSON *res = cJSON_AddObjectToObject(o, "results");
+        cJSON_AddNumberToObject(res, "ports", hem_sparams_port_count(job->sp));
+        cJSON_AddNumberToObject(res, "frequencies", hem_sparams_freq_count(job->sp));
+    }
+}
+
+/* Wait while the job is queued or running; progress goes to the call. Returns 1 when the
+ * call was cancelled, 0 otherwise. */
+static int wait_job(McpCall *c, McpJob *job, double timeout_s) {
+    McpServer *srv = c->srv;
+    const double t_end = timeout_s > 0.0 ? hem_clock_seconds() + timeout_s : 0.0;
+    double last = -1.0;
+    hem_mutex_lock(&srv->lock);
+    while (active(job) && !c->cancelled && !srv->closing) {
+        if (t_end > 0.0 && hem_clock_seconds() >= t_end) {
+            break;
+        }
+        hem_cond_wait(&srv->cond, &srv->lock, 500);
+        const double now = hem_clock_seconds();
+        if (now - last >= 0.5) {
+            last = now;
+            const long done = job->done, total = job->total;
+            const int state = job->state;
+            hem_mutex_unlock(&srv->lock);
+            char msg[96];
+            if (job->kind == MCP_JOB_RUN) {
+                snprintf(msg, sizeof msg, "job %d %s: step %ld of %ld", job->id,
+                         mcp_job_state_name(state), done, total);
+            } else {
+                snprintf(msg, sizeof msg, "job %d %s: port %ld of %ld", job->id,
+                         mcp_job_state_name(state), done, total);
+            }
+            mcp_progress(c, (double)done, (double)total, msg);
+            hem_mutex_lock(&srv->lock);
+        }
+    }
+    const long done = job->done, total = job->total;
+    const int state = job->state;
+    hem_mutex_unlock(&srv->lock);
+    char msg[96];
+    snprintf(msg, sizeof msg, "job %d %s", job->id, mcp_job_state_name(state));
+    mcp_progress(c, (double)done, (double)total, msg);
+    return c->cancelled;
+}
+
+/* ------------------------------------------------------------------ tools */
+
+static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult *r) {
+    McpServer *srv = c->srv;
+    McpJob *job = (McpJob *)calloc(1, sizeof *job);
+    if (!job) {
+        mcp_fail(r, "out of memory");
+        return NULL;
+    }
+    job->srv = srv;
+    job->kind = kind;
+    hem_mutex_init(&job->lock);
+    if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &job->scene, job->scene_id, r) != 0 ||
+        backend_arg(args, srv->backend, &job->backend, r) != 0) {
+        hem_scene_free(&job->scene);
+        hem_mutex_destroy(&job->lock);
+        free(job);
+        return NULL;
+    }
+    snprintf(job->scene_name, sizeof job->scene_name, "%s", job->scene.name);
+    hem_mutex_lock(&srv->lock);
+    if (srv->n_jobs == srv->cap_jobs) {
+        const int cap = srv->cap_jobs ? srv->cap_jobs * 2 : 8;
+        McpJob **p = (McpJob **)realloc(srv->jobs, (size_t)cap * sizeof *p);
+        if (!p) {
+            hem_mutex_unlock(&srv->lock);
+            job_free(job);
+            mcp_fail(r, "out of memory");
+            return NULL;
+        }
+        srv->jobs = p;
+        srv->cap_jobs = cap;
+    }
+    job->id = srv->next_job++;
+    srv->jobs[srv->n_jobs++] = job;
+    hem_mutex_unlock(&srv->lock);
+    return job;
+}
+
+static int finish_call(McpCall *c, McpJob *job, const cJSON *args, McpResult *r) {
+    if (mcp_arg_bool(args, "wait", 1)) {
+        double timeout = 0.0;
+        if (mcp_arg_num(args, "timeout_s", &timeout, r) < 0) {
+            return -1;
+        }
+        if (wait_job(c, job, timeout) && mcp_arg_bool(args, "cancel_on_abort", 1)) {
+            job->cancel = 1; /* the client cancelled the request: stop the run too */
+        }
+    }
+    hem_mutex_lock(&job->lock);
+    describe(job, r->data);
+    hem_mutex_unlock(&job->lock);
+    return 0;
+}
+
+static int t_run(McpCall *c, const cJSON *args, McpResult *r) {
+    double steps = 0.0;
+    if (mcp_arg_num(args, "steps", &steps, r) < 0) {
+        return -1;
+    }
+    McpJob *job = new_job(c, args, MCP_JOB_RUN, r);
+    if (!job) {
+        return -1;
+    }
+    job->total = hem_scene_step_count(&job->scene);
+    job->stop_at = steps > 0.0 ? (long)steps : 0;
+    if (start_worker(job, r) != 0) {
+        return -1;
+    }
+    return finish_call(c, job, args, r);
+}
+
+static int t_sparams_run(McpCall *c, const cJSON *args, McpResult *r) {
+    McpJob *job = new_job(c, args, MCP_JOB_SPARAMS, r);
+    if (!job) {
+        return -1;
+    }
+    if (job->scene.n_ports == 0 || job->scene.sparams.nfreq <= 0) {
+        job->state = MCP_JOB_FAILED;
+        snprintf(job->error, sizeof job->error, "the scene needs ports and an sparams sweep");
+        return mcp_fail(r,
+                        "job %d: the scene needs at least one port and an sparams sweep "
+                        "(scene_patch {sparams: {start, stop, points}})",
+                        job->id);
+    }
+    job->total = job->scene.n_ports;
+    if (start_worker(job, r) != 0) {
+        return -1;
+    }
+    return finish_call(c, job, args, r);
+}
+
+static int t_job_continue(McpCall *c, const cJSON *args, McpResult *r) {
+    double steps = 0.0;
+    if (mcp_arg_num(args, "steps", &steps, r) < 0) {
+        return -1;
+    }
+    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    if (!job) {
+        return -1;
+    }
+    const int ok = job->kind == MCP_JOB_RUN && job->sv &&
+                   (job->state == MCP_JOB_PAUSED || job->state == MCP_JOB_CANCELLED);
+    if (!ok) {
+        const int state = job->state;
+        mcp_job_release(job);
+        return mcp_fail(r, "job %d is %s; only a paused or cancelled run can continue", job->id,
+                        mcp_job_state_name(state));
+    }
+    job->stop_at = steps > 0.0 ? job->done + (long)steps : job->total;
+    if (job->stop_at > job->total) {
+        job->stop_at = job->total;
+    }
+    job->cancel = 0;
+    job->error[0] = '\0';
+    mcp_job_release(job);
+    if (start_worker(job, r) != 0) {
+        return -1;
+    }
+    return finish_call(c, job, args, r);
+}
+
+static int t_job_status(McpCall *c, const cJSON *args, McpResult *r) {
+    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    if (!job) {
+        return -1;
+    }
+    describe(job, r->data);
+    mcp_job_release(job);
+    return 0;
+}
+
+static int t_job_list(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)args;
+    McpServer *srv = c->srv;
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "jobs");
+    hem_mutex_lock(&srv->lock);
+    for (int i = 0; i < srv->n_jobs; ++i) {
+        McpJob *j = srv->jobs[i];
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "job", j->id);
+        cJSON_AddStringToObject(o, "kind", j->kind == MCP_JOB_RUN ? "run" : "sparams");
+        cJSON_AddStringToObject(o, "state", mcp_job_state_name(j->state));
+        cJSON_AddStringToObject(o, "scene", j->scene_id);
+        cJSON_AddNumberToObject(o, "done", (double)j->done);
+        cJSON_AddNumberToObject(o, "total", (double)j->total);
+        cJSON_AddItemToArray(arr, o);
+    }
+    cJSON_AddNumberToObject(r->data, "max_parallel_jobs", srv->max_jobs);
+    hem_mutex_unlock(&srv->lock);
+    return 0;
+}
+
+static int t_job_wait(McpCall *c, const cJSON *args, McpResult *r) {
+    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    if (!job) {
+        return -1;
+    }
+    mcp_job_release(job);
+    double timeout = 0.0;
+    if (mcp_arg_num(args, "timeout_s", &timeout, r) < 0) {
+        return -1;
+    }
+    wait_job(c, job, timeout);
+    hem_mutex_lock(&job->lock);
+    describe(job, r->data);
+    hem_mutex_unlock(&job->lock);
+    return 0;
+}
+
+static int t_job_cancel(McpCall *c, const cJSON *args, McpResult *r) {
+    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    if (!job) {
+        return -1;
+    }
+    job->cancel = 1;
+    mcp_job_release(job);
+    McpServer *srv = c->srv;
+    hem_mutex_lock(&srv->lock);
+    hem_cond_broadcast(&srv->cond);
+    while (job->worker && !srv->closing) {
+        hem_cond_wait(&srv->cond, &srv->lock, 200);
+    }
+    hem_mutex_unlock(&srv->lock);
+    hem_mutex_lock(&job->lock);
+    describe(job, r->data);
+    hem_mutex_unlock(&job->lock);
+    return 0;
+}
+
+static int t_job_close(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    McpJob *job = mcp_job_acquire(srv, args, r);
+    if (!job) {
+        return -1;
+    }
+    const int id = job->id;
+    job->cancel = 1;
+    mcp_job_release(job);
+    hem_mutex_lock(&srv->lock);
+    while (job->worker && !srv->closing) {
+        hem_cond_wait(&srv->cond, &srv->lock, 200);
+    }
+    for (int i = 0; i < srv->n_jobs; ++i) {
+        if (srv->jobs[i] == job) {
+            memmove(&srv->jobs[i], &srv->jobs[i + 1], (size_t)(srv->n_jobs - i - 1) * sizeof job);
+            srv->n_jobs--;
+            break;
+        }
+    }
+    hem_mutex_unlock(&srv->lock);
+    /* a results call may still hold the job: take its lock before freeing */
+    hem_mutex_lock(&job->lock);
+    hem_mutex_unlock(&job->lock);
+    job_free(job);
+    cJSON_AddNumberToObject(r->data, "closed", id);
+    return 0;
+}
+
+static int t_device_info(McpCall *c, const cJSON *args, McpResult *r) {
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    if (backend_arg(args, c->srv->backend, &opt.backend, r) != 0) {
+        return -1;
+    }
+    HemDeviceInfo info;
+    char err[512];
+    cJSON_AddStringToObject(r->data, "hem_version", hem_version_string());
+    if (hem_device_query(&opt, &info, err, sizeof err) != 0) {
+        cJSON_AddStringToObject(r->data, "gpu", "none");
+        cJSON_AddStringToObject(r->data, "error", err);
+        cJSON_AddStringToObject(r->data, "note", "runs fall back to the CPU reference solver");
+        return 0;
+    }
+    cJSON *g = cJSON_AddObjectToObject(r->data, "gpu");
+    cJSON_AddStringToObject(g, "name", info.name);
+    cJSON_AddStringToObject(g, "vendor", info.vendor);
+    cJSON_AddStringToObject(g, "driver", info.driver);
+    cJSON_AddStringToObject(g, "backend", info.backend);
+    cJSON_AddStringToObject(g, "type", info.adapter_type);
+    cJSON_AddNumberToObject(g, "max_buffer_mb", (double)info.max_buffer_bytes / 1048576.0);
+    cJSON_AddNumberToObject(g, "max_storage_binding_mb",
+                            (double)info.max_storage_binding_bytes / 1048576.0);
+    /* each field component is one buffer of 4 bytes per node */
+    cJSON_AddNumberToObject(g, "max_nodes", (double)(info.max_buffer_bytes / 12u));
+    return 0;
+}
+
+static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    if (backend_arg(args, c->srv->backend, &opt.backend, r) != 0) {
+        return -1;
+    }
+    char err[512];
+    if (hem_device_selftest(&opt, err, sizeof err) != 0) {
+        return mcp_fail(r, "GPU self-test failed: %s", err);
+    }
+    cJSON_AddBoolToObject(r->data, "passed", 1);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ table */
+
+#define JOB_PROP "'job':{'type':'integer','description':'Job id (default: the most recent job)'}"
+#define WAIT_PROPS                                                                                 \
+    "'wait':{'type':'boolean','description':'Wait until the job stops (default true); progress "   \
+    "is reported while waiting'},"                                                                 \
+    "'timeout_s':{'type':'number','description':'Stop waiting after this many seconds (the job "   \
+    "keeps running)'}"
+
+const McpTool mcp_tools_run[] = {
+    {"run", "Run simulation",
+     "Run a scene on the GPU (or the CPU reference solver) as a job. With steps, the run pauses "
+     "at that step and can be continued with job_continue; results can be read at any time, "
+     "also while it runs. Cancelling the request cancels the run. Returns the job with the "
+     "names of its probes, monitors and far-field frequencies.",
+     "{'type':'object','properties':{'scene':{'type':'string'},"
+     "'steps':{'type':'integer','description':'Pause after this step (default: run to the end)'},"
+     "'backend':{'type':'string','enum':['auto','gpu','cpu']}," WAIT_PROPS "}}",
+     0, t_run},
+    {"sparams_run", "Run S-parameter sweep",
+     "Run one simulation per port of the scene and compute the S-matrix over the scene's "
+     "sparams sweep. Read it with sparams; export with export.",
+     "{'type':'object','properties':{'scene':{'type':'string'},"
+     "'backend':{'type':'string','enum':['auto','gpu','cpu']}," WAIT_PROPS "}}",
+     0, t_sparams_run},
+    {"job_continue", "Continue run",
+     "Continue a paused or cancelled run, by a number of steps or to the end.",
+     "{'type':'object','properties':{" JOB_PROP ",'steps':{'type':'integer','description':'More "
+     "steps (default: to the end)'}," WAIT_PROPS "}}",
+     0, t_job_continue},
+    {"job_status", "Job status", "State, progress, speed and available results of a job.",
+     "{'type':'object','properties':{" JOB_PROP "}}", MCP_READ_ONLY, t_job_status},
+    {"job_list", "List jobs", "All jobs of this session with their state.",
+     "{'type':'object','properties':{}}", MCP_READ_ONLY, t_job_list},
+    {"job_wait", "Wait for job",
+     "Wait until a job stops (done, paused, failed or cancelled), with progress.",
+     "{'type':'object','properties':{" JOB_PROP ",'timeout_s':{'type':'number'}}}", MCP_READ_ONLY,
+     t_job_wait},
+    {"job_cancel", "Cancel job",
+     "Stop a queued or running job. A cancelled run keeps the results so far and can continue.",
+     "{'type':'object','properties':{" JOB_PROP "}}", 0, t_job_cancel},
+    {"job_close", "Close job",
+     "Free a job and its GPU memory (cancels it first). Its results can no longer be read.",
+     "{'type':'object','properties':{" JOB_PROP "}}", MCP_DESTRUCTIVE, t_job_close},
+    {"device_info", "GPU device",
+     "The GPU a run would use, its limits and the largest grid it can hold.",
+     "{'type':'object','properties':{'backend':{'type':'string','enum':['auto','gpu','cpu']}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_device_info},
+    {"selftest", "GPU self-test", "Run a small compute test on the GPU and check the result.",
+     "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_selftest},
+};
+const int mcp_tools_run_count = (int)(sizeof mcp_tools_run / sizeof mcp_tools_run[0]);
