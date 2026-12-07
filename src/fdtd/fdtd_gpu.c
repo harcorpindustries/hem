@@ -423,7 +423,8 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
     return 0;
 }
 
-static int read_buffer(HemFdtdGpu *g, WGPUBuffer src, uint64_t bytes, void *dst) {
+static int read_buffer_at(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64_t bytes,
+                          void *dst) {
     if (bytes == 0) {
         return 0;
     }
@@ -433,7 +434,7 @@ static int read_buffer(HemFdtdGpu *g, WGPUBuffer src, uint64_t bytes, void *dst)
     bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
     WGPUBuffer staging = wgpuDeviceCreateBuffer(g->gpu->device, &bd);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->gpu->device, NULL);
-    wgpuCommandEncoderCopyBufferToBuffer(enc, src, 0, staging, 0, bd.size);
+    wgpuCommandEncoderCopyBufferToBuffer(enc, src, offset, staging, 0, bd.size);
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
     wgpuQueueSubmit(g->gpu->queue, 1, &cmd);
     int rc = hem_gpu_map_read(g->gpu, staging, 0, (size_t)bytes, dst);
@@ -441,6 +442,10 @@ static int read_buffer(HemFdtdGpu *g, WGPUBuffer src, uint64_t bytes, void *dst)
     wgpuCommandEncoderRelease(enc);
     wgpuBufferRelease(staging);
     return rc;
+}
+
+static int read_buffer(HemFdtdGpu *g, WGPUBuffer src, uint64_t bytes, void *dst) {
+    return read_buffer_at(g, src, 0, bytes, dst);
 }
 
 int hem_fdtd_gpu_read_probes(HemFdtdGpu *g, float *out) {
@@ -456,6 +461,53 @@ int hem_fdtd_gpu_read_fields(HemFdtdGpu *g, float *E, float *H) {
         return -1;
     }
     return 0;
+}
+
+int hem_fdtd_gpu_read_slice(HemFdtdGpu *g, int comp, int axis, uint32_t index, float *out) {
+    const HemFdtdSetup *s = g->s;
+    const uint64_t n = s->n;
+    const WGPUBuffer src = comp < 3 ? g->E : g->H;
+    const uint64_t base = (uint64_t)(comp % 3) * n; /* first float of the component */
+    const uint64_t nxy = (uint64_t)s->nx * s->ny;
+    if (axis == 2) { /* contiguous */
+        return read_buffer_at(g, src, (base + index * nxy) * sizeof(float),
+                              nxy * sizeof(float), out);
+    }
+    if (axis == 1) { /* one row of nx floats per k, packed by one copy each */
+        WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        bd.label = hem_sv("fdtd-slice-readback");
+        bd.size = (uint64_t)s->nx * s->nz * sizeof(float);
+        bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+        WGPUBuffer staging = wgpuDeviceCreateBuffer(g->gpu->device, &bd);
+        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->gpu->device, NULL);
+        const uint64_t row = (uint64_t)s->nx * sizeof(float);
+        for (uint32_t k = 0; k < s->nz; ++k) {
+            const uint64_t off = (base + (uint64_t)index * s->nx + (uint64_t)k * nxy) * sizeof(float);
+            wgpuCommandEncoderCopyBufferToBuffer(enc, src, off, staging, k * row, row);
+        }
+        WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+        wgpuQueueSubmit(g->gpu->queue, 1, &cmd);
+        int rc = hem_gpu_map_read(g->gpu, staging, 0, (size_t)bd.size, out);
+        wgpuCommandBufferRelease(cmd);
+        wgpuCommandEncoderRelease(enc);
+        wgpuBufferRelease(staging);
+        return rc;
+    }
+    /* x planes are strided by nx: read the component and pick the column */
+    float *all = (float *)malloc(n * sizeof(float));
+    if (!all) {
+        return -1;
+    }
+    int rc = read_buffer_at(g, src, base * sizeof(float), n * sizeof(float), all);
+    if (rc == 0) {
+        for (uint64_t k = 0; k < s->nz; ++k) {
+            for (uint64_t j = 0; j < s->ny; ++j) {
+                out[j + s->ny * k] = all[index + s->nx * (j + s->ny * k)];
+            }
+        }
+    }
+    free(all);
+    return rc;
 }
 
 int hem_fdtd_gpu_read_ports(HemFdtdGpu *g, float *out) {

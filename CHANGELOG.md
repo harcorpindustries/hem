@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- C API: `hem_solver_read_slice` reads one grid plane of a field component; on the GPU it
+  copies only that plane.
+
 ## [1.0.0-rc.2] - 2026-12-07
 
 ### Added

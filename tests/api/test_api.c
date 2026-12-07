@@ -111,6 +111,38 @@ static float *run_scene(const HemScene *scene, HemBackend backend, const char *o
     float *field = (float *)malloc(n * sizeof(float));
     CHECK(field && hem_solver_read_field(sv, HEM_EX, field, n) == 0);
     CHECK(hem_solver_read_field(sv, HEM_EX, field, n - 1) == -1);
+
+    /* slices match the full field on every axis */
+    const int nn[3] = {info.nodes[0], info.nodes[1], info.nodes[2]};
+    const size_t pmax = (size_t)nn[0] * nn[1] + (size_t)nn[1] * nn[2] + (size_t)nn[0] * nn[2];
+    float *plane = (float *)malloc(pmax * sizeof(float));
+    for (int axis = 0; plane && field && axis < 3; ++axis) {
+        const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
+        const int index = nn[axis] / 2 + 1;
+        const size_t cnt = (size_t)nn[ua] * (size_t)nn[va];
+        CHECK(hem_solver_read_slice(sv, HEM_EX, axis, index, plane, cnt) == 0);
+        CHECK(hem_solver_read_slice(sv, HEM_EX, axis, index, plane, cnt - 1) == -1);
+        int same = 1;
+        double peak_s = 0.0;
+        for (int v = 0; v < nn[va]; ++v) {
+            for (int u = 0; u < nn[ua]; ++u) {
+                int p[3];
+                p[axis] = index;
+                p[ua] = u;
+                p[va] = v;
+                const float want = field[(size_t)p[0] + (size_t)nn[0] * ((size_t)p[1] +
+                                                                         (size_t)nn[1] * p[2])];
+                const float got = plane[(size_t)u + (size_t)nn[ua] * (size_t)v];
+                same &= got == want;
+                peak_s = fmax(peak_s, fabs((double)got));
+            }
+        }
+        CHECK(same);
+        CHECK(peak_s > 0.0);
+    }
+    CHECK(hem_solver_read_slice(sv, HEM_EX, 3, 0, plane, pmax) == -1);
+    CHECK(hem_solver_read_slice(sv, HEM_EX, 2, nn[2], plane, pmax) == -1);
+    free(plane);
     double pos[3];
     hem_solver_node_position(sv, HEM_EX, 0, 0, 0, pos);
     CHECK(fabs(pos[0] - (info.origin[0] + 0.5 * info.cell[0])) < 1e-12);

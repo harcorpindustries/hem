@@ -102,7 +102,8 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
 - **Grid.** Field arrays cover the whole Yee grid, CPML layers included, with linear index
   `i + nx * (j + ny * k)`. `hem_solver_node_position` gives the position of each component's
   nodes (E components sit half a cell along their own axis, H components half a cell along
-  the two others).
+  the two others). `hem_solver_read_slice` reads one grid plane of a component without
+  copying the whole grid from the GPU.
 
 ## Compatibility
 

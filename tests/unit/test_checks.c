@@ -3,7 +3,7 @@
 #include "hem/hem.h"
 #include "hem_test.h"
 
-#include "app/checks.h"
+#include "scene/checks.h"
 
 #include <stdlib.h>
 #include <string.h>
