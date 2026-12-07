@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `hem-mcp`: HEM as an MCP server for AI agents, written in C on the same core. Tools cover
+  scenes (open, create, edit through the scene format, check and fix, save), runs and
+  S-parameter sweeps as jobs (progress, pause at a step, continue, cancel), and results
+  (probe signals and spectra, field slices as pictures and numbers, values at points, DFT
+  monitors, radar cross-section, S-parameters, export to CSV, VTI and Touchstone). Also
+  resources (the scene format, a guide, examples, open scenes, result files) and prompts.
+  Serves over stdio, or over HTTP on 127.0.0.1 with an optional token. No built-in limits
+  on grid size, run length or returned data; `--root` restricts file access when wanted.
+  Shipped in every package; `hem-mcp --print-config` prints a client configuration.
+
 - C API: `hem_solver_read_slice` reads one grid plane of a field component; on the GPU it
   copies only that plane.
 

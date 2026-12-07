@@ -20,7 +20,7 @@ chmod +x "$work/linuxdeploy"
 
 appdir="$work/AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/hem"
-cp "$build/hem" "$build/hem-cli" "$appdir/usr/bin/"
+cp "$build/hem" "$build/hem-cli" "$build/hem-mcp" "$appdir/usr/bin/"
 cp -R "$root/examples" "$appdir/usr/share/hem/examples"
 cp "$root/README.md" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$appdir/usr/share/hem/"
 cp "$icons/icon_256.png" "$work/hem.png"

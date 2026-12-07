@@ -13,6 +13,7 @@ Windows (D3D12 / Vulkan) and Linux (Vulkan).
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
 | `hem`      | Interactive desktop application with live field visualization |
 | `hem-cli`  | Headless runner for batch simulations and automation |
+| `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
 ## C API
 
@@ -75,7 +76,7 @@ page:
   Start menu.
 - **Linux:** `chmod +x` the `.AppImage` and run it.
 
-Each package also includes `hem-cli` and the example scenes. See `packaging/README.md` for
+Each package also includes `hem-cli`, `hem-mcp` and the example scenes. See `packaging/README.md` for
 the unsigned-build prompts.
 
 ## Building

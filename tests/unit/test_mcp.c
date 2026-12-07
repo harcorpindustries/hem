@@ -1,0 +1,525 @@
+/*
+ * MCP server, end to end in memory: protocol, every tool group, resources, prompts, jobs with
+ * progress and cancellation, and the --root restriction. Runs on the CPU reference solver.
+ *
+ * usage: test_mcp EXAMPLES_DIR OUT_DIR
+ */
+#include "hem_test.h"
+
+#include <cJSON.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mcp/mcp.h"
+#include "platform/thread.h"
+
+typedef struct Cap {
+    McpChannel ch;
+    HemMutex lock;
+    HemCond cond;
+    cJSON *msgs;
+} Cap;
+
+static void cap_send(McpChannel *ch, const char *json) {
+    Cap *c = (Cap *)ch;
+    cJSON *m = cJSON_Parse(json);
+    CHECK(m != NULL); /* every message is valid JSON */
+    hem_mutex_lock(&c->lock);
+    if (m) {
+        cJSON_AddItemToArray(c->msgs, m);
+    }
+    hem_cond_broadcast(&c->cond);
+    hem_mutex_unlock(&c->lock);
+}
+
+static void cap_init(Cap *c) {
+    memset(c, 0, sizeof *c);
+    c->ch.send = cap_send;
+    hem_mutex_init(&c->lock);
+    hem_cond_init(&c->cond);
+    c->msgs = cJSON_CreateArray();
+}
+
+static void cap_free(Cap *c) {
+    cJSON_Delete(c->msgs);
+    hem_cond_destroy(&c->cond);
+    hem_mutex_destroy(&c->lock);
+}
+
+/* Wait for the response with this id; returns a copy (caller deletes) or NULL on time-out. */
+static cJSON *wait_response(Cap *c, int id, double timeout_s) {
+    const double end = hem_clock_seconds() + timeout_s;
+    cJSON *found = NULL;
+    hem_mutex_lock(&c->lock);
+    while (!found && hem_clock_seconds() < end) {
+        for (cJSON *m = c->msgs->child; m; m = m->next) {
+            const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "id");
+            if (cJSON_IsNumber(mid) && mid->valueint == id &&
+                !cJSON_GetObjectItemCaseSensitive(m, "method")) {
+                found = cJSON_Duplicate(m, 1);
+                break;
+            }
+        }
+        if (!found) {
+            hem_cond_wait(&c->cond, &c->lock, 200);
+        }
+    }
+    hem_mutex_unlock(&c->lock);
+    return found;
+}
+
+static int count_method(Cap *c, const char *method) {
+    int n = 0;
+    hem_mutex_lock(&c->lock);
+    for (cJSON *m = c->msgs->child; m; m = m->next) {
+        const cJSON *mm = cJSON_GetObjectItemCaseSensitive(m, "method");
+        n += cJSON_IsString(mm) && strcmp(mm->valuestring, method) == 0;
+    }
+    hem_mutex_unlock(&c->lock);
+    return n;
+}
+
+static int g_id = 100;
+
+static void send_raw(McpServer *srv, Cap *c, int id, const char *method, const char *params) {
+    char *msg = (char *)malloc(strlen(params ? params : "") + 256);
+    sprintf(msg, "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"%s\"%s%s}", id, method,
+            params ? ",\"params\":" : "", params ? params : "");
+    mcp_server_handle(srv, msg, &c->ch);
+    free(msg);
+}
+
+/* Request and wait; returns the whole response (caller deletes). */
+static cJSON *request(McpServer *srv, Cap *c, const char *method, const char *params) {
+    const int id = ++g_id;
+    send_raw(srv, c, id, method, params);
+    cJSON *r = wait_response(c, id, 600.0);
+    CHECK(r != NULL);
+    return r;
+}
+
+static const cJSON *result_of(const cJSON *resp) {
+    return cJSON_GetObjectItemCaseSensitive(resp, "result");
+}
+
+/* tools/call; returns the response. *data = structuredContent (owned by the response). */
+static cJSON *tool(McpServer *srv, Cap *c, const char *name, const char *args, int expect_ok,
+                   const cJSON **data) {
+    char *params = (char *)malloc(strlen(args) + 128);
+    sprintf(params, "{\"name\":\"%s\",\"arguments\":%s}", name, args);
+    cJSON *r = request(srv, c, "tools/call", params);
+    free(params);
+    const cJSON *res = result_of(r);
+    const int err = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "isError"));
+    if (err == expect_ok) {
+        char *s = cJSON_PrintUnformatted(r);
+        fprintf(stderr, "tool %s %s: %.600s\n", name, expect_ok ? "failed" : "did not fail",
+                s ? s : "");
+        free(s);
+    }
+    CHECK(res != NULL);
+    CHECK(err != expect_ok);
+    if (data) {
+        *data = cJSON_GetObjectItemCaseSensitive(res, "structuredContent");
+    }
+    return r;
+}
+
+static int contains(const cJSON *o, const char *text) {
+    char *s = cJSON_PrintUnformatted(o);
+    const int found = s && strstr(s, text) != NULL;
+    free(s);
+    return found;
+}
+
+static const char *str(const cJSON *o, const char *key) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(v) ? v->valuestring : "";
+}
+
+static double num(const cJSON *o, const char *key) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsNumber(v) ? v->valuedouble : -1.0;
+}
+
+/* small free-space scene: plane wave on a sphere, far-field box, DFT plane, probes */
+static const char *k_scene =
+    "{\"schema_version\":1,\"name\":\"mcp\","
+    "\"domain\":{\"min\":[-0.012,-0.012,-0.012],\"max\":[0.012,0.012,0.012],\"cell\":0.001},"
+    "\"time\":{\"steps\":240},\"boundaries\":\"cpml\",\"pml\":{\"cells\":8},"
+    "\"materials\":[{\"name\":\"diel\",\"eps_r\":4.0}],"
+    "\"objects\":[{\"name\":\"ball\",\"type\":\"sphere\",\"material\":\"diel\","
+    "\"center\":[0,0,0],\"radius\":0.004}],"
+    "\"plane_wave\":{\"direction\":\"+z\",\"polarization\":\"x\","
+    "\"box\":{\"min\":[-0.007,-0.007,-0.007],\"max\":[0.007,0.007,0.007]},"
+    "\"waveform\":{\"type\":\"modulated_gaussian\",\"f0\":10e9,\"bandwidth\":10e9}},"
+    "\"far_field\":{\"box\":{\"min\":[-0.009,-0.009,-0.009],\"max\":[0.009,0.009,0.009]},"
+    "\"frequencies\":[8e9,12e9]},"
+    "\"monitors\":[{\"name\":\"mid\",\"type\":\"dft_plane\",\"normal\":\"z\",\"position\":0.0,"
+    "\"frequencies\":[10e9]}],"
+    "\"probes\":[{\"name\":\"a\",\"component\":\"Ex\",\"position\":[0,0,0.006]}]}";
+
+static void test_protocol(McpServer *srv, Cap *c) {
+    cJSON *r = request(srv, c, "initialize",
+                       "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+                       "\"clientInfo\":{\"name\":\"test\",\"version\":\"1\"}}");
+    const cJSON *res = result_of(r);
+    CHECK(strcmp(str(res, "protocolVersion"), "2025-06-18") == 0);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(res, "capabilities"),
+                                           "tools") != NULL);
+    CHECK(strcmp(str(cJSON_GetObjectItemCaseSensitive(res, "serverInfo"), "name"), "hem") == 0);
+    cJSON_Delete(r);
+    mcp_server_handle(srv, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+                      &c->ch);
+
+    r = request(srv, c, "initialize", "{\"protocolVersion\":\"1999-01-01\"}");
+    CHECK(strcmp(str(result_of(r), "protocolVersion"), mcp_protocol_versions[0]) == 0);
+    cJSON_Delete(r);
+
+    r = request(srv, c, "ping", NULL);
+    CHECK(cJSON_IsObject(result_of(r)));
+    cJSON_Delete(r);
+
+    r = request(srv, c, "no/such/method", "{}");
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(r, "error"), "code") == -32601);
+    cJSON_Delete(r);
+
+    r = request(srv, c, "tools/call", "{\"name\":\"no_such_tool\",\"arguments\":{}}");
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(r, "error"), "code") == -32602);
+    cJSON_Delete(r);
+
+    /* invalid JSON gets a parse error with a null id */
+    const int before = cJSON_GetArraySize(c->msgs);
+    mcp_server_handle(srv, "{not json", &c->ch);
+    hem_mutex_lock(&c->lock);
+    CHECK(cJSON_GetArraySize(c->msgs) == before + 1);
+    const cJSON *last = cJSON_GetArrayItem(c->msgs, before);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(last, "error"), "code") == -32700);
+    hem_mutex_unlock(&c->lock);
+
+    /* every tool has a name, a description and an object schema */
+    r = request(srv, c, "tools/list", "{}");
+    const cJSON *tools = cJSON_GetObjectItemCaseSensitive(result_of(r), "tools");
+    CHECK(cJSON_GetArraySize(tools) >= 30);
+    for (const cJSON *t = tools ? tools->child : NULL; t; t = t->next) {
+        const cJSON *schema = cJSON_GetObjectItemCaseSensitive(t, "inputSchema");
+        CHECK(str(t, "name")[0] && str(t, "description")[0]);
+        CHECK(strcmp(str(schema, "type"), "object") == 0);
+        CHECK(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(t, "annotations")));
+        for (const cJSON *u = t->next; u; u = u->next) {
+            CHECK(strcmp(str(t, "name"), str(u, "name")) != 0);
+        }
+    }
+    cJSON_Delete(r);
+
+    r = request(srv, c, "logging/setLevel", "{\"level\":\"info\"}");
+    CHECK(cJSON_IsObject(result_of(r)));
+    cJSON_Delete(r);
+}
+
+static void test_scenes(McpServer *srv, Cap *c, const char *out_dir) {
+    const cJSON *d;
+    cJSON *r = tool(srv, c, "examples", "{}", 1, &d);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "examples")) >= 8);
+    cJSON_Delete(r);
+
+    r = tool(srv, c, "scene_open", "{\"example\":\"pec_cavity\"}", 1, &d);
+    CHECK(strcmp(str(d, "scene"), "s1") == 0);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "probes") == 3);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_open", "{\"example\":\"nope\"}", 0, NULL);
+    cJSON_Delete(r);
+
+    /* edits: add, update, a rejected edit leaves the scene unchanged, remove */
+    r = tool(srv, c, "item_add",
+             "{\"list\":\"probes\",\"item\":{\"name\":\"q\",\"component\":\"Ez\","
+             "\"position\":[0.1,0.07,0.05]}}",
+             1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "probes") == 4);
+    CHECK(strcmp(str(cJSON_GetObjectItemCaseSensitive(d, "item"), "name"), "q") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "item_update",
+             "{\"list\":\"probes\",\"name\":\"q\",\"patch\":{\"component\":\"Ey\"}}", 1, &d);
+    CHECK(strcmp(str(cJSON_GetObjectItemCaseSensitive(d, "item"), "component"), "Ey") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "item_add",
+             "{\"list\":\"objects\",\"item\":{\"type\":\"sphere\",\"material\":\"pec\","
+             "\"center\":[0.1,0.07,0.05]}}",
+             0, NULL);
+    CHECK(contains(r, "radius"));
+    cJSON_Delete(r);
+    r = tool(srv, c, "item_remove", "{\"list\":\"probes\",\"name\":\"q\"}", 1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "probes") == 3);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_patch", "{\"patch\":{\"time\":{\"steps\":300},\"name\":\"short\"}}", 1,
+             &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "grid"), "steps") == 300);
+    CHECK(strcmp(str(d, "name"), "short") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_get", "{\"scene\":\"s1\"}", 1, &d);
+    CHECK(cJSON_IsObject(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "json"), "domain")));
+    cJSON_Delete(r);
+
+    /* checks and fixes: an empty scene has no source */
+    r = tool(srv, c, "scene_new", "{\"id\":\"empty\",\"size\":0.05}", 1, &d);
+    CHECK(strcmp(str(d, "scene"), "empty") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_check", "{\"scene\":\"empty\"}", 1, &d);
+    const cJSON *checks = cJSON_GetObjectItemCaseSensitive(d, "checks");
+    int fix = -1;
+    for (const cJSON *k = checks ? checks->child : NULL; k; k = k->next) {
+        if (strcmp(str(k, "fix"), "add_source") == 0) {
+            fix = (int)num(k, "index");
+        }
+    }
+    CHECK(fix >= 0);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "estimate"), "nodes_with_pml") > 0);
+    cJSON_Delete(r);
+    if (fix >= 0) {
+        char args[96];
+        snprintf(args, sizeof args, "{\"scene\":\"empty\",\"index\":%d}", fix);
+        r = tool(srv, c, "scene_fix", args, 1, &d);
+        CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "sources") == 1);
+        cJSON_Delete(r);
+    }
+
+    /* save, list, close */
+    char path[1024];
+    snprintf(path, sizeof path, "{\"scene\":\"empty\",\"path\":\"%s/mcp_empty.json\"}", out_dir);
+    r = tool(srv, c, "scene_save", path, 1, &d);
+    CHECK(strstr(str(d, "file"), "mcp_empty.json") != NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_list", "{}", 1, &d);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "scenes")) == 2);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_close", "{\"scene\":\"empty\"}", 1, NULL);
+    cJSON_Delete(r);
+}
+
+static void test_runs(McpServer *srv, Cap *c) {
+    const cJSON *d;
+    /* the cavity, with progress */
+    cJSON *r = request(srv, c, "tools/call",
+                       "{\"name\":\"run\",\"arguments\":{\"scene\":\"s1\",\"backend\":\"cpu\"},"
+                       "\"_meta\":{\"progressToken\":\"p1\"}}");
+    d = cJSON_GetObjectItemCaseSensitive(result_of(r), "structuredContent");
+    CHECK(strcmp(str(d, "state"), "done") == 0);
+    CHECK(num(d, "steps_done") == 300);
+    cJSON_Delete(r);
+
+    r = tool(srv, c, "probes", "{\"max_points\":50}", 1, &d);
+    const cJSON *p0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "probes"), 0);
+    CHECK(num(p0, "peak") > 0.0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p0, "samples")) <= 50);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(
+              cJSON_GetObjectItemCaseSensitive(p0, "spectrum"), "peaks_hz")) > 0);
+    cJSON_Delete(r);
+
+    /* field picture */
+    r = tool(srv, c, "field_slice", "{\"component\":\"Ex\",\"axis\":\"z\",\"values\":true}", 1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "stats"), "max_abs") > 0.0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(
+              cJSON_GetObjectItemCaseSensitive(d, "plane"), "values")) > 0);
+    const cJSON *content = cJSON_GetObjectItemCaseSensitive(result_of(r), "content");
+    int images = 0;
+    for (const cJSON *b = content ? content->child : NULL; b; b = b->next) {
+        if (strcmp(str(b, "type"), "image") == 0) {
+            ++images;
+            CHECK(strncmp(str(b, "data"), "iVBORw0KGgo", 11) == 0); /* PNG signature */
+        }
+    }
+    CHECK(images == 1);
+    cJSON_Delete(r);
+    r = tool(srv, c, "field_slice", "{\"axis\":\"q\"}", 0, NULL);
+    cJSON_Delete(r);
+
+    r = tool(srv, c, "field_at", "{\"points\":[[0.1,0.075,0.05],[5,5,5]]}", 1, &d);
+    const cJSON *vals = cJSON_GetObjectItemCaseSensitive(d, "values");
+    CHECK(cJSON_GetArraySize(vals) == 2);
+    CHECK(num(cJSON_GetArrayItem(vals, 0), "|E|") >= 0.0);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(vals, 1), "Ex")));
+    cJSON_Delete(r);
+
+    r = tool(srv, c, "export", "{\"kind\":\"probes_csv\",\"path\":\"cavity_probes.csv\"}", 1, &d);
+    FILE *f = fopen(str(d, "file"), "rb");
+    CHECK(f != NULL);
+    if (f) {
+        fclose(f);
+    }
+    cJSON_Delete(r);
+
+    /* pause at a step and continue */
+    r = tool(srv, c, "run", "{\"scene\":\"s1\",\"backend\":\"cpu\",\"steps\":120}", 1, &d);
+    CHECK(strcmp(str(d, "state"), "paused") == 0 && num(d, "steps_done") == 120);
+    const int job = (int)num(d, "job");
+    cJSON_Delete(r);
+    char args[96];
+    snprintf(args, sizeof args, "{\"job\":%d,\"steps\":60}", job);
+    r = tool(srv, c, "job_continue", args, 1, &d);
+    CHECK(strcmp(str(d, "state"), "paused") == 0 && num(d, "steps_done") == 180);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"job\":%d}", job);
+    r = tool(srv, c, "job_continue", args, 1, &d);
+    CHECK(strcmp(str(d, "state"), "done") == 0 && num(d, "steps_done") == 300);
+    cJSON_Delete(r);
+
+    /* plane wave scene: monitor and far field */
+    char *open = (char *)malloc(strlen(k_scene) + 64);
+    sprintf(open, "{\"id\":\"pw\",\"json\":%s}", k_scene);
+    r = tool(srv, c, "scene_open", open, 1, NULL);
+    free(open);
+    cJSON_Delete(r);
+    r = tool(srv, c, "run", "{\"scene\":\"pw\",\"backend\":\"cpu\"}", 1, &d);
+    CHECK(strcmp(str(d, "state"), "done") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "monitor", "{\"monitor\":\"mid\",\"image\":false,\"values\":true}", 1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "stats"), "max_abs") > 0.0);
+    CHECK(fabs(num(d, "frequency_hz") - 10e9) < 1.0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"step_deg\":30}", 1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "backscatter"), "rcs_m2") > 0.0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "points")) == 14);
+    CHECK(fabs(num(d, "frequency_hz") - 12e9) < 1.0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "export", "{\"kind\":\"fields_vti\"}", 1, &d);
+    CHECK(strstr(str(d, "file"), ".vti") != NULL);
+    cJSON_Delete(r);
+
+    /* cancelling the request cancels the run; no response is sent for it */
+    const int id = ++g_id;
+    send_raw(srv, c, id, "tools/call",
+             "{\"name\":\"run\",\"arguments\":{\"scene\":\"s1\",\"backend\":\"cpu\"}}");
+    char cancel[160];
+    snprintf(cancel, sizeof cancel,
+             "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":"
+             "{\"requestId\":%d,\"reason\":\"test\"}}",
+             id);
+    mcp_server_handle(srv, cancel, &c->ch);
+    cJSON *none = wait_response(c, id, 2.0);
+    CHECK(none == NULL);
+    cJSON_Delete(none);
+    r = tool(srv, c, "job_wait", "{\"timeout_s\":60}", 1, &d);
+    CHECK(strcmp(str(d, "state"), "cancelled") == 0 || strcmp(str(d, "state"), "done") == 0);
+    cJSON_Delete(r);
+
+    r = tool(srv, c, "job_list", "{}", 1, &d);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "jobs")) == 4);
+    cJSON_Delete(r);
+    r = tool(srv, c, "job_close", "{\"job\":1}", 1, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "job_status", "{\"job\":1}", 0, NULL);
+    cJSON_Delete(r);
+
+    /* S-parameters */
+    r = tool(srv, c, "scene_open", "{\"example\":\"parallel_plate_ports\",\"id\":\"line\"}", 1,
+             NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "sparams_run", "{\"scene\":\"line\",\"backend\":\"cpu\"}", 1, &d);
+    CHECK(strcmp(str(d, "state"), "done") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "sparams", "{\"max_points\":20}", 1, &d);
+    const cJSON *s11 =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "s"), "S11");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(s11, "db")) > 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "export", "{\"kind\":\"sparams_csv\"}", 1, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "sparams_run", "{\"scene\":\"s1\",\"backend\":\"cpu\"}", 0, NULL);
+    cJSON_Delete(r);
+
+    CHECK(count_method(c, "notifications/progress") >= 1);
+}
+
+static void test_resources(McpServer *srv, Cap *c) {
+    cJSON *r = request(srv, c, "resources/list", "{}");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "resources")) >= 2);
+    cJSON_Delete(r);
+    r = request(srv, c, "resources/read", "{\"uri\":\"hem://docs/scene-format\"}");
+    const cJSON *ct =
+        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result_of(r), "contents"), 0);
+    CHECK(strstr(str(ct, "text"), "schema_version") != NULL);
+    cJSON_Delete(r);
+    r = request(srv, c, "resources/read", "{\"uri\":\"hem://examples/pec_cavity\"}");
+    ct = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result_of(r), "contents"), 0);
+    CHECK(strstr(str(ct, "text"), "cavity") != NULL);
+    cJSON_Delete(r);
+    r = request(srv, c, "resources/read", "{\"uri\":\"hem://scene/s1\"}");
+    CHECK(result_of(r) != NULL);
+    cJSON_Delete(r);
+    r = request(srv, c, "resources/read", "{\"uri\":\"hem://nothing\"}");
+    CHECK(cJSON_GetObjectItemCaseSensitive(r, "error") != NULL);
+    cJSON_Delete(r);
+    r = request(srv, c, "resources/templates/list", "{}");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "resourceTemplates")) ==
+          3);
+    cJSON_Delete(r);
+
+    r = request(srv, c, "prompts/list", "{}");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "prompts")) == 4);
+    cJSON_Delete(r);
+    r = request(srv, c, "prompts/get", "{\"name\":\"antenna_design\",\"arguments\":{}}");
+    CHECK(cJSON_GetObjectItemCaseSensitive(r, "error") != NULL); /* frequency is required */
+    cJSON_Delete(r);
+    r = request(srv, c, "prompts/get",
+                "{\"name\":\"antenna_design\",\"arguments\":{\"frequency\":\"2.45 GHz\"}}");
+    const cJSON *msg =
+        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result_of(r), "messages"), 0);
+    CHECK(strstr(str(cJSON_GetObjectItemCaseSensitive(msg, "content"), "text"), "2.45 GHz") !=
+          NULL);
+    cJSON_Delete(r);
+}
+
+static void test_root(const char *examples, const char *out_dir) {
+    Cap c;
+    cap_init(&c);
+    McpConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.out_dir = out_dir;
+    cfg.root = out_dir;
+    cfg.examples_dir = examples;
+    cfg.backend = HEM_BACKEND_CPU;
+    cfg.max_jobs = 1;
+    McpServer *srv = mcp_server_create(&cfg, &c.ch);
+    char args[1200];
+    snprintf(args, sizeof args, "{\"path\":\"%s/pec_cavity.json\"}", examples);
+    cJSON *r = tool(srv, &c, "scene_open", args, 0, NULL);
+    CHECK(contains(r, "outside"));
+    cJSON_Delete(r);
+    r = tool(srv, &c, "scene_open", "{\"path\":\"../../escape.json\"}", 0, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, &c, "scene_new", "{}", 1, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, &c, "scene_save", "{\"path\":\"inside/ok.json\"}", 1, NULL);
+    cJSON_Delete(r);
+    mcp_server_destroy(srv);
+    cap_free(&c);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "usage: test_mcp EXAMPLES_DIR OUT_DIR\n");
+        return 2;
+    }
+    Cap c;
+    cap_init(&c);
+    McpConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.out_dir = argv[2];
+    cfg.examples_dir = argv[1];
+    cfg.backend = HEM_BACKEND_CPU;
+    cfg.max_jobs = 1;
+    McpServer *srv = mcp_server_create(&cfg, &c.ch);
+    CHECK(srv != NULL);
+    if (!srv) {
+        return 1;
+    }
+    test_protocol(srv, &c);
+    test_scenes(srv, &c, argv[2]);
+    test_runs(srv, &c);
+    test_resources(srv, &c);
+    mcp_server_destroy(srv);
+    cap_free(&c);
+    test_root(argv[1], argv[2]);
+    return TEST_EXIT();
+}

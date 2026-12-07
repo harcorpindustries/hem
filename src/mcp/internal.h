@@ -1,0 +1,191 @@
+/* MCP server internals shared by the protocol layer and the tool groups. */
+#ifndef HEM_MCP_INTERNAL_H
+#define HEM_MCP_INTERNAL_H
+
+#include <cJSON.h>
+#include <stddef.h>
+
+#include "hem/hem.h"
+#include "mcp/mcp.h"
+#include "platform/thread.h"
+
+#define MCP_PATH_MAX 1024
+
+/* ------------------------------------------------------------------ results */
+
+typedef struct McpResult {
+    cJSON *data;    /* structured result (object), also sent as text */
+    cJSON *content; /* extra content blocks: images, resource links */
+    int is_error;
+    char error[2048];
+} McpResult;
+
+/** Mark the call failed with a message; returns -1. */
+int mcp_fail(McpResult *r, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);
+/** Add a PNG image block. */
+void mcp_add_png(McpResult *r, const unsigned char *png, size_t size);
+/** Add a resource link to a file written by the call. */
+void mcp_add_file_link(McpResult *r, const char *path, const char *mime, const char *about);
+
+/* ------------------------------------------------------------------ calls */
+
+typedef struct McpCall McpCall;
+struct McpCall {
+    McpServer *srv;
+    McpChannel *ch;
+    cJSON *id;             /* request id */
+    cJSON *progress_token; /* NULL when the client asked for no progress */
+    volatile int cancelled;
+    char tool[64];
+    cJSON *args;
+    McpCall *next;
+};
+
+/** Progress notification for the call (no-op without a progress token). */
+void mcp_progress(McpCall *c, double progress, double total, const char *message);
+
+/* ------------------------------------------------------------------ tools */
+
+enum {
+    MCP_READ_ONLY = 1,   /* no change to scenes, jobs or files */
+    MCP_DESTRUCTIVE = 2, /* may overwrite or delete */
+    MCP_IDEMPOTENT = 4,  /* same call twice, same effect */
+    MCP_FILES = 8        /* reads or writes files named by the caller */
+};
+
+typedef int (*McpToolFn)(McpCall *c, const cJSON *args, McpResult *r);
+
+typedef struct McpTool {
+    const char *name;
+    const char *title;
+    const char *description;
+    const char *input_schema; /* JSON Schema text, with ' for " */
+    int hints;
+    McpToolFn fn;
+} McpTool;
+
+extern const McpTool mcp_tools_scene[];
+extern const int mcp_tools_scene_count;
+extern const McpTool mcp_tools_run[];
+extern const int mcp_tools_run_count;
+extern const McpTool mcp_tools_results[];
+extern const int mcp_tools_results_count;
+
+/* ------------------------------------------------------------------ session state */
+
+typedef struct McpScene {
+    char id[64];
+    char *json; /* normalised scene JSON (hem_scene_to_json output) */
+    char path[MCP_PATH_MAX];
+    int dirty;
+    int host; /* backed by the hosting app */
+} McpScene;
+
+typedef enum McpJobState {
+    MCP_JOB_QUEUED = 0,
+    MCP_JOB_RUNNING,
+    MCP_JOB_PAUSED, /* stopped at the requested step; can continue */
+    MCP_JOB_DONE,
+    MCP_JOB_FAILED,
+    MCP_JOB_CANCELLED
+} McpJobState;
+
+typedef enum McpJobKind { MCP_JOB_RUN = 0, MCP_JOB_SPARAMS } McpJobKind;
+
+typedef struct McpJob {
+    McpServer *srv;
+    int id;
+    McpJobKind kind;
+    char scene_id[64];
+    char scene_name[96];
+    HemScene scene; /* the scene as it was run */
+    HemMutex lock;  /* held while the solver is in use */
+    HemSolver *sv;
+    HemSolverInfo info;
+    HemSParamResult *sp;
+    HemBackend backend;
+    volatile long done, total, stop_at;
+    volatile int state;
+    volatile int cancel;
+    volatile int worker; /* a worker thread is attached */
+    double t_start, t_end;
+    char error[1024];
+} McpJob;
+
+struct McpServer {
+    char root[MCP_PATH_MAX];
+    char out_dir[MCP_PATH_MAX];
+    char examples_dir[MCP_PATH_MAX];
+    HemBackend backend;
+    int max_jobs;
+    McpHostScene host;
+    int has_host;
+    McpChannel *def;
+
+    HemMutex lock; /* everything below */
+    HemCond cond;
+    McpCall *calls;
+    int threads; /* call and job threads alive */
+    McpScene *scenes;
+    int n_scenes, cap_scenes, next_scene;
+    McpJob **jobs;
+    int n_jobs, cap_jobs, next_job, running;
+    int log_level; /* HemLogLevel forwarded to the client, or -1 for none */
+    int initialized;
+    char protocol[32];
+    char client[128];
+    volatile int closing;
+};
+
+/* scenes (tools_scene.c) */
+/** Parse scene `id` (NULL or "": the only or most recent scene) into `out` (hem_scene_free it).
+ *  Fills the resolved id. */
+int mcp_scene_read(McpServer *srv, const char *id, HemScene *out, char resolved[64], McpResult *r);
+/** Normalised JSON of a scene (malloc'd). */
+char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResult *r);
+
+/* jobs (tools_run.c) */
+/** Look up a job (id <= 0: the most recent) and lock it; mcp_job_release unlocks. */
+McpJob *mcp_job_acquire(McpServer *srv, const cJSON *args, McpResult *r);
+void mcp_job_release(McpJob *job);
+const char *mcp_job_state_name(int state);
+void mcp_jobs_free(McpServer *srv);
+
+/* ------------------------------------------------------------------ helpers (util.c) */
+
+const char *mcp_arg_str(const cJSON *args, const char *key);
+/** 1 and *out when the key holds a number, 0 when absent; -1 (and r failed) if not a number. */
+int mcp_arg_num(const cJSON *args, const char *key, double *out, McpResult *r);
+int mcp_arg_bool(const cJSON *args, const char *key, int def);
+/** vec3 (array of 3 numbers or one number); same returns as mcp_arg_num. */
+int mcp_arg_vec3(const cJSON *args, const char *key, double out[3], McpResult *r);
+
+/** Absolute path for a file the caller named, checked against --root. */
+int mcp_path(McpServer *srv, const char *path, char *out, size_t size, McpResult *r);
+/** Output file: the caller's path, or `default_name` in the output folder. Creates folders. */
+int mcp_out_path(McpServer *srv, const char *path, const char *default_name, char *out, size_t size,
+                 McpResult *r);
+const char *mcp_mime_for(const char *path);
+/** Read a whole file (malloc'd, NUL-terminated); NULL on failure. */
+char *mcp_read_file(const char *path, size_t *size);
+char *mcp_base64(const unsigned char *data, size_t size);
+
+/** Add numbers as an array, thinned to at most `max_points` (0: all). Returns the stride. */
+size_t mcp_add_series(cJSON *obj, const char *key, const float *v, size_t n, size_t stride_in,
+                      size_t max_points);
+
+/* protocol (server.c) */
+void mcp_send_json(McpChannel *ch, cJSON *msg); /* takes ownership */
+void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *message);
+
+/* resources (resources.c) */
+cJSON *mcp_resources_list(McpServer *srv);
+cJSON *mcp_resource_templates(void);
+/** contents array for resources/read, or NULL with a message. */
+cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_size);
+
+/* prompts (prompts.c) */
+cJSON *mcp_prompts_list(void);
+cJSON *mcp_prompt_get(const char *name, const cJSON *args, char *err, size_t err_size);
+
+#endif
