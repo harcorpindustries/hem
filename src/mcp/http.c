@@ -23,6 +23,7 @@ typedef SOCKET Sock;
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 typedef int Sock;
 #define BAD_SOCK   (-1)
@@ -56,6 +57,28 @@ static int send_all(Sock s, const char *data, size_t n) {
         n -= (size_t)k;
     }
     return 0;
+}
+
+/* Finish sending, then read and drop what the client still sends (an unread request body)
+ * before closing: closing with unread data resets the connection on some systems, and the
+ * client would lose the answer. */
+static void close_gracefully(Sock s) {
+#if defined(_WIN32)
+    shutdown(s, SD_SEND);
+    DWORD ms = 1000;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+#else
+    shutdown(s, SHUT_WR);
+    struct timeval tv = {1, 0};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof tv);
+#endif
+    char sink[4096];
+    for (int i = 0; i < 4096; ++i) {
+        if ((int)recv(s, sink, (int)sizeof sink, 0) <= 0) {
+            break;
+        }
+    }
+    close_sock(s);
 }
 
 static void send_status(Sock s, int code, const char *reason, const char *body) {
@@ -312,7 +335,7 @@ static void conn_thread(void *arg) {
     }
 done:
     free(buf);
-    close_sock(c->s);
+    close_gracefully(c->s);
     hem_cond_destroy(&c->cond);
     hem_mutex_destroy(&c->lock);
     free(c);
