@@ -76,7 +76,7 @@ void hem_start_show(App *app) {
     if (!app->examples_dir[0]) {
         (void)hem_path_examples_dir(app->examples_dir, sizeof app->examples_dir);
     }
-    for (int i = 0; i < app->prefs.n_recent; ++i) {
+    for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
         app->recent_ok[i] = (unsigned char)hem_path_is_file(app->prefs.recent[i]);
     }
 }
@@ -93,14 +93,26 @@ static int example_available(const App *app, const StartExample *e) {
     return hem_path_is_file(p);
 }
 
+/* Queue a load of `path` (too long a path is reported instead of truncated). */
+static void request_load(App *app, const char *path) {
+    const size_t n = strlen(path);
+    if (n >= sizeof app->path_edit) {
+        HEM_WARN("path too long to open: %s", path);
+        return;
+    }
+    memcpy(app->path_edit, path, n + 1);
+    app->request_load = 1;
+}
+
 static void open_example(App *app, const StartExample *e) {
     app->start_view = e->view + 1;
     if (!e->file) {
         app->request_demo = 1;
         return;
     }
-    snprintf(app->path_edit, sizeof app->path_edit, "%s/%s", app->examples_dir, e->file);
-    app->request_load = 1;
+    char p[2048];
+    snprintf(p, sizeof p, "%s/%s", app->examples_dir, e->file);
+    request_load(app, p);
 }
 
 static void spacer(struct nk_context *ctx, float h) {
@@ -148,8 +160,8 @@ void hem_start_screen(App *app) {
                       app->scale)) {
         app->request_open_dialog = 1;
     }
-    if (hem_ui_button(ctx, "Continue to editor", HEM_ICON_NONE, HEM_BTN_SECONDARY,
-                      HEM_COL_ACCENT, app->scale)) {
+    if (hem_ui_button(ctx, "Continue to editor", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
         app->start_open = 0;
     }
     nk_spacing(ctx, 1);
@@ -200,7 +212,7 @@ void hem_start_screen(App *app) {
     if (nk_group_begin(ctx, "start_side", NK_WINDOW_NO_SCROLLBAR)) {
         hem_ui_section(ctx, "Recent", app->scale);
         int shown = 0;
-        for (int i = 0; i < app->prefs.n_recent; ++i) {
+        for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
             if (!app->recent_ok[i]) {
                 continue;
             }
@@ -210,15 +222,13 @@ void hem_start_screen(App *app) {
             snprintf(folder, sizeof folder, "%.*s", (int)(name - path), path);
             nk_layout_row_dynamic(ctx, S(60), 1);
             if (hem_ui_card(ctx, NULL, 0, name, folder, app->scale)) {
-                snprintf(app->path_edit, sizeof app->path_edit, "%s", path);
-                app->request_load = 1;
+                request_load(app, path);
             }
             ++shown;
         }
         if (!shown) {
             nk_layout_row_dynamic(ctx, S(18), 1);
-            hem_ui_label(ctx, "Scenes you open will appear here.", HEM_COL_TEXT_DIM,
-                         NK_TEXT_LEFT);
+            hem_ui_label(ctx, "Scenes you open will appear here.", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
         spacer(ctx, S(8));
         hem_ui_section(ctx, "Tips", app->scale);

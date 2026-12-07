@@ -32,9 +32,9 @@ void hem_prefs_load(HemPrefs *p) {
         line[strcspn(line, "\r\n")] = '\0';
         if (strncmp(line, "show_start=", 11) == 0) {
             p->show_start = line[11] != '0';
-        } else if (strncmp(line, "recent=", 7) == 0 && p->n_recent < HEM_RECENT_MAX &&
-                   line[7]) {
-            snprintf(p->recent[p->n_recent++], sizeof p->recent[0], "%s", line + 7);
+        } else if (strncmp(line, "recent=", 7) == 0 && p->n_recent < HEM_RECENT_MAX && line[7] &&
+                   strlen(line + 7) < sizeof p->recent[0]) {
+            memcpy(p->recent[p->n_recent++], line + 7, strlen(line + 7) + 1);
         }
     }
     fclose(f);
