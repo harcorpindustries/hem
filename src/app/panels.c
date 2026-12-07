@@ -1350,10 +1350,10 @@ static void timeline_bar(App *app) {
         nk_layout_row_template_push_static(ctx, S(84));
         nk_layout_row_template_end(ctx);
         const int playing = tl->playing && tl->reviewing;
-        if (hem_ui_icon_button(ctx, playing ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_SECONDARY,
-                               HEM_COL_ACCENT,
-                               playing ? "Pause playback" : "Play the recording (Left / Right step)",
-                               app->scale)) {
+        if (hem_ui_icon_button(
+                ctx, playing ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                playing ? "Pause playback" : "Play the recording (Left / Right step)",
+                app->scale)) {
             if (playing) {
                 tl->playing = 0;
             } else {
