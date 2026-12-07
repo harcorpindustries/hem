@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-07
+
+Release candidate for 1.0.0. From this release the C API (`include/hem/`) and the scene
+file format (`schema_version` 1) are stable: see `docs/api.md` for what 1.x keeps
+compatible.
+
 ### Added
 
 - Installable packages: `HEM.app` in a `.dmg` for macOS, an installer for Windows (per-user
@@ -21,7 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SDK: a shared library (`libhem.so`, `libhem.dylib` or `hem.dll`) that exports only the
   public API, with the headers and a CMake package (`find_package(hem)`, target
   `hem::hem`). Releases include it as `hem-sdk-<version>-<platform>`.
-
 - Documentation: `docs/api.md` (C API, SDK and compatibility rules) and
   `docs/scene-format.md` (every key of the scene file).
 - Every public struct ends with a `reserved` array, so fields can be added within 1.x
@@ -268,7 +273,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/harcorpindustries/hem/compare/v0.14.0...v1.0.0-rc.1
 [0.14.0]: https://github.com/harcorpindustries/hem/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/harcorpindustries/hem/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/harcorpindustries/hem/compare/v0.11.0...v0.12.0
