@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-07
+
 ### Added
 
 - Start screen: example scenes as cards with a short description, recent files, Open and
@@ -308,7 +310,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/harcorpindustries/hem/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/harcorpindustries/hem/compare/v0.14.0...v1.0.0-rc.1
 [0.14.0]: https://github.com/harcorpindustries/hem/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/harcorpindustries/hem/compare/v0.12.0...v0.13.0
