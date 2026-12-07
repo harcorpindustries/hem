@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MIN_CELLS_PER_WL    10.0 /* below this, warn */
+#define MIN_CELLS_PER_WL    7.5  /* below this, warn (the band edge is a -20 dB point) */
 #define TARGET_CELLS_PER_WL 12.0 /* what the refine fix aims for */
 #define CLOSE_CELLS         3.0  /* object nearer than this to an absorbing face: warn */
 #define CLEAR_CELLS         8.0  /* clearance the grow fix gives */
@@ -195,11 +195,11 @@ static void check_frequency(const HemScene *s, HemCheckReport *r) {
     if (!c) {
         return;
     }
-    char fs[32], ok[32];
+    char fs[24], ok[24];
     fmt_freq(fs, sizeof fs, f);
     fmt_freq(ok, sizeof ok, HEM_C0 / (nmax * MIN_CELLS_PER_WL * cmax));
     snprintf(c->text, sizeof c->text,
-             "Cells are coarse for %s: %.1f per wavelength (aim for 10 to 20). Results above "
+             "Cells are coarse for %s: %.1f per wavelength (aim for 10 or more). Results above "
              "%s are unreliable.",
              fs, r->cells_per_wl, ok);
     /* refine, but never below what thin wires allow (radius < half a cell) */
@@ -216,7 +216,7 @@ static void check_frequency(const HemScene *s, HemCheckReport *r) {
     if (target < cmax && grid_nodes(s, cell) <= MAX_FIX_NODES) {
         c->fix = HEM_FIX_CELL;
         memcpy(c->v, cell, sizeof cell);
-        char ts[32];
+        char ts[20];
         fmt_len(ts, sizeof ts, target);
         snprintf(c->fix_label, sizeof c->fix_label, "Use %s cells", ts);
     }
@@ -243,10 +243,11 @@ static void check_boundary(const HemScene *s, HemCheckReport *r) {
         }
         for (int a = 0; a < 3; ++a) {
             const double clear = CLEAR_CELLS * s->cell[a];
+            const double touch = 0.25 * s->cell[a]; /* on the face: continues it */
             /* an object that runs into the boundary continues it on purpose (a half-space,
              * a line into the absorber): only objects that stop just short of it count */
             const double gl = lo[a] - s->domain_min[a], gh = s->domain_max[a] - hi[a];
-            if (s->boundary[2 * a] == HEM_BC_CPML && gl >= 0.0) {
+            if (s->boundary[2 * a] == HEM_BC_CPML && gl > touch) {
                 if (gl < CLOSE_CELLS * s->cell[a] && (close_shape < 0 || gl < close_gap)) {
                     close_shape = i;
                     close_face = 2 * a;
@@ -254,7 +255,7 @@ static void check_boundary(const HemScene *s, HemCheckReport *r) {
                 }
                 want_min[a] = fmin(want_min[a], lo[a] - clear);
             }
-            if (s->boundary[2 * a + 1] == HEM_BC_CPML && gh >= 0.0) {
+            if (s->boundary[2 * a + 1] == HEM_BC_CPML && gh > touch) {
                 if (gh < CLOSE_CELLS * s->cell[a] && (close_shape < 0 || gh < close_gap)) {
                     close_shape = i;
                     close_face = 2 * a + 1;
@@ -314,12 +315,12 @@ static void check_duration(const HemScene *s, HemCheckReport *r) {
     if (!open || !pulsed) {
         return; /* closed resonators and CW runs have no natural end */
     }
-    double diag = 0.0;
+    /* the whole pulse launched, then one crossing of the longest side at vacuum speed */
+    double span = 0.0;
     for (int a = 0; a < 3; ++a) {
-        const double e = s->domain_max[a] - s->domain_min[a];
-        diag += e * e;
+        span = fmax(span, s->domain_max[a] - s->domain_min[a]);
     }
-    r->t_need = 2.0 * t0 + sqrt(diag) * max_index(s) / HEM_C0;
+    r->t_need = 2.0 * t0 + span / HEM_C0;
     if (r->t_end >= r->t_need) {
         return;
     }
@@ -338,20 +339,21 @@ static void check_duration(const HemScene *s, HemCheckReport *r) {
 
 void hem_checks_run(const HemScene *s, HemCheckReport *r) {
     memset(r, 0, sizeof *r);
-    char err[256];
-    if (hem_scene_validate(s, err, sizeof err) != 0) {
-        HemCheck *c = add(r, HEM_CHECK_ERROR);
-        snprintf(c->text, sizeof c->text, "%s", err);
+    HemCheck *v = add(r, HEM_CHECK_ERROR);
+    if (v && hem_scene_validate(s, v->text, sizeof v->text) != 0) {
         return; /* the other checks assume a valid scene */
     }
+    r->n = 0;
     r->nodes = grid_nodes(s, s->cell);
     const HemWaveform *w[1];
     if (excitations(s, w, 1) == 0) {
         HemCheck *c = add(r, HEM_CHECK_ERROR);
-        snprintf(c->text, sizeof c->text,
-                 "Nothing excites the fields. Add a source, a plane wave or a port.");
-        c->fix = HEM_FIX_ADD_SOURCE;
-        snprintf(c->fix_label, sizeof c->fix_label, "Add source");
+        if (c) {
+            snprintf(c->text, sizeof c->text,
+                     "Nothing excites the fields. Add a source, a plane wave or a port.");
+            c->fix = HEM_FIX_ADD_SOURCE;
+            snprintf(c->fix_label, sizeof c->fix_label, "Add source");
+        }
     }
     check_frequency(s, r);
     check_boundary(s, r);

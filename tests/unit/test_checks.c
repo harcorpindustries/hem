@@ -98,7 +98,7 @@ static void test_fixes(void) {
     }
     print_report("after fixes", &r);
     CHECK(count_level(&r, HEM_CHECK_WARN) == 0);
-    CHECK(r.cells_per_wl >= 10.0);
+    CHECK(r.cells_per_wl >= 7.5);
     CHECK(s.domain_max[2] >= 0.095 + 8 * s.cell[2] - 1e-12);
     CHECK(fabs(s.domain_min[0]) < 1e-12); /* the x faces had room already */
     hem_scene_free(&s);
