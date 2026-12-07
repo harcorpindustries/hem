@@ -666,9 +666,13 @@ int hem_component_from_name(const char *name) {
 
 int hem_shape_contains(const HemShape *sh, const double p[3]) {
     switch (sh->type) {
-    case HEM_SHAPE_BOX:
-        return p[0] >= sh->min[0] && p[0] <= sh->max[0] && p[1] >= sh->min[1] &&
-               p[1] <= sh->max[1] && p[2] >= sh->min[2] && p[2] <= sh->max[2];
+    case HEM_SHAPE_BOX: {
+        /* faces are closed, with a 1 pm margin so a face that lies on a grid plane always
+         * includes that plane's nodes (node positions carry rounding error) */
+        const double t = 1e-12;
+        return p[0] >= sh->min[0] - t && p[0] <= sh->max[0] + t && p[1] >= sh->min[1] - t &&
+               p[1] <= sh->max[1] + t && p[2] >= sh->min[2] - t && p[2] <= sh->max[2] + t;
+    }
     case HEM_SHAPE_SPHERE: {
         double dx = p[0] - sh->center[0], dy = p[1] - sh->center[1], dz = p[2] - sh->center[2];
         return dx * dx + dy * dy + dz * dz <= sh->radius * sh->radius;

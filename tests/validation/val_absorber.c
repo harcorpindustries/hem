@@ -3,13 +3,15 @@
  * absorber), the standard test for radar-absorbing material models.
  *
  * x and y are periodic, z is terminated by CPML. A one-sided TFSF face at z = 30 mm injects
- * a +z, x-polarised Ricker pulse. The layer (eps_r = 4, sigma = 1 S/m, d = 5 mm) sits on a
- * PEC half-space that runs into the far PML. The reflection coefficient of the layer is
+ * a +z, x-polarised Ricker pulse. The layer (eps_r = 4, sigma = 1 S/m, d = 5.25 mm) sits on
+ * a PEC half-space that runs into the far PML. The metal surface is an E-node plane and the
+ * front face an H-node plane, which is where a Yee grid puts a material jump between two E
+ * nodes: the discrete layer is then exactly d thick (10.5 cells). The reflection coefficient of the layer is
  *     Zin = j eta tan(k d),   eta = eta0 / n,   k = n w / c,   n = sqrt(eps_r - j sigma/(w eps0))
  *     R = (Zin - eta0) / (Zin + eta0)
  * |R(f)| is measured as |Er(f)| / |Einc(f)| from a probe in the scattered-field region, with
  * Einc from a reference run without the layer and the metal. The layer is a quarter wave
- * thick near 7.5 GHz, where the reflection dips to about -30 dB.
+ * thick near 7.5 GHz, where the reflection dips below -30 dB.
  *
  * usage: val_absorber [--gpu]
  */
@@ -25,9 +27,9 @@
 #define STEPS  4200
 #define EPS_R  4.0
 #define SIGMA  1.0
-#define THICK  5.0e-3
+#define THICK  5.25e-3
 #define Z_FACE 0.03
-#define Z_LAY  0.08
+#define Z_MET  0.085 /* metal surface (an E-node plane) */
 #define Z_R    0.01
 #define Z_I    0.06
 #define TOL    0.03 /* absolute error in |R| */
@@ -67,11 +69,11 @@ static void make_scene(HemScene *s, int with_layer) {
         b.material = hem_scene_add_material(s, &m);
         b.min[0] = b.min[1] = -1.0;
         b.max[0] = b.max[1] = 1.0;
-        b.min[2] = Z_LAY;
-        b.max[2] = Z_LAY + THICK;
+        b.min[2] = Z_MET - THICK; /* an H-node plane */
+        b.max[2] = Z_MET;
         hem_scene_add_shape(s, &b);
         b.material = HEM_MATERIAL_PEC; /* the metal backing, into the PML */
-        b.min[2] = Z_LAY + THICK;
+        b.min[2] = Z_MET;
         b.max[2] = 10.0;
         hem_scene_add_shape(s, &b);
     }
@@ -156,7 +158,7 @@ int main(int argc, char **argv) {
     double worst = 0.0;
     char md[4096];
     int len = snprintf(md, sizeof md,
-                       "### Metal-backed absorber, eps_r=%.0f sigma=%.1f S/m d=%.0f mm (%s)\n\n"
+                       "### Metal-backed absorber, eps_r=%.0f sigma=%.1f S/m d=%.2f mm (%s)\n\n"
                        "| f GHz | abs(R) | theory | R dB | theory dB | error | result |\n"
                        "|---|---|---|---|---|---|---|\n",
                        EPS_R, SIGMA, THICK * 1e3, use_gpu ? "GPU" : "CPU");

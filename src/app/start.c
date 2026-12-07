@@ -46,7 +46,7 @@ static const StartExample k_examples[] = {
     {"parallel_plate_ports.json", "Circuits", "Two-port line",
      "A line between two ports. Sweep it for S11 and S21 and export a Touchstone file.", 2},
     {"absorber_layer.json", "Materials", "Absorber on metal",
-     "A lossy layer on a metal plate. The reflection dips near 8 GHz, where it is a quarter "
+     "A lossy layer on a metal plate. The reflection dips near 7.5 GHz, where it is a quarter "
      "wave thick.",
      0},
     {"pec_cavity.json", "Resonators", "Metal cavity",
