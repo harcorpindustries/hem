@@ -13,7 +13,9 @@ hem_test_exe(test_core unit/test_core.c)
 hem_test_exe(test_scene unit/test_scene.c)
 add_test(NAME unit.core COMMAND test_core)
 add_test(NAME unit.scene COMMAND test_scene ${CMAKE_SOURCE_DIR}/examples)
-set_tests_properties(unit.core unit.scene PROPERTIES LABELS "unit")
+hem_test_exe(test_checks unit/test_checks.c ${CMAKE_SOURCE_DIR}/src/app/checks.c)
+add_test(NAME unit.checks COMMAND test_checks ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.core unit.scene unit.checks PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -139,6 +141,11 @@ if(HEM_BUILD_APP)
                    --smoke-test 40 --smoke-steps 6 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_wire.png)
   set_tests_properties(gui.smoke_3d gui.smoke_3d_wire PROPERTIES LABELS "gui" TIMEOUT 600)
+  add_test(NAME gui.smoke_checks
+           COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20
+                   --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_checks.png)
+  set_tests_properties(gui.smoke_checks PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start
            COMMAND hem --start --smoke-test 20 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)

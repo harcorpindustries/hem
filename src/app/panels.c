@@ -465,7 +465,7 @@ static void scene_panel(App *app) {
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "Port %s (%c, %.0f ohm)%s", sc->ports[i].name,
-                         "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
+                         "XYZ"[sc->ports[i].axis], sc->ports[i].impedance,
                          sc->ports[i].excite ? " *" : "");
                 nk_layout_row_dynamic(ctx, S(16), 1);
                 hem_ui_label(ctx, buf, HEM_COL_WARN, NK_TEXT_LEFT);
@@ -636,6 +636,62 @@ static void oscilloscope(App *app, float height) {
     nk_stroke_line(cv, cx, b.y, cx, b.y + b.h, 1.0f, hem_nk(HEM_COL_WARN, 140));
 }
 
+/* Pre-run checks under the run controls: "Ready" with the grid resolution when all is
+ * well, otherwise each issue with a dot in its level's colour and its fix as a button. */
+static void checks_block(App *app) {
+    struct nk_context *ctx = &app->nk;
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    if (app->checks_frame < 0 || app->frame - app->checks_frame >= 15) {
+        hem_checks_run(&sim->scene, &app->checks);
+        app->checks_frame = app->frame;
+    }
+    const HemCheckReport *r = &app->checks;
+    int serious = 0;
+    for (int i = 0; i < r->n; ++i) {
+        serious += r->items[i].level != HEM_CHECK_INFO;
+    }
+    char buf[160];
+    if (!serious) {
+        nk_layout_row_template_begin(ctx, S(20));
+        nk_layout_row_template_push_static(ctx, S(70));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_end(ctx);
+        hem_ui_tag(ctx, "Ready", HEM_COL_ACCENT, 0, app->scale);
+        if (r->cells_per_wl > 0.0) {
+            snprintf(buf, sizeof buf, "%.0f cells per wavelength at %.3g GHz", r->cells_per_wl,
+                     r->f_hi * 1e-9);
+            hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
+        } else {
+            nk_spacing(ctx, 1);
+        }
+    }
+    const float w = nk_window_get_content_region(ctx).w;
+    for (int i = 0; i < r->n && i < 4; ++i) {
+        const HemCheck *c = &r->items[i];
+        const unsigned col = c->level == HEM_CHECK_ERROR  ? HEM_COL_ALERT
+                             : c->level == HEM_CHECK_WARN ? HEM_COL_WARN
+                                                          : HEM_COL_TEXT_DIM;
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, c->text, w, app->scale), 1);
+        hem_ui_note(ctx, c->text, col, app->scale);
+        if (c->fix != HEM_FIX_NONE) {
+            nk_layout_row_template_begin(ctx, S(24));
+            nk_layout_row_template_push_static(ctx, S(16));
+            nk_layout_row_template_push_static(ctx, S(150));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            nk_spacing(ctx, 1);
+            if (hem_ui_button(ctx, c->fix_label, HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                              app->scale)) {
+                app->request_fix = i + 1;
+            }
+            nk_spacing(ctx, 1);
+        }
+    }
+}
+
 static void control_panel(App *app) {
     struct nk_context *ctx = &app->nk;
     HemSim *sim = &app->sim;
@@ -681,6 +737,7 @@ static void control_panel(App *app) {
         sim->auto_speed = autos;
     }
     nk_property_int(ctx, "#Steps/frame", 1, &sim->steps_per_frame, 2000, 1, 0.5f);
+    checks_block(app);
 
     if (sim->has_setup) {
         const HemFdtdSetup *g = &sim->setup;
@@ -726,7 +783,7 @@ static void control_panel(App *app) {
         hem_ui_label(ctx, "Slice", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         nk_slider_int(ctx, 0, &app->view.index, (int)nmax[app->view.axis] - 1, 1);
         snprintf(buf, sizeof buf, "%c=%.2f mm", "XYZ"[app->view.axis],
-                 (g->origin[app->view.axis] + app->view.index * d[app->view.axis]) * 1e3);
+                 (g->origin[app->view.axis] + app->view.index *d[app->view.axis]) * 1e3);
         nk_label(ctx, buf, NK_TEXT_RIGHT);
     }
     nk_layout_row_dynamic(ctx, S(22), 2);
@@ -1011,8 +1068,8 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %.2f mm  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->view.axis],
-                     (g->origin[app->view.axis] + app->view.index * d[app->view.axis]) * 1e3,
-                     k_comp_items[app->view.component], (double)app -> slice.display_range,
+                     (g->origin[app->view.axis] + app->view.index *d[app->view.axis]) * 1e3,
+                     k_comp_items[app->view.component], (double)app->slice.display_range,
                      unit_for(app->view.component));
             overlay_text(cv, f, v.x + S(14), v.y + S(10), buf, HEM_COL_TITLE, 255);
             snprintf(buf, sizeof buf,
@@ -1032,7 +1089,7 @@ static void viewport_overlay(App *app) {
                 double pv = g->origin[va] + app->cursor_v * d[va];
                 snprintf(buf, sizeof buf, "%c %7.2f mm  %c %7.2f mm  %s %+.3e %s", "XYZ"[ua],
                          pu * 1e3, "XYZ"[va], pv * 1e3, k_comp_items[app->view.component],
-                         app -> slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
+                         app->slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);

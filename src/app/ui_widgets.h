@@ -53,6 +53,11 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
 int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_color,
                 const char *title, const char *body, float scale);
 
+/** Note: a status dot followed by body text wrapped over several lines. Give the row the
+ *  height from hem_ui_note_height for the row's width. */
+void hem_ui_note(struct nk_context *ctx, const char *text, unsigned color, float scale);
+float hem_ui_note_height(struct nk_context *ctx, const char *text, float width, float scale);
+
 /** Status dot followed by text, e.g. "Running". `blink` pulses the dot. */
 void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int blink, float scale);
 

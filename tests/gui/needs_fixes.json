@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "name": "Scene with problems for the pre-run checks",
+  "domain": {"min": [0, 0, 0], "max": [0.1, 0.1, 0.1], "cell": 0.005},
+  "time": {"steps": 20, "courant": 0.99},
+  "boundaries": "cpml",
+  "objects": [
+    {"name": "ball", "type": "sphere", "material": "pec", "center": [0.05, 0.05, 0.085], "radius": 0.01}
+  ],
+  "sources": [
+    {"name": "src", "component": "Ez", "position": [0.05, 0.05, 0.03],
+     "waveform": {"type": "gaussian", "f_max": 10e9}}
+  ]
+}
