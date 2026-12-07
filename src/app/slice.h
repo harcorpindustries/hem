@@ -50,9 +50,13 @@ int hem_slice_init(HemSlice *s, HemGpu *gpu, WGPUTextureFormat target_format);
 void hem_slice_destroy(HemSlice *s);
 /** Plane dimensions (u, v) for a setup and normal axis. */
 void hem_slice_dims(const HemFdtdSetup *setup, int axis, uint32_t *w, uint32_t *h);
-/** Extract the slice on the GPU. cursor_u/v < 0 disables the probe value. */
+struct HemTimeline;
+
+/** Extract the slice on the GPU. cursor_u/v < 0 disables the probe value. When `tl` is
+ *  reviewing a recording of this plane, the recorded frame is shown instead of the live
+ *  fields (tl may be NULL). */
 void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int cursor_u,
-                      int cursor_v);
+                      int cursor_v, const struct HemTimeline *tl);
 /** Upload the quad rectangle (NDC x0, y_bottom, x1, y_top); call before the pass. */
 void hem_slice_prepare_draw(HemSlice *s, const float rect_ndc[4], int effects);
 void hem_slice_draw(HemSlice *s, WGPURenderPassEncoder pass);

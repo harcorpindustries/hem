@@ -285,6 +285,25 @@ the pointer and the text fields are let go, so dragging a value is one step.
   **Cancel** (secondary), **Don't save** (danger) and **Save** (primary). Esc cancels. The
   panels behind it get no input.
 
+### Timeline
+
+`src/app/timeline.c` records the plane on screen while the solver runs (all six components,
+up to 600 frames spread over the run, at most 256 MiB of GPU memory) so a run can be
+replayed and scrubbed. The solver only runs forward; the timeline replays what was recorded.
+Changing the plane, rebuilding the grid or resetting starts a new recording.
+
+- **Bar:** a 40 px card on `HEM_COL_PANEL` at 92 % opacity along the bottom of the field
+  view, clear of the colour bar (in 3D it sits above the hint line). It shows once two
+  frames exist. Contents: an icon-only Play / Pause button, a slider over the recorded
+  frames, the step and time in mono, and on the right a **Live** status tag (accent, pulsing
+  while the solver runs) or, while replaying, a **Live** button that returns to the current
+  fields.
+- **Replaying:** the step and time turn warn coloured, and the probe plot gets a
+  title-coloured marker at the replayed step next to the warn line at the live step. Play
+  runs at 30 recorded frames per second and stops on the last frame; Play on the last frame
+  starts again from the first.
+- **Keys:** Left / Right step one recorded frame; Esc returns to live.
+
 ### Pre-run checks
 
 `src/app/checks.c` looks at the scene and `checks_block()` in `src/app/panels.c` shows the
@@ -399,7 +418,8 @@ never animates: toggles and segmented controls start at their current value.
 | Cmd/Ctrl+Z | Undo |
 | Cmd/Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Cmd/Ctrl+S, +Shift | Save, Save as |
-| Esc | Close the start screen or cancel the dialog |
+| Left / Right | Step through the recorded frames |
+| Esc | Close the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus.
 

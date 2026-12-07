@@ -1,0 +1,236 @@
+#include "app/timeline.h"
+
+#include "app/slice.h"
+#include "hem/hem.h"
+
+#include <string.h>
+
+#include "embed/record_wgsl.h"
+
+typedef struct RecordParams {
+    uint32_t nx, ny, nz, n;
+    uint32_t axis, index, w, h;
+    uint32_t h_off, with_mat, pad0, pad1;
+} RecordParams;
+
+#define ALIGN  256u
+#define BUDGET (256ull << 20) /* frames: at most 256 MiB of GPU memory */
+
+static uint64_t align_up(uint64_t v) {
+    return (v + ALIGN - 1) / ALIGN * ALIGN;
+}
+
+int hem_timeline_init(HemTimeline *t, HemGpu *gpu) {
+    memset(t, 0, sizeof *t);
+    t->gpu = gpu;
+    t->axis = -1;
+    t->budget = BUDGET;
+    WGPUShaderModule m = hem_gpu_shader_module(gpu, "record", hem_embed_record_wgsl);
+    if (!m) {
+        return -1;
+    }
+    WGPUComputePipelineDescriptor cpd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd.label = hem_sv("timeline-record");
+    cpd.compute.module = m;
+    cpd.compute.entryPoint = hem_sv("record");
+    t->pipe = wgpuDeviceCreateComputePipeline(gpu->device, &cpd);
+    wgpuShaderModuleRelease(m);
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.label = hem_sv("timeline-params");
+    bd.size = sizeof(RecordParams);
+    bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    t->params = wgpuDeviceCreateBuffer(gpu->device, &bd);
+    return t->pipe && t->params ? 0 : -1;
+}
+
+static void release_buffers(HemTimeline *t) {
+    if (t->frames) {
+        wgpuBufferRelease(t->frames);
+        t->frames = NULL;
+    }
+    if (t->mat) {
+        wgpuBufferRelease(t->mat);
+        t->mat = NULL;
+    }
+    t->frames_size = t->mat_size = 0;
+}
+
+void hem_timeline_destroy(HemTimeline *t) {
+    release_buffers(t);
+    if (t->params) {
+        wgpuBufferRelease(t->params);
+    }
+    if (t->pipe) {
+        wgpuComputePipelineRelease(t->pipe);
+    }
+    memset(t, 0, sizeof *t);
+}
+
+void hem_timeline_clear(HemTimeline *t) {
+    t->count = 0;
+    t->next_step = 0;
+    t->axis = -1;
+    t->reviewing = 0;
+    t->playing = 0;
+    t->cursor = 0;
+}
+
+/* Size the recording for this plane and run; (re)allocate the frame buffer if needed. */
+static int prepare(HemTimeline *t, const HemSim *sim, int axis, int index) {
+    const HemFdtdSetup *g = &sim->setup;
+    uint32_t w, h;
+    hem_slice_dims(g, axis, &w, &h);
+    const uint64_t plane = (uint64_t)w * h * sizeof(float);
+    t->e_bytes = align_up(3 * plane);
+    t->stride = 2 * t->e_bytes;
+    t->h_off = (uint32_t)(t->e_bytes / sizeof(float));
+    uint64_t budget = t->budget;
+    if (budget > t->gpu->limits.maxBufferSize) {
+        budget = t->gpu->limits.maxBufferSize;
+    }
+    int cap = (int)(budget / t->stride);
+    cap = cap > HEM_TIMELINE_MAX_FRAMES ? HEM_TIMELINE_MAX_FRAMES : cap;
+    if (cap < 2) {
+        return -1; /* plane too large to record */
+    }
+    const uint64_t need = (uint64_t)cap * t->stride;
+    if (!t->frames || t->frames_size < need) {
+        release_buffers(t);
+        WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        bd.label = hem_sv("timeline-frames");
+        bd.size = need;
+        bd.usage = WGPUBufferUsage_Storage;
+        t->frames = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
+        bd.label = hem_sv("timeline-materials");
+        bd.size = align_up((uint64_t)w * h * sizeof(uint32_t)) + 4 * ALIGN;
+        t->mat = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
+        if (!t->frames || !t->mat) {
+            release_buffers(t);
+            return -1;
+        }
+        t->frames_size = need;
+        t->mat_size = bd.size;
+    } else if (t->mat_size < (uint64_t)w * h * sizeof(uint32_t)) {
+        release_buffers(t);
+        return prepare(t, sim, axis, index);
+    }
+    t->cap = cap;
+    t->w = w;
+    t->h = h;
+    t->axis = axis;
+    t->index = index;
+    t->generation = sim->generation;
+    /* spread the frames over the whole run */
+    t->interval = (g->steps + (uint32_t)cap - 1) / (uint32_t)cap;
+    t->interval = t->interval < 1 ? 1 : t->interval;
+    t->count = 0;
+    t->next_step = 0;
+    return 0;
+}
+
+void hem_timeline_capture(HemTimeline *t, HemSim *sim, int axis, int index) {
+    if (!t->pipe || !sim->has_solver || !sim->has_setup) {
+        return;
+    }
+    const uint32_t step = hem_sim_step_index(sim);
+    const int changed = t->axis != axis || t->index != index || t->generation != sim->generation;
+    const int rewound = t->count > 0 && step < t->step[t->count - 1];
+    if (changed || rewound) {
+        hem_timeline_clear(t);
+        if (prepare(t, sim, axis, index) != 0) {
+            return;
+        }
+    }
+    if (t->count >= t->cap || step < t->next_step ||
+        (t->count > 0 && step == t->step[t->count - 1])) {
+        return;
+    }
+    const HemFdtdSetup *g = &sim->setup;
+    RecordParams p;
+    memset(&p, 0, sizeof p);
+    p.nx = g->nx;
+    p.ny = g->ny;
+    p.nz = g->nz;
+    p.n = (uint32_t)g->n;
+    p.axis = (uint32_t)axis;
+    p.index = (uint32_t)index;
+    p.w = t->w;
+    p.h = t->h;
+    p.h_off = t->h_off;
+    p.with_mat = t->count == 0 ? 1u : 0u;
+    wgpuQueueWriteBuffer(t->gpu->queue, t->params, 0, &p, sizeof p);
+
+    WGPUBindGroupLayout bl = wgpuComputePipelineGetBindGroupLayout(t->pipe, 0);
+    WGPUBindGroupEntry e[6];
+    for (int i = 0; i < 6; ++i) {
+        WGPUBindGroupEntry z = WGPU_BIND_GROUP_ENTRY_INIT;
+        e[i] = z;
+        e[i].binding = (uint32_t)i;
+    }
+    e[0].buffer = t->params;
+    e[0].size = sizeof(RecordParams);
+    e[1].buffer = sim->solver.E;
+    e[1].size = wgpuBufferGetSize(sim->solver.E);
+    e[2].buffer = sim->solver.H;
+    e[2].size = wgpuBufferGetSize(sim->solver.H);
+    e[3].buffer = sim->solver.mat_e;
+    e[3].size = wgpuBufferGetSize(sim->solver.mat_e);
+    e[4].buffer = t->frames;
+    e[4].offset = (uint64_t)t->count * t->stride;
+    e[4].size = t->stride;
+    e[5].buffer = t->mat;
+    e[5].size = t->mat_size;
+    WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    d.layout = bl;
+    d.entryCount = 6;
+    d.entries = e;
+    WGPUBindGroup bind = wgpuDeviceCreateBindGroup(t->gpu->device, &d);
+    wgpuBindGroupLayoutRelease(bl);
+    if (!bind) {
+        return;
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(t->gpu->device, NULL);
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, NULL);
+    wgpuComputePassEncoderSetPipeline(pass, t->pipe);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, bind, 0, NULL);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, (t->w + 15u) / 16u, (t->h + 15u) / 16u, 1);
+    wgpuComputePassEncoderEnd(pass);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+    wgpuQueueSubmit(t->gpu->queue, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuComputePassEncoderRelease(pass);
+    wgpuCommandEncoderRelease(enc);
+    wgpuBindGroupRelease(bind);
+
+    t->step[t->count++] = step;
+    t->next_step = step + t->interval;
+}
+
+void hem_timeline_seek(HemTimeline *t, int i) {
+    if (t->count == 0) {
+        return;
+    }
+    t->cursor = i < 0 ? 0 : (i >= t->count ? t->count - 1 : i);
+    t->reviewing = 1;
+}
+
+void hem_timeline_live(HemTimeline *t) {
+    t->reviewing = 0;
+    t->playing = 0;
+}
+
+void hem_timeline_update(HemTimeline *t, double dt, double fps) {
+    if (!t->playing || !t->reviewing) {
+        return;
+    }
+    t->play_acc += dt * fps;
+    while (t->play_acc >= 1.0) {
+        t->play_acc -= 1.0;
+        if (t->cursor + 1 >= t->count) {
+            t->playing = 0; /* stop on the last frame */
+            t->play_acc = 0.0;
+            break;
+        }
+        t->cursor++;
+    }
+}
