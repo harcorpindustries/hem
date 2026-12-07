@@ -210,6 +210,8 @@ static void apply_edits(App *app) {
         return;
     }
     app->scene_dirty = 0;
+    hem_history_track(&app->hist, &sim->scene);
+    hem_history_mark_applied(&app->hist);
     const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
     if ((uint32_t)app->view.index >= nmax[app->view.axis]) {
         app->view.index = (int)(nmax[app->view.axis] / 2);
@@ -219,22 +221,29 @@ static void apply_edits(App *app) {
 
 static void load_path(App *app, const char *path);
 
-static void save_scene(App *app) {
+static int save_as_dialog(App *app);
+
+/* Save to the current file, or ask where when there is none. 0 when saved. */
+static int save_scene(App *app) {
     HemSim *sim = &app->sim;
     if (!sim->has_scene) {
-        return;
+        return -1;
     }
     if (!app->path_edit[0]) {
-        app->request_save_as = 1; /* no file yet: ask where to save */
-        return;
+        return save_as_dialog(app); /* no file yet: ask where to save */
     }
     char err[512];
     if (hem_scene_save_json(&sim->scene, app->path_edit, err, sizeof err) != 0) {
         HEM_FAIL("save: %s", err);
-        return;
+        return -1;
     }
     snprintf(sim->source, sizeof sim->source, "%s", app->path_edit);
+    snprintf(app->current_path, sizeof app->current_path, "%s", app->path_edit);
+    hem_history_track(&app->hist, &sim->scene);
+    hem_history_mark_saved(&app->hist);
+    hem_prefs_add_recent(&app->prefs, app->path_edit);
     HEM_INFO("scene saved to %s", app->path_edit);
+    return 0;
 }
 
 static void open_dialog(App *app) {
@@ -248,10 +257,10 @@ static void open_dialog(App *app) {
     }
 }
 
-static void save_as_dialog(App *app) {
+static int save_as_dialog(App *app) {
     HemSim *sim = &app->sim;
     if (!sim->has_scene) {
-        return;
+        return -1;
     }
     /* suggest the current file name, else one made from the scene name */
     char name[sizeof app->path_edit];
@@ -284,11 +293,13 @@ static void save_as_dialog(App *app) {
     const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         memcpy(app->path_edit, path, sizeof path);
-        save_scene(app);
-    } else if (r == HEM_DIALOG_UNAVAILABLE) {
+        return save_scene(app);
+    }
+    if (r == HEM_DIALOG_UNAVAILABLE) {
         HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
                  "type a path in the field and press Save");
     }
+    return -1;
 }
 
 static void export_fields(App *app) {
@@ -384,6 +395,8 @@ static void export_probes(App *app) {
 /* A load from the start screen closes it and opens the view that suits the example. */
 static void loaded(App *app) {
     after_load(app);
+    hem_history_reset(&app->hist, &app->sim.scene);
+    snprintf(app->current_path, sizeof app->current_path, "%s", app->path_edit);
     if (app->start_open) {
         app->start_open = 0;
         if (app->start_view > 0) {
@@ -418,6 +431,89 @@ void hem_app_load(App *app, const char *path) {
     load_path(app, path);
 }
 
+/* ------------------------------------------------------------------ undo and unsaved changes */
+
+/* Selection still pointing at an item after the scene was replaced. */
+static void clamp_selection(App *app) {
+    static const int kinds[5] = {-1, HEM_ITEM_MATERIAL, HEM_ITEM_SHAPE, HEM_ITEM_SOURCE,
+                                 HEM_ITEM_PROBE};
+    if (app->sel_kind >= 1 && app->sel_kind <= 4 &&
+        app->sel_index >= hem_scene_item_count(&app->sim.scene, (HemSceneItem)kinds[app->sel_kind])) {
+        app->sel_kind = 0;
+    }
+}
+
+/* After undo / redo replaced the scene: rebuild the grid unless it is the applied one. */
+static void scene_restored(App *app, const char *what) {
+    clamp_selection(app);
+    app->checks_frame = -1;
+    const int same = app->hist.applied && app->hist.cur && strcmp(app->hist.applied, app->hist.cur) == 0;
+    app->scene_dirty = !same;
+    if (!same) {
+        app->request_apply = 1;
+    }
+    HEM_INFO("%s", what);
+}
+
+static void undo(App *app) {
+    if (app->sim.has_scene && !app->sim.sweep_active &&
+        hem_history_undo(&app->hist, &app->sim.scene) == 0) {
+        scene_restored(app, "undo");
+    }
+}
+
+static void redo(App *app) {
+    if (app->sim.has_scene && !app->sim.sweep_active &&
+        hem_history_redo(&app->hist, &app->sim.scene) == 0) {
+        scene_restored(app, "redo");
+    }
+}
+
+static void revert(App *app) {
+    if (app->sim.has_scene && hem_history_revert(&app->hist, &app->sim.scene) == 0) {
+        clamp_selection(app);
+        app->checks_frame = -1;
+        app->scene_dirty = 0; /* back to the grid that is built */
+        HEM_INFO("edits reverted");
+    }
+}
+
+/* 1 when the current scene may be replaced now; otherwise the "Save changes?" dialog opens
+ * and `action` runs once it is answered. */
+static int may_discard(App *app, HemPending action, const char *path) {
+    if (app->prefs.read_only || !app->sim.has_scene) {
+        return 1;
+    }
+    hem_history_track(&app->hist, &app->sim.scene);
+    if (!hem_history_unsaved(&app->hist)) {
+        return 1;
+    }
+    app->pending = action;
+    snprintf(app->pending_path, sizeof app->pending_path, "%s", path ? path : "");
+    app->confirm_open = 1;
+    app->confirm_choice = 0;
+    return 0;
+}
+
+static void run_pending(App *app);
+
+static void update_title(App *app) {
+    char t[256];
+    const char *name = app->current_path[0] ? app->current_path : "";
+    for (const char *p = app->current_path; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            name = p + 1;
+        }
+    }
+    const int edited = app->sim.has_scene && hem_history_unsaved(&app->hist);
+    snprintf(t, sizeof t, "%s%s - HEM %s", name[0] ? name : "Untitled", edited ? " (edited)" : "",
+             hem_version_string());
+    if (strcmp(t, app->title_shown) != 0) {
+        glfwSetWindowTitle(app->window, t);
+        snprintf(app->title_shown, sizeof app->title_shown, "%s", t);
+    }
+}
+
 /* One-click fix from the pre-run checks: change the scene, then rebuild the grid. */
 static void apply_fix(App *app, int index) {
     if (index < 0 || index >= app->checks.n || !app->sim.has_scene) {
@@ -435,6 +531,38 @@ static void apply_fix(App *app, int index) {
     app->scene_dirty = 1;
     app->request_apply = 1;
     app->checks_frame = -1;
+}
+
+/* Carry out the action that waited for the "Save changes?" answer. */
+static void run_pending(App *app) {
+    const HemPending p = (HemPending)app->pending;
+    app->pending = HEM_PENDING_NONE;
+    char path[sizeof app->pending_path];
+    memcpy(path, app->pending_path, sizeof path);
+    switch (p) {
+    case HEM_PENDING_QUIT:
+        app->quit_confirmed = 1;
+        glfwSetWindowShouldClose(app->window, GLFW_TRUE);
+        break;
+    case HEM_PENDING_LOAD:
+        load_path(app, path);
+        break;
+    case HEM_PENDING_DEMO:
+        load_demo(app);
+        break;
+    case HEM_PENDING_OPEN_DIALOG:
+        open_dialog(app);
+        break;
+    case HEM_PENDING_RELOAD:
+        if (path[0]) {
+            load_path(app, path);
+        } else {
+            load_demo(app);
+        }
+        break;
+    case HEM_PENDING_NONE:
+        break;
+    }
 }
 
 /* ------------------------------------------------------------------ layout */
@@ -592,11 +720,20 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     }
 }
 
+static void on_close(GLFWwindow *w) {
+    App *app = app_from(w);
+    if (!app->quit_confirmed && !may_discard(app, HEM_PENDING_QUIT, NULL)) {
+        glfwSetWindowShouldClose(w, GLFW_FALSE);
+    }
+}
+
 static void on_drop(GLFWwindow *w, int count, const char **paths) {
     App *app = app_from(w);
     if (count > 0) {
         HEM_INFO("scene dropped: %s", paths[0]);
-        load_path(app, paths[0]);
+        if (may_discard(app, HEM_PENDING_LOAD, paths[0])) {
+            load_path(app, paths[0]);
+        }
     }
 }
 
@@ -641,6 +778,12 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
         return;
     }
+    if (app->confirm_open) { /* the dialog takes Esc as Cancel and nothing else */
+        if (key == GLFW_KEY_ESCAPE) {
+            app->confirm_choice = 3;
+        }
+        return;
+    }
     if (app->start_open) { /* only Esc acts while the start screen is up */
         if (key == GLFW_KEY_ESCAPE) {
             app->start_open = 0;
@@ -649,7 +792,24 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     }
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
-    if (key == GLFW_KEY_SPACE) {
+    const int shift = (mods & GLFW_MOD_SHIFT) != 0;
+    if (ctrl && key == GLFW_KEY_Z) {
+        if (shift) {
+            app->request_redo = 1;
+        } else {
+            app->request_undo = 1;
+        }
+    } else if (ctrl && key == GLFW_KEY_Y) {
+        app->request_redo = 1;
+    } else if (ctrl && key == GLFW_KEY_S) {
+        if (shift) {
+            app->request_save_as = 1;
+        } else {
+            app->request_save = 1;
+        }
+    } else if (ctrl) {
+        /* other Ctrl / Cmd chords are not shortcuts here */
+    } else if (key == GLFW_KEY_SPACE) {
         hem_sim_toggle_run(sim);
     } else if (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3) {
         app->view.axis = key - GLFW_KEY_1;
@@ -1025,7 +1185,7 @@ int main(int argc, char **argv) {
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     char title[128];
-    snprintf(title, sizeof title, "HEM // FDTD  v%s", hem_version_string());
+    snprintf(title, sizeof title, "HEM %s", hem_version_string());
     app.window = glfwCreateWindow(args.width, args.height, title, NULL, NULL);
     if (!app.window) {
         glfwTerminate();
@@ -1038,6 +1198,7 @@ int main(int argc, char **argv) {
     glfwSetMouseButtonCallback(app.window, on_mouse_button);
     glfwSetKeyCallback(app.window, on_key);
     glfwSetDropCallback(app.window, on_drop);
+    glfwSetWindowCloseCallback(app.window, on_close);
 
     int rc = 1;
     int nk_ready = 0;
@@ -1114,15 +1275,43 @@ int main(int argc, char **argv) {
         }
         if (app.request_load) {
             app.request_load = 0;
-            load_path(&app, app.path_edit);
+            if (may_discard(&app, HEM_PENDING_LOAD, app.path_edit)) {
+                load_path(&app, app.path_edit);
+            }
         }
         if (app.request_reload) {
             app.request_reload = 0;
-            if (app.path_edit[0]) {
-                load_path(&app, app.path_edit);
-            } else {
-                load_demo(&app);
+            if (may_discard(&app, HEM_PENDING_RELOAD, app.path_edit)) {
+                app.pending = HEM_PENDING_RELOAD;
+                snprintf(app.pending_path, sizeof app.pending_path, "%s", app.path_edit);
+                run_pending(&app);
             }
+        }
+        if (app.confirm_choice) {
+            const int choice = app.confirm_choice;
+            app.confirm_choice = 0;
+            app.confirm_open = 0;
+            /* the path field may hold the file about to be opened: Save must write to the
+             * scene's own file, and Cancel leaves the field as it was */
+            snprintf(app.path_edit, sizeof app.path_edit, "%s", app.current_path);
+            if (choice == 3 || (choice == 1 && save_scene(&app) != 0)) {
+                app.pending = HEM_PENDING_NONE; /* cancelled, or not saved: keep the scene */
+            }
+            run_pending(&app);
+        }
+        if (app.request_undo) {
+            app.request_undo = 0;
+            undo(&app);
+        }
+        if (app.request_redo) {
+            app.request_redo = 0;
+            redo(&app);
+        }
+        /* edits become undo steps once the pointer and the fields are let go */
+        if (app.sim.has_scene && !app.sim.sweep_active && app.frame % 10 == 0 &&
+            !nk_item_is_any_active(&app.nk) &&
+            glfwGetMouseButton(app.window, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) {
+            hem_history_track(&app.hist, &app.sim.scene);
         }
         if (app.request_fix) {
             apply_fix(&app, app.request_fix - 1);
@@ -1134,7 +1323,7 @@ int main(int argc, char **argv) {
         }
         if (app.request_revert) {
             app.request_revert = 0;
-            app.request_reload = 1;
+            revert(&app);
         }
         if (app.request_save) {
             app.request_save = 0;
@@ -1142,7 +1331,9 @@ int main(int argc, char **argv) {
         }
         if (app.request_open_dialog) {
             app.request_open_dialog = 0;
-            open_dialog(&app);
+            if (may_discard(&app, HEM_PENDING_OPEN_DIALOG, NULL)) {
+                open_dialog(&app);
+            }
         }
         if (app.request_save_as) {
             app.request_save_as = 0;
@@ -1199,9 +1390,11 @@ int main(int argc, char **argv) {
         }
         if (app.request_demo) {
             app.request_demo = 0;
-            app.path_edit[0] = '\0';
-            load_demo(&app);
+            if (may_discard(&app, HEM_PENDING_DEMO, NULL)) {
+                load_demo(&app);
+            }
         }
+        update_title(&app);
         if (!app.configured) {
             glfwWaitEventsTimeout(0.05);
             continue;
@@ -1264,6 +1457,7 @@ done:
     if (app.gpu.device) {
         hem_gpu_wait_idle(&app.gpu);
     }
+    hem_history_free(&app.hist);
     hem_sim_destroy(&app.sim);
     hem_view3d_destroy(&app.v3d);
     hem_slice_destroy(&app.slice);

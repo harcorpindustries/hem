@@ -4,6 +4,7 @@
 
 #include "app/backdrop.h"
 #include "app/checks.h"
+#include "app/history.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
 #include "app/prefs.h"
@@ -83,7 +84,27 @@ typedef struct App {
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
     int request_fix;       /* checks item + 1 whose fix to apply, 0 = none */
+
+    HemHistory hist;        /* undo / redo, saved and applied states */
+    char current_path[512]; /* file the scene was loaded from or saved to; "" = none */
+    int request_undo, request_redo;
+    int confirm_open;       /* "Save changes?" dialog is up */
+    int confirm_choice;     /* 1 save, 2 don't save, 3 cancel; 0 = not answered */
+    int pending;            /* HemPending: what waits for the answer */
+    char pending_path[512]; /* file for HEM_PENDING_LOAD */
+    int quit_confirmed;     /* the window may close */
+    char title_shown[256];  /* window title last set */
 } App;
+
+/** Actions that discard the current scene and so ask about unsaved changes first. */
+typedef enum HemPending {
+    HEM_PENDING_NONE = 0,
+    HEM_PENDING_QUIT,
+    HEM_PENDING_LOAD,
+    HEM_PENDING_DEMO,
+    HEM_PENDING_OPEN_DIALOG,
+    HEM_PENDING_RELOAD
+} HemPending;
 
 typedef enum HemAddKind {
     HEM_ADD_BOX = 0,
@@ -115,6 +136,9 @@ void hem_app_load(App *app, const char *path);
 /** Start screen (src/app/start.c): open it, and build it for this frame. */
 void hem_start_show(App *app);
 void hem_start_screen(App *app);
+
+/** The "Save changes?" dialog (src/app/panels.c); sets app->confirm_choice. */
+void hem_confirm_dialog(App *app);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);

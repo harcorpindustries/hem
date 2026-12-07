@@ -160,6 +160,22 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
         nk_stroke_line(cv, cx - 0.5f * s, cy + 0.65f * s, cx + 0.5f * s, cy + 0.65f * s, lw, c);
         nk_stroke_line(cv, cx + 0.5f * s, cy + 0.65f * s, cx + 0.5f * s, cy - 0.2f * s, lw, c);
         break;
+    case HEM_ICON_UNDO:
+    case HEM_ICON_REDO: {
+        /* half-circle arc over the top, arrow head at the start end pointing down */
+        const float m = icon == HEM_ICON_UNDO ? 1.0f : -1.0f;
+        float pts[2 * 12];
+        for (int i = 0; i < 12; ++i) {
+            const float a = (float)(3.14159265 * i / 11.0);
+            pts[2 * i] = cx + m * 0.55f * s * cosf(a);
+            pts[2 * i + 1] = cy + 0.3f * s - 0.55f * s * sinf(a);
+        }
+        nk_stroke_polyline(cv, pts, 12, lw, c);
+        const float ex = cx - m * 0.55f * s, ey = cy + 0.3f * s;
+        nk_fill_triangle(cv, ex - 0.32f * s, ey - 0.05f * s, ex + 0.32f * s, ey - 0.05f * s, ex,
+                         ey + 0.4f * s, c);
+        break;
+    }
     case HEM_ICON_NONE:
         break;
     }
