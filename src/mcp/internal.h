@@ -50,7 +50,8 @@ enum {
     MCP_READ_ONLY = 1,   /* no change to scenes, jobs or files */
     MCP_DESTRUCTIVE = 2, /* may overwrite or delete */
     MCP_IDEMPOTENT = 4,  /* same call twice, same effect */
-    MCP_FILES = 8        /* reads or writes files named by the caller */
+    MCP_FILES = 8,       /* reads or writes files named by the caller */
+    MCP_HOST_ONLY = 16   /* only when the desktop app hosts the server */
 };
 
 typedef int (*McpToolFn)(McpCall *c, const cJSON *args, McpResult *r);
@@ -70,6 +71,8 @@ extern const McpTool mcp_tools_run[];
 extern const int mcp_tools_run_count;
 extern const McpTool mcp_tools_results[];
 extern const int mcp_tools_results_count;
+extern const McpTool mcp_tools_app[];
+extern const int mcp_tools_app_count;
 
 /* ------------------------------------------------------------------ session state */
 
