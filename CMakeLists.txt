@@ -103,16 +103,22 @@ if(HEM_BUILD_APP)
     src/app/logbuf.c
     src/app/panels.c
     src/app/results.c
+    src/app/prefs.c
     src/app/sim.c
     src/app/slice.c
+    src/app/start.c
     src/app/view3d.c
     src/app/tour.c
     src/app/ui_render.c
     src/app/ui_theme.c
     src/app/ui_widgets.c
     src/platform/file_dialog.c
+    src/platform/paths.c
     src/platform/surface_glfw.c
   )
+  # development builds find the examples in the source tree when none sit next to the app
+  target_compile_definitions(hem PRIVATE
+    HEM_SOURCE_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
   add_dependencies(hem hem_app_embeds)
 
   # Nuklear implementation: third-party code, built without the project's warning flags

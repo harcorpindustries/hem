@@ -400,9 +400,9 @@ static void scene_panel(App *app) {
     if (hem_ui_button(ctx, "Open", HEM_ICON_LOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->request_open_dialog = 1;
     }
-    if (hem_ui_icon_button(ctx, HEM_ICON_DEMO, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                           "Load the built-in demo", app->scale)) {
-        app->request_demo = 1;
+    if (hem_ui_icon_button(ctx, HEM_ICON_HOME, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                           "Start screen: examples and recent files", app->scale)) {
+        hem_start_show(app);
     }
     nk_layout_row_dynamic(ctx, S(24), 3);
     if (hem_ui_button(ctx, "Reload", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -1179,6 +1179,12 @@ static void tour_caption(App *app) {
 }
 
 void hem_panels_build(App *app) {
+    if (app->start_open) {
+        status_bar(app);
+        hem_start_screen(app);
+        log_panel(app);
+        return;
+    }
     if (app->view_mode == 0) {
         viewport_overlay(app);
     } else if (app->view_mode == 3) {

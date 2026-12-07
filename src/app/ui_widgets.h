@@ -26,7 +26,8 @@ typedef enum HemIcon {
     HEM_ICON_MINUS,
     HEM_ICON_PLUS,
     HEM_ICON_SAVE,
-    HEM_ICON_EXPORT
+    HEM_ICON_EXPORT,
+    HEM_ICON_HOME
 } HemIcon;
 
 /** Advance widget animations; call once per frame with the frame time in seconds. */
@@ -46,6 +47,11 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
+
+/** Clickable card: optional kicker line in `kicker_color`, a title, and a dim body that
+ *  wraps onto as many lines as fit. Returns 1 when clicked. */
+int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_color,
+                const char *title, const char *body, float scale);
 
 /** Status dot followed by text, e.g. "Running". `blink` pulses the dot. */
 void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int blink, float scale);

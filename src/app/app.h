@@ -5,6 +5,7 @@
 #include "app/backdrop.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
+#include "app/prefs.h"
 #include "app/sim.h"
 #include "app/slice.h"
 #include "app/tour.h"
@@ -71,6 +72,12 @@ typedef struct App {
     int request_sweep, request_sweep_cancel;
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
     int scene_dirty; /* in-memory scene edited since the grid was last built */
+
+    HemPrefs prefs;                          /* recent files, start screen setting */
+    int start_open;                          /* start screen covers the middle columns */
+    int start_view;                          /* view to show after the pending load, + 1 */
+    char examples_dir[1024];                 /* bundled examples, empty if not found */
+    unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
 } App;
 
 typedef enum HemAddKind {
@@ -100,6 +107,10 @@ void hem_results_view(App *app);
 void hem_app_default_view(App *app);
 /** Load a scene file (same as Open). */
 void hem_app_load(App *app, const char *path);
+/** Start screen (src/app/start.c): open it, and build it for this frame. */
+void hem_start_show(App *app);
+void hem_start_screen(App *app);
+
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);
 
