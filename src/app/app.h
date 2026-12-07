@@ -3,7 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
-#include "app/checks.h"
+#include "scene/checks.h"
 #include "app/history.h"
 #include "app/logbuf.h"
 #include "app/nk.h"

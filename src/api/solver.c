@@ -321,6 +321,44 @@ int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t c
     return 0;
 }
 
+int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index, float *out,
+                          size_t count) {
+    const HemFdtdSetup *s = &sv->setup;
+    const uint32_t dims[3] = {s->nx, s->ny, s->nz};
+    if ((int)comp < 0 || (int)comp > 5) {
+        return FAIL(sv, "invalid field component");
+    }
+    if (axis < 0 || axis > 2) {
+        return FAIL(sv, "invalid slice axis %d (0..2)", axis);
+    }
+    if (index < 0 || (uint32_t)index >= dims[axis]) {
+        return FAIL(sv, "slice index %d outside 0..%u", index, dims[axis] - 1u);
+    }
+    const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
+    const size_t w = dims[ua], h = dims[va];
+    if (count < w * h) {
+        return FAIL(sv, "slice buffer too small (%zu floats, need %zu)", count, w * h);
+    }
+    if (sv->backend != HEM_BACKEND_CPU) {
+        if (hem_fdtd_gpu_read_slice(&sv->g, (int)comp, axis, (uint32_t)index, out) != 0) {
+            return FAIL(sv, "slice readback failed");
+        }
+        return 0;
+    }
+    const size_t n = (size_t)s->n;
+    const float *src = (comp < HEM_HX ? sv->cpu.E : sv->cpu.H) + (size_t)(comp % 3) * n;
+    for (size_t v = 0; v < h; ++v) {
+        for (size_t u = 0; u < w; ++u) {
+            size_t p[3];
+            p[axis] = (size_t)index;
+            p[ua] = u;
+            p[va] = v;
+            out[u + w * v] = src[p[0] + s->nx * (p[1] + (size_t)s->ny * p[2])];
+        }
+    }
+    return 0;
+}
+
 void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
                               double pos[3]) {
     hem_fdtd_node_pos(&sv->setup, comp, (uint32_t)i, (uint32_t)j, (uint32_t)k, pos);

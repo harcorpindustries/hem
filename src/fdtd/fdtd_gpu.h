@@ -51,6 +51,9 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps);
 int hem_fdtd_gpu_read_probes(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy E and H (3n floats each) into host arrays. */
 int hem_fdtd_gpu_read_fields(HemFdtdGpu *g, float *E, float *H);
+/** Wait for the GPU, then copy one plane of field component `comp` (0..5), normal to `axis`
+ *  at node `index`, into out[u + w * v] (u, v: the other two axes in x, y, z order). */
+int hem_fdtd_gpu_read_slice(HemFdtdGpu *g, int comp, int axis, uint32_t index, float *out);
 /** Wait for the GPU, then copy port voltages [steps * nport]. */
 int hem_fdtd_gpu_read_ports(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy the DFT monitor buffer (setup->dft_count floats). */

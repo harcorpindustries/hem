@@ -4,8 +4,8 @@
  * boundary, a run too short for the pulse to leave the domain), each with an optional
  * one-click fix. Pure functions of the scene, so they can be unit tested.
  */
-#ifndef HEM_APP_CHECKS_H
-#define HEM_APP_CHECKS_H
+#ifndef HEM_SCENE_CHECKS_H
+#define HEM_SCENE_CHECKS_H
 
 #include "hem/scene.h"
 

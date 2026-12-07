@@ -45,6 +45,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene_json.c
   src/scene/scene_json_write.c
   src/scene/mesh.c
+  src/scene/checks.c
   src/fdtd/fdtd_setup.c
   src/fdtd/conformal.c
   src/fdtd/thin.c
@@ -53,6 +54,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/nf2ff.c
   src/fdtd/sparams.c
   src/io/image_png.c
+  src/io/slice_image.c
   src/io/out_csv.c
   src/io/out_vti.c
 )
@@ -100,7 +102,6 @@ if(HEM_BUILD_APP)
   add_executable(hem
     src/app/main_app.c
     src/app/backdrop.c
-    src/app/checks.c
     src/app/edit.c
     src/app/history.c
     src/app/logbuf.c
