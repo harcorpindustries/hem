@@ -6,12 +6,11 @@
  * a +z, x-polarised Ricker pulse. The layer (eps_r = 4, sigma = 1 S/m, d = 5.25 mm) sits on
  * a PEC half-space that runs into the far PML. The metal surface is an E-node plane and the
  * front face an H-node plane, which is where a Yee grid puts a material jump between two E
- * nodes: the discrete layer is then exactly d thick (10.5 cells). The reflection coefficient of the layer is
- *     Zin = j eta tan(k d),   eta = eta0 / n,   k = n w / c,   n = sqrt(eps_r - j sigma/(w eps0))
- *     R = (Zin - eta0) / (Zin + eta0)
- * |R(f)| is measured as |Er(f)| / |Einc(f)| from a probe in the scattered-field region, with
- * Einc from a reference run without the layer and the metal. The layer is a quarter wave
- * thick near 7.5 GHz, where the reflection dips below -30 dB.
+ * nodes: the discrete layer is then exactly d thick (10.5 cells). The reflection coefficient of the
+ * layer is Zin = j eta tan(k d),   eta = eta0 / n,   k = n w / c,   n = sqrt(eps_r - j sigma/(w
+ * eps0)) R = (Zin - eta0) / (Zin + eta0) |R(f)| is measured as |Er(f)| / |Einc(f)| from a probe in
+ * the scattered-field region, with Einc from a reference run without the layer and the metal. The
+ * layer is a quarter wave thick near 7.5 GHz, where the reflection dips below -30 dB.
  *
  * usage: val_absorber [--gpu]
  */
