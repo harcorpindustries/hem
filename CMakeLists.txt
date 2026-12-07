@@ -84,6 +84,37 @@ add_executable(hem-cli src/cli/main_cli.c)
 target_link_libraries(hem-cli PRIVATE hem_core)
 hem_set_warnings(hem-cli)
 
+# ---------------------------------------------------------------- MCP server
+# hem_mcp: the protocol, tools and transports (shared by hem-mcp and the app's agent link)
+find_package(Threads REQUIRED)
+hem_embed_files(HEM_MCP_EMBEDS docs/scene-format.md docs/mcp.md)
+add_custom_target(hem_mcp_embeds DEPENDS ${HEM_MCP_EMBEDS})
+add_library(hem_mcp STATIC
+  src/mcp/server.c
+  src/mcp/util.c
+  src/mcp/tools_scene.c
+  src/mcp/tools_run.c
+  src/mcp/tools_results.c
+  src/mcp/tools_app.c
+  src/mcp/resources.c
+  src/mcp/prompts.c
+  src/mcp/http.c
+  src/platform/thread.c
+)
+add_dependencies(hem_mcp hem_mcp_embeds)
+target_include_directories(hem_mcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(hem_mcp PUBLIC hem_core hem_cjson Threads::Threads)
+if(WIN32)
+  target_link_libraries(hem_mcp PUBLIC ws2_32)
+endif()
+hem_set_warnings(hem_mcp)
+
+add_executable(hem-mcp src/mcp/main_mcp.c src/platform/paths.c)
+target_compile_definitions(hem-mcp PRIVATE
+  HEM_SOURCE_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
+target_link_libraries(hem-mcp PRIVATE hem_mcp)
+hem_set_warnings(hem-mcp)
+
 # ---------------------------------------------------------------- app
 if(HEM_BUILD_APP)
   hem_embed_files(HEM_APP_EMBEDS
