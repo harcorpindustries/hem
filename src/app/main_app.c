@@ -15,6 +15,7 @@
 #include "io/out_csv.h"
 #include "io/out_vti.h"
 #include "platform/file_dialog.h"
+#include "platform/paths.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -32,6 +33,7 @@ typedef struct AppArgs {
     int view3d;         /* start in the 3D view */
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
+    int start;          /* open the start screen even with a scene or in smoke mode */
 } AppArgs;
 
 static void usage(void) {
@@ -43,6 +45,7 @@ static void usage(void) {
            "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
            "  --view 3d             start in the 3D view\n"
+           "  --start               open the start screen (examples, recent files)\n"
            "  --tour DIR            play the scripted tour over the examples in DIR\n"
            "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
            "  --verbose             debug logging\n",
@@ -79,6 +82,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                 fprintf(stderr, "bad --size\n");
                 return -1;
             }
+        } else if (strcmp(s, "--start") == 0) {
+            a->start = 1;
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -375,16 +380,36 @@ static void export_probes(App *app) {
     }
 }
 
+/* A load from the start screen closes it and opens the view that suits the example. */
+static void loaded(App *app) {
+    after_load(app);
+    if (app->start_open) {
+        app->start_open = 0;
+        if (app->start_view > 0) {
+            app->view_mode = app->start_view - 1;
+        }
+    }
+    app->start_view = 0;
+}
+
 static void load_demo(App *app) {
     if (hem_sim_load_text(&app->sim, hem_embed_demo_tactical_json, "built-in demo") == 0) {
-        after_load(app);
+        app->path_edit[0] = '\0';
+        loaded(app);
+    } else {
+        app->start_view = 0;
     }
 }
 
 static void load_path(App *app, const char *path) {
-    snprintf(app->path_edit, sizeof app->path_edit, "%s", path);
-    if (hem_sim_load_file(&app->sim, path) == 0) {
-        after_load(app);
+    char p[sizeof app->path_edit];
+    snprintf(p, sizeof p, "%s", path); /* path may be app->path_edit itself */
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    if (hem_sim_load_file(&app->sim, p) == 0) {
+        hem_prefs_add_recent(&app->prefs, p);
+        loaded(app);
+    } else {
+        app->start_view = 0;
     }
 }
 
@@ -446,6 +471,9 @@ static void compute_layout(App *app) {
 /* True when the mouse is over the viewport and not over an open popup (e.g. a combo
  * list) that overlaps it. The viewport overlay window itself is ignored. */
 static int mouse_in_view(const App *app) {
+    if (app->start_open) {
+        return 0;
+    }
     const HemRect v = app->r_view;
     if (!(app->mouse_x >= v.x && app->mouse_x < v.x + v.w && app->mouse_y >= v.y &&
           app->mouse_y < v.y + v.h)) {
@@ -591,6 +619,12 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         break;
     }
     if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+        return;
+    }
+    if (app->start_open) { /* only Esc acts while the start screen is up */
+        if (key == GLFW_KEY_ESCAPE) {
+            app->start_open = 0;
+        }
         return;
     }
     /* global shortcuts when no text field has focus */
@@ -1019,11 +1053,17 @@ int main(int argc, char **argv) {
     hem_sim_init(&app.sim, &app.gpu);
     init_view_settings(&app);
     app.log_follow = 1;
+    const int scripted = args.smoke_frames > 0 || args.tour || args.record;
+    app.prefs.read_only = scripted;
+    hem_prefs_load(&app.prefs);
     if (args.scene) {
         load_path(&app, args.scene);
     }
     if (!app.sim.has_scene) {
         load_demo(&app);
+    }
+    if (args.start || (!args.scene && !scripted && app.prefs.show_start)) {
+        hem_start_show(&app);
     }
     if (args.view3d) {
         app.view_mode = 3;

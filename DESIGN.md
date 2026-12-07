@@ -169,7 +169,8 @@ to match in `src/app/ui_theme.c`.
 
 - There is **one primary button per panel**, at most. Today that is Run / Pause.
 - **Icons** are 10 px vector shapes drawn in the label colour, with a 7 px gap before any
-  text. The set is play, pause, step, reset, load, reload, demo, minus and plus.
+  text. The set is play, pause, step, reset, load, reload, demo, minus, plus, save, export
+  and home.
 - **Icon-only buttons** must have a tooltip that includes the shortcut key, e.g. "Run (Space)".
 - **Destructive actions** (Reset) use Danger, so they only turn red once the pointer is on
   them.
@@ -225,7 +226,8 @@ yet, such as names and dispersion poles, are shown as read-only key–value rows
 ### Scene panel actions
 
 - **File row:** the path field, then **Open** (the native file picker) and an icon-only
-  **Demo** button. Pressing Enter in the field loads the typed path.
+  **Home** button that opens the start screen. Pressing Enter in the field loads the typed
+  path.
 - **Second row:** **Reload**, **Save** and **Save as**. If no file has been chosen yet,
   Save behaves like Save as.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
@@ -239,6 +241,31 @@ yet, such as names and dispersion poles, are shown as read-only key–value rows
   - A copy is shifted 4 cells along +x so it doesn't sit on top of the original.
   - Built-in materials, and materials that an object still uses, can't be deleted. Trying
     logs a WARN explaining why.
+
+### Start screen
+
+`src/app/start.c`. It opens at launch when no scene file was given (the **Show at
+startup** toggle turns that off) and from the Home button. It replaces the Scene,
+viewport and Simulation columns with one panel; the status bar and the log stay, so load
+errors remain visible.
+
+- **Layout:** a centred column at most 1180 px wide with 32 px padding. A heading in the
+  display font (Inter Medium ×1.75), one lead line in text colour (Inter ×1.22), then the
+  action row: **Open scene...** (primary), **Continue to editor** (secondary) and the
+  **Show at startup** toggle on the right.
+- **Examples:** cards (`hem_ui_card`) in three columns, or two when narrow, 122 px high.
+  Each has a dim kicker naming the category (accent for the built-in demo), a title and a
+  wrapped dim description. A card loads its example and opens the view that suits it
+  (S-parameters for port examples, 3D for the STL mesh).
+- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards with the file
+  name as title and the folder as body; files that no longer exist are hidden. Tips are
+  one-line dim hints.
+- **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
+  secondary button. No border, no shadow.
+- **Keys:** Esc closes the screen; other shortcuts are ignored while it is open.
+- **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
+  settings folder (`~/Library/Application Support/HEM`, `%APPDATA%\HEM`, or
+  `~/.config/hem`).
 
 ### Viewport
 

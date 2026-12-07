@@ -152,6 +152,14 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
         nk_stroke_line(cv, cx - 0.6f * s, cy + 0.65f * s, cx + 0.6f * s, cy + 0.65f * s, lw, c);
         nk_stroke_line(cv, cx + 0.6f * s, cy + 0.65f * s, cx + 0.6f * s, cy + 0.25f * s, lw, c);
         break;
+    case HEM_ICON_HOME:
+        /* house: roof triangle over a box */
+        nk_stroke_line(cv, cx - 0.7f * s, cy - 0.05f * s, cx, cy - 0.7f * s, lw, c);
+        nk_stroke_line(cv, cx, cy - 0.7f * s, cx + 0.7f * s, cy - 0.05f * s, lw, c);
+        nk_stroke_line(cv, cx - 0.5f * s, cy - 0.2f * s, cx - 0.5f * s, cy + 0.65f * s, lw, c);
+        nk_stroke_line(cv, cx - 0.5f * s, cy + 0.65f * s, cx + 0.5f * s, cy + 0.65f * s, lw, c);
+        nk_stroke_line(cv, cx + 0.5f * s, cy + 0.65f * s, cx + 0.5f * s, cy - 0.2f * s, lw, c);
+        break;
     case HEM_ICON_NONE:
         break;
     }
@@ -223,6 +231,84 @@ int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemBu
 int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,
                        const char *tooltip, float scale) {
     return button_impl(ctx, "", icon, kind, accent, tooltip, scale);
+}
+
+/* ------------------------------------------------------------------ card */
+
+/* Draw `text` wrapped at word boundaries inside `r`; stops at the last line that fits. */
+static void draw_wrapped(struct nk_command_buffer *cv, const struct nk_user_font *f,
+                         struct nk_rect r, const char *text, struct nk_color col) {
+    const float lh = f->height * 1.3f;
+    float y = r.y;
+    const char *p = text;
+    while (*p && y + f->height <= r.y + r.h + 0.5f) {
+        while (*p == ' ') {
+            ++p;
+        }
+        int fit = 0, last_space = -1;
+        for (int i = 0; p[i]; ++i) {
+            if (p[i] == ' ') {
+                last_space = i;
+            }
+            if (f->width(f->userdata, f->height, p, i + 1) > r.w) {
+                break;
+            }
+            fit = i + 1;
+        }
+        int n = fit;
+        if (p[fit] && last_space > 0 && last_space < fit) {
+            n = last_space;
+        }
+        if (n <= 0) {
+            break;
+        }
+        nk_draw_text(cv, nk_rect(r.x, y, r.w + 2, f->height), p, n, f, nk_rgba(0, 0, 0, 0), col);
+        p += n;
+        y += lh;
+    }
+}
+
+int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_color,
+                const char *title, const char *body, float scale) {
+    struct nk_rect b;
+    const enum nk_widget_layout_states st = nk_widget(&b, ctx);
+    if (st == NK_WIDGET_INVALID) {
+        return 0;
+    }
+    const struct nk_input *in = &ctx->input;
+    const int enabled = st != NK_WIDGET_ROM;
+    const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
+    const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    const int clicked = hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
+    AnimSlot *an = anim_slot(ctx, title, b);
+    an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
+    an->press = approach(an->press, down ? 1.0f : 0.0f, 30.0f);
+
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    struct nk_color fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(HEM_COL_HOVER, 255), an->hover);
+    fill = mix(fill, hem_nk(HEM_COL_PRESSED, 255), an->press);
+    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_MD) * scale, fill);
+
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *tf = hem_theme_font_title() ? hem_theme_font_title() : f;
+    const struct nk_user_font *sf = hem_theme_font_small() ? hem_theme_font_small() : f;
+    const float px = 14.0f * scale, w = b.w - 2 * px;
+    float y = b.y + 12.0f * scale;
+    if (kicker && kicker[0]) {
+        nk_draw_text(cv, nk_rect(b.x + px, y, w, sf->height), kicker, (int)strlen(kicker), sf,
+                     nk_rgba(0, 0, 0, 0), hem_nk(kicker_color, 255));
+        y += sf->height + 5.0f * scale;
+    }
+    const struct nk_color tcol =
+        mix(hem_nk(HEM_COL_TITLE, 235), hem_nk(HEM_COL_TITLE, 255), an->hover);
+    nk_draw_text(cv, nk_rect(b.x + px, y, w, tf->height), title, (int)strlen(title), tf,
+                 nk_rgba(0, 0, 0, 0), tcol);
+    y += tf->height + 6.0f * scale;
+    if (body && body[0]) {
+        draw_wrapped(cv, f, nk_rect(b.x + px, y, w, b.y + b.h - 10.0f * scale - y), body,
+                     hem_nk(HEM_COL_TEXT_DIM, 255));
+    }
+    return clicked;
 }
 
 /* ------------------------------------------------------------------ segmented control */

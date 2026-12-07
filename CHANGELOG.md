@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Start screen: example scenes as cards with a short description, recent files, Open and
+  a few tips. It opens at launch (it can be turned off) and from the new Home button in
+  the Scene panel; Esc closes it. Recent files are remembered between sessions.
+
 ## [1.0.0-rc.1] - 2026-12-07
 
 Release candidate for 1.0.0. From this release the C API (`include/hem/`) and the scene
