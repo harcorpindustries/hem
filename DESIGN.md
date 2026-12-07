@@ -267,6 +267,24 @@ errors remain visible.
   settings folder (`~/Library/Application Support/HEM`, `%APPDATA%\HEM`, or
   `~/.config/hem`).
 
+### Undo, redo and unsaved changes
+
+`src/app/history.c` keeps up to 100 scene states as JSON text. An edit becomes a step once
+the pointer and the text fields are let go, so dragging a value is one step.
+
+- **Buttons:** icon-only **Undo** and **Redo** (curved arrows) at the end of the Reload /
+  Save / Save as row, with tooltips naming the shortcut. Reload, Save and Save as are text
+  only so the row fits.
+- **Revert** goes back to the last applied state (one undoable step) instead of reloading
+  the file.
+- **Title bar:** `<file> (edited) - HEM <version>`, or `Untitled` for a scene without a
+  file.
+- **Save changes?** Quitting, opening, reloading or loading an example while there are
+  unsaved changes asks first: a 460 px card on `HEM_COL_PANEL` over the window dimmed with
+  `HEM_COL_BG` at 67 % opacity. Title in the title font, one dim line, then right-aligned
+  **Cancel** (secondary), **Don't save** (danger) and **Save** (primary). Esc cancels. The
+  panels behind it get no input.
+
 ### Pre-run checks
 
 `src/app/checks.c` looks at the scene and `checks_block()` in `src/app/panels.c` shows the
@@ -378,6 +396,10 @@ never animates: toggles and segmented controls start at their current value.
 | V | Switch between the slice and the 3D view |
 | Scroll / right-drag | Zoom / pan the viewport |
 | Drag / click (3D) | Orbit / select the object under the pointer |
+| Cmd/Ctrl+Z | Undo |
+| Cmd/Ctrl+Shift+Z, Ctrl+Y | Redo |
+| Cmd/Ctrl+S, +Shift | Save, Save as |
+| Esc | Close the start screen or cancel the dialog |
 
 Shortcuts are ignored while a text field has focus.
 

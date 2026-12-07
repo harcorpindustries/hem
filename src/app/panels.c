@@ -404,17 +404,36 @@ static void scene_panel(App *app) {
                            "Start screen: examples and recent files", app->scale)) {
         hem_start_show(app);
     }
-    nk_layout_row_dynamic(ctx, S(24), 3);
-    if (hem_ui_button(ctx, "Reload", HEM_ICON_RELOAD, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+#ifdef __APPLE__
+#define MOD_KEY "Cmd"
+#else
+#define MOD_KEY "Ctrl"
+#endif
+    nk_layout_row_template_begin(ctx, S(24));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_static(ctx, S(28));
+    nk_layout_row_template_push_static(ctx, S(28));
+    nk_layout_row_template_end(ctx);
+    if (hem_ui_button(ctx, "Reload", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->scale)) {
         app->request_reload = 1;
     }
-    if (hem_ui_button(ctx, "Save", HEM_ICON_SAVE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+    if (hem_ui_button(ctx, "Save", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->request_save = 1;
     }
-    if (hem_ui_button(ctx, "Save as", HEM_ICON_SAVE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+    if (hem_ui_button(ctx, "Save as", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->scale)) {
         app->request_save_as = 1;
+    }
+    if (hem_ui_icon_button(ctx, HEM_ICON_UNDO, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                           "Undo (" MOD_KEY "+Z)", app->scale)) {
+        app->request_undo = 1;
+    }
+    if (hem_ui_icon_button(ctx, HEM_ICON_REDO, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                           "Redo (" MOD_KEY "+Shift+Z)", app->scale)) {
+        app->request_redo = 1;
     }
     nk_layout_row_dynamic(ctx, S(14), 1);
     hem_ui_label(ctx, "Type a path and press Enter, or drop a .json file", HEM_COL_TEXT_DIM,
@@ -1235,7 +1254,69 @@ static void tour_caption(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
-void hem_panels_build(App *app) {
+/* "Save changes?" over a dimmed window. Answers go to app->confirm_choice. */
+void hem_confirm_dialog(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, "confirm", full, NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
+        const float w = S(460), h = S(164);
+        const struct nk_rect card = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
+        nk_fill_rect(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->scale,
+                     hem_nk(HEM_COL_PANEL, 255));
+        const char *name = app->current_path;
+        for (const char *p = app->current_path; *p; ++p) {
+            if (*p == '/' || *p == '\\') {
+                name = p + 1;
+            }
+        }
+        char title[160];
+        if (name[0]) {
+            snprintf(title, sizeof title, "Save changes to %.100s?", name);
+        } else {
+            snprintf(title, sizeof title, "Save changes to this scene?");
+        }
+        const struct nk_user_font *tf =
+            hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+        const struct nk_user_font *f = ctx->style.font;
+        nk_draw_text(cv, nk_rect(card.x + S(24), card.y + S(24), w - S(48), tf->height), title,
+                     (int)strlen(title), tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+        static const char body[] = "Your edits are lost if you don't save them.";
+        nk_draw_text(cv, nk_rect(card.x + S(24), card.y + S(58), w - S(48), f->height), body,
+                     (int)strlen(body), f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+        nk_layout_space_begin(ctx, NK_STATIC, full.h, 3);
+        const float bh = S(30), by = card.y + h - S(24) - bh;
+        float bx = card.x + w - S(24);
+        const float bw[3] = {S(96), S(108), S(96)};
+        bx -= bw[0];
+        nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
+        if (hem_ui_button(ctx, "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->confirm_choice = 1;
+        }
+        bx -= S(8) + bw[1];
+        nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+        if (hem_ui_button(ctx, "Don't save", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->confirm_choice = 2;
+        }
+        bx -= S(8) + bw[2];
+        nk_layout_space_push(ctx, nk_rect(bx, by, bw[2], bh));
+        if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->confirm_choice = 3;
+        }
+        nk_layout_space_end(ctx);
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
+static void build_panels(App *app) {
     if (app->start_open) {
         status_bar(app);
         hem_start_screen(app);
@@ -1255,4 +1336,29 @@ void hem_panels_build(App *app) {
     control_panel(app);
     log_panel(app);
     tour_caption(app);
+}
+
+void hem_panels_build(App *app) {
+    if (!app->confirm_open) {
+        build_panels(app);
+        return;
+    }
+    /* the panels are drawn but see no input while the dialog is up */
+    struct nk_context *ctx = &app->nk;
+    const struct nk_input saved = ctx->input;
+    ctx->input.mouse.pos = ctx->input.mouse.prev = nk_vec2(-1e5f, -1e5f);
+    ctx->input.mouse.delta = nk_vec2(0, 0);
+    ctx->input.mouse.scroll_delta = nk_vec2(0, 0);
+    for (int i = 0; i < NK_BUTTON_MAX; ++i) {
+        ctx->input.mouse.buttons[i].down = 0;
+        ctx->input.mouse.buttons[i].clicked = 0;
+    }
+    for (int i = 0; i < NK_KEY_MAX; ++i) {
+        ctx->input.keyboard.keys[i].down = 0;
+        ctx->input.keyboard.keys[i].clicked = 0;
+    }
+    ctx->input.keyboard.text_len = 0;
+    build_panels(app);
+    ctx->input = saved;
+    hem_confirm_dialog(app);
 }

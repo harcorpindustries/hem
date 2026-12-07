@@ -15,7 +15,9 @@ add_test(NAME unit.core COMMAND test_core)
 add_test(NAME unit.scene COMMAND test_scene ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_checks unit/test_checks.c ${CMAKE_SOURCE_DIR}/src/app/checks.c)
 add_test(NAME unit.checks COMMAND test_checks ${CMAKE_SOURCE_DIR}/examples)
-set_tests_properties(unit.core unit.scene unit.checks PROPERTIES LABELS "unit")
+hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
+add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.core unit.scene unit.checks unit.history PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)

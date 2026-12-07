@@ -101,6 +101,7 @@ if(HEM_BUILD_APP)
     src/app/backdrop.c
     src/app/checks.c
     src/app/edit.c
+    src/app/history.c
     src/app/logbuf.c
     src/app/panels.c
     src/app/results.c

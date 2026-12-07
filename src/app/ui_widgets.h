@@ -27,7 +27,9 @@ typedef enum HemIcon {
     HEM_ICON_PLUS,
     HEM_ICON_SAVE,
     HEM_ICON_EXPORT,
-    HEM_ICON_HOME
+    HEM_ICON_HOME,
+    HEM_ICON_UNDO,
+    HEM_ICON_REDO
 } HemIcon;
 
 /** Advance widget animations; call once per frame with the frame time in seconds. */
