@@ -438,7 +438,8 @@ static void clamp_selection(App *app) {
     static const int kinds[5] = {-1, HEM_ITEM_MATERIAL, HEM_ITEM_SHAPE, HEM_ITEM_SOURCE,
                                  HEM_ITEM_PROBE};
     if (app->sel_kind >= 1 && app->sel_kind <= 4 &&
-        app->sel_index >= hem_scene_item_count(&app->sim.scene, (HemSceneItem)kinds[app->sel_kind])) {
+        app->sel_index >=
+            hem_scene_item_count(&app->sim.scene, (HemSceneItem)kinds[app->sel_kind])) {
         app->sel_kind = 0;
     }
 }
@@ -447,7 +448,8 @@ static void clamp_selection(App *app) {
 static void scene_restored(App *app, const char *what) {
     clamp_selection(app);
     app->checks_frame = -1;
-    const int same = app->hist.applied && app->hist.cur && strcmp(app->hist.applied, app->hist.cur) == 0;
+    const int same =
+        app->hist.applied && app->hist.cur && strcmp(app->hist.applied, app->hist.cur) == 0;
     app->scene_dirty = !same;
     if (!same) {
         app->request_apply = 1;
@@ -506,8 +508,8 @@ static void update_title(App *app) {
         }
     }
     const int edited = app->sim.has_scene && hem_history_unsaved(&app->hist);
-    snprintf(t, sizeof t, "%s%s - HEM %s", name[0] ? name : "Untitled", edited ? " (edited)" : "",
-             hem_version_string());
+    snprintf(t, sizeof t, "%.160s%s - HEM %.20s", name[0] ? name : "Untitled",
+             edited ? " (edited)" : "", hem_version_string());
     if (strcmp(t, app->title_shown) != 0) {
         glfwSetWindowTitle(app->window, t);
         snprintf(app->title_shown, sizeof app->title_shown, "%s", t);

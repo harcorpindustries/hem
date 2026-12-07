@@ -1275,7 +1275,7 @@ void hem_confirm_dialog(App *app) {
         }
         char title[160];
         if (name[0]) {
-            snprintf(title, sizeof title, "Save changes to %s?", name);
+            snprintf(title, sizeof title, "Save changes to %.100s?", name);
         } else {
             snprintf(title, sizeof title, "Save changes to this scene?");
         }
