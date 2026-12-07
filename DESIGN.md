@@ -259,7 +259,7 @@ errors remain visible.
   (S-parameters for port examples, 3D for the STL mesh).
 - **Recent and Tips:** a 320 px side column. Recent files are 60 px cards with the file
   name as title and the folder as body; files that no longer exist are hidden. Tips are
-  wrapped dim lines.
+  one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
   secondary button. No border, no shadow.
 - **Keys:** Esc closes the screen; other shortcuts are ignored while it is open.

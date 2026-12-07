@@ -49,16 +49,14 @@ static const StartExample k_examples[] = {
      "A plane wave meets a dielectric half-space: reflection and transmission.", 0},
     {"pec_cavity.json", "Resonators", "Metal cavity",
      "A closed 200 x 150 x 100 mm box. The probe spectra show its resonant modes.", 0},
-    {"dielectric_sphere.json", "Resonators", "Sphere in a cavity",
-     "An alumina sphere inside a metal box shifts the cavity's resonances.", 0},
 };
 
 static const char *k_tips[] = {
-    "Drop a scene file (.json) anywhere on the window to open it.",
-    "Space runs and pauses, R resets, V switches between slice and 3D.",
-    "In 3D, click an object to edit it in the Scene panel.",
-    "Far field and S-parameters are tabs above the view.",
-    "Esc closes this screen; the Home button brings it back.",
+    "Drop a .json scene on the window to open it.",
+    "Space runs or pauses, R resets, V toggles 3D.",
+    "In 3D, click an object to edit it.",
+    "Far field and S-parameters: tabs above the view.",
+    "Esc closes this screen; Home reopens it.",
 };
 
 static const char *base_name(const char *p) {
@@ -180,7 +178,7 @@ void hem_start_screen(App *app) {
     const int n_tips = (int)(sizeof k_tips / sizeof k_tips[0]);
     const int n_recent = app->prefs.n_recent > 0 ? app->prefs.n_recent : 1;
     const float side_h = 2 * (row_h + gap) + (float)n_recent * (S(60) + gap) + S(16) +
-                         (float)n_tips * (S(36) + gap) + S(8);
+                         (float)n_tips * (S(22) + gap) + S(8);
     const float body_h = fmaxf(ex_h, side_h);
 
     nk_layout_row_template_begin(ctx, body_h);
@@ -233,8 +231,8 @@ void hem_start_screen(App *app) {
         spacer(ctx, S(8));
         hem_ui_section(ctx, "Tips", app->scale);
         for (int i = 0; i < n_tips; ++i) {
-            nk_layout_row_dynamic(ctx, S(36), 1);
-            nk_label_colored_wrap(ctx, k_tips[i], hem_nk(HEM_COL_TEXT_DIM, 255));
+            nk_layout_row_dynamic(ctx, S(22), 1);
+            hem_ui_label(ctx, k_tips[i], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
         nk_group_end(ctx);
     }
