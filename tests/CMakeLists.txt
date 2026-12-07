@@ -71,6 +71,12 @@ set_tests_properties(validation.fresnel.cpu PROPERTIES LABELS "unit;validation" 
 add_test(NAME validation.fresnel.gpu COMMAND val_fresnel --gpu)
 set_tests_properties(validation.fresnel.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
 
+hem_test_exe(val_absorber validation/val_absorber.c)
+add_test(NAME validation.absorber.cpu COMMAND val_absorber)
+set_tests_properties(validation.absorber.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+add_test(NAME validation.absorber.gpu COMMAND val_absorber --gpu)
+set_tests_properties(validation.absorber.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 900)
+
 hem_test_exe(val_dispersive validation/val_dispersive.c)
 add_test(NAME validation.dispersive.cpu COMMAND val_dispersive)
 set_tests_properties(validation.dispersive.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)

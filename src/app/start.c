@@ -45,8 +45,10 @@ static const StartExample k_examples[] = {
      "A trihedral reflector imported from an STL mesh, a strong target over wide angles.", 3},
     {"parallel_plate_ports.json", "Circuits", "Two-port line",
      "A line between two ports. Sweep it for S11 and S21 and export a Touchstone file.", 2},
-    {"fresnel_halfspace.json", "Materials", "Wave on a dielectric",
-     "A plane wave meets a dielectric half-space: reflection and transmission.", 0},
+    {"absorber_layer.json", "Materials", "Absorber on metal",
+     "A lossy layer on a metal plate. The reflection dips near 8 GHz, where it is a quarter "
+     "wave thick.",
+     0},
     {"pec_cavity.json", "Resonators", "Metal cavity",
      "A closed 200 x 150 x 100 mm box. The probe spectra show its resonant modes.", 0},
 };

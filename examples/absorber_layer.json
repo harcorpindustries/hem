@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "Metal-backed absorber layer: plane wave at normal incidence (periodic x/y)",
+  "domain": { "min": [0, 0, 0], "max": [0.002, 0.002, 0.12], "cell": 0.0005 },
+  "time": { "steps": 4200, "courant": 0.99 },
+  "boundaries": { "x-": "periodic", "x+": "periodic", "y-": "periodic", "y+": "periodic",
+                  "z-": "cpml", "z+": "cpml" },
+  "pml": { "cells": 12 },
+  "materials": [ { "name": "absorber", "eps_r": 4.0, "sigma": 1.0 } ],
+  "objects": [
+    { "name": "layer", "type": "box", "material": "absorber", "min": [-1, -1, 0.08], "max": [1, 1, 0.085] },
+    { "name": "metal", "type": "box", "material": "pec", "min": [-1, -1, 0.085], "max": [1, 1, 10] }
+  ],
+  "plane_wave": {
+    "direction": "+z", "polarization": "x",
+    "box": { "min": [0, 0, 0.03], "max": [0.002, 0.002, 10] },
+    "waveform": { "type": "ricker", "f0": 6.0e9, "amplitude": 1.0 }
+  },
+  "probes": [
+    { "name": "reflected", "component": "Ex", "position": [0.001, 0.001, 0.01] },
+    { "name": "in_layer", "component": "Ex", "position": [0.001, 0.001, 0.0825] }
+  ]
+}
