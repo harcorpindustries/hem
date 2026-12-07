@@ -650,9 +650,14 @@ static void oscilloscope(App *app, float height) {
             prev_y = 0.5f * (ylo + yhi);
         }
     }
-    /* sweep cursor at the current step */
+    /* sweep cursor at the current step, and the replayed step while reviewing */
     float cx = b.x + b.w * (float)hem_sim_step_index(sim) / (float)total;
     nk_stroke_line(cv, cx, b.y, cx, b.y + b.h, 1.0f, hem_nk(HEM_COL_WARN, 140));
+    const HemTimeline *tl = &app->tl;
+    if (tl->reviewing && tl->count > 0) {
+        const float rx = b.x + b.w * (float)tl->step[tl->cursor] / (float)total;
+        nk_stroke_line(cv, rx, b.y, rx, b.y + b.h, 1.5f * app->scale, hem_nk(HEM_COL_TITLE, 220));
+    }
 }
 
 /* Pre-run checks under the run controls: "Ready" with the grid resolution when all is
@@ -1316,6 +1321,74 @@ void hem_confirm_dialog(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
+/* Timeline under the field view: play the recorded frames, scrub, or go back to live. */
+static void timeline_bar(App *app) {
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (tl->count < 2 || !sim->has_setup || tl->axis != app->view.axis ||
+        tl->index != app->view.index) {
+        return;
+    }
+    struct nk_context *ctx = &app->nk;
+    const HemRect v = app->r_view;
+    const float h = S(40);
+    const float right = app->view_mode == 0 ? S(230) : S(14); /* keep clear of the colour bar */
+    const float y = v.y + v.h - h - (app->view_mode == 0 ? S(36) : S(40));
+    const struct nk_rect r = nk_rect(v.x + S(14), y, v.w - S(14) - right, h);
+    if (r.w < S(260)) {
+        return;
+    }
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(8), S(6)));
+    if (nk_begin(ctx, "timeline", r, NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, hem_nk(HEM_COL_PANEL, 235));
+        nk_layout_row_template_begin(ctx, S(28));
+        nk_layout_row_template_push_static(ctx, S(28));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_push_static(ctx, S(150));
+        nk_layout_row_template_push_static(ctx, S(84));
+        nk_layout_row_template_end(ctx);
+        const int playing = tl->playing && tl->reviewing;
+        if (hem_ui_icon_button(ctx, playing ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_SECONDARY,
+                               HEM_COL_ACCENT,
+                               playing ? "Pause playback" : "Play the recording (Left / Right step)",
+                               app->scale)) {
+            if (playing) {
+                tl->playing = 0;
+            } else {
+                if (!tl->reviewing || tl->cursor >= tl->count - 1) {
+                    hem_timeline_seek(tl, 0);
+                }
+                tl->playing = 1;
+                tl->play_acc = 0.0;
+            }
+        }
+        int cur = tl->reviewing ? tl->cursor : tl->count - 1;
+        const int before = cur;
+        nk_slider_int(ctx, 0, &cur, tl->count - 1, 1);
+        if (cur != before) {
+            tl->playing = 0;
+            hem_timeline_seek(tl, cur);
+        }
+        const uint32_t step = tl->reviewing ? tl->step[tl->cursor] : hem_sim_step_index(sim);
+        char buf[64];
+        snprintf(buf, sizeof buf, "%u  %.3f ns", step, step * sim->setup.dt * 1e9);
+        hem_ui_mono(ctx, buf, tl->reviewing ? HEM_COL_WARN : HEM_COL_TEXT, NK_TEXT_RIGHT);
+        if (tl->reviewing) {
+            if (hem_ui_button(ctx, "Live", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                              app->scale)) {
+                hem_timeline_live(tl);
+            }
+        } else {
+            hem_ui_tag(ctx, "Live", HEM_COL_ACCENT, sim->state == HEM_SIM_RUNNING, app->scale);
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
 static void build_panels(App *app) {
     if (app->start_open) {
         status_bar(app);
@@ -1325,8 +1398,10 @@ static void build_panels(App *app) {
     }
     if (app->view_mode == 0) {
         viewport_overlay(app);
+        timeline_bar(app);
     } else if (app->view_mode == 3) {
         view3d_overlay(app);
+        timeline_bar(app);
     } else {
         hem_results_view(app);
     }

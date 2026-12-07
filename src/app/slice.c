@@ -1,5 +1,7 @@
 #include "app/slice.h"
 
+#include "app/timeline.h"
+
 #include "hem/hem.h"
 
 #include <math.h>
@@ -224,8 +226,39 @@ static int ensure_targets(HemSlice *s, HemSim *sim, uint32_t w, uint32_t h) {
     return s->bind ? 0 : -1;
 }
 
+/* Bind group that reads recorded frame `i` as the E and H fields of a w x h grid. */
+static WGPUBindGroup recorded_bind(HemSlice *s, const HemTimeline *tl, int i) {
+    WGPUBindGroupLayout cl = wgpuComputePipelineGetBindGroupLayout(s->pipe, 0);
+    WGPUBindGroupEntry e[6];
+    for (int k = 0; k < 6; ++k) {
+        WGPUBindGroupEntry z = WGPU_BIND_GROUP_ENTRY_INIT;
+        e[k] = z;
+        e[k].binding = (uint32_t)k;
+    }
+    e[0].buffer = s->params;
+    e[0].size = sizeof(SliceParams);
+    e[1].buffer = tl->frames;
+    e[1].offset = (uint64_t)i * tl->stride;
+    e[1].size = tl->e_bytes;
+    e[2].buffer = tl->frames;
+    e[2].offset = (uint64_t)i * tl->stride + tl->e_bytes;
+    e[2].size = tl->e_bytes;
+    e[3].buffer = tl->mat;
+    e[3].size = tl->mat_size;
+    e[4].textureView = s->view;
+    e[5].buffer = s->stats;
+    e[5].size = 16;
+    WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    d.layout = cl;
+    d.entryCount = 6;
+    d.entries = e;
+    WGPUBindGroup b = wgpuDeviceCreateBindGroup(s->gpu->device, &d);
+    wgpuBindGroupLayoutRelease(cl);
+    return b;
+}
+
 void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int cursor_u,
-                      int cursor_v) {
+                      int cursor_v, const HemTimeline *tl) {
     /* collect stats from an earlier frame */
     uint32_t stats[4];
     if (hem_readback_poll(&s->stats_rb, stats) == 16) {
@@ -313,6 +346,26 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
             }
         }
     }
+    WGPUBindGroup bind = s->bind, rec = NULL;
+    if (tl && tl->reviewing && tl->count > 0 && tl->axis == st->axis && tl->index == idx &&
+        tl->generation == sim->generation) {
+        rec = recorded_bind(s, tl, tl->cursor);
+        if (rec) {
+            /* the recorded plane is a w x h grid of its own, with the plane's (u, v) axes as
+             * x and y */
+            const int ua = st->axis == 0 ? 1 : 0, va = st->axis == 2 ? 1 : 2;
+            p.nx = w;
+            p.ny = h;
+            p.nz = 1;
+            p.n = w * h;
+            p.axis = 2;
+            p.index = 0;
+            p.pml_x = g->pml_lo[ua] | (g->pml_hi[ua] << 16);
+            p.pml_y = g->pml_lo[va] | (g->pml_hi[va] << 16);
+            p.pml_z = 0;
+            bind = rec;
+        }
+    }
     wgpuQueueWriteBuffer(s->gpu->queue, s->params, 0, &p, sizeof p);
     const uint32_t zero[4] = {0u, 0u, has_cursor ? 1u : 0u, 0u};
     wgpuQueueWriteBuffer(s->gpu->queue, s->stats, 0, zero, sizeof zero);
@@ -320,7 +373,7 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(s->gpu->device, NULL);
     WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, NULL);
     wgpuComputePassEncoderSetPipeline(pass, s->pipe);
-    wgpuComputePassEncoderSetBindGroup(pass, 0, s->bind, 0, NULL);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, bind, 0, NULL);
     wgpuComputePassEncoderDispatchWorkgroups(pass, (w + 15u) / 16u, (h + 15u) / 16u, 1);
     wgpuComputePassEncoderEnd(pass);
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
@@ -328,6 +381,9 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     wgpuCommandBufferRelease(cmd);
     wgpuComputePassEncoderRelease(pass);
     wgpuCommandEncoderRelease(enc);
+    if (rec) {
+        wgpuBindGroupRelease(rec);
+    }
     hem_readback_request(&s->stats_rb, s->gpu, s->stats, 0, 16, 0);
     s->valid = 1;
 }

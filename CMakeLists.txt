@@ -88,6 +88,7 @@ if(HEM_BUILD_APP)
     shaders/ui.wgsl
     shaders/slice.wgsl
     shaders/slice_quad.wgsl
+    shaders/record.wgsl
     shaders/view3d.wgsl
     examples/demo_tactical.json
     "${HEM_FONT_FILE}"
@@ -109,6 +110,7 @@ if(HEM_BUILD_APP)
     src/app/sim.c
     src/app/slice.c
     src/app/start.c
+    src/app/timeline.c
     src/app/view3d.c
     src/app/tour.c
     src/app/ui_render.c

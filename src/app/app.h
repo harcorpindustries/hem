@@ -10,6 +10,7 @@
 #include "app/prefs.h"
 #include "app/sim.h"
 #include "app/slice.h"
+#include "app/timeline.h"
 #include "app/tour.h"
 #include "app/ui_render.h"
 #include "app/view3d.h"
@@ -34,6 +35,7 @@ typedef struct App {
     HemUiRenderer ui;
     HemBackdrop backdrop;
     HemSlice slice;
+    HemTimeline tl;
     HemView3D v3d;
     HemTour tour;
     HemSim sim;

@@ -34,6 +34,7 @@ typedef struct AppArgs {
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
+    double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
 } AppArgs;
 
 static void usage(void) {
@@ -46,6 +47,7 @@ static void usage(void) {
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
            "  --view 3d             start in the 3D view\n"
            "  --start               open the start screen (examples, recent files)\n"
+           "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
            "  --tour DIR            play the scripted tour over the examples in DIR\n"
            "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
            "  --verbose             debug logging\n",
@@ -82,6 +84,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                 fprintf(stderr, "bad --size\n");
                 return -1;
             }
+        } else if (strcmp(s, "--review") == 0 && i + 1 < argc) {
+            a->review = atof(argv[++i]);
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
         } else if (strcmp(s, "--verbose") == 0) {
@@ -811,6 +815,13 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         }
     } else if (ctrl) {
         /* other Ctrl / Cmd chords are not shortcuts here */
+    } else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) && app->tl.count > 1) {
+        /* step through the recorded frames */
+        const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
+        app->tl.playing = 0;
+        hem_timeline_seek(&app->tl, at + (key == GLFW_KEY_LEFT ? -1 : 1));
+    } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
+        hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
         hem_sim_toggle_run(sim);
     } else if (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3) {
@@ -1226,6 +1237,7 @@ int main(int argc, char **argv) {
     nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
     if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
         hem_slice_init(&app.slice, &app.gpu, app.format) != 0 ||
+        hem_timeline_init(&app.tl, &app.gpu) != 0 ||
         hem_view3d_init(&app.v3d, &app.gpu, app.format) != 0) {
         goto done;
     }
@@ -1410,13 +1422,19 @@ int main(int argc, char **argv) {
         }
         hem_sim_frame(&app.sim);
         compute_layout(&app);
-        hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v);
         {
             static double last = 0.0;
             const double now = glfwGetTime();
-            hem_ui_frame(frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0));
+            const double dt = frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0);
+            hem_ui_frame(dt);
+            hem_timeline_update(&app.tl, dt, 30.0);
             last = now;
         }
+        if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
+            hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
+        }
+        hem_timeline_capture(&app.tl, &app.sim, app.view.axis, app.view.index);
+        hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);
         hem_panels_build(&app);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         if (present_frame(&app) != 0) {
@@ -1462,6 +1480,7 @@ done:
     hem_history_free(&app.hist);
     hem_sim_destroy(&app.sim);
     hem_view3d_destroy(&app.v3d);
+    hem_timeline_destroy(&app.tl);
     hem_slice_destroy(&app.slice);
     hem_backdrop_destroy(&app.backdrop);
     if (nk_ready) {

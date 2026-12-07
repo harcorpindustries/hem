@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   panel), up to 100 steps. Cmd/Ctrl+S saves.
 - Unsaved changes: the title bar shows "(edited)", and quitting or opening another scene
   asks whether to save first.
+- Timeline: the field view records the plane on screen while the solver runs, so the run
+  can be replayed, scrubbed with a slider or stepped with Left / Right, like a video. The
+  probe plot marks the replayed step. Recording stays on the GPU (up to 600 frames,
+  256 MiB) and restarts when the plane changes.
 - Example and validation: a metal-backed absorber layer (eps_r 4, 1 S/m, 5.25 mm) at normal
   incidence, checked against the transmission-line formula from 3 to 10 GHz. It replaces
   the Fresnel half-space on the start screen; that example is still in the folder.

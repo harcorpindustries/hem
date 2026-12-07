@@ -1,0 +1,57 @@
+/*
+ * Timeline: a recording of the field slice while the solver runs, so a finished (or paused)
+ * run can be scrubbed and played back like a video. The solver itself only moves forward;
+ * what is replayed are frames of the plane that was on screen, all six field components,
+ * kept on the GPU (one small compute copy per recorded frame, no CPU traffic).
+ *
+ * Recording follows the plane being viewed: changing the plane or rebuilding the grid
+ * starts a new recording.
+ */
+#ifndef HEM_APP_TIMELINE_H
+#define HEM_APP_TIMELINE_H
+
+#include "app/sim.h"
+
+#define HEM_TIMELINE_MAX_FRAMES 600
+
+typedef struct HemTimeline {
+    HemGpu *gpu;
+    WGPUComputePipeline pipe;
+    WGPUBuffer params;
+    WGPUBuffer frames; /* cap frames of `stride` bytes */
+    WGPUBuffer mat;    /* material plane (u32 per node) */
+    uint64_t frames_size, mat_size;
+    uint32_t w, h;       /* plane size */
+    uint32_t h_off;      /* first H float within a frame */
+    uint64_t e_bytes;    /* bytes bound as the E part (aligned) */
+    uint64_t stride;     /* bytes per frame (aligned) */
+    int axis, index;     /* plane being recorded */
+    unsigned generation; /* solver generation recorded */
+    int cap;             /* frames that fit */
+    uint32_t interval;   /* record every this many steps */
+    int count;           /* frames recorded */
+    uint32_t step[HEM_TIMELINE_MAX_FRAMES];
+    uint32_t next_step; /* next step to record at */
+    uint64_t budget;    /* bytes allowed for frames */
+
+    int reviewing; /* the view shows recorded frame `cursor`, not the live fields */
+    int cursor;
+    int playing; /* playing recorded frames forward */
+    double play_acc;
+} HemTimeline;
+
+int hem_timeline_init(HemTimeline *t, HemGpu *gpu);
+void hem_timeline_destroy(HemTimeline *t);
+/** Drop the recording (a new run, plane or grid). */
+void hem_timeline_clear(HemTimeline *t);
+/** Record the plane (axis, index) if the solver has reached the next recording step.
+ *  Call once per frame after the solver has stepped. */
+void hem_timeline_capture(HemTimeline *t, HemSim *sim, int axis, int index);
+/** Advance playback by dt seconds (frames per second `fps`). */
+void hem_timeline_update(HemTimeline *t, double dt, double fps);
+/** Show recorded frame i (clamped) and stop following the live fields. */
+void hem_timeline_seek(HemTimeline *t, int i);
+/** Back to the live fields. */
+void hem_timeline_live(HemTimeline *t);
+
+#endif
