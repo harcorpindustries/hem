@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -81,6 +82,8 @@ def http():
         m = re.search(r"127\.0\.0\.1:(\d+)/mcp", line)
         if m:
             port = int(m.group(1))
+    # keep draining the log so the server never blocks on a full pipe
+    threading.Thread(target=lambda: [None for _ in p.stderr], daemon=True).start()
     check(port is not None, "http: listening")
     if port is None:
         p.kill()
