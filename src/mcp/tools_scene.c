@@ -709,7 +709,8 @@ static int parse_wrapped(const char *list_key, const cJSON *item, HemScene *s, M
         cJSON *src = cJSON_CreateObject();
         cJSON_AddStringToObject(src, "name", "w");
         cJSON_AddStringToObject(src, "component", "Ez");
-        cJSON_AddItemToObject(src, "position", cJSON_CreateDoubleArray((const double[]){0.5, 0.5, 0.5}, 3));
+        cJSON_AddItemToObject(src, "position",
+                              cJSON_CreateDoubleArray((const double[]){0.5, 0.5, 0.5}, 3));
         cJSON_AddItemToObject(src, "waveform", cJSON_Duplicate(item, 1));
         cJSON_AddItemToArray(cJSON_AddArrayToObject(doc, "sources"), src);
     } else {
@@ -798,9 +799,9 @@ static int t_waveform(McpCall *c, const cJSON *args, McpResult *r) {
     }
     /* spectrum on a fine time grid: where it falls 20 dB below its peak */
     const int nt = 4096, nf = 256;
-    const double f_top = w.type == HEM_WAVE_GAUSSIAN ? 2.0 * w.f_max
+    const double f_top = w.type == HEM_WAVE_GAUSSIAN       ? 2.0 * w.f_max
                          : w.type == HEM_WAVE_MOD_GAUSSIAN ? w.f0 + w.bandwidth
-                         : 4.0 * w.f0;
+                                                           : 4.0 * w.f0;
     const double tt = fmax(t_end, 2.0 * t0 + 6.0 / fmax(f_top, 1.0));
     double mag[256], best = 0.0;
     for (int k = 0; k < nf; ++k) {
@@ -897,9 +898,9 @@ static int t_material_eps(McpCall *c, const cJSON *args, McpResult *r) {
         cJSON_AddNumberToObject(o, "n", nr);
         cJSON_AddNumberToObject(o, "k", ni);
         cJSON_AddNumberToObject(o, "wavelength_m", f > 0.0 && nr > 0.0 ? HEM_C0 / (f * nr) : 0.0);
-        cJSON_AddNumberToObject(o, "attenuation_db_per_m",
-                                f > 0.0 ? 8.685889638 * 2.0 * 3.14159265358979323846 * f * ni / HEM_C0
-                                        : 0.0);
+        cJSON_AddNumberToObject(
+            o, "attenuation_db_per_m",
+            f > 0.0 ? 8.685889638 * 2.0 * 3.14159265358979323846 * f * ni / HEM_C0 : 0.0);
         cJSON_AddItemToArray(arr, o);
     }
     hem_scene_free(&s);

@@ -362,8 +362,8 @@ int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index,
     return 0;
 }
 
-int hem_solver_read_material_slice(HemSolver *sv, HemComponent comp, int axis, int index,
-                                   int *out, size_t count) {
+int hem_solver_read_material_slice(HemSolver *sv, HemComponent comp, int axis, int index, int *out,
+                                   size_t count) {
     const HemFdtdSetup *s = &sv->setup;
     const uint32_t dims[3] = {s->nx, s->ny, s->nz};
     if ((int)comp < 0 || (int)comp > 2) {

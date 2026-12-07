@@ -642,8 +642,8 @@ static int mouse_in_view(const App *app) {
         return 0;
     }
     const HemRect g = app->r_agent;
-    if (app->agent_card && app->mouse_x >= g.x && app->mouse_x < g.x + g.w &&
-        app->mouse_y >= g.y && app->mouse_y < g.y + g.h) {
+    if (app->agent_card && app->mouse_x >= g.x && app->mouse_x < g.x + g.w && app->mouse_y >= g.y &&
+        app->mouse_y < g.y + g.h) {
         return 0;
     }
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
@@ -1221,7 +1221,8 @@ static char *agent_state(App *app) {
     }
     cJSON *v = cJSON_AddObjectToObject(o, "view");
     cJSON_AddStringToObject(v, "mode", k_view_names[app->view_mode & 3]);
-    cJSON_AddStringToObject(v, "axis", app->view.axis == 0 ? "x" : (app->view.axis == 1 ? "y" : "z"));
+    cJSON_AddStringToObject(v, "axis",
+                            app->view.axis == 0 ? "x" : (app->view.axis == 1 ? "y" : "z"));
     cJSON_AddStringToObject(v, "component", k_quantity[app->view.component & 7]);
     cJSON_AddNumberToObject(v, "index", app->view.index);
     cJSON_AddNumberToObject(v, "log_db", app->view.log_scale ? app->view.log_db : 0.0);
@@ -1318,8 +1319,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             app->view_mode = 2;
         }
     } else if (strcmp(a, "undo") == 0 || strcmp(a, "redo") == 0) {
-        const int can = a[0] == 'u' ? hem_history_can_undo(&app->hist)
-                                    : hem_history_can_redo(&app->hist);
+        const int can =
+            a[0] == 'u' ? hem_history_can_undo(&app->hist) : hem_history_can_redo(&app->hist);
         if (!can) {
             hem_history_track(&app->hist, &sim->scene);
         }
@@ -1410,7 +1411,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
             const int ax = app->view.axis;
             const long idx = lround((pos->valuedouble - sim->setup.origin[ax]) / cell[ax]);
-            app->view.index = (int)(idx < 0 ? 0 : (idx >= (long)nmax[ax] ? (long)nmax[ax] - 1 : idx));
+            app->view.index =
+                (int)(idx < 0 ? 0 : (idx >= (long)nmax[ax] ? (long)nmax[ax] - 1 : idx));
         }
         app->slice.display_range = 1e-12f;
     } else {
@@ -1424,9 +1426,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     return rc;
 }
 
-int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **out,
-                          size_t *out_size, char *path, size_t path_size, char *err,
-                          size_t err_size) {
+int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **out, size_t *out_size,
+                          char *path, size_t path_size, char *err, size_t err_size) {
     HemSim *sim = &app->sim;
     switch (kind) {
     case HEM_AGENT_GET:
@@ -1494,8 +1495,8 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
             return -1;
         }
         size_t size = 0;
-        uint8_t *png = hem_encode_png_rgba8((uint32_t)app->fb_w, (uint32_t)app->fb_h, px, row,
-                                            &size);
+        uint8_t *png =
+            hem_encode_png_rgba8((uint32_t)app->fb_w, (uint32_t)app->fb_h, px, row, &size);
         free(px);
         if (!png) {
             snprintf(err, err_size, "could not encode the picture");

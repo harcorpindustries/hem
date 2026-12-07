@@ -422,8 +422,8 @@ static void test_runs(McpServer *srv, Cap *c) {
     cJSON_Delete(r);
     r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"step_deg\":30}", 1, &d);
     CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "backscatter"), "rcs_m2") > 0.0);
-    CHECK(cJSON_GetArraySize(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 0)) ==
-          6);
+    CHECK(cJSON_GetArraySize(
+              cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 0)) == 6);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "points")) == 14);
     CHECK(fabs(num(d, "frequency_hz") - 12e9) < 1.0);
     cJSON_Delete(r);
@@ -437,8 +437,8 @@ static void test_runs(McpServer *srv, Cap *c) {
     CHECK(has_diel);
     cJSON_Delete(r);
     r = tool(srv, c, "field_box",
-             "{\"component\":\"Ex\",\"min\":[-0.003,-0.003,-0.003],\"max\":[0.003,0.003,0.003]}",
-             1, &d);
+             "{\"component\":\"Ex\",\"min\":[-0.003,-0.003,-0.003],\"max\":[0.003,0.003,0.003]}", 1,
+             &d);
     const cJSON *dims = cJSON_GetObjectItemCaseSensitive(d, "dims");
     const int nbox = cJSON_GetArrayItem(dims, 0)->valueint * cJSON_GetArrayItem(dims, 1)->valueint *
                      cJSON_GetArrayItem(dims, 2)->valueint;
@@ -484,8 +484,10 @@ static void test_runs(McpServer *srv, Cap *c) {
     r = tool(srv, c, "sparams_run", "{\"scene\":\"line\",\"backend\":\"cpu\"}", 1, &d);
     CHECK(strcmp(str(d, "state"), "done") == 0);
     cJSON_Delete(r);
-    r = tool(srv, c, "run", "{\"scene\":\"line\",\"backend\":\"cpu\",\"steps\":200,"
-             "\"gpu_api\":\"vulkan\",\"fallback_adapter\":true}", 1, NULL);
+    r = tool(srv, c, "run",
+             "{\"scene\":\"line\",\"backend\":\"cpu\",\"steps\":200,"
+             "\"gpu_api\":\"vulkan\",\"fallback_adapter\":true}",
+             1, NULL);
     cJSON_Delete(r);
     r = tool(srv, c, "ports", "{\"max_points\":40}", 1, &d);
     const cJSON *p0v = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "ports"), 0);

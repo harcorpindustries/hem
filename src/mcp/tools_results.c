@@ -859,7 +859,6 @@ static int t_sparams(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
-
 /* ------------------------------------------------------------------ ports */
 
 static int t_ports(McpCall *c, const cJSON *args, McpResult *r) {
@@ -881,7 +880,8 @@ static int t_ports(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON *arr = cJSON_AddArrayToObject(r->data, "ports");
     if (np == 0 || steps == 0) {
         mcp_job_release(job);
-        cJSON_AddStringToObject(r->data, "note", np ? "no steps run yet" : "the scene has no ports");
+        cJSON_AddStringToObject(r->data, "note",
+                                np ? "no steps run yet" : "the scene has no ports");
         return 0;
     }
     const size_t n = (size_t)steps * (size_t)np;
@@ -1092,8 +1092,7 @@ static int t_field_box(McpCall *c, const cJSON *args, McpResult *r) {
         step[a] = in->cell[a] * st;
     }
     double node0[3];
-    hem_solver_node_position(job->sv, q < 6 ? (HemComponent)q : HEM_EX, i0[0], i0[1], i0[2],
-                             node0);
+    hem_solver_node_position(job->sv, q < 6 ? (HemComponent)q : HEM_EX, i0[0], i0[1], i0[2], node0);
     memcpy(origin, node0, sizeof origin);
     const long steps_done = hem_solver_steps_done(job->sv);
     cJSON_AddNumberToObject(r->data, "job", job->id);
@@ -1115,7 +1114,8 @@ static int t_field_box(McpCall *c, const cJSON *args, McpResult *r) {
             for (int i = i0[0]; i <= i1[0]; i += st) {
                 const double x = (double)f[(size_t)i + (size_t)nx * ((size_t)j + (size_t)ny * k)];
                 peak = fmax(peak, fabs(x));
-                cJSON_AddItemToArray(vals, isfinite(x) ? cJSON_CreateNumber(x) : cJSON_CreateNull());
+                cJSON_AddItemToArray(vals,
+                                     isfinite(x) ? cJSON_CreateNumber(x) : cJSON_CreateNull());
             }
         }
     }

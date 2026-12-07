@@ -629,7 +629,7 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
 /* ------------------------------------------------------------------ table */
 
 #define GPU_PROPS                                                                                  \
-    "'backend':{'type':'string','enum':['auto','gpu','cpu'],'description':'auto: GPU, else the "  \
+    "'backend':{'type':'string','enum':['auto','gpu','cpu'],'description':'auto: GPU, else the "   \
     "CPU reference solver'},"                                                                      \
     "'fallback_adapter':{'type':'boolean','description':'Prefer a software GPU adapter'},"         \
     "'gpu_validation':{'type':'boolean','description':'Enable GPU validation layers (slow)'},"     \
@@ -649,15 +649,14 @@ const McpTool mcp_tools_run[] = {
      "also while it runs. Cancelling the request cancels the run. Returns the job with the "
      "names of its probes, monitors and far-field frequencies.",
      "{'type':'object','properties':{'scene':{'type':'string'},"
-     "'steps':{'type':'integer','description':'Pause after this step (default: run to the end)'},"
-     GPU_PROPS "," WAIT_PROPS "}}",
+     "'steps':{'type':'integer','description':'Pause after this step (default: run to the "
+     "end)'}," GPU_PROPS "," WAIT_PROPS "}}",
      0, t_run},
     {"sparams_run", "Run S-parameter sweep",
      "Run one simulation per port of the scene and compute the S-matrix over the scene's "
      "sparams sweep. Read it with sparams; export with export.",
-     "{'type':'object','properties':{'scene':{'type':'string'},"
-     GPU_PROPS "," WAIT_PROPS "}}",
-     0, t_sparams_run},
+     "{'type':'object','properties':{'scene':{'type':'string'}," GPU_PROPS "," WAIT_PROPS "}}", 0,
+     t_sparams_run},
     {"job_continue", "Continue run",
      "Continue a paused or cancelled run, by a number of steps or to the end.",
      "{'type':'object','properties':{" JOB_PROP ",'steps':{'type':'integer','description':'More "
@@ -679,8 +678,8 @@ const McpTool mcp_tools_run[] = {
      "{'type':'object','properties':{" JOB_PROP "}}", MCP_DESTRUCTIVE, t_job_close},
     {"device_info", "GPU device",
      "The GPU a run would use, its limits and the largest grid it can hold.",
-     "{'type':'object','properties':{" GPU_PROPS "}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_device_info},
+     "{'type':'object','properties':{" GPU_PROPS "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_device_info},
     {"selftest", "GPU self-test", "Run a small compute test on the GPU and check the result.",
      "{'type':'object','properties':{" GPU_PROPS "}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_selftest},
 };
