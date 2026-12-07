@@ -757,15 +757,16 @@ static int t_far_field(McpCall *c, const cJSON *args, McpResult *r) {
             rc = mcp_fail(r, "%s", hem_solver_error(job->sv));
             break;
         }
-        const double row[4] = {th, ph, out[0], 10.0 * log10(fmax(out[0], 1e-30))};
-        cJSON_AddItemToArray(arr, cJSON_CreateDoubleArray(row, 4));
+        const double row[6] = {th, ph, out[0], 10.0 * log10(fmax(out[0], 1e-30)), out[1], out[2]};
+        cJSON_AddItemToArray(arr, cJSON_CreateDoubleArray(row, 6));
         if (out[0] > best) {
             best = out[0];
             best_th = th;
             best_ph = ph;
         }
     }
-    cJSON_AddStringToObject(r->data, "columns", "theta_deg, phi_deg, rcs_m2, rcs_dbsm");
+    cJSON_AddStringToObject(r->data, "columns",
+                            "theta_deg, phi_deg, rcs_m2, rcs_dbsm, rcs_theta_m2, rcs_phi_m2");
     if (best >= 0.0) {
         cJSON *mx = cJSON_AddObjectToObject(r->data, "max");
         cJSON_AddNumberToObject(mx, "theta_deg", best_th);
@@ -855,6 +856,271 @@ static int t_sparams(McpCall *c, const cJSON *args, McpResult *r) {
     free(db);
     free(ph);
     mcp_job_release(job);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ ports */
+
+static int t_ports(McpCall *c, const cJSON *args, McpResult *r) {
+    int bad;
+    const size_t maxp = max_points(args, 1000, r, &bad);
+    if (bad) {
+        return -1;
+    }
+    McpJob *job = run_job(c, args, r);
+    if (!job) {
+        return -1;
+    }
+    const int np = job->info.n_ports;
+    const long steps = hem_solver_steps_done(job->sv);
+    const double dt = job->info.dt;
+    cJSON_AddNumberToObject(r->data, "job", job->id);
+    cJSON_AddNumberToObject(r->data, "steps", (double)steps);
+    cJSON_AddNumberToObject(r->data, "dt_s", dt);
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "ports");
+    if (np == 0 || steps == 0) {
+        mcp_job_release(job);
+        cJSON_AddStringToObject(r->data, "note",
+                                np ? "no steps run yet" : "the scene has no ports");
+        return 0;
+    }
+    const size_t n = (size_t)steps * (size_t)np;
+    float *v = (float *)malloc(n * sizeof(float));
+    if (!v || hem_solver_read_port_voltages(job->sv, v, n) != 0) {
+        free(v);
+        const int rc = mcp_fail(r, "port read failed: %s", hem_solver_error(job->sv));
+        mcp_job_release(job);
+        return rc;
+    }
+    for (int p = 0; p < np; ++p) {
+        cJSON *o = cJSON_CreateObject();
+        const HemPort *pt = p < job->scene.n_ports ? &job->scene.ports[p] : NULL;
+        cJSON_AddStringToObject(o, "name", pt ? pt->name : "?");
+        if (pt) {
+            cJSON_AddNumberToObject(o, "impedance_ohm", pt->impedance);
+            cJSON_AddBoolToObject(o, "driven", pt->excite);
+        }
+        double peak = 0.0;
+        long at = 0;
+        for (long k = 0; k < steps; ++k) {
+            const double x = fabs((double)v[(size_t)k * np + p]);
+            if (x > peak) {
+                peak = x;
+                at = k;
+            }
+        }
+        cJSON_AddNumberToObject(o, "peak_v", peak);
+        cJSON_AddNumberToObject(o, "peak_time_s", (double)(at + 1) * dt);
+        const size_t stride = mcp_add_series(o, "voltage", v + p, (size_t)steps, (size_t)np, maxp);
+        cJSON_AddNumberToObject(o, "sample_dt_s", dt * (double)stride);
+        cJSON_AddItemToArray(arr, o);
+    }
+    mcp_job_release(job);
+    free(v);
+    cJSON_AddStringToObject(r->data, "note",
+                            "voltage is the line integral of E along the port axis; sparams_run "
+                            "gives S-parameters");
+    return 0;
+}
+
+/* ------------------------------------------------------------------ material map */
+
+static int t_material_slice(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *cn = mcp_arg_str(args, "component");
+    const int comp = cn ? hem_component_from_name(cn) : HEM_EZ;
+    if (comp < 0 || comp > 2) {
+        return mcp_fail(r, "component must be Ex, Ey or Ez (the nodes whose material is shown)");
+    }
+    const int axis = axis_arg(args, 2, r);
+    double pos = 0.0, idx = -1.0;
+    int has_pos = 0, has_idx = 0;
+    if (axis < 0 || (has_pos = mcp_arg_num(args, "position", &pos, r)) < 0 ||
+        (has_idx = mcp_arg_num(args, "index", &idx, r)) < 0) {
+        return -1;
+    }
+    McpJob *job = run_job(c, args, r);
+    if (!job) {
+        return -1;
+    }
+    const HemSolverInfo *in = &job->info;
+    int index = has_idx ? (int)idx
+                        : (int)lround(((has_pos ? pos
+                                                : 0.5 * (job->scene.domain_min[axis] +
+                                                         job->scene.domain_max[axis])) -
+                                       in->origin[axis]) /
+                                      in->cell[axis]);
+    if (index < 0 || index >= in->nodes[axis]) {
+        mcp_job_release(job);
+        return mcp_fail(r, "the plane is outside the grid");
+    }
+    const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
+    const size_t w = (size_t)in->nodes[ua], h = (size_t)in->nodes[va];
+    int *mat = (int *)malloc(w * h * sizeof(int));
+    float *val = (float *)malloc(w * h * sizeof(float));
+    if (!mat || !val ||
+        hem_solver_read_material_slice(job->sv, (HemComponent)comp, axis, index, mat, w * h) != 0) {
+        free(mat);
+        free(val);
+        const int rc = mcp_fail(r, "%s", hem_solver_error(job->sv));
+        mcp_job_release(job);
+        return rc;
+    }
+    const int nm = job->scene.n_materials;
+    int top = 1;
+    cJSON *legend = cJSON_AddArrayToObject(r->data, "materials");
+    long *count = (long *)calloc(256, sizeof(long));
+    for (size_t i = 0; i < w * h; ++i) {
+        val[i] = (float)mat[i];
+        top = mat[i] > top ? mat[i] : top;
+        if (count && mat[i] >= 0 && mat[i] < 256) {
+            count[mat[i]]++;
+        }
+    }
+    for (int m = 0; count && m < 256; ++m) {
+        if (count[m] == 0) {
+            continue;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "index", m);
+        cJSON_AddStringToObject(o, "name", m < nm ? job->scene.materials[m].name : "(internal)");
+        cJSON_AddNumberToObject(o, "nodes", (double)count[m]);
+        cJSON_AddItemToArray(legend, o);
+    }
+    free(count);
+    const double origin_uv[2] = {in->origin[ua], in->origin[va]};
+    const double cell_uv[2] = {in->cell[ua], in->cell[va]};
+    cJSON_AddNumberToObject(r->data, "job", job->id);
+    cJSON_AddStringToObject(r->data, "component", hem_component_name((HemComponent)comp));
+    cJSON_AddStringToObject(r->data, "axis", k_axis_names[axis]);
+    cJSON_AddNumberToObject(r->data, "index", index);
+    cJSON_AddNumberToObject(r->data, "position_m", in->origin[axis] + in->cell[axis] * index);
+    cJSON_AddStringToObject(r->data, "u_axis", k_axis_names[ua]);
+    cJSON_AddStringToObject(r->data, "v_axis", k_axis_names[va]);
+    mcp_job_release(job);
+    free(mat);
+    /* categorical picture: viridis over the material indices */
+    cJSON *style = cJSON_Duplicate(args, 1);
+    if (!cJSON_GetObjectItemCaseSensitive(style, "colormap")) {
+        cJSON_AddStringToObject(style, "colormap", "viridis");
+    }
+    if (!cJSON_GetObjectItemCaseSensitive(style, "range")) {
+        cJSON_AddNumberToObject(style, "range", top);
+    }
+    char png[64];
+    snprintf(png, sizeof png, "materials_%s%d.png", k_axis_names[axis], index);
+    const int rc = emit_plane(c, style, r, val, w, h, 0, origin_uv, cell_uv, png);
+    cJSON_Delete(style);
+    free(val);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ 3D field values */
+
+static int t_field_box(McpCall *c, const cJSON *args, McpResult *r) {
+    const int q = quantity(mcp_arg_str(args, "component"));
+    if (q < 0) {
+        return mcp_fail(r, "component must be Ex, Ey, Ez, Hx, Hy, Hz, E or H");
+    }
+    double lo[3] = {-1e300, -1e300, -1e300}, hi[3] = {1e300, 1e300, 1e300}, stride_d = 1.0;
+    if (mcp_arg_vec3(args, "min", lo, r) < 0 || mcp_arg_vec3(args, "max", hi, r) < 0 ||
+        mcp_arg_num(args, "stride", &stride_d, r) < 0) {
+        return -1;
+    }
+    int bad;
+    const size_t maxp = max_points(args, 20000, r, &bad);
+    if (bad) {
+        return -1;
+    }
+    McpJob *job = run_job(c, args, r);
+    if (!job) {
+        return -1;
+    }
+    const HemSolverInfo *in = &job->info;
+    int i0[3], i1[3];
+    for (int a = 0; a < 3; ++a) {
+        const double f0 = (lo[a] - in->origin[a]) / in->cell[a];
+        const double f1 = (hi[a] - in->origin[a]) / in->cell[a];
+        i0[a] = f0 < 0.0 ? 0 : (f0 > in->nodes[a] - 1 ? in->nodes[a] - 1 : (int)ceil(f0 - 1e-9));
+        i1[a] = f1 < 0.0 ? 0 : (f1 > in->nodes[a] - 1 ? in->nodes[a] - 1 : (int)floor(f1 + 1e-9));
+        if (i1[a] < i0[a]) {
+            mcp_job_release(job);
+            return mcp_fail(r, "the box does not contain a grid node on the %s axis",
+                            k_axis_names[a]);
+        }
+    }
+    int st = stride_d < 1.0 ? 1 : (int)stride_d;
+    for (;;) {
+        size_t cnt = 1;
+        for (int a = 0; a < 3; ++a) {
+            cnt *= (size_t)((i1[a] - i0[a]) / st + 1);
+        }
+        if (maxp == 0 || cnt <= maxp) {
+            break;
+        }
+        ++st;
+    }
+    const size_t n = (size_t)in->nodes[0] * in->nodes[1] * in->nodes[2];
+    float *f = (float *)malloc(n * sizeof(float) * (q >= 6 ? 2u : 1u));
+    int rc = f ? 0 : -1;
+    if (q < 6) {
+        rc = f ? hem_solver_read_field(job->sv, (HemComponent)q, f, n) : -1;
+    } else {
+        float *tmp = f ? f + n : NULL;
+        for (size_t i = 0; f && i < n; ++i) {
+            f[i] = 0.0f;
+        }
+        for (int k = 0; rc == 0 && k < 3; ++k) {
+            rc = hem_solver_read_field(job->sv, (HemComponent)((q - 6) * 3 + k), tmp, n);
+            for (size_t i = 0; rc == 0 && i < n; ++i) {
+                f[i] += tmp[i] * tmp[i];
+            }
+        }
+        for (size_t i = 0; rc == 0 && i < n; ++i) {
+            f[i] = sqrtf(f[i]);
+        }
+    }
+    if (rc != 0) {
+        free(f);
+        rc = mcp_fail(r, "field read failed: %s", hem_solver_error(job->sv));
+        mcp_job_release(job);
+        return rc;
+    }
+    int dims[3];
+    double origin[3], step[3];
+    for (int a = 0; a < 3; ++a) {
+        dims[a] = (i1[a] - i0[a]) / st + 1;
+        step[a] = in->cell[a] * st;
+    }
+    double node0[3];
+    hem_solver_node_position(job->sv, q < 6 ? (HemComponent)q : HEM_EX, i0[0], i0[1], i0[2], node0);
+    memcpy(origin, node0, sizeof origin);
+    const long steps_done = hem_solver_steps_done(job->sv);
+    cJSON_AddNumberToObject(r->data, "job", job->id);
+    cJSON_AddNumberToObject(r->data, "step", (double)steps_done);
+    cJSON_AddNumberToObject(r->data, "time_s", (double)steps_done * in->dt);
+    const int nx = in->nodes[0], ny = in->nodes[1];
+    mcp_job_release(job);
+    static const char *const qn[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
+    cJSON_AddStringToObject(r->data, "component", qn[q]);
+    cJSON_AddItemToObject(r->data, "dims", cJSON_CreateIntArray(dims, 3));
+    cJSON_AddItemToObject(r->data, "origin_m", cJSON_CreateDoubleArray(origin, 3));
+    cJSON_AddItemToObject(r->data, "step_m", cJSON_CreateDoubleArray(step, 3));
+    cJSON_AddNumberToObject(r->data, "stride_nodes", st);
+    cJSON_AddStringToObject(r->data, "layout", "values[i + dims[0] * (j + dims[1] * k)]");
+    cJSON *vals = cJSON_AddArrayToObject(r->data, "values");
+    double peak = 0.0;
+    for (int k = i0[2]; k <= i1[2]; k += st) {
+        for (int j = i0[1]; j <= i1[1]; j += st) {
+            for (int i = i0[0]; i <= i1[0]; i += st) {
+                const double x = (double)f[(size_t)i + (size_t)nx * ((size_t)j + (size_t)ny * k)];
+                peak = fmax(peak, fabs(x));
+                cJSON_AddItemToArray(vals,
+                                     isfinite(x) ? cJSON_CreateNumber(x) : cJSON_CreateNull());
+            }
+        }
+    }
+    cJSON_AddNumberToObject(r->data, "max_abs", peak);
+    free(f);
     return 0;
 }
 
@@ -1025,7 +1291,8 @@ const McpTool mcp_tools_results[] = {
     {"far_field", "Far field / RCS",
      "Bistatic radar cross-section from the far-field box for the plane-wave excitation: "
      "backscatter, cuts over theta at given phi (default phi 0 and 90 deg) or a list of "
-     "directions, and the maximum. file writes CSV cuts for every frequency.",
+     "directions, and the maximum; each point also has the theta- and phi-polarised parts. "
+     "file writes CSV cuts for every frequency.",
      "{'type':'object','properties':{" JOB ",'frequency':{'type':'number'},"
      "'freq_index':{'type':'integer'},"
      "'phi_cuts_deg':{'type':'array','items':{'type':'number'}},"
@@ -1034,6 +1301,29 @@ const McpTool mcp_tools_results[] = {
      "'description':'[[theta_deg, phi_deg], ...] instead of cuts'},"
      "'file':{'type':'string'}}}",
      MCP_READ_ONLY, t_far_field},
+    {"ports", "Port signals",
+     "Voltage over time at each lumped port of a run (line integral of E along the port), "
+     "with the peak.",
+     "{'type':'object','properties':{" JOB ",'max_points':{'type':'integer','description':"
+     "'Most samples per port (default 1000; 0 = all)'}}}",
+     MCP_READ_ONLY, t_ports},
+    {"material_slice", "Material map",
+     "How the scene was discretised: the material of every grid node on a plane (a picture "
+     "plus a legend with node counts), to check that objects landed where intended.",
+     "{'type':'object','properties':{" JOB ",'component':{'type':'string','enum':['Ex','Ey',"
+     "'Ez'],'description':'Nodes of this E component (default Ez)'},"
+     "'axis':{'type':'string','enum':['x','y','z']},'position':{'type':'number'},"
+     "'index':{'type':'integer'}," IMAGE_PROPS "}}",
+     MCP_READ_ONLY, t_material_slice},
+    {"field_box", "Field in a box",
+     "Field values on every grid node (or every stride-th) inside a box, at the current step, "
+     "as a flat array with its dimensions, origin and spacing. Thinned to max_points by "
+     "raising the stride (0 = no limit).",
+     "{'type':'object','properties':{" JOB ",'component':{'type':'string','enum':['E','H','Ex',"
+     "'Ey','Ez','Hx','Hy','Hz']},'min':{'description':'[x,y,z] m (default: grid start)'},"
+     "'max':{'description':'[x,y,z] m (default: grid end)'},'stride':{'type':'integer'},"
+     "'max_points':{'type':'integer','description':'Default 20000; 0 = all'}}}",
+     MCP_READ_ONLY, t_field_box},
     {"sparams", "S-parameters",
      "S-matrix of an S-parameter job: dB and phase of every Sij over frequency, with the "
      "minimum of each (for Sii the best match).",

@@ -304,6 +304,27 @@ Changing the plane, rebuilding the grid or resetting starts a new recording.
   starts again from the first.
 - **Keys:** Left / Right step one recorded frame; Esc returns to live.
 
+### Agent link
+
+`src/app/agent.c` hosts the MCP server (`src/mcp/`) over HTTP on 127.0.0.1 so an AI agent
+works on the scene in the window. Requests arrive on server threads and are carried out by
+the main loop once per frame, so every change shows up as it happens. Each scene change the
+agent makes is one undo step; its runs drive the app's own Run, and it can ask for a picture
+of the window.
+
+- **Status bar button:** **Agent** (secondary) between the memory readout and the GPU name;
+  it reads **Agent on** (primary) while the link runs. It opens and closes the card.
+- **Card:** 392 px wide, in the top-right corner of the viewport, 12 px from its edges, on the
+  normal panel background. Section title "AI agent link", a note (dim while off, accent
+  while on), then while on three key–value rows in mono: **Address**
+  (`http://127.0.0.1:PORT/mcp`), **Token** and **Activity** (a pulsing "Agent working" tag
+  for 2 s after each request, else the request count). Buttons on a 30 px row: **Start
+  link** or **Copy client config** (primary, copies a client configuration with the address
+  and token), **Stop** (danger, while on) and **Close**.
+- **Input:** pointer input over the card never reaches the viewport.
+- **Port:** 47800 by default, or any free port when it is taken; `hem --agent-port PORT`
+  starts the link at launch and logs the address and token.
+
 ### Pre-run checks
 
 `src/app/checks.c` looks at the scene and `checks_block()` in `src/app/panels.c` shows the

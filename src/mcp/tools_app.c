@@ -49,17 +49,26 @@ static int t_app_screenshot(McpCall *c, const cJSON *args, McpResult *r) {
 
 const McpTool mcp_tools_app[] = {
     {"app_control", "Drive the app",
-     "Control the simulation open in the HEM app, which the user is watching: action run "
-     "(start or resume; edits are applied first), pause, reset, step (with steps), sweep "
-     "(S-parameter sweep), view (mode field / far_field / sparams / 3d, and for the field view "
-     "axis, component and position in metres), or status. Returns the app's state: run state, "
-     "step, time and view. Analysis runs that the user need not watch can use run instead.",
+     "Control the HEM app the user is watching. Actions: status; run (start or resume; edits "
+     "are applied first); pause; reset; step (steps); sweep (S-parameter sweep); undo; redo; "
+     "open (path or example: replaces the app's scene); timeline (frame or fraction to replay "
+     "a recorded frame, play true/false, live true to go back); view (mode field / far_field / "
+     "sparams / 3d, axis, component, position in metres, colormap, log_db (0: linear), range "
+     "(0: automatic), show_materials, show_pml, far_field_freq_index). Returns the app's state: "
+     "run state, step, time, view, timeline and undo state. Analysis runs the user need not "
+     "watch can use run instead.",
      "{'type':'object','properties':{'action':{'type':'string','enum':['status','run','pause',"
-     "'reset','step','sweep','view']},'steps':{'type':'integer'},"
+     "'reset','step','sweep','undo','redo','open','timeline','view']},'steps':{'type':'integer'},"
+     "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
+     "'fraction':{'type':'number'},'play':{'type':'boolean'},'live':{'type':'boolean'},"
      "'mode':{'type':'string','enum':['field','far_field','sparams','3d']},"
      "'axis':{'type':'string','enum':['x','y','z']},"
      "'component':{'type':'string','enum':['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},"
-     "'position':{'type':'number'}},'required':['action']}",
+     "'position':{'type':'number'},"
+     "'colormap':{'type':'string','enum':['auto','night','diverging','viridis']},"
+     "'log_db':{'type':'number'},'range':{'type':'number'},'show_materials':{'type':'boolean'},"
+     "'show_pml':{'type':'boolean'},'far_field_freq_index':{'type':'integer'}},"
+     "'required':['action']}",
      MCP_HOST_ONLY, t_app_control},
     {"app_screenshot", "Screenshot of the app",
      "A picture of the HEM app window as the user sees it now (field view, plots, panels).",

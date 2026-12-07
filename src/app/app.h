@@ -96,6 +96,10 @@ typedef struct App {
     char pending_path[512]; /* file for HEM_PENDING_LOAD */
     int quit_confirmed;     /* the window may close */
     char title_shown[256];  /* window title last set */
+
+    int agent_card;    /* the agent link card is open */
+    int request_agent; /* 1 start the link, 2 stop it */
+    HemRect r_agent;   /* where the card is (input over it does not reach the view) */
 } App;
 
 /** Actions that discard the current scene and so ask about unsaved changes first. */

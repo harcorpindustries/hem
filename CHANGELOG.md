@@ -12,15 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hem-mcp`: HEM as an MCP server for AI agents, written in C on the same core. Tools cover
   scenes (open, create, edit through the scene format, check and fix, save), runs and
   S-parameter sweeps as jobs (progress, pause at a step, continue, cancel), and results
-  (probe signals and spectra, field slices as pictures and numbers, values at points, DFT
-  monitors, radar cross-section, S-parameters, export to CSV, VTI and Touchstone). Also
+  (probe and port signals, spectra, field slices as pictures and numbers, values at points
+  and in 3D boxes, the material map of the grid, DFT monitors, radar cross-section with
+  polarisations, S-parameters, export to CSV, VTI and Touchstone), input checks (waveforms,
+  material permittivity over frequency, objects at points) and every solver option. Also
   resources (the scene format, a guide, examples, open scenes, result files) and prompts.
   Serves over stdio, or over HTTP on 127.0.0.1 with an optional token. No built-in limits
   on grid size, run length or returned data; `--root` restricts file access when wanted.
   Shipped in every package; `hem-mcp --print-config` prints a client configuration.
 
 - C API: `hem_solver_read_slice` reads one grid plane of a field component; on the GPU it
-  copies only that plane.
+  copies only that plane. `hem_solver_read_material_slice` gives the material of every node
+  of a plane. `HemSolverOptions.gpu_api` chooses the graphics API (Vulkan, Metal, D3D12,
+  OpenGL).
+- App: **Agent** button. The app hosts the MCP server over HTTP on 127.0.0.1 (with a token)
+  so an agent works on the open scene: each change is one undo step, and it can run, pause,
+  step, sweep, undo, open scenes, replay the timeline, change the view and take screenshots
+  while you watch. `hem --agent-port PORT` starts it at launch.
 
 ## [1.0.0-rc.2] - 2026-12-07
 

@@ -103,7 +103,10 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   `i + nx * (j + ny * k)`. `hem_solver_node_position` gives the position of each component's
   nodes (E components sit half a cell along their own axis, H components half a cell along
   the two others). `hem_solver_read_slice` reads one grid plane of a component without
-  copying the whole grid from the GPU.
+  copying the whole grid from the GPU; `hem_solver_read_material_slice` shows which
+  material each node of a plane got.
+- **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
+  (overriding `HEM_GPU_BACKEND`).
 
 ## Compatibility
 
