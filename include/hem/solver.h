@@ -109,8 +109,8 @@ HEM_API int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, 
  *  2 = z) at node `index`: out[u + w * v], where u and v run along the two other axes in x, y,
  *  z order and w, h are their node counts (w * h floats). On the GPU this copies one plane
  *  instead of the whole grid. */
-HEM_API int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index,
-                                  float *out, size_t count);
+HEM_API int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index, float *out,
+                                  size_t count);
 /** Physical position of node (i, j, k) of a field component. */
 HEM_API void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
                                       double pos[3]);

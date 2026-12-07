@@ -130,8 +130,8 @@ static float *run_scene(const HemScene *scene, HemBackend backend, const char *o
                 p[axis] = index;
                 p[ua] = u;
                 p[va] = v;
-                const float want = field[(size_t)p[0] + (size_t)nn[0] * ((size_t)p[1] +
-                                                                         (size_t)nn[1] * p[2])];
+                const float want =
+                    field[(size_t)p[0] + (size_t)nn[0] * ((size_t)p[1] + (size_t)nn[1] * p[2])];
                 const float got = plane[(size_t)u + (size_t)nn[ua] * (size_t)v];
                 same &= got == want;
                 peak_s = fmax(peak_s, fabs((double)got));

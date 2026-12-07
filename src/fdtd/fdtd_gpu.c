@@ -470,8 +470,8 @@ int hem_fdtd_gpu_read_slice(HemFdtdGpu *g, int comp, int axis, uint32_t index, f
     const uint64_t base = (uint64_t)(comp % 3) * n; /* first float of the component */
     const uint64_t nxy = (uint64_t)s->nx * s->ny;
     if (axis == 2) { /* contiguous */
-        return read_buffer_at(g, src, (base + index * nxy) * sizeof(float),
-                              nxy * sizeof(float), out);
+        return read_buffer_at(g, src, (base + index * nxy) * sizeof(float), nxy * sizeof(float),
+                              out);
     }
     if (axis == 1) { /* one row of nx floats per k, packed by one copy each */
         WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -482,7 +482,8 @@ int hem_fdtd_gpu_read_slice(HemFdtdGpu *g, int comp, int axis, uint32_t index, f
         WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->gpu->device, NULL);
         const uint64_t row = (uint64_t)s->nx * sizeof(float);
         for (uint32_t k = 0; k < s->nz; ++k) {
-            const uint64_t off = (base + (uint64_t)index * s->nx + (uint64_t)k * nxy) * sizeof(float);
+            const uint64_t off =
+                (base + (uint64_t)index * s->nx + (uint64_t)k * nxy) * sizeof(float);
             wgpuCommandEncoderCopyBufferToBuffer(enc, src, off, staging, k * row, row);
         }
         WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
