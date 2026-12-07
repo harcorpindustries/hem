@@ -1224,6 +1224,17 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "axis", app->view.axis == 0 ? "x" : (app->view.axis == 1 ? "y" : "z"));
     cJSON_AddStringToObject(v, "component", k_quantity[app->view.component & 7]);
     cJSON_AddNumberToObject(v, "index", app->view.index);
+    cJSON_AddNumberToObject(v, "log_db", app->view.log_scale ? app->view.log_db : 0.0);
+    cJSON_AddNumberToObject(v, "range", app->view.auto_range ? 0.0 : app->view.range);
+    cJSON_AddBoolToObject(v, "show_materials", app->view.show_materials);
+    cJSON_AddBoolToObject(v, "show_pml", app->view.show_pml);
+    cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
+    cJSON_AddNumberToObject(tl, "frames", app->tl.count);
+    cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
+    cJSON_AddNumberToObject(tl, "frame", app->tl.reviewing ? app->tl.cursor : -1);
+    cJSON_AddBoolToObject(tl, "playing", app->tl.playing);
+    cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
+    cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
     if (sim->has_setup) {
         const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};
         cJSON_AddNumberToObject(v, "position_m",
@@ -1244,6 +1255,31 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "open") == 0) {
+        /* a file or an example replaces the app's scene (the user was asked about nothing:
+         * the old scene stays reachable with undo only if it was saved) */
+        const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+        const char *ex = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "example"));
+        char file[1200] = "";
+        if (path) {
+            snprintf(file, sizeof file, "%s", path);
+        } else if (ex && app->examples_dir[0] && !strchr(ex, '/') && !strchr(ex, '\\')) {
+            snprintf(file, sizeof file, "%s/%s%s", app->examples_dir, ex,
+                     strstr(ex, ".json") ? "" : ".json");
+        }
+        if (!file[0]) {
+            rc = -1;
+            snprintf(err, err_size, "open needs path or example");
+        } else if (!hem_path_is_file(file)) {
+            rc = -1;
+            snprintf(err, err_size, "no file %.400s", file);
+        } else {
+            load_path(app, file);
+            if (!sim->has_scene || strcmp(app->current_path, file) != 0) {
+                rc = -1;
+                snprintf(err, err_size, "could not open: %.400s", sim->error);
+            }
+        }
     } else if (!sim->has_scene) {
         rc = -1;
         snprintf(err, err_size, "no scene is open");
@@ -1281,6 +1317,41 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             hem_sim_sweep_start(sim);
             app->view_mode = 2;
         }
+    } else if (strcmp(a, "undo") == 0 || strcmp(a, "redo") == 0) {
+        const int can = a[0] == 'u' ? hem_history_can_undo(&app->hist)
+                                    : hem_history_can_redo(&app->hist);
+        if (!can) {
+            hem_history_track(&app->hist, &sim->scene);
+        }
+        if (a[0] == 'u') {
+            undo(app);
+        } else {
+            redo(app);
+        }
+        if (app->request_apply) {
+            app->request_apply = 0;
+            apply_edits(app);
+        }
+    } else if (strcmp(a, "timeline") == 0) {
+        const cJSON *fr = cJSON_GetObjectItemCaseSensitive(req, "frame");
+        const cJSON *fx = cJSON_GetObjectItemCaseSensitive(req, "fraction");
+        const cJSON *pl = cJSON_GetObjectItemCaseSensitive(req, "play");
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
+            hem_timeline_live(&app->tl);
+        } else if (app->tl.count < 1) {
+            rc = -1;
+            snprintf(err, err_size, "nothing recorded yet: run first");
+        } else if (cJSON_IsNumber(fr)) {
+            hem_timeline_seek(&app->tl, fr->valueint);
+        } else if (cJSON_IsNumber(fx)) {
+            hem_timeline_seek(&app->tl, (int)lround(fx->valuedouble * (app->tl.count - 1)));
+        }
+        if (rc == 0 && cJSON_IsBool(pl)) {
+            if (cJSON_IsTrue(pl) && !app->tl.reviewing) {
+                hem_timeline_seek(&app->tl, 0);
+            }
+            app->tl.playing = cJSON_IsTrue(pl);
+        }
     } else if (strcmp(a, "view") == 0) {
         const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "mode"));
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
@@ -1300,6 +1371,39 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             if (strcmp(comp, k_quantity[i]) == 0) {
                 app->view.component = i;
             }
+        }
+        const char *cmap = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "colormap"));
+        static const char *const cmaps[] = {"auto", "night", "diverging", "viridis"};
+        for (int i = 0; cmap && i < 4; ++i) {
+            if (strcmp(cmap, cmaps[i]) == 0) {
+                app->view.colormap = i;
+            }
+        }
+        const cJSON *ldb = cJSON_GetObjectItemCaseSensitive(req, "log_db");
+        if (cJSON_IsNumber(ldb)) {
+            app->view.log_scale = ldb->valuedouble > 0.0;
+            if (ldb->valuedouble > 0.0) {
+                app->view.log_db = (float)ldb->valuedouble;
+            }
+        }
+        const cJSON *rng = cJSON_GetObjectItemCaseSensitive(req, "range");
+        if (cJSON_IsNumber(rng)) {
+            app->view.auto_range = rng->valuedouble <= 0.0;
+            if (rng->valuedouble > 0.0) {
+                app->view.range = (float)rng->valuedouble;
+            }
+        }
+        const cJSON *sm = cJSON_GetObjectItemCaseSensitive(req, "show_materials");
+        if (cJSON_IsBool(sm)) {
+            app->view.show_materials = cJSON_IsTrue(sm);
+        }
+        const cJSON *sp = cJSON_GetObjectItemCaseSensitive(req, "show_pml");
+        if (cJSON_IsBool(sp)) {
+            app->view.show_pml = cJSON_IsTrue(sp);
+        }
+        const cJSON *ff = cJSON_GetObjectItemCaseSensitive(req, "far_field_freq_index");
+        if (cJSON_IsNumber(ff)) {
+            app->ff_freq = ff->valueint;
         }
         if (cJSON_IsNumber(pos) && sim->has_setup) {
             const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};

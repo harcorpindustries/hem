@@ -60,6 +60,9 @@ static void gpu_options(const HemSolverOptions *opt, HemGpuOptions *g) {
     if (opt) {
         g->force_fallback = g->force_fallback || opt->force_fallback_adapter;
         g->validation = g->validation || opt->gpu_validation;
+        if (opt->gpu_api > HEM_GPU_API_ANY && opt->gpu_api <= HEM_GPU_API_GL) {
+            g->backend = (HemGpuBackend)opt->gpu_api; /* same numbering */
+        }
     }
 }
 
@@ -354,6 +357,40 @@ int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index,
             p[ua] = u;
             p[va] = v;
             out[u + w * v] = src[p[0] + s->nx * (p[1] + (size_t)s->ny * p[2])];
+        }
+    }
+    return 0;
+}
+
+int hem_solver_read_material_slice(HemSolver *sv, HemComponent comp, int axis, int index,
+                                   int *out, size_t count) {
+    const HemFdtdSetup *s = &sv->setup;
+    const uint32_t dims[3] = {s->nx, s->ny, s->nz};
+    if ((int)comp < 0 || (int)comp > 2) {
+        return FAIL(sv, "material slices are for Ex, Ey or Ez nodes");
+    }
+    if (axis < 0 || axis > 2) {
+        return FAIL(sv, "invalid slice axis %d (0..2)", axis);
+    }
+    if (index < 0 || (uint32_t)index >= dims[axis]) {
+        return FAIL(sv, "slice index %d outside 0..%u", index, dims[axis] - 1u);
+    }
+    const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
+    const size_t w = dims[ua], h = dims[va];
+    if (count < w * h) {
+        return FAIL(sv, "slice buffer too small (%zu ints, need %zu)", count, w * h);
+    }
+    if (!s->mat_e) {
+        return FAIL(sv, "no material map");
+    }
+    for (size_t v = 0; v < h; ++v) {
+        for (size_t u = 0; u < w; ++u) {
+            size_t p[3];
+            p[axis] = (size_t)index;
+            p[ua] = u;
+            p[va] = v;
+            const uint32_t m = s->mat_e[p[0] + s->nx * (p[1] + (size_t)s->ny * p[2])];
+            out[u + w * v] = (int)((m >> (8 * (int)comp)) & 0xFFu);
         }
     }
     return 0;

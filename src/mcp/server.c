@@ -367,6 +367,10 @@ static int set_level(McpServer *srv, const cJSON *params) {
     for (int i = 0; cJSON_IsString(lv) && i < 8; ++i) {
         if (strcmp(lv->valuestring, k_levels[i]) == 0) {
             srv->log_level = i;
+            if (!srv->has_host) {
+                /* debug asks the library for its debug messages too */
+                hem_log_set_level(i == 0 ? HEM_LOG_DEBUG : HEM_LOG_INFO);
+            }
             return 0;
         }
     }

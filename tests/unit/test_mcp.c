@@ -263,6 +263,46 @@ static void test_scenes(McpServer *srv, Cap *c, const char *out_dir) {
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "json"), "domain")));
     cJSON_Delete(r);
 
+    /* duplicate with a patch */
+    r = tool(srv, c, "item_duplicate",
+             "{\"list\":\"probes\",\"index\":0,\"patch\":{\"component\":\"Ez\"}}", 1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "probes") == 4);
+    CHECK(strcmp(str(cJSON_GetObjectItemCaseSensitive(d, "item"), "name"), "p2") == 0);
+    CHECK(strcmp(str(cJSON_GetObjectItemCaseSensitive(d, "item"), "component"), "Ez") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "item_remove", "{\"list\":\"probes\",\"name\":\"p2\"}", 1, NULL);
+    cJSON_Delete(r);
+
+    /* physics helpers */
+    r = tool(srv, c, "waveform", "{\"source\":\"jx\",\"points\":64}", 1, &d);
+    CHECK(strcmp(str(d, "type"), "ricker") == 0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "samples")) == 64);
+    CHECK(fabs(num(cJSON_GetObjectItemCaseSensitive(d, "spectrum"), "peak_hz") - 1.6e9) < 0.2e9);
+    cJSON_Delete(r);
+    r = tool(srv, c, "waveform",
+             "{\"waveform\":{\"type\":\"modulated_gaussian\",\"f0\":5e9,\"bandwidth\":2e9}}", 1,
+             &d);
+    CHECK(fabs(num(cJSON_GetObjectItemCaseSensitive(d, "spectrum"), "peak_hz") - 5e9) < 0.3e9);
+    cJSON_Delete(r);
+    r = tool(srv, c, "material_eps",
+             "{\"material\":{\"name\":\"lossy\",\"eps_r\":4,\"sigma\":0.1},\"frequencies\":[1e9]}",
+             1, &d);
+    const cJSON *pt = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 0);
+    CHECK(fabs(num(pt, "eps_real") - 4.0) < 1e-9);
+    /* sigma / (w eps0) = 0.1 / (2 pi 1e9 * 8.854e-12) = 1.797 */
+    CHECK(fabs(fabs(num(pt, "eps_imag")) - 1.797) < 0.01);
+    CHECK(fabs(num(pt, "n") - 2.0) < 0.1);
+    cJSON_Delete(r);
+    r = tool(srv, c, "material_eps", "{\"material\":\"nope\"}", 0, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "geometry_at", "{\"points\":[[0.1,0.07,0.05],[9,9,9]]}", 1, &d);
+    const cJSON *g0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 0);
+    const cJSON *g1 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 1);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(g0, "in_domain")));
+    CHECK(strcmp(str(g0, "material"), "vacuum") == 0);
+    CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(g1, "in_domain")));
+    cJSON_Delete(r);
+
     /* checks and fixes: an empty scene has no source */
     r = tool(srv, c, "scene_new", "{\"id\":\"empty\",\"size\":0.05}", 1, &d);
     CHECK(strcmp(str(d, "scene"), "empty") == 0);
@@ -382,8 +422,31 @@ static void test_runs(McpServer *srv, Cap *c) {
     cJSON_Delete(r);
     r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"step_deg\":30}", 1, &d);
     CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "backscatter"), "rcs_m2") > 0.0);
+    CHECK(cJSON_GetArraySize(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "points"), 0)) ==
+          6);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "points")) == 14);
     CHECK(fabs(num(d, "frequency_hz") - 12e9) < 1.0);
+    cJSON_Delete(r);
+    /* the sphere (material diel) in the material map, and field values in a box */
+    r = tool(srv, c, "material_slice", "{\"axis\":\"z\",\"position\":0,\"image\":false}", 1, &d);
+    int has_diel = 0;
+    const cJSON *legend = cJSON_GetObjectItemCaseSensitive(d, "materials");
+    for (const cJSON *m = legend ? legend->child : NULL; m; m = m->next) {
+        has_diel |= strcmp(str(m, "name"), "diel") == 0 && num(m, "nodes") > 10;
+    }
+    CHECK(has_diel);
+    cJSON_Delete(r);
+    r = tool(srv, c, "field_box",
+             "{\"component\":\"Ex\",\"min\":[-0.003,-0.003,-0.003],\"max\":[0.003,0.003,0.003]}",
+             1, &d);
+    const cJSON *dims = cJSON_GetObjectItemCaseSensitive(d, "dims");
+    const int nbox = cJSON_GetArrayItem(dims, 0)->valueint * cJSON_GetArrayItem(dims, 1)->valueint *
+                     cJSON_GetArrayItem(dims, 2)->valueint;
+    CHECK(nbox > 100 && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "values")) == nbox);
+    CHECK(num(d, "max_abs") > 0.0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "field_box", "{\"component\":\"H\",\"max_points\":50}", 1, &d);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "values")) <= 50);
     cJSON_Delete(r);
     r = tool(srv, c, "export", "{\"kind\":\"fields_vti\"}", 1, &d);
     CHECK(strstr(str(d, "file"), ".vti") != NULL);
@@ -421,12 +484,22 @@ static void test_runs(McpServer *srv, Cap *c) {
     r = tool(srv, c, "sparams_run", "{\"scene\":\"line\",\"backend\":\"cpu\"}", 1, &d);
     CHECK(strcmp(str(d, "state"), "done") == 0);
     cJSON_Delete(r);
-    r = tool(srv, c, "sparams", "{\"max_points\":20}", 1, &d);
+    r = tool(srv, c, "run", "{\"scene\":\"line\",\"backend\":\"cpu\",\"steps\":200,"
+             "\"gpu_api\":\"vulkan\",\"fallback_adapter\":true}", 1, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "ports", "{\"max_points\":40}", 1, &d);
+    const cJSON *p0v = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "ports"), 0);
+    CHECK(num(p0v, "peak_v") > 0.0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p0v, "voltage")) <= 40);
+    cJSON_Delete(r);
+    r = tool(srv, c, "run", "{\"scene\":\"line\",\"gpu_api\":\"glide\"}", 0, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "sparams", "{\"job\":5,\"max_points\":20}", 1, &d);
     const cJSON *s11 =
         cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(d, "s"), "S11");
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(s11, "db")) > 0);
     cJSON_Delete(r);
-    r = tool(srv, c, "export", "{\"kind\":\"sparams_csv\"}", 1, NULL);
+    r = tool(srv, c, "export", "{\"job\":5,\"kind\":\"sparams_csv\"}", 1, NULL);
     cJSON_Delete(r);
     r = tool(srv, c, "sparams_run", "{\"scene\":\"s1\",\"backend\":\"cpu\"}", 0, NULL);
     cJSON_Delete(r);

@@ -88,14 +88,14 @@ try:
                                         "position": mid}})
     check(not res.get("isError") and d["counts"]["probes"] == n_probes + 1,
           "agent edit reaches the app")
-    res, d = call("app_control", {"action": "run"})
-    check(d.get("state") == "running", "app runs")
-    time.sleep(4)
     res, d = call("app_control", {"action": "view", "mode": "field", "axis": "z",
                                   "component": "E", "position": mid[2]})
-    check(d.get("step", 0) > 0 and d["view"]["component"] == "E", "app view set, steps advance")
+    check(d["view"]["component"] == "E" and d["view"]["axis"] == "z", "app view set")
+    res, d = call("app_control", {"action": "run"})
+    check(d.get("state") == "running", "app runs")
+    time.sleep(6)
     res, d = call("app_control", {"action": "pause"})
-    check(d.get("state") == "paused", "app paused")
+    check(d.get("state") == "paused" and d.get("step", 0) > 0, "app paused after steps")
     res, d = call("app_screenshot", {})
     imgs = [b for b in res.get("content", []) if b.get("type") == "image"]
     check(len(imgs) == 1, "screenshot returned")
@@ -105,6 +105,21 @@ try:
     res, d = call("scene_get", {"scene": "app"})
     check(any(pr.get("name") == "agent_probe" for pr in d["json"].get("probes", [])),
           "edit kept in the app's scene")
+    res, d = call("app_control", {"action": "timeline", "fraction": 0.5})
+    check(d.get("timeline", {}).get("reviewing") is True, "timeline replays a recorded frame")
+    res, d = call("app_control", {"action": "timeline", "live": True})
+    check(d.get("timeline", {}).get("reviewing") is False, "timeline back to live")
+    res, d = call("app_control", {"action": "view", "colormap": "viridis", "log_db": 0,
+                                  "show_pml": False})
+    check(d["view"]["log_db"] == 0 and d["view"]["show_pml"] is False, "display options set")
+    res, d = call("app_control", {"action": "undo"})
+    res, d = call("scene_get", {"scene": "app"})
+    check(not any(pr.get("name") == "agent_probe" for pr in d["json"].get("probes", [])),
+          "undo removes the agent's edit")
+    res, d = call("app_control", {"action": "redo"})
+    res, d = call("scene_get", {"scene": "app"})
+    check(any(pr.get("name") == "agent_probe" for pr in d["json"].get("probes", [])),
+          "redo brings it back")
 except Exception as e:  # report and fail
     check(False, "exception: %r" % (e,))
 finally:

@@ -143,6 +143,20 @@ static float *run_scene(const HemScene *scene, HemBackend backend, const char *o
     CHECK(hem_solver_read_slice(sv, HEM_EX, 3, 0, plane, pmax) == -1);
     CHECK(hem_solver_read_slice(sv, HEM_EX, 2, nn[2], plane, pmax) == -1);
     free(plane);
+
+    /* material map: the dielectric sphere (material 2) at the centre, vacuum at the corner */
+    {
+        const size_t mc = (size_t)nn[0] * nn[1];
+        int *mat = (int *)malloc(mc * sizeof(int));
+        const int kc = nn[2] / 2;
+        CHECK(mat && hem_solver_read_material_slice(sv, HEM_EX, 2, kc, mat, mc) == 0);
+        if (mat) {
+            CHECK(mat[(size_t)(nn[0] / 2) + (size_t)nn[0] * (size_t)(nn[1] / 2)] == 2);
+            CHECK(mat[0] == 0);
+        }
+        CHECK(hem_solver_read_material_slice(sv, HEM_HX, 2, kc, mat, mc) == -1);
+        free(mat);
+    }
     double pos[3];
     hem_solver_node_position(sv, HEM_EX, 0, 0, 0, pos);
     CHECK(fabs(pos[0] - (info.origin[0] + 0.5 * info.cell[0])) < 1e-12);

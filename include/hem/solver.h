@@ -40,13 +40,25 @@ typedef enum HemBackend {
     HEM_BACKEND_CPU = 2
 } HemBackend;
 
+/** Graphics API used to reach the GPU. */
+typedef enum HemGpuApi {
+    HEM_GPU_API_ANY = 0, /* the platform's best (Metal, D3D12 or Vulkan) */
+    HEM_GPU_API_VULKAN,
+    HEM_GPU_API_METAL,
+    HEM_GPU_API_DX12,
+    HEM_GPU_API_GL
+} HemGpuApi;
+
 typedef struct HemSolverOptions {
     HemBackend backend;
     /* GPU selection. The HEM_FORCE_FALLBACK_ADAPTER, HEM_GPU_BACKEND and HEM_GPU_VALIDATION
-     * environment variables are applied first; these fields can only switch features on. */
+     * environment variables are applied first; these fields can only switch features on,
+     * except gpu_api, which overrides HEM_GPU_BACKEND when not HEM_GPU_API_ANY. */
     int force_fallback_adapter; /* prefer a software adapter */
     int gpu_validation;         /* enable backend validation layers (slow) */
-    double reserved[8];         /* zero; room for new fields within 1.x */
+    int gpu_api;                /* HemGpuApi (since 1.1) */
+    int reserved_int;           /* zero */
+    double reserved[7];         /* zero; room for new fields within 1.x */
 } HemSolverOptions;
 
 /** Defaults: automatic backend, hardware adapter, no validation. */
@@ -111,6 +123,12 @@ HEM_API int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, 
  *  instead of the whole grid. */
 HEM_API int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index, float *out,
                                   size_t count);
+/** Material index (into the scene's material table; 0 vacuum, 1 pec) that the solver
+ *  assigned to the nodes of E component `comp` (HEM_EX..HEM_EZ) on a grid plane, laid out as
+ *  in hem_solver_read_slice: shows how the objects were discretised. Indices at or above the
+ *  scene's material count are internal (e.g. sheet resistances). (since 1.1) */
+HEM_API int hem_solver_read_material_slice(HemSolver *sv, HemComponent comp, int axis, int index,
+                                           int *out, size_t count);
 /** Physical position of node (i, j, k) of a field component. */
 HEM_API void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
                                       double pos[3]);

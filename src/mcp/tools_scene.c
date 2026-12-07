@@ -645,6 +645,312 @@ static int edit_remove(cJSON *doc, const cJSON *args, McpResult *r, cJSON **wher
     return 0;
 }
 
+static int edit_duplicate(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    const char *list = list_arg(args, r);
+    if (!list) {
+        return -1;
+    }
+    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, list);
+    const int i = find_item(arr, args, r);
+    if (i < 0) {
+        return -1;
+    }
+    cJSON *copy = cJSON_Duplicate(cJSON_GetArrayItem(arr, i), 1);
+    const char *want = mcp_arg_str(args, "new_name");
+    char name[HEM_NAME_MAX];
+    const cJSON *old = cJSON_GetObjectItemCaseSensitive(copy, "name");
+    if (want) {
+        snprintf(name, sizeof name, "%s", want);
+    } else {
+        /* "box" -> "box2", "box2" -> "box3", ... until unused */
+        char stem[HEM_NAME_MAX];
+        snprintf(stem, sizeof stem, "%s", cJSON_IsString(old) ? old->valuestring : "item");
+        size_t n = strlen(stem);
+        while (n > 0 && stem[n - 1] >= '0' && stem[n - 1] <= '9') {
+            stem[--n] = '\0';
+        }
+        for (int k = 2; k < 100000; ++k) {
+            snprintf(name, sizeof name, "%.38s%d", stem, k);
+            int used = 0;
+            for (const cJSON *it = arr->child; it; it = it->next) {
+                const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+                used |= cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0;
+            }
+            if (!used) {
+                break;
+            }
+        }
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(copy, "name");
+    cJSON_AddStringToObject(copy, "name", name);
+    const cJSON *patch = cJSON_GetObjectItemCaseSensitive(args, "patch");
+    if (cJSON_IsObject(patch)) {
+        copy = merge_patch(copy, patch);
+    }
+    *where = cJSON_CreateNumber(cJSON_GetArraySize(arr));
+    cJSON_AddItemToArray(arr, copy);
+    return 0;
+}
+
+static int t_item_duplicate(McpCall *c, const cJSON *args, McpResult *r) {
+    return edit_scene(c, args, r, edit_duplicate, mcp_arg_str(args, "list"));
+}
+
+/* ------------------------------------------------------------------ physics helpers */
+
+/* Parse a stand-alone item (waveform or material object) by wrapping it in a tiny scene. */
+static int parse_wrapped(const char *list_key, const cJSON *item, HemScene *s, McpResult *r) {
+    cJSON *doc = cJSON_Parse("{\"schema_version\":1,\"domain\":{\"min\":[0,0,0],"
+                             "\"max\":[1,1,1],\"cell\":0.1},\"time\":{\"steps\":10}}");
+    if (!doc) {
+        return mcp_fail(r, "out of memory");
+    }
+    if (strcmp(list_key, "waveform") == 0) {
+        cJSON *src = cJSON_CreateObject();
+        cJSON_AddStringToObject(src, "name", "w");
+        cJSON_AddStringToObject(src, "component", "Ez");
+        cJSON_AddItemToObject(src, "position", cJSON_CreateDoubleArray((const double[]){0.5, 0.5, 0.5}, 3));
+        cJSON_AddItemToObject(src, "waveform", cJSON_Duplicate(item, 1));
+        cJSON_AddItemToArray(cJSON_AddArrayToObject(doc, "sources"), src);
+    } else {
+        cJSON_AddItemToArray(cJSON_AddArrayToObject(doc, "materials"), cJSON_Duplicate(item, 1));
+    }
+    char *text = cJSON_PrintUnformatted(doc);
+    cJSON_Delete(doc);
+    char err[1024];
+    const int rc = text ? hem_scene_parse_json(text, s, err, sizeof err) : -1;
+    free(text);
+    if (rc != 0) {
+        return mcp_fail(r, "%s", text ? err : "out of memory");
+    }
+    return 0;
+}
+
+static int t_waveform(McpCall *c, const cJSON *args, McpResult *r) {
+    HemScene s;
+    memset(&s, 0, sizeof s);
+    HemWaveform w;
+    memset(&w, 0, sizeof w);
+    char id[64] = "";
+    double t_end = 0.0, pts = 500.0;
+    if (mcp_arg_num(args, "t_end", &t_end, r) < 0 || mcp_arg_num(args, "points", &pts, r) < 0) {
+        return -1;
+    }
+    const cJSON *inline_w = cJSON_GetObjectItemCaseSensitive(args, "waveform");
+    const char *src = mcp_arg_str(args, "source");
+    const char *port = mcp_arg_str(args, "port");
+    if (cJSON_IsObject(inline_w)) {
+        if (parse_wrapped("waveform", inline_w, &s, r) != 0) {
+            return -1;
+        }
+        w = s.sources[0].wave;
+    } else {
+        if (mcp_scene_read(c->srv, mcp_arg_str(args, "scene"), &s, id, r) != 0) {
+            return -1;
+        }
+        int found = 0;
+        for (int i = 0; src && i < s.n_sources; ++i) {
+            if (strcmp(s.sources[i].name, src) == 0) {
+                w = s.sources[i].wave;
+                found = 1;
+            }
+        }
+        for (int i = 0; port && i < s.n_ports; ++i) {
+            if (strcmp(s.ports[i].name, port) == 0) {
+                w = s.ports[i].wave;
+                found = 1;
+            }
+        }
+        if (!src && !port && s.plane_wave.enabled) {
+            w = s.plane_wave.wave;
+            found = 1;
+        } else if (!src && !port && s.n_sources > 0) {
+            w = s.sources[0].wave;
+            found = 1;
+        }
+        if (!found) {
+            hem_scene_free(&s);
+            return mcp_fail(r, "no such source or port (or give waveform: {...})");
+        }
+        if (t_end <= 0.0) {
+            t_end = hem_scene_dt(&s) * (double)hem_scene_step_count(&s);
+        }
+    }
+    const double t0 = hem_waveform_delay(&w);
+    if (t_end <= 0.0) {
+        t_end = 4.0 * t0 > 0.0 ? 4.0 * t0 : 1e-9;
+    }
+    const int n = pts < 2.0 ? 2 : (int)pts;
+    float *v = (float *)malloc((size_t)n * sizeof(float));
+    double peak = 0.0;
+    for (int i = 0; v && i < n; ++i) {
+        v[i] = (float)hem_waveform_eval(&w, t_end * (double)i / (double)(n - 1));
+        peak = fmax(peak, fabs((double)v[i]));
+    }
+    static const char *const types[] = {"gaussian", "modulated_gaussian", "ricker", "sine"};
+    cJSON_AddStringToObject(r->data, "type", types[(int)w.type & 3]);
+    cJSON_AddNumberToObject(r->data, "delay_s", t0);
+    cJSON_AddNumberToObject(r->data, "t_end_s", t_end);
+    cJSON_AddNumberToObject(r->data, "dt_s", t_end / (double)(n - 1));
+    cJSON_AddNumberToObject(r->data, "peak", peak);
+    if (v) {
+        mcp_add_series(r->data, "samples", v, (size_t)n, 1, 0);
+    }
+    /* spectrum on a fine time grid: where it falls 20 dB below its peak */
+    const int nt = 4096, nf = 256;
+    const double f_top = w.type == HEM_WAVE_GAUSSIAN ? 2.0 * w.f_max
+                         : w.type == HEM_WAVE_MOD_GAUSSIAN ? w.f0 + w.bandwidth
+                         : 4.0 * w.f0;
+    const double tt = fmax(t_end, 2.0 * t0 + 6.0 / fmax(f_top, 1.0));
+    double mag[256], best = 0.0;
+    for (int k = 0; k < nf; ++k) {
+        const double f = f_top * (double)k / (double)(nf - 1);
+        double re = 0.0, im = 0.0;
+        for (int i = 0; i < nt; ++i) {
+            const double t = tt * (double)i / (double)nt;
+            const double x = hem_waveform_eval(&w, t);
+            re += x * cos(2.0 * 3.14159265358979323846 * f * t);
+            im -= x * sin(2.0 * 3.14159265358979323846 * f * t);
+        }
+        mag[k] = sqrt(re * re + im * im);
+        best = fmax(best, mag[k]);
+    }
+    double lo = -1.0, hi = -1.0, f_peak = 0.0;
+    for (int k = 0; k < nf; ++k) {
+        const double f = f_top * (double)k / (double)(nf - 1);
+        if (mag[k] == best) {
+            f_peak = f;
+        }
+        if (best > 0.0 && mag[k] >= 0.1 * best) {
+            if (lo < 0.0) {
+                lo = f;
+            }
+            hi = f;
+        }
+    }
+    cJSON *sp = cJSON_AddObjectToObject(r->data, "spectrum");
+    cJSON_AddNumberToObject(sp, "peak_hz", f_peak);
+    cJSON_AddNumberToObject(sp, "band_low_hz_20db", lo);
+    cJSON_AddNumberToObject(sp, "band_high_hz_20db", hi);
+    if (w.type == HEM_WAVE_SINE) {
+        cJSON_AddStringToObject(sp, "note", "continuous wave: a single frequency");
+    }
+    free(v);
+    hem_scene_free(&s);
+    return 0;
+}
+
+static int t_material_eps(McpCall *c, const cJSON *args, McpResult *r) {
+    HemScene s;
+    memset(&s, 0, sizeof s);
+    const cJSON *inline_m = cJSON_GetObjectItemCaseSensitive(args, "material");
+    int mi = -1;
+    char id[64] = "";
+    if (cJSON_IsObject(inline_m)) {
+        if (parse_wrapped("materials", inline_m, &s, r) != 0) {
+            return -1;
+        }
+        mi = s.n_materials - 1;
+    } else {
+        if (mcp_scene_read(c->srv, mcp_arg_str(args, "scene"), &s, id, r) != 0) {
+            return -1;
+        }
+        const char *name = cJSON_IsString(inline_m) ? inline_m->valuestring : NULL;
+        mi = name ? hem_scene_find_material(&s, name) : -1;
+        if (mi < 0) {
+            hem_scene_free(&s);
+            return mcp_fail(r, "give material: a name in the scene or a material object");
+        }
+    }
+    const HemMaterial *m = &s.materials[mi];
+    double f_min = 1e9, f_max = 10e9, pts = 10.0;
+    if (mcp_arg_num(args, "f_min", &f_min, r) < 0 || mcp_arg_num(args, "f_max", &f_max, r) < 0 ||
+        mcp_arg_num(args, "points", &pts, r) < 0) {
+        hem_scene_free(&s);
+        return -1;
+    }
+    const cJSON *fl = cJSON_GetObjectItemCaseSensitive(args, "frequencies");
+    const int n = cJSON_IsArray(fl) ? cJSON_GetArraySize(fl) : (pts < 1.0 ? 1 : (int)pts);
+    cJSON_AddStringToObject(r->data, "material", m->name);
+    cJSON_AddBoolToObject(r->data, "pec", m->pec);
+    cJSON_AddNumberToObject(r->data, "mu_r", m->mu_r);
+    cJSON_AddStringToObject(r->data, "convention", "eps = eps_real + j eps_imag with e^{jwt}");
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "points");
+    for (int k = 0; !m->pec && k < n; ++k) {
+        double f;
+        if (cJSON_IsArray(fl)) {
+            const cJSON *it = cJSON_GetArrayItem(fl, k);
+            f = cJSON_IsNumber(it) ? it->valuedouble : 0.0;
+        } else {
+            f = n == 1 ? f_min : f_min + (f_max - f_min) * (double)k / (double)(n - 1);
+        }
+        double re = 0.0, im = 0.0;
+        hem_material_eps(m, f, &re, &im);
+        /* complex refractive index sqrt(eps mu) and plane-wave attenuation */
+        const double mag = sqrt(re * re + im * im);
+        const double nr = sqrt(0.5 * (mag + re) * m->mu_r), ni = sqrt(0.5 * (mag - re) * m->mu_r);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "f_hz", f);
+        cJSON_AddNumberToObject(o, "eps_real", re);
+        cJSON_AddNumberToObject(o, "eps_imag", im);
+        cJSON_AddNumberToObject(o, "loss_tangent", re != 0.0 ? fabs(im) / fabs(re) : 0.0);
+        cJSON_AddNumberToObject(o, "n", nr);
+        cJSON_AddNumberToObject(o, "k", ni);
+        cJSON_AddNumberToObject(o, "wavelength_m", f > 0.0 && nr > 0.0 ? HEM_C0 / (f * nr) : 0.0);
+        cJSON_AddNumberToObject(o, "attenuation_db_per_m",
+                                f > 0.0 ? 8.685889638 * 2.0 * 3.14159265358979323846 * f * ni / HEM_C0
+                                        : 0.0);
+        cJSON_AddItemToArray(arr, o);
+    }
+    hem_scene_free(&s);
+    return 0;
+}
+
+static int t_geometry_at(McpCall *c, const cJSON *args, McpResult *r) {
+    const cJSON *pts = cJSON_GetObjectItemCaseSensitive(args, "points");
+    if (!cJSON_IsArray(pts)) {
+        return mcp_fail(r, "points must be [[x, y, z], ...]");
+    }
+    HemScene s;
+    char id[64];
+    if (mcp_scene_read(c->srv, mcp_arg_str(args, "scene"), &s, id, r) != 0) {
+        return -1;
+    }
+    cJSON_AddStringToObject(r->data, "scene", id);
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "points");
+    for (const cJSON *p = pts->child; p; p = p->next) {
+        double x[3] = {0, 0, 0};
+        for (int a = 0; a < 3; ++a) {
+            const cJSON *v = cJSON_GetArrayItem(p, a);
+            x[a] = cJSON_IsNumber(v) ? v->valuedouble : 0.0;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddItemToObject(o, "point", cJSON_CreateDoubleArray(x, 3));
+        int inside = 1;
+        for (int a = 0; a < 3; ++a) {
+            inside &= x[a] >= s.domain_min[a] && x[a] <= s.domain_max[a];
+        }
+        cJSON_AddBoolToObject(o, "in_domain", inside);
+        cJSON *objs = cJSON_AddArrayToObject(o, "objects");
+        int mat = HEM_MATERIAL_VACUUM;
+        for (int i = 0; i < s.n_shapes; ++i) {
+            if (hem_shape_contains(&s.shapes[i], x)) {
+                cJSON_AddItemToArray(objs, cJSON_CreateString(s.shapes[i].name));
+                if (s.shapes[i].type != HEM_SHAPE_WIRE && s.shapes[i].type != HEM_SHAPE_SHEET) {
+                    mat = s.shapes[i].material; /* later objects win */
+                }
+            }
+        }
+        cJSON_AddStringToObject(o, "material", s.materials[mat].name);
+        cJSON_AddItemToArray(arr, o);
+    }
+    cJSON_AddStringToObject(r->data, "note",
+                            "volume objects paint in order, later wins; wires and sheets act on "
+                            "grid edges. material_slice on a job shows the discretised grid.");
+    hem_scene_free(&s);
+    return 0;
+}
+
 static int t_item_add(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_add, mcp_arg_str(args, "list"));
 }
@@ -956,6 +1262,37 @@ const McpTool mcp_tools_scene[] = {
      "{'type':'object','properties':{" SCENE_PROP "," LIST_PROP
      ",'name':{'type':'string'},'index':{'type':'integer'}},'required':['list']}",
      MCP_DESTRUCTIVE, t_item_remove},
+    {"item_duplicate", "Duplicate scene item",
+     "Copy a list entry (found by name or index) under a new name (given, or the next free "
+     "numbered name), optionally changed by a merge patch, and append it.",
+     "{'type':'object','properties':{" SCENE_PROP "," LIST_PROP
+     ",'name':{'type':'string'},'index':{'type':'integer'},'new_name':{'type':'string'},"
+     "'patch':{'type':'object'}},'required':['list']}",
+     0, t_item_duplicate},
+    {"waveform", "Evaluate a waveform",
+     "Samples of an excitation over time and its band (where the spectrum is within 20 dB of "
+     "its peak): a source or port of a scene by name, the plane wave (default), or an inline "
+     "waveform object in the scene format.",
+     "{'type':'object','properties':{" SCENE_PROP ",'source':{'type':'string'},"
+     "'port':{'type':'string'},'waveform':{'type':'object'},"
+     "'t_end':{'type':'number','description':'Seconds (default: the scene run time)'},"
+     "'points':{'type':'integer','description':'Samples (default 500)'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_waveform},
+    {"material_eps", "Material permittivity",
+     "Complex relative permittivity of a material over frequency (dispersion poles and "
+     "conductivity included), with loss tangent, refractive index, wavelength in the material "
+     "and plane-wave attenuation. The material is a name in the scene or an inline material "
+     "object.",
+     "{'type':'object','properties':{" SCENE_PROP ",'material':{'description':'Name or object'},"
+     "'frequencies':{'type':'array','items':{'type':'number'}},'f_min':{'type':'number'},"
+     "'f_max':{'type':'number'},'points':{'type':'integer'}},'required':['material']}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_material_eps},
+    {"geometry_at", "Objects at points",
+     "Which objects contain each point and the material that wins there (before "
+     "discretisation), and whether the point is inside the domain.",
+     "{'type':'object','properties':{" SCENE_PROP ",'points':{'type':'array','items':{'type':"
+     "'array','items':{'type':'number'}}}},'required':['points']}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_geometry_at},
     {"scene_save", "Save scene",
      "Write a scene to a JSON file: the given path, else the file it came from, else "
      "<id>.json in the output folder. Relative paths are relative to the output folder.",

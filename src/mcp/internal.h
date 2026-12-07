@@ -106,7 +106,7 @@ typedef struct McpJob {
     HemSolver *sv;
     HemSolverInfo info;
     HemSParamResult *sp;
-    HemBackend backend;
+    HemSolverOptions opt;
     volatile long done, total, stop_at;
     volatile int state;
     volatile int cancel;

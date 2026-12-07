@@ -75,12 +75,15 @@ separate jobs for analysis the user need not watch.
 
 ```
 examples / scene_open / scene_new        get a scene
-scene_get, scene_patch, item_*           read and edit it
+scene_get, scene_set, scene_patch,       read and edit it
+item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
+waveform, material_eps, geometry_at      inspect excitations, materials, geometry
 run, sparams_run                         start a job (waits, with progress)
 job_status, job_wait, job_continue,      follow and steer jobs
-job_cancel, job_close
-probes, field_slice, field_at, monitor,  results (also while a job runs)
+job_cancel, job_close, job_list
+probes, ports, field_slice, field_at,    results (also while a job runs)
+field_box, monitor, material_slice,
 far_field, sparams
 export                                   files: CSV, VTI (ParaView), Touchstone
 device_info, selftest, mesh_info         system and files
@@ -119,7 +122,15 @@ its GPU memory until `job_close`.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
 - `far_field` gives radar cross-section: backscatter, theta cuts and the maximum.
-- `sparams` gives the S-matrix in dB and phase.
+- `sparams` gives the S-matrix in dB and phase; `ports` the port voltages over time.
+- `field_box` gives the field on every node (or every n-th) of a 3D box; `material_slice`
+  shows which material each grid node got, to check the discretisation.
+- `waveform`, `material_eps` and `geometry_at` check the inputs without running: an
+  excitation's samples and band, a material's complex permittivity over frequency, and which
+  objects and material are at given points.
+- `run`, `sparams_run`, `device_info` and `selftest` take every solver option: `backend`
+  (auto, gpu, cpu), `fallback_adapter`, `gpu_validation` and `gpu_api` (vulkan, metal, dx12,
+  gl).
 - Results that are large come back thinned to `max_points` (set 0 for all); `export` and the
   `file` options write everything. Files are returned as links (`file://`) that can be read
   as resources.

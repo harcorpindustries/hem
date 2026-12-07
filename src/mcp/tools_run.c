@@ -20,6 +20,9 @@ static int active(const McpJob *j) {
     return j->state == MCP_JOB_QUEUED || j->state == MCP_JOB_RUNNING;
 }
 
+/* backend, fallback_adapter, gpu_validation and gpu_api arguments into solver options */
+static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r);
+
 static int backend_arg(const cJSON *args, HemBackend def, HemBackend *out, McpResult *r) {
     const char *b = mcp_arg_str(args, "backend");
     if (!b) {
@@ -32,6 +35,29 @@ static int backend_arg(const cJSON *args, HemBackend def, HemBackend *out, McpRe
         *out = HEM_BACKEND_CPU;
     } else {
         return mcp_fail(r, "backend must be auto, gpu or cpu");
+    }
+    return 0;
+}
+
+static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r) {
+    hem_solver_options_init(opt);
+    if (backend_arg(args, def, &opt->backend, r) != 0) {
+        return -1;
+    }
+    opt->force_fallback_adapter = mcp_arg_bool(args, "fallback_adapter", 0);
+    opt->gpu_validation = mcp_arg_bool(args, "gpu_validation", 0);
+    const char *api = mcp_arg_str(args, "gpu_api");
+    static const char *const apis[] = {"any", "vulkan", "metal", "dx12", "gl"};
+    if (api) {
+        opt->gpu_api = -1;
+        for (int i = 0; i < 5; ++i) {
+            if (strcmp(api, apis[i]) == 0) {
+                opt->gpu_api = i;
+            }
+        }
+        if (opt->gpu_api < 0) {
+            return mcp_fail(r, "gpu_api must be any, vulkan, metal, dx12 or gl");
+        }
     }
     return 0;
 }
@@ -139,9 +165,7 @@ static void job_thread(void *arg) {
     hem_cond_broadcast(&srv->cond);
     hem_mutex_unlock(&srv->lock);
 
-    HemSolverOptions opt;
-    hem_solver_options_init(&opt);
-    opt.backend = job->backend;
+    HemSolverOptions opt = job->opt;
 
     if (job->kind == MCP_JOB_SPARAMS) {
         HemSParamResult *sp =
@@ -355,7 +379,7 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     job->kind = kind;
     hem_mutex_init(&job->lock);
     if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &job->scene, job->scene_id, r) != 0 ||
-        backend_arg(args, srv->backend, &job->backend, r) != 0) {
+        options_arg(args, srv->backend, &job->opt, r) != 0) {
         hem_scene_free(&job->scene);
         hem_mutex_destroy(&job->lock);
         free(job);
@@ -563,8 +587,7 @@ static int t_job_close(McpCall *c, const cJSON *args, McpResult *r) {
 
 static int t_device_info(McpCall *c, const cJSON *args, McpResult *r) {
     HemSolverOptions opt;
-    hem_solver_options_init(&opt);
-    if (backend_arg(args, c->srv->backend, &opt.backend, r) != 0) {
+    if (options_arg(args, c->srv->backend, &opt, r) != 0) {
         return -1;
     }
     HemDeviceInfo info;
@@ -592,8 +615,7 @@ static int t_device_info(McpCall *c, const cJSON *args, McpResult *r) {
 
 static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     HemSolverOptions opt;
-    hem_solver_options_init(&opt);
-    if (backend_arg(args, c->srv->backend, &opt.backend, r) != 0) {
+    if (options_arg(args, c->srv->backend, &opt, r) != 0) {
         return -1;
     }
     char err[512];
@@ -605,6 +627,13 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
 }
 
 /* ------------------------------------------------------------------ table */
+
+#define GPU_PROPS                                                                                  \
+    "'backend':{'type':'string','enum':['auto','gpu','cpu'],'description':'auto: GPU, else the "  \
+    "CPU reference solver'},"                                                                      \
+    "'fallback_adapter':{'type':'boolean','description':'Prefer a software GPU adapter'},"         \
+    "'gpu_validation':{'type':'boolean','description':'Enable GPU validation layers (slow)'},"     \
+    "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']}"
 
 #define JOB_PROP "'job':{'type':'integer','description':'Job id (default: the most recent job)'}"
 #define WAIT_PROPS                                                                                 \
@@ -621,13 +650,13 @@ const McpTool mcp_tools_run[] = {
      "names of its probes, monitors and far-field frequencies.",
      "{'type':'object','properties':{'scene':{'type':'string'},"
      "'steps':{'type':'integer','description':'Pause after this step (default: run to the end)'},"
-     "'backend':{'type':'string','enum':['auto','gpu','cpu']}," WAIT_PROPS "}}",
+     GPU_PROPS "," WAIT_PROPS "}}",
      0, t_run},
     {"sparams_run", "Run S-parameter sweep",
      "Run one simulation per port of the scene and compute the S-matrix over the scene's "
      "sparams sweep. Read it with sparams; export with export.",
      "{'type':'object','properties':{'scene':{'type':'string'},"
-     "'backend':{'type':'string','enum':['auto','gpu','cpu']}," WAIT_PROPS "}}",
+     GPU_PROPS "," WAIT_PROPS "}}",
      0, t_sparams_run},
     {"job_continue", "Continue run",
      "Continue a paused or cancelled run, by a number of steps or to the end.",
@@ -650,9 +679,9 @@ const McpTool mcp_tools_run[] = {
      "{'type':'object','properties':{" JOB_PROP "}}", MCP_DESTRUCTIVE, t_job_close},
     {"device_info", "GPU device",
      "The GPU a run would use, its limits and the largest grid it can hold.",
-     "{'type':'object','properties':{'backend':{'type':'string','enum':['auto','gpu','cpu']}}}",
+     "{'type':'object','properties':{" GPU_PROPS "}}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_device_info},
     {"selftest", "GPU self-test", "Run a small compute test on the GPU and check the result.",
-     "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_selftest},
+     "{'type':'object','properties':{" GPU_PROPS "}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_selftest},
 };
 const int mcp_tools_run_count = (int)(sizeof mcp_tools_run / sizeof mcp_tools_run[0]);
