@@ -136,6 +136,7 @@ static void init_view_settings(App *app) {
 }
 
 static void after_load(App *app) {
+    app->checks_frame = -1;
     app->zoom = 1.0f;
     app->pan_x = app->pan_y = 0.0f;
     app->sel_kind = 0;
@@ -415,6 +416,25 @@ static void load_path(App *app, const char *path) {
 
 void hem_app_load(App *app, const char *path) {
     load_path(app, path);
+}
+
+/* One-click fix from the pre-run checks: change the scene, then rebuild the grid. */
+static void apply_fix(App *app, int index) {
+    if (index < 0 || index >= app->checks.n || !app->sim.has_scene) {
+        return;
+    }
+    const HemCheck c = app->checks.items[index];
+    if (c.fix == HEM_FIX_ADD_SOURCE) {
+        hem_app_add_item(app, HEM_ADD_SOURCE);
+    } else if (c.fix == HEM_FIX_ADD_PROBE) {
+        hem_app_add_item(app, HEM_ADD_PROBE);
+    } else if (hem_checks_apply_fix(&app->sim.scene, &c) != 0) {
+        return;
+    }
+    HEM_INFO("fix applied: %s", c.fix_label);
+    app->scene_dirty = 1;
+    app->request_apply = 1;
+    app->checks_frame = -1;
 }
 
 /* ------------------------------------------------------------------ layout */
@@ -1103,6 +1123,10 @@ int main(int argc, char **argv) {
             } else {
                 load_demo(&app);
             }
+        }
+        if (app.request_fix) {
+            apply_fix(&app, app.request_fix - 1);
+            app.request_fix = 0;
         }
         if (app.request_apply) {
             app.request_apply = 0;

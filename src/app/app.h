@@ -3,6 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
+#include "app/checks.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
 #include "app/prefs.h"
@@ -78,6 +79,10 @@ typedef struct App {
     int start_view;                          /* view to show after the pending load, + 1 */
     char examples_dir[1024];                 /* bundled examples, empty if not found */
     unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
+
+    HemCheckReport checks; /* pre-run checks on the in-memory scene */
+    long checks_frame;     /* frame they were last computed; -1 forces a refresh */
+    int request_fix;       /* checks item + 1 whose fix to apply, 0 = none */
 } App;
 
 typedef enum HemAddKind {

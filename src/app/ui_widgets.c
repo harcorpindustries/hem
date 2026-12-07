@@ -235,11 +235,13 @@ int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind,
 
 /* ------------------------------------------------------------------ card */
 
-/* Draw `text` wrapped at word boundaries inside `r`; stops at the last line that fits. */
-static void draw_wrapped(struct nk_command_buffer *cv, const struct nk_user_font *f,
-                         struct nk_rect r, const char *text, struct nk_color col) {
+/* Lay out `text` wrapped at word boundaries inside `r` (drawn when cv is non-NULL); stops at
+ * the last line that fits in r.h. Returns the number of lines. */
+static int draw_wrapped(struct nk_command_buffer *cv, const struct nk_user_font *f,
+                        struct nk_rect r, const char *text, struct nk_color col) {
     const float lh = f->height * 1.3f;
     float y = r.y;
+    int lines = 0;
     const char *p = text;
     while (*p && y + f->height <= r.y + r.h + 0.5f) {
         while (*p == ' ') {
@@ -262,10 +264,37 @@ static void draw_wrapped(struct nk_command_buffer *cv, const struct nk_user_font
         if (n <= 0) {
             break;
         }
-        nk_draw_text(cv, nk_rect(r.x, y, r.w + 2, f->height), p, n, f, nk_rgba(0, 0, 0, 0), col);
+        if (cv) {
+            nk_draw_text(cv, nk_rect(r.x, y, r.w + 2, f->height), p, n, f, nk_rgba(0, 0, 0, 0),
+                         col);
+        }
+        ++lines;
         p += n;
         y += lh;
     }
+    return lines;
+}
+
+float hem_ui_note_height(struct nk_context *ctx, const char *text, float width, float scale) {
+    const struct nk_user_font *f = ctx->style.font;
+    const float indent = 16.0f * scale;
+    const int lines =
+        draw_wrapped(NULL, f, nk_rect(0, 0, width - indent, 1e6f), text, nk_rgba(0, 0, 0, 0));
+    return (float)(lines > 0 ? lines : 1) * f->height * 1.3f;
+}
+
+void hem_ui_note(struct nk_context *ctx, const char *text, unsigned color, float scale) {
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return;
+    }
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const float dot = 8.0f * scale, indent = 16.0f * scale;
+    nk_fill_rect(cv, nk_rect(b.x, b.y + (f->height - dot) * 0.5f, dot, dot), dot * 0.5f,
+                 hem_nk(color, 255));
+    draw_wrapped(cv, f, nk_rect(b.x + indent, b.y, b.w - indent, b.h), text,
+                 hem_nk(HEM_COL_TEXT, 255));
 }
 
 int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_color,

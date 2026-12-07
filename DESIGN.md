@@ -267,7 +267,24 @@ errors remain visible.
   settings folder (`~/Library/Application Support/HEM`, `%APPDATA%\HEM`, or
   `~/.config/hem`).
 
-### Viewport
+### Pre-run checks
+
+`src/app/checks.c` looks at the scene and `checks_block()` in `src/app/panels.c` shows the
+result under the run controls in the Simulation panel. They refresh every 15 frames and
+right after a load or a fix.
+
+- **All clear:** an accent status tag, **Ready**, with a dim right-aligned line such as
+  "14 cells per wavelength at 6 GHz".
+- **Issues:** up to four notes (`hem_ui_note`), most severe first. A note is an 8 px dot
+  in the level colour (alert for errors, warn for warnings, text dim for suggestions)
+  followed by wrapped body text. A fix, when there is one, is a secondary button below the
+  text, indented to line up with it ("Use 2.5 mm cells", "Enlarge domain", "Run for
+  1.3 ns", "Add source", "Add probe"). A fix changes the scene and applies it straight
+  away.
+- **Wording:** say what is wrong and what it does to the result, in one or two short
+  sentences, with numbers and units. No jargon where a plain word works ("absorbing
+  boundary", not "CPML").
+
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
   and a very soft edge falloff.

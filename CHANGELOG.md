@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Start screen: example scenes as cards with a short description, recent files, Open and
   a few tips. It opens at launch (it can be turned off) and from the new Home button in
   the Scene panel; Esc closes it. Recent files are remembered between sessions.
+- Pre-run checks in the Simulation panel, each with a one-click fix:
+  - nothing excites the fields (Add source);
+  - cells too coarse for the highest frequency in use (refine the grid to about 12 cells
+    per wavelength, never below what thin wires allow);
+  - an object stops less than 3 cells short of the absorbing boundary (enlarge the domain);
+  - the run ends before the pulse has crossed the domain (lengthen the run);
+  - no probe or other output (Add probe).
+  When all is well it shows "Ready" and the cells per wavelength.
 
 ## [1.0.0-rc.1] - 2026-12-07
 

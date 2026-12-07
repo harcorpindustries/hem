@@ -99,6 +99,7 @@ if(HEM_BUILD_APP)
   add_executable(hem
     src/app/main_app.c
     src/app/backdrop.c
+    src/app/checks.c
     src/app/edit.c
     src/app/logbuf.c
     src/app/panels.c
