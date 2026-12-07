@@ -6,6 +6,7 @@
 #endif
 #include "hem/hem.h"
 
+#include "app/agent.h"
 #include "app/app.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
@@ -17,6 +18,7 @@
 #include "platform/file_dialog.h"
 #include "platform/paths.h"
 
+#include <cJSON.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +37,8 @@ typedef struct AppArgs {
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
+    int agent;          /* start the agent link */
+    int agent_port;     /* its port (0: the default, or any free one) */
 } AppArgs;
 
 static void usage(void) {
@@ -50,6 +54,7 @@ static void usage(void) {
            "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
            "  --tour DIR            play the scripted tour over the examples in DIR\n"
            "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
+           "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -88,6 +93,9 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->review = atof(argv[++i]);
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
+        } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
+            a->agent = 1;
+            a->agent_port = atoi(argv[++i]);
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -631,6 +639,11 @@ static int mouse_in_view(const App *app) {
     const HemRect v = app->r_view;
     if (!(app->mouse_x >= v.x && app->mouse_x < v.x + v.w && app->mouse_y >= v.y &&
           app->mouse_y < v.y + v.h)) {
+        return 0;
+    }
+    const HemRect g = app->r_agent;
+    if (app->agent_card && app->mouse_x >= g.x && app->mouse_x < g.x + g.w &&
+        app->mouse_y >= g.y && app->mouse_y < g.y + g.h) {
         return 0;
     }
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
@@ -1179,6 +1192,222 @@ static int record_finish(Recorder *r) {
 
 /* ------------------------------------------------------------------ main */
 
+/* ------------------------------------------------------------------ agent link */
+
+static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
+                                            "done",  "unstable", "error"};
+static const char *const k_view_names[] = {"field", "far_field", "sparams", "3d"};
+static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
+
+static char *agent_state(App *app) {
+    HemSim *sim = &app->sim;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "state", k_state_names[sim->state]);
+    cJSON_AddStringToObject(o, "scene_name", sim->has_scene ? sim->scene.name : "");
+    cJSON_AddStringToObject(o, "file", app->current_path);
+    cJSON_AddBoolToObject(o, "unsaved_changes", sim->has_scene && hem_history_unsaved(&app->hist));
+    cJSON_AddBoolToObject(o, "edits_not_applied", app->scene_dirty);
+    if (sim->has_setup) {
+        cJSON_AddNumberToObject(o, "step", hem_sim_step_index(sim));
+        cJSON_AddNumberToObject(o, "steps_total", sim->setup.steps);
+        cJSON_AddNumberToObject(o, "time_s", hem_sim_time(sim));
+        cJSON_AddNumberToObject(o, "mcells_per_s", sim->rate_mcells);
+    }
+    cJSON_AddBoolToObject(o, "sweep_running", sim->sweep_active);
+    cJSON_AddBoolToObject(o, "sparams_ready", sim->sp_ready);
+    cJSON_AddBoolToObject(o, "far_field_ready", sim->ff_ready);
+    if (sim->error[0]) {
+        cJSON_AddStringToObject(o, "error", sim->error);
+    }
+    cJSON *v = cJSON_AddObjectToObject(o, "view");
+    cJSON_AddStringToObject(v, "mode", k_view_names[app->view_mode & 3]);
+    cJSON_AddStringToObject(v, "axis", app->view.axis == 0 ? "x" : (app->view.axis == 1 ? "y" : "z"));
+    cJSON_AddStringToObject(v, "component", k_quantity[app->view.component & 7]);
+    cJSON_AddNumberToObject(v, "index", app->view.index);
+    if (sim->has_setup) {
+        const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};
+        cJSON_AddNumberToObject(v, "position_m",
+                                sim->setup.origin[app->view.axis] +
+                                    cell[app->view.axis] * (double)app->view.index);
+    }
+    char *text = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return text;
+}
+
+static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
+    HemSim *sim = &app->sim;
+    cJSON *req = cJSON_Parse(request ? request : "{}");
+    const cJSON *act = cJSON_GetObjectItemCaseSensitive(req, "action");
+    const char *a = cJSON_IsString(act) ? act->valuestring : "status";
+    int rc = 0;
+    app->start_open = 0; /* show the scene the agent works on */
+    if (strcmp(a, "status") == 0) {
+        /* nothing to do */
+    } else if (!sim->has_scene) {
+        rc = -1;
+        snprintf(err, err_size, "no scene is open");
+    } else if (strcmp(a, "run") == 0) {
+        if (app->scene_dirty) {
+            apply_edits(app);
+        }
+        if (sim->state != HEM_SIM_RUNNING) {
+            hem_sim_toggle_run(sim);
+        }
+    } else if (strcmp(a, "pause") == 0) {
+        if (sim->state == HEM_SIM_RUNNING) {
+            hem_sim_toggle_run(sim);
+        }
+    } else if (strcmp(a, "reset") == 0) {
+        hem_sim_sweep_cancel(sim);
+        if (app->scene_dirty) {
+            apply_edits(app);
+        } else {
+            hem_sim_reset(sim);
+        }
+    } else if (strcmp(a, "step") == 0) {
+        const cJSON *n = cJSON_GetObjectItemCaseSensitive(req, "steps");
+        const double k = cJSON_IsNumber(n) && n->valuedouble >= 1.0 ? n->valuedouble : 1.0;
+        if (sim->state == HEM_SIM_RUNNING) {
+            hem_sim_toggle_run(sim);
+        }
+        hem_sim_step(sim, (uint32_t)fmin(k, 4.0e9));
+    } else if (strcmp(a, "sweep") == 0) {
+        if (sim->scene.n_ports == 0 || sim->scene.sparams.nfreq <= 0) {
+            rc = -1;
+            snprintf(err, err_size, "the scene needs ports and an sparams sweep");
+        } else {
+            app->scene_dirty = 0;
+            hem_sim_sweep_start(sim);
+            app->view_mode = 2;
+        }
+    } else if (strcmp(a, "view") == 0) {
+        const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "mode"));
+        const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
+        const char *comp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "component"));
+        const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
+        for (int i = 0; mode && i < 4; ++i) {
+            if (strcmp(mode, k_view_names[i]) == 0) {
+                app->view_mode = i;
+            }
+        }
+        if (axis && axis[0] >= 'x' && axis[0] <= 'z' && axis[1] == '\0') {
+            app->view.axis = axis[0] - 'x';
+            hem_app_default_view(app);
+            app->view_mode = app->view_mode == 3 ? 3 : 0;
+        }
+        for (int i = 0; comp && i < 8; ++i) {
+            if (strcmp(comp, k_quantity[i]) == 0) {
+                app->view.component = i;
+            }
+        }
+        if (cJSON_IsNumber(pos) && sim->has_setup) {
+            const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};
+            const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
+            const int ax = app->view.axis;
+            const long idx = lround((pos->valuedouble - sim->setup.origin[ax]) / cell[ax]);
+            app->view.index = (int)(idx < 0 ? 0 : (idx >= (long)nmax[ax] ? (long)nmax[ax] - 1 : idx));
+        }
+        app->slice.display_range = 1e-12f;
+    } else {
+        rc = -1;
+        snprintf(err, err_size, "unknown action '%.60s'", a);
+    }
+    cJSON_Delete(req);
+    if (rc == 0) {
+        *out = agent_state(app);
+    }
+    return rc;
+}
+
+int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **out,
+                          size_t *out_size, char *path, size_t path_size, char *err,
+                          size_t err_size) {
+    HemSim *sim = &app->sim;
+    switch (kind) {
+    case HEM_AGENT_GET:
+        if (!sim->has_scene) {
+            snprintf(err, err_size, "no scene is open in the app");
+            return -1;
+        }
+        *out = hem_scene_to_json(&sim->scene);
+        snprintf(path, path_size, "%s", app->current_path);
+        return *out ? 0 : -1;
+    case HEM_AGENT_SET: {
+        HemScene s;
+        if (hem_scene_parse_json(in, &s, err, err_size) != 0) {
+            return -1;
+        }
+        app->start_open = 0;
+        hem_sim_sweep_cancel(sim);
+        if (!sim->has_scene) {
+            hem_scene_free(&s);
+            if (hem_sim_load_text(sim, in, "agent") != 0) {
+                snprintf(err, err_size, "%s", sim->error);
+                return -1;
+            }
+            app->path_edit[0] = '\0';
+            loaded(app);
+            return 0;
+        }
+        /* the user's pending edits become a step of their own, then the agent's edit */
+        hem_history_track(&app->hist, &sim->scene);
+        hem_scene_free(&sim->scene);
+        sim->scene = s;
+        clamp_selection(app);
+        app->checks_frame = -1;
+        app->scene_dirty = 1;
+        apply_edits(app); /* rebuilds the grid and records the undo step */
+        if (app->scene_dirty) {
+            hem_history_track(&app->hist, &sim->scene);
+            HEM_WARN("agent edit stored; the grid was not rebuilt: %s", sim->error);
+        } else {
+            HEM_INFO("scene changed by the agent");
+        }
+        return 0;
+    }
+    case HEM_AGENT_SAVE:
+        if (in && in[0]) {
+            snprintf(app->path_edit, sizeof app->path_edit, "%s", in);
+        } else if (app->current_path[0]) {
+            snprintf(app->path_edit, sizeof app->path_edit, "%s", app->current_path);
+        } else {
+            snprintf(err, err_size, "the scene has no file yet: give a path");
+            return -1;
+        }
+        if (save_scene(app) != 0) {
+            snprintf(err, err_size, "could not save to %.400s", app->path_edit);
+            return -1;
+        }
+        return 0;
+    case HEM_AGENT_CONTROL:
+        return agent_control(app, in, out, err, err_size);
+    case HEM_AGENT_SHOT: {
+        uint32_t row = 0;
+        uint8_t *px = capture_frame(app, &row);
+        if (!px) {
+            snprintf(err, err_size, "could not capture the window");
+            return -1;
+        }
+        size_t size = 0;
+        uint8_t *png = hem_encode_png_rgba8((uint32_t)app->fb_w, (uint32_t)app->fb_h, px, row,
+                                            &size);
+        free(px);
+        if (!png) {
+            snprintf(err, err_size, "could not encode the picture");
+            return -1;
+        }
+        *out = (char *)png;
+        *out_size = size;
+        return 0;
+    }
+    case HEM_AGENT_NONE:
+        break;
+    }
+    snprintf(err, err_size, "unknown request");
+    return -1;
+}
+
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
@@ -1262,6 +1491,9 @@ int main(int argc, char **argv) {
     }
     if (args.view3d) {
         app.view_mode = 3;
+    }
+    if (args.agent) {
+        hem_agent_start(&app, args.agent_port);
     }
     if (args.tour) {
         hem_tour_start(&app.tour, args.tour);
@@ -1443,6 +1675,15 @@ int main(int argc, char **argv) {
             break;
         }
         ++app.frame;
+        hem_agent_frame(&app);
+        if (app.request_agent) {
+            if (app.request_agent == 1) {
+                hem_agent_start(&app, 0);
+            } else {
+                hem_agent_stop(&app);
+            }
+            app.request_agent = 0;
+        }
         if (args.record && record_frame(&app, &rec, args.record) != 0) {
             rc = 1;
             nk_clear(&app.nk);
@@ -1471,6 +1712,7 @@ int main(int argc, char **argv) {
     }
 
 done:
+    hem_agent_stop(&app);
     if (record_finish(&rec) != 0) {
         rc = 1;
     }

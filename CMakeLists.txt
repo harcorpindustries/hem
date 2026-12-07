@@ -132,6 +132,7 @@ if(HEM_BUILD_APP)
 
   add_executable(hem
     src/app/main_app.c
+    src/app/agent.c
     src/app/backdrop.c
     src/app/edit.c
     src/app/history.c
@@ -163,7 +164,7 @@ if(HEM_BUILD_APP)
   target_include_directories(hem_nuklear SYSTEM PUBLIC ${HEM_NUKLEAR_DIR})
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR})
-  target_link_libraries(hem PRIVATE hem_core hem_nuklear glfw)
+  target_link_libraries(hem PRIVATE hem_core hem_mcp hem_nuklear glfw)
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
   endif()

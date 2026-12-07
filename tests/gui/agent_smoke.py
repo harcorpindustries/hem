@@ -1,0 +1,115 @@
+"""The app's agent link: an MCP client edits and runs the open scene and takes a screenshot.
+
+usage: agent_smoke.py HEM_EXE SCREENSHOT_PNG
+Standard library only. Needs a display (CI: xvfb).
+"""
+import base64
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+exe, shot = sys.argv[1], sys.argv[2]
+failures = []
+
+
+def check(cond, what):
+    print(("ok   " if cond else "FAIL ") + what, flush=True)
+    if not cond:
+        failures.append(what)
+
+
+p = subprocess.Popen([exe, "--agent-port", "0", "--smoke-test", "1000000", "--size",
+                      "1600x900"], stderr=subprocess.PIPE, text=True)
+url = token = None
+log = []
+
+
+def read_log():
+    global url, token
+    for line in p.stderr:
+        log.append(line)
+        m = re.search(r"agent link on (http://127\.0\.0\.1:\d+/mcp) \(token ([0-9a-f]+)\)", line)
+        if m:
+            url, token = m.group(1), m.group(2)
+
+
+threading.Thread(target=read_log, daemon=True).start()
+t_end = time.time() + 120
+while url is None and time.time() < t_end and p.poll() is None:
+    time.sleep(0.2)
+check(url is not None, "app logs the link address and token")
+if url is None:
+    p.kill()
+    print("".join(log[-40:]))
+    sys.exit(1)
+
+next_id = [0]
+
+
+def rpc(method, params=None):
+    next_id[0] += 1
+    body = {"jsonrpc": "2.0", "id": next_id[0], "method": method}
+    if params is not None:
+        body["params"] = params
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Accept", "application/json")
+    req.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        return json.loads(resp.read().decode())
+
+
+def call(name, args):
+    res = rpc("tools/call", {"name": name, "arguments": args})["result"]
+    if res.get("isError"):
+        print("tool %s: %s" % (name, res["content"][0]["text"]), flush=True)
+    return res, res.get("structuredContent", {})
+
+
+try:
+    r = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                           "clientInfo": {"name": "agent-smoke", "version": "1"}})
+    check(r["result"]["serverInfo"]["name"] == "hem", "initialize")
+    names = [t["name"] for t in rpc("tools/list", {})["result"]["tools"]]
+    check("app_control" in names and "app_screenshot" in names, "app tools listed")
+
+    res, d = call("scene_get", {"scene": "app"})
+    scene = d.get("json", {})
+    check("domain" in scene, "read the app's scene")
+    n_probes = len(scene.get("probes", []))
+    lo, hi = scene["domain"]["min"], scene["domain"]["max"]
+    mid = [(a + b) / 2 for a, b in zip(lo, hi)]
+    res, d = call("item_add", {"scene": "app", "list": "probes",
+                               "item": {"name": "agent_probe", "component": "Ez",
+                                        "position": mid}})
+    check(not res.get("isError") and d["counts"]["probes"] == n_probes + 1,
+          "agent edit reaches the app")
+    res, d = call("app_control", {"action": "run"})
+    check(d.get("state") == "running", "app runs")
+    time.sleep(4)
+    res, d = call("app_control", {"action": "view", "mode": "field", "axis": "z",
+                                  "component": "E", "position": mid[2]})
+    check(d.get("step", 0) > 0 and d["view"]["component"] == "E", "app view set, steps advance")
+    res, d = call("app_control", {"action": "pause"})
+    check(d.get("state") == "paused", "app paused")
+    res, d = call("app_screenshot", {})
+    imgs = [b for b in res.get("content", []) if b.get("type") == "image"]
+    check(len(imgs) == 1, "screenshot returned")
+    if imgs:
+        with open(shot, "wb") as f:
+            f.write(base64.b64decode(imgs[0]["data"]))
+    res, d = call("scene_get", {"scene": "app"})
+    check(any(pr.get("name") == "agent_probe" for pr in d["json"].get("probes", [])),
+          "edit kept in the app's scene")
+except Exception as e:  # report and fail
+    check(False, "exception: %r" % (e,))
+finally:
+    p.kill()
+    p.wait()
+
+print("%d failure(s)" % len(failures))
+sys.exit(1 if failures else 0)

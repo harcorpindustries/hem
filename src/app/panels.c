@@ -2,6 +2,7 @@
  * Panels: status HUD, scene browser, simulation control, slice settings,
  * probe oscilloscope, log and the viewport overlay.
  */
+#include "app/agent.h"
 #include "app/app.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -91,7 +92,7 @@ static void status_bar(App *app) {
     }
     char buf[160], val[96];
     const float h = app->r_status.h - S(16);
-    nk_layout_row_begin(ctx, NK_STATIC, h, 9);
+    nk_layout_row_begin(ctx, NK_STATIC, h, 10);
 
     /* brand */
     nk_layout_row_push(ctx, S(118));
@@ -137,8 +138,18 @@ static void status_bar(App *app) {
              sim->has_setup ? (double)hem_fdtd_setup_gpu_bytes(&sim->setup) / 1048576.0 : 0.0);
     stat_pair(ctx, "Memory", val, app->scale);
 
+    /* AI agent link: opens the card that starts it and shows how to connect */
+    nk_layout_row_push(ctx, S(96));
+    {
+        const int on = hem_agent_running(app);
+        if (hem_ui_button(ctx, on ? "Agent on" : "Agent", HEM_ICON_NONE,
+                          on ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+            app->agent_card = !app->agent_card;
+        }
+    }
+
     /* fixed columns + inter-column spacing + window padding (see hem_theme_apply) */
-    const float used = S(118 + 116 + 150 + 130 + 150 + 130 + 84) + S(8 * 8) + S(2 * 14);
+    const float used = S(118 + 116 + 150 + 130 + 150 + 130 + 96 + 84) + S(9 * 8) + S(2 * 14);
     float gpu_w = app->r_status.w - used - S(8);
     if (gpu_w < S(60)) {
         gpu_w = S(60);
@@ -1389,11 +1400,94 @@ static void timeline_bar(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
+/* Agent link card: start or stop the link, and what a client needs to connect. */
+static void agent_card(App *app) {
+    if (!app->agent_card) {
+        app->r_agent = (HemRect){0, 0, 0, 0};
+        return;
+    }
+    struct nk_context *ctx = &app->nk;
+    const int on = hem_agent_running(app);
+    const float w = S(392);
+    static const char intro_off[] =
+        "Let an AI agent (any MCP client) open, edit and run the scene in this window. The "
+        "link only takes connections from this computer, with a token.";
+    static const char intro_on[] =
+        "An agent connected to this link works on the scene in this window. Each change it "
+        "makes is one undo step.";
+    const char *intro = on ? intro_on : intro_off;
+    const float note_h = hem_ui_note_height(ctx, intro, w - S(28), app->scale);
+    const float h = S(14 + 22 + 8) + note_h + S(8) + (on ? S(3 * 22 + 8) : 0.0f) + S(30 + 14);
+    const HemRect v = app->r_view;
+    const HemRect r = {v.x + v.w - w - S(12), v.y + S(12), w, h};
+    app->r_agent = r;
+    if (nk_begin(ctx, "agent", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
+        hem_ui_section(ctx, "AI agent link", app->scale);
+        nk_layout_row_dynamic(ctx, note_h, 1);
+        hem_ui_note(ctx, intro, on ? HEM_COL_ACCENT : HEM_COL_TEXT_DIM, app->scale);
+        if (on) {
+            char buf[96];
+            nk_layout_row_dynamic(ctx, S(4), 1);
+            nk_layout_row_template_begin(ctx, S(22));
+            nk_layout_row_template_push_static(ctx, S(74));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Address", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            snprintf(buf, sizeof buf, "http://127.0.0.1:%d/mcp", hem_agent_port(app));
+            hem_ui_mono(ctx, buf, HEM_COL_TEXT, NK_TEXT_LEFT);
+            hem_ui_label(ctx, "Token", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            hem_ui_mono(ctx, hem_agent_token(app), HEM_COL_TEXT, NK_TEXT_LEFT);
+            hem_ui_label(ctx, "Activity", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const double idle = hem_agent_idle(app);
+            if (idle < 2.0) {
+                hem_ui_tag(ctx, "Agent working", HEM_COL_ACCENT, 1, app->scale);
+            } else if (idle < 1e8) {
+                snprintf(buf, sizeof buf, "%ld requests, last %.0f s ago", hem_agent_requests(app),
+                         idle);
+                hem_ui_label(ctx, buf, HEM_COL_TEXT, NK_TEXT_LEFT);
+            } else {
+                hem_ui_label(ctx, "Waiting for an agent to connect", HEM_COL_TEXT, NK_TEXT_LEFT);
+            }
+        }
+        nk_layout_row_dynamic(ctx, S(8), 1);
+        nk_layout_row_template_begin(ctx, S(30));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_push_static(ctx, S(96));
+        nk_layout_row_template_push_static(ctx, S(72));
+        nk_layout_row_template_end(ctx);
+        if (on) {
+            if (hem_ui_button(ctx, "Copy client config", HEM_ICON_NONE, HEM_BTN_PRIMARY,
+                              HEM_COL_ACCENT, app->scale)) {
+                char cfg[512];
+                hem_agent_config(app, cfg, sizeof cfg);
+                glfwSetClipboardString(app->window, cfg);
+                HEM_INFO("agent link: client configuration copied");
+            }
+            if (hem_ui_button(ctx, "Stop", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                              app->scale)) {
+                app->request_agent = 2;
+            }
+        } else {
+            if (hem_ui_button(ctx, "Start link", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                              app->scale)) {
+                app->request_agent = 1;
+            }
+            nk_spacing(ctx, 1);
+        }
+        if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            app->agent_card = 0;
+        }
+    }
+    nk_end(ctx);
+}
+
 static void build_panels(App *app) {
     if (app->start_open) {
         status_bar(app);
         hem_start_screen(app);
         log_panel(app);
+        agent_card(app);
         return;
     }
     if (app->view_mode == 0) {
@@ -1411,6 +1505,7 @@ static void build_panels(App *app) {
     control_panel(app);
     log_panel(app);
     tour_caption(app);
+    agent_card(app);
 }
 
 void hem_panels_build(App *app) {

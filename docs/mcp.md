@@ -46,6 +46,31 @@ There are no built-in limits on grid size, run length, number of scenes or jobs,
 amount of data a tool returns. The limit is the GPU's memory: `device_info` reports it, and
 `scene_check` estimates what a scene needs.
 
+### Working on the scene open in the app
+
+The desktop app can host the server itself: click **Agent** in the top bar, then **Start
+link** (or start the app with `hem --agent-port PORT`). The card shows the address
+(`http://127.0.0.1:47800/mcp` unless that port is taken) and a token; **Copy client config**
+copies a configuration for clients that connect over HTTP:
+
+```json
+{
+  "mcpServers": {
+    "hem-app": {
+      "type": "http",
+      "url": "http://127.0.0.1:47800/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+In this mode the open scene has the id `app`: the scene tools read and change it, you see
+each change as it happens, and every change is one step of the app's undo history. Two more
+tools exist only here: `app_control` drives the app's own run and view (run, pause, reset,
+step, sweep, view) and `app_screenshot` returns a picture of the window. `run` still starts
+separate jobs for analysis the user need not watch.
+
 ## How the tools fit together
 
 ```
@@ -59,6 +84,7 @@ probes, field_slice, field_at, monitor,  results (also while a job runs)
 far_field, sparams
 export                                   files: CSV, VTI (ParaView), Touchstone
 device_info, selftest, mesh_info         system and files
+app_control, app_screenshot              the app's own run and window (app link only)
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use
