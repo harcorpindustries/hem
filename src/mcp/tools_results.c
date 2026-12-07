@@ -375,7 +375,7 @@ static int t_field_slice(McpCall *c, const cJSON *args, McpResult *r) {
     }
     const int axis = axis_arg(args, 2, r);
     double pos = 0.0, idx = -1.0;
-    int has_pos, has_idx;
+    int has_pos = 0, has_idx = 0;
     if (axis < 0 || (has_pos = mcp_arg_num(args, "position", &pos, r)) < 0 ||
         (has_idx = mcp_arg_num(args, "index", &idx, r)) < 0) {
         return -1;
@@ -544,7 +544,7 @@ static int find_monitor(McpJob *job, const cJSON *args, McpResult *r) {
 
 static int t_monitor(McpCall *c, const cJSON *args, McpResult *r) {
     double freq = 0.0, fi = -1.0;
-    int has_f, has_i;
+    int has_f = 0, has_i = 0;
     if ((has_f = mcp_arg_num(args, "frequency", &freq, r)) < 0 ||
         (has_i = mcp_arg_num(args, "freq_index", &fi, r)) < 0) {
         return -1;
@@ -667,7 +667,7 @@ static void direction_angles(const double d[3], double *theta, double *phi) {
 
 static int t_far_field(McpCall *c, const cJSON *args, McpResult *r) {
     double freq = 0.0, fi = 0.0, step_deg = 2.0;
-    int has_f, has_i;
+    int has_f = 0, has_i = 0;
     if ((has_f = mcp_arg_num(args, "frequency", &freq, r)) < 0 ||
         (has_i = mcp_arg_num(args, "freq_index", &fi, r)) < 0 ||
         mcp_arg_num(args, "step_deg", &step_deg, r) < 0) {

@@ -128,8 +128,12 @@ cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_
             return NULL;
         }
         const size_t n = strlen(name);
-        snprintf(path, sizeof path, "%s/%s%s", srv->examples_dir, name,
-                 n > 5 && strcmp(name + n - 5, ".json") == 0 ? "" : ".json");
+        if ((size_t)snprintf(path, sizeof path, "%s/%s%s", srv->examples_dir, name,
+                             n > 5 && strcmp(name + n - 5, ".json") == 0 ? "" : ".json") >=
+            sizeof path) {
+            snprintf(err, err_size, "path too long");
+            return NULL;
+        }
     } else if (strncmp(uri, "file://", 7) == 0) {
         if (mcp_path(srv, uri, path, sizeof path, &r) != 0) {
             snprintf(err, err_size, "%s", r.error);

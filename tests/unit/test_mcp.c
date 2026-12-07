@@ -82,9 +82,10 @@ static int count_method(Cap *c, const char *method) {
 static int g_id = 100;
 
 static void send_raw(McpServer *srv, Cap *c, int id, const char *method, const char *params) {
-    char *msg = (char *)malloc(strlen(params ? params : "") + 256);
-    sprintf(msg, "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"%s\"%s%s}", id, method,
-            params ? ",\"params\":" : "", params ? params : "");
+    const size_t n = strlen(params ? params : "") + 256;
+    char *msg = (char *)malloc(n);
+    snprintf(msg, n, "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"%s\"%s%s}", id, method,
+             params ? ",\"params\":" : "", params ? params : "");
     mcp_server_handle(srv, msg, &c->ch);
     free(msg);
 }
@@ -105,8 +106,9 @@ static const cJSON *result_of(const cJSON *resp) {
 /* tools/call; returns the response. *data = structuredContent (owned by the response). */
 static cJSON *tool(McpServer *srv, Cap *c, const char *name, const char *args, int expect_ok,
                    const cJSON **data) {
-    char *params = (char *)malloc(strlen(args) + 128);
-    sprintf(params, "{\"name\":\"%s\",\"arguments\":%s}", name, args);
+    const size_t n = strlen(args) + 128;
+    char *params = (char *)malloc(n);
+    snprintf(params, n, "{\"name\":\"%s\",\"arguments\":%s}", name, args);
     cJSON *r = request(srv, c, "tools/call", params);
     free(params);
     const cJSON *res = result_of(r);
@@ -365,8 +367,9 @@ static void test_runs(McpServer *srv, Cap *c) {
     cJSON_Delete(r);
 
     /* plane wave scene: monitor and far field */
-    char *open = (char *)malloc(strlen(k_scene) + 64);
-    sprintf(open, "{\"id\":\"pw\",\"json\":%s}", k_scene);
+    const size_t open_n = strlen(k_scene) + 64;
+    char *open = (char *)malloc(open_n);
+    snprintf(open, open_n, "{\"id\":\"pw\",\"json\":%s}", k_scene);
     r = tool(srv, c, "scene_open", open, 1, NULL);
     free(open);
     cJSON_Delete(r);

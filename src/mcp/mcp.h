@@ -35,6 +35,11 @@ typedef struct McpHostScene {
     int (*set_json)(void *user, const char *json, char *err, size_t err_size);
     /* save to `path` (NULL: the scene's own path); 0 or -1 with a message in err */
     int (*save)(void *user, const char *path, char *err, size_t err_size);
+    /* drive the app: `request` is a JSON object (action run, pause, reset, step, view, sweep
+     * or status); returns the app's state as JSON (malloc'd) or NULL with a message */
+    char *(*control)(void *user, const char *request, char *err, size_t err_size);
+    /* PNG of the app window (malloc'd, *size bytes) or NULL with a message */
+    unsigned char *(*screenshot)(void *user, size_t *size, char *err, size_t err_size);
     void *user;
 } McpHostScene;
 

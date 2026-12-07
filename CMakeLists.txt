@@ -95,6 +95,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_scene.c
   src/mcp/tools_run.c
   src/mcp/tools_results.c
+  src/mcp/tools_app.c
   src/mcp/resources.c
   src/mcp/prompts.c
   src/mcp/http.c

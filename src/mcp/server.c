@@ -138,12 +138,17 @@ static const ToolGroup k_groups[] = {
     {mcp_tools_scene, &mcp_tools_scene_count},
     {mcp_tools_run, &mcp_tools_run_count},
     {mcp_tools_results, &mcp_tools_results_count},
+    {mcp_tools_app, &mcp_tools_app_count},
 };
 
-static const McpTool *find_tool(const char *name) {
+static const McpTool *find_tool(const McpServer *srv, const char *name) {
     for (size_t g = 0; g < sizeof k_groups / sizeof k_groups[0]; ++g) {
         for (int i = 0; i < *k_groups[g].count; ++i) {
-            if (strcmp(k_groups[g].tools[i].name, name) == 0) {
+            const McpTool *t = &k_groups[g].tools[i];
+            if ((t->hints & MCP_HOST_ONLY) && !srv->has_host) {
+                continue;
+            }
+            if (strcmp(t->name, name) == 0) {
                 return &k_groups[g].tools[i];
             }
         }
@@ -151,12 +156,15 @@ static const McpTool *find_tool(const char *name) {
     return NULL;
 }
 
-static cJSON *tools_list(void) {
+static cJSON *tools_list(const McpServer *srv) {
     cJSON *res = cJSON_CreateObject();
     cJSON *arr = cJSON_AddArrayToObject(res, "tools");
     for (size_t g = 0; g < sizeof k_groups / sizeof k_groups[0]; ++g) {
         for (int i = 0; i < *k_groups[g].count; ++i) {
             const McpTool *t = &k_groups[g].tools[i];
+            if ((t->hints & MCP_HOST_ONLY) && !srv->has_host) {
+                continue;
+            }
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "name", t->name);
             cJSON_AddStringToObject(o, "title", t->title);
@@ -207,7 +215,7 @@ static void call_unlink(McpServer *srv, McpCall *c) {
 static void call_thread(void *arg) {
     McpCall *c = (McpCall *)arg;
     McpServer *srv = c->srv;
-    const McpTool *t = find_tool(c->tool);
+    const McpTool *t = find_tool(srv, c->tool);
     McpResult r;
     memset(&r, 0, sizeof r);
     r.data = cJSON_CreateObject();
@@ -262,7 +270,7 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
         respond_error(ch, id, RPC_INVALID_PARAMS, "tools/call needs a tool name");
         return 0;
     }
-    if (!find_tool(name->valuestring)) {
+    if (!find_tool(srv, name->valuestring)) {
         char msg[160];
         snprintf(msg, sizeof msg, "unknown tool '%.100s'", name->valuestring);
         respond_error(ch, id, RPC_INVALID_PARAMS, msg);
@@ -407,7 +415,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
     } else if (strcmp(m, "ping") == 0) {
         respond(ch, id, cJSON_CreateObject());
     } else if (strcmp(m, "tools/list") == 0) {
-        respond(ch, id, tools_list());
+        respond(ch, id, tools_list(srv));
     } else if (strcmp(m, "tools/call") == 0) {
         if (tools_call(srv, id, params, ch)) {
             return; /* the call thread answers and calls done */
@@ -459,9 +467,9 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         cJSON_AddArrayToObject(c, "values");
         respond(ch, id, res);
     } else {
-        char msg[160];
-        snprintf(msg, sizeof msg, "method not found: %.100s", m);
-        respond_error(ch, id, RPC_METHOD_NOT_FOUND, msg);
+        char text[160];
+        snprintf(text, sizeof text, "method not found: %.100s", m);
+        respond_error(ch, id, RPC_METHOD_NOT_FOUND, text);
     }
     if (ch->done) {
         ch->done(ch);
