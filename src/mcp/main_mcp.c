@@ -22,7 +22,7 @@ static void usage(FILE *f) {
             "usage: hem-mcp [options]\n"
             "\n"
             "  (no options)       serve MCP over stdio: start it from an MCP client\n"
-            "  --http PORT        serve MCP over HTTP at http://127.0.0.1:PORT/mcp instead\n"
+            "  --http PORT        serve MCP over HTTP at http://127.0.0.1:PORT/mcp instead (0: any port)\n"
             "  --token TOKEN      HTTP: require 'Authorization: Bearer TOKEN'\n"
             "  --out-dir DIR      folder for result files and relative paths\n"
             "                     (default: hem-results in your home folder)\n"
@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
     if (hem_path_examples_dir(examples, sizeof examples) == 0) {
         cfg.examples_dir = examples;
     }
-    int http_port = 0;
+    int http_port = -1;
     const char *token = NULL;
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
@@ -177,7 +177,7 @@ int main(int argc, char **argv) {
             }
         } else if (strcmp(a, "--http") == 0 && more) {
             http_port = atoi(argv[++i]);
-            if (http_port <= 0 || http_port > 65535) {
+            if (http_port < 0 || http_port > 65535) {
                 fprintf(stderr, "hem-mcp: --http needs a port number\n");
                 return 2;
             }
@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
-    if (http_port) {
+    if (http_port >= 0) {
         return mcp_http_serve(&cfg, http_port, token);
     }
     return serve_stdio(&cfg);

@@ -102,7 +102,7 @@ static int t_probes(McpCall *c, const cJSON *args, McpResult *r) {
         return rc;
     }
     /* copy what is needed so the job can run on while the spectra are computed */
-    char (*names)[HEM_NAME_MAX] = (char (*)[HEM_NAME_MAX])calloc((size_t)np, HEM_NAME_MAX);
+    char(*names)[HEM_NAME_MAX] = (char(*)[HEM_NAME_MAX])calloc((size_t)np, HEM_NAME_MAX);
     int *comps = (int *)calloc((size_t)np, sizeof(int));
     if (!names || !comps) {
         free(names);
@@ -842,7 +842,7 @@ static int t_sparams(McpCall *c, const cJSON *args, McpResult *r) {
                     best_f = hem_sparams_freq(sp, k);
                 }
             }
-            char key[16];
+            char key[32];
             snprintf(key, sizeof key, "S%d%d", i + 1, j + 1);
             cJSON *o = cJSON_AddObjectToObject(mat, key);
             mcp_add_series(o, "db", db, (size_t)nf, 1, maxp);
