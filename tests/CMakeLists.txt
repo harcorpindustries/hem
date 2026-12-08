@@ -29,6 +29,18 @@ hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
 hem_test_exe(test_pic unit/test_pic.c)
 add_test(NAME unit.pic COMMAND test_pic)
+# the CPU solver on several threads: same fields as one thread; the particle checks again with
+# the push and deposit split over threads
+hem_test_exe(test_cpu_threads unit/test_cpu_threads.c)
+add_test(NAME unit.cpu_threads COMMAND test_cpu_threads)
+add_test(NAME unit.pic_threads COMMAND test_pic)
+set_tests_properties(unit.cpu_threads PROPERTIES LABELS "unit" TIMEOUT 600)
+set_tests_properties(unit.pic_threads PROPERTIES LABELS "unit" TIMEOUT 900
+                     ENVIRONMENT "HEM_THREADS=3")
+# timings of the CPU solver (label "bench": not part of the unit runs)
+hem_test_exe(bench_cpu bench/bench_cpu.c)
+add_test(NAME bench.cpu COMMAND bench_cpu)
+set_tests_properties(bench.cpu PROPERTIES LABELS "bench" TIMEOUT 1800)
 hem_test_exe(test_mcp unit/test_mcp.c)
 target_link_libraries(test_mcp PRIVATE hem_mcp)
 add_test(NAME unit.mcp COMMAND test_mcp ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR}/mcp-out)

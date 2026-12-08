@@ -4,6 +4,7 @@
 #include "fdtd/pic.h"
 
 #include "fdtd/fdtd.h"
+#include "platform/pool.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -12,6 +13,13 @@
 #include <string.h>
 
 #define PIC_PI 3.14159265358979323846
+
+/* hit[] value: absorbed() still to be evaluated (serially) */
+#define PIC_HIT_LATER (-3)
+/* below this many particles the push stays on one thread (unless HEM_THREADS is set) */
+#define PIC_THREAD_MIN 2048
+/* private current buffers are not allocated past this many bytes in all */
+#define PIC_JT_MAX_BYTES ((uint64_t)512 << 20)
 
 static void set_err(char *err, size_t n, const char *fmt, ...) {
     if (!err || !n) {
@@ -625,6 +633,10 @@ int hem_pic_init(HemPic *p, const HemPicSetup *ps) {
         }
     }
     p->injected = 0; /* the loaded plasma is the starting state, not an injection */
+    p->force_threads = hem_threads_forced();
+    for (int k = 0; k < ps->npec; ++k) {
+        p->exact_serial |= ps->pec_shape[k].type == HEM_SHAPE_MESH;
+    }
     return 0;
 }
 
@@ -636,6 +648,12 @@ void hem_pic_free(HemPic *p) {
     free(p->carry);
     free(p->ecarry);
     free(p->collected);
+    free(p->xn);
+    free(p->hit);
+    for (int t = 0; t < p->njt; ++t) {
+        free(p->jt[t]);
+    }
+    free(p->jt);
     memset(p, 0, sizeof *p);
 }
 
@@ -762,14 +780,39 @@ static void hold_voltage(const HemPicSetup *ps, float *J) {
 
 /* ------------------------------------------------------------------ the step */
 
-void hem_pic_gather_h(HemPic *p, const float *H) {
+/* The pool to use for this many particles (NULL: serial). */
+static struct HemPool *pool_for(const HemPic *p) {
+    return p->pool && (p->force_threads || p->n >= PIC_THREAD_MIN) ? p->pool : NULL;
+}
+
+/* Particles [lo, hi) of part `part` of `parts`. */
+static void part_range(long n, int part, int parts, long *lo, long *hi) {
+    *lo = (long)((int64_t)n * part / parts);
+    *hi = (long)((int64_t)n * (part + 1) / parts);
+}
+
+typedef struct GatherWork {
+    HemPic *p;
+    const float *H;
+} GatherWork;
+
+static void gather_part(void *arg, int part, int parts) {
+    const GatherWork *w = (const GatherWork *)arg;
+    HemPic *p = w->p;
     const HemPicSetup *ps = p->ps;
-    for (long i = 0; i < p->n; ++i) {
+    long lo, hi;
+    part_range(p->n, part, parts, &lo, &hi);
+    for (long i = lo; i < hi; ++i) {
         for (int a = 0; a < 3; ++a) {
             p->hold[3 * i + a] =
-                (float)interp(ps, H + (uint64_t)a * ps->nn, &p->x[3 * i], k_sh_h[a]);
+                (float)interp(ps, w->H + (uint64_t)a * ps->nn, &p->x[3 * i], k_sh_h[a]);
         }
     }
+}
+
+void hem_pic_gather_h(HemPic *p, const float *H) {
+    GatherWork w = {p, H};
+    hem_pool_run(pool_for(p), gather_part, &w);
 }
 
 /* Relativistic Boris push of u = gamma v over dt with E (V/m) and B (T). */
@@ -798,9 +841,197 @@ static void boris(double u[3], const double e[3], const double b[3], double qm, 
     }
 }
 
+/* Boris push of particle i from E^n and B^n: new momentum in u, new position (unwrapped) in xn. */
+static void push_one(const HemPic *p, const float *E, const float *H, long i, double xn[3]) {
+    const HemPicSetup *ps = p->ps;
+    const double *x = &p->x[3 * i];
+    double *u = &p->u[3 * i];
+    const int s = p->sp[i];
+    double e[3], b[3];
+    for (int a = 0; a < 3; ++a) {
+        e[a] = interp(ps, E + (uint64_t)a * ps->nn, x, k_sh_e[a]) + ps->static_e[a];
+        const double hn = interp(ps, H + (uint64_t)a * ps->nn, x, k_sh_h[a]);
+        b[a] = HEM_MU0 * 0.5 * ((double)p->hold[3 * i + a] + hn) + ps->static_b[a];
+    }
+    boris(u, e, b, ps->q[s] / ps->m[s], ps->dt);
+    const double g = sqrt(1.0 + (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (HEM_C0 * HEM_C0));
+    for (int a = 0; a < 3; ++a) {
+        xn[a] = x[a] + u[a] / g * ps->dt / ps->d[a];
+    }
+}
+
+/* ---- the threaded step: push (and deposit) in parallel, then remove and compact serially */
+
+typedef struct PushWork {
+    HemPic *p;
+    const float *E, *H;
+    float *J;
+    int par_dep; /* deposit in phase A into J (part 0) or the private buffers */
+} PushWork;
+
+static void push_part(void *arg, int part, int parts) {
+    const PushWork *w = (const PushWork *)arg;
+    HemPic *p = w->p;
+    const HemPicSetup *ps = p->ps;
+    float *Jt = NULL;
+    if (w->par_dep) {
+        Jt = part == 0 ? w->J : p->jt[part - 1];
+        if (part > 0) {
+            memset(Jt, 0, (size_t)(3u * ps->nn) * sizeof(float));
+        }
+    }
+    long lo, hi;
+    part_range(p->n, part, parts, &lo, &hi);
+    for (long i = lo; i < hi; ++i) {
+        double *xn = &p->xn[3 * i];
+        push_one(p, w->E, w->H, i, xn);
+        if (Jt) {
+            const int s = p->sp[i];
+            deposit(ps, Jt, &p->x[3 * i], xn, ps->q[s] * ps->w[s]);
+        }
+        p->hit[i] = p->exact_serial ? PIC_HIT_LATER : absorbed(ps, xn);
+    }
+}
+
+typedef struct ReduceWork {
+    HemPic *p;
+    float *J;
+    int nbuf;
+} ReduceWork;
+
+/* J += the private buffers, element by element in a fixed order. */
+static void reduce_part(void *arg, int part, int parts) {
+    const ReduceWork *w = (const ReduceWork *)arg;
+    const uint64_t total = 3u * w->p->ps->nn;
+    const uint64_t lo = total * (uint64_t)part / (uint64_t)parts;
+    const uint64_t hi = total * (uint64_t)(part + 1) / (uint64_t)parts;
+    for (int t = 0; t < w->nbuf; ++t) {
+        const float *src = w->p->jt[t];
+        for (uint64_t c = lo; c < hi; ++c) {
+            w->J[c] += src[c];
+        }
+    }
+}
+
+/* The private current buffers for `threads` threads; 0 when they exist. */
+static int ensure_jt(HemPic *p, int threads) {
+    if (p->njt >= threads - 1) {
+        return 0;
+    }
+    const uint64_t bytes = (uint64_t)(threads - 1) * 3u * p->ps->nn * sizeof(float);
+    if (p->jt_failed || bytes > PIC_JT_MAX_BYTES) {
+        p->jt_failed = 1;
+        return -1;
+    }
+    float **jt = (float **)realloc(p->jt, (size_t)(threads - 1) * sizeof *jt);
+    if (!jt) {
+        p->jt_failed = 1;
+        return -1;
+    }
+    p->jt = jt;
+    while (p->njt < threads - 1) {
+        float *b = (float *)malloc((size_t)(3u * p->ps->nn) * sizeof(float));
+        if (!b) {
+            p->jt_failed = 1;
+            return -1;
+        }
+        p->jt[p->njt++] = b;
+    }
+    return 0;
+}
+
+/* Room for the per-particle scratch (xn, hit). 0 on success. */
+static int ensure_scratch(HemPic *p) {
+    if (p->scratch_cap >= p->n) {
+        return 0;
+    }
+    const long cap = p->cap > p->n ? p->cap : p->n;
+    double *xn = (double *)realloc(p->xn, (size_t)cap * 3 * sizeof(double));
+    if (xn) {
+        p->xn = xn;
+    }
+    int *hit = (int *)realloc(p->hit, (size_t)cap * sizeof(int));
+    if (hit) {
+        p->hit = hit;
+    }
+    if (!xn || !hit) {
+        return -1;
+    }
+    p->scratch_cap = cap;
+    return 0;
+}
+
+/* Phase A in parallel, phase B (deposit if not done, removal, compaction) in order. Returns
+ * -1 when the scratch arrays cannot be had (the caller then steps the serial way). */
+static int advance_threaded(HemPic *p, const float *E, const float *H, float *J) {
+    const HemPicSetup *ps = p->ps;
+    struct HemPool *pool = pool_for(p);
+    if (ensure_scratch(p) != 0) {
+        return -1;
+    }
+    const int threads = hem_pool_size(pool);
+    /* the private buffers pay off when the particles' deposit outweighs clearing and adding
+     * the buffers (about 3 nn work per thread) */
+    const int par_dep =
+        threads > 1 && (double)p->n * 64.0 >= 3.0 * (double)ps->nn && ensure_jt(p, threads) == 0;
+    PushWork pw = {p, E, H, J, par_dep};
+    hem_pool_run(pool, push_part, &pw);
+    if (par_dep) {
+        ReduceWork rw = {p, J, threads - 1};
+        hem_pool_run(pool, reduce_part, &rw);
+    }
+    long kept = 0;
+    for (long i = 0; i < p->n; ++i) {
+        double *xn = &p->xn[3 * i];
+        const int s = p->sp[i];
+        const double qw = ps->q[s] * ps->w[s];
+        if (!par_dep) {
+            deposit(ps, J, &p->x[3 * i], xn, qw);
+        }
+        int hit = p->hit[i];
+        if (hit == PIC_HIT_LATER) {
+            hit = absorbed(ps, xn);
+        }
+        if (hit != -1) {
+            if (hit == -2) {
+                to_wall(ps, J, xn, qw);
+            }
+            if (hit >= 0) {
+                p->collected[ps->pec_index[hit]] += qw;
+            } else {
+                p->escaped += qw;
+            }
+            p->removed++;
+            continue;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (ps->periodic[a]) {
+                const double m = (double)(ps->n[a] - 1u);
+                xn[a] -= m * floor(xn[a] / m);
+            }
+            p->x[3 * kept + a] = xn[a];
+        }
+        if (kept != i) {
+            memcpy(&p->u[3 * kept], &p->u[3 * i], 3 * sizeof(double));
+            memcpy(&p->hold[3 * kept], &p->hold[3 * i], 3 * sizeof(float));
+            p->sp[kept] = p->sp[i];
+        }
+        ++kept;
+    }
+    p->n = kept;
+    return 0;
+}
+
 void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32_t step) {
     const HemPicSetup *ps = p->ps;
     memset(J, 0, (size_t)(3u * ps->nn) * sizeof(float));
+    if (advance_threaded(p, E, H, J) == 0) {
+        inject_beams(p, step);
+        emit(p, E, J);
+        hold_voltage(ps, J);
+        return;
+    }
+    /* out of memory for the scratch: one particle at a time, in place */
     long i = 0;
     while (i < p->n) {
         double *x = &p->x[3 * i], *u = &p->u[3 * i];

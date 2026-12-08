@@ -150,6 +150,54 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build -L gpu --output-on-failure
 
+  bench:
+    name: bench (CPU solver, informational)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build this revision
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF
+          cmake --build build --parallel --target bench_cpu
+      - name: Build the base revision with the same benchmark
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          if [ -z "$base" ]; then base=$(git merge-base HEAD origin/main); fi
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD~1); fi
+          git worktree add ../base "$base"
+          mkdir -p ../base/tests/bench
+          cp tests/bench/bench_cpu.c ../base/tests/bench/
+          if ! grep -q 'bench_cpu' ../base/tests/CMakeLists.txt; then
+            echo 'hem_test_exe(bench_cpu bench/bench_cpu.c)' >> ../base/tests/CMakeLists.txt
+          fi
+          cmake -S ../base -B ../base/build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF
+          cmake --build ../base/build --parallel --target bench_cpu
+      - name: Run
+        shell: bash
+        run: |
+          {
+            echo "### CPU solver benchmarks ($(nproc) cores)"
+            echo '```'
+            echo "base revision:"
+            ../base/build/tests/bench_cpu
+            echo
+            echo "this revision, HEM_THREADS=1:"
+            HEM_THREADS=1 build/tests/bench_cpu
+            echo
+            echo "this revision, all cores:"
+            build/tests/bench_cpu
+            echo '```'
+          } | tee bench.txt >> "$GITHUB_STEP_SUMMARY"
+          cat bench.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: bench.txt
+
   lint:
     name: lint (clang-format)
     runs-on: ubuntu-24.04

@@ -18,6 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copies every particle back twice, five times a second, nor every field value once a
   second, and the field energy now shows on grids of any size. `hem_solver_particle_stats`
   on the GPU backend uses the same sums instead of reading every particle and field back.
+- The CPU reference solver runs on all processor cores: the H and E updates are split over a
+  thread pool by blocks of grid planes, and the cells away from the x faces and the x PML go
+  through plain per-component loops that compilers vectorise. Fields are the same bit for
+  bit whatever the thread count. `HEM_THREADS=N` sets the count (default: one per
+  processor, up to 16, on grids of 65,536 nodes or more).
+- Particles on the CPU: the push and the current deposit run in parallel (private current
+  buffers summed in a fixed order), removal keeps the particles' order, and runs are
+  reproducible for a given thread count.
+- CPU plane-wave corrections visit only the nodes next to the TFSF faces, and the periodic
+  copy only the boundary planes, instead of the whole box or grid.
+- Far-field (RCS) evaluation computes the phase from per-axis tables instead of a cosine
+  and a sine for every sample on the box, several times faster per direction.
+- CI: an informational benchmark job times the CPU solver against the base revision.
 
 ## [1.3.0] - 2026-12-08
 

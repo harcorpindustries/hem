@@ -64,7 +64,12 @@ set(HEM_CORE_SOURCES
   src/io/out_vti.c
   src/io/si_units.c
   src/io/volume_map.c
+  src/platform/thread.c
+  src/platform/pool.c
 )
+
+# the CPU solver runs its loops on a thread pool
+find_package(Threads REQUIRED)
 
 # static archive used by the app, the CLI and the tests
 add_library(hem_core STATIC ${HEM_CORE_SOURCES})
@@ -74,7 +79,7 @@ target_include_directories(hem_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
 target_compile_definitions(hem_core PUBLIC HEM_STATIC)
-target_link_libraries(hem_core PUBLIC wgpu_native PRIVATE hem_cjson)
+target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
@@ -93,7 +98,6 @@ hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- MCP server
 # hem_mcp: the protocol, tools and transports (shared by hem-mcp and the app's agent link)
-find_package(Threads REQUIRED)
 hem_embed_files(HEM_MCP_EMBEDS docs/scene-format.md docs/mcp.md)
 add_custom_target(hem_mcp_embeds DEPENDS ${HEM_MCP_EMBEDS})
 add_library(hem_mcp STATIC
@@ -108,7 +112,6 @@ add_library(hem_mcp STATIC
   src/mcp/prompts.c
   src/mcp/http.c
   src/mcp/token.c
-  src/platform/thread.c
 )
 add_dependencies(hem_mcp hem_mcp_embeds)
 target_include_directories(hem_mcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

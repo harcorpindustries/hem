@@ -14,7 +14,7 @@ target_include_directories(hem_shared
   PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_include_directories(hem_shared SYSTEM PRIVATE ${HEM_STB_DIR})
 target_compile_definitions(hem_shared PRIVATE HEM_BUILDING_SHARED)
-target_link_libraries(hem_shared PRIVATE wgpu_native hem_cjson)
+target_link_libraries(hem_shared PRIVATE wgpu_native hem_cjson Threads::Threads)
 if(UNIX)
   target_link_libraries(hem_shared PRIVATE m)
 endif()
