@@ -2,13 +2,30 @@
  * CPU reference implementation of the Yee update with CPML. Mirrors
  * shaders/fdtd.wgsl operation for operation; used to verify the GPU kernels
  * and for small runs.
+ *
+ * Speed: the H and E updates run row by row. In each row the cells away from the x faces
+ * and outside the x PML go through plain per-component loops that compilers vectorise; the
+ * rest takes the general per-cell path. Blocks of k planes run on a thread pool (HEM_THREADS
+ * sets the count; see platform/pool.h). Every cell is computed with the same arithmetic
+ * whatever the thread count, so the fields do not depend on it.
  */
 #include "fdtd/fdtd.h"
 #include "fdtd/pic.h"
+#include "platform/pool.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_MSC_VER)
+#define HEM_RESTRICT __restrict
+#else
+#define HEM_RESTRICT restrict
+#endif
+
+/* Grids below this many nodes stay on one thread unless HEM_THREADS asks otherwise: the
+ * hand-over costs more than the work. */
+#define CPU_THREAD_MIN_NODES 65536u
 
 int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
     memset(cpu, 0, sizeof *cpu);
@@ -35,6 +52,10 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
         cpu->disp_p = (float *)calloc((size_t)s->ndisp * 2u * HEM_MAX_POLES, sizeof(float));
         cpu->disp_dp = (float *)calloc((size_t)s->ndisp, sizeof(float));
     }
+    const int threads = hem_threads_wanted();
+    if (threads > 1 && (hem_threads_forced() || s->n >= CPU_THREAD_MIN_NODES || s->pic)) {
+        cpu->pool = hem_pool_create(threads); /* NULL (serial) when threads cannot start */
+    }
     if (s->pic) {
         cpu->pic = (HemPic *)calloc(1, sizeof *cpu->pic);
         cpu->J = (float *)calloc((size_t)(3 * s->n), sizeof(float));
@@ -44,6 +65,7 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
             hem_fdtd_cpu_free(cpu);
             return -1;
         }
+        cpu->pic->pool = cpu->pool;
     }
     if (!cpu->E || !cpu->H || !cpu->psiE || !cpu->psiH || (s->nprobe && !cpu->probe_out) ||
         (s->tfsf && (!cpu->inc_e || !cpu->inc_h)) || (s->dft_count && !cpu->dft) ||
@@ -71,6 +93,7 @@ void hem_fdtd_cpu_free(HemFdtdCpu *cpu) {
         free(cpu->pic);
     }
     free(cpu->J);
+    hem_pool_destroy(cpu->pool);
     memset(cpu, 0, sizeof *cpu);
 }
 
@@ -92,6 +115,9 @@ typedef struct Layout {
     size_t off[6];              /* psi block offsets */
     const float *pe[3], *ph[3]; /* profile base per axis */
     float idx, idy, idz;
+    /* i in [xa, xb): away from the x faces and outside the x PML, so every update there has
+     * the same form along a row (the fast loops); the rest goes cell by cell */
+    uint32_t xa, xb;
 } Layout;
 
 static void make_layout(const HemFdtdSetup *s, Layout *L) {
@@ -120,103 +146,333 @@ static void make_layout(const HemFdtdSetup *s, Layout *L) {
     L->idx = (float)(1.0 / s->dx);
     L->idy = (float)(1.0 / s->dy);
     L->idz = (float)(1.0 / s->dz);
+    /* hem_pml_slot(i) < 0 exactly for np <= i < n - 1 - np; also keep 0 < i < n - 1 */
+    const uint32_t np0 = s->np[0];
+    L->xa = np0 > 1u ? np0 : 1u;
+    L->xb = s->nx > np0 + 1u ? s->nx - 1u - np0 : 0u;
+    if (L->xb < L->xa) {
+        L->xb = L->xa; /* no fast range */
+    }
 }
 
-static void update_h(const HemFdtdSetup *s, const Layout *L, const float *E, float *H, float *psi) {
+/* ------------------------------------------------------------------ H update */
+
+/* One H node (all three components), the general form. */
+static void h_cell(const HemFdtdSetup *s, const Layout *L, const float *E, float *H, float *psi,
+                   uint32_t i, uint32_t j, uint32_t k) {
     const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
     const size_t n = L->n, sxy = L->sxy;
     const float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
-    for (uint32_t k = 0; k < nz; ++k) {
-        const long sk = hem_pml_slot(k, nz, s->np[2]);
-        const float *pz = L->ph[2] + 4 * (size_t)k;
-        for (uint32_t j = 0; j < ny; ++j) {
-            const long sj = hem_pml_slot(j, ny, s->np[1]);
-            const float *py = L->ph[1] + 4 * (size_t)j;
-            for (uint32_t i = 0; i < nx; ++i) {
-                const long si = hem_pml_slot(i, nx, s->np[0]);
-                const float *px = L->ph[0] + 4 * (size_t)i;
-                const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
-                const size_t ix = (size_t)si + L->wx * ((size_t)j + (size_t)ny * k);
-                const size_t iy = i + nx * ((size_t)sj + L->wy * k);
-                const size_t iz = i + nx * ((size_t)j + (size_t)ny * (size_t)sk);
-                const uint32_t m = s->mat_h[c];
-                if (j + 1 < ny && k + 1 < nz) {
-                    const float *cf = &s->coef[(m & 0xFFu) * 4];
-                    float ty = cpml((Ez[c + nx] - Ez[c]) * L->idy, py, psi, sj, L->off[2] + iy);
-                    float tz = cpml((Ey[c + sxy] - Ey[c]) * L->idz, pz, psi, sk, L->off[4] + iz);
-                    Hx[c] = cf[2] * Hx[c] - cf[3] * (ty - tz);
-                }
-                if (i + 1 < nx && k + 1 < nz) {
-                    const float *cf = &s->coef[((m >> 8) & 0xFFu) * 4];
-                    float tz = cpml((Ex[c + sxy] - Ex[c]) * L->idz, pz, psi, sk, L->off[5] + iz);
-                    float tx = cpml((Ez[c + 1] - Ez[c]) * L->idx, px, psi, si, L->off[0] + ix);
-                    Hy[c] = cf[2] * Hy[c] - cf[3] * (tz - tx);
-                }
-                if (i + 1 < nx && j + 1 < ny) {
-                    const float *cf = &s->coef[((m >> 16) & 0xFFu) * 4];
-                    float tx = cpml((Ey[c + 1] - Ey[c]) * L->idx, px, psi, si, L->off[1] + ix);
-                    float ty = cpml((Ex[c + nx] - Ex[c]) * L->idy, py, psi, sj, L->off[3] + iy);
-                    Hz[c] = cf[2] * Hz[c] - cf[3] * (tx - ty);
-                }
+    const long sk = hem_pml_slot(k, nz, s->np[2]);
+    const float *pz = L->ph[2] + 4 * (size_t)k;
+    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const float *py = L->ph[1] + 4 * (size_t)j;
+    const long si = hem_pml_slot(i, nx, s->np[0]);
+    const float *px = L->ph[0] + 4 * (size_t)i;
+    const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
+    const size_t ix = (size_t)si + L->wx * ((size_t)j + (size_t)ny * k);
+    const size_t iy = i + nx * ((size_t)sj + L->wy * k);
+    const size_t iz = i + nx * ((size_t)j + (size_t)ny * (size_t)sk);
+    const uint32_t m = s->mat_h[c];
+    if (j + 1 < ny && k + 1 < nz) {
+        const float *cf = &s->coef[(m & 0xFFu) * 4];
+        float ty = cpml((Ez[c + nx] - Ez[c]) * L->idy, py, psi, sj, L->off[2] + iy);
+        float tz = cpml((Ey[c + sxy] - Ey[c]) * L->idz, pz, psi, sk, L->off[4] + iz);
+        Hx[c] = cf[2] * Hx[c] - cf[3] * (ty - tz);
+    }
+    if (i + 1 < nx && k + 1 < nz) {
+        const float *cf = &s->coef[((m >> 8) & 0xFFu) * 4];
+        float tz = cpml((Ex[c + sxy] - Ex[c]) * L->idz, pz, psi, sk, L->off[5] + iz);
+        float tx = cpml((Ez[c + 1] - Ez[c]) * L->idx, px, psi, si, L->off[0] + ix);
+        Hy[c] = cf[2] * Hy[c] - cf[3] * (tz - tx);
+    }
+    if (i + 1 < nx && j + 1 < ny) {
+        const float *cf = &s->coef[((m >> 16) & 0xFFu) * 4];
+        float tx = cpml((Ey[c + 1] - Ey[c]) * L->idx, px, psi, si, L->off[1] + ix);
+        float ty = cpml((Ex[c + nx] - Ex[c]) * L->idy, py, psi, sj, L->off[3] + iy);
+        Hz[c] = cf[2] * Hz[c] - cf[3] * (tx - ty);
+    }
+}
+
+/* One row (j, k) of H: the edge cells one by one, the rest in three plain loops (one per
+ * component). Same arithmetic as h_cell. */
+static void h_row(const HemFdtdSetup *s, const Layout *L, const float *E, float *H, float *psi,
+                  uint32_t j, uint32_t k) {
+    const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
+    const uint32_t xa = L->xa, xb = L->xb;
+    for (uint32_t i = 0; i < xa && i < nx; ++i) {
+        h_cell(s, L, E, H, psi, i, j, k);
+    }
+    for (uint32_t i = xb; i < nx; ++i) {
+        h_cell(s, L, E, H, psi, i, j, k);
+    }
+    if (xb <= xa) {
+        return;
+    }
+    const size_t n = L->n, sxy = L->sxy;
+    const size_t cb = (size_t)nx * ((size_t)j + (size_t)ny * k);
+    const float *HEM_RESTRICT Ex = E + cb;
+    const float *HEM_RESTRICT Ey = E + n + cb;
+    const float *HEM_RESTRICT Ez = E + 2 * n + cb;
+    float *HEM_RESTRICT Hx = H + cb;
+    float *HEM_RESTRICT Hy = H + n + cb;
+    float *HEM_RESTRICT Hz = H + 2 * n + cb;
+    const uint32_t *HEM_RESTRICT mat = s->mat_h + cb;
+    const float *HEM_RESTRICT coef = s->coef;
+    const float *HEM_RESTRICT px = L->ph[0];
+    const long sk = hem_pml_slot(k, nz, s->np[2]);
+    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const float *py = L->ph[1] + 4 * (size_t)j;
+    const float *pz = L->ph[2] + 4 * (size_t)k;
+    const float py0 = py[0], py1 = py[1], py2 = py[2];
+    const float pz0 = pz[0], pz1 = pz[1], pz2 = pz[2];
+    const float idx = L->idx, idy = L->idy, idz = L->idz;
+    /* psi rows, only inside the y / z PML */
+    const size_t ry = sj >= 0 ? (size_t)nx * ((size_t)sj + L->wy * k) : 0;
+    const size_t rz = sk >= 0 ? (size_t)nx * ((size_t)j + (size_t)ny * (size_t)sk) : 0;
+    float *HEM_RESTRICT psy2 = sj >= 0 ? psi + L->off[2] + ry : NULL;
+    float *HEM_RESTRICT psy3 = sj >= 0 ? psi + L->off[3] + ry : NULL;
+    float *HEM_RESTRICT psz4 = sk >= 0 ? psi + L->off[4] + rz : NULL;
+    float *HEM_RESTRICT psz5 = sk >= 0 ? psi + L->off[5] + rz : NULL;
+    if (j + 1 < ny && k + 1 < nz) {
+        for (uint32_t i = xa; i < xb; ++i) {
+            const float *cf = &coef[(mat[i] & 0xFFu) * 4];
+            const float dy = (Ez[i + nx] - Ez[i]) * idy;
+            float ty = dy * py2;
+            if (psy2) {
+                const float v = py0 * psy2[i] + py1 * dy;
+                psy2[i] = v;
+                ty += v;
             }
+            const float dz = (Ey[i + sxy] - Ey[i]) * idz;
+            float tz = dz * pz2;
+            if (psz4) {
+                const float v = pz0 * psz4[i] + pz1 * dz;
+                psz4[i] = v;
+                tz += v;
+            }
+            Hx[i] = cf[2] * Hx[i] - cf[3] * (ty - tz);
+        }
+    }
+    if (k + 1 < nz) {
+        for (uint32_t i = xa; i < xb; ++i) {
+            const float *cf = &coef[((mat[i] >> 8) & 0xFFu) * 4];
+            const float dz = (Ex[i + sxy] - Ex[i]) * idz;
+            float tz = dz * pz2;
+            if (psz5) {
+                const float v = pz0 * psz5[i] + pz1 * dz;
+                psz5[i] = v;
+                tz += v;
+            }
+            const float tx = (Ez[i + 1] - Ez[i]) * idx * px[4 * (size_t)i + 2];
+            Hy[i] = cf[2] * Hy[i] - cf[3] * (tz - tx);
+        }
+    }
+    if (j + 1 < ny) {
+        for (uint32_t i = xa; i < xb; ++i) {
+            const float *cf = &coef[((mat[i] >> 16) & 0xFFu) * 4];
+            const float tx = (Ey[i + 1] - Ey[i]) * idx * px[4 * (size_t)i + 2];
+            const float dy = (Ex[i + nx] - Ex[i]) * idy;
+            float ty = dy * py2;
+            if (psy3) {
+                const float v = py0 * psy3[i] + py1 * dy;
+                psy3[i] = v;
+                ty += v;
+            }
+            Hz[i] = cf[2] * Hz[i] - cf[3] * (tx - ty);
         }
     }
 }
 
-/* E^{n+1} = Ca E^n + Cb (curl H^{n+1/2} - J^{n+1/2}); J is NULL without particles. */
-static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const float *H, float *psi,
-                     const float *J) {
+/* ------------------------------------------------------------------ E update */
+
+/* One E node (all three components), the general form. E^{n+1} = Ca E^n + Cb (curl H - J);
+ * J is NULL without particles. */
+static void e_cell(const HemFdtdSetup *s, const Layout *L, float *E, const float *H, float *psi,
+                   const float *J, uint32_t i, uint32_t j, uint32_t k) {
     const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
     const size_t n = L->n, sxy = L->sxy;
     float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     const float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
     const float *Jx = J, *Jy = J ? J + n : NULL, *Jz = J ? J + 2 * n : NULL;
-    for (uint32_t k = 0; k < nz; ++k) {
-        const int ik = (k > 0 || s->periodic[2]) && k + 1 < nz;
-        const long sk = hem_pml_slot(k, nz, s->np[2]);
-        const float *pz = L->pe[2] + 4 * (size_t)k;
-        /* offset to the k-1 plane (wraps to nz-2 on a periodic axis) */
-        const size_t okm = k > 0 ? sxy : (size_t)0 - sxy * (nz - 2);
+    const int ik = (k > 0 || s->periodic[2]) && k + 1 < nz;
+    const long sk = hem_pml_slot(k, nz, s->np[2]);
+    const float *pz = L->pe[2] + 4 * (size_t)k;
+    /* offset to the k-1 plane (wraps to nz-2 on a periodic axis) */
+    const size_t okm = k > 0 ? sxy : (size_t)0 - sxy * (nz - 2);
+    const int ij = (j > 0 || s->periodic[1]) && j + 1 < ny;
+    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const float *py = L->pe[1] + 4 * (size_t)j;
+    const size_t ojm = j > 0 ? (size_t)nx : (size_t)0 - (size_t)nx * (ny - 2);
+    const int ii = (i > 0 || s->periodic[0]) && i + 1 < nx;
+    const size_t oim = i > 0 ? (size_t)1 : (size_t)0 - (size_t)(nx - 2);
+    const long si = hem_pml_slot(i, nx, s->np[0]);
+    const float *px = L->pe[0] + 4 * (size_t)i;
+    const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
+    const size_t ix = (size_t)si + L->wx * ((size_t)j + (size_t)ny * k);
+    const size_t iy = i + nx * ((size_t)sj + L->wy * k);
+    const size_t iz = i + nx * ((size_t)j + (size_t)ny * (size_t)sk);
+    const uint32_t m = s->mat_e[c];
+    if (i + 1 < nx && ij && ik) {
+        const float *cf = &s->coef[(m & 0xFFu) * 4];
+        float ty = cpml((Hz[c] - Hz[c - ojm]) * L->idy, py, psi, sj, L->off[2] + iy);
+        float tz = cpml((Hy[c] - Hy[c - okm]) * L->idz, pz, psi, sk, L->off[4] + iz);
+        Ex[c] = cf[0] * Ex[c] + cf[1] * (ty - tz - (Jx ? Jx[c] : 0.0f));
+    }
+    if (j + 1 < ny && ii && ik) {
+        const float *cf = &s->coef[((m >> 8) & 0xFFu) * 4];
+        float tz = cpml((Hx[c] - Hx[c - okm]) * L->idz, pz, psi, sk, L->off[5] + iz);
+        float tx = cpml((Hz[c] - Hz[c - oim]) * L->idx, px, psi, si, L->off[0] + ix);
+        Ey[c] = cf[0] * Ey[c] + cf[1] * (tz - tx - (Jy ? Jy[c] : 0.0f));
+    }
+    if (k + 1 < nz && ii && ij) {
+        const float *cf = &s->coef[((m >> 16) & 0xFFu) * 4];
+        float tx = cpml((Hy[c] - Hy[c - oim]) * L->idx, px, psi, si, L->off[1] + ix);
+        float ty = cpml((Hx[c] - Hx[c - ojm]) * L->idy, py, psi, sj, L->off[3] + iy);
+        Ez[c] = cf[0] * Ez[c] + cf[1] * (tx - ty - (Jz ? Jz[c] : 0.0f));
+    }
+}
+
+/* One row (j, k) of E, like h_row. In [xa, xb) 0 < i < nx - 1, so the x neighbour is the
+ * previous cell and every x condition holds. */
+static void e_row(const HemFdtdSetup *s, const Layout *L, float *E, const float *H, float *psi,
+                  const float *J, uint32_t j, uint32_t k) {
+    const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
+    const uint32_t xa = L->xa, xb = L->xb;
+    for (uint32_t i = 0; i < xa && i < nx; ++i) {
+        e_cell(s, L, E, H, psi, J, i, j, k);
+    }
+    for (uint32_t i = xb; i < nx; ++i) {
+        e_cell(s, L, E, H, psi, J, i, j, k);
+    }
+    if (xb <= xa) {
+        return;
+    }
+    const size_t n = L->n, sxy = L->sxy;
+    const int ik = (k > 0 || s->periodic[2]) && k + 1 < nz;
+    const int ij = (j > 0 || s->periodic[1]) && j + 1 < ny;
+    const size_t okm = k > 0 ? sxy : (size_t)0 - sxy * (nz - 2);
+    const size_t ojm = j > 0 ? (size_t)nx : (size_t)0 - (size_t)nx * (ny - 2);
+    const size_t cb = (size_t)nx * ((size_t)j + (size_t)ny * k);
+    float *HEM_RESTRICT Ex = E + cb;
+    float *HEM_RESTRICT Ey = E + n + cb;
+    float *HEM_RESTRICT Ez = E + 2 * n + cb;
+    const float *HEM_RESTRICT Hx = H + cb;
+    const float *HEM_RESTRICT Hy = H + n + cb;
+    const float *HEM_RESTRICT Hz = H + 2 * n + cb;
+    const float *HEM_RESTRICT Jx = J ? J + cb : NULL;
+    const float *HEM_RESTRICT Jy = J ? J + n + cb : NULL;
+    const float *HEM_RESTRICT Jz = J ? J + 2 * n + cb : NULL;
+    const uint32_t *HEM_RESTRICT mat = s->mat_e + cb;
+    const float *HEM_RESTRICT coef = s->coef;
+    const float *HEM_RESTRICT px = L->pe[0];
+    const long sk = hem_pml_slot(k, nz, s->np[2]);
+    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const float *py = L->pe[1] + 4 * (size_t)j;
+    const float *pz = L->pe[2] + 4 * (size_t)k;
+    const float py0 = py[0], py1 = py[1], py2 = py[2];
+    const float pz0 = pz[0], pz1 = pz[1], pz2 = pz[2];
+    const float idx = L->idx, idy = L->idy, idz = L->idz;
+    const size_t ry = sj >= 0 ? (size_t)nx * ((size_t)sj + L->wy * k) : 0;
+    const size_t rz = sk >= 0 ? (size_t)nx * ((size_t)j + (size_t)ny * (size_t)sk) : 0;
+    float *HEM_RESTRICT psy2 = sj >= 0 ? psi + L->off[2] + ry : NULL;
+    float *HEM_RESTRICT psy3 = sj >= 0 ? psi + L->off[3] + ry : NULL;
+    float *HEM_RESTRICT psz4 = sk >= 0 ? psi + L->off[4] + rz : NULL;
+    float *HEM_RESTRICT psz5 = sk >= 0 ? psi + L->off[5] + rz : NULL;
+    if (ij && ik) {
+        for (uint32_t i = xa; i < xb; ++i) {
+            const float *cf = &coef[(mat[i] & 0xFFu) * 4];
+            const float dy = (Hz[i] - Hz[i - ojm]) * idy;
+            float ty = dy * py2;
+            if (psy2) {
+                const float v = py0 * psy2[i] + py1 * dy;
+                psy2[i] = v;
+                ty += v;
+            }
+            const float dz = (Hy[i] - Hy[i - okm]) * idz;
+            float tz = dz * pz2;
+            if (psz4) {
+                const float v = pz0 * psz4[i] + pz1 * dz;
+                psz4[i] = v;
+                tz += v;
+            }
+            Ex[i] = cf[0] * Ex[i] + cf[1] * (ty - tz - (Jx ? Jx[i] : 0.0f));
+        }
+    }
+    if (j + 1 < ny && ik) {
+        for (uint32_t i = xa; i < xb; ++i) {
+            const float *cf = &coef[((mat[i] >> 8) & 0xFFu) * 4];
+            const float dz = (Hx[i] - Hx[i - okm]) * idz;
+            float tz = dz * pz2;
+            if (psz5) {
+                const float v = pz0 * psz5[i] + pz1 * dz;
+                psz5[i] = v;
+                tz += v;
+            }
+            const float tx = (Hz[i] - Hz[i - 1]) * idx * px[4 * (size_t)i + 2];
+            Ey[i] = cf[0] * Ey[i] + cf[1] * (tz - tx - (Jy ? Jy[i] : 0.0f));
+        }
+    }
+    if (k + 1 < nz && ij) {
+        for (uint32_t i = xa; i < xb; ++i) {
+            const float *cf = &coef[((mat[i] >> 16) & 0xFFu) * 4];
+            const float tx = (Hy[i] - Hy[i - 1]) * idx * px[4 * (size_t)i + 2];
+            const float dy = (Hx[i] - Hx[i - ojm]) * idy;
+            float ty = dy * py2;
+            if (psy3) {
+                const float v = py0 * psy3[i] + py1 * dy;
+                psy3[i] = v;
+                ty += v;
+            }
+            Ez[i] = cf[0] * Ez[i] + cf[1] * (tx - ty - (Jz ? Jz[i] : 0.0f));
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ threads */
+
+/* One half-step: every thread takes a contiguous block of k planes. A row writes only its own
+ * cells and psi entries, so the blocks are independent. */
+typedef struct HalfStep {
+    const HemFdtdSetup *s;
+    const Layout *L;
+    float *E, *H, *psi;
+    const float *J;
+    int is_h;
+} HalfStep;
+
+static void half_step_part(void *arg, int part, int parts) {
+    const HalfStep *w = (const HalfStep *)arg;
+    const uint32_t nz = w->L->nz, ny = w->L->ny;
+    const uint32_t k0 = (uint32_t)((uint64_t)nz * (uint64_t)part / (uint64_t)parts);
+    const uint32_t k1 = (uint32_t)((uint64_t)nz * (uint64_t)(part + 1) / (uint64_t)parts);
+    for (uint32_t k = k0; k < k1; ++k) {
         for (uint32_t j = 0; j < ny; ++j) {
-            const int ij = (j > 0 || s->periodic[1]) && j + 1 < ny;
-            const long sj = hem_pml_slot(j, ny, s->np[1]);
-            const float *py = L->pe[1] + 4 * (size_t)j;
-            const size_t ojm = j > 0 ? (size_t)nx : (size_t)0 - (size_t)nx * (ny - 2);
-            for (uint32_t i = 0; i < nx; ++i) {
-                const int ii = (i > 0 || s->periodic[0]) && i + 1 < nx;
-                const size_t oim = i > 0 ? (size_t)1 : (size_t)0 - (size_t)(nx - 2);
-                const long si = hem_pml_slot(i, nx, s->np[0]);
-                const float *px = L->pe[0] + 4 * (size_t)i;
-                const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
-                const size_t ix = (size_t)si + L->wx * ((size_t)j + (size_t)ny * k);
-                const size_t iy = i + nx * ((size_t)sj + L->wy * k);
-                const size_t iz = i + nx * ((size_t)j + (size_t)ny * (size_t)sk);
-                const uint32_t m = s->mat_e[c];
-                if (i + 1 < nx && ij && ik) {
-                    const float *cf = &s->coef[(m & 0xFFu) * 4];
-                    float ty = cpml((Hz[c] - Hz[c - ojm]) * L->idy, py, psi, sj, L->off[2] + iy);
-                    float tz = cpml((Hy[c] - Hy[c - okm]) * L->idz, pz, psi, sk, L->off[4] + iz);
-                    Ex[c] = cf[0] * Ex[c] + cf[1] * (ty - tz - (Jx ? Jx[c] : 0.0f));
-                }
-                if (j + 1 < ny && ii && ik) {
-                    const float *cf = &s->coef[((m >> 8) & 0xFFu) * 4];
-                    float tz = cpml((Hx[c] - Hx[c - okm]) * L->idz, pz, psi, sk, L->off[5] + iz);
-                    float tx = cpml((Hz[c] - Hz[c - oim]) * L->idx, px, psi, si, L->off[0] + ix);
-                    Ey[c] = cf[0] * Ey[c] + cf[1] * (tz - tx - (Jy ? Jy[c] : 0.0f));
-                }
-                if (k + 1 < nz && ii && ij) {
-                    const float *cf = &s->coef[((m >> 16) & 0xFFu) * 4];
-                    float tx = cpml((Hy[c] - Hy[c - oim]) * L->idx, px, psi, si, L->off[1] + ix);
-                    float ty = cpml((Hx[c] - Hx[c - ojm]) * L->idy, py, psi, sj, L->off[3] + iy);
-                    Ez[c] = cf[0] * Ez[c] + cf[1] * (tx - ty - (Jz ? Jz[c] : 0.0f));
-                }
+            if (w->is_h) {
+                h_row(w->s, w->L, w->E, w->H, w->psi, j, k);
+            } else {
+                e_row(w->s, w->L, w->E, w->H, w->psi, w->J, j, k);
             }
         }
     }
 }
 
-/* Copy node 0 onto node n-1 along every periodic axis (all three components). */
+static void update_h(HemFdtdCpu *cpu, const Layout *L) {
+    HalfStep w = {cpu->s, L, cpu->E, cpu->H, cpu->psiH, NULL, 1};
+    hem_pool_run(cpu->pool, half_step_part, &w);
+}
+
+static void update_e(HemFdtdCpu *cpu, const Layout *L, const float *J) {
+    HalfStep w = {cpu->s, L, cpu->E, cpu->H, cpu->psiE, J, 0};
+    hem_pool_run(cpu->pool, half_step_part, &w);
+}
+
+/* ------------------------------------------------------------------ boundaries, plane wave */
+
+/* Copy node 0 onto node n-1 along every periodic axis (all three components). Only cells on a
+ * periodic high face are visited; their sources never lie on such a face, so the order of the
+ * copies does not matter. */
 static void periodic_sync(const HemFdtdSetup *s, float *F) {
     if (!s->periodic[0] && !s->periodic[1] && !s->periodic[2]) {
         return;
@@ -224,18 +480,18 @@ static void periodic_sync(const HemFdtdSetup *s, float *F) {
     const uint32_t n[3] = {s->nx, s->ny, s->nz};
     for (uint32_t k = 0; k < n[2]; ++k) {
         for (uint32_t j = 0; j < n[1]; ++j) {
-            for (uint32_t i = 0; i < n[0]; ++i) {
+            const int row = (s->periodic[2] && k == n[2] - 1) || (s->periodic[1] && j == n[1] - 1);
+            if (!row && !s->periodic[0]) {
+                continue;
+            }
+            /* the whole row is a target, or only its last cell (periodic x) */
+            for (uint32_t i = row ? 0u : n[0] - 1u; i < n[0]; ++i) {
                 const uint32_t q[3] = {i, j, k};
                 uint32_t src[3] = {i, j, k};
-                int target = 0;
                 for (int a = 0; a < 3; ++a) {
                     if (s->periodic[a] && q[a] == n[a] - 1) {
                         src[a] = 0;
-                        target = 1;
                     }
-                }
-                if (!target) {
-                    continue;
                 }
                 const size_t c = i + (size_t)n[0] * (j + (size_t)n[1] * k);
                 const size_t c0 = src[0] + (size_t)n[0] * (src[1] + (size_t)n[1] * src[2]);
@@ -285,61 +541,83 @@ static int h_updated(const HemFdtdSetup *s, int a, const uint32_t q[3]) {
     return 1;
 }
 
-static int near_face(const HemFdtdSetup *s, const uint32_t q[3]) {
-    for (int a = 0; a < 3; ++a) {
-        const int32_t v = (int32_t)q[a];
-        if ((s->tf_face_lo[a] >= 0 && v >= s->tf_face_lo[a] - 1 && v <= s->tf_face_lo[a] + 1) ||
-            (s->tf_face_hi[a] >= 0 && v >= s->tf_face_hi[a] - 1 && v <= s->tf_face_hi[a] + 1)) {
-            return 1;
-        }
-    }
-    return 0;
+/* Within one node of a TFSF face along axis a. */
+static int near_face_axis(const HemFdtdSetup *s, int a, int32_t v) {
+    return (s->tf_face_lo[a] >= 0 && v >= s->tf_face_lo[a] - 1 && v <= s->tf_face_lo[a] + 1) ||
+           (s->tf_face_hi[a] >= 0 && v >= s->tf_face_hi[a] - 1 && v <= s->tf_face_hi[a] + 1);
 }
 
-/* TFSF consistency corrections. is_h selects the H pass (uses E_inc) or E pass (uses H_inc). */
-static void tfsf_correct(const HemFdtdSetup *s, float *F, const float *inc, int is_h) {
+/* The TFSF correction at node (i, j, k) for every component it touches. */
+static void tfsf_node(const HemFdtdSetup *s, float *F, const float *inc, int is_h, uint32_t i,
+                      uint32_t j, uint32_t k) {
     const float inv[3] = {(float)(1.0 / s->dx), (float)(1.0 / s->dy), (float)(1.0 / s->dz)};
     const uint32_t *mat = is_h ? s->mat_h : s->mat_e;
+    const uint32_t q[3] = {i, j, k};
+    const size_t c = i + (size_t)s->nx * (j + (size_t)s->ny * k);
+    for (int a = 0; a < 3; ++a) {
+        if (is_h ? !h_updated(s, a, q) : !e_updated(s, a, q)) {
+            continue;
+        }
+        const int b = (a + 1) % 3, cc = (a + 2) % 3;
+        int32_t x2[3] = {2 * (int32_t)i, 2 * (int32_t)j, 2 * (int32_t)k};
+        if (is_h) {
+            x2[b] += 1;
+            x2[cc] += 1;
+        } else {
+            x2[a] += 1;
+        }
+        const int self = hem_tfsf_inside(s, x2);
+        /* neighbours: (component, axis, offset, sign, weight) */
+        const int comp[4] = {cc, cc, b, b};
+        const int ax[4] = {b, b, cc, cc};
+        const int off[4] = {1, -1, 1, -1};
+        const float sg[4] = {1.0f, -1.0f, -1.0f, 1.0f};
+        float acc = 0.0f;
+        for (int t = 0; t < 4; ++t) {
+            int32_t y2[3] = {x2[0], x2[1], x2[2]};
+            y2[ax[t]] += off[t];
+            const int nb = hem_tfsf_inside(s, y2);
+            if (nb != self) {
+                acc += sg[t] * inv[ax[t]] * inc_value(s, inc, !is_h, comp[t], y2) *
+                       (float)(self - nb);
+            }
+        }
+        if (acc != 0.0f) {
+            const float *cf = &s->coef[((mat[c] >> (8 * a)) & 0xFFu) * 4];
+            F[(size_t)a * s->n + c] += is_h ? -cf[3] * acc : cf[1] * acc;
+        }
+    }
+}
+
+/* TFSF consistency corrections. is_h selects the H pass (uses E_inc) or E pass (uses H_inc).
+ * Only nodes within one node of a face need one: rows next to a y or z face are walked in
+ * full, other rows only near the x faces. */
+static void tfsf_correct(const HemFdtdSetup *s, float *F, const float *inc, int is_h) {
+    const uint32_t i_lo = s->tf_rlo[0], i_hi = s->tf_rhi[0];
     for (uint32_t k = s->tf_rlo[2]; k <= s->tf_rhi[2]; ++k) {
+        const int kn = near_face_axis(s, 2, (int32_t)k);
         for (uint32_t j = s->tf_rlo[1]; j <= s->tf_rhi[1]; ++j) {
-            for (uint32_t i = s->tf_rlo[0]; i <= s->tf_rhi[0]; ++i) {
-                const uint32_t q[3] = {i, j, k};
-                if (!near_face(s, q)) {
-                    continue;
+            if (kn || near_face_axis(s, 1, (int32_t)j)) {
+                for (uint32_t i = i_lo; i <= i_hi; ++i) {
+                    tfsf_node(s, F, inc, is_h, i, j, k);
                 }
-                const size_t c = i + (size_t)s->nx * (j + (size_t)s->ny * k);
-                for (int a = 0; a < 3; ++a) {
-                    if (is_h ? !h_updated(s, a, q) : !e_updated(s, a, q)) {
-                        continue;
-                    }
-                    const int b = (a + 1) % 3, cc = (a + 2) % 3;
-                    int32_t x2[3] = {2 * (int32_t)i, 2 * (int32_t)j, 2 * (int32_t)k};
-                    if (is_h) {
-                        x2[b] += 1;
-                        x2[cc] += 1;
-                    } else {
-                        x2[a] += 1;
-                    }
-                    const int self = hem_tfsf_inside(s, x2);
-                    /* neighbours: (component, axis, offset, sign, weight) */
-                    const int comp[4] = {cc, cc, b, b};
-                    const int ax[4] = {b, b, cc, cc};
-                    const int off[4] = {1, -1, 1, -1};
-                    const float sg[4] = {1.0f, -1.0f, -1.0f, 1.0f};
-                    float acc = 0.0f;
-                    for (int t = 0; t < 4; ++t) {
-                        int32_t y2[3] = {x2[0], x2[1], x2[2]};
-                        y2[ax[t]] += off[t];
-                        const int nb = hem_tfsf_inside(s, y2);
-                        if (nb != self) {
-                            acc += sg[t] * inv[ax[t]] * inc_value(s, inc, !is_h, comp[t], y2) *
-                                   (float)(self - nb);
+                continue;
+            }
+            /* x faces only: the nodes within one of each face, in order, each once */
+            for (uint32_t i = i_lo; i <= i_hi; ++i) {
+                if (near_face_axis(s, 0, (int32_t)i)) {
+                    tfsf_node(s, F, inc, is_h, i, j, k);
+                } else {
+                    /* skip ahead to the next x face window */
+                    uint32_t next = i_hi + 1u;
+                    const int32_t f[2] = {s->tf_face_lo[0], s->tf_face_hi[0]};
+                    for (int t = 0; t < 2; ++t) {
+                        if (f[t] >= 0 && (int64_t)f[t] - 1 > (int64_t)i &&
+                            (uint32_t)(f[t] - 1) < next) {
+                            next = (uint32_t)(f[t] - 1);
                         }
                     }
-                    if (acc != 0.0f) {
-                        const float *cf = &s->coef[((mat[c] >> (8 * a)) & 0xFFu) * 4];
-                        F[(size_t)a * s->n + c] += is_h ? -cf[3] * acc : cf[1] * acc;
-                    }
+                    i = next - 1u; /* the loop's ++i lands on `next` */
                 }
             }
         }
@@ -464,7 +742,7 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         if (cpu->pic) {
             hem_pic_gather_h(cpu->pic, cpu->H); /* H^{n-1/2} at the particles */
         }
-        update_h(s, &L, cpu->E, cpu->H, cpu->psiH);
+        update_h(cpu, &L);
         if (s->nconf) {
             conformal_h(s, cpu->E, cpu->H);
         }
@@ -481,7 +759,7 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         if (s->ndisp) {
             disp_pre(s, cpu->E, cpu->disp_p, cpu->disp_dp);
         }
-        update_e(s, &L, cpu->E, cpu->H, cpu->psiE, cpu->pic ? cpu->J : NULL);
+        update_e(cpu, &L, cpu->pic ? cpu->J : NULL);
         if (s->ndisp) {
             disp_post(s, cpu->E, cpu->disp_dp);
         }

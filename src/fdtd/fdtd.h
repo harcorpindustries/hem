@@ -209,6 +209,7 @@ typedef struct HemFdtdCpu {
     uint32_t step;
     struct HemPic *pic; /* charged particles, NULL without */
     float *J;           /* particle current density on the E edges (3 n), A/m^2 */
+    struct HemPool *pool; /* threads for the field and particle loops, NULL: serial */
 } HemFdtdCpu;
 
 int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s);

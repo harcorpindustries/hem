@@ -99,6 +99,13 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
 - **GPU selection.** `HEM_BACKEND_AUTO` uses the GPU when one is available and falls back to
   the CPU reference solver. The environment variables `HEM_FORCE_FALLBACK_ADAPTER=1`,
   `HEM_GPU_BACKEND=vulkan|metal|dx12|gl` and `HEM_GPU_VALIDATION=1` are honoured.
+- **CPU threads.** The CPU reference solver splits the field update (by blocks of grid
+  planes) and the particle push and current deposit (by blocks of particles) over a thread
+  pool owned by the solver. It uses one thread per processor, up to 16, on grids of
+  65,536 nodes or more and on scenes with particles; `HEM_THREADS=N` sets the count
+  (1 to 64) and then applies to every grid size. Fields do not depend on the thread count;
+  with particles the current is summed in another order, so results agree to rounding and
+  are reproducible for a given count.
 - **Grid.** Field arrays cover the whole Yee grid, CPML layers included, with linear index
   `i + nx * (j + ny * k)`. `hem_solver_node_position` gives the position of each component's
   nodes (E components sit half a cell along their own axis, H components half a cell along

@@ -93,6 +93,18 @@ typedef struct HemPic {
     double escaped;    /* charge that left through the domain boundary, C */
     long injected, removed, dropped;
     uint64_t rng;
+    /* threads (set by the CPU solver; NULL: serial). The push and the current deposit run in
+     * parallel over blocks of particles; injection, emission and removal stay serial, so a
+     * run is reproducible for a given thread count. */
+    struct HemPool *pool;
+    int force_threads;  /* HEM_THREADS was set: use the pool even for few particles */
+    int exact_serial;   /* a metal object is a mesh: its inside test is not thread-safe */
+    long scratch_cap;   /* size of xn / hit */
+    double *xn;         /* [3 scratch_cap] positions after the push */
+    int *hit;           /* [scratch_cap] absorbed() of xn, or PIC_HIT_LATER */
+    float **jt;         /* [threads - 1] private current buffers (3 nn floats each) */
+    int njt;
+    int jt_failed;      /* allocation refused once: deposit serially from then on */
 } HemPic;
 
 /** Allocate the particle store and load the plasmas. 0 on success. */
