@@ -81,9 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its path like every other tool.
 - Every downloaded dependency (wgpu-native for each platform, GLFW, cJSON, stb, Nuklear and
   the fonts) is checked against a pinned SHA-256.
-- CI: UBSan findings are fatal (including float-to-int overflow), leak checking covers the
-  GPU tests (driver allocations suppressed), the app runs under ASan and UBSan, and new jobs
-  run ThreadSanitizer, clang-tidy, cppcheck and the MSVC code analyser.
+- CI: UBSan findings are fatal (including float-to-int overflow), the app runs under ASan and
+  UBSan, and new jobs run ThreadSanitizer, cppcheck (blocking), clang-tidy and the MSVC code
+  analyser (both reporting their findings as warnings).
+- MCP: job status (state, progress, cancel) is read and written under consistent locks (a
+  data race found by ThreadSanitizer).
 
 ## [1.3.0] - 2026-12-08
 

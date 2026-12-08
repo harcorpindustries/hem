@@ -100,8 +100,13 @@ static int serve_stdio(const McpConfig *cfg) {
     }
     size_t cap = 1 << 16, len = 0;
     char *line = (char *)malloc(cap);
+    if (!line) {
+        fprintf(stderr, "hem-mcp: out of memory\n");
+        mcp_server_destroy(srv);
+        return 1;
+    }
     int c;
-    while (line && (c = fgetc(stdin)) != EOF) {
+    while ((c = fgetc(stdin)) != EOF) {
         if (c == '\n') {
             line[len] = '\0';
             size_t start = 0;
