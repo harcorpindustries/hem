@@ -99,6 +99,7 @@ add_library(hem_mcp STATIC
   src/mcp/resources.c
   src/mcp/prompts.c
   src/mcp/http.c
+  src/mcp/token.c
   src/platform/thread.c
 )
 add_dependencies(hem_mcp hem_mcp_embeds)

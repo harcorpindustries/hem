@@ -231,6 +231,17 @@ static void test_scenes(McpServer *srv, Cap *c, const char *out_dir) {
     cJSON_Delete(r);
     r = tool(srv, c, "scene_open", "{\"example\":\"nope\"}", 0, NULL);
     cJSON_Delete(r);
+    /* an example is a bare name: no way out of the examples folder */
+    r = tool(srv, c, "scene_open", "{\"example\":\"../examples/pec_cavity\"}", 0, NULL);
+    cJSON_Delete(r);
+    /* absurd grids and run lengths are refused, not allocated */
+    r = tool(srv, c, "scene_new", "{\"size\":[4194303,2097151,2097151],\"cell\":1,\"steps\":10}", 0,
+             NULL);
+    CHECK(contains(r, "domain"));
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_new", "{\"size\":0.01,\"cell\":0.001,\"steps\":1e12}", 0, NULL);
+    CHECK(contains(r, "steps"));
+    cJSON_Delete(r);
 
     /* edits: add, update, a rejected edit leaves the scene unchanged, remove */
     r = tool(srv, c, "item_add",
@@ -419,6 +430,9 @@ static void test_runs(McpServer *srv, Cap *c) {
     r = tool(srv, c, "monitor", "{\"monitor\":\"mid\",\"image\":false,\"values\":true}", 1, &d);
     CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "stats"), "max_abs") > 0.0);
     CHECK(fabs(num(d, "frequency_hz") - 10e9) < 1.0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"step_deg\":1e-6}", 0, NULL);
+    CHECK(contains(r, "step_deg"));
     cJSON_Delete(r);
     r = tool(srv, c, "far_field", "{\"frequency\":12e9,\"step_deg\":30}", 1, &d);
     CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "backscatter"), "rcs_m2") > 0.0);

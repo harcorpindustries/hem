@@ -210,6 +210,17 @@ void hem_mesh_retain(HemMesh *m) {
     }
 }
 
+/* Triangle references kept in the y-z bins (4 bytes each: 1 GiB at most). */
+#define MAX_BIN_ENTRIES ((uint64_t)1 << 28)
+
+/* Bin of a coordinate already divided by the bin size, clamped to [0, nb) (NaN goes to 0). */
+static int bin_index(double t, int nb) {
+    if (!(t >= 0.0)) {
+        return 0;
+    }
+    return t >= (double)nb ? nb - 1 : (int)t;
+}
+
 static void drop_accel(HemMesh *m) {
     free(m->tri);
     free(m->bin_start);
@@ -299,6 +310,16 @@ static int build(HemMesh *m, double scale, const double tr[3]) {
     for (int pass = 0; pass < 2; ++pass) {
         uint32_t *fill = NULL;
         if (pass == 1) {
+            /* the counts are 32-bit: a mesh whose triangles overlap many bins could wrap the
+             * total, so add up in 64 bits and refuse past a limit */
+            uint64_t total = 0;
+            for (size_t b = 0; b < nbins; ++b) {
+                total += m->bin_start[b + 1];
+            }
+            if (total > MAX_BIN_ENTRIES) {
+                drop_accel(m);
+                return -1;
+            }
             for (size_t b = 0; b < nbins; ++b) {
                 m->bin_start[b + 1] += m->bin_start[b];
             }
@@ -319,12 +340,10 @@ static int build(HemMesh *m, double scale, const double tr[3]) {
                 z0 = v[3 * k + 2] < z0 ? v[3 * k + 2] : z0;
                 z1 = v[3 * k + 2] > z1 ? v[3 * k + 2] : z1;
             }
-            int iy0 = (int)floor((y0 - m->by0) / m->bdy), iy1 = (int)floor((y1 - m->by0) / m->bdy);
-            int iz0 = (int)floor((z0 - m->bz0) / m->bdz), iz1 = (int)floor((z1 - m->bz0) / m->bdz);
-            iy0 = iy0 < 0 ? 0 : iy0;
-            iz0 = iz0 < 0 ? 0 : iz0;
-            iy1 = iy1 >= nb ? nb - 1 : iy1;
-            iz1 = iz1 >= nb ? nb - 1 : iz1;
+            const int iy0 = bin_index((y0 - m->by0) / m->bdy, nb);
+            const int iy1 = bin_index((y1 - m->by0) / m->bdy, nb);
+            const int iz0 = bin_index((z0 - m->bz0) / m->bdz, nb);
+            const int iz1 = bin_index((z1 - m->bz0) / m->bdz, nb);
             for (int iz = iz0; iz <= iz1; ++iz) {
                 for (int iy = iy0; iy <= iy1; ++iy) {
                     const size_t b = (size_t)iz * (size_t)nb + (size_t)iy;

@@ -207,6 +207,7 @@ static void call_unlink(McpServer *srv, McpCall *c) {
             break;
         }
     }
+    srv->n_calls--;
     srv->threads--;
     hem_cond_broadcast(&srv->cond);
     hem_mutex_unlock(&srv->lock);
@@ -297,8 +298,19 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
         c->progress_token = cJSON_Duplicate(tok, 1);
     }
     hem_mutex_lock(&srv->lock);
+    if (srv->n_calls >= MCP_MAX_CALLS) {
+        hem_mutex_unlock(&srv->lock);
+        respond_error(ch, id, RPC_INTERNAL_ERROR,
+                      "too many tool calls in progress; wait for some to finish");
+        cJSON_Delete(c->id);
+        cJSON_Delete(c->progress_token);
+        cJSON_Delete(c->args);
+        free(c);
+        return 0;
+    }
     c->next = srv->calls;
     srv->calls = c;
+    srv->n_calls++;
     srv->threads++;
     hem_mutex_unlock(&srv->lock);
     if (hem_thread_start_detached(call_thread, c) != 0) {
@@ -534,6 +546,7 @@ McpServer *mcp_server_create(const McpConfig *cfg, McpChannel *def) {
         char abs[MCP_PATH_MAX];
         if (mcp_path(srv, cfg->root, abs, sizeof abs, &r) == 0) {
             snprintf(srv->root, sizeof srv->root, "%s", abs);
+            mcp_resolve_root(srv->root, sizeof srv->root);
         }
     }
     if (cfg->host) {

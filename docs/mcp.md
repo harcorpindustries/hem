@@ -40,17 +40,27 @@ Most MCP clients take a configuration like this one:
 | `--backend auto\|gpu\|cpu` | Solver used by default. `auto` takes the GPU and falls back to the CPU reference solver. |
 | `--jobs N` | Simulations that run at the same time (default 1). Others wait their turn. |
 | `--http PORT` | Serve over HTTP at `http://127.0.0.1:PORT/mcp` instead of stdio. |
-| `--token TOKEN` | With `--http`: require `Authorization: Bearer TOKEN`. |
+| `--token TOKEN` | With `--http`: require `Authorization: Bearer TOKEN` (8 characters or more). Without it a random token is made up and printed at start. |
+| `--no-token` | With `--http`: accept requests without a token. Any program on this computer can then use the server and its files. |
 
-There are no built-in limits on grid size, run length, number of scenes or jobs, or the
-amount of data a tool returns. The limit is the GPU's memory: `device_info` reports it, and
-`scene_check` estimates what a scene needs.
+In practice the limit is the GPU's memory: `device_info` reports it, and `scene_check`
+estimates what a scene needs. Fixed limits exist only to keep a malformed request from taking
+the computer down: up to 1,048,576 cells along an axis and 700 million in the grid, 10⁹ time
+steps, 64 tool calls in progress at once, 256 jobs kept (`job_close` frees finished ones),
+256 MiB read from one file and 64 MiB in one HTTP request.
+
+Over HTTP the server listens on 127.0.0.1 only, and refuses requests whose `Origin` or `Host`
+header names another site (a web page cannot reach it). With `--root`, paths are checked
+after following symbolic links (on macOS and Linux), and so are the mesh files a scene
+names.
 
 ### Working on the scene open in the app
 
 The desktop app can host the server itself: click **Agent** in the top bar, then **Start
 link** (or start the app with `hem --agent-port PORT`). The card shows the address
-(`http://127.0.0.1:47800/mcp` unless that port is taken) and a token; **Copy client config**
+(`http://127.0.0.1:47800/mcp` unless that port is taken) and a token, new at each start
+unless the `HEM_AGENT_TOKEN` environment variable sets one (16 characters or more); the
+token is not written to the log. **Copy client config**
 copies a configuration for clients that connect over HTTP:
 
 ```json

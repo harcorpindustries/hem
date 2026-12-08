@@ -5,6 +5,7 @@
 
 #include <cJSON.h>
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,9 @@ static int get_number(Ctx *c, const cJSON *obj, const char *key, double *out, in
     if (!cJSON_IsNumber(it)) {
         return fail(c, "%s: '%s' must be a number", where, key);
     }
+    if (!isfinite(it->valuedouble)) {
+        return fail(c, "%s: '%s' must be a finite number", where, key);
+    }
     *out = it->valuedouble;
     return 0;
 }
@@ -47,6 +51,9 @@ static int get_vec3(Ctx *c, const cJSON *obj, const char *key, double out[3], in
         return required ? fail(c, "%s: missing '%s'", where, key) : 1;
     }
     if (cJSON_IsNumber(it)) { /* scalar broadcast */
+        if (!isfinite(it->valuedouble)) {
+            return fail(c, "%s: '%s' must be finite", where, key);
+        }
         out[0] = out[1] = out[2] = it->valuedouble;
         return 0;
     }
@@ -55,8 +62,8 @@ static int get_vec3(Ctx *c, const cJSON *obj, const char *key, double out[3], in
     }
     for (int i = 0; i < 3; ++i) {
         const cJSON *v = cJSON_GetArrayItem(it, i);
-        if (!cJSON_IsNumber(v)) {
-            return fail(c, "%s: '%s' must be an array of 3 numbers", where, key);
+        if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble)) {
+            return fail(c, "%s: '%s' must be an array of 3 finite numbers", where, key);
         }
         out[i] = v->valuedouble;
     }
@@ -131,6 +138,9 @@ static int parse_time(Ctx *c, const cJSON *root, HemScene *s) {
     if (rs == 1 && rd == 1) {
         return fail(c, "time: need 'steps' or 'duration'");
     }
+    if (rs == 0 && !(steps >= 0.0 && steps <= HEM_MAX_STEPS)) {
+        return fail(c, "time: 'steps' must be between 0 and %.0f", (double)HEM_MAX_STEPS);
+    }
     s->steps = rs == 0 ? (long)steps : 0;
     if (get_number(c, t, "courant", &s->courant, 0, "time") < 0) {
         return -1;
@@ -181,6 +191,9 @@ static int parse_pml(Ctx *c, const cJSON *root, HemScene *s) {
         get_number(c, p, "kappa_max", &s->pml.kappa_max, 0, "pml") < 0 ||
         get_number(c, p, "alpha_max", &s->pml.alpha_max, 0, "pml") < 0) {
         return -1;
+    }
+    if (!(cells >= 0.0 && cells <= 1000.0)) {
+        return fail(c, "pml: 'cells' is out of range");
     }
     s->pml.cells = (int)cells;
     return 0;
@@ -580,6 +593,9 @@ static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
             get_number(c, sp, "stop", &s->sparams.f_stop, 1, "sparams") < 0 ||
             get_number(c, sp, "points", &pts, 1, "sparams") < 0) {
             return fail(c, "sparams: needs 'start', 'stop' and 'points'");
+        }
+        if (!(pts >= 0.0 && pts <= 1e6)) {
+            return fail(c, "sparams: 'points' is out of range");
         }
         s->sparams.nfreq = (int)pts;
     }

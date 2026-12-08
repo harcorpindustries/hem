@@ -24,7 +24,10 @@ static void usage(FILE *f) {
             "  (no options)       serve MCP over stdio: start it from an MCP client\n"
             "  --http PORT        serve MCP over HTTP at http://127.0.0.1:PORT/mcp instead (0: any "
             "port)\n"
-            "  --token TOKEN      HTTP: require 'Authorization: Bearer TOKEN'\n"
+            "  --token TOKEN      HTTP: require 'Authorization: Bearer TOKEN' (default: a random\n"
+            "                     token, printed at start)\n"
+            "  --no-token         HTTP: accept requests without a token (any program on this\n"
+            "                     computer can then use the server)\n"
             "  --out-dir DIR      folder for result files and relative paths\n"
             "                     (default: hem-results in your home folder)\n"
             "  --root DIR         only read and write files below DIR (default: anywhere)\n"
@@ -142,6 +145,8 @@ int main(int argc, char **argv) {
     }
     int http_port = -1;
     const char *token = NULL;
+    int no_token = 0;
+    char made_token[40];
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
         const int more = i + 1 < argc;
@@ -184,6 +189,12 @@ int main(int argc, char **argv) {
             }
         } else if (strcmp(a, "--token") == 0 && more) {
             token = argv[++i];
+            if (strlen(token) < 8) {
+                fprintf(stderr, "hem-mcp: --token needs at least 8 characters\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--no-token") == 0) {
+            no_token = 1;
         } else {
             fprintf(stderr, "hem-mcp: unknown option '%s'\n\n", a);
             usage(stderr);
@@ -191,7 +202,15 @@ int main(int argc, char **argv) {
         }
     }
     if (http_port >= 0) {
-        return mcp_http_serve(&cfg, http_port, token);
+        if (!token && !no_token) {
+            if (mcp_random_token(made_token, sizeof made_token) != 0) {
+                fprintf(stderr, "hem-mcp: no random source for a token; pass --token\n");
+                return 1;
+            }
+            token = made_token;
+            fprintf(stderr, "hem-mcp: token %s (send 'Authorization: Bearer %s')\n", token, token);
+        }
+        return mcp_http_serve(&cfg, http_port, no_token ? NULL : token);
     }
     return serve_stdio(&cfg);
 }

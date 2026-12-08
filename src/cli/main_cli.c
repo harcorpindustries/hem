@@ -10,6 +10,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A scene name as a file name: folder separators and leading dots become '_', so a monitor
+ * named "../x" cannot write outside the output folder. */
+static void file_safe(const char *name, char *out, size_t size) {
+    size_t o = 0;
+    for (const char *p = name; *p && o + 1 < size; ++p) {
+        const int bad = *p == '/' || *p == '\\' || *p == ':' || (o == 0 && *p == '.');
+        out[o++] = bad ? '_' : *p;
+    }
+    if (o == 0 && size > 1) {
+        out[o++] = '_';
+    }
+    out[o] = '\0';
+}
+
 static void usage(void) {
     printf("HEM headless runner %s\n\n"
            "usage: hem-cli [options]\n"
@@ -160,7 +174,9 @@ static int cmd_run(int argc, char **argv) {
     for (int m = 0; m < n_monitors && rc == 0; ++m) {
         HemMonitorInfo mi;
         hem_solver_monitor_info(sv, m, &mi);
-        snprintf(path, sizeof path, "%s/%s.vti", out_dir, mi.name);
+        char file[64];
+        file_safe(mi.name, file, sizeof file);
+        snprintf(path, sizeof path, "%s/%s.vti", out_dir, file);
         rc = hem_solver_write_monitor_vti(sv, m, path) == 0 ? 0 : 1;
         if (rc == 0) {
             HEM_INFO("run: wrote %s", path);

@@ -30,7 +30,9 @@ typedef int Sock;
 #define close_sock close
 #endif
 
-#define MAX_BODY (256u << 20) /* 256 MiB: scenes with inline meshes can be large */
+#define MAX_BODY       (64u << 20) /* 64 MiB: scenes with inline meshes can be large */
+#define MAX_CONNS      64          /* connections served at once; more are refused */
+#define READ_TIMEOUT_S 30          /* a client that stops sending mid-request is dropped */
 
 struct McpHttp {
     McpServer *srv;
@@ -123,6 +125,42 @@ static int header(const char *head, const char *name, char *out, size_t size) {
         p = eol + 2;
     }
     return 0;
+}
+
+/* The Host header names this computer (with or without a port): a page that reached us by
+ * rebinding its own domain name to 127.0.0.1 still sends its own name here. */
+static int local_host(const char *host) {
+    static const char *const ok[] = {"localhost", "127.0.0.1", "[::1]"};
+    for (size_t i = 0; i < sizeof ok / sizeof ok[0]; ++i) {
+        const size_t n = strlen(ok[i]);
+        if (strncmp(host, ok[i], n) == 0 && (host[n] == '\0' || host[n] == ':')) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Compare without stopping at the first difference, so the time taken says nothing about
+ * how much of a guessed token was right. */
+static int same_secret(const char *a, const char *b) {
+    const size_t na = strlen(a), nb = strlen(b);
+    unsigned char diff = (unsigned char)(na != nb);
+    for (size_t i = 0; i < nb; ++i) {
+        diff |= (unsigned char)(b[i] ^ (i < na ? a[i] : 0));
+    }
+    return diff == 0;
+}
+
+static void set_read_timeout(Sock s, int seconds) {
+#if defined(_WIN32)
+    DWORD ms = (DWORD)seconds * 1000;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&ms, sizeof ms);
+#else
+    struct timeval tv = {seconds, 0};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof tv);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof tv);
+#endif
 }
 
 static int local_origin(const char *origin) {
@@ -263,9 +301,11 @@ static void conn_thread(void *arg) {
         if (end) {
             body = end + 4;
             char cl[32] = "0";
-            *end = '\0';
+            /* end the block after the last header's line break so that header is seen */
+            const char keep = end[2];
+            end[2] = '\0';
             header(buf, "Content-Length", cl, sizeof cl);
-            *end = '\r';
+            end[2] = keep;
             need = (size_t)strtoull(cl, NULL, 10);
             break;
         }
@@ -297,9 +337,11 @@ static void conn_thread(void *arg) {
         h->requests++;
         if (header(head, "Origin", value, sizeof value) && !local_origin(value)) {
             send_status(c->s, 403, "Forbidden", "{\"error\":\"origin not allowed\"}");
+        } else if (header(head, "Host", value, sizeof value) && !local_host(value)) {
+            send_status(c->s, 403, "Forbidden", "{\"error\":\"host not allowed\"}");
         } else if (h->token[0] &&
                    (!header(head, "Authorization", value, sizeof value) ||
-                    strncmp(value, "Bearer ", 7) != 0 || strcmp(value + 7, h->token) != 0)) {
+                    strncmp(value, "Bearer ", 7) != 0 || !same_secret(value + 7, h->token))) {
             send_status(c->s, 401, "Unauthorized", "{\"error\":\"missing or wrong token\"}");
         } else if (strcmp(path, "/mcp") != 0 && strcmp(path, "/") != 0) {
             send_status(c->s, 404, "Not Found", "{\"error\":\"the MCP endpoint is /mcp\"}");
@@ -310,13 +352,25 @@ static void conn_thread(void *arg) {
             send_status(c->s, 413, "Payload Too Large", NULL);
         } else {
             /* read the rest of the body */
+            /* the buffer grows as data arrives: a large Content-Length alone reserves nothing */
             size_t have = len - head_len;
-            char *data = (char *)malloc(need + 1);
+            size_t room = need < 1048576 ? need : 1048576;
+            room = room > have ? room : have;
+            char *data = (char *)malloc(room + 1);
             if (data) {
                 memcpy(data, body, have < need ? have : need);
                 while (have < need) {
-                    const int k = (int)recv(
-                        c->s, data + have, (int)(need - have > 1048576 ? 1048576 : need - have), 0);
+                    if (have == room) {
+                        const size_t grown_size = room * 2 < need ? room * 2 : need;
+                        char *grown = (char *)realloc(data, grown_size + 1);
+                        if (!grown) {
+                            break;
+                        }
+                        data = grown;
+                        room = grown_size;
+                    }
+                    const size_t want = room - have > 1048576 ? 1048576 : room - have;
+                    const int k = (int)recv(c->s, data + have, (int)want, 0);
                     if (k <= 0) {
                         break;
                     }
@@ -361,6 +415,16 @@ static void accept_thread(void *arg) {
             close_sock(s);
             continue;
         }
+        hem_mutex_lock(&h->lock);
+        const int busy = h->conns >= MAX_CONNS;
+        hem_mutex_unlock(&h->lock);
+        if (busy) {
+            send_status(s, 503, "Service Unavailable", "{\"error\":\"too many connections\"}");
+            close_sock(s);
+            free(c);
+            continue;
+        }
+        set_read_timeout(s, READ_TIMEOUT_S);
         c->ch.send = conn_send;
         c->ch.done = conn_done;
         c->http = h;
