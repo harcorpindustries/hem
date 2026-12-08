@@ -1395,10 +1395,12 @@ static void log_panel(App *app) {
     /* from below the title row to the bottom of what the window shows */
     const struct nk_panel *pl = ctx->current->layout;
     const float next_y = pl->at_y + pl->row.height; /* row.height includes the spacing */
-    const float room = pl->clip.y + pl->clip.h - next_y - 2.0f * pad;
+    /* the group's horizontal scrollbar takes its height at the bottom of the view */
+    const float bar = ctx->style.window.scrollbar_size.y;
+    const float room = pl->clip.y + pl->clip.h - next_y - 2.0f * pad - bar;
     int fit = (int)((room + ctx->style.window.spacing.y) / line_h);
     fit = fit < 1 ? 1 : fit;
-    const float group_h = (float)fit * line_h - ctx->style.window.spacing.y + 2.0f * pad;
+    const float group_h = (float)fit * line_h - ctx->style.window.spacing.y + 2.0f * pad + bar;
     nk_layout_row_dynamic(ctx, group_h, 1);
     if (lb->serial != app->log_seen) {
         if (app->log_follow) { /* follow the tail, unless the user scrolled back */
