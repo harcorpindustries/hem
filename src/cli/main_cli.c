@@ -28,7 +28,7 @@ static void usage(void) {
     printf("HEM headless runner %s\n\n"
            "usage: hem-cli [options]\n"
            "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
-           "                   [--out-dir DIR] [--fields-vti FILE]\n"
+           "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
@@ -41,7 +41,10 @@ static void usage(void) {
            "  --cpu            use the CPU reference solver instead of the GPU\n"
            "  --steps N        override the number of time steps\n"
            "  --out-dir DIR    directory for monitor outputs (<name>.vti, default .)\n"
-           "  --fields-vti F   write the final E/H fields as a .vti snapshot\n\n"
+           "  --fields-vti F   write the final E/H fields as a .vti snapshot\n"
+           "  --particle-dump N  scenes with particles: also write the particles every N steps\n"
+           "                   to particle_dump.csv (at most 100000 per dump, 10 million rows)\n"
+           "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
@@ -82,6 +85,143 @@ static int report_progress(long done, long total, void *user) {
     return 0;
 }
 
+/* A name as one CSV field: quoted when it holds a comma, a quote or a line break. */
+static void csv_name(FILE *f, const char *name) {
+    if (!strpbrk(name, ",\"\r\n")) {
+        fputs(name, f);
+        return;
+    }
+    fputc('"', f);
+    for (const char *p = name; *p; ++p) {
+        if (*p == '"') {
+            fputc('"', f);
+        }
+        fputc(*p, f);
+    }
+    fputc('"', f);
+}
+
+/* Particle outputs of `hem-cli run`: totals over time, charge collected per object, and
+ * optional dumps of the particles themselves. */
+typedef struct ParticleOut {
+    FILE *series;   /* particles.csv */
+    FILE *dump;     /* particle_dump.csv, or NULL */
+    long dump_every;
+    long dump_rows;
+    int nobj;
+    double *q_prev; /* collected charge at the previous row, per object */
+    double t_prev;
+    float *pos, *mom;
+    int *spc;
+} ParticleOut;
+
+#define DUMP_PER_STEP 100000L
+#define DUMP_ROWS_MAX 10000000L
+
+static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScene *s,
+                             long dump_every) {
+    memset(po, 0, sizeof *po);
+    char path[1024];
+    snprintf(path, sizeof path, "%s/particles.csv", out_dir);
+    po->series = fopen(path, "w");
+    if (!po->series) {
+        HEM_FAIL("run: cannot write %s", path);
+        return -1;
+    }
+    po->nobj = s->n_shapes;
+    po->q_prev = (double *)calloc((size_t)(po->nobj > 0 ? po->nobj : 1), sizeof(double));
+    fputs("step,time_s,count,injected,removed,dropped,kinetic_energy_j,field_energy_j,"
+          "total_energy_j,escaped_charge_c",
+          po->series);
+    for (int o = 0; o < po->nobj; ++o) {
+        fputs(",collected_c:", po->series);
+        csv_name(po->series, s->shapes[o].name);
+    }
+    fputc('\n', po->series);
+    if (dump_every > 0) {
+        snprintf(path, sizeof path, "%s/particle_dump.csv", out_dir);
+        po->dump = fopen(path, "w");
+        po->pos = (float *)malloc((size_t)DUMP_PER_STEP * 3 * sizeof(float));
+        po->mom = (float *)malloc((size_t)DUMP_PER_STEP * 3 * sizeof(float));
+        po->spc = (int *)malloc((size_t)DUMP_PER_STEP * sizeof(int));
+        if (!po->dump || !po->pos || !po->mom || !po->spc) {
+            HEM_FAIL("run: cannot write %s", path);
+            return -1;
+        }
+        po->dump_every = dump_every;
+        fputs("step,time_s,species,x_m,y_m,z_m,ux_m_s,uy_m_s,uz_m_s\n", po->dump);
+    }
+    return 0;
+}
+
+static void particle_out_row(ParticleOut *po, HemSolver *sv, const HemScene *s, double dt) {
+    HemParticleStats st;
+    if (hem_solver_particle_stats(sv, &st) != 0) {
+        return;
+    }
+    const long step = hem_solver_steps_done(sv);
+    fprintf(po->series, "%ld,%.9e,%ld,%ld,%ld,%ld,%.9e,%.9e,%.9e,%.9e", step, (double)step * dt,
+            st.count, st.injected, st.removed, st.dropped, st.kinetic_energy, st.field_energy,
+            st.kinetic_energy + st.field_energy, st.escaped_charge);
+    for (int o = 0; o < po->nobj; ++o) {
+        double q = 0.0;
+        hem_solver_collected_charge(sv, o, &q);
+        fprintf(po->series, ",%.9e", q);
+    }
+    fputc('\n', po->series);
+    if (po->dump && step % po->dump_every == 0 && po->dump_rows < DUMP_ROWS_MAX) {
+        const long n = hem_solver_read_particles(sv, po->pos, po->mom, po->spc, DUMP_PER_STEP);
+        for (long i = 0; i < n && po->dump_rows < DUMP_ROWS_MAX; ++i, ++po->dump_rows) {
+            const int k = po->spc[i];
+            fprintf(po->dump, "%ld,%.9e,", step, (double)step * dt);
+            csv_name(po->dump, k >= 0 && k < s->particles->n_species
+                                   ? s->particles->species[k].name
+                                   : "?");
+            fprintf(po->dump, ",%.7e,%.7e,%.7e,%.7e,%.7e,%.7e\n", po->pos[3 * i],
+                    po->pos[3 * i + 1], po->pos[3 * i + 2], po->mom[3 * i], po->mom[3 * i + 1],
+                    po->mom[3 * i + 2]);
+        }
+    }
+}
+
+/* collected.csv: final charge per object, the mean current over the run and the current over
+ * the last part of it. */
+static int particle_out_close(ParticleOut *po, HemSolver *sv, const HemScene *s, double dt,
+                              const char *out_dir, long last_span) {
+    int rc = 0;
+    if (po->series) {
+        rc |= fclose(po->series) != 0;
+    }
+    if (po->dump) {
+        rc |= fclose(po->dump) != 0;
+    }
+    char path[1024];
+    snprintf(path, sizeof path, "%s/collected.csv", out_dir);
+    FILE *f = sv ? fopen(path, "w") : NULL;
+    if (sv && !f) {
+        rc = 1;
+    }
+    if (f) {
+        const double t = (double)hem_solver_steps_done(sv) * dt;
+        fputs("object,name,collected_charge_c,mean_current_a,final_current_a\n", f);
+        for (int o = 0; o < po->nobj; ++o) {
+            double q = 0.0;
+            hem_solver_collected_charge(sv, o, &q);
+            const double span = (double)last_span * dt;
+            fprintf(f, "%d,", o);
+            csv_name(f, s->shapes[o].name);
+            fprintf(f, ",%.9e,%.9e,%.9e\n", q, t > 0.0 ? q / t : 0.0,
+                    span > 0.0 ? (q - po->q_prev[o]) / span : 0.0);
+        }
+        rc |= fclose(f) != 0;
+    }
+    free(po->q_prev);
+    free(po->pos);
+    free(po->mom);
+    free(po->spc);
+    return rc;
+}
+
 static int cmd_run(int argc, char **argv) {
     const char *scene_path = NULL;
     const char *out_path = "probes.csv";
@@ -89,6 +229,7 @@ static int cmd_run(int argc, char **argv) {
     long steps_override = 0;
     const char *out_dir = ".";
     const char *fields_vti = NULL;
+    long particle_dump = 0;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
@@ -100,6 +241,12 @@ static int cmd_run(int argc, char **argv) {
             out_dir = argv[++i];
         } else if (strcmp(argv[i], "--fields-vti") == 0 && i + 1 < argc) {
             fields_vti = argv[++i];
+        } else if (strcmp(argv[i], "--particle-dump") == 0 && i + 1 < argc) {
+            particle_dump = atol(argv[++i]);
+            if (particle_dump <= 0) {
+                fprintf(stderr, "run: --particle-dump needs a positive step count\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (argv[i][0] != '-' && !scene_path) {
@@ -145,11 +292,55 @@ static int cmd_run(int argc, char **argv) {
              (double)info.gpu_bytes / (1024.0 * 1024.0));
     const int n_monitors = info.n_monitors;
     const int n_detectors = info.n_detectors;
-    hem_scene_free(&scene);
+    const int has_particles = hem_scene_has_particles(&scene);
 
     const double t0 = hem_clock_seconds();
     long next = 0;
-    int rc = hem_solver_run(sv, report_progress, &next) == 0 ? 0 : 1;
+    int rc = 0;
+    if (!has_particles) {
+        rc = hem_solver_run(sv, report_progress, &next) == 0 ? 0 : 1;
+    } else {
+        /* step in blocks so the particle totals can be written about 1000 times a run */
+        ParticleOut po;
+        rc = particle_out_open(&po, out_dir, &scene, particle_dump) == 0 ? 0 : 1;
+        long every = info.steps / 1000 > 0 ? info.steps / 1000 : 1;
+        if (particle_dump > 0 && particle_dump < every) {
+            every = particle_dump;
+        }
+        long last_span = 0;
+        if (rc == 0) {
+            particle_out_row(&po, sv, &scene, info.dt);
+        }
+        while (rc == 0 && hem_solver_steps_done(sv) < info.steps) {
+            const long before = hem_solver_steps_done(sv);
+            long n = every - before % every;
+            if (particle_dump > 0) {
+                const long to_dump = particle_dump - before % particle_dump;
+                n = to_dump < n ? to_dump : n;
+            }
+            for (int o = 0; o < po.nobj; ++o) {
+                hem_solver_collected_charge(sv, o, &po.q_prev[o]);
+            }
+            const long done = hem_solver_step(sv, n);
+            if (done < 0) {
+                rc = 1;
+                break;
+            }
+            last_span = done - before;
+            particle_out_row(&po, sv, &scene, info.dt);
+            report_progress(done, info.steps, &next);
+        }
+        if (particle_out_close(&po, rc == 0 ? sv : NULL, &scene, info.dt, out_dir, last_span) != 0 &&
+            rc == 0) {
+            HEM_FAIL("run: cannot write the particle files in %s", out_dir);
+            rc = 1;
+        }
+        if (rc == 0) {
+            HEM_INFO("run: wrote %s/particles.csv and %s/collected.csv%s", out_dir, out_dir,
+                     particle_dump > 0 ? " and particle_dump.csv" : "");
+        }
+    }
+    hem_scene_free(&scene);
     const double elapsed = hem_clock_seconds() - t0;
     if (rc != 0) {
         HEM_FAIL("run: %s", hem_solver_error(sv));

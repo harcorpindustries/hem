@@ -95,6 +95,7 @@ job_cancel, job_close, job_list
 probes, ports, field_slice, field_at,    results (also while a job runs)
 field_box, monitor, material_slice,
 far_field, sparams, photons
+particles, particle_trace                 charged particles: totals, energies, tracks
 export                                   files: CSV, VTI (ParaView), Touchstone
 device_info, selftest, mesh_info         system and files
 app_control, app_screenshot              the app's own run and window (app link only)
@@ -112,7 +113,9 @@ as it was.
 - `scene_patch` changes top-level parts with a JSON merge patch: objects merge key by key,
   arrays and values are replaced, `null` removes a key.
 - `item_add`, `item_update` and `item_remove` work on one entry of `materials`, `objects`,
-  `sources`, `probes`, `monitors` or `ports`, found by `name` or `index`.
+  `sources`, `probes`, `monitors`, `ports`, `species` or `particle_sources`, found by
+  `name` or `index`. The `particles` block (store size, seed, static fields) is changed with
+  `scene_patch`.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 
@@ -139,13 +142,28 @@ its GPU memory until `job_close`.
   picture of where the photons landed. `photons` and `seed` override the scene's values and
   `file` writes every event as CSV. This is a semi-classical picture: it does not model
   quantum states of light.
+- `particles` reads the charged particles of a run job, while it runs or after: totals now
+  and over time (count, injected, removed, kinetic and field energy, charge escaped through
+  the boundary), the charge each object collected and its current, an energy histogram in
+  eV, and a phase space (position along `phase_x` against `phase_p`: a momentum component
+  gamma·v or the energy) as numbers and a density picture. `species`, `region_min` and
+  `region_max` narrow the selection. The totals over time are recorded while the job runs,
+  about four times a second of computing time.
+- `particle_trace` follows up to 64 particles: it runs the scene on its own solver to
+  `start_step`, picks the first `n` particles that match `species` and the region, and
+  records their positions and energies for `steps` steps (every `every` steps), with a
+  picture of the tracks in `plane`. Particles have no permanent identity, so each one is
+  followed by where it should be and its momentum; two particles in the same place with
+  nearly the same momentum can be exchanged. It reads the whole store every step, so it
+  accepts stores of up to 500,000 particles.
 - `sparams` gives the S-matrix in dB and phase; `ports` the port voltages over time.
 - `field_box` gives the field on every node (or every n-th) of a 3D box; `material_slice`
   shows which material each grid node got, to check the discretisation.
 - `waveform`, `material_eps` and `geometry_at` check the inputs without running: an
   excitation's samples and band, a material's complex permittivity over frequency, and which
   objects and material are at given points.
-- `run`, `sparams_run`, `device_info` and `selftest` take every solver option: `backend`
+- `run`, `sparams_run`, `particle_trace`, `device_info` and `selftest` take every solver
+  option: `backend`
   (auto, gpu, cpu), `fallback_adapter`, `gpu_validation` and `gpu_api` (vulkan, metal, dx12,
   gl).
 - Results that are large come back thinned to `max_points` (set 0 for all); `export` and the
@@ -176,7 +194,21 @@ export {kind: "fields_vti"}               -> file:///.../job1_fields.vti
 | `hem://scene/{id}` | An open scene |
 | `file:///{path}` | Any file, e.g. a result |
 
-Prompts: `antenna_design`, `rcs_study`, `debug_scene`, `material_sweep`.
+Prompts: `antenna_design`, `rcs_study`, `debug_scene`, `material_sweep`, `beam_study`.
+
+A charged-particle session:
+
+```
+scene_new {size: 0.02, cell: 0.001, steps: 300}          -> scene s1
+item_add {list: "species", item: {name: "e", preset: "electron", weight: 1000}}
+item_add {list: "particle_sources", item: {type: "beam", species: "e",
+          center: [0, 0, -0.006], radius: 0.002, direction: "+z", energy_ev: 2000,
+          current: 0.01}}
+scene_check                                              -> plasma and store checks
+run                                                      -> job 1 done
+particles {bins: 40, phase_x: "z", phase_p: "uz"}        -> totals, energies, phase space
+particle_trace {n: 8, start_step: 100, steps: 100}       -> tracks and a picture
+```
 
 ## Protocol
 

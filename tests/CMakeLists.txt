@@ -38,6 +38,13 @@ if(Python3_FOUND)
                    $<TARGET_FILE:hem-mcp> ${CMAKE_BINARY_DIR}/mcp-smoke)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
+if(Python3_FOUND)
+  add_test(NAME unit.cli_particles
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/cli/particles_csv.py
+                   $<TARGET_FILE:hem-cli> ${CMAKE_CURRENT_SOURCE_DIR}/data/particle_beam.json
+                   ${CMAKE_BINARY_DIR}/cli-particles)
+  set_tests_properties(unit.cli_particles PROPERTIES LABELS "unit" TIMEOUT 600)
+endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic

@@ -73,6 +73,8 @@ extern const McpTool mcp_tools_results[];
 extern const int mcp_tools_results_count;
 extern const McpTool mcp_tools_app[];
 extern const int mcp_tools_app_count;
+extern const McpTool mcp_tools_particles[];
+extern const int mcp_tools_particles_count;
 
 /* ------------------------------------------------------------------ session state */
 
@@ -95,6 +97,30 @@ typedef enum McpJobState {
 
 typedef enum McpJobKind { MCP_JOB_RUN = 0, MCP_JOB_SPARAMS } McpJobKind;
 
+/* Particle totals recorded while a job runs (rows of MCP_PH_COLS + nobj doubles: step, time,
+ * count, injected, removed, dropped, kinetic and field energy, escaped charge, then the charge
+ * collected by each object). Thinned to at most MCP_PH_MAX rows. */
+enum {
+    MCP_PH_STEP = 0,
+    MCP_PH_TIME,
+    MCP_PH_COUNT,
+    MCP_PH_INJECTED,
+    MCP_PH_REMOVED,
+    MCP_PH_DROPPED,
+    MCP_PH_KINETIC,
+    MCP_PH_FIELD,
+    MCP_PH_ESCAPED,
+    MCP_PH_COLS
+};
+#define MCP_PH_MAX 2048
+typedef struct McpPartHist {
+    int nobj;     /* objects whose collected charge is kept (at most 64) */
+    int n;        /* rows */
+    long gap;     /* fewest steps between rows (doubles when the table is thinned) */
+    double last;  /* clock time of the last row, s */
+    double *rows; /* [MCP_PH_MAX][MCP_PH_COLS + nobj] */
+} McpPartHist;
+
 typedef struct McpJob {
     McpServer *srv;
     int id;
@@ -112,6 +138,7 @@ typedef struct McpJob {
     volatile int cancel;
     volatile int worker; /* a worker thread is attached */
     double t_start, t_end;
+    McpPartHist *ph; /* particle totals over time (scenes with particles), or NULL */
     char error[1024];
 } McpJob;
 
@@ -159,6 +186,14 @@ McpJob *mcp_job_acquire(McpServer *srv, const cJSON *args, McpResult *r);
 void mcp_job_release(McpJob *job);
 const char *mcp_job_state_name(int state);
 void mcp_jobs_free(McpServer *srv);
+/** Solver options from the backend, fallback_adapter, gpu_validation and gpu_api arguments. */
+int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r);
+
+/* particles (tools_particles.c) */
+/** Record the particle totals of a job that holds a solver (call with job->lock held). With
+ *  `force` 0 a row is added at most every 0.25 s of clock time. */
+void mcp_particles_record(McpJob *job, int force);
+void mcp_particles_hist_free(McpPartHist *ph);
 
 /* ------------------------------------------------------------------ helpers (util.c) */
 

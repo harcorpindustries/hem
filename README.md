@@ -12,7 +12,7 @@ Windows (D3D12 / Vulkan) and Linux (Vulkan).
 |------------|-------------|
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
 | `hem`      | Interactive desktop application with live field visualization |
-| `hem-cli`  | Headless runner for batch simulations and automation |
+| `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
 | `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
 ## C API
@@ -42,7 +42,9 @@ hem_solver_destroy(sv);
 ```
 
 The solver also steps in chunks (`hem_solver_step`), reads fields, probes, DFT planes and port
-voltages, and writes VTK files. `hem_sparams_run` runs a full S-parameter sweep.
+voltages, and writes VTK files. `hem_sparams_run` runs a full S-parameter sweep. Scenes can
+also carry charged particles (electron beams, plasmas) that move in the fields and drive them
+back (`hem_solver_particle_stats`, `hem_solver_read_particles`).
 
 Each release has an SDK archive (`hem-sdk-…`) with the shared library, the headers and a
 CMake package:
