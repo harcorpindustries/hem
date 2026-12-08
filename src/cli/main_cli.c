@@ -104,8 +104,8 @@ static void csv_name(FILE *f, const char *name) {
 /* Particle outputs of `hem-cli run`: totals over time, charge collected per object, and
  * optional dumps of the particles themselves. */
 typedef struct ParticleOut {
-    FILE *series;   /* particles.csv */
-    FILE *dump;     /* particle_dump.csv, or NULL */
+    FILE *series; /* particles.csv */
+    FILE *dump;   /* particle_dump.csv, or NULL */
     long dump_every;
     long dump_rows;
     int nobj;
@@ -134,8 +134,10 @@ static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScen
           "total_energy_j,escaped_charge_c",
           po->series);
     for (int o = 0; o < po->nobj; ++o) {
-        fputs(",collected_c:", po->series);
-        csv_name(po->series, s->shapes[o].name);
+        char col[96];
+        snprintf(col, sizeof col, "collected_c:%s", s->shapes[o].name);
+        fputc(',', po->series);
+        csv_name(po->series, col); /* quoted as a whole when the name holds a comma */
     }
     fputc('\n', po->series);
     if (dump_every > 0) {
@@ -174,9 +176,8 @@ static void particle_out_row(ParticleOut *po, HemSolver *sv, const HemScene *s, 
         for (long i = 0; i < n && po->dump_rows < DUMP_ROWS_MAX; ++i, ++po->dump_rows) {
             const int k = po->spc[i];
             fprintf(po->dump, "%ld,%.9e,", step, (double)step * dt);
-            csv_name(po->dump, k >= 0 && k < s->particles->n_species
-                                   ? s->particles->species[k].name
-                                   : "?");
+            csv_name(po->dump,
+                     k >= 0 && k < s->particles->n_species ? s->particles->species[k].name : "?");
             fprintf(po->dump, ",%.7e,%.7e,%.7e,%.7e,%.7e,%.7e\n", po->pos[3 * i],
                     po->pos[3 * i + 1], po->pos[3 * i + 2], po->mom[3 * i], po->mom[3 * i + 1],
                     po->mom[3 * i + 2]);
@@ -330,7 +331,8 @@ static int cmd_run(int argc, char **argv) {
             particle_out_row(&po, sv, &scene, info.dt);
             report_progress(done, info.steps, &next);
         }
-        if (particle_out_close(&po, rc == 0 ? sv : NULL, &scene, info.dt, out_dir, last_span) != 0 &&
+        if (particle_out_close(&po, rc == 0 ? sv : NULL, &scene, info.dt, out_dir, last_span) !=
+                0 &&
             rc == 0) {
             HEM_FAIL("run: cannot write the particle files in %s", out_dir);
             rc = 1;

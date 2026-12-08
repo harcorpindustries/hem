@@ -711,8 +711,8 @@ static void test_particles(McpServer *srv, Cap *c) {
              &d);
     CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "species") == 1);
     cJSON_Delete(r);
-    r = tool(srv, c, "scene_patch",
-             "{\"scene\":\"beam\",\"patch\":{\"particles\":{\"seed\":4}}}", 1, NULL);
+    r = tool(srv, c, "scene_patch", "{\"scene\":\"beam\",\"patch\":{\"particles\":{\"seed\":4}}}",
+             1, NULL);
     CHECK(contains(r, "\"seed\":4"));
     cJSON_Delete(r);
 
