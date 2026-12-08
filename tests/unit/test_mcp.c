@@ -619,7 +619,7 @@ static void test_resources(McpServer *srv, Cap *c) {
     cJSON_Delete(r);
 
     r = request(srv, c, "prompts/list", "{}");
-    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "prompts")) == 4);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "prompts")) == 5);
     cJSON_Delete(r);
     r = request(srv, c, "prompts/get", "{\"name\":\"antenna_design\",\"arguments\":{}}");
     CHECK(cJSON_GetObjectItemCaseSensitive(r, "error") != NULL); /* frequency is required */
@@ -659,6 +659,138 @@ static void test_root(const char *examples, const char *out_dir) {
     cap_free(&c);
 }
 
+/* Charged particles: a small electron beam onto an anode; the particles and particle_trace
+ * tools, and the species / particle_sources lists through the item tools. */
+static void test_particles(McpServer *srv, Cap *c) {
+    static const char scene[] =
+        "{\"schema_version\":1,\"name\":\"beam\",\"domain\":{\"min\":0,\"max\":0.02,"
+        "\"cell\":0.001},\"time\":{\"steps\":300},\"boundaries\":\"cpml\","
+        "\"objects\":[{\"name\":\"anode\",\"type\":\"box\",\"material\":\"pec\","
+        "\"min\":[0.002,0.002,0.014],\"max\":[0.018,0.018,0.016]}],"
+        "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":1000}],"
+        "\"particle_sources\":[{\"name\":\"gun\",\"type\":\"beam\",\"species\":\"e\","
+        "\"center\":[0.01,0.01,0.004],\"radius\":0.002,\"direction\":\"+z\","
+        "\"energy_ev\":2000,\"current\":0.01}],\"particles\":{\"max\":200000,\"seed\":3}}";
+    /* both tools are listed with schemas that parse */
+    cJSON *list = request(srv, c, "tools/list", "{}");
+    int listed = 0;
+    const cJSON *tools = cJSON_GetObjectItemCaseSensitive(result_of(list), "tools");
+    for (const cJSON *t = tools ? tools->child : NULL; t; t = t->next) {
+        const int named = strcmp(str(t, "name"), "particles") == 0 ||
+                          strcmp(str(t, "name"), "particle_trace") == 0;
+        listed += named && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(t, "inputSchema"));
+    }
+    CHECK(listed == 2);
+    cJSON_Delete(list);
+
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "json", scene);
+    cJSON_AddStringToObject(a, "id", "beam");
+    char *args = cJSON_PrintUnformatted(a);
+    cJSON_Delete(a);
+    const cJSON *d;
+    cJSON *r = tool(srv, c, "scene_open", args ? args : "{}", 1, &d);
+    free(args);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "species") == 1);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "particle_sources") == 1);
+    cJSON_Delete(r);
+
+    /* species and particle sources through the item tools */
+    r = tool(srv, c, "item_add",
+             "{\"scene\":\"beam\",\"list\":\"species\",\"item\":{\"name\":\"p\","
+             "\"preset\":\"proton\"}}",
+             1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "species") == 2);
+    cJSON_Delete(r);
+    r = tool(srv, c, "item_update",
+             "{\"scene\":\"beam\",\"list\":\"particle_sources\",\"name\":\"gun\","
+             "\"patch\":{\"energy_ev\":2500}}",
+             1, NULL);
+    cJSON_Delete(r);
+    r = tool(srv, c, "item_remove", "{\"scene\":\"beam\",\"list\":\"species\",\"name\":\"p\"}", 1,
+             &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "species") == 1);
+    cJSON_Delete(r);
+    r = tool(srv, c, "scene_patch", "{\"scene\":\"beam\",\"patch\":{\"particles\":{\"seed\":4}}}",
+             1, NULL);
+    CHECK(contains(r, "\"seed\":4"));
+    cJSON_Delete(r);
+
+    /* the most recent job (photons) has no particles */
+    r = tool(srv, c, "particles", "{}", 0, NULL);
+    CHECK(contains(r, "no particles"));
+    cJSON_Delete(r);
+
+    r = tool(srv, c, "run", "{\"scene\":\"beam\",\"backend\":\"cpu\"}", 1, &d);
+    CHECK(strcmp(str(d, "state"), "done") == 0);
+    const int job = (int)num(d, "job");
+    cJSON_Delete(r);
+
+    char q[256];
+    snprintf(q, sizeof q, "{\"job\":%d,\"bins\":20,\"phase_points\":100}", job);
+    r = tool(srv, c, "particles", q, 1, &d);
+    const cJSON *tot = cJSON_GetObjectItemCaseSensitive(d, "totals");
+    CHECK(num(tot, "injected") > 0 && num(tot, "count") > 0);
+    CHECK(num(tot, "kinetic_energy_j") > 0.0);
+    const cJSON *objs = cJSON_GetObjectItemCaseSensitive(d, "objects");
+    CHECK(cJSON_GetArraySize(objs) == 1);
+    const cJSON *anode = cJSON_GetArrayItem(objs, 0);
+    CHECK(strcmp(str(anode, "name"), "anode") == 0);
+    CHECK(num(anode, "collected_charge_c") < 0.0); /* electrons reached it */
+    const cJSON *hist = cJSON_GetObjectItemCaseSensitive(d, "history");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(hist, "step")) >= 2);
+    const cJSON *eh = cJSON_GetObjectItemCaseSensitive(d, "energy_histogram");
+    const cJSON *counts = cJSON_GetObjectItemCaseSensitive(eh, "counts");
+    CHECK(cJSON_GetArraySize(counts) == 20);
+    double sum = 0.0;
+    for (const cJSON *v = counts ? counts->child : NULL; v; v = v->next) {
+        sum += v->valuedouble;
+    }
+    const cJSON *sel = cJSON_GetObjectItemCaseSensitive(d, "selection");
+    CHECK(sum == num(sel, "selected") && sum > 0.0);
+    /* injected at 2500 eV (the edited source), accelerated or slowed only a little */
+    CHECK(num(sel, "mean_energy_ev") > 1500.0 && num(sel, "mean_energy_ev") < 3500.0);
+    const cJSON *ps = cJSON_GetObjectItemCaseSensitive(d, "phase_space");
+    const int ns = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(ps, "samples"));
+    CHECK(ns > 0 && ns <= 100);
+    CHECK(contains(r, "image/png"));
+    cJSON_Delete(r);
+    snprintf(q, sizeof q, "{\"job\":%d,\"species\":\"nope\"}", job);
+    r = tool(srv, c, "particles", q, 0, NULL);
+    cJSON_Delete(r);
+    /* a region with no particles selects none */
+    snprintf(q, sizeof q, "{\"job\":%d,\"region_min\":[0,0,0],\"region_max\":[0.001,0.001,0.001]}",
+             job);
+    r = tool(srv, c, "particles", q, 1, &d);
+    CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "selection"), "selected") == 0);
+    cJSON_Delete(r);
+
+    /* trajectories: beam electrons move along +z */
+    r = tool(srv, c, "particle_trace",
+             "{\"scene\":\"beam\",\"backend\":\"cpu\",\"n\":4,\"start_step\":60,\"steps\":40,"
+             "\"every\":5}",
+             1, &d);
+    const cJSON *tracks = cJSON_GetObjectItemCaseSensitive(d, "tracks");
+    CHECK(cJSON_GetArraySize(tracks) == 4);
+    const cJSON *t0 = cJSON_GetArrayItem(tracks, 0);
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(t0, "position_m");
+    const int np = cJSON_GetArraySize(p);
+    CHECK(np == 9); /* steps 60, 65, ..., 100 */
+    if (np >= 2) {
+        const double z0 = cJSON_GetArrayItem(cJSON_GetArrayItem(p, 0), 2)->valuedouble;
+        const double z1 = cJSON_GetArrayItem(cJSON_GetArrayItem(p, np - 1), 2)->valuedouble;
+        /* 2.5 keV electrons: about 3e7 m/s, 40 steps of 1.9 ps = 2.3 mm */
+        CHECK(z1 - z0 > 1.5e-3 && z1 - z0 < 3.5e-3);
+    }
+    const cJSON *e0 = cJSON_GetObjectItemCaseSensitive(t0, "energy_ev");
+    CHECK(cJSON_GetArrayItem(e0, 0) && cJSON_GetArrayItem(e0, 0)->valuedouble > 1500.0);
+    CHECK(contains(r, "image/png"));
+    cJSON_Delete(r);
+    r = tool(srv, c, "particle_trace", "{\"scene\":\"beam\",\"backend\":\"cpu\",\"plane\":\"xx\"}",
+             0, NULL);
+    cJSON_Delete(r);
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr, "usage: test_mcp EXAMPLES_DIR OUT_DIR\n");
@@ -682,6 +814,7 @@ int main(int argc, char **argv) {
     test_runs(srv, &c);
     test_resources(srv, &c);
     test_photons(srv, &c, argv[2]);
+    test_particles(srv, &c);
     mcp_server_destroy(srv);
     cap_free(&c);
     test_root(argv[1], argv[2]);

@@ -55,6 +55,19 @@ static const Prompt k_prompts[] = {
      "fresnel_halfspace or absorber_layer example, set the material, add DFT monitors before "
      "and after the layer and probes, run, and compare the probe spectra. Report reflection "
      "and transmission versus frequency."},
+    {"beam_study",
+     "Charged particle study",
+     "Simulate an electron beam or a plasma with the fields it makes, and report what happens.",
+     {{"*setup", "What to simulate, e.g. a 5 keV electron beam through a pillbox cavity"},
+      {"goal", "What to find out, e.g. the current that reaches the anode"},
+      {NULL, NULL}},
+     "Simulate {setup} with HEM and find out {goal}. Read hem://docs/scene-format (species, "
+     "particle_sources, particles). Build the scene with scene_new and item_add (lists species "
+     "and particle_sources), place a beam disc on a metal cathode or fill a box with a plasma, "
+     "and use scene_check: keep the plasma frequency times dt well below 1 and the cells near "
+     "the Debye length. Run, then use particles for the totals, the charge and current each "
+     "object collects, the energy histogram and the phase space, particle_trace for a few "
+     "trajectories, and field_slice for the fields. Report the numbers with their units."},
 };
 
 static const Prompt *find(const char *name) {

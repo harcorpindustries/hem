@@ -519,6 +519,11 @@ opposite charge: the plasma starts neutral.
 | `static_e` | vec3 | `0` | Uniform external E, V/m. Acts on the particles only, not part of the grid fields. | Finite. |
 | `static_b` | vec3 | `0` | Uniform external B, T (e.g. a focusing solenoid or a magnetron's field). Acts on the particles only. | Finite. |
 
+Results: `hem-cli run` writes `particles.csv` (totals over time and the charge each object
+collected), `collected.csv` and, with `--particle-dump N`, `particle_dump.csv`; the MCP tools
+`particles` and `particle_trace` give totals, energy histograms, phase space and trajectories
+(see [mcp.md](mcp.md)).
+
 Pre-run checks warn when the plasma frequency times the time step exceeds 0.25 (an error
 from 2, where the run blows up), when cells are more than 3 Debye lengths (numerical
 heating), and when the run needs more macro-particles than `max`.

@@ -138,6 +138,7 @@ static const ToolGroup k_groups[] = {
     {mcp_tools_scene, &mcp_tools_scene_count},
     {mcp_tools_run, &mcp_tools_run_count},
     {mcp_tools_results, &mcp_tools_results_count},
+    {mcp_tools_particles, &mcp_tools_particles_count},
     {mcp_tools_app, &mcp_tools_app_count},
 };
 

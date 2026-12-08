@@ -258,6 +258,8 @@ static void summarise(cJSON *res, const char *id, const cJSON *doc) {
     cJSON_AddNumberToObject(c, "ports", s.n_ports);
     cJSON_AddBoolToObject(c, "plane_wave", s.plane_wave.enabled);
     cJSON_AddBoolToObject(c, "far_field", s.far_field.enabled);
+    cJSON_AddNumberToObject(c, "species", s.particles ? s.particles->n_species : 0);
+    cJSON_AddNumberToObject(c, "particle_sources", s.particles ? s.particles->n_sources : 0);
     hem_scene_free(&s);
 }
 
@@ -1297,8 +1299,9 @@ const McpTool mcp_tools_scene[] = {
     {"scene_patch", "Patch scene",
      "Change top-level parts of a scene with a JSON merge patch (RFC 7386): objects are merged "
      "key by key, arrays and values are replaced, null removes a key. Use it for domain, time, "
-     "boundaries, pml, plane_wave, far_field, sparams and name; use item_add / item_update / "
-     "item_remove for list entries. Returns the scene as stored.",
+     "boundaries, pml, plane_wave, far_field, sparams, particles (store size, seed, static "
+     "fields) and name; use item_add / item_update / item_remove for list entries. Returns the "
+     "scene as stored.",
      "{'type':'object','properties':{" SCENE_PROP ",'patch':{'type':'object'}},"
      "'required':['patch']}",
      MCP_DESTRUCTIVE, t_scene_patch},

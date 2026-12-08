@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "test: electron beam onto an anode",
+  "domain": { "min": 0, "max": 0.02, "cell": 0.001 },
+  "time": { "steps": 300 },
+  "boundaries": "cpml",
+  "objects": [
+    { "name": "anode, top", "type": "box", "material": "pec",
+      "min": [0.002, 0.002, 0.014], "max": [0.018, 0.018, 0.016] }
+  ],
+  "species": [{ "name": "e", "preset": "electron", "weight": 1000 }],
+  "particle_sources": [
+    { "name": "gun", "type": "beam", "species": "e", "center": [0.01, 0.01, 0.004],
+      "radius": 0.002, "direction": "+z", "energy_ev": 2000, "current": 0.01 }
+  ],
+  "particles": { "max": 200000, "seed": 3 }
+}

@@ -62,6 +62,10 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
     return 0;
 }
 
+int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r) {
+    return options_arg(args, def, opt, r);
+}
+
 /* ------------------------------------------------------------------ job registry */
 
 static McpJob *find_job(McpServer *srv, int id) {
@@ -105,6 +109,7 @@ static void job_free(McpJob *job) {
     if (job->sp) {
         hem_sparams_destroy(job->sp);
     }
+    mcp_particles_hist_free(job->ph);
     hem_scene_free(&job->scene);
     hem_mutex_destroy(&job->lock);
     free(job);
@@ -183,6 +188,7 @@ static void job_thread(void *arg) {
         if (job->sv) {
             hem_solver_get_info(job->sv, &job->info);
             job->total = job->info.steps;
+            mcp_particles_record(job, 1); /* totals at the start (no-op without particles) */
             if (job->stop_at <= 0 || job->stop_at > job->total) {
                 job->stop_at = job->total;
             }
@@ -210,6 +216,7 @@ static void job_thread(void *arg) {
             failed = 1;
         } else {
             job->done = done;
+            mcp_particles_record(job, job->done >= job->stop_at);
         }
         hem_mutex_unlock(&job->lock);
         if (failed) {

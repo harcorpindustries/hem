@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MCP tools `particles` (totals now and over time, charge and current collected by each
+  object, energy histogram in eV, phase space as numbers and a density picture, filtered by
+  species and region) and `particle_trace` (follows up to 64 particles step by step, with a
+  picture of the tracks), a `beam_study` prompt, and particle counts in scene summaries.
+  The item tools edit `species` and `particle_sources`; `scene_patch` edits `particles`.
+- `hem-cli run` writes `particles.csv` (totals over time with the charge each object
+  collected) and `collected.csv` for scenes with particles, and `--particle-dump N` writes the
+  particles every N steps to `particle_dump.csv`.
+
 - Charged particles (particle-in-cell), CPU reference solver: `species` (electron, positron,
   proton or ion presets, or any charge and mass), `particle_sources` (beams through a disc
   and plasmas loaded with a Maxwellian distribution) and `particles` settings (store size,
