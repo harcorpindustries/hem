@@ -119,15 +119,17 @@ static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *o
             }
             sv->gpu_ptr = NULL;
             if (want == HEM_BACKEND_GPU) {
-                set_err(err, err_size,
-                        "no usable GPU (adapter missing, or the grid needs %.1f MiB which "
-                        "exceeds its limits)",
-                        (double)hem_fdtd_setup_gpu_bytes(&sv->setup) / 1048576.0);
+                if (sv->g.error[0]) {
+                    set_err(err, err_size, "GPU solver: %s", sv->g.error);
+                } else {
+                    set_err(err, err_size, "no usable GPU adapter");
+                }
                 hem_fdtd_setup_free(&sv->setup);
                 free(sv);
                 return NULL;
             }
-            HEM_WARN("solver: no usable GPU, using the CPU reference solver");
+            HEM_WARN("solver: no usable GPU (%s), using the CPU reference solver",
+                     sv->g.error[0] ? sv->g.error : "no adapter");
         }
     }
     if (sv->backend != HEM_BACKEND_GPU) {
@@ -141,6 +143,9 @@ static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *o
     }
     return sv;
 }
+
+/* The options struct is part of the ABI: new fields come out of the reserved space. */
+_Static_assert(sizeof(HemSolverOptions) == 80, "HemSolverOptions must stay 80 bytes");
 
 HemSolver *hem_solver_create(const HemScene *scene, const HemSolverOptions *opt, char *err,
                              size_t err_size) {
@@ -178,8 +183,14 @@ static int user_monitors(const HemFdtdSetup *s) {
 }
 
 void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
-    const HemFdtdSetup *s = &sv->setup;
+    if (!info) {
+        return;
+    }
     memset(info, 0, sizeof *info);
+    if (!sv) {
+        return;
+    }
+    const HemFdtdSetup *s = &sv->setup;
     info->backend = sv->backend;
     snprintf(info->device, sizeof info->device, "%s",
              sv->backend == HEM_BACKEND_GPU ? sv->gpu_ptr->adapter_name : "CPU reference");
@@ -205,14 +216,20 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
 }
 
 const char *hem_solver_error(const HemSolver *sv) {
-    return sv->error;
+    return sv ? sv->error : "no solver";
 }
 
 long hem_solver_steps_done(const HemSolver *sv) {
+    if (!sv) {
+        return -1;
+    }
     return (long)(sv->backend == HEM_BACKEND_GPU ? sv->g.step : sv->cpu.step);
 }
 
 long hem_solver_step(HemSolver *sv, long n) {
+    if (!sv) {
+        return -1;
+    }
     if (n < 0) {
         return FAIL(sv, "negative step count");
     }
@@ -223,9 +240,13 @@ long hem_solver_step(HemSolver *sv, long n) {
     if (n > 0) {
         if (sv->backend == HEM_BACKEND_GPU) {
             if (hem_fdtd_gpu_run(&sv->g, (uint32_t)n) != 0) {
-                return FAIL(sv, "GPU submission failed");
+                return FAIL(sv, "GPU run failed: %s", sv->g.error);
             }
             hem_gpu_wait_idle(sv->gpu_ptr);
+            if (hem_gpu_error_since(sv->gpu_ptr, sv->g.err_mark)) {
+                return FAIL(sv, "GPU run failed: %s",
+                            hem_gpu_error_since(sv->gpu_ptr, sv->g.err_mark));
+            }
         } else {
             hem_fdtd_cpu_run(&sv->cpu, (uint32_t)n);
         }
@@ -234,6 +255,9 @@ long hem_solver_step(HemSolver *sv, long n) {
 }
 
 int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user) {
+    if (!sv) {
+        return -1;
+    }
     const long total = (long)sv->setup.steps;
     long chunk = total / 50;
     if (chunk < 1) {
@@ -253,7 +277,7 @@ int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user) {
 /* ------------------------------------------------------------------ probes */
 
 const char *hem_solver_probe_name(const HemSolver *sv, int probe) {
-    if (probe < 0 || (uint32_t)probe >= sv->setup.nprobe) {
+    if (!sv || probe < 0 || (uint32_t)probe >= sv->setup.nprobe) {
         return "";
     }
     return sv->setup.probe_name[probe];
@@ -273,6 +297,12 @@ static const float *probe_rows(HemSolver *sv) {
 }
 
 int hem_solver_read_probes(HemSolver *sv, float *out, size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out && count > 0) {
+        return FAIL(sv, "no output buffer");
+    }
     const size_t need = (size_t)hem_solver_steps_done(sv) * sv->setup.nprobe;
     if (count < need) {
         return FAIL(sv, "probe buffer too small (%zu floats, need %zu)", count, need);
@@ -308,6 +338,12 @@ static int fields(HemSolver *sv, const float **E, const float **H) {
 }
 
 int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out && count > 0) {
+        return FAIL(sv, "no output buffer");
+    }
     const size_t n = (size_t)sv->setup.n;
     if ((int)comp < 0 || (int)comp > 5) {
         return FAIL(sv, "invalid field component");
@@ -326,6 +362,12 @@ int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t c
 
 int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index, float *out,
                           size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out && count > 0) {
+        return FAIL(sv, "no output buffer");
+    }
     const HemFdtdSetup *s = &sv->setup;
     const uint32_t dims[3] = {s->nx, s->ny, s->nz};
     if ((int)comp < 0 || (int)comp > 5) {
@@ -364,6 +406,12 @@ int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index,
 
 int hem_solver_read_material_slice(HemSolver *sv, HemComponent comp, int axis, int index, int *out,
                                    size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out && count > 0) {
+        return FAIL(sv, "no output buffer");
+    }
     const HemFdtdSetup *s = &sv->setup;
     const uint32_t dims[3] = {s->nx, s->ny, s->nz};
     if ((int)comp < 0 || (int)comp > 2) {
@@ -398,6 +446,15 @@ int hem_solver_read_material_slice(HemSolver *sv, HemComponent comp, int axis, i
 
 void hem_solver_node_position(const HemSolver *sv, HemComponent comp, int i, int j, int k,
                               double pos[3]) {
+    if (!pos) {
+        return;
+    }
+    /* an invalid component or a node outside the grid has no position */
+    if (!sv || (int)comp < 0 || (int)comp > 5 || i < 0 || j < 0 || k < 0 ||
+        (uint32_t)i >= sv->setup.nx || (uint32_t)j >= sv->setup.ny || (uint32_t)k >= sv->setup.nz) {
+        pos[0] = pos[1] = pos[2] = NAN;
+        return;
+    }
     hem_fdtd_node_pos(&sv->setup, comp, (uint32_t)i, (uint32_t)j, (uint32_t)k, pos);
 }
 
@@ -442,9 +499,17 @@ static int monitor_index(const HemFdtdSetup *s, int m) {
 }
 
 int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *info) {
+    if (!sv) {
+        return -1;
+    }
+    if (!info) {
+        return -1;
+    }
     const HemFdtdSetup *s = &sv->setup;
     const int mi = monitor_index(s, monitor);
     if (mi < 0) {
+        /* the error text is the solver's scratch, not its state */
+        set_err(((HemSolver *)sv)->error, sizeof sv->error, "no monitor %d", monitor);
         return -1;
     }
     const HemFdtdMonitor *m = &s->mon[mi];
@@ -470,6 +535,12 @@ int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *in
 }
 
 int hem_solver_read_monitor(HemSolver *sv, int monitor, int freq_index, float *out, size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out && count > 0) {
+        return FAIL(sv, "no output buffer");
+    }
     const HemFdtdSetup *s = &sv->setup;
     const int mi = monitor_index(s, monitor);
     if (mi < 0) {
@@ -498,6 +569,9 @@ int hem_solver_read_monitor(HemSolver *sv, int monitor, int freq_index, float *o
 /* ------------------------------------------------------------------ far field */
 
 double hem_solver_far_field_freq(const HemSolver *sv, int freq_index) {
+    if (!sv) {
+        return 0.0;
+    }
     const HemFdtdSetup *s = &sv->setup;
     if (!s->nf2ff || freq_index < 0 || (uint32_t)freq_index >= s->mon[s->ff_mon[0]].nfreq) {
         return 0.0;
@@ -506,6 +580,12 @@ double hem_solver_far_field_freq(const HemSolver *sv, int freq_index) {
 }
 
 int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, double out[3]) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out) {
+        return FAIL(sv, "no output buffer");
+    }
     const HemFdtdSetup *s = &sv->setup;
     if (!s->nf2ff) {
         return FAIL(sv, "the scene has no far-field box");
@@ -517,7 +597,14 @@ int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, doub
     if (!dft) {
         return FAIL(sv, "DFT readback failed");
     }
-    if (hem_nf2ff_rcs(s, dft, (uint32_t)freq_index, theta, phi, out) != 0) {
+    const int rc = hem_nf2ff_rcs(s, dft, (uint32_t)freq_index, theta, phi, out);
+    if (rc == -2) {
+        return FAIL(sv,
+                    "the plane wave has almost no energy at %.6g Hz (outside its spectrum): "
+                    "the RCS is undefined there",
+                    s->mon[s->ff_mon[0]].freq[freq_index]);
+    }
+    if (rc != 0) {
         return FAIL(sv, "far-field transform failed (it needs a plane-wave excitation)");
     }
     return 0;
@@ -526,6 +613,12 @@ int hem_solver_rcs(HemSolver *sv, int freq_index, double theta, double phi, doub
 /* ------------------------------------------------------------------ ports */
 
 int hem_solver_read_port_voltages(HemSolver *sv, float *out, size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    if (!out && count > 0) {
+        return FAIL(sv, "no output buffer");
+    }
     const HemFdtdSetup *s = &sv->setup;
     const size_t need = (size_t)hem_solver_steps_done(sv) * s->nport;
     if (count < need) {
@@ -549,6 +642,12 @@ int hem_solver_read_port_voltages(HemSolver *sv, float *out, size_t count) {
 /* ------------------------------------------------------------------ files */
 
 int hem_solver_write_probes_csv(HemSolver *sv, const char *path) {
+    if (!sv) {
+        return -1;
+    }
+    if (!path) {
+        return FAIL(sv, "no file path");
+    }
     const float *rows = sv->setup.nprobe ? probe_rows(sv) : NULL;
     if (sv->setup.nprobe && !rows) {
         return FAIL(sv, "probe readback failed");
@@ -560,6 +659,12 @@ int hem_solver_write_probes_csv(HemSolver *sv, const char *path) {
 }
 
 int hem_solver_write_far_field_csv(HemSolver *sv, const char *path) {
+    if (!sv) {
+        return -1;
+    }
+    if (!path) {
+        return FAIL(sv, "no file path");
+    }
     const HemFdtdSetup *s = &sv->setup;
     if (!s->nf2ff) {
         return FAIL(sv, "the scene has no far-field box");
@@ -579,7 +684,14 @@ int hem_solver_write_far_field_csv(HemSolver *sv, const char *path) {
         for (int pc = 0; pc < 2 && rc == 0; ++pc) {
             for (int t = 0; t <= 180; ++t) {
                 double out[3];
-                if (hem_nf2ff_rcs(s, dft, fi, t * API_PI / 180.0, pc * API_PI / 2.0, out) != 0) {
+                const int r = hem_nf2ff_rcs(s, dft, fi, t * API_PI / 180.0, pc * API_PI / 2.0, out);
+                if (r == -2) { /* no incident energy there: leave the frequency out */
+                    HEM_WARN("far field: skipping %.6g Hz, outside the plane wave's spectrum",
+                             m->freq[fi]);
+                    pc = 2; /* both cuts */
+                    break;
+                }
+                if (r != 0) {
                     rc = FAIL(sv, "far-field transform failed");
                     break;
                 }
@@ -595,6 +707,12 @@ int hem_solver_write_far_field_csv(HemSolver *sv, const char *path) {
 }
 
 int hem_solver_write_monitor_vti(HemSolver *sv, int monitor, const char *path) {
+    if (!sv) {
+        return -1;
+    }
+    if (!path) {
+        return FAIL(sv, "no file path");
+    }
     const int mi = monitor_index(&sv->setup, monitor);
     if (mi < 0) {
         return FAIL(sv, "no monitor %d", monitor);
@@ -610,6 +728,12 @@ int hem_solver_write_monitor_vti(HemSolver *sv, int monitor, const char *path) {
 }
 
 int hem_solver_write_fields_vti(HemSolver *sv, const char *path) {
+    if (!sv) {
+        return -1;
+    }
+    if (!path) {
+        return FAIL(sv, "no file path");
+    }
     const float *E, *H;
     if (fields(sv, &E, &H) != 0) {
         return -1;
@@ -628,6 +752,13 @@ struct HemSParamResult {
 
 HemSParamResult *hem_sparams_run(const HemScene *scene, const HemSolverOptions *opt,
                                  HemProgressFn progress, void *user, char *err, size_t err_size) {
+    if (!scene) {
+        set_err(err, err_size, "no scene");
+        return NULL;
+    }
+    if (hem_scene_validate(scene, err, err_size) != 0) {
+        return NULL;
+    }
     HemSParamResult *r = (HemSParamResult *)calloc(1, sizeof *r);
     if (!r) {
         set_err(err, err_size, "out of memory");

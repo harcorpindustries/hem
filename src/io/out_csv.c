@@ -1,6 +1,24 @@
 #include "io/out_csv.h"
 
 #include <stdio.h>
+#include <string.h>
+
+/* One header cell "name[comp]", quoted (RFC 4180) when the name holds a comma, quote or line
+ * break so the columns stay aligned. */
+static void header_cell(FILE *f, const char *name, const char *comp) {
+    if (!strpbrk(name, ",\"\r\n")) {
+        fprintf(f, ",%s[%s]", name, comp);
+        return;
+    }
+    fputs(",\"", f);
+    for (const char *p = name; *p; ++p) {
+        if (*p == '"') {
+            fputc('"', f);
+        }
+        fputc(*p, f);
+    }
+    fprintf(f, "[%s]\"", comp);
+}
 
 int hem_write_probes_csv(const char *path, const HemFdtdSetup *s, const float *probe_out,
                          uint32_t steps) {
@@ -10,7 +28,7 @@ int hem_write_probes_csv(const char *path, const HemFdtdSetup *s, const float *p
     }
     fprintf(f, "step,time_s");
     for (uint32_t p = 0; p < s->nprobe; ++p) {
-        fprintf(f, ",%s[%s]", s->probe_name[p], hem_component_name(s->probe_comp[p]));
+        header_cell(f, s->probe_name[p], hem_component_name(s->probe_comp[p]));
     }
     fputc('\n', f);
     for (uint32_t n = 0; n < steps; ++n) {

@@ -169,7 +169,9 @@ static cJSON *objects(const HemScene *s, const char *base) {
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "name", sh->name);
         cJSON_AddStringToObject(o, "type", types[(int)sh->type % 6]);
-        cJSON_AddStringToObject(o, "material", s->materials[sh->material].name);
+        /* an index outside the table (only possible through the C API) reads as vacuum */
+        const int mi = sh->material >= 0 && sh->material < s->n_materials ? sh->material : 0;
+        cJSON_AddStringToObject(o, "material", s->materials[mi].name);
         if (sh->type == HEM_SHAPE_MESH) {
             char rel[2048];
             relative_to(hem_mesh_path(sh->mesh), base, rel, sizeof rel);
@@ -347,6 +349,24 @@ char *hem_scene_to_json(const HemScene *s) {
 }
 
 int hem_scene_save_json(const HemScene *s, const char *path, char *err, size_t err_size) {
+    /* refuse what the file could not load back */
+    for (int i = 0; i < s->n_shapes; ++i) {
+        const HemShape *sh = &s->shapes[i];
+        if (sh->material < 0 || sh->material >= s->n_materials) {
+            snprintf(err, err_size, "object '%s': invalid material", sh->name);
+            return -1;
+        }
+        if (sh->type == HEM_SHAPE_MESH) {
+            const char *mp = sh->mesh ? hem_mesh_path(sh->mesh) : NULL;
+            if (!mp || !mp[0]) {
+                snprintf(err, err_size,
+                         "object '%s': the mesh was built in memory and has no file to refer "
+                         "to; write it as STL and load it from there first",
+                         sh->name);
+                return -1;
+            }
+        }
+    }
     char base[4096];
     char *text = to_json(s, folder_of(path, base, sizeof base) == 0 ? base : NULL);
     if (!text) {

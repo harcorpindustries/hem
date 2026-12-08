@@ -16,7 +16,8 @@
 
 /** Bistatic RCS (m^2) at frequency index fi of the far-field monitors and direction
  *  (theta, phi) in radians. out[0] total, out[1] theta-polarised, out[2] phi-polarised.
- *  Requires a plane wave (the incident spectrum is taken from its waveform). */
+ *  Requires a plane wave (the incident spectrum is taken from its waveform). -1 without one,
+ *  -2 when the incident wave has almost no energy at that frequency (RCS undefined). */
 int hem_nf2ff_rcs(const HemFdtdSetup *s, const float *dft, uint32_t fi, double theta, double phi,
                   double out[3]);
 

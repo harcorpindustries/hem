@@ -346,9 +346,12 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H
         const HemFdtdMonitor *m = &s->mon[mi];
         const size_t cells = (size_t)m->w * m->h;
         for (uint32_t f = 0; f < m->nfreq; ++f) {
-            /* E is sampled at (step + 1) dt, H at (step + 1/2) dt */
-            const float ph_e = (float)(step + 1u) * m->wdt[f];
-            const float ph_h = ((float)step + 0.5f) * m->wdt[f];
+            /* E is sampled at (step + 1) dt, H at (step + 1/2) dt; the phase is reduced to
+             * whole cycles in double so long runs keep their accuracy */
+            const double cyc = m->freq[f] * s->dt;
+            const double ce = (double)(step + 1u) * cyc, ch = ((double)step + 0.5) * cyc;
+            const float ph_e = (float)(6.283185307179586 * (ce - floor(ce)));
+            const float ph_h = (float)(6.283185307179586 * (ch - floor(ch)));
             const float cr_e = cosf(ph_e), si_e = sinf(ph_e);
             const float cr_h = cosf(ph_h), si_h = sinf(ph_h);
             for (uint32_t v = 0; v < m->h; ++v) {

@@ -2,6 +2,7 @@
 
 #include "hem/hem.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -201,8 +202,8 @@ static void on_device(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStr
 static void on_device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason,
                            WGPUStringView message, void *userdata1, void *userdata2) {
     (void)device;
-    (void)userdata1;
     (void)userdata2;
+    HemGpuStatus *st = (HemGpuStatus *)userdata1;
     char buf[512];
     hem_sv_copy(buf, sizeof buf, message);
     if (reason == WGPUDeviceLostReason_Destroyed ||
@@ -210,17 +211,44 @@ static void on_device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason
         HEM_DEBUG("gpu: device released (%s)", buf);
     } else {
         HEM_FAIL("gpu: DEVICE LOST (reason %d): %s", (int)reason, buf);
+        if (st) {
+            st->lost = 1;
+            snprintf(st->message, sizeof st->message, "GPU device lost: %.400s",
+                     buf[0] ? buf : "no reason given");
+        }
     }
 }
 
 static void on_uncaptured_error(WGPUDevice const *device, WGPUErrorType type,
                                 WGPUStringView message, void *userdata1, void *userdata2) {
     (void)device;
-    (void)userdata1;
     (void)userdata2;
+    HemGpuStatus *st = (HemGpuStatus *)userdata1;
     char buf[2048];
     hem_sv_copy(buf, sizeof buf, message);
     HEM_FAIL("gpu: uncaptured error (type %d): %s", (int)type, buf);
+    if (st) {
+        st->errors++;
+        const char *kind = type == WGPUErrorType_OutOfMemory  ? "GPU out of memory"
+                           : type == WGPUErrorType_Validation ? "GPU validation error"
+                                                              : "GPU error";
+        snprintf(st->message, sizeof st->message, "%s: %.400s", kind, buf);
+    }
+}
+
+unsigned long hem_gpu_error_mark(const HemGpu *gpu) {
+    return gpu && gpu->status ? gpu->status->errors : 0ul;
+}
+
+const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark) {
+    if (!gpu || !gpu->status) {
+        return NULL;
+    }
+    const HemGpuStatus *st = gpu->status;
+    if (st->lost || st->errors != mark) {
+        return st->message[0] ? st->message : "GPU error";
+    }
+    return NULL;
 }
 
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface) {
@@ -259,13 +287,22 @@ int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface com
     req.maxStorageBuffersPerShaderStage = adapter_limits.maxStorageBuffersPerShaderStage;
     req.maxComputeWorkgroupStorageSize = adapter_limits.maxComputeWorkgroupStorageSize;
     req.maxComputeInvocationsPerWorkgroup = adapter_limits.maxComputeInvocationsPerWorkgroup;
+    req.maxComputeWorkgroupsPerDimension = adapter_limits.maxComputeWorkgroupsPerDimension;
+
+    gpu->status = (HemGpuStatus *)calloc(1, sizeof *gpu->status);
+    if (!gpu->status) {
+        HEM_FAIL("gpu: out of memory");
+        return -1;
+    }
 
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.label = hem_sv("hem-device");
     dd.requiredLimits = &req;
     dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowProcessEvents;
     dd.deviceLostCallbackInfo.callback = on_device_lost;
+    dd.deviceLostCallbackInfo.userdata1 = gpu->status;
     dd.uncapturedErrorCallbackInfo.callback = on_uncaptured_error;
+    dd.uncapturedErrorCallbackInfo.userdata1 = gpu->status;
 
     DeviceWait w;
     memset(&w, 0, sizeof w);
@@ -310,6 +347,7 @@ void hem_gpu_destroy(HemGpu *gpu) {
     if (gpu->instance) {
         wgpuInstanceRelease(gpu->instance);
     }
+    free(gpu->status);
     memset(gpu, 0, sizeof *gpu);
 }
 
@@ -332,8 +370,11 @@ WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const cha
 
 /* ---------------------------------------------------------------- readback */
 
+/* On the heap: when the wait times out, the callback may still fire later, and then it frees
+ * the waiter instead of writing to a stack frame that is gone. */
 typedef struct MapWait {
     int done;
+    int abandoned;
     WGPUMapAsyncStatus status;
     char message[256];
 } MapWait;
@@ -342,25 +383,47 @@ static void on_map(WGPUMapAsyncStatus status, WGPUStringView message, void *user
                    void *userdata2) {
     (void)userdata2;
     MapWait *w = (MapWait *)userdata1;
+    if (w->abandoned) {
+        free(w);
+        return;
+    }
     w->status = status;
     hem_sv_copy(w->message, sizeof w->message, message);
     w->done = 1;
 }
 
 int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size, void *dst) {
-    MapWait w;
-    memset(&w, 0, sizeof w);
+    if (gpu->status && gpu->status->lost) {
+        HEM_FAIL("gpu: %s", gpu->status->message);
+        return -1;
+    }
+    MapWait *w = (MapWait *)calloc(1, sizeof *w);
+    if (!w) {
+        return -1;
+    }
     WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
     cb.mode = WGPUCallbackMode_AllowProcessEvents;
     cb.callback = on_map;
-    cb.userdata1 = &w;
+    cb.userdata1 = w;
     wgpuBufferMapAsync(buffer, WGPUMapMode_Read, offset, size, cb);
-    for (int i = 0; !w.done && i < HEM_GPU_MAX_PUMP; ++i) {
+    for (int i = 0; !w->done && i < HEM_GPU_MAX_PUMP; ++i) {
         wgpuDevicePoll(gpu->device, 1u, NULL);
         wgpuInstanceProcessEvents(gpu->instance);
+        if (gpu->status && gpu->status->lost) {
+            break;
+        }
     }
-    if (!w.done || w.status != WGPUMapAsyncStatus_Success) {
-        HEM_FAIL("gpu: buffer map failed: %s", w.message[0] ? w.message : "timeout");
+    if (!w->done) {
+        HEM_FAIL("gpu: buffer map failed: timeout");
+        w->abandoned = 1; /* the callback frees it if it ever fires */
+        return -1;
+    }
+    const int ok = w->status == WGPUMapAsyncStatus_Success;
+    if (!ok) {
+        HEM_FAIL("gpu: buffer map failed: %s", w->message[0] ? w->message : "unknown");
+    }
+    free(w);
+    if (!ok) {
         return -1;
     }
     const void *src = wgpuBufferGetConstMappedRange(buffer, offset, size);

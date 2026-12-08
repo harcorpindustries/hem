@@ -41,7 +41,9 @@ typedef struct HemFdtdMonitor {
     int internal;                    /* created for NF2FF; not written as a user monitor */
     uint64_t offset;                 /* first float in the DFT buffer */
     double freq[HEM_MAX_DFT_FREQS];
-    float wdt[HEM_MAX_DFT_FREQS]; /* 2 pi f dt */
+    /* phase per step in cycles (f dt), split so the GPU can reduce it exactly in f32:
+     * fractional parts of f dt * 2^20, f dt * 2^10, f dt and f dt / 2 */
+    float cyc[HEM_MAX_DFT_FREQS][4];
 } HemFdtdMonitor;
 
 /* probe index flag: field lives in the H array */

@@ -41,11 +41,16 @@ typedef struct HemFdtdGpu {
     WGPUComputePipeline pipe[HEM_K_COUNT];
     WGPUBindGroup bind[HEM_K_COUNT];
     uint32_t step;
-    uint32_t batch; /* steps encoded per command buffer */
+    uint32_t batch;         /* steps encoded per command buffer */
+    uint32_t max_groups;    /* workgroups per dispatch dimension */
+    unsigned long err_mark; /* device error count when this solver last checked */
+    char error[256];        /* why init, run or a readback failed */
 } HemFdtdGpu;
 
+/** -1 on failure with the reason in g->error (kept after the cleanup). */
 int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s);
-/** Encode and submit up to `nsteps` steps (clamped to the total). Does not wait. */
+/** Encode and submit up to `nsteps` steps (clamped to the total). Does not wait. -1 when the
+ *  device reported an error or was lost (reason in g->error): the results are not valid. */
 int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps);
 /** Wait for the GPU, then copy probe samples [steps * nprobe] into `out`. */
 int hem_fdtd_gpu_read_probes(HemFdtdGpu *g, float *out);

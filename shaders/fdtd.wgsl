@@ -55,7 +55,8 @@ struct Monitor {
     pad1: u32,
     pad2: u32,
     code: array<vec4<u32>, 2>, // slot codes: bits 0..2 component, bit 3 previous plane
-    wdt: array<vec4<f32>, 2>,
+    cyc: array<vec4<f32>, 8>, // per frequency: fract(f dt * 2^20), fract(f dt * 2^10), fract(f dt),
+                              // fract(f dt / 2)
 };
 
 const H_FLAG: u32 = 0x80000000u;
@@ -242,9 +243,16 @@ fn update_e(@builtin(global_invocation_id) g: vec3<u32>) {
     }
 }
 
+// 1-D kernels (64 wide) are dispatched as an x * y grid of workgroups when the count needs more
+// than the per-dimension limit; this is the flat item index.
+fn flat_index(g: vec3<u32>, nw: vec3<u32>) -> u32 {
+    return g.x + g.y * nw.x * 64u;
+}
+
 @compute @workgroup_size(64)
-fn apply_sources(@builtin(global_invocation_id) g: vec3<u32>) {
-    let s = g.x;
+fn apply_sources(@builtin(global_invocation_id) g: vec3<u32>,
+                 @builtin(num_workgroups) nw: vec3<u32>) {
+    let s = flat_index(g, nw);
     if (s >= P.nsrc) {
         return;
     }
@@ -254,8 +262,9 @@ fn apply_sources(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 
 @compute @workgroup_size(64)
-fn record_probes(@builtin(global_invocation_id) g: vec3<u32>) {
-    let p = g.x;
+fn record_probes(@builtin(global_invocation_id) g: vec3<u32>,
+                 @builtin(num_workgroups) nw: vec3<u32>) {
+    let p = flat_index(g, nw);
     if (p >= P.nprobe) {
         return;
     }
@@ -500,8 +509,9 @@ fn tfsf_e(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 
 @compute @workgroup_size(64)
-fn inc_update_h(@builtin(global_invocation_id) g: vec3<u32>) {
-    let m = g.x;
+fn inc_update_h(@builtin(global_invocation_id) g: vec3<u32>,
+                @builtin(num_workgroups) nw: vec3<u32>) {
+    let m = flat_index(g, nw);
     if (m + 1u >= P.inc_len) {
         return;
     }
@@ -509,8 +519,9 @@ fn inc_update_h(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 
 @compute @workgroup_size(64)
-fn inc_update_e(@builtin(global_invocation_id) g: vec3<u32>) {
-    let m = g.x;
+fn inc_update_e(@builtin(global_invocation_id) g: vec3<u32>,
+                @builtin(num_workgroups) nw: vec3<u32>) {
+    let m = flat_index(g, nw);
     if (m == P.inc_src) {
         inc_e[m] = inc_wave[counter[0]];
         return;
@@ -522,6 +533,19 @@ fn inc_update_e(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 
 // ------------------------------------------------------------------ DFT plane monitor
+
+// Phase of step n in cycles, reduced to [-0.5, 0.5): n = a 2^20 + b 2^10 + l keeps every product
+// small, so f32 holds it to ~1e-4 cycles however long the run (sin / cos stay in [-pi, pi]).
+fn reduce_cycles(p: f32) -> f32 {
+    return p - floor(p + 0.5);
+}
+
+fn cycles(n: u32, k: vec4<f32>) -> f32 {
+    let a = f32(n >> 20u);
+    let b = f32((n >> 10u) & 1023u);
+    let l = f32(n & 1023u);
+    return reduce_cycles(fract(a * k.x) + fract(b * k.y) + fract(l * k.z));
+}
 
 @compute @workgroup_size(16, 16, 1)
 fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
@@ -543,14 +567,15 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
     let cells = M.w * M.h;
     let cell = u + M.w * v;
     // E is sampled at (step + 1) dt, H at (step + 1/2) dt
-    let t_e = f32(counter[0] + 1u);
-    let t_h = f32(counter[0]) + 0.5;
+    let step = counter[0];
     for (var f = 0u; f < M.nfreq; f = f + 1u) {
-        let wdt = M.wdt[f / 4u][f % 4u];
-        let cr_e = cos(t_e * wdt);
-        let si_e = sin(t_e * wdt);
-        let cr_h = cos(t_h * wdt);
-        let si_h = sin(t_h * wdt);
+        let k = M.cyc[f];
+        let ph_e = 6.2831853 * cycles(step + 1u, k);
+        let ph_h = 6.2831853 * reduce_cycles(cycles(step, k) + k.w);
+        let cr_e = cos(ph_e);
+        let si_e = sin(ph_e);
+        let cr_h = cos(ph_h);
+        let si_h = sin(ph_h);
         for (var slot = 0u; slot < M.ncomp; slot = slot + 1u) {
             let code = M.code[slot / 4u][slot % 4u];
             let comp = code & 7u;
@@ -579,8 +604,9 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
 // ------------------------------------------------------------------ dispersive media (ADE)
 
 @compute @workgroup_size(64)
-fn disp_pre(@builtin(global_invocation_id) g: vec3<u32>) {
-    let k = g.x;
+fn disp_pre(@builtin(global_invocation_id) g: vec3<u32>,
+            @builtin(num_workgroups) nw: vec3<u32>) {
+    let k = flat_index(g, nw);
     if (k >= P.ndisp) {
         return;
     }
@@ -601,8 +627,9 @@ fn disp_pre(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 
 @compute @workgroup_size(64)
-fn disp_post(@builtin(global_invocation_id) g: vec3<u32>) {
-    let k = g.x;
+fn disp_post(@builtin(global_invocation_id) g: vec3<u32>,
+             @builtin(num_workgroups) nw: vec3<u32>) {
+    let k = flat_index(g, nw);
     if (k >= P.ndisp) {
         return;
     }
@@ -638,8 +665,9 @@ fn port_voltage(@builtin(workgroup_id) wg: vec3<u32>,
 
 // Conformal PEC: H += sum coef * E on faces cut by a curved PEC surface (after update_h).
 @compute @workgroup_size(64)
-fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>) {
-    let f = g.x;
+fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>,
+               @builtin(num_workgroups) nw: vec3<u32>) {
+    let f = flat_index(g, nw);
     if (f >= P.nconf) {
         return;
     }

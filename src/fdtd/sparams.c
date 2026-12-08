@@ -53,6 +53,10 @@ int hem_sp_alloc(const HemScene *scene, HemSParams *out, char *err, size_t err_s
         set_err(err, err_size, "sparams: scene needs ports and an 'sparams' sweep");
         return -1;
     }
+    if (np > HEM_MAX_PORTS) {
+        set_err(err, err_size, "sparams: at most %d ports", HEM_MAX_PORTS);
+        return -1;
+    }
     out->nports = np;
     out->nfreq = nf;
     out->freq = (double *)calloc((size_t)nf, sizeof(double));
@@ -222,15 +226,16 @@ int hem_sp_write_touchstone(const char *path, const HemSParams *sp) {
             }
             fprintf(f, "\n");
         } else {
+            /* one matrix row per line group, at most 4 pairs per line (Touchstone 1.1) */
             for (int i = 0; i < n; ++i) {
-                if (i > 0) {
-                    fprintf(f, "               ");
-                }
                 for (int j = 0; j < n; ++j) {
+                    if (j % 4 == 0 && (i > 0 || j > 0)) {
+                        fprintf(f, "\n               ");
+                    }
                     fprintf(f, " %.9e %.9e", sp->s[fi][i][j][0], sp->s[fi][i][j][1]);
                 }
-                fprintf(f, "\n");
             }
+            fprintf(f, "\n");
         }
     }
     return fclose(f) == 0 ? 0 : -1;

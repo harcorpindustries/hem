@@ -326,13 +326,27 @@ static int build_ports(const HemScene *scene, HemFdtdSetup *o, char *err, size_t
             if (a != pt->axis) {
                 long top = hi[p][a];
                 if (o->periodic[a] && top >= (long)n[a] - 1) {
-                    top = (long)n[a] - 2; /* node n-1 duplicates node 0 */
+                    /* node n-1 duplicates node 0 */
+                    if (lo[p][a] >= (long)n[a] - 1) {
+                        lo[p][a] = 0; /* a port lying on the high face: use its twin */
+                        top = 0;
+                    } else {
+                        top = (long)n[a] - 2;
+                    }
                 }
                 hi[p][a] = top;
+                if (lo[p][a] < 0 || top < lo[p][a] || top >= (long)n[a]) {
+                    set_err(err, err_size, "port '%s': outside the grid", pt->name);
+                    return -1;
+                }
                 m *= (uint32_t)(top - lo[p][a] + 1);
             }
         }
         const long na = hi[p][pt->axis] - lo[p][pt->axis];
+        if (lo[p][pt->axis] < 0 || hi[p][pt->axis] >= (long)n[pt->axis]) {
+            set_err(err, err_size, "port '%s': outside the grid", pt->name);
+            return -1;
+        }
         if (na < 1) {
             set_err(err, err_size, "port '%s': shorter than one cell", pt->name);
             return -1;
@@ -341,13 +355,15 @@ static int build_ports(const HemScene *scene, HemFdtdSetup *o, char *err, size_t
         nedge_axis[p] = (uint32_t)na;
         total += m * (uint32_t)na;
     }
-    o->port_edge = (uint32_t *)calloc(total, sizeof(uint32_t));
     float *grown = (float *)realloc(o->coef, (size_t)(o->n_coef + o->nport) * 4 * sizeof(float));
+    if (grown) {
+        o->coef = grown; /* the old block is gone once realloc succeeds */
+    }
+    o->port_edge = (uint32_t *)calloc(total, sizeof(uint32_t));
     if (!o->port_edge || !grown) {
         set_err(err, err_size, "out of memory (ports)");
         return -1;
     }
-    o->coef = grown;
     o->nport_edge = total;
 
     /* count source entries to append */
@@ -453,6 +469,20 @@ static int build_dispersion(const HemScene *scene, HemFdtdSetup *o, char *err, s
     for (int m = 0; m < scene->n_materials; ++m) {
         const HemMaterial *mat = &scene->materials[m];
         for (int p = 0; p < mat->npoles && !mat->pec; ++p) {
+            /* the second-order ADE update is unstable once w dt reaches 2 */
+            const HemPole *q = &mat->poles[p];
+            const double w = 2.0 * 3.14159265358979323846 *
+                             (q->type == HEM_POLE_LORENTZ ? q->f0
+                              : q->type == HEM_POLE_DRUDE ? q->fp
+                                                          : 0.0);
+            if (w * o->dt >= 2.0) {
+                set_err(err, err_size,
+                        "material '%s': %s pole at %.4g Hz is too fast for the time step "
+                        "(%.4g s; it needs 2 pi f dt < 2): use smaller cells",
+                        mat->name, q->type == HEM_POLE_LORENTZ ? "Lorentz" : "Drude",
+                        w / (2.0 * 3.14159265358979323846), o->dt);
+                return -1;
+            }
             pole_coefficients(&mat->poles[p], o->dt,
                               &o->pole_tab[((size_t)m * HEM_MAX_POLES + (size_t)p) * 4]);
         }
@@ -506,7 +536,11 @@ static void set_freqs(HemFdtdMonitor *g, const HemFdtdSetup *o, int nfreq, const
     g->nfreq = (uint32_t)nfreq;
     for (int f = 0; f < nfreq; ++f) {
         g->freq[f] = freq[f];
-        g->wdt[f] = (float)(2.0 * 3.14159265358979323846 * freq[f] * o->dt);
+        const double c = freq[f] * o->dt; /* cycles per step */
+        g->cyc[f][0] = (float)(c * 1048576.0 - floor(c * 1048576.0));
+        g->cyc[f][1] = (float)(c * 1024.0 - floor(c * 1024.0));
+        g->cyc[f][2] = (float)(c - floor(c));
+        g->cyc[f][3] = (float)(0.5 * c - floor(0.5 * c));
     }
 }
 
