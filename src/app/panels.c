@@ -1385,15 +1385,19 @@ static void log_panel(App *app) {
     if (section_button(app, "Log", HEM_ICON_CHEVRON_DOWN, "Collapse the log (" MOD "3 hides it)")) {
         hem_app_set_panel(app, 2, HEM_PANEL_COLLAPSED);
     }
-    nk_layout_row_dynamic(ctx, app->r_log.h - S(40), 1);
+    /* The lines group fills what the title row leaves of the window's content region, cut
+     * down to whole lines: the group then ends on a line boundary, so following the tail
+     * never leaves the top line half hidden (and the window never clips the group). */
     static nk_uint scroll_x = 0, scroll_y = 0;
     const HemLogBuf *lb = &app->log;
-    /* lines in the group, and how many whole ones fit: following the tail scrolls by whole
-     * lines so the top line is never cut in half (the spare part of a line goes below) */
     const float line_h = S(15) + ctx->style.window.spacing.y;
-    const float group_h = app->r_log.h - S(40) - 2.0f * ctx->style.window.group_padding.y;
-    int fit = (int)(group_h / line_h);
+    const float pad = ctx->style.window.group_padding.y;
+    const float room = nk_window_get_content_region(ctx).h - S(HEM_UI_ROW_TITLE) -
+                       ctx->style.window.spacing.y - 2.0f * pad;
+    int fit = (int)((room + ctx->style.window.spacing.y) / line_h);
     fit = fit < 1 ? 1 : fit;
+    const float group_h = (float)fit * line_h - ctx->style.window.spacing.y + 2.0f * pad;
+    nk_layout_row_dynamic(ctx, group_h, 1);
     if (lb->serial != app->log_seen) {
         if (app->log_follow) { /* follow the tail, unless the user scrolled back */
             scroll_y =
@@ -1425,10 +1429,9 @@ static void log_panel(App *app) {
         }
         nk_group_end(ctx);
         /* follow new lines only while the view is at (or near) the bottom */
-        const float row = S(15) + ctx->style.window.spacing.y;
-        const float content = (float)lb->count * row;
-        const float view = app->r_log.h - S(40);
-        app->log_follow = (float)scroll_y + view >= content - 2.0f * row;
+        const float content = (float)lb->count * line_h;
+        const float view = group_h - 2.0f * pad;
+        app->log_follow = (float)scroll_y + view >= content - 2.0f * line_h;
     }
     if (hem_theme_font_mono()) {
         nk_style_pop_font(ctx);

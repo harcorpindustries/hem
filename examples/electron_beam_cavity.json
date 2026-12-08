@@ -20,7 +20,7 @@
   ],
   "species": [{ "name": "electrons", "preset": "electron", "weight": 1e5 }],
   "particle_sources": [
-    { "name": "gun", "type": "beam", "species": "electrons", "center": [0, 0, 0.01],
+    { "name": "gun", "type": "beam", "species": "electrons", "center": [0, 0, 0.012],
       "radius": 0.002, "direction": "+z", "energy_ev": 20000, "current": 0.5,
       "waveform": { "type": "sine", "f0": 9.6e9 } }
   ],

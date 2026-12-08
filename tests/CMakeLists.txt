@@ -250,6 +250,7 @@ if(HEM_BUILD_APP)
   # charged particles: the electron beam crossing the cavity on the XZ slice and in 3D
   add_test(NAME gui.smoke_particles
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/electron_beam_cavity.json --plane y
+                   --layout 320,380,120,0.55,0.3
                    --smoke-test 80 --smoke-steps 6 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_particles.png)
   add_test(NAME gui.smoke_particles_3d
