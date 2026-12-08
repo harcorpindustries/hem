@@ -18,13 +18,14 @@ A HEM scene is a single JSON object. This document describes every key the loade
   `[0.001, 0.001, 0.001]`).
 - Loading stops at the first error and returns one message.
 - A scene file may be at most 64 MiB.
-- Names (materials, objects, sources, probes, monitors, ports) are cut to 47 bytes. The scene
+- Names (materials, objects, sources, probes, monitors, ports, species, particle sources) are
+  cut to 47 bytes. The scene
   name is cut to 95 bytes.
 
 The loader reads the top-level keys in this order, so errors are reported in this order:
 `schema_version`, `name`, `domain`, `time`, `boundaries`, `pml`, `materials`, `objects`,
-`sources`, `plane_wave`, `probes`, `monitors`, `far_field`, `ports`, `sparams`. The order of
-keys in the file does not matter.
+`sources`, `plane_wave`, `probes`, `monitors`, `far_field`, `ports`, `sparams`, `species`,
+`particle_sources`, `particles`. The order of keys in the file does not matter.
 
 `hem_scene_save_json` writes the same format and its output parses back to the same scene.
 
@@ -47,6 +48,9 @@ keys in the file does not matter.
 | `far_field` | object | disabled | Near-to-far-field box. See [far_field](#far_field). |
 | `ports` | array | none | Lumped ports. See [ports](#ports). |
 | `sparams` | object | disabled | S-parameter sweep. See [sparams](#sparams). |
+| `species` | array | none | Charged particle species. See [species](#species). |
+| `particle_sources` | array | none | Particle beams and plasmas. See [particle_sources](#particle_sources). |
+| `particles` | object | defaults below | Particle settings. See [particles](#particles). |
 
 ## domain
 
@@ -399,6 +403,88 @@ A linear S-parameter sweep. In a sweep each port is driven in turn.
 
 When the sweep is enabled, at least one port is required and every port needs a valid
 `waveform`.
+
+## species
+
+Charged particles (particle-in-cell). A scene with at least one species runs the particle
+solver, which for now runs on the CPU reference solver only: the `auto` backend picks it and
+an explicit `gpu` backend is refused. At most 16 species.
+
+Particles are macro-particles: each stands for `weight` real particles. They move under the
+grid's E and H (B = µ0 H) plus the uniform [static fields](#particles), with the relativistic
+Boris push, and their current feeds back into the E update with a charge-conserving scheme
+(Esirkepov), so the fields obey Gauss's law without a separate charge solver. A particle is
+removed when it enters a PEC object (its charge is counted as collected by that object), the
+CPML, or comes within half a cell of a PEC domain face (counted as escaped). On a periodic
+axis particles wrap around.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"species<n>"` | Name, referred to by particle sources. | Unique. |
+| `preset` | string | none | `electron`, `positron`, `proton` or `ion`; sets `charge` and `mass`. | |
+| `charge_state` | number | `1` | `ion`: charge in elementary charges (negative for anions). | Non-zero. |
+| `mass_amu` | number | none | `ion`: mass in atomic mass units. | `> 0`; required for `ion`. |
+| `charge` | number | from the preset | Charge of one real particle, C. Overrides the preset. | Required without a preset; non-zero. |
+| `mass` | number | from the preset | Mass of one real particle, kg. Overrides the preset. | Required without a preset; `> 0`. |
+| `weight` | number | `1` | Real particles per macro-particle. | `> 0`. |
+
+The file stores `charge` and `mass` (the preset is not written back).
+
+## particle_sources
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"particles<n>"` | Name. | |
+| `type` | string | required | `beam` or `plasma`. | |
+| `species` | string | required | Name of a species. | Must exist. |
+
+**beam**: mono-energetic particles enter through a disc during the run. They appear on the
+disc (spread over one step of travel in front of it), so put the disc on a metal surface,
+such as a cathode, or accept the charge that appears there.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `center` | vec3 | required | Centre of the disc, m. | Inside the domain. |
+| `radius` | number | `0` | Disc radius, m (0: a point). | `>= 0`. |
+| `direction` | string | required | Direction of travel, normal to the disc: `+x`, `-x`, `+y`, `-y`, `+z`, `-z`. | |
+| `energy_ev` | number | required | Kinetic energy per particle, eV. | `> 0`. |
+| `current` | number | required | Beam current, A. | `>= 0`. |
+| `waveform` | object | constant | Shape of the current: I(t) = `current` × waveform(t), `amplitude` defaults to 1. Negative values inject nothing. See [waveforms](#waveforms). | |
+
+**plasma**: particles fill a box at t = 0, placed uniformly at random with a Maxwellian
+velocity distribution. The fields start at zero, which implies an immobile background of the
+opposite charge: the plasma starts neutral.
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `box` | object | required | `{"min": vec3, "max": vec3}`, m; clipped to the domain. | `max > min`. |
+| `density` | number | required | Real particles per m³. | `> 0`. |
+| `temperature_ev` | number | `0` | Temperature, eV (0: cold). | `>= 0`. |
+| `drift` | vec3 | `0` | Mean velocity, m/s. | Below the speed of light. |
+
+## particles
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `max` | number | `1000000` | Most macro-particles alive at once; more are dropped (and counted). | 1 .. 10⁸. |
+| `seed` | number | `1` | Random seed for plasma loading and beam injection. | 0 .. 4294967295. |
+| `static_e` | vec3 | `0` | Uniform external E, V/m. Acts on the particles only, not part of the grid fields. | Finite. |
+| `static_b` | vec3 | `0` | Uniform external B, T (e.g. a focusing solenoid or a magnetron's field). Acts on the particles only. | Finite. |
+
+Pre-run checks warn when the plasma frequency times the time step exceeds 0.25 (an error
+from 2, where the run blows up), when cells are more than 3 Debye lengths (numerical
+heating), and when the run needs more macro-particles than `max`.
+
+```json
+"species": [{ "name": "e", "preset": "electron", "weight": 1e4 }],
+"particle_sources": [
+  { "name": "gun", "type": "beam", "species": "e", "center": [0, 0, 0.002], "radius": 0.002,
+    "direction": "+z", "energy_ev": 5000, "current": 0.5 },
+  { "name": "gas", "type": "plasma", "species": "e", "box": {"min": -0.01, "max": 0.01},
+    "density": 1e16, "temperature_ev": 2 }
+],
+"particles": { "max": 2000000, "static_b": [0, 0, 0.05] }
+```
 
 ## Minimal example
 

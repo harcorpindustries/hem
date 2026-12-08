@@ -57,6 +57,11 @@ void hem_scene_free(HemScene *s) {
     free(s->probes);
     free(s->monitors);
     free(s->ports);
+    if (s->particles) {
+        free(s->particles->species);
+        free(s->particles->sources);
+        free(s->particles);
+    }
     memset(s, 0, sizeof *s);
 }
 
@@ -135,6 +140,84 @@ int hem_scene_add_port(HemScene *s, const HemPort *p) {
 }
 
 /* ------------------------------------------------------------- editing */
+
+/* ---------------------------------------------------------------- particles */
+
+HemParticles *hem_scene_particles(HemScene *s) {
+    if (!s->particles) {
+        HemParticles *p = (HemParticles *)calloc(1, sizeof *p);
+        if (!p) {
+            return NULL;
+        }
+        p->max = HEM_PARTICLES_DEFAULT_MAX;
+        p->seed = 1u;
+        s->particles = p;
+    }
+    return s->particles;
+}
+
+int hem_scene_has_particles(const HemScene *s) {
+    return s && s->particles && s->particles->n_species > 0;
+}
+
+int hem_scene_add_species(HemScene *s, const HemSpecies *sp) {
+    HemParticles *p = hem_scene_particles(s);
+    if (!p || p->n_species >= HEM_MAX_SPECIES ||
+        grow((void **)&p->species, &p->cap_species, p->n_species, sizeof *sp) != 0) {
+        return -1;
+    }
+    p->species[p->n_species] = *sp;
+    return p->n_species++;
+}
+
+int hem_scene_find_species(const HemScene *s, const char *name) {
+    if (!s->particles || !name) {
+        return -1;
+    }
+    for (int i = 0; i < s->particles->n_species; ++i) {
+        if (strcmp(s->particles->species[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int hem_scene_add_particle_source(HemScene *s, const HemParticleSource *src) {
+    HemParticles *p = hem_scene_particles(s);
+    if (!p || grow((void **)&p->sources, &p->cap_sources, p->n_sources, sizeof *src) != 0) {
+        return -1;
+    }
+    p->sources[p->n_sources] = *src;
+    return p->n_sources++;
+}
+
+int hem_species_preset(const char *preset, int charge_state, double mass_amu, HemSpecies *out) {
+    if (!preset || !out) {
+        return -1;
+    }
+    memset(out, 0, sizeof *out);
+    out->weight = 1.0;
+    if (strcmp(preset, "electron") == 0) {
+        out->charge = -HEM_QE;
+        out->mass = HEM_ME;
+    } else if (strcmp(preset, "positron") == 0) {
+        out->charge = HEM_QE;
+        out->mass = HEM_ME;
+    } else if (strcmp(preset, "proton") == 0) {
+        out->charge = HEM_QE;
+        out->mass = HEM_MP;
+    } else if (strcmp(preset, "ion") == 0) {
+        if (!(mass_amu > 0.0) || charge_state == 0) {
+            return -1;
+        }
+        out->charge = (double)charge_state * HEM_QE;
+        out->mass = mass_amu * HEM_AMU;
+    } else {
+        return -1;
+    }
+    snprintf(out->name, sizeof out->name, "%s", preset);
+    return 0;
+}
 
 static void remove_at(void *base, int *count, int index, size_t elem) {
     char *b = (char *)base;
@@ -332,6 +415,101 @@ static int inside_domain(const HemScene *s, const double p[3]) {
         }
     }
     return 1;
+}
+
+static int finite3(const double v[3]) {
+    return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]);
+}
+
+/* Particle species and sources (a separate block of hem_scene_validate). */
+static int validate_particles(const HemScene *s, char *err, size_t err_size) {
+    const HemParticles *p = s->particles;
+    if (!p) {
+        return 0;
+    }
+    if (p->n_species < 0 || p->n_species > HEM_MAX_SPECIES || p->n_sources < 0) {
+        set_err(err, err_size, "particles: at most %d species", HEM_MAX_SPECIES);
+        return -1;
+    }
+    if (p->n_sources > 0 && p->n_species == 0) {
+        set_err(err, err_size, "particles: sources need a species");
+        return -1;
+    }
+    if (p->max < 1 || p->max > HEM_PARTICLES_MAX) {
+        set_err(err, err_size, "particles: 'max' must be 1 .. %ld", HEM_PARTICLES_MAX);
+        return -1;
+    }
+    if (!finite3(p->static_e) || !finite3(p->static_b)) {
+        set_err(err, err_size, "particles: static fields must be finite");
+        return -1;
+    }
+    for (int i = 0; i < p->n_species; ++i) {
+        const HemSpecies *sp = &p->species[i];
+        if (!isfinite(sp->charge) || sp->charge == 0.0 || !(sp->mass > 0.0) ||
+            !isfinite(sp->mass) || !(sp->weight > 0.0) || !isfinite(sp->weight)) {
+            set_err(err, err_size,
+                    "species '%s': needs a non-zero charge, a positive mass and a positive "
+                    "weight",
+                    sp->name);
+            return -1;
+        }
+    }
+    for (int i = 0; i < p->n_sources; ++i) {
+        const HemParticleSource *ps = &p->sources[i];
+        if (ps->species < 0 || ps->species >= p->n_species) {
+            set_err(err, err_size, "particle source '%s': unknown species", ps->name);
+            return -1;
+        }
+        if (ps->type == HEM_PSRC_BEAM) {
+            if (ps->axis < 0 || ps->axis > 2 || (ps->direction != 1 && ps->direction != -1)) {
+                set_err(err, err_size, "particle source '%s': direction must be +x .. -z",
+                        ps->name);
+                return -1;
+            }
+            if (!finite3(ps->center) || !inside_domain(s, ps->center)) {
+                set_err(err, err_size, "particle source '%s': center outside domain", ps->name);
+                return -1;
+            }
+            if (!(ps->radius >= 0.0) || !isfinite(ps->radius) || !(ps->energy_ev > 0.0) ||
+                !isfinite(ps->energy_ev) || !(ps->current >= 0.0) || !isfinite(ps->current)) {
+                set_err(err, err_size,
+                        "particle source '%s': needs radius >= 0, energy_ev > 0 and current "
+                        ">= 0",
+                        ps->name);
+                return -1;
+            }
+            if (ps->has_waveform && !waveform_ok(&ps->wave)) {
+                set_err(err, err_size, "particle source '%s': waveform frequency parameters "
+                                       "missing",
+                        ps->name);
+                return -1;
+            }
+        } else if (ps->type == HEM_PSRC_PLASMA) {
+            for (int a = 0; a < 3; ++a) {
+                if (!(ps->box_max[a] > ps->box_min[a]) || !isfinite(ps->box_min[a]) ||
+                    !isfinite(ps->box_max[a])) {
+                    set_err(err, err_size, "particle source '%s': box max must exceed min",
+                            ps->name);
+                    return -1;
+                }
+            }
+            const double v2 = ps->drift[0] * ps->drift[0] + ps->drift[1] * ps->drift[1] +
+                              ps->drift[2] * ps->drift[2];
+            if (!(ps->density > 0.0) || !isfinite(ps->density) || !(ps->temperature_ev >= 0.0) ||
+                !isfinite(ps->temperature_ev) || !finite3(ps->drift) ||
+                !(v2 < HEM_C0 * HEM_C0)) {
+                set_err(err, err_size,
+                        "particle source '%s': needs density > 0, temperature_ev >= 0 and a "
+                        "drift below the speed of light",
+                        ps->name);
+                return -1;
+            }
+        } else {
+            set_err(err, err_size, "particle source '%s': unknown type", ps->name);
+            return -1;
+        }
+    }
+    return 0;
 }
 
 int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
@@ -605,7 +783,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
     }
-    return 0;
+    return validate_particles(s, err, err_size);
 }
 
 /* ---------------------------------------------------------------- waveforms */

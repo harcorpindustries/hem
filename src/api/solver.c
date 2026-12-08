@@ -9,6 +9,7 @@
 #include "fdtd/fdtd.h"
 #include "fdtd/fdtd_gpu.h"
 #include "fdtd/nf2ff.h"
+#include "fdtd/pic.h"
 #include "fdtd/sparams.h"
 #include "gpu/gpu_context.h"
 #include "gpu/gpu_selftest.h"
@@ -102,7 +103,19 @@ static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *o
         free(sv);
         return NULL;
     }
-    const HemBackend want = opt ? opt->backend : HEM_BACKEND_AUTO;
+    HemBackend want = opt ? opt->backend : HEM_BACKEND_AUTO;
+    if (sv->setup.pic) {
+        /* particles run on the CPU reference solver only (for now) */
+        if (want == HEM_BACKEND_GPU) {
+            set_err(err, err_size, "particles need the CPU solver for now (GPU in a later "
+                                   "release); use the cpu or auto backend");
+            hem_fdtd_setup_free(&sv->setup);
+            free(sv);
+            return NULL;
+        }
+        want = HEM_BACKEND_CPU;
+        HEM_INFO("solver: the scene has particles, using the CPU reference solver");
+    }
     if (want != HEM_BACKEND_CPU) {
         if (shared) {
             sv->gpu_ptr = shared;
@@ -742,6 +755,107 @@ int hem_solver_write_fields_vti(HemSolver *sv, const char *path) {
         return FAIL(sv, "cannot write %s", path);
     }
     return 0;
+}
+
+/* ------------------------------------------------------------------ charged particles */
+
+static HemPic *solver_pic(const HemSolver *sv) {
+    return sv && sv->backend == HEM_BACKEND_CPU ? sv->cpu.pic : NULL;
+}
+
+/* Electric and magnetic energy on the grid: eps and mu of each edge and face follow from
+ * the update coefficients (Cb = dt / eps, Db = dt / mu, lossless). */
+static double field_energy(const HemSolver *sv) {
+    const HemFdtdSetup *s = &sv->setup;
+    const double dv = s->dx * s->dy * s->dz;
+    double we = 0.0, wh = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        const float *E = sv->cpu.E + (size_t)a * s->n, *H = sv->cpu.H + (size_t)a * s->n;
+        for (uint64_t c = 0; c < s->n; ++c) {
+            const float *ce = &s->coef[((s->mat_e[c] >> (8 * a)) & 0xFFu) * 4];
+            const float *ch = &s->coef[((s->mat_h[c] >> (8 * a)) & 0xFFu) * 4];
+            if (ce[1] > 0.0f) {
+                we += (double)E[c] * E[c] * (s->dt / ce[1]);
+            }
+            if (ch[3] > 0.0f) {
+                wh += (double)H[c] * H[c] * (s->dt / ch[3]);
+            }
+        }
+    }
+    return 0.5 * (we + wh) * dv;
+}
+
+int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
+    const HemPic *p = solver_pic(sv);
+    if (!out) {
+        return sv ? FAIL(sv, "no output") : -1;
+    }
+    memset(out, 0, sizeof *out);
+    if (!p) {
+        return sv ? FAIL(sv, "the scene has no particles") : -1;
+    }
+    out->count = p->n;
+    out->injected = p->injected;
+    out->removed = p->removed;
+    out->dropped = p->dropped;
+    out->kinetic_energy = hem_pic_kinetic_energy(p);
+    out->field_energy = field_energy(sv);
+    out->escaped_charge = p->escaped;
+    return 0;
+}
+
+int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge) {
+    const HemPic *p = solver_pic(sv);
+    if (!p || !charge || object < 0 || object >= p->ps->nshapes) {
+        return -1;
+    }
+    *charge = p->collected[object];
+    return 0;
+}
+
+long hem_solver_read_particles(HemSolver *sv, float *pos, float *mom, int *species, long max) {
+    const HemPic *p = solver_pic(sv);
+    if (!p) {
+        return sv ? FAIL(sv, "the scene has no particles") : -1;
+    }
+    if (max < 0) {
+        return FAIL(sv, "negative count");
+    }
+    const HemPicSetup *ps = p->ps;
+    const long n = p->n < max ? p->n : max;
+    for (long i = 0; i < n; ++i) {
+        for (int a = 0; a < 3; ++a) {
+            if (pos) {
+                pos[3 * i + a] = (float)(ps->origin[a] + p->x[3 * i + a] * ps->d[a]);
+            }
+            if (mom) {
+                mom[3 * i + a] = (float)p->u[3 * i + a];
+            }
+        }
+        if (species) {
+            species[i] = p->sp[i];
+        }
+    }
+    return n;
+}
+
+long hem_solver_add_particles(HemSolver *sv, int species, const double *pos, const double *mom,
+                              long count) {
+    HemPic *p = solver_pic(sv);
+    if (!p) {
+        return sv ? FAIL(sv, "the scene has no particles") : -1;
+    }
+    if (count < 0 || (count > 0 && (!pos || !mom))) {
+        return FAIL(sv, "bad particle arrays");
+    }
+    if (species < 0 || species >= p->ps->nspecies) {
+        return FAIL(sv, "no species %d", species);
+    }
+    long added = 0;
+    for (long i = 0; i < count; ++i) {
+        added += hem_pic_add(p, species, &pos[3 * i], &mom[3 * i]) == 0;
+    }
+    return added;
 }
 
 /* ------------------------------------------------------------------ S-parameters */

@@ -19,6 +19,8 @@ hem_test_exe(test_slice_image unit/test_slice_image.c)
 add_test(NAME unit.slice_image COMMAND test_slice_image)
 hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
+hem_test_exe(test_pic unit/test_pic.c)
+add_test(NAME unit.pic COMMAND test_pic)
 hem_test_exe(test_mcp unit/test_mcp.c)
 target_link_libraries(test_mcp PRIVATE hem_mcp)
 add_test(NAME unit.mcp COMMAND test_mcp ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR}/mcp-out)
@@ -32,7 +34,7 @@ if(Python3_FOUND)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
-set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.history
+set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic unit.history
                      PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only

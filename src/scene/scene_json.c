@@ -687,6 +687,162 @@ static int parse_probes(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+/* ---------------------------------------------------------------- particles */
+
+static int parse_species(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "species");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'species' must be an array");
+    }
+    int n = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        HemSpecies sp;
+        memset(&sp, 0, sizeof sp);
+        sp.weight = 1.0;
+        const char *name = get_string(c, it, "name");
+        char where[HEM_NAME_MAX + 16];
+        snprintf(where, sizeof where, "species '%s'", name ? name : "?");
+        const char *preset = get_string(c, it, "preset");
+        if (preset) {
+            double cs = 1.0, amu = 0.0;
+            if (get_number(c, it, "charge_state", &cs, 0, where) < 0 ||
+                get_number(c, it, "mass_amu", &amu, 0, where) < 0) {
+                return -1;
+            }
+            if (!(cs >= -1000.0 && cs <= 1000.0) ||
+                hem_species_preset(preset, (int)cs, amu, &sp) != 0) {
+                return fail(c,
+                            "%s: preset must be electron, positron, proton or ion (ion needs "
+                            "mass_amu and a non-zero charge_state)",
+                            where);
+            }
+        }
+        if (get_number(c, it, "charge", &sp.charge, !preset, where) < 0 ||
+            get_number(c, it, "mass", &sp.mass, !preset, where) < 0 ||
+            get_number(c, it, "weight", &sp.weight, 0, where) < 0) {
+            return -1;
+        }
+        if (name) {
+            snprintf(sp.name, sizeof sp.name, "%s", name);
+        } else {
+            snprintf(sp.name, sizeof sp.name, "species%d", n);
+        }
+        ++n;
+        if (hem_scene_find_species(s, sp.name) >= 0) {
+            return fail(c, "species '%s': name used twice", sp.name);
+        }
+        if (hem_scene_add_species(s, &sp) < 0) {
+            return fail(c, "species: at most %d", HEM_MAX_SPECIES);
+        }
+    }
+    return 0;
+}
+
+static int parse_particle_sources(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "particle_sources");
+    if (!arr) {
+        return 0;
+    }
+    if (!cJSON_IsArray(arr)) {
+        return fail(c, "'particle_sources' must be an array");
+    }
+    int n = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        HemParticleSource ps;
+        memset(&ps, 0, sizeof ps);
+        const char *name = get_string(c, it, "name");
+        if (name) {
+            snprintf(ps.name, sizeof ps.name, "%s", name);
+        } else {
+            snprintf(ps.name, sizeof ps.name, "particles%d", n);
+        }
+        ++n;
+        const char *type = get_string(c, it, "type");
+        const char *species = get_string(c, it, "species");
+        ps.species = hem_scene_find_species(s, species);
+        if (ps.species < 0) {
+            return fail(c, "particle source '%s': 'species' must name one of the species",
+                        ps.name);
+        }
+        if (type && strcmp(type, "beam") == 0) {
+            ps.type = HEM_PSRC_BEAM;
+            if (parse_axis_name(get_string(c, it, "direction"), &ps.axis, &ps.direction) != 0) {
+                return fail(c, "particle source '%s': 'direction' must be one of +x -x +y -y "
+                               "+z -z",
+                            ps.name);
+            }
+            if (get_vec3(c, it, "center", ps.center, 1, ps.name) < 0 ||
+                get_number(c, it, "radius", &ps.radius, 0, ps.name) < 0 ||
+                get_number(c, it, "energy_ev", &ps.energy_ev, 1, ps.name) < 0 ||
+                get_number(c, it, "current", &ps.current, 1, ps.name) < 0) {
+                return -1;
+            }
+            const cJSON *w = cJSON_GetObjectItemCaseSensitive(it, "waveform");
+            if (w) {
+                ps.has_waveform = 1;
+                ps.wave.amplitude = 1.0;
+                if (parse_waveform(c, w, &ps.wave, ps.name) < 0) {
+                    return -1;
+                }
+            }
+        } else if (type && strcmp(type, "plasma") == 0) {
+            ps.type = HEM_PSRC_PLASMA;
+            const cJSON *box = cJSON_GetObjectItemCaseSensitive(it, "box");
+            if (!cJSON_IsObject(box)) {
+                return fail(c, "particle source '%s': plasma needs 'box' {min, max}", ps.name);
+            }
+            if (get_vec3(c, box, "min", ps.box_min, 1, ps.name) < 0 ||
+                get_vec3(c, box, "max", ps.box_max, 1, ps.name) < 0 ||
+                get_number(c, it, "density", &ps.density, 1, ps.name) < 0 ||
+                get_number(c, it, "temperature_ev", &ps.temperature_ev, 0, ps.name) < 0 ||
+                get_vec3(c, it, "drift", ps.drift, 0, ps.name) < 0) {
+                return -1;
+            }
+        } else {
+            return fail(c, "particle source '%s': 'type' must be beam or plasma", ps.name);
+        }
+        if (hem_scene_add_particle_source(s, &ps) < 0) {
+            return fail(c, "out of memory");
+        }
+    }
+    return 0;
+}
+
+static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(root, "particles");
+    if (!o) {
+        return 0;
+    }
+    if (!cJSON_IsObject(o)) {
+        return fail(c, "'particles' must be an object");
+    }
+    HemParticles *p = hem_scene_particles(s);
+    if (!p) {
+        return fail(c, "out of memory");
+    }
+    double max = (double)p->max, seed = (double)p->seed;
+    if (get_number(c, o, "max", &max, 0, "particles") < 0 ||
+        get_number(c, o, "seed", &seed, 0, "particles") < 0 ||
+        get_vec3(c, o, "static_e", p->static_e, 0, "particles") < 0 ||
+        get_vec3(c, o, "static_b", p->static_b, 0, "particles") < 0) {
+        return -1;
+    }
+    if (!(max >= 1.0 && max <= (double)HEM_PARTICLES_MAX)) {
+        return fail(c, "particles: 'max' must be 1 .. %ld", HEM_PARTICLES_MAX);
+    }
+    if (!(seed >= 0.0 && seed <= 4294967295.0)) {
+        return fail(c, "particles: 'seed' must be 0 .. 4294967295");
+    }
+    p->max = (long)max;
+    p->seed = (unsigned)seed;
+    return 0;
+}
+
 static int parse_scene(const char *text, const char *base, HemScene *s, char *err,
                        size_t err_size) {
     Ctx c = {err, err_size, base, 0};
@@ -720,7 +876,9 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
         parse_materials(&c, root, s) < 0 || parse_objects(&c, root, s) < 0 ||
         parse_sources(&c, root, s) < 0 || parse_plane_wave(&c, root, s) < 0 ||
         parse_probes(&c, root, s) < 0 || parse_monitors(&c, root, s) < 0 ||
-        parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0 || c.type_error) {
+        parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0 ||
+        parse_species(&c, root, s) < 0 || parse_particle_sources(&c, root, s) < 0 ||
+        parse_particle_settings(&c, root, s) < 0 || c.type_error) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

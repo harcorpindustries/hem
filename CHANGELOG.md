@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Charged particles (particle-in-cell), CPU reference solver: `species` (electron, positron,
+  proton or ion presets, or any charge and mass), `particle_sources` (beams through a disc
+  and plasmas loaded with a Maxwellian distribution) and `particles` settings (store size,
+  seed, uniform external E and B) in the scene format. Relativistic Boris push, linear-shape
+  field interpolation from the Yee grid and Esirkepov charge-conserving current deposition
+  feeding the E update; particles are absorbed by PEC objects (collected charge per object)
+  and the boundary, and wrap on periodic axes. C API: `hem_scene_add_species`,
+  `hem_scene_add_particle_source`, `hem_solver_particle_stats`,
+  `hem_solver_collected_charge`, `hem_solver_read_particles`, `hem_solver_add_particles`.
+  Pre-run checks for the plasma frequency, the Debye length and the particle store. Scenes
+  with particles run on the CPU for now; the GPU solver refuses them with a message.
+
 ## [1.1.1] - 2026-12-08
 
 ### Changed

@@ -1,4 +1,5 @@
 #include "fdtd/fdtd.h"
+#include "fdtd/pic.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -791,6 +792,10 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         hem_fdtd_setup_free(o);
         return -1;
     }
+    if (hem_scene_has_particles(scene) && hem_pic_setup_build(scene, o, err, err_size) != 0) {
+        hem_fdtd_setup_free(o);
+        return -1;
+    }
     return 0;
 }
 
@@ -811,5 +816,6 @@ void hem_fdtd_setup_free(HemFdtdSetup *s) {
     free(s->pole_tab);
     free(s->port_edge);
     free(s->conf);
+    hem_pic_setup_free(s->pic);
     memset(s, 0, sizeof *s);
 }

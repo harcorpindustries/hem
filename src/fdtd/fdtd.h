@@ -25,6 +25,9 @@
 
 #include "hem/scene.h"
 
+struct HemPicSetup;
+struct HemPic;
+
 /* A DFT monitor on a rectangle of a grid plane. Data layout:
  *   [freq][slot 0..ncomp-1][re, im][cell],  cell = u + w * v,
  * with (u, v) in-plane node indices relative to (u0, v0) (slice convention: normal x -> (y, z),
@@ -135,6 +138,9 @@ typedef struct HemFdtdSetup {
     uint32_t conf_clamped; /* faces whose open area was raised for stability */
     uint32_t nwire;        /* thin wires (their faces are part of the table above) */
     double courant;        /* Courant factor in use (lowered for thin wires) */
+
+    /* charged particles (pic.h), NULL without particles */
+    struct HemPicSetup *pic;
 } HemFdtdSetup;
 
 #define HEM_CONF_STRIDE 9u
@@ -198,6 +204,8 @@ typedef struct HemFdtdCpu {
     float *dft;
     float *probe_out; /* [step * nprobe + p] */
     uint32_t step;
+    struct HemPic *pic; /* charged particles, NULL without */
+    float *J;           /* particle current density on the E edges (3 n), A/m^2 */
 } HemFdtdCpu;
 
 int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s);

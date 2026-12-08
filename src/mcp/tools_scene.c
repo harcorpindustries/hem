@@ -600,8 +600,8 @@ static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_patch, NULL);
 }
 
-static const char *const k_lists[] = {"materials", "objects",  "sources",
-                                      "probes",    "monitors", "ports"};
+static const char *const k_lists[] = {"materials", "objects", "sources", "probes",
+                                      "monitors",  "ports",   "species", "particle_sources"};
 
 static const char *list_arg(const cJSON *args, McpResult *r) {
     const char *l = mcp_arg_str(args, "list");
@@ -610,7 +610,8 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
             return k_lists[i];
         }
     }
-    mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports");
+    mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
+                "species, particle_sources");
     return NULL;
 }
 
@@ -1246,7 +1247,8 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
 #define SCENE_PROP                                                                                 \
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
-    "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports']" \
+    "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports','species',"     \
+    "'particle_sources']" \
     "}"
 
 const McpTool mcp_tools_scene[] = {

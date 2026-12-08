@@ -201,6 +201,67 @@ static cJSON *objects(const HemScene *s, const char *base) {
     return arr;
 }
 
+/* Species, particle sources and settings (written only when the scene has a particle block). */
+static void particles(cJSON *root, const HemParticles *p) {
+    if (!p) {
+        return;
+    }
+    if (p->n_species > 0) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "species");
+        for (int i = 0; i < p->n_species; ++i) {
+            const HemSpecies *sp = &p->species[i];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", sp->name);
+            cJSON_AddNumberToObject(o, "charge", sp->charge);
+            cJSON_AddNumberToObject(o, "mass", sp->mass);
+            cJSON_AddNumberToObject(o, "weight", sp->weight);
+            cJSON_AddItemToArray(arr, o);
+        }
+    }
+    if (p->n_sources > 0) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "particle_sources");
+        for (int i = 0; i < p->n_sources; ++i) {
+            const HemParticleSource *ps = &p->sources[i];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", ps->name);
+            const int sp = ps->species >= 0 && ps->species < p->n_species ? ps->species : 0;
+            if (ps->type == HEM_PSRC_BEAM) {
+                const char dir[3] = {ps->direction < 0 ? '-' : '+', (char)('x' + ps->axis % 3),
+                                     '\0'};
+                cJSON_AddStringToObject(o, "type", "beam");
+                cJSON_AddStringToObject(o, "species", p->n_species ? p->species[sp].name : "");
+                cJSON_AddItemToObject(o, "center", vec3(ps->center));
+                cJSON_AddNumberToObject(o, "radius", ps->radius);
+                cJSON_AddStringToObject(o, "direction", dir);
+                cJSON_AddNumberToObject(o, "energy_ev", ps->energy_ev);
+                cJSON_AddNumberToObject(o, "current", ps->current);
+                if (ps->has_waveform) {
+                    cJSON_AddItemToObject(o, "waveform", waveform(&ps->wave));
+                }
+            } else {
+                cJSON_AddStringToObject(o, "type", "plasma");
+                cJSON_AddStringToObject(o, "species", p->n_species ? p->species[sp].name : "");
+                cJSON_AddItemToObject(o, "box", box(ps->box_min, ps->box_max));
+                cJSON_AddNumberToObject(o, "density", ps->density);
+                cJSON_AddNumberToObject(o, "temperature_ev", ps->temperature_ev);
+                if (ps->drift[0] != 0.0 || ps->drift[1] != 0.0 || ps->drift[2] != 0.0) {
+                    cJSON_AddItemToObject(o, "drift", vec3(ps->drift));
+                }
+            }
+            cJSON_AddItemToArray(arr, o);
+        }
+    }
+    cJSON *o = cJSON_AddObjectToObject(root, "particles");
+    cJSON_AddNumberToObject(o, "max", (double)p->max);
+    cJSON_AddNumberToObject(o, "seed", (double)p->seed);
+    if (p->static_e[0] != 0.0 || p->static_e[1] != 0.0 || p->static_e[2] != 0.0) {
+        cJSON_AddItemToObject(o, "static_e", vec3(p->static_e));
+    }
+    if (p->static_b[0] != 0.0 || p->static_b[1] != 0.0 || p->static_b[2] != 0.0) {
+        cJSON_AddItemToObject(o, "static_b", vec3(p->static_b));
+    }
+}
+
 static cJSON *build(const HemScene *s, const char *base) {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "schema_version", HEM_SCENE_SCHEMA);
@@ -319,6 +380,7 @@ static cJSON *build(const HemScene *s, const char *base) {
         cJSON_AddNumberToObject(o, "stop", s->sparams.f_stop);
         cJSON_AddNumberToObject(o, "points", s->sparams.nfreq);
     }
+    particles(root, s->particles);
     return root;
 }
 

@@ -337,6 +337,82 @@ static void check_duration(const HemScene *s, HemCheckReport *r) {
     snprintf(c->fix_label, sizeof c->fix_label, "Run for %.3g ns", c->v[0] * 1e9);
 }
 
+/* Charged particles: plasma frequency against the time step, cell size against the Debye
+ * length, and how many macro-particles the run needs against the store. */
+static void check_particles(const HemScene *s, HemCheckReport *r) {
+    const HemParticles *p = s->particles;
+    if (!p || p->n_species == 0) {
+        return;
+    }
+    const double dt = time_step(s);
+    const double steps = (double)hem_scene_step_count(s);
+    double wp_dt = 0.0, debye_ratio = 0.0, need = 0.0;
+    for (int i = 0; i < p->n_sources; ++i) {
+        const HemParticleSource *src = &p->sources[i];
+        const HemSpecies *sp = &p->species[src->species];
+        if (src->type == HEM_PSRC_PLASMA) {
+            const double q2 = sp->charge * sp->charge;
+            const double wp = sqrt(src->density * q2 / (HEM_EPS0 * sp->mass));
+            wp_dt = fmax(wp_dt, wp * dt);
+            if (src->temperature_ev > 0.0) {
+                const double ld = sqrt(HEM_EPS0 * src->temperature_ev * HEM_QE /
+                                       (src->density * q2));
+                debye_ratio = fmax(debye_ratio, max3(s->cell) / ld);
+            }
+            double vol = 1.0;
+            for (int a = 0; a < 3; ++a) {
+                vol *= fmax(0.0, fmin(src->box_max[a], s->domain_max[a]) -
+                                     fmax(src->box_min[a], s->domain_min[a]));
+            }
+            need += src->density * vol / sp->weight;
+        } else {
+            need += src->current * dt * steps / (fabs(sp->charge) * sp->weight);
+        }
+    }
+    if (wp_dt >= 2.0) {
+        HemCheck *c = add(r, HEM_CHECK_ERROR);
+        if (c) {
+            snprintf(c->text, sizeof c->text,
+                     "The plasma oscillates too fast for the time step (plasma frequency x dt = "
+                     "%.2g, must stay below 2): the run blows up. Use smaller cells or a lower "
+                     "density.",
+                     wp_dt);
+        }
+    } else if (wp_dt > 0.25) {
+        HemCheck *c = add(r, HEM_CHECK_WARN);
+        if (c) {
+            snprintf(c->text, sizeof c->text,
+                     "Plasma frequency x dt is %.2g: the plasma oscillation is resolved poorly "
+                     "(aim for 0.2 or less). Use smaller cells or a lower density.",
+                     wp_dt);
+        }
+    }
+    if (debye_ratio > 3.0) {
+        HemCheck *c = add(r, HEM_CHECK_WARN);
+        if (c) {
+            snprintf(c->text, sizeof c->text,
+                     "Cells are %.0f times the Debye length: the plasma will heat up "
+                     "numerically. Use cells near the Debye length, or a hotter or thinner "
+                     "plasma.",
+                     debye_ratio);
+        }
+    }
+    const double mib = need * 64.0 / 1048576.0; /* position, momentum, field cache, species */
+    HemCheck *c = add(r, need > (double)p->max ? HEM_CHECK_WARN : HEM_CHECK_INFO);
+    if (c) {
+        if (need > (double)p->max) {
+            snprintf(c->text, sizeof c->text,
+                     "About %.3g macro-particles are needed but the store holds %ld: the rest "
+                     "are dropped. Raise particles.max or the species weight.",
+                     need, p->max);
+        } else {
+            snprintf(c->text, sizeof c->text,
+                     "About %.3g macro-particles (%.3g MiB); particles run on the CPU solver.",
+                     need, mib);
+        }
+    }
+}
+
 void hem_checks_run(const HemScene *s, HemCheckReport *r) {
     memset(r, 0, sizeof *r);
     HemCheck *v = add(r, HEM_CHECK_ERROR);
@@ -346,7 +422,7 @@ void hem_checks_run(const HemScene *s, HemCheckReport *r) {
     r->n = 0;
     r->nodes = grid_nodes(s, s->cell);
     const HemWaveform *w[1];
-    if (excitations(s, w, 1) == 0) {
+    if (excitations(s, w, 1) == 0 && !(s->particles && s->particles->n_sources > 0)) {
         HemCheck *c = add(r, HEM_CHECK_ERROR);
         if (c) {
             snprintf(c->text, sizeof c->text,
@@ -358,6 +434,7 @@ void hem_checks_run(const HemScene *s, HemCheckReport *r) {
     check_frequency(s, r);
     check_boundary(s, r);
     check_duration(s, r);
+    check_particles(s, r);
     if (s->n_probes == 0 && s->n_monitors == 0 && !s->far_field.enabled && s->n_ports == 0) {
         HemCheck *c = add(r, HEM_CHECK_INFO);
         if (c) {

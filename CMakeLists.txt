@@ -50,6 +50,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/conformal.c
   src/fdtd/thin.c
   src/fdtd/fdtd_cpu.c
+  src/fdtd/pic.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c
   src/fdtd/sparams.c
