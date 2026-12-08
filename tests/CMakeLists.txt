@@ -17,6 +17,8 @@ hem_test_exe(test_checks unit/test_checks.c)
 add_test(NAME unit.checks COMMAND test_checks ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_slice_image unit/test_slice_image.c)
 add_test(NAME unit.slice_image COMMAND test_slice_image)
+hem_test_exe(test_photons unit/test_photons.c)
+add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
 hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
 hem_test_exe(test_pic unit/test_pic.c)
@@ -34,8 +36,8 @@ if(Python3_FOUND)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
-set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic unit.history
-                     PROPERTIES LABELS "unit")
+set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
+                     unit.history unit.photons PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -142,11 +144,15 @@ add_test(NAME unit.cli_run_fresnel_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/fresnel_halfspace.json --cpu --steps 400
                  -o ${CMAKE_BINARY_DIR}/fresnel_probes.csv --out-dir ${CMAKE_BINARY_DIR})
 set_tests_properties(unit.cli_run_fresnel_cpu PROPERTIES LABELS "unit")
+add_test(NAME gpu.cli_run_double_slit
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/double_slit.json
+                 -o ${CMAKE_BINARY_DIR}/double_slit_probes.csv --out-dir ${CMAKE_BINARY_DIR})
 add_test(NAME gpu.cli_run_dipole
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dipole_freespace.json --steps 200
                  -o ${CMAKE_BINARY_DIR}/dipole_probes.csv)
 set_tests_properties(gpu.selftest gpu.info gpu.vs_cpu gpu.cli_run gpu.cli_run_sphere
-                     gpu.cli_run_dipole gpu.cli_run_plane_wave PROPERTIES LABELS "gpu")
+                     gpu.cli_run_dipole gpu.cli_run_plane_wave gpu.cli_run_double_slit
+                     PROPERTIES LABELS "gpu")
 add_test(NAME unit.cli_run_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --cpu --steps 200
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_cpu.csv)
@@ -181,6 +187,13 @@ if(HEM_BUILD_APP)
                    --smoke-test 60 --smoke-steps 6 --size 1600x1000 --scale 1.5
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_hidpi.png)
   set_tests_properties(gui.smoke_narrow gui.smoke_hidpi PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # light as particles: the double slit's photons, built up on the detector
+  add_test(NAME gui.smoke_photons
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/double_slit.json --view photons
+                   --smoke-test 100 --smoke-steps 25 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_photons.png)
+  set_tests_properties(gui.smoke_photons PROPERTIES LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20

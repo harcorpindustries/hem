@@ -144,6 +144,7 @@ static int cmd_run(int argc, char **argv) {
     HEM_INFO("solver: %s (%s), %.1f MiB", use_cpu ? "cpu" : "gpu", info.device,
              (double)info.gpu_bytes / (1024.0 * 1024.0));
     const int n_monitors = info.n_monitors;
+    const int n_detectors = info.n_detectors;
     hem_scene_free(&scene);
 
     const double t0 = hem_clock_seconds();
@@ -180,6 +181,21 @@ static int cmd_run(int argc, char **argv) {
         rc = hem_solver_write_monitor_vti(sv, m, path) == 0 ? 0 : 1;
         if (rc == 0) {
             HEM_INFO("run: wrote %s", path);
+        }
+    }
+    for (int d = 0; d < n_detectors && rc == 0; ++d) {
+        HemDetectorInfo di;
+        if (hem_solver_detector_info(sv, d, &di) != 0) {
+            rc = 1;
+            break;
+        }
+        char file[64];
+        file_safe(di.name, file, sizeof file);
+        snprintf(path, sizeof path, "%s/photons_%s.csv", out_dir, file);
+        rc = hem_solver_write_photons_csv(sv, d, path) == 0 ? 0 : 1;
+        if (rc == 0) {
+            HEM_INFO("run: wrote %s (%ld photons at %.4g GHz, %.3e photons/Hz)", path, di.photons,
+                     di.frequency * 1e-9, di.photons_per_hz);
         }
     }
     if (rc == 0 && fields_vti) {

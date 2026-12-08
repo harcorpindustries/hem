@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fdtd/photons.h"
 #include "io/image_png.h"
 #include "io/slice_image.h"
 #include "scene/checks.h"
@@ -658,6 +659,203 @@ static int t_monitor(McpCall *c, const cJSON *args, McpResult *r) {
     return rc;
 }
 
+/* ------------------------------------------------------------------ photon detectors */
+
+static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
+    double n_arg = 0.0, seed_arg = -1.0, bins_d = 50.0, max_hits_d = 1000.0;
+    int has_n = 0, has_seed = 0;
+    if ((has_n = mcp_arg_num(args, "photons", &n_arg, r)) < 0 ||
+        (has_seed = mcp_arg_num(args, "seed", &seed_arg, r)) < 0 ||
+        mcp_arg_num(args, "bins", &bins_d, r) < 0 ||
+        mcp_arg_num(args, "max_hits", &max_hits_d, r) < 0) {
+        return -1;
+    }
+    if (has_n && !(n_arg >= 1.0 && n_arg <= HEM_MAX_PHOTONS)) {
+        return mcp_fail(r, "photons must be 1 to %d", HEM_MAX_PHOTONS);
+    }
+    if (has_seed && !(seed_arg >= 0.0 && seed_arg <= 4294967295.0)) {
+        return mcp_fail(r, "seed must be 0 to 4294967295");
+    }
+    const int bins = (int)(bins_d < 2.0 ? 2.0 : (bins_d > 1000.0 ? 1000.0 : bins_d));
+    McpJob *job = run_job(c, args, r);
+    if (!job) {
+        return -1;
+    }
+    const char *name = mcp_arg_str(args, "detector");
+    int d = -1;
+    HemDetectorInfo di;
+    for (int i = 0; i < job->info.n_detectors && d < 0; ++i) {
+        if (hem_solver_detector_info(job->sv, i, &di) == 0 && (!name || strcmp(di.name, name) == 0)) {
+            d = i;
+        }
+    }
+    if (d < 0) {
+        const int none = job->info.n_detectors == 0;
+        mcp_job_release(job);
+        return none ? mcp_fail(r, "the scene has no photon detector (item_add list monitors with "
+                                  "type photon_detector)")
+                    : mcp_fail(r, "no photon detector named '%s'", name ? name : "");
+    }
+    const long n = has_n ? (long)n_arg : di.photons;
+    const unsigned int seed = has_seed ? (unsigned int)seed_arg : di.seed;
+    const size_t w = (size_t)di.width, h = (size_t)di.height;
+    double *flux = (double *)malloc(w * h * sizeof(double));
+    double *hits = (double *)malloc(2 * (size_t)n * sizeof(double));
+    int rc = 0;
+    if (!flux || !hits) {
+        rc = mcp_fail(r, "out of memory");
+    } else if (hem_solver_read_detector_flux(job->sv, d, flux, w * h) != 0 ||
+               hem_solver_detector_hits(job->sv, d, n, seed, hits, 2 * (size_t)n) != 0) {
+        rc = mcp_fail(r, "%s", hem_solver_error(job->sv));
+    }
+    const long step = hem_solver_steps_done(job->sv);
+    const int job_id = job->id;
+    mcp_job_release(job);
+    if (rc != 0) {
+        free(flux);
+        free(hits);
+        return -1;
+    }
+    const int ua = di.axis == 0 ? 1 : 0, va = di.axis == 2 ? 1 : 2;
+    const double photon_j = HEM_PLANCK * di.frequency;
+    cJSON_AddNumberToObject(r->data, "job", job_id);
+    cJSON_AddStringToObject(r->data, "detector", di.name);
+    cJSON_AddNumberToObject(r->data, "frequency_hz", di.frequency);
+    cJSON_AddStringToObject(r->data, "normal", k_axis_names[di.axis]);
+    cJSON_AddNumberToObject(r->data, "position_m", di.position);
+    cJSON_AddStringToObject(r->data, "u_axis", k_axis_names[ua]);
+    cJSON_AddStringToObject(r->data, "v_axis", k_axis_names[va]);
+    const double org[2] = {di.origin[ua], di.origin[va]};
+    const double size[2] = {di.cell[0] * (double)w, di.cell[1] * (double)h};
+    cJSON_AddItemToObject(r->data, "origin_uv_m", cJSON_CreateDoubleArray(org, 2));
+    cJSON_AddItemToObject(r->data, "size_uv_m", cJSON_CreateDoubleArray(size, 2));
+    cJSON_AddNumberToObject(r->data, "steps_accumulated", (double)step);
+    cJSON_AddNumberToObject(r->data, "energy_per_hz_j", di.energy_per_hz);
+    cJSON_AddNumberToObject(r->data, "photon_energy_j", photon_j);
+    cJSON_AddNumberToObject(r->data, "photons_per_hz", di.photons_per_hz);
+    cJSON_AddNumberToObject(r->data, "photons", (double)n);
+    cJSON_AddNumberToObject(r->data, "seed", (double)seed);
+    cJSON_AddStringToObject(r->data, "model",
+                            "semi-classical: each photon lands with probability proportional to "
+                            "the energy flux |Re(E x H*) . n| of the simulated wave at this "
+                            "frequency; quantum states of light are not modelled");
+
+    /* hits in cell units for the histogram and the picture */
+    double *hc = (double *)malloc(2 * (size_t)n * sizeof(double));
+    double *count = (double *)malloc((size_t)bins * sizeof(double));
+    double *expect = (double *)malloc((size_t)bins * sizeof(double));
+    if (!hc || !count || !expect) {
+        free(hc);
+        free(count);
+        free(expect);
+        free(flux);
+        free(hits);
+        return mcp_fail(r, "out of memory");
+    }
+    for (long k = 0; k < n; ++k) {
+        hc[2 * k] = (hits[2 * k] - org[0]) / di.cell[0];
+        hc[2 * k + 1] = (hits[2 * k + 1] - org[1]) / di.cell[1];
+    }
+    hem_photon_histogram(hc, n, (int)w, bins, count);
+    hem_photon_expected(flux, (int)w, (int)h, bins, n, expect);
+    double chi2 = 0.0;
+    int dof = -1;
+    cJSON *hist = cJSON_AddObjectToObject(r->data, "histogram");
+    cJSON_AddStringToObject(hist, "axis", k_axis_names[ua]);
+    cJSON *centres = cJSON_AddArrayToObject(hist, "centres_m");
+    cJSON *counts = cJSON_AddArrayToObject(hist, "counts");
+    cJSON *expected = cJSON_AddArrayToObject(hist, "expected");
+    for (int b = 0; b < bins; ++b) {
+        cJSON_AddItemToArray(centres, cJSON_CreateNumber(org[0] + size[0] * (b + 0.5) / bins));
+        cJSON_AddItemToArray(counts, cJSON_CreateNumber(count[b]));
+        cJSON_AddItemToArray(expected, cJSON_CreateNumber(expect[b]));
+        if (expect[b] >= 5.0) {
+            chi2 += (count[b] - expect[b]) * (count[b] - expect[b]) / expect[b];
+            ++dof;
+        }
+    }
+    cJSON_AddNumberToObject(hist, "chi_square", chi2);
+    cJSON_AddNumberToObject(hist, "degrees_of_freedom", dof > 0 ? dof : 0);
+    cJSON_AddStringToObject(hist, "note",
+                            "counts of the sampled photons along u against the counts the flux "
+                            "predicts; chi_square near degrees_of_freedom means they agree");
+    free(count);
+    free(expect);
+
+    size_t keep = (size_t)n;
+    if (max_hits_d > 0.0 && (double)keep > max_hits_d) {
+        keep = (size_t)max_hits_d;
+    }
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "hits_uv_m");
+    for (size_t k = 0; k < keep; ++k) {
+        cJSON_AddItemToArray(arr, cJSON_CreateDoubleArray(&hits[2 * k], 2));
+    }
+    if (keep < (size_t)n) {
+        cJSON_AddNumberToObject(r->data, "hits_listed", (double)keep);
+    }
+
+    const char *file = mcp_arg_str(args, "file");
+    if (file) {
+        char abs[MCP_PATH_MAX];
+        if (mcp_out_path(c->srv, file, "photons.csv", abs, sizeof abs, r) != 0) {
+            rc = -1;
+        } else if (hem_photon_write_csv(abs, di.name, di.axis, di.frequency, di.energy_per_hz,
+                                        hits, n) != 0) {
+            rc = mcp_fail(r, "cannot write %s", abs);
+        } else {
+            cJSON_AddStringToObject(r->data, "file", abs);
+            mcp_add_file_link(r, abs, "text/csv", "photon detection events");
+        }
+    }
+    free(hits);
+    free(flux);
+
+    if (rc == 0 && mcp_arg_bool(args, "image", 1)) {
+        /* where the photons landed: counts on a grid of `bins` columns, same aspect as the
+         * detector, colour-mapped */
+        const double aspect = size[1] / size[0];
+        int bv = (int)lround((double)bins * aspect);
+        bv = bv < 1 ? 1 : (bv > 512 ? 512 : bv);
+        float *grid = (float *)calloc((size_t)bins * (size_t)bv, sizeof(float));
+        if (grid) {
+            for (long k = 0; k < n; ++k) {
+                int iu = (int)floor(hc[2 * k] / (double)w * bins);
+                int iv = (int)floor(hc[2 * k + 1] / (double)h * bv);
+                iu = iu < 0 ? 0 : (iu >= bins ? bins - 1 : iu);
+                iv = iv < 0 ? 0 : (iv >= bv ? bv - 1 : iv);
+                grid[iu + (size_t)bins * iv] += 1.0f;
+            }
+            HemSliceStyle sty;
+            if (style_arg(args, 0, (size_t)bins, (size_t)bv, &sty, r) == 0) {
+                if (sty.cmap == HEM_IMAGE_CMAP_AUTO) {
+                    sty.cmap = HEM_IMAGE_CMAP_NIGHT;
+                }
+                uint8_t *rgba = NULL;
+                if (hem_slice_to_rgba(grid, bins, bv, &sty, &rgba) >= 0.0f) {
+                    const uint32_t W = (uint32_t)bins * (uint32_t)sty.scale;
+                    const uint32_t H = (uint32_t)bv * (uint32_t)sty.scale;
+                    size_t sz = 0;
+                    uint8_t *png = hem_encode_png_rgba8(W, H, rgba, W * 4u, &sz);
+                    if (png) {
+                        mcp_add_png(r, png, sz);
+                        free(png);
+                    }
+                    cJSON *im = cJSON_AddObjectToObject(r->data, "image");
+                    cJSON_AddStringToObject(im, "shows", "photons per bin (u to the right, v up)");
+                    cJSON_AddNumberToObject(im, "bins_u", bins);
+                    cJSON_AddNumberToObject(im, "bins_v", bv);
+                }
+                free(rgba);
+            } else {
+                rc = -1;
+            }
+            free(grid);
+        }
+    }
+    free(hc);
+    return rc;
+}
+
 /* ------------------------------------------------------------------ far field */
 
 static void direction_angles(const double d[3], double *theta, double *phi) {
@@ -1291,6 +1489,23 @@ const McpTool mcp_tools_results[] = {
      "'component':{'type':'string','enum':['E','Ex','Ey','Ez']},"
      "'part':{'type':'string','enum':['magnitude','real','imag','phase']}," IMAGE_PROPS "}}",
      MCP_READ_ONLY, t_monitor},
+    {"photons", "Photon detector",
+     "Light as particles: detection events on a photon detector (a monitor of type "
+     "photon_detector), each drawn with probability proportional to the energy flux of the "
+     "simulated wave at the detector's frequency. Returns the events, a histogram along u "
+     "against the counts the flux predicts (with chi-square), the energy and number of photons "
+     "per hertz that crossed the detector, and a picture of where the photons landed. "
+     "photons and seed override the scene's; file writes all events as CSV.",
+     "{'type':'object','properties':{" JOB ",'detector':{'type':'string','description':"
+     "'Detector name (default the first)'},'photons':{'type':'integer','description':'Events "
+     "to draw (default: the scene's)'},'seed':{'type':'integer','description':'Sampling seed "
+     "(default: the scene's)'},'bins':{'type':'integer','description':'Histogram bins along u "
+     "(default 50)'},'max_hits':{'type':'integer','description':'Events listed in the answer "
+     "(default 1000; 0 = all)'},'image':{'type':'boolean','description':'Return a PNG of the "
+     "hits (default true)'},'colormap':{'type':'string','enum':['auto','night','diverging',"
+     "'viridis']},'scale':{'type':'integer','description':'Pixels per bin'},"
+     "'file':{'type':'string','description':'Write every event as CSV'}}}",
+     MCP_READ_ONLY | MCP_FILES, t_photons},
     {"far_field", "Far field / RCS",
      "Bistatic radar cross-section from the far-field box for the plane-wave excitation: "
      "backscatter, cuts over theta at given phi (default phi 0 and 90 deg) or a list of "

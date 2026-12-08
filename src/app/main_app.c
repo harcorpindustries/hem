@@ -33,7 +33,7 @@ typedef struct AppArgs {
     const char *screenshot; /* PNG of the final frame in smoke mode */
     const char *scene;      /* scene file to open */
     int width, height;
-    int view3d;         /* start in the 3D view */
+    int view3d;         /* start in the 3D view (1) or the Photons view (2) */
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
@@ -51,7 +51,7 @@ static void usage(void) {
            "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
            "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
-           "  --view 3d             start in the 3D view\n"
+           "  --view 3d|photons     start in the 3D or the Photons view\n"
            "  --start               open the start screen (examples, recent files)\n"
            "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
            "  --tour DIR            play the scripted tour over the examples in DIR\n"
@@ -84,7 +84,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
             a->record = argv[++i];
         } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
-            a->view3d = strcmp(argv[++i], "3d") == 0;
+            ++i;
+            a->view3d = strcmp(argv[i], "3d") == 0 ? 1 : (strcmp(argv[i], "photons") == 0 ? 2 : 0);
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
@@ -382,6 +383,17 @@ static void export_sparams(App *app, int csv) {
     }
     HEM_INFO("S-parameters written to %s", path);
     hem_app_notice(app, HEM_COL_ACCENT, "S-parameters written to %s", path);
+}
+
+static void export_photons(App *app) {
+    char path[600];
+    output_path(app, "_photons.csv", path, sizeof path);
+    if (hem_photons_export(app, path) != 0) {
+        HEM_FAIL("export: cannot write %s", path);
+        return;
+    }
+    HEM_INFO("photons written to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Photons written to %s", path);
 }
 
 static void export_far_field(App *app) {
@@ -1329,7 +1341,7 @@ static int record_finish(Recorder *r) {
 
 static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
                                             "done",  "unstable", "error"};
-static const char *const k_view_names[] = {"field", "far_field", "sparams", "3d"};
+static const char *const k_view_names[] = {"field", "far_field", "sparams", "3d", "photons"};
 static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
 
 static char *agent_state(App *app) {
@@ -1353,7 +1365,7 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(o, "error", sim->error);
     }
     cJSON *v = cJSON_AddObjectToObject(o, "view");
-    cJSON_AddStringToObject(v, "mode", k_view_names[app->view_mode & 3]);
+    cJSON_AddStringToObject(v, "mode", k_view_names[app->view_mode % 5]);
     cJSON_AddStringToObject(v, "axis",
                             app->view.axis == 0 ? "x" : (app->view.axis == 1 ? "y" : "z"));
     cJSON_AddStringToObject(v, "component", k_quantity[app->view.component & 7]);
@@ -1520,7 +1532,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
         const char *comp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "component"));
         const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
-        for (int i = 0; mode && i < 4; ++i) {
+        for (int i = 0; mode && i < 5; ++i) {
             if (strcmp(mode, k_view_names[i]) == 0) {
                 app->view_mode = i;
             }
@@ -1802,6 +1814,7 @@ int main(int argc, char **argv) {
     }
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
+    hem_photons_init(&app.pv);
     Recorder rec;
     memset(&rec, 0, sizeof rec);
     hem_logbuf_attach(&app.log);
@@ -1876,7 +1889,7 @@ int main(int argc, char **argv) {
         hem_start_show(&app);
     }
     if (args.view3d) {
-        app.view_mode = 3;
+        app.view_mode = args.view3d == 2 ? 4 : 3;
     }
     if (args.agent) {
         hem_agent_start(&app, args.agent_port);
@@ -1891,6 +1904,7 @@ int main(int argc, char **argv) {
     if (args.smoke_frames > 0) {
         app.sim.auto_speed = 0;
         app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
+        app.pv.anim_s = 0.0; /* the photon build-up is shown complete in screenshots */
         if (app.sim.state == HEM_SIM_READY) {
             hem_sim_toggle_run(&app.sim);
         }
@@ -2033,6 +2047,10 @@ int main(int argc, char **argv) {
             app.request_export_ff = 0;
             export_far_field(&app);
         }
+        if (app.request_export_photons) {
+            app.request_export_photons = 0;
+            export_photons(&app);
+        }
         if (app.request_export_sp) {
             export_sparams(&app, app.request_export_sp == 2);
             app.request_export_sp = 0;
@@ -2134,6 +2152,7 @@ done:
     hem_history_free(&app.hist);
     hem_sim_destroy(&app.sim);
     hem_view3d_destroy(&app.v3d);
+    hem_photons_free(&app.pv);
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(&app.slice);
     hem_backdrop_destroy(&app.backdrop);

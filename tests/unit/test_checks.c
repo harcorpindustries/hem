@@ -43,7 +43,7 @@ static void test_examples_clean(void) {
         "absorber_layer.json",       "demo_tactical.json",        "dielectric_sphere.json",
         "dipole_freespace.json",     "fresnel_halfspace.json",    "parallel_plate_ports.json",
         "pec_cavity.json",           "pec_sphere_conformal.json", "plane_wave_sphere.json",
-        "stl_corner_reflector.json", "thin_wire_dipole.json",
+        "stl_corner_reflector.json", "thin_wire_dipole.json",     "double_slit.json",
     };
     if (!g_examples_dir) {
         return;

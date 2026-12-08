@@ -545,6 +545,61 @@ static void set_freqs(HemFdtdMonitor *g, const HemFdtdSetup *o, int nfreq, const
     }
 }
 
+/* Photon detector: tangential E on the plane and tangential H on the planes half a cell on
+ * either side (the NF2FF face layout), over the rectangle asked for or the plane inside the
+ * PML. The flux is formed from them when the detector is read (photons.c). */
+static int setup_detector(const HemMonitor *m, const HemFdtdSetup *o, HemFdtdMonitor *g,
+                          char *err, size_t err_size) {
+    const uint32_t n[3] = {o->nx, o->ny, o->nz};
+    const double d[3] = {o->dx, o->dy, o->dz};
+    const uint32_t a = g->axis, ua = a == 0 ? 1u : 0u, va = a == 2 ? 1u : 2u;
+    if (n[a] < 3) {
+        set_err(err, err_size, "detector '%s': the grid is too thin along its normal", m->name);
+        return -1;
+    }
+    /* H is averaged from the planes on either side: keep one node off the faces */
+    if (g->index < 1) {
+        g->index = 1;
+    }
+    if (g->index > n[a] - 2) {
+        g->index = n[a] - 2;
+    }
+    long lo[2], hi[2];
+    const uint32_t ax[2] = {ua, va};
+    for (int t = 0; t < 2; ++t) {
+        const uint32_t b = ax[t];
+        lo[t] = (long)o->pml_lo[b];
+        hi[t] = (long)n[b] - 1 - (long)o->pml_hi[b];
+        if (m->has_rect) {
+            const double r0 = m->rect[2 * t], r1 = m->rect[2 * t + 1];
+            const long l = (long)floor((r0 - o->origin[b]) / d[b] + 1e-6);
+            const long h = (long)ceil((r1 - o->origin[b]) / d[b] - 1e-6);
+            lo[t] = l > lo[t] ? l : lo[t];
+            hi[t] = h < hi[t] ? h : hi[t];
+        }
+        if (hi[t] - lo[t] < 1) {
+            set_err(err, err_size, "detector '%s': its rectangle is outside the domain", m->name);
+            return -1;
+        }
+    }
+    g->u0 = (uint32_t)lo[0];
+    g->v0 = (uint32_t)lo[1];
+    g->w = (uint32_t)(hi[0] - lo[0] + 1);
+    g->h = (uint32_t)(hi[1] - lo[1] + 1);
+    g->photon = 1;
+    g->photons = m->photons;
+    g->seed = m->seed;
+    g->ncomp = 6;
+    g->code[0] = ua;
+    g->code[1] = va;
+    g->code[2] = 3u + ua;
+    g->code[3] = 3u + va;
+    g->code[4] = (3u + ua) | HEM_MON_CODE_PREV;
+    g->code[5] = (3u + va) | HEM_MON_CODE_PREV;
+    set_freqs(g, o, 1, m->freq);
+    return 0;
+}
+
 static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
     const uint32_t nuser = (uint32_t)scene->n_monitors;
     const uint32_t nff = scene->far_field.enabled ? 6u : 0u;
@@ -573,6 +628,12 @@ static int build_monitors(const HemScene *scene, HemFdtdSetup *o, char *err, siz
         }
         g->index = (uint32_t)idx;
         plane_dims(o, g->axis, &g->w, &g->h);
+        if (m->type == HEM_MONITOR_PHOTON_DETECTOR) {
+            if (setup_detector(m, o, g, err, err_size) != 0) {
+                return -1;
+            }
+            continue;
+        }
         g->ncomp = 3;
         for (uint32_t c = 0; c < 3; ++c) {
             g->code[c] = c;

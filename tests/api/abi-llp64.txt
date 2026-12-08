@@ -17,3 +17,4 @@ HemSolverOptions 80
 HemSolverInfo 440
 HemMonitorInfo 200
 HemDeviceInfo 752
+HemDetectorInfo 176

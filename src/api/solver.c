@@ -10,6 +10,7 @@
 #include "fdtd/fdtd_gpu.h"
 #include "fdtd/nf2ff.h"
 #include "fdtd/pic.h"
+#include "fdtd/photons.h"
 #include "fdtd/sparams.h"
 #include "gpu/gpu_context.h"
 #include "gpu/gpu_selftest.h"
@@ -191,7 +192,15 @@ void hem_solver_destroy(HemSolver *sv) {
 static int user_monitors(const HemFdtdSetup *s) {
     int n = 0;
     for (uint32_t i = 0; i < s->nmon; ++i) {
-        n += !s->mon[i].internal;
+        n += !s->mon[i].internal && !s->mon[i].photon;
+    }
+    return n;
+}
+
+static int detectors(const HemFdtdSetup *s) {
+    int n = 0;
+    for (uint32_t i = 0; i < s->nmon; ++i) {
+        n += s->mon[i].photon;
     }
     return n;
 }
@@ -223,6 +232,7 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
     info->gpu_bytes = hem_fdtd_setup_gpu_bytes(s);
     info->n_probes = (int)s->nprobe;
     info->n_monitors = user_monitors(s);
+    info->n_detectors = detectors(s);
     info->n_ports = (int)s->nport;
     info->far_field = s->nf2ff;
     info->far_field_nfreq = s->nf2ff ? (int)s->mon[s->ff_mon[0]].nfreq : 0;
@@ -505,11 +515,165 @@ static int monitor_index(const HemFdtdSetup *s, int m) {
     }
     int k = 0;
     for (uint32_t i = 0; i < s->nmon; ++i) {
-        if (!s->mon[i].internal && k++ == m) {
+        if (!s->mon[i].internal && !s->mon[i].photon && k++ == m) {
             return (int)i;
         }
     }
     return -1;
+}
+
+/* Internal monitor index of photon detector `d`, or -1. */
+static int detector_index(const HemFdtdSetup *s, int d) {
+    if (d < 0) {
+        return -1;
+    }
+    int k = 0;
+    for (uint32_t i = 0; i < s->nmon; ++i) {
+        if (s->mon[i].photon && k++ == d) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+/* Flux map of internal monitor `mi` (malloc'd, (w - 1) (h - 1) doubles), or NULL. */
+static double *detector_flux(HemSolver *sv, int mi) {
+    const HemFdtdMonitor *m = &sv->setup.mon[mi];
+    const float *dft = dft_data(sv);
+    if (!dft) {
+        (void)FAIL(sv, "DFT readback failed");
+        return NULL;
+    }
+    double *flux = (double *)malloc((size_t)(m->w - 1) * (m->h - 1) * sizeof(double));
+    if (!flux) {
+        (void)FAIL(sv, "out of memory");
+        return NULL;
+    }
+    hem_photon_flux(&sv->setup, dft, (uint32_t)mi, flux);
+    return flux;
+}
+
+int hem_solver_detector_info(HemSolver *sv, int detector, HemDetectorInfo *info) {
+    if (!sv || !info) {
+        return -1;
+    }
+    const HemFdtdSetup *s = &sv->setup;
+    const int mi = detector_index(s, detector);
+    if (mi < 0) {
+        return FAIL(sv, "no photon detector %d", detector);
+    }
+    const HemFdtdMonitor *m = &s->mon[mi];
+    const double d[3] = {s->dx, s->dy, s->dz};
+    const uint32_t ua = m->axis == 0 ? 1u : 0u, va = m->axis == 2 ? 1u : 2u;
+    memset(info, 0, sizeof *info);
+    snprintf(info->name, sizeof info->name, "%s", m->name);
+    info->axis = (int)m->axis;
+    info->position = s->origin[m->axis] + (double)m->index * d[m->axis];
+    info->width = (int)m->w - 1;
+    info->height = (int)m->h - 1;
+    for (int a = 0; a < 3; ++a) {
+        info->origin[a] = s->origin[a];
+    }
+    info->origin[m->axis] = info->position;
+    info->origin[ua] += (double)m->u0 * d[ua];
+    info->origin[va] += (double)m->v0 * d[va];
+    info->cell[0] = d[ua];
+    info->cell[1] = d[va];
+    info->frequency = m->freq[0];
+    info->photons = (long)m->photons;
+    info->seed = m->seed;
+    double *flux = detector_flux(sv, mi);
+    if (!flux) {
+        return -1;
+    }
+    double e = 0.0;
+    const size_t cells = (size_t)info->width * (size_t)info->height;
+    for (size_t i = 0; i < cells; ++i) {
+        e += fabs(flux[i]);
+    }
+    free(flux);
+    info->energy_per_hz = e * d[ua] * d[va];
+    info->photons_per_hz = info->energy_per_hz / (HEM_PLANCK * info->frequency);
+    return 0;
+}
+
+int hem_solver_read_detector_flux(HemSolver *sv, int detector, double *out, size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    const int mi = detector_index(&sv->setup, detector);
+    if (mi < 0) {
+        return FAIL(sv, "no photon detector %d", detector);
+    }
+    const HemFdtdMonitor *m = &sv->setup.mon[mi];
+    const size_t cells = (size_t)(m->w - 1) * (m->h - 1);
+    if (!out || count < cells) {
+        return FAIL(sv, "detector buffer too small (%zu doubles, need %zu)", count, cells);
+    }
+    double *flux = detector_flux(sv, mi);
+    if (!flux) {
+        return -1;
+    }
+    memcpy(out, flux, cells * sizeof(double));
+    free(flux);
+    return 0;
+}
+
+int hem_solver_write_photons_csv(HemSolver *sv, int detector, const char *path) {
+    HemDetectorInfo di;
+    if (!sv || !path || hem_solver_detector_info(sv, detector, &di) != 0) {
+        return -1;
+    }
+    double *hits = (double *)malloc(2 * (size_t)di.photons * sizeof(double));
+    if (!hits) {
+        return FAIL(sv, "out of memory");
+    }
+    if (hem_solver_detector_hits(sv, detector, di.photons, di.seed, hits,
+                                 2 * (size_t)di.photons) != 0) {
+        free(hits);
+        return -1;
+    }
+    const int rc = hem_photon_write_csv(path, di.name, di.axis, di.frequency, di.energy_per_hz,
+                                        hits, di.photons);
+    free(hits);
+    return rc == 0 ? 0 : FAIL(sv, "cannot write %s", path);
+}
+
+int hem_solver_detector_hits(HemSolver *sv, int detector, long n, unsigned int seed, double *out,
+                             size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    const HemFdtdSetup *s = &sv->setup;
+    const int mi = detector_index(s, detector);
+    if (mi < 0) {
+        return FAIL(sv, "no photon detector %d", detector);
+    }
+    if (n < 0 || n > HEM_MAX_PHOTONS) {
+        return FAIL(sv, "photons must be 0 to %d", HEM_MAX_PHOTONS);
+    }
+    if (!out || count < 2 * (size_t)n) {
+        return FAIL(sv, "hit buffer too small (%zu doubles, need %zu)", count, 2 * (size_t)n);
+    }
+    const HemFdtdMonitor *m = &s->mon[mi];
+    double *flux = detector_flux(sv, mi);
+    if (!flux) {
+        return -1;
+    }
+    const int rc = hem_photon_sample(flux, (int)m->w - 1, (int)m->h - 1, n, seed, out);
+    free(flux);
+    if (rc != 0) {
+        return FAIL(sv, "detector '%s': no light has reached it yet", m->name);
+    }
+    const double d[3] = {s->dx, s->dy, s->dz};
+    const uint32_t ua = m->axis == 0 ? 1u : 0u, va = m->axis == 2 ? 1u : 2u;
+    const double ou = s->origin[ua] + (double)m->u0 * d[ua];
+    const double ov = s->origin[va] + (double)m->v0 * d[va];
+    for (long k = 0; k < n; ++k) {
+        out[2 * k] = ou + out[2 * k] * d[ua];
+        out[2 * k + 1] = ov + out[2 * k + 1] * d[va];
+    }
+    return 0;
 }
 
 int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitorInfo *info) {

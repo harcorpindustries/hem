@@ -55,7 +55,7 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 
 HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->r_view;
-    float w = S(380);
+    float w = S(470);
     if (w > v.w - S(24)) {
         w = v.w - S(24); /* narrow viewport: the tabs shrink (shorter labels) */
     }
@@ -70,14 +70,15 @@ void hem_results_tabs(App *app) {
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
-        /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2 */
-        static const char *const items[4] = {"Slice", "3D", "Far field", "S-parameters"};
-        static const char *const short_items[4] = {"Slice", "3D", "Far", "S-par."};
-        static const int mode_of[4] = {0, 3, 1, 2};
-        static const int tab_of[4] = {0, 2, 3, 1};
+        /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4 */
+        static const char *const items[5] = {"Slice", "3D", "Far field", "S-parameters",
+                                             "Photons"};
+        static const char *const short_items[5] = {"Slice", "3D", "Far", "S-par.", "Phot."};
+        static const int mode_of[5] = {0, 3, 1, 2, 4};
+        static const int tab_of[5] = {0, 2, 3, 1, 4};
         nk_layout_row_dynamic(ctx, h, 1);
-        const int tab = hem_ui_segmented(ctx, t.w < S(330) ? short_items : items, 4,
-                                         tab_of[app->view_mode & 3], app->scale);
+        const int tab = hem_ui_segmented(ctx, t.w < S(420) ? short_items : items, 5,
+                                         tab_of[app->view_mode % 5], app->scale);
         app->view_mode = mode_of[tab];
     }
     nk_end(ctx);
@@ -622,11 +623,16 @@ void hem_results_view(App *app) {
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
             text_at(nk_window_get_canvas(ctx), tf, tb.x, tb.y + tb.h * 0.5f,
-                    app->view_mode == 1 ? "Far-field RCS" : "S-parameters", HEM_COL_TITLE, 0);
+                    app->view_mode == 1   ? "Far-field RCS"
+                    : app->view_mode == 4 ? "Photons"
+                                          : "S-parameters",
+                    HEM_COL_TITLE, 0);
         }
         const struct nk_rect area = nk_window_get_content_region(ctx);
         if (app->view_mode == 1) {
             far_field_view(app, area);
+        } else if (app->view_mode == 4) {
+            hem_photons_draw(app, area);
         } else {
             sparams_view(app, area);
         }

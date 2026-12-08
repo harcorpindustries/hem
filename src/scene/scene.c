@@ -9,6 +9,9 @@
 
 #define HEM_PI 3.14159265358979323846
 
+/* The monitor layout keeps its 1.0 size: photon detector fields took the reserved space. */
+_Static_assert(sizeof(HemMonitor) == 168, "HemMonitor must keep its size");
+
 static void set_err(char *err, size_t n, const char *fmt, ...) {
     if (!err || n == 0) {
         return;
@@ -756,6 +759,18 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
                 set_err(err, err_size, "monitor '%s': frequencies must be positive", m->name);
                 return -1;
             }
+        }
+        if (m->type == HEM_MONITOR_PHOTON_DETECTOR &&
+            (m->nfreq != 1 || !(m->photons >= 1.0 && m->photons <= HEM_MAX_PHOTONS) ||
+             (m->has_rect && !(m->rect[1] > m->rect[0] && m->rect[3] > m->rect[2])))) {
+            set_err(err, err_size,
+                    "detector '%s': needs one frequency, 1 to %d photons and min < max", m->name,
+                    HEM_MAX_PHOTONS);
+            return -1;
+        }
+        if (m->type != HEM_MONITOR_DFT_PLANE && m->type != HEM_MONITOR_PHOTON_DETECTOR) {
+            set_err(err, err_size, "monitor '%s': unknown type", m->name);
+            return -1;
         }
     }
     for (int i = 0; i < s->n_sources; ++i) {

@@ -345,6 +345,27 @@ static cJSON *build(const HemScene *s, const char *base) {
             const HemMonitor *m = &s->monitors[i];
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "name", m->name);
+            if (m->type == HEM_MONITOR_PHOTON_DETECTOR) {
+                cJSON_AddStringToObject(o, "type", "photon_detector");
+                cJSON_AddStringToObject(o, "normal", k_axis[m->axis % 3]);
+                cJSON_AddNumberToObject(o, "position", m->position);
+                cJSON_AddNumberToObject(o, "frequency", m->freq[0]);
+                cJSON_AddNumberToObject(o, "photons", m->photons);
+                cJSON_AddNumberToObject(o, "seed", (double)m->seed);
+                if (m->has_rect) {
+                    const int a = m->axis % 3, ua = a == 0 ? 1 : 0, va = a == 2 ? 1 : 2;
+                    double lo[3], hi[3];
+                    lo[a] = hi[a] = m->position;
+                    lo[ua] = m->rect[0];
+                    hi[ua] = m->rect[1];
+                    lo[va] = m->rect[2];
+                    hi[va] = m->rect[3];
+                    cJSON_AddItemToObject(o, "min", cJSON_CreateDoubleArray(lo, 3));
+                    cJSON_AddItemToObject(o, "max", cJSON_CreateDoubleArray(hi, 3));
+                }
+                cJSON_AddItemToArray(arr, o);
+                continue;
+            }
             cJSON_AddStringToObject(o, "type", "dft_plane");
             cJSON_AddStringToObject(o, "normal", k_axis[m->axis % 3]);
             cJSON_AddNumberToObject(o, "position", m->position);

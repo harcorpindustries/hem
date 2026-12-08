@@ -94,7 +94,7 @@ job_status, job_wait, job_continue,      follow and steer jobs
 job_cancel, job_close, job_list
 probes, ports, field_slice, field_at,    results (also while a job runs)
 field_box, monitor, material_slice,
-far_field, sparams
+far_field, sparams, photons
 export                                   files: CSV, VTI (ParaView), Touchstone
 device_info, selftest, mesh_info         system and files
 app_control, app_screenshot              the app's own run and window (app link only)
@@ -132,6 +132,13 @@ its GPU memory until `job_close`.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
 - `far_field` gives radar cross-section: backscatter, theta cuts and the maximum.
+- `photons` shows light as particles on a photon detector (a monitor of type
+  `photon_detector`): detection events drawn from the wave's energy flux at the detector's
+  frequency, a histogram along the detector against the counts the flux predicts (with a
+  chi-square to compare them), the energy and photons per hertz that crossed it, and a
+  picture of where the photons landed. `photons` and `seed` override the scene's values and
+  `file` writes every event as CSV. This is a semi-classical picture: it does not model
+  quantum states of light.
 - `sparams` gives the S-matrix in dB and phase; `ports` the port voltages over time.
 - `field_box` gives the field on every node (or every n-th) of a 3D box; `material_slice`
   shows which material each grid node got, to check the discretisation.

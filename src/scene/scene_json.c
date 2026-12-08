@@ -602,6 +602,67 @@ static int parse_ports(Ctx *c, const cJSON *root, HemScene *s) {
     return 0;
 }
 
+/* A photon detector: a plane, one frequency, how many detection events to sample (and the
+ * seed of the sampling), optionally limited to a rectangle given by min / max corners. */
+static int parse_photon_detector(Ctx *c, const cJSON *it, HemMonitor *m) {
+    m->type = HEM_MONITOR_PHOTON_DETECTOR;
+    if (parse_axis_name(get_string(c, it, "normal"), &m->axis, NULL) != 0) {
+        return fail(c, "detector '%s': 'normal' must be x, y or z", m->name);
+    }
+    if (get_number(c, it, "position", &m->position, 1, m->name) < 0) {
+        return -1;
+    }
+    double f = 0.0;
+    const int rf = get_number(c, it, "frequency", &f, 0, m->name);
+    if (rf < 0) {
+        return -1;
+    }
+    if (rf == 1) {
+        const cJSON *fr = cJSON_GetObjectItemCaseSensitive(it, "frequencies");
+        if (cJSON_IsArray(fr) && cJSON_GetArraySize(fr) == 1 &&
+            cJSON_IsNumber(cJSON_GetArrayItem(fr, 0))) {
+            f = cJSON_GetArrayItem(fr, 0)->valuedouble;
+        } else if (cJSON_IsNumber(fr)) {
+            f = fr->valuedouble;
+        } else {
+            return fail(c, "detector '%s': missing 'frequency'", m->name);
+        }
+    }
+    m->nfreq = 1;
+    m->freq[0] = f;
+    double photons = 10000.0, seed = 1.0;
+    if (get_number(c, it, "photons", &photons, 0, m->name) < 0 ||
+        get_number(c, it, "seed", &seed, 0, m->name) < 0) {
+        return -1;
+    }
+    if (!(photons >= 1.0 && photons <= HEM_MAX_PHOTONS)) {
+        return fail(c, "detector '%s': 'photons' must be 1 to %d", m->name, HEM_MAX_PHOTONS);
+    }
+    if (!(seed >= 0.0 && seed <= 4294967295.0)) {
+        return fail(c, "detector '%s': 'seed' must be 0 to 4294967295", m->name);
+    }
+    m->photons = floor(photons);
+    m->seed = (unsigned int)seed;
+    double lo[3], hi[3];
+    const int rmin = get_vec3(c, it, "min", lo, 0, m->name);
+    const int rmax = get_vec3(c, it, "max", hi, 0, m->name);
+    if (rmin < 0 || rmax < 0) {
+        return -1;
+    }
+    if (rmin != rmax) {
+        return fail(c, "detector '%s': give both 'min' and 'max', or neither", m->name);
+    }
+    if (rmin == 0) {
+        const int ua = m->axis == 0 ? 1 : 0, va = m->axis == 2 ? 1 : 2;
+        m->has_rect = 1;
+        m->rect[0] = (float)lo[ua];
+        m->rect[1] = (float)hi[ua];
+        m->rect[2] = (float)lo[va];
+        m->rect[3] = (float)hi[va];
+    }
+    return 0;
+}
+
 static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "monitors");
     if (!arr) {
@@ -623,8 +684,18 @@ static int parse_monitors(Ctx *c, const cJSON *root, HemScene *s) {
         }
         ++n;
         const char *type = get_string(c, it, "type");
+        if (type && strcmp(type, "photon_detector") == 0) {
+            if (parse_photon_detector(c, it, &m) != 0) {
+                return -1;
+            }
+            if (hem_scene_add_monitor(s, &m) < 0) {
+                return fail(c, "out of memory");
+            }
+            continue;
+        }
         if (type && strcmp(type, "dft_plane") != 0) {
-            return fail(c, "monitor '%s': unsupported type '%s' (dft_plane)", m.name, type);
+            return fail(c, "monitor '%s': unsupported type '%s' (dft_plane, photon_detector)",
+                        m.name, type);
         }
         m.type = HEM_MONITOR_DFT_PLANE;
         if (parse_axis_name(get_string(c, it, "normal"), &m.axis, NULL) != 0) {
