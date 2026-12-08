@@ -95,6 +95,13 @@ Diverging for signed components.
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
 | Viridis | standard perceptual viridis | user choice |
 
+**Smooth field** (View menu, on by default): the slice texture keeps one texel per cell,
+and `shaders/slice_quad.wgsl` interpolates the colours bilinearly between cell centres at
+the screen's full resolution (HiDPI included), while material boundaries are drawn as
+lines one screen pixel wide exactly on the cell edges, so they stay crisp at any zoom (the
+material index travels in the texture's alpha). Off, every cell is a flat block with its
+outline drawn into it. The 3D view's slice is always interpolated.
+
 Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
 onto the ramp instead. The colour bar in the corner of the field view is drawn with the same
 map (`hem_slice_to_rgba()` in `src/io/slice_image.c`, which matches the shader), so it is
@@ -133,7 +140,12 @@ Writing rules:
 
 - **Title case** for section titles and labels ("Field view", "Auto range"). Don't use
   all-caps or decorative prefixes.
-- **SI units with a space**: `1.91 ps`, `12.0 mm`, `4.2 GHz`, `V/m`, `A/m`, `50 Ω`.
+- **SI units with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
+  `1.907 ps`, `30.00 mm`, `10.00 nm`, `500.0 THz`. Live values keep four significant
+  digits so their width doesn't jump; labels and rulers drop trailing zeros (`140 mm`,
+  ticks `100 nm`). Lengths, times and frequencies are never shown in a fixed unit, so a
+  2 µm scene with 10 nm cells reads like a 200 mm one with 1 mm cells. Fields are `V/m`,
+  `A/m`; impedances `50 Ω`.
 - **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.2e-3 V/m`.
 - **Plain names in lists**: scene tree rows read `name · Box, copper`, not abbreviations.
 - **Short, plain state words**: No scene, Ready, Running, Paused, Complete, Unstable, Error.
@@ -143,8 +155,46 @@ Writing rules:
 
 All sizes are in logical pixels and get multiplied by the display scale.
 
+### The grid
+
+Everything sits on a **4 px base unit**. The tokens live in `src/app/theme.h`
+(`HEM_UI_*`); use them instead of numbers in panel code.
+
+| Token | Size | Use |
+|---|---|---|
+| `HEM_UI_PAD_X` × `HEM_UI_PAD_Y` | 16 × 12 | Panel padding |
+| `HEM_UI_GAP` | 8 | Between widgets, across and down; between panels |
+| `HEM_UI_ROW` | 24 | Control rows: buttons, fields, combos, segmented controls, toggles, tree and list rows |
+| `HEM_UI_ROW_KV` | 20 | Key–value rows, captions, legend rows |
+| `HEM_UI_ROW_TITLE` | 28 | Section titles; the text sits 4 px above the row's bottom |
+| `HEM_UI_LABEL_W` | 72 | Label column of label + control rows in the Simulation panel |
+| `HEM_UI_INSET` × `HEM_UI_INSET_Y` | 16 × 12 | Viewport overlays from the viewport's edges |
+| `HEM_UI_BAR_H` | 44 | Top bar |
+| `HEM_UI_MENU_ROW` | 28 | Menu items |
+| `HEM_UI_ICON_GAP` | 8 | Icon to text, dot to text |
+
+Alignment rules:
+
+- **One left edge per panel.** Titles, labels, tree text and controls start at the panel
+  padding. Rows that have a label column (Field view, property editors) start all their
+  controls at the same x: 72 px in the Simulation panel, 40 % of the width in the Scene
+  panel's property editors.
+- **Numbers align right**, in the mono font, on the panel's right padding.
+- **One baseline per row.** A label and a value in different fonts (Inter and JetBrains
+  Mono) are drawn with their bottoms on the same line (`hem_ui_kv()`,
+  `hem_ui_text_bottom()`), not each centred on its own height.
+- **One height per row.** Everything in a row has the row's height: no 20 px toggle next
+  to a 24 px combo.
+- **Text never overflows.** A label that doesn't fit ends in an ellipsis and shows the
+  whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
+  key–value values all do this.
+- **Overlays share edges.** The field header, the 3D toolbar and the view tabs share the
+  top row (12 px down, 28 px high); the colour bar, the timeline and the 3D hint share the
+  bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
+  zoom 1 nothing covers it.
+
 ```
-┌──────────────────────── status bar (44) ─────────────────────────┐
+┌─ top bar (44): mark · HEM · File Edit Simulation View Agent Help · state · step … clock ─┐
 └──────────────────────────────────────────────────────────────────┘
 ┌─ Scene (300) ─┐ ┌──────────── viewport ───────────┐ ┌─ Simulation (360) ─┐
 │ Scene tree    │ │  rounded dot-grid card           │ │ Run · Step · Reset │
@@ -156,22 +206,50 @@ All sizes are in logical pixels and get multiplied by the display scale.
 ```
 
 - **Floating panels:** each panel floats on `HEM_COL_BG` with an **8 px gap** on every side
-  (`compute_layout()` in `src/app/main_app.c`).
+  (`compute_layout()` in `src/app/main_app.c`). The left column stacks **Scene** (the tree)
+  over **Properties**, the right column **Simulation** (run, checks, grid, Field view) over
+  **Probes**; each is its own window and scrolls on its own.
+- **Resizing:** every gap between panels is a splitter: drag it to resize the panels on
+  either side (the pointer shows a resize cursor over it), double-click it to put them back
+  to the default size. Limits keep everything usable: the left column 220 to 640 px
+  (default 300), the right 260 to 720 (default 360), the log from 64 px to what leaves the
+  body 240 (default 132), stacked panels at least 96 px each, and the viewport at least
+  480 px: when the window shrinks, open columns give way in proportion down to their
+  smallest width, and grow back to the saved widths when it grows. Sizes are in logical
+  pixels, so they mean the same at any display scale, and are saved in `prefs.txt` with
+  the panel states.
+- **Collapsing and hiding:** the Scene and Simulation titles and the log's title have a
+  quiet chevron button (24 px) at the right that collapses the column to a 36 px strip (or
+  the log to a 36 px row with its latest line); the strip's chevron opens it again. View >
+  Scene column, Simulation column and Log (Cmd/Ctrl+1, 2, 3) hide or show them; the
+  viewport takes the room.
+- **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button left
+  of the view tabs) hides every panel but the top bar; the same again brings back the
+  layout as it was. It lasts for the session. **Full screen** (View menu, F11, Ctrl+Cmd+F
+  on macOS) puts the window on the whole monitor and back. View > Reset layout restores
+  every size and state.
 - **Display scale:** every size is multiplied by the display scale: the framebuffer to
   window ratio on macOS (Retina), the monitor content scale on Windows and X11 (where the
   window grows with it, `GLFW_SCALE_TO_MONITOR`), rounded to quarter steps. Moving the window
   to a display with another scale re-bakes the fonts and restyles on the next frame.
   `hem --scale F` forces a scale (the CI smoke tests check 1.5).
 - **Smallest window:** 1024 × 640 logical pixels.
-- **Narrow windows:** the side columns give way so the viewport keeps at least 480 px: they
-  shrink in proportion, down to 240 and 280 px.
-- **Status bar:** brand, state, step, the Agent button and the clock always show. Time,
-  speed and memory drop out (memory first) when they no longer fit, and the GPU name takes
-  what is left, or goes when under 80 px.
-- **Panel padding** is 14 × 12 px. **Widget spacing** is 8 × 7 px. Tooltips have 8 × 5 px
-  padding.
-- **Section titles** sit on a 26 px row, and key–value rows are 15 px high.
+- **Narrow windows:** see Resizing above: the viewport keeps at least 480 px.
+- **Top bar:** the mark (20 px), **HEM** and the menu titles, then the state and the step,
+  always; time, speed and memory while they fit (memory drops out first); an **Agent on**
+  tag while the link runs (click it for the link card); the GPU name in what is left (or
+  nothing under 80 px); the UTC clock on the right. Every column is as wide as the widest
+  value it can show and is followed by the same 24 px gap, so nothing shifts as numbers
+  change.
+- **Tooltips** have 8 × 4 px padding.
 - **Scrollbars** are 6 px wide, have no arrow buttons and a transparent track.
+- **Everything that can outgrow its area scrolls** instead of being cut off: the Scene tree,
+  Properties, Simulation and Probes panels, the log, the welcome screen's body, the agent
+  card (no taller than the viewport below the tabs), the keyboard shortcuts list, and menus
+  and submenus taller than the window (the wheel scrolls them, a thin thumb shows where you
+  are, and keyboard use keeps the highlighted item in view). The wheel scrolls what is under
+  the pointer; over the viewport it zooms, and panels drawn over the viewport (the agent
+  card) take it first.
 - **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
@@ -183,6 +261,58 @@ All sizes are in logical pixels and get multiplied by the display scale.
 
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
 to match in `src/app/ui_theme.c`.
+
+### Menu bar (`src/app/menu.c`)
+
+The menus are drawn in the top bar by the app itself, the same on every system. Panels
+keep what is used all the time (run controls, the scene tree and its editors, the key
+field-view settings); everything else lives in the menus, with a shortcut where one helps.
+
+| Menu | Items |
+|---|---|
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Welcome screen · Quit |
+| Edit | Undo, Redo · Add ▸ (Box ... Mesh), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
+| Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
+| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
+| Agent | Start / Stop link, Show link details, Copy client config |
+| Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
+
+(· marks a separator.) Every item raises the same request a button or a shortcut raises,
+so the work is done in one place in the main loop.
+
+- **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
+  the open menu `PRESSED`, both with title-colour text.
+- **Menus:** a `HEADER` card 4 px below the bar with an 8 px radius and a 1 px `BORDER`
+  hairline (the one place a popup edge is needed: it lies on panels of nearly the same
+  tone). 4 px padding, 28 px items, at least 208 px wide. A check mark (accent strokes) or
+  radio dot (6 px, accent) sits in the 32 px left column; the label starts at 32 px; the
+  shortcut is right-aligned in dim text; a submenu shows a small triangle. The highlighted
+  item fills `PRESSED` (`HOVER` for the item whose submenu is open), inset 4 px with a 6 px
+  radius. Separators are 9 px rows with a 1 px `PRESSED` line. Disabled items are dim and
+  do nothing.
+- **Submenus** open beside their item, or to the left when there is no room.
+- **Mouse:** a press on a title opens its menu and moving along the bar switches; releasing
+  over an item picks it (press, drag, release works too). A press anywhere else closes the
+  menu and goes no further.
+- **Keys:** Alt (pressed and released on its own) or F10 opens File; Alt+F, E, S, V, A, H
+  open a menu directly. Up / Down move, Right opens a submenu or goes to the next menu,
+  Left closes it or goes back, Enter or Space picks, Esc closes.
+- While a menu is open the panels see no input.
+
+### Sheets (`src/app/sheets.c`)
+
+Modal cards over the window dimmed with `HEM_COL_BG` at 67 %, like the "Save changes?"
+dialog: `PANEL` card, 8 px radius, 24 px padding, title in the title font, buttons 32 px
+high and 104 px wide along the bottom right. Esc closes.
+
+- **Keyboard shortcuts** (F1, Help menu): two columns of rows 28 px high, each a key chip
+  (`HEADER`, 6 px radius, mono title-colour text) on a 112 px column and the action in text
+  colour.
+- **About HEM:** the 40 px mark, HEM in the display font, version and commit, a line on
+  what HEM is, the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+- **Path prompt:** Open and Save as fall back to it when the system has no file dialog
+  (Linux without zenity or kdialog): one dim line, a text field focused on open, and
+  **Open** / **Save** (primary) and **Cancel**. Enter confirms.
 
 ### Buttons (`hem_ui_button`, `hem_ui_icon_button`)
 
@@ -227,9 +357,13 @@ spacing does the separating.
 
 ### Trees and lists
 
-Collapsible `NK_TREE_NODE` headers show a count (`Objects  3`) with dim triangle markers.
-Rows are selectable with a 6 px radius: hover shows `HOVER`, and the selected row uses
-`PRESSED` with title-colour text.
+The scene tree is drawn by `tree_group()` and `tree_row()` in `src/app/panels.c` so that
+every label starts on one text column 16 px in from the panel padding: group headers put a
+dim triangle in those first 16 px and their label (`Objects  3`, dim, text on hover) on the
+column; rows ("Grid and time" and the items) put their text on the same column. Rows are
+24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
+uses `PRESSED` with title-colour text. Ports and the plane wave are listed in warn colour
+and can't be selected yet.
 
 ### Inputs, sliders, combos
 
@@ -240,10 +374,14 @@ Rows are selectable with a 6 px radius: hover shows `HOVER`, and the selected ro
 
 ### Property editors
 
-Each property row has a dim label on the left (40 %) and a filled Nuklear property field on
-the right (60 %). You can drag a field to scrub its value or click it to type. Vectors use a
-caption row followed by three fields labelled X, Y and Z. Values are shown in display units
-(mm, GHz, ns) and converted back to SI when they're written to the scene.
+Each property row has a dim label on the left (40 %), a quantity field
+(`hem_ui_quantity()`) and − / + steppers (24 px each). A field shows its value with the SI
+prefix that suits it ("30 mm", "10 nm", "6 GHz") and takes typed values with or without a
+unit: "10 nm", "2.5e-8", "1.2 um", "500 THz"; a bare number keeps the prefix on show, and
+Enter or leaving the field applies it. The steppers move by a round step about 1 % of the
+value (`hem_si_step()`), so they work the same for 10 nm and for 100 mm. Vectors use a
+caption row followed by three fields for x, y and z. Values are stored in SI. Ranges:
+lengths 1 pm to 10 km, frequencies 1 Hz to 100 PHz, times up to 1 ks.
 
 Edits go into the in-memory scene straight away, but the grid is only rebuilt when you
 **Apply**, or when the solver is started: **Run**, **Step** and **Reset** apply pending edits
@@ -258,16 +396,15 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 
 ### Scene panel actions
 
-- **File row:** the path field, then **Open** (the native file picker) and an icon-only
-  **Home** button that opens the start screen. Pressing Enter in the field loads the typed
-  path.
-- **Second row:** **Reload**, **Save** and **Save as**. If no file has been chosen yet,
-  Save behaves like Save as. Save always writes the scene's own file (the one it was loaded
-  from or last saved to), never whatever is typed in the path field, and a path that fails
-  to open is cleared from the field again. Exports are named after the scene's file too.
+- **Files:** opening, saving, reloading and exporting are in the File menu (and Cmd/Ctrl+N,
+  O, S, Shift+S), not in the panel. The panel starts with the scene's name (cut with an
+  ellipsis when long) and its tree. If no file has been chosen yet, Save behaves like Save
+  as. Save always writes the scene's own file (the one it was loaded from or last saved
+  to); Reload reads it again. Exports are named after the scene's file too.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
-  available, a WARN log line explains how to type a path instead.
+  available, the path prompt sheet asks for the path instead.
+- **Load errors** show as an alert note under the title.
 - **Add item:** a combo below the scene tree offers Box, Sphere, Cylinder, Source, Probe and
   Material. A new item gets a unique name, is placed at the domain centre, and is selected
   right away so it can be edited.
@@ -280,15 +417,24 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 ### Start screen
 
 `src/app/start.c`. It opens at launch when no scene file was given (the **Show at
-startup** toggle turns that off) and from the Home button. It replaces the Scene,
-viewport and Simulation columns with one panel; the status bar and the log stay, so load
-errors remain visible.
+startup** toggle turns that off) and from File or Help > Welcome screen. It replaces the
+Scene, viewport and Simulation columns with one panel; the top bar (with its menus) and the
+log stay, so load errors remain visible.
 
-- **Layout:** a centred column at most 1180 px wide with 32 px padding. A heading in the
-  display font (Inter Medium ×1.75), one lead line in text colour (Inter ×1.22), then the
-  action row: **Open scene...** (primary), **Continue to editor** (secondary) and the
-  **Show at startup** toggle on the right.
-- **Examples:** cards (`hem_ui_card`) in three columns, or two when narrow, 122 px high.
+- **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
+  in three bands on one left and right edge:
+  - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
+    and the version in dim text on the same baseline; on the right **Open scene...**
+    (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
+    centred in the band.
+  - **Body:** scrolls when the window is short. One lead line in text colour (Inter
+    ×1.22), then examples on the left and a 320 px side column on the right.
+  - **Footer (24 px):** dim "HEM version (commit) · GPU · backend" (cut with an ellipsis
+    when long), then the **Show at startup** toggle, **Keyboard shortcuts** and
+    **Documentation** links (text colour, title colour on hover), and "© 2026 Harcorp
+    Industries" right-aligned.
+- **Examples:** cards (`hem_ui_card`) in three columns, or two when narrow, 124 px high,
+  with 16 px inner padding.
   Each has a dim kicker naming the category (accent for the built-in demo), a title and a
   wrapped dim description. A card loads its example and opens the view that suits it
   (S-parameters for port examples, 3D for the STL mesh).
@@ -297,7 +443,8 @@ errors remain visible.
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
   secondary button. No border, no shadow.
-- **Keys:** Esc closes the screen; other shortcuts are ignored while it is open.
+- **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
+  work, other shortcuts are ignored while it is open.
 - **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
   settings folder (`~/Library/Application Support/HEM`, `%APPDATA%\HEM`, or
   `~/.config/hem`).
@@ -307,9 +454,7 @@ errors remain visible.
 `src/app/history.c` keeps up to 100 scene states as JSON text. An edit becomes a step once
 the pointer and the text fields are let go, so dragging a value is one step.
 
-- **Buttons:** icon-only **Undo** and **Redo** (curved arrows) at the end of the Reload /
-  Save / Save as row, with tooltips naming the shortcut. Reload, Save and Save as are text
-  only so the row fits.
+- **Where:** Edit > Undo and Redo, and their shortcuts.
 - **Revert** goes back to the last applied state (one undoable step) instead of reloading
   the file.
 - **Title bar:** `<file> (edited) - HEM <version>`, or `Untitled` for a scene without a
@@ -357,10 +502,11 @@ the main loop once per frame, so every change shows up as it happens. Each scene
 agent makes is one undo step; its runs drive the app's own Run, and it can ask for a picture
 of the window.
 
-- **Status bar button:** **Agent** (secondary) between the memory readout and the GPU name;
-  it reads **Agent on** (primary) while the link runs. It opens and closes the card.
+- **Agent menu:** Start / Stop link (starting opens the card), Show link details (the
+  card), Copy client config. While the link runs, an **Agent on** tag (accent, pulsing
+  while the agent works) sits in the top bar; clicking it opens or closes the card.
 - **Card:** 392 px wide, at the right of the viewport under the view tabs (8 px below them,
-  12 px from the edge), on the normal panel background. Section title "AI agent link", a note (dim while off, accent
+  16 px from the edge), on the normal panel background. Section title "AI agent link", a note (dim while off, accent
   while on), then while on three key–value rows in mono: **Address**
   (`http://127.0.0.1:PORT/mcp`), **Token** and **Activity** (a pulsing "Agent working" tag
   for 2 s after each request, else the request count). Buttons on a 30 px row: **Start
@@ -520,11 +666,22 @@ never animates: toggles and segmented controls start at their current value.
 | Drag / click (3D) | Orbit / select the object under the pointer |
 | Cmd/Ctrl+Z | Undo |
 | Cmd/Ctrl+Shift+Z, Ctrl+Y | Redo |
+| Cmd/Ctrl+N, O | New scene, Open |
 | Cmd/Ctrl+S, +Shift | Save, Save as |
+| Cmd/Ctrl+D, Delete | Duplicate, delete the selection |
+| Cmd/Ctrl+Enter | Apply edits |
+| Cmd/Ctrl+Q | Quit (asks about unsaved changes) |
+| Cmd/Ctrl+1, 2, 3 | Show or hide the Scene column, the Simulation column, the log |
+| Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
+| F11, Ctrl+Cmd+F | Full screen |
+| Drag / double-click a gap | Resize the panels beside it / back to the default size |
+| Alt, F10, Alt+letter | Open the menus |
+| F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames |
-| Esc | Close the start screen, cancel the dialog, or leave the replay |
+| Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
-Shortcuts are ignored while a text field has focus.
+Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
+shortcuts.
 
 ## Adding UI
 
@@ -534,5 +691,9 @@ Shortcuts are ignored while a text field has focus.
   be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
 - Put live numbers in the mono font with SI units.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
-  there are `smoke_narrow.png` (1024 × 640, the smallest window) and `smoke_hidpi.png`
-  (scale 1.5). Nothing may overlap or be cut off in any of them.
+  there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
+  window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),
+  `smoke_menu_narrow.png` (View > Field at 1024 × 640), `smoke_shortcuts.png`,
+  `smoke_layout.png` (resized panels), `smoke_focus.png` (working area maximised),
+  `smoke_short.png` (1440 × 640: the side panels scroll) and `smoke_nano.png` (a 5 nm grid).
+  Nothing may overlap or be cut off in any of them.

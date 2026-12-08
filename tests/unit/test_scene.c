@@ -487,10 +487,11 @@ static void test_json_round_trip(const char *examples_dir) {
     if (!examples_dir) {
         return;
     }
-    static const char *const files[] = {
-        "demo_tactical.json",     "dielectric_sphere.json",    "dipole_freespace.json",
-        "fresnel_halfspace.json", "parallel_plate_ports.json", "pec_cavity.json",
-        "plane_wave_sphere.json", "stl_corner_reflector.json", "double_slit.json"};
+    static const char *const files[] = {"demo_tactical.json",        "dielectric_sphere.json",
+                                        "dipole_freespace.json",     "fresnel_halfspace.json",
+                                        "parallel_plate_ports.json", "pec_cavity.json",
+                                        "plane_wave_sphere.json",    "stl_corner_reflector.json",
+                                        "double_slit.json",          "nano_gold_sphere.json"};
     for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
         char path[1024];
         snprintf(path, sizeof path, "%s/%s", examples_dir, files[i]);

@@ -33,6 +33,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `hem_solver_detector_hits`, `hem_solver_write_photons_csv` and
     `HemSolverInfo.n_detectors`.
   - Example: `examples/double_slit.json`.
+- Scenes at any scale down to 10 nm cells and up to optical frequencies: the app's editors
+  take 1 pm to 10 km, 1 Hz to 100 PHz; pre-run checks, S-parameter and far-field labels
+  use SI prefixes; imported STL meshes pick m, mm, µm, nm or pm to fit the domain. New
+  example `nano_gold_sphere.json` (a 100 nm Drude gold sphere on 5 nm cells) and a test
+  that the same scene at 1 mm and at 10 nm cells gives the same probe signals.
+- App: Smooth field (View menu, on by default): the slice is interpolated between cells at
+  the screen's full resolution and material outlines are drawn one screen pixel wide on the
+  cell edges, crisp at any zoom; the 3D view's slice is interpolated too. The agent link's
+  `app_control` view action takes `smooth`.
+- App: a resizable layout. Every gap between panels is a splitter (resize cursor, double-click
+  for the default size, limits so nothing collapses into nothing); Scene and Properties, and
+  Simulation and Probes, are now separate panels with their own splitter; sizes and panel
+  states are kept between launches and hold their meaning at any display scale.
+- App: collapse a side column or the log to a thin strip (chevron in its title), hide them
+  (View menu, Cmd/Ctrl+1, 2, 3), focus on the working area (Cmd/Ctrl+Shift+F, or the button
+  beside the view tabs) and back, full screen (F11), and View > Reset layout.
+- App: everything that can outgrow its area scrolls: each panel, the agent card, the
+  keyboard shortcuts list and long menus at short window heights.
+
+### Changed
+
+- App: a menu bar (File, Edit, Simulation, View, Agent, Help) drawn the same on every
+  system, with shortcuts, check marks, submenus and full keyboard use (Alt or F10, arrows,
+  Enter, Esc). Opening, saving, undo and redo, exports, run speed, overlay toggles and the
+  agent link moved from the panels into it; new: New scene (Cmd/Ctrl+N), Open recent,
+  Examples, Export > Screenshot, Apply all fixes, showing and hiding panels, Duplicate
+  (Cmd/Ctrl+D), Delete, Apply edits (Cmd/Ctrl+Enter), a keyboard shortcuts sheet (F1) and
+  About HEM. Without a system file dialog, Open and Save as ask for a path in a sheet.
+- App: the welcome screen has a header (mark, name, version, Open and Continue) and a
+  footer (version, GPU, Show at startup, Keyboard shortcuts, Documentation, copyright).
+- App: an alignment pass on a 4 px grid: one left edge and label column per panel, one
+  baseline for labels and values, one height per row, ellipsis and tooltip for text that
+  doesn't fit, a scene tree with a single text column, Field view on a label column, and
+  viewport overlays on shared insets with the slice laid out clear of them (the timeline no
+  longer covers the slice; "Steps/frame" is no longer clipped).
+- App: lengths, times and frequencies are shown with automatic SI prefixes (pm to km, as to
+  s, Hz to PHz) and property fields take typed values with units ("10 nm", "500 THz",
+  "2.5e-8"); slice rulers pick a round tick spacing for any size.
 
 ## [1.1.1] - 2026-12-08
 

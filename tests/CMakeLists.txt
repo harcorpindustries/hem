@@ -19,6 +19,10 @@ hem_test_exe(test_slice_image unit/test_slice_image.c)
 add_test(NAME unit.slice_image COMMAND test_slice_image)
 hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
+hem_test_exe(test_si_units unit/test_si_units.c)
+add_test(NAME unit.si_units COMMAND test_si_units)
+hem_test_exe(test_scale unit/test_scale.c)
+add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
 hem_test_exe(test_pic unit/test_pic.c)
@@ -193,7 +197,12 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/double_slit.json --view photons
                    --smoke-test 100 --smoke-steps 25 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_photons.png)
-  set_tests_properties(gui.smoke_photons PROPERTIES LABELS "gui" TIMEOUT 900
+  add_test(NAME gui.smoke_photons_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/double_slit.json --view photons
+                   --smoke-test 100 --smoke-steps 25 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_photons_narrow.png)
+  set_tests_properties(gui.smoke_photons gui.smoke_photons_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20
@@ -204,6 +213,42 @@ if(HEM_BUILD_APP)
            COMMAND hem --start --smoke-test 20 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # menus and sheets: File with its Export submenu, View with Field at the smallest window,
+  # and the keyboard shortcuts sheet
+  add_test(NAME gui.smoke_menu
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu file:export
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu.png)
+  add_test(NAME gui.smoke_menu_narrow
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1024x640 --menu view:field
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_narrow.png)
+  add_test(NAME gui.smoke_shortcuts
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_start_narrow
+           COMMAND hem --start --smoke-test 20 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)
+  # a 600 nm domain with 5 nm cells: rulers, readouts and editors in nm, THz and fs
+  add_test(NAME gui.smoke_nano
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/nano_gold_sphere.json --smoke-test 60
+                   --smoke-steps 8 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_nano.png)
+  set_tests_properties(gui.smoke_nano PROPERTIES LABELS "gui" TIMEOUT 900)
+  # layout: resized panels (narrow left column, tall log, uneven splits), the working area
+  # maximised, and a short window where the side columns scroll
+  add_test(NAME gui.smoke_layout
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900
+                   --layout 240,460,280,0.35,0.7 --screenshot ${CMAKE_BINARY_DIR}/smoke_layout.png)
+  add_test(NAME gui.smoke_focus
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --focus
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_focus.png)
+  add_test(NAME gui.smoke_short
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1440x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_short.png)
+  set_tests_properties(gui.smoke_layout gui.smoke_focus gui.smoke_short PROPERTIES LABELS "gui"
+                       TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
+                       gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)

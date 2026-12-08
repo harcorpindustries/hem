@@ -114,7 +114,112 @@ typedef struct App {
     unsigned notice_color;  /* palette colour of its dot */
     double notice_until;    /* clock time it disappears */
     unsigned notice_serial; /* log lines already looked at for warnings */
+
+    /* menu bar (src/app/menu.c) */
+    int menu_open;                /* open menu + 1; 0 = none */
+    int menu_hot, menu_sub_hot;   /* highlighted item of the menu and of its submenu; -1 none */
+    int menu_sub;                 /* item of the open menu whose submenu is open + 1; 0 none */
+    int menu_keyboard;            /* opened or driven from the keyboard */
+    int menu_alt_armed;           /* Alt went down with no other key since */
+    HemRect menu_title[8];        /* menu titles in the top bar, this frame */
+    int menu_count;               /* titles drawn */
+    HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
+
+    /* sheets: shortcuts, about, and the path prompt when no file dialog exists */
+    int sheet;            /* HemSheet */
+    char sheet_path[512]; /* path prompt text */
+    int sheet_focus;      /* focus the prompt's field on its first frame */
+
+    /* layout: sizes and panel states live in prefs.layout; these are this frame's rectangles
+     * of the stacked panels (Scene tree over Properties, Simulation over Probes) */
+    HemRect r_scene, r_props, r_sim, r_probes;
+    int split_drag;                   /* HemSplit being dragged, 0 none */
+    double split_x0, split_y0;        /* where the drag started (framebuffer px) */
+    HemLayout split_start;            /* the layout when it started */
+    int split_last;                   /* splitter of the last press, for double-click */
+    double split_last_t;              /* when */
+    int split_hover;                  /* splitter under the pointer (cursor shape) */
+    int focus;                        /* working area maximised */
+    HemLayout focus_saved;            /* layout to restore when leaving focus */
+    int fullscreen;                   /* window covers its monitor */
+    int win_x, win_y, win_w0, win_h0; /* windowed position and size to go back to */
+    unsigned tree_closed;             /* scene tree groups folded: bit per group */
+
+    /* viewport layout of this frame: overlays share these (compute_layout) */
+    int narrow_head;   /* field header under the view tabs */
+    int narrow_bottom; /* timeline above the colour bar */
+
+    int request_new;         /* File > New scene */
+    int request_quit;        /* File > Quit */
+    int request_screenshot;  /* frames until the screenshot export (menu gone) */
+    int request_fix_all;     /* Edit > Fixes > Apply all */
+    int request_load_direct; /* path prompt: load path_edit (already confirmed) */
+    int request_save_path;   /* path prompt: save to sheet_path */
 } App;
+
+/** Splitters between panels (the 8 px gaps), dragged to resize. */
+typedef enum HemSplit {
+    HEM_SPLIT_NONE = 0,
+    HEM_SPLIT_LEFT,       /* left column | viewport */
+    HEM_SPLIT_RIGHT,      /* viewport | right column */
+    HEM_SPLIT_LOG,        /* body / log */
+    HEM_SPLIT_LEFT_INNER, /* Scene tree / Properties */
+    HEM_SPLIT_RIGHT_INNER /* Simulation / Probes */
+} HemSplit;
+
+/** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
+void hem_app_toggle_focus(App *app);
+void hem_app_toggle_fullscreen(App *app);
+/** Cycle or set a panel's state: which 0 left, 1 right, 2 log; state HEM_PANEL_*. */
+void hem_app_set_panel(App *app, int which, int state);
+
+/** Modal sheets over the window. */
+typedef enum HemSheet {
+    HEM_SHEET_NONE = 0,
+    HEM_SHEET_SHORTCUTS,
+    HEM_SHEET_ABOUT,
+    HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
+    HEM_SHEET_SAVE_PATH  /* type the path to save the scene to */
+} HemSheet;
+
+/** Keys a menu reacts to. */
+typedef enum HemMenuKey {
+    HEM_MENU_KEY_UP = 0,
+    HEM_MENU_KEY_DOWN,
+    HEM_MENU_KEY_LEFT,
+    HEM_MENU_KEY_RIGHT,
+    HEM_MENU_KEY_ENTER,
+    HEM_MENU_KEY_ESCAPE
+} HemMenuKey;
+
+/** Menu bar (src/app/menu.c). Width the titles take, drawing them into `r` of the current
+ *  window (the top bar), the open menus with the real input after the panels, keys. */
+float hem_menu_bar_width(App *app);
+void hem_menu_bar_draw(App *app, struct nk_rect r);
+void hem_menu_frame(App *app);
+void hem_menu_open(App *app, int index, int keyboard);
+/** Open menu `index` with the item labelled `item` highlighted and its submenu open (smoke
+ *  screenshots). */
+void hem_menu_open_at(App *app, int index, const char *item);
+void hem_menu_close(App *app);
+int hem_menu_key(App *app, HemMenuKey key);
+/** Menu index for Alt + `letter` (F, E, S, V, A, H), or -1. */
+int hem_menu_for_letter(int letter);
+
+/** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
+void hem_sheet_frame(App *app);
+void hem_sheet_open(App *app, HemSheet sheet);
+
+/** Examples on the start screen and in File > Examples (src/app/start.c). */
+int hem_start_example_count(void);
+const char *hem_start_example_title(int i);
+int hem_start_example_available(const App *app, int i);
+void hem_start_open_example(App *app, int i);
+
+/** Open a web page or folder with the system's handler. 0 when started. */
+int hem_open_url(const char *url);
+
+#define HEM_DOCS_URL "https://github.com/harcorpindustries/hem/tree/main/docs"
 
 /** What the confirmation dialog asks. */
 typedef enum HemConfirmKind {
@@ -132,7 +237,8 @@ typedef enum HemPending {
     HEM_PENDING_RELOAD,
     HEM_PENDING_RESET, /* reset the fields (after HEM_CONFIRM_RESET) */
     HEM_PENDING_RERUN, /* apply edits / reset, then run from the start */
-    HEM_PENDING_STEP   /* apply edits, then step once */
+    HEM_PENDING_STEP,  /* apply edits, then step once */
+    HEM_PENDING_NEW    /* start a new, empty scene */
 } HemPending;
 
 typedef enum HemAddKind {

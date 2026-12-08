@@ -166,12 +166,21 @@ void hem_app_add_mesh(App *app, const char *stl_path) {
     for (int a = 0; a < 3; ++a) {
         size = mx[a] - mn[a] > size ? mx[a] - mn[a] : size;
     }
-    /* STL has no units: files much larger than the domain in metres are taken to be mm */
+    /* STL has no units: take the largest of m, mm, µm, nm and pm that keeps the mesh within
+     * five times the domain's smallest extent (a 200 mm part in a 0.3 m domain stays mm; a
+     * 150 nm particle in a 2 µm domain becomes nm) */
     HemShape sh;
     memset(&sh, 0, sizeof sh);
     sh.type = HEM_SHAPE_MESH;
     sh.mesh = mesh;
-    sh.scale = size > 5.0 * min3(ext) ? 1e-3 : 1.0;
+    static const double units[] = {1.0, 1e-3, 1e-6, 1e-9, 1e-12};
+    sh.scale = units[4];
+    for (int i = 0; i < 5; ++i) {
+        if (size * units[i] <= 5.0 * min3(ext)) {
+            sh.scale = units[i];
+            break;
+        }
+    }
     for (int a = 0; a < 3; ++a) {
         sh.translate[a] = c[a] - 0.5 * (mn[a] + mx[a]) * sh.scale;
     }

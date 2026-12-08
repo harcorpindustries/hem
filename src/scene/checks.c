@@ -1,5 +1,7 @@
 #include "scene/checks.h"
 
+#include "io/si_units.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -132,22 +134,18 @@ static double nice_down(double v) {
     return best;
 }
 
+/* lengths and frequencies with the SI prefix that suits them (nm cells and THz sources read
+ * as naturally as mm and GHz) */
 static void fmt_len(char *out, size_t n, double m) {
-    if (m < 1e-3) {
-        snprintf(out, n, "%.3g um", m * 1e6);
-    } else if (m < 1.0) {
-        snprintf(out, n, "%.3g mm", m * 1e3);
-    } else {
-        snprintf(out, n, "%.3g m", m);
-    }
+    hem_format_si(m, "m", 3, 1, out, n);
 }
 
 static void fmt_freq(char *out, size_t n, double f) {
-    if (f >= 1e9) {
-        snprintf(out, n, "%.3g GHz", f * 1e-9);
-    } else {
-        snprintf(out, n, "%.3g MHz", f * 1e-6);
-    }
+    hem_format_si(f, "Hz", 3, 1, out, n);
+}
+
+static void fmt_time(char *out, size_t n, double t) {
+    hem_format_si(t, "s", 3, 1, out, n);
 }
 
 static HemCheck *add(HemCheckReport *r, HemCheckLevel level) {
@@ -328,13 +326,17 @@ static void check_duration(const HemScene *s, HemCheckReport *r) {
     if (!c) {
         return;
     }
+    char te[24], tn[24], tf[20];
+    fmt_time(te, sizeof te, r->t_end);
+    fmt_time(tn, sizeof tn, r->t_need);
     snprintf(c->text, sizeof c->text,
-             "The run stops at %.3g ns, before the pulse has crossed the domain (about %.3g "
-             "ns). Spectra and far fields will be incomplete.",
-             r->t_end * 1e9, r->t_need * 1e9);
+             "The run stops at %s, before the pulse has crossed the domain (about %s). Spectra "
+             "and far fields will be incomplete.",
+             te, tn);
     c->fix = HEM_FIX_STEPS;
     c->v[0] = 1.3 * r->t_need;
-    snprintf(c->fix_label, sizeof c->fix_label, "Run for %.3g ns", c->v[0] * 1e9);
+    fmt_time(tf, sizeof tf, c->v[0]);
+    snprintf(c->fix_label, sizeof c->fix_label, "Run for %s", tf);
 }
 
 /* Charged particles: plasma frequency against the time step, cell size against the Debye

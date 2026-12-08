@@ -574,3 +574,14 @@ The `examples/` directory has complete scenes:
 | `parallel_plate_ports.json` | Per-face boundaries, periodic axis, two ports, `sparams`. |
 | `demo_tactical.json` | Sphere, box and cylinder objects with an H-field probe. |
 | `double_slit.json` | Two slits in a PEC screen, periodic axis (2-D scene), `photon_detector`. |
+| `nano_gold_sphere.json` | The nanometre scale: a 100 nm Drude (gold) sphere on 5 nm cells at visible frequencies. |
+
+### Scale
+
+Nothing in the solver assumes a length scale: a scene with 10 nm cells and a 500 THz source
+behaves exactly like the same scene with 1 mm cells and a 5 GHz source (lengths times
+1e-5, frequencies times 1e5; the `unit.scale` test checks this step for step). Lengths
+from 1 pm to 10 km work. Two values are absolute and should be scaled with the scene when
+moving it between scales: conductivities (`sigma`, and `pml.alpha_max` in S/m, which go
+as 1/length), and a current source's `amplitude` (a current in A: the same field in a
+cell 1e5 times smaller needs 1e-5 times the current).

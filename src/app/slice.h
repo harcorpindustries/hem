@@ -23,6 +23,8 @@ typedef struct HemSliceSettings {
     int show_materials;
     int show_pml;
     int effects;
+    int smooth; /* field interpolated between cells; material outlines drawn at screen
+                 * resolution instead of into the texture */
 } HemSliceSettings;
 
 typedef struct HemSlice {
@@ -57,8 +59,11 @@ struct HemTimeline;
  *  fields (tl may be NULL). */
 void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int cursor_u,
                       int cursor_v, const struct HemTimeline *tl);
-/** Upload the quad rectangle (NDC x0, y_bottom, x1, y_top); call before the pass. */
-void hem_slice_prepare_draw(HemSlice *s, const float rect_ndc[4], int effects);
+/** Upload the quad rectangle (NDC x0, y_bottom, x1, y_top); call before the pass. `smooth`
+ *  interpolates the field between cells; `outlines` draws material boundaries one screen
+ *  pixel wide on the cell edges (with smooth; otherwise they are in the texture). */
+void hem_slice_prepare_draw(HemSlice *s, const float rect_ndc[4], int effects, int smooth,
+                            int outlines);
 void hem_slice_draw(HemSlice *s, WGPURenderPassEncoder pass);
 
 #endif

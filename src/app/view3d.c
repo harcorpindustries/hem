@@ -637,8 +637,9 @@ int hem_view3d_init(HemView3D *v, HemGpu *gpu, WGPUTextureFormat target_format) 
     bd.label = hem_sv("view3d-blit");
     bd.size = 16;
     v->blit_ubo = wgpuDeviceCreateBuffer(gpu->device, &bd);
+    /* the field slice in 3D is interpolated between cells, like the smooth 2D display */
     WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
-    sd.magFilter = WGPUFilterMode_Nearest;
+    sd.magFilter = WGPUFilterMode_Linear;
     sd.minFilter = WGPUFilterMode_Linear;
     v->sampler = wgpuDeviceCreateSampler(gpu->device, &sd);
     return v->ubo && v->blit_ubo && v->sampler ? 0 : -1;

@@ -7,6 +7,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "io/si_units.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -56,10 +57,10 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->r_view;
     float w = S(470);
-    if (w > v.w - S(24)) {
-        w = v.w - S(24); /* narrow viewport: the tabs shrink (shorter labels) */
+    if (w > v.w - 2 * S(HEM_UI_INSET)) {
+        w = v.w - 2 * S(HEM_UI_INSET); /* narrow viewport: the tabs shrink (shorter labels) */
     }
-    return (HemRect){v.x + v.w - w - S(12), v.y + S(10), w, S(28)};
+    return (HemRect){v.x + v.w - w - S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w, S(28)};
 }
 
 void hem_results_tabs(App *app) {
@@ -197,7 +198,7 @@ static void far_field_view(App *app, struct nk_rect area) {
     char labels[HEM_MAX_DFT_FREQS][24];
     const char *items[HEM_MAX_DFT_FREQS];
     for (int f = 0; f < sim->ff_nfreq; ++f) {
-        snprintf(labels[f], sizeof labels[f], "%.3g GHz", sim->ff_freq[f] * 1e-9);
+        hem_format_si(sim->ff_freq[f], "Hz", 3, 1, labels[f], sizeof labels[f]);
         items[f] = labels[f];
     }
     nk_layout_row_template_begin(ctx, S(26));
@@ -322,10 +323,11 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
     text_at(cv, sf, b.x, t + S(2), ylabel, HEM_COL_TEXT_DIM, 0);
     const double f0 = sp->freq[0], f1 = sp->freq[sp->nfreq - 1];
     const double fspan = f1 > f0 ? f1 - f0 : 1.0;
+    const double fscale = hem_si_prefix(f1, NULL); /* GHz, THz, ... for the axis */
     for (int k = 0; k <= 5; ++k) {
         const float px = l + (r - l) * (float)k / 5.0f;
         nk_stroke_line(cv, px, t, px, bt, 1.0f, hem_nk(GRID, 255));
-        snprintf(buf, sizeof buf, "%.3g", (f0 + fspan * k / 5.0) * 1e-9);
+        snprintf(buf, sizeof buf, "%.3g", (f0 + fspan * k / 5.0) / fscale);
         text_at(cv, sf, px, bt + S(10), buf, HEM_COL_TEXT_DIM, 1);
     }
     const struct nk_rect old_clip = cv->clip;
@@ -470,8 +472,11 @@ static void sparams_view(App *app, struct nk_rect area) {
             app->request_sweep = 1;
         }
         if (sim->sp_ready) {
-            snprintf(buf, sizeof buf, "%d ports, %d points, %.3g to %.3g GHz", sim->sp.nports,
-                     sim->sp.nfreq, sim->sp.freq[0] * 1e-9, sim->sp.freq[sim->sp.nfreq - 1] * 1e-9);
+            char fa[24], fb[24];
+            hem_format_si(sim->sp.freq[0], "Hz", 3, 1, fa, sizeof fa);
+            hem_format_si(sim->sp.freq[sim->sp.nfreq - 1], "Hz", 3, 1, fb, sizeof fb);
+            snprintf(buf, sizeof buf, "%d ports, %d points, %s to %s", sim->sp.nports,
+                     sim->sp.nfreq, fa, fb);
         } else if (sim->scene.sparams.nfreq < 1) {
             snprintf(buf, sizeof buf, "The scene needs an \"sparams\" sweep (start, stop, points)");
         } else {
@@ -569,8 +574,14 @@ static void sparams_view(App *app, struct nk_rect area) {
                            180.0, 90.0, "deg");
     const int hover = h1 >= 0 ? h1 : h2;
     smith_chart(app, nk_rect(b.x + pw + S(12), b.y, smith_w, body_h), hover);
-    text_at(cv, small_font(ctx), b.x + pw * 0.5f + S(22), b.y + body_h * 0.58f - S(6), "GHz",
-            HEM_COL_TEXT_DIM, 1);
+    {
+        const char *pre = "";
+        hem_si_prefix(sp->freq[sp->nfreq - 1], &pre);
+        char unit[16];
+        snprintf(unit, sizeof unit, "%sHz", pre);
+        text_at(cv, small_font(ctx), b.x + pw * 0.5f + S(22), b.y + body_h * 0.58f - S(6), unit,
+                HEM_COL_TEXT_DIM, 1);
+    }
     if (hover >= 0) {
         /* readout box */
         const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
@@ -587,7 +598,7 @@ static void sparams_view(App *app, struct nk_rect area) {
             by -= bh + S(28);
         }
         nk_fill_rect(cv, nk_rect(bx, by, bw, bh), S(6), hem_nk(HEM_COL_HEADER, 245));
-        snprintf(buf, sizeof buf, "%.4g GHz", sp->freq[hover] * 1e-9);
+        hem_format_si(sp->freq[hover], "Hz", 4, 0, buf, sizeof buf);
         float yy = by + S(13);
         text_at(cv, mf, bx + S(8), yy, buf, HEM_COL_TITLE, 0);
         for (int i = 0; i < sp->nports; ++i) {
@@ -618,6 +629,12 @@ void hem_results_view(App *app) {
     if (nk_begin(ctx, "results", rr(v), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         const struct nk_user_font *tf =
             hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+        /* the title shares the tabs' row while there is room beside them, else goes under */
+        const HemRect tabs = hem_results_tabs_rect(app);
+        if (tabs.x - v.x < S(240)) {
+            nk_layout_row_dynamic(ctx, tabs.h, 1);
+            nk_spacing(ctx, 1);
+        }
         nk_layout_row_dynamic(ctx, S(28), 1);
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
