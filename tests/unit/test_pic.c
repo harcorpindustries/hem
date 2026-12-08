@@ -374,8 +374,7 @@ static void test_checks(void) {
     hem_scene_free(&s);
 }
 
-/* The solver API: particles run on the CPU (auto picks it, an explicit GPU request is
- * refused), a beam's charge ends up alive, on the anode or out of the domain. */
+/* The solver API: a beam's charge ends up alive, on the anode or out of the domain. */
 static void test_solver_api(void) {
     char txt[2048];
     snprintf(txt, sizeof txt, FULL_SCENE, "0.01");
@@ -386,14 +385,9 @@ static void test_solver_api(void) {
     }
     HemSolverOptions opt;
     hem_solver_options_init(&opt);
-    opt.backend = HEM_BACKEND_GPU;
+    opt.backend = HEM_BACKEND_CPU; /* the GPU path: tests/gpu/test_pic_backends.c */
     char err[256] = "";
     HemSolver *sv = hem_solver_create(&s, &opt, err, sizeof err);
-    CHECK(sv == NULL && strstr(err, "CPU solver") != NULL);
-    hem_solver_destroy(sv);
-
-    opt.backend = HEM_BACKEND_AUTO;
-    sv = hem_solver_create(&s, &opt, err, sizeof err);
     CHECK(sv != NULL);
     if (!sv) {
         hem_scene_free(&s);

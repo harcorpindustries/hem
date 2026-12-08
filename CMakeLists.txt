@@ -51,6 +51,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/thin.c
   src/fdtd/fdtd_cpu.c
   src/fdtd/pic.c
+  src/fdtd/pic_gpu.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c
   src/fdtd/photons.c

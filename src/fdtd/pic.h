@@ -8,7 +8,8 @@
  *   2. after the H update:  gather E^n and H^{n+1/2}, B^n = mu0 (H^{n-1/2} + H^{n+1/2}) / 2,
  *      relativistic Boris push u^{n-1/2} -> u^{n+1/2}, move x^n -> x^{n+1}, deposit
  *      J^{n+1/2} with the charge-conserving Esirkepov scheme (first-order shape), remove
- *      particles that hit metal or leave the domain, inject beams    (hem_pic_advance)
+ *      particles that hit metal or leave the domain, inject beams, emit from cathodes
+ *      (hem_pic_advance)
  *   3. the E update subtracts Cb J (E^{n+1} = Ca E^n + Cb (curl H - J)).
  * Charge is a node quantity with the same linear shape (rho at node i), so with the
  * Esirkepov current the discrete Gauss law eps0 div E = rho - rho^0 holds to rounding.
@@ -22,6 +23,24 @@
 #include "hem/scene.h"
 
 struct HemFdtdSetup;
+
+/* A space-charge-limited emitter: the node plane `plane` normal to `axis`, cells
+ * [lo, lo + n) along the two other axes b = (axis + 1) % 3 and c = (axis + 2) % 3. Each step
+ * every cell releases the charge eps0 |E_n| dA that cancels the normal field in front of it
+ * (when that field pulls the species away from the surface): `per_field` macro-particles per
+ * V/m. Particles start on the plane (the cathode surface) at a uniform place in the cell. */
+typedef struct HemPicEmitter {
+    int species;
+    int axis, dir;
+    uint32_t plane;
+    uint32_t lo[2], n[2];
+    double per_field; /* eps0 dA / (|q| w) */
+    double u0;        /* starting gamma v along dir, m/s */
+    uint64_t off;     /* first cell in the carry arrays */
+} HemPicEmitter;
+
+/* At most this many macro-particles leave one emitter cell in one step. */
+#define HEM_PIC_EMIT_CELL_MAX 1024
 
 typedef struct HemPicSetup {
     int nspecies;
@@ -40,12 +59,18 @@ typedef struct HemPicSetup {
     double origin[3], d[3], dt;
     double dom_min[3], dom_max[3]; /* the scene's domain, m */
     double lo[3], hi[3];           /* where particles may be, grid units (non-periodic axes) */
+    int wall_lo[3], wall_hi[3];    /* the face is a PEC wall: removed particles' charge goes
+                                    * onto it (no PML, not periodic) */
     /* metal objects: per node, index into pec_shape + 1 (0: no metal) */
     uint16_t *pec;
     int npec;
     HemShape *pec_shape; /* copies (meshes retained) */
     int *pec_index;      /* scene object index of each */
     int nshapes;         /* objects in the scene: collected charge is kept per object */
+    /* space-charge-limited emitters */
+    int nemit;
+    HemPicEmitter *emit;
+    uint64_t emit_cells; /* cells over all emitters */
 } HemPicSetup;
 
 /** Build the particle part of a setup (o->pic) from a validated scene with particles. */
@@ -60,6 +85,7 @@ typedef struct HemPic {
     uint8_t *sp;       /* [cap] species */
     float *hold;       /* [3 cap] H^{n-1/2} at x^n */
     double *carry;     /* [nsrc] beams: fraction of a macro-particle not yet injected */
+    double *ecarry;    /* [emit_cells] emitters: the same per cell */
     double *collected; /* [nshapes] charge absorbed by each object, C */
     double escaped;    /* charge that left through the domain boundary, C */
     long injected, removed, dropped;
@@ -76,6 +102,13 @@ int hem_pic_add(HemPic *p, int species, const double pos[3], const double u[3]);
 void hem_pic_gather_h(HemPic *p, const float *H);
 /** Step 2: push, move, deposit J^{n+1/2} (3 nn floats, overwritten), absorb and inject. */
 void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32_t step);
+/** Beams only: inject the particles of step `step` into the store (the GPU solver collects
+ *  them on the host this way and uploads them). */
+void hem_pic_inject_beams(HemPic *p, uint32_t step);
+/** Normal field in front of emitter cell `cell` (0 .. ncell) and the macro-particles it
+ *  releases now (rounded down; `carry` keeps the remainder). E is the grid's E. */
+double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const float *E,
+                          uint64_t cell, double *carry);
 /** Charge density at the nodes (nn doubles, C/m^3) from the particles' linear shapes. On a
  *  periodic axis node n-1 is the image of node 0 and is left at zero. */
 void hem_pic_charge_density(const HemPic *p, double *rho);

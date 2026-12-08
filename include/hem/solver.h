@@ -215,8 +215,8 @@ HEM_API int hem_solver_write_fields_vti(HemSolver *sv, const char *path);
 
 /* ------------------------------------------------------------------ charged particles */
 
-/* Scenes with particle species run on the CPU reference solver for now: HEM_BACKEND_AUTO
- * picks it, HEM_BACKEND_GPU fails with a message. */
+/* Scenes with particle species run on both backends. On the GPU the particles stay on the
+ * device: the calls below read them back (positions and momenta in float precision). */
 
 typedef struct HemParticleStats {
     long count;            /* macro-particles alive */

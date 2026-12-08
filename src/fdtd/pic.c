@@ -67,7 +67,69 @@ void hem_pic_setup_free(HemPicSetup *ps) {
     free(ps->pec_index);
     free(ps->pec);
     free(ps->src);
+    free(ps->emit);
     free(ps);
+}
+
+/* Space-charge-limited emitters: the node plane and the cells across it. */
+static int build_emitters(HemPicSetup *ps, char *err, size_t err_size) {
+    for (int k = 0; k < ps->nsrc; ++k) {
+        ps->nemit += ps->src[k].type == HEM_PSRC_EMISSION;
+    }
+    if (ps->nemit == 0) {
+        return 0;
+    }
+    ps->emit = (HemPicEmitter *)calloc((size_t)ps->nemit, sizeof *ps->emit);
+    if (!ps->emit) {
+        set_err(err, err_size, "out of memory (emitters)");
+        return -1;
+    }
+    int e = 0;
+    for (int k = 0; k < ps->nsrc; ++k) {
+        const HemParticleSource *src = &ps->src[k];
+        if (src->type != HEM_PSRC_EMISSION) {
+            continue;
+        }
+        HemPicEmitter *em = &ps->emit[e++];
+        const int a = src->axis, b = (a + 1) % 3, c = (a + 2) % 3;
+        em->species = src->species;
+        em->axis = a;
+        em->dir = src->direction;
+        const double pg = (src->center[a] - ps->origin[a]) / ps->d[a];
+        const double pl = floor(pg + 0.5);
+        const int front_ok = em->dir > 0 ? pl + 1.0 < (double)ps->n[a] : pl >= 1.0;
+        if (!(pl >= 0.0) || !front_ok ||
+            (!ps->periodic[a] && (pl < ps->lo[a] || pl > ps->hi[a]))) {
+            set_err(err, err_size,
+                    "particle source '%s': the emitting plane must lie where particles may be "
+                    "(half a cell or more from metal walls, outside the PML)",
+                    src->name);
+            return -1;
+        }
+        em->plane = (uint32_t)pl;
+        const int t[2] = {b, c};
+        for (int q = 0; q < 2; ++q) {
+            const int ax = t[q];
+            double lo = ceil((src->box_min[ax] - ps->origin[ax]) / ps->d[ax] - 1e-6);
+            double hi = floor((src->box_max[ax] - ps->origin[ax]) / ps->d[ax] + 1e-6);
+            lo = lo < 0.0 ? 0.0 : lo;
+            hi = hi > (double)(ps->n[ax] - 1u) ? (double)(ps->n[ax] - 1u) : hi;
+            if (!(hi - lo >= 1.0)) {
+                set_err(err, err_size, "particle source '%s': the emitting box covers no cell",
+                        src->name);
+                return -1;
+            }
+            em->lo[q] = (uint32_t)lo;
+            em->n[q] = (uint32_t)(hi - lo);
+        }
+        const int s = em->species;
+        em->per_field = HEM_EPS0 * ps->d[b] * ps->d[c] / (fabs(ps->q[s]) * ps->w[s]);
+        const double gam = 1.0 + src->energy_ev * HEM_QE / (ps->m[s] * HEM_C0 * HEM_C0);
+        em->u0 = HEM_C0 * sqrt(gam * gam - 1.0);
+        em->off = ps->emit_cells;
+        ps->emit_cells += (uint64_t)em->n[0] * em->n[1];
+    }
+    return 0;
 }
 
 int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
@@ -117,6 +179,8 @@ int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_
         const double top = (double)(ps->n[a] - 1u);
         ps->lo[a] = o->pml_lo[a] > 0 ? (double)o->pml_lo[a] : 0.5;
         ps->hi[a] = o->pml_hi[a] > 0 ? top - (double)o->pml_hi[a] : top - 0.5;
+        ps->wall_lo[a] = !o->periodic[a] && o->pml_lo[a] == 0;
+        ps->wall_hi[a] = !o->periodic[a] && o->pml_hi[a] == 0;
     }
 
     /* metal objects: a node mask for the bulk, exact shape tests near surfaces */
@@ -173,6 +237,10 @@ int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_
         }
     }
     free(map);
+    if (build_emitters(ps, err, err_size) != 0) {
+        hem_pic_setup_free(ps);
+        return -1;
+    }
     o->pic = ps;
     return 0;
 }
@@ -532,8 +600,9 @@ int hem_pic_init(HemPic *p, const HemPicSetup *ps) {
     p->ps = ps;
     p->rng = rng_seed(ps->seed);
     p->carry = (double *)calloc((size_t)(ps->nsrc > 0 ? ps->nsrc : 1), sizeof(double));
+    p->ecarry = (double *)calloc((size_t)(ps->emit_cells > 0 ? ps->emit_cells : 1), sizeof(double));
     p->collected = (double *)calloc((size_t)(ps->nshapes > 0 ? ps->nshapes : 1), sizeof(double));
-    if (!p->carry || !p->collected || grow(p) != 0) {
+    if (!p->carry || !p->ecarry || !p->collected || grow(p) != 0) {
         hem_pic_free(p);
         return -1;
     }
@@ -552,8 +621,97 @@ void hem_pic_free(HemPic *p) {
     free(p->sp);
     free(p->hold);
     free(p->carry);
+    free(p->ecarry);
     free(p->collected);
     memset(p, 0, sizeof *p);
+}
+
+void hem_pic_inject_beams(HemPic *p, uint32_t step) {
+    inject_beams(p, step);
+}
+
+double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const float *E,
+                          uint64_t cell, double *carry) {
+    const int a = em->axis, b = (a + 1) % 3, c = (a + 2) % 3;
+    const long ib = (long)em->lo[0] + (long)(cell % em->n[0]);
+    const long ic = (long)em->lo[1] + (long)(cell / em->n[0]);
+    long q[3];
+    q[a] = em->dir > 0 ? (long)em->plane : (long)em->plane - 1; /* the edge in front */
+    double en = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        q[b] = map_node(ps, b, ib + (k & 1));
+        q[c] = map_node(ps, c, ic + (k >> 1));
+        en += 0.25 * E[(uint64_t)a * ps->nn + (uint64_t)q[0] +
+                       (uint64_t)ps->n[0] * ((uint64_t)q[1] + (uint64_t)ps->n[1] * q[2])];
+    }
+    en += ps->static_e[a];
+    if (!(ps->q[em->species] * en * em->dir > 0.0)) {
+        return 0.0; /* the field holds the charge on the surface */
+    }
+    double want = em->per_field * fabs(en) + *carry;
+    if (want > (double)HEM_PIC_EMIT_CELL_MAX) {
+        want = (double)HEM_PIC_EMIT_CELL_MAX;
+    }
+    const double count = floor(want);
+    *carry = want - count;
+    return count;
+}
+
+/* A particle that left through a PEC wall: carry its charge the rest of the way onto the wall
+ * (at most half a cell), so the wall holds it as surface charge instead of the grid keeping
+ * the field of a charge that vanished in front of the wall. */
+static void to_wall(const HemPicSetup *ps, float *J, const double xn[3], double qw) {
+    double xw[3];
+    int moved = 0;
+    for (int a = 0; a < 3; ++a) {
+        xw[a] = xn[a];
+        if (ps->wall_lo[a] && xn[a] < ps->lo[a]) {
+            xw[a] = 0.0;
+            moved = 1;
+        } else if (ps->wall_hi[a] && xn[a] > ps->hi[a]) {
+            xw[a] = (double)(ps->n[a] - 1u);
+            moved = 1;
+        }
+    }
+    if (moved) {
+        deposit(ps, J, xn, xw, qw);
+    }
+}
+
+/* Space-charge-limited emission: each cell of each emitter releases the charge that cancels
+ * the normal field in front of it. The charge comes from one cell behind the plane (the
+ * cathode surface): its current is deposited as a one-cell move onto the plane, which leaves
+ * the opposite charge on the cathode. */
+static void emit(HemPic *p, const float *E, float *J) {
+    const HemPicSetup *ps = p->ps;
+    for (int e = 0; e < ps->nemit; ++e) {
+        const HemPicEmitter *em = &ps->emit[e];
+        const int a = em->axis, b = (a + 1) % 3, c = (a + 2) % 3;
+        const uint64_t ncell = (uint64_t)em->n[0] * em->n[1];
+        for (uint64_t cell = 0; cell < ncell; ++cell) {
+            const long count = (long)hem_pic_emit_count(ps, em, E, cell, &p->ecarry[em->off + cell]);
+            const double ib = (double)em->lo[0] + (double)(cell % em->n[0]);
+            const double ic = (double)em->lo[1] + (double)(cell / em->n[0]);
+            for (long k = 0; k < count; ++k) {
+                double g[3], u[3] = {0.0, 0.0, 0.0};
+                g[a] = (double)em->plane;
+                g[b] = ib + rng_unit(&p->rng);
+                g[c] = ic + rng_unit(&p->rng);
+                for (int t = 0; t < 3; ++t) {
+                    const double m = (double)(ps->n[t] - 1u);
+                    if (ps->periodic[t] && g[t] >= m) {
+                        g[t] -= m;
+                    }
+                }
+                u[a] = em->dir * em->u0;
+                if (absorbed(ps, g) == -1 && push_back(p, em->species, g, u) == 0) {
+                    double gb[3] = {g[0], g[1], g[2]};
+                    gb[a] -= em->dir;
+                    deposit(ps, J, gb, g, ps->q[em->species] * ps->w[em->species]);
+                }
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ the step */
@@ -617,6 +775,9 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
         deposit(ps, J, x, xn, qw);
         const int hit = absorbed(ps, xn);
         if (hit != -1) {
+            if (hit == -2) {
+                to_wall(ps, J, xn, qw);
+            }
             if (hit >= 0) {
                 p->collected[ps->pec_index[hit]] += qw;
             } else {
@@ -636,6 +797,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
         ++i;
     }
     inject_beams(p, step);
+    emit(p, E, J);
 }
 
 void hem_pic_charge_density(const HemPic *p, double *rho) {

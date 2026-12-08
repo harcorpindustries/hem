@@ -874,8 +874,37 @@ static int parse_particle_sources(Ctx *c, const cJSON *root, HemScene *s) {
                 get_vec3(c, it, "drift", ps.drift, 0, ps.name) < 0) {
                 return -1;
             }
+        } else if (type && strcmp(type, "emission") == 0) {
+            ps.type = HEM_PSRC_EMISSION;
+            if (parse_axis_name(get_string(c, it, "direction"), &ps.axis, &ps.direction) != 0) {
+                return fail(c,
+                            "particle source '%s': 'direction' must be one of +x -x +y -y "
+                            "+z -z",
+                            ps.name);
+            }
+            double pos = 0.0;
+            if (get_number(c, it, "position", &pos, 1, ps.name) < 0 ||
+                get_number(c, it, "energy_ev", &ps.energy_ev, 0, ps.name) < 0) {
+                return -1;
+            }
+            /* the emitting rectangle: the whole domain across unless a box narrows it */
+            for (int a = 0; a < 3; ++a) {
+                ps.box_min[a] = s->domain_min[a];
+                ps.box_max[a] = s->domain_max[a];
+            }
+            const cJSON *box = cJSON_GetObjectItemCaseSensitive(it, "box");
+            if (box && (!cJSON_IsObject(box) ||
+                        get_vec3(c, box, "min", ps.box_min, 1, ps.name) < 0 ||
+                        get_vec3(c, box, "max", ps.box_max, 1, ps.name) < 0)) {
+                return box && !cJSON_IsObject(box)
+                           ? fail(c, "particle source '%s': 'box' must be {min, max}", ps.name)
+                           : -1;
+            }
+            ps.center[ps.axis] = pos;
+            ps.box_min[ps.axis] = ps.box_max[ps.axis] = pos;
         } else {
-            return fail(c, "particle source '%s': 'type' must be beam or plasma", ps.name);
+            return fail(c, "particle source '%s': 'type' must be beam, plasma or emission",
+                        ps.name);
         }
         if (hem_scene_add_particle_source(s, &ps) < 0) {
             return fail(c, "out of memory");

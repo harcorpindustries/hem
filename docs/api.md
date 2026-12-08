@@ -106,8 +106,8 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   copying the whole grid from the GPU; `hem_solver_read_material_slice` shows which
   material each node of a plane got.
 - **Charged particles.** A scene with particle species (`HemScene.particles`, see
-  `hem_scene_add_species` and `hem_scene_add_particle_source`) runs on the CPU reference
-  solver for now: `HEM_BACKEND_AUTO` picks it and `HEM_BACKEND_GPU` fails. During a run,
+  `hem_scene_add_species` and `hem_scene_add_particle_source`) runs on either backend; on
+  the GPU the particles stay on the device and these calls read them back. During a run,
   `hem_solver_particle_stats` gives the particle count, kinetic and field energy and the
   charge that left the domain, `hem_solver_collected_charge` the charge each object
   absorbed, `hem_solver_read_particles` positions and momenta (gamma v), and

@@ -1,0 +1,513 @@
+/*
+ * Charged particles through the public solver API on either backend (--cpu or --gpu),
+ * against analytical results with the same tolerances on both:
+ *   1. relativistic cyclotron frequency and radius in a uniform B
+ *   2. E x B drift velocity
+ *   3. cold plasma oscillation at the plasma frequency (GPU: also against the CPU run)
+ *   4. charge conservation (discrete Gauss law) with a hot periodic plasma
+ *   5. Child-Langmuir space-charge-limited current in a planar diode (emission source)
+ *   6. beam charge bookkeeping: injected = alive + on the anode + escaped
+ * and, on the GPU, the speed of a one-million-particle plasma (reported, not checked).
+ */
+#include "hem/hem.h"
+#include "hem_test.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define PI 3.14159265358979323846
+
+static HemBackend g_backend = HEM_BACKEND_CPU;
+
+static const char *name(HemBackend b) {
+    return b == HEM_BACKEND_GPU ? "gpu" : "cpu";
+}
+
+static double now_s(void) {
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+
+/* Parse `txt` and create a solver on `backend`; NULL on failure (scene freed). */
+static HemSolver *open_on(const char *txt, HemScene *s, HemBackend backend) {
+    char err[512] = "";
+    if (hem_scene_parse_json(txt, s, err, sizeof err) != 0) {
+        fprintf(stderr, "parse: %s\n", err);
+        return NULL;
+    }
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    opt.backend = backend;
+    HemSolver *sv = hem_solver_create(s, &opt, err, sizeof err);
+    if (!sv) {
+        fprintf(stderr, "solver (%s): %s\n", name(backend), err);
+        hem_scene_free(s);
+        return NULL;
+    }
+    HemSolverInfo info;
+    hem_solver_get_info(sv, &info);
+    if (info.backend != backend) {
+        fprintf(stderr, "solver: wanted %s, got %s\n", name(backend), name(info.backend));
+        hem_solver_destroy(sv);
+        hem_scene_free(s);
+        return NULL;
+    }
+    return sv;
+}
+
+static HemSolver *open_solver(const char *txt, HemScene *s) {
+    return open_on(txt, s, g_backend);
+}
+
+static void close_solver(HemSolver *sv, HemScene *s) {
+    hem_solver_destroy(sv);
+    hem_scene_free(s);
+}
+
+/* A 20 mm vacuum box of 1 mm cells with one electron species and uniform external fields. */
+#define BOX_SCENE                                                                                  \
+    "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.02,\"cell\":0.001},"                    \
+    "\"time\":{\"steps\":4000},\"species\":[{\"name\":\"e\",\"preset\":\"electron\"}],"            \
+    "\"particles\":{\"static_e\":[%g,0,0],\"static_b\":[0,0,%g]}}"
+
+/* 1. Cyclotron motion: omega = |q| B / (gamma m), r = gamma m v / (|q| B). */
+static void test_cyclotron(void) {
+    char txt[1024];
+    snprintf(txt, sizeof txt, BOX_SCENE, 0.0, 0.1);
+    HemScene s;
+    HemSolver *sv = open_solver(txt, &s);
+    CHECK(sv != NULL);
+    if (!sv) {
+        return;
+    }
+    HemSolverInfo info;
+    hem_solver_get_info(sv, &info);
+    const double B = 0.1, v = 1e8;
+    const double gam = 1.0 / sqrt(1.0 - v * v / (HEM_C0 * HEM_C0));
+    const double r = gam * HEM_ME * v / (HEM_QE * B);
+    const double w = HEM_QE * B / (gam * HEM_ME);
+    const double pos[3] = {0.010 + r, 0.010, 0.010}, u[3] = {0.0, gam * v, 0.0};
+    CHECK(hem_solver_add_particles(sv, 0, pos, u, 1) == 1);
+    const int steps = 1200;
+    double phase = 0.0, prev = atan2(u[1], u[0]), xmin = 1e9, xmax = -1e9;
+    long alive = 1;
+    for (int n = 0; n < steps; ++n) {
+        hem_solver_step(sv, 1);
+        float p[3], m[3];
+        alive = hem_solver_read_particles(sv, p, m, NULL, 1);
+        if (alive != 1) {
+            break;
+        }
+        double a = atan2((double)m[1], (double)m[0]), d = a - prev;
+        d -= 2.0 * PI * floor((d + PI) / (2.0 * PI));
+        phase += d;
+        prev = a;
+        xmin = fmin(xmin, (double)p[0]);
+        xmax = fmax(xmax, (double)p[0]);
+    }
+    CHECK(alive == 1);
+    const double w_meas = fabs(phase) / (steps * info.dt);
+    const double r_meas = 0.5 * (xmax - xmin);
+    const double ew = fabs(w_meas - w) / w, er = fabs(r_meas - r) / r;
+    printf("  [%s] cyclotron: omega %.6e (expected %.6e, error %.2e), radius %.5e m (expected "
+           "%.5e, error %.2e)\n",
+           name(g_backend), w_meas, w, ew, r_meas, r, er);
+    CHECK(ew < 1e-3);
+    CHECK(er < 1e-3);
+    close_solver(sv, &s);
+}
+
+/* 2. E x B drift: v = E x B / B^2 = (0, -Ex / Bz, 0), over a whole number of gyrations. */
+static void test_exb_drift(void) {
+    const double Ex = 1e5, Bz = 0.1;
+    char txt[1024];
+    snprintf(txt, sizeof txt, BOX_SCENE, Ex, Bz);
+    HemScene s;
+    HemSolver *sv = open_solver(txt, &s);
+    CHECK(sv != NULL);
+    if (!sv) {
+        return;
+    }
+    HemSolverInfo info;
+    hem_solver_get_info(sv, &info);
+    const double pos[3] = {0.010, 0.016, 0.010}, u[3] = {0.0, 0.0, 0.0};
+    CHECK(hem_solver_add_particles(sv, 0, pos, u, 1) == 1);
+    const double w = HEM_QE * Bz / HEM_ME;
+    const double per_period = 2.0 * PI / (2.0 * atan(0.5 * w * info.dt));
+    const long steps = (long)floor(10.0 * per_period + 0.5);
+    hem_solver_step(sv, steps);
+    float p[3];
+    CHECK(hem_solver_read_particles(sv, p, NULL, NULL, 1) == 1);
+    const double t = steps * info.dt;
+    const double vy = ((double)p[1] - pos[1]) / t, vx = ((double)p[0] - pos[0]) / t;
+    const double expect = -Ex / Bz;
+    const double err = fabs(vy - expect) / fabs(expect);
+    printf("  [%s] ExB drift: vy %.6e m/s (expected %.6e, error %.2e), vx %.3e m/s\n",
+           name(g_backend), vy, expect, err, vx);
+    CHECK(err < 1e-2);
+    CHECK(fabs(vx) < 1e-2 * fabs(expect));
+    close_solver(sv, &s);
+}
+
+/* 3. Cold plasma oscillation: 8 electrons per cell on a lattice with a sinusoidal velocity. */
+#define PLASMA_SCENE                                                                               \
+    "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.032,0.004,0.004],\"cell\":0.001},"     \
+    "\"time\":{\"steps\":2000},\"boundaries\":\"periodic\","                                       \
+    "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":%.17g}]}"
+
+#define PLASMA_STEPS 320
+
+/* Ex at x = 8.5 mm over the steps; 0 on success. */
+static int plasma_series(HemBackend backend, double *ex, double *dt) {
+    const double n0 = 8.5e17, dv = 1e-9;
+    char buf[1024];
+    snprintf(buf, sizeof buf, PLASMA_SCENE, n0 * dv / 8.0);
+    HemScene s;
+    HemSolver *sv = open_on(buf, &s, backend);
+    if (!sv) {
+        return -1;
+    }
+    HemSolverInfo info;
+    hem_solver_get_info(sv, &info);
+    *dt = info.dt;
+    const double L = 0.032, v0 = 1e5;
+    double *pos = (double *)malloc(4096 * 3 * sizeof(double));
+    double *mom = (double *)calloc(4096 * 3, sizeof(double));
+    const size_t n = (size_t)info.nodes[0] * info.nodes[1] * info.nodes[2];
+    float *field = (float *)malloc(n * sizeof(float));
+    int rc = pos && mom && field ? 0 : -1;
+    for (int i = 0, k = 0; rc == 0 && i < 32; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            for (int l = 0; l < 4; ++l) {
+                for (int c = 0; c < 8; ++c, ++k) {
+                    pos[3 * k] = (i + 0.25 + 0.5 * (c & 1)) * 1e-3;
+                    pos[3 * k + 1] = (j + 0.25 + 0.5 * ((c >> 1) & 1)) * 1e-3;
+                    pos[3 * k + 2] = (l + 0.25 + 0.5 * ((c >> 2) & 1)) * 1e-3;
+                    mom[3 * k] = v0 * sin(2.0 * PI * pos[3 * k] / L);
+                }
+            }
+        }
+    }
+    if (rc == 0 && hem_solver_add_particles(sv, 0, pos, mom, 4096) != 4096) {
+        rc = -1;
+    }
+    for (int t = 0; rc == 0 && t < PLASMA_STEPS; ++t) {
+        if (hem_solver_step(sv, 1) < 0 || hem_solver_read_field(sv, HEM_EX, field, n) != 0) {
+            rc = -1;
+            break;
+        }
+        ex[t] = field[8];
+    }
+    free(pos);
+    free(mom);
+    free(field);
+    close_solver(sv, &s);
+    return rc;
+}
+
+static void test_plasma_oscillation(void) {
+    static double ex[PLASMA_STEPS], ref[PLASMA_STEPS];
+    double dt = 0.0;
+    CHECK(plasma_series(g_backend, ex, &dt) == 0);
+    const double n0 = 8.5e17;
+    const double wp = sqrt(n0 * HEM_QE * HEM_QE / (HEM_EPS0 * HEM_ME));
+    double first = -1.0, last = -1.0;
+    int crossings = 0;
+    for (int t = 1; t < PLASMA_STEPS; ++t) {
+        const double e = ex[t], prev = ex[t - 1];
+        if ((prev < 0.0 && e >= 0.0) || (prev > 0.0 && e <= 0.0)) {
+            const double tc = (t + 1) * dt - dt * e / (e - prev);
+            if (first < 0.0) {
+                first = tc;
+            }
+            last = tc;
+            ++crossings;
+        }
+    }
+    CHECK(crossings >= 6);
+    if (crossings >= 2) {
+        const double w_meas = PI * (crossings - 1) / (last - first);
+        const double err = fabs(w_meas - wp) / wp;
+        printf("  [%s] plasma oscillation: omega %.6e rad/s (omega_p %.6e, error %.2e, %d zero "
+               "crossings)\n",
+               name(g_backend), w_meas, wp, err, crossings);
+        CHECK(err < 1e-2);
+    }
+    if (g_backend == HEM_BACKEND_GPU) {
+        double d2 = 0.0;
+        CHECK(plasma_series(HEM_BACKEND_CPU, ref, &d2) == 0);
+        double peak = 0.0, diff = 0.0;
+        for (int t = 0; t < PLASMA_STEPS; ++t) {
+            peak = fmax(peak, fabs(ref[t]));
+            diff = fmax(diff, fabs(ex[t] - ref[t]));
+        }
+        printf("  [gpu] plasma oscillation vs CPU: max |Ex_gpu - Ex_cpu| = %.3e of the peak\n",
+               peak > 0.0 ? diff / peak : 1.0);
+        CHECK(peak > 0.0 && diff < 2e-2 * peak);
+    }
+}
+
+/* Linear (cloud-in-cell) charge density at the nodes from particle positions (m). */
+static void charge_density(const HemSolverInfo *in, const float *pos, long n, double qw,
+                           double *rho) {
+    const int *N = in->nodes;
+    const size_t nn = (size_t)N[0] * N[1] * N[2];
+    memset(rho, 0, nn * sizeof(double));
+    const double inv_v = 1.0 / (in->cell[0] * in->cell[1] * in->cell[2]);
+    for (long i = 0; i < n; ++i) {
+        long i0[3];
+        double f[3];
+        for (int a = 0; a < 3; ++a) {
+            const double g = ((double)pos[3 * i + a] - in->origin[a]) / in->cell[a];
+            const double fl = floor(g);
+            i0[a] = (long)fl;
+            f[a] = g - fl;
+        }
+        for (int c = 0; c < 8; ++c) {
+            double w = qw * inv_v;
+            long q[3];
+            for (int a = 0; a < 3; ++a) {
+                const int b = (c >> a) & 1;
+                const long m = N[a] - 1; /* periodic: node n-1 is node 0 */
+                w *= b ? f[a] : 1.0 - f[a];
+                q[a] = ((i0[a] + b) % m + m) % m;
+            }
+            rho[q[0] + (size_t)N[0] * ((size_t)q[1] + (size_t)N[1] * (size_t)q[2])] += w;
+        }
+    }
+}
+
+/* 4. Gauss's law: eps0 div E = rho - rho0 node by node after 100 steps of a hot plasma. */
+static void test_charge_conservation(void) {
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.008,\"cell\":0.001},"
+                      "\"time\":{\"steps\":1000},\"boundaries\":\"periodic\","
+                      "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":1.25e5}],"
+                      "\"particle_sources\":[{\"type\":\"plasma\",\"species\":\"e\","
+                      "\"box\":{\"min\":0,\"max\":0.008},\"density\":1e15,"
+                      "\"temperature_ev\":1000,\"drift\":[3e6,0,0]}],\"particles\":{\"seed\":7}}";
+    HemScene s;
+    HemSolver *sv = open_solver(txt, &s);
+    CHECK(sv != NULL);
+    if (!sv) {
+        return;
+    }
+    HemSolverInfo in;
+    hem_solver_get_info(sv, &in);
+    const int nx = in.nodes[0], ny = in.nodes[1], nz = in.nodes[2];
+    const size_t nn = (size_t)nx * ny * nz;
+    const double qw = -HEM_QE * 1.25e5;
+    float *pos = (float *)malloc(5000 * 3 * sizeof(float));
+    double *rho0 = (double *)calloc(nn, sizeof(double)),
+           *rho1 = (double *)calloc(nn, sizeof(double));
+    float *E = (float *)malloc(3 * nn * sizeof(float));
+    if (!pos || !rho0 || !rho1 || !E) {
+        CHECK(0);
+    } else {
+        const long n0 = hem_solver_read_particles(sv, pos, NULL, NULL, 5000);
+        CHECK(n0 > 4000 && n0 < 4200);
+        charge_density(&in, pos, n0, qw, rho0);
+        hem_solver_step(sv, 100);
+        const long n1 = hem_solver_read_particles(sv, pos, NULL, NULL, 5000);
+        CHECK(n1 == n0);
+        charge_density(&in, pos, n1, qw, rho1);
+        CHECK(hem_solver_read_field(sv, HEM_EX, E, nn) == 0);
+        CHECK(hem_solver_read_field(sv, HEM_EY, E + nn, nn) == 0);
+        CHECK(hem_solver_read_field(sv, HEM_EZ, E + 2 * nn, nn) == 0);
+        const float *Ex = E, *Ey = E + nn, *Ez = E + 2 * nn;
+        double worst = 0.0, scale = 0.0;
+        for (int k = 0; k + 1 < nz; ++k) {
+            for (int j = 0; j + 1 < ny; ++j) {
+                for (int i = 0; i + 1 < nx; ++i) {
+                    const int im = i ? i - 1 : nx - 2, jm = j ? j - 1 : ny - 2;
+                    const int km = k ? k - 1 : nz - 2;
+                    const size_t c = (size_t)i + (size_t)nx * ((size_t)j + (size_t)ny * k);
+                    const size_t cx = (size_t)im + (size_t)nx * ((size_t)j + (size_t)ny * k);
+                    const size_t cy = (size_t)i + (size_t)nx * ((size_t)jm + (size_t)ny * k);
+                    const size_t cz = (size_t)i + (size_t)nx * ((size_t)j + (size_t)ny * km);
+                    const double div = ((double)Ex[c] - Ex[cx]) / in.cell[0] +
+                                       ((double)Ey[c] - Ey[cy]) / in.cell[1] +
+                                       ((double)Ez[c] - Ez[cz]) / in.cell[2];
+                    const double drho = rho1[c] - rho0[c];
+                    worst = fmax(worst, fabs(HEM_EPS0 * div - drho));
+                    scale = fmax(scale, fabs(drho));
+                }
+            }
+        }
+        const double rel = scale > 0.0 ? worst / scale : 1.0;
+        printf("  [%s] charge conservation: max |eps0 div E - (rho - rho0)| = %.3e C/m^3, %.2e "
+               "of the largest charge change\n",
+               name(g_backend), worst, rel);
+        CHECK(scale > 0.0);
+        /* float positions from the API and, on the GPU, f32 atomics in any order */
+        CHECK(rel < (g_backend == HEM_BACKEND_GPU ? 1e-2 : 1e-3));
+    }
+    free(pos);
+    free(rho0);
+    free(rho1);
+    free(E);
+    close_solver(sv, &s);
+}
+
+/* 5. Child-Langmuir: a planar diode, 1 kV over the 31 mm between the emitting plane (1 mm in
+ *    front of the cathode wall at z = 0) and the anode wall at z = 32 mm, periodic across.
+ *    J = (4 eps0 / 9) sqrt(2 e / m) V^1.5 / d^2 in steady state. */
+static void test_child_langmuir(void) {
+    const double V = 1000.0, D = 0.032, d = 0.031, w = 4000.0;
+    char txt[2048];
+    snprintf(txt, sizeof txt,
+             "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":[0.002,0.002,%g],"
+             "\"cell\":0.001},\"time\":{\"steps\":12000},"
+             "\"boundaries\":{\"x-\":\"periodic\",\"x+\":\"periodic\",\"y-\":\"periodic\","
+             "\"y+\":\"periodic\",\"z-\":\"pec\",\"z+\":\"pec\"},"
+             "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":%g}],"
+             "\"particle_sources\":[{\"name\":\"cathode\",\"type\":\"emission\",\"species\":\"e\","
+             "\"direction\":\"+z\",\"position\":0.001}],"
+             "\"particles\":{\"static_e\":[0,0,%.17g],\"seed\":5}}",
+             D, w, -V / D);
+    HemScene s;
+    HemSolver *sv = open_solver(txt, &s);
+    CHECK(sv != NULL);
+    if (!sv) {
+        return;
+    }
+    HemSolverInfo in;
+    hem_solver_get_info(sv, &in);
+    const long settle = 6000, measure = 6000;
+    HemParticleStats a, b;
+    hem_solver_step(sv, settle);
+    CHECK(hem_solver_particle_stats(sv, &a) == 0);
+    hem_solver_step(sv, measure);
+    CHECK(hem_solver_particle_stats(sv, &b) == 0);
+    const double area = 0.002 * 0.002;
+    const double j_meas = (double)(b.injected - a.injected) * HEM_QE * w / (measure * in.dt * area);
+    const double j_cl = 4.0 * HEM_EPS0 / 9.0 * sqrt(2.0 * HEM_QE / HEM_ME) * pow(V, 1.5) / (d * d);
+    const double err = fabs(j_meas - j_cl) / j_cl;
+    printf("  [%s] Child-Langmuir: J %.4e A/m^2 (expected %.4e, error %.2e), %ld particles in "
+           "flight, %ld emitted\n",
+           name(g_backend), j_meas, j_cl, err, b.count, b.injected);
+    CHECK(b.injected > a.injected && b.count > 0);
+    CHECK(err < 0.10);
+    close_solver(sv, &s);
+}
+
+/* 6. A beam onto a metal anode: every injected electron is alive, on the anode or escaped. */
+static void test_beam_bookkeeping(void) {
+    const char *txt =
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.02,\"cell\":0.001},"
+        "\"time\":{\"steps\":300},\"boundaries\":\"cpml\","
+        "\"objects\":[{\"name\":\"anode\",\"type\":\"box\",\"material\":\"pec\","
+        "\"min\":[0.002,0.002,0.016],\"max\":[0.018,0.018,0.018]}],"
+        "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":1000}],"
+        "\"particle_sources\":[{\"name\":\"gun\",\"type\":\"beam\",\"species\":\"e\","
+        "\"center\":[0.01,0.01,0.004],\"radius\":0.002,\"direction\":\"+z\",\"energy_ev\":2000,"
+        "\"current\":0.01}],\"particles\":{\"max\":200000,\"seed\":3}}";
+    HemScene s;
+    HemSolver *sv = open_solver(txt, &s);
+    CHECK(sv != NULL);
+    if (!sv) {
+        return;
+    }
+    CHECK(hem_solver_run(sv, NULL, NULL) == 0);
+    HemParticleStats st;
+    CHECK(hem_solver_particle_stats(sv, &st) == 0);
+    double anode = 0.0;
+    CHECK(hem_solver_collected_charge(sv, 0, &anode) == 0);
+    CHECK(hem_solver_collected_charge(sv, 1, &anode) == -1);
+    CHECK(hem_solver_collected_charge(sv, 0, &anode) == 0);
+    const double qe = -HEM_QE * 1000.0;
+    const double accounted = (double)st.count * qe + anode + st.escaped_charge;
+    printf("  [%s] beam: %ld injected, %ld alive, anode %.4e C, escaped %.4e C, kinetic %.3e J, "
+           "field %.3e J\n",
+           name(g_backend), st.injected, st.count, anode, st.escaped_charge, st.kinetic_energy,
+           st.field_energy);
+    CHECK(st.injected > 0 && st.removed > 0 && st.kinetic_energy > 0.0 && st.field_energy > 0.0);
+    CHECK(anode < 0.0);
+    CHECK(fabs(accounted - (double)st.injected * qe) <= 1e-6 * fabs((double)st.injected * qe));
+    const double p1[3] = {0.01, 0.01, 0.01}, u1[3] = {0.0, 0.0, 0.0};
+    CHECK(hem_solver_add_particles(sv, 0, p1, u1, 1) == 1);
+    const double p2[3] = {0.01, 0.01, 0.017}; /* inside the anode */
+    CHECK(hem_solver_add_particles(sv, 0, p2, u1, 1) == 0);
+    CHECK(hem_solver_add_particles(sv, 5, p1, u1, 1) == -1);
+    close_solver(sv, &s);
+}
+
+/* The scene format keeps an emission source. */
+static void test_emission_format(void) {
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":0.001},"
+                      "\"time\":{\"steps\":10},\"species\":[{\"name\":\"e\",\"preset\":"
+                      "\"electron\"}],\"particle_sources\":[{\"name\":\"k\",\"type\":\"emission\","
+                      "\"species\":\"e\",\"direction\":\"-y\",\"position\":0.008,\"box\":{\"min\":"
+                      "[0.002,0,0.003],\"max\":[0.006,0,0.007]},\"energy_ev\":0.5}]}";
+    HemScene s, back;
+    char err[256] = "";
+    CHECK(hem_scene_parse_json(txt, &s, err, sizeof err) == 0);
+    char *a = hem_scene_to_json(&s);
+    CHECK(a && hem_scene_parse_json(a, &back, err, sizeof err) == 0);
+    char *b = a ? hem_scene_to_json(&back) : NULL;
+    CHECK(a && b && strcmp(a, b) == 0);
+    CHECK(s.particles && s.particles->sources[0].type == HEM_PSRC_EMISSION &&
+          s.particles->sources[0].axis == 1 && s.particles->sources[0].direction == -1);
+    free(a);
+    free(b);
+    hem_scene_free(&back);
+    hem_scene_free(&s);
+    const char *bad = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":0.001},"
+                      "\"time\":{\"steps\":10},\"species\":[{\"name\":\"e\",\"preset\":"
+                      "\"electron\"}],\"particle_sources\":[{\"type\":\"emission\",\"species\":"
+                      "\"e\",\"direction\":\"+z\",\"position\":0.02}]}";
+    HemScene t;
+    CHECK(hem_scene_parse_json(bad, &t, err, sizeof err) != 0);
+}
+
+/* The speed of a one-million-particle thermal plasma (reported only). */
+static void report_speed(void) {
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.032,\"cell\":0.001},"
+                      "\"time\":{\"steps\":1000},\"boundaries\":\"periodic\","
+                      "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":32768}],"
+                      "\"particle_sources\":[{\"type\":\"plasma\",\"species\":\"e\","
+                      "\"box\":{\"min\":0,\"max\":0.032},\"density\":1e15,"
+                      "\"temperature_ev\":1}],\"particles\":{\"max\":1200000,\"seed\":1}}";
+    const HemBackend backends[2] = {HEM_BACKEND_GPU, HEM_BACKEND_CPU};
+    const long steps[2] = {20, 3};
+    for (int k = 0; k < 2; ++k) {
+        HemScene s;
+        HemSolver *sv = open_on(txt, &s, backends[k]);
+        if (!sv) {
+            continue;
+        }
+        HemParticleStats st;
+        hem_solver_particle_stats(sv, &st);
+        hem_solver_step(sv, 1); /* warm-up */
+        const double t0 = now_s();
+        hem_solver_step(sv, steps[k]);
+        const double t = now_s() - t0;
+        printf("  [%s] speed: %ld particles, %.1f steps/s (%.3g particle pushes/s)\n",
+               name(backends[k]), st.count, steps[k] / t, (double)st.count * steps[k] / t);
+        close_solver(sv, &s);
+    }
+}
+
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--gpu") == 0) {
+            g_backend = HEM_BACKEND_GPU;
+        }
+    }
+    printf("backend: %s\n", name(g_backend));
+    RUN_TEST(test_cyclotron);
+    RUN_TEST(test_exb_drift);
+    RUN_TEST(test_plasma_oscillation);
+    RUN_TEST(test_charge_conservation);
+    RUN_TEST(test_child_langmuir);
+    RUN_TEST(test_beam_bookkeeping);
+    if (g_backend == HEM_BACKEND_CPU) {
+        RUN_TEST(test_emission_format);
+    } else {
+        report_speed();
+    }
+    return TEST_EXIT();
+}

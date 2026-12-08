@@ -455,16 +455,22 @@ When the sweep is enabled, at least one port is required and every port needs a 
 ## species
 
 Charged particles (particle-in-cell). A scene with at least one species runs the particle
-solver, which for now runs on the CPU reference solver only: the `auto` backend picks it and
-an explicit `gpu` backend is refused. At most 16 species.
+solver, on the GPU or on the CPU reference solver. At most 16 species.
 
 Particles are macro-particles: each stands for `weight` real particles. They move under the
 grid's E and H (B = µ0 H) plus the uniform [static fields](#particles), with the relativistic
 Boris push, and their current feeds back into the E update with a charge-conserving scheme
 (Esirkepov), so the fields obey Gauss's law without a separate charge solver. A particle is
 removed when it enters a PEC object (its charge is counted as collected by that object), the
-CPML, or comes within half a cell of a PEC domain face (counted as escaped). On a periodic
-axis particles wrap around.
+CPML, or comes within half a cell of a PEC domain face (counted as escaped; its charge is
+carried onto the wall, which then holds it as surface charge). On a periodic axis particles
+wrap around.
+
+On the GPU, positions and momenta are single precision and the current is summed with
+atomic adds, so results match the CPU reference to float rounding, not bit for bit. In a
+cell cut by the surface of a PEC object the GPU decides absorption from the interpolated
+metal fraction (half or more of the cell's corners by weight), where the CPU reference tests
+the object's exact shape.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
 |---|---|---|---|---|
@@ -483,7 +489,7 @@ The file stores `charge` and `mass` (the preset is not written back).
 | Key | Type | Required / default | Meaning and units | Constraints |
 |---|---|---|---|---|
 | `name` | string | `"particles<n>"` | Name. | |
-| `type` | string | required | `beam` or `plasma`. | |
+| `type` | string | required | `beam`, `plasma` or `emission`. | |
 | `species` | string | required | Name of a species. | Must exist. |
 
 **beam**: mono-energetic particles enter through a disc during the run. They appear on the
@@ -509,6 +515,22 @@ opposite charge: the plasma starts neutral.
 | `density` | number | required | Real particles per m³. | `> 0`. |
 | `temperature_ev` | number | `0` | Temperature, eV (0: cold). | `>= 0`. |
 | `drift` | vec3 | `0` | Mean velocity, m/s. | Below the speed of light. |
+
+**emission**: a space-charge-limited emitting surface (a thermionic or photo cathode with
+ample supply). Each step, each cell of the plane releases as much charge as cancels the
+field normal to the plane in front of it (Gauss's law), when that field pulls the species
+away; in a planar diode this gives the Child-Langmuir current. Particles start on the plane,
+at a random place in the cell, with `energy_ev` along `direction`. Their charge is drawn
+from one cell behind the plane, so put the plane one cell in front of the cathode (a PEC
+wall or object): the cathode then holds the opposite charge. The plane must lie where
+particles may be (half a cell or more from a PEC wall, outside the PML).
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `direction` | string | required | Normal of the plane and direction of emission: `+x` .. `-z`. | |
+| `position` | number | required | Position of the plane along its normal, m (rounded to the nearest node). | Inside the domain. |
+| `box` | object | the whole domain | `{"min": vec3, "max": vec3}`, m: the emitting rectangle on the two other axes. | `max > min` across. |
+| `energy_ev` | number | `0` | Kinetic energy at release, eV. | `>= 0`. |
 
 ## particles
 

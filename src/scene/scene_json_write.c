@@ -238,6 +238,17 @@ static void particles(cJSON *root, const HemParticles *p) {
                 if (ps->has_waveform) {
                     cJSON_AddItemToObject(o, "waveform", waveform(&ps->wave));
                 }
+            } else if (ps->type == HEM_PSRC_EMISSION) {
+                const char dir[3] = {ps->direction < 0 ? '-' : '+', (char)('x' + ps->axis % 3),
+                                     '\0'};
+                cJSON_AddStringToObject(o, "type", "emission");
+                cJSON_AddStringToObject(o, "species", p->n_species ? p->species[sp].name : "");
+                cJSON_AddStringToObject(o, "direction", dir);
+                cJSON_AddNumberToObject(o, "position", ps->center[ps->axis % 3]);
+                cJSON_AddItemToObject(o, "box", box(ps->box_min, ps->box_max));
+                if (ps->energy_ev != 0.0) {
+                    cJSON_AddNumberToObject(o, "energy_ev", ps->energy_ev);
+                }
             } else {
                 cJSON_AddStringToObject(o, "type", "plasma");
                 cJSON_AddStringToObject(o, "species", p->n_species ? p->species[sp].name : "");

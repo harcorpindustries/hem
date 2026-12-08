@@ -134,6 +134,12 @@ set_tests_properties(validation.dipole.gpu PROPERTIES LABELS "gpu;validation" TI
 
 # ---------------------------------------------------------------- GPU (needs an adapter)
 hem_test_exe(test_gpu_vs_cpu gpu/test_gpu_vs_cpu.c)
+# particles through the public API: the same checks on the CPU reference and the GPU
+hem_test_exe(test_pic_backends gpu/test_pic_backends.c)
+add_test(NAME unit.pic_backends COMMAND test_pic_backends --cpu)
+set_tests_properties(unit.pic_backends PROPERTIES LABELS "unit" TIMEOUT 1800)
+add_test(NAME gpu.pic COMMAND test_pic_backends --gpu)
+set_tests_properties(gpu.pic PROPERTIES LABELS "gpu" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)

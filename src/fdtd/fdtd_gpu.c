@@ -119,14 +119,14 @@ static int check_groups(HemFdtdGpu *g, const char *what, uint64_t x, uint64_t y,
     return 0;
 }
 
-typedef struct BindSpec {
-    uint32_t binding;
-    WGPUBuffer buffer;
-} BindSpec;
+typedef HemGpuBindSpec BindSpec;
 
-static WGPUBindGroup make_bind_group(HemFdtdGpu *g, WGPUComputePipeline pipe, const BindSpec *spec,
-                                     size_t count) {
+WGPUBindGroup hem_fdtd_gpu_bind(HemFdtdGpu *g, WGPUComputePipeline pipe, uint32_t group,
+                                const HemGpuBindSpec *spec, size_t count) {
     WGPUBindGroupEntry entries[12];
+    if (count > 12) {
+        return NULL;
+    }
     for (size_t i = 0; i < count; ++i) {
         WGPUBindGroupEntry e = WGPU_BIND_GROUP_ENTRY_INIT;
         e.binding = spec[i].binding;
@@ -135,14 +135,37 @@ static WGPUBindGroup make_bind_group(HemFdtdGpu *g, WGPUComputePipeline pipe, co
         e.size = wgpuBufferGetSize(spec[i].buffer);
         entries[i] = e;
     }
-    WGPUBindGroupLayout layout = wgpuComputePipelineGetBindGroupLayout(pipe, 0);
+    WGPUBindGroupLayout layout = wgpuComputePipelineGetBindGroupLayout(pipe, group);
     WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     d.layout = layout;
     d.entryCount = count;
-    d.entries = entries;
+    d.entries = count ? entries : NULL;
     WGPUBindGroup bg = wgpuDeviceCreateBindGroup(g->gpu->device, &d);
     wgpuBindGroupLayoutRelease(layout);
     return bg;
+}
+
+static WGPUBindGroup make_bind_group(HemFdtdGpu *g, WGPUComputePipeline pipe, const BindSpec *spec,
+                                     size_t count) {
+    return hem_fdtd_gpu_bind(g, pipe, 0, spec, count);
+}
+
+WGPUBuffer hem_fdtd_gpu_buffer(HemGpu *gpu, const char *label, uint64_t size, WGPUBufferUsage usage,
+                               const void *data) {
+    return make_buffer(gpu, label, size, usage, data);
+}
+
+int hem_fdtd_gpu_fail(HemFdtdGpu *g, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g->error, sizeof g->error, fmt, ap);
+    va_end(ap);
+    HEM_FAIL("fdtd: %s", g->error);
+    return -1;
+}
+
+int hem_fdtd_gpu_check_size(HemFdtdGpu *g, const char *what, uint64_t bytes) {
+    return check_size(g, what, bytes);
 }
 
 int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
@@ -154,9 +177,6 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                         ? gpu->limits.maxComputeWorkgroupsPerDimension
                         : 65535u;
     g->err_mark = hem_gpu_error_mark(gpu);
-    if (s->pic) {
-        return gpu_fail(g, "particles need the CPU solver for now (GPU in a later release)");
-    }
     if (hem_gpu_error_since(gpu, g->err_mark)) {
         return gpu_fail(g, "%s", hem_gpu_error_since(gpu, g->err_mark));
     }
@@ -325,6 +345,11 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
             return -1;
         }
     }
+    if (s->pic && hem_pic_gpu_init(g, mod) != 0) {
+        wgpuShaderModuleRelease(mod);
+        hem_fdtd_gpu_destroy(g);
+        return -1;
+    }
     wgpuShaderModuleRelease(mod);
 
     const BindSpec bh[] = {{0, g->params}, {1, g->E},     {2, g->H},     {4, g->mat_h},
@@ -467,9 +492,18 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
     const uint32_t gc = (s->nconf + 63u) / 64u;
     while (nsteps > 0) {
         uint32_t chunk = nsteps < g->batch ? nsteps : g->batch;
+        if (g->pic && hem_pic_gpu_prepare(g, chunk) != 0) {
+            return -1;
+        }
         WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->gpu->device, NULL);
         WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, NULL);
+        if (g->pic) {
+            hem_pic_gpu_encode_pre(g, pass);
+        }
         for (uint32_t i = 0; i < chunk; ++i) {
+            if (g->pic) {
+                hem_pic_gpu_encode_gather(g, pass); /* H^{n-1/2} at the particles */
+            }
             dispatch(pass, g, HEM_K_UPDATE_H, gx, gy, gz);
             if (gc) {
                 dispatch_1d(pass, g, HEM_K_CONFORMAL, gc);
@@ -483,10 +517,16 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (s->tfsf) {
                 dispatch_1d(pass, g, HEM_K_INC_H, gi);
             }
+            if (g->pic) {
+                hem_pic_gpu_encode_push(g, pass, i); /* push, J^{n+1/2}, inject, emit */
+            }
             if (gd) {
                 dispatch_1d(pass, g, HEM_K_DISP_PRE, gd);
             }
             dispatch(pass, g, HEM_K_UPDATE_E, gx, gy, gz);
+            if (g->pic) {
+                hem_pic_gpu_encode_apply(g, pass); /* E -= Cb J */
+            }
             if (gd) {
                 dispatch_1d(pass, g, HEM_K_DISP_POST, gd);
             }
@@ -528,6 +568,9 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
         if (check_device(g) != 0) {
             return -1; /* the batch was dropped: the fields are no longer valid */
         }
+        if (g->pic && hem_pic_gpu_after(g) != 0) {
+            return -1;
+        }
     }
     return 0;
 }
@@ -560,6 +603,10 @@ static int read_buffer_at(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64
         snprintf(g->error, sizeof g->error, "GPU readback failed");
     }
     return rc;
+}
+
+int hem_fdtd_gpu_read(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64_t bytes, void *dst) {
+    return read_buffer_at(g, src, offset, bytes, dst);
 }
 
 static int read_buffer(HemFdtdGpu *g, WGPUBuffer src, uint64_t bytes, void *dst) {
@@ -644,6 +691,7 @@ int hem_fdtd_gpu_read_dft(HemFdtdGpu *g, float *out) {
 }
 
 void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
+    hem_pic_gpu_destroy(g);
     if (g->mon_bind || g->mon_ubo) {
         for (uint32_t i = 0; g->s && i < g->s->nmon; ++i) {
             if (g->mon_bind && g->mon_bind[i]) {

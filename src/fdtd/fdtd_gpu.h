@@ -27,6 +27,39 @@ enum {
     HEM_K_COUNT
 };
 
+/* Particle kernels (the pic_* entry points in fdtd.wgsl). */
+enum {
+    HEM_PK_ARGS = 0,
+    HEM_PK_GATHER,
+    HEM_PK_PUSH,
+    HEM_PK_INJECT_PRE,
+    HEM_PK_INJECT,
+    HEM_PK_EMIT,
+    HEM_PK_APPLY_J,
+    HEM_PK_COUNT
+};
+
+struct HemPic;
+
+/* Charged particles on the GPU (pic_gpu.c). The particle arrays live on the GPU; beams and
+ * particles added through the API are made on the host (with the CPU reference's random
+ * numbers) and uploaded once per batch; the counters come back after each batch. */
+typedef struct HemPicGpu {
+    WGPUBuffer params, px, pu, ph, pj, pec, state, args, inj, emit, carry;
+    uint64_t inj_cap; /* vec4 entries the injection buffer holds */
+    WGPUComputePipeline pipe[HEM_PK_COUNT];
+    WGPUBindGroup bind0[HEM_PK_COUNT], bind1[HEM_PK_COUNT];
+    struct HemPic *host; /* host store: beam injection state, particles waiting to go up */
+    uint32_t *chunk_cnt; /* particles made on the host per batch entry (batch + 1) */
+    uint32_t abs_off;    /* first absorbed counter in the state buffer */
+    uint32_t free_off;   /* first free-stack entry */
+    uint32_t head_words; /* state words read back after each batch */
+    uint64_t hw, free_n; /* slots in use and free slots, as of the last read */
+    long removed, dropped, emitted;
+    double escaped;    /* C */
+    double *collected; /* [scene objects] C */
+} HemPicGpu;
+
 typedef struct HemFdtdGpu {
     HemGpu *gpu;
     const HemFdtdSetup *s;
@@ -45,6 +78,7 @@ typedef struct HemFdtdGpu {
     uint32_t max_groups;    /* workgroups per dispatch dimension */
     unsigned long err_mark; /* device error count when this solver last checked */
     char error[256];        /* why init, run or a readback failed */
+    HemPicGpu *pic;         /* charged particles, NULL without */
 } HemFdtdGpu;
 
 /** -1 on failure with the reason in g->error (kept after the cleanup). */
@@ -64,5 +98,44 @@ int hem_fdtd_gpu_read_ports(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy the DFT monitor buffer (setup->dft_count floats). */
 int hem_fdtd_gpu_read_dft(HemFdtdGpu *g, float *out);
 void hem_fdtd_gpu_destroy(HemFdtdGpu *g);
+
+/* Particles on the GPU (pic_gpu.c). */
+typedef struct HemPicGpuStats {
+    long count, injected, removed, dropped;
+    double kinetic_energy, escaped_charge;
+} HemPicGpuStats;
+/** Totals; reads the particles back for the kinetic energy. -1 on error. */
+int hem_fdtd_gpu_pic_stats(HemFdtdGpu *g, HemPicGpuStats *out);
+/** Charge collected by scene object `object`, C. -1 without particles or no such object. */
+int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge);
+/** Copy up to `max` live particles: positions in m, momenta gamma v, species. -1 on error. */
+long hem_fdtd_gpu_pic_read(HemFdtdGpu *g, float *pos, float *mom, int *species, long max);
+/** Queue a particle (position m, momentum gamma v); it enters before the next step. 0 when
+ *  queued, -1 when outside the particle region or in metal. */
+int hem_fdtd_gpu_pic_add(HemFdtdGpu *g, int species, const double pos[3], const double u[3]);
+
+/* ---- shared by fdtd_gpu.c and pic_gpu.c ---- */
+typedef struct HemGpuBindSpec {
+    uint32_t binding;
+    WGPUBuffer buffer;
+} HemGpuBindSpec;
+WGPUBuffer hem_fdtd_gpu_buffer(HemGpu *gpu, const char *label, uint64_t size, WGPUBufferUsage usage,
+                               const void *data);
+int hem_fdtd_gpu_fail(HemFdtdGpu *g, const char *fmt, ...);
+int hem_fdtd_gpu_check_size(HemFdtdGpu *g, const char *what, uint64_t bytes);
+WGPUBindGroup hem_fdtd_gpu_bind(HemFdtdGpu *g, WGPUComputePipeline pipe, uint32_t group,
+                                const HemGpuBindSpec *spec, size_t count);
+int hem_fdtd_gpu_read(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64_t bytes, void *dst);
+/* particle hooks called by fdtd_gpu.c */
+int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod);
+void hem_pic_gpu_destroy(HemFdtdGpu *g);
+/** Upload the host-made particles of the next `chunk` steps. 0, or -1 (reason in g->error). */
+int hem_pic_gpu_prepare(HemFdtdGpu *g, uint32_t chunk);
+void hem_pic_gpu_encode_pre(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+void hem_pic_gpu_encode_gather(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+void hem_pic_gpu_encode_push(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_t i);
+void hem_pic_gpu_encode_apply(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+/** Read the counters back after a batch. 0 or -1. */
+int hem_pic_gpu_after(HemFdtdGpu *g);
 
 #endif
