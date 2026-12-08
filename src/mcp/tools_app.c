@@ -12,7 +12,23 @@ static int t_app_control(McpCall *c, const cJSON *args, McpResult *r) {
     if (!srv->has_host || !srv->host.control) {
         return mcp_fail(r, "only available when the HEM app hosts the server");
     }
-    char *req = cJSON_PrintUnformatted(args);
+    /* a file to open goes through the same path rules as every other tool (relative to the
+     * output folder, inside --root when one is set); examples are opened by bare name */
+    cJSON *copy = cJSON_Duplicate(args, 1);
+    if (!copy) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON *path = cJSON_GetObjectItemCaseSensitive(copy, "path");
+    if (path) {
+        char abs[MCP_PATH_MAX];
+        if (!cJSON_IsString(path) || mcp_path(srv, path->valuestring, abs, sizeof abs, r) != 0) {
+            cJSON_Delete(copy);
+            return cJSON_IsString(path) ? -1 : mcp_fail(r, "path must be a string");
+        }
+        cJSON_SetValuestring(path, abs);
+    }
+    char *req = cJSON_PrintUnformatted(copy);
+    cJSON_Delete(copy);
     char err[512] = "";
     char *state = req ? srv->host.control(srv->host.user, req, err, sizeof err) : NULL;
     free(req);

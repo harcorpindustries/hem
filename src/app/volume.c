@@ -135,6 +135,17 @@ static void release_texture(HemVolume *v) {
     v->valid = 0;
 }
 
+void hem_volume_forget_targets(HemVolume *v) {
+    if (!v) {
+        return;
+    }
+    if (v->bind_draw) {
+        wgpuBindGroupRelease(v->bind_draw);
+        v->bind_draw = NULL;
+    }
+    v->draw_depth = NULL;
+}
+
 void hem_volume_destroy(HemVolume *v) {
     if (!v->gpu) {
         return;

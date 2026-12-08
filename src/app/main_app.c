@@ -2009,12 +2009,19 @@ static int record_frame(App *app, Recorder *r, const char *path) {
     if (!r->pipe) {
         r->w = (uint32_t)app->fb_w & ~1u;
         r->h = (uint32_t)app->fb_h & ~1u;
+        /* the path goes through the shell: quote it so '$(...)', '"' and the like stay part
+         * of the name */
+        char qpath[1200];
+        if (hem_shell_quote(path, qpath, sizeof qpath) != 0) {
+            HEM_FAIL("record: the file name cannot be passed to ffmpeg safely: %s", path);
+            return -1;
+        }
         char cmd[2048];
         snprintf(cmd, sizeof cmd,
                  "ffmpeg -y -loglevel error -f rawvideo -pix_fmt rgba -s %ux%u -r 30 -i - "
                  "-vf \"scale=1920:-2:flags=lanczos\" -c:v libx264 -preset slow -crf 16 "
-                 "-pix_fmt yuv420p -movflags +faststart -an \"%s\"",
-                 r->w, r->h, path);
+                 "-pix_fmt yuv420p -movflags +faststart -an %s",
+                 r->w, r->h, qpath);
         r->pipe = hem_popen(cmd, HEM_PIPE_W);
         if (!r->pipe) {
             HEM_FAIL("record: could not start ffmpeg");

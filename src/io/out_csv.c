@@ -3,21 +3,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "io/text_safe.h"
+
 /* One header cell "name[comp]", quoted (RFC 4180) when the name holds a comma, quote or line
- * break so the columns stay aligned. */
+ * break so the columns stay aligned, and never read as a spreadsheet formula. */
 static void header_cell(FILE *f, const char *name, const char *comp) {
-    if (!strpbrk(name, ",\"\r\n")) {
-        fprintf(f, ",%s[%s]", name, comp);
-        return;
-    }
-    fputs(",\"", f);
-    for (const char *p = name; *p; ++p) {
-        if (*p == '"') {
-            fputc('"', f);
-        }
-        fputc(*p, f);
-    }
-    fprintf(f, "[%s]\"", comp);
+    char cell[128];
+    snprintf(cell, sizeof cell, "%.100s[%.16s]", name, comp);
+    fputc(',', f);
+    hem_csv_write_cell(f, cell);
 }
 
 int hem_write_probes_csv(const char *path, const HemFdtdSetup *s, const float *probe_out,

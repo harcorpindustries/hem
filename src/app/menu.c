@@ -11,6 +11,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "io/text_safe.h"
 #include "platform/paths.h"
 
 #include <ctype.h>
@@ -189,7 +190,7 @@ static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *
     it->id = id;
     it->enabled = enabled;
     it->checked = checked;
-    snprintf(it->label, sizeof it->label, "%s", label ? label : "");
+    hem_utf8_copy(it->label, sizeof it->label, label ? label : ""); /* long file names */
     snprintf(it->key, sizeof it->key, "%s", key ? key : "");
     return it;
 }

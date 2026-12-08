@@ -239,8 +239,8 @@ HEM_API int hem_solver_collected_charge(const HemSolver *sv, int object, double 
 HEM_API long hem_solver_read_particles(HemSolver *sv, float *pos, float *mom, int *species,
                                        long max);
 /** Add `count` particles of a species at positions `pos` (m) with momenta `mom` (gamma v,
- *  m/s), 3 values each. Particles outside the particle region, inside metal, or past
- *  particles.max are skipped. Returns the number added, or -1. */
+ *  m/s), 3 values each. Particles with a non-finite value, outside the particle region, inside
+ *  metal, or past particles.max are skipped. Returns the number added, or -1. */
 HEM_API long hem_solver_add_particles(HemSolver *sv, int species, const double *pos,
                                       const double *mom, long count);
 

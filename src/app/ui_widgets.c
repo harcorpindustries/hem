@@ -3,6 +3,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "io/si_units.h"
+#include "io/text_safe.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -637,6 +638,14 @@ int hem_ui_fit_text(const struct nk_user_font *f, char *text, size_t size, float
         return 0;
     }
     static const char ell[] = "\xe2\x80\xa6";
+    /* the kept text plus the ellipsis (3 bytes) and the terminator must fit in `size` (and in
+     * tmp below); start from the longest such prefix that ends on a whole character */
+    if (size < sizeof ell) {
+        text[0] = '\0';
+        return 1;
+    }
+    const size_t room = size - sizeof ell < 480u ? size - sizeof ell : 480u;
+    n = (int)hem_utf8_fit(text, room) + 1; /* the loop steps back one character first */
     while (n > 0) {
         --n;
         while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) {
@@ -645,7 +654,7 @@ int hem_ui_fit_text(const struct nk_user_font *f, char *text, size_t size, float
         char tmp[512];
         snprintf(tmp, sizeof tmp, "%.*s%s", n, text, ell);
         if (f->width(f->userdata, f->height, tmp, (int)strlen(tmp)) <= width) {
-            snprintf(text, size, "%s", tmp);
+            hem_utf8_copy(text, size, tmp);
             return 1;
         }
     }

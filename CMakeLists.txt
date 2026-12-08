@@ -16,6 +16,8 @@ option(HEM_BUILD_TESTS "Build tests" ON)
 option(HEM_WERROR "Treat warnings as errors" OFF)
 option(HEM_BUILD_SHARED "Build the shared library and SDK install rules" ON)
 option(HEM_SANITIZE "Build with AddressSanitizer + UBSan (GCC/Clang)" OFF)
+option(HEM_TSAN "Build with ThreadSanitizer (GCC/Clang; not with HEM_SANITIZE)" OFF)
+option(HEM_ANALYZE "MSVC: run the code analyser (/analyze) on first-party code" OFF)
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -67,6 +69,7 @@ set(HEM_CORE_SOURCES
   src/platform/thread.c
   src/platform/pool.c
   src/io/scroll_input.c
+  src/io/text_safe.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -94,6 +97,7 @@ endif()
 # ---------------------------------------------------------------- cli
 # the CLI is a client of the public API only (no access to src/)
 add_executable(hem-cli src/cli/main_cli.c)
+target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hem-cli PRIVATE hem_core)
 hem_set_warnings(hem-cli)
 

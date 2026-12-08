@@ -1035,6 +1035,11 @@ long hem_solver_add_particles(HemSolver *sv, int species, const double *pos, con
     HemPic *p = solver_pic(sv);
     long added = 0;
     for (long i = 0; i < count; ++i) {
+        const double *x = &pos[3 * i], *u = &mom[3 * i];
+        if (!isfinite(x[0]) || !isfinite(x[1]) || !isfinite(x[2]) || !isfinite(u[0]) ||
+            !isfinite(u[1]) || !isfinite(u[2])) {
+            continue; /* not finite: skipped, like a particle outside the domain */
+        }
         added += (p ? hem_pic_add(p, species, &pos[3 * i], &mom[3 * i])
                     : hem_fdtd_gpu_pic_add(&sv->g, species, &pos[3 * i], &mom[3 * i])) == 0;
     }

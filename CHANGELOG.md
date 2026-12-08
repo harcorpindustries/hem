@@ -52,6 +52,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moved. On macOS a two-finger rotation turns the 3D view and a two-finger double tap fits
   it. A mouse wheel still zooms; View > Trackpad scroll zooms brings the old behaviour back
   for trackpads.
+### Fixed
+
+- MCP: a tool call keeps every job it looks up alive until it ends, so `job_close` running
+  at the same time as `particles` (or any results call) no longer frees the job under it;
+  `job_close` waits for those calls, and a closing job cannot be continued.
+- Particles: an emission plane at the first node of a periodic axis read the field outside
+  the grid (CPU) or the wrong field (GPU); the plane now needs a cell on both sides.
+- Particles: `hem_solver_add_particles` skips positions or momenta that are not finite (one
+  NaN particle used to spread NaN through the whole field).
+- MCP and app: values from a diverged run (inf, NaN) no longer reach integer conversions in
+  the phase-space, trace and photon pictures or the particle colour ramp.
+- The 3D view rebuilds the volume's depth binding when its render targets are recreated.
+- Labels cut to fit (menus, the About sheet, ellipsised text) no longer split a UTF-8
+  character; `hem-cli` checks one more allocation; a run with no photons no longer reports
+  "out of memory".
+- Tests: `unit.si_units`, `unit.volume_map` and `unit.scale` were never run by CI (no
+  label); configuring now fails for any test without a `unit`, `gpu` or `gui` label.
+
+### Security
+
+- CSV files (probes, particles, collected charge, photons) prefix cells that start with
+  `=`, `+`, `-` or `@` with `'`, so spreadsheet programs do not run scene names as formulas.
+- `--record` passes the video path to the shell quoted; Linux save dialogs no longer take a
+  scene name starting with `-` as an option.
+- MCP: `photons` lists at most 100,000 hits per answer, and `particle_trace` waits for a run
+  slot like a job instead of each call holding its own solver; `app_control` `open` checks
+  its path like every other tool.
+- Every downloaded dependency (wgpu-native for each platform, GLFW, cJSON, stb, Nuklear and
+  the fonts) is checked against a pinned SHA-256.
+- CI: UBSan findings are fatal (including float-to-int overflow), leak checking covers the
+  GPU tests (driver allocations suppressed), the app runs under ASan and UBSan, and new jobs
+  run ThreadSanitizer, clang-tidy, cppcheck and the MSVC code analyser.
 
 ## [1.3.0] - 2026-12-08
 

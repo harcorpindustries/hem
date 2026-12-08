@@ -158,7 +158,7 @@ static int in_region(const Region *g, const float *p) {
 
 /* A job with a running or finished solver whose scene has particles (locked; release it). */
 static McpJob *particle_job(McpCall *c, const cJSON *args, McpResult *r) {
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return NULL;
     }
@@ -455,10 +455,9 @@ static int t_particles(McpCall *c, const cJSON *args, McpResult *r) {
                 const double xv = pos[3 * i + xa];
                 const double qv =
                     pa < 3 ? (double)mom[3 * i + pa] : energy_ev(&mom[3 * i], mass[spc[i]]);
-                int u = (int)((xv - xmin) / xs * (GW - 1) + 0.5);
-                int v = (int)((qv - qmin) / qs * (GH - 1) + 0.5);
-                u = u < 0 ? 0 : (u >= GW ? GW - 1 : u);
-                v = v < 0 ? 0 : (v >= GH ? GH - 1 : v);
+                /* a diverged run can hold inf or NaN: clamp before converting */
+                const int u = mcp_clamp_int((xv - xmin) / xs * (GW - 1) + 0.5, 0, GW - 1);
+                const int v = mcp_clamp_int((qv - qmin) / qs * (GH - 1) + 0.5, 0, GH - 1);
                 grid[u + (size_t)GW * v] += 1.0f;
             }
             HemSliceStyle sty;
@@ -573,9 +572,16 @@ static int t_particle_trace(McpCall *c, const cJSON *args, McpResult *r) {
     for (int k = 0; k < nsp && k < HEM_MAX_SPECIES; ++k) {
         mass[k] = scene.particles->species[k].mass;
     }
+    /* the trace runs its own solver: it takes a run slot like a job (--jobs), so parallel
+     * calls queue instead of each holding a solver */
+    if (mcp_run_slot_take(c, r) != 0) {
+        hem_scene_free(&scene);
+        return -1;
+    }
     char err[1024] = "";
     HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
     if (!sv) {
+        mcp_run_slot_give(c->srv);
         hem_scene_free(&scene);
         return mcp_fail(r, "%s", err[0] ? err : "solver could not be created");
     }
@@ -792,11 +798,13 @@ static int t_particle_trace(McpCall *c, const cJSON *args, McpResult *r) {
                     const double py = (H - 1 - PAD) - (b - lo[1]) * scale;
                     /* a line from the previous point, drawn as dense dots */
                     const double len = first ? 0.0 : hypot(px - pxp, py - pyp);
-                    const int nstep = (int)ceil(len) + 1;
+                    const int nstep = mcp_clamp_int(ceil(len), 0, 1 << 20) + 1;
                     for (int q = 0; q < nstep && nstep < 4096; ++q) {
                         const double f = nstep > 1 ? (double)q / (nstep - 1) : 1.0;
-                        const int ix = (int)lround(first ? px : pxp + (px - pxp) * f);
-                        const int iy = (int)lround(first ? py : pyp + (py - pyp) * f);
+                        const int ix =
+                            mcp_clamp_int(floor((first ? px : pxp + (px - pxp) * f) + 0.5), -1, W);
+                        const int iy =
+                            mcp_clamp_int(floor((first ? py : pyp + (py - pyp) * f) + 0.5), -1, H);
                         if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
                             uint8_t *d = &rgba[4 * ((size_t)iy * W + (size_t)ix)];
                             d[0] = col[0];
@@ -831,6 +839,7 @@ static int t_particle_trace(McpCall *c, const cJSON *args, McpResult *r) {
     free(mom);
     free(spc);
     hem_solver_destroy(sv);
+    mcp_run_slot_give(c->srv);
     hem_scene_free(&scene);
     return rc;
 }

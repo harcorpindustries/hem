@@ -1,0 +1,17 @@
+# LeakSanitizer suppressions for the sanitizer CI job: allocations made inside the GPU stack
+# (wgpu-native, the Vulkan loader and Mesa's software driver) and the windowing libraries,
+# which keep process-lifetime state they never free. Our own leaks still fail the tests.
+leak:wgpu
+leak:libvulkan
+leak:libvulkan_lvp
+leak:lvp_
+leak:vk_
+leak:libLLVM
+leak:libdrm
+leak:libX11
+leak:libxcb
+leak:libxkbcommon
+leak:libwayland
+leak:_glfw
+leak:libdbus
+leak:libfontconfig

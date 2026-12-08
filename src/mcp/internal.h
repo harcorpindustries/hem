@@ -39,6 +39,10 @@ struct McpCall {
     char tool[64];
     cJSON *args;
     McpCall *next;
+    /* jobs this call has looked up or created: each stays allocated until the call ends,
+     * even if another call closes it meanwhile (srv->lock guards the counts) */
+    struct McpJob *held[8];
+    int n_held;
 };
 
 /** Progress notification for the call (no-op without a progress token). */
@@ -137,6 +141,8 @@ typedef struct McpJob {
     volatile int state;
     volatile int cancel;
     volatile int worker; /* a worker thread is attached */
+    int users;           /* tool calls holding the job (srv->lock) */
+    int closing;         /* job_close has removed it from the list (srv->lock) */
     double t_start, t_end;
     McpPartHist *ph; /* particle totals over time (scenes with particles), or NULL */
     char error[1024];
@@ -146,6 +152,7 @@ typedef struct McpJob {
 #define MCP_MAX_CALLS 64                  /* tool calls in progress at once */
 #define MCP_MAX_JOBS  256                 /* jobs kept (job_close frees finished ones) */
 #define MCP_MAX_FILE  ((size_t)256 << 20) /* bytes read from one file */
+#define MCP_MAX_HITS  100000              /* photon hits listed in one answer */
 
 struct McpServer {
     char root[MCP_PATH_MAX];
@@ -182,7 +189,13 @@ char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResul
 
 /* jobs (tools_run.c) */
 /** Look up a job (id <= 0: the most recent) and lock it; mcp_job_release unlocks. */
-McpJob *mcp_job_acquire(McpServer *srv, const cJSON *args, McpResult *r);
+McpJob *mcp_job_acquire(McpCall *c, const cJSON *args, McpResult *r);
+/** Wait for a free run slot (at most --jobs solvers at once, shared with jobs); -1 when the
+ *  call is cancelled or the server closes. mcp_run_slot_give returns it. */
+int mcp_run_slot_take(McpCall *c, McpResult *r);
+void mcp_run_slot_give(McpServer *srv);
+/** Let go of every job the call holds (server.c, when the call ends). */
+void mcp_job_drop_all(McpCall *c);
 void mcp_job_release(McpJob *job);
 const char *mcp_job_state_name(int state);
 void mcp_jobs_free(McpServer *srv);
@@ -201,6 +214,9 @@ const char *mcp_arg_str(const cJSON *args, const char *key);
 /** 1 and *out when the key holds a number, 0 when absent; -1 (and r failed) if not a number. */
 int mcp_arg_num(const cJSON *args, const char *key, double *out, McpResult *r);
 int mcp_arg_bool(const cJSON *args, const char *key, int def);
+/** `v` converted to int and clamped to [lo, hi]; NaN gives lo (a cast of NaN or of a value out
+ *  of range is undefined). Truncates like a cast: pass floor() or + 0.5 for other rounding. */
+int mcp_clamp_int(double v, int lo, int hi);
 /** vec3 (array of 3 numbers or one number); same returns as mcp_arg_num. */
 int mcp_arg_vec3(const cJSON *args, const char *key, double out[3], McpResult *r);
 

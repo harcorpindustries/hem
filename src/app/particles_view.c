@@ -290,7 +290,7 @@ unsigned hem_particles_ramp(double t) {
     /* dark violet, magenta, coral, peach, pale yellow: bright on the dark viewport and apart
      * from the field's green and cyan-amber maps */
     static const unsigned stops[5] = {0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0};
-    t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+    t = !(t >= 0.0) ? 0.0 : (t > 1.0 ? 1.0 : t); /* NaN goes to the low end */
     const double x = t * 4.0;
     int i = (int)x;
     if (i > 3) {
