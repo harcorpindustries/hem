@@ -229,6 +229,19 @@ if(HEM_BUILD_APP)
                    --smoke-steps 8 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_nano.png)
   set_tests_properties(gui.smoke_nano PROPERTIES LABELS "gui" TIMEOUT 900)
+  # layout: resized panels (narrow left column, tall log, uneven splits), the working area
+  # maximised, and a short window where the side columns scroll
+  add_test(NAME gui.smoke_layout
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900
+                   --layout 240,460,280,0.35,0.7 --screenshot ${CMAKE_BINARY_DIR}/smoke_layout.png)
+  add_test(NAME gui.smoke_focus
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --focus
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_focus.png)
+  add_test(NAME gui.smoke_short
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1440x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_short.png)
+  set_tests_properties(gui.smoke_layout gui.smoke_focus gui.smoke_short PROPERTIES LABELS "gui"
+                       TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

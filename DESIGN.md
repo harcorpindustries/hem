@@ -206,16 +206,35 @@ Alignment rules:
 ```
 
 - **Floating panels:** each panel floats on `HEM_COL_BG` with an **8 px gap** on every side
-  (`compute_layout()` in `src/app/main_app.c`). View > Scene panel, Simulation panel and
-  Log hide a panel; the viewport takes its room.
+  (`compute_layout()` in `src/app/main_app.c`). The left column stacks **Scene** (the tree)
+  over **Properties**, the right column **Simulation** (run, checks, grid, Field view) over
+  **Probes**; each is its own window and scrolls on its own.
+- **Resizing:** every gap between panels is a splitter: drag it to resize the panels on
+  either side (the pointer shows a resize cursor over it), double-click it to put them back
+  to the default size. Limits keep everything usable: the left column 220 to 640 px
+  (default 300), the right 260 to 720 (default 360), the log from 64 px to what leaves the
+  body 240 (default 132), stacked panels at least 96 px each, and the viewport at least
+  480 px: when the window shrinks, open columns give way in proportion down to their
+  smallest width, and grow back to the saved widths when it grows. Sizes are in logical
+  pixels, so they mean the same at any display scale, and are saved in `prefs.txt` with
+  the panel states.
+- **Collapsing and hiding:** the Scene and Simulation titles and the log's title have a
+  quiet chevron button (24 px) at the right that collapses the column to a 36 px strip (or
+  the log to a 36 px row with its latest line); the strip's chevron opens it again. View >
+  Scene column, Simulation column and Log (Cmd/Ctrl+1, 2, 3) hide or show them; the
+  viewport takes the room.
+- **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button left
+  of the view tabs) hides every panel but the top bar; the same again brings back the
+  layout as it was. It lasts for the session. **Full screen** (View menu, F11, Ctrl+Cmd+F
+  on macOS) puts the window on the whole monitor and back. View > Reset layout restores
+  every size and state.
 - **Display scale:** every size is multiplied by the display scale: the framebuffer to
   window ratio on macOS (Retina), the monitor content scale on Windows and X11 (where the
   window grows with it, `GLFW_SCALE_TO_MONITOR`), rounded to quarter steps. Moving the window
   to a display with another scale re-bakes the fonts and restyles on the next frame.
   `hem --scale F` forces a scale (the CI smoke tests check 1.5).
 - **Smallest window:** 1024 × 640 logical pixels.
-- **Narrow windows:** the side columns give way so the viewport keeps at least 480 px: they
-  shrink in proportion, down to 240 and 280 px.
+- **Narrow windows:** see Resizing above: the viewport keeps at least 480 px.
 - **Top bar:** the mark (20 px), **HEM** and the menu titles, then the state and the step,
   always; time, speed and memory while they fit (memory drops out first); an **Agent on**
   tag while the link runs (click it for the link card); the GPU name in what is left (or
@@ -224,6 +243,13 @@ Alignment rules:
   change.
 - **Tooltips** have 8 × 4 px padding.
 - **Scrollbars** are 6 px wide, have no arrow buttons and a transparent track.
+- **Everything that can outgrow its area scrolls** instead of being cut off: the Scene tree,
+  Properties, Simulation and Probes panels, the log, the welcome screen's body, the agent
+  card (no taller than the viewport below the tabs), the keyboard shortcuts list, and menus
+  and submenus taller than the window (the wheel scrolls them, a thin thumb shows where you
+  are, and keyboard use keeps the highlighted item in view). The wheel scrolls what is under
+  the pointer; over the viewport it zooms, and panels drawn over the viewport (the agent
+  card) take it first.
 - **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
@@ -247,7 +273,7 @@ field-view settings); everything else lives in the menus, with a shortcut where 
 | File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Screenshot .png) · Welcome screen · Quit |
 | Edit | Undo, Redo · Add ▸ (Box ... Mesh), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | Slice, 3D, Far field, S-parameters · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene panel, Simulation panel, Log · Fit view |
+| View | Slice, 3D, Far field, S-parameters · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
@@ -645,6 +671,10 @@ never animates: toggles and segmented controls start at their current value.
 | Cmd/Ctrl+D, Delete | Duplicate, delete the selection |
 | Cmd/Ctrl+Enter | Apply edits |
 | Cmd/Ctrl+Q | Quit (asks about unsaved changes) |
+| Cmd/Ctrl+1, 2, 3 | Show or hide the Scene column, the Simulation column, the log |
+| Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
+| F11, Ctrl+Cmd+F | Full screen |
+| Drag / double-click a gap | Resize the panels beside it / back to the default size |
 | Alt, F10, Alt+letter | Open the menus |
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames |
@@ -663,5 +693,7 @@ shortcuts.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),
-  `smoke_menu_narrow.png` (View > Field at 1024 × 640) and `smoke_shortcuts.png`. Nothing may
-  overlap or be cut off in any of them.
+  `smoke_menu_narrow.png` (View > Field at 1024 × 640), `smoke_shortcuts.png`,
+  `smoke_layout.png` (resized panels), `smoke_focus.png` (working area maximised),
+  `smoke_short.png` (1440 × 640: the side panels scroll) and `smoke_nano.png` (a 5 nm grid).
+  Nothing may overlap or be cut off in any of them.

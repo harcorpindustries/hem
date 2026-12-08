@@ -250,6 +250,28 @@ static void kvf(struct nk_context *ctx, const char *k, float scale, const char *
     kv(ctx, k, v, scale);
 }
 
+#ifdef __APPLE__
+#define MOD "Cmd+"
+#else
+#define MOD "Ctrl+"
+#endif
+
+/* Section title with a quiet 24 px icon button at the right end of its row (collapse a
+ * column or the log). Returns 1 when the button was clicked. */
+static int section_button(App *app, const char *title, HemIcon icon, const char *tooltip) {
+    struct nk_context *ctx = &app->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return 0;
+    }
+    const struct nk_user_font *f = hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
+    const float bs = S(HEM_UI_ROW);
+    return hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon, tooltip,
+                          app->scale);
+}
+
 /* ------------------------------------------------------------ scene tree */
 
 /* Rows of the scene tree share one text column: group headers draw their chevron in the
@@ -532,11 +554,14 @@ static void properties(App *app) {
 static void scene_panel(App *app) {
     struct nk_context *ctx = &app->nk;
     HemSim *sim = &app->sim;
-    if (!nk_begin(ctx, "scene", nkr(app->r_left), NK_WINDOW_BORDER)) {
+    if (!nk_begin(ctx, "scene", nkr(app->r_scene), NK_WINDOW_BORDER)) {
         nk_end(ctx);
         return;
     }
-    hem_ui_section(ctx, "Scene", app->scale);
+    if (section_button(app, "Scene", HEM_ICON_CHEVRON_LEFT,
+                       "Collapse the Scene column (" MOD "1 hides it)")) {
+        hem_app_set_panel(app, 0, HEM_PANEL_COLLAPSED);
+    }
     /* opening, saving, undo and redo are in the File and Edit menus and their shortcuts */
     if (sim->error[0]) {
         const float w = nk_window_get_content_region(ctx).w;
@@ -624,6 +649,18 @@ static void scene_panel(App *app) {
             }
             nk_combo_end(ctx);
         }
+    }
+    nk_end(ctx);
+}
+
+/* Properties of the selected item, under the scene tree (its own scrolling window). */
+static void props_panel(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const HemSim *sim = &app->sim;
+    const int locked = sim->sweep_active;
+    if (!nk_begin(ctx, "properties", nkr(app->r_props), NK_WINDOW_BORDER)) {
+        nk_end(ctx);
+        return;
     }
     hem_ui_section(ctx, "Properties", app->scale);
     if (locked) {
@@ -829,12 +866,15 @@ static void control_panel(App *app) {
     struct nk_context *ctx = &app->nk;
     HemSim *sim = &app->sim;
     const float s = app->scale;
-    if (!nk_begin(ctx, "control", nkr(app->r_right), NK_WINDOW_BORDER)) {
+    if (!nk_begin(ctx, "control", nkr(app->r_sim), NK_WINDOW_BORDER)) {
         nk_end(ctx);
         return;
     }
     char buf[160];
-    hem_ui_section(ctx, "Simulation", s);
+    if (section_button(app, "Simulation", HEM_ICON_CHEVRON_RIGHT,
+                       "Collapse the Simulation column (" MOD "2 hides it)")) {
+        hem_app_set_panel(app, 1, HEM_PANEL_COLLAPSED);
+    }
     nk_layout_row_template_begin(ctx, S(32));
     nk_layout_row_template_push_static(ctx, S(48));
     nk_layout_row_template_push_static(ctx, S(32));
@@ -975,15 +1015,28 @@ static void control_panel(App *app) {
         nk_spacing(ctx, 1);
     }
 
+    nk_end(ctx);
+}
+
+/* Probe signals under the Simulation panel: the plot takes the room the legend leaves, down
+ * to 64 px; below that the window scrolls. */
+static void probes_panel(App *app) {
+    struct nk_context *ctx = &app->nk;
+    HemSim *sim = &app->sim;
+    const float s = app->scale;
+    if (!nk_begin(ctx, "probes", nkr(app->r_probes), NK_WINDOW_BORDER)) {
+        nk_end(ctx);
+        return;
+    }
+    char buf[160];
     hem_ui_section(ctx, "Probes", s);
-    /* leave room below the plot for up to 4 legend rows + the log toggle + padding */
     const int legend_rows =
         sim->has_setup ? (int)(sim->setup.nprobe < HEM_MAX_PLOT_PROBES ? sim->setup.nprobe
                                                                        : HEM_MAX_PLOT_PROBES)
                        : 0;
     const int extra_row = sim->has_setup && sim->setup.nprobe > HEM_MAX_PLOT_PROBES;
     /* legend rows (20 + 8 gap each), the log toggle row (24 + 8) and the bottom padding */
-    float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) -
+    float remaining = app->r_probes.h - (nk_widget_bounds(ctx).y - app->r_probes.y) -
                       S(28.0f * (float)(legend_rows + extra_row) + 32.0f + 12.0f + 8.0f);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
@@ -1042,7 +1095,10 @@ static void log_panel(App *app) {
         nk_end(ctx);
         return;
     }
-    hem_ui_section(ctx, "Log", app->scale);
+    if (section_button(app, "Log", HEM_ICON_CHEVRON_DOWN,
+                       "Collapse the log (" MOD "3 hides it)")) {
+        hem_app_set_panel(app, 2, HEM_PANEL_COLLAPSED);
+    }
     nk_layout_row_dynamic(ctx, app->r_log.h - S(40), 1);
     static nk_uint scroll_x = 0, scroll_y = 0;
     const HemLogBuf *lb = &app->log;
@@ -1085,6 +1141,90 @@ static void log_panel(App *app) {
         nk_style_pop_font(ctx);
     }
     nk_end(ctx);
+}
+
+/* -------------------------------------------------------------- collapsed panels */
+
+/* A collapsed side column: a 36 px strip with the button that opens it again. */
+static void column_strip(App *app, const char *name, HemRect r, int which) {
+    struct nk_context *ctx = &app->nk;
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, name, nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
+        const float bs = S(HEM_UI_ROW);
+        if (hem_ui_icon_at(ctx, nk_rect(r.x + (r.w - bs) * 0.5f, r.y + S(HEM_UI_PAD_Y), bs, bs),
+                           which == 0 ? HEM_ICON_CHEVRON_RIGHT : HEM_ICON_CHEVRON_LEFT,
+                           which == 0 ? "Show the Scene column" : "Show the Simulation column",
+                           app->scale)) {
+            hem_app_set_panel(app, which, HEM_PANEL_OPEN);
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+}
+
+/* The collapsed log: one row with its title, the latest line and the button that opens it. */
+static void log_strip(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const HemRect r = app->r_log;
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_PAD_X), S(6)));
+    if (nk_begin(ctx, "log_strip", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
+        nk_layout_row_template_begin(ctx, r.h - S(12));
+        nk_layout_row_template_push_static(ctx, S(48));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_push_static(ctx, S(HEM_UI_ROW));
+        nk_layout_row_template_end(ctx);
+        hem_ui_label(ctx, "Log", HEM_COL_TITLE, NK_TEXT_LEFT);
+        const HemLogBuf *lb = &app->log;
+        if (lb->count > 0) {
+            const HemLogLine *l = hem_logbuf_line(lb, lb->count - 1);
+            if (hem_theme_font_mono()) {
+                nk_style_push_font(ctx, hem_theme_font_mono());
+            }
+            hem_ui_label_fit(ctx, l->text, HEM_COL_TEXT_DIM, app->scale);
+            if (hem_theme_font_mono()) {
+                nk_style_pop_font(ctx);
+            }
+        } else {
+            nk_spacing(ctx, 1);
+        }
+        struct nk_rect b;
+        if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+            const float bs = S(HEM_UI_ROW);
+            if (hem_ui_icon_at(ctx, nk_rect(b.x, b.y + (b.h - bs) * 0.5f, bs, bs),
+                               HEM_ICON_CHEVRON_UP, "Show the log", app->scale)) {
+                hem_app_set_panel(app, 2, HEM_PANEL_OPEN);
+            }
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+}
+
+/* Focus button at the top right of the viewport, left of the view tabs: maximise the
+ * working area (hide every panel) or bring the panels back. */
+static void focus_button(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const HemRect tabs = hem_results_tabs_rect(app);
+    const float bs = tabs.h;
+    const struct nk_rect r = nk_rect(tabs.x - S(HEM_UI_GAP) - bs, tabs.y, bs, bs);
+    if (r.x < app->r_view.x + S(HEM_UI_INSET)) {
+        return;
+    }
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, "viewfocus", r, NK_WINDOW_NO_SCROLLBAR)) {
+        nk_fill_rect(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+                     hem_nk(0x0C0F0E, 255));
+        if (hem_ui_icon_at(ctx, r, app->focus ? HEM_ICON_RESTORE : HEM_ICON_MAXIMISE,
+                           app->focus ? "Show the panels again (" MOD "Shift+F)"
+                                      : "Focus on the working area (" MOD "Shift+F)",
+                           app->scale)) {
+            hem_app_toggle_focus(app);
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
 }
 
 /* -------------------------------------------------------------- viewport overlay */
@@ -1243,7 +1383,9 @@ static void viewport_overlay(App *app) {
             /* header at the top left: its first line centred on the view tabs' row while it
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
-            const float beside = tabs.x - S(HEM_UI_INSET) - (v.x + S(HEM_UI_INSET));
+            /* the focus button sits left of the tabs */
+            const float beside =
+                tabs.x - S(HEM_UI_GAP) - tabs.h - S(HEM_UI_INSET) - (v.x + S(HEM_UI_INSET));
             const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
             const int below = app->narrow_head || head_w > beside;
             const float hx = v.x + S(HEM_UI_INSET);
@@ -1363,7 +1505,7 @@ static void view3d_overlay(App *app) {
     /* beside the view tabs when both fit, else on a row of its own under them */
     const HemRect tabs = hem_results_tabs_rect(app);
     const float bar_w = S(88 + 84 + 64 + 3 * 36 + 5 * HEM_UI_GAP);
-    const float bar_y = v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x
+    const float bar_y = v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - tabs.h - S(HEM_UI_GAP)
                             ? tabs.y
                             : tabs.y + tabs.h + S(HEM_UI_GAP);
     if (nk_begin(ctx, "view3dbar", nk_rect(v.x + S(HEM_UI_INSET), bar_y, bar_w, tabs.h),
@@ -1633,7 +1775,12 @@ static void agent_card(App *app) {
                        app->start_open ? v.y + S(HEM_UI_INSET_Y) : tabs.y + tabs.h + S(HEM_UI_GAP),
                        w, h};
     app->r_agent = r;
-    if (nk_begin(ctx, "agent", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
+    /* no taller than the viewport below it: the card scrolls instead */
+    const float max_h = v.y + v.h - S(HEM_UI_INSET_Y) - r.y;
+    if (app->r_agent.h > max_h && max_h > S(80)) {
+        app->r_agent.h = max_h;
+    }
+    if (nk_begin(ctx, "agent", nkr(app->r_agent), 0)) {
         hem_ui_section(ctx, "AI agent link", app->scale);
         nk_layout_row_dynamic(ctx, note_h, 1);
         hem_ui_note(ctx, intro, on ? HEM_COL_ACCENT : HEM_COL_TEXT_DIM, app->scale);
@@ -1736,13 +1883,22 @@ static void notice_toast(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
+/* The log, open or as a strip. */
+static void log_area(App *app) {
+    const int st = app->prefs.layout.log;
+    if (st == HEM_PANEL_OPEN) {
+        log_panel(app);
+    } else if (st == HEM_PANEL_COLLAPSED) {
+        log_strip(app);
+    }
+}
+
 static void build_panels(App *app) {
+    const HemLayout *L = &app->prefs.layout;
     if (app->start_open) {
         status_bar(app);
         hem_start_screen(app);
-        if (!app->hide_log) {
-            log_panel(app);
-        }
+        log_area(app);
         agent_card(app);
         return;
     }
@@ -1756,16 +1912,21 @@ static void build_panels(App *app) {
         hem_results_view(app);
     }
     hem_results_tabs(app);
+    focus_button(app);
     status_bar(app);
-    if (!app->hide_scene) {
+    if (L->left == HEM_PANEL_OPEN) {
         scene_panel(app);
+        props_panel(app);
+    } else if (L->left == HEM_PANEL_COLLAPSED) {
+        column_strip(app, "scene_strip", app->r_left, 0);
     }
-    if (!app->hide_control) {
+    if (L->right == HEM_PANEL_OPEN) {
         control_panel(app);
+        probes_panel(app);
+    } else if (L->right == HEM_PANEL_COLLAPSED) {
+        column_strip(app, "control_strip", app->r_right, 1);
     }
-    if (!app->hide_log) {
-        log_panel(app);
-    }
+    log_area(app);
     tour_caption(app);
     agent_card(app);
     notice_toast(app);

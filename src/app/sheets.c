@@ -48,6 +48,9 @@ static const Shortcut k_general[] = {
     {"Alt, F10", "Open the menus"},
     {"F1", "This list"},
     {"Esc", "Close a menu, dialog or the welcome screen"},
+    {MOD "1  2  3", "Show or hide Scene, Simulation, Log"},
+    {MOD "Shift+F", "Focus on the working area"},
+    {"F11", "Full screen"},
 };
 
 static const Shortcut k_view[] = {
@@ -63,6 +66,9 @@ static const Shortcut k_view[] = {
     {"Right-drag", "Pan"},
     {"Drag (3D)", "Orbit"},
     {"Click (3D)", "Select an object"},
+    {"Drag a gap", "Resize the panels beside it"},
+    {"Double-click", "A gap: back to the default size"},
+    {"Wheel", "Scroll a panel, list or menu"},
 };
 
 /* Dim the window and draw a card of w x h; returns the card. */
@@ -87,13 +93,13 @@ static float title_at(App *app, struct nk_rect c, const char *title) {
     return c.y + S(24) + tf->height;
 }
 
-/* One column of key chips and descriptions starting at (x, y); returns the bottom. */
+/* Key chips and descriptions, `n` rows from (x, y) in a column `w` wide; returns the bottom. */
 static float shortcut_column(App *app, float x, float y, float w, const Shortcut *k, int n) {
     struct nk_context *ctx = &app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
-    const float row = S(28), key_w = S(112);
+    const float row = S(28), key_w = S(136);
     for (int i = 0; i < n; ++i) {
         const float cy = y + row * 0.5f;
         const int kn = (int)strlen(k[i].keys);
@@ -136,18 +142,35 @@ static int buttons(App *app, struct nk_rect c, const char *const *labels, const 
 }
 
 static void shortcuts_sheet(App *app) {
-    const struct nk_rect c = card(app, S(760), S(28) * 12 + S(24 + 28 + 24 + 32 + 24 + 24));
+    struct nk_context *ctx = &app->nk;
+    const int ng = (int)(sizeof k_general / sizeof k_general[0]);
+    const int nv = (int)(sizeof k_view / sizeof k_view[0]);
+    const int rows = ng > nv ? ng : nv;
+    const struct nk_rect c = card(app, S(840), S(28) * (float)rows + S(24 + 28 + 20 + 16 + 32 + 24));
     const float top = title_at(app, c, "Keyboard shortcuts") + S(20);
-    const float colw = (c.w - S(48) - S(24)) * 0.5f;
-    shortcut_column(app, c.x + S(24), top, colw, k_general,
-                    (int)(sizeof k_general / sizeof k_general[0]));
-    shortcut_column(app, c.x + S(24) + colw + S(24), top, colw, k_view,
-                    (int)(sizeof k_view / sizeof k_view[0]));
-    static const char *const labels[1] = {"Close"};
-    static const int kinds[1] = {HEM_BTN_SECONDARY};
-    if (buttons(app, c, labels, kinds, 1) == 0) {
+    /* the list scrolls when the window is too short for it */
+    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    const struct nk_rect list = nk_rect(c.x + S(24), top, c.w - S(48), by - S(16) - top);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 2);
+    nk_layout_space_push(ctx, list);
+    nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
+    if (nk_group_begin(ctx, "shortcut_list", 0)) {
+        nk_layout_row_dynamic(ctx, S(28) * (float)rows, 1);
+        struct nk_rect b;
+        if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+            const float colw = (b.w - S(24)) * 0.5f;
+            shortcut_column(app, b.x, b.y, colw, k_general, ng);
+            shortcut_column(app, b.x + colw + S(24), b.y, colw, k_view, nv);
+        }
+        nk_group_end(ctx);
+    }
+    nk_style_pop_vec2(ctx);
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
+    nk_layout_space_end(ctx);
 }
 
 static void about_sheet(App *app) {

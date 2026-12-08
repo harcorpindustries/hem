@@ -43,6 +43,8 @@ typedef struct AppArgs {
     double scale;       /* > 0: UI scale instead of the display's (tests) */
     const char *menu;   /* open this menu (and item's submenu): "file", "view:field" */
     const char *sheet;  /* open a sheet: "shortcuts" or "about" */
+    const char *layout; /* "LEFT,RIGHT,LOG[,SPLIT_LEFT,SPLIT_RIGHT]" panel sizes (screenshots) */
+    int focus;          /* start with the working area maximised */
 } AppArgs;
 
 static void usage(void) {
@@ -62,6 +64,8 @@ static void usage(void) {
            "  --scale F             UI scale (default: the display's)\n"
            "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
            "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
+           "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
+           "  --focus               start with the working area maximised\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -114,6 +118,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->menu = argv[++i];
         } else if (strcmp(s, "--sheet") == 0 && i + 1 < argc) {
             a->sheet = argv[++i];
+        } else if (strcmp(s, "--layout") == 0 && i + 1 < argc) {
+            a->layout = argv[++i];
+        } else if (strcmp(s, "--focus") == 0) {
+            a->focus = 1;
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -741,30 +749,92 @@ static void run_pending(App *app) {
 
 /* ------------------------------------------------------------------ layout */
 
+/* Layout limits (logical px). Columns: default, smallest and largest width; the log's
+ * height; the stacked panels' smallest height; a collapsed column or log. */
+#define LEFT_DEF   300.0f
+#define LEFT_MIN   220.0f
+#define LEFT_MAX   640.0f
+#define RIGHT_DEF  360.0f
+#define RIGHT_MIN  260.0f
+#define RIGHT_MAX  720.0f
+#define LOG_DEF    132.0f
+#define LOG_MIN    64.0f
+#define VIEW_MIN   480.0f
+#define BODY_MIN   240.0f
+#define STACK_MIN  96.0f
+#define STRIP_W    36.0f
+#define STRIP_LOG  36.0f
+#define SPLIT_LEFT_DEF  0.48f
+#define SPLIT_RIGHT_DEF 0.60f
+
+static float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
 static void compute_layout(App *app) {
     const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
     const float gap = HEM_UI_GAP * s; /* gap between floating panels */
-    const float top = HEM_UI_BAR_H * s, log_h = app->hide_log ? 0.0f : 132.0f * s;
-    /* side columns at 300 and 360; on narrow windows they give way (down to 240 and 280) so
-     * the viewport keeps at least 480. A hidden panel (View menu) gives its room to the
-     * viewport; its rectangle stays at the edge with no width. */
-    float left = app->hide_scene ? 0.0f : 300.0f * s;
-    float right = app->hide_control ? 0.0f : 360.0f * s;
-    const float lgap = app->hide_scene ? 0.0f : gap, rgap = app->hide_control ? 0.0f : gap;
-    const float min_view = 480.0f * s;
-    if (left + right > 0.0f && W - left - right - 2 * gap - lgap - rgap < min_view) {
-        const float k = (W - 2 * gap - lgap - rgap - min_view) / (left + right);
-        left = left > 0.0f ? fmaxf(left * k, 240.0f * s) : 0.0f;
-        right = right > 0.0f ? fmaxf(right * k, 280.0f * s) : 0.0f;
+    const float top = HEM_UI_BAR_H * s;
+    HemLayout *L = &app->prefs.layout;
+    /* Side columns at their saved widths (defaults 300 and 360), a collapsed one as a 36 px
+     * strip, a hidden one gone (its rectangle stays at the edge with no width). When the
+     * window is too narrow for the viewport's 480 px, open columns give way in proportion,
+     * down to their smallest width; the saved widths are kept for when it grows again. */
+    float left = L->left == HEM_PANEL_HIDDEN ? 0.0f
+                 : L->left == HEM_PANEL_COLLAPSED
+                     ? STRIP_W * s
+                     : clampf(L->left_w > 0 ? L->left_w : LEFT_DEF, LEFT_MIN, LEFT_MAX) * s;
+    float right = L->right == HEM_PANEL_HIDDEN ? 0.0f
+                  : L->right == HEM_PANEL_COLLAPSED
+                      ? STRIP_W * s
+                      : clampf(L->right_w > 0 ? L->right_w : RIGHT_DEF, RIGHT_MIN, RIGHT_MAX) * s;
+    const float lgap = left > 0.0f ? gap : 0.0f, rgap = right > 0.0f ? gap : 0.0f;
+    const float min_view = VIEW_MIN * s;
+    const float room = W - 2 * gap - lgap - rgap - min_view;
+    const int lopen = L->left == HEM_PANEL_OPEN, ropen = L->right == HEM_PANEL_OPEN;
+    if (left + right > room && (lopen || ropen)) {
+        const float fixed = (lopen ? 0.0f : left) + (ropen ? 0.0f : right);
+        const float k = fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
+        if (lopen) {
+            left = fmaxf(left * k, LEFT_MIN * s);
+        }
+        if (ropen) {
+            right = fmaxf(right * k, RIGHT_MIN * s);
+        }
+    }
+    /* the log: saved height (default 132), at most what leaves the body 240 px */
+    float log_h = L->log == HEM_PANEL_HIDDEN ? 0.0f
+                  : L->log == HEM_PANEL_COLLAPSED
+                      ? STRIP_LOG * s
+                      : clampf(L->log_h > 0 ? L->log_h : LOG_DEF, LOG_MIN, 4000.0f) * s;
+    const float max_log = H - (gap + top + gap) - gap - BODY_MIN * s - gap;
+    if (L->log == HEM_PANEL_OPEN && log_h > max_log) {
+        log_h = fmaxf(max_log, LOG_MIN * s);
     }
     const float body_y = gap + top + gap;
-    const float body_h = H - body_y - gap - log_h - (app->hide_log ? 0.0f : gap);
+    const float body_h = H - body_y - gap - log_h - (log_h > 0.0f ? gap : 0.0f);
     app->r_status = (HemRect){gap, gap, W - 2 * gap, top};
     app->r_left = (HemRect){gap, body_y, left, body_h};
     app->r_right = (HemRect){W - gap - right, body_y, right, body_h};
     app->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
     app->r_view =
         (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap, body_h};
+    /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
+     * share, each at least 96 px */
+    {
+        const float sl = L->split_left > 0.0f ? L->split_left : SPLIT_LEFT_DEF;
+        const float avail = body_h - gap;
+        const float th = clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        app->r_scene = (HemRect){app->r_left.x, body_y, left, th};
+        app->r_props = (HemRect){app->r_left.x, body_y + th + gap, left, avail - th};
+    }
+    {
+        const float sr = L->split_right > 0.0f ? L->split_right : SPLIT_RIGHT_DEF;
+        const float avail = body_h - gap;
+        const float th = clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        app->r_sim = (HemRect){app->r_right.x, body_y, right, th};
+        app->r_probes = (HemRect){app->r_right.x, body_y + th + gap, right, avail - th};
+    }
 
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
      * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
@@ -814,6 +884,183 @@ static void compute_layout(App *app) {
         app->mouse_y >= v.y && app->mouse_y < v.y + v.h) {
         app->cursor_u = (int)((app->mouse_x - r.x) / r.w * (double)w);
         app->cursor_v = (int)((1.0 - (app->mouse_y - r.y) / r.h) * (double)h);
+    }
+}
+
+/* ------------------------------------------------------------------ splitters and panels */
+
+/* The splitter (an 8 px gap between panels) under (x, y), or HEM_SPLIT_NONE. */
+static int splitter_at(const App *app, double x, double y) {
+    if (app->menu_open || app->sheet || app->confirm_open) {
+        return HEM_SPLIT_NONE;
+    }
+    const HemLayout *L = &app->prefs.layout;
+    const HemRect v = app->r_view, l = app->r_left, r = app->r_right, g = app->r_log;
+    const int in_body = y >= v.y && y < v.y + v.h;
+    if (!app->start_open && in_body) {
+        if (L->left == HEM_PANEL_OPEN && x >= l.x + l.w && x < v.x) {
+            return HEM_SPLIT_LEFT;
+        }
+        if (L->right == HEM_PANEL_OPEN && x >= v.x + v.w && x < r.x) {
+            return HEM_SPLIT_RIGHT;
+        }
+        if (L->left == HEM_PANEL_OPEN && x >= l.x && x < l.x + l.w &&
+            y >= app->r_scene.y + app->r_scene.h && y < app->r_props.y) {
+            return HEM_SPLIT_LEFT_INNER;
+        }
+        if (L->right == HEM_PANEL_OPEN && x >= r.x && x < r.x + r.w &&
+            y >= app->r_sim.y + app->r_sim.h && y < app->r_probes.y) {
+            return HEM_SPLIT_RIGHT_INNER;
+        }
+    }
+    if (L->log == HEM_PANEL_OPEN && x >= g.x && x < g.x + g.w && y >= v.y + v.h && y < g.y) {
+        return HEM_SPLIT_LOG;
+    }
+    return HEM_SPLIT_NONE;
+}
+
+/* Start dragging splitter `k` from the pointer; a second press within 0.35 s on the same
+ * splitter puts its panel back to the default size instead. */
+static void splitter_press(App *app, int k) {
+    const double now = glfwGetTime();
+    HemLayout *L = &app->prefs.layout;
+    if (k == app->split_last && now - app->split_last_t < 0.35) {
+        switch (k) {
+        case HEM_SPLIT_LEFT:
+            L->left_w = 0.0f;
+            break;
+        case HEM_SPLIT_RIGHT:
+            L->right_w = 0.0f;
+            break;
+        case HEM_SPLIT_LOG:
+            L->log_h = 0.0f;
+            break;
+        case HEM_SPLIT_LEFT_INNER:
+            L->split_left = 0.0f;
+            break;
+        case HEM_SPLIT_RIGHT_INNER:
+            L->split_right = 0.0f;
+            break;
+        default:
+            break;
+        }
+        app->split_last = HEM_SPLIT_NONE;
+        hem_prefs_save(&app->prefs);
+        return;
+    }
+    app->split_last = k;
+    app->split_last_t = now;
+    app->split_drag = k;
+    app->split_x0 = app->mouse_x;
+    app->split_y0 = app->mouse_y;
+    /* start from what is on screen (a column may be narrower than saved) */
+    const float s = app->scale;
+    app->split_start = *L;
+    app->split_start.left_w = app->r_left.w / s;
+    app->split_start.right_w = app->r_right.w / s;
+    app->split_start.log_h = app->r_log.h / s;
+    app->split_start.split_left = app->r_scene.h;
+    app->split_start.split_right = app->r_sim.h;
+}
+
+static void splitter_drag(App *app) {
+    if (!app->split_drag) {
+        return;
+    }
+    const float s = app->scale;
+    const float dx = (float)(app->mouse_x - app->split_x0) / s;
+    const float dy = (float)(app->mouse_y - app->split_y0) / s;
+    const HemLayout *a = &app->split_start;
+    HemLayout *L = &app->prefs.layout;
+    const float avail = app->r_left.h - HEM_UI_GAP * s;
+    switch (app->split_drag) {
+    case HEM_SPLIT_LEFT:
+        L->left_w = clampf(a->left_w + dx, LEFT_MIN, LEFT_MAX);
+        break;
+    case HEM_SPLIT_RIGHT:
+        L->right_w = clampf(a->right_w - dx, RIGHT_MIN, RIGHT_MAX);
+        break;
+    case HEM_SPLIT_LOG:
+        L->log_h = clampf(a->log_h - dy, LOG_MIN, 4000.0f);
+        break;
+    case HEM_SPLIT_LEFT_INNER:
+        if (avail > 0.0f) {
+            L->split_left = clampf((a->split_left + dy * s) / avail, 0.05f, 0.95f);
+        }
+        break;
+    case HEM_SPLIT_RIGHT_INNER:
+        if (avail > 0.0f) {
+            L->split_right = clampf((a->split_right + dy * s) / avail, 0.05f, 0.95f);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* Resize cursors over the splitters (and while dragging). */
+static void splitter_cursor(App *app) {
+    static GLFWcursor *h_cursor, *v_cursor;
+    if (!h_cursor) {
+        h_cursor = glfwCreateStandardCursor(GLFW_HRESIZE_CURSOR);
+        v_cursor = glfwCreateStandardCursor(GLFW_VRESIZE_CURSOR);
+    }
+    const int k = app->split_drag ? app->split_drag
+                                  : splitter_at(app, app->mouse_x, app->mouse_y);
+    if (k == app->split_hover) {
+        return;
+    }
+    app->split_hover = k;
+    GLFWcursor *c = NULL;
+    if (k == HEM_SPLIT_LEFT || k == HEM_SPLIT_RIGHT) {
+        c = h_cursor;
+    } else if (k != HEM_SPLIT_NONE) {
+        c = v_cursor;
+    }
+    glfwSetCursor(app->window, c);
+}
+
+void hem_app_set_panel(App *app, int which, int state) {
+    HemLayout *L = &app->prefs.layout;
+    int *p = which == 0 ? &L->left : (which == 1 ? &L->right : &L->log);
+    *p = state < HEM_PANEL_OPEN || state > HEM_PANEL_HIDDEN ? HEM_PANEL_OPEN : state;
+    app->focus = 0; /* a panel changed by hand ends the focus mode */
+    hem_prefs_save(&app->prefs);
+}
+
+void hem_app_toggle_focus(App *app) {
+    HemLayout *L = &app->prefs.layout;
+    if (app->focus) {
+        L->left = app->focus_saved.left;
+        L->right = app->focus_saved.right;
+        L->log = app->focus_saved.log;
+        app->focus = 0;
+    } else {
+        app->focus_saved = *L;
+        L->left = L->right = L->log = HEM_PANEL_HIDDEN;
+        app->focus = 1;
+    }
+    /* the focus mode is for now; the panels come back at the next launch */
+}
+
+void hem_app_toggle_fullscreen(App *app) {
+    if (!app->fullscreen) {
+        GLFWmonitor *mon = glfwGetPrimaryMonitor();
+        const GLFWvidmode *mode = mon ? glfwGetVideoMode(mon) : NULL;
+        if (!mode) {
+            HEM_WARN("full screen: no monitor found");
+            return;
+        }
+        glfwGetWindowPos(app->window, &app->win_x, &app->win_y);
+        glfwGetWindowSize(app->window, &app->win_w0, &app->win_h0);
+        glfwSetWindowMonitor(app->window, mon, 0, 0, mode->width, mode->height,
+                             mode->refreshRate);
+        app->fullscreen = 1;
+    } else {
+        glfwSetWindowMonitor(app->window, NULL, app->win_x, app->win_y,
+                             app->win_w0 > 0 ? app->win_w0 : 1600,
+                             app->win_h0 > 0 ? app->win_h0 : 900, 0);
+        app->fullscreen = 0;
     }
 }
 
@@ -898,6 +1145,20 @@ static void on_scroll(GLFWwindow *w, double dx, double dy) {
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     (void)mods;
     App *app = app_from(w);
+    if (button == GLFW_MOUSE_BUTTON_LEFT) {
+        /* the gaps between panels are splitters */
+        if (action == GLFW_PRESS) {
+            const int k = splitter_at(app, app->mouse_x, app->mouse_y);
+            if (k != HEM_SPLIT_NONE) {
+                splitter_press(app, k);
+                return;
+            }
+        } else if (action == GLFW_RELEASE && app->split_drag) {
+            app->split_drag = HEM_SPLIT_NONE;
+            hem_prefs_save(&app->prefs);
+            return;
+        }
+    }
     if (button == GLFW_MOUSE_BUTTON_LEFT && app->view_mode == 3) {
         if (action == GLFW_PRESS && mouse_in_view(app) && !mouse_over_overlay(app)) {
             app->orbiting = 1;
@@ -1057,6 +1318,25 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         hem_sheet_open(app, HEM_SHEET_SHORTCUTS);
         return;
     }
+    /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
+     * working area, Cmd/Ctrl+1 / 2 / 3 show or hide the Scene column, the Simulation column
+     * and the log (plain 1 / 2 / 3 pick the plane) */
+    if (key == GLFW_KEY_F11 ||
+        (key == GLFW_KEY_F && (mods & GLFW_MOD_CONTROL) && (mods & GLFW_MOD_SUPER))) {
+        hem_app_toggle_fullscreen(app);
+        return;
+    }
+    if (ctrl && (mods & GLFW_MOD_SHIFT) && key == GLFW_KEY_F) {
+        hem_app_toggle_focus(app);
+        return;
+    }
+    if (ctrl && !(mods & GLFW_MOD_SHIFT) && key >= GLFW_KEY_1 && key <= GLFW_KEY_3) {
+        const HemLayout *L = &app->prefs.layout;
+        const int which = key - GLFW_KEY_1;
+        const int cur = which == 0 ? L->left : (which == 1 ? L->right : L->log);
+        hem_app_set_panel(app, which, cur == HEM_PANEL_OPEN ? HEM_PANEL_HIDDEN : HEM_PANEL_OPEN);
+        return;
+    }
     /* file shortcuts work on the start screen too */
     if (ctrl && key == GLFW_KEY_N) {
         app->request_new = 1;
@@ -1155,6 +1435,8 @@ static void poll_input(App *app) {
     if (app->tour.active) { /* the tour drives the view: keep the pointer out of it */
         app->mouse_x = app->mouse_y = -1e5;
     }
+    splitter_drag(app);
+    splitter_cursor(app);
     if (app->orbiting) {
         const double dx = app->mouse_x - app->pan_last_x, dy = app->mouse_y - app->pan_last_y;
         app->orbit_travel += fabs(dx) + fabs(dy);
@@ -2039,6 +2321,21 @@ int main(int argc, char **argv) {
     }
     if (args.tour) {
         hem_tour_start(&app.tour, args.tour);
+    }
+    if (args.layout) {
+        HemLayout *L = &app.prefs.layout;
+        float v[5] = {0, 0, 0, 0, 0};
+        const int n = sscanf(args.layout, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+        if (n >= 3) {
+            L->left_w = v[0];
+            L->right_w = v[1];
+            L->log_h = v[2];
+            L->split_left = n >= 4 ? v[3] : 0.0f;
+            L->split_right = n >= 5 ? v[4] : 0.0f;
+        }
+    }
+    if (args.focus) {
+        hem_app_toggle_focus(&app);
     }
     if (args.sheet) {
         hem_sheet_open(&app,

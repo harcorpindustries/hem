@@ -196,9 +196,59 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
                          ey + 0.4f * s, c);
         break;
     }
+    case HEM_ICON_CHEVRON_LEFT:
+    case HEM_ICON_CHEVRON_RIGHT: {
+        const float d = icon == HEM_ICON_CHEVRON_LEFT ? -1.0f : 1.0f;
+        const float pts[6] = {cx - d * 0.25f * s, cy - 0.5f * s, cx + d * 0.25f * s, cy,
+                              cx - d * 0.25f * s, cy + 0.5f * s};
+        nk_stroke_polyline(cv, pts, 3, lw, c);
+        break;
+    }
+    case HEM_ICON_CHEVRON_UP:
+    case HEM_ICON_CHEVRON_DOWN: {
+        const float d = icon == HEM_ICON_CHEVRON_UP ? -1.0f : 1.0f;
+        const float pts[6] = {cx - 0.5f * s, cy - d * 0.25f * s, cx, cy + d * 0.25f * s,
+                              cx + 0.5f * s, cy - d * 0.25f * s};
+        nk_stroke_polyline(cv, pts, 3, lw, c);
+        break;
+    }
+    case HEM_ICON_MAXIMISE:
+    case HEM_ICON_RESTORE: {
+        /* four corner brackets; maximise points them out, restore in */
+        const float o = 0.65f * s, k = 0.3f * s;
+        for (int i = 0; i < 4; ++i) {
+            const float sx = (i & 1) ? 1.0f : -1.0f, sy = (i & 2) ? 1.0f : -1.0f;
+            const float x = cx + sx * o, y = cy + sy * o;
+            const float dx = icon == HEM_ICON_MAXIMISE ? -sx * k : sx * k;
+            const float dy = icon == HEM_ICON_MAXIMISE ? -sy * k : sy * k;
+            const float ax = icon == HEM_ICON_MAXIMISE ? x : x - sx * k;
+            const float ay = icon == HEM_ICON_MAXIMISE ? y : y - sy * k;
+            nk_stroke_line(cv, ax, ay, ax + dx, ay, lw, c);
+            nk_stroke_line(cv, ax, ay, ax, ay + dy, lw, c);
+        }
+        break;
+    }
     case HEM_ICON_NONE:
         break;
     }
+}
+
+int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *tooltip,
+                   float scale) {
+    const struct nk_input *in = &ctx->input;
+    const int hover = nk_input_is_mouse_hovering_rect(in, r);
+    const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    if (hover) {
+        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * scale,
+                     hem_nk(down ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+    }
+    draw_icon(cv, icon, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 10.0f * scale,
+              hem_nk(hover ? HEM_COL_TITLE : HEM_COL_TEXT, 255), scale);
+    if (tooltip && hover && !down) {
+        nk_tooltip(ctx, tooltip);
+    }
+    return hover && hem_ui_clicked(ctx, r);
 }
 
 /* ------------------------------------------------------------------ button */

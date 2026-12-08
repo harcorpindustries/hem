@@ -104,6 +104,9 @@ enum {
     M_PANEL_SCENE,
     M_PANEL_SIM,
     M_PANEL_LOG,
+    M_FOCUS,
+    M_FULLSCREEN,
+    M_RESET_LAYOUT,
     M_FIT,
     M_PREV_SLICE,
     M_NEXT_SLICE,
@@ -135,6 +138,9 @@ enum {
     SUB_FIELD,
     SUB_CMAP
 };
+
+static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
+static int g_scroll_sub_at = -1;           /* item whose submenu g_scroll_sub belongs to */
 
 static const char *const k_titles[] = {"File", "Edit", "Simulation", "View", "Agent", "Help"};
 #define N_MENUS ((int)(sizeof k_titles / sizeof k_titles[0]))
@@ -258,9 +264,14 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_CHECK, M_SMOOTH, "Smooth field", "", 1, app->view.smooth);
         add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
         sep(l);
-        add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", "", 1, !app->hide_scene);
-        add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", "", 1, !app->hide_control);
-        add(l, MI_CHECK, M_PANEL_LOG, "Log", "", 1, !app->hide_log);
+        add(l, MI_CHECK, M_PANEL_SCENE, "Scene column", MOD "1", 1,
+            app->prefs.layout.left != HEM_PANEL_HIDDEN);
+        add(l, MI_CHECK, M_PANEL_SIM, "Simulation column", MOD "2", 1,
+            app->prefs.layout.right != HEM_PANEL_HIDDEN);
+        add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->prefs.layout.log != HEM_PANEL_HIDDEN);
+        add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
+        add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
+        add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
         sep(l);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
         break;
@@ -544,13 +555,24 @@ static void menu_do(App *app, int menu, int id) {
         app->view.smooth = !app->view.smooth;
         break;
     case M_PANEL_SCENE:
-        app->hide_scene = !app->hide_scene;
-        break;
     case M_PANEL_SIM:
-        app->hide_control = !app->hide_control;
+    case M_PANEL_LOG: {
+        const int which = id - M_PANEL_SCENE;
+        const HemLayout *L = &app->prefs.layout;
+        const int cur = which == 0 ? L->left : (which == 1 ? L->right : L->log);
+        hem_app_set_panel(app, which, cur == HEM_PANEL_HIDDEN ? HEM_PANEL_OPEN : HEM_PANEL_HIDDEN);
         break;
-    case M_PANEL_LOG:
-        app->hide_log = !app->hide_log;
+    }
+    case M_FOCUS:
+        hem_app_toggle_focus(app);
+        break;
+    case M_FULLSCREEN:
+        hem_app_toggle_fullscreen(app);
+        break;
+    case M_RESET_LAYOUT:
+        memset(&app->prefs.layout, 0, sizeof app->prefs.layout);
+        app->focus = 0;
+        hem_prefs_save(&app->prefs);
         break;
     case M_FIT:
         fit_view(app);
@@ -658,12 +680,14 @@ static float item_y(const App *app, const MList *l, float y0, int i) {
     return y;
 }
 
-static int item_at(const App *app, const MList *l, struct nk_rect r, float mx, float my) {
+/* Item under (mx, my) in a list drawn in r and scrolled by `scroll` px, or -1. */
+static int item_at(const App *app, const MList *l, struct nk_rect r, float scroll, float mx,
+                   float my) {
     if (mx < r.x || mx >= r.x + r.w || my < r.y || my >= r.y + r.h) {
         return -1;
     }
     const Geo g = geo(app);
-    float y = r.y + g.pad;
+    float y = r.y + g.pad - scroll;
     for (int i = 0; i < l->n; ++i) {
         const float h = l->it[i].kind == MI_SEP ? g.sep_h : g.item_h;
         if (my >= y && my < y + h) {
@@ -774,6 +798,7 @@ void hem_menu_open(App *app, int index, int keyboard) {
     }
     app->menu_open = index + 1;
     app->menu_keyboard = keyboard;
+    g_scroll_main = g_scroll_sub = 0.0f;
     app->menu_sub = 0;
     app->menu_sub_hot = -1;
     MList l;
@@ -896,9 +921,32 @@ int hem_menu_key(App *app, HemMenuKey key) {
     return 1;
 }
 
+/* ------------------------------------------------------------------ scrolling */
+
+/* Scroll a list drawn in r (content px tall): the wheel over it, and in keyboard use keep
+ * item `hot` in view. */
+static void scroll_list(App *app, const MList *l, struct nk_rect r, float content, float *scroll,
+                        int hot, float wheel, int hovered) {
+    const float max = fmaxf(0.0f, content - r.h);
+    if (hovered && wheel != 0.0f) {
+        *scroll -= wheel * S(HEM_UI_MENU_ROW) * 2.0f;
+    }
+    if (app->menu_keyboard && hot >= 0) {
+        const Geo g = geo(app);
+        const float y = item_y(app, l, 0.0f, hot);
+        if (y - g.pad < *scroll) {
+            *scroll = y - g.pad;
+        } else if (y + g.item_h + g.pad > *scroll + r.h) {
+            *scroll = y + g.item_h + g.pad - r.h;
+        }
+    }
+    *scroll = *scroll < 0.0f ? 0.0f : (*scroll > max ? max : *scroll);
+}
+
 /* ------------------------------------------------------------------ drawing */
 
-static void draw_list(App *app, const MList *l, struct nk_rect r, int hot, int open_sub) {
+static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, int hot,
+                      int open_sub) {
     struct nk_context *ctx = &app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -907,7 +955,16 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, int hot, int o
     nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, hem_nk(HEM_COL_HEADER, 255));
     nk_stroke_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, 1.0f,
                    hem_nk(HEM_COL_BORDER, 255));
-    float y = r.y + g.pad;
+    /* a list taller than the window scrolls: clip to the card, and show where we are */
+    const float content = list_height(app, l);
+    nk_push_scissor(cv, nk_rect(r.x, r.y + 1, r.w, r.h - 2));
+    if (content > r.h + 0.5f) {
+        const float th = fmaxf(S(24), r.h * r.h / content);
+        const float ty = r.y + (r.h - th) * (scroll / (content - r.h));
+        nk_fill_rect(cv, nk_rect(r.x + r.w - S(5), ty + S(2), S(3), th - S(4)), S(1.5f),
+                     hem_nk(0x45514B, 255));
+    }
+    float y = r.y + g.pad - scroll;
     for (int i = 0; i < l->n; ++i) {
         const MItem *it = &l->it[i];
         if (it->kind == MI_SEP) {
@@ -964,6 +1021,7 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, int hot, int o
                      label, ln, f, nk_rgba(0, 0, 0, 0), hem_nk(col, 255));
         y += g.item_h;
     }
+    nk_push_scissor(cv, r);
 }
 
 static void begin_popup(App *app, const char *name, struct nk_rect r) {
@@ -1031,6 +1089,11 @@ void hem_menu_frame(App *app) {
     if (mr.x + mr.w > W - S(8)) {
         mr.x = W - S(8) - mr.w;
     }
+    /* no taller than the window: the rest scrolls (wheel, or the keys keep the item in view) */
+    const float main_content = mr.h;
+    mr.h = fminf(mr.h, H - S(8) - mr.y);
+    scroll_list(app, &top, mr, main_content, &g_scroll_main, app->menu_hot, in->mouse.scroll_delta.y,
+                over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
     app->menu_drop = (HemRect){mr.x, mr.y, mr.w, mr.h};
 
     /* the submenu beside the item it belongs to */
@@ -1038,24 +1101,32 @@ void hem_menu_frame(App *app) {
     const int sub_at = app->menu_sub - 1;
     if (sub_at >= 0 && sub_at < top.n && top.it[sub_at].kind == MI_SUB && top.it[sub_at].enabled) {
         sub_items(app, top.it[sub_at].id, &sub);
+        if (sub_at != g_scroll_sub_at) {
+            g_scroll_sub = 0.0f;
+            g_scroll_sub_at = sub_at;
+        }
         sr.w = list_width(app, &sub);
         sr.h = list_height(app, &sub);
         sr.x = mr.x + mr.w - S(4);
         if (sr.x + sr.w > W - S(8)) {
             sr.x = mr.x - sr.w + S(4); /* no room on the right: open to the left */
         }
-        sr.y = item_y(app, &top, mr.y, sub_at) - g.pad;
+        sr.y = item_y(app, &top, mr.y - g_scroll_main, sub_at) - g.pad;
+        const float sub_content = sr.h;
         if (sr.y + sr.h > H - S(8)) {
             sr.y = fmaxf(S(8), H - S(8) - sr.h);
         }
+        sr.h = fminf(sr.h, H - S(8) - sr.y);
+        scroll_list(app, &sub, sr, sub_content, &g_scroll_sub, app->menu_sub_hot,
+                    in->mouse.scroll_delta.y, over((HemRect){sr.x, sr.y, sr.w, sr.h}, mx, my));
     } else {
         app->menu_sub = 0;
     }
     app->menu_subr = (HemRect){sr.x, sr.y, sr.w, sr.h};
 
     /* pointer */
-    const int in_sub = sub.n > 0 ? item_at(app, &sub, sr, mx, my) : -1;
-    const int in_main = item_at(app, &top, mr, mx, my);
+    const int in_sub = sub.n > 0 ? item_at(app, &sub, sr, g_scroll_sub, mx, my) : -1;
+    const int in_main = item_at(app, &top, mr, g_scroll_main, mx, my);
     const int on_sub = sub.n > 0 && over(app->menu_subr, mx, my);
     const int on_main = over(app->menu_drop, mx, my);
     if (moved && (on_sub || on_main)) {
@@ -1098,11 +1169,11 @@ void hem_menu_frame(App *app) {
     }
 
     begin_popup(app, "menu_drop", mr);
-    draw_list(app, &top, mr, app->menu_sub ? -1 : app->menu_hot, app->menu_sub);
+    draw_list(app, &top, mr, g_scroll_main, app->menu_sub ? -1 : app->menu_hot, app->menu_sub);
     end_popup(app);
     if (sub.n > 0) {
         begin_popup(app, "menu_sub", sr);
-        draw_list(app, &sub, sr, app->menu_sub_hot, 0);
+        draw_list(app, &sub, sr, g_scroll_sub, app->menu_sub_hot, 0);
         end_popup(app);
     }
 }

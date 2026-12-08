@@ -8,8 +8,20 @@
 
 #define HEM_RECENT_MAX 8
 
+/** How a side column or the log is shown. */
+enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
+
+/** The window's layout (logical px; 0 = the default size). */
+typedef struct HemLayout {
+    float left_w, right_w, log_h; /* column widths and the log's height */
+    float split_left;             /* Scene tree's share of the left column (0..1) */
+    float split_right;            /* Simulation's share of the right column (0..1) */
+    int left, right, log;         /* HEM_PANEL_* */
+} HemLayout;
+
 typedef struct HemPrefs {
-    int show_start; /* open the start screen at launch */
+    HemLayout layout; /* panel sizes and states, restored at launch */
+    int show_start;   /* open the start screen at launch */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int read_only;                     /* scripted runs (smoke, tour): never write */

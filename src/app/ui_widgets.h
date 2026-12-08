@@ -31,8 +31,19 @@ typedef enum HemIcon {
     HEM_ICON_EXPORT,
     HEM_ICON_HOME,
     HEM_ICON_UNDO,
-    HEM_ICON_REDO
+    HEM_ICON_REDO,
+    HEM_ICON_CHEVRON_LEFT,
+    HEM_ICON_CHEVRON_RIGHT,
+    HEM_ICON_CHEVRON_UP,
+    HEM_ICON_CHEVRON_DOWN,
+    HEM_ICON_MAXIMISE, /* four corners pointing out */
+    HEM_ICON_RESTORE   /* four corners pointing in */
 } HemIcon;
+
+/** Quiet icon button at `r` in the current window (no layout cell): `HOVER` fill on hover,
+ *  text colour icon, tooltip. Returns 1 when clicked. */
+int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *tooltip,
+                   float scale);
 
 /** Advance widget animations; call once per frame with the frame time in seconds. */
 void hem_ui_frame(double dt);

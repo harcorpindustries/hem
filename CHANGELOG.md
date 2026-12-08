@@ -65,6 +65,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the screen's full resolution and material outlines are drawn one screen pixel wide on the
   cell edges, crisp at any zoom; the 3D view's slice is interpolated too. The agent link's
   `app_control` view action takes `smooth`.
+- App: a resizable layout. Every gap between panels is a splitter (resize cursor, double-click
+  for the default size, limits so nothing collapses into nothing); Scene and Properties, and
+  Simulation and Probes, are now separate panels with their own splitter; sizes and panel
+  states are kept between launches and hold their meaning at any display scale.
+- App: collapse a side column or the log to a thin strip (chevron in its title), hide them
+  (View menu, Cmd/Ctrl+1, 2, 3), focus on the working area (Cmd/Ctrl+Shift+F, or the button
+  beside the view tabs) and back, full screen (F11), and View > Reset layout.
+- App: everything that can outgrow its area scrolls: each panel, the agent card, the
+  keyboard shortcuts list and long menus at short window heights.
 
 ## [1.1.1] - 2026-12-08
 
