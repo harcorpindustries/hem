@@ -1,10 +1,6 @@
 #if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
-#if defined(_WIN32)
-#define _CRT_RAND_S /* rand_s */
-#endif
-
 #include "app/agent.h"
 
 #include <stdio.h>
@@ -124,45 +120,6 @@ static unsigned char *host_shot(void *user, size_t *size, char *err, size_t err_
     return (unsigned char *)out;
 }
 
-/* 32 hex digits from the system's random source. */
-static void make_token(char *out, size_t size) {
-    unsigned char b[16];
-    int ok = 0;
-#if defined(_WIN32)
-    ok = 1;
-    for (int i = 0; i < 16; i += 4) {
-        unsigned int v = 0;
-        if (rand_s(&v) != 0) {
-            ok = 0;
-            break;
-        }
-        memcpy(b + i, &v, 4);
-    }
-#else
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f) {
-        ok = fread(b, 1, sizeof b, f) == sizeof b;
-        fclose(f);
-    }
-#endif
-    if (!ok) {
-        /* last resort: clock and addresses (the link only listens on this computer) */
-        unsigned long long x = (unsigned long long)(hem_clock_seconds() * 1e9) ^
-                               (unsigned long long)(size_t)out ^ (unsigned long long)(size_t)&b;
-        for (int i = 0; i < 16; ++i) {
-            x = x * 6364136223846793005ull + 1442695040888963407ull;
-            b[i] = (unsigned char)(x >> 56);
-        }
-    }
-    static const char hex[] = "0123456789abcdef";
-    size_t o = 0;
-    for (int i = 0; i < 16 && o + 2 < size; ++i) {
-        out[o++] = hex[b[i] >> 4];
-        out[o++] = hex[b[i] & 15];
-    }
-    out[o] = '\0';
-}
-
 int hem_agent_start(App *app, int port) {
     if (g_agent) {
         return 0;
@@ -176,7 +133,20 @@ int hem_agent_start(App *app, int port) {
     hem_cond_init(&a->cond);
     a->alive = 1;
     a->last_use = -1.0;
-    make_token(a->token, sizeof a->token);
+    /* HEM_AGENT_TOKEN fixes the token (scripts, and clients that keep their configuration
+     * across launches); otherwise a new random one per start */
+    const char *fixed = getenv("HEM_AGENT_TOKEN");
+    const size_t fixed_len = fixed ? strlen(fixed) : 0;
+    if (fixed_len >= 16 && fixed_len < sizeof a->token) {
+        memcpy(a->token, fixed, fixed_len + 1);
+    } else if (mcp_random_token(a->token, sizeof a->token) != 0) {
+        HEM_FAIL("agent link: no random source for the access token");
+        hem_cond_destroy(&a->cond);
+        hem_mutex_destroy(&a->lock);
+        hem_mutex_destroy(&a->serial);
+        free(a);
+        return -1;
+    }
     a->host.id = "app";
     a->host.get_json = host_get;
     a->host.set_json = host_set;
@@ -217,7 +187,8 @@ int hem_agent_start(App *app, int port) {
         return -1;
     }
     a->port = mcp_http_port(a->http);
-    HEM_INFO("agent link on http://127.0.0.1:%d/mcp (token %s)", a->port, a->token);
+    /* the token is shown in the agent card, not written to the log */
+    HEM_INFO("agent link on http://127.0.0.1:%d/mcp", a->port);
     return 0;
 }
 

@@ -146,7 +146,8 @@ cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_
     size_t size = 0;
     char *data = mcp_read_file(path, &size);
     if (!data) {
-        snprintf(err, err_size, "cannot read %.400s", path);
+        snprintf(err, err_size, "cannot read %.400s (missing, not a regular file or over %d MiB)",
+                 path, (int)(MCP_MAX_FILE >> 20));
         return NULL;
     }
     const char *mime = mcp_mime_for(path);

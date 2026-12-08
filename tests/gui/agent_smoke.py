@@ -5,6 +5,7 @@ Standard library only. Needs a display (CI: xvfb).
 """
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,26 +23,28 @@ def check(cond, what):
         failures.append(what)
 
 
+token = "smoke-test-token-0123456789"
+env = dict(os.environ, HEM_AGENT_TOKEN=token)
 p = subprocess.Popen([exe, "--agent-port", "0", "--smoke-test", "1000000", "--size",
-                      "1600x900"], stderr=subprocess.PIPE, text=True)
-url = token = None
+                      "1600x900"], stderr=subprocess.PIPE, text=True, env=env)
+url = None
 log = []
 
 
 def read_log():
-    global url, token
+    global url
     for line in p.stderr:
         log.append(line)
-        m = re.search(r"agent link on (http://127\.0\.0\.1:\d+/mcp) \(token ([0-9a-f]+)\)", line)
+        m = re.search(r"agent link on (http://127\.0\.0\.1:\d+/mcp)", line)
         if m:
-            url, token = m.group(1), m.group(2)
+            url = m.group(1)
 
 
 threading.Thread(target=read_log, daemon=True).start()
 t_end = time.time() + 120
 while url is None and time.time() < t_end and p.poll() is None:
     time.sleep(0.2)
-check(url is not None, "app logs the link address and token")
+check(url is not None, "app logs the link address")
 if url is None:
     p.kill()
     print("".join(log[-40:]))

@@ -34,6 +34,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A double free when memory runs out while building ports, and GPU readback callbacks that
   could write to freed memory after a timeout.
 
+### Security
+
+- `hem-mcp --http` makes up a token and requires it unless `--no-token` is given; tokens are
+  compared in constant time, and the app's agent link no longer writes its token to the log
+  (`HEM_AGENT_TOKEN` can set a fixed one).
+- The HTTP transport refuses foreign `Host` headers (DNS rebinding), reads `Content-Length`
+  when it is the last header, limits connections, times out idle clients and grows the
+  request buffer as data arrives.
+- Scene input is bounded: non-finite numbers are refused, and grids, run lengths, S-parameter
+  points and PML cells have limits, so a malformed scene cannot overflow the grid size or the
+  STL bins.
+- MCP: example names cannot leave the examples folder, `--root` follows symbolic links and
+  covers the mesh files a scene names, only regular files up to 256 MiB are read, and tool
+  calls, kept jobs and result resolutions are capped.
+- `hem-cli` turns folder separators in monitor names into `_` when naming output files.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

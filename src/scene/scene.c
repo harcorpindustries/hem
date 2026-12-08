@@ -301,13 +301,27 @@ long hem_scene_step_count(const HemScene *s) {
         return s->steps;
     }
     double dt = hem_scene_dt(s);
-    return dt > 0.0 ? (long)ceil(s->duration / dt) : 0;
+    if (!(dt > 0.0)) {
+        return 0;
+    }
+    const double n = ceil(s->duration / dt);
+    if (!(n > 0.0)) {
+        return 0;
+    }
+    return n > (double)HEM_MAX_STEPS ? -1 : (long)n; /* -1: too many (validate says so) */
 }
 
 void hem_scene_grid_nodes(const HemScene *s, int nodes[3]) {
     for (int a = 0; a < 3; ++a) {
-        double cells = (s->domain_max[a] - s->domain_min[a]) / s->cell[a];
-        nodes[a] = (int)floor(cells + 0.5) + 1;
+        const double cells = (s->domain_max[a] - s->domain_min[a]) / s->cell[a];
+        /* clamped so absurd sizes stay representable (validate rejects them) */
+        if (!(cells >= 0.0)) {
+            nodes[a] = 1;
+        } else if (cells > (double)HEM_MAX_GRID_NODES) {
+            nodes[a] = HEM_MAX_GRID_NODES + 1;
+        } else {
+            nodes[a] = (int)floor(cells + 0.5) + 1;
+        }
     }
 }
 
@@ -331,13 +345,31 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
     }
+    for (int a = 0; a < 3; ++a) {
+        if (!isfinite(s->domain_min[a]) || !isfinite(s->domain_max[a]) || !isfinite(s->cell[a])) {
+            set_err(err, err_size, "domain: bounds and cell size must be finite");
+            return -1;
+        }
+    }
     int nodes[3];
     hem_scene_grid_nodes(s, nodes);
+    double total = 1.0;
     for (int a = 0; a < 3; ++a) {
         if (nodes[a] < 3) {
             set_err(err, err_size, "domain: at least 2 cells are required on every axis");
             return -1;
         }
+        if (nodes[a] > HEM_MAX_GRID_NODES) {
+            set_err(err, err_size, "domain: more than %d cells on axis %d", HEM_MAX_GRID_NODES,
+                    a);
+            return -1;
+        }
+        total *= (double)nodes[a];
+    }
+    if (total > (double)HEM_MAX_GRID_TOTAL) {
+        set_err(err, err_size, "domain: the grid has %.3g nodes (at most %.3g)", total,
+                (double)HEM_MAX_GRID_TOTAL);
+        return -1;
     }
     if (s->pml.cells < 1 || s->pml.cells > 64 || !(s->pml.order >= 0.0) ||
         !(s->pml.sigma_factor >= 0.0) || !(s->pml.kappa_max >= 1.0) || !(s->pml.alpha_max >= 0.0)) {
@@ -346,6 +378,10 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
     }
     if (!(s->courant > 0.0 && s->courant <= 1.0)) {
         set_err(err, err_size, "time: courant must be in (0, 1]");
+        return -1;
+    }
+    if (hem_scene_step_count(s) < 0 || s->steps > HEM_MAX_STEPS) {
+        set_err(err, err_size, "time: more than %ld steps", (long)HEM_MAX_STEPS);
         return -1;
     }
     if (hem_scene_step_count(s) <= 0) {

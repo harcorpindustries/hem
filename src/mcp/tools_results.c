@@ -36,7 +36,7 @@ static McpJob *run_job(McpCall *c, const cJSON *args, McpResult *r) {
 static size_t max_points(const cJSON *args, double def, McpResult *r, int *bad) {
     double v = def;
     *bad = mcp_arg_num(args, "max_points", &v, r) < 0;
-    return v <= 0.0 ? 0u : (size_t)v;
+    return v <= 0.0 ? 0u : (size_t)(v > 1e9 ? 1e9 : v);
 }
 
 /* ------------------------------------------------------------------ probes */
@@ -76,6 +76,9 @@ static int t_probes(McpCall *c, const cJSON *args, McpResult *r) {
         mcp_arg_num(args, "f_max", &f_max, r) < 0 ||
         mcp_arg_num(args, "spectrum_points", &nspec, r) < 0) {
         return -1;
+    }
+    if (nspec > 1e6) {
+        return mcp_fail(r, "spectrum_points: at most 1000000");
     }
     McpJob *job = run_job(c, args, r);
     if (!job) {
@@ -584,7 +587,7 @@ static int t_monitor(McpCall *c, const cJSON *args, McpResult *r) {
     }
     int f = 0;
     if (has_i) {
-        f = (int)fi;
+        f = (int)(fi < -1.0 ? -1.0 : (fi > 1e6 ? 1e6 : fi));
     } else if (has_f) {
         for (int i = 1; i < mi.nfreq; ++i) {
             if (fabs(mi.freq[i] - freq) < fabs(mi.freq[f] - freq)) {
@@ -673,8 +676,8 @@ static int t_far_field(McpCall *c, const cJSON *args, McpResult *r) {
         mcp_arg_num(args, "step_deg", &step_deg, r) < 0) {
         return -1;
     }
-    if (step_deg <= 0.0) {
-        return mcp_fail(r, "step_deg must be > 0");
+    if (!(step_deg >= 0.01)) {
+        return mcp_fail(r, "step_deg must be at least 0.01");
     }
     McpJob *job = run_job(c, args, r);
     if (!job) {
@@ -685,7 +688,7 @@ static int t_far_field(McpCall *c, const cJSON *args, McpResult *r) {
         return mcp_fail(r, "the scene has no far_field box (scene_patch {far_field: {box, "
                            "frequencies}}, with a plane_wave)");
     }
-    int f = has_i ? (int)fi : 0;
+    int f = has_i ? (int)(fi < -1.0 ? -1.0 : (fi > 1e6 ? 1e6 : fi)) : 0;
     if (has_f && !has_i) {
         for (int i = 1; i < job->info.far_field_nfreq; ++i) {
             if (fabs(hem_solver_far_field_freq(job->sv, i) - freq) <
@@ -1048,7 +1051,7 @@ static int t_field_box(McpCall *c, const cJSON *args, McpResult *r) {
                             k_axis_names[a]);
         }
     }
-    int st = stride_d < 1.0 ? 1 : (int)stride_d;
+    int st = stride_d < 1.0 ? 1 : (int)(stride_d > 1e6 ? 1e6 : stride_d);
     for (;;) {
         size_t cnt = 1;
         for (int a = 0; a < 3; ++a) {

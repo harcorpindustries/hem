@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <sys/stat.h>
+#include <sys/types.h>
+
 #if defined(_WIN32)
 #include <direct.h>
 #define getcwd   _getcwd
@@ -193,6 +196,34 @@ static void normalise(char *path) {
     memcpy(path, out, strlen(out) + 1);
 }
 
+/* `abs` with symbolic links resolved into `out`, so a link inside the allowed folder cannot
+ * lead outside it. Parts that do not exist yet (a file about to be written) are kept as
+ * written below the deepest folder that exists. Windows: unchanged. */
+static void resolve_links(const char *abs, char *out, size_t size) {
+    snprintf(out, size, "%s", abs);
+#if !defined(_WIN32)
+    char probe[MCP_PATH_MAX];
+    snprintf(probe, sizeof probe, "%s", abs);
+    size_t cut = strlen(probe);
+    for (;;) {
+        char *real = realpath(probe, NULL);
+        if (real) {
+            const char *tail = abs + cut;
+            const int root_only = strcmp(real, "/") == 0;
+            snprintf(out, size, "%s%s", root_only && tail[0] ? "" : real, tail);
+            free(real);
+            return;
+        }
+        char *slash = strrchr(probe, '/');
+        if (!slash || slash == probe) {
+            return; /* nothing exists: keep the path as written */
+        }
+        *slash = '\0';
+        cut = (size_t)(slash - probe);
+    }
+#endif
+}
+
 int mcp_path(McpServer *srv, const char *path, char *out, size_t size, McpResult *r) {
     if (!path || !path[0]) {
         return mcp_fail(r, "empty path");
@@ -219,8 +250,10 @@ int mcp_path(McpServer *srv, const char *path, char *out, size_t size, McpResult
     }
     normalise(abs);
     if (srv->root[0]) {
+        char real[MCP_PATH_MAX];
+        resolve_links(abs, real, sizeof real);
         const size_t n = strlen(srv->root);
-        if (strncmp(abs, srv->root, n) != 0 || (abs[n] != '\0' && !is_sep(abs[n]) && n > 1)) {
+        if (strncmp(real, srv->root, n) != 0 || (real[n] != '\0' && !is_sep(real[n]) && n > 1)) {
             return mcp_fail(r, "'%s' is outside the folder this server may use (%s)", abs,
                             srv->root);
         }
@@ -296,7 +329,26 @@ const char *mcp_mime_for(const char *path) {
     return "application/octet-stream";
 }
 
+void mcp_resolve_root(char *root, size_t size) {
+    char real[MCP_PATH_MAX];
+    resolve_links(root, real, sizeof real);
+    snprintf(root, size, "%s", real);
+}
+
 char *mcp_read_file(const char *path, size_t *size) {
+    /* regular files only (not devices or pipes, which may never end), and not huge ones */
+#if defined(_WIN32)
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG ||
+        st.st_size > (long long)MCP_MAX_FILE) {
+        return NULL;
+    }
+#else
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (off_t)MCP_MAX_FILE) {
+        return NULL;
+    }
+#endif
     FILE *f = fopen(path, "rb");
     if (!f) {
         return NULL;

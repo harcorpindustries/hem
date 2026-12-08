@@ -93,6 +93,50 @@ static int resolve_meshes(McpServer *srv, cJSON *doc, McpResult *r) {
     return 0;
 }
 
+/* With --root: the mesh files a scene file names must lie inside the allowed folder too, and
+ * are checked before the loader reads them. */
+static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult *r) {
+    if (!srv->root[0]) {
+        return 0;
+    }
+    size_t size = 0;
+    char *text = mcp_read_file(scene_path, &size);
+    cJSON *doc = text ? cJSON_Parse(text) : NULL;
+    free(text);
+    if (!doc) {
+        return 0; /* the loader reports what is wrong with the file */
+    }
+    char dir[MCP_PATH_MAX];
+    snprintf(dir, sizeof dir, "%s", scene_path);
+    char *slash = NULL;
+    for (char *p = dir; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            slash = p;
+        }
+    }
+    if (slash) {
+        *slash = '\0';
+    }
+    int rc = 0;
+    const cJSON *objs = cJSON_GetObjectItemCaseSensitive(doc, "objects");
+    for (const cJSON *o = cJSON_IsArray(objs) ? objs->child : NULL; o && rc == 0; o = o->next) {
+        const char *file = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "file"));
+        if (!file || !file[0]) {
+            continue;
+        }
+        char full[MCP_PATH_MAX], abs[MCP_PATH_MAX];
+        const int absolute = file[0] == '/' || file[0] == '\\' || (file[0] && file[1] == ':');
+        if ((size_t)snprintf(full, sizeof full, "%s%s%s", absolute ? "" : dir,
+                             absolute ? "" : "/", file) >= sizeof full) {
+            rc = mcp_fail(r, "mesh path too long");
+        } else {
+            rc = mcp_path(srv, full, abs, sizeof abs, r);
+        }
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
 /* Load `doc` with the scene loader and store the normalised result under `id` (a new scene
  * when `create`). Returns the stored scene as a cJSON object (caller deletes) or NULL. */
 static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
@@ -251,6 +295,11 @@ static int example_path(McpServer *srv, const char *name, char *out, size_t size
     if (!srv->examples_dir[0]) {
         return -1;
     }
+    /* a bare name: no folders, so an example cannot point outside the examples folder */
+    if (!name[0] || strchr(name, '/') || strchr(name, '\\') || strstr(name, "..") ||
+        strchr(name, ':')) {
+        return -1;
+    }
     const size_t n = strlen(name);
     const int has_ext = n > 5 && strcmp(name + n - 5, ".json") == 0;
     if ((size_t)snprintf(out, size, "%s/%s%s", srv->examples_dir, name, has_ext ? "" : ".json") >=
@@ -350,6 +399,9 @@ static int t_scene_open(McpCall *c, const cJSON *args, McpResult *r) {
     }
     if (abs[0]) {
         /* load with the file loader so relative mesh paths resolve against the scene folder */
+        if (path && check_scene_meshes(srv, abs, r) != 0) {
+            return -1;
+        }
         HemScene s;
         char err[1024];
         if (hem_scene_load_json(abs, &s, err, sizeof err) != 0) {
@@ -781,7 +833,7 @@ static int t_waveform(McpCall *c, const cJSON *args, McpResult *r) {
     if (t_end <= 0.0) {
         t_end = 4.0 * t0 > 0.0 ? 4.0 * t0 : 1e-9;
     }
-    const int n = pts < 2.0 ? 2 : (int)pts;
+    const int n = pts < 2.0 ? 2 : (int)(pts > 1e6 ? 1e6 : pts);
     float *v = (float *)malloc((size_t)n * sizeof(float));
     double peak = 0.0;
     for (int i = 0; v && i < n; ++i) {
@@ -871,7 +923,7 @@ static int t_material_eps(McpCall *c, const cJSON *args, McpResult *r) {
         return -1;
     }
     const cJSON *fl = cJSON_GetObjectItemCaseSensitive(args, "frequencies");
-    const int n = cJSON_IsArray(fl) ? cJSON_GetArraySize(fl) : (pts < 1.0 ? 1 : (int)pts);
+    const int n = cJSON_IsArray(fl) ? cJSON_GetArraySize(fl) : (pts < 1.0 ? 1 : (int)(pts > 1e5 ? 1e5 : pts));
     cJSON_AddStringToObject(r->data, "material", m->name);
     cJSON_AddBoolToObject(r->data, "pec", m->pec);
     cJSON_AddNumberToObject(r->data, "mu_r", m->mu_r);

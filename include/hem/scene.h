@@ -21,6 +21,11 @@ extern "C" {
 #define HEM_MATERIAL_VACUUM 0
 #define HEM_MATERIAL_PEC    1
 
+/* limits checked by hem_scene_validate */
+#define HEM_MAX_GRID_NODES 1048576    /* nodes along one axis */
+#define HEM_MAX_GRID_TOTAL 700000000  /* nodes in the whole grid */
+#define HEM_MAX_STEPS      1000000000 /* time steps */
+
 /* physical constants */
 #define HEM_C0   299792458.0
 #define HEM_MU0  1.25663706212e-6
@@ -304,7 +309,8 @@ HEM_API int hem_scene_validate(const HemScene *s, char *err, size_t err_size);
 
 /** Time step from cell sizes and Courant factor. */
 HEM_API double hem_scene_dt(const HemScene *s);
-/** Number of steps (explicit or from duration). */
+/** Number of steps (explicit or from duration); -1 when the duration needs more than
+ *  HEM_MAX_STEPS. */
 HEM_API long hem_scene_step_count(const HemScene *s);
 /** Grid node counts per axis. */
 HEM_API void hem_scene_grid_nodes(const HemScene *s, int nodes[3]);

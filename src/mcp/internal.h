@@ -115,6 +115,11 @@ typedef struct McpJob {
     char error[1024];
 } McpJob;
 
+/* Limits that keep a misbehaving client from exhausting the computer. */
+#define MCP_MAX_CALLS 64  /* tool calls in progress at once */
+#define MCP_MAX_JOBS  256 /* jobs kept (job_close frees finished ones) */
+#define MCP_MAX_FILE  ((size_t)256 << 20) /* bytes read from one file */
+
 struct McpServer {
     char root[MCP_PATH_MAX];
     char out_dir[MCP_PATH_MAX];
@@ -128,6 +133,7 @@ struct McpServer {
     HemMutex lock; /* everything below */
     HemCond cond;
     McpCall *calls;
+    int n_calls; /* tool calls in progress (at most MCP_MAX_CALLS) */
     int threads; /* call and job threads alive */
     McpScene *scenes;
     int n_scenes, cap_scenes, next_scene;
@@ -171,6 +177,8 @@ int mcp_out_path(McpServer *srv, const char *path, const char *default_name, cha
 const char *mcp_mime_for(const char *path);
 /** Read a whole file (malloc'd, NUL-terminated); NULL on failure. */
 char *mcp_read_file(const char *path, size_t *size);
+/** Resolve symbolic links in the allowed folder (in place) so mcp_path can compare. */
+void mcp_resolve_root(char *root, size_t size);
 char *mcp_base64(const unsigned char *data, size_t size);
 
 /** Add numbers as an array, thinned to at most `max_points` (0: all). Returns the stride. */
