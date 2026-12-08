@@ -63,13 +63,17 @@ static const Shortcut k_view[] = {
     {"B", "3D volume: off, cloud, isosurface, both"},
     {"F", "Fit the view"},
     {"Left  Right", "Step through the recording"},
-    {"Scroll", "Zoom"},
-    {"Right-drag", "Pan"},
-    {"Drag (3D)", "Orbit"},
+    {"Wheel, pinch", "Zoom about the pointer"},
+    {MOD "Scroll", "Zoom (trackpads too)"},
+    {"Two fingers", "Pan the slice, orbit the 3D view"},
+    {"Drag", "Pan the slice, orbit the 3D view"},
+    {"Shift+drag", "Pan (also Option or right-drag)"},
+    {"Shift+2 fingers", "Pan the 3D view"},
     {"Click (3D)", "Select an object"},
+    {"Scroll timeline", "Step through the recording"},
     {"Drag a gap", "Resize the panels beside it"},
     {"Double-click", "A gap: back to the default size"},
-    {"Wheel", "Scroll a panel, list or menu"},
+    {"Scroll a list", "Scroll a panel, list or menu"},
 };
 
 /* Dim the window and draw a card of w x h; returns the card. */

@@ -1753,9 +1753,10 @@ static void viewport_overlay(App *app) {
                 overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
             }
             snprintf(buf, sizeof buf,
-                     "Zoom %.2fx   \xc2\xb7   scroll to zoom, right-drag to pan, [ ] slice, "
-                     "1/2/3 plane, Space to run",
-                     (double)app->zoom);
+                     "Zoom %.2fx   \xc2\xb7   %s, [ ] slice, 1/2/3 plane, Space to run",
+                     (double)app->zoom,
+                     app->prefs.scroll_zoom ? "scroll to zoom, drag to pan"
+                                            : "drag or two-finger scroll to pan, pinch to zoom");
             if (f->width(f->userdata, f->height, buf, (int)strlen(buf)) > room) {
                 snprintf(buf, sizeof buf, "Zoom %.2fx", (double)app->zoom);
             }
@@ -1901,9 +1902,13 @@ static void view3d_overlay(App *app) {
                              v.w - 2 * S(HEM_UI_INSET), S(HEM_UI_ROW_KV)),
                      NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT | NK_WINDOW_BACKGROUND)) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
-            hem_ui_label(
-                ctx, "Drag: orbit    Right-drag: pan    Scroll: zoom    Click: select    F: fit",
-                HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            hem_ui_label(ctx,
+                         app->prefs.scroll_zoom
+                             ? "Drag: orbit    Shift+drag: pan    Scroll: zoom    Click: select    "
+                               "F: fit"
+                             : "Drag or two fingers: orbit    Shift: pan    Pinch: zoom    Click: "
+                               "select    F: fit",
+                         HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
         nk_end(ctx);
     }
@@ -2056,6 +2061,7 @@ static void timeline_bar(App *app) {
     if (r.w < S(220)) {
         return;
     }
+    app->r_timeline = (HemRect){r.x, r.y, r.w, r.h}; /* scrolling over it scrubs */
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(8), S(6)));
     if (nk_begin(ctx, "timeline", r, NK_WINDOW_NO_SCROLLBAR)) {
@@ -2290,6 +2296,7 @@ static void build_panels(App *app) {
 }
 
 void hem_panels_build(App *app) {
+    app->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
     if (!app->confirm_open && !app->sheet && !app->menu_open) {
         build_panels(app);
         hem_menu_frame(app); /* a press on a menu title opens it */

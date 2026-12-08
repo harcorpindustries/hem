@@ -247,9 +247,10 @@ Alignment rules:
   Properties, Simulation and Probes panels, the log, the welcome screen's body, the agent
   card (no taller than the viewport below the tabs), the keyboard shortcuts list, and menus
   and submenus taller than the window (the wheel scrolls them, a thin thumb shows where you
-  are, and keyboard use keeps the highlighted item in view). The wheel scrolls what is under
-  the pointer; over the viewport it zooms, and panels drawn over the viewport (the agent
-  card) take it first.
+  are, and keyboard use keeps the highlighted item in view). The wheel or two fingers scroll
+  what is under the pointer, and a trackpad scrolls lists and menus by the distance the
+  fingers moved. Over the viewport scrolling navigates (see **Trackpad and mouse** under
+  Keyboard), and panels drawn over the viewport (the agent card) take it first.
 - **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
   reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
   legend says how many more there are.
@@ -576,7 +577,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   Cloud + iso and cycles them, primary while on), a **Fit** button, and **X / Y / Z**
   buttons that look along each axis. A dim one-line hint sits at the bottom left.
 - **Input:**
-  - Drag to orbit, right- or middle-drag to pan, and scroll to zoom.
+  - Drag (or two-finger scroll) to orbit; Shift or Option/Alt + drag, Shift + two fingers,
+    or right- or middle-drag to pan; pinch, the wheel or Cmd/Ctrl + scroll to zoom; a
+    two-finger rotation turns the view (macOS).
   - A click (under 4 px of travel) selects the object, source or probe under the pointer
     by ray casting against the exact shapes. STL meshes are tested per triangle, and thin
     wires and sheets get a 7 px tolerance. Clicking empty space clears the selection.
@@ -741,8 +744,11 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | F | Fit view (reset zoom and pan; in 3D, reframe the domain) |
 | V | Switch between the slice and the 3D view |
 | B | 3D volume: off, cloud, isosurface, both (opens the 3D view) |
-| Scroll / right-drag | Zoom / pan the viewport |
-| Drag / click (3D) | Orbit / select the object under the pointer |
+| Wheel, pinch, Cmd/Ctrl+scroll | Zoom about the pointer |
+| Drag, two fingers | Pan the slice; orbit the 3D view |
+| Shift+drag, Option/Alt+drag, right-drag | Pan (Shift+two fingers in 3D) |
+| Click (3D) | Select the object under the pointer |
+| Scroll over the timeline | Step through the recorded frames |
 | Cmd/Ctrl+Z | Undo |
 | Cmd/Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Cmd/Ctrl+N, O | New scene, Open |
@@ -761,6 +767,33 @@ the GPU while the app builds the frame, and the app waits for them only before d
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
 shortcuts.
+
+### Trackpad and mouse
+
+The viewport is built to be used from a laptop trackpad as easily as from a mouse
+(`src/io/scroll_input.c`, `src/platform/gestures.c`).
+
+- **Which device:** a notched mouse wheel moves in whole vertical steps; trackpads,
+  precision touchpads and smooth mice report fractional amounts, often with a sideways part.
+  macOS says which one each event came from (precise deltas, momentum); elsewhere the
+  amounts decide, and a gesture that started on a trackpad stays one until it pauses for
+  0.25 s.
+- **Mouse wheel:** zooms about the pointer, 1.15x per notch.
+- **Two-finger scroll:** pans the slice and orbits the 3D view (Shift: pans it); the content
+  follows the fingers. The glide after the fingers lift (momentum) carries on moving but never
+  zooms.
+- **Pinch:** zooms about the pointer, in proportion to the pinch. macOS pinch (and rotate,
+  and the two-finger double tap, which fits the view like F) are taken from the window's
+  NSView through the Objective-C runtime, since GLFW does not report them. Windows precision
+  touchpads send a pinch as Ctrl + wheel, which zooms. On Linux, Ctrl + scroll zooms.
+- **Cmd/Ctrl + scroll:** zooms with any device, by the distance scrolled.
+- **Drag:** pans the slice and orbits the 3D view; Shift or Option/Alt + drag pans in both
+  (no right button needed). Right- and middle-drag still pan.
+- **Over the timeline:** scrolling sideways (or down) steps through the recording, the
+  whole recording across the bar, at least 6 px per frame.
+- **View > Trackpad scroll zooms:** for those who prefer it, trackpad scrolling zooms like a
+  wheel again (kept in the settings file as `scroll_zoom`).
+- The hint lines in the slice header and under the 3D view name the current gestures.
 
 ## Adding UI
 

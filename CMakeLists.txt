@@ -66,6 +66,7 @@ set(HEM_CORE_SOURCES
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
+  src/io/scroll_input.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -168,6 +169,7 @@ if(HEM_BUILD_APP)
     src/app/ui_theme.c
     src/app/ui_widgets.c
     src/platform/file_dialog.c
+    src/platform/gestures.c
     src/platform/paths.c
     src/platform/surface_glfw.c
   )
