@@ -82,7 +82,12 @@ step, sweep, view) and `app_screenshot` returns a picture of the window. `run` s
 separate jobs for analysis the user need not watch. With charged particles, the view action
 also takes `show_particles`, `particle_color` (`energy` or `species`) and `particle_slab`
 (cells around the slice whose particles are drawn, 0 for all), and the app's state carries
-the particle count, energies and escaped charge.
+the particle count, energies and escaped charge. In the 3D view, the view action shows the
+field as a volume: `volume` (`off`, `cloud`, `iso` or `both`), `volume_threshold` (0 to 1 on
+the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1),
+`iso_level_db` and `iso_level2_db` (isosurfaces in dB below the colour range; 0 turns the
+second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
+then shows it, and the state reports the settings and the volume's range.
 
 ## How the tools fit together
 

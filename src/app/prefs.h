@@ -1,7 +1,7 @@
 /*
- * Per-user app settings kept between sessions: recent scene files and whether the start
- * screen opens at launch. Stored as plain "key=value" lines in prefs.txt in the settings
- * folder (src/platform/paths.h).
+ * Per-user app settings kept between sessions: recent scene files, whether the start
+ * screen opens at launch, the panel layout and the volume view settings. Stored as plain
+ * "key=value" lines in prefs.txt in the settings folder (src/platform/paths.h).
  */
 #ifndef HEM_APP_PREFS_H
 #define HEM_APP_PREFS_H
@@ -19,9 +19,30 @@ typedef struct HemLayout {
     int left, right, log;         /* HEM_PANEL_* */
 } HemLayout;
 
+/** What the 3D view shows of the field inside the domain. */
+enum { HEM_VOLUME_OFF = 0, HEM_VOLUME_CLOUD = 1, HEM_VOLUME_ISO = 2, HEM_VOLUME_BOTH = 3 };
+enum { HEM_VOLUME_LOW = 0, HEM_VOLUME_MEDIUM = 1, HEM_VOLUME_HIGH = 2 };
+
+/** Volume view settings (shaders/volume.wgsl): the cloud's threshold and opacity are on the
+ *  shaped scale of the slice view (0..1); isosurface levels are in dB below the display
+ *  range, the second one off when two_levels is 0. */
+typedef struct HemVolumeSettings {
+    int mode;        /* HEM_VOLUME_* */
+    float threshold; /* cloud: shaped values below this are clear */
+    float opacity;   /* cloud: opacity per texel at full strength */
+    float iso_db;    /* first isosurface, dB below the range */
+    float iso2_db;   /* second isosurface */
+    int two_levels;
+    int quality; /* HEM_VOLUME_LOW / MEDIUM / HIGH */
+} HemVolumeSettings;
+
+/** Default volume settings. */
+void hem_volume_settings_default(HemVolumeSettings *v);
+
 typedef struct HemPrefs {
-    HemLayout layout; /* panel sizes and states, restored at launch */
-    int show_start;   /* open the start screen at launch */
+    HemLayout layout;         /* panel sizes and states, restored at launch */
+    HemVolumeSettings volume; /* the 3D view's volume display */
+    int show_start;           /* open the start screen at launch */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int read_only;                     /* scripted runs (smoke, tour): never write */

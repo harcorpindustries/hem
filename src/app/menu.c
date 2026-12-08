@@ -127,7 +127,9 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900 /* particles: 900 show, 901 / 902 colour, 910 + k slab */
+    M_PART0 = 900, /* particles: 900 show, 901 / 902 colour, 910 + k slab */
+    M_VOL0 = 1000  /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                    * level, 50 + quality */
 };
 
 enum {
@@ -140,7 +142,8 @@ enum {
     SUB_PLANE,
     SUB_FIELD,
     SUB_CMAP,
-    SUB_PARTICLES
+    SUB_PARTICLES,
+    SUB_VOLUME
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -164,6 +167,12 @@ static const int k_add_kind[] = {
 
 static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */
 #define N_SLAB ((int)(sizeof k_slab / sizeof k_slab[0]))
+
+static const char *const k_vol_mode[4] = {"Off", "Cloud", "Isosurface", "Cloud and isosurface"};
+static const float k_vol_threshold[4] = {0.2f, 0.35f, 0.5f, 0.65f};
+static const float k_vol_opacity[4] = {0.05f, 0.12f, 0.25f, 0.5f};
+static const float k_vol_iso[5] = {6.0f, 12.0f, 20.0f, 30.0f, 40.0f};
+static const char *const k_vol_quality[3] = {"Fast", "Balanced", "Fine"};
 
 static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
 static const char *const k_cmap[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
@@ -275,6 +284,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_CHECK, M_SMOOTH, "Smooth field", "", 1, app->view.smooth);
         add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
         add(l, MI_SUB, SUB_PARTICLES, "Particles", "", 1, 0);
+        add(l, MI_SUB, SUB_VOLUME, "Volume (3D)", "", 1, 0);
         sep(l);
         add(l, MI_CHECK, M_PANEL_SCENE, "Scene column", MOD "1", 1,
             app->prefs.layout.left != HEM_PANEL_HIDDEN);
@@ -383,6 +393,42 @@ static void sub_items(App *app, int sub, MList *l) {
             add(l, MI_RADIO, M_CMAP0 + c, k_cmap[c], "", 1, app->view.colormap == c);
         }
         break;
+    case SUB_VOLUME: {
+        const HemVolumeSettings *vs = &app->prefs.volume;
+        char label[48];
+        for (int k = 0; k < 4; ++k) {
+            add(l, MI_RADIO, M_VOL0 + k, k_vol_mode[k], k == 0 ? "B" : "", 1, vs->mode == k);
+        }
+        sep(l);
+        for (int k = 0; k < 4; ++k) {
+            snprintf(label, sizeof label, "Cloud threshold %d %%",
+                     (int)lroundf(100.0f * k_vol_threshold[k]));
+            add(l, MI_RADIO, M_VOL0 + 10 + k, label, "", 1,
+                fabsf(vs->threshold - k_vol_threshold[k]) < 1e-3f);
+        }
+        for (int k = 0; k < 4; ++k) {
+            snprintf(label, sizeof label, "Cloud opacity %d %%",
+                     (int)lroundf(100.0f * k_vol_opacity[k]));
+            add(l, MI_RADIO, M_VOL0 + 20 + k, label, "", 1,
+                fabsf(vs->opacity - k_vol_opacity[k]) < 1e-3f);
+        }
+        sep(l);
+        for (int k = 0; k < 5; ++k) {
+            snprintf(label, sizeof label, "Isosurface at \xe2\x88\x92%d dB",
+                     (int)lroundf(k_vol_iso[k]));
+            add(l, MI_RADIO, M_VOL0 + 30 + k, label, "", 1,
+                fabsf(vs->iso_db - k_vol_iso[k]) < 0.05f);
+        }
+        snprintf(label, sizeof label, "Second isosurface (\xe2\x88\x92%d dB)",
+                 (int)lroundf(vs->iso2_db > 999.0f ? 999.0f : vs->iso2_db));
+        add(l, MI_CHECK, M_VOL0 + 40, label, "", 1, vs->two_levels);
+        sep(l);
+        for (int k = 0; k < 3; ++k) {
+            snprintf(label, sizeof label, "Quality: %s", k_vol_quality[k]);
+            add(l, MI_RADIO, M_VOL0 + 50 + k, label, "", 1, vs->quality == k);
+        }
+        break;
+    }
     case SUB_PARTICLES: {
         add(l, MI_CHECK, M_PART0, "Show particles", "", 1, app->show_particles);
         sep(l);
@@ -424,6 +470,31 @@ static void menu_do(App *app, int menu, int id) {
     /* editing, running and viewing happen in the editor: leave the start screen */
     if (menu >= 1 && menu <= 3 && app->start_open) {
         app->start_open = 0;
+    }
+    if (id >= M_VOL0) {
+        HemVolumeSettings *vs = &app->prefs.volume;
+        const int k = id - M_VOL0;
+        if (k < 4) {
+            vs->mode = k;
+            if (k != HEM_VOLUME_OFF) {
+                app->view_mode = 3; /* the volume shows in the 3D view */
+            }
+        } else if (k >= 10 && k < 14) {
+            vs->threshold = k_vol_threshold[k - 10];
+        } else if (k >= 20 && k < 24) {
+            vs->opacity = k_vol_opacity[k - 20];
+        } else if (k >= 30 && k < 35) {
+            vs->iso_db = k_vol_iso[k - 30];
+            if (vs->iso2_db <= vs->iso_db) {
+                vs->iso2_db = vs->iso_db + 12.0f;
+            }
+        } else if (k == 40) {
+            vs->two_levels = !vs->two_levels;
+        } else if (k >= 50 && k < 53) {
+            vs->quality = k - 50;
+        }
+        hem_prefs_save(&app->prefs);
+        return;
     }
     if (id >= M_PART0) {
         const int k = id - M_PART0;

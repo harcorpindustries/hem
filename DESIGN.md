@@ -273,7 +273,7 @@ field-view settings); everything else lives in the menus, with a shortcut where 
 | File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Welcome screen · Quit |
 | Edit | Undo, Redo · Add ▸ (Box ... Mesh, Particle species, Particle beam, Plasma, Cathode), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all) · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
+| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
@@ -572,13 +572,49 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
 - **Markers:** sources are warn octahedra, probes `#3DD6C6`, and ports warn boxes.
 - **Field slice:** the live slice texture is drawn in place at 85 % opacity.
 - **Toolbar:** at the top left, with toggles for **X-ray** (30 % fills, no depth) and
-  **Slice**, a **Fit** button, and **X / Y / Z** buttons that look along each axis. A dim
-  one-line hint sits at the bottom left.
+  **Slice**, the **volume** button (112 px; reads Volume off / Cloud / Isosurface /
+  Cloud + iso and cycles them, primary while on), a **Fit** button, and **X / Y / Z**
+  buttons that look along each axis. A dim one-line hint sits at the bottom left.
 - **Input:**
   - Drag to orbit, right- or middle-drag to pan, and scroll to zoom.
   - A click (under 4 px of travel) selects the object, source or probe under the pointer
     by ray casting against the exact shapes. STL meshes are tested per triangle, and thin
     wires and sheets get a 7 px tolerance. Clicking empty space clears the selection.
+
+### Volume
+
+`src/app/volume.c`, `shaders/volume.wgsl`, helpers in `src/io/volume_map.c`. The 3D view can
+show the field inside the domain as a volume, not only one slice.
+
+- **Data:** a compute pass samples the live field (the slice's component) at grid nodes into
+  a 3D RGBA8 texture holding the value already shaped for display (the slice's linear 0.6
+  gamma or log scale over its range; signed components as 0.5 ± half), so 8 bits are
+  enough and the hardware filters it. At most 256 texels per axis and 8 M in all: larger
+  grids take every 2nd, 3rd… node, the same stride on every axis. The absorbing layers are
+  left out unless View > Absorbing boundary is on. Rebuilt when the step, the component,
+  the scale or the range (to ~1 %) changes. The range follows the volume's own maximum
+  like the slice's auto range (sources' own cells left out), or the manual range.
+- **Drawing:** after the geometry pass, a full-screen pass ray-marches the box of the
+  sampled nodes into the resolved 3D image (premultiplied, front to back). Rays stop at
+  the depth of the solid geometry (read from the multisampled depth buffer), so objects
+  hide the field behind them; in X-ray mode nothing writes depth and the whole volume
+  shows through. The start of each ray is jittered per pixel against banding. Rays stop
+  early at 98.5 % opacity.
+- **Cloud:** emission and absorption with exactly the slice's colour map, so the colour
+  bar reads the same. Opacity per cell rises over 0.15 above the threshold to the opacity
+  setting and is corrected for the step length.
+- **Isosurface:** the first sample past a level, refined by bisection, shaded with the
+  view's head light from the gradient (two-sided, soft rim). Magnitudes: accent green, the
+  second level warn amber at 35 % (Viridis: the map's colour). Signed components: amber
+  where positive, cyan where negative, the second level lighter. 85 % opaque, 55 % over a
+  cloud.
+- **Quality:** Fast, Balanced, Fine: 160, 320, 640 steps at most, 1, 0.6, 0.35 texels a
+  step. While the camera moves or the solver runs, half the steps at twice the length.
+- **Legend:** the slice's colour bar bottom right with the volume's range, and left of it
+  on the labels' row (the timeline sits above) a dim line naming the component and the
+  isosurface levels.
+- **Shortcut:** **B** cycles off, cloud, isosurface, both (from the slice view it opens
+  3D with the cloud).
 
 ### Charged particles
 
@@ -697,6 +733,7 @@ never animates: toggles and segmented controls start at their current value.
 | [ / ] | Previous / next slice |
 | F | Fit view (reset zoom and pan; in 3D, reframe the domain) |
 | V | Switch between the slice and the 3D view |
+| B | 3D volume: off, cloud, isosurface, both (opens the 3D view) |
 | Scroll / right-drag | Zoom / pan the viewport |
 | Drag / click (3D) | Orbit / select the object under the pointer |
 | Cmd/Ctrl+Z | Undo |

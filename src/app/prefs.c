@@ -14,11 +14,26 @@ static int prefs_file(char *out, size_t size) {
     return 0;
 }
 
+void hem_volume_settings_default(HemVolumeSettings *v) {
+    v->mode = HEM_VOLUME_OFF;
+    v->threshold = 0.35f;
+    v->opacity = 0.12f;
+    v->iso_db = 12.0f;
+    v->iso2_db = 24.0f;
+    v->two_levels = 0;
+    v->quality = HEM_VOLUME_MEDIUM;
+}
+
+static float clampf(float x, float lo, float hi) {
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
 void hem_prefs_load(HemPrefs *p) {
     const int ro = p->read_only;
     memset(p, 0, sizeof *p);
     p->read_only = ro;
     p->show_start = 1;
+    hem_volume_settings_default(&p->volume);
     char path[4200];
     if (prefs_file(path, sizeof path) != 0) {
         return;
@@ -51,6 +66,20 @@ void hem_prefs_load(HemPrefs *p) {
             L->right = iv >= 0 && iv <= 2 ? iv : 0;
         } else if (sscanf(line, "layout_log=%d", &iv) == 1) {
             L->log = iv >= 0 && iv <= 2 ? iv : 0;
+        } else if (sscanf(line, "volume_mode=%d", &iv) == 1) {
+            p->volume.mode = iv >= 0 && iv <= 3 ? iv : 0;
+        } else if (sscanf(line, "volume_threshold=%f", &fv) == 1) {
+            p->volume.threshold = clampf(fv, 0.0f, 0.95f);
+        } else if (sscanf(line, "volume_opacity=%f", &fv) == 1) {
+            p->volume.opacity = clampf(fv, 0.005f, 1.0f);
+        } else if (sscanf(line, "volume_iso_db=%f", &fv) == 1) {
+            p->volume.iso_db = clampf(fv, 0.0f, 120.0f);
+        } else if (sscanf(line, "volume_iso2_db=%f", &fv) == 1) {
+            p->volume.iso2_db = clampf(fv, 0.0f, 120.0f);
+        } else if (sscanf(line, "volume_two_levels=%d", &iv) == 1) {
+            p->volume.two_levels = iv != 0;
+        } else if (sscanf(line, "volume_quality=%d", &iv) == 1) {
+            p->volume.quality = iv >= 0 && iv <= 2 ? iv : 1;
         } else if (strncmp(line, "recent=", 7) == 0 && p->n_recent < HEM_RECENT_MAX && line[7] &&
                    strlen(line + 7) < sizeof p->recent[0]) {
             memcpy(p->recent[p->n_recent++], line + 7, strlen(line + 7) + 1);
@@ -75,6 +104,11 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "layout_split_left=%.4f\nlayout_split_right=%.4f\n", (double)L->split_left,
             (double)L->split_right);
     fprintf(f, "layout_left=%d\nlayout_right=%d\nlayout_log=%d\n", L->left, L->right, L->log);
+    const HemVolumeSettings *V = &p->volume;
+    fprintf(f, "volume_mode=%d\nvolume_threshold=%.3f\nvolume_opacity=%.3f\n", V->mode,
+            (double)V->threshold, (double)V->opacity);
+    fprintf(f, "volume_iso_db=%.1f\nvolume_iso2_db=%.1f\n", (double)V->iso_db, (double)V->iso2_db);
+    fprintf(f, "volume_two_levels=%d\nvolume_quality=%d\n", V->two_levels ? 1 : 0, V->quality);
     for (int i = 0; i < p->n_recent; ++i) {
         fprintf(f, "recent=%s\n", p->recent[i]);
     }

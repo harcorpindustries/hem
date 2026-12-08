@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- App: the field as a volume in the 3D view. **Cloud** draws the field strength as a glowing,
+  see-through cloud (emission and absorption, the slice's colour map and range); **Isosurface**
+  draws surfaces where the field reaches a level in dB below the range, shaded, one or two
+  levels (signed components: positive and negative lobes in their own colours); **Cloud and
+  isosurface** combines them. Rays stop at solid objects, X-ray mode shows the volume through
+  them, and the slice plane can stay on. View > Volume (3D) sets the threshold, opacity,
+  levels and quality, the 3D toolbar and the **B** key switch the mode, and the settings are
+  kept between sessions. The volume follows the live field each frame, sampling up to
+  256 points per axis (8 M in all; larger grids are strided) and leaving the absorbing layers
+  out unless they are shown. The agent link's `app_control` view action takes the same
+  options.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

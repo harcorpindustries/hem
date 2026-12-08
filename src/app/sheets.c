@@ -60,6 +60,7 @@ static const Shortcut k_view[] = {
     {"1  2  3", "Plane YZ, XZ, XY"},
     {"[  ]", "Previous, next slice"},
     {"V", "Slice or 3D view"},
+    {"B", "3D volume: off, cloud, isosurface, both"},
     {"F", "Fit the view"},
     {"Left  Right", "Step through the recording"},
     {"Scroll", "Zoom"},

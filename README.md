@@ -11,7 +11,7 @@ Windows (D3D12 / Vulkan) and Linux (Vulkan).
 | Component  | Description |
 |------------|-------------|
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
-| `hem`      | Interactive desktop application with live field visualization |
+| `hem`      | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
 | `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
 | `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
