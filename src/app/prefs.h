@@ -1,7 +1,7 @@
 /*
  * Per-user app settings kept between sessions: recent scene files, whether the start
- * screen opens at launch, the panel layout and the volume view settings. Stored as plain "key=value" lines in prefs.txt in the settings
- * folder (src/platform/paths.h).
+ * screen opens at launch, the panel layout and the volume view settings. Stored as plain
+ * "key=value" lines in prefs.txt in the settings folder (src/platform/paths.h).
  */
 #ifndef HEM_APP_PREFS_H
 #define HEM_APP_PREFS_H
@@ -42,7 +42,7 @@ void hem_volume_settings_default(HemVolumeSettings *v);
 typedef struct HemPrefs {
     HemLayout layout;         /* panel sizes and states, restored at launch */
     HemVolumeSettings volume; /* the 3D view's volume display */
-    int show_start;   /* open the start screen at launch */
+    int show_start;           /* open the start screen at launch */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int read_only;                     /* scripted runs (smoke, tour): never write */

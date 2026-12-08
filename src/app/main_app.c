@@ -1859,7 +1859,8 @@ static char *agent_state(App *app) {
         cJSON_AddNumberToObject(v, "volume_opacity", vs->opacity);
         cJSON_AddNumberToObject(v, "iso_level_db", vs->iso_db);
         cJSON_AddNumberToObject(v, "iso_level2_db", vs->two_levels ? vs->iso2_db : 0.0);
-        cJSON_AddStringToObject(v, "volume_quality", vqual[vs->quality < 0 || vs->quality > 2 ? 1 : vs->quality]);
+        cJSON_AddStringToObject(v, "volume_quality",
+                                vqual[vs->quality < 0 || vs->quality > 2 ? 1 : vs->quality]);
         cJSON_AddBoolToObject(v, "xray", app->v3d.xray);
         if (app->volume.valid) {
             cJSON_AddNumberToObject(v, "volume_range", app->volume.display_range);

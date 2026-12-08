@@ -407,14 +407,17 @@ static void sub_items(App *app, int sub, MList *l) {
                 fabsf(vs->threshold - k_vol_threshold[k]) < 1e-3f);
         }
         for (int k = 0; k < 4; ++k) {
-            snprintf(label, sizeof label, "Cloud opacity %d %%", (int)lroundf(100.0f * k_vol_opacity[k]));
+            snprintf(label, sizeof label, "Cloud opacity %d %%",
+                     (int)lroundf(100.0f * k_vol_opacity[k]));
             add(l, MI_RADIO, M_VOL0 + 20 + k, label, "", 1,
                 fabsf(vs->opacity - k_vol_opacity[k]) < 1e-3f);
         }
         sep(l);
         for (int k = 0; k < 5; ++k) {
-            snprintf(label, sizeof label, "Isosurface at \xe2\x88\x92%d dB", (int)lroundf(k_vol_iso[k]));
-            add(l, MI_RADIO, M_VOL0 + 30 + k, label, "", 1, fabsf(vs->iso_db - k_vol_iso[k]) < 0.05f);
+            snprintf(label, sizeof label, "Isosurface at \xe2\x88\x92%d dB",
+                     (int)lroundf(k_vol_iso[k]));
+            add(l, MI_RADIO, M_VOL0 + 30 + k, label, "", 1,
+                fabsf(vs->iso_db - k_vol_iso[k]) < 0.05f);
         }
         snprintf(label, sizeof label, "Second isosurface (\xe2\x88\x92%d dB)",
                  (int)lroundf(vs->iso2_db > 999.0f ? 999.0f : vs->iso2_db));

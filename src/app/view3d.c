@@ -911,8 +911,8 @@ static int mat4_inverse(const float in[16], float out[16]) {
              m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
     inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] +
               m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
-    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] +
-             m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] +
+             m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
     inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] -
              m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
     inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] +
@@ -921,12 +921,12 @@ static int mat4_inverse(const float in[16], float out[16]) {
               m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
     inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] -
              m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
-    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] +
-             m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
-    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] -
-              m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
-    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] +
-              m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] +
+             m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] -
+              m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] +
+              m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
     const double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
     if (fabs(det) < 1e-300) {
         return 0;
@@ -1088,8 +1088,8 @@ void hem_view3d_encode(HemView3D *v, WGPUCommandEncoder enc) {
     da.view = v->depth_view;
     da.depthLoadOp = WGPULoadOp_Clear;
     /* kept only when the volume pass reads it */
-    da.depthStoreOp = v->volume && v->volume_set.mode != HEM_VOLUME_OFF ? WGPUStoreOp_Store
-                                                                        : WGPUStoreOp_Discard;
+    da.depthStoreOp =
+        v->volume && v->volume_set.mode != HEM_VOLUME_OFF ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
     da.depthClearValue = 1.0f;
     WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rp.label = hem_sv("view3d");
@@ -1127,8 +1127,8 @@ void hem_view3d_encode(HemView3D *v, WGPUCommandEncoder enc) {
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
     if (v->volume && v->volume_set.mode != HEM_VOLUME_OFF) {
-        hem_volume_encode(v->volume, enc, v->resolve_view, v->depth_view, v->tw, v->th,
-                          v->inv_vp, v->eye, &v->volume_set, v->interacting);
+        hem_volume_encode(v->volume, enc, v->resolve_view, v->depth_view, v->tw, v->th, v->inv_vp,
+                          v->eye, &v->volume_set, v->interacting);
     }
 }
 

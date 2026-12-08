@@ -610,8 +610,9 @@ show the field inside the domain as a volume, not only one slice.
   cloud.
 - **Quality:** Fast, Balanced, Fine: 160, 320, 640 steps at most, 1, 0.6, 0.35 texels a
   step. While the camera moves or the solver runs, half the steps at twice the length.
-- **Legend:** the slice's colour bar bottom right with the volume's range, and above it a
-  dim line naming the component and the isosurface levels.
+- **Legend:** the slice's colour bar bottom right with the volume's range, and left of it
+  on the labels' row (the timeline sits above) a dim line naming the component and the
+  isosurface levels.
 - **Shortcut:** **B** cycles off, cloud, isosurface, both (from the slice view it opens
   3D with the cloud).
 

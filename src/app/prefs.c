@@ -107,8 +107,7 @@ void hem_prefs_save(const HemPrefs *p) {
     const HemVolumeSettings *V = &p->volume;
     fprintf(f, "volume_mode=%d\nvolume_threshold=%.3f\nvolume_opacity=%.3f\n", V->mode,
             (double)V->threshold, (double)V->opacity);
-    fprintf(f, "volume_iso_db=%.1f\nvolume_iso2_db=%.1f\n", (double)V->iso_db,
-            (double)V->iso2_db);
+    fprintf(f, "volume_iso_db=%.1f\nvolume_iso2_db=%.1f\n", (double)V->iso_db, (double)V->iso2_db);
     fprintf(f, "volume_two_levels=%d\nvolume_quality=%d\n", V->two_levels ? 1 : 0, V->quality);
     for (int i = 0; i < p->n_recent; ++i) {
         fprintf(f, "recent=%s\n", p->recent[i]);

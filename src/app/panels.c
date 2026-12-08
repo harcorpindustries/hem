@@ -1839,11 +1839,11 @@ static void view3d_overlay(App *app) {
         nk_layout_row_push(ctx, S(112));
         {
             /* the volume display, cycled: off, cloud, isosurface, both (B) */
-            static const char *const modes[4] = {"Volume off", "Cloud", "Isosurface", "Cloud + iso"};
+            static const char *const modes[4] = {"Volume off", "Cloud", "Isosurface",
+                                                 "Cloud + iso"};
             const int m = app->prefs.volume.mode & 3;
-            if (hem_ui_button(ctx, modes[m], HEM_ICON_NONE,
-                              m ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                              app->scale)) {
+            if (hem_ui_button(ctx, modes[m], HEM_ICON_NONE, m ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY,
+                              HEM_COL_ACCENT, app->scale)) {
                 hem_app_cycle_volume(app);
             }
         }
@@ -1888,7 +1888,10 @@ static void view3d_overlay(App *app) {
                 snprintf(title, sizeof title, "%s  \xc2\xb7  isosurface \xe2\x88\x92%d dB", comp,
                          db1);
             }
-            overlay_text(cv, f, cbx, cby - f->height - S(4), title, HEM_COL_TEXT_DIM, 255);
+            /* left of the colour bar on its labels' row: the timeline sits above it */
+            const float tw = f->width(f->userdata, f->height, title, (int)strlen(title));
+            overlay_text(cv, f, cbx - S(2 * HEM_UI_GAP) - tw, cby + cbh + S(4), title,
+                         HEM_COL_TEXT_DIM, 255);
         }
         nk_end(ctx);
     }
