@@ -1473,10 +1473,51 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     }
 }
 
+/* Idle: frames keep coming for IDLE_SETTLE_S after the last input or wake-up (animations,
+ * fades and reads in flight settle), then the loop waits for the next event, waking every
+ * IDLE_WAIT_S for the clock in the status bar. */
+#define IDLE_SETTLE_S 1.0
+#define IDLE_WAIT_S   1.0
+
+/* Something on screen changes by itself: keep drawing. */
+static int animating(const App *app) {
+    const HemSim *sim = &app->sim;
+    const double now = hem_clock_seconds();
+    if (sim->state == HEM_SIM_RUNNING || sim->sweep_active || sim->ff_busy || sim->inflight ||
+        sim->probe_rb.state == HEM_READBACK_PENDING || app->tl.playing || app->tour.active ||
+        app->orbiting || app->panning || hem_particles_busy(&app->part)) {
+        return 1;
+    }
+    if (app->notice[0] && now < app->notice_until) {
+        return 1; /* the notice fades out */
+    }
+    if (app->view_mode == 4 && app->pv.t_anim0 >= 0.0 && app->pv.anim_s > 0.0 &&
+        now - app->pv.t_anim0 < app->pv.anim_s) {
+        return 1; /* photons building up */
+    }
+    return 0;
+}
+
+static void wait_or_poll(App *app) {
+    const double now = glfwGetTime();
+    if (!app->idle_ok || animating(app) || now - app->t_active < IDLE_SETTLE_S) {
+        if (animating(app)) {
+            app->t_active = now;
+        }
+        glfwPollEvents();
+        return;
+    }
+    glfwWaitEventsTimeout(IDLE_WAIT_S);
+    const double after = glfwGetTime();
+    if (after - now < 0.9 * IDLE_WAIT_S) {
+        app->t_active = after; /* woken by input, the agent link or a posted event */
+    }
+}
+
 static void poll_input(App *app) {
     struct nk_context *ctx = &app->nk;
     nk_input_begin(ctx);
-    glfwPollEvents();
+    wait_or_poll(app);
     double x, y;
     glfwGetCursorPos(app->window, &x, &y);
     const double sx = app->win_w > 0 ? (double)app->fb_w / app->win_w : 1.0;
@@ -2517,6 +2558,9 @@ int main(int argc, char **argv) {
 
     rc = 0;
     app.t_start = glfwGetTime();
+    /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
+    app.idle_ok = !(args.smoke_frames > 0 || args.tour || args.record);
+    app.t_active = app.t_start;
     while (!glfwWindowShouldClose(app.window)) {
         poll_input(&app);
         int fw, fh;
@@ -2756,6 +2800,8 @@ int main(int argc, char **argv) {
             hem_volume_update(&app.volume, &app.sim, &app.view, &app.prefs.volume);
         }
         hem_panels_build(&app);
+        /* the solver's steps ran on the GPU while the frame was built: wait for them now */
+        hem_sim_settle(&app.sim);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         if (present_frame(&app) != 0) {
             rc = 1;
@@ -2804,6 +2850,10 @@ int main(int argc, char **argv) {
                 const long frames = app.frame - f_count;
                 HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
                          (double)frames / span);
+                if ((double)frames / span > 4.0) {
+                    HEM_FAIL("idle: the app kept drawing with nothing to show");
+                    rc = 1;
+                }
                 nk_clear(&app.nk);
                 break;
             }

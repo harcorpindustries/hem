@@ -66,10 +66,10 @@ static double host_kinetic(HemSolver *sv, HemScene *s, long count) {
         for (long i = 0; i < n; ++i) {
             const HemSpecies *e = &pp->species[sp[i]];
             const double c2 = HEM_C0 * HEM_C0;
-            const double u2 = ((double)mom[3 * i] * mom[3 * i] +
-                               (double)mom[3 * i + 1] * mom[3 * i + 1] +
-                               (double)mom[3 * i + 2] * mom[3 * i + 2]) /
-                              c2;
+            const double u2 =
+                ((double)mom[3 * i] * mom[3 * i] + (double)mom[3 * i + 1] * mom[3 * i + 1] +
+                 (double)mom[3 * i + 2] * mom[3 * i + 2]) /
+                c2;
             sum += e->weight * e->mass * c2 * (u2 / (sqrt(1.0 + u2) + 1.0));
         }
     }

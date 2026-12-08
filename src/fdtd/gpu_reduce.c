@@ -22,7 +22,7 @@ typedef struct ReduceParams {
 struct HemGpuReduce {
     WGPUComputePipeline kin, field, samp;
     WGPUBuffer ubo_kin, ubo_field, ubo_samp;
-    WGPUBuffer partial; /* partial sums */
+    WGPUBuffer partial;   /* partial sums */
     uint64_t partial_cap; /* floats */
     WGPUBuffer sample;
     uint64_t sample_cap; /* particles (two vec4 each) */

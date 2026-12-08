@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- App: when nothing moves, the app waits for input instead of drawing 60 frames a second
+  (it draws once a second for the clock, and any input or agent request wakes it at once),
+  which saves battery and keeps the GPU cool. While a run moves, the solver's steps run on
+  the GPU while the app builds the frame.
+- Particles: the kinetic and field energies are summed on the GPU and the particles drawn
+  are an even sample picked on the GPU, both read back asynchronously. The app no longer
+  copies every particle back twice, five times a second, nor every field value once a
+  second, and the field energy now shows on grids of any size. `hem_solver_particle_stats`
+  on the GPU backend uses the same sums instead of reading every particle and field back.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

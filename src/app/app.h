@@ -67,6 +67,9 @@ typedef struct App {
 
     double t_start;
     long frame;
+    /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
+    int idle_ok;     /* 0: always draw frames (smoke tests, tour, recording) */
+    double t_active; /* glfwGetTime of the last input or wake-up */
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;

@@ -618,9 +618,10 @@ show the field inside the domain as a volume, not only one slice.
 
 ### Charged particles
 
-`src/app/particles_view.c`. The solver keeps its particles on the GPU; the app reads them
-back at most five times a second while the run moves (totals, and a sample of up to
-200,000 for drawing) and the field energy at most once a second on grids up to 4 M nodes.
+`src/app/particles_view.c`. The solver keeps its particles on the GPU. At most five times a
+second while the run moves, the GPU sums the kinetic and field energies (one value per 256
+particles or nodes comes back) and picks an even sample of up to 200,000 particles for
+drawing; both are read back asynchronously, so the app and the solver never wait for them.
 
 - **On the slice:** particles within a slab around the plane (2 cells across by default;
   View > Particles) are 3 px squares at 92 % opacity under the source and probe markers,
@@ -721,6 +722,12 @@ Values ease exponentially toward their target: `v += (target − v) · (1 − e^
 
 Because the easing uses frame time, it behaves the same at any frame rate. First appearance
 never animates: toggles and segmented controls start at their current value.
+
+**Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
+notice, drag or read in flight), frames continue for 1 s after the last input so easing and
+reads settle, then the app waits for the next event and draws once a second for the clock.
+Any input or agent request wakes it at once. While a run moves, the solver's steps run on
+the GPU while the app builds the frame, and the app waits for them only before drawing.
 
 ## Keyboard
 
