@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
 ### Added
 
 - MCP tools `particles` (totals now and over time, charge and current collected by each
@@ -502,7 +504,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/harcorpindustries/hem/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/harcorpindustries/hem/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/harcorpindustries/hem/compare/v1.0.0-rc.2...v1.1.0
 [1.0.0-rc.2]: https://github.com/harcorpindustries/hem/compare/v1.0.0-rc.1...v1.0.0-rc.2
