@@ -68,7 +68,7 @@ endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
-                     unit.history unit.photons PROPERTIES LABELS "unit")
+                     unit.history unit.photons unit.scroll_input PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
