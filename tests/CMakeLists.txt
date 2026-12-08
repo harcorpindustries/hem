@@ -142,6 +142,10 @@ add_test(NAME unit.pic_backends COMMAND test_pic_backends --cpu)
 set_tests_properties(unit.pic_backends PROPERTIES LABELS "unit" TIMEOUT 1800)
 add_test(NAME gpu.pic COMMAND test_pic_backends --gpu)
 set_tests_properties(gpu.pic PROPERTIES LABELS "gpu" TIMEOUT 1800)
+# kinetic and field energy summed on the GPU against host sums and the CPU reference
+hem_test_exe(test_reduce gpu/test_reduce.c)
+add_test(NAME gpu.reduce COMMAND test_reduce)
+set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -292,6 +296,17 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # speed with particles shown (frames and steps per second in the log), and the frames
+  # drawn while nothing happens
+  add_test(NAME gui.perf_beam
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/electron_beam_cavity.json --plane y
+                   --smoke-test 150 --smoke-steps 6 --size 1600x900)
+  add_test(NAME gui.perf_plasma
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/plasma_slab.json
+                   --smoke-test 150 --smoke-steps 6 --size 1600x900)
+  add_test(NAME gui.idle COMMAND hem --idle-test 3 --size 1600x900)
+  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle PROPERTIES LABELS "gui"
+                       TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
     add_test(NAME gui.smoke_agent

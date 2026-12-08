@@ -969,16 +969,10 @@ int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
     out->dropped = st.dropped;
     out->kinetic_energy = st.kinetic_energy;
     out->escaped_charge = st.escaped_charge;
-    const size_t nf = (size_t)(3 * sv->setup.n);
-    float *E = (float *)malloc(nf * sizeof(float)), *H = (float *)malloc(nf * sizeof(float));
-    if (!E || !H || hem_fdtd_gpu_read_fields(&sv->g, E, H) != 0) {
-        free(E);
-        free(H);
-        return FAIL(sv, "cannot read the fields back for the field energy");
+    /* summed on the GPU, as the kinetic energy: no field readback */
+    if (hem_fdtd_gpu_field_energy(&sv->g, &out->field_energy) != 0) {
+        return FAIL(sv, "GPU: %s", sv->g.error[0] ? sv->g.error : "field energy failed");
     }
-    out->field_energy = field_energy(&sv->setup, E, H);
-    free(E);
-    free(H);
     return 0;
 }
 

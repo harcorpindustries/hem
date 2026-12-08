@@ -41,6 +41,11 @@ typedef struct HemSim {
     int auto_speed;
     int steps_per_frame;
     double rate_mcells; /* measured Mcell-updates/s */
+    /* steps submitted but not yet waited for: the GPU solves while the app builds the frame,
+     * and hem_sim_settle() waits for them before the frame is drawn */
+    uint32_t inflight;
+    double t_submit;  /* clock time they were submitted */
+    long steps_total; /* steps run since start (speed report) */
 
     /* Far-field RCS cuts, computed when a run with a far-field box completes.
      * ff_dbsm[(f * HEM_FF_CUTS + c) * HEM_FF_POINTS + t]: phi = c * 90 deg,
@@ -82,8 +87,12 @@ void hem_sim_toggle_run(HemSim *sim);
 int hem_sim_sweep_start(HemSim *sim);
 /** Abort a running sweep and restore the scene's port excitation. */
 void hem_sim_sweep_cancel(HemSim *sim);
-/** Advance the solver according to the state; call once per frame. */
+/** Advance the solver according to the state; call once per frame. The steps are submitted
+ *  and run on the GPU while the frame is built; hem_sim_settle() waits for them. */
 void hem_sim_frame(HemSim *sim);
+/** Wait for the steps hem_sim_frame() submitted and update the measured speed (and the
+ *  automatic steps per frame). Call before drawing the frame. */
+void hem_sim_settle(HemSim *sim);
 /** Single step while paused. */
 void hem_sim_step(HemSim *sim, uint32_t n);
 

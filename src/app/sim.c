@@ -222,19 +222,16 @@ static void pump_probes(HemSim *sim) {
     }
 }
 
-static void run_steps(HemSim *sim, uint32_t n) {
-    if (!sim->has_solver || n == 0) {
+void hem_sim_settle(HemSim *sim) {
+    if (!sim->inflight) {
         return;
     }
-    const double t0 = hem_clock_seconds();
-    if (hem_fdtd_gpu_run(&sim->solver, n) != 0) {
-        HEM_FAIL("solver: %s", sim->solver.error);
-        snprintf(sim->error, sizeof sim->error, "%s", sim->solver.error);
-        sim->state = HEM_SIM_ERROR;
-        return;
-    }
+    const uint32_t n = sim->inflight;
+    sim->inflight = 0;
     hem_gpu_wait_idle(sim->gpu);
-    const double dt = hem_clock_seconds() - t0;
+    /* from submission to done: the GPU's time when it was still busy here, else at most the
+     * time the app took to build the frame (then the GPU has room for more steps) */
+    const double dt = hem_clock_seconds() - sim->t_submit;
     if (dt > 0.0) {
         const double rate = (double)sim->setup.n * n / dt * 1e-6;
         sim->rate_mcells = sim->rate_mcells > 0.0 ? 0.8 * sim->rate_mcells + 0.2 * rate : rate;
@@ -251,6 +248,24 @@ static void run_steps(HemSim *sim, uint32_t n) {
             sim->steps_per_frame = next;
         }
     }
+}
+
+static void run_steps(HemSim *sim, uint32_t n) {
+    if (!sim->has_solver || n == 0) {
+        return;
+    }
+    hem_sim_settle(sim); /* anything still in flight from an earlier call */
+    sim->t_submit = hem_clock_seconds();
+    const uint32_t first = sim->solver.step;
+    if (hem_fdtd_gpu_run(&sim->solver, n) != 0) {
+        HEM_FAIL("solver: %s", sim->solver.error);
+        snprintf(sim->error, sizeof sim->error, "%s", sim->solver.error);
+        sim->state = HEM_SIM_ERROR;
+        return;
+    }
+    /* not waited for here: the app builds the frame while the GPU works */
+    sim->inflight = sim->solver.step - first;
+    sim->steps_total += (long)sim->inflight;
     if (sim->solver.step >= sim->setup.steps && sim->state == HEM_SIM_RUNNING) {
         sim->state = HEM_SIM_DONE;
         HEM_INFO("solver: run complete (%u steps, %.3g s simulated)", sim->setup.steps,

@@ -48,6 +48,7 @@ typedef struct AppArgs {
     int focus;          /* start with the working area maximised */
     int volume;         /* > 0: volume display 1 + HEM_VOLUME_* (screenshots) */
     int xray;           /* 3D view in x-ray mode (screenshots) */
+    double idle_test;   /* > 0: count the frames drawn in this many idle seconds, then exit */
 } AppArgs;
 
 static void usage(void) {
@@ -57,6 +58,7 @@ static void usage(void) {
            "  --size WxH            initial window size (default 1600x900)\n"
            "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
            "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
+           "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
            "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
            "  --view 3d|photons     start in the 3D or the Photons view\n"
            "  --start               open the start screen (examples, recent files)\n"
@@ -93,6 +95,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->smoke_frames = atoi(argv[++i]);
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
             a->smoke_steps = atoi(argv[++i]);
+        } else if (strcmp(s, "--idle-test") == 0 && i + 1 < argc) {
+            a->idle_test = atof(argv[++i]);
         } else if (strcmp(s, "--tour") == 0 && i + 1 < argc) {
             a->tour = argv[++i];
         } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
@@ -1469,10 +1473,51 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     }
 }
 
+/* Idle: frames keep coming for IDLE_SETTLE_S after the last input or wake-up (animations,
+ * fades and reads in flight settle), then the loop waits for the next event, waking every
+ * IDLE_WAIT_S for the clock in the status bar. */
+#define IDLE_SETTLE_S 1.0
+#define IDLE_WAIT_S   1.0
+
+/* Something on screen changes by itself: keep drawing. */
+static int animating(const App *app) {
+    const HemSim *sim = &app->sim;
+    const double now = hem_clock_seconds();
+    if (sim->state == HEM_SIM_RUNNING || sim->sweep_active || sim->ff_busy || sim->inflight ||
+        sim->probe_rb.state == HEM_READBACK_PENDING || app->tl.playing || app->tour.active ||
+        app->orbiting || app->panning || hem_particles_busy(&app->part)) {
+        return 1;
+    }
+    if (app->notice[0] && now < app->notice_until) {
+        return 1; /* the notice fades out */
+    }
+    if (app->view_mode == 4 && app->pv.t_anim0 >= 0.0 && app->pv.anim_s > 0.0 &&
+        now - app->pv.t_anim0 < app->pv.anim_s) {
+        return 1; /* photons building up */
+    }
+    return 0;
+}
+
+static void wait_or_poll(App *app) {
+    const double now = glfwGetTime();
+    if (!app->idle_ok || animating(app) || now - app->t_active < IDLE_SETTLE_S) {
+        if (animating(app)) {
+            app->t_active = now;
+        }
+        glfwPollEvents();
+        return;
+    }
+    glfwWaitEventsTimeout(IDLE_WAIT_S);
+    const double after = glfwGetTime();
+    if (after - now < 0.9 * IDLE_WAIT_S) {
+        app->t_active = after; /* woken by input, the agent link or a posted event */
+    }
+}
+
 static void poll_input(App *app) {
     struct nk_context *ctx = &app->nk;
     nk_input_begin(ctx);
-    glfwPollEvents();
+    wait_or_poll(app);
     double x, y;
     glfwGetCursorPos(app->window, &x, &y);
     const double sx = app->win_w > 0 ? (double)app->fb_w / app->win_w : 1.0;
@@ -2448,7 +2493,7 @@ int main(int argc, char **argv) {
     hem_sim_init(&app.sim, &app.gpu);
     init_view_settings(&app);
     app.log_follow = 1;
-    const int scripted = args.smoke_frames > 0 || args.tour || args.record;
+    const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
     hem_prefs_load(&app.prefs);
     if (args.scene) {
@@ -2513,6 +2558,9 @@ int main(int argc, char **argv) {
 
     rc = 0;
     app.t_start = glfwGetTime();
+    /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
+    app.idle_ok = !(args.smoke_frames > 0 || args.tour || args.record);
+    app.t_active = app.t_start;
     while (!glfwWindowShouldClose(app.window)) {
         poll_input(&app);
         int fw, fh;
@@ -2752,6 +2800,8 @@ int main(int argc, char **argv) {
             hem_volume_update(&app.volume, &app.sim, &app.view, &app.prefs.volume);
         }
         hem_panels_build(&app);
+        /* the solver's steps ran on the GPU while the frame was built: wait for them now */
+        hem_sim_settle(&app.sim);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         if (present_frame(&app) != 0) {
             rc = 1;
@@ -2787,10 +2837,36 @@ int main(int argc, char **argv) {
             nk_clear(&app.nk);
             break;
         }
+        if (args.idle_test > 0.0) {
+            /* nothing runs: after 2 s for start-up, count the frames drawn in the window */
+            static double t_count = -1.0;
+            static long f_count = 0;
+            const double t = glfwGetTime() - app.t_start;
+            if (t_count < 0.0 && t >= 2.0) {
+                t_count = t;
+                f_count = app.frame;
+            } else if (t_count >= 0.0 && t >= t_count + args.idle_test) {
+                const double span = t - t_count;
+                const long frames = app.frame - f_count;
+                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
+                         (double)frames / span);
+                if ((double)frames / span > 4.0) {
+                    HEM_FAIL("idle: the app kept drawing with nothing to show");
+                    rc = 1;
+                }
+                nk_clear(&app.nk);
+                break;
+            }
+        }
         const int last = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
         if (last) {
             HEM_INFO("smoke: %ld frames, step %u, state %s", app.frame,
                      hem_sim_step_index(&app.sim), hem_sim_state_name(app.sim.state));
+            {
+                const double wall = glfwGetTime() - app.t_start;
+                HEM_INFO("perf: %.2f s, %.1f frames/s, %.1f steps/s", wall,
+                         (double)app.frame / wall, (double)hem_sim_step_index(&app.sim) / wall);
+            }
             if (app.sim.state == HEM_SIM_UNSTABLE || app.sim.state == HEM_SIM_ERROR ||
                 !app.sim.has_solver) {
                 rc = 1;

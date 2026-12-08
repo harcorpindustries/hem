@@ -2,12 +2,15 @@
  * Charged particles in the app: what the running solver holds, read back a few times a
  * second (a sample of up to HEM_PART_MAX_DRAW particles for drawing, the totals for the
  * Particles plot), drawn as points on the slice and in the 3D view, coloured by kinetic
- * energy or by species.
+ * energy or by species. The energies are summed and the sample is picked on the GPU, and both
+ * come back asynchronously: the app never waits for them.
  */
 #ifndef HEM_APP_PARTICLES_VIEW_H
 #define HEM_APP_PARTICLES_VIEW_H
 
 #include <stdint.h>
+
+#include "gpu/readback.h"
 
 #define HEM_PART_MAX_DRAW 200000 /* particles read back for drawing */
 #define HEM_PART_HIST     2048   /* samples kept for the plot (halved when full) */
@@ -42,12 +45,22 @@ typedef struct HemParticleView {
     int obj[HEM_PART_OBJECTS]; /* scene object indices tracked */
 
     /* bookkeeping */
-    unsigned gen;       /* sim generation the data belongs to (+1; 0 none) */
-    uint32_t step;      /* solver step of the last read */
-    double t_read;      /* clock time of the last read */
-    double t_field;     /* clock time of the last field energy */
-    float *field_buf;   /* E and H readback scratch */
-    uint64_t field_cap; /* floats it holds */
+    unsigned gen;  /* sim generation the data belongs to (+1; 0 none) */
+    uint32_t step; /* solver step of the last read that came back */
+    double t_read; /* clock time of the last request */
+
+    /* reads in flight: the energies' partial sums and the sample */
+    HemReadback rb_stats, rb_sample;
+    uint32_t req_step; /* solver step they were asked at */
+    uint32_t req_nk;   /* kinetic partial sums, then req_nf field partial sums */
+    uint32_t req_nf;
+    int req_sampled; /* the last request also asked for a sample */
+    long req_count_alive, req_injected, req_removed, req_dropped;
+    double req_escaped;
+    double req_q[HEM_PART_OBJECTS]; /* collected charge when asked */
+    float *stats_buf;               /* partial sums read back */
+    uint64_t stats_cap;             /* floats it holds */
+    float *sample_buf;              /* HEM_PART_MAX_DRAW slots, 8 floats each */
 } HemParticleView;
 
 struct App;
@@ -62,6 +75,8 @@ void hem_particles_clear(HemParticleView *v);
 /** Read the solver's particles when the run moved (at most every 0.2 s). `draw`: also read
  *  the sample for drawing. */
 void hem_particles_update(HemParticleView *v, struct HemSim *sim, int draw);
+/** 1 while a read is in flight (the app keeps drawing frames until it lands). */
+int hem_particles_busy(const HemParticleView *v);
 /** Colour of sample particle `i` (0xRRGGBB). */
 unsigned hem_particles_color(const struct App *app, long i);
 /** Energy ramp colour at t in [0, 1]. */

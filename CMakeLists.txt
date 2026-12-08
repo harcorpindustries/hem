@@ -30,6 +30,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/selftest.wgsl
   shaders/backdrop.wgsl
   shaders/fdtd.wgsl
+  shaders/reduce.wgsl
 )
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
@@ -52,6 +53,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/fdtd_cpu.c
   src/fdtd/pic.c
   src/fdtd/pic_gpu.c
+  src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c
   src/fdtd/photons.c
