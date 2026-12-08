@@ -11,6 +11,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "io/si_units.h"
 #include "fdtd/photons.h"
 #include "hem/hem.h"
 #include "io/slice_image.h"
@@ -299,17 +300,20 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
             nk_fill_rect(cv, nk_rect(x - r, y - r, 2 * r, 2 * r), 0.0f, hem_nk(DOT, 235));
         }
     }
-    /* axis labels: u along the bottom, extents in mm */
+    /* axis labels: u along the bottom, extents with the SI prefix that suits them */
     const struct nk_user_font *sf = small_font(ctx);
     static const char *const ax[3] = {"x", "y", "z"};
     const int axis = (int)app->sim.setup.mon[pv->mi].axis;
     const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
-    char buf[64];
-    snprintf(buf, sizeof buf, "%s %.1f mm", ax[ua], pv->ou * 1e3);
+    char buf[96], a[32], b2[32];
+    hem_format_length(pv->ou, a, sizeof a);
+    snprintf(buf, sizeof buf, "%s %s", ax[ua], a);
     text_at(cv, sf, p.x, p.y + p.h + S(9), buf, HEM_COL_TEXT_DIM, 0);
-    snprintf(buf, sizeof buf, "%.1f mm", (pv->ou + lu) * 1e3);
-    text_at(cv, sf, p.x + p.w, p.y + p.h + S(9), buf, HEM_COL_TEXT_DIM, 2);
-    snprintf(buf, sizeof buf, "%s %.1f to %.1f mm%s", ax[va], pv->ov * 1e3, (pv->ov + lv) * 1e3,
+    hem_format_length(pv->ou + lu, a, sizeof a);
+    text_at(cv, sf, p.x + p.w, p.y + p.h + S(9), a, HEM_COL_TEXT_DIM, 2);
+    hem_format_length(pv->ov, a, sizeof a);
+    hem_format_length(pv->ov + lv, b2, sizeof b2);
+    snprintf(buf, sizeof buf, "%s %s to %s%s", ax[va], a, b2,
              stretched ? " (stretched to fit)" : "");
     text_at(cv, sf, p.x, p.y - S(9), buf, HEM_COL_TEXT_DIM, 0);
 }
@@ -373,18 +377,20 @@ static void side_bar(App *app, struct nk_rect box, long k) {
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
     const struct nk_user_font *sf = small_font(ctx);
-    const float x = box.x + S(8), xr = box.x + box.w - S(4);
-    float y = box.y + S(14);
+    /* rows on the 4 px grid; label and value on one baseline; nothing below the box */
+    const float x = box.x + S(16), xr = box.x + box.w - S(4);
+    const float bottom_limit = box.y + box.h;
+    float y = box.y + S(16);
     char buf[96];
     const HemFdtdMonitor *m = &app->sim.setup.mon[pv->mi];
     text_at(cv, f, x, y, m->name, HEM_COL_TITLE, 0);
-    y += S(26);
+    y += S(28);
     const double photon_j = HEM_PLANCK * pv->frequency;
     struct {
         const char *label;
         char value[48];
     } rows[5];
-    snprintf(rows[0].value, sizeof rows[0].value, "%.4g GHz", pv->frequency * 1e-9);
+    hem_format_freq(pv->frequency, rows[0].value, sizeof rows[0].value);
     rows[0].label = "Frequency";
     snprintf(rows[1].value, sizeof rows[1].value, "%ld / %ld", k, pv->n);
     rows[1].label = "Photons";
@@ -392,26 +398,26 @@ static void side_bar(App *app, struct nk_rect box, long k) {
     rows[2].label = "Energy, J/Hz";
     snprintf(rows[3].value, sizeof rows[3].value, "%.3e", photon_j > 0 ? pv->energy / photon_j : 0);
     rows[3].label = "Photons per Hz";
-    snprintf(rows[4].value, sizeof rows[4].value,
-             "%.3g \xc2\xb5"
-             "eV",
-             photon_j / 1.602176634e-19 * 1e6);
+    hem_format_si(photon_j / 1.602176634e-19, "eV", 4, 0, rows[4].value, sizeof rows[4].value);
     rows[4].label = "Photon energy";
-    for (int i = 0; i < 5; ++i) {
-        text_at(cv, f, x, y, rows[i].label, HEM_COL_TEXT_DIM, 0);
-        text_at(cv, mf, xr, y, rows[i].value, HEM_COL_TITLE, 2);
-        y += S(22);
+    for (int i = 0; i < 5 && y + S(12) < bottom_limit; ++i) {
+        const float base = y + f->height * 0.5f;
+        hem_ui_text_bottom(cv, f, x, base, rows[i].label, HEM_COL_TEXT_DIM);
+        const float vw = mf->width(mf->userdata, mf->height, rows[i].value,
+                                   (int)strlen(rows[i].value));
+        hem_ui_text_bottom(cv, mf, xr - vw, base, rows[i].value, HEM_COL_TITLE);
+        y += S(24);
     }
     y += S(12);
     static const char *const note[] = {
         "Each photon lands with a probability", "set by the wave's energy flux at",
         "this frequency. Semi-classical:", "quantum states of light are not", "simulated."};
-    for (size_t i = 0; i < sizeof note / sizeof note[0]; ++i) {
+    for (size_t i = 0; i < sizeof note / sizeof note[0] && y + S(8) < bottom_limit; ++i) {
         text_at(cv, sf, x, y, note[i], HEM_COL_TEXT_DIM, 0);
         y += S(16);
     }
-    if (pv->photons > pv->n) {
-        y += S(6);
+    if (pv->photons > pv->n && y + S(16) < bottom_limit) {
+        y += S(8);
         snprintf(buf, sizeof buf, "Showing %ld of %ld; export has all", pv->n, pv->photons);
         text_at(cv, sf, x, y, buf, HEM_COL_TEXT_DIM, 0);
     }
@@ -451,7 +457,7 @@ void hem_photons_draw(App *app, struct nk_rect area) {
     for (int d = 0; d < shown_det; ++d) {
         names[d] = sim->setup.mon[detector_monitor(&sim->setup, d)].name;
     }
-    nk_layout_row_template_begin(ctx, S(26));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, S(200));
     if (nd > 1) {
         nk_layout_row_template_push_static(ctx, S(12));
@@ -459,7 +465,7 @@ void hem_photons_draw(App *app, struct nk_rect area) {
     }
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, S(96));
-    nk_layout_row_template_push_static(ctx, S(110));
+    nk_layout_row_template_push_static(ctx, S(112));
     nk_layout_row_template_end(ctx);
     pv->show_flux = hem_ui_segmented(ctx, modes, 2, pv->show_flux, app->scale);
     if (nd > 1) {

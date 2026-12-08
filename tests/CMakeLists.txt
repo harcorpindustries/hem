@@ -197,7 +197,12 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/double_slit.json --view photons
                    --smoke-test 100 --smoke-steps 25 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_photons.png)
-  set_tests_properties(gui.smoke_photons PROPERTIES LABELS "gui" TIMEOUT 900
+  add_test(NAME gui.smoke_photons_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/double_slit.json --view photons
+                   --smoke-test 100 --smoke-steps 25 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_photons_narrow.png)
+  set_tests_properties(gui.smoke_photons gui.smoke_photons_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20

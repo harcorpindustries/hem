@@ -270,10 +270,10 @@ field-view settings); everything else lives in the menus, with a shortcut where 
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Screenshot .png) · Welcome screen · Quit |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Welcome screen · Quit |
 | Edit | Undo, Redo · Add ▸ (Box ... Mesh), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | Slice, 3D, Far field, S-parameters · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
+| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 

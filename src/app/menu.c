@@ -95,6 +95,8 @@ enum {
     M_VIEW_3D,
     M_VIEW_FF,
     M_VIEW_SP,
+    M_VIEW_PHOTONS,
+    M_EXP_PHOTONS,
     M_AUTO_RANGE,
     M_LOG_SCALE,
     M_MATERIALS,
@@ -250,6 +252,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_RADIO, M_VIEW_3D, "3D", "V", 1, app->view_mode == 3);
         add(l, MI_RADIO, M_VIEW_FF, "Far field", "", 1, app->view_mode == 1);
         add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, app->view_mode == 2);
+        add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, app->view_mode == 4);
         sep(l);
         add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
         add(l, MI_ACTION, M_PREV_SLICE, "Previous slice", "[", sim->has_setup, 0);
@@ -321,6 +324,7 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_EXP_TOUCHSTONE, "S-parameters (Touchstone)", "", sim->sp_ready, 0);
         add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
         add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);
+        add(l, MI_ACTION, M_EXP_PHOTONS, "Photons (.csv)", "", app->pv.n > 0, 0);
         sep(l);
         add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
         break;
@@ -532,6 +536,12 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_VIEW_SP:
         app->view_mode = 2;
+        break;
+    case M_VIEW_PHOTONS:
+        app->view_mode = 4;
+        break;
+    case M_EXP_PHOTONS:
+        app->request_export_photons = 1;
         break;
     case M_AUTO_RANGE:
         if (app->view.auto_range) {
