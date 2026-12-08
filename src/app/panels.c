@@ -86,6 +86,29 @@ static const char *state_title(HemSimState st) {
     return "";
 }
 
+/* Shorten `text` in place with a trailing ellipsis until it is at most `width` pixels wide
+ * (labels are not clipped to their widget). */
+static void fit_text(const struct nk_user_font *f, char *text, size_t size, float width) {
+    int n = (int)strlen(text);
+    if (f->width(f->userdata, f->height, text, n) <= width) {
+        return;
+    }
+    static const char ell[] = "\xe2\x80\xa6";
+    while (n > 0) {
+        --n;
+        while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) {
+            --n; /* whole UTF-8 characters only */
+        }
+        char tmp[256];
+        snprintf(tmp, sizeof tmp, "%.*s%s", n, text, ell);
+        if (f->width(f->userdata, f->height, tmp, (int)strlen(tmp)) <= width) {
+            snprintf(text, size, "%s", tmp);
+            return;
+        }
+    }
+    text[0] = '\0';
+}
+
 static void status_bar(App *app) {
     struct nk_context *ctx = &app->nk;
     HemSim *sim = &app->sim;
@@ -171,6 +194,7 @@ static void status_bar(App *app) {
         nk_layout_row_push(ctx, S(gpu_w));
         snprintf(buf, sizeof buf, "%.96s \xc2\xb7 %s", app->gpu.adapter_name,
                  hem_gpu_backend_name(app->gpu.backend_type));
+        fit_text(ctx->style.font, buf, sizeof buf, S(gpu_w) - S(4));
         hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
     } else if (gpu_w > 0) {
         nk_layout_row_push(ctx, S(gpu_w));
