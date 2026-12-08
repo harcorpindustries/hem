@@ -361,6 +361,11 @@ static void e_row(const HemFdtdSetup *s, const Layout *L, float *E, const float 
     const float *HEM_RESTRICT Hx = H + cb;
     const float *HEM_RESTRICT Hy = H + n + cb;
     const float *HEM_RESTRICT Hz = H + 2 * n + cb;
+    /* the rows one step back along y and z (wrapped on periodic axes); the offsets are taken
+     * on the whole-grid index, which never goes below zero */
+    const float *Hx_jm = H + (cb - ojm), *Hx_km = H + (cb - okm);
+    const float *Hy_km = H + n + (cb - okm);
+    const float *Hz_jm = H + 2 * n + (cb - ojm);
     const float *HEM_RESTRICT Jx = J ? J + cb : NULL;
     const float *HEM_RESTRICT Jy = J ? J + n + cb : NULL;
     const float *HEM_RESTRICT Jz = J ? J + 2 * n + cb : NULL;
@@ -383,14 +388,14 @@ static void e_row(const HemFdtdSetup *s, const Layout *L, float *E, const float 
     if (ij && ik) {
         for (uint32_t i = xa; i < xb; ++i) {
             const float *cf = &coef[(mat[i] & 0xFFu) * 4];
-            const float dy = (Hz[i] - Hz[i - ojm]) * idy;
+            const float dy = (Hz[i] - Hz_jm[i]) * idy;
             float ty = dy * py2;
             if (psy2) {
                 const float v = py0 * psy2[i] + py1 * dy;
                 psy2[i] = v;
                 ty += v;
             }
-            const float dz = (Hy[i] - Hy[i - okm]) * idz;
+            const float dz = (Hy[i] - Hy_km[i]) * idz;
             float tz = dz * pz2;
             if (psz4) {
                 const float v = pz0 * psz4[i] + pz1 * dz;
@@ -403,7 +408,7 @@ static void e_row(const HemFdtdSetup *s, const Layout *L, float *E, const float 
     if (j + 1 < ny && ik) {
         for (uint32_t i = xa; i < xb; ++i) {
             const float *cf = &coef[((mat[i] >> 8) & 0xFFu) * 4];
-            const float dz = (Hx[i] - Hx[i - okm]) * idz;
+            const float dz = (Hx[i] - Hx_km[i]) * idz;
             float tz = dz * pz2;
             if (psz5) {
                 const float v = pz0 * psz5[i] + pz1 * dz;
@@ -418,7 +423,7 @@ static void e_row(const HemFdtdSetup *s, const Layout *L, float *E, const float 
         for (uint32_t i = xa; i < xb; ++i) {
             const float *cf = &coef[((mat[i] >> 16) & 0xFFu) * 4];
             const float tx = (Hy[i] - Hy[i - 1]) * idx * px[4 * (size_t)i + 2];
-            const float dy = (Hx[i] - Hx[i - ojm]) * idy;
+            const float dy = (Hx[i] - Hx_jm[i]) * idy;
             float ty = dy * py2;
             if (psy3) {
                 const float v = py0 * psy3[i] + py1 * dy;
@@ -578,8 +583,8 @@ static void tfsf_node(const HemFdtdSetup *s, float *F, const float *inc, int is_
             y2[ax[t]] += off[t];
             const int nb = hem_tfsf_inside(s, y2);
             if (nb != self) {
-                acc += sg[t] * inv[ax[t]] * inc_value(s, inc, !is_h, comp[t], y2) *
-                       (float)(self - nb);
+                acc +=
+                    sg[t] * inv[ax[t]] * inc_value(s, inc, !is_h, comp[t], y2) * (float)(self - nb);
             }
         }
         if (acc != 0.0f) {

@@ -207,8 +207,8 @@ typedef struct HemFdtdCpu {
     float *dft;
     float *probe_out; /* [step * nprobe + p] */
     uint32_t step;
-    struct HemPic *pic; /* charged particles, NULL without */
-    float *J;           /* particle current density on the E edges (3 n), A/m^2 */
+    struct HemPic *pic;   /* charged particles, NULL without */
+    float *J;             /* particle current density on the E edges (3 n), A/m^2 */
     struct HemPool *pool; /* threads for the field and particle loops, NULL: serial */
 } HemFdtdCpu;
 

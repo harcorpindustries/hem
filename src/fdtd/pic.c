@@ -972,8 +972,8 @@ static int advance_threaded(HemPic *p, const float *E, const float *H, float *J)
     const int threads = hem_pool_size(pool);
     /* the private buffers pay off when the particles' deposit outweighs clearing and adding
      * the buffers (about 3 nn work per thread) */
-    const int par_dep = threads > 1 && (double)p->n * 64.0 >= 3.0 * (double)ps->nn &&
-                        ensure_jt(p, threads) == 0;
+    const int par_dep =
+        threads > 1 && (double)p->n * 64.0 >= 3.0 * (double)ps->nn && ensure_jt(p, threads) == 0;
     PushWork pw = {p, E, H, J, par_dep};
     hem_pool_run(pool, push_part, &pw);
     if (par_dep) {
