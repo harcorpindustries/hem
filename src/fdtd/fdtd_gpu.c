@@ -45,8 +45,8 @@ static void field_wg(uint32_t wg[3]) {
     wg[2] = HEM_FIELD_WG_Z;
     const char *env = getenv("HEM_FIELD_WG");
     unsigned x = 0, y = 0, z = 0;
-    if (env && sscanf(env, "%u,%u,%u", &x, &y, &z) == 3 && x >= 1 && y >= 1 && z >= 1 &&
-        x <= 256 && y <= 256 && z <= 64 && x * y * z <= 256) {
+    if (env && sscanf(env, "%u,%u,%u", &x, &y, &z) == 3 && x >= 1 && y >= 1 && z >= 1 && x <= 256 &&
+        y <= 256 && z <= 64 && x * y * z <= 256) {
         wg[0] = x;
         wg[1] = y;
         wg[2] = z;
@@ -326,8 +326,8 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
             const uint32_t e = s->tf_rhi[a] - s->tf_rlo[a] + 1u;
             ext = e > ext ? e : ext;
         }
-        if (s->tfsf && check_groups(g, "the plane-wave box faces", (ext + 7u) / 8u,
-                                    (ext + 7u) / 8u, 18u) != 0) {
+        if (s->tfsf && check_groups(g, "the plane-wave box faces", (ext + 7u) / 8u, (ext + 7u) / 8u,
+                                    18u) != 0) {
             return -1;
         }
         for (uint32_t i = 0; i < s->nmon; ++i) {

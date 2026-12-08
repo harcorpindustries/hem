@@ -66,7 +66,7 @@ typedef struct HemPicGpu {
     uint64_t hw, free_n; /* slots in use and free slots, as of the last read */
     uint64_t hold_items; /* edges in the held-voltage region (0: none) */
     long removed, dropped, emitted;
-    long saturated; /* current deposits clamped to the fixed-point range */
+    long saturated;    /* current deposits clamped to the fixed-point range */
     double escaped;    /* C */
     double *collected; /* [scene objects] C */
 } HemPicGpu;
@@ -80,14 +80,14 @@ typedef struct HemFdtdGpu {
     WGPUBuffer disp_idx, disp_mat, pole_tab, disp_p, disp_dp;
     WGPUBuffer port_edge, port_tab, port_v;
     WGPUBuffer conf;
-    WGPUBuffer phasor;     /* DFT phasors of the current batch (see fdtd.wgsl) */
-    float *phasor_host;    /* its host copy */
-    double *phasor_freq;   /* distinct monitor frequencies, Hz */
-    uint32_t phasor_nf;    /* how many */
+    WGPUBuffer phasor;          /* DFT phasors of the current batch (see fdtd.wgsl) */
+    float *phasor_host;         /* its host copy */
+    double *phasor_freq;        /* distinct monitor frequencies, Hz */
+    uint32_t phasor_nf;         /* how many */
     WGPUBuffer pack, pack_args; /* x-plane slice packing */
-    WGPUBuffer staging;    /* readback buffer, kept between reads */
+    WGPUBuffer staging;         /* readback buffer, kept between reads */
     uint64_t staging_size;
-    uint32_t wg[3];        /* field update workgroup shape */
+    uint32_t wg[3];      /* field update workgroup shape */
     WGPUBuffer *mon_ubo; /* one uniform buffer per monitor */
     WGPUBindGroup *mon_bind;
     WGPUComputePipeline pipe[HEM_K_COUNT];
