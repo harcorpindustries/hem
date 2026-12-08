@@ -734,15 +734,15 @@ static void compute_layout(App *app) {
     const float margin = 48.0f * s;
     const HemRect v = app->r_view;
     /* in a narrow viewport the header sits under the view tabs: keep the slice below it */
-    const float top = v.w < 760.0f * s ? 92.0f * s : margin;
-    float fit = fminf((v.w - 2 * margin) / pw, (v.h - top - margin) / ph);
+    const float above = v.w < 760.0f * s ? 92.0f * s : margin;
+    float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - margin) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
     }
     fit *= app->zoom;
     const float sw = pw * fit, sh = ph * fit;
     app->r_slice = (HemRect){v.x + (v.w - sw) * 0.5f + app->pan_x,
-                             v.y + top + (v.h - top - margin - sh) * 0.5f + app->pan_y, sw, sh};
+                             v.y + above + (v.h - above - margin - sh) * 0.5f + app->pan_y, sw, sh};
 
     app->cursor_u = app->cursor_v = -1;
     const HemRect r = app->r_slice;
