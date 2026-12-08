@@ -11,7 +11,10 @@ static struct timespec g_clock_t0;
 
 double hem_clock_seconds(void) {
     struct timespec now;
-    timespec_get(&now, TIME_UTC);
+    if (timespec_get(&now, TIME_UTC) != TIME_UTC) {
+        now.tv_sec = 0; /* no clock: time stands still rather than reading garbage */
+        now.tv_nsec = 0;
+    }
     if (!g_clock_started) {
         g_clock_t0 = now;
         g_clock_started = 1;

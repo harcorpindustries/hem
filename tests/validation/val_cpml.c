@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
     hem_scene_free(&st);
     hem_scene_free(&sr);
     printf("test grid %ux%ux%u (cpml %u), reference grid %ux%ux%u, %u steps, %s\n", gt.nx, gt.ny,
-           gt.nz, NPML, gr.nx, gr.ny, gr.nz, gt.steps, use_gpu ? "gpu" : "cpu");
+           gt.nz, (unsigned)NPML, gr.nx, gr.ny, gr.nz, gt.steps, use_gpu ? "gpu" : "cpu");
 
     double t_test, t_ref;
     float *pt = val_run(&gt, use_gpu, &t_test);

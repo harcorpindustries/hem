@@ -223,6 +223,7 @@ static void call_thread(void *arg) {
     r.data = cJSON_CreateObject();
     const cJSON *args = c->args ? c->args : r.data;
     int rc = t->fn(c, args, &r);
+    mcp_job_drop_all(c); /* jobs the call looked up may be closed from here on */
     if (c->cancelled) {
         /* the client gave up on this request: no response is sent */
         cJSON_Delete(r.data);

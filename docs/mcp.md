@@ -47,7 +47,11 @@ In practice the limit is the GPU's memory: `device_info` reports it, and `scene_
 estimates what a scene needs. Fixed limits exist only to keep a malformed request from taking
 the computer down: up to 1,048,576 cells along an axis and 700 million in the grid, 10⁹ time
 steps, 64 tool calls in progress at once, 256 jobs kept (`job_close` frees finished ones),
-256 MiB read from one file and 64 MiB in one HTTP request.
+256 MiB read from one file, 64 MiB in one HTTP request, and 100,000 photon hits listed in one
+`photons` answer (its `file` option writes all of them). `particle_trace` runs its own solver
+and takes a run slot like a job, so at most `--jobs` solvers run at once and further traces
+wait their turn. In the app, `app_control` `open` with a `path` follows the same path rules as
+the other tools.
 
 Over HTTP the server listens on 127.0.0.1 only, and refuses requests whose `Origin` or `Host`
 header names another site (a web page cannot reach it). With `--root`, paths are checked

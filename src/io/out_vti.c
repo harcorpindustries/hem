@@ -55,8 +55,13 @@ static int write_vector_block(FILE *f, const float *src, uint64_t n) {
         return -1;
     }
     enum { CHUNK = 4096 };
-    float buf[3 * CHUNK];
-    for (uint64_t i = 0; i < n; i += CHUNK) {
+    /* on the heap: exports also run on MCP call threads, whose stacks may be small */
+    float *buf = (float *)malloc(3 * CHUNK * sizeof(float));
+    if (!buf) {
+        return -1;
+    }
+    int rc = 0;
+    for (uint64_t i = 0; i < n && rc == 0; i += CHUNK) {
         uint64_t m = n - i < CHUNK ? n - i : CHUNK;
         for (uint64_t k = 0; k < m; ++k) {
             buf[3 * k + 0] = src[i + k];
@@ -64,10 +69,11 @@ static int write_vector_block(FILE *f, const float *src, uint64_t n) {
             buf[3 * k + 2] = src[2 * n + i + k];
         }
         if (fwrite(buf, sizeof(float), (size_t)(3 * m), f) != (size_t)(3 * m)) {
-            return -1;
+            rc = -1;
         }
     }
-    return 0;
+    free(buf);
+    return rc;
 }
 
 int hem_write_vti_fields(const char *path, const HemFdtdSetup *s, const float *E, const float *H) {

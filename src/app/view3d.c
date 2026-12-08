@@ -767,6 +767,9 @@ static int ensure_targets(HemView3D *v, uint32_t w, uint32_t h) {
         return 0;
     }
     release_targets(v);
+    /* the volume's draw bind group points at the old depth view: rebuild it, rather than rely
+     * on the new view having a different address */
+    hem_volume_forget_targets(v->volume);
     v->tw = w;
     v->th = h;
     v->msaa = make_tex(v, V3D_COLOR, V3D_MSAA, WGPUTextureUsage_RenderAttachment, &v->msaa_view);

@@ -20,7 +20,7 @@
 static const char *const k_axis_names[3] = {"x", "y", "z"};
 
 static McpJob *run_job(McpCall *c, const cJSON *args, McpResult *r) {
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (job && !job->sv) {
         const int id = job->id;
         const int sweep = job->kind == MCP_JOB_SPARAMS;
@@ -702,7 +702,7 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
     const unsigned int seed = has_seed ? (unsigned int)seed_arg : di.seed;
     const size_t w = (size_t)di.width, h = (size_t)di.height;
     double *flux = (double *)malloc(w * h * sizeof(double));
-    double *hits = (double *)malloc(2 * (size_t)n * sizeof(double));
+    double *hits = (double *)malloc((2 * (size_t)n + 2) * sizeof(double)); /* n may be 0 */
     int rc = 0;
     if (!flux || !hits) {
         rc = mcp_fail(r, "out of memory");
@@ -743,7 +743,7 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
                             "frequency; quantum states of light are not modelled");
 
     /* hits in cell units for the histogram and the picture */
-    double *hc = (double *)malloc(2 * (size_t)n * sizeof(double));
+    double *hc = (double *)malloc((2 * (size_t)n + 2) * sizeof(double));
     double *count = (double *)malloc((size_t)bins * sizeof(double));
     double *expect = (double *)malloc((size_t)bins * sizeof(double));
     if (!hc || !count || !expect) {
@@ -784,9 +784,13 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
     free(count);
     free(expect);
 
+    /* listed hits cost far more as JSON than as the raw array: at most MCP_MAX_HITS in the
+     * answer (the file option writes all of them) */
+    const double hit_cap =
+        max_hits_d > 0.0 && max_hits_d < MCP_MAX_HITS ? max_hits_d : (double)MCP_MAX_HITS;
     size_t keep = (size_t)n;
-    if (max_hits_d > 0.0 && (double)keep > max_hits_d) {
-        keep = (size_t)max_hits_d;
+    if ((double)keep > hit_cap) {
+        keep = (size_t)hit_cap;
     }
     cJSON *arr = cJSON_AddArrayToObject(r->data, "hits_uv_m");
     for (size_t k = 0; k < keep; ++k) {
@@ -816,15 +820,12 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
         /* where the photons landed: counts on a grid of `bins` columns, same aspect as the
          * detector, colour-mapped */
         const double aspect = size[1] / size[0];
-        int bv = (int)lround((double)bins * aspect);
-        bv = bv < 1 ? 1 : (bv > 512 ? 512 : bv);
+        const int bv = mcp_clamp_int(floor((double)bins * aspect + 0.5), 1, 512);
         float *grid = (float *)calloc((size_t)bins * (size_t)bv, sizeof(float));
         if (grid) {
             for (long k = 0; k < n; ++k) {
-                int iu = (int)floor(hc[2 * k] / (double)w * bins);
-                int iv = (int)floor(hc[2 * k + 1] / (double)h * bv);
-                iu = iu < 0 ? 0 : (iu >= bins ? bins - 1 : iu);
-                iv = iv < 0 ? 0 : (iv >= bv ? bv - 1 : iv);
+                const int iu = mcp_clamp_int(floor(hc[2 * k] / (double)w * bins), 0, bins - 1);
+                const int iv = mcp_clamp_int(floor(hc[2 * k + 1] / (double)h * bv), 0, bv - 1);
                 grid[iu + (size_t)bins * iv] += 1.0f;
             }
             HemSliceStyle sty;
@@ -1001,7 +1002,7 @@ static int t_sparams(McpCall *c, const cJSON *args, McpResult *r) {
     if (bad) {
         return -1;
     }
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
@@ -1343,7 +1344,7 @@ static int t_export(McpCall *c, const cJSON *args, McpResult *r) {
         return mcp_fail(r, "kind must be probes_csv, far_field_csv, fields_vti, monitor_vti, "
                            "touchstone or sparams_csv");
     }
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
@@ -1503,7 +1504,8 @@ const McpTool mcp_tools_results[] = {
      "to draw (default: from the scene)'},'seed':{'type':'integer','description':'Sampling seed "
      "(default: from the scene)'},'bins':{'type':'integer','description':'Histogram bins along u "
      "(default 50)'},'max_hits':{'type':'integer','description':'Events listed in the answer "
-     "(default 1000; 0 = all)'},'image':{'type':'boolean','description':'Return a PNG of the "
+     "(default 1000, at most 100000; 0 = up to 100000; file writes "
+     "all)'},'image':{'type':'boolean','description':'Return a PNG of the "
      "hits (default true)'},'colormap':{'type':'string','enum':['auto','night','diverging',"
      "'viridis']},'scale':{'type':'integer','description':'Pixels per bin'},"
      "'file':{'type':'string','description':'Write every event as CSV'}}}",

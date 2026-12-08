@@ -22,6 +22,11 @@ HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const c
 HemDialogResult hem_dialog_open_file(const char *title, const char *ext, const char *desc,
                                      char *out, size_t out_size);
 
+/** `s` as one argument for the shell that popen/system run: single-quoted for a POSIX shell,
+ *  double-quoted for cmd.exe on Windows. Returns -1 and leaves `out` empty when it cannot be
+ *  quoted safely (Windows: a '"' or '%' in `s`) or does not fit in `n`. */
+int hem_shell_quote(const char *s, char *out, size_t n);
+
 /** Pick an existing .json file. */
 HemDialogResult hem_dialog_open_json(const char *title, char *out, size_t out_size);
 

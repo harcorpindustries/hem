@@ -108,6 +108,16 @@ int mcp_arg_num(const cJSON *args, const char *key, double *out, McpResult *r) {
     return 1;
 }
 
+int mcp_clamp_int(double v, int lo, int hi) {
+    if (!(v >= (double)lo)) {
+        return lo; /* below, or NaN */
+    }
+    if (v >= (double)hi) {
+        return hi;
+    }
+    return (int)v;
+}
+
 int mcp_arg_bool(const cJSON *args, const char *key, int def) {
     const cJSON *it = cJSON_GetObjectItemCaseSensitive(args, key);
     return cJSON_IsBool(it) ? cJSON_IsTrue(it) : def;

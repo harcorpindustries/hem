@@ -146,6 +146,9 @@ jobs:
       - name: GPU tests
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
+          # no leak reports here: the software Vulkan driver is unloaded before the leak check,
+          # so its allocations show as unknown frames no suppression can match (the unit
+          # tests above keep leak checking)
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build -L gpu --output-on-failure
@@ -197,6 +200,128 @@ jobs:
         with:
           name: bench
           path: bench.txt
+
+  sanitize-app:
+    name: sanitize (app, asan+ubsan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $LINUX_PACKAGES
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-sanitize-app-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure
+        env:
+          CC: clang
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=ON -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: GUI smoke tests (a representative subset; software Vulkan under ASan is slow)
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+          # memory errors and undefined behaviour fail the tests; leak reports do not: Mesa's
+          # software Vulkan driver is unloaded before the leak check, so its allocations show
+          # as unknown frames that no suppression can match (the CLI, MCP and solver leak
+          # checks run in the sanitize job)
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: >-
+          xvfb-run -a -s "-screen 0 1920x1080x24"
+          ctest --test-dir build -L gui --output-on-failure
+          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
+
+  tsan:
+    name: tsan (threads)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-tsan-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure
+        env:
+          CC: clang
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_TSAN=ON -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Threaded tests (MCP server, jobs, particles on the CPU)
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_smoke|pic|pic_backends|core)$"
+
+  analyze:
+    name: analyze (clang-tidy, cppcheck)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $LINUX_PACKAGES clang-tidy-18 cppcheck
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-analyze-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure (compile database)
+        env:
+          CC: clang
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DHEM_BUILD_APP=ON
+      - name: Build (generated headers)
+        run: cmake --build build --parallel
+      - name: clang-tidy (static analyser, bug-prone patterns; report only)
+        # Report only: the analyser cannot see invariants established elsewhere (sizes checked
+        # by the caller, zeroed wgpu descriptors), so its findings are reviewed, not gated.
+        run: |
+          checks='-*,clang-analyzer-*,-clang-analyzer-security.insecureAPI.*'
+          checks="$checks,-clang-analyzer-optin.core.EnumCastOutOfRange"
+          checks="$checks,-clang-analyzer-optin.performance.Padding"
+          checks="$checks,-clang-analyzer-security.FloatLoopCounter"
+          checks="$checks,-clang-analyzer-valist.Uninitialized"
+          checks="$checks,bugprone-*,-bugprone-easily-swappable-parameters"
+          checks="$checks,-bugprone-narrowing-conversions,-bugprone-implicit-widening-of-multiplication-result"
+          checks="$checks,-bugprone-assignment-in-if-condition,-bugprone-reserved-identifier"
+          checks="$checks,-bugprone-branch-clone,-bugprone-switch-missing-default-case"
+          checks="$checks,-bugprone-multi-level-implicit-pointer-conversion"
+          run-clang-tidy-18 -p build -quiet -j "$(nproc)" -checks="$checks" \
+            -header-filter='.*/(src|include)/.*' \
+            "$(pwd)/src/.*\.c$" > clang-tidy.log 2>&1 || true
+          grep -E '^/.*: (warning|error): ' clang-tidy.log | grep -v '/_deps/' | sort -u > findings.txt || true
+          echo "clang-tidy findings: $(wc -l < findings.txt)"
+          while IFS= read -r line; do echo "::warning::$line"; done < findings.txt
+      - name: cppcheck
+        run: |
+          # first-party sources only: the fetched dependencies are skipped
+          cppcheck --project=build/compile_commands.json --enable=warning,portability \
+            --inline-suppr --error-exitcode=1 --quiet \
+            -i "$(pwd)/build/_deps" --suppress='*:*/_deps/*' --suppress=missingIncludeSystem
+
+  analyze-msvc:
+    name: analyze (msvc)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-analyze-msvc-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure
+        run: cmake -S . -B build -DHEM_ANALYZE=ON -DHEM_BUILD_TESTS=OFF
+      - name: Build with /analyze (findings reported as warnings)
+        shell: bash
+        run: |
+          cmake --build build --config Release --parallel 2>&1 | tee build.log
+          grep -E 'warning C6[0-9]+' build.log | sed -E 's/ \[[^]]*\]$//' | sort -u > findings.txt || true
+          echo "analyser findings: $(wc -l < findings.txt)"
+          while IFS= read -r line; do echo "::warning::$line"; done < findings.txt
 
   lint:
     name: lint (clang-format)

@@ -8,6 +8,7 @@
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "hem/hem.h"
+#include "io/text_safe.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -199,7 +200,9 @@ static void about_sheet(App *app) {
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "GPU 3D FDTD electromagnetic simulator",
                        HEM_COL_TEXT_DIM);
     y += lh;
-    snprintf(buf, sizeof buf, "%.120s \xc2\xb7 %s", app->gpu.adapter_name,
+    char adapter[124];
+    hem_utf8_copy(adapter, sizeof adapter, app->gpu.adapter_name); /* whole characters only */
+    snprintf(buf, sizeof buf, "%s \xc2\xb7 %s", adapter,
              hem_gpu_backend_name(app->gpu.backend_type));
     hem_ui_fit_text(f, buf, sizeof buf, c.w - S(48));
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT_DIM);

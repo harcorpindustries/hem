@@ -11,6 +11,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "io/text_safe.h"
 #include "platform/paths.h"
 
 #include <ctype.h>
@@ -189,7 +190,7 @@ static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *
     it->id = id;
     it->enabled = enabled;
     it->checked = checked;
-    snprintf(it->label, sizeof it->label, "%s", label ? label : "");
+    hem_utf8_copy(it->label, sizeof it->label, label ? label : ""); /* long file names */
     snprintf(it->key, sizeof it->key, "%s", key ? key : "");
     return it;
 }
@@ -527,11 +528,17 @@ static void menu_do(App *app, int menu, int id) {
         return;
     }
     if (id >= M_SPF0) {
-        sim->steps_per_frame = k_spf[id - M_SPF0];
-        sim->auto_speed = 0;
+        const int k = id - M_SPF0; /* ids come only from the list below, but stay in range */
+        if (k < (int)(sizeof k_spf / sizeof k_spf[0])) {
+            sim->steps_per_frame = k_spf[k];
+            sim->auto_speed = 0;
+        }
         return;
     }
     if (id >= M_ADD0) {
+        if (id - M_ADD0 >= (int)(sizeof k_add_kind / sizeof k_add_kind[0])) {
+            return;
+        }
         const int k = k_add_kind[id - M_ADD0];
         if (k < 0) {
             app->request_add_mesh = 1;

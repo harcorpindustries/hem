@@ -27,6 +27,8 @@ hem_test_exe(test_scroll_input unit/test_scroll_input.c)
 add_test(NAME unit.scroll_input COMMAND test_scroll_input)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
+hem_test_exe(test_review unit/test_review.c)
+add_test(NAME unit.review COMMAND test_review)
 hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
 hem_test_exe(test_pic unit/test_pic.c)
@@ -68,7 +70,8 @@ endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
-                     unit.history unit.photons unit.scroll_input PROPERTIES LABELS "unit")
+                     unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
+                     unit.scroll_input PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -348,3 +351,15 @@ if(HEM_BUILD_APP)
                    --size 1600x900)
   set_tests_properties(gui.tour_record PROPERTIES LABELS "gui" TIMEOUT 2400)
 endif()
+
+# ---------------------------------------------------------------- label check
+# CI selects tests by label (ctest -L unit / gpu / gui, and the bench job runs "bench"): a
+# test without one of those labels would be built but never run, so configuring fails instead.
+get_property(_hem_tests DIRECTORY PROPERTY TESTS)
+foreach(_t IN LISTS _hem_tests)
+  get_test_property(${_t} LABELS _labels)
+  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench)(;|$)")
+    message(FATAL_ERROR
+            "test '${_t}' has no 'unit', 'gpu', 'gui' or 'bench' label: CI would never run it")
+  endif()
+endforeach()

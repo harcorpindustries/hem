@@ -4,6 +4,7 @@
 #include "hem/hem.h"
 #include "hem/scene.h"
 #include "hem/solver.h"
+#include "io/text_safe.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -86,19 +87,9 @@ static int report_progress(long done, long total, void *user) {
 }
 
 /* A name as one CSV field: quoted when it holds a comma, a quote or a line break. */
+/* A name as one CSV cell: quoted when needed, never a spreadsheet formula. */
 static void csv_name(FILE *f, const char *name) {
-    if (!strpbrk(name, ",\"\r\n")) {
-        fputs(name, f);
-        return;
-    }
-    fputc('"', f);
-    for (const char *p = name; *p; ++p) {
-        if (*p == '"') {
-            fputc('"', f);
-        }
-        fputc(*p, f);
-    }
-    fputc('"', f);
+    hem_csv_write_cell(f, name);
 }
 
 /* Particle outputs of `hem-cli run`: totals over time, charge collected per object, and
@@ -130,6 +121,12 @@ static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScen
     }
     po->nobj = s->n_shapes;
     po->q_prev = (double *)calloc((size_t)(po->nobj > 0 ? po->nobj : 1), sizeof(double));
+    if (!po->q_prev) {
+        HEM_FAIL("run: out of memory");
+        fclose(po->series);
+        po->series = NULL;
+        return -1;
+    }
     fputs("step,time_s,count,injected,removed,dropped,kinetic_energy_j,field_energy_j,"
           "total_energy_j,escaped_charge_c",
           po->series);

@@ -105,7 +105,10 @@ static int build_emitters(HemPicSetup *ps, char *err, size_t err_size) {
         em->dir = src->direction;
         const double pg = (src->center[a] - ps->origin[a]) / ps->d[a];
         const double pl = floor(pg + 0.5);
-        const int front_ok = em->dir > 0 ? pl + 1.0 < (double)ps->n[a] : pl >= 1.0;
+        /* the cathode edge is one cell behind the plane and particles leave one cell in front:
+         * both must exist on every axis, periodic ones included (plane - 1 at node 0 would
+         * index outside the grid; the GPU kernel uses the same plane) */
+        const int front_ok = pl >= 1.0 && pl + 1.0 < (double)ps->n[a];
         if (!(pl >= 0.0) || !front_ok || (!ps->periodic[a] && (pl < ps->lo[a] || pl > ps->hi[a]))) {
             set_err(err, err_size,
                     "particle source '%s': the emitting plane must lie where particles may be "
@@ -512,6 +515,12 @@ int hem_pic_add(HemPic *p, int species, const double pos[3], const double u[3]) 
     const HemPicSetup *ps = p->ps;
     if (species < 0 || species >= ps->nspecies) {
         return -1;
+    }
+    for (int a = 0; a < 3; ++a) {
+        /* a NaN position passes every bounds test and would spread NaN through J */
+        if (!isfinite(pos[a]) || !isfinite(u[a])) {
+            return -1;
+        }
     }
     double g[3];
     to_grid(ps, pos, g);

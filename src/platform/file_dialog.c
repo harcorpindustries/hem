@@ -244,7 +244,11 @@ static HemDialogResult linux_dialog(int save, const char *title, const char *def
     snprintf(tmp, sizeof tmp, "%.60s (*.%.20s)", desc, ext);
     shell_quote(tmp, qk, sizeof qk);
     shell_quote(title, qt, sizeof qt);
-    shell_quote(default_name ? default_name : "", qn, sizeof qn);
+    /* a name starting with '-' would be read as an option by kdialog: make it a path */
+    char named[300];
+    snprintf(named, sizeof named, "%s%.290s", default_name && default_name[0] == '-' ? "./" : "",
+             default_name ? default_name : "");
+    shell_quote(named, qn, sizeof qn);
     if (have("zenity")) {
         snprintf(cmd, sizeof cmd,
                  "zenity --file-selection %s --title=%s %s%s "
@@ -285,3 +289,44 @@ HemDialogResult hem_dialog_save_json(const char *title, const char *default_name
 }
 
 #endif
+
+int hem_shell_quote(const char *s, char *out, size_t n) {
+    if (!out || n == 0) {
+        return -1;
+    }
+    out[0] = '\0';
+    if (!s || n < 3) {
+        return -1;
+    }
+    size_t j = 0;
+#if defined(_WIN32)
+    /* cmd.exe: inside double quotes only '"' and '%' (variable expansion) still act */
+    if (strpbrk(s, "\"%") || strlen(s) + 3 > n) {
+        return -1;
+    }
+    out[j++] = '"';
+    for (; *s; ++s) {
+        out[j++] = *s;
+    }
+    out[j++] = '"';
+#else
+    /* POSIX shell: single quotes, each embedded quote written as '\'' */
+    out[j++] = '\'';
+    for (; *s; ++s) {
+        const size_t need = *s == '\'' ? 4u : 1u;
+        if (j + need + 2 > n) {
+            out[0] = '\0';
+            return -1;
+        }
+        if (*s == '\'') {
+            memcpy(out + j, "'\\''", 4);
+        } else {
+            out[j] = *s;
+        }
+        j += need;
+    }
+    out[j++] = '\'';
+#endif
+    out[j] = '\0';
+    return 0;
+}

@@ -391,13 +391,14 @@ int hem_pic_gpu_prepare(HemFdtdGpu *g, uint32_t chunk) {
         h->n = 0;
         return hem_fdtd_gpu_fail(g, "out of memory (particles)");
     }
-    uint32_t *w = (uint32_t *)buf;
-    w[0] = g->step;
-    w[1] = (uint32_t)first;
+    /* integer header words are copied into the float buffer, not written through a cast
+     * pointer (that would break the aliasing rules) */
+    const uint32_t head[2] = {g->step, (uint32_t)first};
+    memcpy(buf, head, sizeof head);
     uint32_t off = 0;
     for (uint32_t k = 0; k <= g->batch; ++k) {
-        w[4u * (1u + k) + 0u] = off;
-        w[4u * (1u + k) + 1u] = pg->chunk_cnt[k];
+        const uint32_t entry[2] = {off, pg->chunk_cnt[k]};
+        memcpy(&buf[4u * (1u + k)], entry, sizeof entry);
         off += pg->chunk_cnt[k];
     }
     for (uint64_t i = 0; i < total; ++i) {

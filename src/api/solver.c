@@ -392,7 +392,7 @@ int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index,
     }
     const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
     const size_t w = dims[ua], h = dims[va];
-    if (count < w * h) {
+    if (!out || count < w * h) {
         return FAIL(sv, "slice buffer too small (%zu floats, need %zu)", count, w * h);
     }
     if (sv->backend != HEM_BACKEND_CPU) {
@@ -1035,6 +1035,11 @@ long hem_solver_add_particles(HemSolver *sv, int species, const double *pos, con
     HemPic *p = solver_pic(sv);
     long added = 0;
     for (long i = 0; i < count; ++i) {
+        const double *x = &pos[3 * i], *u = &mom[3 * i];
+        if (!isfinite(x[0]) || !isfinite(x[1]) || !isfinite(x[2]) || !isfinite(u[0]) ||
+            !isfinite(u[1]) || !isfinite(u[2])) {
+            continue; /* not finite: skipped, like a particle outside the domain */
+        }
         added += (p ? hem_pic_add(p, species, &pos[3 * i], &mom[3 * i])
                     : hem_fdtd_gpu_pic_add(&sv->g, species, &pos[3 * i], &mom[3 * i])) == 0;
     }

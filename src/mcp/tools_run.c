@@ -78,13 +78,82 @@ static McpJob *find_job(McpServer *srv, int id) {
     return best;
 }
 
-McpJob *mcp_job_acquire(McpServer *srv, const cJSON *args, McpResult *r) {
+/* Lock order: srv->lock may be taken while holding job->lock (progress callbacks, finish),
+ * so job->lock is never taken while holding srv->lock. The status fields (state, done, total,
+ * stop_at, cancel, worker, t_start, t_end, error) are written holding job->lock and then
+ * srv->lock, so a reader holding either lock (describe under job->lock, wait_job and job_list
+ * under srv->lock) sees consistent values. A call keeps every job it touches
+ * alive with a hold (job->users, under srv->lock) until the call ends; job_close removes the
+ * job from the list, waits until it is the last holder and only then frees it. */
+
+/* Record that call `c` holds `job` (srv->lock held). -1 when the call holds too many. */
+static int hold_locked(McpCall *c, McpJob *job) {
+    for (int i = 0; i < c->n_held; ++i) {
+        if (c->held[i] == job) {
+            return 0;
+        }
+    }
+    if (c->n_held >= (int)(sizeof c->held / sizeof c->held[0])) {
+        return -1;
+    }
+    c->held[c->n_held++] = job;
+    job->users++;
+    return 0;
+}
+
+int mcp_run_slot_take(McpCall *c, McpResult *r) {
+    McpServer *srv = c->srv;
+    hem_mutex_lock(&srv->lock);
+    while (srv->running >= srv->max_jobs && !c->cancelled && !srv->closing) {
+        hem_cond_wait(&srv->cond, &srv->lock, 500);
+    }
+    if (c->cancelled || srv->closing) {
+        hem_mutex_unlock(&srv->lock);
+        return mcp_fail(r, "cancelled");
+    }
+    srv->running++;
+    hem_mutex_unlock(&srv->lock);
+    return 0;
+}
+
+void mcp_run_slot_give(McpServer *srv) {
+    hem_mutex_lock(&srv->lock);
+    srv->running--;
+    hem_cond_broadcast(&srv->cond);
+    hem_mutex_unlock(&srv->lock);
+}
+
+void mcp_job_drop_all(McpCall *c) {
+    if (c->n_held == 0) {
+        return;
+    }
+    McpServer *srv = c->srv;
+    hem_mutex_lock(&srv->lock);
+    for (int i = 0; i < c->n_held; ++i) {
+        c->held[i]->users--;
+    }
+    c->n_held = 0;
+    hem_cond_broadcast(&srv->cond);
+    hem_mutex_unlock(&srv->lock);
+}
+
+McpJob *mcp_job_acquire(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
     double id = 0.0;
     if (mcp_arg_num(args, "job", &id, r) < 0) {
         return NULL;
     }
+    if (!(id >= -1.0 && id <= 2e9)) {
+        mcp_fail(r, "job must be a job number");
+        return NULL;
+    }
     hem_mutex_lock(&srv->lock);
     McpJob *job = find_job(srv, (int)id);
+    if (job && hold_locked(c, job) != 0) {
+        hem_mutex_unlock(&srv->lock);
+        mcp_fail(r, "too many jobs in one call");
+        return NULL;
+    }
     hem_mutex_unlock(&srv->lock);
     if (!job) {
         if (id > 0) {
@@ -128,16 +197,25 @@ void mcp_jobs_free(McpServer *srv) {
 
 static int sweep_progress(long done, long total, void *user) {
     McpJob *job = (McpJob *)user;
+    hem_mutex_lock(&job->lock);
+    hem_mutex_lock(&job->srv->lock);
     job->done = done;
     job->total = total;
-    hem_mutex_lock(&job->srv->lock);
+    const int cancel = job->cancel;
     hem_cond_broadcast(&job->srv->cond);
     hem_mutex_unlock(&job->srv->lock);
-    return job->cancel;
+    hem_mutex_unlock(&job->lock);
+    return cancel;
 }
 
 static void finish(McpJob *job, int state) {
     McpServer *srv = job->srv;
+    /* copied first: once `worker` is cleared, job_close may free the job */
+    const int id = job->id;
+    char error[sizeof job->error];
+    hem_mutex_lock(&job->lock);
+    memcpy(error, job->error, sizeof error);
+    error[sizeof error - 1] = '\0';
     hem_mutex_lock(&srv->lock);
     job->state = state;
     job->t_end = hem_clock_seconds();
@@ -146,59 +224,80 @@ static void finish(McpJob *job, int state) {
     srv->threads--;
     hem_cond_broadcast(&srv->cond);
     hem_mutex_unlock(&srv->lock);
-    hem_log(state == MCP_JOB_FAILED ? HEM_LOG_WARN : HEM_LOG_INFO, "job %d %s%s%s", job->id,
-            mcp_job_state_name(state), job->error[0] ? ": " : "", job->error);
+    hem_mutex_unlock(&job->lock);
+    hem_log(state == MCP_JOB_FAILED ? HEM_LOG_WARN : HEM_LOG_INFO, "job %d %s%s%s", id,
+            mcp_job_state_name(state), error[0] ? ": " : "", error);
 }
 
 static void job_thread(void *arg) {
     McpJob *job = (McpJob *)arg;
     McpServer *srv = job->srv;
+    /* wait for a run slot under srv->lock alone, so results calls (job->lock) are not held
+     * up by a queued job */
     hem_mutex_lock(&srv->lock);
     while (srv->running >= srv->max_jobs && !job->cancel && !srv->closing) {
         hem_cond_wait(&srv->cond, &srv->lock, 500);
     }
     srv->running++;
-    if (job->cancel || srv->closing) {
-        hem_mutex_unlock(&srv->lock);
+    hem_mutex_unlock(&srv->lock);
+    hem_mutex_lock(&job->lock);
+    hem_mutex_lock(&srv->lock);
+    const int stop = job->cancel || srv->closing;
+    if (!stop) {
+        job->state = MCP_JOB_RUNNING;
+        if (job->t_start == 0.0) {
+            job->t_start = hem_clock_seconds();
+        }
+        hem_cond_broadcast(&srv->cond);
+    }
+    hem_mutex_unlock(&srv->lock);
+    hem_mutex_unlock(&job->lock);
+    if (stop) {
         finish(job, MCP_JOB_CANCELLED);
         return;
     }
-    job->state = MCP_JOB_RUNNING;
-    if (job->t_start == 0.0) {
-        job->t_start = hem_clock_seconds();
-    }
-    hem_cond_broadcast(&srv->cond);
-    hem_mutex_unlock(&srv->lock);
 
     HemSolverOptions opt = job->opt;
 
     if (job->kind == MCP_JOB_SPARAMS) {
+        char err[sizeof job->error] = "";
         HemSParamResult *sp =
-            hem_sparams_run(&job->scene, &opt, sweep_progress, job, job->error, sizeof job->error);
+            hem_sparams_run(&job->scene, &opt, sweep_progress, job, err, sizeof err);
         hem_mutex_lock(&job->lock);
         job->sp = sp;
+        hem_mutex_lock(&srv->lock);
+        memcpy(job->error, err, sizeof err);
+        const int cancelled = job->cancel;
+        hem_mutex_unlock(&srv->lock);
         hem_mutex_unlock(&job->lock);
-        finish(job, sp ? MCP_JOB_DONE : (job->cancel ? MCP_JOB_CANCELLED : MCP_JOB_FAILED));
+        finish(job, sp ? MCP_JOB_DONE : (cancelled ? MCP_JOB_CANCELLED : MCP_JOB_FAILED));
         return;
     }
 
     hem_mutex_lock(&job->lock);
     if (!job->sv) {
-        job->sv = hem_solver_create(&job->scene, &opt, job->error, sizeof job->error);
-        if (job->sv) {
-            hem_solver_get_info(job->sv, &job->info);
+        char err[sizeof job->error] = "";
+        HemSolver *sv = hem_solver_create(&job->scene, &opt, err, sizeof err);
+        hem_mutex_lock(&srv->lock);
+        job->sv = sv;
+        if (sv) {
+            hem_solver_get_info(sv, &job->info);
             job->total = job->info.steps;
-            mcp_particles_record(job, 1); /* totals at the start (no-op without particles) */
             if (job->stop_at <= 0 || job->stop_at > job->total) {
                 job->stop_at = job->total;
             }
+        } else {
+            snprintf(job->error, sizeof job->error, "%s",
+                     err[0] ? err : "solver could not be created");
+        }
+        hem_mutex_unlock(&srv->lock);
+        if (sv) {
+            mcp_particles_record(job, 1); /* totals at the start (no-op without particles) */
         }
     }
+    const int have_solver = job->sv != NULL;
     hem_mutex_unlock(&job->lock);
-    if (!job->sv) {
-        if (!job->error[0]) {
-            snprintf(job->error, sizeof job->error, "solver could not be created");
-        }
+    if (!have_solver) {
         finish(job, MCP_JOB_FAILED);
         return;
     }
@@ -206,16 +305,25 @@ static void job_thread(void *arg) {
     /* step in chunks of about 0.1 s so results can be read and the job cancelled meanwhile */
     long chunk = 8;
     int failed = 0;
-    while (job->done < job->stop_at && !job->cancel && !srv->closing) {
+    for (;;) {
+        hem_mutex_lock(&job->lock);
+        if (!(job->done < job->stop_at && !job->cancel && !srv->closing)) {
+            hem_mutex_unlock(&job->lock);
+            break;
+        }
         const long n = chunk < job->stop_at - job->done ? chunk : job->stop_at - job->done;
         const double t0 = hem_clock_seconds();
-        hem_mutex_lock(&job->lock);
         const long done = hem_solver_step(job->sv, n);
+        hem_mutex_lock(&srv->lock);
         if (done < 0) {
             snprintf(job->error, sizeof job->error, "%s", hem_solver_error(job->sv));
             failed = 1;
         } else {
             job->done = done;
+        }
+        hem_cond_broadcast(&srv->cond);
+        hem_mutex_unlock(&srv->lock);
+        if (!failed) {
             mcp_particles_record(job, job->done >= job->stop_at);
         }
         hem_mutex_unlock(&job->lock);
@@ -228,15 +336,16 @@ static void job_thread(void *arg) {
         } else if (dt > 0.3 && chunk > 1) {
             chunk /= 2;
         }
-        hem_mutex_lock(&srv->lock);
-        hem_cond_broadcast(&srv->cond);
-        hem_mutex_unlock(&srv->lock);
     }
+    hem_mutex_lock(&job->lock);
+    const int all_done = job->done >= job->total;
+    const int cancelled = job->cancel || srv->closing;
+    hem_mutex_unlock(&job->lock);
     if (failed) {
         finish(job, MCP_JOB_FAILED);
-    } else if (job->done >= job->total) {
+    } else if (all_done) {
         finish(job, MCP_JOB_DONE);
-    } else if (job->cancel || srv->closing) {
+    } else if (cancelled) {
         finish(job, MCP_JOB_CANCELLED);
     } else {
         finish(job, MCP_JOB_PAUSED);
@@ -245,20 +354,37 @@ static void job_thread(void *arg) {
 
 static int start_worker(McpJob *job, McpResult *r) {
     McpServer *srv = job->srv;
+    hem_mutex_lock(&job->lock);
     hem_mutex_lock(&srv->lock);
+    if (job->closing) {
+        hem_mutex_unlock(&srv->lock);
+        hem_mutex_unlock(&job->lock);
+        return mcp_fail(r, "job %d was closed", job->id);
+    }
     job->state = MCP_JOB_QUEUED;
     job->worker = 1;
     srv->threads++;
     hem_mutex_unlock(&srv->lock);
+    hem_mutex_unlock(&job->lock);
     if (hem_thread_start_detached(job_thread, job) != 0) {
+        hem_mutex_lock(&job->lock);
         hem_mutex_lock(&srv->lock);
         job->state = MCP_JOB_FAILED;
         job->worker = 0;
         srv->threads--;
         hem_mutex_unlock(&srv->lock);
+        hem_mutex_unlock(&job->lock);
         return mcp_fail(r, "cannot start a worker thread");
     }
     return 0;
+}
+
+/* Set the cancel flag (job->lock held by the caller). */
+static void set_cancel_locked(McpJob *job, int value) {
+    hem_mutex_lock(&job->srv->lock);
+    job->cancel = value;
+    hem_cond_broadcast(&job->srv->cond);
+    hem_mutex_unlock(&job->srv->lock);
 }
 
 /* ------------------------------------------------------------------ status */
@@ -414,6 +540,7 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     }
     job->id = srv->next_job++;
     srv->jobs[srv->n_jobs++] = job;
+    (void)hold_locked(c, job); /* a fresh call holds nothing yet, so this cannot fail */
     hem_mutex_unlock(&srv->lock);
     return job;
 }
@@ -425,7 +552,9 @@ static int finish_call(McpCall *c, McpJob *job, const cJSON *args, McpResult *r)
             return -1;
         }
         if (wait_job(c, job, timeout) && mcp_arg_bool(args, "cancel_on_abort", 1)) {
-            job->cancel = 1; /* the client cancelled the request: stop the run too */
+            hem_mutex_lock(&job->lock);
+            set_cancel_locked(job, 1); /* the client cancelled the request: stop the run too */
+            hem_mutex_unlock(&job->lock);
         }
     }
     hem_mutex_lock(&job->lock);
@@ -443,8 +572,12 @@ static int t_run(McpCall *c, const cJSON *args, McpResult *r) {
     if (!job) {
         return -1;
     }
+    hem_mutex_lock(&job->lock);
+    hem_mutex_lock(&c->srv->lock);
     job->total = hem_scene_step_count(&job->scene);
     job->stop_at = steps > 0.0 ? (long)(steps > HEM_MAX_STEPS ? HEM_MAX_STEPS : steps) : 0;
+    hem_mutex_unlock(&c->srv->lock);
+    hem_mutex_unlock(&job->lock);
     if (start_worker(job, r) != 0) {
         return -1;
     }
@@ -457,14 +590,22 @@ static int t_sparams_run(McpCall *c, const cJSON *args, McpResult *r) {
         return -1;
     }
     if (job->scene.n_ports == 0 || job->scene.sparams.nfreq <= 0) {
+        hem_mutex_lock(&job->lock);
+        hem_mutex_lock(&c->srv->lock);
         job->state = MCP_JOB_FAILED;
         snprintf(job->error, sizeof job->error, "the scene needs ports and an sparams sweep");
+        hem_mutex_unlock(&c->srv->lock);
+        hem_mutex_unlock(&job->lock);
         return mcp_fail(r,
                         "job %d: the scene needs at least one port and an sparams sweep "
                         "(scene_patch {sparams: {start, stop, points}})",
                         job->id);
     }
+    hem_mutex_lock(&job->lock);
+    hem_mutex_lock(&c->srv->lock);
     job->total = job->scene.n_ports;
+    hem_mutex_unlock(&c->srv->lock);
+    hem_mutex_unlock(&job->lock);
     if (start_worker(job, r) != 0) {
         return -1;
     }
@@ -476,7 +617,7 @@ static int t_job_continue(McpCall *c, const cJSON *args, McpResult *r) {
     if (mcp_arg_num(args, "steps", &steps, r) < 0) {
         return -1;
     }
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
@@ -488,6 +629,7 @@ static int t_job_continue(McpCall *c, const cJSON *args, McpResult *r) {
         return mcp_fail(r, "job %d is %s; only a paused or cancelled run can continue", job->id,
                         mcp_job_state_name(state));
     }
+    hem_mutex_lock(&c->srv->lock);
     job->stop_at = steps > 0.0 ? job->done + (long)(steps > HEM_MAX_STEPS ? HEM_MAX_STEPS : steps)
                                : job->total;
     if (job->stop_at > job->total) {
@@ -495,6 +637,7 @@ static int t_job_continue(McpCall *c, const cJSON *args, McpResult *r) {
     }
     job->cancel = 0;
     job->error[0] = '\0';
+    hem_mutex_unlock(&c->srv->lock);
     mcp_job_release(job);
     if (start_worker(job, r) != 0) {
         return -1;
@@ -503,7 +646,7 @@ static int t_job_continue(McpCall *c, const cJSON *args, McpResult *r) {
 }
 
 static int t_job_status(McpCall *c, const cJSON *args, McpResult *r) {
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
@@ -534,7 +677,7 @@ static int t_job_list(McpCall *c, const cJSON *args, McpResult *r) {
 }
 
 static int t_job_wait(McpCall *c, const cJSON *args, McpResult *r) {
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
@@ -551,11 +694,11 @@ static int t_job_wait(McpCall *c, const cJSON *args, McpResult *r) {
 }
 
 static int t_job_cancel(McpCall *c, const cJSON *args, McpResult *r) {
-    McpJob *job = mcp_job_acquire(c->srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
-    job->cancel = 1;
+    set_cancel_locked(job, 1);
     mcp_job_release(job);
     McpServer *srv = c->srv;
     hem_mutex_lock(&srv->lock);
@@ -572,15 +715,20 @@ static int t_job_cancel(McpCall *c, const cJSON *args, McpResult *r) {
 
 static int t_job_close(McpCall *c, const cJSON *args, McpResult *r) {
     McpServer *srv = c->srv;
-    McpJob *job = mcp_job_acquire(srv, args, r);
+    McpJob *job = mcp_job_acquire(c, args, r);
     if (!job) {
         return -1;
     }
     const int id = job->id;
-    job->cancel = 1;
+    set_cancel_locked(job, 1);
     mcp_job_release(job);
     hem_mutex_lock(&srv->lock);
-    while (job->worker && !srv->closing) {
+    if (job->closing) {
+        hem_mutex_unlock(&srv->lock);
+        return mcp_fail(r, "job %d is being closed already", id);
+    }
+    job->closing = 1; /* no new worker from here on */
+    while (job->worker) {
         hem_cond_wait(&srv->cond, &srv->lock, 200);
     }
     for (int i = 0; i < srv->n_jobs; ++i) {
@@ -590,10 +738,19 @@ static int t_job_close(McpCall *c, const cJSON *args, McpResult *r) {
             break;
         }
     }
+    /* other calls that looked the job up keep it until they end: wait for them, then let
+     * go of this call's own hold and free it */
+    while (job->users > 1) {
+        hem_cond_wait(&srv->cond, &srv->lock, 200);
+    }
+    for (int i = 0; i < c->n_held; ++i) {
+        if (c->held[i] == job) {
+            c->held[i] = c->held[--c->n_held];
+            break;
+        }
+    }
+    job->users = 0;
     hem_mutex_unlock(&srv->lock);
-    /* a results call may still hold the job: take its lock before freeing */
-    hem_mutex_lock(&job->lock);
-    hem_mutex_unlock(&job->lock);
     job_free(job);
     cJSON_AddNumberToObject(r->data, "closed", id);
     return 0;

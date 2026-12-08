@@ -56,6 +56,10 @@ void hem_volume_encode(HemVolume *v, WGPUCommandEncoder enc, WGPUTextureView col
                        WGPUTextureView depth_ms, uint32_t w, uint32_t h, const float inv_vp[16],
                        const double eye[3], const HemVolumeSettings *vs, int interacting);
 
+/** The 3D view recreated its render targets (resize): drop the bind group made for the old
+ *  depth view, so the next draw binds the new one. */
+void hem_volume_forget_targets(HemVolume *v);
+
 /** Steps and step size (in texels) for a quality preset. */
 void hem_volume_budget(int quality, int interacting, float *max_steps, float *step_texels);
 

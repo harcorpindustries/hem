@@ -18,15 +18,17 @@ typedef struct Cap {
     HemMutex lock;
     HemCond cond;
     cJSON *msgs;
+    int bad; /* messages that were not valid JSON (counted on server threads) */
 } Cap;
 
 static void cap_send(McpChannel *ch, const char *json) {
     Cap *c = (Cap *)ch;
     cJSON *m = cJSON_Parse(json);
-    CHECK(m != NULL); /* every message is valid JSON */
     hem_mutex_lock(&c->lock);
     if (m) {
         cJSON_AddItemToArray(c->msgs, m);
+    } else {
+        c->bad++; /* checked on the main thread: CHECK is not thread-safe */
     }
     hem_cond_broadcast(&c->cond);
     hem_mutex_unlock(&c->lock);
@@ -41,6 +43,7 @@ static void cap_init(Cap *c) {
 }
 
 static void cap_free(Cap *c) {
+    CHECK(c->bad == 0); /* every message was valid JSON */
     cJSON_Delete(c->msgs);
     hem_cond_destroy(&c->cond);
     hem_mutex_destroy(&c->lock);
@@ -788,6 +791,38 @@ static void test_particles(McpServer *srv, Cap *c) {
     cJSON_Delete(r);
     r = tool(srv, c, "particle_trace", "{\"scene\":\"beam\",\"backend\":\"cpu\",\"plane\":\"xx\"}",
              0, NULL);
+    cJSON_Delete(r);
+
+    /* job_close while particles calls on the same job are in flight (each call runs on its own
+     * thread): every call keeps the job alive until it ends, so none reads freed memory (the
+     * sanitizer and thread-sanitizer jobs run this), and the close still goes through */
+    int ids[7];
+    char params[256];
+    for (int k = 0; k < 6; ++k) {
+        ids[k] = ++g_id;
+        snprintf(params, sizeof params,
+                 "{\"name\":\"particles\",\"arguments\":{\"job\":%d,\"bins\":10}}", job);
+        send_raw(srv, c, ids[k], "tools/call", params);
+        if (k == 2) {
+            ids[6] = ++g_id;
+            snprintf(params, sizeof params, "{\"name\":\"job_close\",\"arguments\":{\"job\":%d}}",
+                     job);
+            send_raw(srv, c, ids[6], "tools/call", params);
+        }
+    }
+    int closed = 0;
+    for (int k = 0; k < 7; ++k) {
+        cJSON *resp = wait_response(c, ids[k], 600.0);
+        CHECK(resp != NULL);
+        const cJSON *res = result_of(resp);
+        if (k == 6) {
+            closed = res && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "isError"));
+        }
+        cJSON_Delete(resp);
+    }
+    CHECK(closed);
+    snprintf(q, sizeof q, "{\"job\":%d}", job);
+    r = tool(srv, c, "particles", q, 0, NULL); /* gone now */
     cJSON_Delete(r);
 }
 
