@@ -110,6 +110,7 @@ enum {
     M_FULLSCREEN,
     M_RESET_LAYOUT,
     M_FIT,
+    M_SCROLL_ZOOM,
     M_PREV_SLICE,
     M_NEXT_SLICE,
     M_AGENT_LINK,
@@ -296,6 +297,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
         sep(l);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        add(l, MI_CHECK, M_SCROLL_ZOOM, "Trackpad scroll zooms", "", 1, app->prefs.scroll_zoom);
         break;
     case 4: { /* Agent */
         const int on = hem_agent_running(app);
@@ -698,6 +700,10 @@ static void menu_do(App *app, int menu, int id) {
     case M_FIT:
         fit_view(app);
         break;
+    case M_SCROLL_ZOOM: /* trackpads: zoom like a wheel instead of pan / orbit */
+        app->prefs.scroll_zoom = !app->prefs.scroll_zoom;
+        hem_prefs_save(&app->prefs);
+        break;
     case M_PREV_SLICE:
         app->view.index = app->view.index > 0 ? app->view.index - 1 : 0;
         break;
@@ -1044,13 +1050,13 @@ int hem_menu_key(App *app, HemMenuKey key) {
 
 /* ------------------------------------------------------------------ scrolling */
 
-/* Scroll a list drawn in r (content px tall): the wheel over it, and in keyboard use keep
- * item `hot` in view. */
+/* Scroll a list drawn in r (content px tall): the wheel or trackpad over it (`px` pixels this
+ * frame, positive: towards the top), and in keyboard use keep item `hot` in view. */
 static void scroll_list(App *app, const MList *l, struct nk_rect r, float content, float *scroll,
-                        int hot, float wheel, int hovered) {
+                        int hot, float px, int hovered) {
     const float max = fmaxf(0.0f, content - r.h);
-    if (hovered && wheel != 0.0f) {
-        *scroll -= wheel * S(HEM_UI_MENU_ROW) * 2.0f;
+    if (hovered && px != 0.0f) {
+        *scroll -= px;
     }
     if (app->menu_keyboard && hot >= 0) {
         const Geo g = geo(app);
@@ -1214,7 +1220,7 @@ void hem_menu_frame(App *app) {
     const float main_content = mr.h;
     mr.h = fminf(mr.h, H - S(8) - mr.y);
     scroll_list(app, &top, mr, main_content, &g_scroll_main, app->menu_hot,
-                in->mouse.scroll_delta.y, over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
+                (float)app->scroll_px_y, over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
     app->menu_drop = (HemRect){mr.x, mr.y, mr.w, mr.h};
 
     /* the submenu beside the item it belongs to */
@@ -1239,7 +1245,7 @@ void hem_menu_frame(App *app) {
         }
         sr.h = fminf(sr.h, H - S(8) - sr.y);
         scroll_list(app, &sub, sr, sub_content, &g_scroll_sub, app->menu_sub_hot,
-                    in->mouse.scroll_delta.y, over((HemRect){sr.x, sr.y, sr.w, sr.h}, mx, my));
+                    (float)app->scroll_px_y, over((HemRect){sr.x, sr.y, sr.w, sr.h}, mx, my));
     } else {
         app->menu_sub = 0;
     }

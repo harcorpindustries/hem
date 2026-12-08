@@ -44,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HEM_FIELD_WG="x,y,z"` sets the workgroup shape of the field updates (for benchmarks), and
   `.github/workflows/bench.yml` times a CPML box, a plane-wave RCS run and a one-million
   particle plasma against a base ref.
+- App: trackpad-friendly navigation. Two-finger scrolling pans the slice and orbits the 3D
+  view (Shift: pans it), pinch zooms about the pointer (macOS; on Windows precision
+  touchpads and with Cmd/Ctrl + scroll everywhere), dragging pans the slice, Shift or
+  Option/Alt + drag pans the 3D view without a right button, scrolling over the timeline
+  steps through the recording, and lists and menus scroll by the distance the fingers
+  moved. On macOS a two-finger rotation turns the 3D view and a two-finger double tap fits
+  it. A mouse wheel still zooms; View > Trackpad scroll zooms brings the old behaviour back
+  for trackpads.
 
 ## [1.3.0] - 2026-12-08
 

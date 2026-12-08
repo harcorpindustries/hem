@@ -23,6 +23,8 @@ hem_test_exe(test_si_units unit/test_si_units.c)
 add_test(NAME unit.si_units COMMAND test_si_units)
 hem_test_exe(test_volume_map unit/test_volume_map.c)
 add_test(NAME unit.volume_map COMMAND test_volume_map)
+hem_test_exe(test_scroll_input unit/test_scroll_input.c)
+add_test(NAME unit.scroll_input COMMAND test_scroll_input)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_robust unit/test_robust.c)
@@ -296,6 +298,16 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_volume gui.smoke_volume_iso gui.smoke_volume_xray PROPERTIES
                        LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # trackpad navigation: a scripted pinch about a point right of centre, then a two-finger
+  # scroll, in the slice view (pan, zoom about the pointer) and in 3D (orbit)
+  add_test(NAME gui.smoke_trackpad
+           COMMAND hem --gesture trackpad --smoke-test 60 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_trackpad.png)
+  add_test(NAME gui.smoke_trackpad_3d
+           COMMAND hem --view 3d --gesture trackpad --smoke-test 60 --smoke-steps 6
+                   --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_trackpad_3d.png)
+  set_tests_properties(gui.smoke_trackpad gui.smoke_trackpad_3d PROPERTIES LABELS "gui"
+                       TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # layout: resized panels (narrow left column, tall log, uneven splits), the working area
   # maximised, and a short window where the side columns scroll
   add_test(NAME gui.smoke_layout

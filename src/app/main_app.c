@@ -15,7 +15,9 @@
 #include "io/image_png.h"
 #include "io/out_csv.h"
 #include "io/out_vti.h"
+#include "io/scroll_input.h"
 #include "platform/file_dialog.h"
+#include "platform/gestures.h"
 #include "platform/paths.h"
 
 #include <cJSON.h>
@@ -49,6 +51,7 @@ typedef struct AppArgs {
     int volume;         /* > 0: volume display 1 + HEM_VOLUME_* (screenshots) */
     int xray;           /* 3D view in x-ray mode (screenshots) */
     double idle_test;   /* > 0: count the frames drawn in this many idle seconds, then exit */
+    int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
 } AppArgs;
 
 static void usage(void) {
@@ -74,6 +77,7 @@ static void usage(void) {
            "  --plane x|y|z         slice normal to this axis (screenshots)\n"
            "  --volume MODE         3D volume display: off, cloud, iso or both (screenshots)\n"
            "  --xray                3D view in x-ray mode (screenshots)\n"
+           "  --gesture trackpad    with --smoke-test: pinch and two-finger scroll the view\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -154,6 +158,12 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--xray") == 0) {
             a->xray = 1;
+        } else if (strcmp(s, "--gesture") == 0 && i + 1 < argc) {
+            if (strcmp(argv[++i], "trackpad") != 0) {
+                fprintf(stderr, "bad --gesture (trackpad)\n");
+                return -1;
+            }
+            a->gesture = 1;
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -1157,36 +1167,194 @@ static void on_char(GLFWwindow *w, unsigned int cp) {
     nk_input_unicode(&app_from(w)->nk, cp);
 }
 
-static void on_scroll(GLFWwindow *w, double dx, double dy) {
-    App *app = app_from(w);
-    if (app->view_mode == 3 && mouse_in_view(app) && !mouse_over_overlay(app)) {
-        hem_view3d_zoom(&app->v3d, dy);
+/* The timeline bar is on screen: a field or 3D view of the recorded plane. */
+static int timeline_shown(const App *app) {
+    return app->tl.count > 1 && (app->view_mode == 0 || app->view_mode == 3) &&
+           app->tl.axis == app->view.axis && app->tl.index == app->view.index;
+}
+
+static int in_rect(HemRect r, double x, double y) {
+    return r.w > 0.0f && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+/* ------------------------------------------------------------------ navigation */
+
+/* Points a trackpad scroll unit stands for: macOS and Wayland report pixels / 10, Windows
+ * precision touchpads wheel units of 120 (about 50 px of scrolling). */
+static double scroll_points_per_unit(void) {
+#if defined(__APPLE__)
+    return 10.0;
+#elif defined(_WIN32)
+    return 50.0;
+#else
+    return glfwGetPlatform() == GLFW_PLATFORM_WAYLAND ? 10.0 : 50.0;
+#endif
+}
+
+/* Framebuffer pixels per window point. */
+static double fb_per_point(const App *app) {
+    return app->win_w > 0 ? (double)app->fb_w / app->win_w : 1.0;
+}
+
+/* The slice and 3D views can be panned, orbited and zoomed. */
+static int view_navigable(const App *app) {
+    return app->view_mode == 0 || app->view_mode == 3;
+}
+
+/* Note that the view is being moved by a gesture (the 3D view draws faster meanwhile). */
+static void nav_touch(App *app) {
+    app->nav_until = glfwGetTime() + 0.25;
+}
+
+/* Zoom by `factor` about the framebuffer point (mx, my). */
+static void nav_zoom(App *app, double factor, double mx, double my) {
+    if (!(factor > 0.0) || factor == 1.0) {
         return;
     }
-    if (mouse_in_view(app)) {
-        float f = powf(1.15f, (float)dy);
-        float nz = app->zoom * f;
-        if (nz < 0.25f) {
-            nz = 0.25f;
-        }
-        if (nz > 40.0f) {
-            nz = 40.0f;
-        }
-        /* zoom about the mouse position */
+    if (app->view_mode == 3) {
+        hem_view3d_zoom(&app->v3d, log(factor) / log(1.15));
+    } else {
         const HemRect v = app->r_view;
-        float cx = (float)app->mouse_x - (v.x + v.w * 0.5f) - app->pan_x;
-        float cy = (float)app->mouse_y - (v.y + v.h * 0.5f) - app->pan_y;
-        app->pan_x -= cx * (nz / app->zoom - 1.0f);
-        app->pan_y -= cy * (nz / app->zoom - 1.0f);
-        app->zoom = nz;
+        hem_zoom_about(&app->zoom, &app->pan_x, &app->pan_y, factor,
+                       mx - (v.x + v.w * 0.5f), my - (v.y + v.h * 0.5f), 0.25, 40.0);
+    }
+    nav_touch(app);
+}
+
+/* Move the content by (dx, dy) framebuffer pixels: pan the slice; in 3D orbit, or pan when
+ * `pan` is set. The content follows the fingers. */
+static void nav_move(App *app, double dx, double dy, int pan) {
+    if (app->view_mode == 3) {
+        if (pan) {
+            hem_view3d_pan(&app->v3d, dx, dy);
+        } else {
+            hem_view3d_orbit(&app->v3d, dx / app->scale, dy / app->scale);
+        }
+    } else {
+        app->pan_x += (float)dx;
+        app->pan_y += (float)dy;
+    }
+    nav_touch(app);
+}
+
+/* Scrub the recording by `frames` (positive: later). */
+static void nav_scrub(App *app, int frames) {
+    HemTimeline *tl = &app->tl;
+    if (frames == 0 || tl->count < 2) {
         return;
+    }
+    int cur = (tl->reviewing ? tl->cursor : tl->count - 1) + frames;
+    cur = cur < 0 ? 0 : (cur > tl->count - 1 ? tl->count - 1 : cur);
+    tl->playing = 0;
+    hem_timeline_seek(tl, cur);
+}
+
+/* One scroll event, already classified, at the framebuffer point (mx, my): over the timeline
+ * it scrubs, elsewhere it zooms (wheel, Ctrl/Cmd, or the preference) or moves the view. */
+static void nav_scroll(App *app, double dx, double dy, HemScrollDevice dev, int zoom_mod, int shift,
+                      int momentum, double mx, double my) {
+    const double ppu = scroll_points_per_unit(), sx = fb_per_point(app);
+    const int trackpad = dev == HEM_SCROLL_TRACKPAD;
+    if (timeline_shown(app) && in_rect(app->r_timeline, mx, my)) {
+        /* over the timeline: scroll sideways (or down) to step through the recording */
+        if (trackpad) {
+            const double along = fabs(dx) > fabs(dy) ? -dx : -dy;
+            nav_scrub(app, hem_scroll_scrub_frames(hem_scroll_pixels(along, ppu, sx),
+                                                   app->r_timeline.w, app->tl.count,
+                                                   &app->scrub_carry));
+        } else {
+            nav_scrub(app, (int)(dy < 0.0 ? ceil(-dy) : -ceil(dy)));
+        }
+        return;
+    }
+    if (zoom_mod || !trackpad || app->prefs.scroll_zoom) {
+        nav_zoom(app, hem_scroll_zoom_factor(dy, momentum), mx, my);
+    } else {
+        nav_move(app, hem_scroll_pixels(dx, ppu, sx), hem_scroll_pixels(dy, ppu, sx), shift);
+    }
+}
+
+/* Topmost UI window under the pointer (for scroll amounts in its own units), or NULL. */
+static const struct nk_window *window_under(const App *app) {
+    const struct nk_window *hit = NULL;
+    for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
+        if (!(w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED)) &&
+            nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
+            hit = w;
+        }
+    }
+    return hit;
+}
+
+static void on_scroll(GLFWwindow *w, double dx, double dy) {
+    App *app = app_from(w);
+    const HemScrollInfo info = hem_gestures_scroll_info();
+    const HemScrollDevice dev =
+        hem_scroll_classify(&app->scroll_cls, glfwGetTime(), dx, dy, info.precise);
+    const int trackpad = dev == HEM_SCROLL_TRACKPAD;
+    const double ppu = scroll_points_per_unit(), sx = fb_per_point(app);
+    /* menus scroll by pixels: what the fingers moved, or two rows per wheel notch */
+    app->scroll_px_y +=
+        trackpad ? hem_scroll_pixels(dy, ppu, sx) : dy * 2.0 * HEM_UI_MENU_ROW * app->scale;
+    if (view_navigable(app) && mouse_in_view(app) && !mouse_over_overlay(app)) {
+        const int shift = glfwGetKey(w, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                          glfwGetKey(w, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+        nav_scroll(app, dx, dy, dev, hem_gestures_zoom_modifier(w), shift, info.momentum,
+                   app->mouse_x, app->mouse_y);
+        return;
+    }
+    if (timeline_shown(app) && in_rect(app->r_timeline, app->mouse_x, app->mouse_y) &&
+        mouse_in_view(app)) {
+        nav_scroll(app, dx, dy, dev, 0, 0, info.momentum, app->mouse_x, app->mouse_y);
+        return;
+    }
+    if (trackpad) {
+        /* Nuklear scrolls a tenth of the area per unit (a twentieth sideways): convert the
+         * finger travel so lists move with the fingers */
+        const struct nk_window *under = window_under(app);
+        const double h = under && under->bounds.h > 50.0f ? under->bounds.h : 400.0;
+        const double wd = under && under->bounds.w > 50.0f ? under->bounds.w : 400.0;
+        dy = hem_scroll_pixels(dy, ppu, sx) / (0.10 * h);
+        dx = hem_scroll_pixels(dx, ppu, sx) / (0.05 * wd);
     }
     nk_input_scroll(&app->nk, nk_vec2((float)dx, (float)dy));
 }
 
+/* macOS pinch: zoom about the pointer. */
+static void on_magnify(void *user, double magnification) {
+    App *app = (App *)user;
+    if (view_navigable(app) && mouse_in_view(app)) {
+        nav_zoom(app, hem_pinch_zoom_factor(magnification), app->mouse_x, app->mouse_y);
+    }
+}
+
+/* macOS two-finger rotation: turn the 3D view about its vertical axis. */
+static void on_rotate(void *user, double degrees) {
+    App *app = (App *)user;
+    if (app->view_mode == 3 && mouse_in_view(app)) {
+        hem_view3d_orbit(&app->v3d, -degrees * (3.14159265358979323846 / 180.0) / 0.008, 0.0);
+        nav_touch(app);
+    }
+}
+
+/* macOS smart zoom (two-finger double tap): fit the view, like F. */
+static void on_smart_zoom(void *user) {
+    App *app = (App *)user;
+    if (!view_navigable(app) || !mouse_in_view(app)) {
+        return;
+    }
+    if (app->view_mode == 3 && app->sim.has_scene) {
+        hem_view3d_reset_camera(&app->v3d, &app->sim.scene);
+    } else {
+        app->zoom = 1.0f;
+        app->pan_x = app->pan_y = 0.0f;
+    }
+}
+
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
-    (void)mods;
     App *app = app_from(w);
+    /* Shift or Option/Alt + drag pans (a trackpad has no right or middle button to hold) */
+    const int pan_mod = (mods & (GLFW_MOD_SHIFT | GLFW_MOD_ALT)) != 0;
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
         /* the gaps between panels are splitters */
         if (action == GLFW_PRESS) {
@@ -1200,6 +1368,18 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
             hem_prefs_save(&app->prefs);
             return;
         }
+    }
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && view_navigable(app) &&
+        (app->view_mode == 0 || pan_mod) && mouse_in_view(app) && !mouse_over_overlay(app)) {
+        /* the slice: drag to pan; 3D: Shift or Option/Alt + drag to pan */
+        app->panning = 2;
+        app->pan_last_x = app->mouse_x;
+        app->pan_last_y = app->mouse_y;
+        return;
+    }
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && app->panning == 2) {
+        app->panning = 0;
+        return;
     }
     if (button == GLFW_MOUSE_BUTTON_LEFT && app->view_mode == 3) {
         if (action == GLFW_PRESS && mouse_in_view(app) && !mouse_over_overlay(app)) {
@@ -1223,7 +1403,7 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
             app->panning = 1;
             app->pan_last_x = app->mouse_x;
             app->pan_last_y = app->mouse_y;
-        } else if (action == GLFW_RELEASE) {
+        } else if (action == GLFW_RELEASE && app->panning == 1) {
             app->panning = 0;
         }
     }
@@ -1246,11 +1426,6 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
     }
 }
 
-/* The timeline bar is on screen: a field or 3D view of the recorded plane. */
-static int timeline_shown(const App *app) {
-    return app->tl.count > 1 && (app->view_mode == 0 || app->view_mode == 3) &&
-           app->tl.axis == app->view.axis && app->tl.index == app->view.index;
-}
 
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     (void)scancode;
@@ -1514,9 +1689,31 @@ static void wait_or_poll(App *app) {
     }
 }
 
+/* Scripted trackpad navigation for screenshots (--gesture trackpad), frame k of 0..15: a
+ * pinch out about a point right of centre, then a two-finger scroll, through the same paths
+ * as real events (a precise device, no momentum). */
+static void smoke_gesture(App *app, int k) {
+    if (k < 0 || k >= 16) {
+        return;
+    }
+    const HemRect v = app->r_view;
+    const double mx = v.x + v.w * 0.62, my = v.y + v.h * 0.45;
+    if (k < 8) {
+        if (app->view_mode == 3) {
+            nav_zoom(app, hem_pinch_zoom_factor(0.05), mx, my);
+        } else {
+            nav_zoom(app, hem_pinch_zoom_factor(0.08), mx, my); /* 8 x 0.08: about 1.9x */
+        }
+    } else {
+        /* two fingers: 3 points right and 2 up per event (units of 10 points on macOS) */
+        nav_scroll(app, 0.3, -0.2, HEM_SCROLL_TRACKPAD, 0, 0, 0, mx, my);
+    }
+}
+
 static void poll_input(App *app) {
     struct nk_context *ctx = &app->nk;
     nk_input_begin(ctx);
+    app->scroll_px_y = 0.0;
     wait_or_poll(app);
     double x, y;
     glfwGetCursorPos(app->window, &x, &y);
@@ -1632,7 +1829,8 @@ static void prepare_frame(App *app, float t) {
         hem_particles_to_3d(app);
         app->v3d.volume = &app->volume;
         app->v3d.volume_set = app->prefs.volume;
-        app->v3d.interacting = app->orbiting || app->panning || app->sim.state == HEM_SIM_RUNNING;
+        app->v3d.interacting = app->orbiting || app->panning || glfwGetTime() < app->nav_until ||
+                               app->sim.state == HEM_SIM_RUNNING;
         hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
                            app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h, app->fb_w, app->fb_h);
@@ -2460,6 +2658,12 @@ int main(int argc, char **argv) {
     glfwSetKeyCallback(app.window, on_key);
     glfwSetDropCallback(app.window, on_drop);
     glfwSetWindowCloseCallback(app.window, on_close);
+    hem_scroll_classifier_init(&app.scroll_cls);
+    {
+        /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
+        const HemGestureHandlers gh = {on_magnify, on_rotate, on_smart_zoom, &app};
+        app.pinch = hem_gestures_install(app.window, &gh);
+    }
 
     int rc = 1;
     int nk_ready = 0;
@@ -2782,6 +2986,9 @@ int main(int argc, char **argv) {
         }
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
+        }
+        if (args.gesture && args.smoke_frames > 0) {
+            smoke_gesture(&app, app.frame - (args.smoke_frames - 24));
         }
         if (args.menu && app.frame == 2) {
             /* "view:field": the View menu with its Field submenu open (fonts exist by now) */

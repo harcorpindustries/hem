@@ -17,6 +17,7 @@
 #include "app/ui_render.h"
 #include "app/view3d.h"
 #include "app/volume.h"
+#include "io/scroll_input.h"
 #include "platform/surface_glfw.h"
 
 typedef struct HemRect {
@@ -47,15 +48,21 @@ typedef struct App {
 
     HemSliceSettings view;
     float zoom, pan_x, pan_y;
-    int panning;
+    int panning; /* 1: right or middle button, 2: left button (slice, or Shift/Alt in 3D) */
     double pan_last_x, pan_last_y;
     int orbiting;            /* 3D view: left button held in the viewport */
+    HemScrollClassifier scroll_cls; /* wheel or trackpad, per scroll event */
+    double scroll_px_y;             /* scroll this frame in pixels, for the menus */
+    double scrub_carry;             /* part of a timeline frame scrolled but not yet moved */
+    double nav_until;               /* a gesture is moving the view until this time (s) */
+    int pinch;                      /* the system delivers pinch gestures (macOS) */
     double press_x, press_y; /* where it went down (click vs. drag) */
     double orbit_travel;     /* pixels moved since the press */
     double mouse_x, mouse_y; /* framebuffer pixels */
     int cursor_u, cursor_v;  /* slice texel under the mouse, -1 if none */
 
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice;
+    HemRect r_timeline; /* the timeline bar this frame (w = 0: not drawn) */
 
     char path_edit[512];
     int sel_kind; /* HemSel: what the scene tree and Properties show */
