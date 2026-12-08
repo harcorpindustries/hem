@@ -786,8 +786,8 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
 
     /* listed hits cost far more as JSON than as the raw array: at most MCP_MAX_HITS in the
      * answer (the file option writes all of them) */
-    const double hit_cap = max_hits_d > 0.0 && max_hits_d < MCP_MAX_HITS ? max_hits_d
-                                                                          : (double)MCP_MAX_HITS;
+    const double hit_cap =
+        max_hits_d > 0.0 && max_hits_d < MCP_MAX_HITS ? max_hits_d : (double)MCP_MAX_HITS;
     size_t keep = (size_t)n;
     if ((double)keep > hit_cap) {
         keep = (size_t)hit_cap;
@@ -1504,7 +1504,8 @@ const McpTool mcp_tools_results[] = {
      "to draw (default: from the scene)'},'seed':{'type':'integer','description':'Sampling seed "
      "(default: from the scene)'},'bins':{'type':'integer','description':'Histogram bins along u "
      "(default 50)'},'max_hits':{'type':'integer','description':'Events listed in the answer "
-     "(default 1000, at most 100000; 0 = up to 100000; file writes all)'},'image':{'type':'boolean','description':'Return a PNG of the "
+     "(default 1000, at most 100000; 0 = up to 100000; file writes "
+     "all)'},'image':{'type':'boolean','description':'Return a PNG of the "
      "hits (default true)'},'colormap':{'type':'string','enum':['auto','night','diverging',"
      "'viridis']},'scale':{'type':'integer','description':'Pixels per bin'},"
      "'file':{'type':'string','description':'Write every event as CSV'}}}",

@@ -246,8 +246,8 @@ static HemDialogResult linux_dialog(int save, const char *title, const char *def
     shell_quote(title, qt, sizeof qt);
     /* a name starting with '-' would be read as an option by kdialog: make it a path */
     char named[300];
-    snprintf(named, sizeof named, "%s%.290s",
-             default_name && default_name[0] == '-' ? "./" : "", default_name ? default_name : "");
+    snprintf(named, sizeof named, "%s%.290s", default_name && default_name[0] == '-' ? "./" : "",
+             default_name ? default_name : "");
     shell_quote(named, qn, sizeof qn);
     if (have("zenity")) {
         snprintf(cmd, sizeof cmd,

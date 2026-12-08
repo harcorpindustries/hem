@@ -392,7 +392,7 @@ int hem_solver_read_slice(HemSolver *sv, HemComponent comp, int axis, int index,
     }
     const int ua = axis == 0 ? 1 : 0, va = axis == 2 ? 1 : 2;
     const size_t w = dims[ua], h = dims[va];
-    if (count < w * h) {
+    if (!out || count < w * h) {
         return FAIL(sv, "slice buffer too small (%zu floats, need %zu)", count, w * h);
     }
     if (sv->backend != HEM_BACKEND_CPU) {
