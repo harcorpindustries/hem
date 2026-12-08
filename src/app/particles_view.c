@@ -1,7 +1,8 @@
 /*
  * Charged particles in the app (see particles_view.h). The solver keeps its particles on the
- * GPU; reading them back waits for the GPU, so it happens at most five times a second, and
- * the field energy (a read of every field) at most once a second on grids up to 4 M nodes.
+ * GPU. At most five times a second the GPU sums the kinetic and field energies (one float
+ * per 256 particles or nodes comes back) and picks an even sample of the particles for
+ * drawing; both are read back asynchronously, so neither the app nor the solver waits.
  */
 #include "app/particles_view.h"
 
@@ -18,9 +19,7 @@
 
 #define S(x) ((x) * app->scale)
 
-#define READ_EVERY_S  0.2 /* seconds between reads while the run moves */
-#define FIELD_EVERY_S 1.0
-#define FIELD_MAX_N   4000000u /* nodes: larger grids skip the field energy */
+#define READ_EVERY_S 0.2 /* seconds between reads while the run moves */
 
 static const unsigned k_species_colors[6] = {0x4FA3FF, 0xFF8A3D, 0x3DD6C6,
                                              0xF2D04B, 0xFF5C8A, 0xB07CFF};
@@ -36,6 +35,9 @@ void hem_particles_init(HemParticleView *v) {
     v->h_kinetic = (double *)malloc(HEM_PART_HIST * sizeof(double));
     v->h_field = (double *)malloc(HEM_PART_HIST * sizeof(double));
     v->h_q = (double *)malloc((size_t)HEM_PART_HIST * HEM_PART_OBJECTS * sizeof(double));
+    v->sample_buf = (float *)malloc((size_t)HEM_PART_MAX_DRAW * 8 * sizeof(float));
+    hem_readback_init(&v->rb_stats);
+    hem_readback_init(&v->rb_sample);
     v->ev_lo = 1.0;
     v->ev_hi = 1e3;
 }
@@ -50,7 +52,10 @@ void hem_particles_free(HemParticleView *v) {
     free(v->h_kinetic);
     free(v->h_field);
     free(v->h_q);
-    free(v->field_buf);
+    free(v->stats_buf);
+    free(v->sample_buf);
+    hem_readback_destroy(&v->rb_stats);
+    hem_readback_destroy(&v->rb_sample);
     memset(v, 0, sizeof *v);
 }
 
@@ -64,28 +69,17 @@ void hem_particles_clear(HemParticleView *v) {
     v->kinetic = v->escaped = v->field = 0.0;
     v->gen = 0;
     v->step = 0;
-    v->t_read = v->t_field = -1e9;
+    v->t_read = -1e9;
+    /* a read still in flight belongs to the old run: its tag no longer matches */
 }
 
-/* Electric and magnetic energy on the grid: eps and mu of each edge and face follow from
- * the update coefficients (Cb = dt / eps, Db = dt / mu; losses ignored). */
-static double field_energy(const HemFdtdSetup *s, const float *Ef, const float *Hf) {
-    const double dv = s->dx * s->dy * s->dz;
-    double we = 0.0, wh = 0.0;
-    for (int a = 0; a < 3; ++a) {
-        const float *E = Ef + (size_t)a * s->n, *H = Hf + (size_t)a * s->n;
-        for (uint64_t c = 0; c < s->n; ++c) {
-            const float *ce = &s->coef[((s->mat_e[c] >> (8 * a)) & 0xFFu) * 4];
-            const float *ch = &s->coef[((s->mat_h[c] >> (8 * a)) & 0xFFu) * 4];
-            if (ce[1] > 0.0f) {
-                we += (double)E[c] * E[c] * (s->dt / ce[1]);
-            }
-            if (ch[3] > 0.0f) {
-                wh += (double)H[c] * H[c] * (s->dt / ch[3]);
-            }
-        }
-    }
-    return 0.5 * (we + wh) * dv;
+int hem_particles_busy(const HemParticleView *v) {
+    return v->rb_stats.state == HEM_READBACK_PENDING || v->rb_sample.state == HEM_READBACK_PENDING;
+}
+
+/* Readback tags: the generation in the high half, so a read of an old run is dropped. */
+static uint64_t read_tag(const HemParticleView *v, uint32_t step) {
+    return ((uint64_t)v->gen << 32) | step;
 }
 
 /* Metal objects whose collected charge is plotted: the first HEM_PART_OBJECTS PEC objects. */
@@ -107,7 +101,7 @@ static double kinetic_ev(const float u[3], double mass) {
     return gm1 * mass * HEM_C0 * HEM_C0 / HEM_QE;
 }
 
-static void push_history(HemParticleView *v, HemSim *sim) {
+static void push_history(HemParticleView *v) {
     if (!v->h_step || !v->h_count || !v->h_kinetic || !v->h_field || !v->h_q) {
         return;
     }
@@ -130,12 +124,128 @@ static void push_history(HemParticleView *v, HemSim *sim) {
     v->h_kinetic[k] = v->kinetic;
     v->h_field[k] = v->has_field ? v->field : (k > 0 ? v->h_field[k - 1] : 0.0);
     for (int j = 0; j < HEM_PART_OBJECTS; ++j) {
-        double q = 0.0;
-        if (j < v->nobj) {
-            hem_fdtd_gpu_pic_collected(&sim->solver, v->obj[j], &q);
-        }
-        v->h_q[(size_t)k * HEM_PART_OBJECTS + (size_t)j] = q;
+        v->h_q[(size_t)k * HEM_PART_OBJECTS + (size_t)j] = j < v->nobj ? v->req_q[j] : 0.0;
     }
+}
+
+/* The energies' partial sums came back: the totals of the read, then a point for the plot. */
+static void take_stats(HemParticleView *v, HemSim *sim) {
+    if (v->rb_stats.state != HEM_READBACK_READY && v->rb_stats.state != HEM_READBACK_FAILED) {
+        return;
+    }
+    const uint64_t tag = v->rb_stats.tag;
+    const uint64_t got = hem_readback_poll(&v->rb_stats, v->stats_buf);
+    if (!got || tag != read_tag(v, v->req_step) || v->req_step > sim->solver.step) {
+        return; /* failed, or from an earlier run */
+    }
+    const HemFdtdGpu *g = &sim->solver;
+    v->has_stats = 1;
+    v->count = v->req_count_alive;
+    v->injected = v->req_injected;
+    v->removed = v->req_removed;
+    v->dropped = v->req_dropped;
+    v->escaped = v->req_escaped;
+    v->kinetic = hem_fdtd_gpu_reduce_kinetic(g, v->stats_buf, v->req_nk);
+    v->field = hem_fdtd_gpu_reduce_field(g, v->stats_buf + v->req_nk, v->req_nf);
+    v->has_field = 1;
+    v->step = v->req_step;
+    push_history(v);
+}
+
+/* The sample came back: the particles to draw and their energies. */
+static void take_sample(HemParticleView *v, HemSim *sim) {
+    if (v->rb_sample.state != HEM_READBACK_READY && v->rb_sample.state != HEM_READBACK_FAILED) {
+        return;
+    }
+    const uint64_t tag = v->rb_sample.tag;
+    const uint64_t got = hem_readback_poll(&v->rb_sample, v->sample_buf);
+    if (!got || tag >> 32 != v->gen || !v->pos || !v->mom || !v->species || !v->ev) {
+        return;
+    }
+    const uint32_t count = (uint32_t)(got / 32u);
+    const long n = hem_fdtd_gpu_pic_sample_decode(&sim->solver, v->sample_buf, count, v->pos,
+                                                  v->mom, v->species, HEM_PART_MAX_DRAW);
+    if (n < 0) {
+        return;
+    }
+    v->n = n;
+    const HemParticles *pp = sim->scene.particles;
+    double lo = 1e300, hi = 0.0;
+    for (long i = 0; i < n; ++i) {
+        const int s = v->species[i];
+        const double m = pp && s >= 0 && s < pp->n_species ? pp->species[s].mass : HEM_ME;
+        const double e = kinetic_ev(&v->mom[3 * i], m);
+        v->ev[i] = (float)e;
+        if (e > 0.0 && isfinite(e)) {
+            lo = e < lo ? e : lo;
+            hi = e > hi ? e : hi;
+        }
+    }
+    if (hi > 0.0) {
+        /* a decade or more, on round values so the legend does not flicker */
+        lo = pow(10.0, floor(log10(lo)));
+        hi = pow(10.0, ceil(log10(hi)));
+        if (hi < 10.0 * lo) {
+            hi = 10.0 * lo;
+        }
+        v->ev_lo = lo;
+        v->ev_hi = hi;
+    }
+}
+
+/* Ask the GPU for the energies (and the sample when drawing); the answers come back in later
+ * frames. Returns 0 when the reads were started. */
+static int request(HemParticleView *v, HemSim *sim, int draw) {
+    HemFdtdGpu *g = &sim->solver;
+    uint32_t nk = 0, nf = 0;
+    if (hem_fdtd_gpu_reduce_submit(g, 1, 1, &nk, &nf) != 0 || nk + nf == 0) {
+        return -1;
+    }
+    const uint64_t floats = (uint64_t)nk + nf;
+    if (v->stats_cap < floats) {
+        float *b = (float *)realloc(v->stats_buf, (size_t)floats * sizeof(float));
+        if (!b) {
+            return -1;
+        }
+        v->stats_buf = b;
+        v->stats_cap = floats;
+    }
+    const uint32_t step = g->step;
+    if (hem_readback_request(&v->rb_stats, sim->gpu, hem_fdtd_gpu_reduce_buffer(g), 0,
+                             floats * 4u, read_tag(v, step)) != 0) {
+        return -1;
+    }
+    HemPicGpuStats st;
+    hem_fdtd_gpu_pic_counts(g, &st);
+    v->req_step = step;
+    v->req_nk = nk;
+    v->req_nf = nf;
+    v->req_count_alive = st.count;
+    v->req_injected = st.injected;
+    v->req_removed = st.removed;
+    v->req_dropped = st.dropped;
+    v->req_escaped = st.escaped_charge;
+    for (int j = 0; j < HEM_PART_OBJECTS; ++j) {
+        v->req_q[j] = 0.0;
+        if (j < v->nobj) {
+            hem_fdtd_gpu_pic_collected(g, v->obj[j], &v->req_q[j]);
+        }
+    }
+    v->req_sampled = draw;
+    if (!draw) {
+        v->n = 0;
+    } else if (v->sample_buf && v->rb_sample.state == HEM_READBACK_IDLE) {
+        uint32_t count = 0;
+        if (hem_fdtd_gpu_pic_sample_submit(g, HEM_PART_MAX_DRAW, &count) == 0) {
+            if (count == 0) {
+                v->n = 0;
+            } else {
+                hem_readback_request(&v->rb_sample, sim->gpu, hem_fdtd_gpu_pic_sample_buffer(g),
+                                     0, (uint64_t)count * 32u, read_tag(v, step));
+            }
+        }
+    }
+    return 0;
 }
 
 void hem_particles_update(HemParticleView *v, HemSim *sim, int draw) {
@@ -152,78 +262,27 @@ void hem_particles_update(HemParticleView *v, HemSim *sim, int draw) {
         v->step = UINT32_MAX;
     }
     const uint32_t step = sim->solver.step;
-    const double now = hem_clock_seconds();
-    if (step == v->step || (v->has_stats && now - v->t_read < READ_EVERY_S)) {
-        return;
-    }
     if (v->step != UINT32_MAX && step < v->step) { /* the run was reset */
         const unsigned gen = v->gen;
         hem_particles_clear(v);
         v->gen = gen;
         pick_objects(v, &sim->scene);
+        v->step = UINT32_MAX;
     }
-    HemPicGpuStats st;
-    if (hem_fdtd_gpu_pic_stats(&sim->solver, &st) != 0) {
+    take_stats(v, sim);
+    take_sample(v, sim);
+    if (!draw) {
+        v->n = 0;
+    }
+    const double now = hem_clock_seconds();
+    /* a new step, no totals yet, or the particles now shown but not sampled at this step */
+    const int moved =
+        step != v->req_step || !v->has_stats || v->t_read < -1e8 || (draw && !v->req_sampled);
+    if (!moved || now - v->t_read < READ_EVERY_S || v->rb_stats.state != HEM_READBACK_IDLE) {
         return;
     }
-    v->has_stats = 1;
-    v->count = st.count;
-    v->injected = st.injected;
-    v->removed = st.removed;
-    v->dropped = st.dropped;
-    v->kinetic = st.kinetic_energy;
-    v->escaped = st.escaped_charge;
-    v->step = step;
-    v->t_read = now;
-
-    const HemFdtdSetup *g = &sim->setup;
-    if (g->n <= FIELD_MAX_N && (now - v->t_field >= FIELD_EVERY_S || !v->has_field)) {
-        const uint64_t need = 6u * g->n;
-        if (v->field_cap < need) {
-            free(v->field_buf);
-            v->field_buf = (float *)malloc((size_t)need * sizeof(float));
-            v->field_cap = v->field_buf ? need : 0;
-        }
-        if (v->field_buf &&
-            hem_fdtd_gpu_read_fields(&sim->solver, v->field_buf, v->field_buf + 3u * g->n) == 0) {
-            v->field = field_energy(g, v->field_buf, v->field_buf + 3u * g->n);
-            v->has_field = 1;
-            v->t_field = now;
-        }
-    }
-    push_history(v, sim);
-
-    v->n = 0;
-    if (!draw || !v->pos || !v->mom || !v->species || !v->ev) {
-        return;
-    }
-    const long got =
-        hem_fdtd_gpu_pic_read(&sim->solver, v->pos, v->mom, v->species, HEM_PART_MAX_DRAW);
-    if (got <= 0) {
-        return;
-    }
-    v->n = got;
-    const HemParticles *pp = sim->scene.particles;
-    double lo = 1e300, hi = 0.0;
-    for (long i = 0; i < got; ++i) {
-        const int s = v->species[i];
-        const double m = pp && s >= 0 && s < pp->n_species ? pp->species[s].mass : HEM_ME;
-        const double e = kinetic_ev(&v->mom[3 * i], m);
-        v->ev[i] = (float)e;
-        if (e > 0.0) {
-            lo = e < lo ? e : lo;
-            hi = e > hi ? e : hi;
-        }
-    }
-    if (hi > 0.0) {
-        /* a decade or more, on round values so the legend does not flicker */
-        lo = pow(10.0, floor(log10(lo)));
-        hi = pow(10.0, ceil(log10(hi)));
-        if (hi < 10.0 * lo) {
-            hi = 10.0 * lo;
-        }
-        v->ev_lo = lo;
-        v->ev_hi = hi;
+    if (request(v, sim, draw) == 0) {
+        v->t_read = now;
     }
 }
 

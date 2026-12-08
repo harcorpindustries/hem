@@ -691,6 +691,7 @@ int hem_fdtd_gpu_read_dft(HemFdtdGpu *g, float *out) {
 }
 
 void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
+    hem_fdtd_gpu_reduce_destroy(g);
     hem_pic_gpu_destroy(g);
     if (g->mon_bind || g->mon_ubo) {
         for (uint32_t i = 0; g->s && i < g->s->nmon; ++i) {

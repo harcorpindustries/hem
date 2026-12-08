@@ -498,37 +498,27 @@ static long read_live(HemFdtdGpu *g, float **xs, float **us) {
     return (long)hw;
 }
 
-int hem_fdtd_gpu_pic_stats(HemFdtdGpu *g, HemPicGpuStats *out) {
-    HemPicGpu *pg = g->pic;
+void hem_fdtd_gpu_pic_counts(const HemFdtdGpu *g, HemPicGpuStats *out) {
     memset(out, 0, sizeof *out);
+    const HemPicGpu *pg = g->pic;
     if (!pg) {
-        return -1;
+        return;
     }
-    const HemPicSetup *ps = g->s->pic;
     out->count = (long)(pg->hw - pg->free_n) + pg->host->n;
     out->injected = pg->host->injected + pg->emitted;
     out->removed = pg->removed;
     out->dropped = pg->host->dropped + pg->dropped;
     out->escaped_charge = pg->escaped;
-    float *xs, *us;
-    const long n = read_live(g, &xs, &us);
-    if (n < 0) {
+}
+
+int hem_fdtd_gpu_pic_stats(HemFdtdGpu *g, HemPicGpuStats *out) {
+    memset(out, 0, sizeof *out);
+    if (!g->pic) {
         return -1;
     }
-    double sum = 0.0;
-    for (long i = 0; i < n; ++i) {
-        if (xs[4 * i + 3] < 0.0f) {
-            continue;
-        }
-        const int s = (int)xs[4 * i + 3];
-        const double ux = us[4 * i], uy = us[4 * i + 1], uz = us[4 * i + 2];
-        const double b2 = (ux * ux + uy * uy + uz * uz) / (HEM_C0 * HEM_C0);
-        sum += ps->w[s] * ps->m[s] * HEM_C0 * HEM_C0 * (b2 / (sqrt(1.0 + b2) + 1.0));
-    }
-    out->kinetic_energy = sum + hem_pic_kinetic_energy(pg->host); /* plus particles queued */
-    free(xs);
-    free(us);
-    return 0;
+    hem_fdtd_gpu_pic_counts(g, out);
+    /* summed on the GPU: one float per 256 particles comes back, not every particle */
+    return hem_fdtd_gpu_kinetic_energy(g, &out->kinetic_energy);
 }
 
 int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge) {

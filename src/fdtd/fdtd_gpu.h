@@ -41,6 +41,7 @@ enum {
 };
 
 struct HemPic;
+typedef struct HemGpuReduce HemGpuReduce; /* gpu_reduce.c */
 
 /* Charged particles on the GPU (pic_gpu.c). The particle arrays live on the GPU; beams and
  * particles added through the API are made on the host (with the CPU reference's random
@@ -80,6 +81,7 @@ typedef struct HemFdtdGpu {
     unsigned long err_mark; /* device error count when this solver last checked */
     char error[256];        /* why init, run or a readback failed */
     HemPicGpu *pic;         /* charged particles, NULL without */
+    HemGpuReduce *red;      /* reductions and samples (gpu_reduce.c), made on first use */
 } HemFdtdGpu;
 
 /** -1 on failure with the reason in g->error (kept after the cleanup). */
@@ -105,8 +107,10 @@ typedef struct HemPicGpuStats {
     long count, injected, removed, dropped;
     double kinetic_energy, escaped_charge;
 } HemPicGpuStats;
-/** Totals; reads the particles back for the kinetic energy. -1 on error. */
+/** Totals; the kinetic energy is summed on the GPU (waits for it). -1 on error. */
 int hem_fdtd_gpu_pic_stats(HemFdtdGpu *g, HemPicGpuStats *out);
+/** The totals the host already holds (no GPU work, no wait); kinetic_energy is left 0. */
+void hem_fdtd_gpu_pic_counts(const HemFdtdGpu *g, HemPicGpuStats *out);
 /** Charge collected by scene object `object`, C. -1 without particles or no such object. */
 int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge);
 /** Copy up to `max` live particles: positions in m, momenta gamma v, species. -1 on error. */
@@ -114,6 +118,29 @@ long hem_fdtd_gpu_pic_read(HemFdtdGpu *g, float *pos, float *mom, int *species, 
 /** Queue a particle (position m, momentum gamma v); it enters before the next step. 0 when
  *  queued, -1 when outside the particle region or in metal. */
 int hem_fdtd_gpu_pic_add(HemFdtdGpu *g, int species, const double pos[3], const double u[3]);
+
+/* Reductions and samples on the GPU (gpu_reduce.c). The *_submit calls queue the work and
+ * return at once, so a caller can read the result back asynchronously (HemReadback) from
+ * hem_fdtd_gpu_reduce_buffer() / hem_fdtd_gpu_pic_sample_buffer(); the other calls wait. */
+/** Partial sums of the particles' kinetic energy (when `kinetic` and there are particles),
+ *  then of the field energy (when `field`): n_kin floats, then n_field floats. 0 or -1. */
+int hem_fdtd_gpu_reduce_submit(HemFdtdGpu *g, int kinetic, int field, uint32_t *n_kin,
+                               uint32_t *n_field);
+WGPUBuffer hem_fdtd_gpu_reduce_buffer(const HemFdtdGpu *g);
+/** J from the partial sums (kinetic: plus the particles still queued on the host). */
+double hem_fdtd_gpu_reduce_kinetic(const HemFdtdGpu *g, const float *partials, uint32_t n_kin);
+double hem_fdtd_gpu_reduce_field(const HemFdtdGpu *g, const float *partials, uint32_t n_field);
+/** An even sample of at most `max` particle slots, two vec4 each (position in grid units and
+ *  species, momentum); *count slots, free ones included. 0 or -1. */
+int hem_fdtd_gpu_pic_sample_submit(HemFdtdGpu *g, uint32_t max, uint32_t *count);
+WGPUBuffer hem_fdtd_gpu_pic_sample_buffer(const HemFdtdGpu *g);
+/** Live particles of a read-back sample: positions in m, momenta, species. -1 on error. */
+long hem_fdtd_gpu_pic_sample_decode(const HemFdtdGpu *g, const float *raw, uint32_t count,
+                                    float *pos, float *mom, int *species, long max);
+/** Field energy and kinetic energy (J) summed on the GPU; these wait for it. 0 or -1. */
+int hem_fdtd_gpu_field_energy(HemFdtdGpu *g, double *out);
+int hem_fdtd_gpu_kinetic_energy(HemFdtdGpu *g, double *out);
+void hem_fdtd_gpu_reduce_destroy(HemFdtdGpu *g);
 
 /* ---- shared by fdtd_gpu.c and pic_gpu.c ---- */
 typedef struct HemGpuBindSpec {
