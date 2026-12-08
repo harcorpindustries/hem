@@ -54,6 +54,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   s, Hz to PHz) and property fields take typed values with units ("10 nm", "500 THz",
   "2.5e-8"); slice rulers pick a round tick spacing for any size.
 
+### Added
+
+- Scenes at any scale down to 10 nm cells and up to optical frequencies: the app's editors
+  take 1 pm to 10 km, 1 Hz to 100 PHz; pre-run checks, S-parameter and far-field labels
+  use SI prefixes; imported STL meshes pick m, mm, µm, nm or pm to fit the domain. New
+  example `nano_gold_sphere.json` (a 100 nm Drude gold sphere on 5 nm cells) and a test
+  that the same scene at 1 mm and at 10 nm cells gives the same probe signals.
+
 ## [1.1.1] - 2026-12-08
 
 ### Changed

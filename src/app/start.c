@@ -56,6 +56,8 @@ static const StartExample k_examples[] = {
      "A wave through two slits, then caught photon by photon on a detector: the fringes "
      "build up dot by dot.",
      4},
+    {"nano_gold_sphere.json", "Nanophotonics", "Gold nanosphere",
+     "A 100 nm gold sphere lit at visible frequencies, on 5 nm cells.", 0},
 };
 
 static const char *k_tips[] = {

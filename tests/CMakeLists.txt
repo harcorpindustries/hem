@@ -21,6 +21,8 @@ hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
 hem_test_exe(test_si_units unit/test_si_units.c)
 add_test(NAME unit.si_units COMMAND test_si_units)
+hem_test_exe(test_scale unit/test_scale.c)
+add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
 hem_test_exe(test_pic unit/test_pic.c)
@@ -221,6 +223,12 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_start_narrow
            COMMAND hem --start --smoke-test 20 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)
+  # a 600 nm domain with 5 nm cells: rulers, readouts and editors in nm, THz and fs
+  add_test(NAME gui.smoke_nano
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/nano_gold_sphere.json --smoke-test 60
+                   --smoke-steps 8 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_nano.png)
+  set_tests_properties(gui.smoke_nano PROPERTIES LABELS "gui" TIMEOUT 900)
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
