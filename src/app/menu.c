@@ -100,6 +100,7 @@ enum {
     M_MATERIALS,
     M_PML,
     M_EFFECTS,
+    M_SMOOTH,
     M_PANEL_SCENE,
     M_PANEL_SIM,
     M_PANEL_LOG,
@@ -254,6 +255,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_CHECK, M_LOG_SCALE, "Log scale", "", 1, app->view.log_scale);
         add(l, MI_CHECK, M_MATERIALS, "Materials", "", 1, app->view.show_materials);
         add(l, MI_CHECK, M_PML, "Absorbing boundary (PML)", "", 1, app->view.show_pml);
+        add(l, MI_CHECK, M_SMOOTH, "Smooth field", "", 1, app->view.smooth);
         add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
         sep(l);
         add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", "", 1, !app->hide_scene);
@@ -537,6 +539,9 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_EFFECTS:
         app->view.effects = !app->view.effects;
+        break;
+    case M_SMOOTH:
+        app->view.smooth = !app->view.smooth;
         break;
     case M_PANEL_SCENE:
         app->hide_scene = !app->hide_scene;

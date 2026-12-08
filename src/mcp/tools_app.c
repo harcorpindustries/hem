@@ -54,8 +54,8 @@ const McpTool mcp_tools_app[] = {
      "open (path or example: replaces the app's scene); timeline (frame or fraction to replay "
      "a recorded frame, play true/false, live true to go back); view (mode field / far_field / "
      "sparams / 3d / photons, axis, component, position in metres, colormap, log_db (0: linear), "
-     "range "
-     "(0: automatic), show_materials, show_pml, far_field_freq_index). Returns the app's state: "
+     "range (0: automatic), show_materials, show_pml, smooth (interpolated field), "
+     "far_field_freq_index). Returns the app's state: "
      "run state, step, time, view, timeline and undo state. Analysis runs the user need not "
      "watch can use run instead.",
      "{'type':'object','properties':{'action':{'type':'string','enum':['status','run','pause',"
@@ -68,7 +68,8 @@ const McpTool mcp_tools_app[] = {
      "'position':{'type':'number'},"
      "'colormap':{'type':'string','enum':['auto','night','diverging','viridis']},"
      "'log_db':{'type':'number'},'range':{'type':'number'},'show_materials':{'type':'boolean'},"
-     "'show_pml':{'type':'boolean'},'far_field_freq_index':{'type':'integer'}},"
+     "'show_pml':{'type':'boolean'},'smooth':{'type':'boolean'},"
+     "'far_field_freq_index':{'type':'integer'}},"
      "'required':['action']}",
      MCP_HOST_ONLY, t_app_control},
     {"app_screenshot", "Screenshot of the app",

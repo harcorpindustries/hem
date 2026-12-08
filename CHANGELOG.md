@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   use SI prefixes; imported STL meshes pick m, mm, µm, nm or pm to fit the domain. New
   example `nano_gold_sphere.json` (a 100 nm Drude gold sphere on 5 nm cells) and a test
   that the same scene at 1 mm and at 10 nm cells gives the same probe signals.
+- App: Smooth field (View menu, on by default): the slice is interpolated between cells at
+  the screen's full resolution and material outlines are drawn one screen pixel wide on the
+  cell edges, crisp at any zoom; the 3D view's slice is interpolated too. The agent link's
+  `app_control` view action takes `smooth`.
 
 ## [1.1.1] - 2026-12-08
 

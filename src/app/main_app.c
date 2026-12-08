@@ -160,6 +160,7 @@ static void init_view_settings(App *app) {
     app->view.log_db = 40.0f;
     app->view.show_materials = 1;
     app->view.show_pml = 1;
+    app->view.smooth = 1; /* field drawn smooth, material outlines crisp */
     app->view.effects = 0;
     app->zoom = 1.0f;
     app->pan_x = app->pan_y = 0.0f;
@@ -1250,7 +1251,8 @@ static void prepare_frame(App *app, float t) {
     const float rect[4] = {
         r.x / (float)app->fb_w * 2.0f - 1.0f, 1.0f - (r.y + r.h) / (float)app->fb_h * 2.0f,
         (r.x + r.w) / (float)app->fb_w * 2.0f - 1.0f, 1.0f - r.y / (float)app->fb_h * 2.0f};
-    hem_slice_prepare_draw(&app->slice, rect, app->view.effects);
+    hem_slice_prepare_draw(&app->slice, rect, app->view.effects, app->view.smooth,
+                           app->view.smooth && app->view.show_materials);
     if (app->view_mode == 3) {
         hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
@@ -1509,6 +1511,7 @@ static char *agent_state(App *app) {
     cJSON_AddNumberToObject(v, "range", app->view.auto_range ? 0.0 : app->view.range);
     cJSON_AddBoolToObject(v, "show_materials", app->view.show_materials);
     cJSON_AddBoolToObject(v, "show_pml", app->view.show_pml);
+    cJSON_AddBoolToObject(v, "smooth", app->view.smooth);
     cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
     cJSON_AddNumberToObject(tl, "frames", app->tl.count);
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
@@ -1710,6 +1713,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *sp = cJSON_GetObjectItemCaseSensitive(req, "show_pml");
         if (cJSON_IsBool(sp)) {
             app->view.show_pml = cJSON_IsTrue(sp);
+        }
+        const cJSON *sf = cJSON_GetObjectItemCaseSensitive(req, "smooth");
+        if (cJSON_IsBool(sf)) {
+            app->view.smooth = cJSON_IsTrue(sf);
         }
         const cJSON *ff = cJSON_GetObjectItemCaseSensitive(req, "far_field_freq_index");
         if (cJSON_IsNumber(ff)) {

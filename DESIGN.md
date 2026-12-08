@@ -95,6 +95,13 @@ Diverging for signed components.
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
 | Viridis | standard perceptual viridis | user choice |
 
+**Smooth field** (View menu, on by default): the slice texture keeps one texel per cell,
+and `shaders/slice_quad.wgsl` interpolates the colours bilinearly between cell centres at
+the screen's full resolution (HiDPI included), while material boundaries are drawn as
+lines one screen pixel wide exactly on the cell edges, so they stay crisp at any zoom (the
+material index travels in the texture's alpha). Off, every cell is a flat block with its
+outline drawn into it. The 3D view's slice is always interpolated.
+
 Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
 onto the ramp instead. The colour bar in the corner of the field view is drawn with the same
 map (`hem_slice_to_rgba()` in `src/io/slice_image.c`, which matches the shader), so it is
@@ -240,7 +247,7 @@ field-view settings); everything else lives in the menus, with a shortcut where 
 | File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Screenshot .png) · Welcome screen · Quit |
 | Edit | Undo, Redo · Add ▸ (Box ... Mesh), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | Slice, 3D, Far field, S-parameters · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Scanlines and vignette · Scene panel, Simulation panel, Log · Fit view |
+| View | Slice, 3D, Far field, S-parameters · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene panel, Simulation panel, Log · Fit view |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 

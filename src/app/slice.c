@@ -24,7 +24,7 @@ typedef struct SliceParams {
 
 typedef struct QuadUniforms {
     float rect[4];
-    float effects, pad[3];
+    float effects, smooth, outlines, pad;
 } QuadUniforms;
 
 int hem_slice_init(HemSlice *s, HemGpu *gpu, WGPUTextureFormat target_format) {
@@ -322,7 +322,8 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     p.cursor_u = has_cursor ? (uint32_t)cursor_u : 0xFFFFFFFFu;
     p.cursor_v = has_cursor ? (uint32_t)cursor_v : 0xFFFFFFFFu;
     p.range = s->display_range;
-    p.flags = (st->show_materials ? 1u : 0u) | (st->show_pml ? 2u : 0u);
+    /* bit 2: smooth display, the quad draws the material outlines from the alpha channel */
+    p.flags = (st->show_materials ? 1u : 0u) | (st->show_pml ? 2u : 0u) | (st->smooth ? 4u : 0u);
     p.pml_x = g->pml_lo[0] | (g->pml_hi[0] << 16);
     p.pml_y = g->pml_lo[1] | (g->pml_hi[1] << 16);
     p.pml_z = g->pml_lo[2] | (g->pml_hi[2] << 16);
@@ -388,11 +389,14 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     s->valid = 1;
 }
 
-void hem_slice_prepare_draw(HemSlice *s, const float rect_ndc[4], int effects) {
+void hem_slice_prepare_draw(HemSlice *s, const float rect_ndc[4], int effects, int smooth,
+                            int outlines) {
     QuadUniforms q;
     memcpy(q.rect, rect_ndc, sizeof q.rect);
     q.effects = effects ? 1.0f : 0.0f;
-    q.pad[0] = q.pad[1] = q.pad[2] = 0.0f;
+    q.smooth = smooth ? 1.0f : 0.0f;
+    q.outlines = outlines ? 1.0f : 0.0f;
+    q.pad = 0.0f;
     wgpuQueueWriteBuffer(s->gpu->queue, s->quad_ubo, 0, &q, sizeof q);
 }
 

@@ -178,6 +178,9 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
     if ((P.flags & 2u) != 0u && in_pml(p)) {
         col = mix(col, vec3<f32>(0.10, 0.07, 0.0), 0.55);
     }
+    // alpha carries the material (index + 1) / 255 for the smooth display, whose quad draws
+    // the outlines at screen resolution; otherwise the outline goes into the cell itself
+    var alpha = 1.0;
     if ((P.flags & 1u) != 0u) {
         let m = mat_e[c] & 0xFFu;
         if (m == 1u) {
@@ -185,16 +188,20 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
         } else if (m != 0u) {
             col = mix(col, GREEN, 0.10);
         }
-        var edge = false;
-        if (u + 1u < P.w) {
-            edge = edge || ((mat_e[lin(ijk(u + 1u, v))] & 0xFFu) != m);
-        }
-        if (v + 1u < P.h) {
-            edge = edge || ((mat_e[lin(ijk(u, v + 1u))] & 0xFFu) != m);
-        }
-        if (edge) {
-            col = mix(col, GREEN, 0.75);
+        if ((P.flags & 4u) != 0u) {
+            alpha = f32(min(m + 1u, 255u)) / 255.0;
+        } else {
+            var edge = false;
+            if (u + 1u < P.w) {
+                edge = edge || ((mat_e[lin(ijk(u + 1u, v))] & 0xFFu) != m);
+            }
+            if (v + 1u < P.h) {
+                edge = edge || ((mat_e[lin(ijk(u, v + 1u))] & 0xFFu) != m);
+            }
+            if (edge) {
+                col = mix(col, GREEN, 0.75);
+            }
         }
     }
-    textureStore(out_tex, vec2<i32>(i32(u), i32(P.h - 1u - v)), vec4<f32>(col, 1.0));
+    textureStore(out_tex, vec2<i32>(i32(u), i32(P.h - 1u - v)), vec4<f32>(col, alpha));
 }
