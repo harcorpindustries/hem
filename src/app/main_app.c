@@ -763,8 +763,8 @@ static void compute_layout(App *app) {
     app->r_left = (HemRect){gap, body_y, left, body_h};
     app->r_right = (HemRect){W - gap - right, body_y, right, body_h};
     app->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
-    app->r_view = (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap,
-                            body_h};
+    app->r_view =
+        (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap, body_h};
 
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
      * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
@@ -791,8 +791,9 @@ static void compute_layout(App *app) {
      * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
      * covers it at zoom 1. */
     const float tabs_band = (HEM_UI_INSET_Y + 28.0f) * s;
-    const float above = app->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
-                                         : tabs_band + fh + 12.0f * s;
+    const float above = app->narrow_head
+                            ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
+                            : tabs_band + fh + 12.0f * s;
     const float colour_bar = (8.0f + 4.0f) * s + fh;
     const float below = app->narrow_bottom
                             ? (HEM_UI_INSET_Y + HEM_UI_GAP + 40.0f + 12.0f) * s + colour_bar
@@ -2040,8 +2041,8 @@ int main(int argc, char **argv) {
         hem_tour_start(&app.tour, args.tour);
     }
     if (args.sheet) {
-        hem_sheet_open(&app, strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT
-                                                             : HEM_SHEET_SHORTCUTS);
+        hem_sheet_open(&app,
+                       strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT : HEM_SHEET_SHORTCUTS);
     }
     if (args.record) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */

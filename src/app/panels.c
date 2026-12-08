@@ -111,10 +111,11 @@ static void status_bar(App *app) {
      * 80 px), and the clock on the right. Widths come from the widest value each can show,
      * so nothing moves while the numbers change. */
     const float gap = 24.0f;
-    const struct nk_user_font *tf = hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    const struct nk_user_font *tf =
+        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     const float brand_w = (20 + 8) + tf->width(tf->userdata, tf->height, "HEM", 3) / s + 16;
     const float menus_w = hem_menu_bar_width(app) / s;
-    const float state_w = 8 + 8 + 72;
+    const float state_w = 88.0f;
     char step_max[64];
     snprintf(step_max, sizeof step_max, "%u / %u", sim->has_setup ? sim->setup.steps : 0u,
              sim->has_setup ? sim->setup.steps : 0u);
@@ -123,11 +124,11 @@ static void status_bar(App *app) {
     const float speed_w = stat_width(ctx, "Speed", "0000.0 Mcell/s", s);
     const float mem_w = stat_width(ctx, "Memory", "00000.0 MiB", s);
     const int agent_on = hem_agent_running(app);
-    const float agent_w = agent_on ? 8 + 8 + 64 : 0;
-    const float clock_w = 84;
+    const float agent_w = agent_on ? 80.0f : 0.0f;
+    const float clock_w = 84.0f;
     const float avail = app->r_status.w / s - 2 * HEM_UI_PAD_X;
     float used = brand_w + menus_w + gap + state_w + gap + step_w + gap + clock_w +
-                 (agent_on ? agent_w + gap : 0);
+                 (agent_on ? agent_w + gap : 0.0f);
     const int show_time = used + time_w + gap <= avail;
     used += show_time ? time_w + gap : 0;
     const int show_speed = used + speed_w + gap <= avail;
@@ -580,7 +581,7 @@ static void scene_panel(App *app) {
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "Port %s  \xc2\xb7  %c, %.0f \xce\xa9%s",
-                         sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc->ports[i].impedance,
+                         sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
                          sc->ports[i].excite ? ", driven" : "");
                 tree_row(app, 0, 0, buf, HEM_COL_WARN);
             }
@@ -1238,7 +1239,7 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->view.axis], pos, k_comp_items[app->view.component],
-                     (double)app->slice.display_range, unit_for(app->view.component));
+                     (double)app -> slice.display_range, unit_for(app->view.component));
             /* header at the top left: its first line centred on the view tabs' row while it
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
@@ -1246,8 +1247,8 @@ static void viewport_overlay(App *app) {
             const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
             const int below = app->narrow_head || head_w > beside;
             const float hx = v.x + S(HEM_UI_INSET);
-            const float hy = below ? tabs.y + tabs.h + S(HEM_UI_GAP)
-                                   : tabs.y + (tabs.h - f->height) * 0.5f;
+            const float hy =
+                below ? tabs.y + tabs.h + S(HEM_UI_GAP) : tabs.y + (tabs.h - f->height) * 0.5f;
             const float room = below ? v.w - 2 * S(HEM_UI_INSET) : beside;
             if (head_w <= room) {
                 overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
@@ -1277,9 +1278,9 @@ static void viewport_overlay(App *app) {
                 char su[32], sv[32];
                 hem_format_length(pu, su, sizeof su);
                 hem_format_length(pv, sv, sizeof sv);
-                snprintf(buf, sizeof buf, "%c %s  %c %s  %s %+.3e %s", "XYZ"[ua], su, "XYZ"[va],
-                         sv, k_comp_items[app->view.component],
-                         app->slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
+                snprintf(buf, sizeof buf, "%c %s  %c %s  %s %+.3e %s", "XYZ"[ua], su, "XYZ"[va], sv,
+                         k_comp_items[app->view.component],
+                         app -> slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);

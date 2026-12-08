@@ -815,9 +815,9 @@ void hem_menu_open_at(App *app, int index, const char *item) {
 }
 
 /* Activate item `i` of the open menu (or of its submenu when `in_sub`). */
-static void activate(App *app, const MList *main, const MList *sub, int i, int in_sub) {
+static void activate(App *app, const MList *top, const MList *sub, int i, int in_sub) {
     const int menu = app->menu_open - 1;
-    const MItem *it = in_sub ? &sub->it[i] : &main->it[i];
+    const MItem *it = in_sub ? &sub->it[i] : &top->it[i];
     if (!it->enabled || it->kind == MI_SEP) {
         return;
     }
@@ -840,12 +840,12 @@ int hem_menu_key(App *app, HemMenuKey key) {
     if (!app->menu_open) {
         return 0;
     }
-    MList main, sub;
-    menu_items(app, app->menu_open - 1, &main);
+    MList top, sub;
+    menu_items(app, app->menu_open - 1, &top);
     sub.n = 0;
     const int sub_at = app->menu_sub - 1;
-    if (sub_at >= 0 && sub_at < main.n && main.it[sub_at].kind == MI_SUB) {
-        sub_items(app, main.it[sub_at].id, &sub);
+    if (sub_at >= 0 && sub_at < top.n && top.it[sub_at].kind == MI_SUB) {
+        sub_items(app, top.it[sub_at].id, &sub);
     }
     const int in_sub = sub.n > 0 && app->menu_sub_hot >= 0;
     app->menu_keyboard = 1;
@@ -856,15 +856,15 @@ int hem_menu_key(App *app, HemMenuKey key) {
         if (in_sub) {
             app->menu_sub_hot = next_item(&sub, app->menu_sub_hot, dir);
         } else {
-            app->menu_hot = next_item(&main, app->menu_hot, dir);
+            app->menu_hot = next_item(&top, app->menu_hot, dir);
             app->menu_sub = 0;
         }
         break;
     }
     case HEM_MENU_KEY_RIGHT:
-        if (!in_sub && app->menu_hot >= 0 && main.it[app->menu_hot].kind == MI_SUB &&
-            main.it[app->menu_hot].enabled) {
-            activate(app, &main, &sub, app->menu_hot, 0);
+        if (!in_sub && app->menu_hot >= 0 && top.it[app->menu_hot].kind == MI_SUB &&
+            top.it[app->menu_hot].enabled) {
+            activate(app, &top, &sub, app->menu_hot, 0);
         } else {
             hem_menu_open(app, (app->menu_open) % N_MENUS, 1);
         }
@@ -879,9 +879,9 @@ int hem_menu_key(App *app, HemMenuKey key) {
         break;
     case HEM_MENU_KEY_ENTER:
         if (in_sub) {
-            activate(app, &main, &sub, app->menu_sub_hot, 1);
+            activate(app, &top, &sub, app->menu_sub_hot, 1);
         } else if (app->menu_hot >= 0) {
-            activate(app, &main, &sub, app->menu_hot, 0);
+            activate(app, &top, &sub, app->menu_hot, 0);
         }
         break;
     case HEM_MENU_KEY_ESCAPE:
@@ -1020,14 +1020,14 @@ void hem_menu_frame(App *app) {
     }
 
     const int menu = app->menu_open - 1;
-    MList main, sub;
-    menu_items(app, menu, &main);
+    MList top, sub;
+    menu_items(app, menu, &top);
     sub.n = 0;
     const Geo g = geo(app);
     const float W = (float)app->fb_w, H = (float)app->fb_h;
     const HemRect t = app->menu_title[menu];
     struct nk_rect mr = nk_rect(t.x, app->r_status.y + app->r_status.h + S(4),
-                                list_width(app, &main), list_height(app, &main));
+                                list_width(app, &top), list_height(app, &top));
     if (mr.x + mr.w > W - S(8)) {
         mr.x = W - S(8) - mr.w;
     }
@@ -1036,16 +1036,15 @@ void hem_menu_frame(App *app) {
     /* the submenu beside the item it belongs to */
     struct nk_rect sr = nk_rect(0, 0, 0, 0);
     const int sub_at = app->menu_sub - 1;
-    if (sub_at >= 0 && sub_at < main.n && main.it[sub_at].kind == MI_SUB &&
-        main.it[sub_at].enabled) {
-        sub_items(app, main.it[sub_at].id, &sub);
+    if (sub_at >= 0 && sub_at < top.n && top.it[sub_at].kind == MI_SUB && top.it[sub_at].enabled) {
+        sub_items(app, top.it[sub_at].id, &sub);
         sr.w = list_width(app, &sub);
         sr.h = list_height(app, &sub);
         sr.x = mr.x + mr.w - S(4);
         if (sr.x + sr.w > W - S(8)) {
             sr.x = mr.x - sr.w + S(4); /* no room on the right: open to the left */
         }
-        sr.y = item_y(app, &main, mr.y, sub_at) - g.pad;
+        sr.y = item_y(app, &top, mr.y, sub_at) - g.pad;
         if (sr.y + sr.h > H - S(8)) {
             sr.y = fmaxf(S(8), H - S(8) - sr.h);
         }
@@ -1056,7 +1055,7 @@ void hem_menu_frame(App *app) {
 
     /* pointer */
     const int in_sub = sub.n > 0 ? item_at(app, &sub, sr, mx, my) : -1;
-    const int in_main = item_at(app, &main, mr, mx, my);
+    const int in_main = item_at(app, &top, mr, mx, my);
     const int on_sub = sub.n > 0 && over(app->menu_subr, mx, my);
     const int on_main = over(app->menu_drop, mx, my);
     if (moved && (on_sub || on_main)) {
@@ -1068,7 +1067,7 @@ void hem_menu_frame(App *app) {
             app->menu_hot = sub_at;
         } else if (in_main >= 0) {
             app->menu_hot = in_main;
-            if (main.it[in_main].kind == MI_SUB && main.it[in_main].enabled) {
+            if (top.it[in_main].kind == MI_SUB && top.it[in_main].enabled) {
                 if (app->menu_sub != in_main + 1) {
                     app->menu_sub = in_main + 1;
                     app->menu_sub_hot = -1;
@@ -1085,11 +1084,11 @@ void hem_menu_frame(App *app) {
         }
     }
     if (released && in_sub >= 0) {
-        activate(app, &main, &sub, in_sub, 1);
+        activate(app, &top, &sub, in_sub, 1);
         return;
     }
-    if (released && in_main >= 0 && main.it[in_main].kind != MI_SUB) {
-        activate(app, &main, &sub, in_main, 0);
+    if (released && in_main >= 0 && top.it[in_main].kind != MI_SUB) {
+        activate(app, &top, &sub, in_main, 0);
         return;
     }
     if (pressed && !on_main && !on_sub && title < 0) {
@@ -1099,7 +1098,7 @@ void hem_menu_frame(App *app) {
     }
 
     begin_popup(app, "menu_drop", mr);
-    draw_list(app, &main, mr, app->menu_sub ? -1 : app->menu_hot, app->menu_sub);
+    draw_list(app, &top, mr, app->menu_sub ? -1 : app->menu_hot, app->menu_sub);
     end_popup(app);
     if (sub.n > 0) {
         begin_popup(app, "menu_sub", sr);

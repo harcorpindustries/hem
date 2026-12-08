@@ -542,9 +542,9 @@ int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const cha
     if (!q->active) {
         quantity_text(*v, unit, q->text, sizeof q->text);
     }
-    const nk_flags ev = nk_edit_string_zero_terminated(
-        ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, q->text, (int)sizeof q->text,
-        nk_filter_default);
+    const nk_flags ev =
+        nk_edit_string_zero_terminated(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER,
+                                       q->text, (int)sizeof q->text, nk_filter_default);
     int changed = 0;
     if (ev & NK_EDIT_ACTIVATED) {
         q->active = 1;

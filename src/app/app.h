@@ -116,13 +116,13 @@ typedef struct App {
     unsigned notice_serial; /* log lines already looked at for warnings */
 
     /* menu bar (src/app/menu.c) */
-    int menu_open;               /* open menu + 1; 0 = none */
-    int menu_hot, menu_sub_hot;  /* highlighted item of the menu and of its submenu; -1 none */
-    int menu_sub;                /* item of the open menu whose submenu is open + 1; 0 none */
-    int menu_keyboard;           /* opened or driven from the keyboard */
-    int menu_alt_armed;          /* Alt went down with no other key since */
-    HemRect menu_title[8];       /* menu titles in the top bar, this frame */
-    int menu_count;              /* titles drawn */
+    int menu_open;                /* open menu + 1; 0 = none */
+    int menu_hot, menu_sub_hot;   /* highlighted item of the menu and of its submenu; -1 none */
+    int menu_sub;                 /* item of the open menu whose submenu is open + 1; 0 none */
+    int menu_keyboard;            /* opened or driven from the keyboard */
+    int menu_alt_armed;           /* Alt went down with no other key since */
+    HemRect menu_title[8];        /* menu titles in the top bar, this frame */
+    int menu_count;               /* titles drawn */
     HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
 
     /* sheets: shortcuts, about, and the path prompt when no file dialog exists */
@@ -135,15 +135,15 @@ typedef struct App {
     unsigned tree_closed; /* scene tree groups folded: bit per group */
 
     /* viewport layout of this frame: overlays share these (compute_layout) */
-    int narrow_head;      /* field header under the view tabs */
-    int narrow_bottom;    /* timeline above the colour bar */
+    int narrow_head;   /* field header under the view tabs */
+    int narrow_bottom; /* timeline above the colour bar */
 
-    int request_new;           /* File > New scene */
-    int request_quit;          /* File > Quit */
-    int request_screenshot;    /* frames until the screenshot export (menu gone) */
-    int request_fix_all;       /* Edit > Fixes > Apply all */
-    int request_load_direct;   /* path prompt: load path_edit (already confirmed) */
-    int request_save_path;     /* path prompt: save to sheet_path */
+    int request_new;         /* File > New scene */
+    int request_quit;        /* File > Quit */
+    int request_screenshot;  /* frames until the screenshot export (menu gone) */
+    int request_fix_all;     /* Edit > Fixes > Apply all */
+    int request_load_direct; /* path prompt: load path_edit (already confirmed) */
+    int request_save_path;   /* path prompt: save to sheet_path */
 } App;
 
 /** Modal sheets over the window. */

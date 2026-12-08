@@ -197,7 +197,8 @@ static void path_sheet(App *app) {
                             : "There is no file dialog on this system. Type the path to save "
                               "to.",
                        HEM_COL_TEXT_DIM);
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 1);
+    /* one layout space for the field and the buttons (a second one would start below it) */
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 3);
     nk_layout_space_push(
         ctx, nk_rect(c.x + S(24), top + S(12) + f->height + S(16), c.w - S(48), S(HEM_UI_ROW + 4)));
     if (app->sheet_focus) {
@@ -207,10 +208,19 @@ static void path_sheet(App *app) {
     const nk_flags ev = nk_edit_string_zero_terminated(
         ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->sheet_path,
         (int)sizeof app->sheet_path, nk_filter_default);
+    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    int hit = -1;
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, open ? "Open" : "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                      app->scale)) {
+        hit = 0;
+    }
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - 2 * bw - S(8), by, bw, bh));
+    if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
+        hit = 1;
+    }
     nk_layout_space_end(ctx);
-    const char *const labels[2] = {open ? "Open" : "Save", "Cancel"};
-    static const int kinds[2] = {HEM_BTN_PRIMARY, HEM_BTN_SECONDARY};
-    const int hit = buttons(app, c, labels, kinds, 2);
     if ((hit == 0 || (ev & NK_EDIT_COMMITTED)) && app->sheet_path[0]) {
         if (open) {
             snprintf(app->path_edit, sizeof app->path_edit, "%s", app->sheet_path);

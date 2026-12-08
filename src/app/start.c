@@ -173,8 +173,8 @@ static void start_header(App *app, float colw) {
         const float nw = hem_ui_text_bottom(cv, display, x, bottom, "HEM", HEM_COL_TITLE);
         char ver[64];
         snprintf(ver, sizeof ver, "%s", hem_version_string());
-        hem_ui_text_bottom(cv, f, x + nw + S(12), bottom - (display->height - f->height) * 0.2f, ver,
-                           HEM_COL_TEXT_DIM);
+        hem_ui_text_bottom(cv, f, x + nw + S(12), bottom - (display->height - f->height) * 0.2f,
+                           ver, HEM_COL_TEXT_DIM);
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
     if (hem_ui_button(ctx, "Open scene...", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
@@ -197,7 +197,8 @@ static void start_footer(App *app) {
     snprintf(info, sizeof info, "HEM %s (%s)  \xc2\xb7  %.96s  \xc2\xb7  %s", hem_version_string(),
              hem_git_sha(), app->gpu.adapter_name, hem_gpu_backend_name(app->gpu.backend_type));
     static const char copy[] = "\xc2\xa9 2026 Harcorp Industries";
-    const float w_toggle = S(148), w_keys = f->width(f->userdata, f->height, "Keyboard shortcuts", 18),
+    const float w_toggle = S(148),
+                w_keys = f->width(f->userdata, f->height, "Keyboard shortcuts", 18),
                 w_docs = f->width(f->userdata, f->height, "Documentation", 13),
                 w_copy = f->width(f->userdata, f->height, copy, (int)strlen(copy));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
