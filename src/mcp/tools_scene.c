@@ -1247,8 +1247,9 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
 #define SCENE_PROP                                                                                 \
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
-    "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports','species',"     \
-    "'particle_sources']" \
+    "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports'," \
+    "'species',"                                                                                   \
+    "'particle_sources']"                                                                          \
     "}"
 
 const McpTool mcp_tools_scene[] = {

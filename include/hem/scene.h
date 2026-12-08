@@ -328,7 +328,7 @@ HEM_API int hem_scene_add_port(HemScene *s, const HemPort *p);
 HEM_API HemParticles *hem_scene_particles(HemScene *s);
 /** 1 when the scene has at least one particle species (the particle solver runs). */
 HEM_API int hem_scene_has_particles(const HemScene *s);
-HEM_API int hem_scene_add_species(HemScene *s, const HemSpecies *sp); /* index or -1 */
+HEM_API int hem_scene_add_species(HemScene *s, const HemSpecies *sp);    /* index or -1 */
 HEM_API int hem_scene_find_species(const HemScene *s, const char *name); /* index or -1 */
 HEM_API int hem_scene_add_particle_source(HemScene *s, const HemParticleSource *src);
 /** Fill a species from a preset: "electron", "positron", "proton" or "ion" (charge_state

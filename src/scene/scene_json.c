@@ -766,14 +766,14 @@ static int parse_particle_sources(Ctx *c, const cJSON *root, HemScene *s) {
         const char *species = get_string(c, it, "species");
         ps.species = hem_scene_find_species(s, species);
         if (ps.species < 0) {
-            return fail(c, "particle source '%s': 'species' must name one of the species",
-                        ps.name);
+            return fail(c, "particle source '%s': 'species' must name one of the species", ps.name);
         }
         if (type && strcmp(type, "beam") == 0) {
             ps.type = HEM_PSRC_BEAM;
             if (parse_axis_name(get_string(c, it, "direction"), &ps.axis, &ps.direction) != 0) {
-                return fail(c, "particle source '%s': 'direction' must be one of +x -x +y -y "
-                               "+z -z",
+                return fail(c,
+                            "particle source '%s': 'direction' must be one of +x -x +y -y "
+                            "+z -z",
                             ps.name);
             }
             if (get_vec3(c, it, "center", ps.center, 1, ps.name) < 0 ||

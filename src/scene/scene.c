@@ -479,8 +479,9 @@ static int validate_particles(const HemScene *s, char *err, size_t err_size) {
                 return -1;
             }
             if (ps->has_waveform && !waveform_ok(&ps->wave)) {
-                set_err(err, err_size, "particle source '%s': waveform frequency parameters "
-                                       "missing",
+                set_err(err, err_size,
+                        "particle source '%s': waveform frequency parameters "
+                        "missing",
                         ps->name);
                 return -1;
             }
@@ -496,8 +497,7 @@ static int validate_particles(const HemScene *s, char *err, size_t err_size) {
             const double v2 = ps->drift[0] * ps->drift[0] + ps->drift[1] * ps->drift[1] +
                               ps->drift[2] * ps->drift[2];
             if (!(ps->density > 0.0) || !isfinite(ps->density) || !(ps->temperature_ev >= 0.0) ||
-                !isfinite(ps->temperature_ev) || !finite3(ps->drift) ||
-                !(v2 < HEM_C0 * HEM_C0)) {
+                !isfinite(ps->temperature_ev) || !finite3(ps->drift) || !(v2 < HEM_C0 * HEM_C0)) {
                 set_err(err, err_size,
                         "particle source '%s': needs density > 0, temperature_ev >= 0 and a "
                         "drift below the speed of light",

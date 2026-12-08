@@ -355,8 +355,8 @@ static void check_particles(const HemScene *s, HemCheckReport *r) {
             const double wp = sqrt(src->density * q2 / (HEM_EPS0 * sp->mass));
             wp_dt = fmax(wp_dt, wp * dt);
             if (src->temperature_ev > 0.0) {
-                const double ld = sqrt(HEM_EPS0 * src->temperature_ev * HEM_QE /
-                                       (src->density * q2));
+                const double ld =
+                    sqrt(HEM_EPS0 * src->temperature_ev * HEM_QE / (src->density * q2));
                 debye_ratio = fmax(debye_ratio, max3(s->cell) / ld);
             }
             double vol = 1.0;

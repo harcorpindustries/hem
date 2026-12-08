@@ -107,8 +107,9 @@ static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *o
     if (sv->setup.pic) {
         /* particles run on the CPU reference solver only (for now) */
         if (want == HEM_BACKEND_GPU) {
-            set_err(err, err_size, "particles need the CPU solver for now (GPU in a later "
-                                   "release); use the cpu or auto backend");
+            set_err(err, err_size,
+                    "particles need the CPU solver for now (GPU in a later "
+                    "release); use the cpu or auto backend");
             hem_fdtd_setup_free(&sv->setup);
             free(sv);
             return NULL;
