@@ -33,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the GPU and freed slots reused without a compaction pass. The `auto` backend now picks
   the GPU for scenes with particles, and the app runs them.
 - `emission` particle sources: space-charge-limited emission from a plane (Child-Langmuir
-  current in a planar diode, checked on the CPU and the GPU).
+  current in a planar diode, checked on the CPU and the GPU), and `particles.hold_voltage`:
+  an ideal source between the end walls holds the `static_e` voltage across a diode.
 - Photon detectors (light as particles): a monitor of type `photon_detector` records the
   energy flux of the wave through a plane at one frequency and draws detection events from
   it, each landing with probability proportional to the local flux (semi-classical; quantum

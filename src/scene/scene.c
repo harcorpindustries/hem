@@ -446,6 +446,11 @@ static int validate_particles(const HemScene *s, char *err, size_t err_size) {
         set_err(err, err_size, "particles: static fields must be finite");
         return -1;
     }
+    if (p->hold_voltage && p->static_e[0] == 0.0 && p->static_e[1] == 0.0 &&
+        p->static_e[2] == 0.0) {
+        set_err(err, err_size, "particles: hold_voltage needs a static_e (the held field)");
+        return -1;
+    }
     for (int i = 0; i < p->n_species; ++i) {
         const HemSpecies *sp = &p->species[i];
         if (!isfinite(sp->charge) || sp->charge == 0.0 || !(sp->mass > 0.0) ||

@@ -32,6 +32,7 @@ typedef struct GpuPicParams {
     uint32_t offs[4];
     float lo[4], hi[4], mv[4], static_e[4], static_b[4];
     uint32_t walls[4];
+    uint32_t hold[4];
     float sp[HEM_MAX_SPECIES][4];
     uint32_t seed[4];
 } GpuPicParams;
@@ -161,6 +162,12 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
         p.walls[0] |= (ps->wall_hi[a] ? 1u : 0u) << (3 + a);
     }
     p.mv[3] = (float)ps->dt;
+    if (ps->hold_axis >= 0) {
+        p.hold[0] = (uint32_t)ps->hold_axis + 1u;
+        for (int a = 0; a < 3; ++a) {
+            p.hold[1 + a] = a == ps->hold_axis ? ps->n[a] - 1u : ps->n[a] - ps->periodic[a];
+        }
+    }
     for (int sp = 0; sp < ps->nspecies; ++sp) {
         const double qw = ps->q[sp] * ps->w[sp];
         p.sp[sp][0] = (float)(-qw / (ps->d[1] * ps->d[2] * ps->dt));
@@ -256,7 +263,7 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
 
     static const char *const entry[HEM_PK_COUNT] = {"pic_args",       "pic_gather_h", "pic_push",
                                                     "pic_inject_pre", "pic_inject",   "pic_emit",
-                                                    "pic_apply_j"};
+                                                    "pic_apply_j", "pic_hold_sum"};
     for (int k = 0; k < HEM_PK_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);
@@ -277,7 +284,7 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
                                  {4, pg->pj},     {5, pg->pec}, {6, pg->state}};
     const HemGpuBindSpec m1[] = {{0, pg->params}, {1, pg->px},   {2, pg->pu},    {4, pg->pj},
                                  {6, pg->state},  {9, pg->emit}, {10, pg->carry}};
-    const HemGpuBindSpec j1[] = {{4, pg->pj}};
+    const HemGpuBindSpec j1[] = {{0, pg->params}, {4, pg->pj}, {6, pg->state}};
     pg->bind0[HEM_PK_ARGS] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_ARGS], 0, NULL, 0);
     pg->bind1[HEM_PK_ARGS] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_ARGS], 1, a1, 3);
     pg->bind0[HEM_PK_GATHER] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_GATHER], 0, eh, 2);
@@ -289,7 +296,9 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
     pg->bind0[HEM_PK_EMIT] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_EMIT], 0, ec, 2);
     pg->bind1[HEM_PK_EMIT] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_EMIT], 1, m1, 7);
     pg->bind0[HEM_PK_APPLY_J] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_APPLY_J], 0, aj, 4);
-    pg->bind1[HEM_PK_APPLY_J] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_APPLY_J], 1, j1, 1);
+    pg->bind1[HEM_PK_APPLY_J] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_APPLY_J], 1, j1, 3);
+    pg->bind0[HEM_PK_HOLD] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_HOLD], 0, NULL, 0);
+    pg->bind1[HEM_PK_HOLD] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_HOLD], 1, j1, 3);
     if (make_inj(g, 2u + g->batch + 2048u) != 0) {
         return -1;
     }
@@ -406,6 +415,9 @@ void hem_pic_gpu_encode_push(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_
         dispatch_items(g, pass, HEM_PK_INJECT, pg->chunk_cnt[1u + i]);
     }
     dispatch_items(g, pass, HEM_PK_EMIT, g->s->pic->emit_cells);
+    if (g->s->pic->hold_axis >= 0) {
+        dispatch_items(g, pass, HEM_PK_HOLD, g->s->n);
+    }
 }
 
 void hem_pic_gpu_encode_apply(HemFdtdGpu *g, WGPUComputePassEncoder pass) {

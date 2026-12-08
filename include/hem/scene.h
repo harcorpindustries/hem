@@ -296,7 +296,12 @@ typedef struct HemParticles {
     unsigned seed;      /* random seed for plasma loading and beam injection (default 1) */
     double static_e[3]; /* uniform external E, V/m: acts on the particles only */
     double static_b[3]; /* uniform external B, T: acts on the particles only */
-    double reserved[8]; /* zero; room for new fields within 1.x */
+    /* 1: static_e is a voltage held by an ideal source between the end walls of its axis
+     * (the axis of its largest component): the source returns the current the particles carry
+     * across, so the voltage stays put (a diode with a battery; periodic sides) */
+    int hold_voltage;
+    int pad;
+    double reserved[7]; /* zero; room for new fields within 1.x */
 } HemParticles;
 
 #define HEM_PARTICLES_DEFAULT_MAX 1000000L

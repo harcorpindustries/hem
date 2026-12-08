@@ -698,6 +698,7 @@ struct PicParams {
     static_e: vec4<f32>, // V/m
     static_b: vec4<f32>, // T
     walls: vec4<u32>,    // bit a: the low face of axis a is a PEC wall; bit 3 + a: the high face
+    hold: vec4<u32>,     // held voltage: axis + 1 (0: none), edges per axis to average over
     sp: array<vec4<f32>, 16>, // per species: deposit factors -q w / (d d dt) per axis, q dt / 2m
     seed: vec4<u32>,
 };
@@ -710,6 +711,7 @@ const PS_FREE: u32 = 1u;    // entries on the free stack (as i32: may dip below 
 const PS_REMOVED: u32 = 2u; // removed since the host last read
 const PS_DROPPED: u32 = 3u; // not stored: the arrays are full
 const PS_EMITTED: u32 = 4u; // stored by emitters since the host last read
+const PS_HOLD: u32 = 5u;    // held voltage: sum of the particle current along the axis (f32)
 
 @group(1) @binding(0) var<uniform> Q: PicParams;
 @group(1) @binding(1) var<storage, read_write> px: array<vec4<f32>>;
@@ -957,6 +959,7 @@ fn pic_args() {
     atomicStore(&pstate[PS_HW], hw);
     let fr = bitcast<i32>(atomicLoad(&pstate[PS_FREE]));
     atomicStore(&pstate[PS_FREE], u32(max(fr, 0)));
+    atomicStore(&pstate[PS_HOLD], 0u);
     let groups = (hw + 63u) / 64u;
     var x = groups;
     var y = 1u;
@@ -1172,6 +1175,48 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     }
 }
 
+// particles.hold_voltage (pic.c: hold_voltage): sum the particle current along the held axis
+// over its distinct edges, one workgroup partial at a time.
+var<workgroup> pic_red: array<f32, 64>;
+
+fn pic_hold_edge(c: u32) -> bool {
+    let i = c % Q.grid.x;
+    let j = (c / Q.grid.x) % Q.grid.y;
+    let k = c / (Q.grid.x * Q.grid.y);
+    return c < Q.grid.w && i < Q.hold.y && j < Q.hold.z && k < Q.hold.w;
+}
+
+@compute @workgroup_size(64)
+fn pic_hold_sum(@builtin(global_invocation_id) g: vec3<u32>,
+                @builtin(num_workgroups) nw: vec3<u32>,
+                @builtin(local_invocation_index) li: u32) {
+    let c = flat_index(g, nw);
+    var v = 0.0;
+    if (Q.hold.x > 0u && pic_hold_edge(c)) {
+        v = bitcast<f32>(atomicLoad(&pj[(Q.hold.x - 1u) * Q.grid.w + c]));
+    }
+    pic_red[li] = v;
+    workgroupBarrier();
+    for (var s = 32u; s > 0u; s = s >> 1u) {
+        if (li < s) {
+            pic_red[li] = pic_red[li] + pic_red[li + s];
+        }
+        workgroupBarrier();
+    }
+    if (li == 0u && pic_red[0] != 0.0) {
+        let add = pic_red[0];
+        var old = atomicLoad(&pstate[PS_HOLD]);
+        loop {
+            let r = atomicCompareExchangeWeak(&pstate[PS_HOLD], old,
+                                              bitcast<u32>(bitcast<f32>(old) + add));
+            if (r.exchanged) {
+                break;
+            }
+            old = r.old_value;
+        }
+    }
+}
+
 // E -= Cb J on the edges update_e changes (the CPU reference folds this into update_e), then
 // clear J for the next step.
 @compute @workgroup_size(8, 8, 4)
@@ -1188,9 +1233,17 @@ fn pic_apply_j(@builtin(global_invocation_id) g: vec3<u32>) {
     let ii = (i > 0u || is_periodic(0u)) && i + 1u < P.nx;
     let ij = (j > 0u || is_periodic(1u)) && j + 1u < P.ny;
     let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
-    let jx = bitcast<f32>(atomicExchange(&pj[c], 0u));
-    let jy = bitcast<f32>(atomicExchange(&pj[n + c], 0u));
-    let jz = bitcast<f32>(atomicExchange(&pj[2u * n + c], 0u));
+    var jv = vec3<f32>(bitcast<f32>(atomicExchange(&pj[c], 0u)),
+                       bitcast<f32>(atomicExchange(&pj[n + c], 0u)),
+                       bitcast<f32>(atomicExchange(&pj[2u * n + c], 0u)));
+    if (Q.hold.x > 0u && pic_hold_edge(c)) {
+        let cnt = f32(Q.hold.y) * f32(Q.hold.z) * f32(Q.hold.w);
+        let a = Q.hold.x - 1u;
+        jv[a] = jv[a] - bitcast<f32>(atomicLoad(&pstate[PS_HOLD])) / cnt;
+    }
+    let jx = jv.x;
+    let jy = jv.y;
+    let jz = jv.z;
     if (i + 1u < P.nx && ij && ik) {
         E[c] = E[c] - coef[m & 0xFFu].y * jx;
     }

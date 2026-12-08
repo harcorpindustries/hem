@@ -540,6 +540,7 @@ particles may be (half a cell or more from a PEC wall, outside the PML).
 | `seed` | number | `1` | Random seed for plasma loading and beam injection. | 0 .. 4294967295. |
 | `static_e` | vec3 | `0` | Uniform external E, V/m. Acts on the particles only, not part of the grid fields. | Finite. |
 | `static_b` | vec3 | `0` | Uniform external B, T (e.g. a focusing solenoid or a magnetron's field). Acts on the particles only. | Finite. |
+| `hold_voltage` | bool | `false` | Treat `static_e` as a voltage held by an ideal source between the end walls of its axis (the axis of its largest component): each step the source carries the mean particle current along that axis back, so the voltage across stays put. Without it the gap charges up like a capacitor as current crosses. For a diode between two PEC walls with periodic sides. | Needs `static_e`. |
 
 Results: `hem-cli run` writes `particles.csv` (totals over time and the charge each object
 collected), `collected.csv` and, with `--particle-dump N`, `particle_dump.csv`; the MCP tools

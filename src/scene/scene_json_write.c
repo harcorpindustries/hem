@@ -271,6 +271,9 @@ static void particles(cJSON *root, const HemParticles *p) {
     if (p->static_b[0] != 0.0 || p->static_b[1] != 0.0 || p->static_b[2] != 0.0) {
         cJSON_AddItemToObject(o, "static_b", vec3(p->static_b));
     }
+    if (p->hold_voltage) {
+        cJSON_AddBoolToObject(o, "hold_voltage", 1);
+    }
 }
 
 static cJSON *build(const HemScene *s, const char *base) {

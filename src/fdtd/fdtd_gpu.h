@@ -36,6 +36,7 @@ enum {
     HEM_PK_INJECT,
     HEM_PK_EMIT,
     HEM_PK_APPLY_J,
+    HEM_PK_HOLD,
     HEM_PK_COUNT
 };
 

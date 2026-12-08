@@ -60,6 +60,8 @@ typedef struct HemPicSetup {
     double origin[3], d[3], dt;
     double dom_min[3], dom_max[3]; /* the scene's domain, m */
     double lo[3], hi[3];           /* where particles may be, grid units (non-periodic axes) */
+    int hold_axis;         /* particles.hold_voltage: the axis of the held voltage, else -1 */
+    double hold_count;     /* distinct edges along it */
     int wall_lo[3], wall_hi[3];    /* the face is a PEC wall: removed particles' charge goes
                                     * onto it (no PML, not periodic) */
     /* metal objects: per node, index into pec_shape + 1 (0: no metal) */

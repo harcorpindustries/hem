@@ -353,7 +353,8 @@ static void test_charge_conservation(void) {
 }
 
 /* 5. Child-Langmuir: a planar diode, 1 kV over the 31 mm between the emitting plane (1 mm in
- *    front of the cathode wall at z = 0) and the anode wall at z = 32 mm, periodic across.
+ *    front of the cathode wall at z = 0) and the anode wall at z = 32 mm, periodic across;
+ *    an ideal source holds the voltage (particles.hold_voltage).
  *    J = (4 eps0 / 9) sqrt(2 e / m) V^1.5 / d^2 in steady state. */
 static void test_child_langmuir(void) {
     const double V = 1000.0, D = 0.032, d = 0.031, w = 4000.0;
@@ -366,7 +367,7 @@ static void test_child_langmuir(void) {
              "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":%g}],"
              "\"particle_sources\":[{\"name\":\"cathode\",\"type\":\"emission\",\"species\":\"e\","
              "\"direction\":\"+z\",\"position\":0.001}],"
-             "\"particles\":{\"static_e\":[0,0,%.17g],\"seed\":5}}",
+             "\"particles\":{\"static_e\":[0,0,%.17g],\"hold_voltage\":true,\"seed\":5}}",
              D, w, -V / D);
     HemScene s;
     HemSolver *sv = open_solver(txt, &s);

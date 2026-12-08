@@ -179,6 +179,7 @@ int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_
         ps->lo[a] = o->pml_lo[a] > 0 ? (double)o->pml_lo[a] : 0.5;
         ps->hi[a] = o->pml_hi[a] > 0 ? top - (double)o->pml_hi[a] : top - 0.5;
         ps->wall_lo[a] = !o->periodic[a] && o->pml_lo[a] == 0;
+        ps->hold_axis = -1;
         ps->wall_hi[a] = !o->periodic[a] && o->pml_hi[a] == 0;
     }
 
@@ -236,6 +237,19 @@ int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_
         }
     }
     free(map);
+    if (pp->hold_voltage) {
+        int ax = 0;
+        for (int a = 1; a < 3; ++a) {
+            ax = fabs(pp->static_e[a]) > fabs(pp->static_e[ax]) ? a : ax;
+        }
+        ps->hold_axis = ax;
+        ps->hold_count = (double)(ps->n[ax] - 1u);
+        for (int b = 0; b < 3; ++b) {
+            if (b != ax) {
+                ps->hold_count *= (double)(ps->n[b] - ps->periodic[b]);
+            }
+        }
+    }
     if (build_emitters(ps, err, err_size) != 0) {
         hem_pic_setup_free(ps);
         return -1;
@@ -716,6 +730,36 @@ static void emit(HemPic *p, const float *E, float *J) {
     }
 }
 
+/* particles.hold_voltage: the ideal source between the end walls carries the mean particle
+ * current along the held axis back, so the line integral of E across the gap (the voltage)
+ * does not change; the particle current minus its mean is what the fields see. */
+static void hold_voltage(const HemPicSetup *ps, float *J) {
+    const int a = ps->hold_axis;
+    if (a < 0) {
+        return;
+    }
+    const uint32_t lim[3] = {a == 0 ? ps->n[0] - 1u : ps->n[0] - ps->periodic[0],
+                             a == 1 ? ps->n[1] - 1u : ps->n[1] - ps->periodic[1],
+                             a == 2 ? ps->n[2] - 1u : ps->n[2] - ps->periodic[2]};
+    float *Ja = J + (uint64_t)a * ps->nn;
+    double sum = 0.0;
+    for (uint32_t k = 0; k < lim[2]; ++k) {
+        for (uint32_t j = 0; j < lim[1]; ++j) {
+            for (uint32_t i = 0; i < lim[0]; ++i) {
+                sum += Ja[i + (uint64_t)ps->n[0] * (j + (uint64_t)ps->n[1] * k)];
+            }
+        }
+    }
+    const float mean = (float)(sum / ps->hold_count);
+    for (uint32_t k = 0; k < lim[2]; ++k) {
+        for (uint32_t j = 0; j < lim[1]; ++j) {
+            for (uint32_t i = 0; i < lim[0]; ++i) {
+                Ja[i + (uint64_t)ps->n[0] * (j + (uint64_t)ps->n[1] * k)] -= mean;
+            }
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ the step */
 
 void hem_pic_gather_h(HemPic *p, const float *H) {
@@ -800,6 +844,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
     }
     inject_beams(p, step);
     emit(p, E, J);
+    hold_voltage(ps, J);
 }
 
 void hem_pic_charge_density(const HemPic *p, double *rho) {

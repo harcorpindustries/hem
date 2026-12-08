@@ -929,7 +929,8 @@ static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
     if (get_number(c, o, "max", &max, 0, "particles") < 0 ||
         get_number(c, o, "seed", &seed, 0, "particles") < 0 ||
         get_vec3(c, o, "static_e", p->static_e, 0, "particles") < 0 ||
-        get_vec3(c, o, "static_b", p->static_b, 0, "particles") < 0) {
+        get_vec3(c, o, "static_b", p->static_b, 0, "particles") < 0 ||
+        get_bool(c, o, "hold_voltage", &p->hold_voltage, "particles") < 0) {
         return -1;
     }
     if (!(max >= 1.0 && max <= (double)HEM_PARTICLES_MAX)) {
