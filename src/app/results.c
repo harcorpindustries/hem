@@ -53,20 +53,31 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 
 /* ------------------------------------------------------------------ view tabs */
 
+HemRect hem_results_tabs_rect(const App *app) {
+    const HemRect v = app->r_view;
+    float w = S(380);
+    if (w > v.w - S(24)) {
+        w = v.w - S(24); /* narrow viewport: the tabs shrink (shorter labels) */
+    }
+    return (HemRect){v.x + v.w - w - S(12), v.y + S(10), w, S(28)};
+}
+
 void hem_results_tabs(App *app) {
     struct nk_context *ctx = &app->nk;
-    const HemRect v = app->r_view;
-    const float w = S(380), h = S(28);
-    const struct nk_rect r = nk_rect(v.x + v.w - w - S(12), v.y + S(10), w, h);
+    const HemRect t = hem_results_tabs_rect(app);
+    const float h = t.h;
+    const struct nk_rect r = nk_rect(t.x, t.y, t.w, t.h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
         /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2 */
         static const char *const items[4] = {"Slice", "3D", "Far field", "S-parameters"};
+        static const char *const short_items[4] = {"Slice", "3D", "Far", "S-par."};
         static const int mode_of[4] = {0, 3, 1, 2};
         static const int tab_of[4] = {0, 2, 3, 1};
         nk_layout_row_dynamic(ctx, h, 1);
-        const int tab = hem_ui_segmented(ctx, items, 4, tab_of[app->view_mode & 3], app->scale);
+        const int tab = hem_ui_segmented(ctx, t.w < S(330) ? short_items : items, 4,
+                                         tab_of[app->view_mode & 3], app->scale);
         app->view_mode = mode_of[tab];
     }
     nk_end(ctx);
@@ -496,30 +507,43 @@ static void sparams_view(App *app, struct nk_rect area) {
     }
     const HemSParams *sp = &sim->sp;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    /* legend row at the bottom: click to toggle */
-    const float leg_h = S(22);
+    /* legend rows at the bottom (wrapping when many ports): click to toggle */
+    const float row_h = S(22);
     const struct nk_user_font *f = ctx->style.font;
-    float lx = b.x + S(44);
-    const float ly = b.y + b.h - leg_h * 0.5f;
-    for (int i = 0; i < sp->nports; ++i) {
-        for (int j = 0; j < sp->nports; ++j) {
-            const int idx = i * sp->nports + j;
-            if (idx >= 32) {
-                continue;
+    const float lx0 = b.x + S(44);
+    int rows = 1;
+    for (int pass = 0; pass < 2; ++pass) {
+        float lx = lx0;
+        int row = 0;
+        for (int i = 0; i < sp->nports; ++i) {
+            for (int j = 0; j < sp->nports; ++j) {
+                const int idx = i * sp->nports + j;
+                if (idx >= 32) {
+                    continue;
+                }
+                snprintf(buf, sizeof buf, "S%d%d", i + 1, j + 1);
+                const float w = S(18) + text_w(f, buf) + S(16);
+                if (lx > lx0 && lx + w > b.x + b.w) {
+                    lx = lx0;
+                    ++row;
+                }
+                if (pass == 1) {
+                    const float ly = b.y + b.h - (float)(rows - row) * row_h + row_h * 0.5f;
+                    const struct nk_rect hit = nk_rect(lx, ly - row_h * 0.5f, w, row_h);
+                    const int vis = trace_visible(app, idx);
+                    nk_fill_rect(cv, nk_rect(lx, ly - S(1.5f), S(12), S(3)), 1.0f,
+                                 hem_nk(k_colors[idx % 6], vis ? 255 : 60));
+                    text_at(cv, f, lx + S(18), ly, buf, vis ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 0);
+                    if (hem_ui_clicked(ctx, hit)) {
+                        app->sp_hidden ^= 1u << idx;
+                    }
+                }
+                lx += w;
             }
-            snprintf(buf, sizeof buf, "S%d%d", i + 1, j + 1);
-            const float w = S(18) + text_w(f, buf) + S(16);
-            const struct nk_rect hit = nk_rect(lx, ly - leg_h * 0.5f, w, leg_h);
-            const int vis = trace_visible(app, idx);
-            nk_fill_rect(cv, nk_rect(lx, ly - S(1.5f), S(12), S(3)), 1.0f,
-                         hem_nk(k_colors[idx % 6], vis ? 255 : 60));
-            text_at(cv, f, lx + S(18), ly, buf, vis ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 0);
-            if (nk_input_is_mouse_click_in_rect(&ctx->input, NK_BUTTON_LEFT, hit)) {
-                app->sp_hidden ^= 1u << idx;
-            }
-            lx += w;
         }
+        rows = row + 1;
     }
+    const float leg_h = row_h * (float)rows;
     /* plots: magnitude (top) and phase (bottom) on the left, Smith chart on the right */
     const float body_h = b.h - leg_h - S(4);
     const float smith_w = body_h < b.w * 0.42f ? body_h : b.w * 0.42f;

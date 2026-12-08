@@ -25,7 +25,7 @@ typedef struct HemRgba {
 #define HEM_COL_WARN     0xFFB000 /* amber: running, warnings */
 #define HEM_COL_ALERT    0xFF3B30 /* red: errors, instability */
 #define HEM_COL_TEXT     0xB9C6BF /* body text */
-#define HEM_COL_TEXT_DIM 0x66736C /* secondary labels */
+#define HEM_COL_TEXT_DIM 0x7F8C85 /* secondary labels (>= 4.5:1 on panel and header) */
 
 /* shape: radius never exceeds 12px; the minimal style uses at most 8px */
 #define HEM_UI_RADIUS_MAX 12.0f

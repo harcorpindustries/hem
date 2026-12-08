@@ -170,6 +170,16 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_timeline.png)
   set_tests_properties(gui.smoke_timeline PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the smallest window the layout is made for, and a 150 % display scale
+  add_test(NAME gui.smoke_narrow
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640 --review 0.4
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_narrow.png)
+  add_test(NAME gui.smoke_hidpi
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/stl_corner_reflector.json --view 3d
+                   --smoke-test 60 --smoke-steps 6 --size 1600x1000 --scale 1.5
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_hidpi.png)
+  set_tests_properties(gui.smoke_narrow gui.smoke_hidpi PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20
                    --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_checks.png)

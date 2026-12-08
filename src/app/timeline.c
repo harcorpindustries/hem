@@ -133,9 +133,15 @@ void hem_timeline_capture(HemTimeline *t, HemSim *sim, int axis, int index) {
         return;
     }
     const uint32_t step = hem_sim_step_index(sim);
-    const int changed = t->axis != axis || t->index != index || t->generation != sim->generation;
+    const int moved = t->axis != axis || t->index != index;
+    const int rebuilt = t->generation != sim->generation;
     const int rewound = t->count > 0 && step < t->step[t->count - 1];
-    if (changed || rewound) {
+    if (moved && !rebuilt && !rewound && t->count > 0 && sim->state != HEM_SIM_RUNNING) {
+        /* looking at another plane of a paused or finished run: keep the recording, it is
+         * shown again when the view comes back to its plane */
+        return;
+    }
+    if (moved || rebuilt || rewound) {
         hem_timeline_clear(t);
         if (prepare(t, sim, axis, index) != 0) {
             return;

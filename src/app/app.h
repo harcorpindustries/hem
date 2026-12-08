@@ -100,16 +100,36 @@ typedef struct App {
     int agent_card;    /* the agent link card is open */
     int request_agent; /* 1 start the link, 2 stop it */
     HemRect r_agent;   /* where the card is (input over it does not reach the view) */
+
+    int confirm_kind;   /* HemConfirmKind of the open dialog */
+    int request_run;    /* Run / Pause (Space): applies pending edits before running */
+    int request_step;   /* Step once (applies pending edits first) */
+    int request_reset;  /* Reset fields (R): asks first when a run would be lost */
+    float forced_scale; /* > 0: UI scale from --scale instead of the display's */
+
+    char notice[192];       /* short message over the viewport (exports, warnings) */
+    unsigned notice_color;  /* palette colour of its dot */
+    double notice_until;    /* clock time it disappears */
+    unsigned notice_serial; /* log lines already looked at for warnings */
 } App;
 
-/** Actions that discard the current scene and so ask about unsaved changes first. */
+/** What the confirmation dialog asks. */
+typedef enum HemConfirmKind {
+    HEM_CONFIRM_SAVE = 0, /* "Save changes?": Save / Don't save / Cancel */
+    HEM_CONFIRM_RESET     /* "Discard this run?": Reset / Cancel */
+} HemConfirmKind;
+
+/** Actions that discard the current scene (or run) and so ask first. */
 typedef enum HemPending {
     HEM_PENDING_NONE = 0,
     HEM_PENDING_QUIT,
     HEM_PENDING_LOAD,
     HEM_PENDING_DEMO,
     HEM_PENDING_OPEN_DIALOG,
-    HEM_PENDING_RELOAD
+    HEM_PENDING_RELOAD,
+    HEM_PENDING_RESET, /* reset the fields (after HEM_CONFIRM_RESET) */
+    HEM_PENDING_RERUN, /* apply edits / reset, then run from the start */
+    HEM_PENDING_STEP   /* apply edits, then step once */
 } HemPending;
 
 typedef enum HemAddKind {
@@ -133,6 +153,8 @@ void hem_app_delete_selected(App *app);
 /** Results views (src/app/results.c): the Field / Far field / S-parameters switch and the
  *  plots drawn in place of the field viewport. */
 void hem_results_tabs(App *app);
+/** Where the view tabs are (top right of the viewport); other overlays keep clear of it. */
+HemRect hem_results_tabs_rect(const App *app);
 void hem_results_view(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
@@ -143,8 +165,13 @@ void hem_app_load(App *app, const char *path);
 void hem_start_show(App *app);
 void hem_start_screen(App *app);
 
-/** The "Save changes?" dialog (src/app/panels.c); sets app->confirm_choice. */
+/** The confirmation dialog (src/app/panels.c): "Save changes?" or "Discard this run?"
+ *  (app->confirm_kind); sets app->confirm_choice. */
 void hem_confirm_dialog(App *app);
+
+/** Show a short message over the viewport for a few seconds; warnings and errors from the
+ *  log show up here too. `color` is a palette colour. */
+void hem_app_notice(App *app, unsigned color, const char *fmt, ...);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);

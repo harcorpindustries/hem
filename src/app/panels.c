@@ -6,8 +6,11 @@
 #include "app/app.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "io/slice_image.h"
 
 #include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -92,6 +95,18 @@ static void status_bar(App *app) {
     }
     char buf[160], val[96];
     const float h = app->r_status.h - S(16);
+    /* Fixed columns (logical px): brand, state, step, agent, clock always; time, speed and
+     * memory while they fit; the GPU name takes what is left, or goes when under 80 px.
+     * Spacing per column and the window padding as in hem_theme_apply. */
+    const float avail = app->r_status.w / app->scale - 2 * 14 - 8;
+    float used = 118 + 116 + 150 + 96 + 84 + 4 * 8;
+    const int show_time = used + 130 + 8 <= avail;
+    used += show_time ? 130 + 8 : 0;
+    const int show_speed = used + 150 + 8 <= avail;
+    used += show_speed ? 150 + 8 : 0;
+    const int show_mem = used + 130 + 8 <= avail;
+    used += show_mem ? 130 + 8 : 0;
+    const float gpu_w = avail - used - 8;
     nk_layout_row_begin(ctx, NK_STATIC, h, 10);
 
     /* brand */
@@ -125,18 +140,23 @@ static void status_bar(App *app) {
     }
     stat_pair(ctx, "Step", val, app->scale);
 
-    nk_layout_row_push(ctx, S(130));
-    snprintf(val, sizeof val, "%.4f ns", hem_sim_time(sim) * 1e9);
-    stat_pair(ctx, "Time", val, app->scale);
-
-    nk_layout_row_push(ctx, S(150));
-    snprintf(val, sizeof val, "%.1f Mcell/s", sim->rate_mcells);
-    stat_pair(ctx, "Speed", val, app->scale);
-
-    nk_layout_row_push(ctx, S(130));
-    snprintf(val, sizeof val, "%.1f MiB",
-             sim->has_setup ? (double)hem_fdtd_setup_gpu_bytes(&sim->setup) / 1048576.0 : 0.0);
-    stat_pair(ctx, "Memory", val, app->scale);
+    if (show_time) {
+        nk_layout_row_push(ctx, S(130));
+        snprintf(val, sizeof val, "%.4f ns", hem_sim_time(sim) * 1e9);
+        stat_pair(ctx, "Time", val, app->scale);
+    }
+    if (show_speed) {
+        nk_layout_row_push(ctx, S(150));
+        snprintf(val, sizeof val, "%.1f Mcell/s", sim->rate_mcells);
+        stat_pair(ctx, "Speed", val, app->scale);
+    }
+    if (show_mem) {
+        nk_layout_row_push(ctx, S(130));
+        snprintf(val, sizeof val, "%.1f MiB",
+                 sim->has_setup ? (double)hem_fdtd_setup_gpu_bytes(&sim->setup) / 1048576.0
+                                : 0.0);
+        stat_pair(ctx, "Memory", val, app->scale);
+    }
 
     /* AI agent link: opens the card that starts it and shows how to connect */
     nk_layout_row_push(ctx, S(96));
@@ -148,16 +168,15 @@ static void status_bar(App *app) {
         }
     }
 
-    /* fixed columns + inter-column spacing + window padding (see hem_theme_apply) */
-    const float used = S(118 + 116 + 150 + 130 + 150 + 130 + 96 + 84) + S(9 * 8) + S(2 * 14);
-    float gpu_w = app->r_status.w - used - S(8);
-    if (gpu_w < S(60)) {
-        gpu_w = S(60);
+    if (gpu_w >= 80) {
+        nk_layout_row_push(ctx, S(gpu_w));
+        snprintf(buf, sizeof buf, "%.96s \xc2\xb7 %s", app->gpu.adapter_name,
+                 hem_gpu_backend_name(app->gpu.backend_type));
+        hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
+    } else if (gpu_w > 0) {
+        nk_layout_row_push(ctx, S(gpu_w));
+        nk_spacing(ctx, 1);
     }
-    nk_layout_row_push(ctx, gpu_w);
-    snprintf(buf, sizeof buf, "%.96s \xc2\xb7 %s", app->gpu.adapter_name,
-             hem_gpu_backend_name(app->gpu.backend_type));
-    hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
 
     nk_layout_row_push(ctx, S(84));
     time_t now = time(NULL);
@@ -313,10 +332,10 @@ static void properties(App *app) {
             kv(ctx, "Type", "PEC", s);
         } else {
             kv(ctx, "Type", m->npoles ? "Dispersive" : "Dielectric", s);
-            edit_num(app, m->npoles ? "eps inf" : "eps r", &m->eps_r, 1.0, 1.0, 1e4, 0.1);
-            edit_num(app, "mu r", &m->mu_r, 1.0, 1.0, 1e4, 0.1);
-            edit_num(app, "sigma (S/m)", &m->sigma, 1.0, 0.0, 1e8, 0.001);
-            edit_num(app, "sigma m (ohm/m)", &m->sigma_m, 1.0, 0.0, 1e8, 1.0);
+            edit_num(app, m->npoles ? "\xce\xb5\xe2\x88\x9e" : "\xce\xb5r", &m->eps_r, 1.0, 1.0, 1e4, 0.1);
+            edit_num(app, "\xce\xbcr", &m->mu_r, 1.0, 1.0, 1e4, 0.1);
+            edit_num(app, "\xcf\x83 (S/m)", &m->sigma, 1.0, 0.0, 1e8, 0.001);
+            edit_num(app, "\xcf\x83m (\xce\xa9/m)", &m->sigma_m, 1.0, 0.0, 1e8, 1.0);
             if (m->npoles) {
                 kvf(ctx, "Poles", s, "%d (edit in JSON)", m->npoles);
             }
@@ -361,9 +380,9 @@ static void properties(App *app) {
         } else if (sh->type == HEM_SHAPE_SHEET) {
             edit_vec3(app, "Min (mm)", sh->min, mm, -1e6, 1e6, 0.5);
             edit_vec3(app, "Max (mm)", sh->max, mm, -1e6, 1e6, 0.5);
-            edit_num(app, "Resistance (ohm/sq)", &sh->sheet_resistance, 1.0, 0.0, 1e9, 1.0);
+            edit_num(app, "Resistance (\xce\xa9/sq)", &sh->sheet_resistance, 1.0, 0.0, 1e9, 1.0);
             nk_layout_row_dynamic(ctx, S(16), 1);
-            hem_ui_label(ctx, "Min = max on the normal axis; 0 ohm/sq uses the material",
+            hem_ui_label(ctx, "Min = max on the normal axis; 0 \xce\xa9/sq uses the material",
                          HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         } else {
             edit_vec3(app, sh->type == HEM_SHAPE_SPHERE ? "Center (mm)" : "Base center (mm)",
@@ -465,9 +484,9 @@ static void scene_panel(App *app) {
             for (int i = 0; i < sc->n_materials; ++i) {
                 const HemMaterial *m = &sc->materials[i];
                 if (m->pec) {
-                    snprintf(buf, sizeof buf, "%-12s PEC", m->name);
+                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  PEC", m->name);
                 } else {
-                    snprintf(buf, sizeof buf, "%-12s er %.3g", m->name, m->eps_r);
+                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  \xce\xb5r %.3g", m->name, m->eps_r);
                 }
                 selectable_row(app, 1, i, buf);
             }
@@ -475,10 +494,13 @@ static void scene_panel(App *app) {
         }
         snprintf(buf, sizeof buf, "Objects  %d", sc->n_shapes);
         if (nk_tree_push_hashed(ctx, NK_TREE_NODE, buf, NK_MAXIMIZED, "objects", 7, 0)) {
-            static const char *const types[6] = {"Box", "Sph", "Cyl", "STL", "Wir", "Sht"};
+            static const char *const types[6] = {"Box",       "Sphere",    "Cylinder",
+                                                 "Mesh",      "Thin wire", "Sheet"};
             for (int i = 0; i < sc->n_shapes; ++i) {
-                snprintf(buf, sizeof buf, "%-3s %-12s %s", types[(int)sc->shapes[i].type % 6],
-                         sc->shapes[i].name, sc->materials[sc->shapes[i].material].name);
+                const int mi = sc->shapes[i].material;
+                snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, %s", sc->shapes[i].name,
+                         types[(int)sc->shapes[i].type % 6],
+                         mi >= 0 && mi < sc->n_materials ? sc->materials[mi].name : "?");
                 selectable_row(app, 2, i, buf);
             }
             nk_tree_pop(ctx);
@@ -494,7 +516,7 @@ static void scene_panel(App *app) {
                 hem_ui_label(ctx, buf, HEM_COL_WARN, NK_TEXT_LEFT);
             }
             for (int i = 0; i < sc->n_ports; ++i) {
-                snprintf(buf, sizeof buf, "Port %s (%c, %.0f ohm)%s", sc->ports[i].name,
+                snprintf(buf, sizeof buf, "Port %s (%c, %.0f \xce\xa9)%s", sc->ports[i].name,
                          "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
                          sc->ports[i].excite ? " *" : "");
                 nk_layout_row_dynamic(ctx, S(16), 1);
@@ -517,7 +539,8 @@ static void scene_panel(App *app) {
             nk_tree_pop(ctx);
         }
     }
-    if (sim->has_scene) {
+    const int locked = sim->sweep_active; /* every port of a sweep runs the same scene */
+    if (sim->has_scene && !locked) {
         enum { N_ADD = 9 };
         static const char *const add_items[N_ADD] = {"Box",       "Sphere",   "Cylinder",
                                                      "Thin wire", "Sheet",    "Source",
@@ -543,6 +566,15 @@ static void scene_panel(App *app) {
         }
     }
     hem_ui_section(ctx, "Properties", app->scale);
+    if (locked) {
+        static const char msg[] = "Editing is paused while the S-parameter sweep runs. Cancel "
+                                  "the sweep to edit now.";
+        const float w = nk_window_get_content_region(ctx).w;
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, msg, w, app->scale), 1);
+        hem_ui_note(ctx, msg, HEM_COL_WARN, app->scale);
+        nk_end(ctx);
+        return;
+    }
     if (app->sim.has_scene && app->sel_kind >= 1 && app->sel_kind <= 4) {
         nk_layout_row_dynamic(ctx, S(24), 2);
         if (hem_ui_button(ctx, "Duplicate", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -582,17 +614,16 @@ static void oscilloscope(App *app, float height) {
         return;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    nk_fill_rect(cv, b, 0, hem_nk(0x050807, 255));
-    /* graticule 10 x 8 */
+    /* plot well and graticule 10 x 8 in the plot tones of DESIGN.md (no outline) */
+    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->scale, hem_nk(0x0C0F0E, 255));
     for (int i = 1; i < 10; ++i) {
         float x = b.x + b.w * (float)i / 10.0f;
-        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(0x15201A, 255));
+        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(0x1C2420, 255));
     }
     for (int i = 1; i < 8; ++i) {
         float y = b.y + b.h * (float)i / 8.0f;
-        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(i == 4 ? 0x24332A : 0x15201A, 255));
+        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(i == 4 ? 0x27312C : 0x1C2420, 255));
     }
-    nk_stroke_rect(cv, b, 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
     if (!sim->has_setup || !sim->setup.nprobe || sim->probe_upto < 2) {
         const struct nk_user_font *f = ctx->style.font;
         const char *msg = "No signal";
@@ -688,7 +719,7 @@ static void checks_block(App *app) {
     for (int i = 0; i < r->n; ++i) {
         serious += r->items[i].level != HEM_CHECK_INFO;
     }
-    char buf[160];
+    char buf[256];
     if (!serious) {
         nk_layout_row_template_begin(ctx, S(20));
         nk_layout_row_template_push_static(ctx, S(70));
@@ -709,8 +740,14 @@ static void checks_block(App *app) {
         const unsigned col = c->level == HEM_CHECK_ERROR  ? HEM_COL_ALERT
                              : c->level == HEM_CHECK_WARN ? HEM_COL_WARN
                                                           : HEM_COL_TEXT_DIM;
-        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, c->text, w, app->scale), 1);
-        hem_ui_note(ctx, c->text, col, app->scale);
+        /* the level in words as well as in colour */
+        snprintf(buf, sizeof buf, "%s%s",
+                 c->level == HEM_CHECK_ERROR  ? "Error: "
+                 : c->level == HEM_CHECK_WARN ? "Warning: "
+                                              : "",
+                 c->text);
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, buf, w, app->scale), 1);
+        hem_ui_note(ctx, buf, col, app->scale);
         if (c->fix != HEM_FIX_NONE) {
             nk_layout_row_template_begin(ctx, S(24));
             nk_layout_row_template_push_static(ctx, S(16));
@@ -747,14 +784,15 @@ static void control_panel(App *app) {
     if (hem_ui_icon_button(ctx, running ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_PRIMARY,
                            running ? HEM_COL_WARN : HEM_COL_ACCENT,
                            running ? "Pause (Space)" : "Run (Space)", s)) {
-        hem_sim_toggle_run(sim);
+        app->request_run = 1;
     }
-    if (hem_ui_icon_button(ctx, HEM_ICON_STEP, HEM_BTN_SECONDARY, HEM_COL_ACCENT, "Step once", s)) {
-        hem_sim_step(sim, 1);
+    if (hem_ui_icon_button(ctx, HEM_ICON_STEP, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                           "Step once (.)", s)) {
+        app->request_step = 1;
     }
     if (hem_ui_icon_button(ctx, HEM_ICON_RESET, HEM_BTN_DANGER, HEM_COL_ACCENT, "Reset fields (R)",
                            s)) {
-        hem_sim_reset(sim);
+        app->request_reset = 1;
     }
     if (sim->has_setup) {
         snprintf(buf, sizeof buf, "%.0f%%",
@@ -834,7 +872,8 @@ static void control_panel(App *app) {
         }
         app->view.auto_range = ar;
     }
-    snprintf(buf, sizeof buf, "+/- %.3e", (double)app->slice.display_range);
+    snprintf(buf, sizeof buf, "\xc2\xb1%.3e %s", (double)app->slice.display_range,
+             unit_for(app->view.component));
     nk_label(ctx, buf, NK_TEXT_RIGHT);
     if (!app->view.auto_range) {
         nk_layout_row_dynamic(ctx, S(22), 2);
@@ -873,8 +912,9 @@ static void control_panel(App *app) {
         sim->has_setup ? (int)(sim->setup.nprobe < HEM_MAX_PLOT_PROBES ? sim->setup.nprobe
                                                                        : HEM_MAX_PLOT_PROBES)
                        : 0;
+    const int extra_row = sim->has_setup && sim->setup.nprobe > HEM_MAX_PLOT_PROBES;
     float remaining = app->r_right.h - (nk_widget_bounds(ctx).y - app->r_right.y) -
-                      S(30.0f * (float)legend_rows + 72.0f);
+                      S(30.0f * (float)(legend_rows + extra_row) + 72.0f);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
@@ -894,7 +934,7 @@ static void control_panel(App *app) {
                 struct nk_rect sq = nk_rect(sw.x + 2, sw.y + (sw.h - q) * 0.5f, q, q);
                 nk_fill_rect(nk_window_get_canvas(ctx), sq, 0,
                              hem_nk(k_trace_colors[p], app->plot_hidden[p] ? 50 : 255));
-                if (nk_input_is_mouse_click_in_rect(&ctx->input, NK_BUTTON_LEFT, sw)) {
+                if (hem_ui_clicked(ctx, sw)) {
                     app->plot_hidden[p] = !app->plot_hidden[p];
                 }
             }
@@ -907,6 +947,12 @@ static void control_panel(App *app) {
                     : 0.0f;
             snprintf(buf, sizeof buf, "%+.3e", (double)last);
             hem_ui_label(ctx, buf, k_trace_colors[p], NK_TEXT_RIGHT);
+        }
+        if (g->nprobe > HEM_MAX_PLOT_PROBES) {
+            nk_layout_row_dynamic(ctx, S(16), 1);
+            snprintf(buf, sizeof buf, "%u more not plotted: export the probes to see all",
+                     g->nprobe - HEM_MAX_PLOT_PROBES);
+            hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
         nk_layout_row_dynamic(ctx, S(20), 2);
         nk_bool db = app->plot_db;
@@ -930,7 +976,9 @@ static void log_panel(App *app) {
     static nk_uint scroll_x = 0, scroll_y = 0;
     const HemLogBuf *lb = &app->log;
     if (lb->serial != app->log_seen) {
-        scroll_y = 0x7FFFFFFFu; /* follow the tail */
+        if (app->log_follow) {
+            scroll_y = 0x7FFFFFFFu; /* follow the tail, unless the user scrolled back */
+        }
         app->log_seen = lb->serial;
     }
     if (hem_theme_font_mono()) {
@@ -956,6 +1004,11 @@ static void log_panel(App *app) {
             nk_label(ctx, l->text, NK_TEXT_LEFT);
         }
         nk_group_end(ctx);
+        /* follow new lines only while the view is at (or near) the bottom */
+        const float row = S(15) + ctx->style.window.spacing.y;
+        const float content = (float)lb->count * row;
+        const float view = app->r_log.h - S(40);
+        app->log_follow = (float)scroll_y + view >= content - 2.0f * row;
     }
     if (hem_theme_font_mono()) {
         nk_style_pop_font(ctx);
@@ -1106,13 +1159,30 @@ static void viewport_overlay(App *app) {
                      (g->origin[app->view.axis] + app->view.index * d[app->view.axis]) * 1e3,
                      k_comp_items[app->view.component], (double)app -> slice.display_range,
                      unit_for(app->view.component));
-            overlay_text(cv, f, v.x + S(14), v.y + S(10), buf, HEM_COL_TITLE, 255);
+            /* header at the top left, beside the view tabs while it fits, else under them;
+             * the dim hint line only when it fits too */
+            const HemRect tabs = hem_results_tabs_rect(app);
+            const float beside = tabs.x - S(12) - (v.x + S(14));
+            const float head_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
+            const int below = head_w > beside;
+            const float hx = v.x + S(14), hy = below ? tabs.y + tabs.h + S(8) : v.y + S(10);
+            const float room = below ? v.w - S(28) : beside;
+            if (head_w <= room) {
+                overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
+            } else { /* very narrow: drop the position and range */
+                snprintf(buf, sizeof buf, "%s plane  \xc2\xb7  %s",
+                         app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
+                         k_comp_items[app->view.component]);
+                overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
+            }
             snprintf(buf, sizeof buf,
                      "Zoom %.2fx   \xc2\xb7   scroll to zoom, right-drag to pan, [ ] slice, "
                      "1/2/3 plane, Space to run",
                      (double)app->zoom);
-            overlay_text(cv, f, v.x + S(14), v.y + S(10) + f->height + S(2), buf, HEM_COL_TEXT_DIM,
-                         255);
+            if (f->width(f->userdata, f->height, buf, (int)strlen(buf)) > room) {
+                snprintf(buf, sizeof buf, "Zoom %.2fx", (double)app->zoom);
+            }
+            overlay_text(cv, f, hx, hy + f->height + S(2), buf, HEM_COL_TEXT_DIM, 255);
 
             /* crosshair + readout */
             if (app->cursor_u >= 0) {
@@ -1137,32 +1207,42 @@ static void viewport_overlay(App *app) {
                 overlay_text(cv, f, bx + S(6), by + S(4), buf, HEM_COL_ACCENT, 255);
             }
 
-            /* colour bar */
+            /* colour bar: the slice's own colour map (src/io/slice_image.c matches
+             * shaders/slice.wgsl), linear 0.6 gamma like the unlogged slice */
             const float cbw = S(180), cbh = S(8);
             const float cbx = v.x + v.w - cbw - S(20), cby = v.y + v.h - S(26);
-            const int signed_map =
-                app->view.colormap == HEM_CMAP_DIVERGING ||
-                (app->view.colormap == HEM_CMAP_AUTO && app->view.component < HEM_SLICE_ABS_E);
-            for (int i = 0; i < 36; ++i) {
-                float t = (float)i / 35.0f;
-                struct nk_color c;
-                if (signed_map) {
-                    float sgn = t * 2.0f - 1.0f;
-                    float a = powf(fabsf(sgn), 0.6f);
-                    c = sgn < 0.0f ? nk_rgba((int)(7 * (1 - a)), (int)(9 + 208 * a),
-                                             (int)(10 + 245 * a), 255)
-                                   : nk_rgba((int)(7 + 248 * a), (int)(9 + 167 * a),
-                                             (int)(10 * (1 - a)), 255);
-                } else {
-                    float a = powf(t, 0.6f);
-                    c = nk_rgba((int)(7 + 84 * a), (int)(9 + 246 * a), (int)(10 + 133 * a), 255);
-                }
-                nk_fill_rect(cv, nk_rect(cbx + cbw * (float)i / 36.0f, cby, cbw / 36.0f + 1, cbh),
-                             0, c);
+            int cmap = app->view.colormap;
+            if (cmap == HEM_CMAP_AUTO) {
+                cmap = app->view.component >= HEM_SLICE_ABS_E ? HEM_CMAP_NIGHT : HEM_CMAP_DIVERGING;
             }
+            const int signed_map = app->view.component < HEM_SLICE_ABS_E && cmap != HEM_CMAP_NIGHT;
+            enum { RAMP = 48 };
+            float ramp[RAMP];
+            for (int i = 0; i < RAMP; ++i) {
+                const float t = (float)i / (float)(RAMP - 1);
+                ramp[i] = signed_map ? 2.0f * t - 1.0f : t;
+            }
+            HemSliceStyle st;
+            memset(&st, 0, sizeof st);
+            st.cmap = cmap == HEM_CMAP_NIGHT       ? HEM_IMAGE_CMAP_NIGHT
+                      : cmap == HEM_CMAP_DIVERGING ? HEM_IMAGE_CMAP_DIVERGING
+                                                   : HEM_IMAGE_CMAP_VIRIDIS;
+            st.is_signed = signed_map;
+            st.range = 1.0f;
+            st.scale = 1;
+            uint8_t *px = NULL;
+            if (hem_slice_to_rgba(ramp, RAMP, 1, &st, &px) >= 0.0f && px) {
+                for (int i = 0; i < RAMP; ++i) {
+                    const uint8_t *c = px + 4 * i;
+                    nk_fill_rect(cv,
+                                 nk_rect(cbx + cbw * (float)i / RAMP, cby, cbw / RAMP + 1, cbh), 0,
+                                 nk_rgba(c[0], c[1], c[2], 255));
+                }
+            }
+            free(px);
             nk_stroke_rect(cv, nk_rect(cbx, cby, cbw, cbh), 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
             if (app->view.log_scale) {
-                snprintf(buf, sizeof buf, signed_map ? "+/-%.0f dB" : "-%.0f dB",
+                snprintf(buf, sizeof buf, signed_map ? "\xc2\xb1%.0f dB" : "\xe2\x88\x92%.0f dB",
                          (double)app->view.log_db);
             } else if (signed_map) {
                 snprintf(buf, sizeof buf, "-%.1e", (double)app->slice.display_range);
@@ -1170,13 +1250,15 @@ static void viewport_overlay(App *app) {
                 snprintf(buf, sizeof buf, "0");
             }
             overlay_text(cv, f, cbx, cby + cbh + S(2), buf, HEM_COL_TEXT_DIM, 255);
-            snprintf(buf, sizeof buf, "+%.1e", (double)app->slice.display_range);
-            overlay_text(cv, f, cbx + cbw - S(64), cby + cbh + S(2), buf, HEM_COL_TEXT_DIM, 255);
+            snprintf(buf, sizeof buf, "+%.1e %s", (double)app->slice.display_range,
+                     unit_for(app->view.component));
+            overlay_text(cv, f, cbx + cbw - f->width(f->userdata, f->height, buf, (int)strlen(buf)),
+                         cby + cbh + S(2), buf, HEM_COL_TEXT_DIM, 255);
         } else {
-            overlay_text(cv, f, v.x + S(14), v.y + S(10),
-                         "NO SCENE LOADED  //  LOAD OR DROP A "
-                         "SCENE FILE",
-                         HEM_COL_WARN, 255);
+            overlay_text(cv, f, v.x + S(14), v.y + S(10), "No scene loaded", HEM_COL_TITLE, 255);
+            overlay_text(cv, f, v.x + S(14), v.y + S(12) + f->height,
+                         "Open a scene file, drop one on the window, or pick an example",
+                         HEM_COL_TEXT_DIM, 255);
         }
     }
     nk_end(ctx);
@@ -1190,7 +1272,11 @@ static void view3d_overlay(App *app) {
     HemView3D *v3 = &app->v3d;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
-    if (nk_begin(ctx, "view3dbar", nk_rect(v.x + S(14), v.y + S(12), S(430), S(26)),
+    /* beside the view tabs when both fit, else on a row of its own under them */
+    const HemRect tabs = hem_results_tabs_rect(app);
+    const float bar_y =
+        v.x + S(14) + S(430) + S(12) <= tabs.x ? v.y + S(12) : tabs.y + tabs.h + S(8);
+    if (nk_begin(ctx, "view3dbar", nk_rect(v.x + S(14), bar_y, S(430), S(26)),
                  NK_WINDOW_NO_SCROLLBAR)) {
         nk_layout_row_begin(ctx, NK_STATIC, S(26), 7);
         nk_layout_row_push(ctx, S(88));
@@ -1289,8 +1375,12 @@ void hem_confirm_dialog(App *app) {
                 name = p + 1;
             }
         }
+        const int reset = app->confirm_kind == HEM_CONFIRM_RESET;
         char title[160];
-        if (name[0]) {
+        if (reset) {
+            snprintf(title, sizeof title, "Discard the run at step %u?",
+                     hem_sim_step_index(&app->sim));
+        } else if (name[0]) {
             snprintf(title, sizeof title, "Save changes to %.100s?", name);
         } else {
             snprintf(title, sizeof title, "Save changes to this scene?");
@@ -1300,24 +1390,39 @@ void hem_confirm_dialog(App *app) {
         const struct nk_user_font *f = ctx->style.font;
         nk_draw_text(cv, nk_rect(card.x + S(24), card.y + S(24), w - S(48), tf->height), title,
                      (int)strlen(title), tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
-        static const char body[] = "Your edits are lost if you don't save them.";
+        const char *body = !reset ? "Your edits are lost if you don't save them."
+                           : app->scene_dirty
+                               ? "Edits are applied; the fields restart from zero."
+                               : "Fields, probe traces and recording restart from zero.";
         nk_draw_text(cv, nk_rect(card.x + S(24), card.y + S(58), w - S(48), f->height), body,
                      (int)strlen(body), f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
         nk_layout_space_begin(ctx, NK_STATIC, full.h, 3);
         const float bh = S(30), by = card.y + h - S(24) - bh;
         float bx = card.x + w - S(24);
         const float bw[3] = {S(96), S(108), S(96)};
-        bx -= bw[0];
-        nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
-        if (hem_ui_button(ctx, "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                          app->scale)) {
-            app->confirm_choice = 1;
-        }
-        bx -= S(8) + bw[1];
-        nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
-        if (hem_ui_button(ctx, "Don't save", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
-                          app->scale)) {
-            app->confirm_choice = 2;
+        if (reset) { /* Discard (danger) and Cancel */
+            bx -= bw[1];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+            const char *go = app->pending == HEM_PENDING_RESET  ? "Reset"
+                             : app->pending == HEM_PENDING_STEP ? "Apply"
+                                                                : "Run again";
+            if (hem_ui_button(ctx, go, HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                              app->scale)) {
+                app->confirm_choice = 2;
+            }
+        } else {
+            bx -= bw[0];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
+            if (hem_ui_button(ctx, "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                              app->scale)) {
+                app->confirm_choice = 1;
+            }
+            bx -= S(8) + bw[1];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+            if (hem_ui_button(ctx, "Don't save", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                              app->scale)) {
+                app->confirm_choice = 2;
+            }
         }
         bx -= S(8) + bw[2];
         nk_layout_space_push(ctx, nk_rect(bx, by, bw[2], bh));
@@ -1343,10 +1448,15 @@ static void timeline_bar(App *app) {
     struct nk_context *ctx = &app->nk;
     const HemRect v = app->r_view;
     const float h = S(40);
-    const float right = app->view_mode == 0 ? S(230) : S(14); /* keep clear of the colour bar */
-    const float y = v.y + v.h - h - (app->view_mode == 0 ? S(36) : S(40));
+    /* beside the colour bar (field view) while there is room, else above it */
+    float right = app->view_mode == 0 ? S(230) : S(14);
+    float y = v.y + v.h - h - (app->view_mode == 0 ? S(36) : S(40));
+    if (app->view_mode == 0 && v.w - S(14) - right < S(320)) {
+        right = S(14);
+        y = v.y + v.h - h - S(48);
+    }
     const struct nk_rect r = nk_rect(v.x + S(14), y, v.w - S(14) - right, h);
-    if (r.w < S(260)) {
+    if (r.w < S(220)) {
         return;
     }
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
@@ -1419,7 +1529,9 @@ static void agent_card(App *app) {
     const float note_h = hem_ui_note_height(ctx, intro, w - S(28), app->scale);
     const float h = S(14 + 22 + 8) + note_h + S(8) + (on ? S(3 * 22 + 8) : 0.0f) + S(30 + 14);
     const HemRect v = app->r_view;
-    const HemRect r = {v.x + v.w - w - S(12), v.y + S(12), w, h};
+    const HemRect tabs = hem_results_tabs_rect(app); /* the card goes under the view tabs */
+    const HemRect r = {v.x + v.w - w - S(12), app->start_open ? v.y + S(12) : tabs.y + tabs.h + S(8),
+                       w, h};
     app->r_agent = r;
     if (nk_begin(ctx, "agent", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
         hem_ui_section(ctx, "AI agent link", app->scale);
@@ -1482,6 +1594,44 @@ static void agent_card(App *app) {
     nk_end(ctx);
 }
 
+/* Notice: a short message near the bottom of the viewport for a few seconds; click to close. */
+static void notice_toast(App *app) {
+    if (!app->notice[0] || glfwGetTime() > app->notice_until) {
+        return;
+    }
+    struct nk_context *ctx = &app->nk;
+    const HemRect v = app->r_view;
+    const struct nk_user_font *f = ctx->style.font;
+    const float pad = S(12), dot = S(8);
+    float w = f->width(f->userdata, f->height, app->notice, (int)strlen(app->notice)) + 2 * pad +
+              dot + S(8);
+    if (w > v.w - S(28)) {
+        w = v.w - S(28);
+    }
+    const float h = f->height + S(16);
+    const struct nk_rect r = nk_rect(v.x + (v.w - w) * 0.5f, v.y + v.h - h - S(96), w, h);
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, "notice", r, NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, hem_nk(HEM_COL_HEADER, 245));
+        nk_fill_rect(cv, nk_rect(r.x + pad, r.y + (h - dot) * 0.5f, dot, dot), dot * 0.5f,
+                     hem_nk(app->notice_color, 255));
+        nk_push_scissor(cv, r);
+        nk_draw_text(cv,
+                     nk_rect(r.x + pad + dot + S(8), r.y + (h - f->height) * 0.5f,
+                             w - 2 * pad - dot - S(8), f->height),
+                     app->notice, (int)strlen(app->notice), f, nk_rgba(0, 0, 0, 0),
+                     hem_nk(HEM_COL_TITLE, 255));
+        if (hem_ui_clicked(ctx, r)) {
+            app->notice_until = 0.0;
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
 static void build_panels(App *app) {
     if (app->start_open) {
         status_bar(app);
@@ -1506,6 +1656,7 @@ static void build_panels(App *app) {
     log_panel(app);
     tour_caption(app);
     agent_card(app);
+    notice_toast(app);
 }
 
 void hem_panels_build(App *app) {
