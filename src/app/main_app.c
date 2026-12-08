@@ -41,6 +41,8 @@ typedef struct AppArgs {
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
+    const char *menu;   /* open this menu (and item's submenu): "file", "view:field" */
+    const char *sheet;  /* open a sheet: "shortcuts" or "about" */
 } AppArgs;
 
 static void usage(void) {
@@ -58,6 +60,8 @@ static void usage(void) {
            "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
            "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
            "  --scale F             UI scale (default: the display's)\n"
+           "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
+           "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -106,6 +110,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                 fprintf(stderr, "bad --scale (0.5 to 4)\n");
                 return -1;
             }
+        } else if (strcmp(s, "--menu") == 0 && i + 1 < argc) {
+            a->menu = argv[++i];
+        } else if (strcmp(s, "--sheet") == 0 && i + 1 < argc) {
+            a->sheet = argv[++i];
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -287,8 +295,7 @@ static void open_dialog(App *app) {
     if (r == HEM_DIALOG_OK) {
         load_path(app, path);
     } else if (r == HEM_DIALOG_UNAVAILABLE) {
-        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
-                 "type a path in the field and press Enter");
+        hem_sheet_open(app, HEM_SHEET_OPEN_PATH); /* type the path instead */
     }
 }
 
@@ -330,8 +337,10 @@ static int save_as_dialog(App *app) {
         return save_to(app, path);
     }
     if (r == HEM_DIALOG_UNAVAILABLE) {
-        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
-                 "type a path in the field and press Save");
+        hem_sheet_open(app, HEM_SHEET_SAVE_PATH); /* type the path instead */
+        if (!app->sheet_path[0]) {
+            snprintf(app->sheet_path, sizeof app->sheet_path, "%s", name);
+        }
     }
     return -1;
 }
@@ -461,6 +470,23 @@ static void load_demo(App *app) {
         loaded(app);
     } else {
         app->start_view = 0;
+    }
+}
+
+/* File > New scene: an empty 100 mm box of vacuum with 2 mm cells and absorbing boundaries;
+ * the checks then offer to add a source and a probe. */
+static void load_new(App *app) {
+    static const char k_new[] =
+        "{\"schema_version\":1,\"name\":\"Untitled scene\","
+        "\"domain\":{\"min\":[-0.05,-0.05,-0.05],\"max\":[0.05,0.05,0.05],\"cell\":0.002},"
+        "\"time\":{\"steps\":1000},\"boundaries\":\"cpml\"}";
+    if (hem_sim_load_text(&app->sim, k_new, "new scene") == 0) {
+        app->path_edit[0] = '\0';
+        loaded(app);
+        app->current_path[0] = '\0';
+        app->start_open = 0;
+        app->sel_kind = 5; /* show the grid and time to edit first */
+        app->sel_index = 0;
     }
 }
 
@@ -704,6 +730,9 @@ static void run_pending(App *app) {
     case HEM_PENDING_STEP:
         step_now(app);
         break;
+    case HEM_PENDING_NEW:
+        load_new(app);
+        break;
     case HEM_PENDING_NONE:
         break;
     }
@@ -713,24 +742,34 @@ static void run_pending(App *app) {
 
 static void compute_layout(App *app) {
     const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
-    const float gap = 8.0f * s; /* gap between floating panels */
-    const float top = 44.0f * s, log_h = 132.0f * s;
+    const float gap = HEM_UI_GAP * s; /* gap between floating panels */
+    const float top = HEM_UI_BAR_H * s, log_h = app->hide_log ? 0.0f : 132.0f * s;
     /* side columns at 300 and 360; on narrow windows they give way (down to 240 and 280) so
-     * the viewport keeps at least 480 */
-    float left = 300.0f * s, right = 360.0f * s;
+     * the viewport keeps at least 480. A hidden panel (View menu) gives its room to the
+     * viewport; its rectangle stays at the edge with no width. */
+    float left = app->hide_scene ? 0.0f : 300.0f * s;
+    float right = app->hide_control ? 0.0f : 360.0f * s;
+    const float lgap = app->hide_scene ? 0.0f : gap, rgap = app->hide_control ? 0.0f : gap;
     const float min_view = 480.0f * s;
-    if (W - left - right - 4 * gap < min_view) {
-        const float k = (W - 4 * gap - min_view) / (left + right);
-        left = fmaxf(left * k, 240.0f * s);
-        right = fmaxf(right * k, 280.0f * s);
+    if (left + right > 0.0f && W - left - right - 2 * gap - lgap - rgap < min_view) {
+        const float k = (W - 2 * gap - lgap - rgap - min_view) / (left + right);
+        left = left > 0.0f ? fmaxf(left * k, 240.0f * s) : 0.0f;
+        right = right > 0.0f ? fmaxf(right * k, 280.0f * s) : 0.0f;
     }
     const float body_y = gap + top + gap;
-    const float body_h = H - body_y - gap - log_h - gap;
+    const float body_h = H - body_y - gap - log_h - (app->hide_log ? 0.0f : gap);
     app->r_status = (HemRect){gap, gap, W - 2 * gap, top};
     app->r_left = (HemRect){gap, body_y, left, body_h};
     app->r_right = (HemRect){W - gap - right, body_y, right, body_h};
     app->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
-    app->r_view = (HemRect){gap + left + gap, body_y, W - left - right - 4 * gap, body_h};
+    app->r_view = (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap,
+                            body_h};
+
+    /* narrow viewports: the field header goes under the view tabs, the timeline above the
+     * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
+    const float vw = app->r_view.w;
+    app->narrow_head = vw < 760.0f * s;
+    app->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (180.0f + 2 * HEM_UI_GAP) * s < 320.0f * s;
 
     app->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -743,18 +782,28 @@ static void compute_layout(App *app) {
     const double d[3] = {g->dx, g->dy, g->dz};
     const int ua = app->view.axis == 0 ? 1 : 0, va = app->view.axis == 2 ? 1 : 2;
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
-    const float margin = 48.0f * s;
+    const float margin = 48.0f * s; /* left and right: ticks and their labels */
     const HemRect v = app->r_view;
-    /* in a narrow viewport the header sits under the view tabs: keep the slice below it */
-    const float above = v.w < 760.0f * s ? 92.0f * s : margin;
-    float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - margin) / ph);
+    const float fh = app->nk.style.font ? app->nk.style.font->height : 16.0f * s;
+    /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
+     * the tabs then the header under them; bottom band: the colour bar with the timeline
+     * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
+     * covers it at zoom 1. */
+    const float tabs_band = (HEM_UI_INSET_Y + 28.0f) * s;
+    const float above = app->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
+                                         : tabs_band + fh + 12.0f * s;
+    const float colour_bar = (8.0f + 4.0f) * s + fh;
+    const float below = app->narrow_bottom
+                            ? (HEM_UI_INSET_Y + HEM_UI_GAP + 40.0f + 12.0f) * s + colour_bar
+                            : (HEM_UI_INSET_Y + 40.0f + 12.0f) * s;
+    float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
     }
     fit *= app->zoom;
     const float sw = pw * fit, sh = ph * fit;
     app->r_slice = (HemRect){v.x + (v.w - sw) * 0.5f + app->pan_x,
-                             v.y + above + (v.h - above - margin - sh) * 0.5f + app->pan_y, sw, sh};
+                             v.y + above + (v.h - above - below - sh) * 0.5f + app->pan_y, sw, sh};
 
     app->cursor_u = app->cursor_v = -1;
     const HemRect r = app->r_slice;
@@ -769,7 +818,7 @@ static void compute_layout(App *app) {
 /* True when the mouse is over the viewport and not over an open popup (e.g. a combo
  * list) that overlaps it. The viewport overlay window itself is ignored. */
 static int mouse_in_view(const App *app) {
-    if (app->start_open) {
+    if (app->start_open || app->menu_open || app->sheet || app->confirm_open) {
         return 0;
     }
     const HemRect v = app->r_view;
@@ -936,16 +985,90 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     default:
         break;
     }
-    if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+    /* Alt (or Option) pressed and let go on its own opens the menus, like F10 */
+    const int alt_key = key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT;
+    if (alt_key && action == GLFW_PRESS) {
+        app->menu_alt_armed = 1;
+    } else if (alt_key && action == GLFW_RELEASE) {
+        if (app->menu_alt_armed && !app->confirm_open && !app->sheet &&
+            !nk_item_is_any_active(ctx)) {
+            if (app->menu_open) {
+                hem_menu_close(app);
+            } else {
+                hem_menu_open(app, 0, 1);
+            }
+        }
+        app->menu_alt_armed = 0;
+        return;
+    } else if (action == GLFW_PRESS) {
+        app->menu_alt_armed = 0;
+    }
+    if (action == GLFW_RELEASE) {
         return;
     }
     if (app->confirm_open) { /* the dialog takes Esc as Cancel and nothing else */
-        if (key == GLFW_KEY_ESCAPE) {
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) {
             app->confirm_choice = 3;
         }
         return;
     }
-    if (app->start_open) { /* only Esc acts while the start screen is up */
+    if (app->sheet) { /* sheets: Esc closes; the path prompt's field takes the rest */
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) {
+            app->sheet = HEM_SHEET_NONE;
+        } else if (action == GLFW_PRESS && key == GLFW_KEY_F1 &&
+                   app->sheet == HEM_SHEET_SHORTCUTS) {
+            app->sheet = HEM_SHEET_NONE;
+        }
+        return;
+    }
+    if (app->menu_open) { /* arrows move, Enter picks, Esc closes; repeats move too */
+        if (key == GLFW_KEY_UP) {
+            hem_menu_key(app, HEM_MENU_KEY_UP);
+        } else if (key == GLFW_KEY_DOWN) {
+            hem_menu_key(app, HEM_MENU_KEY_DOWN);
+        } else if (key == GLFW_KEY_LEFT) {
+            hem_menu_key(app, HEM_MENU_KEY_LEFT);
+        } else if (key == GLFW_KEY_RIGHT) {
+            hem_menu_key(app, HEM_MENU_KEY_RIGHT);
+        } else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE) {
+            hem_menu_key(app, HEM_MENU_KEY_ENTER);
+        } else if (key == GLFW_KEY_ESCAPE || key == GLFW_KEY_F10) {
+            hem_menu_key(app, HEM_MENU_KEY_ESCAPE);
+        }
+        return;
+    }
+    if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+        return;
+    }
+    if (key == GLFW_KEY_F10) {
+        hem_menu_open(app, 0, 1);
+        return;
+    }
+    if ((mods & GLFW_MOD_ALT) && !ctrl && key >= GLFW_KEY_A && key <= GLFW_KEY_Z) {
+        const int m = hem_menu_for_letter('A' + (key - GLFW_KEY_A)); /* Alt+F: File */
+        if (m >= 0) {
+            hem_menu_open(app, m, 1);
+            return;
+        }
+    }
+    if (key == GLFW_KEY_F1) {
+        hem_sheet_open(app, HEM_SHEET_SHORTCUTS);
+        return;
+    }
+    /* file shortcuts work on the start screen too */
+    if (ctrl && key == GLFW_KEY_N) {
+        app->request_new = 1;
+        return;
+    }
+    if (ctrl && key == GLFW_KEY_O) {
+        app->request_open_dialog = 1;
+        return;
+    }
+    if (ctrl && key == GLFW_KEY_Q) {
+        app->request_quit = 1;
+        return;
+    }
+    if (app->start_open) { /* otherwise only Esc acts while the start screen is up */
         if (key == GLFW_KEY_ESCAPE) {
             app->start_open = 0;
         }
@@ -954,7 +1077,19 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
     const int shift = (mods & GLFW_MOD_SHIFT) != 0;
-    if (ctrl && key == GLFW_KEY_Z) {
+    if (ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+        if (app->scene_dirty) {
+            app->request_apply = 1;
+        }
+    } else if (ctrl && key == GLFW_KEY_D) {
+        if (app->sel_kind >= 1 && app->sel_kind <= 4) {
+            app->request_duplicate = 1;
+        }
+    } else if (!ctrl && key == GLFW_KEY_DELETE) {
+        if (app->sel_kind >= 1 && app->sel_kind <= 4) {
+            app->request_delete = 1;
+        }
+    } else if (ctrl && key == GLFW_KEY_Z) {
         if (shift) {
             app->request_redo = 1;
         } else {
@@ -1897,6 +2032,10 @@ int main(int argc, char **argv) {
     if (args.tour) {
         hem_tour_start(&app.tour, args.tour);
     }
+    if (args.sheet) {
+        hem_sheet_open(&app, strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT
+                                                             : HEM_SHEET_SHORTCUTS);
+    }
     if (args.record) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
     }
@@ -1926,11 +2065,47 @@ int main(int argc, char **argv) {
                 load_path(&app, app.path_edit);
             }
         }
+        if (app.request_load_direct) { /* the path prompt, after any question was answered */
+            app.request_load_direct = 0;
+            load_path(&app, app.path_edit);
+        }
+        if (app.request_save_path) {
+            app.request_save_path = 0;
+            save_to(&app, app.sheet_path);
+        }
+        if (app.request_new) {
+            app.request_new = 0;
+            if (may_discard(&app, HEM_PENDING_NEW, NULL)) {
+                load_new(&app);
+            }
+        }
+        if (app.request_quit) {
+            app.request_quit = 0;
+            if (may_discard(&app, HEM_PENDING_QUIT, NULL)) {
+                app.quit_confirmed = 1;
+                glfwSetWindowShouldClose(app.window, GLFW_TRUE);
+            }
+        }
+        if (app.request_fix_all) {
+            /* each fix changes the scene and so the checks: apply them one at a time */
+            app.request_fix_all = 0;
+            for (int round = 0; round < 8 && app.sim.has_scene; ++round) {
+                hem_checks_run(&app.sim.scene, &app.checks);
+                int found = -1;
+                for (int i = 0; i < app.checks.n && found < 0; ++i) {
+                    found = app.checks.items[i].fix != HEM_FIX_NONE ? i : -1;
+                }
+                if (found < 0) {
+                    break;
+                }
+                apply_fix(&app, found);
+            }
+        }
         if (app.request_reload) {
             app.request_reload = 0;
-            if (may_discard(&app, HEM_PENDING_RELOAD, app.path_edit)) {
+            if (may_discard(&app, HEM_PENDING_RELOAD, app.current_path)) {
                 app.pending = HEM_PENDING_RELOAD;
-                snprintf(app.pending_path, sizeof app.pending_path, "%s", app.path_edit);
+                snprintf(app.pending_path, sizeof app.pending_path, "%s", app.current_path);
                 run_pending(&app);
             }
         }
@@ -2095,6 +2270,17 @@ int main(int argc, char **argv) {
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
         }
+        if (args.menu && app.frame == 2) {
+            /* "view:field": the View menu with its Field submenu open (fonts exist by now) */
+            char name[32], item[64] = "";
+            const char *colon = strchr(args.menu, ':');
+            snprintf(name, sizeof name, "%.*s",
+                     (int)(colon ? (size_t)(colon - args.menu) : strlen(args.menu)), args.menu);
+            if (colon) {
+                snprintf(item, sizeof item, "%s", colon + 1);
+            }
+            hem_menu_open_at(&app, hem_menu_for_letter(name[0]), item[0] ? item : NULL);
+        }
         hem_timeline_capture(&app.tl, &app.sim, app.view.axis, app.view.index);
         hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);
         hem_panels_build(&app);
@@ -2105,6 +2291,16 @@ int main(int argc, char **argv) {
             break;
         }
         ++app.frame;
+        if (app.request_screenshot > 0 && --app.request_screenshot == 0) {
+            /* File > Export > Screenshot, frames after the menu closed */
+            char shot[1100];
+            output_path(&app, "_screenshot.png", shot, sizeof shot);
+            if (screenshot(&app, shot) == 0) {
+                hem_app_notice(&app, HEM_COL_ACCENT, "Screenshot saved to %s", shot);
+            } else {
+                HEM_FAIL("screenshot: cannot write %s", shot);
+            }
+        }
         hem_agent_frame(&app);
         if (app.request_agent) {
             if (app.request_agent == 1) {

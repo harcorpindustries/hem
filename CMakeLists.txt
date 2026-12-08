@@ -59,6 +59,7 @@ set(HEM_CORE_SOURCES
   src/io/slice_image.c
   src/io/out_csv.c
   src/io/out_vti.c
+  src/io/si_units.c
 )
 
 # static archive used by the app, the CLI and the tests
@@ -140,7 +141,9 @@ if(HEM_BUILD_APP)
     src/app/edit.c
     src/app/history.c
     src/app/logbuf.c
+    src/app/menu.c
     src/app/panels.c
+    src/app/sheets.c
     src/app/results.c
     src/app/photons_view.c
     src/app/prefs.c

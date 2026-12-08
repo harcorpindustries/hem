@@ -8,6 +8,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "hem/hem.h"
 #include "platform/paths.h"
 
 #include <math.h>
@@ -62,7 +63,8 @@ static const char *k_tips[] = {
     "Space runs or pauses, R resets, V toggles 3D.",
     "In 3D, click an object to edit it.",
     "Far field and S-parameters: tabs above the view.",
-    "Esc closes this screen; Home reopens it.",
+    "Alt or F10 opens the menus; F1 lists the shortcuts.",
+    "Esc closes this screen; Help > Welcome screen reopens it.",
 };
 
 static const char *base_name(const char *p) {
@@ -124,6 +126,100 @@ static void spacer(struct nk_context *ctx, float h) {
     nk_spacing(ctx, 1);
 }
 
+int hem_start_example_count(void) {
+    return (int)(sizeof k_examples / sizeof k_examples[0]);
+}
+
+const char *hem_start_example_title(int i) {
+    return i >= 0 && i < hem_start_example_count() ? k_examples[i].title : "";
+}
+
+int hem_start_example_available(const App *app, int i) {
+    if (i < 0 || i >= hem_start_example_count()) {
+        return 0;
+    }
+    return example_available(app, &k_examples[i]);
+}
+
+void hem_start_open_example(App *app, int i) {
+    if (i < 0 || i >= hem_start_example_count()) {
+        return;
+    }
+    if (!app->examples_dir[0]) {
+        (void)hem_path_examples_dir(app->examples_dir, sizeof app->examples_dir);
+    }
+    open_example(app, &k_examples[i]);
+}
+
+/* Header: the mark, name and a short line on the left, the two actions on the right. */
+static void start_header(App *app, float colw) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_user_font *display = &app->ui.font_display->handle;
+    const struct nk_user_font *f = ctx->style.font;
+    const float h = S(48), bh = S(32), by = (h - bh) * 0.5f;
+    const float w_open = S(152), w_cont = S(168), gap = S(HEM_UI_GAP);
+    nk_layout_space_begin(ctx, NK_STATIC, h, 3);
+    /* the mark, the name and the version on one baseline */
+    nk_layout_space_push(ctx, nk_rect(0, 0, colw - w_open - w_cont - 2 * gap, h));
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        const float mark = S(32);
+        hem_ui_draw_mark(cv, b.x, b.y + (b.h - mark) * 0.5f, mark, app->scale);
+        const float x = b.x + mark + S(12);
+        const float bottom = b.y + (b.h + display->height) * 0.5f;
+        const float nw = hem_ui_text_bottom(cv, display, x, bottom, "HEM", HEM_COL_TITLE);
+        char ver[64];
+        snprintf(ver, sizeof ver, "%s", hem_version_string());
+        hem_ui_text_bottom(cv, f, x + nw + S(12), bottom - (display->height - f->height) * 0.2f, ver,
+                           HEM_COL_TEXT_DIM);
+    }
+    nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
+    if (hem_ui_button(ctx, "Open scene...", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                      app->scale)) {
+        app->request_open_dialog = 1;
+    }
+    nk_layout_space_push(ctx, nk_rect(colw - w_cont, by, w_cont, bh));
+    if (hem_ui_button(ctx, "Continue to editor", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->scale)) {
+        app->start_open = 0;
+    }
+    nk_layout_space_end(ctx);
+}
+
+/* Footer: version and GPU on the left; settings, help links and the copyright on the right. */
+static void start_footer(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_user_font *f = ctx->style.font;
+    char info[256];
+    snprintf(info, sizeof info, "HEM %s (%s)  \xc2\xb7  %.96s  \xc2\xb7  %s", hem_version_string(),
+             hem_git_sha(), app->gpu.adapter_name, hem_gpu_backend_name(app->gpu.backend_type));
+    static const char copy[] = "\xc2\xa9 2026 Harcorp Industries";
+    const float w_toggle = S(148), w_keys = f->width(f->userdata, f->height, "Keyboard shortcuts", 18),
+                w_docs = f->width(f->userdata, f->height, "Documentation", 13),
+                w_copy = f->width(f->userdata, f->height, copy, (int)strlen(copy));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_static(ctx, w_toggle);
+    nk_layout_row_template_push_static(ctx, w_keys + S(2));
+    nk_layout_row_template_push_static(ctx, w_docs + S(2));
+    nk_layout_row_template_push_static(ctx, w_copy + S(2));
+    nk_layout_row_template_end(ctx);
+    hem_ui_label_fit(ctx, info, HEM_COL_TEXT_DIM, app->scale);
+    if (hem_ui_toggle(ctx, "Show at startup", &app->prefs.show_start, app->scale)) {
+        hem_prefs_save(&app->prefs);
+    }
+    if (hem_ui_link(ctx, "Keyboard shortcuts", HEM_COL_TEXT, NK_TEXT_LEFT)) {
+        hem_sheet_open(app, HEM_SHEET_SHORTCUTS);
+    }
+    if (hem_ui_link(ctx, "Documentation", HEM_COL_TEXT, NK_TEXT_LEFT)) {
+        if (hem_open_url(HEM_DOCS_URL) != 0) {
+            HEM_WARN("cannot open a browser; the documentation is at %s", HEM_DOCS_URL);
+        }
+    }
+    hem_ui_label(ctx, copy, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
+}
+
 void hem_start_screen(App *app) {
     struct nk_context *ctx = &app->nk;
     const struct nk_rect R =
@@ -131,21 +227,32 @@ void hem_start_screen(App *app) {
                 app->r_left.h);
     const float colw = fminf(R.w - S(64), S(1180));
     const float padx = fmaxf(S(32), (R.w - colw) * 0.5f);
-    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(padx, S(32)));
-    if (!nk_begin(ctx, "start", R, NK_WINDOW_BORDER)) {
+    const float pady = S(24);
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(padx, pady));
+    if (!nk_begin(ctx, "start", R, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
         nk_end(ctx);
         nk_style_pop_vec2(ctx);
         return;
     }
-    const struct nk_user_font *display = &app->ui.font_display->handle;
     const struct nk_user_font *lead = &app->ui.font_lead->handle;
     const float gap = ctx->style.window.spacing.y;
+    const float header_h = S(48), footer_h = S(HEM_UI_ROW);
 
-    /* heading */
-    nk_style_push_font(ctx, display);
-    nk_layout_row_dynamic(ctx, display->height + S(6), 1);
-    hem_ui_label(ctx, "Welcome to HEM", HEM_COL_TITLE, NK_TEXT_LEFT);
-    nk_style_pop_font(ctx);
+    /* header: mark, name and version; Open and Continue on the right */
+    start_header(app, colw);
+
+    /* body between the header and the footer; it scrolls when the window is short */
+    const float inner_h = fmaxf(S(40), R.h - 2 * pady - header_h - footer_h - 2 * gap);
+    nk_layout_row_dynamic(ctx, inner_h, 1);
+    nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
+    if (!nk_group_begin(ctx, "start_body", 0)) {
+        nk_style_pop_vec2(ctx);
+        start_footer(app);
+        nk_end(ctx);
+        nk_style_pop_vec2(ctx);
+        return;
+    }
+    spacer(ctx, S(4));
     nk_style_push_font(ctx, lead);
     nk_layout_row_dynamic(ctx, lead->height + S(4), 1);
     hem_ui_label(ctx, "Simulate antennas, scattering and circuits on your GPU.", HEM_COL_TEXT,
@@ -153,46 +260,23 @@ void hem_start_screen(App *app) {
     nk_style_pop_font(ctx);
     spacer(ctx, S(8));
 
-    /* actions */
-    nk_layout_row_template_begin(ctx, S(30));
-    nk_layout_row_template_push_static(ctx, S(150));
-    nk_layout_row_template_push_static(ctx, S(170));
-    nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(150));
-    nk_layout_row_template_end(ctx);
-    if (hem_ui_button(ctx, "Open scene...", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                      app->scale)) {
-        app->request_open_dialog = 1;
-    }
-    if (hem_ui_button(ctx, "Continue to editor", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
-        app->start_open = 0;
-    }
-    nk_spacing(ctx, 1);
-    if (hem_ui_toggle(ctx, "Show at startup", &app->prefs.show_start, app->scale)) {
-        hem_prefs_save(&app->prefs);
-    }
-    spacer(ctx, S(14));
-
-    /* body: examples on the left, recent files and tips on the right */
+    /* examples on the left, recent files and tips on the right */
     const float side_w = S(320);
-    const float ex_w = colw - side_w - ctx->style.window.spacing.x;
-    const int cols = ex_w >= S(3 * 230) ? 3 : 2;
+    const float body_w = nk_window_get_content_region(ctx).w;
+    const float ex_w = body_w - side_w - ctx->style.window.spacing.x;
+    const int cols = ex_w >= S(3 * 232) ? 3 : 2;
     const int n_ex = (int)(sizeof k_examples / sizeof k_examples[0]);
-    const float card_h = S(122), row_h = S(26);
+    const float card_h = S(124), row_h = S(HEM_UI_ROW_TITLE);
     const float ex_h = row_h + gap + ceilf((float)n_ex / (float)cols) * (card_h + gap) + S(8);
     const int n_tips = (int)(sizeof k_tips / sizeof k_tips[0]);
     const int n_recent = app->prefs.n_recent > 0 ? app->prefs.n_recent : 1;
     const float side_h = 2 * (row_h + gap) + (float)n_recent * (S(60) + gap) + S(16) +
-                         (float)n_tips * (S(22) + gap) + S(8);
-    const float body_h = fmaxf(ex_h, side_h);
-
-    nk_layout_row_template_begin(ctx, body_h);
+                         (float)n_tips * (S(HEM_UI_ROW) + gap) + S(8);
+    nk_layout_row_template_begin(ctx, fmaxf(ex_h, side_h));
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, side_w);
     nk_layout_row_template_end(ctx);
 
-    nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
     if (nk_group_begin(ctx, "start_examples", NK_WINDOW_NO_SCROLLBAR)) {
         hem_ui_section(ctx, "Examples", app->scale);
         nk_layout_row_dynamic(ctx, card_h, cols);
@@ -207,7 +291,7 @@ void hem_start_screen(App *app) {
             }
         }
         if (!app->examples_dir[0]) {
-            nk_layout_row_dynamic(ctx, S(18), 1);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
             hem_ui_label(ctx, "The example scenes were not found next to the app.",
                          HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
@@ -231,18 +315,20 @@ void hem_start_screen(App *app) {
             ++shown;
         }
         if (!shown) {
-            nk_layout_row_dynamic(ctx, S(18), 1);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
             hem_ui_label(ctx, "Scenes you open will appear here.", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
         spacer(ctx, S(8));
         hem_ui_section(ctx, "Tips", app->scale);
         for (int i = 0; i < n_tips; ++i) {
-            nk_layout_row_dynamic(ctx, S(22), 1);
-            hem_ui_label(ctx, k_tips[i], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+            hem_ui_label_fit(ctx, k_tips[i], HEM_COL_TEXT_DIM, app->scale);
         }
         nk_group_end(ctx);
     }
+    nk_group_end(ctx); /* start_body */
     nk_style_pop_vec2(ctx);
+    start_footer(app);
     nk_end(ctx);
     nk_style_pop_vec2(ctx);
 }

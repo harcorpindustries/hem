@@ -19,6 +19,8 @@ hem_test_exe(test_slice_image unit/test_slice_image.c)
 add_test(NAME unit.slice_image COMMAND test_slice_image)
 hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
+hem_test_exe(test_si_units unit/test_si_units.c)
+add_test(NAME unit.si_units COMMAND test_si_units)
 hem_test_exe(test_robust unit/test_robust.c)
 add_test(NAME unit.robust COMMAND test_robust ${CMAKE_BINARY_DIR})
 hem_test_exe(test_pic unit/test_pic.c)
@@ -204,6 +206,23 @@ if(HEM_BUILD_APP)
            COMMAND hem --start --smoke-test 20 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # menus and sheets: File with its Export submenu, View with Field at the smallest window,
+  # and the keyboard shortcuts sheet
+  add_test(NAME gui.smoke_menu
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu file:export
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu.png)
+  add_test(NAME gui.smoke_menu_narrow
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1024x640 --menu view:field
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_narrow.png)
+  add_test(NAME gui.smoke_shortcuts
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_start_narrow
+           COMMAND hem --start --smoke-test 20 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)
+  set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
+                       gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)

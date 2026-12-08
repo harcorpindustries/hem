@@ -1,0 +1,255 @@
+/*
+ * Sheets: modal cards over the dimmed window, in the style of the "Save changes?" dialog.
+ * Keyboard shortcuts, About HEM, and a path prompt used for Open and Save as when the
+ * system has no file dialog (Linux without zenity or kdialog).
+ */
+#include "app/app.h"
+#include "app/theme.h"
+#include "app/ui_theme.h"
+#include "app/ui_widgets.h"
+#include "hem/hem.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define S(x) ((x) * app->scale)
+
+#ifdef __APPLE__
+#define MOD "Cmd+"
+#else
+#define MOD "Ctrl+"
+#endif
+
+void hem_sheet_open(App *app, HemSheet sheet) {
+    hem_menu_close(app);
+    app->sheet = (int)sheet;
+    app->sheet_focus = 1;
+    if (sheet == HEM_SHEET_OPEN_PATH) {
+        app->sheet_path[0] = '\0';
+    } else if (sheet == HEM_SHEET_SAVE_PATH) {
+        snprintf(app->sheet_path, sizeof app->sheet_path, "%s", app->current_path);
+    }
+}
+
+typedef struct Shortcut {
+    const char *keys, *what;
+} Shortcut;
+
+static const Shortcut k_general[] = {
+    {MOD "N", "New scene"},
+    {MOD "O", "Open a scene"},
+    {MOD "S", "Save"},
+    {MOD "Shift+S", "Save as"},
+    {MOD "Z", "Undo"},
+    {MOD "Shift+Z", "Redo"},
+    {MOD "D", "Duplicate the selection"},
+    {"Delete", "Delete the selection"},
+    {MOD "Enter", "Apply edits"},
+    {"Alt, F10", "Open the menus"},
+    {"F1", "This list"},
+    {"Esc", "Close a menu, dialog or the welcome screen"},
+};
+
+static const Shortcut k_view[] = {
+    {"Space", "Run or pause"},
+    {".", "Step once"},
+    {"R", "Reset the fields"},
+    {"1  2  3", "Plane YZ, XZ, XY"},
+    {"[  ]", "Previous, next slice"},
+    {"V", "Slice or 3D view"},
+    {"F", "Fit the view"},
+    {"Left  Right", "Step through the recording"},
+    {"Scroll", "Zoom"},
+    {"Right-drag", "Pan"},
+    {"Drag (3D)", "Orbit"},
+    {"Click (3D)", "Select an object"},
+};
+
+/* Dim the window and draw a card of w x h; returns the card. */
+static struct nk_rect card(App *app, float w, float h) {
+    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
+    w = w > full.w - S(32) ? full.w - S(32) : w;
+    h = h > full.h - S(32) ? full.h - S(32) : h;
+    const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
+    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->scale, hem_nk(HEM_COL_PANEL, 255));
+    return c;
+}
+
+static float title_at(App *app, struct nk_rect c, const char *title) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_user_font *tf =
+        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    nk_draw_text(nk_window_get_canvas(ctx),
+                 nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), tf->height), title,
+                 (int)strlen(title), tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+    return c.y + S(24) + tf->height;
+}
+
+/* One column of key chips and descriptions starting at (x, y); returns the bottom. */
+static float shortcut_column(App *app, float x, float y, float w, const Shortcut *k, int n) {
+    struct nk_context *ctx = &app->nk;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
+    const float row = S(28), key_w = S(112);
+    for (int i = 0; i < n; ++i) {
+        const float cy = y + row * 0.5f;
+        const int kn = (int)strlen(k[i].keys);
+        const float kw = m->width(m->userdata, m->height, k[i].keys, kn);
+        const struct nk_rect chip = nk_rect(x, cy - S(10), kw + S(16), S(20));
+        nk_fill_rect(cv, chip, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+                     hem_nk(HEM_COL_HEADER, 255));
+        nk_draw_text(cv, nk_rect(chip.x + S(8), cy - m->height * 0.5f, kw + 2, m->height),
+                     k[i].keys, kn, m, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+        char what[128];
+        snprintf(what, sizeof what, "%s", k[i].what);
+        hem_ui_fit_text(f, what, sizeof what, w - key_w - S(8));
+        nk_draw_text(cv, nk_rect(x + key_w + S(8), cy - f->height * 0.5f, w - key_w, f->height),
+                     what, (int)strlen(what), f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT, 255));
+        y += row;
+    }
+    return y;
+}
+
+/* A right-aligned row of buttons along the bottom of the card. Returns the button clicked
+ * (0-based) or -1. kinds[i] is a HemButtonKind. */
+static int buttons(App *app, struct nk_rect c, const char *const *labels, const int *kinds, int n) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    float bx = c.x + c.w - S(24);
+    int hit = -1;
+    nk_layout_space_begin(ctx, NK_STATIC, full.h, n);
+    for (int i = 0; i < n; ++i) {
+        bx -= bw;
+        nk_layout_space_push(ctx, nk_rect(bx, by, bw, bh));
+        if (hem_ui_button(ctx, labels[i], HEM_ICON_NONE, (HemButtonKind)kinds[i], HEM_COL_ACCENT,
+                          app->scale)) {
+            hit = i;
+        }
+        bx -= S(8);
+    }
+    nk_layout_space_end(ctx);
+    return hit;
+}
+
+static void shortcuts_sheet(App *app) {
+    const struct nk_rect c = card(app, S(760), S(28) * 12 + S(24 + 28 + 24 + 32 + 24 + 24));
+    const float top = title_at(app, c, "Keyboard shortcuts") + S(20);
+    const float colw = (c.w - S(48) - S(24)) * 0.5f;
+    shortcut_column(app, c.x + S(24), top, colw, k_general,
+                    (int)(sizeof k_general / sizeof k_general[0]));
+    shortcut_column(app, c.x + S(24) + colw + S(24), top, colw, k_view,
+                    (int)(sizeof k_view / sizeof k_view[0]));
+    static const char *const labels[1] = {"Close"};
+    static const int kinds[1] = {HEM_BTN_SECONDARY};
+    if (buttons(app, c, labels, kinds, 1) == 0) {
+        app->sheet = HEM_SHEET_NONE;
+    }
+}
+
+static void about_sheet(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_rect c = card(app, S(460), S(268));
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *display = &app->ui.font_display->handle;
+    const float mark = S(40);
+    hem_ui_draw_mark(cv, c.x + S(24), c.y + S(24), mark, app->scale);
+    const float tx = c.x + S(24) + mark + S(16);
+    nk_draw_text(
+        cv, nk_rect(tx, c.y + S(24) + (mark - display->height) * 0.5f, S(200), display->height),
+        "HEM", 3, display, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+    char buf[256];
+    float y = c.y + S(24) + mark + S(20);
+    const float lh = f->height + S(8);
+    snprintf(buf, sizeof buf, "Version %s (%s)", hem_version_string(), hem_git_sha());
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT);
+    y += lh;
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "GPU 3D FDTD electromagnetic simulator",
+                       HEM_COL_TEXT_DIM);
+    y += lh;
+    snprintf(buf, sizeof buf, "%.120s \xc2\xb7 %s", app->gpu.adapter_name,
+             hem_gpu_backend_name(app->gpu.backend_type));
+    hem_ui_fit_text(f, buf, sizeof buf, c.w - S(48));
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT_DIM);
+    y += lh;
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,
+                       "\xc2\xa9 2026 Harcorp Industries. All rights reserved.", HEM_COL_TEXT_DIM);
+    static const char *const labels[1] = {"Close"};
+    static const int kinds[1] = {HEM_BTN_SECONDARY};
+    if (buttons(app, c, labels, kinds, 1) == 0) {
+        app->sheet = HEM_SHEET_NONE;
+    }
+}
+
+static void path_sheet(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const int open = app->sheet == HEM_SHEET_OPEN_PATH;
+    const struct nk_rect c = card(app, S(560), S(216));
+    const float top = title_at(app, c, open ? "Open scene" : "Save scene as");
+    const struct nk_user_font *f = ctx->style.font;
+    hem_ui_text_bottom(nk_window_get_canvas(ctx), f, c.x + S(24), top + S(12) + f->height,
+                       open ? "There is no file dialog on this system. Type the path of a "
+                              ".json scene."
+                            : "There is no file dialog on this system. Type the path to save "
+                              "to.",
+                       HEM_COL_TEXT_DIM);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 1);
+    nk_layout_space_push(
+        ctx, nk_rect(c.x + S(24), top + S(12) + f->height + S(16), c.w - S(48), S(HEM_UI_ROW + 4)));
+    if (app->sheet_focus) {
+        nk_edit_focus(ctx, 0);
+        app->sheet_focus = 0;
+    }
+    const nk_flags ev = nk_edit_string_zero_terminated(
+        ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->sheet_path,
+        (int)sizeof app->sheet_path, nk_filter_default);
+    nk_layout_space_end(ctx);
+    const char *const labels[2] = {open ? "Open" : "Save", "Cancel"};
+    static const int kinds[2] = {HEM_BTN_PRIMARY, HEM_BTN_SECONDARY};
+    const int hit = buttons(app, c, labels, kinds, 2);
+    if ((hit == 0 || (ev & NK_EDIT_COMMITTED)) && app->sheet_path[0]) {
+        if (open) {
+            snprintf(app->path_edit, sizeof app->path_edit, "%s", app->sheet_path);
+            app->request_load_direct = 1;
+        } else {
+            app->request_save_path = 1;
+        }
+        app->sheet = HEM_SHEET_NONE;
+    } else if (hit == 1) {
+        app->sheet = HEM_SHEET_NONE;
+    }
+}
+
+void hem_sheet_frame(App *app) {
+    if (app->sheet == HEM_SHEET_NONE) {
+        return;
+    }
+    struct nk_context *ctx = &app->nk;
+    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, "sheet", full, NK_WINDOW_NO_SCROLLBAR)) {
+        nk_window_set_focus(ctx, "sheet");
+        switch ((HemSheet)app->sheet) {
+        case HEM_SHEET_SHORTCUTS:
+            shortcuts_sheet(app);
+            break;
+        case HEM_SHEET_ABOUT:
+            about_sheet(app);
+            break;
+        case HEM_SHEET_OPEN_PATH:
+        case HEM_SHEET_SAVE_PATH:
+            path_sheet(app);
+            break;
+        case HEM_SHEET_NONE:
+            break;
+        }
+    }
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}

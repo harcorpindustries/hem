@@ -34,6 +34,22 @@ typedef struct HemRgba {
 #define HEM_UI_R_MD       8.0f /* panels, cards, popups */
 #define HEM_UI_R_LG       8.0f /* dialogs */
 
+/* layout grid (logical px; multiplied by the display scale). Everything sits on a 4 px base
+ * unit: see "Spacing and layout" in DESIGN.md */
+#define HEM_UI_UNIT      4.0f
+#define HEM_UI_PAD_X     16.0f /* panel padding, left and right */
+#define HEM_UI_PAD_Y     12.0f /* panel padding, top and bottom */
+#define HEM_UI_GAP       8.0f  /* between widgets, across and down; between panels */
+#define HEM_UI_ROW       24.0f /* control rows: buttons, fields, combos, toggles, list rows */
+#define HEM_UI_ROW_KV    20.0f /* key-value rows */
+#define HEM_UI_ROW_TITLE 28.0f /* section titles (text sits on the bottom 4 px) */
+#define HEM_UI_LABEL_W   72.0f /* label column of label + control rows */
+#define HEM_UI_INSET     16.0f /* viewport overlays from the viewport's left and right edge */
+#define HEM_UI_INSET_Y   12.0f /* ... and from its top and bottom edge */
+#define HEM_UI_BAR_H     44.0f /* top bar */
+#define HEM_UI_MENU_ROW  28.0f /* menu item */
+#define HEM_UI_ICON_GAP  8.0f  /* icon to text */
+
 static inline float hem_theme_radius(float r) {
     if (r < 0.0f) {
         return 0.0f;

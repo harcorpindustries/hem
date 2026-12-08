@@ -1,0 +1,1104 @@
+/*
+ * Menu bar: File, Edit, Simulation, View, Agent and Help, drawn in the top bar and opened
+ * over the window. The same on every system. Menus open on a press over their title (or
+ * Alt / F10 and the arrow keys), switch while the pointer moves along the bar, show
+ * shortcuts on the right, check marks for settings, and submenus to the side. Every item
+ * only raises the same request flag a panel button or a shortcut raises, so the main loop
+ * does the work in one place.
+ */
+#include "app/agent.h"
+#include "app/app.h"
+#include "app/theme.h"
+#include "app/ui_theme.h"
+#include "app/ui_widgets.h"
+#include "platform/paths.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define S(x) ((x) * app->scale)
+
+#ifdef __APPLE__
+#define MOD "Cmd+"
+#else
+#define MOD "Ctrl+"
+#endif
+
+/* ------------------------------------------------------------------ system */
+
+int hem_open_url(const char *url) {
+    /* fixed http(s) addresses only: nothing typed by a user reaches the shell */
+    if (!url || (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0) ||
+        strpbrk(url, "\"'`$\\ ;&|<>")) {
+        return -1;
+    }
+    char cmd[1200];
+#if defined(_WIN32)
+    snprintf(cmd, sizeof cmd, "start \"\" \"%s\"", url);
+#elif defined(__APPLE__)
+    snprintf(cmd, sizeof cmd, "open \"%s\"", url);
+#else
+    snprintf(cmd, sizeof cmd, "xdg-open \"%s\" >/dev/null 2>&1 &", url);
+#endif
+    return system(cmd) == 0 ? 0 : -1;
+}
+
+/* ------------------------------------------------------------------ the model */
+
+typedef enum MiKind { MI_ACTION = 0, MI_CHECK, MI_RADIO, MI_SUB, MI_SEP } MiKind;
+
+typedef struct MItem {
+    MiKind kind;
+    int id; /* action id, or the submenu id for MI_SUB */
+    int enabled, checked;
+    char label[96];
+    char key[24];
+} MItem;
+
+#define MAX_ITEMS 40
+typedef struct MList {
+    MItem it[MAX_ITEMS];
+    int n;
+} MList;
+
+enum {
+    M_NONE = 0,
+    M_NEW,
+    M_OPEN,
+    M_RELOAD,
+    M_SAVE,
+    M_SAVE_AS,
+    M_EXP_FIELDS,
+    M_EXP_PROBES,
+    M_EXP_TOUCHSTONE,
+    M_EXP_SP_CSV,
+    M_EXP_FF,
+    M_EXP_SHOT,
+    M_WELCOME,
+    M_QUIT,
+    M_UNDO,
+    M_REDO,
+    M_DUPLICATE,
+    M_DELETE,
+    M_APPLY,
+    M_REVERT,
+    M_FIX_ALL,
+    M_RUN,
+    M_STEP,
+    M_RESET,
+    M_SWEEP,
+    M_AUTO_SPEED,
+    M_VIEW_SLICE,
+    M_VIEW_3D,
+    M_VIEW_FF,
+    M_VIEW_SP,
+    M_AUTO_RANGE,
+    M_LOG_SCALE,
+    M_MATERIALS,
+    M_PML,
+    M_EFFECTS,
+    M_PANEL_SCENE,
+    M_PANEL_SIM,
+    M_PANEL_LOG,
+    M_FIT,
+    M_PREV_SLICE,
+    M_NEXT_SLICE,
+    M_AGENT_LINK,
+    M_AGENT_CARD,
+    M_AGENT_COPY,
+    M_SHORTCUTS,
+    M_DOCS,
+    M_ABOUT,
+    /* ranges */
+    M_RECENT0 = 100,
+    M_EXAMPLE0 = 200,
+    M_ADD0 = 300,
+    M_SPF0 = 400,
+    M_PLANE0 = 500,
+    M_COMP0 = 600,
+    M_CMAP0 = 700,
+    M_FIX0 = 800
+};
+
+enum {
+    SUB_RECENT = 1,
+    SUB_EXAMPLES,
+    SUB_EXPORT,
+    SUB_ADD,
+    SUB_FIXES,
+    SUB_SPEED,
+    SUB_PLANE,
+    SUB_FIELD,
+    SUB_CMAP
+};
+
+static const char *const k_titles[] = {"File", "Edit", "Simulation", "View", "Agent", "Help"};
+#define N_MENUS ((int)(sizeof k_titles / sizeof k_titles[0]))
+
+static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
+#define N_SPF ((int)(sizeof k_spf / sizeof k_spf[0]))
+
+static const char *const k_add_items[] = {"Box",    "Sphere", "Cylinder", "Thin wire",    "Sheet",
+                                          "Source", "Probe",  "Material", "Mesh (STL)..."};
+static const int k_add_kind[] = {HEM_ADD_BOX,   HEM_ADD_SPHERE,   HEM_ADD_CYLINDER,
+                                 HEM_ADD_WIRE,  HEM_ADD_SHEET,    HEM_ADD_SOURCE,
+                                 HEM_ADD_PROBE, HEM_ADD_MATERIAL, -1};
+#define N_ADD ((int)(sizeof k_add_kind / sizeof k_add_kind[0]))
+
+static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
+static const char *const k_cmap[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
+
+static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *key, int enabled,
+                  int checked) {
+    if (l->n >= MAX_ITEMS) {
+        return NULL;
+    }
+    MItem *it = &l->it[l->n++];
+    memset(it, 0, sizeof *it);
+    it->kind = kind;
+    it->id = id;
+    it->enabled = enabled;
+    it->checked = checked;
+    snprintf(it->label, sizeof it->label, "%s", label ? label : "");
+    snprintf(it->key, sizeof it->key, "%s", key ? key : "");
+    return it;
+}
+
+static void sep(MList *l) {
+    add(l, MI_SEP, 0, "", "", 0, 0);
+}
+
+static const char *base_name(const char *p) {
+    const char *b = p;
+    for (; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            b = p + 1;
+        }
+    }
+    return b;
+}
+
+static int any_fix(const App *app) {
+    for (int i = 0; i < app->checks.n; ++i) {
+        if (app->checks.items[i].fix != HEM_FIX_NONE) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void menu_items(App *app, int menu, MList *l) {
+    const HemSim *sim = &app->sim;
+    const int scene = sim->has_scene, locked = sim->sweep_active;
+    l->n = 0;
+    switch (menu) {
+    case 0: /* File */
+        add(l, MI_ACTION, M_NEW, "New scene", MOD "N", 1, 0);
+        add(l, MI_ACTION, M_OPEN, "Open...", MOD "O", 1, 0);
+        add(l, MI_SUB, SUB_RECENT, "Open recent", "", app->prefs.n_recent > 0, 0);
+        add(l, MI_SUB, SUB_EXAMPLES, "Examples", "", 1, 0);
+        add(l, MI_ACTION, M_RELOAD, "Reload from disk", "", scene, 0);
+        sep(l);
+        add(l, MI_ACTION, M_SAVE, "Save", MOD "S", scene, 0);
+        add(l, MI_ACTION, M_SAVE_AS, "Save as...", MOD "Shift+S", scene, 0);
+        add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
+        sep(l);
+        add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
+        sep(l);
+        add(l, MI_ACTION, M_QUIT, "Quit", MOD "Q", 1, 0);
+        break;
+    case 1: /* Edit */
+        add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
+        add(l, MI_ACTION, M_REDO, "Redo", MOD "Shift+Z",
+            hem_history_can_redo(&app->hist) && !locked, 0);
+        sep(l);
+        add(l, MI_SUB, SUB_ADD, "Add", "", scene && !locked, 0);
+        add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D",
+            scene && !locked && app->sel_kind >= 1 && app->sel_kind <= 4, 0);
+        add(l, MI_ACTION, M_DELETE, "Delete", "Delete",
+            scene && !locked && app->sel_kind >= 1 && app->sel_kind <= 4, 0);
+        sep(l);
+        add(l, MI_ACTION, M_APPLY, "Apply edits", MOD "Enter", app->scene_dirty, 0);
+        add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
+        add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
+        break;
+    case 2: { /* Simulation */
+        const int running = sim->state == HEM_SIM_RUNNING;
+        add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
+        add(l, MI_ACTION, M_STEP, "Step once", ".", scene && !running, 0);
+        add(l, MI_ACTION, M_RESET, "Reset fields", "R", sim->has_setup, 0);
+        sep(l);
+        add(l, MI_ACTION, M_SWEEP, locked ? "Cancel S-parameter sweep" : "Run S-parameter sweep",
+            "", scene && sim->scene.n_ports > 0, 0);
+        sep(l);
+        add(l, MI_CHECK, M_AUTO_SPEED, "Auto speed", "", 1, sim->auto_speed);
+        add(l, MI_SUB, SUB_SPEED, "Steps per frame", "", 1, 0);
+        break;
+    }
+    case 3: /* View */
+        add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, app->view_mode == 0);
+        add(l, MI_RADIO, M_VIEW_3D, "3D", "V", 1, app->view_mode == 3);
+        add(l, MI_RADIO, M_VIEW_FF, "Far field", "", 1, app->view_mode == 1);
+        add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, app->view_mode == 2);
+        sep(l);
+        add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
+        add(l, MI_ACTION, M_PREV_SLICE, "Previous slice", "[", sim->has_setup, 0);
+        add(l, MI_ACTION, M_NEXT_SLICE, "Next slice", "]", sim->has_setup, 0);
+        add(l, MI_SUB, SUB_FIELD, "Field", "", 1, 0);
+        add(l, MI_SUB, SUB_CMAP, "Colour map", "", 1, 0);
+        sep(l);
+        add(l, MI_CHECK, M_AUTO_RANGE, "Auto range", "", 1, app->view.auto_range);
+        add(l, MI_CHECK, M_LOG_SCALE, "Log scale", "", 1, app->view.log_scale);
+        add(l, MI_CHECK, M_MATERIALS, "Materials", "", 1, app->view.show_materials);
+        add(l, MI_CHECK, M_PML, "Absorbing boundary (PML)", "", 1, app->view.show_pml);
+        add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
+        sep(l);
+        add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", "", 1, !app->hide_scene);
+        add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", "", 1, !app->hide_control);
+        add(l, MI_CHECK, M_PANEL_LOG, "Log", "", 1, !app->hide_log);
+        sep(l);
+        add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        break;
+    case 4: { /* Agent */
+        const int on = hem_agent_running(app);
+        add(l, MI_ACTION, M_AGENT_LINK, on ? "Stop link" : "Start link", "", 1, 0);
+        add(l, MI_CHECK, M_AGENT_CARD, "Show link details", "", 1, app->agent_card);
+        add(l, MI_ACTION, M_AGENT_COPY, "Copy client config", "", on, 0);
+        break;
+    }
+    case 5: /* Help */
+        add(l, MI_ACTION, M_SHORTCUTS, "Keyboard shortcuts", "F1", 1, 0);
+        add(l, MI_ACTION, M_DOCS, "Documentation", "", 1, 0);
+        add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
+        sep(l);
+        add(l, MI_ACTION, M_ABOUT, "About HEM", "", 1, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+static void sub_items(App *app, int sub, MList *l) {
+    const HemSim *sim = &app->sim;
+    char key[8];
+    l->n = 0;
+    switch (sub) {
+    case SUB_RECENT:
+        for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
+            add(l, MI_ACTION, M_RECENT0 + i, base_name(app->prefs.recent[i]), "", app->recent_ok[i],
+                0);
+        }
+        if (l->n == 0) {
+            add(l, MI_ACTION, M_NONE, "No recent scenes", "", 0, 0);
+        }
+        break;
+    case SUB_EXAMPLES:
+        for (int i = 0; i < hem_start_example_count(); ++i) {
+            add(l, MI_ACTION, M_EXAMPLE0 + i, hem_start_example_title(i), "",
+                hem_start_example_available(app, i), 0);
+        }
+        break;
+    case SUB_EXPORT:
+        add(l, MI_ACTION, M_EXP_FIELDS, "Fields (.vti)", "", sim->has_solver, 0);
+        add(l, MI_ACTION, M_EXP_PROBES, "Probe signals (.csv)", "",
+            sim->has_setup && sim->setup.nprobe > 0, 0);
+        add(l, MI_ACTION, M_EXP_TOUCHSTONE, "S-parameters (Touchstone)", "", sim->sp_ready, 0);
+        add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
+        add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);
+        sep(l);
+        add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
+        break;
+    case SUB_ADD:
+        for (int i = 0; i < N_ADD; ++i) {
+            add(l, MI_ACTION, M_ADD0 + i, k_add_items[i], "", 1, 0);
+        }
+        break;
+    case SUB_FIXES: {
+        int n = 0;
+        for (int i = 0; i < app->checks.n && i < 4; ++i) {
+            const HemCheck *c = &app->checks.items[i];
+            if (c->fix != HEM_FIX_NONE) {
+                add(l, MI_ACTION, M_FIX0 + i, c->fix_label, "", 1, 0);
+                ++n;
+            }
+        }
+        if (n > 1) {
+            sep(l);
+            add(l, MI_ACTION, M_FIX_ALL, "Apply all fixes", "", 1, 0);
+        }
+        break;
+    }
+    case SUB_SPEED:
+        for (int i = 0; i < N_SPF; ++i) {
+            char label[32];
+            snprintf(label, sizeof label, "%d", k_spf[i]);
+            add(l, MI_RADIO, M_SPF0 + i, label, "", 1,
+                !sim->auto_speed && sim->steps_per_frame == k_spf[i]);
+        }
+        break;
+    case SUB_PLANE: {
+        static const char *const planes[3] = {"YZ (normal X)", "XZ (normal Y)", "XY (normal Z)"};
+        for (int a = 0; a < 3; ++a) {
+            snprintf(key, sizeof key, "%d", a + 1);
+            add(l, MI_RADIO, M_PLANE0 + a, planes[a], key, 1, app->view.axis == a);
+        }
+        break;
+    }
+    case SUB_FIELD:
+        for (int c = 0; c < 8; ++c) {
+            add(l, MI_RADIO, M_COMP0 + c, k_comp[c], "", 1, app->view.component == c);
+        }
+        break;
+    case SUB_CMAP:
+        for (int c = 0; c < 4; ++c) {
+            add(l, MI_RADIO, M_CMAP0 + c, k_cmap[c], "", 1, app->view.colormap == c);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------ actions */
+
+static void fit_view(App *app) {
+    if (app->view_mode == 3 && app->sim.has_scene) {
+        hem_view3d_reset_camera(&app->v3d, &app->sim.scene);
+    } else {
+        app->zoom = 1.0f;
+        app->pan_x = app->pan_y = 0.0f;
+    }
+}
+
+static void menu_do(App *app, int menu, int id) {
+    HemSim *sim = &app->sim;
+    /* editing, running and viewing happen in the editor: leave the start screen */
+    if (menu >= 1 && menu <= 3 && app->start_open) {
+        app->start_open = 0;
+    }
+    if (id >= M_FIX0) {
+        app->request_fix = id - M_FIX0 + 1;
+        return;
+    }
+    if (id >= M_CMAP0) {
+        app->view.colormap = id - M_CMAP0;
+        return;
+    }
+    if (id >= M_COMP0) {
+        app->view.component = id - M_COMP0;
+        return;
+    }
+    if (id >= M_PLANE0) {
+        app->view.axis = id - M_PLANE0;
+        hem_app_default_view(app);
+        return;
+    }
+    if (id >= M_SPF0) {
+        sim->steps_per_frame = k_spf[id - M_SPF0];
+        sim->auto_speed = 0;
+        return;
+    }
+    if (id >= M_ADD0) {
+        const int k = k_add_kind[id - M_ADD0];
+        if (k < 0) {
+            app->request_add_mesh = 1;
+        } else {
+            app->request_add = k + 1;
+        }
+        app->start_open = 0;
+        return;
+    }
+    if (id >= M_EXAMPLE0) {
+        hem_start_open_example(app, id - M_EXAMPLE0);
+        return;
+    }
+    if (id >= M_RECENT0) {
+        const int i = id - M_RECENT0;
+        if (i < app->prefs.n_recent) {
+            snprintf(app->path_edit, sizeof app->path_edit, "%s", app->prefs.recent[i]);
+            app->request_load = 1;
+        }
+        return;
+    }
+    switch (id) {
+    case M_NEW:
+        app->request_new = 1;
+        break;
+    case M_OPEN:
+        app->request_open_dialog = 1;
+        break;
+    case M_RELOAD:
+        app->request_reload = 1;
+        break;
+    case M_SAVE:
+        app->request_save = 1;
+        break;
+    case M_SAVE_AS:
+        app->request_save_as = 1;
+        break;
+    case M_EXP_FIELDS:
+        app->request_export_fields = 1;
+        break;
+    case M_EXP_PROBES:
+        app->request_export_probes = 1;
+        break;
+    case M_EXP_TOUCHSTONE:
+        app->request_export_sp = 1;
+        break;
+    case M_EXP_SP_CSV:
+        app->request_export_sp = 2;
+        break;
+    case M_EXP_FF:
+        app->request_export_ff = 1;
+        break;
+    case M_EXP_SHOT:
+        app->request_screenshot = 3; /* after the menu is gone from the frame */
+        break;
+    case M_WELCOME:
+        if (app->start_open) {
+            app->start_open = 0;
+        } else {
+            hem_start_show(app);
+        }
+        break;
+    case M_QUIT:
+        app->request_quit = 1;
+        break;
+    case M_UNDO:
+        app->request_undo = 1;
+        break;
+    case M_REDO:
+        app->request_redo = 1;
+        break;
+    case M_DUPLICATE:
+        app->request_duplicate = 1;
+        break;
+    case M_DELETE:
+        app->request_delete = 1;
+        break;
+    case M_APPLY:
+        app->request_apply = 1;
+        break;
+    case M_REVERT:
+        app->request_revert = 1;
+        break;
+    case M_FIX_ALL:
+        app->request_fix_all = 1;
+        break;
+    case M_RUN:
+        app->request_run = 1;
+        break;
+    case M_STEP:
+        app->request_step = 1;
+        break;
+    case M_RESET:
+        app->request_reset = 1;
+        break;
+    case M_SWEEP:
+        if (sim->sweep_active) {
+            app->request_sweep_cancel = 1;
+        } else {
+            app->request_sweep = 1;
+            app->view_mode = 2;
+        }
+        break;
+    case M_AUTO_SPEED:
+        sim->auto_speed = !sim->auto_speed;
+        break;
+    case M_VIEW_SLICE:
+        app->view_mode = 0;
+        break;
+    case M_VIEW_3D:
+        app->view_mode = 3;
+        break;
+    case M_VIEW_FF:
+        app->view_mode = 1;
+        break;
+    case M_VIEW_SP:
+        app->view_mode = 2;
+        break;
+    case M_AUTO_RANGE:
+        if (app->view.auto_range) {
+            app->view.range = app->slice.display_range; /* manual starts where auto was */
+        }
+        app->view.auto_range = !app->view.auto_range;
+        break;
+    case M_LOG_SCALE:
+        app->view.log_scale = !app->view.log_scale;
+        break;
+    case M_MATERIALS:
+        app->view.show_materials = !app->view.show_materials;
+        break;
+    case M_PML:
+        app->view.show_pml = !app->view.show_pml;
+        break;
+    case M_EFFECTS:
+        app->view.effects = !app->view.effects;
+        break;
+    case M_PANEL_SCENE:
+        app->hide_scene = !app->hide_scene;
+        break;
+    case M_PANEL_SIM:
+        app->hide_control = !app->hide_control;
+        break;
+    case M_PANEL_LOG:
+        app->hide_log = !app->hide_log;
+        break;
+    case M_FIT:
+        fit_view(app);
+        break;
+    case M_PREV_SLICE:
+        app->view.index = app->view.index > 0 ? app->view.index - 1 : 0;
+        break;
+    case M_NEXT_SLICE:
+        if (sim->has_setup) {
+            const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
+            if ((uint32_t)app->view.index + 1 < nmax[app->view.axis]) {
+                app->view.index++;
+            }
+        }
+        break;
+    case M_AGENT_LINK:
+        if (hem_agent_running(app)) {
+            app->request_agent = 2;
+        } else {
+            app->request_agent = 1;
+            app->agent_card = 1; /* show where to connect */
+        }
+        break;
+    case M_AGENT_CARD:
+        app->agent_card = !app->agent_card;
+        break;
+    case M_AGENT_COPY:
+        if (hem_agent_running(app)) {
+            char cfg[512];
+            hem_agent_config(app, cfg, sizeof cfg);
+            glfwSetClipboardString(app->window, cfg);
+            hem_app_notice(app, HEM_COL_ACCENT, "Client configuration copied");
+        }
+        break;
+    case M_SHORTCUTS:
+        hem_sheet_open(app, HEM_SHEET_SHORTCUTS);
+        break;
+    case M_DOCS:
+        if (hem_open_url(HEM_DOCS_URL) != 0) {
+            HEM_WARN("cannot open a browser; the documentation is at %s", HEM_DOCS_URL);
+        }
+        break;
+    case M_ABOUT:
+        hem_sheet_open(app, HEM_SHEET_ABOUT);
+        break;
+    default:
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------ geometry */
+
+typedef struct Geo {
+    float item_h, sep_h, pad, check_x, text_x, right_pad, key_gap, arrow_w;
+} Geo;
+
+static Geo geo(const App *app) {
+    Geo g;
+    g.item_h = S(HEM_UI_MENU_ROW);
+    g.sep_h = S(9);
+    g.pad = S(4);
+    g.check_x = S(12);
+    g.text_x = S(32);
+    g.right_pad = S(16);
+    g.key_gap = S(24);
+    g.arrow_w = S(12);
+    return g;
+}
+
+static float list_height(const App *app, const MList *l) {
+    const Geo g = geo(app);
+    float h = 2 * g.pad;
+    for (int i = 0; i < l->n; ++i) {
+        h += l->it[i].kind == MI_SEP ? g.sep_h : g.item_h;
+    }
+    return h;
+}
+
+static float list_width(App *app, const MList *l) {
+    const Geo g = geo(app);
+    const struct nk_user_font *f = app->nk.style.font;
+    float lw = 0, kw = 0;
+    int subs = 0;
+    for (int i = 0; i < l->n; ++i) {
+        const MItem *it = &l->it[i];
+        lw = fmaxf(lw, f->width(f->userdata, f->height, it->label, (int)strlen(it->label)));
+        if (it->key[0]) {
+            kw = fmaxf(kw, f->width(f->userdata, f->height, it->key, (int)strlen(it->key)));
+        }
+        subs |= it->kind == MI_SUB;
+    }
+    float w = g.text_x + lw + (kw > 0 ? g.key_gap + kw : 0) + (subs ? g.key_gap + g.arrow_w : 0) +
+              g.right_pad;
+    w = fmaxf(w, S(208));
+    return fminf(w, S(420));
+}
+
+/* y of item i inside a list starting at y0 */
+static float item_y(const App *app, const MList *l, float y0, int i) {
+    const Geo g = geo(app);
+    float y = y0 + g.pad;
+    for (int k = 0; k < i; ++k) {
+        y += l->it[k].kind == MI_SEP ? g.sep_h : g.item_h;
+    }
+    return y;
+}
+
+static int item_at(const App *app, const MList *l, struct nk_rect r, float mx, float my) {
+    if (mx < r.x || mx >= r.x + r.w || my < r.y || my >= r.y + r.h) {
+        return -1;
+    }
+    const Geo g = geo(app);
+    float y = r.y + g.pad;
+    for (int i = 0; i < l->n; ++i) {
+        const float h = l->it[i].kind == MI_SEP ? g.sep_h : g.item_h;
+        if (my >= y && my < y + h) {
+            return l->it[i].kind == MI_SEP ? -1 : i;
+        }
+        y += h;
+    }
+    return -1;
+}
+
+static int first_item(const MList *l) {
+    for (int i = 0; i < l->n; ++i) {
+        if (l->it[i].kind != MI_SEP) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int next_item(const MList *l, int from, int dir) {
+    if (l->n == 0) {
+        return -1;
+    }
+    int i = from;
+    for (int k = 0; k < l->n; ++k) {
+        i = i < 0 ? (dir > 0 ? 0 : l->n - 1) : (i + dir + l->n) % l->n;
+        if (l->it[i].kind != MI_SEP) {
+            return i;
+        }
+    }
+    return from;
+}
+
+/* ------------------------------------------------------------------ bar */
+
+static float title_width(App *app, int i) {
+    const struct nk_user_font *f = app->nk.style.font;
+    return f->width(f->userdata, f->height, k_titles[i], (int)strlen(k_titles[i])) + S(20);
+}
+
+float hem_menu_bar_width(App *app) {
+    float w = 0;
+    for (int i = 0; i < N_MENUS; ++i) {
+        w += title_width(app, i);
+    }
+    return w;
+}
+
+void hem_menu_bar_draw(App *app, struct nk_rect r) {
+    struct nk_context *ctx = &app->nk;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const float h = S(28);
+    float x = r.x;
+    app->menu_count = N_MENUS;
+    for (int i = 0; i < N_MENUS; ++i) {
+        const float w = title_width(app, i);
+        const struct nk_rect t = nk_rect(x, r.y + (r.h - h) * 0.5f, w, h);
+        app->menu_title[i] = (HemRect){t.x, t.y, t.w, t.h};
+        const int open = app->menu_open == i + 1;
+        const int hover = !app->menu_open && !app->sheet && !app->confirm_open &&
+                          nk_input_is_mouse_hovering_rect(&ctx->input, t);
+        if (open || hover) {
+            nk_fill_rect(cv, t, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+                         hem_nk(open ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+        }
+        const int n = (int)strlen(k_titles[i]);
+        const float tw = f->width(f->userdata, f->height, k_titles[i], n);
+        nk_draw_text(
+            cv, nk_rect(t.x + (w - tw) * 0.5f, t.y + (h - f->height) * 0.5f, tw + 2, f->height),
+            k_titles[i], n, f, nk_rgba(0, 0, 0, 0),
+            hem_nk(open || hover ? HEM_COL_TITLE : HEM_COL_TEXT, 255));
+        x += w;
+    }
+}
+
+int hem_menu_for_letter(int letter) {
+    const int c = toupper(letter);
+    for (int i = 0; i < N_MENUS; ++i) {
+        if (k_titles[i][0] == c) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------ open / close */
+
+static void refresh_recent(App *app) {
+    if (!app->examples_dir[0]) {
+        (void)hem_path_examples_dir(app->examples_dir, sizeof app->examples_dir);
+    }
+    for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
+        app->recent_ok[i] = (unsigned char)hem_path_is_file(app->prefs.recent[i]);
+    }
+}
+
+void hem_menu_open(App *app, int index, int keyboard) {
+    if (index < 0 || index >= N_MENUS) {
+        return;
+    }
+    if (index == 0) {
+        refresh_recent(app);
+    }
+    if (index == 1 && app->sim.has_scene) {
+        hem_checks_run(&app->sim.scene, &app->checks); /* Fixes lists what is wrong now */
+        app->checks_frame = app->frame;
+    }
+    app->menu_open = index + 1;
+    app->menu_keyboard = keyboard;
+    app->menu_sub = 0;
+    app->menu_sub_hot = -1;
+    MList l;
+    menu_items(app, index, &l);
+    app->menu_hot = keyboard ? first_item(&l) : -1;
+}
+
+void hem_menu_close(App *app) {
+    app->menu_open = 0;
+    app->menu_sub = 0;
+    app->menu_hot = app->menu_sub_hot = -1;
+    app->menu_keyboard = 0;
+}
+
+void hem_menu_open_at(App *app, int index, const char *item) {
+    hem_menu_open(app, index, 1);
+    MList l;
+    menu_items(app, index, &l);
+    for (int i = 0; item && i < l.n; ++i) {
+        if (l.it[i].kind == MI_SEP) {
+            continue;
+        }
+        const size_t n = strlen(item);
+        int same = n > 0;
+        for (size_t k = 0; k < n && same; ++k) {
+            same = tolower((unsigned char)l.it[i].label[k]) == tolower((unsigned char)item[k]);
+        }
+        if (same) {
+            app->menu_hot = i;
+            if (l.it[i].kind == MI_SUB && l.it[i].enabled) {
+                app->menu_sub = i + 1;
+                MList s;
+                sub_items(app, l.it[i].id, &s);
+                app->menu_sub_hot = first_item(&s);
+            }
+            break;
+        }
+    }
+}
+
+/* Activate item `i` of the open menu (or of its submenu when `in_sub`). */
+static void activate(App *app, const MList *main, const MList *sub, int i, int in_sub) {
+    const int menu = app->menu_open - 1;
+    const MItem *it = in_sub ? &sub->it[i] : &main->it[i];
+    if (!it->enabled || it->kind == MI_SEP) {
+        return;
+    }
+    if (it->kind == MI_SUB) {
+        app->menu_sub = i + 1;
+        MList s;
+        sub_items(app, it->id, &s);
+        app->menu_sub_hot = app->menu_keyboard ? first_item(&s) : -1;
+        return;
+    }
+    const int id = it->id;
+    hem_menu_close(app);
+    hem_ui_cancel_press();
+    if (id != M_NONE) {
+        menu_do(app, menu, id);
+    }
+}
+
+int hem_menu_key(App *app, HemMenuKey key) {
+    if (!app->menu_open) {
+        return 0;
+    }
+    MList main, sub;
+    menu_items(app, app->menu_open - 1, &main);
+    sub.n = 0;
+    const int sub_at = app->menu_sub - 1;
+    if (sub_at >= 0 && sub_at < main.n && main.it[sub_at].kind == MI_SUB) {
+        sub_items(app, main.it[sub_at].id, &sub);
+    }
+    const int in_sub = sub.n > 0 && app->menu_sub_hot >= 0;
+    app->menu_keyboard = 1;
+    switch (key) {
+    case HEM_MENU_KEY_UP:
+    case HEM_MENU_KEY_DOWN: {
+        const int dir = key == HEM_MENU_KEY_DOWN ? 1 : -1;
+        if (in_sub) {
+            app->menu_sub_hot = next_item(&sub, app->menu_sub_hot, dir);
+        } else {
+            app->menu_hot = next_item(&main, app->menu_hot, dir);
+            app->menu_sub = 0;
+        }
+        break;
+    }
+    case HEM_MENU_KEY_RIGHT:
+        if (!in_sub && app->menu_hot >= 0 && main.it[app->menu_hot].kind == MI_SUB &&
+            main.it[app->menu_hot].enabled) {
+            activate(app, &main, &sub, app->menu_hot, 0);
+        } else {
+            hem_menu_open(app, (app->menu_open) % N_MENUS, 1);
+        }
+        break;
+    case HEM_MENU_KEY_LEFT:
+        if (in_sub || app->menu_sub) {
+            app->menu_sub = 0;
+            app->menu_sub_hot = -1;
+        } else {
+            hem_menu_open(app, (app->menu_open - 2 + N_MENUS) % N_MENUS, 1);
+        }
+        break;
+    case HEM_MENU_KEY_ENTER:
+        if (in_sub) {
+            activate(app, &main, &sub, app->menu_sub_hot, 1);
+        } else if (app->menu_hot >= 0) {
+            activate(app, &main, &sub, app->menu_hot, 0);
+        }
+        break;
+    case HEM_MENU_KEY_ESCAPE:
+        if (app->menu_sub) {
+            app->menu_sub = 0;
+            app->menu_sub_hot = -1;
+        } else {
+            hem_menu_close(app);
+        }
+        break;
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ drawing */
+
+static void draw_list(App *app, const MList *l, struct nk_rect r, int hot, int open_sub) {
+    struct nk_context *ctx = &app->nk;
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const Geo g = geo(app);
+    /* raised popup surface; a hairline keeps it apart from panels of nearly the same tone */
+    nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, hem_nk(HEM_COL_HEADER, 255));
+    nk_stroke_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, 1.0f,
+                   hem_nk(HEM_COL_BORDER, 255));
+    float y = r.y + g.pad;
+    for (int i = 0; i < l->n; ++i) {
+        const MItem *it = &l->it[i];
+        if (it->kind == MI_SEP) {
+            const float ly = floorf(y + g.sep_h * 0.5f) + 0.5f;
+            nk_stroke_line(cv, r.x + S(12), ly, r.x + r.w - S(12), ly, 1.0f,
+                           hem_nk(HEM_COL_PRESSED, 255));
+            y += g.sep_h;
+            continue;
+        }
+        const struct nk_rect row = nk_rect(r.x + S(4), y, r.w - S(8), g.item_h);
+        const int lit = (i == hot || i == open_sub - 1) && it->enabled;
+        if (lit) {
+            nk_fill_rect(cv, row, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+                         hem_nk(i == hot ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+        }
+        const unsigned col = !it->enabled ? HEM_COL_TEXT_DIM : (lit ? HEM_COL_TITLE : HEM_COL_TEXT);
+        const float cy = y + g.item_h * 0.5f;
+        if (it->checked && it->kind == MI_CHECK) {
+            const float cx = r.x + g.check_x;
+            const float pts[6] = {cx, cy, cx + S(3.5f), cy + S(3.5f), cx + S(10), cy - S(4)};
+            nk_stroke_polyline(cv, pts, 3, S(1.6f), hem_nk(HEM_COL_ACCENT, 255));
+        } else if (it->checked && it->kind == MI_RADIO) {
+            const float d = S(6);
+            nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(2), cy - d * 0.5f, d, d), d * 0.5f,
+                         hem_nk(HEM_COL_ACCENT, 255));
+        } else if (it->checked) { /* an action that is "on" (e.g. the welcome screen) */
+            const float d = S(6);
+            nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(2), cy - d * 0.5f, d, d), d * 0.5f,
+                         hem_nk(HEM_COL_TEXT_DIM, 255));
+        }
+        float right = r.x + r.w - g.right_pad;
+        if (it->kind == MI_SUB) {
+            const float ax = right - S(4), s = S(4);
+            nk_fill_triangle(cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
+                             hem_nk(it->enabled ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255));
+            right -= g.arrow_w + S(8);
+        }
+        const float lw = right - (r.x + g.text_x);
+        char label[96];
+        snprintf(label, sizeof label, "%s", it->label);
+        if (it->key[0]) {
+            const int kn = (int)strlen(it->key);
+            const float kw = f->width(f->userdata, f->height, it->key, kn);
+            nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), it->key,
+                         kn, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+            hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
+        } else {
+            hem_ui_fit_text(f, label, sizeof label, lw);
+        }
+        const int ln = (int)strlen(label);
+        nk_draw_text(cv,
+                     nk_rect(r.x + g.text_x, cy - f->height * 0.5f,
+                             f->width(f->userdata, f->height, label, ln) + 2, f->height),
+                     label, ln, f, nk_rgba(0, 0, 0, 0), hem_nk(col, 255));
+        y += g.item_h;
+    }
+}
+
+static void begin_popup(App *app, const char *name, struct nk_rect r) {
+    struct nk_context *ctx = &app->nk;
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    if (nk_begin(ctx, name, r, NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+        nk_window_set_focus(ctx, name); /* above the panels */
+    }
+}
+
+static void end_popup(App *app) {
+    struct nk_context *ctx = &app->nk;
+    nk_end(ctx);
+    nk_style_pop_vec2(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
+static int over(HemRect r, float x, float y) {
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+void hem_menu_frame(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_input *in = &ctx->input;
+    const float mx = in->mouse.pos.x, my = in->mouse.pos.y;
+    const int pressed = nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
+    const int released = nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
+    const int moved = in->mouse.delta.x != 0.0f || in->mouse.delta.y != 0.0f;
+    if (app->confirm_open || app->sheet) {
+        hem_menu_close(app);
+        return;
+    }
+    /* titles: a press opens or closes a menu; moving along the bar switches */
+    int title = -1;
+    for (int i = 0; i < app->menu_count; ++i) {
+        if (over(app->menu_title[i], mx, my)) {
+            title = i;
+        }
+    }
+    if (pressed && title >= 0) {
+        if (app->menu_open == title + 1) {
+            hem_menu_close(app);
+        } else {
+            hem_menu_open(app, title, 0);
+        }
+        return;
+    }
+    if (!app->menu_open) {
+        return;
+    }
+    if (title >= 0 && moved && app->menu_open != title + 1) {
+        hem_menu_open(app, title, 0);
+    }
+
+    const int menu = app->menu_open - 1;
+    MList main, sub;
+    menu_items(app, menu, &main);
+    sub.n = 0;
+    const Geo g = geo(app);
+    const float W = (float)app->fb_w, H = (float)app->fb_h;
+    const HemRect t = app->menu_title[menu];
+    struct nk_rect mr = nk_rect(t.x, app->r_status.y + app->r_status.h + S(4),
+                                list_width(app, &main), list_height(app, &main));
+    if (mr.x + mr.w > W - S(8)) {
+        mr.x = W - S(8) - mr.w;
+    }
+    app->menu_drop = (HemRect){mr.x, mr.y, mr.w, mr.h};
+
+    /* the submenu beside the item it belongs to */
+    struct nk_rect sr = nk_rect(0, 0, 0, 0);
+    const int sub_at = app->menu_sub - 1;
+    if (sub_at >= 0 && sub_at < main.n && main.it[sub_at].kind == MI_SUB &&
+        main.it[sub_at].enabled) {
+        sub_items(app, main.it[sub_at].id, &sub);
+        sr.w = list_width(app, &sub);
+        sr.h = list_height(app, &sub);
+        sr.x = mr.x + mr.w - S(4);
+        if (sr.x + sr.w > W - S(8)) {
+            sr.x = mr.x - sr.w + S(4); /* no room on the right: open to the left */
+        }
+        sr.y = item_y(app, &main, mr.y, sub_at) - g.pad;
+        if (sr.y + sr.h > H - S(8)) {
+            sr.y = fmaxf(S(8), H - S(8) - sr.h);
+        }
+    } else {
+        app->menu_sub = 0;
+    }
+    app->menu_subr = (HemRect){sr.x, sr.y, sr.w, sr.h};
+
+    /* pointer */
+    const int in_sub = sub.n > 0 ? item_at(app, &sub, sr, mx, my) : -1;
+    const int in_main = item_at(app, &main, mr, mx, my);
+    const int on_sub = sub.n > 0 && over(app->menu_subr, mx, my);
+    const int on_main = over(app->menu_drop, mx, my);
+    if (moved && (on_sub || on_main)) {
+        app->menu_keyboard = 0;
+    }
+    if (!app->menu_keyboard) {
+        if (in_sub >= 0) {
+            app->menu_sub_hot = in_sub;
+            app->menu_hot = sub_at;
+        } else if (in_main >= 0) {
+            app->menu_hot = in_main;
+            if (main.it[in_main].kind == MI_SUB && main.it[in_main].enabled) {
+                if (app->menu_sub != in_main + 1) {
+                    app->menu_sub = in_main + 1;
+                    app->menu_sub_hot = -1;
+                }
+            } else {
+                app->menu_sub = 0;
+                app->menu_sub_hot = -1;
+            }
+        } else if (!on_sub) {
+            app->menu_sub_hot = -1;
+            if (!app->menu_sub) {
+                app->menu_hot = -1;
+            }
+        }
+    }
+    if (released && in_sub >= 0) {
+        activate(app, &main, &sub, in_sub, 1);
+        return;
+    }
+    if (released && in_main >= 0 && main.it[in_main].kind != MI_SUB) {
+        activate(app, &main, &sub, in_main, 0);
+        return;
+    }
+    if (pressed && !on_main && !on_sub && title < 0) {
+        hem_menu_close(app); /* a press anywhere else closes the menu (and goes no further) */
+        hem_ui_cancel_press();
+        return;
+    }
+
+    begin_popup(app, "menu_drop", mr);
+    draw_list(app, &main, mr, app->menu_sub ? -1 : app->menu_hot, app->menu_sub);
+    end_popup(app);
+    if (sub.n > 0) {
+        begin_popup(app, "menu_sub", sr);
+        draw_list(app, &sub, sr, app->menu_sub_hot, 0);
+        end_popup(app);
+    }
+}

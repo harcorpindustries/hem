@@ -6,6 +6,8 @@
 #ifndef HEM_APP_UI_WIDGETS_H
 #define HEM_APP_UI_WIDGETS_H
 
+#include <stddef.h>
+
 #include "app/nk.h"
 
 typedef enum HemButtonKind {
@@ -38,6 +40,8 @@ void hem_ui_frame(double dt);
 /** Note where the left button went down; call once per frame after the input is fed. A
  *  widget acts only when the press started on it and is let go over it. */
 void hem_ui_input(const struct nk_context *ctx);
+/** Forget the current press, so its release acts on nothing (a press that closed a menu). */
+void hem_ui_cancel_press(void);
 /** 1 when the left button was released over `r` this frame after being pressed inside it. */
 int hem_ui_clicked(const struct nk_context *ctx, struct nk_rect r);
 
@@ -68,5 +72,39 @@ float hem_ui_note_height(struct nk_context *ctx, const char *text, float width, 
 
 /** Status dot followed by text, e.g. "Running". `blink` pulses the dot. */
 void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int blink, float scale);
+
+/** Field for a physical quantity kept in SI base units (`unit` "m", "s", "Hz"; "" for a
+ *  plain number). Shows the value with an SI prefix ("30 nm") and takes typed values with or
+ *  without one ("10 nm", "2.5e-8", "1.2 um"); a bare number keeps the prefix on show. The
+ *  value is clamped to [lo, hi]. `id` must be unique in the window. 1 when it changed. */
+int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const char *unit, double lo,
+                    double hi);
+
+/** Step `v` one round step (about 1 % of its size, see hem_si_step) up or down, within
+ *  [lo, hi]. */
+void hem_ui_quantity_step(double *v, int dir, double lo, double hi);
+
+/** Text link: `color` text that turns title colour on hover. Returns 1 when clicked. */
+int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_flags align);
+
+/** Key-value row cell pair: a dim label on the left of `b` and a mono value on the right, on
+ *  one baseline. Takes one widget (the whole row width). */
+void hem_ui_kv(struct nk_context *ctx, const char *key, const char *value, unsigned value_color);
+
+/** Label that shortens itself with an ellipsis to fit its cell, showing the whole text in a
+ *  tooltip on hover when it was cut. */
+void hem_ui_label_fit(struct nk_context *ctx, const char *text, unsigned color, float scale);
+
+/** Shorten `text` in place with a trailing ellipsis until it is at most `width` wide. Returns
+ *  1 when it was cut. */
+int hem_ui_fit_text(const struct nk_user_font *f, char *text, size_t size, float width);
+
+/** The HEM mark: an accent rounded square with a dark wave across it, `size` px square. */
+void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size, float scale);
+
+/** Draw text with its bottom on `bottom` (texts of different fonts drawn this way share a
+ *  baseline closely enough). Returns the width drawn. */
+float hem_ui_text_bottom(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
+                         float bottom, const char *text, unsigned color);
 
 #endif

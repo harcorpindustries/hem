@@ -76,12 +76,12 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->window.combo_border = 0.0f;
     s->window.contextual_border = 0.0f;
     s->window.tooltip_border = 0.0f;
-    s->window.padding = nk_vec2(14 * scale, 12 * scale);
+    s->window.padding = nk_vec2(HEM_UI_PAD_X * scale, HEM_UI_PAD_Y * scale);
     s->window.group_padding = nk_vec2(0, 2 * scale);
     s->window.popup_padding = nk_vec2(6 * scale, 6 * scale);
     s->window.combo_padding = nk_vec2(6 * scale, 6 * scale);
-    s->window.tooltip_padding = nk_vec2(8 * scale, 5 * scale);
-    s->window.spacing = nk_vec2(8 * scale, 7 * scale);
+    s->window.tooltip_padding = nk_vec2(8 * scale, 4 * scale);
+    s->window.spacing = nk_vec2(HEM_UI_GAP * scale, HEM_UI_GAP * scale);
     s->window.scrollbar_size = nk_vec2(6 * scale, 6 * scale);
     s->window.min_row_height_padding = 6 * scale;
     s->window.border_color = none;
@@ -239,7 +239,7 @@ int hem_ui_button_chamfer(struct nk_context *ctx, const char *label, unsigned ac
 }
 
 void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
-    nk_layout_row_dynamic(ctx, 26.0f * scale, 1);
+    nk_layout_row_dynamic(ctx, HEM_UI_ROW_TITLE * scale, 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
@@ -248,7 +248,7 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
     const struct nk_user_font *f = g_font_title ? g_font_title : ctx->style.font;
     const int n = (int)strlen(title);
     const float tw = f->width(f->userdata, f->height, title, n);
-    nk_draw_text(cv, nk_rect(b.x, b.y + b.h - f->height - 2.0f * scale, tw + 2, f->height), title,
+    nk_draw_text(cv, nk_rect(b.x, b.y + b.h - f->height - 4.0f * scale, tw + 2, f->height), title,
                  n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
 }
 

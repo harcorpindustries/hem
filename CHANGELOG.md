@@ -34,6 +34,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `HemSolverInfo.n_detectors`.
   - Example: `examples/double_slit.json`.
 
+### Changed
+
+- App: a menu bar (File, Edit, Simulation, View, Agent, Help) drawn the same on every
+  system, with shortcuts, check marks, submenus and full keyboard use (Alt or F10, arrows,
+  Enter, Esc). Opening, saving, undo and redo, exports, run speed, overlay toggles and the
+  agent link moved from the panels into it; new: New scene (Cmd/Ctrl+N), Open recent,
+  Examples, Export > Screenshot, Apply all fixes, showing and hiding panels, Duplicate
+  (Cmd/Ctrl+D), Delete, Apply edits (Cmd/Ctrl+Enter), a keyboard shortcuts sheet (F1) and
+  About HEM. Without a system file dialog, Open and Save as ask for a path in a sheet.
+- App: the welcome screen has a header (mark, name, version, Open and Continue) and a
+  footer (version, GPU, Show at startup, Keyboard shortcuts, Documentation, copyright).
+- App: an alignment pass on a 4 px grid: one left edge and label column per panel, one
+  baseline for labels and values, one height per row, ellipsis and tooltip for text that
+  doesn't fit, a scene tree with a single text column, Field view on a label column, and
+  viewport overlays on shared insets with the slice laid out clear of them (the timeline no
+  longer covers the slice; "Steps/frame" is no longer clipped).
+- App: lengths, times and frequencies are shown with automatic SI prefixes (pm to km, as to
+  s, Hz to PHz) and property fields take typed values with units ("10 nm", "500 THz",
+  "2.5e-8"); slice rulers pick a round tick spacing for any size.
+
 ## [1.1.1] - 2026-12-08
 
 ### Changed

@@ -56,10 +56,10 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->r_view;
     float w = S(470);
-    if (w > v.w - S(24)) {
-        w = v.w - S(24); /* narrow viewport: the tabs shrink (shorter labels) */
+    if (w > v.w - 2 * S(HEM_UI_INSET)) {
+        w = v.w - 2 * S(HEM_UI_INSET); /* narrow viewport: the tabs shrink (shorter labels) */
     }
-    return (HemRect){v.x + v.w - w - S(12), v.y + S(10), w, S(28)};
+    return (HemRect){v.x + v.w - w - S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w, S(28)};
 }
 
 void hem_results_tabs(App *app) {
