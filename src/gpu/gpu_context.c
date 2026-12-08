@@ -213,7 +213,7 @@ static void on_device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason
         HEM_FAIL("gpu: DEVICE LOST (reason %d): %s", (int)reason, buf);
         if (st) {
             st->lost = 1;
-            snprintf(st->message, sizeof st->message, "GPU device lost: %s",
+            snprintf(st->message, sizeof st->message, "GPU device lost: %.400s",
                      buf[0] ? buf : "no reason given");
         }
     }
@@ -229,9 +229,9 @@ static void on_uncaptured_error(WGPUDevice const *device, WGPUErrorType type,
     HEM_FAIL("gpu: uncaptured error (type %d): %s", (int)type, buf);
     if (st) {
         st->errors++;
-        const char *kind = type == WGPUErrorType_OutOfMemory ? "GPU out of memory"
+        const char *kind = type == WGPUErrorType_OutOfMemory  ? "GPU out of memory"
                            : type == WGPUErrorType_Validation ? "GPU validation error"
-                                                               : "GPU error";
+                                                              : "GPU error";
         snprintf(st->message, sizeof st->message, "%s: %.400s", kind, buf);
     }
 }

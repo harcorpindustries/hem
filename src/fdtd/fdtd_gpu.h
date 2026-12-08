@@ -41,8 +41,8 @@ typedef struct HemFdtdGpu {
     WGPUComputePipeline pipe[HEM_K_COUNT];
     WGPUBindGroup bind[HEM_K_COUNT];
     uint32_t step;
-    uint32_t batch;      /* steps encoded per command buffer */
-    uint32_t max_groups; /* workgroups per dispatch dimension */
+    uint32_t batch;         /* steps encoded per command buffer */
+    uint32_t max_groups;    /* workgroups per dispatch dimension */
     unsigned long err_mark; /* device error count when this solver last checked */
     char error[256];        /* why init, run or a readback failed */
 } HemFdtdGpu;

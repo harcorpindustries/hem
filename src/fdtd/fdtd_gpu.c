@@ -112,9 +112,9 @@ static int check_size(HemFdtdGpu *g, const char *what, uint64_t bytes) {
 /* Workgroup counts of 3-D dispatches must fit the per-dimension limit. */
 static int check_groups(HemFdtdGpu *g, const char *what, uint64_t x, uint64_t y, uint64_t z) {
     if (x > g->max_groups || y > g->max_groups || z > g->max_groups) {
-        return gpu_fail(g, "%s needs %llu x %llu x %llu workgroups, the GPU allows %u per dimension",
-                        what, (unsigned long long)x, (unsigned long long)y, (unsigned long long)z,
-                        g->max_groups);
+        return gpu_fail(
+            g, "%s needs %llu x %llu x %llu workgroups, the GPU allows %u per dimension", what,
+            (unsigned long long)x, (unsigned long long)y, (unsigned long long)z, g->max_groups);
     }
     return 0;
 }
@@ -173,8 +173,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         check_size(g, "the plane-wave waveform", s->inc_wave ? steps * 4u : 0u) != 0 ||
         check_size(g, "the dispersive state", (uint64_t)s->ndisp * 32u) != 0 ||
         check_size(g, "the conformal faces", (uint64_t)s->nconf * HEM_CONF_STRIDE * 4u) != 0 ||
-        check_size(g, "the material table",
-                   (uint64_t)s->n_coef * HEM_MAX_POLES * 16u) != 0) {
+        check_size(g, "the material table", (uint64_t)s->n_coef * HEM_MAX_POLES * 16u) != 0) {
         if (!g->error[0]) {
             gpu_fail(g, "the run is too large for the GPU");
         }
@@ -187,9 +186,10 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
             check_groups(g, "the periodic boundaries", (pu + 7u) / 8u, (pv + 7u) / 8u, 3u) != 0) {
             return -1;
         }
-        if (s->tfsf && check_groups(g, "the plane-wave box", (s->tf_rhi[0] - s->tf_rlo[0] + 8u) / 8u,
-                                    (s->tf_rhi[1] - s->tf_rlo[1] + 8u) / 8u,
-                                    (s->tf_rhi[2] - s->tf_rlo[2] + 4u) / 4u) != 0) {
+        if (s->tfsf &&
+            check_groups(g, "the plane-wave box", (s->tf_rhi[0] - s->tf_rlo[0] + 8u) / 8u,
+                         (s->tf_rhi[1] - s->tf_rlo[1] + 8u) / 8u,
+                         (s->tf_rhi[2] - s->tf_rlo[2] + 4u) / 4u) != 0) {
             return -1;
         }
         for (uint32_t i = 0; i < s->nmon; ++i) {

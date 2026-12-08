@@ -29,10 +29,10 @@ static int parse(const char *txt, HemScene *s) {
 
 /* A Lorentz pole faster than the time step allows is refused instead of blowing up. */
 #define POLE_SCENE                                                                                 \
-    "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.006,\"cell\":0.001},"                  \
-    "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"m\",\"eps_r\":2,\"poles\":["                \
-    "{\"type\":\"%s\",\"delta_eps\":1,\"%s\":%g,\"gamma\":1e9}]}],"                                 \
-    "\"objects\":[{\"name\":\"b\",\"type\":\"box\",\"material\":\"m\","                             \
+    "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.006,\"cell\":0.001},"                   \
+    "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"m\",\"eps_r\":2,\"poles\":["               \
+    "{\"type\":\"%s\",\"delta_eps\":1,\"%s\":%g,\"gamma\":1e9}]}],"                                \
+    "\"objects\":[{\"name\":\"b\",\"type\":\"box\",\"material\":\"m\","                            \
     "\"min\":[0.002,0.002,0.002],\"max\":[0.004,0.004,0.004]}]}"
 
 static void test_pole_stability(void) {
@@ -76,10 +76,12 @@ static void test_scene_counts(void) {
     s.n_ports = 0;
     hem_scene_free(&s);
 
-    CHECK(parse("{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.006,\"cell\":0.001},"
-                "\"time\":{\"steps\":10},"
-                "\"probes\":[{\"name\":\"p\",\"component\":\"Ex\",\"position\":[0.003,0.003,0.003]}]}",
-                &s) == 0);
+    CHECK(
+        parse(
+            "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.006,\"cell\":0.001},"
+            "\"time\":{\"steps\":10},"
+            "\"probes\":[{\"name\":\"p\",\"component\":\"Ex\",\"position\":[0.003,0.003,0.003]}]}",
+            &s) == 0);
     s.probes[0].component = (HemComponent)9;
     err[0] = '\0';
     CHECK(hem_scene_validate(&s, err, sizeof err) == -1 && strstr(err, "component") != NULL);
@@ -179,12 +181,14 @@ static void test_touchstone_lines(void) {
 /* Probe names holding a comma are quoted in the CSV header. */
 static void test_csv_quoting(void) {
     HemScene s;
-    CHECK(parse("{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.006,\"cell\":0.001},"
-                "\"time\":{\"steps\":5},"
-                "\"sources\":[{\"name\":\"s\",\"component\":\"Ez\",\"position\":[0.003,0.003,0.003],"
-                "\"waveform\":{\"type\":\"gaussian\",\"f_max\":1e10}}],"
-                "\"probes\":[{\"name\":\"a,b\",\"component\":\"Ez\",\"position\":[0.003,0.003,0.004]}]}",
-                &s) == 0);
+    CHECK(
+        parse("{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.006,\"cell\":0.001},"
+              "\"time\":{\"steps\":5},"
+              "\"sources\":[{\"name\":\"s\",\"component\":\"Ez\",\"position\":[0.003,0.003,0.003],"
+              "\"waveform\":{\"type\":\"gaussian\",\"f_max\":1e10}}],"
+              "\"probes\":[{\"name\":\"a,b\",\"component\":\"Ez\",\"position\":[0.003,0.003,0.004]}"
+              "]}",
+              &s) == 0);
     HemSolverOptions opt;
     hem_solver_options_init(&opt);
     opt.backend = HEM_BACKEND_CPU;
