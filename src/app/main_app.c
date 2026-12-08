@@ -20,6 +20,7 @@
 
 #include <cJSON.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,7 @@ typedef struct AppArgs {
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
+    double scale;       /* > 0: UI scale instead of the display's (tests) */
 } AppArgs;
 
 static void usage(void) {
@@ -55,6 +57,7 @@ static void usage(void) {
            "  --tour DIR            play the scripted tour over the examples in DIR\n"
            "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
            "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
+           "  --scale F             UI scale (default: the display's)\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -96,6 +99,12 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
             a->agent = 1;
             a->agent_port = atoi(argv[++i]);
+        } else if (strcmp(s, "--scale") == 0 && i + 1 < argc) {
+            a->scale = atof(argv[++i]);
+            if (!(a->scale >= 0.5 && a->scale <= 4.0)) {
+                fprintf(stderr, "bad --scale (0.5 to 4)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -153,6 +162,9 @@ static void after_load(App *app) {
     app->pan_x = app->pan_y = 0.0f;
     app->sel_kind = 0;
     app->scene_dirty = 0;
+    memset(app->plot_hidden, 0, sizeof app->plot_hidden);
+    app->sp_hidden = 0;
+    app->ff_freq = 0;
     app->view.axis = 2;
     if (app->sim.has_scene && app->sim.scene.n_sources > 0) {
         app->view.component = (int)app->sim.scene.sources[0].component;
@@ -188,7 +200,7 @@ static int dir_writable(const char *path) {
  * installed app, or the working directory "/" of an app started from the desktop). */
 static void output_path(const App *app, const char *suffix, char *out, size_t n) {
     char stem[512];
-    snprintf(stem, sizeof stem, "%s", app->path_edit[0] ? app->path_edit : "hem");
+    snprintf(stem, sizeof stem, "%s", app->current_path[0] ? app->current_path : "hem");
     const size_t len = strlen(stem);
     if (len > 5 && strcmp(stem + len - 5, ".json") == 0) {
         stem[len - 5] = '\0';
@@ -235,27 +247,37 @@ static void load_path(App *app, const char *path);
 
 static int save_as_dialog(App *app);
 
-/* Save to the current file, or ask where when there is none. 0 when saved. */
-static int save_scene(App *app) {
+/* Save to `path`, which becomes the scene's file. 0 when saved. */
+static int save_to(App *app, const char *path) {
     HemSim *sim = &app->sim;
-    if (!sim->has_scene) {
-        return -1;
-    }
-    if (!app->path_edit[0]) {
-        return save_as_dialog(app); /* no file yet: ask where to save */
-    }
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
     char err[512];
-    if (hem_scene_save_json(&sim->scene, app->path_edit, err, sizeof err) != 0) {
+    if (hem_scene_save_json(&sim->scene, p, err, sizeof err) != 0) {
         HEM_FAIL("save: %s", err);
         return -1;
     }
-    snprintf(sim->source, sizeof sim->source, "%s", app->path_edit);
-    snprintf(app->current_path, sizeof app->current_path, "%s", app->path_edit);
+    snprintf(sim->source, sizeof sim->source, "%s", p);
+    snprintf(app->current_path, sizeof app->current_path, "%s", p);
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
     hem_history_track(&app->hist, &sim->scene);
     hem_history_mark_saved(&app->hist);
-    hem_prefs_add_recent(&app->prefs, app->path_edit);
-    HEM_INFO("scene saved to %s", app->path_edit);
+    hem_prefs_add_recent(&app->prefs, p);
+    HEM_INFO("scene saved to %s", p);
+    hem_app_notice(app, HEM_COL_ACCENT, "Saved %s", p);
     return 0;
+}
+
+/* Save to the scene's own file (not whatever is typed in the path field), or ask where when
+ * there is none. 0 when saved. */
+static int save_scene(App *app) {
+    if (!app->sim.has_scene) {
+        return -1;
+    }
+    if (!app->current_path[0]) {
+        return save_as_dialog(app); /* no file yet: ask where to save */
+    }
+    return save_to(app, app->current_path);
 }
 
 static void open_dialog(App *app) {
@@ -276,9 +298,9 @@ static int save_as_dialog(App *app) {
     }
     /* suggest the current file name, else one made from the scene name */
     char name[sizeof app->path_edit];
-    if (app->path_edit[0]) {
-        const char *b = app->path_edit;
-        for (const char *p = app->path_edit; *p; ++p) {
+    if (app->current_path[0]) {
+        const char *b = app->current_path;
+        for (const char *p = app->current_path; *p; ++p) {
             if (*p == '/' || *p == '\\') {
                 b = p + 1;
             }
@@ -304,8 +326,7 @@ static int save_as_dialog(App *app) {
     char path[sizeof app->path_edit];
     const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
     if (r == HEM_DIALOG_OK) {
-        memcpy(app->path_edit, path, sizeof path);
-        return save_scene(app);
+        return save_to(app, path);
     }
     if (r == HEM_DIALOG_UNAVAILABLE) {
         HEM_WARN("no native file dialog available (on Linux install zenity or kdialog); "
@@ -331,6 +352,7 @@ static void export_fields(App *app) {
         HEM_FAIL("export: cannot write %s", path);
     } else {
         HEM_INFO("fields at step %u written to %s", hem_sim_step_index(sim), path);
+        hem_app_notice(app, HEM_COL_ACCENT, "Fields written to %s", path);
     }
     free(E);
     free(H);
@@ -359,6 +381,7 @@ static void export_sparams(App *app, int csv) {
         }
     }
     HEM_INFO("S-parameters written to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "S-parameters written to %s", path);
 }
 
 static void export_far_field(App *app) {
@@ -387,6 +410,7 @@ static void export_far_field(App *app) {
     }
     fclose(f);
     HEM_INFO("far field written to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Far field written to %s", path);
 }
 
 static void export_probes(App *app) {
@@ -401,6 +425,7 @@ static void export_probes(App *app) {
         HEM_FAIL("export: cannot write %s", path);
     } else {
         HEM_INFO("%u probe samples written to %s", sim->probe_upto, path);
+        hem_app_notice(app, HEM_COL_ACCENT, "Probes written to %s", path);
     }
 }
 
@@ -435,6 +460,9 @@ static void load_path(App *app, const char *path) {
         hem_prefs_add_recent(&app->prefs, p);
         loaded(app);
     } else {
+        /* the scene in memory is still the old one: so is its file (Save must not write
+         * over the file that failed to open) */
+        snprintf(app->path_edit, sizeof app->path_edit, "%s", app->current_path);
         app->start_view = 0;
     }
 }
@@ -456,29 +484,34 @@ static void clamp_selection(App *app) {
     }
 }
 
-/* After undo / redo replaced the scene: rebuild the grid unless it is the applied one. */
+/* After undo / redo replaced the scene: it is "edited, not applied" unless it is the state the
+ * grid was built from. The grid is only rebuilt on Apply (or Run), so undo never throws a run
+ * away by itself. */
 static void scene_restored(App *app, const char *what) {
     clamp_selection(app);
     app->checks_frame = -1;
     const int same =
         app->hist.applied && app->hist.cur && strcmp(app->hist.applied, app->hist.cur) == 0;
     app->scene_dirty = !same;
-    if (!same) {
-        app->request_apply = 1;
-    }
     HEM_INFO("%s", what);
 }
 
 static void undo(App *app) {
-    if (app->sim.has_scene && !app->sim.sweep_active &&
-        hem_history_undo(&app->hist, &app->sim.scene) == 0) {
+    if (app->sim.sweep_active) {
+        HEM_WARN("undo and redo wait until the S-parameter sweep is done or cancelled");
+        return;
+    }
+    if (app->sim.has_scene && hem_history_undo(&app->hist, &app->sim.scene) == 0) {
         scene_restored(app, "undo");
     }
 }
 
 static void redo(App *app) {
-    if (app->sim.has_scene && !app->sim.sweep_active &&
-        hem_history_redo(&app->hist, &app->sim.scene) == 0) {
+    if (app->sim.sweep_active) {
+        HEM_WARN("undo and redo wait until the S-parameter sweep is done or cancelled");
+        return;
+    }
+    if (app->sim.has_scene && hem_history_redo(&app->hist, &app->sim.scene) == 0) {
         scene_restored(app, "redo");
     }
 }
@@ -504,9 +537,85 @@ static int may_discard(App *app, HemPending action, const char *path) {
     }
     app->pending = action;
     snprintf(app->pending_path, sizeof app->pending_path, "%s", path ? path : "");
+    app->confirm_kind = HEM_CONFIRM_SAVE;
     app->confirm_open = 1;
     app->confirm_choice = 0;
     return 0;
+}
+
+/* 1 when the current run may be thrown away now (nothing run yet); otherwise "Discard this
+ * run?" opens and `action` runs once it is confirmed. */
+static int may_reset(App *app, HemPending action) {
+    if (app->prefs.read_only || !app->sim.has_setup || hem_sim_step_index(&app->sim) == 0) {
+        return 1;
+    }
+    app->pending = action;
+    app->pending_path[0] = '\0';
+    app->confirm_kind = HEM_CONFIRM_RESET;
+    app->confirm_open = 1;
+    app->confirm_choice = 0;
+    return 0;
+}
+
+/* Pending edits are built into the grid before the solver moves: the GUI and the agent
+ * both run what the editors show. 0 when the grid is up to date. */
+static int apply_if_edited(App *app) {
+    if (app->scene_dirty && !app->sim.sweep_active) {
+        apply_edits(app);
+    }
+    return app->scene_dirty && !app->sim.sweep_active ? -1 : 0;
+}
+
+static void run_now(App *app) {
+    if (apply_if_edited(app) == 0 && app->sim.state != HEM_SIM_RUNNING) {
+        hem_sim_toggle_run(&app->sim); /* a finished run starts again from step 0 */
+    }
+}
+
+static void reset_now(App *app) {
+    HemSim *sim = &app->sim;
+    if (app->scene_dirty && !sim->sweep_active) {
+        apply_edits(app); /* rebuilds, so it resets too */
+    } else {
+        hem_sim_reset(sim);
+    }
+}
+
+static void step_now(App *app) {
+    HemSim *sim = &app->sim;
+    if (apply_if_edited(app) != 0) {
+        return;
+    }
+    if (sim->state == HEM_SIM_RUNNING) {
+        hem_sim_toggle_run(sim);
+    }
+    hem_sim_step(sim, 1);
+}
+
+/* Run / Pause, Step and Reset from the buttons and keys: ask before a run is lost. */
+static void request_run_toggle(App *app) {
+    HemSim *sim = &app->sim;
+    if (sim->state == HEM_SIM_RUNNING) {
+        hem_sim_toggle_run(sim);
+        return;
+    }
+    const int restarts = (app->scene_dirty && !sim->sweep_active) || sim->state == HEM_SIM_DONE ||
+                         sim->state == HEM_SIM_UNSTABLE;
+    if (!restarts || may_reset(app, HEM_PENDING_RERUN)) {
+        run_now(app);
+    }
+}
+
+static void request_step_once(App *app) {
+    if (!(app->scene_dirty && !app->sim.sweep_active) || may_reset(app, HEM_PENDING_STEP)) {
+        step_now(app);
+    }
+}
+
+static void request_reset_fields(App *app) {
+    if (may_reset(app, HEM_PENDING_RESET)) {
+        reset_now(app);
+    }
 }
 
 static void run_pending(App *app);
@@ -574,6 +683,15 @@ static void run_pending(App *app) {
             load_demo(app);
         }
         break;
+    case HEM_PENDING_RESET:
+        reset_now(app);
+        break;
+    case HEM_PENDING_RERUN:
+        run_now(app);
+        break;
+    case HEM_PENDING_STEP:
+        step_now(app);
+        break;
     case HEM_PENDING_NONE:
         break;
     }
@@ -585,10 +703,14 @@ static void compute_layout(App *app) {
     const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
     const float gap = 8.0f * s; /* gap between floating panels */
     const float top = 44.0f * s, log_h = 132.0f * s;
+    /* side columns at 300 and 360; on narrow windows they give way (down to 240 and 280) so
+     * the viewport keeps at least 480 */
     float left = 300.0f * s, right = 360.0f * s;
-    if (left + right > W * 0.7f) {
-        left = W * 0.3f;
-        right = W * 0.36f;
+    const float min_view = 480.0f * s;
+    if (W - left - right - 4 * gap < min_view) {
+        const float k = (W - 4 * gap - min_view) / (left + right);
+        left = fmaxf(left * k, 240.0f * s);
+        right = fmaxf(right * k, 280.0f * s);
     }
     const float body_y = gap + top + gap;
     const float body_h = H - body_y - gap - log_h - gap;
@@ -611,14 +733,16 @@ static void compute_layout(App *app) {
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
     const float margin = 48.0f * s;
     const HemRect v = app->r_view;
-    float fit = fminf((v.w - 2 * margin) / pw, (v.h - 2 * margin) / ph);
+    /* in a narrow viewport the header sits under the view tabs: keep the slice below it */
+    const float above = v.w < 760.0f * s ? 92.0f * s : margin;
+    float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - margin) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
     }
     fit *= app->zoom;
     const float sw = pw * fit, sh = ph * fit;
     app->r_slice = (HemRect){v.x + (v.w - sw) * 0.5f + app->pan_x,
-                             v.y + (v.h - sh) * 0.5f + app->pan_y, sw, sh};
+                             v.y + above + (v.h - above - margin - sh) * 0.5f + app->pan_y, sw, sh};
 
     app->cursor_u = app->cursor_v = -1;
     const HemRect r = app->r_slice;
@@ -756,6 +880,12 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
     }
 }
 
+/* The timeline bar is on screen: a field or 3D view of the recorded plane. */
+static int timeline_shown(const App *app) {
+    return app->tl.count > 1 && (app->view_mode == 0 || app->view_mode == 3) &&
+           app->tl.axis == app->view.axis && app->tl.index == app->view.index;
+}
+
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     (void)scancode;
     App *app = app_from(w);
@@ -828,7 +958,7 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         }
     } else if (ctrl) {
         /* other Ctrl / Cmd chords are not shortcuts here */
-    } else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) && app->tl.count > 1) {
+    } else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) && timeline_shown(app)) {
         /* step through the recorded frames */
         const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
         app->tl.playing = 0;
@@ -836,7 +966,9 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
         hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
-        hem_sim_toggle_run(sim);
+        app->request_run = 1;
+    } else if (key == GLFW_KEY_PERIOD) {
+        app->request_step = 1;
     } else if (key == GLFW_KEY_1 || key == GLFW_KEY_2 || key == GLFW_KEY_3) {
         app->view.axis = key - GLFW_KEY_1;
         hem_app_default_view(app);
@@ -848,7 +980,7 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
             app->view.index++;
         }
     } else if (key == GLFW_KEY_R && !ctrl) {
-        hem_sim_reset(sim);
+        app->request_reset = 1;
     } else if (key == GLFW_KEY_F) {
         if (app->view_mode == 3 && sim->has_scene) {
             hem_view3d_reset_camera(&app->v3d, &sim->scene);
@@ -902,6 +1034,7 @@ static void poll_input(App *app) {
     nk_input_button(ctx, NK_BUTTON_MIDDLE, (int)app->mouse_x, (int)app->mouse_y,
                     glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
     nk_input_end(ctx);
+    hem_ui_input(ctx);
 }
 
 /* ------------------------------------------------------------------ rendering */
@@ -1247,6 +1380,25 @@ static char *agent_state(App *app) {
     return text;
 }
 
+/* Start the S-parameter sweep; it builds the in-memory scene, so pending edits count as
+ * applied once it has started. 0 on success. */
+static int start_sweep(App *app) {
+    if (hem_sim_sweep_start(&app->sim) != 0) {
+        return -1; /* the edits are still not applied */
+    }
+    app->scene_dirty = 0;
+    return 0;
+}
+
+/* The scene has changes that are in no file (what "Save changes?" would ask about). */
+static int unsaved_work(App *app) {
+    if (app->prefs.read_only || !app->sim.has_scene) {
+        return 0;
+    }
+    hem_history_track(&app->hist, &app->sim.scene);
+    return hem_history_unsaved(&app->hist);
+}
+
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
     HemSim *sim = &app->sim;
     cJSON *req = cJSON_Parse(request ? request : "{}");
@@ -1256,9 +1408,15 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "open") == 0 && unsaved_work(app)) {
+        /* opening replaces the scene and its undo history: never over the user's unsaved
+         * work without them */
+        rc = -1;
+        snprintf(err, err_size,
+                 "the scene in the app has unsaved changes: save it first with scene_save, "
+                 "or ask the user to save or discard them");
     } else if (strcmp(a, "open") == 0) {
-        /* a file or an example replaces the app's scene (the user was asked about nothing:
-         * the old scene stays reachable with undo only if it was saved) */
+        /* a file or an example replaces the app's scene */
         const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
         const char *ex = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "example"));
         char file[1200] = "";
@@ -1285,11 +1443,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         rc = -1;
         snprintf(err, err_size, "no scene is open");
     } else if (strcmp(a, "run") == 0) {
-        if (app->scene_dirty) {
-            apply_edits(app);
-        }
-        if (sim->state != HEM_SIM_RUNNING) {
-            hem_sim_toggle_run(sim);
+        run_now(app); /* applies pending edits first, like the Run button */
+        if (app->scene_dirty && !sim->sweep_active) {
+            rc = -1;
+            snprintf(err, err_size, "the edits could not be applied: %.400s", sim->error);
         }
     } else if (strcmp(a, "pause") == 0) {
         if (sim->state == HEM_SIM_RUNNING) {
@@ -1305,17 +1462,23 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     } else if (strcmp(a, "step") == 0) {
         const cJSON *n = cJSON_GetObjectItemCaseSensitive(req, "steps");
         const double k = cJSON_IsNumber(n) && n->valuedouble >= 1.0 ? n->valuedouble : 1.0;
-        if (sim->state == HEM_SIM_RUNNING) {
-            hem_sim_toggle_run(sim);
+        if (apply_if_edited(app) == 0) { /* like run: the steps use what the editors show */
+            if (sim->state == HEM_SIM_RUNNING) {
+                hem_sim_toggle_run(sim);
+            }
+            hem_sim_step(sim, (uint32_t)fmin(k, 4.0e9));
+        } else {
+            rc = -1;
+            snprintf(err, err_size, "the edits could not be applied: %.400s", sim->error);
         }
-        hem_sim_step(sim, (uint32_t)fmin(k, 4.0e9));
     } else if (strcmp(a, "sweep") == 0) {
         if (sim->scene.n_ports == 0 || sim->scene.sparams.nfreq <= 0) {
             rc = -1;
             snprintf(err, err_size, "the scene needs ports and an sparams sweep");
+        } else if (start_sweep(app) != 0) {
+            rc = -1;
+            snprintf(err, err_size, "the sweep did not start: %.400s", sim->error);
         } else {
-            app->scene_dirty = 0;
-            hem_sim_sweep_start(sim);
             app->view_mode = 2;
         }
     } else if (strcmp(a, "undo") == 0 || strcmp(a, "redo") == 0) {
@@ -1329,9 +1492,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         } else {
             redo(app);
         }
-        if (app->request_apply) {
-            app->request_apply = 0;
-            apply_edits(app);
+        if (app->scene_dirty) {
+            apply_edits(app); /* the agent's steps are applied, like its edits */
         }
     } else if (strcmp(a, "timeline") == 0) {
         const cJSON *fr = cJSON_GetObjectItemCaseSensitive(req, "frame");
@@ -1429,6 +1591,13 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
 int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **out, size_t *out_size,
                           char *path, size_t path_size, char *err, size_t err_size) {
     HemSim *sim = &app->sim;
+    if (app->confirm_open && kind != HEM_AGENT_GET && kind != HEM_AGENT_SHOT) {
+        /* the user is answering a question about this scene: leave it alone until then */
+        snprintf(err, err_size,
+                 "the app is waiting for the user to answer a dialog (%s); try again shortly",
+                 app->confirm_kind == HEM_CONFIRM_RESET ? "discard the run?" : "save changes?");
+        return -1;
+    }
     switch (kind) {
     case HEM_AGENT_GET:
         if (!sim->has_scene) {
@@ -1471,20 +1640,22 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
         }
         return 0;
     }
-    case HEM_AGENT_SAVE:
-        if (in && in[0]) {
-            snprintf(app->path_edit, sizeof app->path_edit, "%s", in);
-        } else if (app->current_path[0]) {
-            snprintf(app->path_edit, sizeof app->path_edit, "%s", app->current_path);
-        } else {
+    case HEM_AGENT_SAVE: {
+        const char *target = in && in[0] ? in : app->current_path;
+        if (!sim->has_scene) {
+            snprintf(err, err_size, "no scene is open in the app");
+            return -1;
+        }
+        if (!target[0]) {
             snprintf(err, err_size, "the scene has no file yet: give a path");
             return -1;
         }
-        if (save_scene(app) != 0) {
-            snprintf(err, err_size, "could not save to %.400s", app->path_edit);
+        if (save_to(app, target) != 0) {
+            snprintf(err, err_size, "could not save to %.400s", target);
             return -1;
         }
         return 0;
+    }
     case HEM_AGENT_CONTROL:
         return agent_control(app, in, out, err, err_size);
     case HEM_AGENT_SHOT: {
@@ -1513,6 +1684,117 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
     return -1;
 }
 
+/* ------------------------------------------------------------------ display scale */
+
+/* UI pixels per logical pixel. macOS reports Retina through the framebuffer (fb / window
+ * size); Windows and X11 through the content scale with fb == window size. --scale wins. */
+static float display_scale(App *app) {
+    if (app->forced_scale > 0.0f) {
+        return app->forced_scale;
+    }
+    float s = app->win_w > 0 ? (float)app->fb_w / (float)app->win_w : 1.0f;
+    float cx = 1.0f, cy = 1.0f;
+    glfwGetWindowContentScale(app->window, &cx, &cy);
+    if (cx > s) {
+        s = cx;
+    }
+    s = roundf(s * 4.0f) / 4.0f; /* 1, 1.25, 1.5, ...: fonts stay crisp */
+    return s < 1.0f ? 1.0f : (s > 4.0f ? 4.0f : s);
+}
+
+/* Usable area of the primary display in screen coordinates (0 x 0 if unknown). */
+static void work_area(int *w, int *h) {
+    int x = 0, y = 0;
+    *w = *h = 0;
+    GLFWmonitor *m = glfwGetPrimaryMonitor();
+    if (m) {
+        glfwGetMonitorWorkarea(m, &x, &y, w, h);
+    }
+}
+
+/* The smallest window the layout is made for: 1024 x 640 logical pixels (never more than
+ * the display has room for). */
+static void set_size_limits(App *app) {
+    const float px_per_coord = app->win_w > 0 ? (float)app->fb_w / (float)app->win_w : 1.0f;
+    const float k = app->scale / (px_per_coord > 0.0f ? px_per_coord : 1.0f);
+    int min_w = (int)(1024.0f * k), min_h = (int)(640.0f * k), aw, ah;
+    work_area(&aw, &ah);
+    if (aw > 0 && min_w > aw) {
+        min_w = aw;
+    }
+    if (ah > 0 && min_h > ah) {
+        min_h = ah;
+    }
+    glfwSetWindowSizeLimits(app->window, min_w, min_h, GLFW_DONT_CARE, GLFW_DONT_CARE);
+}
+
+/* A window scaled up with the display (Windows / X11 at 150 %) must still fit on it. */
+static void fit_window_to_display(App *app) {
+    int aw, ah, w, h;
+    work_area(&aw, &ah);
+    glfwGetWindowSize(app->window, &w, &h);
+    if (aw > 0 && ah > 0 && (w > aw || h > ah)) {
+        glfwSetWindowSize(app->window, w > aw ? aw * 19 / 20 : w, h > ah ? ah * 9 / 10 : h);
+        configure_surface(app);
+    }
+}
+
+/* Theme sizes, fonts and radii for app->scale. */
+static void style_for_scale(App *app) {
+    nk_style_set_font(&app->nk, &app->ui.font->handle);
+    hem_theme_apply(&app->nk, app->scale);
+    app->backdrop.radius = 8.0f * app->scale;
+    hem_theme_set_fonts(&app->ui.font_title->handle, &app->ui.font_mono->handle,
+                        &app->ui.font_small->handle);
+}
+
+/* The window moved to a display with another scale (or the setting changed): re-bake the
+ * fonts and resize everything that is sized in pixels. */
+static void follow_display_scale(App *app) {
+    const float s = display_scale(app);
+    if (fabsf(s - app->scale) < 0.01f) {
+        return;
+    }
+    if (hem_ui_renderer_set_font_size(&app->ui, 14.0f * s) != 0) {
+        return;
+    }
+    HEM_INFO("display scale %.2f", (double)s);
+    app->scale = s;
+    style_for_scale(app);
+    set_size_limits(app);
+}
+
+/* ------------------------------------------------------------------ notices */
+
+void hem_app_notice(App *app, unsigned color, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(app->notice, sizeof app->notice, fmt, ap);
+    va_end(ap);
+    app->notice_color = color;
+    app->notice_until = glfwGetTime() + 6.0;
+}
+
+/* Warnings and errors that reach the log also show as a notice, so the result of an action
+ * (a refused delete, a sweep that cannot start, a failed export) is seen where the user
+ * looks. */
+static void notice_from_log(App *app) {
+    const HemLogBuf *lb = &app->log;
+    unsigned fresh = lb->serial - app->notice_serial;
+    app->notice_serial = lb->serial;
+    if (fresh > lb->count) {
+        fresh = lb->count;
+    }
+    for (unsigned i = lb->count - fresh; i < lb->count; ++i) {
+        const HemLogLine *l = hem_logbuf_line(lb, i);
+        if (l->level == HEM_LOG_WARN || l->level == HEM_LOG_FAIL) {
+            snprintf(app->notice, sizeof app->notice, "%s", l->text);
+            app->notice_color = l->level == HEM_LOG_FAIL ? HEM_COL_ALERT : HEM_COL_WARN;
+            app->notice_until = glfwGetTime() + 8.0;
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
@@ -1531,6 +1813,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    /* Windows / X11 at 150 % and up: the window (in pixels there) grows with the display
+     * scale, like the text in it. macOS scales through the framebuffer instead. */
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    app.forced_scale = (float)args.scale;
     char title[128];
     snprintf(title, sizeof title, "HEM %s", hem_version_string());
     app.window = glfwCreateWindow(args.width, args.height, title, NULL, NULL);
@@ -1538,7 +1824,6 @@ int main(int argc, char **argv) {
         glfwTerminate();
         return 1;
     }
-    glfwSetWindowSizeLimits(app.window, 1024, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
     glfwSetWindowUserPointer(app.window, &app);
     glfwSetCharCallback(app.window, on_char);
     glfwSetScrollCallback(app.window, on_scroll);
@@ -1560,10 +1845,9 @@ int main(int argc, char **argv) {
     }
     app.format = pick_surface_format(&app);
     configure_surface(&app);
-    app.scale = app.win_w > 0 ? (float)app.fb_w / (float)app.win_w : 1.0f;
-    if (app.scale < 1.0f) {
-        app.scale = 1.0f;
-    }
+    fit_window_to_display(&app);
+    app.scale = display_scale(&app);
+    set_size_limits(&app);
 
     if (hem_ui_renderer_init(&app.ui, &app.gpu, app.format, 14.0f * app.scale) != 0) {
         goto done;
@@ -1575,10 +1859,7 @@ int main(int argc, char **argv) {
         hem_view3d_init(&app.v3d, &app.gpu, app.format) != 0) {
         goto done;
     }
-    hem_theme_apply(&app.nk, app.scale);
-    app.backdrop.radius = 8.0f * app.scale;
-    hem_theme_set_fonts(&app.ui.font_title->handle, &app.ui.font_mono->handle,
-                        &app.ui.font_small->handle);
+    style_for_scale(&app);
     hem_sim_init(&app.sim, &app.gpu);
     init_view_settings(&app);
     app.log_follow = 1;
@@ -1624,6 +1905,7 @@ int main(int argc, char **argv) {
         if (fw != app.fb_w || fh != app.fb_h) {
             configure_surface(&app);
         }
+        follow_display_scale(&app);
         if (app.request_load) {
             app.request_load = 0;
             if (may_discard(&app, HEM_PENDING_LOAD, app.path_edit)) {
@@ -1644,11 +1926,29 @@ int main(int argc, char **argv) {
             app.confirm_open = 0;
             /* the path field may hold the file about to be opened: Save must write to the
              * scene's own file, and Cancel leaves the field as it was */
-            snprintf(app.path_edit, sizeof app.path_edit, "%s", app.current_path);
-            if (choice == 3 || (choice == 1 && save_scene(&app) != 0)) {
-                app.pending = HEM_PENDING_NONE; /* cancelled, or not saved: keep the scene */
+            if (app.confirm_kind == HEM_CONFIRM_RESET) {
+                if (choice != 2) {
+                    app.pending = HEM_PENDING_NONE; /* cancelled: keep the run */
+                }
+            } else {
+                snprintf(app.path_edit, sizeof app.path_edit, "%s", app.current_path);
+                if (choice == 3 || (choice == 1 && save_scene(&app) != 0)) {
+                    app.pending = HEM_PENDING_NONE; /* cancelled, or not saved: keep it */
+                }
             }
             run_pending(&app);
+        }
+        if (app.request_run) {
+            app.request_run = 0;
+            request_run_toggle(&app);
+        }
+        if (app.request_step) {
+            app.request_step = 0;
+            request_step_once(&app);
+        }
+        if (app.request_reset) {
+            app.request_reset = 0;
+            request_reset_fields(&app);
         }
         if (app.request_undo) {
             app.request_undo = 0;
@@ -1663,6 +1963,13 @@ int main(int argc, char **argv) {
             !nk_item_is_any_active(&app.nk) &&
             glfwGetMouseButton(app.window, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) {
             hem_history_track(&app.hist, &app.sim.scene);
+        }
+        if (app.sim.sweep_active && (app.request_fix || app.request_add || app.request_add_mesh ||
+                                     app.request_duplicate || app.request_delete)) {
+            /* every port of the sweep runs the same scene: edits wait until it is done */
+            app.request_fix = app.request_add = app.request_add_mesh = 0;
+            app.request_duplicate = app.request_delete = 0;
+            HEM_WARN("the scene cannot be edited while the S-parameter sweep runs");
         }
         if (app.request_fix) {
             apply_fix(&app, app.request_fix - 1);
@@ -1716,8 +2023,7 @@ int main(int argc, char **argv) {
         }
         if (app.request_sweep) {
             app.request_sweep = 0;
-            app.scene_dirty = 0; /* the sweep re-applies the in-memory scene */
-            hem_sim_sweep_start(&app.sim);
+            start_sweep(&app); /* a failure is in the log and the notice */
         }
         if (app.request_sweep_cancel) {
             app.request_sweep_cancel = 0;
@@ -1746,6 +2052,7 @@ int main(int argc, char **argv) {
             }
         }
         update_title(&app);
+        notice_from_log(&app);
         if (!app.configured) {
             glfwWaitEventsTimeout(0.05);
             continue;
@@ -1783,7 +2090,7 @@ int main(int argc, char **argv) {
         hem_agent_frame(&app);
         if (app.request_agent) {
             if (app.request_agent == 1) {
-                hem_agent_start(&app, 0);
+                hem_agent_start(&app, 0); /* a failure shows as a notice from the log */
             } else {
                 hem_agent_stop(&app);
             }

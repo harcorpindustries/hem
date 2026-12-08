@@ -21,11 +21,25 @@ static AnimSlot g_anim[ANIM_SLOTS];
 static long g_frame = 0;
 static float g_dt = 1.0f / 60.0f;
 static double g_time = 0.0;
+static struct nk_vec2 g_press = {-1e9f, -1e9f}; /* where the left button last went down */
 
 void hem_ui_frame(double dt) {
     g_frame++;
     g_dt = (float)(dt > 0.0 && dt < 0.25 ? dt : 1.0 / 60.0);
     g_time += g_dt;
+}
+
+void hem_ui_input(const struct nk_context *ctx) {
+    if (nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) {
+        g_press = ctx->input.mouse.pos;
+    }
+}
+
+int hem_ui_clicked(const struct nk_context *ctx, struct nk_rect r) {
+    const struct nk_input *in = &ctx->input;
+    return nk_input_is_mouse_hovering_rect(in, r) &&
+           nk_input_is_mouse_released(in, NK_BUTTON_LEFT) && g_press.x >= r.x &&
+           g_press.x < r.x + r.w && g_press.y >= r.y && g_press.y < r.y + r.h;
 }
 
 static unsigned hash_str(unsigned h, const char *s) {
@@ -194,7 +208,7 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
     const int enabled = st != NK_WIDGET_ROM;
     const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
-    const int clicked = hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
+    const int clicked = hover && hem_ui_clicked(ctx, b);
     AnimSlot *an = anim_slot(ctx, tooltip ? tooltip : label, b);
     an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
     an->press = approach(an->press, down ? 1.0f : 0.0f, 30.0f);
@@ -324,7 +338,7 @@ int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_colo
     const int enabled = st != NK_WIDGET_ROM;
     const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
-    const int clicked = hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
+    const int clicked = hover && hem_ui_clicked(ctx, b);
     AnimSlot *an = anim_slot(ctx, title, b);
     an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
     an->press = approach(an->press, down ? 1.0f : 0.0f, 30.0f);
@@ -380,7 +394,7 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         const struct nk_rect sr = nk_rect(b.x + sw * (float)i, b.y, sw, b.h);
         if (nk_input_is_mouse_hovering_rect(in, sr)) {
             hovered = i;
-            if (nk_input_is_mouse_released(in, NK_BUTTON_LEFT)) {
+            if (hem_ui_clicked(ctx, sr)) {
                 selected = i;
             }
         }
@@ -413,7 +427,7 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     const struct nk_input *in = &ctx->input;
     const int hover = nk_input_is_mouse_hovering_rect(in, b);
     int changed = 0;
-    if (hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT)) {
+    if (hover && hem_ui_clicked(ctx, b)) {
         *value = !*value;
         changed = 1;
     }
@@ -428,7 +442,7 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const float tw = 28.0f * scale, th = 16.0f * scale;
     const struct nk_rect track = nk_rect(b.x, b.y + (b.h - th) * 0.5f, tw, th);
-    const struct nk_color off = mix(hem_nk(0x252C29, 255), hem_nk(0x2F3833, 255), an->hover);
+    const struct nk_color off = mix(hem_nk(0x5C6862, 255), hem_nk(0x6A7770, 255), an->hover);
     nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_ACCENT, 255), an->on));
     const float k = th - 4.0f * scale;
     const float kx = track.x + 2.0f * scale + (tw - k - 4.0f * scale) * an->on;

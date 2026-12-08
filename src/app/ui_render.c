@@ -16,8 +16,10 @@ typedef struct UiVertex {
     nk_byte col[4];
 } UiVertex;
 
-/* Latin-1, Greek (theta, phi, Omega, mu ...), and general punctuation (dashes, bullet). */
-static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010, 0x2027, 0};
+/* Latin-1, Greek (theta, phi, Omega, mu ...), general punctuation (dashes, bullet) and the
+ * maths signs in use (minus, infinity, less / greater or equal). */
+static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010,
+                                         0x2027, 0x2212, 0x2265, 0};
 
 static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
     struct nk_font_config cfg = nk_font_config(px);
@@ -29,6 +31,7 @@ static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned lon
 }
 
 static int create_font(HemUiRenderer *r, float px) {
+    r->font_px = px;
     nk_font_atlas_init_default(&r->atlas);
     nk_font_atlas_begin(&r->atlas);
     r->font = add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px);
@@ -72,6 +75,8 @@ static int create_font(HemUiRenderer *r, float px) {
     HEM_DEBUG("ui: font atlas %dx%d at %.1f px", w, h, (double)px);
     return 0;
 }
+
+static void make_bind_group(HemUiRenderer *r);
 
 int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format, float px) {
     memset(r, 0, sizeof *r);
@@ -149,6 +154,11 @@ int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format
         return -1;
     }
     r->layout = wgpuRenderPipelineGetBindGroupLayout(r->pipeline, 0);
+    make_bind_group(r);
+    return 0;
+}
+
+static void make_bind_group(HemUiRenderer *r) {
     WGPUBindGroupEntry e[3];
     for (int i = 0; i < 3; ++i) {
         WGPUBindGroupEntry z = WGPU_BIND_GROUP_ENTRY_INIT;
@@ -163,7 +173,30 @@ int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format
     bgd.layout = r->layout;
     bgd.entryCount = 3;
     bgd.entries = e;
-    r->bind_group = wgpuDeviceCreateBindGroup(gpu->device, &bgd);
+    r->bind_group = wgpuDeviceCreateBindGroup(r->gpu->device, &bgd);
+}
+
+int hem_ui_renderer_set_font_size(HemUiRenderer *r, float px) {
+    if (!r->gpu || px == r->font_px) {
+        return 0;
+    }
+    if (r->bind_group) {
+        wgpuBindGroupRelease(r->bind_group);
+        r->bind_group = NULL;
+    }
+    if (r->font_view) {
+        wgpuTextureViewRelease(r->font_view);
+        r->font_view = NULL;
+    }
+    if (r->font_tex) {
+        wgpuTextureRelease(r->font_tex);
+        r->font_tex = NULL;
+    }
+    nk_font_atlas_clear(&r->atlas);
+    if (create_font(r, px) != 0) {
+        return -1;
+    }
+    make_bind_group(r);
     return 0;
 }
 

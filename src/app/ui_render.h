@@ -28,11 +28,15 @@ typedef struct HemUiRenderer {
     struct nk_font *font_display; /* Inter Medium, large: tour captions */
     struct nk_font *font_lead;    /* Inter Regular, large: tour caption subtitles */
     struct nk_draw_null_texture tex_null;
+    float font_px; /* size the atlas was baked at */
     struct nk_buffer cmds, verts, idx;
 } HemUiRenderer;
 
 /** Bakes the embedded fonts (Inter UI, Inter title/caption, JetBrains Mono) at `px` pixels. */
 int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format, float px);
+/** Re-bake the fonts at `px` (display scale changed). The nk_user_font pointers change:
+ *  set them on the context again. 0 on success. */
+int hem_ui_renderer_set_font_size(HemUiRenderer *r, float px);
 /** Convert the frame's Nuklear commands and upload them. Call before the render pass. */
 void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t fb_w,
                              uint32_t fb_h);

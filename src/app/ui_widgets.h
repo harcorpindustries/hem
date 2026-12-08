@@ -35,6 +35,12 @@ typedef enum HemIcon {
 /** Advance widget animations; call once per frame with the frame time in seconds. */
 void hem_ui_frame(double dt);
 
+/** Note where the left button went down; call once per frame after the input is fed. A
+ *  widget acts only when the press started on it and is let go over it. */
+void hem_ui_input(const struct nk_context *ctx);
+/** 1 when the left button was released over `r` this frame after being pressed inside it. */
+int hem_ui_clicked(const struct nk_context *ctx, struct nk_rect r);
+
 /** Button with optional icon. `accent` is the palette colour (0xRRGGBB) of the style. */
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
                   unsigned accent, float scale);

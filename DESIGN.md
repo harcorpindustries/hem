@@ -42,7 +42,10 @@ under "Derived tones" below).
 |---|---|---|
 | `HEM_COL_TITLE` | `#E7EEEA` | Section titles, values, hovered or selected text |
 | `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
-| `HEM_COL_TEXT_DIM` | `#66736C` | Secondary labels, units, hints, idle tree headers |
+| `HEM_COL_TEXT_DIM` | `#7F8C85` | Secondary labels, units, hints, idle tree headers |
+
+Text contrast follows WCAG AA: dim text is at least 4.5:1 on `PANEL` (5.2:1) and `HEADER`
+(5.0:1). Don't put dim text on `PRESSED`.
 
 ### Semantic
 
@@ -51,6 +54,9 @@ under "Derived tones" below).
 | `HEM_COL_ACCENT` | `#5BFF8F` | Primary action, active toggle, ready / complete, INFO log tag |
 | `HEM_COL_WARN` | `#FFB000` | Running, sources, TF/SF box, WARN log tag |
 | `HEM_COL_ALERT` | `#FF3B30` | Error, numerical instability, FAIL log tag |
+
+Colour never carries meaning alone: notes say "Error:" or "Warning:", and states have a
+word next to their dot.
 
 Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
 
@@ -68,7 +74,7 @@ These tones are used inside widgets and aren't palette tokens:
 | Hex | Where |
 |---|---|
 | `#0C0F0E` | Recessed wells: viewport card, segmented-control track, chart background |
-| `#252C29` → `#2F3833` | Toggle track when off (idle → hover) |
+| `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
 | `#C9D2CD` | Toggle knob when off |
 | `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag) |
 | `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
@@ -90,7 +96,9 @@ Diverging for signed components.
 | Viridis | standard perceptual viridis | user choice |
 
 Linear magnitudes get a 0.6 gamma. The optional log scale maps a fixed dB dynamic range
-onto the ramp instead.
+onto the ramp instead. The colour bar in the corner of the field view is drawn with the same
+map (`hem_slice_to_rgba()` in `src/io/slice_image.c`, which matches the shader), so it is
+right for all three.
 
 ## Shape
 
@@ -110,7 +118,9 @@ scale, and nothing has a border (`border = 0` throughout `hem_theme_apply()`).
 ## Typography
 
 Fonts are embedded and baked into one atlas (`src/app/ui_render.c`). The base size is 14 px
-times the display scale.
+times the display scale. The atlas covers Latin-1, Greek, general punctuation and the maths
+signs in use (−, ∞, ≤, ≥), so units and symbols are written properly: `Ω`, `±`, `εr`, `μr`,
+`σ`.
 
 | Role | Face | Size | Use |
 |---|---|---|---|
@@ -123,7 +133,9 @@ Writing rules:
 
 - **Title case** for section titles and labels ("Field view", "Auto range"). Don't use
   all-caps or decorative prefixes.
-- **SI units with a space**: `1.91 ps`, `12.0 mm`, `4.2 GHz`, `V/m`, `A/m`.
+- **SI units with a space**: `1.91 ps`, `12.0 mm`, `4.2 GHz`, `V/m`, `A/m`, `50 Ω`.
+- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.2e-3 V/m`.
+- **Plain names in lists**: scene tree rows read `name · Box, copper`, not abbreviations.
 - **Short, plain state words**: No scene, Ready, Running, Paused, Complete, Unstable, Error.
 - **Status pairs**: a dim label followed by a bright mono value (`Step  1250 / 1500`).
 
@@ -145,14 +157,27 @@ All sizes are in logical pixels and get multiplied by the display scale.
 
 - **Floating panels:** each panel floats on `HEM_COL_BG` with an **8 px gap** on every side
   (`compute_layout()` in `src/app/main_app.c`).
-- **Narrow windows:** if the two side columns would take more than 70 % of the width, they
-  shrink to 30 % and 36 %.
+- **Display scale:** every size is multiplied by the display scale: the framebuffer to
+  window ratio on macOS (Retina), the monitor content scale on Windows and X11 (where the
+  window grows with it, `GLFW_SCALE_TO_MONITOR`), rounded to quarter steps. Moving the window
+  to a display with another scale re-bakes the fonts and restyles on the next frame.
+  `hem --scale F` forces a scale (the CI smoke tests check 1.5).
+- **Smallest window:** 1024 × 640 logical pixels.
+- **Narrow windows:** the side columns give way so the viewport keeps at least 480 px: they
+  shrink in proportion, down to 240 and 280 px.
+- **Status bar:** brand, state, step, the Agent button and the clock always show. Time,
+  speed and memory drop out (memory first) when they no longer fit, and the GPU name takes
+  what is left, or goes when under 80 px.
 - **Panel padding** is 14 × 12 px. **Widget spacing** is 8 × 7 px. Tooltips have 8 × 5 px
   padding.
 - **Section titles** sit on a 26 px row, and key–value rows are 15 px high.
 - **Scrollbars** are 6 px wide, have no arrow buttons and a transparent track.
 - **Plots** shrink before anything else is clipped (minimum height 64 px). The probe legend
-  reserves 30 px per row plus 72 px.
+  reserves 30 px per row plus 72 px. At most six probes are plotted; a dim line under the
+  legend says how many more there are.
+- **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
+  header sits beside them while it fits, else under them (with a shorter hint line); the 3D
+  toolbar moves under them when both don't fit on one row; the agent card opens under them.
 
 ## Components
 
@@ -174,6 +199,9 @@ to match in `src/app/ui_theme.c`.
 - **Icon-only buttons** must have a tooltip that includes the shortcut key, e.g. "Run (Space)".
 - **Destructive actions** (Reset) use Danger, so they only turn red once the pointer is on
   them.
+- **Clicks:** a button, toggle, segment, card or legend entry acts when the left button is
+  released over it *and* was pressed on it (`hem_ui_clicked()`), so a drag that ends over a
+  control (an orbit in 3D ending on Delete) does nothing.
 
 ### Segmented control (`hem_ui_segmented`)
 
@@ -218,10 +246,15 @@ caption row followed by three fields labelled X, Y and Z. Values are shown in di
 (mm, GHz, ns) and converted back to SI when they're written to the scene.
 
 Edits go into the in-memory scene straight away, but the grid is only rebuilt when you
-**Apply**. While there are unapplied edits, a warn-colour tag ("Edited, not applied yet")
+**Apply**, or when the solver is started: **Run**, **Step** and **Reset** apply pending edits
+first, like the agent's run, so a run always uses what the editors show. While there are unapplied edits, a warn-colour tag ("Edited, not applied yet")
 appears above the editors together with **Apply** (primary) and **Revert** (secondary).
 That makes Apply the one primary button in the Scene panel. Fields that can't be edited
 yet, such as names and dispersion poles, are shown as read-only key–value rows.
+
+While an S-parameter sweep runs the scene can't be edited (every port must run the same
+scene): the Add item combo, Duplicate / Delete and the editors give way to a warn note
+saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 
 ### Scene panel actions
 
@@ -229,7 +262,9 @@ yet, such as names and dispersion poles, are shown as read-only key–value rows
   **Home** button that opens the start screen. Pressing Enter in the field loads the typed
   path.
 - **Second row:** **Reload**, **Save** and **Save as**. If no file has been chosen yet,
-  Save behaves like Save as.
+  Save behaves like Save as. Save always writes the scene's own file (the one it was loaded
+  from or last saved to), never whatever is typed in the path field, and a path that fails
+  to open is cleared from the field again. Exports are named after the scene's file too.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, a WARN log line explains how to type a path instead.
@@ -284,16 +319,25 @@ the pointer and the text fields are let go, so dragging a value is one step.
   `HEM_COL_BG` at 67 % opacity. Title in the title font, one dim line, then right-aligned
   **Cancel** (secondary), **Don't save** (danger) and **Save** (primary). Esc cancels. The
   panels behind it get no input.
+- **Discard the run?** Reset, R, Run on a finished run, and Run or Step with pending edits
+  throw the fields, probe traces and recording away. Once the solver has taken a step, the
+  same card asks first ("Discard the run at step 1250?") with **Cancel** and one danger
+  button named for the action: **Reset**, **Run again** or **Apply**.
+- **Undo past the applied state** marks the scene "Edited, not applied yet"; it never
+  rebuilds the grid (and so never ends a run) on its own.
 
 ### Timeline
 
 `src/app/timeline.c` records the plane on screen while the solver runs (all six components,
 up to 600 frames spread over the run, at most 256 MiB of GPU memory) so a run can be
 replayed and scrubbed. The solver only runs forward; the timeline replays what was recorded.
-Changing the plane, rebuilding the grid or resetting starts a new recording.
+Rebuilding the grid, resetting, or moving the plane while the solver runs starts a new
+recording. Looking at another plane of a paused or finished run keeps it: the bar comes back
+with the recording when the view returns to its plane.
 
 - **Bar:** a 40 px card on `HEM_COL_PANEL` at 92 % opacity along the bottom of the field
-  view, clear of the colour bar (in 3D it sits above the hint line). It shows once two
+  view, clear of the colour bar (in 3D it sits above the hint line). In a narrow viewport
+  it moves above the colour bar and spans the width. It shows once two
   frames exist. Contents: an icon-only Play / Pause button, a slider over the recorded
   frames, the step and time in mono, and on the right a **Live** status tag (accent, pulsing
   while the solver runs) or, while replaying, a **Live** button that returns to the current
@@ -302,7 +346,8 @@ Changing the plane, rebuilding the grid or resetting starts a new recording.
   title-coloured marker at the replayed step next to the warn line at the live step. Play
   runs at 30 recorded frames per second and stops on the last frame; Play on the last frame
   starts again from the first.
-- **Keys:** Left / Right step one recorded frame; Esc returns to live.
+- **Keys:** Left / Right step one recorded frame while the bar is on screen; Esc returns
+  to live.
 
 ### Agent link
 
@@ -314,8 +359,8 @@ of the window.
 
 - **Status bar button:** **Agent** (secondary) between the memory readout and the GPU name;
   it reads **Agent on** (primary) while the link runs. It opens and closes the card.
-- **Card:** 392 px wide, in the top-right corner of the viewport, 12 px from its edges, on the
-  normal panel background. Section title "AI agent link", a note (dim while off, accent
+- **Card:** 392 px wide, at the right of the viewport under the view tabs (8 px below them,
+  12 px from the edge), on the normal panel background. Section title "AI agent link", a note (dim while off, accent
   while on), then while on three key–value rows in mono: **Address**
   (`http://127.0.0.1:PORT/mcp`), **Token** and **Activity** (a pulsing "Agent working" tag
   for 2 s after each request, else the request count). Buttons on a 30 px row: **Start
@@ -324,10 +369,13 @@ of the window.
 - **Input:** pointer input over the card never reaches the viewport.
 - **Port:** 47800 by default, or any free port when it is taken; `hem --agent-port PORT`
   starts the link at launch and logs the address and token.
+- **The user's work comes first:** the agent's `open` is refused while the scene has unsaved
+  changes (the agent saves first or asks), and while a Save changes? / Discard the run?
+  question is up the agent can look (scene, screenshot) but not change anything.
 
 ### Pre-run checks
 
-`src/app/checks.c` looks at the scene and `checks_block()` in `src/app/panels.c` shows the
+`src/scene/checks.c` looks at the scene and `checks_block()` in `src/app/panels.c` shows the
 result under the run controls in the Simulation panel. They refresh every 15 frames and
 right after a load or a fix.
 
@@ -335,7 +383,8 @@ right after a load or a fix.
   "14 cells per wavelength at 6 GHz".
 - **Issues:** up to four notes (`hem_ui_note`), most severe first. A note is an 8 px dot
   in the level colour (alert for errors, warn for warnings, text dim for suggestions)
-  followed by wrapped body text. A fix, when there is one, is a secondary button below the
+  followed by wrapped body text that starts with "Error:" or "Warning:" (suggestions have
+  no prefix). A fix, when there is one, is a secondary button below the
   text, indented to line up with it ("Use 2.5 mm cells", "Enlarge domain", "Run for
   1.3 ns", "Add source", "Add probe"). A fix changes the scene and applies it straight
   away.
@@ -382,7 +431,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
 ### Results views
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
-  **Slice**, **3D**, **Far field** and **S-parameters** (`src/app/results.c`). The other
+  **Slice**, **3D**, **Far field** and **S-parameters** (`src/app/results.c`). It is 380 px
+  wide, narrower in a narrow viewport, where the labels shorten to Slice / 3D / Far /
+  S-par. The other
   views replace the field slice and keep the same rounded card behind them.
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
@@ -397,16 +448,29 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
     (danger) with a pulsing warn tag while it runs.
   - |S| (dB) and phase are plotted against frequency, with a Smith chart of the S_ii
     terms.
-  - Clicking a legend entry toggles its trace.
+  - Clicking a legend entry toggles its trace. The legend wraps onto more rows when the
+    ports don't fit on one.
   - Hovering a plot shows a cursor readout box (`HEADER` fill, 6 px radius, mono text in
     the trace colours) and marks the same frequency on the Smith chart.
 - **Plot styling:** plot wells use `#0C0F0E`, grid lines `#1C2420` with a brighter
-  `#27312C` for outer rings and axes, and labels use the small font in text dim.
+  `#27312C` for outer rings and axes, and labels use the small font in text dim. The probe
+  plot in the Simulation panel uses the same well (6 px radius, no outline), grid and
+  centre axis.
 
 ### Log
 
 The log uses the mono font with a dim timestamp `[T+mm:ss.mmm]`, and the level tag is
-coloured by severity (INFO accent, WARN warn, FAIL alert). It follows the tail.
+coloured by severity (INFO accent, WARN warn, FAIL alert). It follows the tail while it
+is scrolled to the bottom; scroll up to read back and it stays put until you scroll down
+again.
+
+### Notices
+
+The result of an action shows where the user looks, not only in the log: a one-line card on
+`HEADER` (8 px radius) centred near the bottom of the viewport, with a dot in accent (done:
+"Saved …", "Probes written to …"), warn or alert. Every WARN or FAIL log line shows here too
+(a refused delete, a sweep that can't start, a failed export or agent link). It stays 6 s
+(8 s for warnings) or until clicked.
 
 ## Motion
 
@@ -428,8 +492,9 @@ never animates: toggles and segmented controls start at their current value.
 
 | Key | Action |
 |---|---|
-| Space | Run / pause |
-| R | Reset fields |
+| Space | Run / pause (applies pending edits first) |
+| . | Step once |
+| R | Reset fields (asks first once the solver has run) |
 | 1 / 2 / 3 | Slice plane X / Y / Z |
 | [ / ] | Previous / next slice |
 | F | Fit view (reset zoom and pan; in 3D, reframe the domain) |
@@ -451,5 +516,6 @@ Shortcuts are ignored while a text field has focus.
 - Reuse the widgets in `ui_widgets.h` before writing new drawing code. Any new widget should
   be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
 - Put live numbers in the mono font with SI units.
-- Check the result in the `gui-smoke` CI screenshot artifact. It renders at scale 1, so also
-  check sharpness on a HiDPI display.
+- Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
+  there are `smoke_narrow.png` (1024 × 640, the smallest window) and `smoke_hidpi.png`
+  (scale 1.5). Nothing may overlap or be cut off in any of them.
