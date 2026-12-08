@@ -22,7 +22,7 @@ static const struct {
     ENTRY(HemSource),     ENTRY(HemPlaneWave),     ENTRY(HemMonitor),    ENTRY(HemFarField),
     ENTRY(HemPort),       ENTRY(HemSParamSweep),   ENTRY(HemProbe),      ENTRY(HemPmlSettings),
     ENTRY(HemScene),      ENTRY(HemSolverOptions), ENTRY(HemSolverInfo), ENTRY(HemMonitorInfo),
-    ENTRY(HemDeviceInfo),
+    ENTRY(HemDeviceInfo), ENTRY(HemDetectorInfo),
 };
 
 int main(int argc, char **argv) {

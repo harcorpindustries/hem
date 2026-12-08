@@ -289,6 +289,9 @@ static const Example k_examples[] = {
      "Plane-wave reflection from a dielectric half-space (Fresnel)."},
     {"pec_cavity", "Metal cavity",
      "A closed 200 x 150 x 100 mm box; the probe spectra show its resonant modes."},
+    {"double_slit", "Double slit (photons)",
+     "A wave through two slits onto a photon detector; photons tool shows the fringes build "
+     "up photon by photon."},
 };
 
 static int example_path(McpServer *srv, const char *name, char *out, size_t size) {

@@ -42,6 +42,9 @@ typedef struct HemFdtdMonitor {
     uint32_t ncomp;
     uint32_t code[HEM_MON_MAX_COMP]; /* bits 0..2: component 0..5 (Ex..Hz), bit 3: previous plane */
     int internal;                    /* created for NF2FF; not written as a user monitor */
+    int photon;                      /* photon detector (slots as NF2FF faces): not a DFT plane */
+    double photons;                  /* photon detector: events to sample */
+    uint32_t seed;                   /* photon detector: sampling seed */
     uint64_t offset;                 /* first float in the DFT buffer */
     double freq[HEM_MAX_DFT_FREQS];
     /* phase per step in cycles (f dt), split so the GPU can reduce it exactly in f32:

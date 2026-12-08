@@ -431,9 +431,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
 ### Results views
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
-  **Slice**, **3D**, **Far field** and **S-parameters** (`src/app/results.c`). It is 380 px
-  wide, narrower in a narrow viewport, where the labels shorten to Slice / 3D / Far /
-  S-par. The other
+  **Slice**, **3D**, **Far field**, **S-parameters** and **Photons** (`src/app/results.c`).
+  It is 470 px wide, narrower in a narrow viewport, where the labels shorten to Slice / 3D /
+  Far / S-par. / Phot. The other
   views replace the field slice and keep the same rounded card behind them.
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
@@ -452,6 +452,23 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
     ports don't fit on one.
   - Hovering a plot shows a cursor readout box (`HEADER` fill, 6 px radius, mono text in
     the trace colours) and marks the same frequency on the Smith chart.
+- **Photons** (`src/app/photons_view.c`), light as particles on a photon detector:
+  - A segmented **Photons / Intensity** switch, a detector picker when there is more than
+    one, **Replay** and **Export .csv** (secondary buttons).
+  - The detector plane in a well: photons appear one by one and build up the pattern, on a
+    logarithmic clock from 1 to all events over 6 s (Replay starts again). The newest 400
+    photons are near-white `#EBFFF0` dots (3 px); older ones merge into a night-vision
+    density grid (about 2,400 cells, so the draw list stays within 16-bit indices).
+    Intensity shows the flux on the same grid. A thin plane (a 2-D scene) is stretched to
+    half the well's height, and the axis label says so. Plane extents are labelled in mm in
+    the small font.
+  - Below it, photons per bin along the detector as accent bars (alpha 170) against the
+    count the flux predicts as a warn line, with a legend (Detected / Predicted by the wave).
+  - A side bar (when the view is wider than 700 px) with the detector name, frequency,
+    photons shown / drawn, energy and photons per hertz, and photon energy in mono, and a
+    dim note that the picture is semi-classical.
+  - Empty states: no detector in the scene, not applied yet, and no light at the detector
+    yet. The app draws at most 100,000 photons; the export writes the scene's full count.
 - **Plot styling:** plot wells use `#0C0F0E`, grid lines `#1C2420` with a brighter
   `#27312C` for outer rings and axes, and labels use the small font in text dim. The probe
   plot in the Simulation panel uses the same well (6 px radius, no outline), grid and

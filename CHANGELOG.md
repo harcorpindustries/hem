@@ -20,6 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hem_solver_collected_charge`, `hem_solver_read_particles`, `hem_solver_add_particles`.
   Pre-run checks for the plasma frequency, the Debye length and the particle store. Scenes
   with particles run on the CPU for now; the GPU solver refuses them with a message.
+- Photon detectors (light as particles): a monitor of type `photon_detector` records the
+  energy flux of the wave through a plane at one frequency and draws detection events from
+  it, each landing with probability proportional to the local flux (semi-classical; quantum
+  states of light are not modelled). It reports the energy and the number of photons per
+  hertz that crossed it.
+  - App: a **Photons** view where the photons build up the pattern one by one, with a
+    histogram against the curve the wave predicts, an intensity view and CSV export.
+  - MCP: a `photons` tool (events, histogram with chi-square, picture, CSV).
+  - `hem-cli run` writes `photons_<name>.csv` for each detector.
+  - C API: `hem_solver_detector_info`, `hem_solver_read_detector_flux`,
+    `hem_solver_detector_hits`, `hem_solver_write_photons_csv` and
+    `HemSolverInfo.n_detectors`.
+  - Example: `examples/double_slit.json`.
 
 ## [1.1.1] - 2026-12-08
 

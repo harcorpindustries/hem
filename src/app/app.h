@@ -7,6 +7,7 @@
 #include "app/history.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
+#include "app/photons_view.h"
 #include "app/prefs.h"
 #include "app/sim.h"
 #include "app/slice.h"
@@ -70,12 +71,14 @@ typedef struct App {
     int request_add; /* HemAddKind + 1, 0 = none */
     int request_add_mesh;
     int request_duplicate, request_delete;
-    int view_mode;      /* 0 field, 1 far field, 2 S-parameters */
+    int view_mode;      /* 0 field, 1 far field, 2 S-parameters, 3 3D, 4 photons */
     int ff_freq;        /* far-field frequency shown */
     unsigned sp_hidden; /* bit i*nports+j: S_ij trace hidden */
     int request_sweep, request_sweep_cancel;
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
-    int scene_dirty; /* in-memory scene edited since the grid was last built */
+    int request_export_photons;
+    HemPhotonView pv; /* Photons view (photons_view.c) */
+    int scene_dirty;  /* in-memory scene edited since the grid was last built */
 
     HemPrefs prefs;                          /* recent files, start screen setting */
     int start_open;                          /* start screen covers the middle columns */

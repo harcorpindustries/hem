@@ -115,6 +115,34 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
 
+## Photon detectors
+
+A monitor of type `HEM_MONITOR_PHOTON_DETECTOR` (scene format: `"photon_detector"`) records
+the energy flux through a plane at one frequency. The solver reports how many there are in
+`HemSolverInfo.n_detectors` (they are not counted in `n_monitors`), and:
+
+| Function | Returns |
+|---|---|
+| `hem_solver_detector_info` | Name, plane, cell grid (`width` x `height` cells from `origin`, `cell` sizes), frequency, the scene's photon count and seed, the energy per hertz that crossed the detector so far and that energy in photons (`/ h f`). |
+| `hem_solver_read_detector_flux` | Flux density along the normal at each cell centre, J/(m² Hz). |
+| `hem_solver_detector_hits` | `n` detection events (positions in m along the two in-plane axes), drawn with probability proportional to the local flux; the same seed gives the same events. |
+| `hem_solver_write_photons_csv` | The scene's events as CSV. |
+
+```c
+HemDetectorInfo di;
+if (hem_solver_detector_info(sv, 0, &di) == 0) {
+    double *hits = malloc(2 * (size_t)di.photons * sizeof(double));
+    if (hits && hem_solver_detector_hits(sv, 0, di.photons, di.seed, hits,
+                                         2 * (size_t)di.photons) == 0) {
+        /* hits[2 i], hits[2 i + 1]: where photon i landed */
+    }
+    free(hits);
+}
+```
+
+The model is semi-classical: photons are random detection events drawn from the classical
+wave's flux. See [the scene format](scene-format.md#photon_detector).
+
 ## Compatibility
 
 From 1.0.0 the API follows [Semantic Versioning](https://semver.org):
@@ -139,4 +167,5 @@ between releases; the validation suite bounds the error), file output layout bey
 documented columns, the GUI, and command-line output formatting.
 
 Limits fixed for 1.x: `HEM_NAME_MAX` (48), `HEM_MAX_MATERIALS` (255), `HEM_MAX_POLES` (4),
-`HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8).
+`HEM_MAX_DFT_FREQS` (8 per monitor), `HEM_MAX_PORTS` (8), `HEM_MAX_PHOTONS` (10,000,000
+events per photon detector).

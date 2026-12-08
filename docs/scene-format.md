@@ -349,16 +349,64 @@ An array of point probes that record one field component per time step.
 
 ## monitors
 
-An array of frequency-domain plane monitors. Each records a running DFT of `Ex`, `Ey`, `Ez`
-on one grid plane.
+An array of plane monitors of two kinds: DFT planes (`"dft_plane"`, the default) and photon
+detectors (`"photon_detector"`).
+
+A DFT plane records a running DFT of `Ex`, `Ey`, `Ez` on one grid plane.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
 |---|---|---|---|---|
 | `name` | string | `"monitor<i>"` | Name; `<i>` is the 0-based index. | |
-| `type` | string | `"dft_plane"` | Monitor kind. Only `"dft_plane"` is supported. | Any other string is an error. |
+| `type` | string | `"dft_plane"` | `"dft_plane"` or `"photon_detector"`. | Any other string is an error. |
 | `normal` | string | required | Plane normal: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | |
 | `position` | number | required | Coordinate of the plane along the normal, m. | Within the domain extent on that axis. |
 | `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0`. |
+
+### photon_detector
+
+Light seen as particles. The detector records the energy flux of the wave through its plane
+at one frequency and draws `photons` detection events from it: each photon lands at a place
+with probability proportional to the local flux. Run a scene and the events build up the
+pattern the wave predicts, one photon at a time (the app's **Photons** view, the MCP
+`photons` tool and `hem-cli`'s `photons_<name>.csv`).
+
+| Key | Type | Required / default | Meaning and units | Constraints |
+|---|---|---|---|---|
+| `name` | string | `"monitor<i>"` | Name. | |
+| `type` | string | required | `"photon_detector"`. | |
+| `normal` | string | required | Plane normal: `x`, `y` or `z`. | |
+| `position` | number | required | Coordinate of the plane along the normal, m. | Within the domain. Kept one cell away from the domain faces. |
+| `frequency` | number | required | Frequency of the light counted, Hz (`frequencies` with one value is also accepted). | `> 0`. The excitation must have energy there. |
+| `photons` | number | `10000` | Detection events to draw. | 1 to 10,000,000. |
+| `seed` | number | `1` | Seed of the random draw; the same seed gives the same events. | 0 to 4294967295. |
+| `min`, `max` | vec3 | the plane inside the PML | Corners of the detector rectangle, m (the component along the normal is ignored). | Both or neither; `max > min` in the plane. |
+
+How it works:
+
+- The detector records tangential E on its plane and tangential H half a cell on either side,
+  and forms the flux density along the normal at each cell centre,
+  `S_n = 2 Re(E x H*) . n`, in J/(m² Hz): the energy that crossed a square metre per hertz
+  of bandwidth around the frequency (with the DFT convention `E(f) = sum E(t) e^(-j 2 pi f t)
+  dt`).
+- Photons are drawn with probability proportional to `|S_n| dA`, each at a uniform position
+  inside its cell, from a seeded generator that gives the same events on every platform.
+- The energy through the detector divided by the photon energy `h f` gives the number of
+  photons per hertz that the simulated wave carries.
+
+This is the semi-classical picture of detection (Born rule on the classical field). It shows
+how a wave pattern appears as single, random detection events. It does not model quantum
+states of light such as single-photon sources, entanglement or photon statistics beyond
+independent random events.
+
+Example: two slits in a metal screen, lit by a line source, with a detector behind them
+(`examples/double_slit.json`):
+
+```json
+"monitors": [
+  { "name": "screen", "type": "photon_detector", "normal": "z", "position": 0.2,
+    "frequency": 10e9, "photons": 20000, "seed": 1 }
+]
+```
 
 ## far_field
 
@@ -525,3 +573,4 @@ The `examples/` directory has complete scenes:
 | `thin_wire_dipole.json` | `wire`, resistive `sheet`, port, `sparams`. |
 | `parallel_plate_ports.json` | Per-face boundaries, periodic axis, two ports, `sparams`. |
 | `demo_tactical.json` | Sphere, box and cylinder objects with an H-field probe. |
+| `double_slit.json` | Two slits in a PEC screen, periodic axis (2-D scene), `photon_detector`. |

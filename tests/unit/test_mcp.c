@@ -523,6 +523,77 @@ static void test_runs(McpServer *srv, Cap *c) {
     CHECK(count_method(c, "notifications/progress") >= 1);
 }
 
+/* Light as particles: a small detector scene, run, then the photons tool. */
+static void test_photons(McpServer *srv, Cap *c, const char *out_dir) {
+    static const char scene[] =
+        "{\"schema_version\":1,\"domain\":{\"min\":[-0.03,0,0],\"max\":[0.03,0.002,0.06],"
+        "\"cell\":0.001},\"time\":{\"steps\":600,\"courant\":0.99},"
+        "\"boundaries\":{\"x-\":\"cpml\",\"x+\":\"cpml\",\"y-\":\"periodic\","
+        "\"y+\":\"periodic\",\"z-\":\"cpml\",\"z+\":\"cpml\"},\"pml\":{\"cells\":8},"
+        "\"sources\":[{\"name\":\"line\",\"component\":\"Ey\",\"position\":[0,0.0005,0.01],"
+        "\"waveform\":{\"type\":\"modulated_gaussian\",\"f0\":20e9,\"bandwidth\":10e9}}],"
+        "\"monitors\":[{\"name\":\"screen\",\"type\":\"photon_detector\",\"normal\":\"z\","
+        "\"position\":0.045,\"frequency\":20e9,\"photons\":4000,\"seed\":2}]}";
+    /* the tool is listed with a schema that parses */
+    cJSON *list = request(srv, c, "tools/list", "{}");
+    int listed = 0;
+    const cJSON *tools = cJSON_GetObjectItemCaseSensitive(result_of(list), "tools");
+    for (const cJSON *t = tools ? tools->child : NULL; t; t = t->next) {
+        listed |= strcmp(str(t, "name"), "photons") == 0 &&
+                  cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(t, "inputSchema"));
+    }
+    CHECK(listed);
+    cJSON_Delete(list);
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "json", scene);
+    cJSON_AddStringToObject(a, "id", "photons");
+    char *args = cJSON_PrintUnformatted(a);
+    cJSON_Delete(a);
+    const cJSON *d;
+    cJSON *r = tool(srv, c, "scene_open", args ? args : "{}", 1, NULL);
+    free(args);
+    cJSON_Delete(r);
+    r = tool(srv, c, "photons", "{}", 0, NULL); /* the most recent job has no detector */
+    cJSON_Delete(r);
+    r = tool(srv, c, "run", "{\"scene\":\"photons\",\"backend\":\"cpu\"}", 1, &d);
+    CHECK(strcmp(str(d, "state"), "done") == 0);
+    cJSON_Delete(r);
+    char call[1200];
+    snprintf(call, sizeof call, "{\"bins\":20,\"max_hits\":10,\"file\":\"%s/photons.csv\"}",
+             out_dir);
+    r = tool(srv, c, "photons", call, 1, &d);
+    CHECK(strcmp(str(d, "detector"), "screen") == 0);
+    CHECK(num(d, "photons") == 4000);
+    CHECK(num(d, "energy_per_hz_j") > 0.0 && num(d, "photons_per_hz") > 0.0);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "hits_uv_m")) == 10);
+    const cJSON *h = cJSON_GetObjectItemCaseSensitive(d, "histogram");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(h, "counts")) == 20);
+    const double dof = num(h, "degrees_of_freedom");
+    CHECK(dof >= 10 && num(h, "chi_square") < dof + 6.0 * sqrt(2.0 * dof));
+    CHECK(contains(d, "photons.csv"));
+    int images = 0;
+    const cJSON *content = cJSON_GetObjectItemCaseSensitive(result_of(r), "content");
+    for (const cJSON *b = content ? content->child : NULL; b; b = b->next) {
+        images += strcmp(str(b, "type"), "image") == 0;
+    }
+    CHECK(images == 1);
+    cJSON_Delete(r);
+    /* the same seed gives the same photons; another seed others */
+    cJSON *r1 = tool(srv, c, "photons", "{\"seed\":7,\"image\":false,\"max_hits\":5}", 1, &d);
+    char *h1 = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(d, "hits_uv_m"));
+    cJSON *r2 = tool(srv, c, "photons", "{\"seed\":7,\"image\":false,\"max_hits\":5}", 1, &d);
+    char *h2 = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(d, "hits_uv_m"));
+    cJSON *r3 = tool(srv, c, "photons", "{\"seed\":8,\"image\":false,\"max_hits\":5}", 1, &d);
+    char *h3 = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(d, "hits_uv_m"));
+    CHECK(h1 && h2 && h3 && strcmp(h1, h2) == 0 && strcmp(h1, h3) != 0);
+    free(h1);
+    free(h2);
+    free(h3);
+    cJSON_Delete(r1);
+    cJSON_Delete(r2);
+    cJSON_Delete(r3);
+}
+
 static void test_resources(McpServer *srv, Cap *c) {
     cJSON *r = request(srv, c, "resources/list", "{}");
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "resources")) >= 2);
@@ -610,6 +681,7 @@ int main(int argc, char **argv) {
     test_scenes(srv, &c, argv[2]);
     test_runs(srv, &c);
     test_resources(srv, &c);
+    test_photons(srv, &c, argv[2]);
     mcp_server_destroy(srv);
     cap_free(&c);
     test_root(argv[1], argv[2]);

@@ -27,13 +27,14 @@ extern "C" {
 #define HEM_MAX_STEPS      1000000000 /* time steps */
 
 /* physical constants */
-#define HEM_C0   299792458.0
-#define HEM_MU0  1.25663706212e-6
-#define HEM_EPS0 (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
-#define HEM_QE   1.602176634e-19   /* elementary charge, C */
-#define HEM_ME   9.1093837015e-31  /* electron mass, kg */
-#define HEM_MP   1.67262192369e-27 /* proton mass, kg */
-#define HEM_AMU  1.66053906660e-27 /* atomic mass unit, kg */
+#define HEM_C0     299792458.0
+#define HEM_MU0    1.25663706212e-6
+#define HEM_EPS0   (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
+#define HEM_QE     1.602176634e-19   /* elementary charge, C */
+#define HEM_ME     9.1093837015e-31  /* electron mass, kg */
+#define HEM_MP     1.67262192369e-27 /* proton mass, kg */
+#define HEM_AMU    1.66053906660e-27 /* atomic mass unit, kg */
+#define HEM_PLANCK 6.62607015e-34    /* Planck constant, J s */
 
 typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
 
@@ -152,9 +153,18 @@ typedef struct HemPlaneWave {
 
 #define HEM_MAX_DFT_FREQS 8
 
-typedef enum HemMonitorType { HEM_MONITOR_DFT_PLANE = 0 } HemMonitorType;
+typedef enum HemMonitorType {
+    HEM_MONITOR_DFT_PLANE = 0,
+    HEM_MONITOR_PHOTON_DETECTOR = 1
+} HemMonitorType;
 
-/** Running DFT of Ex, Ey, Ez on a grid plane at up to 8 frequencies. */
+#define HEM_MAX_PHOTONS 10000000 /* hits a photon detector samples at most */
+
+/** A monitor on a grid plane.
+ *  DFT plane: running DFT of Ex, Ey, Ez at up to 8 frequencies.
+ *  Photon detector: the flux through the plane at one frequency (freq[0], nfreq = 1), from
+ *  which `photons` detection events are sampled with probability proportional to the local
+ *  flux (a semi-classical picture of light as particles; see docs/scene-format.md). */
 typedef struct HemMonitor {
     char name[HEM_NAME_MAX];
     HemMonitorType type;
@@ -162,7 +172,12 @@ typedef struct HemMonitor {
     double position; /* coordinate along the normal */
     int nfreq;
     double freq[HEM_MAX_DFT_FREQS];
-    double reserved[4]; /* zero; room for new fields within 1.x */
+    /* photon detector only (zero for DFT planes) */
+    double photons; /* detection events to sample, 1..HEM_MAX_PHOTONS */
+    unsigned int seed;
+    int has_rect;  /* 0: the whole plane inside the PML */
+    float rect[4]; /* in-plane limits in m: u min, u max, v min, v max (u, v: the two other axes
+                    * in x, y, z order) */
 } HemMonitor;
 
 /** Near-to-far-field box: six DFT face monitors on a closed box that must enclose the

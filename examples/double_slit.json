@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "name": "Double slit: light as waves and as photons",
+  "domain": { "min": [-0.15, 0, 0], "max": [0.15, 0.004, 0.24], "cell": 0.001 },
+  "time": { "steps": 2000, "courant": 0.99 },
+  "boundaries": { "x-": "cpml", "x+": "cpml", "y-": "periodic", "y+": "periodic",
+                  "z-": "cpml", "z+": "cpml" },
+  "pml": { "cells": 10 },
+  "objects": [
+    { "name": "screen left", "type": "box", "material": "pec",
+      "min": [-1, -1, 0.08], "max": [-0.04, 1, 0.082] },
+    { "name": "screen middle", "type": "box", "material": "pec",
+      "min": [-0.02, -1, 0.08], "max": [0.02, 1, 0.082] },
+    { "name": "screen right", "type": "box", "material": "pec",
+      "min": [0.04, -1, 0.08], "max": [1, 1, 0.082] }
+  ],
+  "sources": [
+    { "name": "line source", "type": "current", "component": "Ey", "position": [0, 0.0005, 0.03],
+      "waveform": { "type": "modulated_gaussian", "f0": 10e9, "bandwidth": 4e9, "amplitude": 0.01 } }
+  ],
+  "probes": [
+    { "name": "behind slits", "component": "Ey", "position": [0, 0.0005, 0.18] }
+  ],
+  "monitors": [
+    { "name": "screen", "type": "photon_detector", "normal": "z", "position": 0.2,
+      "frequency": 10e9, "photons": 20000, "seed": 1 }
+  ]
+}

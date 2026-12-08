@@ -19,7 +19,7 @@
 typedef struct StartExample {
     const char *file; /* in the examples folder; NULL for the built-in demo */
     const char *kicker, *title, *body;
-    int view; /* view to open: 0 slice, 1 far field, 2 S-parameters, 3 3D */
+    int view; /* view to open: 0 slice, 1 far field, 2 S-parameters, 3 3D, 4 photons */
 } StartExample;
 
 static const StartExample k_examples[] = {
@@ -51,6 +51,10 @@ static const StartExample k_examples[] = {
      0},
     {"pec_cavity.json", "Resonators", "Metal cavity",
      "A closed 200 x 150 x 100 mm box. The probe spectra show its resonant modes.", 0},
+    {"double_slit.json", "Light as particles", "Double slit",
+     "A wave through two slits, then caught photon by photon on a detector: the fringes "
+     "build up dot by dot.",
+     4},
 };
 
 static const char *k_tips[] = {

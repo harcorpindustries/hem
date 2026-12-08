@@ -77,12 +77,14 @@ typedef struct HemSolverInfo {
     double courant;         /* Courant factor in use (lowered automatically for thin wires) */
     uint64_t gpu_bytes;     /* GPU memory the solver needs (also reported for the CPU backend) */
     int n_probes;           /* probes, in scene order */
-    int n_monitors;         /* DFT plane monitors, in scene order */
+    int n_monitors;         /* DFT plane monitors, in scene order (photon detectors excluded) */
     int n_ports;            /* lumped ports, in scene order */
     int far_field;          /* 1 when the scene has a near-to-far-field box */
     int far_field_nfreq;    /* far-field frequencies */
     unsigned subcell_faces; /* conformal / thin-wire face corrections */
-    double reserved[8];     /* zero; room for new fields within 1.x */
+    int n_detectors;        /* photon detectors, in scene order */
+    int reserved_int;       /* zero */
+    double reserved[7];     /* zero; room for new fields within 1.x */
 } HemSolverInfo;
 
 /** Discretise `scene` and allocate the solver. NULL on failure (message in err). */
@@ -152,6 +154,40 @@ HEM_API int hem_solver_monitor_info(const HemSolver *sv, int monitor, HemMonitor
  *  part 0 = real, 1 = imaginary. Needs 6 * width * height floats. */
 HEM_API int hem_solver_read_monitor(HemSolver *sv, int monitor, int freq_index, float *out,
                                     size_t count);
+
+/* ------------------------------------------------------------------ photon detectors */
+
+/** A photon detector: the energy flux through a plane at one frequency, and detection events
+ *  drawn from it with probability proportional to the local flux (light seen as particles;
+ *  semi-classical, see docs/scene-format.md). u and v are the two in-plane axes in x, y, z
+ *  order. */
+typedef struct HemDetectorInfo {
+    char name[HEM_NAME_MAX];
+    int axis;              /* plane normal */
+    double position;       /* plane coordinate after snapping to the grid */
+    int width, height;     /* flux cells along u and v */
+    double origin[3];      /* corner of cell (0, 0) */
+    double cell[2];        /* cell size along u and v */
+    double frequency;      /* Hz */
+    long photons;          /* events the scene asks for */
+    unsigned int seed;     /* sampling seed from the scene */
+    double energy_per_hz;  /* J/Hz through the detector so far: sum of |S_n| dA */
+    double photons_per_hz; /* energy_per_hz / (h f): photons per hertz of bandwidth */
+    double reserved[4];    /* zero; room for new fields within 1.x */
+} HemDetectorInfo;
+
+HEM_API int hem_solver_detector_info(HemSolver *sv, int detector, HemDetectorInfo *info);
+/** Flux density along the normal at the cell centres, out[u + width * v], in J/(m^2 Hz)
+ *  (energy per area per hertz around the frequency, so far). Needs width * height doubles. */
+HEM_API int hem_solver_read_detector_flux(HemSolver *sv, int detector, double *out, size_t count);
+/** Draw `n` detection events (positions in m along u and v: out[2 i], out[2 i + 1]) with
+ *  probability proportional to |flux| dA. The same seed gives the same events. Needs 2 n
+ *  doubles; fails when no light has reached the detector yet. */
+HEM_API int hem_solver_detector_hits(HemSolver *sv, int detector, long n, unsigned int seed,
+                                     double *out, size_t count);
+/** The detector's events (the scene's photon count and seed) as CSV: a comment header with
+ *  the frequency, energy and photons per hertz, then index,<u>_m,<v>_m per event. */
+HEM_API int hem_solver_write_photons_csv(HemSolver *sv, int detector, const char *path);
 
 /* ------------------------------------------------------------------ far field */
 

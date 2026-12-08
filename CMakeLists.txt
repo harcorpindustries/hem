@@ -53,6 +53,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/pic.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c
+  src/fdtd/photons.c
   src/fdtd/sparams.c
   src/io/image_png.c
   src/io/slice_image.c
@@ -141,6 +142,7 @@ if(HEM_BUILD_APP)
     src/app/logbuf.c
     src/app/panels.c
     src/app/results.c
+    src/app/photons_view.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c
