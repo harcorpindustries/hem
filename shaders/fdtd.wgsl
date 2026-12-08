@@ -1132,7 +1132,7 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     let ib = i32(span.x + li % span.z);
     let ic = i32(span.y + li / span.z);
     var q = vec3<u32>(0u, 0u, 0u);
-    q[a] = select(h0.w - 1u, h0.w, dir > 0); // the edge in front of the surface
+    q[a] = select(h0.w, h0.w - 1u, dir > 0); // the edge between the cathode and the plane
     var en = 0.0;
     for (var k = 0u; k < 4u; k = k + 1u) {
         q[b] = u32(pic_map(b, ib + i32(k & 1u)));

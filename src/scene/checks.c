@@ -408,9 +408,7 @@ static void check_particles(const HemScene *s, HemCheckReport *r) {
                      "are dropped. Raise particles.max or the species weight.",
                      need, p->max);
         } else {
-            snprintf(c->text, sizeof c->text,
-                     "About %.3g macro-particles (%.3g MiB).",
-                     need, mib);
+            snprintf(c->text, sizeof c->text, "About %.3g macro-particles (%.3g MiB).", need, mib);
         }
     }
 }

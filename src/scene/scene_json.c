@@ -893,9 +893,9 @@ static int parse_particle_sources(Ctx *c, const cJSON *root, HemScene *s) {
                 ps.box_max[a] = s->domain_max[a];
             }
             const cJSON *box = cJSON_GetObjectItemCaseSensitive(it, "box");
-            if (box && (!cJSON_IsObject(box) ||
-                        get_vec3(c, box, "min", ps.box_min, 1, ps.name) < 0 ||
-                        get_vec3(c, box, "max", ps.box_max, 1, ps.name) < 0)) {
+            if (box &&
+                (!cJSON_IsObject(box) || get_vec3(c, box, "min", ps.box_min, 1, ps.name) < 0 ||
+                 get_vec3(c, box, "max", ps.box_max, 1, ps.name) < 0)) {
                 return box && !cJSON_IsObject(box)
                            ? fail(c, "particle source '%s': 'box' must be {min, max}", ps.name)
                            : -1;

@@ -518,8 +518,8 @@ opposite charge: the plasma starts neutral.
 
 **emission**: a space-charge-limited emitting surface (a thermionic or photo cathode with
 ample supply). Each step, each cell of the plane releases as much charge as cancels the
-field normal to the plane in front of it (Gauss's law), when that field pulls the species
-away; in a planar diode this gives the Child-Langmuir current. Particles start on the plane,
+field normal to the cathode surface (between the cathode and the plane; Gauss's law), when
+that field pulls the species away; in a planar diode this gives the Child-Langmuir current. Particles start on the plane,
 at a random place in the cell, with `energy_ev` along `direction`. Their charge is drawn
 from one cell behind the plane, so put the plane one cell in front of the cathode (a PEC
 wall or object): the cathode then holds the opposite charge. The plane must lie where

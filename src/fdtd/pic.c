@@ -98,8 +98,7 @@ static int build_emitters(HemPicSetup *ps, char *err, size_t err_size) {
         const double pg = (src->center[a] - ps->origin[a]) / ps->d[a];
         const double pl = floor(pg + 0.5);
         const int front_ok = em->dir > 0 ? pl + 1.0 < (double)ps->n[a] : pl >= 1.0;
-        if (!(pl >= 0.0) || !front_ok ||
-            (!ps->periodic[a] && (pl < ps->lo[a] || pl > ps->hi[a]))) {
+        if (!(pl >= 0.0) || !front_ok || (!ps->periodic[a] && (pl < ps->lo[a] || pl > ps->hi[a]))) {
             set_err(err, err_size,
                     "particle source '%s': the emitting plane must lie where particles may be "
                     "(half a cell or more from metal walls, outside the PML)",
@@ -636,7 +635,9 @@ double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const 
     const long ib = (long)em->lo[0] + (long)(cell % em->n[0]);
     const long ic = (long)em->lo[1] + (long)(cell / em->n[0]);
     long q[3];
-    q[a] = em->dir > 0 ? (long)em->plane : (long)em->plane - 1; /* the edge in front */
+    /* the edge between the cathode (one cell behind) and the plane: the emitted charge,
+     * drawn across it, cancels exactly this field in the same step */
+    q[a] = em->dir > 0 ? (long)em->plane - 1 : (long)em->plane;
     double en = 0.0;
     for (int k = 0; k < 4; ++k) {
         q[b] = map_node(ps, b, ib + (k & 1));
@@ -679,7 +680,7 @@ static void to_wall(const HemPicSetup *ps, float *J, const double xn[3], double 
 }
 
 /* Space-charge-limited emission: each cell of each emitter releases the charge that cancels
- * the normal field in front of it. The charge comes from one cell behind the plane (the
+ * the normal field at the cathode surface. The charge comes from one cell behind the plane (the
  * cathode surface): its current is deposited as a one-cell move onto the plane, which leaves
  * the opposite charge on the cathode. */
 static void emit(HemPic *p, const float *E, float *J) {
@@ -689,7 +690,8 @@ static void emit(HemPic *p, const float *E, float *J) {
         const int a = em->axis, b = (a + 1) % 3, c = (a + 2) % 3;
         const uint64_t ncell = (uint64_t)em->n[0] * em->n[1];
         for (uint64_t cell = 0; cell < ncell; ++cell) {
-            const long count = (long)hem_pic_emit_count(ps, em, E, cell, &p->ecarry[em->off + cell]);
+            const long count =
+                (long)hem_pic_emit_count(ps, em, E, cell, &p->ecarry[em->off + cell]);
             const double ib = (double)em->lo[0] + (double)(cell % em->n[0]);
             const double ic = (double)em->lo[1] + (double)(cell / em->n[0]);
             for (long k = 0; k < count; ++k) {

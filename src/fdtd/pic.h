@@ -25,10 +25,11 @@
 struct HemFdtdSetup;
 
 /* A space-charge-limited emitter: the node plane `plane` normal to `axis`, cells
- * [lo, lo + n) along the two other axes b = (axis + 1) % 3 and c = (axis + 2) % 3. Each step
- * every cell releases the charge eps0 |E_n| dA that cancels the normal field in front of it
- * (when that field pulls the species away from the surface): `per_field` macro-particles per
- * V/m. Particles start on the plane (the cathode surface) at a uniform place in the cell. */
+ * [lo, lo + n) along the two other axes b = (axis + 1) % 3 and c = (axis + 2) % 3, one cell in
+ * front of the cathode. Each step every cell releases the charge eps0 |E_n| dA that cancels
+ * the normal field between the cathode and the plane (when that field pulls the species
+ * away): `per_field` macro-particles per V/m. Particles start on the plane at a uniform place
+ * in the cell; their current is deposited as a one-cell move from the cathode. */
 typedef struct HemPicEmitter {
     int species;
     int axis, dir;
@@ -105,7 +106,7 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
 /** Beams only: inject the particles of step `step` into the store (the GPU solver collects
  *  them on the host this way and uploads them). */
 void hem_pic_inject_beams(HemPic *p, uint32_t step);
-/** Normal field in front of emitter cell `cell` (0 .. ncell) and the macro-particles it
+/** Normal field behind emitter cell `cell` (0 .. ncell) and the macro-particles it
  *  releases now (rounded down; `carry` keeps the remainder). E is the grid's E. */
 double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const float *E,
                           uint64_t cell, double *carry);
