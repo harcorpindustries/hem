@@ -44,7 +44,7 @@ typedef struct HemSim {
     /* steps submitted but not yet waited for: the GPU solves while the app builds the frame,
      * and hem_sim_settle() waits for them before the frame is drawn */
     uint32_t inflight;
-    double t_submit; /* clock time they were submitted */
+    double t_submit;  /* clock time they were submitted */
     long steps_total; /* steps run since start (speed report) */
 
     /* Far-field RCS cuts, computed when a run with a far-field box completes.

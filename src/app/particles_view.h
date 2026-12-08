@@ -51,10 +51,10 @@ typedef struct HemParticleView {
 
     /* reads in flight: the energies' partial sums and the sample */
     HemReadback rb_stats, rb_sample;
-    uint32_t req_step;  /* solver step they were asked at */
-    uint32_t req_nk;    /* kinetic partial sums, then req_nf field partial sums */
+    uint32_t req_step; /* solver step they were asked at */
+    uint32_t req_nk;   /* kinetic partial sums, then req_nf field partial sums */
     uint32_t req_nf;
-    int req_sampled;    /* the last request also asked for a sample */
+    int req_sampled; /* the last request also asked for a sample */
     long req_count_alive, req_injected, req_removed, req_dropped;
     double req_escaped;
     double req_q[HEM_PART_OBJECTS]; /* collected charge when asked */

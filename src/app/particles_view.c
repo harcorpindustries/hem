@@ -211,8 +211,8 @@ static int request(HemParticleView *v, HemSim *sim, int draw) {
         v->stats_cap = floats;
     }
     const uint32_t step = g->step;
-    if (hem_readback_request(&v->rb_stats, sim->gpu, hem_fdtd_gpu_reduce_buffer(g), 0,
-                             floats * 4u, read_tag(v, step)) != 0) {
+    if (hem_readback_request(&v->rb_stats, sim->gpu, hem_fdtd_gpu_reduce_buffer(g), 0, floats * 4u,
+                             read_tag(v, step)) != 0) {
         return -1;
     }
     HemPicGpuStats st;
@@ -240,8 +240,8 @@ static int request(HemParticleView *v, HemSim *sim, int draw) {
             if (count == 0) {
                 v->n = 0;
             } else {
-                hem_readback_request(&v->rb_sample, sim->gpu, hem_fdtd_gpu_pic_sample_buffer(g),
-                                     0, (uint64_t)count * 32u, read_tag(v, step));
+                hem_readback_request(&v->rb_sample, sim->gpu, hem_fdtd_gpu_pic_sample_buffer(g), 0,
+                                     (uint64_t)count * 32u, read_tag(v, step));
             }
         }
     }
