@@ -26,7 +26,7 @@ static void test_format(void) {
     hem_format_length(1.0, s, sizeof s);
     CHECK(same(s, "1.000 m"));
     hem_format_length(0.0, s, sizeof s);
-    CHECK(same(s, "0.000 m"));
+    CHECK(same(s, "0 m"));
     hem_format_time(1.0296e-9, s, sizeof s);
     CHECK(same(s, "1.030 ns"));
     hem_format_time(1.907e-12, s, sizeof s);

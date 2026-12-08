@@ -629,6 +629,12 @@ void hem_results_view(App *app) {
     if (nk_begin(ctx, "results", rr(v), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         const struct nk_user_font *tf =
             hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+        /* the title shares the tabs' row while there is room beside them, else goes under */
+        const HemRect tabs = hem_results_tabs_rect(app);
+        if (tabs.x - v.x < S(240)) {
+            nk_layout_row_dynamic(ctx, tabs.h, 1);
+            nk_spacing(ctx, 1);
+        }
         nk_layout_row_dynamic(ctx, S(28), 1);
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {

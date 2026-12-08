@@ -43,6 +43,10 @@ void hem_format_si(double v, const char *unit, int sig, int compact, char *out, 
         snprintf(out, size, "%s %s", v != v ? "NaN" : (v > 0 ? "inf" : "-inf"), unit);
         return;
     }
+    if (v == 0.0) {
+        snprintf(out, size, "0 %s", unit); /* no prefix and no false precision for zero */
+        return;
+    }
     sig = sig < 3 ? 3 : (sig > 6 ? 6 : sig);
     const char *p = "";
     const double scale = hem_si_prefix(v, &p);
