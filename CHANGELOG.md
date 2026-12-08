@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- App: Run, Step and Reset apply pending edits first (as the agent link always did), and
+  discarding a run that has taken steps asks first. Undo no longer rebuilds the grid by
+  itself.
+- App: dim text and the off toggle are brighter (WCAG AA contrast), check notes say
+  "Error:" or "Warning:", and saves, exports, warnings and errors also show as a notice in
+  the viewport.
+
 ### Fixed
+
+- App: Save always writes the scene's own file; after a failed open it no longer overwrites
+  the file that failed to load.
+- App: the agent link cannot replace a scene with unsaved changes, and its edits wait while
+  a confirmation is open.
+- App: the display scale follows the monitor on Windows and Linux (HiDPI) and updates when
+  the window moves to another monitor.
+- App: buttons and toggles act only when the press started on them (an orbit drag that ended
+  on Delete deleted the selection).
+- App: editing is locked during an S-parameter sweep, the colour bar matches the Viridis
+  colour map, and the view tabs, toolbars, agent card, timeline and status bar no longer
+  overlap in narrow windows.
 
 - GPU runs no longer fail silently: errors and a lost device reported by the GPU stop the run
   with the reason (`hem_solver_step` returns -1 and `hem_solver_error` says why; the app shows
