@@ -263,7 +263,7 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
 
     static const char *const entry[HEM_PK_COUNT] = {"pic_args",       "pic_gather_h", "pic_push",
                                                     "pic_inject_pre", "pic_inject",   "pic_emit",
-                                                    "pic_apply_j", "pic_hold_sum"};
+                                                    "pic_apply_j",    "pic_hold_sum"};
     for (int k = 0; k < HEM_PK_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);

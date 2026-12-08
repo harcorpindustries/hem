@@ -729,6 +729,23 @@ fn pic_periodic(a: u32) -> bool {
     return ((Q.misc.y >> a) & 1u) != 0u;
 }
 
+// Component a of a vector replaced (FXC cannot write a vector component at a runtime index).
+fn pic_set_f(v: vec3<f32>, a: u32, x: f32) -> vec3<f32> {
+    return select(v, vec3<f32>(x, x, x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(a, a, a));
+}
+
+fn pic_set_u(v: vec3<u32>, a: u32, x: u32) -> vec3<u32> {
+    return select(v, vec3<u32>(x, x, x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(a, a, a));
+}
+
+fn pic_set_i(v: vec3<i32>, a: u32, x: i32) -> vec3<i32> {
+    return select(v, vec3<i32>(x, x, x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(a, a, a));
+}
+
+fn pic_pick4(v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, a: u32) -> vec4<f32> {
+    return select(select(v0, v1, a == 1u), v2, a == 2u);
+}
+
 fn pic_hw() -> u32 {
     return atomicLoad(&pstate[PS_HW]);
 }
@@ -763,12 +780,9 @@ fn pic_lin(q: vec3<u32>) -> u32 {
 
 // Trilinear interpolation of E (h = false) or H (h = true) component a at grid position x.
 fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
-    var sh = vec3<f32>(0.0, 0.0, 0.0);
+    var sh = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, 0.5);
     if (h) {
-        sh = vec3<f32>(0.5, 0.5, 0.5);
-        sh[a] = 0.0;
-    } else {
-        sh[a] = 0.5;
+        sh = pic_set_f(vec3<f32>(0.5, 0.5, 0.5), a, 0.0);
     }
     let t = x - sh;
     let fl = floor(t);
@@ -782,7 +796,7 @@ fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
         for (var b = 0u; b < 3u; b = b + 1u) {
             let bit = (c >> b) & 1u;
             w = w * select(1.0 - f[b], f[b], bit == 1u);
-            q[b] = pic_clamp(b, i0[b] + i32(bit));
+            q = pic_set_u(q, b, pic_clamp(b, i0[b] + i32(bit)));
         }
         if (w != 0.0) {
             let idx = base + pic_lin(q);
@@ -815,7 +829,7 @@ fn pic_edge(a: u32, q: vec3<i32>, v: f32) {
         if (r < 0) {
             return;
         }
-        m[b] = u32(r);
+        m = pic_set_u(m, b, u32(r));
     }
     if (!pic_periodic(a) && m[a] + 1u >= Q.grid[a]) {
         return;
@@ -829,40 +843,45 @@ fn pic_shape(x: f32, node: f32) -> f32 {
 
 // Esirkepov charge-conserving current of a move from xo to xn (less than a cell per axis);
 // f: -q w / (d d dt) per axis. Shapes use coordinates relative to the first node.
+fn pic_shapes(r: f32) -> vec4<f32> {
+    return vec4<f32>(pic_shape(r, 0.0), pic_shape(r, 1.0), pic_shape(r, 2.0), pic_shape(r, 3.0));
+}
+
 fn pic_deposit(xo: vec3<f32>, xn: vec3<f32>, f: vec3<f32>) {
     let base = vec3<i32>(floor(min(xo, xn)));
     let ro = xo - vec3<f32>(base);
     let rn = xn - vec3<f32>(base);
-    var s0: array<array<f32, 4>, 3>;
-    var ds: array<array<f32, 4>, 3>;
-    for (var a = 0u; a < 3u; a = a + 1u) {
-        for (var i = 0u; i < 4u; i = i + 1u) {
-            let node = f32(i);
-            s0[a][i] = pic_shape(ro[a], node);
-            ds[a][i] = pic_shape(rn[a], node) - s0[a][i];
-        }
-    }
+    let s0x = pic_shapes(ro.x);
+    let s0y = pic_shapes(ro.y);
+    let s0z = pic_shapes(ro.z);
+    let dsx = pic_shapes(rn.x) - s0x;
+    let dsy = pic_shapes(rn.y) - s0y;
+    let dsz = pic_shapes(rn.z) - s0z;
     for (var a = 0u; a < 3u; a = a + 1u) {
         let b = (a + 1u) % 3u;
         let c = (a + 2u) % 3u;
+        let dsa = pic_pick4(dsx, dsy, dsz, a);
+        let s0b = pic_pick4(s0x, s0y, s0z, b);
+        let dsb = pic_pick4(dsx, dsy, dsz, b);
+        let s0c = pic_pick4(s0x, s0y, s0z, c);
+        let dsc = pic_pick4(dsx, dsy, dsz, c);
         for (var jb = 0u; jb < 4u; jb = jb + 1u) {
             for (var jc = 0u; jc < 4u; jc = jc + 1u) {
-                let t0 = s0[b][jb] * s0[c][jc];
-                let tb = ds[b][jb] * s0[c][jc];
-                let tc = s0[b][jb] * ds[c][jc];
-                let tbc = ds[b][jb] * ds[c][jc];
+                let t0 = s0b[jb] * s0c[jc];
+                let tb = dsb[jb] * s0c[jc];
+                let tc = s0b[jb] * dsc[jc];
+                let tbc = dsb[jb] * dsc[jc];
                 let cr = t0 + 0.5 * tb + 0.5 * tc + tbc / 3.0;
                 if (cr == 0.0) {
                     continue;
                 }
                 var acc = 0.0;
                 for (var ia = 0u; ia < 3u; ia = ia + 1u) {
-                    acc = acc + ds[a][ia] * cr;
+                    acc = acc + dsa[ia] * cr;
                     if (acc != 0.0) {
-                        var q = vec3<i32>(0, 0, 0);
-                        q[a] = base[a] + i32(ia);
-                        q[b] = base[b] + i32(jb);
-                        q[c] = base[c] + i32(jc);
+                        var q = pic_set_i(base, a, base[a] + i32(ia));
+                        q = pic_set_i(q, b, base[b] + i32(jb));
+                        q = pic_set_i(q, c, base[c] + i32(jc));
                         pic_edge(a, q, f[a] * acc);
                     }
                 }
@@ -902,7 +921,7 @@ fn pic_absorbed(x: vec3<f32>) -> i32 {
         for (var b = 0u; b < 3u; b = b + 1u) {
             let bit = (c >> b) & 1u;
             w = w * select(1.0 - f[b], f[b], bit == 1u);
-            q[b] = pic_clamp(b, i0[b] + i32(bit));
+            q = pic_set_u(q, b, pic_clamp(b, i0[b] + i32(bit)));
         }
         let m = pic_metal(q);
         if (m == 0u) {
@@ -1008,8 +1027,8 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
     var e = vec3<f32>(0.0, 0.0, 0.0);
     var b = vec3<f32>(0.0, 0.0, 0.0);
     for (var a = 0u; a < 3u; a = a + 1u) {
-        e[a] = pic_interp(false, a, x) + Q.static_e[a];
-        b[a] = PIC_MU0 * 0.5 * (hold[a] + pic_interp(true, a, x)) + Q.static_b[a];
+        e = pic_set_f(e, a, pic_interp(false, a, x) + Q.static_e[a]);
+        b = pic_set_f(b, a, PIC_MU0 * 0.5 * (hold[a] + pic_interp(true, a, x)) + Q.static_b[a]);
     }
     let sp = Q.sp[s];
     let h = sp.w; // q dt / 2m
@@ -1029,10 +1048,10 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
         var moved = false;
         for (var a = 0u; a < 3u; a = a + 1u) {
             if (((Q.walls.x >> a) & 1u) != 0u && xn[a] < Q.lo[a]) {
-                xw[a] = 0.0;
+                xw = pic_set_f(xw, a, 0.0);
                 moved = true;
             } else if (((Q.walls.x >> (3u + a)) & 1u) != 0u && xn[a] > Q.hi[a]) {
-                xw[a] = f32(Q.grid[a] - 1u);
+                xw = pic_set_f(xw, a, f32(Q.grid[a] - 1u));
                 moved = true;
             }
         }
@@ -1052,7 +1071,7 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
     for (var a = 0u; a < 3u; a = a + 1u) {
         if (pic_periodic(a)) {
             let m = f32(Q.grid[a] - 1u);
-            xn[a] = xn[a] - m * floor(xn[a] / m);
+            xn = pic_set_f(xn, a, xn[a] - m * floor(xn[a] / m));
         }
     }
     px[i] = vec4<f32>(xn, p.w);
@@ -1134,12 +1153,12 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     let li = cell - r.x;
     let ib = i32(span.x + li % span.z);
     let ic = i32(span.y + li / span.z);
-    var q = vec3<u32>(0u, 0u, 0u);
-    q[a] = select(h0.w, h0.w - 1u, dir > 0); // the edge between the cathode and the plane
+    // the edge between the cathode and the plane
+    var q = pic_set_u(vec3<u32>(0u, 0u, 0u), a, select(h0.w, h0.w - 1u, dir > 0));
     var en = 0.0;
     for (var k = 0u; k < 4u; k = k + 1u) {
-        q[b] = u32(pic_map(b, ib + i32(k & 1u)));
-        q[c] = u32(pic_map(c, ic + i32(k >> 1u)));
+        q = pic_set_u(q, b, u32(pic_map(b, ib + i32(k & 1u))));
+        q = pic_set_u(q, c, u32(pic_map(c, ic + i32(k >> 1u))));
         en = en + 0.25 * E[a * Q.grid.w + pic_lin(q)];
     }
     en = en + Q.static_e[a];
@@ -1151,25 +1170,22 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     let count = floor(want);
     pcarry[cell] = want - count;
     let n = u32(count);
-    var u = vec3<f32>(0.0, 0.0, 0.0);
-    u[a] = f32(dir) * bitcast<f32>(r.z);
+    let u = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(dir) * bitcast<f32>(r.z));
     let step = counter[0];
     for (var k = 0u; k < n; k = k + 1u) {
-        var x = vec3<f32>(0.0, 0.0, 0.0);
-        x[a] = f32(h0.w);
-        x[b] = f32(ib) + pic_rand(step, cell, 2u * k);
-        x[c] = f32(ic) + pic_rand(step, cell, 2u * k + 1u);
+        var x = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(h0.w));
+        x = pic_set_f(x, b, f32(ib) + pic_rand(step, cell, 2u * k));
+        x = pic_set_f(x, c, f32(ic) + pic_rand(step, cell, 2u * k + 1u));
         for (var t = 0u; t < 3u; t = t + 1u) {
             let m = f32(Q.grid[t] - 1u);
             if (pic_periodic(t) && x[t] >= m) {
-                x[t] = x[t] - m;
+                x = pic_set_f(x, t, x[t] - m);
             }
         }
         if (pic_store(x, f32(s), u)) {
             atomicAdd(&pstate[PS_EMITTED], 1u);
             // the charge comes from one cell behind the plane (the cathode surface)
-            var xb = x;
-            xb[a] = xb[a] - f32(dir);
+            let xb = pic_set_f(x, a, x[a] - f32(dir));
             pic_deposit(xb, x, Q.sp[s].xyz);
         }
     }
@@ -1239,7 +1255,7 @@ fn pic_apply_j(@builtin(global_invocation_id) g: vec3<u32>) {
     if (Q.hold.x > 0u && pic_hold_edge(c)) {
         let cnt = f32(Q.hold.y) * f32(Q.hold.z) * f32(Q.hold.w);
         let a = Q.hold.x - 1u;
-        jv[a] = jv[a] - bitcast<f32>(atomicLoad(&pstate[PS_HOLD])) / cnt;
+        jv = pic_set_f(jv, a, jv[a] - bitcast<f32>(atomicLoad(&pstate[PS_HOLD])) / cnt);
     }
     let jx = jv.x;
     let jy = jv.y;
