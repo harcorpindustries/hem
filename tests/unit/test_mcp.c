@@ -18,15 +18,17 @@ typedef struct Cap {
     HemMutex lock;
     HemCond cond;
     cJSON *msgs;
+    int bad; /* messages that were not valid JSON (counted on server threads) */
 } Cap;
 
 static void cap_send(McpChannel *ch, const char *json) {
     Cap *c = (Cap *)ch;
     cJSON *m = cJSON_Parse(json);
-    CHECK(m != NULL); /* every message is valid JSON */
     hem_mutex_lock(&c->lock);
     if (m) {
         cJSON_AddItemToArray(c->msgs, m);
+    } else {
+        c->bad++; /* checked on the main thread: CHECK is not thread-safe */
     }
     hem_cond_broadcast(&c->cond);
     hem_mutex_unlock(&c->lock);
@@ -41,6 +43,7 @@ static void cap_init(Cap *c) {
 }
 
 static void cap_free(Cap *c) {
+    CHECK(c->bad == 0); /* every message was valid JSON */
     cJSON_Delete(c->msgs);
     hem_cond_destroy(&c->cond);
     hem_mutex_destroy(&c->lock);
