@@ -360,8 +360,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
         if (nodes[a] > HEM_MAX_GRID_NODES) {
-            set_err(err, err_size, "domain: more than %d cells on axis %d", HEM_MAX_GRID_NODES,
-                    a);
+            set_err(err, err_size, "domain: more than %d cells on axis %d", HEM_MAX_GRID_NODES, a);
             return -1;
         }
         total *= (double)nodes[a];

@@ -208,8 +208,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
             token = made_token;
-            fprintf(stderr, "hem-mcp: token %s (send 'Authorization: Bearer %s')\n", token,
-                    token);
+            fprintf(stderr, "hem-mcp: token %s (send 'Authorization: Bearer %s')\n", token, token);
         }
         return mcp_http_serve(&cfg, http_port, no_token ? NULL : token);
     }

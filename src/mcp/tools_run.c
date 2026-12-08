@@ -390,8 +390,7 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     if (srv->n_jobs >= MCP_MAX_JOBS) {
         hem_mutex_unlock(&srv->lock);
         job_free(job);
-        mcp_fail(r, "%d jobs are kept already; close finished ones with job_close",
-                 MCP_MAX_JOBS);
+        mcp_fail(r, "%d jobs are kept already; close finished ones with job_close", MCP_MAX_JOBS);
         return NULL;
     }
     if (srv->n_jobs == srv->cap_jobs) {
@@ -482,8 +481,8 @@ static int t_job_continue(McpCall *c, const cJSON *args, McpResult *r) {
         return mcp_fail(r, "job %d is %s; only a paused or cancelled run can continue", job->id,
                         mcp_job_state_name(state));
     }
-    job->stop_at =
-        steps > 0.0 ? job->done + (long)(steps > HEM_MAX_STEPS ? HEM_MAX_STEPS : steps) : job->total;
+    job->stop_at = steps > 0.0 ? job->done + (long)(steps > HEM_MAX_STEPS ? HEM_MAX_STEPS : steps)
+                               : job->total;
     if (job->stop_at > job->total) {
         job->stop_at = job->total;
     }

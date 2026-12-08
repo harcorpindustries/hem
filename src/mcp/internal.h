@@ -116,8 +116,8 @@ typedef struct McpJob {
 } McpJob;
 
 /* Limits that keep a misbehaving client from exhausting the computer. */
-#define MCP_MAX_CALLS 64  /* tool calls in progress at once */
-#define MCP_MAX_JOBS  256 /* jobs kept (job_close frees finished ones) */
+#define MCP_MAX_CALLS 64                  /* tool calls in progress at once */
+#define MCP_MAX_JOBS  256                 /* jobs kept (job_close frees finished ones) */
 #define MCP_MAX_FILE  ((size_t)256 << 20) /* bytes read from one file */
 
 struct McpServer {

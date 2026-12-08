@@ -235,8 +235,8 @@ static void test_scenes(McpServer *srv, Cap *c, const char *out_dir) {
     r = tool(srv, c, "scene_open", "{\"example\":\"../examples/pec_cavity\"}", 0, NULL);
     cJSON_Delete(r);
     /* absurd grids and run lengths are refused, not allocated */
-    r = tool(srv, c, "scene_new", "{\"size\":[4194303,2097151,2097151],\"cell\":1,\"steps\":10}",
-             0, NULL);
+    r = tool(srv, c, "scene_new", "{\"size\":[4194303,2097151,2097151],\"cell\":1,\"steps\":10}", 0,
+             NULL);
     CHECK(contains(r, "domain"));
     cJSON_Delete(r);
     r = tool(srv, c, "scene_new", "{\"size\":0.01,\"cell\":0.001,\"steps\":1e12}", 0, NULL);

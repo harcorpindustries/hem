@@ -126,8 +126,8 @@ static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult 
         }
         char full[MCP_PATH_MAX], abs[MCP_PATH_MAX];
         const int absolute = file[0] == '/' || file[0] == '\\' || (file[0] && file[1] == ':');
-        if ((size_t)snprintf(full, sizeof full, "%s%s%s", absolute ? "" : dir,
-                             absolute ? "" : "/", file) >= sizeof full) {
+        if ((size_t)snprintf(full, sizeof full, "%s%s%s", absolute ? "" : dir, absolute ? "" : "/",
+                             file) >= sizeof full) {
             rc = mcp_fail(r, "mesh path too long");
         } else {
             rc = mcp_path(srv, full, abs, sizeof abs, r);
@@ -923,7 +923,8 @@ static int t_material_eps(McpCall *c, const cJSON *args, McpResult *r) {
         return -1;
     }
     const cJSON *fl = cJSON_GetObjectItemCaseSensitive(args, "frequencies");
-    const int n = cJSON_IsArray(fl) ? cJSON_GetArraySize(fl) : (pts < 1.0 ? 1 : (int)(pts > 1e5 ? 1e5 : pts));
+    const int n =
+        cJSON_IsArray(fl) ? cJSON_GetArraySize(fl) : (pts < 1.0 ? 1 : (int)(pts > 1e5 ? 1e5 : pts));
     cJSON_AddStringToObject(r->data, "material", m->name);
     cJSON_AddBoolToObject(r->data, "pec", m->pec);
     cJSON_AddNumberToObject(r->data, "mu_r", m->mu_r);
