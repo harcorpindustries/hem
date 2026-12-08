@@ -534,6 +534,16 @@ static void test_photons(McpServer *srv, Cap *c, const char *out_dir) {
         "\"waveform\":{\"type\":\"modulated_gaussian\",\"f0\":20e9,\"bandwidth\":10e9}}],"
         "\"monitors\":[{\"name\":\"screen\",\"type\":\"photon_detector\",\"normal\":\"z\","
         "\"position\":0.045,\"frequency\":20e9,\"photons\":4000,\"seed\":2}]}";
+    /* the tool is listed with a schema that parses */
+    cJSON *list = request(srv, c, "tools/list", "{}");
+    int listed = 0;
+    const cJSON *tools = cJSON_GetObjectItemCaseSensitive(result_of(list), "tools");
+    for (const cJSON *t = tools ? tools->child : NULL; t; t = t->next) {
+        listed |= strcmp(str(t, "name"), "photons") == 0 &&
+                  cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(t, "inputSchema"));
+    }
+    CHECK(listed);
+    cJSON_Delete(list);
     cJSON *a = cJSON_CreateObject();
     cJSON_AddStringToObject(a, "json", scene);
     cJSON_AddStringToObject(a, "id", "photons");

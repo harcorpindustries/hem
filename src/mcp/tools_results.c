@@ -1500,8 +1500,8 @@ const McpTool mcp_tools_results[] = {
      "photons and seed override the scene's; file writes all events as CSV.",
      "{'type':'object','properties':{" JOB ",'detector':{'type':'string','description':"
      "'Detector name (default the first)'},'photons':{'type':'integer','description':'Events "
-     "to draw (default: the scene's)'},'seed':{'type':'integer','description':'Sampling seed "
-     "(default: the scene's)'},'bins':{'type':'integer','description':'Histogram bins along u "
+     "to draw (default: from the scene)'},'seed':{'type':'integer','description':'Sampling seed "
+     "(default: from the scene)'},'bins':{'type':'integer','description':'Histogram bins along u "
      "(default 50)'},'max_hits':{'type':'integer','description':'Events listed in the answer "
      "(default 1000; 0 = all)'},'image':{'type':'boolean','description':'Return a PNG of the "
      "hits (default true)'},'colormap':{'type':'string','enum':['auto','night','diverging',"

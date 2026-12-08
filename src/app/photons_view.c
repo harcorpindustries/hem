@@ -321,7 +321,7 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
     const HemPhotonView *pv = &app->pv;
     const struct nk_user_font *sf = small_font(ctx);
     nk_fill_rect(cv, box, S(6), hem_nk(WELL, 255));
-    const float l = box.x + S(44), r = box.x + box.w - S(10), t = box.y + S(22),
+    const float l = box.x + S(44), r = box.x + box.w - S(10), t = box.y + S(32),
                 bt = box.y + box.h - S(20);
     if (r - l < S(40) || bt - t < S(24)) {
         return;
