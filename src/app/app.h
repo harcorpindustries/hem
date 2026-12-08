@@ -78,12 +78,12 @@ typedef struct App {
     int request_sweep, request_sweep_cancel;
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
     int request_export_photons;
-    HemPhotonView pv; /* Photons view (photons_view.c) */
+    HemPhotonView pv;     /* Photons view (photons_view.c) */
     HemParticleView part; /* charged particles read back from the solver */
     int show_particles;   /* draw them on the slice and in 3D */
     int particle_color;   /* HemParticleColor */
     int particle_slab;    /* slice: cells across the slab shown around the plane (0 all) */
-    int scene_dirty;  /* in-memory scene edited since the grid was last built */
+    int scene_dirty;      /* in-memory scene edited since the grid was last built */
 
     HemPrefs prefs;                          /* recent files, start screen setting */
     int start_open;                          /* start screen covers the middle columns */
@@ -255,10 +255,10 @@ typedef enum HemAddKind {
     HEM_ADD_MATERIAL,
     HEM_ADD_WIRE,
     HEM_ADD_SHEET,
-    HEM_ADD_SPECIES,  /* an electron species */
-    HEM_ADD_BEAM,     /* a particle beam (adds an electron species when there is none) */
-    HEM_ADD_PLASMA,   /* a plasma box (likewise) */
-    HEM_ADD_EMISSION  /* an emitting cathode plane (likewise) */
+    HEM_ADD_SPECIES, /* an electron species */
+    HEM_ADD_BEAM,    /* a particle beam (adds an electron species when there is none) */
+    HEM_ADD_PLASMA,  /* a plasma box (likewise) */
+    HEM_ADD_EMISSION /* an emitting cathode plane (likewise) */
 } HemAddKind;
 
 /** What is selected (App.sel_kind). The scene items map to HemSceneItem with hem_sel_item. */
@@ -268,10 +268,10 @@ typedef enum HemSel {
     HEM_SEL_OBJECT = 2,
     HEM_SEL_SOURCE = 3,
     HEM_SEL_PROBE = 4,
-    HEM_SEL_GRID = 5,      /* grid and time */
-    HEM_SEL_SPECIES = 6,   /* a particle species */
-    HEM_SEL_PSOURCE = 7,   /* a particle source */
-    HEM_SEL_PARTICLES = 8  /* the particle settings */
+    HEM_SEL_GRID = 5,     /* grid and time */
+    HEM_SEL_SPECIES = 6,  /* a particle species */
+    HEM_SEL_PSOURCE = 7,  /* a particle source */
+    HEM_SEL_PARTICLES = 8 /* the particle settings */
 } HemSel;
 
 /** The scene item kind of a selection, or -1 (grid, particle settings, nothing). */

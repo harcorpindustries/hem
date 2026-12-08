@@ -152,18 +152,14 @@ static const char *const k_titles[] = {"File", "Edit", "Simulation", "View", "Ag
 static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 #define N_SPF ((int)(sizeof k_spf / sizeof k_spf[0]))
 
-static const char *const k_add_items[] = {"Box",           "Sphere",
-                                          "Cylinder",      "Thin wire",
-                                          "Sheet",         "Source",
-                                          "Probe",         "Material",
-                                          "Mesh (STL)...", "Particle species",
-                                          "Particle beam", "Plasma",
-                                          "Cathode (emission)"};
-static const int k_add_kind[] = {HEM_ADD_BOX,     HEM_ADD_SPHERE,   HEM_ADD_CYLINDER,
-                                 HEM_ADD_WIRE,    HEM_ADD_SHEET,    HEM_ADD_SOURCE,
-                                 HEM_ADD_PROBE,   HEM_ADD_MATERIAL, -1,
-                                 HEM_ADD_SPECIES, HEM_ADD_BEAM,     HEM_ADD_PLASMA,
-                                 HEM_ADD_EMISSION};
+static const char *const k_add_items[] = {
+    "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
+    "Source",        "Probe",  "Material",          "Mesh (STL)...", "Particle species",
+    "Particle beam", "Plasma", "Cathode (emission)"};
+static const int k_add_kind[] = {
+    HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
+    HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
+    HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
 #define N_ADD ((int)(sizeof k_add_kind / sizeof k_add_kind[0]))
 
 static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */

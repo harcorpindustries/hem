@@ -448,7 +448,8 @@ static const char *species_kind(const HemSpecies *sp) {
 
 /* Direction combo: +X, -X, +Y, -Y, +Z, -Z from an axis and a sign. */
 static void edit_direction(App *app, const char *k, int *axis, int *direction) {
-    static const char *dirs[6] = {"+X", "\xe2\x88\x92X", "+Y", "\xe2\x88\x92Y", "+Z", "\xe2\x88\x92Z"};
+    static const char *dirs[6] = {"+X", "\xe2\x88\x92X", "+Y", "\xe2\x88\x92Y",
+                                  "+Z", "\xe2\x88\x92Z"};
     const int cur = (*axis % 3) * 2 + (*direction < 0 ? 1 : 0);
     const int nv = edit_combo(app, k, cur, dirs, 6);
     *axis = nv / 2;
@@ -785,13 +786,13 @@ static void scene_panel(App *app) {
     if (sim->has_scene && !locked) {
         enum { N_ADD = 13 };
         static const char *const add_items[N_ADD] = {
-            "Box",           "Sphere",           "Cylinder",      "Thin wire", "Sheet",
-            "Source",        "Probe",            "Material",      "Mesh (STL)...",
-            "Particle species", "Particle beam", "Plasma",        "Cathode (emission)"};
+            "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
+            "Source",        "Probe",  "Material",          "Mesh (STL)...", "Particle species",
+            "Particle beam", "Plasma", "Cathode (emission)"};
         static const int add_kind[N_ADD] = {
-            HEM_ADD_BOX,     HEM_ADD_SPHERE,   HEM_ADD_CYLINDER, HEM_ADD_WIRE,  HEM_ADD_SHEET,
-            HEM_ADD_SOURCE,  HEM_ADD_PROBE,    HEM_ADD_MATERIAL, -1,            HEM_ADD_SPECIES,
-            HEM_ADD_BEAM,    HEM_ADD_PLASMA,   HEM_ADD_EMISSION};
+            HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
+            HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
+            HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         const float w = nk_widget_width(ctx);
         if (nk_combo_begin_symbol_label(ctx, "Add item", NK_SYMBOL_PLUS,
@@ -1318,9 +1319,9 @@ static void probes_panel(App *app) {
     /* with particles: their section, plot and rows below */
     const int prow = particle_rows(app) + (app->part.dropped > 0 ? 1 : 0);
     const float particles_h = prow > 0 ? 40.0f + 72.0f + 8.0f + 28.0f * (float)prow : 0.0f;
-    float remaining = app->r_probes.h - (nk_widget_bounds(ctx).y - app->r_probes.y) -
-                      S(28.0f * (float)(legend_rows + extra_row) + 32.0f + 12.0f + 8.0f +
-                        particles_h);
+    float remaining =
+        app->r_probes.h - (nk_widget_bounds(ctx).y - app->r_probes.y) -
+        S(28.0f * (float)(legend_rows + extra_row) + 32.0f + 12.0f + 8.0f + particles_h);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
@@ -1395,8 +1396,8 @@ static void log_panel(App *app) {
     fit = fit < 1 ? 1 : fit;
     if (lb->serial != app->log_seen) {
         if (app->log_follow) { /* follow the tail, unless the user scrolled back */
-            scroll_y = (int)lb->count > fit ? (nk_uint)((float)((int)lb->count - fit) * line_h)
-                                            : 0u;
+            scroll_y =
+                (int)lb->count > fit ? (nk_uint)((float)((int)lb->count - fit) * line_h) : 0u;
         }
         app->log_seen = lb->serial;
     }
