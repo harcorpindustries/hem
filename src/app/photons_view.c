@@ -403,8 +403,8 @@ static void side_bar(App *app, struct nk_rect box, long k) {
     for (int i = 0; i < 5 && y + S(12) < bottom_limit; ++i) {
         const float base = y + f->height * 0.5f;
         hem_ui_text_bottom(cv, f, x, base, rows[i].label, HEM_COL_TEXT_DIM);
-        const float vw = mf->width(mf->userdata, mf->height, rows[i].value,
-                                   (int)strlen(rows[i].value));
+        const float vw =
+            mf->width(mf->userdata, mf->height, rows[i].value, (int)strlen(rows[i].value));
         hem_ui_text_bottom(cv, mf, xr - vw, base, rows[i].value, HEM_COL_TITLE);
         y += S(24);
     }
