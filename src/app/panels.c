@@ -827,6 +827,7 @@ static void checks_block(App *app) {
             char fq[32];
             hem_format_si(r->f_hi, "Hz", 3, 1, fq, sizeof fq);
             snprintf(buf, sizeof buf, "%.0f cells per wavelength at %s", r->cells_per_wl, fq);
+            hem_ui_fit_text(ctx->style.font, buf, sizeof buf, nk_widget_width(ctx));
             hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
         } else {
             nk_spacing(ctx, 1);
