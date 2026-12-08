@@ -24,8 +24,15 @@ enum {
     HEM_K_DISP_POST,
     HEM_K_PORTS,
     HEM_K_CONFORMAL,
+    HEM_K_PACK_X,
     HEM_K_COUNT
 };
+
+/* Workgroup shape of the field updates (update_h, update_e): x is the unit-stride axis, so a
+ * wide x reads whole rows at once. HEM_FIELD_WG="x,y,z" overrides it (benchmarks). */
+#define HEM_FIELD_WG_X 8u
+#define HEM_FIELD_WG_Y 8u
+#define HEM_FIELD_WG_Z 4u
 
 /* Particle kernels (the pic_* entry points in fdtd.wgsl). */
 enum {
@@ -35,7 +42,7 @@ enum {
     HEM_PK_INJECT_PRE,
     HEM_PK_INJECT,
     HEM_PK_EMIT,
-    HEM_PK_APPLY_J,
+    HEM_PK_UPDATE_E, /* update_e_pic: the E update with the particle current */
     HEM_PK_HOLD,
     HEM_PK_COUNT
 };
@@ -57,7 +64,9 @@ typedef struct HemPicGpu {
     uint32_t free_off;   /* first free-stack entry */
     uint32_t head_words; /* state words read back after each batch */
     uint64_t hw, free_n; /* slots in use and free slots, as of the last read */
+    uint64_t hold_items; /* edges in the held-voltage region (0: none) */
     long removed, dropped, emitted;
+    long saturated; /* current deposits clamped to the fixed-point range */
     double escaped;    /* C */
     double *collected; /* [scene objects] C */
 } HemPicGpu;
@@ -71,6 +80,14 @@ typedef struct HemFdtdGpu {
     WGPUBuffer disp_idx, disp_mat, pole_tab, disp_p, disp_dp;
     WGPUBuffer port_edge, port_tab, port_v;
     WGPUBuffer conf;
+    WGPUBuffer phasor;     /* DFT phasors of the current batch (see fdtd.wgsl) */
+    float *phasor_host;    /* its host copy */
+    double *phasor_freq;   /* distinct monitor frequencies, Hz */
+    uint32_t phasor_nf;    /* how many */
+    WGPUBuffer pack, pack_args; /* x-plane slice packing */
+    WGPUBuffer staging;    /* readback buffer, kept between reads */
+    uint64_t staging_size;
+    uint32_t wg[3];        /* field update workgroup shape */
     WGPUBuffer *mon_ubo; /* one uniform buffer per monitor */
     WGPUBindGroup *mon_bind;
     WGPUComputePipeline pipe[HEM_K_COUNT];
@@ -162,7 +179,8 @@ int hem_pic_gpu_prepare(HemFdtdGpu *g, uint32_t chunk);
 void hem_pic_gpu_encode_pre(HemFdtdGpu *g, WGPUComputePassEncoder pass);
 void hem_pic_gpu_encode_gather(HemFdtdGpu *g, WGPUComputePassEncoder pass);
 void hem_pic_gpu_encode_push(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_t i);
-void hem_pic_gpu_encode_apply(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+void hem_pic_gpu_encode_update_e(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_t gx,
+                                 uint32_t gy, uint32_t gz);
 /** Read the counters back after a batch. 0 or -1. */
 int hem_pic_gpu_after(HemFdtdGpu *g);
 

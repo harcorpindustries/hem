@@ -534,14 +534,10 @@ static void plane_dims(const HemFdtdSetup *o, uint32_t axis, uint32_t *w, uint32
 }
 
 static void set_freqs(HemFdtdMonitor *g, const HemFdtdSetup *o, int nfreq, const double *freq) {
+    (void)o;
     g->nfreq = (uint32_t)nfreq;
     for (int f = 0; f < nfreq; ++f) {
         g->freq[f] = freq[f];
-        const double c = freq[f] * o->dt; /* cycles per step */
-        g->cyc[f][0] = (float)(c * 1048576.0 - floor(c * 1048576.0));
-        g->cyc[f][1] = (float)(c * 1024.0 - floor(c * 1024.0));
-        g->cyc[f][2] = (float)(c - floor(c));
-        g->cyc[f][3] = (float)(0.5 * c - floor(0.5 * c));
     }
 }
 

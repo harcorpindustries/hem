@@ -436,6 +436,52 @@ static void test_beam_bookkeeping(void) {
     close_solver(sv, &s);
 }
 
+/* 7. The current is summed in fixed point, so two runs of the same scene give the same fields
+ *    bit for bit, whatever order the GPU's threads deposit in (a hot plasma: many particles
+ *    share every edge). */
+static int fields_after(const char *txt, long steps, float *out, size_t n) {
+    HemScene s;
+    HemSolver *sv = open_solver(txt, &s);
+    if (!sv) {
+        return -1;
+    }
+    int rc = hem_solver_step(sv, steps) < 0 ? -1 : 0;
+    for (int c = 0; rc == 0 && c < 6; ++c) {
+        rc = hem_solver_read_field(sv, (HemComponent)c, out + (size_t)c * n, n);
+    }
+    close_solver(sv, &s);
+    return rc;
+}
+
+static void test_reproducible(void) {
+    const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.008,\"cell\":0.001},"
+                      "\"time\":{\"steps\":1000},\"boundaries\":\"periodic\","
+                      "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":1.25e5}],"
+                      "\"particle_sources\":[{\"type\":\"plasma\",\"species\":\"e\","
+                      "\"box\":{\"min\":0,\"max\":0.008},\"density\":1e15,"
+                      "\"temperature_ev\":1000,\"drift\":[3e6,0,0]}],\"particles\":{\"seed\":7}}";
+    const size_t n = 9u * 9u * 9u;
+    float *a = (float *)calloc(6u * n, sizeof(float));
+    float *b = (float *)calloc(6u * n, sizeof(float));
+    CHECK(a && b);
+    if (a && b) {
+        CHECK(fields_after(txt, 150, a, n) == 0);
+        CHECK(fields_after(txt, 150, b, n) == 0);
+        size_t diff = 0;
+        double peak = 0.0;
+        for (size_t i = 0; i < 6u * n; ++i) {
+            diff += memcmp(&a[i], &b[i], sizeof(float)) != 0;
+            peak = fabs(a[i]) > peak ? fabs(a[i]) : peak;
+        }
+        printf("  [%s] two runs: %zu of %zu field values differ (peak %.3e)\n", name(g_backend),
+               diff, 6u * n, peak);
+        CHECK(peak > 0.0);
+        CHECK(diff == 0);
+    }
+    free(a);
+    free(b);
+}
+
 /* The scene format keeps an emission source. */
 static void test_emission_format(void) {
     const char *txt = "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":0.001},"
@@ -505,6 +551,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_charge_conservation);
     RUN_TEST(test_child_langmuir);
     RUN_TEST(test_beam_bookkeeping);
+    RUN_TEST(test_reproducible);
     if (g_backend == HEM_BACKEND_CPU) {
         RUN_TEST(test_emission_format);
     } else {

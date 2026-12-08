@@ -31,6 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Far-field (RCS) evaluation computes the phase from per-axis tables instead of a cosine
   and a sine for every sample on the box, several times faster per direction.
 - CI: an informational benchmark job times the CPU solver against the base revision.
+- GPU solver: the particle current is summed in 64-bit fixed point with integer atomics
+  instead of compare-and-swap float adds, so a particle run gives the same fields bit for bit
+  every time, and the E update applies and clears it in the same pass (no extra pass over the
+  grid). The held-voltage sum covers only the held region.
+- GPU solver: the plane-wave corrections run over slabs around the faces of the box instead
+  of its whole volume; DFT monitors and the far-field box use phasors computed on the host in
+  double precision for each batch of steps (no trigonometry per cell, and the phase stays
+  exact on long runs) and read each field component once for all frequencies; slice reads
+  normal to x pack the plane on the GPU instead of copying the whole component; E and H come
+  back in one transfer, and readbacks reuse one staging buffer.
+- `HEM_FIELD_WG="x,y,z"` sets the workgroup shape of the field updates (for benchmarks), and
+  `.github/workflows/bench.yml` times a CPML box, a plane-wave RCS run and a one-million
+  particle plasma against a base ref.
 
 ## [1.3.0] - 2026-12-08
 
