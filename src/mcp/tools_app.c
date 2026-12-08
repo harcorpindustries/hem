@@ -55,9 +55,11 @@ const McpTool mcp_tools_app[] = {
      "a recorded frame, play true/false, live true to go back); view (mode field / far_field / "
      "sparams / 3d / photons, axis, component, position in metres, colormap, log_db (0: linear), "
      "range (0: automatic), show_materials, show_pml, smooth (interpolated field), "
-     "far_field_freq_index). Returns the app's state: "
-     "run state, step, time, view, timeline and undo state. Analysis runs the user need not "
-     "watch can use run instead.",
+     "far_field_freq_index, show_particles, particle_color energy / species, particle_slab "
+     "(cells around the slice whose particles are drawn, 0: all)). Returns the app's state: "
+     "run state, step, time, view, timeline, undo state and, with charged particles, their "
+     "count, energies and escaped charge. Analysis runs the user need not watch can use run "
+     "instead.",
      "{'type':'object','properties':{'action':{'type':'string','enum':['status','run','pause',"
      "'reset','step','sweep','undo','redo','open','timeline','view']},'steps':{'type':'integer'},"
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
@@ -69,7 +71,9 @@ const McpTool mcp_tools_app[] = {
      "'colormap':{'type':'string','enum':['auto','night','diverging','viridis']},"
      "'log_db':{'type':'number'},'range':{'type':'number'},'show_materials':{'type':'boolean'},"
      "'show_pml':{'type':'boolean'},'smooth':{'type':'boolean'},"
-     "'far_field_freq_index':{'type':'integer'}},"
+     "'far_field_freq_index':{'type':'integer'},'show_particles':{'type':'boolean'},"
+     "'particle_color':{'type':'string','enum':['energy','species']},"
+     "'particle_slab':{'type':'number'}},"
      "'required':['action']}",
      MCP_HOST_ONLY, t_app_control},
     {"app_screenshot", "Screenshot of the app",

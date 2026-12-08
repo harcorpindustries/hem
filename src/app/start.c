@@ -58,6 +58,14 @@ static const StartExample k_examples[] = {
      4},
     {"nano_gold_sphere.json", "Nanophotonics", "Gold nanosphere",
      "A 100 nm gold sphere lit at visible frequencies, on 5 nm cells.", 0},
+    {"electron_beam_cavity.json", "Charged particles", "Electron beam and cavity",
+     "A bunched 20 keV electron beam crosses a metal cavity and rings it. The particles show "
+     "on the slice and in 3D.",
+     0},
+    {"plasma_slab.json", "Charged particles", "Plasma slab",
+     "A dipole pulse meets a slab of warm electron plasma, which reflects the low "
+     "frequencies.",
+     0},
 };
 
 static const char *k_tips[] = {

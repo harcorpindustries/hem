@@ -431,6 +431,134 @@ static void edit_waveform(App *app, HemWaveform *w) {
     }
 }
 
+/* "electron", "positron" or "proton" when the charge and mass are a preset's; otherwise
+ * "ion" (heavier than a proton's thousandth) or "custom". */
+static const char *species_kind(const HemSpecies *sp) {
+    static const char *const presets[3] = {"electron", "positron", "proton"};
+    for (int i = 0; i < 3; ++i) {
+        HemSpecies ref;
+        if (hem_species_preset(presets[i], 1, 0.0, &ref) == 0 &&
+            fabs(sp->charge - ref.charge) <= 1e-6 * fabs(ref.charge) &&
+            fabs(sp->mass - ref.mass) <= 1e-6 * ref.mass) {
+            return presets[i];
+        }
+    }
+    return sp->mass > 1e-27 ? "ion" : "custom";
+}
+
+/* Direction combo: +X, -X, +Y, -Y, +Z, -Z from an axis and a sign. */
+static void edit_direction(App *app, const char *k, int *axis, int *direction) {
+    static const char *dirs[6] = {"+X", "\xe2\x88\x92X", "+Y", "\xe2\x88\x92Y",
+                                  "+Z", "\xe2\x88\x92Z"};
+    const int cur = (*axis % 3) * 2 + (*direction < 0 ? 1 : 0);
+    const int nv = edit_combo(app, k, cur, dirs, 6);
+    *axis = nv / 2;
+    *direction = nv % 2 ? -1 : 1;
+}
+
+static void particle_properties(App *app) {
+    struct nk_context *ctx = &app->nk;
+    HemScene *sc = &app->sim.scene;
+    HemParticles *pp = sc->particles;
+    const float s = app->scale;
+    if (!pp) {
+        return;
+    }
+    if (app->sel_kind == HEM_SEL_PARTICLES) {
+        double mx = (double)pp->max, seed = (double)pp->seed;
+        edit_num(app, "Most particles", &mx, "", 1.0, 1e8);
+        pp->max = (long)(mx + 0.5);
+        edit_num(app, "Random seed", &seed, "", 0.0, 4294967295.0);
+        pp->seed = (unsigned)(seed + 0.5);
+        edit_vec3(app, "Static E", pp->static_e, "V/m", -1e12, 1e12);
+        edit_vec3(app, "Static B", pp->static_b, "T", -1e4, 1e4);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        nk_bool hold = pp->hold_voltage;
+        if (hem_ui_toggle(ctx, "Hold the static E voltage", &hold, app->scale)) {
+            pp->hold_voltage = hold;
+            app->scene_dirty = 1;
+        }
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+        hem_ui_label_fit(ctx, "Static fields act on the particles only", HEM_COL_TEXT_DIM, s);
+    } else if (app->sel_kind == HEM_SEL_SPECIES && app->sel_index < pp->n_species) {
+        HemSpecies *sp = &pp->species[app->sel_index];
+        kv(ctx, "Name", sp->name, s);
+        static const char *kinds[4] = {"Electron", "Positron", "Proton", "Custom"};
+        static const char *const presets[3] = {"electron", "positron", "proton"};
+        const char *k = species_kind(sp);
+        int cur = 3;
+        for (int i = 0; i < 3; ++i) {
+            if (strcmp(k, presets[i]) == 0) {
+                cur = i;
+            }
+        }
+        const int nv = edit_combo(app, "Kind", cur, kinds, 4);
+        HemSpecies ref;
+        if (nv != cur && nv < 3 && hem_species_preset(presets[nv], 1, 0.0, &ref) == 0) {
+            sp->charge = ref.charge;
+            sp->mass = ref.mass;
+        }
+        double qe = sp->charge / HEM_QE;
+        edit_num(app, "Charge (e)", &qe, "", -1e3, 1e3);
+        if (qe != 0.0) {
+            sp->charge = qe * HEM_QE;
+        }
+        edit_num(app, "Mass (kg)", &sp->mass, "", 1e-35, 1e-20);
+        edit_num(app, "Weight", &sp->weight, "", 1e-6, 1e20);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+        hem_ui_label_fit(ctx, "Weight: real particles per simulated one", HEM_COL_TEXT_DIM, s);
+    } else if (app->sel_kind == HEM_SEL_PSOURCE && app->sel_index < pp->n_sources) {
+        HemParticleSource *ps = &pp->sources[app->sel_index];
+        kv(ctx, "Name", ps->name, s);
+        static const char *types[3] = {"Beam", "Plasma", "Emission (cathode)"};
+        ps->type = (HemParticleSourceType)edit_combo(app, "Type", (int)ps->type % 3, types, 3);
+        const char *names[HEM_MAX_SPECIES];
+        const int nsp = pp->n_species < HEM_MAX_SPECIES ? pp->n_species : HEM_MAX_SPECIES;
+        for (int i = 0; i < nsp; ++i) {
+            names[i] = pp->species[i].name;
+        }
+        if (nsp > 0) {
+            ps->species = edit_combo(app, "Species", ps->species, names, nsp);
+        }
+        if (ps->type == HEM_PSRC_BEAM) {
+            edit_vec3(app, "Disc centre", ps->center, "m", -LEN_MAX, LEN_MAX);
+            edit_num(app, "Radius", &ps->radius, "m", 0.0, LEN_MAX);
+            edit_direction(app, "Direction", &ps->axis, &ps->direction);
+            edit_num(app, "Energy", &ps->energy_ev, "eV", 1e-3, 1e12);
+            edit_num(app, "Current", &ps->current, "A", 0.0, 1e9);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+            nk_bool shaped = ps->has_waveform;
+            if (hem_ui_toggle(ctx, "Shaped current", &shaped, app->scale)) {
+                ps->has_waveform = shaped;
+                if (shaped && ps->wave.amplitude == 0.0) {
+                    ps->wave.type = HEM_WAVE_SINE;
+                    ps->wave.amplitude = 1.0;
+                    ps->wave.f0 = HEM_C0 / (20.0 * sc->cell[0]);
+                }
+                app->scene_dirty = 1;
+            }
+            if (ps->has_waveform) {
+                edit_waveform(app, &ps->wave);
+            }
+        } else if (ps->type == HEM_PSRC_PLASMA) {
+            edit_vec3(app, "Box min", ps->box_min, "m", -LEN_MAX, LEN_MAX);
+            edit_vec3(app, "Box max", ps->box_max, "m", -LEN_MAX, LEN_MAX);
+            edit_num(app, "Density (m\xe2\x81\xbb\xc2\xb3)", &ps->density, "", 1.0, 1e35);
+            edit_num(app, "Temperature", &ps->temperature_ev, "eV", 0.0, 1e9);
+            edit_vec3(app, "Drift", ps->drift, "m/s", -HEM_C0, HEM_C0);
+        } else {
+            edit_direction(app, "Emits toward", &ps->axis, &ps->direction);
+            edit_num(app, "Plane at", &ps->center[ps->axis % 3], "m", -LEN_MAX, LEN_MAX);
+            edit_vec3(app, "Area min", ps->box_min, "m", -LEN_MAX, LEN_MAX);
+            edit_vec3(app, "Area max", ps->box_max, "m", -LEN_MAX, LEN_MAX);
+            edit_num(app, "Energy", &ps->energy_ev, "eV", 0.0, 1e12);
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+            hem_ui_label_fit(ctx, "Put the plane one cell in front of a metal cathode",
+                             HEM_COL_TEXT_DIM, s);
+        }
+    }
+}
+
 static void properties(App *app) {
     struct nk_context *ctx = &app->nk;
     HemScene *sc = &app->sim.scene;
@@ -549,6 +677,8 @@ static void properties(App *app) {
         kv(ctx, "Name", p->name, s);
         p->component = (HemComponent)edit_combo(app, "Component", (int)p->component, all_comps, 6);
         edit_vec3(app, "Position", p->position, "m", -LEN_MAX, LEN_MAX);
+    } else if (app->sel_kind >= HEM_SEL_SPECIES) {
+        particle_properties(app);
     }
 }
 
@@ -624,16 +754,45 @@ static void scene_panel(App *app) {
                 tree_row(app, 4, i, buf, 0);
             }
         }
+        const HemParticles *pp = sc->particles;
+        if (pp && tree_group(app, 4, "Particles", pp->n_species + pp->n_sources)) {
+            tree_row(app, HEM_SEL_PARTICLES, 0, "Particle settings", 0);
+            for (int i = 0; i < pp->n_species; ++i) {
+                snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, weight %.3g", pp->species[i].name,
+                         species_kind(&pp->species[i]), pp->species[i].weight);
+                tree_row(app, HEM_SEL_SPECIES, i, buf, 0);
+            }
+            for (int i = 0; i < pp->n_sources; ++i) {
+                const HemParticleSource *ps = &pp->sources[i];
+                char a[32], b[32];
+                if (ps->type == HEM_PSRC_BEAM) {
+                    hem_format_si(ps->energy_ev, "eV", 3, 1, a, sizeof a);
+                    hem_format_si(ps->current, "A", 3, 1, b, sizeof b);
+                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  Beam, %s, %s", ps->name, a, b);
+                } else if (ps->type == HEM_PSRC_PLASMA) {
+                    hem_format_si(ps->temperature_ev, "eV", 3, 1, a, sizeof a);
+                    snprintf(buf, sizeof buf,
+                             "%s  \xc2\xb7  Plasma, %.2g m\xe2\x81\xbb\xc2\xb3, %s", ps->name,
+                             ps->density, a);
+                } else {
+                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  Cathode, %s%c", ps->name,
+                             ps->direction < 0 ? "\xe2\x88\x92" : "+", "XYZ"[ps->axis % 3]);
+                }
+                tree_row(app, HEM_SEL_PSOURCE, i, buf, 0);
+            }
+        }
     }
     const int locked = sim->sweep_active; /* every port of a sweep runs the same scene */
     if (sim->has_scene && !locked) {
-        enum { N_ADD = 9 };
-        static const char *const add_items[N_ADD] = {"Box",       "Sphere",   "Cylinder",
-                                                     "Thin wire", "Sheet",    "Source",
-                                                     "Probe",     "Material", "Mesh (STL)..."};
-        static const int add_kind[N_ADD] = {HEM_ADD_BOX,   HEM_ADD_SPHERE,   HEM_ADD_CYLINDER,
-                                            HEM_ADD_WIRE,  HEM_ADD_SHEET,    HEM_ADD_SOURCE,
-                                            HEM_ADD_PROBE, HEM_ADD_MATERIAL, -1};
+        enum { N_ADD = 13 };
+        static const char *const add_items[N_ADD] = {
+            "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
+            "Source",        "Probe",  "Material",          "Mesh (STL)...", "Particle species",
+            "Particle beam", "Plasma", "Cathode (emission)"};
+        static const int add_kind[N_ADD] = {
+            HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
+            HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
+            HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         const float w = nk_widget_width(ctx);
         if (nk_combo_begin_symbol_label(ctx, "Add item", NK_SYMBOL_PLUS,
@@ -673,7 +832,7 @@ static void props_panel(App *app) {
         nk_end(ctx);
         return;
     }
-    if (app->sim.has_scene && app->sel_kind >= 1 && app->sel_kind <= 4) {
+    if (app->sim.has_scene && hem_sel_item(app->sel_kind) >= 0) {
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
         if (hem_ui_button(ctx, "Duplicate", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                           app->scale)) {
@@ -1020,6 +1179,125 @@ static void control_panel(App *app) {
     nk_end(ctx);
 }
 
+/* Particles: rows under the plot (count, kinetic and field energy, then the current each
+ * tracked metal object collects). */
+static int particle_rows(const App *app) {
+    return app->part.has_stats ? 3 + app->part.nobj : 0;
+}
+
+/* Current collected by tracked object j over the last two samples, A. */
+static double collected_current(const App *app, int j) {
+    const HemParticleView *v = &app->part;
+    if (v->nh < 2 || !app->sim.has_setup) {
+        return 0.0;
+    }
+    const int k = v->nh - 1;
+    const double ds = (double)v->h_step[k] - (double)v->h_step[k - 1];
+    if (ds <= 0.0) {
+        return 0.0;
+    }
+    const double dq = v->h_q[(size_t)k * HEM_PART_OBJECTS + (size_t)j] -
+                      v->h_q[(size_t)(k - 1) * HEM_PART_OBJECTS + (size_t)j];
+    return dq / (ds * app->sim.setup.dt);
+}
+
+/* The Particles plot: count, kinetic and field energy over the run, each scaled to its own
+ * largest value (the rows say the values), in the oscilloscope's plot well. */
+static void particle_plot(App *app, float height) {
+    struct nk_context *ctx = &app->nk;
+    const HemParticleView *v = &app->part;
+    nk_layout_row_dynamic(ctx, height, 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return;
+    }
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->scale, hem_nk(0x0C0F0E, 255));
+    for (int i = 1; i < 10; ++i) {
+        const float x = b.x + b.w * (float)i / 10.0f;
+        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(0x1C2420, 255));
+    }
+    for (int i = 1; i < 4; ++i) {
+        const float y = b.y + b.h * (float)i / 4.0f;
+        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(0x1C2420, 255));
+    }
+    if (v->nh < 2 || !app->sim.has_setup || app->sim.setup.steps == 0) {
+        return;
+    }
+    const double total = (double)app->sim.setup.steps;
+    const double *series[3] = {v->h_count, v->h_kinetic, v->h_field};
+    for (int t = 0; t < 3; ++t) {
+        double peak = 0.0;
+        for (int i = 0; i < v->nh; ++i) {
+            peak = fabs(series[t][i]) > peak ? fabs(series[t][i]) : peak;
+        }
+        if (!(peak > 0.0) || (t == 2 && !v->has_field)) {
+            continue;
+        }
+        const struct nk_color col = hem_nk(k_trace_colors[t], 230);
+        for (int i = 1; i < v->nh; ++i) {
+            const float x0 = b.x + b.w * (float)((double)v->h_step[i - 1] / total);
+            const float x1 = b.x + b.w * (float)((double)v->h_step[i] / total);
+            const float y0 = b.y + b.h * (0.95f - 0.9f * (float)(series[t][i - 1] / peak));
+            const float y1 = b.y + b.h * (0.95f - 0.9f * (float)(series[t][i] / peak));
+            nk_stroke_line(cv, x0, y0, x1, y1, 1.0f * app->scale, col);
+        }
+    }
+}
+
+static void particles_block(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const HemParticleView *v = &app->part;
+    const float s = app->scale;
+    char buf[96], val[48];
+    hem_ui_section(ctx, "Particles", s);
+    particle_plot(app, S(72));
+    for (int r = 0; r < particle_rows(app); ++r) {
+        unsigned color = HEM_COL_TEXT;
+        if (r == 0) {
+            snprintf(buf, sizeof buf, "Particles");
+            snprintf(val, sizeof val, "%ld", v->count);
+            color = k_trace_colors[0];
+        } else if (r == 1) {
+            snprintf(buf, sizeof buf, "Kinetic energy");
+            hem_format_si(v->kinetic, "J", 4, 0, val, sizeof val);
+            color = k_trace_colors[1];
+        } else if (r == 2) {
+            snprintf(buf, sizeof buf, "Field energy");
+            if (v->has_field) {
+                hem_format_si(v->field, "J", 4, 0, val, sizeof val);
+            } else {
+                snprintf(val, sizeof val, "large grid: off");
+            }
+            color = k_trace_colors[2];
+        } else {
+            const int j = r - 3, o = v->obj[j];
+            snprintf(buf, sizeof buf, "Current into %s",
+                     o < app->sim.scene.n_shapes ? app->sim.scene.shapes[o].name : "?");
+            hem_format_si(collected_current(app, j), "A", 4, 0, val, sizeof val);
+            color = HEM_COL_TEXT_DIM;
+        }
+        nk_layout_row_template_begin(ctx, S(HEM_UI_ROW_KV));
+        nk_layout_row_template_push_static(ctx, S(16));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_push_static(ctx, S(104));
+        nk_layout_row_template_end(ctx);
+        struct nk_rect sw;
+        if (nk_widget(&sw, ctx) != NK_WIDGET_INVALID && r < 3) {
+            const float q = S(8);
+            nk_fill_rect(nk_window_get_canvas(ctx), nk_rect(sw.x, sw.y + (sw.h - q) * 0.5f, q, q),
+                         0, hem_nk(color, 255));
+        }
+        hem_ui_label_fit(ctx, buf, HEM_COL_TEXT, s);
+        hem_ui_mono(ctx, val, r < 3 ? color : HEM_COL_TEXT, NK_TEXT_RIGHT);
+    }
+    if (v->dropped > 0) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+        snprintf(buf, sizeof buf, "%ld dropped: the store is full (particles.max)", v->dropped);
+        hem_ui_label_fit(ctx, buf, HEM_COL_WARN, s);
+    }
+}
+
 /* Probe signals under the Simulation panel: the plot takes the room the legend leaves, down
  * to 64 px; below that the window scrolls. */
 static void probes_panel(App *app) {
@@ -1038,8 +1316,12 @@ static void probes_panel(App *app) {
                        : 0;
     const int extra_row = sim->has_setup && sim->setup.nprobe > HEM_MAX_PLOT_PROBES;
     /* legend rows (20 + 8 gap each), the log toggle row (24 + 8) and the bottom padding */
-    float remaining = app->r_probes.h - (nk_widget_bounds(ctx).y - app->r_probes.y) -
-                      S(28.0f * (float)(legend_rows + extra_row) + 32.0f + 12.0f + 8.0f);
+    /* with particles: their section, plot and rows below */
+    const int prow = particle_rows(app) + (app->part.dropped > 0 ? 1 : 0);
+    const float particles_h = prow > 0 ? 40.0f + 72.0f + 8.0f + 28.0f * (float)prow : 0.0f;
+    float remaining =
+        app->r_probes.h - (nk_widget_bounds(ctx).y - app->r_probes.y) -
+        S(28.0f * (float)(legend_rows + extra_row) + 32.0f + 12.0f + 8.0f + particles_h);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
@@ -1086,6 +1368,9 @@ static void probes_panel(App *app) {
             app->plot_db = db;
         }
     }
+    if (particle_rows(app) > 0) {
+        particles_block(app);
+    }
     nk_end(ctx);
 }
 
@@ -1100,12 +1385,27 @@ static void log_panel(App *app) {
     if (section_button(app, "Log", HEM_ICON_CHEVRON_DOWN, "Collapse the log (" MOD "3 hides it)")) {
         hem_app_set_panel(app, 2, HEM_PANEL_COLLAPSED);
     }
-    nk_layout_row_dynamic(ctx, app->r_log.h - S(40), 1);
+    /* The lines group fills what the title row leaves of the window's content region, cut
+     * down to whole lines: the group then ends on a line boundary, so following the tail
+     * never leaves the top line half hidden (and the window never clips the group). */
     static nk_uint scroll_x = 0, scroll_y = 0;
     const HemLogBuf *lb = &app->log;
+    const float line_h = S(15) + ctx->style.window.spacing.y;
+    const float pad = ctx->style.window.group_padding.y;
+    /* from below the title row to the bottom of what the window shows */
+    const struct nk_panel *pl = ctx->current->layout;
+    const float next_y = pl->at_y + pl->row.height; /* row.height includes the spacing */
+    /* the group's horizontal scrollbar takes its height at the bottom of the view */
+    const float bar = ctx->style.window.scrollbar_size.y;
+    const float room = pl->clip.y + pl->clip.h - next_y - 2.0f * pad - bar;
+    int fit = (int)((room + ctx->style.window.spacing.y) / line_h);
+    fit = fit < 1 ? 1 : fit;
+    const float group_h = (float)fit * line_h - ctx->style.window.spacing.y + 2.0f * pad + bar;
+    nk_layout_row_dynamic(ctx, group_h, 1);
     if (lb->serial != app->log_seen) {
-        if (app->log_follow) {
-            scroll_y = 0x7FFFFFFFu; /* follow the tail, unless the user scrolled back */
+        if (app->log_follow) { /* follow the tail, unless the user scrolled back */
+            scroll_y =
+                (int)lb->count > fit ? (nk_uint)((float)((int)lb->count - fit) * line_h) : 0u;
         }
         app->log_seen = lb->serial;
     }
@@ -1133,10 +1433,9 @@ static void log_panel(App *app) {
         }
         nk_group_end(ctx);
         /* follow new lines only while the view is at (or near) the bottom */
-        const float row = S(15) + ctx->style.window.spacing.y;
-        const float content = (float)lb->count * row;
-        const float view = app->r_log.h - S(40);
-        app->log_follow = (float)scroll_y + view >= content - 2.0f * row;
+        const float content = (float)lb->count * line_h;
+        const float view = group_h - 2.0f * pad;
+        app->log_follow = (float)scroll_y + view >= content - 2.0f * line_h;
     }
     if (hem_theme_font_mono()) {
         nk_style_pop_font(ctx);
@@ -1344,6 +1643,9 @@ static void viewport_overlay(App *app) {
                 }
             }
 
+            /* charged particles near the plane, under the markers */
+            hem_particles_draw_slice(app, cv);
+
             /* sources: amber diamonds; probes: green reticles */
             for (int i = 0; i < sim->scene.n_sources; ++i) {
                 float x, y;
@@ -1484,6 +1786,11 @@ static void viewport_overlay(App *app) {
                      unit_for(app->view.component));
             overlay_text(cv, f, cbx + cbw - f->width(f->userdata, f->height, buf, (int)strlen(buf)),
                          cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
+            /* the particles' energy (or species) legend above it (narrow: above the timeline,
+             * which then sits over the colour bar) */
+            hem_particles_draw_legend(app, cv, f,
+                                      app->narrow_bottom ? cby - S(40 + 2 * HEM_UI_GAP)
+                                                         : cby - S(2 * HEM_UI_GAP));
         } else {
             overlay_text(cv, f, v.x + S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), "No scene loaded",
                          HEM_COL_TITLE, 255);

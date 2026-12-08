@@ -487,11 +487,11 @@ static void test_json_round_trip(const char *examples_dir) {
     if (!examples_dir) {
         return;
     }
-    static const char *const files[] = {"demo_tactical.json",        "dielectric_sphere.json",
-                                        "dipole_freespace.json",     "fresnel_halfspace.json",
-                                        "parallel_plate_ports.json", "pec_cavity.json",
-                                        "plane_wave_sphere.json",    "stl_corner_reflector.json",
-                                        "double_slit.json",          "nano_gold_sphere.json"};
+    static const char *const files[] = {
+        "demo_tactical.json",     "dielectric_sphere.json",    "dipole_freespace.json",
+        "fresnel_halfspace.json", "parallel_plate_ports.json", "pec_cavity.json",
+        "plane_wave_sphere.json", "stl_corner_reflector.json", "double_slit.json",
+        "nano_gold_sphere.json",  "electron_beam_cavity.json", "plasma_slab.json"};
     for (size_t i = 0; i < sizeof files / sizeof files[0]; ++i) {
         char path[1024];
         snprintf(path, sizeof path, "%s/%s", examples_dir, files[i]);
@@ -624,6 +624,34 @@ static void test_scene_editing(void) {
     CHECK(hem_scene_validate(&s, err, sizeof err) == 0);
     check_round_trip(&s, "edited");
     hem_scene_free(&s);
+    /* particle species and sources: listed, duplicated, protected while in use, re-indexed */
+    HemScene q;
+    CHECK(hem_scene_parse_json(k_scene, &q, err, sizeof err) == 0);
+    CHECK(hem_scene_item_count(&q, HEM_ITEM_SPECIES) == 0);
+    CHECK(hem_scene_item_count(&q, HEM_ITEM_PARTICLE_SOURCE) == 0);
+    HemSpecies sp;
+    CHECK(hem_species_preset("electron", 1, 0.0, &sp) == 0);
+    CHECK(hem_scene_add_species(&q, &sp) == 0);
+    CHECK(hem_species_preset("proton", 1, 0.0, &sp) == 0);
+    CHECK(hem_scene_add_species(&q, &sp) == 1);
+    HemParticleSource ps;
+    memset(&ps, 0, sizeof ps);
+    snprintf(ps.name, sizeof ps.name, "gun");
+    ps.type = HEM_PSRC_BEAM;
+    ps.species = 1;
+    CHECK(hem_scene_add_particle_source(&q, &ps) == 0);
+    CHECK(hem_scene_duplicate_item(&q, HEM_ITEM_PARTICLE_SOURCE, 0) == 1);
+    CHECK(strcmp(q.particles->sources[1].name, "gun2") == 0);
+    CHECK(hem_scene_duplicate_item(&q, HEM_ITEM_SPECIES, 0) == 2);
+    CHECK(strcmp(q.particles->species[2].name, "electron2") == 0);
+    CHECK(hem_scene_remove_item(&q, HEM_ITEM_SPECIES, 1, err, sizeof err) != 0);
+    CHECK(strstr(err, "gun") != NULL);
+    CHECK(hem_scene_remove_item(&q, HEM_ITEM_SPECIES, 0, err, sizeof err) == 0);
+    CHECK(q.particles->n_species == 2 && q.particles->sources[0].species == 0);
+    CHECK(strcmp(q.particles->species[0].name, "proton") == 0);
+    CHECK(hem_scene_remove_item(&q, HEM_ITEM_PARTICLE_SOURCE, 0, err, sizeof err) == 0);
+    CHECK(hem_scene_item_count(&q, HEM_ITEM_PARTICLE_SOURCE) == 1);
+    hem_scene_free(&q);
 }
 
 /* ------------------------------------------------------------------ meshes */

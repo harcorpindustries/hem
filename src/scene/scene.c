@@ -239,6 +239,10 @@ int hem_scene_item_count(const HemScene *s, HemSceneItem kind) {
         return s->n_sources;
     case HEM_ITEM_PROBE:
         return s->n_probes;
+    case HEM_ITEM_SPECIES:
+        return s->particles ? s->particles->n_species : 0;
+    case HEM_ITEM_PARTICLE_SOURCE:
+        return s->particles ? s->particles->n_sources : 0;
     }
     return 0;
 }
@@ -253,6 +257,10 @@ static const char *item_name(const HemScene *s, HemSceneItem kind, int i) {
         return s->sources[i].name;
     case HEM_ITEM_PROBE:
         return s->probes[i].name;
+    case HEM_ITEM_SPECIES:
+        return s->particles->species[i].name;
+    case HEM_ITEM_PARTICLE_SOURCE:
+        return s->particles->sources[i].name;
     }
     return "";
 }
@@ -292,6 +300,27 @@ int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err, 
         return 0;
     case HEM_ITEM_PROBE:
         remove_at(s->probes, &s->n_probes, index, sizeof *s->probes);
+        return 0;
+    case HEM_ITEM_SPECIES: {
+        HemParticles *p = s->particles;
+        for (int i = 0; i < p->n_sources; ++i) {
+            if (p->sources[i].species == index) {
+                set_err(err, err_size, "'%s' is used by particle source '%s'",
+                        p->species[index].name, p->sources[i].name);
+                return -1;
+            }
+        }
+        remove_at(p->species, &p->n_species, index, sizeof *p->species);
+        for (int i = 0; i < p->n_sources; ++i) {
+            if (p->sources[i].species > index) {
+                p->sources[i].species--;
+            }
+        }
+        return 0;
+    }
+    case HEM_ITEM_PARTICLE_SOURCE:
+        remove_at(s->particles->sources, &s->particles->n_sources, index,
+                  sizeof *s->particles->sources);
         return 0;
     }
     return -1;
@@ -358,6 +387,18 @@ int hem_scene_duplicate_item(HemScene *s, HemSceneItem kind, int index) {
         hem_scene_unique_name(s, kind, p.name, name);
         memcpy(p.name, name, sizeof name);
         return hem_scene_add_probe(s, &p);
+    }
+    case HEM_ITEM_SPECIES: {
+        HemSpecies sp = s->particles->species[index];
+        hem_scene_unique_name(s, kind, sp.name, name);
+        memcpy(sp.name, name, sizeof name);
+        return hem_scene_add_species(s, &sp);
+    }
+    case HEM_ITEM_PARTICLE_SOURCE: {
+        HemParticleSource src = s->particles->sources[index];
+        hem_scene_unique_name(s, kind, src.name, name);
+        memcpy(src.name, name, sizeof name);
+        return hem_scene_add_particle_source(s, &src);
     }
     }
     return -1;

@@ -682,8 +682,8 @@ void hem_view3d_destroy(HemView3D *v) {
             wgpuRenderPipelineRelease(ps[i]);
         }
     }
-    WGPUBuffer bs[3] = {v->ubo, v->blit_ubo, v->vbuf};
-    for (int i = 0; i < 3; ++i) {
+    WGPUBuffer bs[4] = {v->ubo, v->blit_ubo, v->vbuf, v->pbuf};
+    for (int i = 0; i < 4; ++i) {
         if (bs[i]) {
             wgpuBufferRelease(bs[i]);
         }
@@ -692,7 +692,44 @@ void hem_view3d_destroy(HemView3D *v) {
         wgpuSamplerRelease(v->sampler);
     }
     free(v->verts);
+    free(v->pverts);
     memset(v, 0, sizeof *v);
+}
+
+void hem_view3d_set_particles(HemView3D *v, const float *pos, const unsigned *rgb, long n,
+                              double size) {
+    v->np_verts = 0;
+    v->p_dirty = 1;
+    if (!pos || !rgb || n <= 0) {
+        return;
+    }
+    const uint64_t need = (uint64_t)n * 6u; /* three short segments per particle */
+    if (need > v->p_cap) {
+        float *g = (float *)realloc(v->pverts, (size_t)need * V3D_STRIDE * sizeof(float));
+        if (!g) {
+            return;
+        }
+        v->pverts = g;
+        v->p_cap = (uint32_t)need;
+    }
+    const float h = (float)(0.5 * size);
+    float *o = v->pverts;
+    for (long i = 0; i < n; ++i) {
+        float c[4];
+        hex_rgba(rgb[i], 1.0f, c);
+        for (int a = 0; a < 3; ++a) {
+            for (int e = -1; e <= 1; e += 2) {
+                o[0] = pos[3 * i];
+                o[1] = pos[3 * i + 1];
+                o[2] = pos[3 * i + 2];
+                o[a] += (float)e * h;
+                o[3] = o[4] = o[5] = 0.0f;
+                memcpy(&o[6], c, sizeof c);
+                o += V3D_STRIDE;
+            }
+        }
+    }
+    v->np_verts = (uint32_t)need;
 }
 
 static WGPUTexture make_tex(HemView3D *v, WGPUTextureFormat fmt, uint32_t samples,
@@ -892,6 +929,26 @@ void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup 
         }
         v->hash = hsh;
     }
+    if (v->p_dirty && v->np_verts) {
+        const uint64_t bytes = (uint64_t)v->np_verts * V3D_STRIDE * sizeof(float);
+        if (!v->pbuf || v->pbuf_size < bytes) {
+            if (v->pbuf) {
+                wgpuBufferRelease(v->pbuf);
+            }
+            WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+            bd.label = hem_sv("view3d-particles");
+            bd.size = (bytes + 255u) & ~(uint64_t)255u;
+            bd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
+            v->pbuf = wgpuDeviceCreateBuffer(v->gpu->device, &bd);
+            v->pbuf_size = v->pbuf ? bd.size : 0;
+        }
+        if (v->pbuf) {
+            wgpuQueueWriteBuffer(v->gpu->queue, v->pbuf, 0, v->pverts, (size_t)bytes);
+        } else {
+            v->np_verts = 0;
+        }
+    }
+    v->p_dirty = 0;
     if (!v->bind_mesh[0]) {
         /* bind groups from auto layouts only fit the pipeline they came from */
         const WGPURenderPipeline pipes[3] = {v->mesh_solid, v->mesh_xray, v->lines};
@@ -997,6 +1054,13 @@ void hem_view3d_encode(HemView3D *v, WGPUCommandEncoder enc) {
         wgpuRenderPassEncoderSetPipeline(pass, v->xray ? v->mesh_xray : v->mesh_solid);
         wgpuRenderPassEncoderSetBindGroup(pass, 0, v->bind_mesh[v->xray ? 1 : 0], 0, NULL);
         wgpuRenderPassEncoderDraw(pass, v->ntri_verts, 1, 0, 0);
+    }
+    if (v->np_verts && v->pbuf) {
+        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, v->pbuf, 0,
+                                             (uint64_t)v->np_verts * V3D_STRIDE * sizeof(float));
+        wgpuRenderPassEncoderSetPipeline(pass, v->lines);
+        wgpuRenderPassEncoderSetBindGroup(pass, 0, v->bind_mesh[2], 0, NULL);
+        wgpuRenderPassEncoderDraw(pass, v->np_verts, 1, 0, 0);
     }
     if (v->show_slice && v->bind_plane && v->plane_src) {
         wgpuRenderPassEncoderSetPipeline(pass, v->plane);

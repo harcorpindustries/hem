@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "name": "Electron beam through a metal cavity",
+  "domain": { "min": [-0.02, -0.02, 0], "max": [0.02, 0.02, 0.08], "cell": 0.001 },
+  "time": { "steps": 1500 },
+  "boundaries": "cpml",
+  "objects": [
+    { "name": "gun", "type": "box", "material": "pec",
+      "min": [-0.006, -0.006, 0.008], "max": [0.006, 0.006, 0.01] },
+    { "name": "cavity", "type": "box", "material": "pec",
+      "min": [-0.014, -0.014, 0.025], "max": [0.014, 0.014, 0.055] },
+    { "name": "cavity inside", "type": "box", "material": "vacuum",
+      "min": [-0.011, -0.011, 0.028], "max": [0.011, 0.011, 0.052] },
+    { "name": "beam pipe", "type": "box", "material": "vacuum",
+      "min": [-0.003, -0.003, 0.024], "max": [0.003, 0.003, 0.056] }
+  ],
+  "probes": [
+    { "name": "cavity", "component": "Ez", "position": [0.006, 0, 0.04] },
+    { "name": "exit", "component": "Ez", "position": [0, 0.006, 0.065] }
+  ],
+  "species": [{ "name": "electrons", "preset": "electron", "weight": 1e5 }],
+  "particle_sources": [
+    { "name": "gun", "type": "beam", "species": "electrons", "center": [0, 0, 0.012],
+      "radius": 0.002, "direction": "+z", "energy_ev": 20000, "current": 0.5,
+      "waveform": { "type": "sine", "f0": 9.6e9 } }
+  ],
+  "particles": { "static_b": [0, 0, 0.2] }
+}

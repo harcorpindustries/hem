@@ -126,7 +126,8 @@ enum {
     M_PLANE0 = 500,
     M_COMP0 = 600,
     M_CMAP0 = 700,
-    M_FIX0 = 800
+    M_FIX0 = 800,
+    M_PART0 = 900 /* particles: 900 show, 901 / 902 colour, 910 + k slab */
 };
 
 enum {
@@ -138,7 +139,8 @@ enum {
     SUB_SPEED,
     SUB_PLANE,
     SUB_FIELD,
-    SUB_CMAP
+    SUB_CMAP,
+    SUB_PARTICLES
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -150,12 +152,18 @@ static const char *const k_titles[] = {"File", "Edit", "Simulation", "View", "Ag
 static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 #define N_SPF ((int)(sizeof k_spf / sizeof k_spf[0]))
 
-static const char *const k_add_items[] = {"Box",    "Sphere", "Cylinder", "Thin wire",    "Sheet",
-                                          "Source", "Probe",  "Material", "Mesh (STL)..."};
-static const int k_add_kind[] = {HEM_ADD_BOX,   HEM_ADD_SPHERE,   HEM_ADD_CYLINDER,
-                                 HEM_ADD_WIRE,  HEM_ADD_SHEET,    HEM_ADD_SOURCE,
-                                 HEM_ADD_PROBE, HEM_ADD_MATERIAL, -1};
+static const char *const k_add_items[] = {
+    "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
+    "Source",        "Probe",  "Material",          "Mesh (STL)...", "Particle species",
+    "Particle beam", "Plasma", "Cathode (emission)"};
+static const int k_add_kind[] = {
+    HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
+    HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
+    HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
 #define N_ADD ((int)(sizeof k_add_kind / sizeof k_add_kind[0]))
+
+static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */
+#define N_SLAB ((int)(sizeof k_slab / sizeof k_slab[0]))
 
 static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
 static const char *const k_cmap[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
@@ -226,9 +234,9 @@ static void menu_items(App *app, int menu, MList *l) {
         sep(l);
         add(l, MI_SUB, SUB_ADD, "Add", "", scene && !locked, 0);
         add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D",
-            scene && !locked && app->sel_kind >= 1 && app->sel_kind <= 4, 0);
+            scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
         add(l, MI_ACTION, M_DELETE, "Delete", "Delete",
-            scene && !locked && app->sel_kind >= 1 && app->sel_kind <= 4, 0);
+            scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
         sep(l);
         add(l, MI_ACTION, M_APPLY, "Apply edits", MOD "Enter", app->scene_dirty, 0);
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
@@ -266,6 +274,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_CHECK, M_PML, "Absorbing boundary (PML)", "", 1, app->view.show_pml);
         add(l, MI_CHECK, M_SMOOTH, "Smooth field", "", 1, app->view.smooth);
         add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
+        add(l, MI_SUB, SUB_PARTICLES, "Particles", "", 1, 0);
         sep(l);
         add(l, MI_CHECK, M_PANEL_SCENE, "Scene column", MOD "1", 1,
             app->prefs.layout.left != HEM_PANEL_HIDDEN);
@@ -374,6 +383,26 @@ static void sub_items(App *app, int sub, MList *l) {
             add(l, MI_RADIO, M_CMAP0 + c, k_cmap[c], "", 1, app->view.colormap == c);
         }
         break;
+    case SUB_PARTICLES: {
+        add(l, MI_CHECK, M_PART0, "Show particles", "", 1, app->show_particles);
+        sep(l);
+        add(l, MI_RADIO, M_PART0 + 1, "Colour by energy", "", 1,
+            app->particle_color == HEM_PART_COLOR_ENERGY);
+        add(l, MI_RADIO, M_PART0 + 2, "Colour by species", "", 1,
+            app->particle_color == HEM_PART_COLOR_SPECIES);
+        sep(l);
+        for (int k = 0; k < N_SLAB; ++k) {
+            char label[48];
+            if (k_slab[k] == 0) {
+                snprintf(label, sizeof label, "On the slice: all");
+            } else {
+                snprintf(label, sizeof label, "On the slice: within %d cell%s", k_slab[k],
+                         k_slab[k] == 1 ? "" : "s");
+            }
+            add(l, MI_RADIO, M_PART0 + 10 + k, label, "", 1, app->particle_slab == k_slab[k]);
+        }
+        break;
+    }
     default:
         break;
     }
@@ -395,6 +424,17 @@ static void menu_do(App *app, int menu, int id) {
     /* editing, running and viewing happen in the editor: leave the start screen */
     if (menu >= 1 && menu <= 3 && app->start_open) {
         app->start_open = 0;
+    }
+    if (id >= M_PART0) {
+        const int k = id - M_PART0;
+        if (k == 0) {
+            app->show_particles = !app->show_particles;
+        } else if (k == 1 || k == 2) {
+            app->particle_color = k == 1 ? HEM_PART_COLOR_ENERGY : HEM_PART_COLOR_SPECIES;
+        } else if (k >= 10 && k < 10 + N_SLAB) {
+            app->particle_slab = k_slab[k - 10];
+        }
+        return;
     }
     if (id >= M_FIX0) {
         app->request_fix = id - M_FIX0 + 1;

@@ -294,6 +294,10 @@ static const Example k_examples[] = {
     {"double_slit", "Double slit (photons)",
      "A wave through two slits onto a photon detector; photons tool shows the fringes build "
      "up photon by photon."},
+    {"electron_beam_cavity", "Electron beam and cavity",
+     "A bunched 20 keV electron beam (charged particles) crosses a metal cavity and rings it."},
+    {"plasma_slab", "Plasma slab",
+     "A dipole pulse meets a slab of warm electron plasma (charged particles)."},
 };
 
 static int example_path(McpServer *srv, const char *name, char *out, size_t size) {

@@ -34,6 +34,7 @@ typedef struct AppArgs {
     const char *scene;      /* scene file to open */
     int width, height;
     int view3d;         /* start in the 3D view (1) or the Photons view (2) */
+    int plane;          /* --plane: slice normal 0..2 + 1, 0 = the default */
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
@@ -66,6 +67,7 @@ static void usage(void) {
            "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
            "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
            "  --focus               start with the working area maximised\n"
+           "  --plane x|y|z         slice normal to this axis (screenshots)\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -122,6 +124,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->layout = argv[++i];
         } else if (strcmp(s, "--focus") == 0) {
             a->focus = 1;
+        } else if (strcmp(s, "--plane") == 0 && i + 1 < argc) {
+            const char *ax = argv[++i];
+            if (ax[0] < 'x' || ax[0] > 'z' || ax[1] != '\0') {
+                fprintf(stderr, "bad --plane (x, y or z)\n");
+                return -1;
+            }
+            a->plane = ax[0] - 'x' + 1;
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -170,6 +179,9 @@ static void init_view_settings(App *app) {
     app->view.show_pml = 1;
     app->view.smooth = 1; /* field drawn smooth, material outlines crisp */
     app->view.effects = 0;
+    app->show_particles = 1;
+    app->particle_color = HEM_PART_COLOR_ENERGY;
+    app->particle_slab = 2;
     app->zoom = 1.0f;
     app->pan_x = app->pan_y = 0.0f;
 }
@@ -183,6 +195,7 @@ static void after_load(App *app) {
     memset(app->plot_hidden, 0, sizeof app->plot_hidden);
     app->sp_hidden = 0;
     app->ff_freq = 0;
+    hem_particles_clear(&app->part);
     app->view.axis = 2;
     if (app->sim.has_scene && app->sim.scene.n_sources > 0) {
         app->view.component = (int)app->sim.scene.sources[0].component;
@@ -494,7 +507,7 @@ static void load_new(App *app) {
         loaded(app);
         app->current_path[0] = '\0';
         app->start_open = 0;
-        app->sel_kind = 5; /* show the grid and time to edit first */
+        app->sel_kind = HEM_SEL_GRID; /* show the grid and time to edit first */
         app->sel_index = 0;
     }
 }
@@ -522,11 +535,11 @@ void hem_app_load(App *app, const char *path) {
 
 /* Selection still pointing at an item after the scene was replaced. */
 static void clamp_selection(App *app) {
-    static const int kinds[5] = {-1, HEM_ITEM_MATERIAL, HEM_ITEM_SHAPE, HEM_ITEM_SOURCE,
-                                 HEM_ITEM_PROBE};
-    if (app->sel_kind >= 1 && app->sel_kind <= 4 &&
-        app->sel_index >=
-            hem_scene_item_count(&app->sim.scene, (HemSceneItem)kinds[app->sel_kind])) {
+    const int kind = hem_sel_item(app->sel_kind);
+    if (kind >= 0 && app->sel_index >= hem_scene_item_count(&app->sim.scene, (HemSceneItem)kind)) {
+        app->sel_kind = 0;
+    }
+    if (app->sel_kind == HEM_SEL_PARTICLES && !app->sim.scene.particles) {
         app->sel_kind = 0;
     }
 }
@@ -1365,11 +1378,11 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
             app->request_apply = 1;
         }
     } else if (ctrl && key == GLFW_KEY_D) {
-        if (app->sel_kind >= 1 && app->sel_kind <= 4) {
+        if (hem_sel_item(app->sel_kind) >= 0) {
             app->request_duplicate = 1;
         }
     } else if (!ctrl && key == GLFW_KEY_DELETE) {
-        if (app->sel_kind >= 1 && app->sel_kind <= 4) {
+        if (hem_sel_item(app->sel_kind) >= 0) {
             app->request_delete = 1;
         }
     } else if (ctrl && key == GLFW_KEY_Z) {
@@ -1538,6 +1551,7 @@ static void prepare_frame(App *app, float t) {
     hem_slice_prepare_draw(&app->slice, rect, app->view.effects, app->view.smooth,
                            app->view.smooth && app->view.show_materials);
     if (app->view_mode == 3) {
+        hem_particles_to_3d(app);
         hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
                            app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h, app->fb_w, app->fb_h);
@@ -1796,6 +1810,23 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "show_materials", app->view.show_materials);
     cJSON_AddBoolToObject(v, "show_pml", app->view.show_pml);
     cJSON_AddBoolToObject(v, "smooth", app->view.smooth);
+    cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
+    cJSON_AddStringToObject(v, "particle_color",
+                            app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
+    cJSON_AddNumberToObject(v, "particle_slab", app->particle_slab);
+    if (app->part.has_stats) {
+        cJSON *pt = cJSON_AddObjectToObject(o, "particles");
+        cJSON_AddNumberToObject(pt, "count", (double)app->part.count);
+        cJSON_AddNumberToObject(pt, "injected", (double)app->part.injected);
+        cJSON_AddNumberToObject(pt, "removed", (double)app->part.removed);
+        cJSON_AddNumberToObject(pt, "dropped", (double)app->part.dropped);
+        cJSON_AddNumberToObject(pt, "kinetic_energy_j", app->part.kinetic);
+        if (app->part.has_field) {
+            cJSON_AddNumberToObject(pt, "field_energy_j", app->part.field);
+        }
+        cJSON_AddNumberToObject(pt, "escaped_charge_c", app->part.escaped);
+        cJSON_AddNumberToObject(pt, "at_step", app->part.step);
+    }
     cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
     cJSON_AddNumberToObject(tl, "frames", app->tl.count);
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
@@ -2001,6 +2032,21 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *sf = cJSON_GetObjectItemCaseSensitive(req, "smooth");
         if (cJSON_IsBool(sf)) {
             app->view.smooth = cJSON_IsTrue(sf);
+        }
+        const cJSON *shp = cJSON_GetObjectItemCaseSensitive(req, "show_particles");
+        if (cJSON_IsBool(shp)) {
+            app->show_particles = cJSON_IsTrue(shp);
+        }
+        const char *pc =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "particle_color"));
+        if (pc) {
+            app->particle_color =
+                strcmp(pc, "species") == 0 ? HEM_PART_COLOR_SPECIES : HEM_PART_COLOR_ENERGY;
+        }
+        const cJSON *slab = cJSON_GetObjectItemCaseSensitive(req, "particle_slab");
+        if (cJSON_IsNumber(slab)) {
+            const double c = slab->valuedouble;
+            app->particle_slab = c <= 0.0 ? 0 : (c > 1000.0 ? 1000 : (int)(c + 0.5));
         }
         const cJSON *ff = cJSON_GetObjectItemCaseSensitive(req, "far_field_freq_index");
         if (cJSON_IsNumber(ff)) {
@@ -2241,6 +2287,7 @@ int main(int argc, char **argv) {
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
     hem_photons_init(&app.pv);
+    hem_particles_init(&app.part);
     Recorder rec;
     memset(&rec, 0, sizeof rec);
     hem_logbuf_attach(&app.log);
@@ -2316,6 +2363,10 @@ int main(int argc, char **argv) {
     }
     if (args.view3d) {
         app.view_mode = args.view3d == 2 ? 4 : 3;
+    }
+    if (args.plane) {
+        app.view.axis = args.plane - 1;
+        hem_app_default_view(&app);
     }
     if (args.agent) {
         hem_agent_start(&app, args.agent_port);
@@ -2564,6 +2615,9 @@ int main(int argc, char **argv) {
             tour_done = hem_tour_update(&app, frame_dt > 0.0 ? frame_dt : 1.0 / 60.0);
         }
         hem_sim_frame(&app.sim);
+        /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
+        hem_particles_update(&app.part, &app.sim,
+                             app.show_particles && (app.view_mode == 0 || app.view_mode == 3));
         compute_layout(&app);
         {
             static double last = 0.0;
@@ -2655,6 +2709,7 @@ done:
     hem_sim_destroy(&app.sim);
     hem_view3d_destroy(&app.v3d);
     hem_photons_free(&app.pv);
+    hem_particles_free(&app.part);
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(&app.slice);
     hem_backdrop_destroy(&app.backdrop);

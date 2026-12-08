@@ -147,6 +147,7 @@ if(HEM_BUILD_APP)
     src/app/panels.c
     src/app/sheets.c
     src/app/results.c
+    src/app/particles_view.c
     src/app/photons_view.c
     src/app/prefs.c
     src/app/sim.c
