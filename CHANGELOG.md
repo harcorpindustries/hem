@@ -67,14 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App: everything that can outgrow its area scrolls: each panel, the agent card, the
   keyboard shortcuts list and long menus at short window heights.
 
-- Charged particles on the GPU: the push, the current deposit (compare-and-swap float
-  atomics), absorption and injection run as compute kernels, with indirect dispatches sized
-  on the GPU and freed slots reused without a compaction pass. The `auto` backend now picks
-  the GPU for scenes with particles, and the app runs them.
-- `emission` particle sources: space-charge-limited emission from a plane (Child-Langmuir
-  current in a planar diode, checked on the CPU and the GPU), and `particles.hold_voltage`:
-  an ideal source between the end walls holds the `static_e` voltage across a diode.
-
 - App: charged particles in the app. Particles near the slice are drawn as points and all
   of them (up to 40,000) as small crosses in the 3D view, coloured by kinetic energy (with
   a legend in eV) or by species (View > Particles, also the slab around the slice); a
