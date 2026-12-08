@@ -71,8 +71,7 @@ void hem_results_tabs(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
         /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4 */
-        static const char *const items[5] = {"Slice", "3D", "Far field", "S-parameters",
-                                             "Photons"};
+        static const char *const items[5] = {"Slice", "3D", "Far field", "S-parameters", "Photons"};
         static const char *const short_items[5] = {"Slice", "3D", "Far", "S-par.", "Phot."};
         static const int mode_of[5] = {0, 3, 1, 2, 4};
         static const int tab_of[5] = {0, 2, 3, 1, 4};

@@ -548,8 +548,8 @@ static void set_freqs(HemFdtdMonitor *g, const HemFdtdSetup *o, int nfreq, const
 /* Photon detector: tangential E on the plane and tangential H on the planes half a cell on
  * either side (the NF2FF face layout), over the rectangle asked for or the plane inside the
  * PML. The flux is formed from them when the detector is read (photons.c). */
-static int setup_detector(const HemMonitor *m, const HemFdtdSetup *o, HemFdtdMonitor *g,
-                          char *err, size_t err_size) {
+static int setup_detector(const HemMonitor *m, const HemFdtdSetup *o, HemFdtdMonitor *g, char *err,
+                          size_t err_size) {
     const uint32_t n[3] = {o->nx, o->ny, o->nz};
     const double d[3] = {o->dx, o->dy, o->dz};
     const uint32_t a = g->axis, ua = a == 0 ? 1u : 0u, va = a == 2 ? 1u : 2u;

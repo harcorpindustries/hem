@@ -53,7 +53,8 @@ const McpTool mcp_tools_app[] = {
      "are applied first); pause; reset; step (steps); sweep (S-parameter sweep); undo; redo; "
      "open (path or example: replaces the app's scene); timeline (frame or fraction to replay "
      "a recorded frame, play true/false, live true to go back); view (mode field / far_field / "
-     "sparams / 3d / photons, axis, component, position in metres, colormap, log_db (0: linear), range "
+     "sparams / 3d / photons, axis, component, position in metres, colormap, log_db (0: linear), "
+     "range "
      "(0: automatic), show_materials, show_pml, far_field_freq_index). Returns the app's state: "
      "run state, step, time, view, timeline and undo state. Analysis runs the user need not "
      "watch can use run instead.",

@@ -628,8 +628,8 @@ int hem_solver_write_photons_csv(HemSolver *sv, int detector, const char *path) 
     if (!hits) {
         return FAIL(sv, "out of memory");
     }
-    if (hem_solver_detector_hits(sv, detector, di.photons, di.seed, hits,
-                                 2 * (size_t)di.photons) != 0) {
+    if (hem_solver_detector_hits(sv, detector, di.photons, di.seed, hits, 2 * (size_t)di.photons) !=
+        0) {
         free(hits);
         return -1;
     }

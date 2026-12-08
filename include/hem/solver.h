@@ -179,8 +179,7 @@ typedef struct HemDetectorInfo {
 HEM_API int hem_solver_detector_info(HemSolver *sv, int detector, HemDetectorInfo *info);
 /** Flux density along the normal at the cell centres, out[u + width * v], in J/(m^2 Hz)
  *  (energy per area per hertz around the frequency, so far). Needs width * height doubles. */
-HEM_API int hem_solver_read_detector_flux(HemSolver *sv, int detector, double *out,
-                                          size_t count);
+HEM_API int hem_solver_read_detector_flux(HemSolver *sv, int detector, double *out, size_t count);
 /** Draw `n` detection events (positions in m along u and v: out[2 i], out[2 i + 1]) with
  *  probability proportional to |flux| dA. The same seed gives the same events. Needs 2 n
  *  doubles; fails when no light has reached the detector yet. */

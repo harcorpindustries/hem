@@ -27,14 +27,14 @@ extern "C" {
 #define HEM_MAX_STEPS      1000000000 /* time steps */
 
 /* physical constants */
-#define HEM_C0   299792458.0
-#define HEM_MU0  1.25663706212e-6
-#define HEM_EPS0 (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
-#define HEM_QE   1.602176634e-19   /* elementary charge, C */
-#define HEM_ME   9.1093837015e-31  /* electron mass, kg */
-#define HEM_MP   1.67262192369e-27 /* proton mass, kg */
-#define HEM_AMU  1.66053906660e-27 /* atomic mass unit, kg */
-#define HEM_PLANCK 6.62607015e-34 /* J s */
+#define HEM_C0     299792458.0
+#define HEM_MU0    1.25663706212e-6
+#define HEM_EPS0   (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
+#define HEM_QE     1.602176634e-19   /* elementary charge, C */
+#define HEM_ME     9.1093837015e-31  /* electron mass, kg */
+#define HEM_MP     1.67262192369e-27 /* proton mass, kg */
+#define HEM_AMU    1.66053906660e-27 /* atomic mass unit, kg */
+#define HEM_PLANCK 6.62607015e-34    /* Planck constant, J s */
 
 typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
 
@@ -175,7 +175,7 @@ typedef struct HemMonitor {
     /* photon detector only (zero for DFT planes) */
     double photons; /* detection events to sample, 1..HEM_MAX_PHOTONS */
     unsigned int seed;
-    int has_rect; /* 0: the whole plane inside the PML */
+    int has_rect;  /* 0: the whole plane inside the PML */
     float rect[4]; /* in-plane limits in m: u min, u max, v min, v max (u, v: the two other axes
                     * in x, y, z order) */
 } HemMonitor;

@@ -108,6 +108,7 @@ static void test_sampler(void) {
 
 static void test_format(void) {
     HemScene s, t;
+    memset(&t, 0, sizeof t);
     char err[256] = "";
     CHECK(hem_scene_parse_json(
               "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.01,\"cell\":0.001},"
@@ -127,11 +128,14 @@ static void test_format(void) {
     CHECK_NEAR(m->rect[3], 0.009, 1e-7); /* v = z */
     char *json = hem_scene_to_json(&s);
     CHECK(json && strstr(json, "photon_detector"));
-    CHECK(json && hem_scene_parse_json(json, &t, err, sizeof err) == 0);
-    if (json && t.n_monitors == 1) {
+    const int reparsed = json && hem_scene_parse_json(json, &t, err, sizeof err) == 0;
+    CHECK(reparsed);
+    if (reparsed && t.n_monitors == 1) {
         const HemMonitor *q = &t.monitors[0];
         CHECK(q->type == m->type && q->photons == m->photons && q->seed == m->seed);
         CHECK(q->has_rect && q->rect[0] == m->rect[0] && q->rect[3] == m->rect[3]);
+    }
+    if (reparsed) {
         hem_scene_free(&t);
     }
     free(json);

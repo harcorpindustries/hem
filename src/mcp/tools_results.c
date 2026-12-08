@@ -684,8 +684,10 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
     const char *name = mcp_arg_str(args, "detector");
     int d = -1;
     HemDetectorInfo di;
+    memset(&di, 0, sizeof di);
     for (int i = 0; i < job->info.n_detectors && d < 0; ++i) {
-        if (hem_solver_detector_info(job->sv, i, &di) == 0 && (!name || strcmp(di.name, name) == 0)) {
+        if (hem_solver_detector_info(job->sv, i, &di) == 0 &&
+            (!name || strcmp(di.name, name) == 0)) {
             d = i;
         }
     }
@@ -799,8 +801,8 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
         char abs[MCP_PATH_MAX];
         if (mcp_out_path(c->srv, file, "photons.csv", abs, sizeof abs, r) != 0) {
             rc = -1;
-        } else if (hem_photon_write_csv(abs, di.name, di.axis, di.frequency, di.energy_per_hz,
-                                        hits, n) != 0) {
+        } else if (hem_photon_write_csv(abs, di.name, di.axis, di.frequency, di.energy_per_hz, hits,
+                                        n) != 0) {
             rc = mcp_fail(r, "cannot write %s", abs);
         } else {
             cJSON_AddStringToObject(r->data, "file", abs);

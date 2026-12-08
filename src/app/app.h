@@ -78,7 +78,7 @@ typedef struct App {
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
     int request_export_photons;
     HemPhotonView pv; /* Photons view (photons_view.c) */
-    int scene_dirty; /* in-memory scene edited since the grid was last built */
+    int scene_dirty;  /* in-memory scene edited since the grid was last built */
 
     HemPrefs prefs;                          /* recent files, start screen setting */
     int start_open;                          /* start screen covers the middle columns */

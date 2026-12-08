@@ -375,7 +375,7 @@ static void side_bar(App *app, struct nk_rect box, long k) {
     const struct nk_user_font *sf = small_font(ctx);
     const float x = box.x + S(8), xr = box.x + box.w - S(4);
     float y = box.y + S(14);
-    char buf[64];
+    char buf[96];
     const HemFdtdMonitor *m = &app->sim.setup.mon[pv->mi];
     text_at(cv, f, x, y, m->name, HEM_COL_TITLE, 0);
     y += S(26);
