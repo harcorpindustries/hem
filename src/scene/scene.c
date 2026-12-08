@@ -446,6 +446,11 @@ static int validate_particles(const HemScene *s, char *err, size_t err_size) {
         set_err(err, err_size, "particles: static fields must be finite");
         return -1;
     }
+    if (p->hold_voltage && p->static_e[0] == 0.0 && p->static_e[1] == 0.0 &&
+        p->static_e[2] == 0.0) {
+        set_err(err, err_size, "particles: hold_voltage needs a static_e (the held field)");
+        return -1;
+    }
     for (int i = 0; i < p->n_species; ++i) {
         const HemSpecies *sp = &p->species[i];
         if (!isfinite(sp->charge) || sp->charge == 0.0 || !(sp->mass > 0.0) ||
@@ -505,6 +510,32 @@ static int validate_particles(const HemScene *s, char *err, size_t err_size) {
                         "particle source '%s': needs density > 0, temperature_ev >= 0 and a "
                         "drift below the speed of light",
                         ps->name);
+                return -1;
+            }
+        } else if (ps->type == HEM_PSRC_EMISSION) {
+            const int a = ps->axis;
+            if (a < 0 || a > 2 || (ps->direction != 1 && ps->direction != -1)) {
+                set_err(err, err_size, "particle source '%s': direction must be +x .. -z",
+                        ps->name);
+                return -1;
+            }
+            if (!isfinite(ps->center[a]) || !(ps->center[a] > s->domain_min[a]) ||
+                !(ps->center[a] < s->domain_max[a])) {
+                set_err(err, err_size, "particle source '%s': position outside the domain",
+                        ps->name);
+                return -1;
+            }
+            for (int b = 0; b < 3; ++b) {
+                if (b != a && (!(ps->box_max[b] > ps->box_min[b]) || !isfinite(ps->box_min[b]) ||
+                               !isfinite(ps->box_max[b]))) {
+                    set_err(err, err_size,
+                            "particle source '%s': the emitting box needs max > min across",
+                            ps->name);
+                    return -1;
+                }
+            }
+            if (!(ps->energy_ev >= 0.0) || !isfinite(ps->energy_ev)) {
+                set_err(err, err_size, "particle source '%s': needs energy_ev >= 0", ps->name);
                 return -1;
             }
         } else {

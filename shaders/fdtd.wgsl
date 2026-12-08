@@ -678,3 +678,595 @@ fn conformal_h(@builtin(global_invocation_id) g: vec3<u32>,
     }
     H[conf[b]] = H[conf[b]] + acc;
 }
+
+// ------------------------------------------------------------------ charged particles (PIC)
+// GPU port of src/fdtd/pic.c (see pic.h for the time staggering). Particles live in slots
+// [0, hw) of fixed-capacity arrays: px = (position in grid units, species; -1 = free slot),
+// pu = (gamma v in m/s, 0), ph = (H^{n-1/2} at the particle, 0). Freed slots go on a stack and
+// are reused by injection, so there is no compaction pass. The current J is accumulated with
+// compare-and-swap float adds and applied to E right after update_e (E -= Cb J), which also
+// clears it for the next step.
+
+struct PicParams {
+    grid: vec4<u32>,     // nx, ny, nz, nodes per component
+    misc: vec4<u32>,     // capacity, periodic bits, metal objects, species
+    offs: vec4<u32>,     // state: first absorbed counter, first free-stack entry; max groups;
+                         // emitters
+    lo: vec4<f32>,       // particle region, grid units (non-periodic axes)
+    hi: vec4<f32>,
+    mv: vec4<f32>,       // dt / dx, dt / dy, dt / dz, dt
+    static_e: vec4<f32>, // V/m
+    static_b: vec4<f32>, // T
+    walls: vec4<u32>,    // bit a: the low face of axis a is a PEC wall; bit 3 + a: the high face
+    hold: vec4<u32>,     // held voltage: axis + 1 (0: none), edges per axis to average over
+    sp: array<vec4<f32>, 16>, // per species: deposit factors -q w / (d d dt) per axis, q dt / 2m
+    seed: vec4<u32>,
+};
+
+const PIC_C2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
+const PIC_MU0: f32 = 1.25663706212e-6;
+// pstate slots (the absorbed counters and the free stack follow at Q.offs.x, Q.offs.y)
+const PS_HW: u32 = 0u;      // slots in use (high-water mark)
+const PS_FREE: u32 = 1u;    // entries on the free stack (as i32: may dip below 0 in a step)
+const PS_REMOVED: u32 = 2u; // removed since the host last read
+const PS_DROPPED: u32 = 3u; // not stored: the arrays are full
+const PS_EMITTED: u32 = 4u; // stored by emitters since the host last read
+const PS_HOLD: u32 = 5u;    // held voltage: sum of the particle current along the axis (f32)
+
+@group(1) @binding(0) var<uniform> Q: PicParams;
+@group(1) @binding(1) var<storage, read_write> px: array<vec4<f32>>;
+@group(1) @binding(2) var<storage, read_write> pu: array<vec4<f32>>;
+@group(1) @binding(3) var<storage, read_write> ph: array<vec4<f32>>;
+@group(1) @binding(4) var<storage, read_write> pj: array<atomic<u32>>; // J (f32 bits), 3 n
+@group(1) @binding(5) var<storage, read> pec: array<u32>;             // 16-bit object + 1 per node
+@group(1) @binding(6) var<storage, read_write> pstate: array<atomic<u32>>;
+@group(1) @binding(7) var<storage, read_write> pargs: array<u32>;     // indirect dispatch x, y, z
+@group(1) @binding(8) var<storage, read> pinj: array<vec4<f32>>;      // host-made particles
+@group(1) @binding(9) var<storage, read> pemit: array<vec4<u32>>;     // emitter table
+@group(1) @binding(10) var<storage, read_write> pcarry: array<f32>;   // emitter remainders
+
+fn pic_periodic(a: u32) -> bool {
+    return ((Q.misc.y >> a) & 1u) != 0u;
+}
+
+// Component a of a vector replaced (FXC cannot write a vector component at a runtime index).
+fn pic_set_f(v: vec3<f32>, a: u32, x: f32) -> vec3<f32> {
+    return select(v, vec3<f32>(x, x, x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(a, a, a));
+}
+
+fn pic_set_u(v: vec3<u32>, a: u32, x: u32) -> vec3<u32> {
+    return select(v, vec3<u32>(x, x, x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(a, a, a));
+}
+
+fn pic_set_i(v: vec3<i32>, a: u32, x: i32) -> vec3<i32> {
+    return select(v, vec3<i32>(x, x, x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(a, a, a));
+}
+
+fn pic_pick4(v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, a: u32) -> vec4<f32> {
+    return select(select(v0, v1, a == 1u), v2, a == 2u);
+}
+
+fn pic_hw() -> u32 {
+    return atomicLoad(&pstate[PS_HW]);
+}
+
+// Node index along axis a: wraps on periodic axes, -1 outside otherwise.
+fn pic_map(a: u32, v: i32) -> i32 {
+    let n = i32(Q.grid[a]);
+    if (pic_periodic(a)) {
+        let m = n - 1;
+        var r = v % m;
+        if (r < 0) {
+            r = r + m;
+        }
+        return r;
+    }
+    if (v < 0 || v >= n) {
+        return -1;
+    }
+    return v;
+}
+
+fn pic_clamp(a: u32, v: i32) -> u32 {
+    if (pic_periodic(a)) {
+        return u32(pic_map(a, v));
+    }
+    return u32(clamp(v, 0, i32(Q.grid[a]) - 1));
+}
+
+fn pic_lin(q: vec3<u32>) -> u32 {
+    return q.x + Q.grid.x * (q.y + Q.grid.y * q.z);
+}
+
+// Trilinear interpolation of E (h = false) or H (h = true) component a at grid position x.
+fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
+    var sh = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, 0.5);
+    if (h) {
+        sh = pic_set_f(vec3<f32>(0.5, 0.5, 0.5), a, 0.0);
+    }
+    let t = x - sh;
+    let fl = floor(t);
+    let f = t - fl;
+    let i0 = vec3<i32>(fl);
+    let base = a * Q.grid.w;
+    var acc = 0.0;
+    for (var c = 0u; c < 8u; c = c + 1u) {
+        var w = 1.0;
+        var q = vec3<u32>(0u, 0u, 0u);
+        for (var b = 0u; b < 3u; b = b + 1u) {
+            let bit = (c >> b) & 1u;
+            w = w * select(1.0 - f[b], f[b], bit == 1u);
+            q = pic_set_u(q, b, pic_clamp(b, i0[b] + i32(bit)));
+        }
+        if (w != 0.0) {
+            let idx = base + pic_lin(q);
+            if (h) {
+                acc = acc + w * H[idx];
+            } else {
+                acc = acc + w * E[idx];
+            }
+        }
+    }
+    return acc;
+}
+
+fn pic_add_j(idx: u32, v: f32) {
+    var old = atomicLoad(&pj[idx]);
+    loop {
+        let r = atomicCompareExchangeWeak(&pj[idx], old, bitcast<u32>(bitcast<f32>(old) + v));
+        if (r.exchanged) {
+            break;
+        }
+        old = r.old_value;
+    }
+}
+
+// Add v to the current on the edge along axis a that starts at node q.
+fn pic_edge(a: u32, q: vec3<i32>, v: f32) {
+    var m = vec3<u32>(0u, 0u, 0u);
+    for (var b = 0u; b < 3u; b = b + 1u) {
+        let r = pic_map(b, q[b]);
+        if (r < 0) {
+            return;
+        }
+        m = pic_set_u(m, b, u32(r));
+    }
+    if (!pic_periodic(a) && m[a] + 1u >= Q.grid[a]) {
+        return;
+    }
+    pic_add_j(a * Q.grid.w + pic_lin(m), v);
+}
+
+fn pic_shape(x: f32, node: f32) -> f32 {
+    return max(1.0 - abs(x - node), 0.0);
+}
+
+// Esirkepov charge-conserving current of a move from xo to xn (less than a cell per axis);
+// f: -q w / (d d dt) per axis. Shapes use coordinates relative to the first node.
+fn pic_shapes(r: f32) -> vec4<f32> {
+    return vec4<f32>(pic_shape(r, 0.0), pic_shape(r, 1.0), pic_shape(r, 2.0), pic_shape(r, 3.0));
+}
+
+fn pic_deposit(xo: vec3<f32>, xn: vec3<f32>, f: vec3<f32>) {
+    let base = vec3<i32>(floor(min(xo, xn)));
+    let ro = xo - vec3<f32>(base);
+    let rn = xn - vec3<f32>(base);
+    let s0x = pic_shapes(ro.x);
+    let s0y = pic_shapes(ro.y);
+    let s0z = pic_shapes(ro.z);
+    let dsx = pic_shapes(rn.x) - s0x;
+    let dsy = pic_shapes(rn.y) - s0y;
+    let dsz = pic_shapes(rn.z) - s0z;
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        let b = (a + 1u) % 3u;
+        let c = (a + 2u) % 3u;
+        let dsa = pic_pick4(dsx, dsy, dsz, a);
+        let s0b = pic_pick4(s0x, s0y, s0z, b);
+        let dsb = pic_pick4(dsx, dsy, dsz, b);
+        let s0c = pic_pick4(s0x, s0y, s0z, c);
+        let dsc = pic_pick4(dsx, dsy, dsz, c);
+        for (var jb = 0u; jb < 4u; jb = jb + 1u) {
+            for (var jc = 0u; jc < 4u; jc = jc + 1u) {
+                let t0 = s0b[jb] * s0c[jc];
+                let tb = dsb[jb] * s0c[jc];
+                let tc = s0b[jb] * dsc[jc];
+                let tbc = dsb[jb] * dsc[jc];
+                let cr = t0 + 0.5 * tb + 0.5 * tc + tbc / 3.0;
+                if (cr == 0.0) {
+                    continue;
+                }
+                var acc = 0.0;
+                for (var ia = 0u; ia < 3u; ia = ia + 1u) {
+                    acc = acc + dsa[ia] * cr;
+                    if (acc != 0.0) {
+                        var q = pic_set_i(base, a, base[a] + i32(ia));
+                        q = pic_set_i(q, b, base[b] + i32(jb));
+                        q = pic_set_i(q, c, base[c] + i32(jc));
+                        pic_edge(a, q, f[a] * acc);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn pic_metal(q: vec3<u32>) -> u32 {
+    let c = pic_lin(q);
+    return (pec[c >> 1u] >> (16u * (c & 1u))) & 0xFFFFu;
+}
+
+// Where a particle at x ends: -1 free, -2 outside the domain, else the metal object (index
+// into the metal list). Cells cut by a metal surface use the interpolated metal fraction (the
+// CPU reference tests the exact shape there).
+fn pic_absorbed(x: vec3<f32>) -> i32 {
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        if (!pic_periodic(a) && (x[a] < Q.lo[a] || x[a] > Q.hi[a])) {
+            return -2;
+        }
+    }
+    if (Q.misc.z == 0u) {
+        return -1;
+    }
+    let fl = floor(x);
+    let f = x - fl;
+    let i0 = vec3<i32>(fl);
+    var frac = 0.0;
+    var best = 0.0;
+    var best_m = 0u;
+    var first = 0u;
+    var full = true;
+    for (var c = 0u; c < 8u; c = c + 1u) {
+        var w = 1.0;
+        var q = vec3<u32>(0u, 0u, 0u);
+        for (var b = 0u; b < 3u; b = b + 1u) {
+            let bit = (c >> b) & 1u;
+            w = w * select(1.0 - f[b], f[b], bit == 1u);
+            q = pic_set_u(q, b, pic_clamp(b, i0[b] + i32(bit)));
+        }
+        let m = pic_metal(q);
+        if (m == 0u) {
+            full = false;
+            continue;
+        }
+        if (first == 0u) {
+            first = m;
+        }
+        frac = frac + w;
+        if (w > best) {
+            best = w;
+            best_m = m;
+        }
+    }
+    if (first == 0u) {
+        return -1;
+    }
+    if (full) {
+        return i32(first) - 1;
+    }
+    if (frac >= 0.5) {
+        return i32(select(first, best_m, best_m != 0u)) - 1;
+    }
+    return -1;
+}
+
+// A slot for a new particle: from the free stack, else past the high-water mark (which may be
+// at or past the capacity: then the particle is dropped).
+fn pic_alloc() -> u32 {
+    let old = atomicSub(&pstate[PS_FREE], 1u);
+    if (bitcast<i32>(old) > 0) {
+        return atomicLoad(&pstate[Q.offs.y + old - 1u]);
+    }
+    return atomicAdd(&pstate[PS_HW], 1u);
+}
+
+fn pic_store(x: vec3<f32>, s: f32, u: vec3<f32>) -> bool {
+    let slot = pic_alloc();
+    if (slot >= Q.misc.x) {
+        atomicAdd(&pstate[PS_DROPPED], 1u);
+        return false;
+    }
+    px[slot] = vec4<f32>(x, s);
+    pu[slot] = vec4<f32>(u, 0.0);
+    return true;
+}
+
+// Start of a step: settle what the previous step's allocations left (a high-water mark past
+// the capacity, a negative free count) and size the particle dispatches.
+@compute @workgroup_size(1)
+fn pic_args() {
+    let hw = min(atomicLoad(&pstate[PS_HW]), Q.misc.x);
+    atomicStore(&pstate[PS_HW], hw);
+    let fr = bitcast<i32>(atomicLoad(&pstate[PS_FREE]));
+    atomicStore(&pstate[PS_FREE], u32(max(fr, 0)));
+    atomicStore(&pstate[PS_HOLD], 0u);
+    let groups = (hw + 63u) / 64u;
+    var x = groups;
+    var y = 1u;
+    let maxg = Q.offs.z;
+    if (groups > maxg) {
+        y = (groups + maxg - 1u) / maxg;
+        x = (groups + y - 1u) / y;
+    }
+    pargs[0] = x;
+    pargs[1] = select(y, 0u, groups == 0u);
+    pargs[2] = 1u;
+}
+
+// Step 1: H^{n-1/2} at every particle (before the H update).
+@compute @workgroup_size(64)
+fn pic_gather_h(@builtin(global_invocation_id) g: vec3<u32>,
+                @builtin(num_workgroups) nw: vec3<u32>) {
+    let i = flat_index(g, nw);
+    if (i >= pic_hw()) {
+        return;
+    }
+    let p = px[i];
+    if (p.w < 0.0) {
+        return;
+    }
+    let x = p.xyz;
+    ph[i] = vec4<f32>(pic_interp(true, 0u, x), pic_interp(true, 1u, x), pic_interp(true, 2u, x),
+                      0.0);
+}
+
+// Step 2: relativistic Boris push, move, current deposit, absorption.
+@compute @workgroup_size(64)
+fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
+            @builtin(num_workgroups) nw: vec3<u32>) {
+    let i = flat_index(g, nw);
+    if (i >= pic_hw()) {
+        return;
+    }
+    let p = px[i];
+    if (p.w < 0.0) {
+        return;
+    }
+    let s = u32(p.w);
+    let x = p.xyz;
+    let hold = ph[i].xyz;
+    var e = vec3<f32>(0.0, 0.0, 0.0);
+    var b = vec3<f32>(0.0, 0.0, 0.0);
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        e = pic_set_f(e, a, pic_interp(false, a, x) + Q.static_e[a]);
+        b = pic_set_f(b, a, PIC_MU0 * 0.5 * (hold[a] + pic_interp(true, a, x)) + Q.static_b[a]);
+    }
+    let sp = Q.sp[s];
+    let h = sp.w; // q dt / 2m
+    let um = pu[i].xyz + h * e;
+    let gm = sqrt(1.0 + dot(um, um) / PIC_C2);
+    let t = h * b / gm;
+    let up = um + cross(um, t);
+    let fct = 2.0 / (1.0 + dot(t, t));
+    let u = um + fct * cross(up, t) + h * e;
+    let gn = sqrt(1.0 + dot(u, u) / PIC_C2);
+    var xn = x + u / gn * Q.mv.xyz;
+    pic_deposit(x, xn, sp.xyz);
+    let hit = pic_absorbed(xn);
+    if (hit == -2) {
+        // left through a PEC wall: carry the charge onto the wall (pic.c: to_wall)
+        var xw = xn;
+        var moved = false;
+        for (var a = 0u; a < 3u; a = a + 1u) {
+            if (((Q.walls.x >> a) & 1u) != 0u && xn[a] < Q.lo[a]) {
+                xw = pic_set_f(xw, a, 0.0);
+                moved = true;
+            } else if (((Q.walls.x >> (3u + a)) & 1u) != 0u && xn[a] > Q.hi[a]) {
+                xw = pic_set_f(xw, a, f32(Q.grid[a] - 1u));
+                moved = true;
+            }
+        }
+        if (moved) {
+            pic_deposit(xn, xw, sp.xyz);
+        }
+    }
+    if (hit != -1) {
+        px[i] = vec4<f32>(xn, -1.0);
+        let row = select(0u, u32(hit) + 1u, hit >= 0);
+        atomicAdd(&pstate[Q.offs.x + row * Q.misc.w + s], 1u);
+        atomicAdd(&pstate[PS_REMOVED], 1u);
+        let k = atomicAdd(&pstate[PS_FREE], 1u);
+        atomicStore(&pstate[Q.offs.y + k], i);
+        return;
+    }
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        if (pic_periodic(a)) {
+            let m = f32(Q.grid[a] - 1u);
+            xn = pic_set_f(xn, a, xn[a] - m * floor(xn[a] / m));
+        }
+    }
+    px[i] = vec4<f32>(xn, p.w);
+    pu[i] = vec4<f32>(u, 0.0);
+}
+
+// Particles made on the host (beams, particles added through the API). pinj[0] = (first step
+// of the batch, first particle vec4), pinj[1 + k] = (offset, count) of batch entry k (entry 0:
+// before the first step; entry 1 + i: after the push of step first + i), then two vec4 per
+// particle: (position in grid units, species), (gamma v, 0).
+fn pic_inject_entry(entry: u32, t: u32) {
+    let head = bitcast<vec4<u32>>(pinj[0]);
+    let e = bitcast<vec4<u32>>(pinj[1u + entry]);
+    if (t >= e.y) {
+        return;
+    }
+    let k = head.y + 2u * (e.x + t);
+    let a = pinj[k];
+    let b = pinj[k + 1u];
+    pic_store(a.xyz, a.w, b.xyz);
+}
+
+@compute @workgroup_size(64)
+fn pic_inject_pre(@builtin(global_invocation_id) g: vec3<u32>,
+                  @builtin(num_workgroups) nw: vec3<u32>) {
+    pic_inject_entry(0u, flat_index(g, nw));
+}
+
+@compute @workgroup_size(64)
+fn pic_inject(@builtin(global_invocation_id) g: vec3<u32>,
+              @builtin(num_workgroups) nw: vec3<u32>) {
+    let head = bitcast<vec4<u32>>(pinj[0]);
+    pic_inject_entry(1u + counter[0] - head.x, flat_index(g, nw));
+}
+
+fn pic_hash(v: u32) -> u32 {
+    let st = v * 747796405u + 2891336453u;
+    let w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+// Uniform in [0, 1), from a counter-based hash (reproducible, independent of thread order).
+fn pic_rand(a: u32, b: u32, c: u32) -> f32 {
+    let h = pic_hash(Q.seed.x ^ pic_hash(a ^ pic_hash(b ^ pic_hash(c))));
+    return f32(h >> 8u) * (1.0 / 16777216.0);
+}
+
+// Space-charge-limited emission (pic.c: hem_pic_emit_count, emit), one thread per emitter
+// cell. Unlike the CPU reference it does not test for metal objects at the release point.
+// pemit, three vec4 per emitter: (species, axis, direction + 1, plane), (first node along b,
+// first node along c, cells along b, cells along c), (first cell, macro-particles per V/m
+// (f32 bits), starting gamma v (f32 bits), 0).
+@compute @workgroup_size(64)
+fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
+            @builtin(num_workgroups) nw: vec3<u32>) {
+    let cell = flat_index(g, nw);
+    var em = 0u;
+    var found = false;
+    for (var k = 0u; k < Q.offs.w; k = k + 1u) {
+        let r0 = pemit[3u * k + 2u];
+        let sp0 = pemit[3u * k + 1u];
+        if (cell >= r0.x && cell < r0.x + sp0.z * sp0.w) {
+            em = k;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return;
+    }
+    let h0 = pemit[3u * em];
+    let span = pemit[3u * em + 1u];
+    let r = pemit[3u * em + 2u];
+    let s = h0.x;
+    let a = h0.y;
+    let dir = i32(h0.z) - 1;
+    let b = (a + 1u) % 3u;
+    let c = (a + 2u) % 3u;
+    let li = cell - r.x;
+    let ib = i32(span.x + li % span.z);
+    let ic = i32(span.y + li / span.z);
+    // the edge between the cathode and the plane
+    var q = pic_set_u(vec3<u32>(0u, 0u, 0u), a, select(h0.w, h0.w - 1u, dir > 0));
+    var en = 0.0;
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        q = pic_set_u(q, b, u32(pic_map(b, ib + i32(k & 1u))));
+        q = pic_set_u(q, c, u32(pic_map(c, ic + i32(k >> 1u))));
+        en = en + 0.25 * E[a * Q.grid.w + pic_lin(q)];
+    }
+    en = en + Q.static_e[a];
+    let qsign = select(1.0, -1.0, Q.sp[s].w < 0.0);
+    if (!(qsign * en * f32(dir) > 0.0)) {
+        return; // the field holds the charge on the surface
+    }
+    let want = min(bitcast<f32>(r.y) * abs(en) + pcarry[cell], 1024.0);
+    let count = floor(want);
+    pcarry[cell] = want - count;
+    let n = u32(count);
+    let u = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(dir) * bitcast<f32>(r.z));
+    let step = counter[0];
+    for (var k = 0u; k < n; k = k + 1u) {
+        var x = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(h0.w));
+        x = pic_set_f(x, b, f32(ib) + pic_rand(step, cell, 2u * k));
+        x = pic_set_f(x, c, f32(ic) + pic_rand(step, cell, 2u * k + 1u));
+        for (var t = 0u; t < 3u; t = t + 1u) {
+            let m = f32(Q.grid[t] - 1u);
+            if (pic_periodic(t) && x[t] >= m) {
+                x = pic_set_f(x, t, x[t] - m);
+            }
+        }
+        if (pic_store(x, f32(s), u)) {
+            atomicAdd(&pstate[PS_EMITTED], 1u);
+            // the charge comes from one cell behind the plane (the cathode surface)
+            let xb = pic_set_f(x, a, x[a] - f32(dir));
+            pic_deposit(xb, x, Q.sp[s].xyz);
+        }
+    }
+}
+
+// particles.hold_voltage (pic.c: hold_voltage): sum the particle current along the held axis
+// over its distinct edges, one workgroup partial at a time.
+var<workgroup> pic_red: array<f32, 64>;
+
+fn pic_hold_edge(c: u32) -> bool {
+    let i = c % Q.grid.x;
+    let j = (c / Q.grid.x) % Q.grid.y;
+    let k = c / (Q.grid.x * Q.grid.y);
+    return c < Q.grid.w && i < Q.hold.y && j < Q.hold.z && k < Q.hold.w;
+}
+
+@compute @workgroup_size(64)
+fn pic_hold_sum(@builtin(global_invocation_id) g: vec3<u32>,
+                @builtin(num_workgroups) nw: vec3<u32>,
+                @builtin(local_invocation_index) li: u32) {
+    let c = flat_index(g, nw);
+    var v = 0.0;
+    if (Q.hold.x > 0u && pic_hold_edge(c)) {
+        v = bitcast<f32>(atomicLoad(&pj[(Q.hold.x - 1u) * Q.grid.w + c]));
+    }
+    pic_red[li] = v;
+    workgroupBarrier();
+    for (var s = 32u; s > 0u; s = s >> 1u) {
+        if (li < s) {
+            pic_red[li] = pic_red[li] + pic_red[li + s];
+        }
+        workgroupBarrier();
+    }
+    if (li == 0u && pic_red[0] != 0.0) {
+        let add = pic_red[0];
+        var old = atomicLoad(&pstate[PS_HOLD]);
+        loop {
+            let r = atomicCompareExchangeWeak(&pstate[PS_HOLD], old,
+                                              bitcast<u32>(bitcast<f32>(old) + add));
+            if (r.exchanged) {
+                break;
+            }
+            old = r.old_value;
+        }
+    }
+}
+
+// E -= Cb J on the edges update_e changes (the CPU reference folds this into update_e), then
+// clear J for the next step.
+@compute @workgroup_size(8, 8, 4)
+fn pic_apply_j(@builtin(global_invocation_id) g: vec3<u32>) {
+    let i = g.x;
+    let j = g.y;
+    let k = g.z;
+    if (i >= P.nx || j >= P.ny || k >= P.nz) {
+        return;
+    }
+    let n = P.n;
+    let c = i + P.nx * (j + P.ny * k);
+    let m = mat_e[c];
+    let ii = (i > 0u || is_periodic(0u)) && i + 1u < P.nx;
+    let ij = (j > 0u || is_periodic(1u)) && j + 1u < P.ny;
+    let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
+    var jv = vec3<f32>(bitcast<f32>(atomicExchange(&pj[c], 0u)),
+                       bitcast<f32>(atomicExchange(&pj[n + c], 0u)),
+                       bitcast<f32>(atomicExchange(&pj[2u * n + c], 0u)));
+    if (Q.hold.x > 0u && pic_hold_edge(c)) {
+        let cnt = f32(Q.hold.y) * f32(Q.hold.z) * f32(Q.hold.w);
+        let a = Q.hold.x - 1u;
+        jv = pic_set_f(jv, a, jv[a] - bitcast<f32>(atomicLoad(&pstate[PS_HOLD])) / cnt);
+    }
+    let jx = jv.x;
+    let jy = jv.y;
+    let jz = jv.z;
+    if (i + 1u < P.nx && ij && ik) {
+        E[c] = E[c] - coef[m & 0xFFu].y * jx;
+    }
+    if (j + 1u < P.ny && ii && ik) {
+        E[n + c] = E[n + c] - coef[(m >> 8u) & 0xFFu].y * jy;
+    }
+    if (k + 1u < P.nz && ii && ij) {
+        E[2u * n + c] = E[2u * n + c] - coef[(m >> 16u) & 0xFFu].y * jz;
+    }
+}

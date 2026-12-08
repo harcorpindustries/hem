@@ -248,7 +248,8 @@ typedef struct HemSpecies {
 
 typedef enum HemParticleSourceType {
     HEM_PSRC_BEAM = 0, /* particles enter through a disc during the run */
-    HEM_PSRC_PLASMA    /* particles fill a box at t = 0 */
+    HEM_PSRC_PLASMA,   /* particles fill a box at t = 0 */
+    HEM_PSRC_EMISSION  /* a space-charge-limited emitting surface (a cathode) */
 } HemParticleSourceType;
 
 /** Where particles come from. A beam injects mono-energetic particles through a disc
@@ -257,7 +258,10 @@ typedef enum HemParticleSourceType {
  *  particles appear on the disc, so place it on a metal surface (a cathode) or accept the
  *  charge that appears there. A plasma fills a box at t = 0 with uniformly placed particles
  *  of a Maxwellian velocity distribution; the fields start at zero, which implies an
- *  immobile background of the opposite charge (the plasma starts neutral). */
+ *  immobile background of the opposite charge (the plasma starts neutral). An emission
+ *  source is a cathode surface: each step it releases as much charge as makes the normal
+ *  field at the surface zero (space-charge-limited emission, Gauss's law), which gives the
+ *  Child-Langmuir current in a planar diode. */
 typedef struct HemParticleSource {
     char name[HEM_NAME_MAX];
     HemParticleSourceType type;
@@ -277,7 +281,9 @@ typedef struct HemParticleSource {
     double density;        /* real particles per m^3 */
     double temperature_ev; /* Maxwellian temperature, eV (0: cold) */
     double drift[3];       /* mean velocity, m/s */
-    double reserved[8];    /* zero; room for new fields within 1.x */
+    /* emission: the plane through center[axis] normal to `axis`, over box_min..box_max on the
+     * other two axes; particles leave in `direction` with `energy_ev` (may be 0) */
+    double reserved[8]; /* zero; room for new fields within 1.x */
 } HemParticleSource;
 
 /** Particle settings and lists (HemScene.particles; NULL in a scene without particles). */
@@ -290,7 +296,12 @@ typedef struct HemParticles {
     unsigned seed;      /* random seed for plasma loading and beam injection (default 1) */
     double static_e[3]; /* uniform external E, V/m: acts on the particles only */
     double static_b[3]; /* uniform external B, T: acts on the particles only */
-    double reserved[8]; /* zero; room for new fields within 1.x */
+    /* 1: static_e is a voltage held by an ideal source between the end walls of its axis
+     * (the axis of its largest component): the source returns the current the particles carry
+     * across, so the voltage stays put (a diode with a battery; periodic sides) */
+    int hold_voltage;
+    int pad;
+    double reserved[7]; /* zero; room for new fields within 1.x */
 } HemParticles;
 
 #define HEM_PARTICLES_DEFAULT_MAX 1000000L

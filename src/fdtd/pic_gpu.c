@@ -1,0 +1,580 @@
+/*
+ * Charged particles on the GPU: buffers, the per-step dispatches and readback around the
+ * pic_* kernels in shaders/fdtd.wgsl (a port of the CPU reference in pic.c).
+ *
+ * Design:
+ * - Particle slots [0, hw) of fixed-capacity arrays (particles.max). A removed particle
+ *   frees its slot onto a stack that injection pops first, so there is no compaction pass;
+ *   the high-water mark only grows to the most particles alive at once.
+ * - The particle dispatches are indirect: a one-thread kernel sizes them from the
+ *   high-water mark at the start of every step, so the host never waits for a count.
+ * - Beams and particles added through the API are made on the host, with the CPU
+ *   reference's random numbers, and uploaded once per batch. Emitters (space-charge-limited)
+ *   need the field of the moment, so they release particles on the GPU with a counter-based
+ *   random hash (the same distribution as the CPU, not the same samples).
+ * - J is summed with compare-and-swap float adds (WGSL has no float atomics), so its last
+ *   bits depend on the order threads arrive in.
+ * - Counters of removed, dropped, emitted and absorbed particles come back after every batch
+ *   and are added up on the host in double precision (the GPU's 32-bit counters restart).
+ */
+#include "fdtd/fdtd_gpu.h"
+#include "fdtd/pic.h"
+
+#include "hem/hem.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct GpuPicParams {
+    uint32_t grid[4];
+    uint32_t misc[4];
+    uint32_t offs[4];
+    float lo[4], hi[4], mv[4], static_e[4], static_b[4];
+    uint32_t walls[4];
+    uint32_t hold[4];
+    float sp[HEM_MAX_SPECIES][4];
+    uint32_t seed[4];
+} GpuPicParams;
+
+#define STATE_HEAD 8u /* hw, free, removed, dropped, emitted, 3 spare */
+
+static uint32_t f32_bits(float f) {
+    uint32_t u;
+    memcpy(&u, &f, sizeof u);
+    return u;
+}
+
+static void set_groups(HemFdtdGpu *g, WGPUComputePassEncoder pass, int k) {
+    HemPicGpu *pg = g->pic;
+    wgpuComputePassEncoderSetPipeline(pass, pg->pipe[k]);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, pg->bind0[k], 0, NULL);
+    wgpuComputePassEncoderSetBindGroup(pass, 1, pg->bind1[k], 0, NULL);
+}
+
+/* A 64-wide particle kernel over `items` threads (folded into x * y past the limit). */
+static void dispatch_items(HemFdtdGpu *g, WGPUComputePassEncoder pass, int k, uint64_t items) {
+    const uint64_t groups = (items + 63u) / 64u;
+    if (groups == 0) {
+        return;
+    }
+    uint64_t x = groups, y = 1;
+    if (groups > g->max_groups) {
+        y = (groups + g->max_groups - 1u) / g->max_groups;
+        x = (groups + y - 1u) / y;
+    }
+    set_groups(g, pass, k);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, (uint32_t)x, (uint32_t)y, 1);
+}
+
+static WGPUBindGroup bind_inject(HemFdtdGpu *g, int k) {
+    HemPicGpu *pg = g->pic;
+    const HemGpuBindSpec b1[] = {
+        {0, pg->params}, {1, pg->px}, {2, pg->pu}, {6, pg->state}, {8, pg->inj}};
+    return hem_fdtd_gpu_bind(g, pg->pipe[k], 1, b1, 5);
+}
+
+static int make_inj(HemFdtdGpu *g, uint64_t vec4s) {
+    HemPicGpu *pg = g->pic;
+    if (hem_fdtd_gpu_check_size(g, "the particle injection batch", vec4s * 16u) != 0) {
+        return -1;
+    }
+    if (pg->inj) {
+        wgpuBufferRelease(pg->inj);
+    }
+    pg->inj = hem_fdtd_gpu_buffer(g->gpu, "pic-inject", vec4s * 16u, WGPUBufferUsage_Storage, NULL);
+    pg->inj_cap = vec4s;
+    for (int k = HEM_PK_INJECT_PRE; k <= HEM_PK_INJECT; ++k) {
+        if (pg->bind1[k]) {
+            wgpuBindGroupRelease(pg->bind1[k]);
+            pg->bind1[k] = NULL;
+        }
+        if (pg->pipe[k]) {
+            pg->bind1[k] = bind_inject(g, k);
+        }
+    }
+    return pg->inj ? 0 : -1;
+}
+
+int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
+    const HemFdtdSetup *s = g->s;
+    const HemPicSetup *ps = s->pic;
+    const WGPULimits *l = &g->gpu->limits;
+    if (l->maxStorageBuffersPerShaderStage < 8 || (l->maxBindGroups && l->maxBindGroups < 2)) {
+        return hem_fdtd_gpu_fail(g,
+                                 "the GPU allows %u storage buffers per shader stage; particles "
+                                 "need 8 (use the CPU backend)",
+                                 l->maxStorageBuffersPerShaderStage);
+    }
+    HemPicGpu *pg = (HemPicGpu *)calloc(1, sizeof *pg);
+    if (!pg) {
+        return hem_fdtd_gpu_fail(g, "out of memory (particles)");
+    }
+    g->pic = pg;
+    const uint64_t cap = (uint64_t)ps->max;
+    const uint32_t nsp = (uint32_t)ps->nspecies, npec = (uint32_t)ps->npec;
+    pg->abs_off = STATE_HEAD;
+    pg->free_off = STATE_HEAD + (npec + 1u) * nsp;
+    pg->head_words = pg->free_off;
+    const uint64_t state_words = (uint64_t)pg->free_off + cap;
+    if (cap > 0xFFFFFFF0ull || state_words > 0xFFFFFFFFull || ps->emit_cells > 0xFFFFFFFFull ||
+        hem_fdtd_gpu_check_size(g, "the particle store", cap * 16u) != 0 ||
+        hem_fdtd_gpu_check_size(g, "the particle state", state_words * 4u) != 0 ||
+        hem_fdtd_gpu_check_size(g, "the particle current", 3ull * s->n * 4u) != 0) {
+        if (!g->error[0]) {
+            hem_fdtd_gpu_fail(g, "too many particles for the GPU");
+        }
+        return -1;
+    }
+    pg->host = (HemPic *)calloc(1, sizeof *pg->host);
+    pg->collected = (double *)calloc((size_t)(ps->nshapes > 0 ? ps->nshapes : 1), sizeof(double));
+    pg->chunk_cnt = (uint32_t *)calloc((size_t)g->batch + 1u, sizeof(uint32_t));
+    if (!pg->host || !pg->collected || !pg->chunk_cnt || hem_pic_init(pg->host, ps) != 0) {
+        if (pg->host && !pg->host->ps) {
+            free(pg->host); /* hem_pic_init failed and cleaned up */
+            pg->host = NULL;
+        }
+        return hem_fdtd_gpu_fail(g, "out of memory (particles)");
+    }
+
+    /* uniforms */
+    GpuPicParams p;
+    memset(&p, 0, sizeof p);
+    p.grid[0] = s->nx;
+    p.grid[1] = s->ny;
+    p.grid[2] = s->nz;
+    p.grid[3] = (uint32_t)s->n;
+    p.misc[0] = (uint32_t)cap;
+    p.misc[1] = s->periodic[0] | (s->periodic[1] << 1) | (s->periodic[2] << 2);
+    p.misc[2] = npec;
+    p.misc[3] = nsp;
+    p.offs[0] = pg->abs_off;
+    p.offs[1] = pg->free_off;
+    p.offs[2] = g->max_groups;
+    p.offs[3] = (uint32_t)ps->nemit;
+    for (int a = 0; a < 3; ++a) {
+        p.lo[a] = (float)ps->lo[a];
+        p.hi[a] = (float)ps->hi[a];
+        p.mv[a] = (float)(ps->dt / ps->d[a]);
+        p.static_e[a] = (float)ps->static_e[a];
+        p.static_b[a] = (float)ps->static_b[a];
+        p.walls[0] |= (ps->wall_lo[a] ? 1u : 0u) << a;
+        p.walls[0] |= (ps->wall_hi[a] ? 1u : 0u) << (3 + a);
+    }
+    p.mv[3] = (float)ps->dt;
+    if (ps->hold_axis >= 0) {
+        p.hold[0] = (uint32_t)ps->hold_axis + 1u;
+        for (int a = 0; a < 3; ++a) {
+            p.hold[1 + a] = a == ps->hold_axis ? ps->n[a] - 1u : ps->n[a] - ps->periodic[a];
+        }
+    }
+    for (int sp = 0; sp < ps->nspecies; ++sp) {
+        const double qw = ps->q[sp] * ps->w[sp];
+        p.sp[sp][0] = (float)(-qw / (ps->d[1] * ps->d[2] * ps->dt));
+        p.sp[sp][1] = (float)(-qw / (ps->d[0] * ps->d[2] * ps->dt));
+        p.sp[sp][2] = (float)(-qw / (ps->d[0] * ps->d[1] * ps->dt));
+        p.sp[sp][3] = (float)(0.5 * ps->q[sp] / ps->m[sp] * ps->dt);
+    }
+    p.seed[0] = ((uint32_t)ps->seed * 2654435761u) ^ 0x9E3779B9u;
+
+    const WGPUBufferUsage st = WGPUBufferUsage_Storage;
+    HemGpu *gpu = g->gpu;
+    pg->params = hem_fdtd_gpu_buffer(gpu, "pic-params", sizeof p, WGPUBufferUsage_Uniform, &p);
+    pg->px = hem_fdtd_gpu_buffer(gpu, "pic-x", cap * 16u, st | WGPUBufferUsage_CopySrc, NULL);
+    pg->pu = hem_fdtd_gpu_buffer(gpu, "pic-u", cap * 16u, st | WGPUBufferUsage_CopySrc, NULL);
+    pg->ph = hem_fdtd_gpu_buffer(gpu, "pic-h", cap * 16u, st, NULL);
+    pg->pj = hem_fdtd_gpu_buffer(gpu, "pic-j", 3ull * s->n * 4u, st, NULL);
+    pg->state =
+        hem_fdtd_gpu_buffer(gpu, "pic-state", state_words * 4u, st | WGPUBufferUsage_CopySrc, NULL);
+    pg->args = hem_fdtd_gpu_buffer(gpu, "pic-args", 16u, st | WGPUBufferUsage_Indirect, NULL);
+    pg->carry = hem_fdtd_gpu_buffer(gpu, "pic-carry", ps->emit_cells * 4u, st, NULL);
+    {
+        const uint64_t words = npec ? (s->n + 1u) / 2u : 4u;
+        uint32_t *pec = (uint32_t *)calloc((size_t)words, sizeof(uint32_t));
+        if (pec && npec) {
+            for (uint64_t c = 0; c < s->n; ++c) {
+                pec[c >> 1] |= (uint32_t)ps->pec[c] << (16u * (uint32_t)(c & 1u));
+            }
+        }
+        pg->pec = pec ? hem_fdtd_gpu_buffer(gpu, "pic-metal", words * 4u, st, pec) : NULL;
+        free(pec);
+    }
+    {
+        const size_t n = (size_t)(ps->nemit > 0 ? ps->nemit : 1) * 12u;
+        uint32_t *t = (uint32_t *)calloc(n, sizeof(uint32_t));
+        for (int e = 0; t && e < ps->nemit; ++e) {
+            const HemPicEmitter *em = &ps->emit[e];
+            uint32_t *r = &t[12 * e];
+            r[0] = (uint32_t)em->species;
+            r[1] = (uint32_t)em->axis;
+            r[2] = (uint32_t)(em->dir + 1);
+            r[3] = em->plane;
+            r[4] = em->lo[0];
+            r[5] = em->lo[1];
+            r[6] = em->n[0];
+            r[7] = em->n[1];
+            r[8] = (uint32_t)em->off;
+            r[9] = f32_bits((float)em->per_field);
+            r[10] = f32_bits((float)em->u0);
+        }
+        pg->emit = t ? hem_fdtd_gpu_buffer(gpu, "pic-emitters", n * 4u, st, t) : NULL;
+        free(t);
+    }
+    if (!pg->params || !pg->px || !pg->pu || !pg->ph || !pg->pj || !pg->state || !pg->args ||
+        !pg->carry || !pg->pec || !pg->emit) {
+        return hem_fdtd_gpu_fail(g, "GPU buffer allocation failed (particles)");
+    }
+
+    /* the loaded plasma goes up once; the host store then only collects new particles */
+    HemPic *h = pg->host;
+    const uint64_t n0 = (uint64_t)h->n;
+    if (n0 > 0) {
+        float *xs = (float *)malloc((size_t)n0 * 16u);
+        float *us = (float *)malloc((size_t)n0 * 16u);
+        if (!xs || !us) {
+            free(xs);
+            free(us);
+            return hem_fdtd_gpu_fail(g, "out of memory (particles)");
+        }
+        for (uint64_t i = 0; i < n0; ++i) {
+            for (int a = 0; a < 3; ++a) {
+                xs[4 * i + a] = (float)h->x[3 * i + a];
+                us[4 * i + a] = (float)h->u[3 * i + a];
+            }
+            xs[4 * i + 3] = (float)h->sp[i];
+            us[4 * i + 3] = 0.0f;
+        }
+        wgpuQueueWriteBuffer(gpu->queue, pg->px, 0, xs, (size_t)n0 * 16u);
+        wgpuQueueWriteBuffer(gpu->queue, pg->pu, 0, us, (size_t)n0 * 16u);
+        free(xs);
+        free(us);
+    }
+    const uint32_t head[4] = {(uint32_t)n0, 0u, 0u, 0u};
+    wgpuQueueWriteBuffer(gpu->queue, pg->state, 0, head, sizeof head);
+    pg->hw = n0;
+    free(h->x);
+    free(h->u);
+    free(h->hold);
+    free(h->sp);
+    h->x = h->u = NULL;
+    h->hold = NULL;
+    h->sp = NULL;
+    h->n = h->cap = 0;
+
+    static const char *const entry[HEM_PK_COUNT] = {"pic_args",       "pic_gather_h", "pic_push",
+                                                    "pic_inject_pre", "pic_inject",   "pic_emit",
+                                                    "pic_apply_j",    "pic_hold_sum"};
+    for (int k = 0; k < HEM_PK_COUNT; ++k) {
+        WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+        pd.label = hem_sv(entry[k]);
+        pd.compute.module = mod;
+        pd.compute.entryPoint = hem_sv(entry[k]);
+        pg->pipe[k] = wgpuDeviceCreateComputePipeline(gpu->device, &pd);
+        if (!pg->pipe[k]) {
+            return hem_fdtd_gpu_fail(g, "pipeline '%s' failed", entry[k]);
+        }
+    }
+    const HemGpuBindSpec eh[] = {{1, g->E}, {2, g->H}};
+    const HemGpuBindSpec ec[] = {{1, g->E}, {10, g->counter}};
+    const HemGpuBindSpec cn[] = {{10, g->counter}};
+    const HemGpuBindSpec aj[] = {{0, g->params}, {1, g->E}, {3, g->mat_e}, {5, g->coef}};
+    const HemGpuBindSpec a1[] = {{0, pg->params}, {6, pg->state}, {7, pg->args}};
+    const HemGpuBindSpec g1[] = {{0, pg->params}, {1, pg->px}, {3, pg->ph}, {6, pg->state}};
+    const HemGpuBindSpec p1[] = {{0, pg->params}, {1, pg->px},  {2, pg->pu},   {3, pg->ph},
+                                 {4, pg->pj},     {5, pg->pec}, {6, pg->state}};
+    const HemGpuBindSpec m1[] = {{0, pg->params}, {1, pg->px},   {2, pg->pu},    {4, pg->pj},
+                                 {6, pg->state},  {9, pg->emit}, {10, pg->carry}};
+    const HemGpuBindSpec j1[] = {{0, pg->params}, {4, pg->pj}, {6, pg->state}};
+    pg->bind0[HEM_PK_ARGS] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_ARGS], 0, NULL, 0);
+    pg->bind1[HEM_PK_ARGS] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_ARGS], 1, a1, 3);
+    pg->bind0[HEM_PK_GATHER] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_GATHER], 0, eh, 2);
+    pg->bind1[HEM_PK_GATHER] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_GATHER], 1, g1, 4);
+    pg->bind0[HEM_PK_PUSH] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_PUSH], 0, eh, 2);
+    pg->bind1[HEM_PK_PUSH] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_PUSH], 1, p1, 7);
+    pg->bind0[HEM_PK_INJECT_PRE] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_INJECT_PRE], 0, NULL, 0);
+    pg->bind0[HEM_PK_INJECT] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_INJECT], 0, cn, 1);
+    pg->bind0[HEM_PK_EMIT] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_EMIT], 0, ec, 2);
+    pg->bind1[HEM_PK_EMIT] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_EMIT], 1, m1, 7);
+    pg->bind0[HEM_PK_APPLY_J] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_APPLY_J], 0, aj, 4);
+    pg->bind1[HEM_PK_APPLY_J] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_APPLY_J], 1, j1, 3);
+    pg->bind0[HEM_PK_HOLD] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_HOLD], 0, NULL, 0);
+    pg->bind1[HEM_PK_HOLD] = hem_fdtd_gpu_bind(g, pg->pipe[HEM_PK_HOLD], 1, j1, 3);
+    if (make_inj(g, 2u + g->batch + 2048u) != 0) {
+        return -1;
+    }
+    for (int k = 0; k < HEM_PK_COUNT; ++k) {
+        if (!pg->bind0[k] || !pg->bind1[k]) {
+            return hem_fdtd_gpu_fail(g, "particle bind group %d failed", k);
+        }
+    }
+    return 0;
+}
+
+void hem_pic_gpu_destroy(HemFdtdGpu *g) {
+    HemPicGpu *pg = g->pic;
+    if (!pg) {
+        return;
+    }
+    for (int k = 0; k < HEM_PK_COUNT; ++k) {
+        if (pg->bind0[k]) {
+            wgpuBindGroupRelease(pg->bind0[k]);
+        }
+        if (pg->bind1[k]) {
+            wgpuBindGroupRelease(pg->bind1[k]);
+        }
+        if (pg->pipe[k]) {
+            wgpuComputePipelineRelease(pg->pipe[k]);
+        }
+    }
+    WGPUBuffer *bufs[] = {&pg->params, &pg->px,   &pg->pu,  &pg->ph,   &pg->pj,   &pg->pec,
+                          &pg->state,  &pg->args, &pg->inj, &pg->emit, &pg->carry};
+    for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
+        if (*bufs[i]) {
+            wgpuBufferRelease(*bufs[i]);
+        }
+    }
+    if (pg->host) {
+        hem_pic_free(pg->host);
+        free(pg->host);
+    }
+    free(pg->collected);
+    free(pg->chunk_cnt);
+    free(pg);
+    g->pic = NULL;
+}
+
+int hem_pic_gpu_prepare(HemFdtdGpu *g, uint32_t chunk) {
+    HemPicGpu *pg = g->pic;
+    HemPic *h = pg->host;
+    memset(pg->chunk_cnt, 0, ((size_t)g->batch + 1u) * sizeof(uint32_t));
+    pg->chunk_cnt[0] = (uint32_t)h->n; /* added through the API since the last batch */
+    for (uint32_t i = 0; i < chunk && i < g->batch; ++i) {
+        const long before = h->n;
+        hem_pic_inject_beams(h, g->step + i);
+        pg->chunk_cnt[1u + i] = (uint32_t)(h->n - before);
+    }
+    const uint64_t total = (uint64_t)h->n;
+    if (total == 0) {
+        return 0;
+    }
+    const uint64_t first = 2u + g->batch; /* header + batch + 1 entries */
+    const uint64_t need = first + 2u * total;
+    if (need > pg->inj_cap) {
+        const uint64_t want = need > 2u * pg->inj_cap ? need : 2u * pg->inj_cap;
+        if (make_inj(g, want) != 0) {
+            h->n = 0;
+            return -1;
+        }
+    }
+    float *buf = (float *)calloc((size_t)need * 4u, sizeof(float));
+    if (!buf) {
+        h->n = 0;
+        return hem_fdtd_gpu_fail(g, "out of memory (particles)");
+    }
+    uint32_t *w = (uint32_t *)buf;
+    w[0] = g->step;
+    w[1] = (uint32_t)first;
+    uint32_t off = 0;
+    for (uint32_t k = 0; k <= g->batch; ++k) {
+        w[4u * (1u + k) + 0u] = off;
+        w[4u * (1u + k) + 1u] = pg->chunk_cnt[k];
+        off += pg->chunk_cnt[k];
+    }
+    for (uint64_t i = 0; i < total; ++i) {
+        float *a = &buf[4u * (first + 2u * i)];
+        for (int c = 0; c < 3; ++c) {
+            a[c] = (float)h->x[3 * i + (uint64_t)c];
+            a[4 + c] = (float)h->u[3 * i + (uint64_t)c];
+        }
+        a[3] = (float)h->sp[i];
+        a[7] = 0.0f;
+    }
+    wgpuQueueWriteBuffer(g->gpu->queue, pg->inj, 0, buf, (size_t)need * 16u);
+    free(buf);
+    h->n = 0;
+    return 0;
+}
+
+void hem_pic_gpu_encode_pre(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
+    dispatch_items(g, pass, HEM_PK_INJECT_PRE, g->pic->chunk_cnt[0]);
+}
+
+void hem_pic_gpu_encode_gather(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
+    HemPicGpu *pg = g->pic;
+    set_groups(g, pass, HEM_PK_ARGS);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, 1, 1, 1);
+    set_groups(g, pass, HEM_PK_GATHER);
+    wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
+}
+
+void hem_pic_gpu_encode_push(HemFdtdGpu *g, WGPUComputePassEncoder pass, uint32_t i) {
+    HemPicGpu *pg = g->pic;
+    set_groups(g, pass, HEM_PK_PUSH);
+    wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, pg->args, 0);
+    if (i < g->batch) {
+        dispatch_items(g, pass, HEM_PK_INJECT, pg->chunk_cnt[1u + i]);
+    }
+    dispatch_items(g, pass, HEM_PK_EMIT, g->s->pic->emit_cells);
+    if (g->s->pic->hold_axis >= 0) {
+        dispatch_items(g, pass, HEM_PK_HOLD, g->s->n);
+    }
+}
+
+void hem_pic_gpu_encode_apply(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
+    const HemFdtdSetup *s = g->s;
+    set_groups(g, pass, HEM_PK_APPLY_J);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, (s->nx + 7u) / 8u, (s->ny + 7u) / 8u,
+                                             (s->nz + 3u) / 4u);
+}
+
+int hem_pic_gpu_after(HemFdtdGpu *g) {
+    HemPicGpu *pg = g->pic;
+    const HemPicSetup *ps = g->s->pic;
+    uint32_t *w = (uint32_t *)malloc((size_t)pg->head_words * sizeof(uint32_t));
+    if (!w) {
+        return hem_fdtd_gpu_fail(g, "out of memory (particles)");
+    }
+    if (hem_fdtd_gpu_read(g, pg->state, 0, (uint64_t)pg->head_words * 4u, w) != 0) {
+        free(w);
+        return -1;
+    }
+    const uint64_t cap = (uint64_t)ps->max;
+    pg->hw = w[0] < cap ? w[0] : cap;
+    const int32_t fr = (int32_t)w[1];
+    pg->free_n = fr > 0 ? (uint64_t)fr : 0u;
+    if (pg->free_n > pg->hw) {
+        pg->free_n = pg->hw;
+    }
+    pg->removed += (long)w[2];
+    pg->dropped += (long)w[3];
+    pg->emitted += (long)w[4];
+    for (int row = 0; row <= ps->npec; ++row) {
+        for (int s = 0; s < ps->nspecies; ++s) {
+            const uint32_t n =
+                w[pg->abs_off + (uint32_t)row * (uint32_t)ps->nspecies + (uint32_t)s];
+            if (n == 0) {
+                continue;
+            }
+            const double q = (double)n * ps->q[s] * ps->w[s];
+            if (row == 0) {
+                pg->escaped += q;
+            } else {
+                pg->collected[ps->pec_index[row - 1]] += q;
+            }
+        }
+    }
+    free(w);
+    /* the counters restart; the slot counts stay */
+    const size_t zeros = (size_t)(pg->head_words - 2u);
+    uint32_t *z = (uint32_t *)calloc(zeros, sizeof(uint32_t));
+    if (!z) {
+        return hem_fdtd_gpu_fail(g, "out of memory (particles)");
+    }
+    wgpuQueueWriteBuffer(g->gpu->queue, pg->state, 8u, z, zeros * sizeof(uint32_t));
+    free(z);
+    return 0;
+}
+
+/* Live particles in slots [0, hw): positions (grid units) and momenta. */
+static long read_live(HemFdtdGpu *g, float **xs, float **us) {
+    HemPicGpu *pg = g->pic;
+    *xs = *us = NULL;
+    const uint64_t hw = pg->hw;
+    if (hw == 0) {
+        return 0;
+    }
+    *xs = (float *)malloc((size_t)hw * 16u);
+    *us = (float *)malloc((size_t)hw * 16u);
+    if (!*xs || !*us || hem_fdtd_gpu_read(g, pg->px, 0, hw * 16u, *xs) != 0 ||
+        hem_fdtd_gpu_read(g, pg->pu, 0, hw * 16u, *us) != 0) {
+        free(*xs);
+        free(*us);
+        *xs = *us = NULL;
+        if (!g->error[0]) {
+            hem_fdtd_gpu_fail(g, "out of memory (particles)");
+        }
+        return -1;
+    }
+    return (long)hw;
+}
+
+int hem_fdtd_gpu_pic_stats(HemFdtdGpu *g, HemPicGpuStats *out) {
+    HemPicGpu *pg = g->pic;
+    memset(out, 0, sizeof *out);
+    if (!pg) {
+        return -1;
+    }
+    const HemPicSetup *ps = g->s->pic;
+    out->count = (long)(pg->hw - pg->free_n) + pg->host->n;
+    out->injected = pg->host->injected + pg->emitted;
+    out->removed = pg->removed;
+    out->dropped = pg->host->dropped + pg->dropped;
+    out->escaped_charge = pg->escaped;
+    float *xs, *us;
+    const long n = read_live(g, &xs, &us);
+    if (n < 0) {
+        return -1;
+    }
+    double sum = 0.0;
+    for (long i = 0; i < n; ++i) {
+        if (xs[4 * i + 3] < 0.0f) {
+            continue;
+        }
+        const int s = (int)xs[4 * i + 3];
+        const double ux = us[4 * i], uy = us[4 * i + 1], uz = us[4 * i + 2];
+        const double b2 = (ux * ux + uy * uy + uz * uz) / (HEM_C0 * HEM_C0);
+        sum += ps->w[s] * ps->m[s] * HEM_C0 * HEM_C0 * (b2 / (sqrt(1.0 + b2) + 1.0));
+    }
+    out->kinetic_energy = sum + hem_pic_kinetic_energy(pg->host); /* plus particles queued */
+    free(xs);
+    free(us);
+    return 0;
+}
+
+int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge) {
+    if (!g->pic || !charge || object < 0 || object >= g->s->pic->nshapes) {
+        return -1;
+    }
+    *charge = g->pic->collected[object];
+    return 0;
+}
+
+long hem_fdtd_gpu_pic_read(HemFdtdGpu *g, float *pos, float *mom, int *species, long max) {
+    if (!g->pic || max < 0) {
+        return -1;
+    }
+    const HemPicSetup *ps = g->s->pic;
+    float *xs, *us;
+    const long n = read_live(g, &xs, &us);
+    if (n < 0) {
+        return -1;
+    }
+    long k = 0;
+    for (long i = 0; i < n && k < max; ++i) {
+        if (xs[4 * i + 3] < 0.0f) {
+            continue;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (pos) {
+                pos[3 * k + a] = (float)(ps->origin[a] + (double)xs[4 * i + a] * ps->d[a]);
+            }
+            if (mom) {
+                mom[3 * k + a] = us[4 * i + a];
+            }
+        }
+        if (species) {
+            species[k] = (int)xs[4 * i + 3];
+        }
+        ++k;
+    }
+    free(xs);
+    free(us);
+    return k;
+}
+
+int hem_fdtd_gpu_pic_add(HemFdtdGpu *g, int species, const double pos[3], const double u[3]) {
+    if (!g->pic) {
+        return -1;
+    }
+    return hem_pic_add(g->pic->host, species, pos, u);
+}

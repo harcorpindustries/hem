@@ -27,8 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the boundary, and wrap on periodic axes. C API: `hem_scene_add_species`,
   `hem_scene_add_particle_source`, `hem_solver_particle_stats`,
   `hem_solver_collected_charge`, `hem_solver_read_particles`, `hem_solver_add_particles`.
-  Pre-run checks for the plasma frequency, the Debye length and the particle store. Scenes
-  with particles run on the CPU for now; the GPU solver refuses them with a message.
+  Pre-run checks for the plasma frequency, the Debye length and the particle store.
+- Charged particles on the GPU: the push, the current deposit (compare-and-swap float
+  atomics), absorption and injection run as compute kernels, with indirect dispatches sized
+  on the GPU and freed slots reused without a compaction pass. The `auto` backend now picks
+  the GPU for scenes with particles, and the app runs them.
+- `emission` particle sources: space-charge-limited emission from a plane (Child-Langmuir
+  current in a planar diode, checked on the CPU and the GPU), and `particles.hold_voltage`:
+  an ideal source between the end walls holds the `static_e` voltage across a diode.
 - Photon detectors (light as particles): a monitor of type `photon_detector` records the
   energy flux of the wave through a plane at one frequency and draws detection events from
   it, each landing with probability proportional to the local flux (semi-classical; quantum
@@ -80,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App: lengths, times and frequencies are shown with automatic SI prefixes (pm to km, as to
   s, Hz to PHz) and property fields take typed values with units ("10 nm", "500 THz",
   "2.5e-8"); slice rulers pick a round tick spacing for any size.
+- Particles that leave through a PEC domain face carry their charge onto the wall, so the
+  grid no longer keeps the field of charge that vanished half a cell in front of it.
 
 ## [1.1.1] - 2026-12-08
 
