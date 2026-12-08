@@ -46,6 +46,21 @@ int hem_nf2ff_rcs(const HemFdtdSetup *s, const float *dft, uint32_t fi, double t
         return -1;
     }
     const double f = m0->freq[fi];
+    /* RCS divides by the incident power: refuse frequencies the source barely excites
+     * (below -60 dB of the bound sum |e| dt on its spectrum) */
+    const Cplx ei = incident_spectrum(s, f);
+    const double inc2 = ei.re * ei.re + ei.im * ei.im;
+    {
+        double bound = 0.0;
+        for (uint32_t n = 0; n < s->steps; ++n) {
+            bound += fabs((double)s->inc_wave[n]);
+        }
+        bound *= s->dt;
+        if (!(inc2 > 1e-6 * bound * bound)) {
+            out[0] = out[1] = out[2] = 0.0;
+            return -2;
+        }
+    }
     const double k = 2.0 * NF_PI * f / HEM_C0;
     const double eta = HEM_MU0 * HEM_C0;
     const double rh[3] = {sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta)};
@@ -135,8 +150,6 @@ int hem_nf2ff_rcs(const HemFdtdSetup *s, const float *dft, uint32_t fi, double t
         Lp.re += L[q].re * ph[q] * s->dt;
         Lp.im += L[q].im * ph[q] * s->dt;
     }
-    const Cplx ei = incident_spectrum(s, f);
-    const double inc2 = ei.re * ei.re + ei.im * ei.im;
     const double a_t_re = Lp.re + eta * Nt.re, a_t_im = Lp.im + eta * Nt.im;
     const double a_p_re = Lt.re - eta * Np.re, a_p_im = Lt.im - eta * Np.im;
     const double kk = k * k / (4.0 * NF_PI);

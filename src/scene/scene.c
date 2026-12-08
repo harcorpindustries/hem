@@ -352,6 +352,14 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         set_err(err, err_size, "time: steps or duration must be positive");
         return -1;
     }
+    /* counts: the struct is public, so callers can set them past what the solver holds */
+    if (s->n_materials < 1 || s->n_materials > HEM_MAX_MATERIALS || s->n_ports < 0 ||
+        s->n_ports > HEM_MAX_PORTS || s->n_shapes < 0 || s->n_sources < 0 || s->n_probes < 0 ||
+        s->n_monitors < 0) {
+        set_err(err, err_size, "scene: at most %d materials and %d ports", HEM_MAX_MATERIALS,
+                HEM_MAX_PORTS);
+        return -1;
+    }
     for (int i = 0; i < s->n_materials; ++i) {
         const HemMaterial *m = &s->materials[i];
         if (!m->pec &&
@@ -539,7 +547,7 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
     }
     for (int i = 0; i < s->n_sources; ++i) {
         const HemSource *src = &s->sources[i];
-        if (src->component > HEM_EZ) {
+        if ((int)src->component < 0 || src->component > HEM_EZ) {
             set_err(err, err_size, "source '%s': component must be Ex, Ey or Ez", src->name);
             return -1;
         }
@@ -553,6 +561,10 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         }
     }
     for (int i = 0; i < s->n_probes; ++i) {
+        if ((int)s->probes[i].component < 0 || s->probes[i].component > HEM_HZ) {
+            set_err(err, err_size, "probe '%s': component must be Ex .. Hz", s->probes[i].name);
+            return -1;
+        }
         if (!inside_domain(s, s->probes[i].position)) {
             set_err(err, err_size, "probe '%s': position outside domain", s->probes[i].name);
             return -1;

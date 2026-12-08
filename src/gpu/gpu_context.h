@@ -25,6 +25,13 @@ typedef struct HemGpuOptions {
     int validation;        /* enable backend validation layers */
 } HemGpuOptions;
 
+/* Errors the device reported through its callbacks (shared by every user of the device). */
+typedef struct HemGpuStatus {
+    unsigned long errors; /* validation / out-of-memory / internal errors so far */
+    int lost;             /* the device was lost: nothing more will run on it */
+    char message[512];    /* the latest error */
+} HemGpuStatus;
+
 typedef struct HemGpu {
     WGPUInstance instance;
     WGPUAdapter adapter;
@@ -36,6 +43,7 @@ typedef struct HemGpu {
     char adapter_name[256];
     char adapter_vendor[128];
     char adapter_driver[256];
+    HemGpuStatus *status; /* heap: the device callbacks hold this pointer */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
@@ -46,6 +54,12 @@ int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);
 /** Requests adapter + device. `compatible_surface` may be NULL (headless). */
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface);
 void hem_gpu_destroy(HemGpu *gpu);
+
+/** Number of errors the device has reported so far (a mark for hem_gpu_error_since). */
+unsigned long hem_gpu_error_mark(const HemGpu *gpu);
+/** The latest error message if the device reported an error after `mark` or was lost;
+ *  NULL when all is well. */
+const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark);
 
 /** Block until all submitted GPU work has completed. */
 void hem_gpu_wait_idle(HemGpu *gpu);

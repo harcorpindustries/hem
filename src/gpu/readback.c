@@ -2,13 +2,24 @@
 
 #include "hem/hem.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 void hem_readback_init(HemReadback *rb) {
     memset(rb, 0, sizeof *rb);
 }
 
+/* The map callback's user data: destroy() clears `rb` while a map is pending, and the
+ * callback then only frees the ticket instead of writing into a released readback. */
+typedef struct ReadbackTicket {
+    HemReadback *rb;
+} ReadbackTicket;
+
 void hem_readback_destroy(HemReadback *rb) {
+    if (rb->ticket) {
+        ((ReadbackTicket *)rb->ticket)->rb = NULL;
+        rb->ticket = NULL;
+    }
     if (rb->staging) {
         if (rb->state == HEM_READBACK_READY) {
             wgpuBufferUnmap(rb->staging);
@@ -22,7 +33,13 @@ static void on_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *u
                       void *userdata2) {
     (void)message;
     (void)userdata2;
-    HemReadback *rb = (HemReadback *)userdata1;
+    ReadbackTicket *t = (ReadbackTicket *)userdata1;
+    HemReadback *rb = t->rb;
+    free(t);
+    if (!rb) {
+        return;
+    }
+    rb->ticket = NULL;
     rb->state = status == WGPUMapAsyncStatus_Success ? HEM_READBACK_READY : HEM_READBACK_FAILED;
 }
 
@@ -53,6 +70,11 @@ int hem_readback_request(HemReadback *rb, HemGpu *gpu, WGPUBuffer src, uint64_t 
         }
         rb->capacity = cap;
     }
+    ReadbackTicket *t = (ReadbackTicket *)malloc(sizeof *t);
+    if (!t) {
+        return -1;
+    }
+    t->rb = rb;
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu->device, NULL);
     wgpuCommandEncoderCopyBufferToBuffer(enc, src, offset, rb->staging, 0, length);
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
@@ -63,10 +85,11 @@ int hem_readback_request(HemReadback *rb, HemGpu *gpu, WGPUBuffer src, uint64_t 
     rb->length = length;
     rb->tag = tag;
     rb->state = HEM_READBACK_PENDING;
+    rb->ticket = t;
     WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
     cb.mode = WGPUCallbackMode_AllowProcessEvents;
     cb.callback = on_mapped;
-    cb.userdata1 = rb;
+    cb.userdata1 = t;
     wgpuBufferMapAsync(rb->staging, WGPUMapMode_Read, 0, (size_t)length, cb);
     return 0;
 }

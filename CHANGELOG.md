@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- GPU runs no longer fail silently: errors and a lost device reported by the GPU stop the run
+  with the reason (`hem_solver_step` returns -1 and `hem_solver_error` says why; the app shows
+  the error state), instead of returning zeros or stale fields.
+- Every GPU buffer is checked against the device limits before a run, with a clear message,
+  and large dispersive, conformal, plane-wave, source and probe kernels no longer exceed the
+  workgroup limit per dispatch (65,535).
+- Lorentz and Drude poles too fast for the time step (2π f dt ≥ 2) are refused with a
+  message instead of blowing up to NaN.
+- A lumped port on the high face of a periodic axis no longer gives NaN S-parameters, and
+  ports outside the grid are refused.
+- RCS at a far-field frequency the plane wave barely excites is an error rather than a huge
+  or infinite number; the RCS CSV leaves such frequencies out with a warning.
+- DFT monitors keep their phase accuracy on long runs (phase reduced to whole cycles on CPU
+  and GPU).
+- Touchstone files for 5 to 8 ports wrap at 4 pairs per line, as the format requires.
+- CSV probe headers quote names that hold commas or quotes.
+- Saving a scene refuses meshes built in memory (no file to refer to) and invalid material
+  indices instead of writing a file that cannot be loaded.
+- `hem_scene_validate` checks material and port counts and probe components;
+  `hem_sparams_run` validates its scene; solver functions refuse a NULL solver or buffer,
+  `hem_solver_node_position` returns NaN for an invalid node, and
+  `hem_solver_monitor_info` sets an error message.
+- A double free when memory runs out while building ports, and GPU readback callbacks that
+  could write to freed memory after a timeout.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

@@ -21,6 +21,7 @@ typedef struct HemReadback {
     uint64_t length; /* bytes in flight / ready */
     uint64_t tag;    /* caller data, e.g. first element index */
     volatile int state;
+    void *ticket; /* what the pending map callback points at (outlives a destroy) */
 } HemReadback;
 
 void hem_readback_init(HemReadback *rb);

@@ -78,7 +78,8 @@ int hem_sim_reset(HemSim *sim) {
         return -1;
     }
     if (hem_fdtd_gpu_init(&sim->solver, sim->gpu, &sim->setup) != 0) {
-        snprintf(sim->error, sizeof sim->error, "GPU solver initialisation failed");
+        snprintf(sim->error, sizeof sim->error, "GPU solver: %s",
+                 sim->solver.error[0] ? sim->solver.error : "initialisation failed");
         sim->state = HEM_SIM_ERROR;
         return -1;
     }
@@ -226,7 +227,12 @@ static void run_steps(HemSim *sim, uint32_t n) {
         return;
     }
     const double t0 = hem_clock_seconds();
-    hem_fdtd_gpu_run(&sim->solver, n);
+    if (hem_fdtd_gpu_run(&sim->solver, n) != 0) {
+        HEM_FAIL("solver: %s", sim->solver.error);
+        snprintf(sim->error, sizeof sim->error, "%s", sim->solver.error);
+        sim->state = HEM_SIM_ERROR;
+        return;
+    }
     hem_gpu_wait_idle(sim->gpu);
     const double dt = hem_clock_seconds() - t0;
     if (dt > 0.0) {
