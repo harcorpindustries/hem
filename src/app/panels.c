@@ -265,7 +265,8 @@ static int section_button(App *app, const char *title, HemIcon icon, const char 
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return 0;
     }
-    const struct nk_user_font *f = hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    const struct nk_user_font *f =
+        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
     const float bs = S(HEM_UI_ROW);
     return hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon, tooltip,
@@ -1096,8 +1097,7 @@ static void log_panel(App *app) {
         nk_end(ctx);
         return;
     }
-    if (section_button(app, "Log", HEM_ICON_CHEVRON_DOWN,
-                       "Collapse the log (" MOD "3 hides it)")) {
+    if (section_button(app, "Log", HEM_ICON_CHEVRON_DOWN, "Collapse the log (" MOD "3 hides it)")) {
         hem_app_set_panel(app, 2, HEM_PANEL_COLLAPSED);
     }
     nk_layout_row_dynamic(ctx, app->r_log.h - S(40), 1);
@@ -1506,9 +1506,10 @@ static void view3d_overlay(App *app) {
     /* beside the view tabs when both fit, else on a row of its own under them */
     const HemRect tabs = hem_results_tabs_rect(app);
     const float bar_w = S(88 + 84 + 64 + 3 * 36 + 5 * HEM_UI_GAP);
-    const float bar_y = v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - tabs.h - S(HEM_UI_GAP)
-                            ? tabs.y
-                            : tabs.y + tabs.h + S(HEM_UI_GAP);
+    const float bar_y =
+        v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - tabs.h - S(HEM_UI_GAP)
+            ? tabs.y
+            : tabs.y + tabs.h + S(HEM_UI_GAP);
     if (nk_begin(ctx, "view3dbar", nk_rect(v.x + S(HEM_UI_INSET), bar_y, bar_w, tabs.h),
                  NK_WINDOW_NO_SCROLLBAR)) {
         nk_layout_row_begin(ctx, NK_STATIC, tabs.h, 7);

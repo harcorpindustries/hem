@@ -140,7 +140,7 @@ enum {
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
-static int g_scroll_sub_at = -1;           /* item whose submenu g_scroll_sub belongs to */
+static int g_scroll_sub_at = -1;          /* item whose submenu g_scroll_sub belongs to */
 
 static const char *const k_titles[] = {"File", "Edit", "Simulation", "View", "Agent", "Help"};
 #define N_MENUS ((int)(sizeof k_titles / sizeof k_titles[0]))
@@ -1092,8 +1092,8 @@ void hem_menu_frame(App *app) {
     /* no taller than the window: the rest scrolls (wheel, or the keys keep the item in view) */
     const float main_content = mr.h;
     mr.h = fminf(mr.h, H - S(8) - mr.y);
-    scroll_list(app, &top, mr, main_content, &g_scroll_main, app->menu_hot, in->mouse.scroll_delta.y,
-                over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
+    scroll_list(app, &top, mr, main_content, &g_scroll_main, app->menu_hot,
+                in->mouse.scroll_delta.y, over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
     app->menu_drop = (HemRect){mr.x, mr.y, mr.w, mr.h};
 
     /* the submenu beside the item it belongs to */

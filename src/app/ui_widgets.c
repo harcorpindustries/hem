@@ -207,8 +207,8 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
     case HEM_ICON_CHEVRON_UP:
     case HEM_ICON_CHEVRON_DOWN: {
         const float d = icon == HEM_ICON_CHEVRON_UP ? -1.0f : 1.0f;
-        const float pts[6] = {cx - 0.5f * s, cy - d * 0.25f * s, cx, cy + d * 0.25f * s,
-                              cx + 0.5f * s, cy - d * 0.25f * s};
+        const float pts[6] = {cx - 0.5f * s,      cy - d * 0.25f * s, cx,
+                              cy + d * 0.25f * s, cx + 0.5f * s,      cy - d * 0.25f * s};
         nk_stroke_polyline(cv, pts, 3, lw, c);
         break;
     }

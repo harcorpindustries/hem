@@ -751,19 +751,19 @@ static void run_pending(App *app) {
 
 /* Layout limits (logical px). Columns: default, smallest and largest width; the log's
  * height; the stacked panels' smallest height; a collapsed column or log. */
-#define LEFT_DEF   300.0f
-#define LEFT_MIN   220.0f
-#define LEFT_MAX   640.0f
-#define RIGHT_DEF  360.0f
-#define RIGHT_MIN  260.0f
-#define RIGHT_MAX  720.0f
-#define LOG_DEF    132.0f
-#define LOG_MIN    64.0f
-#define VIEW_MIN   480.0f
-#define BODY_MIN   240.0f
-#define STACK_MIN  96.0f
-#define STRIP_W    36.0f
-#define STRIP_LOG  36.0f
+#define LEFT_DEF        300.0f
+#define LEFT_MIN        220.0f
+#define LEFT_MAX        640.0f
+#define RIGHT_DEF       360.0f
+#define RIGHT_MIN       260.0f
+#define RIGHT_MAX       720.0f
+#define LOG_DEF         132.0f
+#define LOG_MIN         64.0f
+#define VIEW_MIN        480.0f
+#define BODY_MIN        240.0f
+#define STACK_MIN       96.0f
+#define STRIP_W         36.0f
+#define STRIP_LOG       36.0f
 #define SPLIT_LEFT_DEF  0.48f
 #define SPLIT_RIGHT_DEF 0.60f
 
@@ -794,7 +794,8 @@ static void compute_layout(App *app) {
     const int lopen = L->left == HEM_PANEL_OPEN, ropen = L->right == HEM_PANEL_OPEN;
     if (left + right > room && (lopen || ropen)) {
         const float fixed = (lopen ? 0.0f : left) + (ropen ? 0.0f : right);
-        const float k = fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
+        const float k =
+            fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
         if (lopen) {
             left = fmaxf(left * k, LEFT_MIN * s);
         }
@@ -824,14 +825,16 @@ static void compute_layout(App *app) {
     {
         const float sl = L->split_left > 0.0f ? L->split_left : SPLIT_LEFT_DEF;
         const float avail = body_h - gap;
-        const float th = clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        const float th =
+            clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
         app->r_scene = (HemRect){app->r_left.x, body_y, left, th};
         app->r_props = (HemRect){app->r_left.x, body_y + th + gap, left, avail - th};
     }
     {
         const float sr = L->split_right > 0.0f ? L->split_right : SPLIT_RIGHT_DEF;
         const float avail = body_h - gap;
-        const float th = clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        const float th =
+            clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
         app->r_sim = (HemRect){app->r_right.x, body_y, right, th};
         app->r_probes = (HemRect){app->r_right.x, body_y + th + gap, right, avail - th};
     }
@@ -1005,8 +1008,7 @@ static void splitter_cursor(App *app) {
         h_cursor = glfwCreateStandardCursor(GLFW_HRESIZE_CURSOR);
         v_cursor = glfwCreateStandardCursor(GLFW_VRESIZE_CURSOR);
     }
-    const int k = app->split_drag ? app->split_drag
-                                  : splitter_at(app, app->mouse_x, app->mouse_y);
+    const int k = app->split_drag ? app->split_drag : splitter_at(app, app->mouse_x, app->mouse_y);
     if (k == app->split_hover) {
         return;
     }
@@ -1053,8 +1055,7 @@ void hem_app_toggle_fullscreen(App *app) {
         }
         glfwGetWindowPos(app->window, &app->win_x, &app->win_y);
         glfwGetWindowSize(app->window, &app->win_w0, &app->win_h0);
-        glfwSetWindowMonitor(app->window, mon, 0, 0, mode->width, mode->height,
-                             mode->refreshRate);
+        glfwSetWindowMonitor(app->window, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
         app->fullscreen = 1;
     } else {
         glfwSetWindowMonitor(app->window, NULL, app->win_x, app->win_y,

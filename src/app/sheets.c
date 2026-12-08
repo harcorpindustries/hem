@@ -146,7 +146,8 @@ static void shortcuts_sheet(App *app) {
     const int ng = (int)(sizeof k_general / sizeof k_general[0]);
     const int nv = (int)(sizeof k_view / sizeof k_view[0]);
     const int rows = ng > nv ? ng : nv;
-    const struct nk_rect c = card(app, S(840), S(28) * (float)rows + S(24 + 28 + 20 + 16 + 32 + 24));
+    const struct nk_rect c =
+        card(app, S(840), S(28) * (float)rows + S(24 + 28 + 20 + 16 + 32 + 24));
     const float top = title_at(app, c, "Keyboard shortcuts") + S(20);
     /* the list scrolls when the window is too short for it */
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
@@ -166,8 +167,7 @@ static void shortcuts_sheet(App *app) {
     }
     nk_style_pop_vec2(ctx);
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
-    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
     nk_layout_space_end(ctx);

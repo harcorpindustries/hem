@@ -133,17 +133,17 @@ typedef struct App {
     /* layout: sizes and panel states live in prefs.layout; these are this frame's rectangles
      * of the stacked panels (Scene tree over Properties, Simulation over Probes) */
     HemRect r_scene, r_props, r_sim, r_probes;
-    int split_drag;         /* HemSplit being dragged, 0 none */
-    double split_x0, split_y0;       /* where the drag started (framebuffer px) */
-    HemLayout split_start;           /* the layout when it started */
-    int split_last;                  /* splitter of the last press, for double-click */
-    double split_last_t;             /* when */
-    int split_hover;                 /* splitter under the pointer (cursor shape) */
-    int focus;                       /* working area maximised */
-    HemLayout focus_saved;           /* layout to restore when leaving focus */
-    int fullscreen;                  /* window covers its monitor */
+    int split_drag;                   /* HemSplit being dragged, 0 none */
+    double split_x0, split_y0;        /* where the drag started (framebuffer px) */
+    HemLayout split_start;            /* the layout when it started */
+    int split_last;                   /* splitter of the last press, for double-click */
+    double split_last_t;              /* when */
+    int split_hover;                  /* splitter under the pointer (cursor shape) */
+    int focus;                        /* working area maximised */
+    HemLayout focus_saved;            /* layout to restore when leaving focus */
+    int fullscreen;                   /* window covers its monitor */
     int win_x, win_y, win_w0, win_h0; /* windowed position and size to go back to */
-    unsigned tree_closed; /* scene tree groups folded: bit per group */
+    unsigned tree_closed;             /* scene tree groups folded: bit per group */
 
     /* viewport layout of this frame: overlays share these (compute_layout) */
     int narrow_head;   /* field header under the view tabs */
@@ -160,11 +160,11 @@ typedef struct App {
 /** Splitters between panels (the 8 px gaps), dragged to resize. */
 typedef enum HemSplit {
     HEM_SPLIT_NONE = 0,
-    HEM_SPLIT_LEFT,        /* left column | viewport */
-    HEM_SPLIT_RIGHT,       /* viewport | right column */
-    HEM_SPLIT_LOG,         /* body / log */
-    HEM_SPLIT_LEFT_INNER,  /* Scene tree / Properties */
-    HEM_SPLIT_RIGHT_INNER  /* Simulation / Probes */
+    HEM_SPLIT_LEFT,       /* left column | viewport */
+    HEM_SPLIT_RIGHT,      /* viewport | right column */
+    HEM_SPLIT_LOG,        /* body / log */
+    HEM_SPLIT_LEFT_INNER, /* Scene tree / Properties */
+    HEM_SPLIT_RIGHT_INNER /* Simulation / Probes */
 } HemSplit;
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
