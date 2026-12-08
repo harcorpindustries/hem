@@ -3,7 +3,8 @@ name: Bench
 # GPU benchmark of this ref against a base ref, on the same runner: both are built as SDKs and
 # tests/bench/bench_gpu.c (from this ref) is built against each. It runs on pull requests that
 # touch the solver, and by hand:  gh workflow run bench.yml --ref <branch> [-f base=main]
-# Results go to the job summary; nothing is checked.
+# Results go to the job summary; nothing is checked. (The CPU solver's benchmark, bench_cpu,
+# runs in ci.yml's bench job.)
 
 on:
   pull_request:
@@ -65,7 +66,7 @@ jobs:
             if [ "${{ runner.os }}" = "Windows" ]; then prefix=$(cygpath -m "$prefix"); fi
             cmake --install build-$t --config Release --prefix "$prefix"
             cmake -S head/tests/bench -B bench-$t -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
-            cmake --build bench-$t --config Release
+            cmake --build bench-$t --config Release --target bench_gpu
           done
 
       - name: Run
