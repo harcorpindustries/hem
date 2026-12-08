@@ -1752,7 +1752,8 @@ static void viewport_overlay(App *app) {
                          k_comp_items[app->view.component]);
                 overlay_text(cv, f, hx, hy, buf, HEM_COL_TITLE, 255);
             }
-            snprintf(buf, sizeof buf, "Zoom %.2fx   \xc2\xb7   %s, [ ] slice, 1/2/3 plane, Space to run",
+            snprintf(buf, sizeof buf,
+                     "Zoom %.2fx   \xc2\xb7   %s, [ ] slice, 1/2/3 plane, Space to run",
                      (double)app->zoom,
                      app->prefs.scroll_zoom ? "scroll to zoom, drag to pan"
                                             : "drag or two-finger scroll to pan, pinch to zoom");

@@ -1219,8 +1219,8 @@ void hem_menu_frame(App *app) {
     /* no taller than the window: the rest scrolls (wheel, or the keys keep the item in view) */
     const float main_content = mr.h;
     mr.h = fminf(mr.h, H - S(8) - mr.y);
-    scroll_list(app, &top, mr, main_content, &g_scroll_main, app->menu_hot,
-                (float)app->scroll_px_y, over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
+    scroll_list(app, &top, mr, main_content, &g_scroll_main, app->menu_hot, (float)app->scroll_px_y,
+                over((HemRect){mr.x, mr.y, mr.w, mr.h}, mx, my));
     app->menu_drop = (HemRect){mr.x, mr.y, mr.w, mr.h};
 
     /* the submenu beside the item it belongs to */

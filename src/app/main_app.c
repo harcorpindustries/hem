@@ -1215,8 +1215,8 @@ static void nav_zoom(App *app, double factor, double mx, double my) {
         hem_view3d_zoom(&app->v3d, log(factor) / log(1.15));
     } else {
         const HemRect v = app->r_view;
-        hem_zoom_about(&app->zoom, &app->pan_x, &app->pan_y, factor,
-                       mx - (v.x + v.w * 0.5f), my - (v.y + v.h * 0.5f), 0.25, 40.0);
+        hem_zoom_about(&app->zoom, &app->pan_x, &app->pan_y, factor, mx - (v.x + v.w * 0.5f),
+                       my - (v.y + v.h * 0.5f), 0.25, 40.0);
     }
     nav_touch(app);
 }
@@ -1252,16 +1252,16 @@ static void nav_scrub(App *app, int frames) {
 /* One scroll event, already classified, at the framebuffer point (mx, my): over the timeline
  * it scrubs, elsewhere it zooms (wheel, Ctrl/Cmd, or the preference) or moves the view. */
 static void nav_scroll(App *app, double dx, double dy, HemScrollDevice dev, int zoom_mod, int shift,
-                      int momentum, double mx, double my) {
+                       int momentum, double mx, double my) {
     const double ppu = scroll_points_per_unit(), sx = fb_per_point(app);
     const int trackpad = dev == HEM_SCROLL_TRACKPAD;
     if (timeline_shown(app) && in_rect(app->r_timeline, mx, my)) {
         /* over the timeline: scroll sideways (or down) to step through the recording */
         if (trackpad) {
             const double along = fabs(dx) > fabs(dy) ? -dx : -dy;
-            nav_scrub(app, hem_scroll_scrub_frames(hem_scroll_pixels(along, ppu, sx),
-                                                   app->r_timeline.w, app->tl.count,
-                                                   &app->scrub_carry));
+            nav_scrub(app,
+                      hem_scroll_scrub_frames(hem_scroll_pixels(along, ppu, sx), app->r_timeline.w,
+                                              app->tl.count, &app->scrub_carry));
         } else {
             nav_scrub(app, (int)(dy < 0.0 ? ceil(-dy) : -ceil(dy)));
         }
@@ -1425,7 +1425,6 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
         }
     }
 }
-
 
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     (void)scancode;
