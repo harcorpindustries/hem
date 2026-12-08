@@ -1,0 +1,127 @@
+/*
+ * GPU solver benchmark through the public API (builds against an installed SDK, so the same
+ * source times two releases side by side; see .github/workflows/bench.yml):
+ *   box     a 128 mm CPML box of 1 mm cells with a dipole (about 3.3 M nodes)
+ *   rcs     a plane wave on a dielectric sphere with a far-field box and a DFT plane monitor,
+ *           8 frequencies each
+ *   plasma  one million macro-particles in a periodic 64 mm box
+ *
+ * usage: bench_gpu [box|rcs|plasma ...]   (all by default)
+ * Prints "BENCH <case> <steps/s> <Mnode-steps/s>" lines.
+ */
+#include "hem/hem.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static double now_s(void) {
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+
+static const char box_scene[] =
+    "{\"schema_version\":1,\"domain\":{\"min\":-0.064,\"max\":0.064,\"cell\":0.001},"
+    "\"time\":{\"steps\":100000},\"boundaries\":\"cpml\",\"pml\":{\"cells\":10},"
+    "\"sources\":[{\"name\":\"d\",\"type\":\"current\",\"component\":\"Ez\","
+    "\"position\":[0,0,0.0005],\"waveform\":{\"type\":\"ricker\",\"f0\":6e9,"
+    "\"amplitude\":0.001}}]}";
+
+static const char rcs_scene[] =
+    "{\"schema_version\":1,\"domain\":{\"min\":-0.05,\"max\":0.05,\"cell\":0.001},"
+    "\"time\":{\"steps\":100000},\"boundaries\":\"cpml\",\"pml\":{\"cells\":10},"
+    "\"materials\":[{\"name\":\"ceramic\",\"eps_r\":6.0}],"
+    "\"objects\":[{\"name\":\"sphere\",\"type\":\"sphere\",\"material\":\"ceramic\","
+    "\"center\":[0,0,0],\"radius\":0.015}],"
+    "\"plane_wave\":{\"direction\":\"+x\",\"polarization\":\"z\","
+    "\"box\":{\"min\":-0.035,\"max\":0.035},\"waveform\":{\"type\":\"modulated_gaussian\","
+    "\"f0\":6e9,\"bandwidth\":6e9,\"amplitude\":1.0}},"
+    "\"far_field\":{\"box\":{\"min\":-0.042,\"max\":0.042},"
+    "\"frequencies\":[3e9,4e9,5e9,6e9,7e9,8e9,9e9,10e9]},"
+    "\"monitors\":[{\"name\":\"xy\",\"type\":\"dft_plane\",\"normal\":\"z\",\"position\":0.0,"
+    "\"frequencies\":[3e9,4e9,5e9,6e9,7e9,8e9,9e9,10e9]}]}";
+
+/* density 1e16 m^-3 over (64 mm)^3 = 2.62e12 electrons in 1e6 macro-particles */
+static const char plasma_scene[] =
+    "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.064,\"cell\":0.001},"
+    "\"time\":{\"steps\":100000},\"boundaries\":\"periodic\","
+    "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":2.62144e6}],"
+    "\"particle_sources\":[{\"type\":\"plasma\",\"species\":\"e\","
+    "\"box\":{\"min\":0,\"max\":0.064},\"density\":1e16,\"temperature_ev\":10}],"
+    "\"particles\":{\"max\":1100000,\"seed\":1}}";
+
+static int run_case(const char *name, const char *txt, long warm, long steps) {
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(txt, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "%s: scene: %s\n", name, err);
+        return 1;
+    }
+    HemSolverOptions opt;
+    hem_solver_options_init(&opt);
+    opt.backend = HEM_BACKEND_GPU;
+    HemSolver *sv = hem_solver_create(&s, &opt, err, sizeof err);
+    if (!sv) {
+        fprintf(stderr, "%s: solver: %s\n", name, err);
+        hem_scene_free(&s);
+        return 1;
+    }
+    HemSolverInfo in;
+    hem_solver_get_info(sv, &in);
+    const double nodes = (double)in.nodes[0] * in.nodes[1] * in.nodes[2];
+    const size_t plane = (size_t)in.nodes[0] * (size_t)in.nodes[1];
+    float *buf = (float *)malloc(plane * sizeof(float));
+    int rc = buf ? 0 : 1;
+    /* a slice read waits for the GPU: it brackets the timed steps */
+    if (rc == 0 && (hem_solver_step(sv, warm) < 0 ||
+                    hem_solver_read_slice(sv, HEM_EZ, 2, in.nodes[2] / 2, buf, plane) != 0)) {
+        rc = 1;
+    }
+    double t0 = now_s(), t1 = t0;
+    if (rc == 0) {
+        if (hem_solver_step(sv, steps) < 0 ||
+            hem_solver_read_slice(sv, HEM_EZ, 2, in.nodes[2] / 2, buf, plane) != 0) {
+            rc = 1;
+        }
+        t1 = now_s();
+    }
+    if (rc != 0) {
+        fprintf(stderr, "%s: run failed: %s\n", name, hem_solver_error(sv));
+    } else {
+        const double sps = (double)steps / (t1 - t0);
+        printf("BENCH %-7s %10.2f steps/s %10.1f Mnode-steps/s  (%.2f M nodes, %ld steps)\n", name,
+               sps, sps * nodes * 1e-6, nodes * 1e-6, steps);
+    }
+    free(buf);
+    hem_solver_destroy(sv);
+    hem_scene_free(&s);
+    return rc;
+}
+
+int main(int argc, char **argv) {
+    const char *only = getenv("HEM_BENCH_STEPS");
+    const long scale = only && atol(only) > 0 ? atol(only) : 1;
+    int fails = 0;
+    const char *wg = getenv("HEM_FIELD_WG");
+    printf("hem %s, field workgroup %s\n", hem_version_string(), wg && wg[0] ? wg : "default");
+    for (int c = 0; c < 3; ++c) {
+        static const char *const names[3] = {"box", "rcs", "plasma"};
+        int want = argc < 2;
+        for (int i = 1; i < argc; ++i) {
+            want |= strcmp(argv[i], names[c]) == 0;
+        }
+        if (!want) {
+            continue;
+        }
+        if (c == 0) {
+            fails += run_case("box", box_scene, 10, 100 * scale);
+        } else if (c == 1) {
+            fails += run_case("rcs", rcs_scene, 10, 100 * scale);
+        } else {
+            fails += run_case("plasma", plasma_scene, 3, 10 * scale);
+        }
+    }
+    return fails ? 1 : 0;
+}

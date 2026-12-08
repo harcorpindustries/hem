@@ -39,6 +39,7 @@ struct Params {
     inv_dt: f32,
     nport: u32,
     nconf: u32,
+    tf_rhi: vec4<u32>,
 };
 
 struct Monitor {
@@ -55,8 +56,7 @@ struct Monitor {
     pad1: u32,
     pad2: u32,
     code: array<vec4<u32>, 2>, // slot codes: bits 0..2 component, bit 3 previous plane
-    cyc: array<vec4<f32>, 8>, // per frequency: fract(f dt * 2^20), fract(f dt * 2^10), fract(f dt),
-                              // fract(f dt / 2)
+    fslot: array<vec4<u32>, 2>, // per frequency: its column in the phasor table
 };
 
 const H_FLAG: u32 = 0x80000000u;
@@ -89,6 +89,12 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(25) var<storage, read> port_tab: array<vec4<u32>>; // off, count, scale bits
 @group(0) @binding(26) var<storage, read_write> port_v: array<f32>;
 @group(0) @binding(27) var<storage, read> conf: array<u32>; // H idx, 4 E idx, 4 coef bits
+// DFT phasors of the steps in the current batch, made on the host in double precision:
+// [0] = (first step of the batch, frequencies per step, 0, 0) as u32 bits, then per step and
+// frequency (cos, sin) of 2 pi f t at the E time (n + 1) dt and the H time (n + 1/2) dt.
+@group(0) @binding(28) var<storage, read> phasor: array<vec4<f32>>;
+@group(0) @binding(29) var<storage, read_write> pack: array<f32>;
+@group(0) @binding(30) var<storage, read> pack_args: array<u32>; // component, plane index
 
 var<workgroup> port_red: array<f32, 64>;
 
@@ -133,7 +139,7 @@ fn width(np: u32) -> u32 {
     return select(0u, 2u * np + 1u, np > 0u);
 }
 
-@compute @workgroup_size(8, 8, 4)
+@compute @workgroup_size(8, 8, 4) // field
 fn update_h(@builtin(global_invocation_id) g: vec3<u32>) {
     let i = g.x;
     let j = g.y;
@@ -185,14 +191,9 @@ fn update_h(@builtin(global_invocation_id) g: vec3<u32>) {
     }
 }
 
-@compute @workgroup_size(8, 8, 4)
-fn update_e(@builtin(global_invocation_id) g: vec3<u32>) {
-    let i = g.x;
-    let j = g.y;
-    let k = g.z;
-    if (i >= P.nx || j >= P.ny || k >= P.nz) {
-        return;
-    }
+// The E update of node (i, j, k) with the particle current j3 on its three edges (A/m^2,
+// zero without particles): E = Ca E + Cb (curl H - J), as the CPU reference.
+fn e_node(i: u32, j: u32, k: u32, j3: vec3<f32>) {
     let n = P.n;
     let nx = P.nx;
     let ny = P.ny;
@@ -227,20 +228,46 @@ fn update_e(@builtin(global_invocation_id) g: vec3<u32>) {
         let cf = coef[m & 0xFFu];
         let ty = cpml_e((H[2u * n + c] - H[2u * n + cjm]) * P.inv_dy, py, sj, o2 + iy);
         let tz = cpml_e((H[n + c] - H[n + ckm]) * P.inv_dz, pz, sk, o4 + iz);
-        E[c] = cf.x * E[c] + cf.y * (ty - tz);
+        E[c] = cf.x * E[c] + cf.y * (ty - tz - j3.x);
     }
     if (j + 1u < ny && ii && ik) {
         let cf = coef[(m >> 8u) & 0xFFu];
         let tz = cpml_e((H[c] - H[ckm]) * P.inv_dz, pz, sk, o5 + iz);
         let tx = cpml_e((H[2u * n + c] - H[2u * n + cim]) * P.inv_dx, px, si, o0 + ix);
-        E[n + c] = cf.x * E[n + c] + cf.y * (tz - tx);
+        E[n + c] = cf.x * E[n + c] + cf.y * (tz - tx - j3.y);
     }
     if (k + 1u < P.nz && ii && ij) {
         let cf = coef[(m >> 16u) & 0xFFu];
         let tx = cpml_e((H[n + c] - H[n + cim]) * P.inv_dx, px, si, o1 + ix);
         let ty = cpml_e((H[c] - H[cjm]) * P.inv_dy, py, sj, o3 + iy);
-        E[2u * n + c] = cf.x * E[2u * n + c] + cf.y * (tx - ty);
+        E[2u * n + c] = cf.x * E[2u * n + c] + cf.y * (tx - ty - j3.z);
     }
+}
+
+@compute @workgroup_size(8, 8, 4) // field
+fn update_e(@builtin(global_invocation_id) g: vec3<u32>) {
+    if (g.x >= P.nx || g.y >= P.ny || g.z >= P.nz) {
+        return;
+    }
+    e_node(g.x, g.y, g.z, vec3<f32>(0.0, 0.0, 0.0));
+}
+
+// update_e with the particles' current: reads and clears J (the held-voltage correction
+// included), so no separate pass over the grid applies it.
+@compute @workgroup_size(8, 8, 4) // field
+fn update_e_pic(@builtin(global_invocation_id) g: vec3<u32>) {
+    if (g.x >= P.nx || g.y >= P.ny || g.z >= P.nz) {
+        return;
+    }
+    let n = P.n;
+    let c = g.x + P.nx * (g.y + P.ny * g.z);
+    var jv = vec3<f32>(pic_j_take(c), pic_j_take(n + c), pic_j_take(2u * n + c));
+    if (Q.hold.x > 0u && pic_hold_edge(c)) {
+        let cnt = f32(Q.hold.y) * f32(Q.hold.z) * f32(Q.hold.w);
+        let a = Q.hold.x - 1u;
+        jv = pic_set_f(jv, a, jv[a] - bitcast<f32>(atomicLoad(&pstate[PS_HOLD])) / cnt);
+    }
+    e_node(g.x, g.y, g.z, jv);
 }
 
 // 1-D kernels (64 wide) are dispatched as an x * y grid of workgroups when the count needs more
@@ -360,20 +387,6 @@ fn tf_inside(x2: vec3<i32>) -> bool {
     return all(x2 >= P.tf_lo2.xyz) && all(x2 <= P.tf_hi2.xyz);
 }
 
-fn near_face(q: vec3<i32>) -> bool {
-    for (var a = 0u; a < 3u; a = a + 1u) {
-        let lo = P.face_lo[a];
-        let hi = P.face_hi[a];
-        if (lo >= 0 && q[a] >= lo - 1 && q[a] <= lo + 1) {
-            return true;
-        }
-        if (hi >= 0 && q[a] >= hi - 1 && q[a] <= hi + 1) {
-            return true;
-        }
-    }
-    return false;
-}
-
 fn inc_index(x2: vec3<i32>, is_h: bool) -> u32 {
     let n = vec3<i32>(i32(P.nx), i32(P.ny), i32(P.nz));
     let np2 = 2 * (n[P.pw_axis] - 1);
@@ -462,14 +475,53 @@ fn tf_sum(a: u32, x2: vec3<i32>, use_h_inc: bool) -> f32 {
     return acc;
 }
 
-fn tf_node(g: vec3<u32>) -> vec3<u32> {
-    return P.tf_rlo.xyz + g;
+// The correction kernels run over slabs three nodes thick around each face of the box, not
+// over its volume: global z = slab (axis * 6 + side * 3 + offset), x and y = the other two
+// axes from tf_rlo. A node near several faces (an edge or corner of the box) belongs to the
+// first of them - axis 0 before 1 before 2, low face before high - so it is corrected once.
+fn tf_owner(q: vec3<i32>) -> u32 {
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        let lo = P.face_lo[a];
+        let hi = P.face_hi[a];
+        if (lo >= 0 && q[a] >= lo - 1 && q[a] <= lo + 1) {
+            return 2u * a;
+        }
+        if (hi >= 0 && q[a] >= hi - 1 && q[a] <= hi + 1) {
+            return 2u * a + 1u;
+        }
+    }
+    return 6u;
 }
 
-@compute @workgroup_size(8, 8, 4)
+// The node of thread g, or a node outside the grid (skipped) when g owns none.
+fn tf_slab_node(g: vec3<u32>) -> vec3<u32> {
+    let none = vec3<u32>(P.nx, P.ny, P.nz);
+    let a = g.z / 6u;
+    let side = (g.z / 3u) % 2u;
+    if (a > 2u) {
+        return none;
+    }
+    let face = select(P.face_lo[a], P.face_hi[a], side == 1u);
+    let at = face + i32(g.z % 3u) - 1;
+    if (face < 0 || at < 0) {
+        return none;
+    }
+    let b = (a + 1u) % 3u;
+    let c = (a + 2u) % 3u;
+    var q = pic_set_u(vec3<u32>(0u, 0u, 0u), a, u32(at));
+    q = pic_set_u(q, b, P.tf_rlo[b] + g.x);
+    q = pic_set_u(q, c, P.tf_rlo[c] + g.y);
+    if (any(q < P.tf_rlo.xyz) || any(q > P.tf_rhi.xyz) || !in_grid(q) ||
+        tf_owner(vec3<i32>(q)) != 2u * a + side) {
+        return none;
+    }
+    return q;
+}
+
+@compute @workgroup_size(8, 8, 1)
 fn tfsf_h(@builtin(global_invocation_id) g: vec3<u32>) {
-    let q = tf_node(g);
-    if (!in_grid(q) || !near_face(vec3<i32>(q))) {
+    let q = tf_slab_node(g);
+    if (!in_grid(q)) {
         return;
     }
     let c = lin3(q);
@@ -487,10 +539,10 @@ fn tfsf_h(@builtin(global_invocation_id) g: vec3<u32>) {
     }
 }
 
-@compute @workgroup_size(8, 8, 4)
+@compute @workgroup_size(8, 8, 1)
 fn tfsf_e(@builtin(global_invocation_id) g: vec3<u32>) {
-    let q = tf_node(g);
-    if (!in_grid(q) || !near_face(vec3<i32>(q))) {
+    let q = tf_slab_node(g);
+    if (!in_grid(q)) {
         return;
     }
     let c = lin3(q);
@@ -534,19 +586,6 @@ fn inc_update_e(@builtin(global_invocation_id) g: vec3<u32>,
 
 // ------------------------------------------------------------------ DFT plane monitor
 
-// Phase of step n in cycles, reduced to [-0.5, 0.5): n = a 2^20 + b 2^10 + l keeps every product
-// small, so f32 holds it to ~1e-4 cycles however long the run (sin / cos stay in [-pi, pi]).
-fn reduce_cycles(p: f32) -> f32 {
-    return p - floor(p + 0.5);
-}
-
-fn cycles(n: u32, k: vec4<f32>) -> f32 {
-    let a = f32(n >> 20u);
-    let b = f32((n >> 10u) & 1023u);
-    let l = f32(n & 1023u);
-    return reduce_cycles(fract(a * k.x) + fract(b * k.y) + fract(l * k.z));
-}
-
 @compute @workgroup_size(16, 16, 1)
 fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
     let u = g.x;
@@ -566,39 +605,51 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
     }
     let cells = M.w * M.h;
     let cell = u + M.w * v;
-    // E is sampled at (step + 1) dt, H at (step + 1/2) dt
-    let step = counter[0];
-    for (var f = 0u; f < M.nfreq; f = f + 1u) {
-        let k = M.cyc[f];
-        let ph_e = 6.2831853 * cycles(step + 1u, k);
-        let ph_h = 6.2831853 * reduce_cycles(cycles(step, k) + k.w);
-        let cr_e = cos(ph_e);
-        let si_e = sin(ph_e);
-        let cr_h = cos(ph_h);
-        let si_h = sin(ph_h);
-        for (var slot = 0u; slot < M.ncomp; slot = slot + 1u) {
-            let code = M.code[slot / 4u][slot % 4u];
-            let comp = code & 7u;
-            var qq = q;
-            if ((code & 8u) != 0u) {
-                // no dynamically indexed vector writes (not supported by the D3D FXC backend)
-                qq = qq - vec3<u32>(select(0u, 1u, M.axis == 0u), select(0u, 1u, M.axis == 1u),
-                                    select(0u, 1u, M.axis == 2u));
-            }
-            let c = lin3(qq);
-            var val: f32;
-            if (comp < 3u) {
-                val = E[comp * P.n + c];
-            } else {
-                val = H[(comp - 3u) * P.n + c];
-            }
-            let cr = select(cr_h, cr_e, comp < 3u);
-            let si = select(si_h, si_e, comp < 3u);
+    let head = bitcast<vec4<u32>>(phasor[0]);
+    let row = 1u + (counter[0] - head.x) * head.y;
+    // no dynamically indexed vector writes (not supported by the D3D FXC backend)
+    let below = vec3<u32>(select(0u, 1u, M.axis == 0u), select(0u, 1u, M.axis == 1u),
+                          select(0u, 1u, M.axis == 2u));
+    for (var slot = 0u; slot < M.ncomp; slot = slot + 1u) {
+        let code = M.code[slot / 4u][slot % 4u];
+        let comp = code & 7u;
+        var qq = q;
+        if ((code & 8u) != 0u) {
+            qq = qq - below;
+        }
+        let c = lin3(qq);
+        var val: f32;
+        if (comp < 3u) {
+            val = E[comp * P.n + c];
+        } else {
+            val = H[(comp - 3u) * P.n + c];
+        }
+        for (var f = 0u; f < M.nfreq; f = f + 1u) {
+            let ph = phasor[row + M.fslot[f / 4u][f % 4u]];
+            let cs = select(ph.zw, ph.xy, comp < 3u);
             let base = M.offset + (f * M.ncomp + slot) * 2u * cells;
-            dft[base + cell] = dft[base + cell] + val * cr;
-            dft[base + cells + cell] = dft[base + cells + cell] - val * si;
+            dft[base + cell] = dft[base + cell] + val * cs.x;
+            dft[base + cells + cell] = dft[base + cells + cell] - val * cs.y;
         }
     }
+}
+
+// x-normal planes are strided by nx in memory: pack one into `pack` (j + ny k) so a slice
+// read copies ny nz floats instead of the whole component.
+@compute @workgroup_size(8, 8, 1)
+fn pack_plane_x(@builtin(global_invocation_id) g: vec3<u32>) {
+    if (g.x >= P.ny || g.y >= P.nz) {
+        return;
+    }
+    let comp = pack_args[0];
+    let c = pack_args[1] + P.nx * (g.x + P.ny * g.y);
+    var v: f32;
+    if (comp < 3u) {
+        v = E[comp * P.n + c];
+    } else {
+        v = H[(comp - 3u) * P.n + c];
+    }
+    pack[g.x + P.ny * g.y] = v;
 }
 
 // ------------------------------------------------------------------ dispersive media (ADE)
@@ -700,7 +751,7 @@ struct PicParams {
     walls: vec4<u32>,    // bit a: the low face of axis a is a PEC wall; bit 3 + a: the high face
     hold: vec4<u32>,     // held voltage: axis + 1 (0: none), edges per axis to average over
     sp: array<vec4<f32>, 16>, // per species: deposit factors -q w / (d d dt) per axis, q dt / 2m
-    seed: vec4<u32>,
+    seed: vec4<u32>,     // hash seed, J fixed-point scale and its inverse (f32 bits), 0
 };
 
 const PIC_C2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
@@ -712,12 +763,15 @@ const PS_REMOVED: u32 = 2u; // removed since the host last read
 const PS_DROPPED: u32 = 3u; // not stored: the arrays are full
 const PS_EMITTED: u32 = 4u; // stored by emitters since the host last read
 const PS_HOLD: u32 = 5u;    // held voltage: sum of the particle current along the axis (f32)
+const PS_SAT: u32 = 6u;     // current deposits clamped to the fixed-point range (never, unless
+                            // a particle carries a non-finite value)
 
 @group(1) @binding(0) var<uniform> Q: PicParams;
 @group(1) @binding(1) var<storage, read_write> px: array<vec4<f32>>;
 @group(1) @binding(2) var<storage, read_write> pu: array<vec4<f32>>;
 @group(1) @binding(3) var<storage, read_write> ph: array<vec4<f32>>;
-@group(1) @binding(4) var<storage, read_write> pj: array<atomic<u32>>; // J (f32 bits), 3 n
+@group(1) @binding(4) var<storage, read_write> pj: array<atomic<u32>>; // J, 64-bit fixed point:
+                                                                        // (low, high) per edge, 6 n
 @group(1) @binding(5) var<storage, read> pec: array<u32>;             // 16-bit object + 1 per node
 @group(1) @binding(6) var<storage, read_write> pstate: array<atomic<u32>>;
 @group(1) @binding(7) var<storage, read_write> pargs: array<u32>;     // indirect dispatch x, y, z
@@ -810,15 +864,47 @@ fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
     return acc;
 }
 
+// J is summed in 64-bit fixed point (two u32 words per edge, low first): integer adds give
+// the same sum in any order, so the current - and the run - does not depend on which thread
+// arrives first. One deposit is at most |f| (one particle moving at most one cell), and the scale
+// maps the largest |f| to 2^24, so a single add stays well inside i32 and the 64-bit sum cannot
+// overflow.
 fn pic_add_j(idx: u32, v: f32) {
-    var old = atomicLoad(&pj[idx]);
-    loop {
-        let r = atomicCompareExchangeWeak(&pj[idx], old, bitcast<u32>(bitcast<f32>(old) + v));
-        if (r.exchanged) {
-            break;
-        }
-        old = r.old_value;
+    var s = v * bitcast<f32>(Q.seed.y);
+    if ((bitcast<u32>(s) & 0x7F800000u) == 0x7F800000u) {
+        atomicAdd(&pstate[PS_SAT], 1u); // NaN or infinity: dropped
+        return;
     }
+    if (abs(s) > 1073741824.0) {
+        atomicAdd(&pstate[PS_SAT], 1u);
+        s = clamp(s, -1073741824.0, 1073741824.0);
+    }
+    let iv = i32(round(s));
+    if (iv == 0) {
+        return;
+    }
+    let lo = bitcast<u32>(iv);
+    let old = atomicAdd(&pj[2u * idx], lo);
+    // carry out of the low word, plus the sign extension of a negative add
+    let hi = select(0u, 1u, old + lo < old) + select(0u, 0xFFFFFFFFu, iv < 0);
+    if (hi != 0u) {
+        atomicAdd(&pj[2u * idx + 1u], hi);
+    }
+}
+
+fn pic_j_value(lo: u32, hi: u32) -> f32 {
+    let l = bitcast<i32>(lo);
+    let h = bitcast<i32>(hi) + select(0, 1, l < 0);
+    return (f32(h) * 4294967296.0 + f32(l)) * bitcast<f32>(Q.seed.z);
+}
+
+fn pic_j_at(idx: u32) -> f32 {
+    return pic_j_value(atomicLoad(&pj[2u * idx]), atomicLoad(&pj[2u * idx + 1u]));
+}
+
+// Read and clear the current of one edge.
+fn pic_j_take(idx: u32) -> f32 {
+    return pic_j_value(atomicExchange(&pj[2u * idx], 0u), atomicExchange(&pj[2u * idx + 1u], 0u));
 }
 
 // Add v to the current on the edge along axis a that starts at node q.
@@ -1202,14 +1288,19 @@ fn pic_hold_edge(c: u32) -> bool {
     return c < Q.grid.w && i < Q.hold.y && j < Q.hold.z && k < Q.hold.w;
 }
 
+// One thread per edge of the held region (hold.y x hold.z x hold.w), not per grid node.
 @compute @workgroup_size(64)
 fn pic_hold_sum(@builtin(global_invocation_id) g: vec3<u32>,
                 @builtin(num_workgroups) nw: vec3<u32>,
                 @builtin(local_invocation_index) li: u32) {
-    let c = flat_index(g, nw);
+    let f = flat_index(g, nw);
     var v = 0.0;
-    if (Q.hold.x > 0u && pic_hold_edge(c)) {
-        v = bitcast<f32>(atomicLoad(&pj[(Q.hold.x - 1u) * Q.grid.w + c]));
+    if (Q.hold.x > 0u && f < Q.hold.y * Q.hold.z * Q.hold.w) {
+        let i = f % Q.hold.y;
+        let j = (f / Q.hold.y) % Q.hold.z;
+        let k = f / (Q.hold.y * Q.hold.z);
+        let c = i + Q.grid.x * (j + Q.grid.y * k);
+        v = pic_j_at((Q.hold.x - 1u) * Q.grid.w + c);
     }
     pic_red[li] = v;
     workgroupBarrier();
@@ -1230,43 +1321,5 @@ fn pic_hold_sum(@builtin(global_invocation_id) g: vec3<u32>,
             }
             old = r.old_value;
         }
-    }
-}
-
-// E -= Cb J on the edges update_e changes (the CPU reference folds this into update_e), then
-// clear J for the next step.
-@compute @workgroup_size(8, 8, 4)
-fn pic_apply_j(@builtin(global_invocation_id) g: vec3<u32>) {
-    let i = g.x;
-    let j = g.y;
-    let k = g.z;
-    if (i >= P.nx || j >= P.ny || k >= P.nz) {
-        return;
-    }
-    let n = P.n;
-    let c = i + P.nx * (j + P.ny * k);
-    let m = mat_e[c];
-    let ii = (i > 0u || is_periodic(0u)) && i + 1u < P.nx;
-    let ij = (j > 0u || is_periodic(1u)) && j + 1u < P.ny;
-    let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
-    var jv = vec3<f32>(bitcast<f32>(atomicExchange(&pj[c], 0u)),
-                       bitcast<f32>(atomicExchange(&pj[n + c], 0u)),
-                       bitcast<f32>(atomicExchange(&pj[2u * n + c], 0u)));
-    if (Q.hold.x > 0u && pic_hold_edge(c)) {
-        let cnt = f32(Q.hold.y) * f32(Q.hold.z) * f32(Q.hold.w);
-        let a = Q.hold.x - 1u;
-        jv = pic_set_f(jv, a, jv[a] - bitcast<f32>(atomicLoad(&pstate[PS_HOLD])) / cnt);
-    }
-    let jx = jv.x;
-    let jy = jv.y;
-    let jz = jv.z;
-    if (i + 1u < P.nx && ij && ik) {
-        E[c] = E[c] - coef[m & 0xFFu].y * jx;
-    }
-    if (j + 1u < P.ny && ii && ik) {
-        E[n + c] = E[n + c] - coef[(m >> 8u) & 0xFFu].y * jy;
-    }
-    if (k + 1u < P.nz && ii && ij) {
-        E[2u * n + c] = E[2u * n + c] - coef[(m >> 16u) & 0xFFu].y * jz;
     }
 }

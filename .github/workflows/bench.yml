@@ -1,0 +1,91 @@
+name: Bench
+
+# GPU benchmark of this ref against a base ref, on the same runner: both are built as SDKs and
+# tests/bench/bench_gpu.c (from this ref) is built against each. It runs on pull requests that
+# touch the solver, and by hand:  gh workflow run bench.yml --ref <branch> [-f base=main]
+# Results go to the job summary; nothing is checked. (The CPU solver's benchmark, bench_cpu,
+# runs in ci.yml's bench job.)
+
+on:
+  pull_request:
+    paths:
+      - shaders/fdtd.wgsl
+      - src/fdtd/**
+      - src/gpu/**
+      - tests/bench/**
+      - .github/workflows/bench.yml
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Ref to compare against
+        default: main
+      shapes:
+        description: Field workgroup shapes to try on this ref (space separated, x,y,z)
+        default: "8,8,4 16,4,4 32,4,2 64,2,2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: bench (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-lavapipe, os: ubuntu-24.04,   fallback: "1", scale: "1" }
+          - { name: windows-warp,   os: windows-latest, fallback: "1", scale: "1" }
+          - { name: macos-metal,    os: macos-15,       fallback: "",  scale: "5" }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base || 'main' }}
+          path: base
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
+
+      - name: Build and install both
+        shell: bash
+        run: |
+          for t in base head; do
+            cmake -S $t -B build-$t -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF
+            cmake --build build-$t --config Release --parallel
+            prefix="$(pwd)/sdk-$t"
+            if [ "${{ runner.os }}" = "Windows" ]; then prefix=$(cygpath -m "$prefix"); fi
+            cmake --install build-$t --config Release --prefix "$prefix"
+            cmake -S head/tests/bench -B bench-$t -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
+            cmake --build bench-$t --config Release --target bench_gpu
+          done
+
+      - name: Run
+        shell: bash
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: ${{ matrix.fallback }}
+          HEM_BENCH_STEPS: ${{ matrix.scale }}
+        run: |
+          exe() { f=bench-$1/bench_gpu; [ -f bench-$1/Release/bench_gpu.exe ] && f=bench-$1/Release/bench_gpu.exe; echo $f; }
+          {
+            echo "### ${{ matrix.name }}"
+            echo '```'
+            echo "base (${{ inputs.base || 'main' }}):"
+            "$(exe base)" || true
+            for s in ${{ inputs.shapes || '8,8,4 16,4,4 32,4,2 64,2,2' }}; do
+              echo "head, field workgroup $s:"
+              HEM_FIELD_WG="$s" "$(exe head)" box || true
+            done
+            echo "head (default shape):"
+            "$(exe head)" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
