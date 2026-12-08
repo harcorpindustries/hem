@@ -4,6 +4,7 @@
  * and for small runs.
  */
 #include "fdtd/fdtd.h"
+#include "fdtd/pic.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -34,6 +35,16 @@ int hem_fdtd_cpu_init(HemFdtdCpu *cpu, const HemFdtdSetup *s) {
         cpu->disp_p = (float *)calloc((size_t)s->ndisp * 2u * HEM_MAX_POLES, sizeof(float));
         cpu->disp_dp = (float *)calloc((size_t)s->ndisp, sizeof(float));
     }
+    if (s->pic) {
+        cpu->pic = (HemPic *)calloc(1, sizeof *cpu->pic);
+        cpu->J = (float *)calloc((size_t)(3 * s->n), sizeof(float));
+        if (!cpu->pic || !cpu->J || hem_pic_init(cpu->pic, s->pic) != 0) {
+            free(cpu->pic);
+            cpu->pic = NULL;
+            hem_fdtd_cpu_free(cpu);
+            return -1;
+        }
+    }
     if (!cpu->E || !cpu->H || !cpu->psiE || !cpu->psiH || (s->nprobe && !cpu->probe_out) ||
         (s->tfsf && (!cpu->inc_e || !cpu->inc_h)) || (s->dft_count && !cpu->dft) ||
         (s->ndisp && (!cpu->disp_p || !cpu->disp_dp)) || (s->nport && !cpu->port_v)) {
@@ -55,6 +66,11 @@ void hem_fdtd_cpu_free(HemFdtdCpu *cpu) {
     free(cpu->disp_p);
     free(cpu->disp_dp);
     free(cpu->port_v);
+    if (cpu->pic) {
+        hem_pic_free(cpu->pic);
+        free(cpu->pic);
+    }
+    free(cpu->J);
     memset(cpu, 0, sizeof *cpu);
 }
 
@@ -148,11 +164,14 @@ static void update_h(const HemFdtdSetup *s, const Layout *L, const float *E, flo
     }
 }
 
-static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const float *H, float *psi) {
+/* E^{n+1} = Ca E^n + Cb (curl H^{n+1/2} - J^{n+1/2}); J is NULL without particles. */
+static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const float *H, float *psi,
+                     const float *J) {
     const uint32_t nx = L->nx, ny = L->ny, nz = L->nz;
     const size_t n = L->n, sxy = L->sxy;
     float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     const float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
+    const float *Jx = J, *Jy = J ? J + n : NULL, *Jz = J ? J + 2 * n : NULL;
     for (uint32_t k = 0; k < nz; ++k) {
         const int ik = (k > 0 || s->periodic[2]) && k + 1 < nz;
         const long sk = hem_pml_slot(k, nz, s->np[2]);
@@ -178,19 +197,19 @@ static void update_e(const HemFdtdSetup *s, const Layout *L, float *E, const flo
                     const float *cf = &s->coef[(m & 0xFFu) * 4];
                     float ty = cpml((Hz[c] - Hz[c - ojm]) * L->idy, py, psi, sj, L->off[2] + iy);
                     float tz = cpml((Hy[c] - Hy[c - okm]) * L->idz, pz, psi, sk, L->off[4] + iz);
-                    Ex[c] = cf[0] * Ex[c] + cf[1] * (ty - tz);
+                    Ex[c] = cf[0] * Ex[c] + cf[1] * (ty - tz - (Jx ? Jx[c] : 0.0f));
                 }
                 if (j + 1 < ny && ii && ik) {
                     const float *cf = &s->coef[((m >> 8) & 0xFFu) * 4];
                     float tz = cpml((Hx[c] - Hx[c - okm]) * L->idz, pz, psi, sk, L->off[5] + iz);
                     float tx = cpml((Hz[c] - Hz[c - oim]) * L->idx, px, psi, si, L->off[0] + ix);
-                    Ey[c] = cf[0] * Ey[c] + cf[1] * (tz - tx);
+                    Ey[c] = cf[0] * Ey[c] + cf[1] * (tz - tx - (Jy ? Jy[c] : 0.0f));
                 }
                 if (k + 1 < nz && ii && ij) {
                     const float *cf = &s->coef[((m >> 16) & 0xFFu) * 4];
                     float tx = cpml((Hy[c] - Hy[c - oim]) * L->idx, px, psi, si, L->off[1] + ix);
                     float ty = cpml((Hx[c] - Hx[c - ojm]) * L->idy, py, psi, sj, L->off[3] + iy);
-                    Ez[c] = cf[0] * Ez[c] + cf[1] * (tx - ty);
+                    Ez[c] = cf[0] * Ez[c] + cf[1] * (tx - ty - (Jz ? Jz[c] : 0.0f));
                 }
             }
         }
@@ -442,6 +461,9 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
     make_layout(s, &L);
     for (uint32_t it = 0; it < nsteps && cpu->step < s->steps; ++it) {
         const uint32_t step = cpu->step;
+        if (cpu->pic) {
+            hem_pic_gather_h(cpu->pic, cpu->H); /* H^{n-1/2} at the particles */
+        }
         update_h(s, &L, cpu->E, cpu->H, cpu->psiH);
         if (s->nconf) {
             conformal_h(s, cpu->E, cpu->H);
@@ -453,10 +475,13 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         if (s->tfsf) {
             inc_update_h(s, cpu->inc_e, cpu->inc_h);
         }
+        if (cpu->pic) {
+            hem_pic_advance(cpu->pic, cpu->E, cpu->H, cpu->J, step); /* J^{n+1/2} */
+        }
         if (s->ndisp) {
             disp_pre(s, cpu->E, cpu->disp_p, cpu->disp_dp);
         }
-        update_e(s, &L, cpu->E, cpu->H, cpu->psiE);
+        update_e(s, &L, cpu->E, cpu->H, cpu->psiE, cpu->pic ? cpu->J : NULL);
         if (s->ndisp) {
             disp_post(s, cpu->E, cpu->disp_dp);
         }

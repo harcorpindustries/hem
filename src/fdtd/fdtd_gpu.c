@@ -154,6 +154,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                         ? gpu->limits.maxComputeWorkgroupsPerDimension
                         : 65535u;
     g->err_mark = hem_gpu_error_mark(gpu);
+    if (s->pic) {
+        return gpu_fail(g, "particles need the CPU solver for now (GPU in a later release)");
+    }
     if (hem_gpu_error_since(gpu, g->err_mark)) {
         return gpu_fail(g, "%s", hem_gpu_error_since(gpu, g->err_mark));
     }

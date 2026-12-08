@@ -1,0 +1,683 @@
+/*
+ * Charged particles (particle-in-cell), CPU reference. See pic.h for the time staggering.
+ */
+#include "fdtd/pic.h"
+
+#include "fdtd/fdtd.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define PIC_PI 3.14159265358979323846
+
+static void set_err(char *err, size_t n, const char *fmt, ...) {
+    if (!err || !n) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, n, fmt, ap);
+    va_end(ap);
+}
+
+/* ------------------------------------------------------------------ random numbers */
+
+static uint64_t rng_next(uint64_t *s) {
+    uint64_t x = *s;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *s = x;
+    return x * 0x2545F4914F6CDD1DULL;
+}
+
+/* Uniform in [0, 1). */
+static double rng_unit(uint64_t *s) {
+    return (double)(rng_next(s) >> 11) * (1.0 / 9007199254740992.0);
+}
+
+/* Standard normal (Box-Muller). */
+static double rng_gauss(uint64_t *s) {
+    const double u1 = 1.0 - rng_unit(s); /* (0, 1] */
+    const double u2 = rng_unit(s);
+    return sqrt(-2.0 * log(u1)) * cos(2.0 * PIC_PI * u2);
+}
+
+static uint64_t rng_seed(unsigned seed) {
+    uint64_t z = (uint64_t)seed + 0x9E3779B97F4A7C15ULL; /* splitmix64 */
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z ^= z >> 31;
+    return z ? z : 0x2545F4914F6CDD1DULL;
+}
+
+/* ------------------------------------------------------------------ setup */
+
+void hem_pic_setup_free(HemPicSetup *ps) {
+    if (!ps) {
+        return;
+    }
+    for (int i = 0; i < ps->npec; ++i) {
+        hem_mesh_release(ps->pec_shape[i].mesh);
+    }
+    free(ps->pec_shape);
+    free(ps->pec_index);
+    free(ps->pec);
+    free(ps->src);
+    free(ps);
+}
+
+int hem_pic_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size_t err_size) {
+    const HemParticles *pp = scene->particles;
+    HemPicSetup *ps = (HemPicSetup *)calloc(1, sizeof *ps);
+    if (!ps) {
+        set_err(err, err_size, "out of memory (particles)");
+        return -1;
+    }
+    ps->nspecies = pp->n_species;
+    for (int i = 0; i < pp->n_species; ++i) {
+        ps->q[i] = pp->species[i].charge;
+        ps->m[i] = pp->species[i].mass;
+        ps->w[i] = pp->species[i].weight;
+    }
+    ps->nsrc = pp->n_sources;
+    if (pp->n_sources > 0) {
+        ps->src = (HemParticleSource *)malloc((size_t)pp->n_sources * sizeof *ps->src);
+        if (!ps->src) {
+            hem_pic_setup_free(ps);
+            set_err(err, err_size, "out of memory (particles)");
+            return -1;
+        }
+        memcpy(ps->src, pp->sources, (size_t)pp->n_sources * sizeof *ps->src);
+    }
+    ps->max = pp->max;
+    ps->seed = pp->seed;
+    for (int a = 0; a < 3; ++a) {
+        ps->static_e[a] = pp->static_e[a];
+        ps->static_b[a] = pp->static_b[a];
+        ps->origin[a] = o->origin[a];
+        ps->dom_min[a] = scene->domain_min[a];
+        ps->dom_max[a] = scene->domain_max[a];
+        ps->periodic[a] = o->periodic[a];
+    }
+    ps->n[0] = o->nx;
+    ps->n[1] = o->ny;
+    ps->n[2] = o->nz;
+    ps->nn = o->n;
+    ps->d[0] = o->dx;
+    ps->d[1] = o->dy;
+    ps->d[2] = o->dz;
+    ps->dt = o->dt;
+    for (int a = 0; a < 3; ++a) {
+        /* the scene's domain: particles entering the PML, or within half a cell of a metal
+         * wall, leave the simulation */
+        const double top = (double)(ps->n[a] - 1u);
+        ps->lo[a] = o->pml_lo[a] > 0 ? (double)o->pml_lo[a] : 0.5;
+        ps->hi[a] = o->pml_hi[a] > 0 ? top - (double)o->pml_hi[a] : top - 0.5;
+    }
+
+    /* metal objects: a node mask for the bulk, exact shape tests near surfaces */
+    ps->nshapes = scene->n_shapes;
+    int *map = scene->n_shapes ? (int *)malloc((size_t)scene->n_shapes * sizeof(int)) : NULL;
+    if (scene->n_shapes && !map) {
+        hem_pic_setup_free(ps);
+        set_err(err, err_size, "out of memory (particles)");
+        return -1;
+    }
+    for (int i = 0; i < scene->n_shapes; ++i) {
+        const HemShape *sh = &scene->shapes[i];
+        map[i] = -1;
+        if (sh->material >= 0 && sh->material < scene->n_materials &&
+            scene->materials[sh->material].pec && ps->npec < 65534) {
+            map[i] = ps->npec++;
+        }
+    }
+    if (ps->npec > 0) {
+        ps->pec_shape = (HemShape *)calloc((size_t)ps->npec, sizeof *ps->pec_shape);
+        ps->pec_index = (int *)calloc((size_t)ps->npec, sizeof(int));
+        ps->pec = (uint16_t *)calloc((size_t)ps->nn, sizeof(uint16_t));
+        if (!ps->pec_shape || !ps->pec_index || !ps->pec) {
+            free(map);
+            ps->npec = 0; /* nothing retained yet */
+            hem_pic_setup_free(ps);
+            set_err(err, err_size, "out of memory (particle metal map)");
+            return -1;
+        }
+        for (int i = 0; i < scene->n_shapes; ++i) {
+            if (map[i] >= 0) {
+                ps->pec_shape[map[i]] = scene->shapes[i];
+                hem_mesh_retain(scene->shapes[i].mesh);
+                ps->pec_index[map[i]] = i;
+            }
+        }
+        for (uint32_t k = 0; k < ps->n[2]; ++k) {
+            for (uint32_t j = 0; j < ps->n[1]; ++j) {
+                for (uint32_t i = 0; i < ps->n[0]; ++i) {
+                    const double p[3] = {ps->origin[0] + i * ps->d[0], ps->origin[1] + j * ps->d[1],
+                                         ps->origin[2] + k * ps->d[2]};
+                    /* painter's order: the last object containing the node decides */
+                    for (int sidx = scene->n_shapes - 1; sidx >= 0; --sidx) {
+                        if (hem_shape_contains(&scene->shapes[sidx], p)) {
+                            if (map[sidx] >= 0) {
+                                ps->pec[i + (uint64_t)ps->n[0] * (j + (uint64_t)ps->n[1] * k)] =
+                                    (uint16_t)(map[sidx] + 1);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    free(map);
+    o->pic = ps;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ grid helpers */
+
+/* Node index along axis a: wraps on periodic axes, -1 outside otherwise. */
+static long map_node(const HemPicSetup *ps, int a, long v) {
+    const long n = (long)ps->n[a];
+    if (ps->periodic[a]) {
+        const long m = n - 1;
+        v %= m;
+        return v < 0 ? v + m : v;
+    }
+    return v < 0 || v >= n ? -1 : v;
+}
+
+static long clamp_node(const HemPicSetup *ps, int a, long v) {
+    if (ps->periodic[a]) {
+        return map_node(ps, a, v);
+    }
+    const long n = (long)ps->n[a];
+    return v < 0 ? 0 : (v >= n ? n - 1 : v);
+}
+
+/* Trilinear interpolation of a field block at grid position g, for a component located at
+ * node + sh (sh = 0 or 1/2 per axis). */
+static double interp(const HemPicSetup *ps, const float *F, const double g[3], const double sh[3]) {
+    long i0[3];
+    double f[3];
+    for (int a = 0; a < 3; ++a) {
+        const double t = g[a] - sh[a];
+        const double fl = floor(t);
+        i0[a] = (long)fl;
+        f[a] = t - fl;
+    }
+    double acc = 0.0;
+    for (int c = 0; c < 8; ++c) {
+        double w = 1.0;
+        long q[3];
+        for (int a = 0; a < 3; ++a) {
+            const int b = (c >> a) & 1;
+            w *= b ? f[a] : 1.0 - f[a];
+            q[a] = clamp_node(ps, a, i0[a] + b);
+        }
+        if (w != 0.0) {
+            acc += w * F[q[0] + (uint64_t)ps->n[0] * ((uint64_t)q[1] + (uint64_t)ps->n[1] * q[2])];
+        }
+    }
+    return acc;
+}
+
+static const double k_sh_e[3][3] = {{0.5, 0.0, 0.0}, {0.0, 0.5, 0.0}, {0.0, 0.0, 0.5}};
+static const double k_sh_h[3][3] = {{0.0, 0.5, 0.5}, {0.5, 0.0, 0.5}, {0.5, 0.5, 0.0}};
+
+/* Add `v` to the current on the edge along axis a starting at node q. */
+static void add_edge(const HemPicSetup *ps, float *J, int a, const long q[3], double v) {
+    long m[3];
+    for (int b = 0; b < 3; ++b) {
+        m[b] = map_node(ps, b, q[b]);
+        if (m[b] < 0) {
+            return;
+        }
+    }
+    if (!ps->periodic[a] && m[a] + 1 >= (long)ps->n[a]) {
+        return; /* no edge beyond the last node */
+    }
+    const uint64_t c =
+        (uint64_t)m[0] + (uint64_t)ps->n[0] * ((uint64_t)m[1] + (uint64_t)ps->n[1] * m[2]);
+    J[(uint64_t)a * ps->nn + c] += (float)v;
+}
+
+/* Linear (cloud-in-cell) weight of a particle at x for node `node`. */
+static double shape1(double x, double node) {
+    const double w = 1.0 - fabs(x - node);
+    return w > 0.0 ? w : 0.0;
+}
+
+/* Esirkepov charge-conserving current of a particle of charge qw moving from xo to xn
+ * (grid units, less than one cell per axis): J on the edges so that
+ * (rho^{n+1} - rho^n) / dt + div J = 0 holds node by node. */
+static void deposit(const HemPicSetup *ps, float *J, const double xo[3], const double xn[3],
+                    double qw) {
+    long base[3];
+    double s0[3][4], ds[3][4];
+    for (int a = 0; a < 3; ++a) {
+        base[a] = (long)floor(xo[a] < xn[a] ? xo[a] : xn[a]);
+        for (int i = 0; i < 4; ++i) {
+            const double node = (double)(base[a] + i);
+            s0[a][i] = shape1(xo[a], node);
+            ds[a][i] = shape1(xn[a], node) - s0[a][i];
+        }
+    }
+    const double f[3] = {-qw / (ps->d[1] * ps->d[2] * ps->dt), -qw / (ps->d[0] * ps->d[2] * ps->dt),
+                         -qw / (ps->d[0] * ps->d[1] * ps->dt)};
+    for (int a = 0; a < 3; ++a) {
+        const int b = (a + 1) % 3, c = (a + 2) % 3;
+        for (int jb = 0; jb < 4; ++jb) {
+            for (int jc = 0; jc < 4; ++jc) {
+                const double t0 = s0[b][jb] * s0[c][jc], tb = ds[b][jb] * s0[c][jc];
+                const double tc = s0[b][jb] * ds[c][jc], tbc = ds[b][jb] * ds[c][jc];
+                const double cross = t0 + 0.5 * tb + 0.5 * tc + tbc / 3.0;
+                if (cross == 0.0) {
+                    continue;
+                }
+                double acc = 0.0;
+                for (int ia = 0; ia < 3; ++ia) {
+                    acc += ds[a][ia] * cross;
+                    if (acc != 0.0) {
+                        long q[3];
+                        q[a] = base[a] + ia;
+                        q[b] = base[b] + jb;
+                        q[c] = base[c] + jc;
+                        add_edge(ps, J, a, q, f[a] * acc);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Where a particle at grid position x ends: -1 free, -2 outside the domain, else the index of
+ * the metal object (into pec_shape) it is in. */
+static int absorbed(const HemPicSetup *ps, const double x[3]) {
+    for (int a = 0; a < 3; ++a) {
+        if (!ps->periodic[a] && (x[a] < ps->lo[a] || x[a] > ps->hi[a])) {
+            return -2;
+        }
+    }
+    if (ps->npec == 0) {
+        return -1;
+    }
+    long i0[3];
+    for (int a = 0; a < 3; ++a) {
+        i0[a] = (long)floor(x[a]);
+    }
+    int corner[8], ncorner = 0, all = 1;
+    for (int c = 0; c < 8; ++c) {
+        long q[3];
+        for (int a = 0; a < 3; ++a) {
+            q[a] = clamp_node(ps, a, i0[a] + ((c >> a) & 1));
+        }
+        const int m =
+            ps->pec[q[0] + (uint64_t)ps->n[0] * ((uint64_t)q[1] + (uint64_t)ps->n[1] * q[2])];
+        if (m == 0) {
+            all = 0;
+            continue;
+        }
+        int seen = 0;
+        for (int t = 0; t < ncorner; ++t) {
+            seen |= corner[t] == m - 1;
+        }
+        if (!seen) {
+            corner[ncorner++] = m - 1;
+        }
+    }
+    if (ncorner == 0) {
+        return -1;
+    }
+    if (all) {
+        return corner[0]; /* a cell inside metal */
+    }
+    /* a cell cut by a metal surface: test the shapes themselves */
+    double p[3];
+    for (int a = 0; a < 3; ++a) {
+        p[a] = ps->origin[a] + x[a] * ps->d[a];
+    }
+    for (int t = 0; t < ncorner; ++t) {
+        if (hem_shape_contains(&ps->pec_shape[corner[t]], p)) {
+            return corner[t];
+        }
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------ the particle store */
+
+static int grow(HemPic *p) {
+    if (p->cap >= p->ps->max) {
+        return -1;
+    }
+    long cap = p->cap ? p->cap * 2 : 1024;
+    if (cap > p->ps->max) {
+        cap = p->ps->max;
+    }
+    double *x = (double *)realloc(p->x, (size_t)cap * 3 * sizeof(double));
+    if (x) {
+        p->x = x;
+    }
+    double *u = (double *)realloc(p->u, (size_t)cap * 3 * sizeof(double));
+    if (u) {
+        p->u = u;
+    }
+    float *h = (float *)realloc(p->hold, (size_t)cap * 3 * sizeof(float));
+    if (h) {
+        p->hold = h;
+    }
+    uint8_t *sp = (uint8_t *)realloc(p->sp, (size_t)cap);
+    if (sp) {
+        p->sp = sp;
+    }
+    if (!x || !u || !h || !sp) {
+        return -1; /* arrays that grew are kept; the capacity stays */
+    }
+    p->cap = cap;
+    return 0;
+}
+
+/* Append a particle at grid position g; 0 when added. */
+static int push_back(HemPic *p, int species, const double g[3], const double u[3]) {
+    if (p->n == p->cap && grow(p) != 0) {
+        p->dropped++;
+        return -1;
+    }
+    const long i = p->n++;
+    for (int a = 0; a < 3; ++a) {
+        p->x[3 * i + a] = g[a];
+        p->u[3 * i + a] = u[a];
+        p->hold[3 * i + a] = 0.0f;
+    }
+    p->sp[i] = (uint8_t)species;
+    p->injected++;
+    return 0;
+}
+
+static void remove_at(HemPic *p, long i) {
+    const long last = --p->n;
+    if (i != last) {
+        memcpy(&p->x[3 * i], &p->x[3 * last], 3 * sizeof(double));
+        memcpy(&p->u[3 * i], &p->u[3 * last], 3 * sizeof(double));
+        memcpy(&p->hold[3 * i], &p->hold[3 * last], 3 * sizeof(float));
+        p->sp[i] = p->sp[last];
+    }
+}
+
+/* Physical position -> grid units, wrapped on periodic axes. */
+static void to_grid(const HemPicSetup *ps, const double pos[3], double g[3]) {
+    for (int a = 0; a < 3; ++a) {
+        g[a] = (pos[a] - ps->origin[a]) / ps->d[a];
+        if (ps->periodic[a]) {
+            const double m = (double)(ps->n[a] - 1u);
+            g[a] -= m * floor(g[a] / m);
+        }
+    }
+}
+
+int hem_pic_add(HemPic *p, int species, const double pos[3], const double u[3]) {
+    const HemPicSetup *ps = p->ps;
+    if (species < 0 || species >= ps->nspecies) {
+        return -1;
+    }
+    double g[3];
+    to_grid(ps, pos, g);
+    if (absorbed(ps, g) != -1) {
+        return -1;
+    }
+    return push_back(p, species, g, u);
+}
+
+/* gamma v -> u for a velocity below c. */
+static void velocity_to_u(const double v[3], double u[3]) {
+    const double b2 = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / (HEM_C0 * HEM_C0);
+    const double g = 1.0 / sqrt(1.0 - b2);
+    for (int a = 0; a < 3; ++a) {
+        u[a] = g * v[a];
+    }
+}
+
+static void load_plasma(HemPic *p, const HemParticleSource *src) {
+    const HemPicSetup *ps = p->ps;
+    double lo[3], hi[3], vol = 1.0;
+    for (int a = 0; a < 3; ++a) {
+        lo[a] = src->box_min[a] > ps->dom_min[a] ? src->box_min[a] : ps->dom_min[a];
+        hi[a] = src->box_max[a] < ps->dom_max[a] ? src->box_max[a] : ps->dom_max[a];
+        if (!(hi[a] > lo[a])) {
+            return;
+        }
+        vol *= hi[a] - lo[a];
+    }
+    const int s = src->species;
+    const double want = src->density * vol / ps->w[s];
+    const double room = (double)(ps->max - p->n);
+    long count = (long)(want < room ? floor(want + 0.5) : room);
+    if (want > room) {
+        p->dropped += (long)(want - room < 1e15 ? want - room : 1e15);
+    }
+    const double vth = sqrt(src->temperature_ev * HEM_QE / ps->m[s]);
+    for (long k = 0; k < count; ++k) {
+        double pos[3], v[3], u[3], g[3];
+        for (int a = 0; a < 3; ++a) {
+            pos[a] = lo[a] + (hi[a] - lo[a]) * rng_unit(&p->rng);
+        }
+        for (int tries = 0; tries < 16; ++tries) {
+            double v2 = 0.0;
+            for (int a = 0; a < 3; ++a) {
+                v[a] = src->drift[a] + vth * rng_gauss(&p->rng);
+                v2 += v[a] * v[a];
+            }
+            if (v2 < 0.99 * HEM_C0 * HEM_C0) {
+                break;
+            }
+            v[0] = src->drift[0];
+            v[1] = src->drift[1];
+            v[2] = src->drift[2];
+        }
+        velocity_to_u(v, u);
+        to_grid(ps, pos, g);
+        if (absorbed(ps, g) == -1) {
+            push_back(p, s, g, u);
+        }
+    }
+}
+
+static void inject_beams(HemPic *p, uint32_t step) {
+    const HemPicSetup *ps = p->ps;
+    const double t = ((double)step + 0.5) * ps->dt;
+    for (int k = 0; k < ps->nsrc; ++k) {
+        const HemParticleSource *src = &ps->src[k];
+        if (src->type != HEM_PSRC_BEAM) {
+            continue;
+        }
+        const double shape = src->has_waveform ? hem_waveform_eval(&src->wave, t) : 1.0;
+        const double I = src->current * shape;
+        if (!(I > 0.0)) {
+            continue;
+        }
+        const int s = src->species;
+        double want = I * ps->dt / (fabs(ps->q[s]) * ps->w[s]) + p->carry[k];
+        if (want > (double)ps->max) {
+            p->dropped += (long)(want - (double)ps->max);
+            want = (double)ps->max;
+        }
+        const long count = (long)floor(want);
+        p->carry[k] = want - (double)count;
+        const double gam = 1.0 + src->energy_ev * HEM_QE / (ps->m[s] * HEM_C0 * HEM_C0);
+        const double umag = HEM_C0 * sqrt(gam * gam - 1.0);
+        const double vmag = umag / gam;
+        const int a = src->axis, b = (a + 1) % 3, c = (a + 2) % 3;
+        for (long i = 0; i < count; ++i) {
+            const double r = src->radius * sqrt(rng_unit(&p->rng));
+            const double th = 2.0 * PIC_PI * rng_unit(&p->rng);
+            double pos[3], u[3] = {0.0, 0.0, 0.0}, g[3];
+            pos[a] = src->center[a] + src->direction * vmag * ps->dt * rng_unit(&p->rng);
+            pos[b] = src->center[b] + r * cos(th);
+            pos[c] = src->center[c] + r * sin(th);
+            u[a] = src->direction * umag;
+            to_grid(ps, pos, g);
+            if (absorbed(ps, g) == -1) {
+                push_back(p, s, g, u);
+            }
+        }
+    }
+}
+
+int hem_pic_init(HemPic *p, const HemPicSetup *ps) {
+    memset(p, 0, sizeof *p);
+    p->ps = ps;
+    p->rng = rng_seed(ps->seed);
+    p->carry = (double *)calloc((size_t)(ps->nsrc > 0 ? ps->nsrc : 1), sizeof(double));
+    p->collected = (double *)calloc((size_t)(ps->nshapes > 0 ? ps->nshapes : 1), sizeof(double));
+    if (!p->carry || !p->collected || grow(p) != 0) {
+        hem_pic_free(p);
+        return -1;
+    }
+    for (int k = 0; k < ps->nsrc; ++k) {
+        if (ps->src[k].type == HEM_PSRC_PLASMA) {
+            load_plasma(p, &ps->src[k]);
+        }
+    }
+    p->injected = 0; /* the loaded plasma is the starting state, not an injection */
+    return 0;
+}
+
+void hem_pic_free(HemPic *p) {
+    free(p->x);
+    free(p->u);
+    free(p->sp);
+    free(p->hold);
+    free(p->carry);
+    free(p->collected);
+    memset(p, 0, sizeof *p);
+}
+
+/* ------------------------------------------------------------------ the step */
+
+void hem_pic_gather_h(HemPic *p, const float *H) {
+    const HemPicSetup *ps = p->ps;
+    for (long i = 0; i < p->n; ++i) {
+        for (int a = 0; a < 3; ++a) {
+            p->hold[3 * i + a] =
+                (float)interp(ps, H + (uint64_t)a * ps->nn, &p->x[3 * i], k_sh_h[a]);
+        }
+    }
+}
+
+/* Relativistic Boris push of u = gamma v over dt with E (V/m) and B (T). */
+static void boris(double u[3], const double e[3], const double b[3], double qm, double dt) {
+    const double h = 0.5 * qm * dt;
+    double um[3], t[3], up[3];
+    for (int a = 0; a < 3; ++a) {
+        um[a] = u[a] + h * e[a];
+    }
+    const double g =
+        sqrt(1.0 + (um[0] * um[0] + um[1] * um[1] + um[2] * um[2]) / (HEM_C0 * HEM_C0));
+    for (int a = 0; a < 3; ++a) {
+        t[a] = h * b[a] / g;
+    }
+    const double t2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
+    up[0] = um[0] + um[1] * t[2] - um[2] * t[1];
+    up[1] = um[1] + um[2] * t[0] - um[0] * t[2];
+    up[2] = um[2] + um[0] * t[1] - um[1] * t[0];
+    const double f = 2.0 / (1.0 + t2);
+    double pl[3];
+    pl[0] = um[0] + f * (up[1] * t[2] - up[2] * t[1]);
+    pl[1] = um[1] + f * (up[2] * t[0] - up[0] * t[2]);
+    pl[2] = um[2] + f * (up[0] * t[1] - up[1] * t[0]);
+    for (int a = 0; a < 3; ++a) {
+        u[a] = pl[a] + h * e[a];
+    }
+}
+
+void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32_t step) {
+    const HemPicSetup *ps = p->ps;
+    memset(J, 0, (size_t)(3u * ps->nn) * sizeof(float));
+    long i = 0;
+    while (i < p->n) {
+        double *x = &p->x[3 * i], *u = &p->u[3 * i];
+        const int s = p->sp[i];
+        double e[3], b[3];
+        for (int a = 0; a < 3; ++a) {
+            e[a] = interp(ps, E + (uint64_t)a * ps->nn, x, k_sh_e[a]) + ps->static_e[a];
+            const double hn = interp(ps, H + (uint64_t)a * ps->nn, x, k_sh_h[a]);
+            b[a] = HEM_MU0 * 0.5 * ((double)p->hold[3 * i + a] + hn) + ps->static_b[a];
+        }
+        boris(u, e, b, ps->q[s] / ps->m[s], ps->dt);
+        const double g = sqrt(1.0 + (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (HEM_C0 * HEM_C0));
+        double xn[3];
+        for (int a = 0; a < 3; ++a) {
+            xn[a] = x[a] + u[a] / g * ps->dt / ps->d[a];
+        }
+        const double qw = ps->q[s] * ps->w[s];
+        deposit(ps, J, x, xn, qw);
+        const int hit = absorbed(ps, xn);
+        if (hit != -1) {
+            if (hit >= 0) {
+                p->collected[ps->pec_index[hit]] += qw;
+            } else {
+                p->escaped += qw;
+            }
+            p->removed++;
+            remove_at(p, i);
+            continue;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (ps->periodic[a]) {
+                const double m = (double)(ps->n[a] - 1u);
+                xn[a] -= m * floor(xn[a] / m);
+            }
+            x[a] = xn[a];
+        }
+        ++i;
+    }
+    inject_beams(p, step);
+}
+
+void hem_pic_charge_density(const HemPic *p, double *rho) {
+    const HemPicSetup *ps = p->ps;
+    memset(rho, 0, (size_t)ps->nn * sizeof(double));
+    const double inv_v = 1.0 / (ps->d[0] * ps->d[1] * ps->d[2]);
+    for (long i = 0; i < p->n; ++i) {
+        const double *x = &p->x[3 * i];
+        const int s = p->sp[i];
+        long i0[3];
+        double f[3];
+        for (int a = 0; a < 3; ++a) {
+            const double fl = floor(x[a]);
+            i0[a] = (long)fl;
+            f[a] = x[a] - fl;
+        }
+        for (int c = 0; c < 8; ++c) {
+            double w = ps->q[s] * ps->w[s] * inv_v;
+            long q[3];
+            int ok = 1;
+            for (int a = 0; a < 3; ++a) {
+                const int b = (c >> a) & 1;
+                w *= b ? f[a] : 1.0 - f[a];
+                q[a] = map_node(ps, a, i0[a] + b);
+                ok &= q[a] >= 0;
+            }
+            if (ok && w != 0.0) {
+                rho[q[0] + (uint64_t)ps->n[0] * ((uint64_t)q[1] + (uint64_t)ps->n[1] * q[2])] += w;
+            }
+        }
+    }
+}
+
+double hem_pic_kinetic_energy(const HemPic *p) {
+    const HemPicSetup *ps = p->ps;
+    double sum = 0.0;
+    for (long i = 0; i < p->n; ++i) {
+        const double *u = &p->u[3 * i];
+        const int s = p->sp[i];
+        const double b2 = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (HEM_C0 * HEM_C0);
+        const double gm1 = b2 / (sqrt(1.0 + b2) + 1.0); /* gamma - 1 without cancellation */
+        sum += ps->w[s] * ps->m[s] * HEM_C0 * HEM_C0 * gm1;
+    }
+    return sum;
+}

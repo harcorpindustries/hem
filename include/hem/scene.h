@@ -30,6 +30,10 @@ extern "C" {
 #define HEM_C0   299792458.0
 #define HEM_MU0  1.25663706212e-6
 #define HEM_EPS0 (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
+#define HEM_QE   1.602176634e-19   /* elementary charge, C */
+#define HEM_ME   9.1093837015e-31  /* electron mass, kg */
+#define HEM_MP   1.67262192369e-27 /* proton mass, kg */
+#define HEM_AMU  1.66053906660e-27 /* atomic mass unit, kg */
 
 typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
 
@@ -214,6 +218,69 @@ typedef struct HemPmlSettings {
     double reserved[4];  /* zero; room for new fields within 1.x */
 } HemPmlSettings;
 
+/* ------------------------------------------------------------ charged particles (PIC) */
+
+#define HEM_MAX_SPECIES 16
+
+/** A particle species. Each simulated macro-particle stands for `weight` real particles. */
+typedef struct HemSpecies {
+    char name[HEM_NAME_MAX];
+    double charge;      /* C per real particle (electron: -HEM_QE) */
+    double mass;        /* kg per real particle */
+    double weight;      /* real particles per macro-particle (> 0) */
+    double reserved[4]; /* zero; room for new fields within 1.x */
+} HemSpecies;
+
+typedef enum HemParticleSourceType {
+    HEM_PSRC_BEAM = 0, /* particles enter through a disc during the run */
+    HEM_PSRC_PLASMA    /* particles fill a box at t = 0 */
+} HemParticleSourceType;
+
+/** Where particles come from. A beam injects mono-energetic particles through a disc
+ *  centred at `center` with its normal along `axis`, moving in `direction`, at the current
+ *  `current` (times `wave`(t) when `has_waveform`; negative parts inject nothing). Beam
+ *  particles appear on the disc, so place it on a metal surface (a cathode) or accept the
+ *  charge that appears there. A plasma fills a box at t = 0 with uniformly placed particles
+ *  of a Maxwellian velocity distribution; the fields start at zero, which implies an
+ *  immobile background of the opposite charge (the plasma starts neutral). */
+typedef struct HemParticleSource {
+    char name[HEM_NAME_MAX];
+    HemParticleSourceType type;
+    int species; /* index into HemParticles.species */
+    /* beam */
+    double center[3];
+    double radius;    /* m; 0 for a point */
+    int axis;         /* 0..2 */
+    int direction;    /* +1 or -1 */
+    double energy_ev; /* kinetic energy per particle, eV */
+    double current;   /* A (magnitude) */
+    int has_waveform; /* 0: constant current from t = 0 */
+    HemWaveform wave; /* current shape (amplitude 1 means `current`) */
+    /* plasma */
+    double box_min[3];
+    double box_max[3];
+    double density;        /* real particles per m^3 */
+    double temperature_ev; /* Maxwellian temperature, eV (0: cold) */
+    double drift[3];       /* mean velocity, m/s */
+    double reserved[8];    /* zero; room for new fields within 1.x */
+} HemParticleSource;
+
+/** Particle settings and lists (HemScene.particles; NULL in a scene without particles). */
+typedef struct HemParticles {
+    HemSpecies *species;
+    int n_species, cap_species;
+    HemParticleSource *sources;
+    int n_sources, cap_sources;
+    long max;           /* most macro-particles alive at once (default 1000000) */
+    unsigned seed;      /* random seed for plasma loading and beam injection (default 1) */
+    double static_e[3]; /* uniform external E, V/m: acts on the particles only */
+    double static_b[3]; /* uniform external B, T: acts on the particles only */
+    double reserved[8]; /* zero; room for new fields within 1.x */
+} HemParticles;
+
+#define HEM_PARTICLES_DEFAULT_MAX 1000000L
+#define HEM_PARTICLES_MAX         100000000L
+
 typedef struct HemScene {
     char name[96];
     double domain_min[3];
@@ -241,7 +308,8 @@ typedef struct HemScene {
     HemPort *ports;
     int n_ports, cap_ports;
     HemSParamSweep sparams;
-    double reserved[16]; /* zero; room for new fields within 1.x */
+    HemParticles *particles; /* charged particles, or NULL (takes one of the reserved slots) */
+    double reserved[15];     /* zero; room for new fields within 1.x */
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
@@ -255,6 +323,18 @@ HEM_API int hem_scene_add_source(HemScene *s, const HemSource *src);
 HEM_API int hem_scene_add_probe(HemScene *s, const HemProbe *probe);
 HEM_API int hem_scene_add_monitor(HemScene *s, const HemMonitor *m);
 HEM_API int hem_scene_add_port(HemScene *s, const HemPort *p);
+
+/** The scene's particle block, created with defaults on first use (NULL when out of memory). */
+HEM_API HemParticles *hem_scene_particles(HemScene *s);
+/** 1 when the scene has at least one particle species (the particle solver runs). */
+HEM_API int hem_scene_has_particles(const HemScene *s);
+HEM_API int hem_scene_add_species(HemScene *s, const HemSpecies *sp);    /* index or -1 */
+HEM_API int hem_scene_find_species(const HemScene *s, const char *name); /* index or -1 */
+HEM_API int hem_scene_add_particle_source(HemScene *s, const HemParticleSource *src);
+/** Fill a species from a preset: "electron", "positron", "proton" or "ion" (charge_state
+ *  elementary charges, mass_amu atomic mass units). Weight 1. 0 on success. */
+HEM_API int hem_species_preset(const char *preset, int charge_state, double mass_amu,
+                               HemSpecies *out);
 
 /* Editing: the item kinds that can be listed, duplicated and removed. */
 typedef enum HemSceneItem {

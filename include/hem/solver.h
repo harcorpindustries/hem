@@ -177,6 +177,37 @@ HEM_API int hem_solver_write_monitor_vti(HemSolver *sv, int monitor, const char 
 /** Current E and H on the whole grid as VTK ImageData (.vti). */
 HEM_API int hem_solver_write_fields_vti(HemSolver *sv, const char *path);
 
+/* ------------------------------------------------------------------ charged particles */
+
+/* Scenes with particle species run on the CPU reference solver for now: HEM_BACKEND_AUTO
+ * picks it, HEM_BACKEND_GPU fails with a message. */
+
+typedef struct HemParticleStats {
+    long count;            /* macro-particles alive */
+    long injected;         /* added during the run (beams, hem_solver_add_particles) */
+    long removed;          /* absorbed by metal objects or the domain boundary */
+    long dropped;          /* not added because the store was full (particles.max) */
+    double kinetic_energy; /* J, sum of (gamma - 1) m c^2 over the real particles */
+    double field_energy;   /* J, electric and magnetic energy on the grid */
+    double escaped_charge; /* C, carried out through the domain boundary */
+    double reserved[8];    /* zero; room for new fields within 1.x */
+} HemParticleStats;
+
+/** Particle totals. -1 when the scene has no particles. */
+HEM_API int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out);
+/** Charge absorbed so far by scene object `object` (its index), C. -1 when the scene has no
+ *  particles or no such object. */
+HEM_API int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge);
+/** Copy up to `max` particles: positions (m, 3 per particle), momenta gamma v (m/s, 3 per
+ *  particle) and species indices; any output may be NULL. Returns the number copied, or -1. */
+HEM_API long hem_solver_read_particles(HemSolver *sv, float *pos, float *mom, int *species,
+                                       long max);
+/** Add `count` particles of a species at positions `pos` (m) with momenta `mom` (gamma v,
+ *  m/s), 3 values each. Particles outside the particle region, inside metal, or past
+ *  particles.max are skipped. Returns the number added, or -1. */
+HEM_API long hem_solver_add_particles(HemSolver *sv, int species, const double *pos,
+                                      const double *mom, long count);
+
 /* ------------------------------------------------------------------ S-parameters */
 
 typedef struct HemSParamResult HemSParamResult;
