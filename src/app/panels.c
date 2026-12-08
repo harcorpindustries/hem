@@ -1562,6 +1562,55 @@ static void overlay_text(struct nk_command_buffer *cv, const struct nk_user_font
                  hem_nk(hex, a));
 }
 
+/* Colour bar of the field view's colour map (src/io/slice_image.c matches shaders/slice.wgsl
+ * and shaders/volume.wgsl), linear 0.6 gamma like the unlogged slice, with the low and high
+ * ends of `range` under it. */
+static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_user_font *f,
+                       float cbx, float cby, float cbw, float cbh, float range) {
+    char buf[64];
+    int cmap = app->view.colormap;
+    if (cmap == HEM_CMAP_AUTO) {
+        cmap = app->view.component >= HEM_SLICE_ABS_E ? HEM_CMAP_NIGHT : HEM_CMAP_DIVERGING;
+    }
+    const int signed_map = app->view.component < HEM_SLICE_ABS_E && cmap != HEM_CMAP_NIGHT;
+    enum { RAMP = 48 };
+    float ramp[RAMP];
+    for (int i = 0; i < RAMP; ++i) {
+        const float t = (float)i / (float)(RAMP - 1);
+        ramp[i] = signed_map ? 2.0f * t - 1.0f : t;
+    }
+    HemSliceStyle st;
+    memset(&st, 0, sizeof st);
+    st.cmap = cmap == HEM_CMAP_NIGHT       ? HEM_IMAGE_CMAP_NIGHT
+              : cmap == HEM_CMAP_DIVERGING ? HEM_IMAGE_CMAP_DIVERGING
+                                           : HEM_IMAGE_CMAP_VIRIDIS;
+    st.is_signed = signed_map;
+    st.range = 1.0f;
+    st.scale = 1;
+    uint8_t *px = NULL;
+    if (hem_slice_to_rgba(ramp, RAMP, 1, &st, &px) >= 0.0f && px) {
+        for (int i = 0; i < RAMP; ++i) {
+            const uint8_t *c = px + 4 * i;
+            nk_fill_rect(cv, nk_rect(cbx + cbw * (float)i / RAMP, cby, cbw / RAMP + 1, cbh), 0,
+                         nk_rgba(c[0], c[1], c[2], 255));
+        }
+    }
+    free(px);
+    nk_stroke_rect(cv, nk_rect(cbx, cby, cbw, cbh), 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
+    if (app->view.log_scale) {
+        snprintf(buf, sizeof buf, signed_map ? "\xc2\xb1%.0f dB" : "\xe2\x88\x92%.0f dB",
+                 (double)app->view.log_db);
+    } else if (signed_map) {
+        snprintf(buf, sizeof buf, "-%.1e", (double)range);
+    } else {
+        snprintf(buf, sizeof buf, "0");
+    }
+    overlay_text(cv, f, cbx, cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
+    snprintf(buf, sizeof buf, "+%.1e %s", (double)range, unit_for(app->view.component));
+    overlay_text(cv, f, cbx + cbw - f->width(f->userdata, f->height, buf, (int)strlen(buf)),
+                 cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
+}
+
 static void viewport_overlay(App *app) {
     struct nk_context *ctx = &app->nk;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
@@ -1738,54 +1787,11 @@ static void viewport_overlay(App *app) {
                 overlay_text(cv, f, bx + S(6), by + S(4), buf, HEM_COL_ACCENT, 255);
             }
 
-            /* colour bar: the slice's own colour map (src/io/slice_image.c matches
-             * shaders/slice.wgsl), linear 0.6 gamma like the unlogged slice */
-            /* bottom right, its labels' bottom on the viewport's bottom inset */
+            /* colour bar bottom right, its labels' bottom on the viewport's bottom inset */
             const float cbw = S(180), cbh = S(8);
             const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
             const float cby = v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(4) - cbh;
-            int cmap = app->view.colormap;
-            if (cmap == HEM_CMAP_AUTO) {
-                cmap = app->view.component >= HEM_SLICE_ABS_E ? HEM_CMAP_NIGHT : HEM_CMAP_DIVERGING;
-            }
-            const int signed_map = app->view.component < HEM_SLICE_ABS_E && cmap != HEM_CMAP_NIGHT;
-            enum { RAMP = 48 };
-            float ramp[RAMP];
-            for (int i = 0; i < RAMP; ++i) {
-                const float t = (float)i / (float)(RAMP - 1);
-                ramp[i] = signed_map ? 2.0f * t - 1.0f : t;
-            }
-            HemSliceStyle st;
-            memset(&st, 0, sizeof st);
-            st.cmap = cmap == HEM_CMAP_NIGHT       ? HEM_IMAGE_CMAP_NIGHT
-                      : cmap == HEM_CMAP_DIVERGING ? HEM_IMAGE_CMAP_DIVERGING
-                                                   : HEM_IMAGE_CMAP_VIRIDIS;
-            st.is_signed = signed_map;
-            st.range = 1.0f;
-            st.scale = 1;
-            uint8_t *px = NULL;
-            if (hem_slice_to_rgba(ramp, RAMP, 1, &st, &px) >= 0.0f && px) {
-                for (int i = 0; i < RAMP; ++i) {
-                    const uint8_t *c = px + 4 * i;
-                    nk_fill_rect(cv, nk_rect(cbx + cbw * (float)i / RAMP, cby, cbw / RAMP + 1, cbh),
-                                 0, nk_rgba(c[0], c[1], c[2], 255));
-                }
-            }
-            free(px);
-            nk_stroke_rect(cv, nk_rect(cbx, cby, cbw, cbh), 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
-            if (app->view.log_scale) {
-                snprintf(buf, sizeof buf, signed_map ? "\xc2\xb1%.0f dB" : "\xe2\x88\x92%.0f dB",
-                         (double)app->view.log_db);
-            } else if (signed_map) {
-                snprintf(buf, sizeof buf, "-%.1e", (double)app->slice.display_range);
-            } else {
-                snprintf(buf, sizeof buf, "0");
-            }
-            overlay_text(cv, f, cbx, cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
-            snprintf(buf, sizeof buf, "+%.1e %s", (double)app->slice.display_range,
-                     unit_for(app->view.component));
-            overlay_text(cv, f, cbx + cbw - f->width(f->userdata, f->height, buf, (int)strlen(buf)),
-                         cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
+            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->slice.display_range);
             /* the particles' energy (or species) legend above it (narrow: above the timeline,
              * which then sits over the colour bar) */
             hem_particles_draw_legend(app, cv, f,
@@ -1812,14 +1818,14 @@ static void view3d_overlay(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     /* beside the view tabs when both fit, else on a row of its own under them */
     const HemRect tabs = hem_results_tabs_rect(app);
-    const float bar_w = S(88 + 84 + 64 + 3 * 36 + 5 * HEM_UI_GAP);
+    const float bar_w = S(88 + 84 + 112 + 64 + 3 * 36 + 6 * HEM_UI_GAP);
     const float bar_y =
         v.x + S(HEM_UI_INSET) + bar_w + S(HEM_UI_INSET) <= tabs.x - tabs.h - S(HEM_UI_GAP)
             ? tabs.y
             : tabs.y + tabs.h + S(HEM_UI_GAP);
     if (nk_begin(ctx, "view3dbar", nk_rect(v.x + S(HEM_UI_INSET), bar_y, bar_w, tabs.h),
                  NK_WINDOW_NO_SCROLLBAR)) {
-        nk_layout_row_begin(ctx, NK_STATIC, tabs.h, 7);
+        nk_layout_row_begin(ctx, NK_STATIC, tabs.h, 8);
         nk_layout_row_push(ctx, S(88));
         int xr = v3->xray;
         if (hem_ui_toggle(ctx, "X-ray", &xr, app->scale)) {
@@ -1829,6 +1835,17 @@ static void view3d_overlay(App *app) {
         int sl = v3->show_slice;
         if (hem_ui_toggle(ctx, "Slice", &sl, app->scale)) {
             v3->show_slice = sl;
+        }
+        nk_layout_row_push(ctx, S(112));
+        {
+            /* the volume display, cycled: off, cloud, isosurface, both (B) */
+            static const char *const modes[4] = {"Volume off", "Cloud", "Isosurface", "Cloud + iso"};
+            const int m = app->prefs.volume.mode & 3;
+            if (hem_ui_button(ctx, modes[m], HEM_ICON_NONE,
+                              m ? HEM_BTN_PRIMARY : HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                              app->scale)) {
+                hem_app_cycle_volume(app);
+            }
         }
         nk_layout_row_push(ctx, S(64));
         if (hem_ui_button(ctx, "Fit", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -1847,6 +1864,34 @@ static void view3d_overlay(App *app) {
         nk_layout_row_end(ctx);
     }
     nk_end(ctx);
+    if (app->prefs.volume.mode != HEM_VOLUME_OFF && app->volume.valid) {
+        /* the volume's colour bar and range, bottom right like the slice view's */
+        if (nk_begin(ctx, "view3dlegend", nkr(v),
+                     NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+            struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+            const struct nk_user_font *f = ctx->style.font;
+            const float cbw = S(180), cbh = S(8);
+            const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
+            const float cby = v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(4) - cbh;
+            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->volume.display_range);
+            char title[96];
+            const HemVolumeSettings *vs = &app->prefs.volume;
+            const char *comp = k_comp_items[app->view.component & 7];
+            const int db1 = (int)lroundf(fminf(vs->iso_db, 999.0f));
+            const int db2 = (int)lroundf(fminf(vs->iso2_db, 999.0f));
+            if (vs->mode == HEM_VOLUME_CLOUD) {
+                snprintf(title, sizeof title, "Volume  \xc2\xb7  %s", comp);
+            } else if (vs->two_levels) {
+                snprintf(title, sizeof title, "%s  \xc2\xb7  \xe2\x88\x92%d / \xe2\x88\x92%d dB",
+                         comp, db1, db2);
+            } else {
+                snprintf(title, sizeof title, "%s  \xc2\xb7  isosurface \xe2\x88\x92%d dB", comp,
+                         db1);
+            }
+            overlay_text(cv, f, cbx, cby - f->height - S(4), title, HEM_COL_TEXT_DIM, 255);
+        }
+        nk_end(ctx);
+    }
     if (!app->tour.active) {
         if (nk_begin(ctx, "view3dhint",
                      nk_rect(v.x + S(HEM_UI_INSET), v.y + v.h - S(HEM_UI_INSET_Y + HEM_UI_ROW_KV),

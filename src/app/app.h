@@ -16,6 +16,7 @@
 #include "app/tour.h"
 #include "app/ui_render.h"
 #include "app/view3d.h"
+#include "app/volume.h"
 #include "platform/surface_glfw.h"
 
 typedef struct HemRect {
@@ -39,6 +40,7 @@ typedef struct App {
     HemSlice slice;
     HemTimeline tl;
     HemView3D v3d;
+    HemVolume volume; /* the field as a volume in the 3D view */
     HemTour tour;
     HemSim sim;
     HemLogBuf log;
@@ -329,6 +331,8 @@ void hem_results_view(App *app);
 
 /** Default slice placement for the loaded scene (plane through the first source). */
 void hem_app_default_view(App *app);
+/** Next volume display in the 3D view (off, cloud, isosurface, both); saved in the prefs. */
+void hem_app_cycle_volume(App *app);
 /** Load a scene file (same as Open). */
 void hem_app_load(App *app, const char *path);
 /** Start screen (src/app/start.c): open it, and build it for this frame. */

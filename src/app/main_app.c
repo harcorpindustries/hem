@@ -46,6 +46,8 @@ typedef struct AppArgs {
     const char *sheet;  /* open a sheet: "shortcuts" or "about" */
     const char *layout; /* "LEFT,RIGHT,LOG[,SPLIT_LEFT,SPLIT_RIGHT]" panel sizes (screenshots) */
     int focus;          /* start with the working area maximised */
+    int volume;         /* > 0: volume display 1 + HEM_VOLUME_* (screenshots) */
+    int xray;           /* 3D view in x-ray mode (screenshots) */
 } AppArgs;
 
 static void usage(void) {
@@ -68,6 +70,8 @@ static void usage(void) {
            "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
            "  --focus               start with the working area maximised\n"
            "  --plane x|y|z         slice normal to this axis (screenshots)\n"
+           "  --volume MODE         3D volume display: off, cloud, iso or both (screenshots)\n"
+           "  --xray                3D view in x-ray mode (screenshots)\n"
            "  --verbose             debug logging\n",
            hem_version_string());
 }
@@ -131,6 +135,21 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                 return -1;
             }
             a->plane = ax[0] - 'x' + 1;
+        } else if (strcmp(s, "--volume") == 0 && i + 1 < argc) {
+            static const char *const modes[4] = {"off", "cloud", "iso", "both"};
+            const char *m = argv[++i];
+            a->volume = 0;
+            for (int k = 0; k < 4; ++k) {
+                if (strcmp(m, modes[k]) == 0) {
+                    a->volume = k + 1;
+                }
+            }
+            if (!a->volume) {
+                fprintf(stderr, "bad --volume (off, cloud, iso or both)\n");
+                return -1;
+            }
+        } else if (strcmp(s, "--xray") == 0) {
+            a->xray = 1;
         } else if (strcmp(s, "--verbose") == 0) {
             hem_log_set_level(HEM_LOG_DEBUG);
         } else if (s[0] != '-' && !a->scene) {
@@ -164,6 +183,11 @@ void hem_app_default_view(App *app) {
     } else {
         app->view.index = (int)nmax[axis] / 2;
     }
+}
+
+void hem_app_cycle_volume(App *app) {
+    app->prefs.volume.mode = (app->prefs.volume.mode + 1) % 4;
+    hem_prefs_save(&app->prefs);
 }
 
 static void init_view_settings(App *app) {
@@ -1433,6 +1457,15 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         }
     } else if (key == GLFW_KEY_V) {
         app->view_mode = app->view_mode == 3 ? 0 : 3;
+    } else if (key == GLFW_KEY_B) {
+        if (app->view_mode != 3) {
+            app->view_mode = 3; /* the volume only shows in 3D */
+            if (app->prefs.volume.mode == HEM_VOLUME_OFF) {
+                hem_app_cycle_volume(app);
+            }
+        } else {
+            hem_app_cycle_volume(app);
+        }
     }
 }
 
@@ -1552,6 +1585,9 @@ static void prepare_frame(App *app, float t) {
                            app->view.smooth && app->view.show_materials);
     if (app->view_mode == 3) {
         hem_particles_to_3d(app);
+        app->v3d.volume = &app->volume;
+        app->v3d.volume_set = app->prefs.volume;
+        app->v3d.interacting = app->orbiting || app->panning || app->sim.state == HEM_SIM_RUNNING;
         hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
                            app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h, app->fb_w, app->fb_h);
@@ -1814,6 +1850,21 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "particle_color",
                             app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
     cJSON_AddNumberToObject(v, "particle_slab", app->particle_slab);
+    {
+        static const char *const vmodes[4] = {"off", "cloud", "iso", "both"};
+        static const char *const vqual[3] = {"low", "medium", "high"};
+        const HemVolumeSettings *vs = &app->prefs.volume;
+        cJSON_AddStringToObject(v, "volume", vmodes[vs->mode & 3]);
+        cJSON_AddNumberToObject(v, "volume_threshold", vs->threshold);
+        cJSON_AddNumberToObject(v, "volume_opacity", vs->opacity);
+        cJSON_AddNumberToObject(v, "iso_level_db", vs->iso_db);
+        cJSON_AddNumberToObject(v, "iso_level2_db", vs->two_levels ? vs->iso2_db : 0.0);
+        cJSON_AddStringToObject(v, "volume_quality", vqual[vs->quality < 0 || vs->quality > 2 ? 1 : vs->quality]);
+        cJSON_AddBoolToObject(v, "xray", app->v3d.xray);
+        if (app->volume.valid) {
+            cJSON_AddNumberToObject(v, "volume_range", app->volume.display_range);
+        }
+    }
     if (app->part.has_stats) {
         cJSON *pt = cJSON_AddObjectToObject(o, "particles");
         cJSON_AddNumberToObject(pt, "count", (double)app->part.count);
@@ -2047,6 +2098,52 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         if (cJSON_IsNumber(slab)) {
             const double c = slab->valuedouble;
             app->particle_slab = c <= 0.0 ? 0 : (c > 1000.0 ? 1000 : (int)(c + 0.5));
+        }
+        {
+            /* the 3D view's volume display */
+            HemVolumeSettings *vs = &app->prefs.volume;
+            const HemVolumeSettings before = *vs;
+            const char *vm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "volume"));
+            static const char *const vmodes[4] = {"off", "cloud", "iso", "both"};
+            for (int i = 0; vm && i < 4; ++i) {
+                if (strcmp(vm, vmodes[i]) == 0) {
+                    vs->mode = i;
+                }
+            }
+            const cJSON *vt = cJSON_GetObjectItemCaseSensitive(req, "volume_threshold");
+            if (cJSON_IsNumber(vt)) {
+                vs->threshold = (float)fmin(0.95, fmax(0.0, vt->valuedouble));
+            }
+            const cJSON *vo = cJSON_GetObjectItemCaseSensitive(req, "volume_opacity");
+            if (cJSON_IsNumber(vo)) {
+                vs->opacity = (float)fmin(1.0, fmax(0.005, vo->valuedouble));
+            }
+            const cJSON *il = cJSON_GetObjectItemCaseSensitive(req, "iso_level_db");
+            if (cJSON_IsNumber(il)) {
+                vs->iso_db = (float)fmin(120.0, fabs(il->valuedouble));
+            }
+            const cJSON *il2 = cJSON_GetObjectItemCaseSensitive(req, "iso_level2_db");
+            if (cJSON_IsNumber(il2)) {
+                vs->two_levels = il2->valuedouble != 0.0;
+                if (vs->two_levels) {
+                    vs->iso2_db = (float)fmin(120.0, fabs(il2->valuedouble));
+                }
+            }
+            const char *vq =
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "volume_quality"));
+            static const char *const vqual[3] = {"low", "medium", "high"};
+            for (int i = 0; vq && i < 3; ++i) {
+                if (strcmp(vq, vqual[i]) == 0) {
+                    vs->quality = i;
+                }
+            }
+            const cJSON *xr = cJSON_GetObjectItemCaseSensitive(req, "xray");
+            if (cJSON_IsBool(xr)) {
+                app->v3d.xray = cJSON_IsTrue(xr);
+            }
+            if (memcmp(&before, vs, sizeof before) != 0) {
+                hem_prefs_save(&app->prefs);
+            }
         }
         const cJSON *ff = cJSON_GetObjectItemCaseSensitive(req, "far_field_freq_index");
         if (cJSON_IsNumber(ff)) {
@@ -2342,7 +2439,8 @@ int main(int argc, char **argv) {
     if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
         hem_slice_init(&app.slice, &app.gpu, app.format) != 0 ||
         hem_timeline_init(&app.tl, &app.gpu) != 0 ||
-        hem_view3d_init(&app.v3d, &app.gpu, app.format) != 0) {
+        hem_view3d_init(&app.v3d, &app.gpu, app.format) != 0 ||
+        hem_volume_init(&app.volume, &app.gpu) != 0) {
         goto done;
     }
     style_for_scale(&app);
@@ -2367,6 +2465,12 @@ int main(int argc, char **argv) {
     if (args.plane) {
         app.view.axis = args.plane - 1;
         hem_app_default_view(&app);
+    }
+    if (args.volume) {
+        app.prefs.volume.mode = args.volume - 1;
+    }
+    if (args.xray) {
+        app.v3d.xray = 1;
     }
     if (args.agent) {
         hem_agent_start(&app, args.agent_port);
@@ -2643,6 +2747,9 @@ int main(int argc, char **argv) {
         }
         hem_timeline_capture(&app.tl, &app.sim, app.view.axis, app.view.index);
         hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);
+        if (app.view_mode == 3 && app.prefs.volume.mode != HEM_VOLUME_OFF) {
+            hem_volume_update(&app.volume, &app.sim, &app.view, &app.prefs.volume);
+        }
         hem_panels_build(&app);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         if (present_frame(&app) != 0) {
@@ -2707,6 +2814,7 @@ done:
     }
     hem_history_free(&app.hist);
     hem_sim_destroy(&app.sim);
+    hem_volume_destroy(&app.volume);
     hem_view3d_destroy(&app.v3d);
     hem_photons_free(&app.pv);
     hem_particles_free(&app.part);

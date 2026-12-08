@@ -1,16 +1,20 @@
 /*
  * 3D scene view: orbit camera, shaded geometry of every object, boundary / TF-SF / far-field
- * boxes, source and probe markers, the live field slice in place, and ray-cast picking.
- * Rendered offscreen (4x MSAA + depth) and composited into the viewport rectangle.
+ * boxes, source and probe markers, the live field slice in place, the field as a volume
+ * (src/app/volume.c, drawn after the geometry and stopped by its depth), and ray-cast
+ * picking. Rendered offscreen (4x MSAA + depth) and composited into the viewport rectangle.
  */
 #ifndef HEM_APP_VIEW3D_H
 #define HEM_APP_VIEW3D_H
 
+#include "app/prefs.h"
 #include "app/slice.h"
 #include "gpu/gpu_context.h"
 #include "hem/scene.h"
 
 #include <stdint.h>
+
+struct HemVolume;
 
 typedef struct HemView3D {
     HemGpu *gpu;
@@ -48,6 +52,12 @@ typedef struct HemView3D {
     /* options */
     int xray;
     int show_slice;
+
+    /* the field as a volume: drawn when `volume` is set and volume_set.mode is not off */
+    struct HemVolume *volume;
+    HemVolumeSettings volume_set;
+    int interacting;  /* camera moving or solver running: a lighter step budget */
+    float inv_vp[16]; /* inverse view-projection of the last prepared frame */
 
     /* last frame (for picking) */
     double eye[3], fwd[3], right[3], up[3];

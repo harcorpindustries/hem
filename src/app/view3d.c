@@ -1,6 +1,7 @@
 #include "app/view3d.h"
 
 #include "app/theme.h"
+#include "app/volume.h"
 #include "hem/hem.h"
 
 #include <float.h>
@@ -772,7 +773,10 @@ static int ensure_targets(HemView3D *v, uint32_t w, uint32_t h) {
     v->resolve = make_tex(v, V3D_COLOR, 1,
                           WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
                           &v->resolve_view);
-    v->depth = make_tex(v, V3D_DEPTH, V3D_MSAA, WGPUTextureUsage_RenderAttachment, &v->depth_view);
+    /* the volume pass reads the geometry's depth to stop its rays */
+    v->depth = make_tex(v, V3D_DEPTH, V3D_MSAA,
+                        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
+                        &v->depth_view);
     if (!v->msaa_view || !v->resolve_view || !v->depth_view) {
         release_targets(v);
         return -1;
@@ -885,6 +889,54 @@ static void view_proj(const HemView3D *v, double aspect, float out[16]) {
     }
 }
 
+/* Inverse of a column-major 4x4 matrix (cofactors); 0 when singular. */
+static int mat4_inverse(const float in[16], float out[16]) {
+    double m[16], inv[16];
+    for (int i = 0; i < 16; ++i) {
+        m[i] = (double)in[i];
+    }
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] +
+             m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] -
+             m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] +
+             m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] -
+              m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] -
+             m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] +
+             m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] -
+             m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] +
+              m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] +
+             m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] -
+             m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] +
+              m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] -
+              m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] -
+             m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] +
+             m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] -
+              m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] +
+              m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    const double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (fabs(det) < 1e-300) {
+        return 0;
+    }
+    for (int i = 0; i < 16; ++i) {
+        out[i] = (float)(inv[i] / det);
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ per frame */
 
 void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup *setup,
@@ -965,6 +1017,9 @@ void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup 
     Uniforms U;
     memset(&U, 0, sizeof U);
     view_proj(v, (double)w / (double)h, U.mvp);
+    if (!mat4_inverse(U.mvp, v->inv_vp)) {
+        memset(v->inv_vp, 0, sizeof v->inv_vp);
+    }
     U.eye[0] = (float)v->eye[0];
     U.eye[1] = (float)v->eye[1];
     U.eye[2] = (float)v->eye[2];
@@ -1032,7 +1087,9 @@ void hem_view3d_encode(HemView3D *v, WGPUCommandEncoder enc) {
     WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
     da.view = v->depth_view;
     da.depthLoadOp = WGPULoadOp_Clear;
-    da.depthStoreOp = WGPUStoreOp_Discard;
+    /* kept only when the volume pass reads it */
+    da.depthStoreOp = v->volume && v->volume_set.mode != HEM_VOLUME_OFF ? WGPUStoreOp_Store
+                                                                        : WGPUStoreOp_Discard;
     da.depthClearValue = 1.0f;
     WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rp.label = hem_sv("view3d");
@@ -1069,6 +1126,10 @@ void hem_view3d_encode(HemView3D *v, WGPUCommandEncoder enc) {
     }
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
+    if (v->volume && v->volume_set.mode != HEM_VOLUME_OFF) {
+        hem_volume_encode(v->volume, enc, v->resolve_view, v->depth_view, v->tw, v->th,
+                          v->inv_vp, v->eye, &v->volume_set, v->interacting);
+    }
 }
 
 void hem_view3d_blit(HemView3D *v, WGPURenderPassEncoder pass) {

@@ -21,6 +21,8 @@ hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
 hem_test_exe(test_si_units unit/test_si_units.c)
 add_test(NAME unit.si_units COMMAND test_si_units)
+hem_test_exe(test_volume_map unit/test_volume_map.c)
+add_test(NAME unit.volume_map COMMAND test_volume_map)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_robust unit/test_robust.c)
@@ -259,6 +261,21 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_particles_3d.png)
   set_tests_properties(gui.smoke_particles gui.smoke_particles_3d PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the field as a volume in 3D: a cloud over the demo, isosurfaces of a radiating dipole,
+  # and cloud plus isosurfaces with the geometry in x-ray
+  add_test(NAME gui.smoke_volume
+           COMMAND hem --view 3d --volume cloud --smoke-test 60 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_volume.png)
+  add_test(NAME gui.smoke_volume_iso
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/dipole_freespace.json --view 3d --volume iso
+                   --smoke-test 60 --smoke-steps 4 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_volume_iso.png)
+  add_test(NAME gui.smoke_volume_xray
+           COMMAND hem --view 3d --volume both --xray --smoke-test 60 --smoke-steps 6
+                   --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_volume_xray.png)
+  set_tests_properties(gui.smoke_volume gui.smoke_volume_iso gui.smoke_volume_xray PROPERTIES
+                       LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # layout: resized panels (narrow left column, tall log, uneven splits), the working area
   # maximised, and a short window where the side columns scroll
   add_test(NAME gui.smoke_layout

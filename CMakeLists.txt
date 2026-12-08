@@ -61,6 +61,7 @@ set(HEM_CORE_SOURCES
   src/io/out_csv.c
   src/io/out_vti.c
   src/io/si_units.c
+  src/io/volume_map.c
 )
 
 # static archive used by the app, the CLI and the tests
@@ -129,6 +130,7 @@ if(HEM_BUILD_APP)
     shaders/slice_quad.wgsl
     shaders/record.wgsl
     shaders/view3d.wgsl
+    shaders/volume.wgsl
     examples/demo_tactical.json
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
@@ -155,6 +157,7 @@ if(HEM_BUILD_APP)
     src/app/start.c
     src/app/timeline.c
     src/app/view3d.c
+    src/app/volume.c
     src/app/tour.c
     src/app/ui_render.c
     src/app/ui_theme.c

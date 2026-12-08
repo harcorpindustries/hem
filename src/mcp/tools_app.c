@@ -56,7 +56,11 @@ const McpTool mcp_tools_app[] = {
      "sparams / 3d / photons, axis, component, position in metres, colormap, log_db (0: linear), "
      "range (0: automatic), show_materials, show_pml, smooth (interpolated field), "
      "far_field_freq_index, show_particles, particle_color energy / species, particle_slab "
-     "(cells around the slice whose particles are drawn, 0: all)). Returns the app's state: "
+     "(cells around the slice whose particles are drawn, 0: all), and in 3d the field as a "
+     "volume: volume off / cloud / iso / both, volume_threshold (0..1 on the colour scale), "
+     "volume_opacity (per cell, 0..1), iso_level_db and iso_level2_db (isosurfaces in dB "
+     "below the range; iso_level2_db 0 turns the second off), volume_quality low / medium / "
+     "high, xray). Returns the app's state: "
      "run state, step, time, view, timeline, undo state and, with charged particles, their "
      "count, energies and escaped charge. Analysis runs the user need not watch can use run "
      "instead.",
@@ -73,7 +77,12 @@ const McpTool mcp_tools_app[] = {
      "'show_pml':{'type':'boolean'},'smooth':{'type':'boolean'},"
      "'far_field_freq_index':{'type':'integer'},'show_particles':{'type':'boolean'},"
      "'particle_color':{'type':'string','enum':['energy','species']},"
-     "'particle_slab':{'type':'number'}},"
+     "'particle_slab':{'type':'number'},"
+     "'volume':{'type':'string','enum':['off','cloud','iso','both']},"
+     "'volume_threshold':{'type':'number'},'volume_opacity':{'type':'number'},"
+     "'iso_level_db':{'type':'number'},'iso_level2_db':{'type':'number'},"
+     "'volume_quality':{'type':'string','enum':['low','medium','high']},"
+     "'xray':{'type':'boolean'}},"
      "'required':['action']}",
      MCP_HOST_ONLY, t_app_control},
     {"app_screenshot", "Screenshot of the app",
