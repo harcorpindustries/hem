@@ -296,6 +296,17 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # speed with particles shown (frames and steps per second in the log), and the frames
+  # drawn while nothing happens
+  add_test(NAME gui.perf_beam
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/electron_beam_cavity.json --plane y
+                   --smoke-test 150 --smoke-steps 6 --size 1600x900)
+  add_test(NAME gui.perf_plasma
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/plasma_slab.json
+                   --smoke-test 150 --smoke-steps 6 --size 1600x900)
+  add_test(NAME gui.idle COMMAND hem --idle-test 3 --size 1600x900)
+  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle PROPERTIES LABELS "gui"
+                       TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
     add_test(NAME gui.smoke_agent
