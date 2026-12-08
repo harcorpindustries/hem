@@ -1392,8 +1392,10 @@ static void log_panel(App *app) {
     const HemLogBuf *lb = &app->log;
     const float line_h = S(15) + ctx->style.window.spacing.y;
     const float pad = ctx->style.window.group_padding.y;
-    const float room = nk_window_get_content_region(ctx).h - S(HEM_UI_ROW_TITLE) -
-                       ctx->style.window.spacing.y - 2.0f * pad;
+    /* from below the title row to the bottom of what the window shows */
+    const struct nk_panel *pl = ctx->current->layout;
+    const float next_y = pl->at_y + pl->row.height; /* row.height includes the spacing */
+    const float room = pl->clip.y + pl->clip.h - next_y - 2.0f * pad;
     int fit = (int)((room + ctx->style.window.spacing.y) / line_h);
     fit = fit < 1 ? 1 : fit;
     const float group_h = (float)fit * line_h - ctx->style.window.spacing.y + 2.0f * pad;
