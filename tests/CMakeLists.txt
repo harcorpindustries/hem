@@ -247,6 +247,17 @@ if(HEM_BUILD_APP)
                    --smoke-steps 8 --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_nano.png)
   set_tests_properties(gui.smoke_nano PROPERTIES LABELS "gui" TIMEOUT 900)
+  # charged particles: the electron beam crossing the cavity on the XZ slice and in 3D
+  add_test(NAME gui.smoke_particles
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/electron_beam_cavity.json --plane y
+                   --smoke-test 80 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_particles.png)
+  add_test(NAME gui.smoke_particles_3d
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/electron_beam_cavity.json --view 3d
+                   --smoke-test 80 --smoke-steps 6 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_particles_3d.png)
+  set_tests_properties(gui.smoke_particles gui.smoke_particles_3d PROPERTIES LABELS "gui"
+                       TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # layout: resized panels (narrow left column, tall log, uneven splits), the working area
   # maximised, and a short window where the side columns scroll
   add_test(NAME gui.smoke_layout

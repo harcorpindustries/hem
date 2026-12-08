@@ -38,6 +38,13 @@ typedef struct HemView3D {
     int framed;    /* camera fitted to the current domain */
     double framed_box[6];
 
+    /* charged particles: small crosses drawn with the line pipeline, from their own buffer */
+    float *pverts;
+    uint32_t np_verts, p_cap;
+    int p_dirty;
+    WGPUBuffer pbuf;
+    uint64_t pbuf_size;
+
     /* options */
     int xray;
     int show_slice;
@@ -67,6 +74,10 @@ void hem_view3d_zoom(HemView3D *v, double steps);
 void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup *setup,
                         const HemSlice *slice, const HemSliceSettings *st, int sel_kind,
                         int sel_index, float x, float y, float w, float h, int fb_w, int fb_h);
+/** Particles to draw (positions in m, colours 0xRRGGBB), as crosses `size` m across; n 0
+ *  clears them. The view keeps its own copy. */
+void hem_view3d_set_particles(HemView3D *v, const float *pos, const unsigned *rgb, long n,
+                              double size);
 /** Encode the offscreen pass (before the main pass). */
 void hem_view3d_encode(HemView3D *v, WGPUCommandEncoder enc);
 /** Draw the offscreen image inside the main pass (scissor set by the caller). */

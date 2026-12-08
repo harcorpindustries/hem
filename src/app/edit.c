@@ -32,7 +32,7 @@ static int default_material(const HemScene *s) {
 }
 
 static void select_item(App *app, HemSceneItem kind, int index) {
-    app->sel_kind = (int)kind + 1;
+    app->sel_kind = hem_item_sel(kind);
     app->sel_index = index;
     app->scene_dirty = 1;
 }
@@ -129,6 +129,86 @@ void hem_app_add_item(App *app, HemAddKind what) {
         idx = hem_scene_add_shape(s, &sh);
         break;
     }
+    case HEM_ADD_SPECIES: {
+        HemSpecies sp;
+        hem_species_preset("electron", 1, 0.0, &sp);
+        hem_scene_unique_name(s, HEM_ITEM_SPECIES, "electrons", sp.name);
+        sp.weight = 1e4;
+        kind = HEM_ITEM_SPECIES;
+        idx = hem_scene_add_species(s, &sp);
+        break;
+    }
+    case HEM_ADD_BEAM:
+    case HEM_ADD_PLASMA:
+    case HEM_ADD_EMISSION: {
+        HemParticleSource ps;
+        memset(&ps, 0, sizeof ps);
+        kind = HEM_ITEM_PARTICLE_SOURCE;
+        ps.type = what == HEM_ADD_BEAM     ? HEM_PSRC_BEAM
+                  : what == HEM_ADD_PLASMA ? HEM_PSRC_PLASMA
+                                           : HEM_PSRC_EMISSION;
+        hem_scene_unique_name(s, kind,
+                              what == HEM_ADD_BEAM     ? "beam"
+                              : what == HEM_ADD_PLASMA ? "plasma"
+                                                       : "cathode",
+                              ps.name);
+        ps.axis = 2;
+        ps.direction = 1;
+        memcpy(ps.center, c, sizeof c);
+        double cells = 1.0;
+        if (ps.type == HEM_PSRC_BEAM) { /* along +z from near the low z face */
+            ps.center[2] = s->domain_min[2] + 0.15 * ext[2];
+            ps.radius = 0.05 * small;
+            ps.energy_ev = 1e4;
+            ps.current = 0.1;
+        } else if (ps.type == HEM_PSRC_PLASMA) { /* a box in the middle */
+            for (int a = 0; a < 3; ++a) {
+                ps.box_min[a] = c[a] - 0.15 * ext[a];
+                ps.box_max[a] = c[a] + 0.15 * ext[a];
+                cells *= 0.3 * ext[a] / s->cell[a];
+            }
+            ps.density = 1e16;
+            ps.temperature_ev = 10.0;
+        } else { /* a cathode plane near the low z face, over the middle of the domain */
+            ps.center[2] = s->domain_min[2] + 0.1 * ext[2];
+            for (int a = 0; a < 3; ++a) {
+                ps.box_min[a] = c[a] - 0.2 * ext[a];
+                ps.box_max[a] = c[a] + 0.2 * ext[a];
+            }
+        }
+        /* the first electron species, or a new one weighted for about 8 macro-particles per
+         * cell of this plasma (a beam: about 20 per step) */
+        ps.species = -1;
+        if (s->particles) {
+            for (int i = 0; i < s->particles->n_species && ps.species < 0; ++i) {
+                if (s->particles->species[i].charge < 0.0) {
+                    ps.species = i;
+                }
+            }
+            if (ps.species < 0 && s->particles->n_species > 0) {
+                ps.species = 0;
+            }
+        }
+        if (ps.species < 0) {
+            HemSpecies sp;
+            hem_species_preset("electron", 1, 0.0, &sp);
+            hem_scene_unique_name(s, HEM_ITEM_SPECIES, "electrons", sp.name);
+            double w = 1e4;
+            if (ps.type == HEM_PSRC_PLASMA) {
+                double vol = 1.0;
+                for (int a = 0; a < 3; ++a) {
+                    vol *= ps.box_max[a] - ps.box_min[a];
+                }
+                w = ps.density * vol / (8.0 * (cells > 1.0 ? cells : 1.0));
+            } else if (ps.type == HEM_PSRC_BEAM) {
+                w = ps.current * hem_scene_dt(s) / (HEM_QE * 20.0);
+            }
+            sp.weight = w > 1.0 ? w : 1.0;
+            ps.species = hem_scene_add_species(s, &sp);
+        }
+        idx = ps.species >= 0 ? hem_scene_add_particle_source(s, &ps) : -1;
+        break;
+    }
     case HEM_ADD_MATERIAL: {
         HemMaterial m;
         memset(&m, 0, sizeof m);
@@ -223,17 +303,25 @@ static void offset_copy(HemScene *s, HemSceneItem kind, int i) {
     case HEM_ITEM_PROBE:
         s->probes[i].position[0] += dx;
         break;
+    case HEM_ITEM_PARTICLE_SOURCE: {
+        HemParticleSource *ps = &s->particles->sources[i];
+        ps->center[0] += dx;
+        ps->box_min[0] += dx;
+        ps->box_max[0] += dx;
+        break;
+    }
     case HEM_ITEM_MATERIAL:
+    case HEM_ITEM_SPECIES:
         break;
     }
 }
 
 void hem_app_duplicate_selected(App *app) {
     HemSim *sim = &app->sim;
-    if (!sim->has_scene || app->sel_kind < 1 || app->sel_kind > 4) {
+    if (!sim->has_scene || hem_sel_item(app->sel_kind) < 0) {
         return;
     }
-    const HemSceneItem kind = (HemSceneItem)(app->sel_kind - 1);
+    const HemSceneItem kind = (HemSceneItem)hem_sel_item(app->sel_kind);
     const int idx = hem_scene_duplicate_item(&sim->scene, kind, app->sel_index);
     if (idx < 0) {
         HEM_WARN("edit: could not duplicate the item");
@@ -245,11 +333,11 @@ void hem_app_duplicate_selected(App *app) {
 
 void hem_app_delete_selected(App *app) {
     HemSim *sim = &app->sim;
-    if (!sim->has_scene || app->sel_kind < 1 || app->sel_kind > 4) {
+    if (!sim->has_scene || hem_sel_item(app->sel_kind) < 0) {
         return;
     }
     char err[256];
-    const HemSceneItem kind = (HemSceneItem)(app->sel_kind - 1);
+    const HemSceneItem kind = (HemSceneItem)hem_sel_item(app->sel_kind);
     if (hem_scene_remove_item(&sim->scene, kind, app->sel_index, err, sizeof err) != 0) {
         HEM_WARN("edit: %s", err);
         return;

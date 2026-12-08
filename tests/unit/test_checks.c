@@ -44,6 +44,7 @@ static void test_examples_clean(void) {
         "dipole_freespace.json",     "fresnel_halfspace.json",    "parallel_plate_ports.json",
         "pec_cavity.json",           "pec_sphere_conformal.json", "plane_wave_sphere.json",
         "stl_corner_reflector.json", "thin_wire_dipole.json",     "double_slit.json",
+        "electron_beam_cavity.json", "plasma_slab.json",
     };
     if (!g_examples_dir) {
         return;

@@ -271,9 +271,9 @@ field-view settings); everything else lives in the menus, with a shortcut where 
 | Menu | Items |
 |---|---|
 | File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Welcome screen · Quit |
-| Edit | Undo, Redo · Add ▸ (Box ... Mesh), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
+| Edit | Undo, Redo · Add ▸ (Box ... Mesh, Particle species, Particle beam, Plasma, Cathode), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
+| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all) · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
@@ -363,7 +363,10 @@ dim triangle in those first 16 px and their label (`Objects  3`, dim, text on ho
 column; rows ("Grid and time" and the items) put their text on the same column. Rows are
 24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
 uses `PRESSED` with title-colour text. Ports and the plane wave are listed in warn colour
-and can't be selected yet.
+and can't be selected yet. With charged particles a **Particles** group follows the probes:
+"Particle settings", then each species ("electrons · electron, weight 1e+05") and each
+particle source ("gun · Beam, 20 keV, 500 mA"; plasmas give density and temperature,
+cathodes their direction).
 
 ### Inputs, sliders, combos
 
@@ -405,8 +408,11 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.
 - **Load errors** show as an alert note under the title.
-- **Add item:** a combo below the scene tree offers Box, Sphere, Cylinder, Source, Probe and
-  Material. A new item gets a unique name, is placed at the domain centre, and is selected
+- **Add item:** a combo below the scene tree offers Box, Sphere, Cylinder, Thin wire,
+  Sheet, Source, Probe, Material, Mesh, Particle species, Particle beam, Plasma and Cathode
+  (emission). A beam, plasma or cathode added to a scene without species brings an electron
+  species weighted for about 8 macro-particles per cell of the plasma (a beam: about 20 per
+  step). A new item gets a unique name, is placed at the domain centre, and is selected
   right away so it can be edited.
 - **Duplicate** (secondary) and **Delete** (danger) appear above the editors whenever an
   item is selected:
@@ -574,6 +580,35 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
     by ray casting against the exact shapes. STL meshes are tested per triangle, and thin
     wires and sheets get a 7 px tolerance. Clicking empty space clears the selection.
 
+### Charged particles
+
+`src/app/particles_view.c`. The solver keeps its particles on the GPU; the app reads them
+back at most five times a second while the run moves (totals, and a sample of up to
+200,000 for drawing) and the field energy at most once a second on grids up to 4 M nodes.
+
+- **On the slice:** particles within a slab around the plane (2 cells across by default;
+  View > Particles) are 3 px squares at 92 % opacity under the source and probe markers,
+  at most 30,000 (a larger sample is thinned evenly).
+- **In 3D:** up to 40,000 small crosses (0.6 cell) drawn with the line pipeline.
+- **Colour by energy** (default): kinetic energy on a log scale from a decade below the
+  slowest to a decade above the fastest, on a ramp of its own so particles stand apart
+  from the field maps: `#5B2A9B` → `#B0368F` → `#F05F5A` → `#FFAA66` → `#FFF3B0`.
+  **Colour by species:** `#4FA3FF`, `#FF8A3D`, `#3DD6C6`, `#F2D04B`, `#FF5C8A`, `#B07CFF`.
+- **Legend:** at the bottom right above the field's colour bar (in a narrow viewport above
+  the timeline): a dim title ("Particle energy, 2-cell slab"), a 180 × 8 px ramp and its
+  end values in eV with SI prefixes; by species, a square and the name per species.
+- **Particles plot** (under the probes in the right column): the plot well (72 px) with
+  count, kinetic and field energy over the run in trace colours 1 to 3, each scaled to its
+  own largest value, then rows with a colour square, a label and the value in mono:
+  Particles, Kinetic energy, Field energy, and Current into each of the first six metal
+  objects (from the collected charge between the last two reads). A warn line says how
+  many were dropped when the store is full.
+- **Editors:** Particle settings (most particles, seed, static E and B, hold voltage),
+  species (kind: electron, positron, proton or custom; charge in e; mass in kg; weight) and
+  particle sources (type; species; a beam's disc, direction, energy, current and optional
+  current waveform; a plasma's box, density, temperature and drift; a cathode's direction,
+  plane, area and energy) use the property editors and their SI units (eV, A, T, V/m).
+
 ### Results views
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
@@ -624,8 +659,8 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
 
 The log uses the mono font with a dim timestamp `[T+mm:ss.mmm]`, and the level tag is
 coloured by severity (INFO accent, WARN warn, FAIL alert). It follows the tail while it
-is scrolled to the bottom; scroll up to read back and it stays put until you scroll down
-again.
+is scrolled to the bottom, scrolling by whole lines so the top line is never cut in half;
+scroll up to read back and it stays put until you scroll down again.
 
 ### Notices
 

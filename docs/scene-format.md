@@ -603,6 +603,8 @@ The `examples/` directory has complete scenes:
 | `demo_tactical.json` | Sphere, box and cylinder objects with an H-field probe. |
 | `double_slit.json` | Two slits in a PEC screen, periodic axis (2-D scene), `photon_detector`. |
 | `nano_gold_sphere.json` | The nanometre scale: a 100 nm Drude (gold) sphere on 5 nm cells at visible frequencies. |
+| `electron_beam_cavity.json` | Charged particles: a bunched electron `beam` (sine current) from a metal gun through a PEC cavity, focused by `particles.static_b`. |
+| `plasma_slab.json` | Charged particles: a warm electron `plasma` slab in front of a dipole. |
 
 ### Scale
 

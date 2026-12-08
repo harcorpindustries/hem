@@ -367,12 +367,15 @@ typedef enum HemSceneItem {
     HEM_ITEM_MATERIAL = 0,
     HEM_ITEM_SHAPE,
     HEM_ITEM_SOURCE,
-    HEM_ITEM_PROBE
+    HEM_ITEM_PROBE,
+    HEM_ITEM_SPECIES,        /* particle species (HemScene.particles) */
+    HEM_ITEM_PARTICLE_SOURCE /* particle sources (HemScene.particles) */
 } HemSceneItem;
 
 HEM_API int hem_scene_item_count(const HemScene *s, HemSceneItem kind);
-/** Remove an item; later items shift down. Built-in materials and materials still used by an
- *  object cannot be removed (-1, message in err). Object material indices are kept valid. */
+/** Remove an item; later items shift down. Built-in materials, materials still used by an
+ *  object and species still used by a particle source cannot be removed (-1, message in err).
+ *  Object material and particle source species indices are kept valid. */
 HEM_API int hem_scene_remove_item(HemScene *s, HemSceneItem kind, int index, char *err,
                                   size_t err_size);
 /** Append a copy of an item under a new unique name; returns its index or -1. */

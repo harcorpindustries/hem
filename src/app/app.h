@@ -7,6 +7,7 @@
 #include "app/history.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
+#include "app/particles_view.h"
 #include "app/photons_view.h"
 #include "app/prefs.h"
 #include "app/sim.h"
@@ -55,7 +56,7 @@ typedef struct App {
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice;
 
     char path_edit[512];
-    int sel_kind; /* 0 none, 1 material, 2 object, 3 source, 4 probe, 5 grid and time */
+    int sel_kind; /* HemSel: what the scene tree and Properties show */
     int sel_index;
     int plot_hidden[HEM_MAX_PLOT_PROBES];
     int plot_db;
@@ -78,6 +79,10 @@ typedef struct App {
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
     int request_export_photons;
     HemPhotonView pv; /* Photons view (photons_view.c) */
+    HemParticleView part; /* charged particles read back from the solver */
+    int show_particles;   /* draw them on the slice and in 3D */
+    int particle_color;   /* HemParticleColor */
+    int particle_slab;    /* slice: cells across the slab shown around the plane (0 all) */
     int scene_dirty;  /* in-memory scene edited since the grid was last built */
 
     HemPrefs prefs;                          /* recent files, start screen setting */
@@ -249,8 +254,64 @@ typedef enum HemAddKind {
     HEM_ADD_PROBE,
     HEM_ADD_MATERIAL,
     HEM_ADD_WIRE,
-    HEM_ADD_SHEET
+    HEM_ADD_SHEET,
+    HEM_ADD_SPECIES,  /* an electron species */
+    HEM_ADD_BEAM,     /* a particle beam (adds an electron species when there is none) */
+    HEM_ADD_PLASMA,   /* a plasma box (likewise) */
+    HEM_ADD_EMISSION  /* an emitting cathode plane (likewise) */
 } HemAddKind;
+
+/** What is selected (App.sel_kind). The scene items map to HemSceneItem with hem_sel_item. */
+typedef enum HemSel {
+    HEM_SEL_NONE = 0,
+    HEM_SEL_MATERIAL = 1,
+    HEM_SEL_OBJECT = 2,
+    HEM_SEL_SOURCE = 3,
+    HEM_SEL_PROBE = 4,
+    HEM_SEL_GRID = 5,      /* grid and time */
+    HEM_SEL_SPECIES = 6,   /* a particle species */
+    HEM_SEL_PSOURCE = 7,   /* a particle source */
+    HEM_SEL_PARTICLES = 8  /* the particle settings */
+} HemSel;
+
+/** The scene item kind of a selection, or -1 (grid, particle settings, nothing). */
+static inline int hem_sel_item(int sel) {
+    switch (sel) {
+    case HEM_SEL_MATERIAL:
+        return HEM_ITEM_MATERIAL;
+    case HEM_SEL_OBJECT:
+        return HEM_ITEM_SHAPE;
+    case HEM_SEL_SOURCE:
+        return HEM_ITEM_SOURCE;
+    case HEM_SEL_PROBE:
+        return HEM_ITEM_PROBE;
+    case HEM_SEL_SPECIES:
+        return HEM_ITEM_SPECIES;
+    case HEM_SEL_PSOURCE:
+        return HEM_ITEM_PARTICLE_SOURCE;
+    default:
+        return -1;
+    }
+}
+
+/** The selection kind showing a scene item kind. */
+static inline int hem_item_sel(HemSceneItem kind) {
+    switch (kind) {
+    case HEM_ITEM_MATERIAL:
+        return HEM_SEL_MATERIAL;
+    case HEM_ITEM_SHAPE:
+        return HEM_SEL_OBJECT;
+    case HEM_ITEM_SOURCE:
+        return HEM_SEL_SOURCE;
+    case HEM_ITEM_PROBE:
+        return HEM_SEL_PROBE;
+    case HEM_ITEM_SPECIES:
+        return HEM_SEL_SPECIES;
+    case HEM_ITEM_PARTICLE_SOURCE:
+        return HEM_SEL_PSOURCE;
+    }
+    return HEM_SEL_NONE;
+}
 
 /** Structural scene edits (src/app/edit.c); they mark the scene dirty and select the result. */
 void hem_app_add_item(App *app, HemAddKind what);

@@ -79,7 +79,10 @@ In this mode the open scene has the id `app`: the scene tools read and change it
 each change as it happens, and every change is one step of the app's undo history. Two more
 tools exist only here: `app_control` drives the app's own run and view (run, pause, reset,
 step, sweep, view) and `app_screenshot` returns a picture of the window. `run` still starts
-separate jobs for analysis the user need not watch.
+separate jobs for analysis the user need not watch. With charged particles, the view action
+also takes `show_particles`, `particle_color` (`energy` or `species`) and `particle_slab`
+(cells around the slice whose particles are drawn, 0 for all), and the app's state carries
+the particle count, energies and escaped charge.
 
 ## How the tools fit together
 

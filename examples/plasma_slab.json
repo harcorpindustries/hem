@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "Dipole and a plasma slab",
+  "domain": { "min": [-0.03, -0.03, -0.03], "max": [0.03, 0.03, 0.03], "cell": 0.001 },
+  "time": { "steps": 900 },
+  "boundaries": "cpml",
+  "sources": [
+    { "name": "dipole", "component": "Ez", "position": [-0.012, 0, 0],
+      "waveform": { "type": "gaussian", "f_max": 12e9 } }
+  ],
+  "probes": [
+    { "name": "front", "component": "Ez", "position": [-0.006, 0, 0] },
+    { "name": "behind", "component": "Ez", "position": [0.014, 0, 0] }
+  ],
+  "species": [{ "name": "electrons", "preset": "electron", "weight": 1e6 }],
+  "particle_sources": [
+    { "name": "slab", "type": "plasma", "species": "electrons",
+      "box": { "min": [0, -0.015, -0.015], "max": [0.008, 0.015, 0.015] },
+      "density": 1e16, "temperature_ev": 50 }
+  ]
+}
