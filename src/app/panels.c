@@ -153,8 +153,7 @@ static void status_bar(App *app) {
     if (show_mem) {
         nk_layout_row_push(ctx, S(130));
         snprintf(val, sizeof val, "%.1f MiB",
-                 sim->has_setup ? (double)hem_fdtd_setup_gpu_bytes(&sim->setup) / 1048576.0
-                                : 0.0);
+                 sim->has_setup ? (double)hem_fdtd_setup_gpu_bytes(&sim->setup) / 1048576.0 : 0.0);
         stat_pair(ctx, "Memory", val, app->scale);
     }
 
@@ -332,7 +331,8 @@ static void properties(App *app) {
             kv(ctx, "Type", "PEC", s);
         } else {
             kv(ctx, "Type", m->npoles ? "Dispersive" : "Dielectric", s);
-            edit_num(app, m->npoles ? "\xce\xb5\xe2\x88\x9e" : "\xce\xb5r", &m->eps_r, 1.0, 1.0, 1e4, 0.1);
+            edit_num(app, m->npoles ? "\xce\xb5\xe2\x88\x9e" : "\xce\xb5r", &m->eps_r, 1.0, 1.0,
+                     1e4, 0.1);
             edit_num(app, "\xce\xbcr", &m->mu_r, 1.0, 1.0, 1e4, 0.1);
             edit_num(app, "\xcf\x83 (S/m)", &m->sigma, 1.0, 0.0, 1e8, 0.001);
             edit_num(app, "\xcf\x83m (\xce\xa9/m)", &m->sigma_m, 1.0, 0.0, 1e8, 1.0);
@@ -494,8 +494,8 @@ static void scene_panel(App *app) {
         }
         snprintf(buf, sizeof buf, "Objects  %d", sc->n_shapes);
         if (nk_tree_push_hashed(ctx, NK_TREE_NODE, buf, NK_MAXIMIZED, "objects", 7, 0)) {
-            static const char *const types[6] = {"Box",       "Sphere",    "Cylinder",
-                                                 "Mesh",      "Thin wire", "Sheet"};
+            static const char *const types[6] = {"Box",  "Sphere",    "Cylinder",
+                                                 "Mesh", "Thin wire", "Sheet"};
             for (int i = 0; i < sc->n_shapes; ++i) {
                 const int mi = sc->shapes[i].material;
                 snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, %s", sc->shapes[i].name,
@@ -786,8 +786,8 @@ static void control_panel(App *app) {
                            running ? "Pause (Space)" : "Run (Space)", s)) {
         app->request_run = 1;
     }
-    if (hem_ui_icon_button(ctx, HEM_ICON_STEP, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                           "Step once (.)", s)) {
+    if (hem_ui_icon_button(ctx, HEM_ICON_STEP, HEM_BTN_SECONDARY, HEM_COL_ACCENT, "Step once (.)",
+                           s)) {
         app->request_step = 1;
     }
     if (hem_ui_icon_button(ctx, HEM_ICON_RESET, HEM_BTN_DANGER, HEM_COL_ACCENT, "Reset fields (R)",
@@ -1234,9 +1234,8 @@ static void viewport_overlay(App *app) {
             if (hem_slice_to_rgba(ramp, RAMP, 1, &st, &px) >= 0.0f && px) {
                 for (int i = 0; i < RAMP; ++i) {
                     const uint8_t *c = px + 4 * i;
-                    nk_fill_rect(cv,
-                                 nk_rect(cbx + cbw * (float)i / RAMP, cby, cbw / RAMP + 1, cbh), 0,
-                                 nk_rgba(c[0], c[1], c[2], 255));
+                    nk_fill_rect(cv, nk_rect(cbx + cbw * (float)i / RAMP, cby, cbw / RAMP + 1, cbh),
+                                 0, nk_rgba(c[0], c[1], c[2], 255));
                 }
             }
             free(px);
@@ -1406,8 +1405,7 @@ void hem_confirm_dialog(App *app) {
             const char *go = app->pending == HEM_PENDING_RESET  ? "Reset"
                              : app->pending == HEM_PENDING_STEP ? "Apply"
                                                                 : "Run again";
-            if (hem_ui_button(ctx, go, HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
-                              app->scale)) {
+            if (hem_ui_button(ctx, go, HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT, app->scale)) {
                 app->confirm_choice = 2;
             }
         } else {
@@ -1530,8 +1528,8 @@ static void agent_card(App *app) {
     const float h = S(14 + 22 + 8) + note_h + S(8) + (on ? S(3 * 22 + 8) : 0.0f) + S(30 + 14);
     const HemRect v = app->r_view;
     const HemRect tabs = hem_results_tabs_rect(app); /* the card goes under the view tabs */
-    const HemRect r = {v.x + v.w - w - S(12), app->start_open ? v.y + S(12) : tabs.y + tabs.h + S(8),
-                       w, h};
+    const HemRect r = {v.x + v.w - w - S(12),
+                       app->start_open ? v.y + S(12) : tabs.y + tabs.h + S(8), w, h};
     app->r_agent = r;
     if (nk_begin(ctx, "agent", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
         hem_ui_section(ctx, "AI agent link", app->scale);
@@ -1614,7 +1612,8 @@ static void notice_toast(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "notice", r, NK_WINDOW_NO_SCROLLBAR)) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale, hem_nk(HEM_COL_HEADER, 245));
+        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->scale,
+                     hem_nk(HEM_COL_HEADER, 245));
         nk_fill_rect(cv, nk_rect(r.x + pad, r.y + (h - dot) * 0.5f, dot, dot), dot * 0.5f,
                      hem_nk(app->notice_color, 255));
         nk_push_scissor(cv, r);

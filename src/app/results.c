@@ -511,7 +511,7 @@ static void sparams_view(App *app, struct nk_rect area) {
     const float row_h = S(22);
     const struct nk_user_font *f = ctx->style.font;
     const float lx0 = b.x + S(44);
-    int rows = 1;
+    int leg_rows = 1;
     for (int pass = 0; pass < 2; ++pass) {
         float lx = lx0;
         int row = 0;
@@ -528,7 +528,7 @@ static void sparams_view(App *app, struct nk_rect area) {
                     ++row;
                 }
                 if (pass == 1) {
-                    const float ly = b.y + b.h - (float)(rows - row) * row_h + row_h * 0.5f;
+                    const float ly = b.y + b.h - (float)(leg_rows - row) * row_h + row_h * 0.5f;
                     const struct nk_rect hit = nk_rect(lx, ly - row_h * 0.5f, w, row_h);
                     const int vis = trace_visible(app, idx);
                     nk_fill_rect(cv, nk_rect(lx, ly - S(1.5f), S(12), S(3)), 1.0f,
@@ -541,9 +541,9 @@ static void sparams_view(App *app, struct nk_rect area) {
                 lx += w;
             }
         }
-        rows = row + 1;
+        leg_rows = row + 1;
     }
-    const float leg_h = row_h * (float)rows;
+    const float leg_h = row_h * (float)leg_rows;
     /* plots: magnitude (top) and phase (bottom) on the left, Smith chart on the right */
     const float body_h = b.h - leg_h - S(4);
     const float smith_w = body_h < b.w * 0.42f ? body_h : b.w * 0.42f;

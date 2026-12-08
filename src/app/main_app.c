@@ -501,8 +501,7 @@ static void undo(App *app) {
         HEM_WARN("undo and redo wait until the S-parameter sweep is done or cancelled");
         return;
     }
-    if (app->sim.has_scene &&
-        hem_history_undo(&app->hist, &app->sim.scene) == 0) {
+    if (app->sim.has_scene && hem_history_undo(&app->hist, &app->sim.scene) == 0) {
         scene_restored(app, "undo");
     }
 }
@@ -512,8 +511,7 @@ static void redo(App *app) {
         HEM_WARN("undo and redo wait until the S-parameter sweep is done or cancelled");
         return;
     }
-    if (app->sim.has_scene &&
-        hem_history_redo(&app->hist, &app->sim.scene) == 0) {
+    if (app->sim.has_scene && hem_history_redo(&app->hist, &app->sim.scene) == 0) {
         scene_restored(app, "redo");
     }
 }
@@ -601,8 +599,8 @@ static void request_run_toggle(App *app) {
         hem_sim_toggle_run(sim);
         return;
     }
-    const int restarts = (app->scene_dirty && !sim->sweep_active) ||
-                         sim->state == HEM_SIM_DONE || sim->state == HEM_SIM_UNSTABLE;
+    const int restarts = (app->scene_dirty && !sim->sweep_active) || sim->state == HEM_SIM_DONE ||
+                         sim->state == HEM_SIM_UNSTABLE;
     if (!restarts || may_reset(app, HEM_PENDING_RERUN)) {
         run_now(app);
     }
@@ -1964,9 +1962,8 @@ int main(int argc, char **argv) {
             glfwGetMouseButton(app.window, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) {
             hem_history_track(&app.hist, &app.sim.scene);
         }
-        if (app.sim.sweep_active &&
-            (app.request_fix || app.request_add || app.request_add_mesh ||
-             app.request_duplicate || app.request_delete)) {
+        if (app.sim.sweep_active && (app.request_fix || app.request_add || app.request_add_mesh ||
+                                     app.request_duplicate || app.request_delete)) {
             /* every port of the sweep runs the same scene: edits wait until it is done */
             app.request_fix = app.request_add = app.request_add_mesh = 0;
             app.request_duplicate = app.request_delete = 0;
