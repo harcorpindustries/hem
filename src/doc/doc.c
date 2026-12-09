@@ -3,7 +3,7 @@
  */
 #include "doc/doc.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <stdarg.h>
 #include <stdio.h>

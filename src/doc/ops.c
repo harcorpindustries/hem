@@ -5,7 +5,7 @@
  */
 #include "doc/doc.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <math.h>
 #include <stdarg.h>

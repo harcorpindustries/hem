@@ -5,7 +5,7 @@
 #include "scene/scene_world.h"
 
 #include "embed/library_json.h"
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -140,7 +140,7 @@ double hem_property_eval(const HemProperty *p, double T) {
 
 /* ------------------------------------------------------------------ material physics */
 
-/* The groups and their keys come from the option sets (world/options.c): the same description
+/* The groups and their keys come from the option sets (schema/options.c): the same description
  * the MCP tools and the app's editors use. */
 static const struct {
     const char *group, *set;

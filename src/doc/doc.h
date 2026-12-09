@@ -1,7 +1,7 @@
 /*
  * Documents, operators and undo (internal). A document is a JSON object (today: a scene in the
  * scene format). Every change to it is an operator: a named action with typed parameters
- * (described by an option set, world/options.h), a precondition, and an execution that changes
+ * (described by an option set, schema/options.h), a precondition, and an execution that changes
  * the document. The history keeps each step as a pair of JSON merge patches (redo, undo), so the
  * app, scripts and MCP share one set of operators and one undo stack, and a group of steps can
  * be applied as one transaction that is kept or dropped whole.
@@ -9,7 +9,7 @@
 #ifndef HEM_DOC_DOC_H
 #define HEM_DOC_DOC_H
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <stddef.h>

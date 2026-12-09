@@ -6,7 +6,7 @@
 #include "mcp/internal.h"
 
 #include "doc/doc.h"
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <stdio.h>
 #include <stdlib.h>

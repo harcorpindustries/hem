@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- App: every setting of the world model is now editable in the app. The scene tree has a
+  **World** group: World (run length, window, time axis), Environment (gravity, ambient medium,
+  radiation, magnetic field), and the Frames, Regions, Physics, Couplings and Outputs lists
+  with Add and Remove. Materials show their thermal, fluid, mechanical, acoustic and phase
+  change properties (single values or temperature tables), and objects show their frame. Every
+  change goes through the same document operators MCP uses, is checked by the scene loader
+  (a refused change says why and changes nothing) and is one undo step.
+- CI: `unit.option_parity` checks that every registered option is reachable from the app and
+  from MCP. For settings kept as JSON, the app's inspector and MCP `prop_set` must accept or
+  refuse each value alike and give the same scene; struct-bound options are read back with
+  `prop_get` and set again with `prop_set`.
+
+### Changed
+
+- One option schema: the scene item sets (`src/schema`) and the world model's sets
+  (`src/world/options`) are one module, `src/schema/`, with one option type and one registry.
+  Options carry a label and help for people, struct binding for the app's item editors, and
+  references, nested sets, defaults and flags (animatable, read-only, advanced) for the world.
+  Saved scenes are unchanged.
+- MCP: `options_schema` lists every option set (scene items, materials and their physical
+  groups, the world model and the operators' parameters), each with `location`, `bound`, a JSON
+  schema that includes nested sets, and its options with labels, defaults and flags. The
+  previous fields (`id`, `title`, `json`, `schema`) are still there. `world_schema` reads the
+  same registry and so now also lists the scene item sets.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added

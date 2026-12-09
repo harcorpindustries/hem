@@ -1,13 +1,14 @@
 /*
- * The option schemas (src/world/options.c): every set is well formed (unique keys, enums with
+ * The option schema (src/schema): every set is well formed (unique keys, enums with
  * choices, nested sets and references that resolve, defaults inside their ranges), the JSON
  * export carries types, units, ranges, flags and references, and values of every type are
  * checked: numbers, integers, enums, names, references, fields, paths, vec3, properties,
- * nested objects, maps and arrays.
+ * nested objects, maps, arrays, unsigned numbers, frequency lists and rectangles. The one
+ * registry holds the scene item sets and the world's, each id once.
  */
 #include "hem_test.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <math.h>
@@ -22,15 +23,16 @@ static void test_sets_well_formed(void) {
         CHECK(hem_option_set_find(s->id) == s);
         for (int k = 0; k < s->count; ++k) {
             const HemOption *o = &s->options[k];
-            CHECK(o->key && o->description && o->description[0]);
-            for (int j = 0; j < k; ++j) {
+            CHECK(o->key && o->help && o->help[0]);
+            for (int j = 0; j < k && !s->bound; ++j) {
+                /* (bound sets may give one key several parts: a direction's axis and sign) */
                 CHECK(strcmp(o->key, s->options[j].key) != 0);
             }
             if (o->type == HEM_OPT_ENUM) {
-                CHECK(o->choices && o->choices[0]);
+                CHECK(hem_option_choice_count(o) > 0);
             }
             if (o->type == HEM_OPT_OBJECT) {
-                CHECK(hem_option_set_find(o->choices) != NULL);
+                CHECK(hem_option_subset(o) != NULL);
             }
             if (o->type == HEM_OPT_ARRAY && o->ref) {
                 CHECK(hem_option_set_find(o->ref) != NULL);
@@ -39,7 +41,8 @@ static void test_sets_well_formed(void) {
                 CHECK(o->ref && o->ref[0]);
                 ++refs;
             }
-            if ((o->type == HEM_OPT_NUMBER || o->type == HEM_OPT_INTEGER) && !o->required) {
+            if ((o->type == HEM_OPT_NUMBER || o->type == HEM_OPT_INTEGER) && !o->required &&
+                !s->bound) {
                 const int ok = o->def <= o->max &&
                                (o->min_open ? o->def > o->min || o->def == 0.0 : o->def >= o->min);
                 if (!ok) {
@@ -85,7 +88,8 @@ static int ok_value(const HemOption *o, const char *json) {
 }
 
 static void test_values(void) {
-    HemOption num = {"x", HEM_OPT_NUMBER, "m", 0.0, 10.0, 1, 0, 1.0, NULL, NULL, "x", -1, 0, NULL};
+    HemOption num = {"x", HEM_OPT_NUMBER, "m",  0.0, 10.0,          1, 0,
+                     1.0, NULL,           NULL, "x", HEM_NO_OFFSET, 0, NULL};
     CHECK(ok_value(&num, "5") && !ok_value(&num, "0") && !ok_value(&num, "11"));
     CHECK(!ok_value(&num, "\"5\""));
     HemOption in = num;
@@ -146,11 +150,71 @@ static void test_values(void) {
     CHECK(hem_option_check(hem_option_set_find("region"), o, "r", err, sizeof err) != 0);
     cJSON_Delete(o);
     CHECK(hem_option_number(g, NULL, "mu") == 0.0);
+    /* the types of bound sets, checked as JSON too */
+    HemOption u = num;
+    u.type = HEM_OPT_UINT;
+    CHECK(ok_value(&u, "7") && !ok_value(&u, "-1") && !ok_value(&u, "1.5"));
+    HemOption fr = num;
+    fr.type = HEM_OPT_FREQS;
+    fr.max_count = 2;
+    CHECK(ok_value(&fr, "[1,2]") && !ok_value(&fr, "[]") && !ok_value(&fr, "[1,2,3]") &&
+          !ok_value(&fr, "[1,20]"));
+    HemOption rc = num;
+    rc.type = HEM_OPT_RECT;
+    CHECK(ok_value(&rc, "[1,2,3,4]") && !ok_value(&rc, "[1,2,3]"));
+    static const char *const labels[2] = {"Up", "Down"};
+    static const char *const json[2] = {"+", "-"};
+    static const int vals[2] = {1, -1};
+    HemOption be = num;
+    be.type = HEM_OPT_ENUM;
+    be.n_items = 2;
+    be.items = labels;
+    be.json_items = json;
+    be.values = vals;
+    CHECK(ok_value(&be, "\"-\"") && !ok_value(&be, "\"Down\""));
+}
+
+static void test_registry(void) {
+    /* one registry: the scene items' bound sets and the world's, each id once */
+    int bound = 0, world = 0, ops = 0;
+    for (int i = 0; i < hem_option_set_count(); ++i) {
+        const HemOptionSet *s = hem_option_set_at(i);
+        bound += s->bound;
+        world += !s->bound && !hem_option_set_is_operator(s);
+        ops += hem_option_set_is_operator(s);
+        for (int j = 0; j < i; ++j) {
+            CHECK(strcmp(s->id, hem_option_set_at(j)->id) != 0);
+        }
+        for (int k = 0; k < s->count; ++k) {
+            const HemOption *o = &s->options[k];
+            /* bound sets say where each value lives; the others do not, except material groups */
+            if (s->bound) {
+                CHECK(o->offset != HEM_NO_OFFSET && o->label && o->label[0]);
+            } else if (strncmp(s->id, "material.", 9) != 0) {
+                CHECK(o->offset == HEM_NO_OFFSET);
+            }
+        }
+    }
+    CHECK(bound >= 12 && world >= 20 && ops >= 5);
+    CHECK(hem_option_set_find("plane_wave") && hem_option_set_find("region") &&
+          hem_option_set_find("op.item"));
+    CHECK(hem_option_set_at(hem_option_set_count()) == NULL && hem_option_set_at(-1) == NULL);
+    /* labels for options that have none */
+    const HemOption *ms = hem_option_find(hem_option_set_find("module.source"), "max_step");
+    char buf[64];
+    CHECK(ms && strcmp(hem_option_label(ms, buf, sizeof buf), "Max step") == 0);
+    /* nested sets are part of the JSON schema */
+    cJSON *env = hem_option_set_json_schema(hem_option_set_find("environment"));
+    const cJSON *grav = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(env, "properties"), "gravity");
+    CHECK(cJSON_GetObjectItemCaseSensitive(grav, "properties") != NULL);
+    cJSON_Delete(env);
 }
 
 int main(void) {
     RUN_TEST(test_sets_well_formed);
     RUN_TEST(test_json);
     RUN_TEST(test_values);
+    RUN_TEST(test_registry);
     return TEST_EXIT();
 }

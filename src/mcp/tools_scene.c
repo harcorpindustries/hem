@@ -1293,11 +1293,14 @@ const McpTool mcp_tools_scene[] = {
      "with scene_open {example: name}.",
      "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_examples},
     {"options_schema", "Option schema",
-     "What every scene item and setting can hold, as JSON schema: for each option set its id, "
-     "title, where it sits in the scene file (json, e.g. plane_wave or ports[]) and a schema "
-     "with one property per JSON key (type, unit and range in the description, minimum / "
-     "maximum / enum where they apply). The app's editors are drawn from the same "
-     "description. set picks one by id; without it every set is listed.",
+     "Everything HEM can set, from the one option schema the app's editors and the scene "
+     "loader also read: scene items and settings, materials and their physical groups "
+     "(material.thermal, ...), the world model (world, region, physics, module.<kind>, "
+     "coupling, output, frame, environment...) and the operators' parameters (op.*). For each "
+     "set: id, title, location in the scene file (e.g. plane_wave, ports[], regions[]), a JSON "
+     "schema with one property per key (label, help, unit, range, choices; nested sets "
+     "included) and the options with their flags (animatable, readonly, advanced). set picks "
+     "one by id; without it every set is listed.",
      "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      mcp_tool_options_schema},
     {"scene_new", "New scene",

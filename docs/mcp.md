@@ -161,7 +161,7 @@ scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
 waveform, material_eps, geometry_at      inspect excitations, materials, geometry
-options_schema                           what each scene item and setting can hold (JSON schema)
+options_schema                           every option set of the one schema (JSON schema)
 run, sparams_run                         start a job (waits, with progress)
 job_status, job_wait, job_continue,      follow and steer jobs
 job_cancel, job_close, job_list
@@ -210,10 +210,15 @@ as it was.
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
   version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
   `scene_patch`.
-- `options_schema` describes, as JSON schema, every option of every scene item and setting
-  (an option set per kind: its `id`, `title`, where it sits in the scene file and one
-  property per JSON key with type, unit and range). It is the same description the app's
-  property editors and Settings are drawn from; `set` picks one by id.
+- `options_schema` describes every option set of the one option schema: scene items and
+  settings, materials and their physical groups, the world model (`world`, `environment`,
+  `frame`, `region`, `physics`, `module.<kind>`, `units`, `coupling`, `output`, `object`) and
+  the operators' parameters (`op.*`). Each set has its `id`, `title`, `location` in the scene
+  file (also as `json`, as before), `bound` (a scene item the app edits as a struct), a JSON
+  schema with one property per key (label, help, unit, range, choices; nested sets included)
+  and `options` with types, defaults, references and flags (`animatable`, `readonly`,
+  `advanced`). It is the same description the app's editors and the scene loader use; `set`
+  picks one by id. `world_schema` reads the same registry.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 
@@ -278,9 +283,12 @@ its GPU memory until `job_close`.
 ### World model
 
 Everything of the world engine (docs/world.md) is editable here, and the tools, the scene
-loader and the app's editors read the same **option schemas** (`src/world/options.c`), so they
+loader and the app's editors read the same **option schema** (`src/schema/`), so they
 cannot drift apart: a CI test sets every option of every schema through these tools and reads it
 back from the stored scene, and checks that every key of a stored version 2 scene has a schema.
+Another (`unit.option_parity`) sets every option through the app's inspector and through
+`prop_set` and requires the same result, and reads every struct-bound option back with
+`prop_get`.
 
 - `world_schema` lists the option sets: `material.thermal`, `.fluid`, `.mechanical`,
   `.acoustic`, `.phase_change`, `world`, `region`, `physics`, `coupling`, `output`, and one per
