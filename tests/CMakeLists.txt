@@ -283,6 +283,13 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_menu_display
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu display:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_display.png)
+  # context menus (right click): an object in the 3D view, and a scene tree row
+  add_test(NAME gui.smoke_context_object
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --view 3d --context object
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_context_object.png)
+  add_test(NAME gui.smoke_context_tree
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --context tree
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_context_tree.png)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
@@ -352,7 +359,8 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_layout gui.smoke_focus gui.smoke_short PROPERTIES LABELS "gui"
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
-                       gui.smoke_menu_view gui.smoke_menu_display gui.smoke_palette
+                       gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
+                       gui.smoke_context_tree gui.smoke_palette
                        gui.smoke_palette_search gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

@@ -143,6 +143,11 @@ typedef struct App {
     HemRect menu_title[8];        /* menu titles in the top bar, this frame */
     int menu_count;               /* titles drawn */
     HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
+    int ctx_where;                /* the context menu's place (HemContext) */
+    float ctx_x, ctx_y;           /* where it opens (the pointer) */
+    float ctx_px, ctx_py;         /* where the right button went down */
+    int ctx_tree_hit;             /* a scene tree row took the right click this frame */
+    int ctrl_click;               /* macOS: a Control + click, handled as a right click */
 
     /* sheets: shortcuts, about, and the path prompt when no file dialog exists */
     int sheet;            /* HemSheet */
@@ -236,6 +241,25 @@ void hem_menu_close(App *app);
 int hem_menu_key(App *app, HemMenuKey key);
 /** Menu index for Alt + `letter` (F, E, I, S, V, D, A, H), or -1. */
 int hem_menu_for_letter(int letter);
+
+/** Places with a context menu (right click, Control + click on macOS, Shift+F10). */
+typedef enum HemContext {
+    HEM_CTX_VIEW = 0, /* the working area: the selection, Insert, view and display */
+    HEM_CTX_TREE,     /* a scene tree row: the selection, Insert, Fit view */
+    HEM_CTX_PLOT,     /* the probe plot: exports */
+    HEM_CTX_TIMELINE, /* the timeline: run, step, reset */
+    HEM_CTX_PANELS    /* the other panels and the log: the layout */
+} HemContext;
+
+/** Open the context menu of `where` at (x, y) (framebuffer px); `keyboard`: highlight the
+ *  first item. Its items are commands of the menus (the same ids, names and shortcuts). */
+void hem_menu_context_open(App *app, HemContext where, float x, float y, int keyboard);
+/** After the panels: a right click (press and release in place) opens the menu of the place
+ *  under the pointer; in 3D it first selects the object there. */
+void hem_menu_context_frame(App *app);
+/** Shift+F10 / the Menu key: the menu of the place under the pointer, else the working
+ *  area's. */
+void hem_menu_context_key(App *app);
 
 /** One menu command, as the command palette lists it. */
 typedef struct HemCommand {

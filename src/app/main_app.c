@@ -45,6 +45,7 @@ typedef struct AppArgs {
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
     const char *menu;   /* open this menu (and item's submenu): "file", "view:field" */
+    const char *ctx;    /* open a context menu: "object" or "tree" (screenshots) */
     const char *sheet;  /* open a sheet: "shortcuts", "about" or "palette[:words]" */
     const char *layout; /* "LEFT,RIGHT,LOG[,SPLIT_LEFT,SPLIT_RIGHT]" panel sizes (screenshots) */
     int focus;          /* start with the working area maximised */
@@ -71,6 +72,7 @@ static void usage(void) {
            "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
            "  --scale F             UI scale (default: the display's)\n"
            "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
+           "  --context object|tree open the context menu of the first object (screenshots)\n"
            "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
            "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
            "  --focus               start with the working area maximised\n"
@@ -130,6 +132,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--menu") == 0 && i + 1 < argc) {
             a->menu = argv[++i];
+        } else if (strcmp(s, "--context") == 0 && i + 1 < argc) {
+            a->ctx = argv[++i];
         } else if (strcmp(s, "--sheet") == 0 && i + 1 < argc) {
             a->sheet = argv[++i];
         } else if (strcmp(s, "--layout") == 0 && i + 1 < argc) {
@@ -1372,6 +1376,16 @@ static void update_mouse(App *app) {
 
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     App *app = app_from(w);
+#if defined(__APPLE__)
+    /* Control + click is the right click of a one-button mouse or trackpad */
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && (mods & GLFW_MOD_CONTROL)) {
+        app->ctrl_click = 1;
+        button = GLFW_MOUSE_BUTTON_RIGHT;
+    } else if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && app->ctrl_click) {
+        app->ctrl_click = 0;
+        button = GLFW_MOUSE_BUTTON_RIGHT;
+    }
+#endif
     if (button >= GLFW_MOUSE_BUTTON_LEFT && button <= GLFW_MOUSE_BUTTON_MIDDLE &&
         action != GLFW_REPEAT) {
         /* the UI sees every press and release, even a tap shorter than a frame */
@@ -1556,6 +1570,10 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         return;
     }
     if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
+        return;
+    }
+    if ((key == GLFW_KEY_F10 && (mods & GLFW_MOD_SHIFT)) || key == GLFW_KEY_MENU) {
+        hem_menu_context_key(app); /* the context menu, from the keyboard */
         return;
     }
     if (key == GLFW_KEY_F10) {
@@ -3054,6 +3072,16 @@ int main(int argc, char **argv) {
                 snprintf(item, sizeof item, "%s", colon + 1);
             }
             hem_menu_open_at(&app, hem_menu_for_letter(name[0]), item[0] ? item : NULL);
+        }
+        if (args.ctx && app.frame == 2 && app.sim.has_scene && app.sim.scene.n_shapes > 0) {
+            /* the first object selected, then its menu in the view or the scene tree */
+            app.sel_kind = HEM_SEL_OBJECT;
+            app.sel_index = 0;
+            const int tree = strcmp(args.ctx, "tree") == 0;
+            const HemRect r = tree ? app.r_scene : app.r_view;
+            const float x = r.x + r.w * (tree ? 0.45f : 0.4f);
+            const float y = r.y + r.h * (tree ? 0.3f : 0.35f);
+            hem_menu_context_open(&app, tree ? HEM_CTX_TREE : HEM_CTX_VIEW, x, y, 0);
         }
         hem_timeline_capture(&app.tl, &app.sim, app.view.axis, app.view.index);
         hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);

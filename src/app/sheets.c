@@ -53,6 +53,7 @@ static const Shortcut k_general[] = {
     {"Delete", "Delete the selection"},
     {MOD "Enter", "Apply edits"},
     {"Alt, F10", "Open the menus"},
+    {"Shift+F10", "Context menu (also right click)"},
     {MOD "K", "Find a command"},
     {"F1", "This list"},
     {"Esc", "Close a menu, dialog or the welcome screen"},

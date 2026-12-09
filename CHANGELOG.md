@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App: **context menus**. A right click (two-finger click or Control + click on macOS,
+  Shift+F10 or the Menu key) opens a short menu of what is under the pointer: the working
+  area (Duplicate and Delete for the selection, Insert, Fit view, the view and the field
+  display), a scene tree row, the probe plot (exports), the timeline (run, step, reset) and
+  the other panels (the layout). Every item is a command of the menus, built from the same
+  model, with its shortcut; in 3D the right click selects the object first. A right drag
+  still pans.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
   name and run it with Enter. Every item of every menu and submenu is listed with its menu
   path and shortcut, and settings that are on are marked.
