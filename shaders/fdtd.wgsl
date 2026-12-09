@@ -500,14 +500,36 @@ fn apply_sources(@builtin(global_invocation_id) g: vec3<u32>,
 }
 
 // Probes and lumped-port voltages in one dispatch (both only read the fields): workgroups
-// [0, nport) each reduce one port, the rest record 64 probes each.
+// [0, nport) each reduce one port (strided sum over its edges, then a tree reduction), the
+// rest record 64 probes each. The reduction's barriers run in every workgroup, so they stay
+// in uniform control flow on every backend (D3D's compiler insists); probe workgroups add up
+// nothing.
 @compute @workgroup_size(64)
 fn record(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
           @builtin(local_invocation_index) li: u32) {
     let w = wg.x + wg.y * nw.x;
     let step = counter[0] - 1u; // update_h has moved the counter on
-    if (w < P.nport) {
-        port_voltage(w, li, step);
+    let is_port = w < P.nport;
+    var acc = 0.0;
+    var t = vec4<u32>(0u, 0u, 0u, 0u);
+    if (is_port) {
+        t = port_tab[w];
+        for (var i = li; i < t.y; i = i + 64u) {
+            acc = acc + E[port_edge[t.x + i]];
+        }
+    }
+    port_red[li] = acc;
+    workgroupBarrier();
+    for (var s = 32u; s > 0u; s = s >> 1u) {
+        if (li < s) {
+            port_red[li] = port_red[li] + port_red[li + s];
+        }
+        workgroupBarrier();
+    }
+    if (is_port) {
+        if (li == 0u) {
+            port_v[step * P.nport + w] = port_red[0] * bitcast<f32>(t.z);
+        }
         return;
     }
     let p = (w - P.nport) * 64u + li;
@@ -951,29 +973,6 @@ fn disp_post(@builtin(global_invocation_id) g: vec3<u32>,
     let idx = disp_idx[k];
     let cb = coef[disp_mat[k]].y;
     E[idx] = E[idx] - cb * disp_dp[k] * P.inv_dt;
-}
-
-// ------------------------------------------------------------------ lumped port voltages
-// One workgroup per port (from `record`): strided sum over the port edges, then a tree
-// reduction.
-
-fn port_voltage(p: u32, li: u32, step: u32) {
-    let t = port_tab[p];
-    var acc = 0.0;
-    for (var i = li; i < t.y; i = i + 64u) {
-        acc = acc + E[port_edge[t.x + i]];
-    }
-    port_red[li] = acc;
-    workgroupBarrier();
-    for (var s = 32u; s > 0u; s = s >> 1u) {
-        if (li < s) {
-            port_red[li] = port_red[li] + port_red[li + s];
-        }
-        workgroupBarrier();
-    }
-    if (li == 0u) {
-        port_v[step * P.nport + p] = port_red[0] * bitcast<f32>(t.z);
-    }
 }
 
 // Conformal PEC: H += sum coef * E on faces cut by a curved PEC surface (after update_h).

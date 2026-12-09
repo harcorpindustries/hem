@@ -29,8 +29,8 @@ static void test_gaussian_top(void) {
     for (size_t i = 0; i < n; ++i) {
         y[3 * i + 1] = -2.5f * x[i]; /* scale and sign do not matter */
     }
-    CHECK_NEAR(hem_dft_spectrum_top(y, 3, n, dt, 120.0), top, 1e-3 * top);
-    CHECK(hem_dft_spectrum_top(y, 3, n, dt, 120.0) > 0.0);
+    CHECK_NEAR(hem_dft_spectrum_top(y + 1, 3, n, dt, 120.0), top, 1e-3 * top);
+    CHECK(hem_dft_spectrum_top(y + 1, 3, n, dt, 120.0) > 0.0);
     CHECK(hem_dft_spectrum_top(y + 0, 3, n, dt, 120.0) == 0.0); /* all zero */
     free(x);
     free(y);
@@ -66,25 +66,39 @@ static void test_choice(void) {
     CHECK(hem_dft_spectrum_top(NULL, 1, HEM_DFT_DECIM_FFT_MAX + 1u, 1e-12, 120.0) < 0.0);
 }
 
-static void test_steps(void) {
-    /* total 10, every 3: steps 9, 6, 3, 0 (ending on the last) */
-    int hits = 0;
-    for (uint32_t s = 0; s < 10; ++s) {
-        const int on = hem_dft_step(s, 10, 3);
-        CHECK(on == (s == 0 || s == 3 || s == 6 || s == 9));
-        hits += on;
+static void test_weights(void) {
+    /* every step: weight 1 */
+    for (uint32_t st = 0; st < 10; ++st) {
+        CHECK(hem_dft_weight(st, 10, 1) == 1.0 && hem_dft_weight(st, 10, 0) == 1.0);
     }
-    CHECK(hits == 4);
-    for (uint32_t s = 0; s < 10; ++s) {
-        CHECK(hem_dft_step(s, 10, 1) && hem_dft_step(s, 10, 0));
+    CHECK(hem_dft_tail_sigma(3) == 15u);
+    CHECK(hem_dft_min_steps(1) == 0u && hem_dft_min_steps(3) == 600u);
+    /* every 3 steps, ending on the last, then a smooth hand-over to every step */
+    const uint32_t total = 1000, n = 3, zone = 10u * hem_dft_tail_sigma(n);
+    double sum = 0.0;
+    int pattern = 1, zone_all = 1;
+    for (uint32_t st = 0; st < total; ++st) {
+        const double w = hem_dft_weight(st, total, n);
+        sum += w;
+        if (st + 1u + zone < total) {
+            pattern &= w == ((total - 1u - st) % n == 0u ? 3.0 : 0.0);
+        } else {
+            zone_all &= w > 0.0;
+        }
     }
+    printf("weights: sum %.6f over %u steps, last %.9f\n", sum, total,
+           hem_dft_weight(total - 1u, total, n));
+    CHECK(pattern);
+    CHECK(zone_all);
+    CHECK_NEAR(hem_dft_weight(total - 1u, total, n), 1.0, 1e-6);
+    CHECK_NEAR(sum, (double)total, (double)n); /* the first sample covers up to n steps */
 }
 
 static const char *scene_txt(const char *extra_time, int particles) {
     static char buf[2048];
     snprintf(buf, sizeof buf,
              "{\"schema_version\":1,\"domain\":{\"min\":-0.01,\"max\":0.01,\"cell\":0.001},"
-             "\"time\":{\"steps\":400%s},\"boundaries\":\"cpml\",\"pml\":{\"cells\":4},"
+             "\"time\":{\"steps\":3000%s},\"boundaries\":\"cpml\",\"pml\":{\"cells\":4},"
              "\"sources\":[{\"name\":\"d\",\"type\":\"current\",\"component\":\"Ez\","
              "\"position\":[0,0,0],\"waveform\":{\"type\":\"modulated_gaussian\",\"f0\":10e9,"
              "\"bandwidth\":10e9,\"amplitude\":0.001}}],"
@@ -149,7 +163,7 @@ int main(void) {
     RUN_TEST(test_gaussian_top);
     RUN_TEST(test_sine_top);
     RUN_TEST(test_choice);
-    RUN_TEST(test_steps);
+    RUN_TEST(test_weights);
     RUN_TEST(test_setup);
     return TEST_EXIT();
 }

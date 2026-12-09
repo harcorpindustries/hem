@@ -648,9 +648,8 @@ static void inc_update_e(const HemFdtdSetup *s, float *e, const float *h, uint32
 }
 
 static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H, float *dft,
-                           uint32_t step) {
-    /* decimated: every N-th step, each sample standing for N steps (dft_decim.h) */
-    const float w = (float)(s->dft_every > 1u ? s->dft_every : 1u);
+                           uint32_t step, float w) {
+    /* w: the step's weight in the sum (1 unless decimated, dft_decim.h) */
     for (uint32_t mi = 0; mi < s->nmon; ++mi) {
         const HemFdtdMonitor *m = &s->mon[mi];
         const size_t cells = (size_t)m->w * m->h;
@@ -785,8 +784,9 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         if (s->tfsf) {
             inc_update_e(s, cpu->inc_e, cpu->inc_h, step);
         }
-        if (s->dft_count && hem_dft_step(step, s->steps, s->dft_every)) {
-            dft_accumulate(s, cpu->E, cpu->H, cpu->dft, step);
+        const double dft_w = s->dft_count ? hem_dft_weight(step, s->steps, s->dft_every) : 0.0;
+        if (dft_w != 0.0) {
+            dft_accumulate(s, cpu->E, cpu->H, cpu->dft, step, (float)dft_w);
         }
         for (uint32_t p = 0; p < s->nport; ++p) {
             float acc = 0.0f;
