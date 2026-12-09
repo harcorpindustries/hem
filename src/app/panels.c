@@ -860,6 +860,38 @@ static void edit_json_kind(App *app, const char *label, const cJSON *v, const ch
     }
 }
 
+/* Under a shared option (a material's density): which other groups hold the same value, so
+ * the scope of an edit is plain ("Shared with Thermal, Acoustic"). `path` is the group's. */
+static void shared_hint(App *app, const HemOption *o, const cJSON *doc, const char *path) {
+    char owner[256];
+    snprintf(owner, sizeof owner, "%s", path);
+    char *slash = strrchr(owner, '/');
+    if (!slash) {
+        return;
+    }
+    const char *self = slash + 1;
+    *slash = 0;
+    char text[256] = "";
+    size_t len = 0;
+    const cJSON *g;
+    cJSON_ArrayForEach(g, hem_doc_get(doc, owner)) {
+        if (!cJSON_IsObject(g) || !g->string || strcmp(g->string, self) == 0) {
+            continue;
+        }
+        char sid[64];
+        snprintf(sid, sizeof sid, "material.%s", g->string);
+        const HemOptionSet *gs = hem_option_set_find(sid);
+        if (gs && hem_option_find(gs, o->key) && len < sizeof text) {
+            const int k = snprintf(text + len, sizeof text - len, "%s%s",
+                                   len ? ", " : "Shared with ", gs->title);
+            len += k > 0 ? (size_t)k : 0;
+        }
+    }
+    if (len) {
+        note(app, text, HEM_COL_TEXT_DIM);
+    }
+}
+
 /* One option of a JSON-kept set: the value at `path`/key in `obj`. */
 static void edit_json_option(App *app, const HemOption *o, const cJSON *doc, const cJSON *obj,
                              const char *path, int depth) {
@@ -959,6 +991,20 @@ static void edit_json_option(App *app, const HemOption *o, const cJSON *doc, con
     }
     case HEM_OPT_PROPERTY:
         edit_json_property(app, o, label, v, kp, unit);
+        if (o->flags & HEM_OPTF_SHARED) {
+            shared_hint(app, o, doc, path);
+        }
+        if (v && !o->required) {
+            char clear[160];
+            snprintf(clear, sizeof clear, "Clear %s", lb);
+            if (clear[6] >= 'A' && clear[6] <= 'Z') {
+                clear[6] = (char)(clear[6] - 'A' + 'a'); /* "Clear density" */
+            }
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+            if (json_button(app, clear)) {
+                json_commit(app, kp, NULL); /* property.unset (a shared one: in every group) */
+            }
+        }
         break;
     case HEM_OPT_MAP:
         edit_json_map(app, o, label, v, kp, unit);
@@ -1505,7 +1551,7 @@ static void scene_panel(App *app) {
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "Port %s  \xc2\xb7  %c, %.0f \xce\xa9%s",
-                         sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
+                         sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc->ports[i].impedance,
                          sc->ports[i].excite ? ", driven" : "");
                 tree_row(app, HEM_SEL_PORT, i, buf, 0);
             }
@@ -2646,7 +2692,7 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->view.axis], pos, k_comp_items[app->view.component],
-                     (double)app -> slice -> display_range, unit_for(app->view.component));
+                     (double)app->slice->display_range, unit_for(app->view.component));
             /* header at the top left: its first line centred on the view tabs' row while it
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
@@ -2690,7 +2736,7 @@ static void viewport_overlay(App *app) {
                 hem_format_length(pv, sv, sizeof sv);
                 snprintf(buf, sizeof buf, "%c %s  %c %s  %s %+.3e %s", "XYZ"[ua], su, "XYZ"[va], sv,
                          k_comp_items[app->view.component],
-                         app -> slice -> cursor_valid ? (double)app -> slice -> cursor_value : 0.0,
+                         app->slice->cursor_valid ? (double)app->slice->cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);

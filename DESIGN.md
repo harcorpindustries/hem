@@ -601,7 +601,10 @@ an alert note under the editors. The scene tree's **World** group lists World, E
 and the Frames, Regions, Physics, Couplings and Outputs lists with their entries; a list's
 row shows its count and an "Add frame" (region, ...) button, an entry shows its editors and
 "Remove region" (...). A physics module's kind is a combo of the module kinds the schema
-knows. Materials show their physical property groups under their EM options (each with
+knows. An optional property that is set has a "Clear density" (...) button; a shared one
+(a material's density) shows "Shared with Thermal, Acoustic" under it, since setting or
+clearing it changes every group. Materials show their physical property groups under their EM
+options (each with
 "Add thermal properties" / "Remove thermal properties"); objects show their frame.
 
 | Selection | Editors |

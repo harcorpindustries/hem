@@ -382,6 +382,70 @@ static void test_warnings(McpServer *srv, Cap *c) {
     cJSON_Delete(a);
 }
 
+/* How many of the material's groups hold a density, and whether they all equal `want`. */
+static int densities(const cJSON *doc, double want, int *all_equal) {
+    static const char *const groups[] = {"thermal", "fluid", "mechanical", "acoustic",
+                                         "phase_change"};
+    int n = 0;
+    *all_equal = 1;
+    for (size_t i = 0; i < sizeof groups / sizeof groups[0]; ++i) {
+        char p[96];
+        snprintf(p, sizeof p, "materials/m/%s/density", groups[i]);
+        const cJSON *d = hem_doc_get(doc, p);
+        if (d) {
+            ++n;
+            *all_equal &= cJSON_IsNumber(d) && d->valuedouble == want;
+        }
+    }
+    return n;
+}
+
+/* A shared option (a material's density): set in one group, it is set in every group that has
+ * it; removed from one, it is gone from all; each is one step, in the app and through MCP. */
+static void test_shared(McpServer *srv, Cap *c) {
+    char err[256] = "";
+    int eq = 0;
+    /* the app */
+    HemScene s;
+    CHECK(hem_scene_parse_json(k_base, &s, err, sizeof err) == 0);
+    cJSON *seven = cJSON_CreateNumber(7.0);
+    CHECK(hem_inspect_set(&s, "materials/m/fluid/density", seven, err, sizeof err) == 0);
+    cJSON *ui_set = hem_inspect_doc(&s);
+    CHECK(densities(ui_set, 7.0, &eq) == 4 && eq); /* thermal, fluid, mechanical, acoustic */
+    CHECK(hem_inspect_set(&s, "materials/m/mechanical/density", NULL, err, sizeof err) == 0);
+    cJSON *ui_cleared = hem_inspect_doc(&s);
+    CHECK(densities(ui_cleared, 0.0, &eq) == 0);
+    hem_scene_free(&s);
+    /* MCP: the same steps, the same scenes, one undo step each */
+    CHECK(mcp_open(srv, c, k_base, "sh"));
+    int ok = 0;
+    cJSON *a = cJSON_Parse("{\"path\":\"materials/m/fluid/density\",\"value\":7}");
+    cJSON_Delete(call(srv, c, "prop_set", a, &ok));
+    cJSON_Delete(a);
+    CHECK(ok);
+    cJSON *mcp_set = mcp_doc(srv, c);
+    CHECK(cJSON_Compare(mcp_set, ui_set, 1));
+    a = cJSON_Parse("{\"path\":\"materials/m/mechanical/density\",\"value\":null}");
+    cJSON_Delete(call(srv, c, "prop_set", a, &ok));
+    cJSON_Delete(a);
+    CHECK(ok);
+    cJSON *mcp_cleared = mcp_doc(srv, c);
+    CHECK(cJSON_Compare(mcp_cleared, ui_cleared, 1));
+    cJSON_Delete(call(srv, c, "undo", NULL, &ok));
+    CHECK(ok);
+    cJSON *undone = mcp_doc(srv, c);
+    CHECK(cJSON_Compare(undone, mcp_set, 1)); /* the removal from every group was one step */
+    a = cJSON_Parse("{\"scene\":\"sh\"}");
+    cJSON_Delete(call(srv, c, "scene_close", a, &ok));
+    cJSON_Delete(a);
+    cJSON_Delete(undone);
+    cJSON_Delete(mcp_cleared);
+    cJSON_Delete(mcp_set);
+    cJSON_Delete(ui_cleared);
+    cJSON_Delete(ui_set);
+    cJSON_Delete(seven);
+}
+
 /* ------------------------------------------------------------------ the bound sets */
 
 static void set_value(const HemOption *o, void *owner) {
@@ -669,6 +733,9 @@ int main(int argc, char **argv) {
         before = hem_test_failures;
         test_json_sets(srv, &c);
         printf("[%s] test_json_sets\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_shared(srv, &c);
+        printf("[%s] test_shared\n", hem_test_failures == before ? " OK " : "FAIL");
         before = hem_test_failures;
         test_warnings(srv, &c);
         printf("[%s] test_warnings\n", hem_test_failures == before ? " OK " : "FAIL");
