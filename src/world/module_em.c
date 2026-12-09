@@ -447,10 +447,10 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     double *acc = (double *)calloc(3 * nn, sizeof(double));
     float *buf = (float *)malloc(nn * sizeof(float));
     int *mat = (int *)malloc((size_t)info.nodes[0] * info.nodes[1] * sizeof(int));
-    double *sum = (double *)calloc(3 * e->ncell, sizeof(double));
-    int *cnt = (int *)calloc(3 * e->ncell, sizeof(int));
+    double *loss = (double *)calloc(e->ncell ? e->ncell : 1, sizeof(double));
+    unsigned char *lossy = (unsigned char *)calloc(e->ncell ? e->ncell : 1, 1);
     double *sig_eff = (double *)calloc((size_t)s.n_materials, sizeof(double));
-    int rc = acc && buf && mat && sum && cnt && sig_eff ? 0 : -1;
+    int rc = acc && buf && mat && loss && lossy && sig_eff ? 0 : -1;
     if (rc != 0) {
         snprintf(err, n, "out of memory");
     }
@@ -484,9 +484,34 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
             sig_eff[m] = -im * w * HEM_EPS0;
         }
     }
-    /* each edge's power density goes to the cells around it; a cell takes the mean over its
-     * edges of each component */
+    /* Each E sample stands for one cell's volume of absorbed power. It goes to the cells around
+     * its edge, shared equally; at the surface of a lossy body only to the body's cells, so the
+     * body receives all the power its edges absorb (the cells outside get none). Periodic axes
+     * wrap. */
     const HemGridSpec *g = &e->grid;
+    int periodic[3];
+    for (int a = 0; a < 3; ++a) {
+        periodic[a] =
+            s.boundary[2 * a] == HEM_BC_PERIODIC && s.boundary[2 * a + 1] == HEM_BC_PERIODIC;
+    }
+    size_t q0 = 0;
+    for (unsigned k = 0; rc == 0 && k < g->n[2]; ++k) {
+        for (unsigned j = 0; j < g->n[1]; ++j) {
+            for (unsigned i = 0; i < g->n[0]; ++i, ++q0) {
+                const double pc[3] = {g->origin[0] + ((double)i + 0.5) * g->cell[0],
+                                      g->origin[1] + ((double)j + 0.5) * g->cell[1],
+                                      g->origin[2] + ((double)k + 0.5) * g->cell[2]};
+                int mi = 0; /* vacuum */
+                for (int o = s.n_shapes - 1; o >= 0; --o) {
+                    if (hem_shape_contains(&s.shapes[o], pc)) {
+                        mi = s.shapes[o].material;
+                        break;
+                    }
+                }
+                lossy[q0] = mi >= 0 && mi < s.n_materials && sig_eff[mi] > 0.0;
+            }
+        }
+    }
     const size_t plane = (size_t)info.nodes[0] * info.nodes[1];
     for (int c = 0; rc == 0 && c < 3; ++c) {
         const int a1 = (c + 1) % 3, a2 = (c + 2) % 3;
@@ -501,6 +526,9 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                 for (int i = 0; i < info.nodes[0]; ++i) {
                     const int mi = mat[(size_t)i + (size_t)info.nodes[0] * j];
                     const double sg = mi >= 0 && mi < s.n_materials ? sig_eff[mi] : 0.0;
+                    if (sg <= 0.0) {
+                        continue;
+                    }
                     const size_t node =
                         (size_t)i + (size_t)info.nodes[0] * ((size_t)j + (size_t)info.nodes[1] * k);
                     const double qd = sg * acc[(size_t)c * nn + node] / (double)navg;
@@ -512,19 +540,35 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                     }
                     const long m1 = lround((pos[a1] - g->origin[a1]) / g->cell[a1]);
                     const long m2 = lround((pos[a2] - g->origin[a2]) / g->cell[a2]);
+                    if ((periodic[a1] && m1 == (long)g->n[a1]) ||
+                        (periodic[a2] && m2 == (long)g->n[a2])) {
+                        continue; /* the same edge as on the opposite face */
+                    }
+                    size_t cells[4];
+                    int na = 0, nl = 0;
                     for (long d1 = m1 - 1; d1 <= m1; ++d1) {
                         for (long d2 = m2 - 1; d2 <= m2; ++d2) {
-                            if (d1 < 0 || d2 < 0 || d1 >= (long)g->n[a1] || d2 >= (long)g->n[a2]) {
+                            long e1 = d1, e2 = d2;
+                            if (periodic[a1]) {
+                                e1 = (e1 + (long)g->n[a1]) % (long)g->n[a1];
+                            }
+                            if (periodic[a2]) {
+                                e2 = (e2 + (long)g->n[a2]) % (long)g->n[a2];
+                            }
+                            if (e1 < 0 || e2 < 0 || e1 >= (long)g->n[a1] || e2 >= (long)g->n[a2]) {
                                 continue;
                             }
                             size_t idx[3];
                             idx[c] = (size_t)fc;
-                            idx[a1] = (size_t)d1;
-                            idx[a2] = (size_t)d2;
-                            const size_t cell =
-                                idx[0] + g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
-                            sum[(size_t)c * e->ncell + cell] += qd;
-                            ++cnt[(size_t)c * e->ncell + cell];
+                            idx[a1] = (size_t)e1;
+                            idx[a2] = (size_t)e2;
+                            cells[na++] = idx[0] + g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
+                            nl += lossy[cells[na - 1]];
+                        }
+                    }
+                    for (int t = 0; t < na; ++t) {
+                        if (nl == 0 || lossy[cells[t]]) {
+                            loss[cells[t]] += qd / (double)(nl ? nl : na);
                         }
                     }
                 }
@@ -532,16 +576,7 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
         }
     }
     if (rc == 0) {
-        for (size_t q = 0; q < e->ncell; ++q) {
-            e->loss[q] = 0.0;
-        }
-        for (int c = 0; c < 3; ++c) {
-            for (size_t q = 0; q < e->ncell; ++q) {
-                if (cnt[(size_t)c * e->ncell + q]) {
-                    e->loss[q] += sum[(size_t)c * e->ncell + q] / cnt[(size_t)c * e->ncell + q];
-                }
-            }
-        }
+        memcpy(e->loss, loss, e->ncell * sizeof(double));
         e->solved = 1;
         ++e->solves;
         e->fdtd_steps = nset + navg;
@@ -552,8 +587,8 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     free(acc);
     free(buf);
     free(mat);
-    free(sum);
-    free(cnt);
+    free(loss);
+    free(lossy);
     free(sig_eff);
     hem_solver_destroy(sv);
     hem_scene_free(&s);
