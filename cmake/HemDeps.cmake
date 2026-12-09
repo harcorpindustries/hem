@@ -88,6 +88,10 @@ set(HEM_STB_DIR "${HEM_DEPS_DIR}/stb-${HEM_STB_COMMIT}")
 hem_download("https://raw.githubusercontent.com/nothings/stb/${HEM_STB_COMMIT}/stb_image_write.h"
              "${HEM_STB_DIR}/stb_image_write.h"
              5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b)
+# stb_image (PNG input: the brand images the app draws), same pinned commit.
+hem_download("https://raw.githubusercontent.com/nothings/stb/${HEM_STB_COMMIT}/stb_image.h"
+             "${HEM_STB_DIR}/stb_image.h"
+             dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 
 # cJSON (scene files). Only cJSON.c is compiled; its own CMake project is not used.
 FetchContent_Declare(cjson

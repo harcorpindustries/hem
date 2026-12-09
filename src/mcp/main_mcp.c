@@ -181,7 +181,8 @@ int main(int argc, char **argv) {
             usage(stdout);
             return 0;
         } else if (strcmp(a, "--version") == 0) {
-            printf("hem-mcp %s (%s)\n", hem_version_string(), hem_git_sha());
+            printf("hem-mcp %s (%s)\nHEM by Harcorp Industries - https://harcorp.ai\n",
+                   hem_version_string(), hem_git_sha());
             return 0;
         } else if (strcmp(a, "--print-config") == 0) {
             print_config();

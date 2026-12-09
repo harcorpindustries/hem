@@ -12,6 +12,7 @@
   <key>CFBundleIconFile</key><string>hem</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleGetInfoString</key><string>HEM @VERSION@, Harcorp Industries</string>
   <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Harcorp Industries. All rights reserved.</string>
 </dict>
 </plist>
