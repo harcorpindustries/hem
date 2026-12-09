@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Numerics: a shared GPU numerics library for the coming physics modules (`src/numerics/`,
+  `shaders/numerics/linalg.wgsl`, docs/numerics.md): sums and dot products, exclusive scans and
+  stream compaction, Philox random numbers identical on the CPU and GPU, and Poisson solves
+  (Jacobi, conjugate gradients, geometric multigrid) with a double-precision CPU reference.
+  Internal; not part of the SDK yet.
+
 ## [1.4.1] - 2026-12-09
 
 ### Fixed
