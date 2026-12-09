@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `world.time_offset` map simulation time to animation and timeline time. A cross-domain CI
   test edits shape, material and physics through operators, undoes them, and checks that the
   scene and the world validate again after every step.
+- MCP: `options_schema` lists every scene item's and setting's options as JSON schema (the
+  description the app's editors are drawn from), all of them or one set by id.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
   name and run it with Enter. Every item of every menu and submenu is listed with its menu
   path and shortcut, and settings that are on are marked.

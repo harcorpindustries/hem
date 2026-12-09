@@ -128,6 +128,7 @@ add_library(hem_mcp STATIC
   src/mcp/server.c
   src/mcp/util.c
   src/mcp/tools_scene.c
+  src/mcp/tools_options.c
   src/mcp/tools_run.c
   src/mcp/tools_results.c
   src/mcp/tools_app.c

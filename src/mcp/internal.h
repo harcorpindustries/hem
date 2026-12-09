@@ -70,6 +70,8 @@ typedef struct McpTool {
 } McpTool;
 
 extern const McpTool mcp_tools_scene[];
+/* options_schema (tools_options.c), listed with the scene tools */
+int mcp_tool_options_schema(McpCall *c, const cJSON *args, McpResult *r);
 extern const int mcp_tools_scene_count;
 extern const McpTool mcp_tools_run[];
 extern const int mcp_tools_run_count;
