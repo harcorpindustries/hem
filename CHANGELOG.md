@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port
   voltages are recorded together. A plane wave with a far-field box and a monitor goes from 14
   dispatches per step to 7, a dipole in a CPML box from 4 to 3.
+- DFT monitors, far-field faces and photon detectors accumulate every N steps instead of
+  every step, on both solvers. N is chosen from the measured spectrum of the sources and
+  the plane wave (everything within 120 dB of the peak) and the monitor frequencies, with
+  the sampling rate at least twice the Nyquist rate of the DFT summand, and the sum hands
+  over smoothly to every step near the end of the run, so fields that have not died away
+  (static charge, ringing) are summed exactly too; particles and short runs keep N = 1. New scene key `time.dft_decimation` (`"auto"` or a number; 1 restores the old
+  behaviour), `hem-cli run --dft-decimation`, `HemScene.dft_decimation` and
+  `HemSolverInfo.dft_decimation` (both take reserved space; the ABI is unchanged).
 - GPU benchmark: prints a digest of all results; the bench workflow reports whether a change
   left them bit-identical.
 - App: one name per thing across menus, panels and tooltips: Scene panel and Simulation

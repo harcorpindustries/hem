@@ -30,6 +30,7 @@ static void usage(void) {
            "usage: hem-cli [options]\n"
            "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
+           "                   [--dft-decimation N|auto]\n"
            "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
@@ -45,7 +46,9 @@ static void usage(void) {
            "  --fields-vti F   write the final E/H fields as a .vti snapshot\n"
            "  --particle-dump N  scenes with particles: also write the particles every N steps\n"
            "                   to particle_dump.csv (at most 100000 per dump, 10 million rows)\n"
-           "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n\n"
+           "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n"
+           "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
+           "                   auto: from the sources' spectrum, the default)\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
@@ -228,6 +231,7 @@ static int cmd_run(int argc, char **argv) {
     const char *out_dir = ".";
     const char *fields_vti = NULL;
     long particle_dump = 0;
+    long dft_decimation = -1; /* -1: as the scene says */
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
@@ -243,6 +247,15 @@ static int cmd_run(int argc, char **argv) {
             particle_dump = atol(argv[++i]);
             if (particle_dump <= 0) {
                 fprintf(stderr, "run: --particle-dump needs a positive step count\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--dft-decimation") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            dft_decimation = strcmp(v, "auto") == 0 ? 0 : atol(v);
+            if (dft_decimation < 0 || (dft_decimation == 0 && strcmp(v, "auto") != 0) ||
+                dft_decimation > HEM_MAX_DFT_DECIMATION) {
+                fprintf(stderr, "run: --dft-decimation needs auto or 1 to %d\n",
+                        HEM_MAX_DFT_DECIMATION);
                 return 2;
             }
         } else if (strcmp(argv[i], "--verbose") == 0) {
@@ -268,6 +281,9 @@ static int cmd_run(int argc, char **argv) {
     if (steps_override > 0) {
         scene.steps = steps_override;
     }
+    if (dft_decimation >= 0) {
+        scene.dft_decimation = (int)dft_decimation;
+    }
     HemSolverOptions opt;
     cli_options(&opt, use_cpu);
     HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
@@ -288,6 +304,10 @@ static int cmd_run(int argc, char **argv) {
     }
     HEM_INFO("solver: %s (%s), %.1f MiB", use_cpu ? "cpu" : "gpu", info.device,
              (double)info.gpu_bytes / (1024.0 * 1024.0));
+    if (info.n_monitors || info.far_field || info.n_detectors) {
+        HEM_INFO("DFT monitors: every %d step%s", info.dft_decimation,
+                 info.dft_decimation == 1 ? "" : "s");
+    }
     const int n_monitors = info.n_monitors;
     const int n_detectors = info.n_detectors;
     const int has_particles = hem_scene_has_particles(&scene);
