@@ -30,7 +30,7 @@ static void usage(void) {
            "usage: hem-cli [options]\n"
            "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
-           "                   [--dft-decimation N|auto]\n"
+           "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
            "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
@@ -48,11 +48,14 @@ static void usage(void) {
            "                   to particle_dump.csv (at most 100000 per dump, 10 million rows)\n"
            "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n"
            "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
-           "                   auto: from the sources' spectrum, the default)\n\n"
+           "                   auto: from the sources' spectrum, the default)\n"
+           "  --gpu-tiling on|off  field updates through workgroup memory (default off;\n"
+           "                   same results, speed depends on the GPU)\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
-           "  HEM_GPU_VALIDATION=1           enable backend validation\n",
+           "  HEM_GPU_VALIDATION=1           enable backend validation\n"
+           "  HEM_GPU_TILING=1               tiled field updates (as --gpu-tiling on)\n",
            hem_version_string());
 }
 
@@ -232,6 +235,7 @@ static int cmd_run(int argc, char **argv) {
     const char *fields_vti = NULL;
     long particle_dump = 0;
     long dft_decimation = -1; /* -1: as the scene says */
+    int tiling = 0;           /* 0: HEM_GPU_TILING, 1: on, 2: off */
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
@@ -247,6 +251,16 @@ static int cmd_run(int argc, char **argv) {
             particle_dump = atol(argv[++i]);
             if (particle_dump <= 0) {
                 fprintf(stderr, "run: --particle-dump needs a positive step count\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--gpu-tiling") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            if (strcmp(v, "on") == 0) {
+                tiling = 1;
+            } else if (strcmp(v, "off") == 0) {
+                tiling = 2;
+            } else {
+                fprintf(stderr, "run: --gpu-tiling needs on or off\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--dft-decimation") == 0 && i + 1 < argc) {
@@ -286,6 +300,7 @@ static int cmd_run(int argc, char **argv) {
     }
     HemSolverOptions opt;
     cli_options(&opt, use_cpu);
+    opt.gpu_tiling = tiling;
     HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
     if (!sv) {
         HEM_FAIL("setup: %s", err);

@@ -289,6 +289,16 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                         ? gpu->limits.maxComputeWorkgroupsPerDimension
                         : 65535u;
     field_wg(g->wg);
+    g->tiling = gpu->tiling;
+    if (g->tiling) {
+        /* the tiled kernels' shape is fixed: the tile is the workgroup */
+        if (g->wg[0] != 8u || g->wg[1] != 8u || g->wg[2] != 4u) {
+            HEM_INFO("fdtd: tiled field updates use 8x8x4 workgroups (HEM_FIELD_WG ignored)");
+        }
+        g->wg[0] = 8u;
+        g->wg[1] = 8u;
+        g->wg[2] = 4u;
+    }
     g->err_mark = hem_gpu_error_mark(gpu);
     if (hem_gpu_error_since(gpu, g->err_mark)) {
         return gpu_fail(g, "%s", hem_gpu_error_since(gpu, g->err_mark));
@@ -461,9 +471,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         return -1;
     }
     static const char *const entry[HEM_K_COUNT] = {
-        "update_h",  "update_e", "apply_sources", "record",       "sync_h",
-        "sync_e",    "tfsf_h",   "tfsf_e",        "inc_update_h", "inc_update_e",
-        "dft_plane", "disp_pre", "disp_post",     "conformal_h",  "pack_plane_x"};
+        "update_h",  "update_e",    "apply_sources", "record",         "sync_h",        "sync_e",
+        "tfsf_h",    "tfsf_e",      "inc_update_h",  "inc_update_e",   "dft_plane",     "disp_pre",
+        "disp_post", "conformal_h", "pack_plane_x",  "update_h_tiled", "update_e_tiled"};
     for (int k = 0; k < HEM_K_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);
@@ -495,6 +505,8 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                            {24, g->port_edge}, {25, g->port_tab}, {26, g->port_v}};
     g->bind[HEM_K_UPDATE_H] = make_bind_group(g, g->pipe[HEM_K_UPDATE_H], bh, 8);
     g->bind[HEM_K_UPDATE_E] = make_bind_group(g, g->pipe[HEM_K_UPDATE_E], be, 7);
+    g->bind[HEM_K_UPDATE_H_TILED] = make_bind_group(g, g->pipe[HEM_K_UPDATE_H_TILED], bh, 8);
+    g->bind[HEM_K_UPDATE_E_TILED] = make_bind_group(g, g->pipe[HEM_K_UPDATE_E_TILED], be, 7);
     g->bind[HEM_K_SOURCES] = make_bind_group(g, g->pipe[HEM_K_SOURCES], bs, 5);
     g->bind[HEM_K_RECORD] = make_bind_group(g, g->pipe[HEM_K_RECORD], bp, 9);
     const BindSpec bsh[] = {{0, g->params}, {2, g->H}};
@@ -647,7 +659,7 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (g->pic) {
                 hem_pic_gpu_encode_gather(g, pass); /* H^{n-1/2} at the particles */
             }
-            dispatch(pass, g, HEM_K_UPDATE_H, gx, gy, gz);
+            dispatch(pass, g, g->tiling ? HEM_K_UPDATE_H_TILED : HEM_K_UPDATE_H, gx, gy, gz);
             if (gc) {
                 dispatch_1d(pass, g, HEM_K_CONFORMAL, gc);
             }
@@ -669,7 +681,7 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (g->pic) {
                 hem_pic_gpu_encode_update_e(g, pass, gx, gy, gz); /* with -Cb J */
             } else {
-                dispatch(pass, g, HEM_K_UPDATE_E, gx, gy, gz);
+                dispatch(pass, g, g->tiling ? HEM_K_UPDATE_E_TILED : HEM_K_UPDATE_E, gx, gy, gz);
             }
             if (gd) {
                 dispatch_1d(pass, g, HEM_K_DISP_POST, gd);

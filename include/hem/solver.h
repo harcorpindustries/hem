@@ -57,7 +57,8 @@ typedef struct HemSolverOptions {
     int force_fallback_adapter; /* prefer a software adapter */
     int gpu_validation;         /* enable backend validation layers (slow) */
     int gpu_api;                /* HemGpuApi (since 1.1) */
-    int reserved_int;           /* zero */
+    int gpu_tiling;             /* FDTD field updates through workgroup memory: 0 = HEM_GPU_TILING
+                                 * (default off), 1 = on, 2 = off (since 1.5) */
     double reserved[7];         /* zero; room for new fields within 1.x */
 } HemSolverOptions;
 

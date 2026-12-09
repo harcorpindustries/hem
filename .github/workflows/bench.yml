@@ -87,14 +87,20 @@ jobs:
             done
             echo "head (default shape):"
             "$(exe head)" | tee head.txt || true
+            echo "head, tiled field updates (HEM_GPU_TILING=1):"
+            HEM_GPU_TILING=1 "$(exe head)" | tee tiled.txt || true
             echo '```'
-            # same digest: the two builds computed bit-identical fields, probes and monitors
-            for c in box rcs plasma; do
-              b=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' base.txt)
-              h=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' head.txt)
-              if [ -z "$b" ] || [ -z "$h" ]; then r="no digest"
-              elif [ "$b" = "$h" ]; then r="bit-identical to base"
-              else r="DIFFERENT from base ($b vs $h)"; fi
-              echo "- $c: $r"
-            done
+            # same digest: the two runs computed bit-identical fields, probes and monitors
+            cmp_digest() {
+              for c in box rcs plasma; do
+                b=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' $1)
+                h=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' $2)
+                if [ -z "$b" ] || [ -z "$h" ]; then r="no digest"
+                elif [ "$b" = "$h" ]; then r="bit-identical to $3"
+                else r="DIFFERENT from $3 ($b vs $h)"; fi
+                echo "- $4 $c: $r"
+              done
+            }
+            cmp_digest base.txt head.txt base head
+            cmp_digest head.txt tiled.txt "head (plain)" tiled
           } | tee -a "$GITHUB_STEP_SUMMARY"

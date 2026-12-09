@@ -275,6 +275,199 @@ fn update_e_pic(@builtin(global_invocation_id) g: vec3<u32>) {
     e_node(g.x, g.y, g.z, jv);
 }
 
+// ------------------------------------------------------------------ tiled field updates
+// update_h_tiled / update_e_tiled (HEM_GPU_TILING=1): each 8 x 8 x 4 workgroup first copies the
+// three components of the other field over its tile plus one layer of neighbours into
+// workgroup memory, then runs the same arithmetic as update_h / e_node reading from there.
+// Same values, same operations: the results are bit-identical to the plain kernels. The
+// workgroup shape is fixed (not set by HEM_FIELD_WG).
+
+const TILE_X: u32 = 8u;
+const TILE_Y: u32 = 8u;
+const TILE_Z: u32 = 4u;
+const HALO_X: u32 = 9u; // TILE + 1
+const HALO_Y: u32 = 9u;
+const HALO_XY: u32 = 81u;
+const HALO_N: u32 = 405u; // 9 * 9 * 5
+
+var<workgroup> tile_x: array<f32, 405>;
+var<workgroup> tile_y: array<f32, 405>;
+var<workgroup> tile_z: array<f32, 405>;
+
+fn tile_at(lx: u32, ly: u32, lz: u32) -> u32 {
+    return lx + HALO_X * (ly + HALO_Y * lz);
+}
+
+// One axis of a tile entry's node for the E update's low-side halo: node base + l - 1, with
+// -1 wrapping to n - 2 on a periodic axis (as e_node's neighbour index); -1 when absent.
+fn tile_lo(base: u32, l: u32, n: u32, a: u32) -> i32 {
+    let q = i32(base + l) - 1;
+    if (q < 0) {
+        return select(-1, i32(n) - 2, is_periodic(a));
+    }
+    return select(-1, q, q < i32(n));
+}
+
+@compute @workgroup_size(8, 8, 4) // tile
+fn update_h_tiled(@builtin(global_invocation_id) g: vec3<u32>,
+                  @builtin(workgroup_id) wg: vec3<u32>,
+                  @builtin(local_invocation_index) li: u32) {
+    if (g.x == 0u && g.y == 0u && g.z == 0u) {
+        counter[0] = counter[0] + 1u; // as in update_h
+    }
+    let n = P.n;
+    let base = wg * vec3<u32>(TILE_X, TILE_Y, TILE_Z);
+    // E over the tile and one layer above it on each axis (update_h reads i+1, j+1, k+1)
+    for (var t = li; t < HALO_N; t = t + TILE_X * TILE_Y * TILE_Z) {
+        let q = base + vec3<u32>(t % HALO_X, (t / HALO_X) % HALO_Y, t / HALO_XY);
+        var ex = 0.0;
+        var ey = 0.0;
+        var ez = 0.0;
+        if (q.x < P.nx && q.y < P.ny && q.z < P.nz) {
+            let c = q.x + P.nx * (q.y + P.ny * q.z);
+            ex = E[c];
+            ey = E[n + c];
+            ez = E[2u * n + c];
+        }
+        tile_x[t] = ex;
+        tile_y[t] = ey;
+        tile_z[t] = ez;
+    }
+    workgroupBarrier();
+    let i = g.x;
+    let j = g.y;
+    let k = g.z;
+    if (i >= P.nx || j >= P.ny || k >= P.nz) {
+        return;
+    }
+    let l = g - base;
+    let t0 = tile_at(l.x, l.y, l.z);
+    let ti = tile_at(l.x + 1u, l.y, l.z);
+    let tj = tile_at(l.x, l.y + 1u, l.z);
+    let tk = tile_at(l.x, l.y, l.z + 1u);
+    let nx = P.nx;
+    let ny = P.ny;
+    let c = i + nx * (j + ny * k);
+    let m = mat_h[c];
+
+    let si = slot(i, nx, P.npx);
+    let sj = slot(j, ny, P.npy);
+    let sk = slot(k, P.nz, P.npz);
+    let hbase = nx + ny + P.nz;
+    let px = prof[hbase + i];
+    let py = prof[hbase + nx + j];
+    let pz = prof[hbase + nx + ny + k];
+    let ix = u32(si) + width(P.npx) * (j + ny * k);
+    let iy = i + nx * (u32(sj) + width(P.npy) * k);
+    let iz = i + nx * (j + ny * u32(sk));
+    let o0 = 0u;
+    let o1 = P.sx;
+    let o2 = 2u * P.sx;
+    let o3 = 2u * P.sx + P.sy;
+    let o4 = 2u * P.sx + 2u * P.sy;
+    let o5 = 2u * P.sx + 2u * P.sy + P.sz;
+
+    if (j + 1u < ny && k + 1u < P.nz) {
+        let cf = coef[m & 0xFFu];
+        let ty = cpml_h((tile_z[tj] - tile_z[t0]) * P.inv_dy, py, sj, o2 + iy);
+        let tz = cpml_h((tile_y[tk] - tile_y[t0]) * P.inv_dz, pz, sk, o4 + iz);
+        H[c] = cf.z * H[c] - cf.w * (ty - tz);
+    }
+    if (i + 1u < nx && k + 1u < P.nz) {
+        let cf = coef[(m >> 8u) & 0xFFu];
+        let tz = cpml_h((tile_x[tk] - tile_x[t0]) * P.inv_dz, pz, sk, o5 + iz);
+        let tx = cpml_h((tile_z[ti] - tile_z[t0]) * P.inv_dx, px, si, o0 + ix);
+        H[n + c] = cf.z * H[n + c] - cf.w * (tz - tx);
+    }
+    if (i + 1u < nx && j + 1u < ny) {
+        let cf = coef[(m >> 16u) & 0xFFu];
+        let tx = cpml_h((tile_y[ti] - tile_y[t0]) * P.inv_dx, px, si, o1 + ix);
+        let ty = cpml_h((tile_x[tj] - tile_x[t0]) * P.inv_dy, py, sj, o3 + iy);
+        H[2u * n + c] = cf.z * H[2u * n + c] - cf.w * (tx - ty);
+    }
+}
+
+@compute @workgroup_size(8, 8, 4) // tile
+fn update_e_tiled(@builtin(global_invocation_id) g: vec3<u32>,
+                  @builtin(workgroup_id) wg: vec3<u32>,
+                  @builtin(local_invocation_index) li: u32) {
+    let n = P.n;
+    let base = wg * vec3<u32>(TILE_X, TILE_Y, TILE_Z);
+    // H over the tile and one layer below it on each axis (e_node reads i-1, j-1, k-1,
+    // wrapped on periodic axes); tile entry l holds node base + l - 1
+    for (var t = li; t < HALO_N; t = t + TILE_X * TILE_Y * TILE_Z) {
+        let qx = tile_lo(base.x, t % HALO_X, P.nx, 0u);
+        let qy = tile_lo(base.y, (t / HALO_X) % HALO_Y, P.ny, 1u);
+        let qz = tile_lo(base.z, t / HALO_XY, P.nz, 2u);
+        var hx = 0.0;
+        var hy = 0.0;
+        var hz = 0.0;
+        if (qx >= 0 && qy >= 0 && qz >= 0) {
+            let c = u32(qx) + P.nx * (u32(qy) + P.ny * u32(qz));
+            hx = H[c];
+            hy = H[n + c];
+            hz = H[2u * n + c];
+        }
+        tile_x[t] = hx;
+        tile_y[t] = hy;
+        tile_z[t] = hz;
+    }
+    workgroupBarrier();
+    let i = g.x;
+    let j = g.y;
+    let k = g.z;
+    if (i >= P.nx || j >= P.ny || k >= P.nz) {
+        return;
+    }
+    let l = g - base + vec3<u32>(1u, 1u, 1u);
+    let t0 = tile_at(l.x, l.y, l.z);
+    let tim = tile_at(l.x - 1u, l.y, l.z);
+    let tjm = tile_at(l.x, l.y - 1u, l.z);
+    let tkm = tile_at(l.x, l.y, l.z - 1u);
+    let nx = P.nx;
+    let ny = P.ny;
+    let c = i + nx * (j + ny * k);
+    let m = mat_e[c];
+    let ii = (i > 0u || is_periodic(0u)) && i + 1u < nx;
+    let ij = (j > 0u || is_periodic(1u)) && j + 1u < ny;
+    let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
+
+    let si = slot(i, nx, P.npx);
+    let sj = slot(j, ny, P.npy);
+    let sk = slot(k, P.nz, P.npz);
+    let px = prof[i];
+    let py = prof[nx + j];
+    let pz = prof[nx + ny + k];
+    let ix = u32(si) + width(P.npx) * (j + ny * k);
+    let iy = i + nx * (u32(sj) + width(P.npy) * k);
+    let iz = i + nx * (j + ny * u32(sk));
+    let o0 = 0u;
+    let o1 = P.sx;
+    let o2 = 2u * P.sx;
+    let o3 = 2u * P.sx + P.sy;
+    let o4 = 2u * P.sx + 2u * P.sy;
+    let o5 = 2u * P.sx + 2u * P.sy + P.sz;
+
+    if (i + 1u < nx && ij && ik) {
+        let cf = coef[m & 0xFFu];
+        let ty = cpml_e((tile_z[t0] - tile_z[tjm]) * P.inv_dy, py, sj, o2 + iy);
+        let tz = cpml_e((tile_y[t0] - tile_y[tkm]) * P.inv_dz, pz, sk, o4 + iz);
+        E[c] = cf.x * E[c] + cf.y * (ty - tz - 0.0);
+    }
+    if (j + 1u < ny && ii && ik) {
+        let cf = coef[(m >> 8u) & 0xFFu];
+        let tz = cpml_e((tile_x[t0] - tile_x[tkm]) * P.inv_dz, pz, sk, o5 + iz);
+        let tx = cpml_e((tile_z[t0] - tile_z[tim]) * P.inv_dx, px, si, o0 + ix);
+        E[n + c] = cf.x * E[n + c] + cf.y * (tz - tx - 0.0);
+    }
+    if (k + 1u < P.nz && ii && ij) {
+        let cf = coef[(m >> 16u) & 0xFFu];
+        let tx = cpml_e((tile_y[t0] - tile_y[tim]) * P.inv_dx, px, si, o1 + ix);
+        let ty = cpml_e((tile_x[t0] - tile_x[tjm]) * P.inv_dy, py, sj, o3 + iy);
+        E[2u * n + c] = cf.x * E[2u * n + c] + cf.y * (tx - ty - 0.0);
+    }
+}
+
 // 1-D kernels (64 wide) are dispatched as an x * y grid of workgroups when the count needs more
 // than the per-dimension limit; this is the flat item index.
 fn flat_index(g: vec3<u32>, nw: vec3<u32>) -> u32 {

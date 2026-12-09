@@ -65,6 +65,9 @@ static void gpu_options(const HemSolverOptions *opt, HemGpuOptions *g) {
         if (opt->gpu_api > HEM_GPU_API_ANY && opt->gpu_api <= HEM_GPU_API_GL) {
             g->backend = (HemGpuBackend)opt->gpu_api; /* same numbering */
         }
+        if (opt->gpu_tiling == 1 || opt->gpu_tiling == 2) {
+            g->tiling = opt->gpu_tiling == 1;
+        }
     }
 }
 
