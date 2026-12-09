@@ -110,6 +110,7 @@ typedef struct HemFdtdSetup {
     uint32_t nmon;
     HemFdtdMonitor *mon;
     uint64_t dft_count; /* floats */
+    uint32_t dft_every; /* accumulate every N steps, ending on the last (dft_decim.h); >= 1 */
 
     /* packed material indices per node: byte 0/1/2 = x/y/z component */
     uint32_t *mat_e;
