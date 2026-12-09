@@ -53,8 +53,7 @@ static int op(cJSON *doc, const char *name, const char *params) {
  * refused). */
 static int world_cells_x(const cJSON *doc) {
     char *text = cJSON_PrintUnformatted(doc);
-    HemScene s;
-    hem_scene_init(&s);
+    HemScene s; /* the parser initialises it, and frees it when it refuses the text */
     char err[256] = "";
     int out = -1;
     if (text && hem_scene_parse_json(text, &s, err, sizeof err) == 0) {
@@ -69,11 +68,11 @@ static int world_cells_x(const cJSON *doc) {
             out = g ? (int)g->n[0] : 0;
             hem_world_destroy(w);
         }
+        hem_scene_free(&s);
     }
     if (out < 0) {
         printf("  refused: %s\n", err);
     }
-    hem_scene_free(&s);
     free(text);
     return out;
 }
@@ -228,7 +227,6 @@ static void test_time_axis(void) {
     cJSON *doc = cJSON_Parse(k_doc);
     char *text = cJSON_PrintUnformatted(doc);
     HemScene s;
-    hem_scene_init(&s);
     char err[256] = "";
     CHECK(hem_scene_parse_json(text, &s, err, sizeof err) == 0);
     CHECK(s.world && s.world->playback_rate == 1000.0 && s.world->time_offset == 2.0);
