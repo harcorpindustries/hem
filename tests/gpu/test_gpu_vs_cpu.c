@@ -263,6 +263,18 @@ static void run_compare(int mode) {
         hem_fdtd_gpu_run(&g, 100);
         hem_fdtd_gpu_run(&g, setup.steps);
         CHECK(g.step == setup.steps);
+        {
+            /* one dispatch per kernel and step: every monitor shares one, probes and ports
+             * share one, and the step counter needs none */
+            const int periodic = setup.periodic[0] || setup.periodic[1] || setup.periodic[2];
+            const uint32_t want = 2u + (setup.nconf ? 1u : 0u) + (setup.tfsf ? 4u : 0u) +
+                                  (periodic ? 2u : 0u) + (setup.ndisp ? 2u : 0u) +
+                                  (setup.nsrc ? 1u : 0u) + (setup.nmon ? 1u : 0u) +
+                                  (setup.nprobe || setup.nport ? 1u : 0u);
+            printf("[%s] %u dispatches per step (%u monitors, %u probes, %u ports)\n", names[mode],
+                   g.dispatches_per_step, setup.nmon, setup.nprobe, setup.nport);
+            CHECK(g.dispatches_per_step == want);
+        }
 
         const size_t nf = (size_t)(3 * setup.n);
         const size_t np = (size_t)setup.steps * setup.nprobe;
