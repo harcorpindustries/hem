@@ -183,7 +183,7 @@ static int parse_group(const cJSON *g, const char *mat, const char *group, const
             if (hem_scene_number_or_value(g, key, &v) != 0) {
                 return ferr(err, n, "%s: '%s' must be a finite number", where, key);
             }
-            *(double *)((char *)p + o->offset) = v;
+            memcpy((char *)p + o->offset, &v, sizeof v);
         } else if (strcmp(key, "eos") == 0) {
             if (!cJSON_IsString(it)) {
                 return ferr(err, n, "%s: 'eos' must be a string", where);
@@ -860,7 +860,8 @@ int hem_scene_world_validate(const HemScene *s, char *err, size_t n) {
                     return -1;
                 }
                 if (o->type == HEM_OPT_NUMBER) {
-                    const double v = *(const double *)((const char *)p + o->offset);
+                    double v;
+                    memcpy(&v, (const char *)p + o->offset, sizeof v);
                     if (!isfinite(v) || v < o->min || v > o->max) {
                         return ferr(err, n, "material '%s': %s = %g is out of range %g .. %g", m,
                                     o->key, v, o->min, o->max);
@@ -914,7 +915,8 @@ static void put_group(cJSON *g, const HemMaterialPhysics *p, const HemOptionSet 
         if (o->type == HEM_OPT_PROPERTY) {
             put_prop(g, o->key, (const HemProperty *)((const char *)p + o->offset));
         } else if (o->type == HEM_OPT_NUMBER) {
-            const double v = *(const double *)((const char *)p + o->offset);
+            double v;
+            memcpy(&v, (const char *)p + o->offset, sizeof v);
             if (v != 0.0) {
                 cJSON_AddNumberToObject(g, o->key, v);
             }
