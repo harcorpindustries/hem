@@ -113,12 +113,14 @@ boundary's, else the material's). At set-up the module casts `exchange_rays` (de
 cosine-weighted rays from random points of every exchange face through the region's cells,
 cell by cell: a ray that enters a conducting cell lands on that face, periodic axes wrap, and
 rays that leave the region or land on a face that does not take part go to the surroundings
-(at the face's `radiation_temperature`). The counts are the view factors; reciprocity
-`A_i F_ij = A_j F_ji` is enforced by averaging the two estimates. Rays use the counter-based
+(at the face's `radiation_temperature`). The counts are the view factors. The irradiation of a
+face is the power that arrives from the others, `A_j G_j = sum_i A_i F_ij J_i`, so every watt a
+face sends lands somewhere and the exchange conserves energy exactly, whatever the statistical
+error of the view factors (which only blurs where it lands). Rays use the counter-based
 Philox generator with `exchange_seed`, so the view factors, and the run, are deterministic.
 
-Before every step the radiosity of the enclosure, `J = eps sigma T^4 + (1 - eps) G` with
-`G_i = sum_j F_ij J_j`, is solved by Gauss-Seidel from the temperatures, and each face then
+Before every step the radiosity of the enclosure, `J = eps sigma T^4 + (1 - eps) G`, is solved by
+Jacobi iteration from the temperatures, and each face then
 radiates towards its irradiation `G` like a radiation boundary: net power in
 `eps A (G - sigma T^4)`, the emission implicit in the step and `G` held from its start (use
 `max_step` for fast radiative transients). A steady state alternates radiosity and conduction

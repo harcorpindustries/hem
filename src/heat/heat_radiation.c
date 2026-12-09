@@ -3,10 +3,11 @@
  * boundary condition is `exchange` is a gray, diffuse patch. View factors come from Monte Carlo
  * ray casting through the region's cells (cosine-weighted rays from random points of each
  * patch, marched cell by cell; periodic axes wrap, rays that leave the region or hit a face
- * that does not take part go to the surroundings). Reciprocity is enforced on the result. The
- * radiosity of the enclosure is solved from the patches' temperatures, and each patch then
- * acts as a radiating face towards its irradiation G: net power in = eps A (G - sigma T^4),
- * with the emission implicit in the step and G held from its start.
+ * that does not take part go to the surroundings). Irradiation is what arrives from the
+ * others (A_j G_j = sum_i A_i F_ij J_i), so the exchange conserves energy whatever the
+ * statistical error of the view factors. The radiosity of the enclosure is solved from the patches'
+ * temperatures, and each patch then acts as a radiating face towards its irradiation G: net power
+ * in = eps A (G - sigma T^4), with the emission implicit in the step and G held from its start.
  */
 #include "heat/heat.h"
 
@@ -237,37 +238,6 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
         snprintf(err, n, "out of memory for the view factors");
         return -1;
     }
-    /* reciprocity: A_i F_ij = A_j F_ji, by averaging the two estimates (equal areas within a
-     * region of one cell size per axis pair; the surroundings keep the remainder) */
-    for (size_t i = 0; i < np; ++i) {
-        for (long e = m->vf_row[i]; e < m->vf_row[i + 1]; ++e) {
-            const long j = m->vf_col[e];
-            if (j >= (long)np || (size_t)j <= i) {
-                continue;
-            }
-            /* rows are sorted by column: find i in row j */
-            double back = 0.0;
-            long eb = -1, lo = m->vf_row[j], hi = m->vf_row[j + 1];
-            while (lo < hi) {
-                const long mid = lo + (hi - lo) / 2;
-                if (m->vf_col[mid] < (long)i) {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            if (lo < m->vf_row[j + 1] && m->vf_col[lo] == (long)i) {
-                back = m->vf_val[lo];
-                eb = lo;
-            }
-            const double ai = m->patch[i].area, aj = m->patch[j].area;
-            const double af = 0.5 * (ai * m->vf_val[e] + aj * back);
-            if (eb >= 0) {
-                m->vf_val[e] = af / ai;
-                m->vf_val[eb] = af / aj;
-            }
-        }
-    }
     m->rays = rays;
     return 0;
 }
@@ -285,31 +255,41 @@ void heat_exchange_update(HeatModel *m, const double *theta, int iterations) {
     if (np == 0) {
         return;
     }
-    /* radiosity J = eps sigma T^4 + (1 - eps) G, G_i = sum_j F_ij J_j (+ surroundings);
-     * Gauss-Seidel on J, which converges as (1 - eps) F < 1 */
-    double *J = (double *)malloc(np * sizeof(double));
+    /* Radiosity J = eps sigma T^4 + (1 - eps) G. The irradiation is what arrives: A_j G_j =
+     * sum_i A_i F_ij J_i plus the surroundings, so every watt a patch sends lands somewhere and
+     * the exchange conserves energy whatever the statistical error of the view factors. */
+    double *J = (double *)malloc(2 * np * sizeof(double));
     if (!J) {
         return;
     }
+    double *gp = J + np;
     for (size_t i = 0; i < np; ++i) {
         const double T = m->t0 + theta[m->patch[i].cell];
         J[i] = HEAT_SIGMA * T * T * T * T;
     }
     for (int it = 0; it < iterations; ++it) {
+        for (size_t j = 0; j < np; ++j) {
+            /* from the surroundings: the fraction of this patch's view that is open */
+            double open = 0.0;
+            for (long e = m->vf_row[j]; e < m->vf_row[j + 1]; ++e) {
+                open += m->vf_col[e] >= (long)np ? m->vf_val[e] : 0.0;
+            }
+            const double ta = m->bc[m->patch[j].face].rad_temp;
+            gp[j] = open * HEAT_SIGMA * ta * ta * ta * ta * m->patch[j].area;
+        }
+        for (size_t i = 0; i < np; ++i) {
+            const double out = m->patch[i].area * J[i];
+            for (long e = m->vf_row[i]; e < m->vf_row[i + 1]; ++e) {
+                const long j = m->vf_col[e];
+                if (j < (long)np) {
+                    gp[j] += m->vf_val[e] * out;
+                }
+            }
+        }
         double change = 0.0, size = 0.0;
         for (size_t i = 0; i < np; ++i) {
             const HeatPatch *pt = &m->patch[i];
-            double g = 0.0;
-            for (long e = m->vf_row[i]; e < m->vf_row[i + 1]; ++e) {
-                const long j = m->vf_col[e];
-                if (j >= (long)np) {
-                    /* the surroundings this patch sees, at its boundary's sink temperature */
-                    const double ta = m->bc[pt->face].rad_temp;
-                    g += m->vf_val[e] * HEAT_SIGMA * ta * ta * ta * ta;
-                } else {
-                    g += m->vf_val[e] * J[j];
-                }
-            }
+            const double g = gp[i] / pt->area;
             const double T = m->t0 + theta[pt->cell];
             const double jn = pt->eps * HEAT_SIGMA * T * T * T * T + (1.0 - pt->eps) * g;
             change = fmax(change, fabs(jn - J[i]));

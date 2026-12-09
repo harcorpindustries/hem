@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `em.dependence`).
 - Radiation between surfaces: boundary faces of type `exchange` form gray diffuse
   enclosures with view factors from deterministic Monte Carlo ray casting through the
-  region's cells (periodic axes wrap; reciprocity enforced) and a radiosity solve before
+  region's cells (periodic axes wrap; energy-conserving irradiation) and a radiosity solve before
   every step; validated with infinite parallel plates and concentric spheres. Options
   `exchange_rays` and `exchange_seed`.
 - Phase change in heat conduction: materials with a melting point and a latent heat of

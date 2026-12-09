@@ -472,7 +472,7 @@ static void test_plates(void) {
              "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
              "\"scheme\":\"steady\",\"device\":\"cpu\",\"initial_temperature\":750,"
              "\"tolerance\":1e-13,\"newton_tolerance\":1e-7,\"newton_iterations\":200,"
-             "\"exchange_rays\":256,"
+             "\"exchange_rays\":4096,"
              "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"periodic\"},{\"where\":\"xmax\","
              "\"type\":\"periodic\"},{\"where\":\"ymin\",\"type\":\"periodic\"},{\"where\":"
              "\"ymax\",\"type\":\"periodic\"},{\"where\":\"zmin\",\"type\":\"temperature\","
@@ -486,12 +486,18 @@ static void test_plates(void) {
         return;
     }
     const float *T = heat_temperature(w, "heat.T");
-    /* column (0, 0): cells 0, 1 (plate A) and 8, 9 (plate B) along z */
+    /* averages over the 16 columns: cells 0, 1 (plate A) and 8, 9 (plate B) along z */
     const size_t layer = 16;
-    const double t1 = T[1 * layer], t2 = T[8 * layer];
+    double t1 = 0.0, t2 = 0.0, q_in = 0.0, q_out = 0.0;
+    for (size_t c = 0; c < layer; ++c) {
+        t1 += pow(T[1 * layer + c], 4.0) / layer;
+        t2 += pow(T[8 * layer + c], 4.0) / layer;
+        q_in += k * (1000.0 - T[c]) / (0.5 * h) / layer;
+        q_out += k * (T[9 * layer + c] - 500.0) / (0.5 * h) / layer;
+    }
+    t1 = pow(t1, 0.25);
+    t2 = pow(t2, 0.25);
     const double q_rad = HEAT_SIGMA * (pow(t1, 4.0) - pow(t2, 4.0)) / (1.0 / e1 + 1.0 / e2 - 1.0);
-    const double q_in = k * (1000.0 - T[0]) / (0.5 * h);
-    const double q_out = k * (T[9 * layer] - 500.0) / (0.5 * h);
     printf(
         "  parallel plates: surfaces %.3f K and %.3f K; conducted in %.1f W/m^2, out %.1f W/m^2, "
         "radiated (analytic at those temperatures) %.1f W/m^2\n",
