@@ -46,6 +46,38 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
     }
     opt->force_fallback_adapter = mcp_arg_bool(args, "fallback_adapter", 0);
     opt->gpu_validation = mcp_arg_bool(args, "gpu_validation", 0);
+    const cJSON *tl = cJSON_GetObjectItemCaseSensitive(args, "gpu_tiling");
+    if (tl) {
+        if (!cJSON_IsBool(tl)) {
+            return mcp_fail(r, "gpu_tiling must be true or false");
+        }
+        opt->gpu_tiling = cJSON_IsTrue(tl) ? 1 : 2;
+    }
+    /* gpus: a count, "all" or "same:N" (N devices on one GPU, for testing) */
+    const cJSON *gp = cJSON_GetObjectItemCaseSensitive(args, "gpus");
+    if (gp) {
+        if (cJSON_IsNumber(gp) && gp->valuedouble >= 1.0 && gp->valuedouble <= 16.0) {
+            opt->gpu_count = (int)gp->valuedouble;
+        } else if (cJSON_IsString(gp) && strcmp(gp->valuestring, "all") == 0) {
+            opt->gpu_count = HEM_GPUS_ALL;
+        } else if (cJSON_IsString(gp) && strncmp(gp->valuestring, "same:", 5) == 0 &&
+                   atoi(gp->valuestring + 5) >= 2 && atoi(gp->valuestring + 5) <= 16) {
+            opt->gpu_count = -atoi(gp->valuestring + 5);
+        } else {
+            return mcp_fail(r, "gpus must be 1 to 16, \"all\" or \"same:N\"");
+        }
+    }
+    double halo = 0.0;
+    const int hr = mcp_arg_num(args, "halo", &halo, r);
+    if (hr < 0) {
+        return -1;
+    }
+    if (hr == 1) {
+        if (!(halo >= 1.0 && halo <= 64.0)) {
+            return mcp_fail(r, "halo must be 1 to 64");
+        }
+        opt->gpu_halo = (int)halo;
+    }
     const char *api = mcp_arg_str(args, "gpu_api");
     static const char *const apis[] = {"any", "vulkan", "metal", "dx12", "gl"};
     if (api) {
@@ -58,6 +90,26 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
         if (opt->gpu_api < 0) {
             return mcp_fail(r, "gpu_api must be any, vulkan, metal, dx12 or gl");
         }
+    }
+    return 0;
+}
+
+/* dft_decimation: "auto" or 1..HEM_MAX_DFT_DECIMATION, for this run (the scene's
+ * time.dft_decimation otherwise) */
+static int dft_decimation_arg(const cJSON *args, HemScene *scene, McpResult *r) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(args, "dft_decimation");
+    if (!v) {
+        return 0;
+    }
+    if (cJSON_IsString(v) && strcmp(v->valuestring, "auto") == 0) {
+        scene->dft_decimation = 0;
+    } else if (cJSON_IsNumber(v) && v->valuedouble >= 1.0 &&
+               v->valuedouble <= HEM_MAX_DFT_DECIMATION &&
+               v->valuedouble == floor(v->valuedouble)) {
+        scene->dft_decimation = (int)v->valuedouble;
+    } else {
+        return mcp_fail(r, "dft_decimation must be \"auto\" or a whole number from 1 to %d",
+                        HEM_MAX_DFT_DECIMATION);
     }
     return 0;
 }
@@ -434,6 +486,9 @@ static void describe(McpJob *job, cJSON *o) {
         cJSON_AddNumberToObject(s, "dt_s", in->dt);
         cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
         cJSON_AddNumberToObject(s, "dft_decimation", in->dft_decimation);
+        cJSON_AddBoolToObject(s, "gpu_tiling", in->gpu_tiling);
+        cJSON_AddNumberToObject(s, "gpus", in->gpu_count);
+        cJSON_AddNumberToObject(s, "halo", in->gpu_halo);
         cJSON *res = cJSON_AddObjectToObject(o, "results");
         cJSON *pr = cJSON_AddArrayToObject(res, "probes");
         for (int i = 0; i < in->n_probes; ++i) {
@@ -513,7 +568,8 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     job->kind = kind;
     hem_mutex_init(&job->lock);
     if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &job->scene, job->scene_id, r) != 0 ||
-        options_arg(args, srv->backend, &job->opt, r) != 0) {
+        options_arg(args, srv->backend, &job->opt, r) != 0 ||
+        dft_decimation_arg(args, &job->scene, r) != 0) {
         hem_scene_free(&job->scene);
         hem_mutex_destroy(&job->lock);
         free(job);
@@ -805,7 +861,19 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     "CPU reference solver'},"                                                                      \
     "'fallback_adapter':{'type':'boolean','description':'Prefer a software GPU adapter'},"         \
     "'gpu_validation':{'type':'boolean','description':'Enable GPU validation layers (slow)'},"     \
-    "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']}"
+    "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']},"                     \
+    "'gpu_tiling':{'type':'boolean','description':'GPU field updates through workgroup memory "    \
+    "(same results; default: HEM_GPU_TILING, off)'},"                                              \
+    "'gpus':{'type':['integer','string'],'description':'Cut the grid into slabs over several "     \
+    "GPUs: a count, all, or same:N (N devices on one GPU, for testing). Same results; "            \
+    "particles need one GPU. Default: HEM_GPUS, one GPU'},"                                        \
+    "'halo':{'type':'integer','description':'Ghost layers between slabs, swapped every halo "      \
+    "steps (default: chosen from the exchange latency)'}"
+
+#define DFT_PROP                                                                                   \
+    "'dft_decimation':{'type':['string','integer'],'description':'DFT monitors accumulate "        \
+    "every N steps for this run: auto (from the spectrum of the sources) or 1 to 1024 (1: "        \
+    "every step). Default: the scene time.dft_decimation (auto unless set)'}"
 
 #define JOB_PROP "'job':{'type':'integer','description':'Job id (default: the most recent job)'}"
 #define WAIT_PROPS                                                                                 \
@@ -822,13 +890,14 @@ const McpTool mcp_tools_run[] = {
      "names of its probes, monitors and far-field frequencies.",
      "{'type':'object','properties':{'scene':{'type':'string'},"
      "'steps':{'type':'integer','description':'Pause after this step (default: run to the "
-     "end)'}," GPU_PROPS "," WAIT_PROPS "}}",
+     "end)'}," DFT_PROP "," GPU_PROPS "," WAIT_PROPS "}}",
      0, t_run},
     {"sparams_run", "Run S-parameter sweep",
      "Run one simulation per port of the scene and compute the S-matrix over the scene's "
      "sparams sweep. Read it with sparams; export with export.",
-     "{'type':'object','properties':{'scene':{'type':'string'}," GPU_PROPS "," WAIT_PROPS "}}", 0,
-     t_sparams_run},
+     "{'type':'object','properties':{'scene':{'type':'string'}," DFT_PROP "," GPU_PROPS
+     "," WAIT_PROPS "}}",
+     0, t_sparams_run},
     {"job_continue", "Continue run",
      "Continue a paused or cancelled run, by a number of steps or to the end.",
      "{'type':'object','properties':{" JOB_PROP ",'steps':{'type':'integer','description':'More "
