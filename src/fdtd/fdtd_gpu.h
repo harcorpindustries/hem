@@ -11,8 +11,7 @@ enum {
     HEM_K_UPDATE_H = 0,
     HEM_K_UPDATE_E,
     HEM_K_SOURCES,
-    HEM_K_PROBES,
-    HEM_K_ADVANCE,
+    HEM_K_RECORD, /* probes and port voltages */
     HEM_K_SYNC_H,
     HEM_K_SYNC_E,
     HEM_K_TFSF_H,
@@ -22,7 +21,6 @@ enum {
     HEM_K_DFT,
     HEM_K_DISP_PRE,
     HEM_K_DISP_POST,
-    HEM_K_PORTS,
     HEM_K_CONFORMAL,
     HEM_K_PACK_X,
     HEM_K_COUNT
@@ -87,9 +85,10 @@ typedef struct HemFdtdGpu {
     WGPUBuffer pack, pack_args; /* x-plane slice packing */
     WGPUBuffer staging;         /* readback buffer, kept between reads */
     uint64_t staging_size;
-    uint32_t wg[3];      /* field update workgroup shape */
-    WGPUBuffer *mon_ubo; /* one uniform buffer per monitor */
-    WGPUBindGroup *mon_bind;
+    uint32_t wg[3];               /* field update workgroup shape */
+    WGPUBuffer mon_tab;           /* every DFT monitor (one dispatch, z = monitor) */
+    uint32_t mon_gx, mon_gy;      /* workgroups covering the largest monitor */
+    uint32_t dispatches_per_step; /* GPU dispatches of the last step encoded */
     WGPUComputePipeline pipe[HEM_K_COUNT];
     WGPUBindGroup bind[HEM_K_COUNT];
     uint32_t step;
