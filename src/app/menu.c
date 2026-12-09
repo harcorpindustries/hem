@@ -318,7 +318,8 @@ static int object_selected(const App *app) {
 
 static void add_selection_rows(App *app, MList *l) {
     const int ok = app->sim.has_scene && !app->sim.sweep_active;
-    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_can_duplicate(app->sel_kind), 0);
+    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_can_duplicate(app->sel_kind),
+        0);
     add(l, MI_ACTION, M_DELETE, "Delete", "Delete", ok && hem_sel_can_delete(app->sel_kind), 0);
     add(l, MI_ACTION, M_RENAME, "Rename", "F2", hem_app_can_rename(app), 0);
 }
