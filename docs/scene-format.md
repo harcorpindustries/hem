@@ -1,4 +1,4 @@
-# Scene file format (schema_version 1)
+# Scene file format (schema_version 1 and 2)
 
 A HEM scene is a single JSON object. This document describes every key the loader
 (`src/scene/scene_json.c`) accepts and every check that `hem_scene_validate`
@@ -7,7 +7,10 @@ A HEM scene is a single JSON object. This document describes every key the loade
 ## General rules
 
 - Units are SI: metres, seconds, hertz, S/m, ohms, amperes, volts.
-- `schema_version` is required and must be the integer `1`.
+- `schema_version` is required and must be the integer `1`, or `2` for scenes that use the
+  [version 2 additions](#version-2-world-and-material-physics) (material physics groups, the
+  material library and the world block). Everything in version 1 means the same in version 2.
+  `hem_scene_save_json` writes version 1 unless the scene uses something of version 2.
 - Keys are case sensitive.
 - Unknown keys are ignored without a warning, at every level. A misspelled optional key
   therefore falls back to its default silently.
@@ -33,7 +36,7 @@ The loader reads the top-level keys in this order, so errors are reported in thi
 
 | Key | Type | Required / default | Meaning |
 |---|---|---|---|
-| `schema_version` | number | required | Format version. Must be the integer `1`. |
+| `schema_version` | number | required | Format version: `1`, or `2` (see [version 2](#version-2-world-and-material-physics)). |
 | `name` | string | `"untitled"` | Scene title. |
 | `domain` | object | required | Grid extent and cell size. See [domain](#domain). |
 | `time` | object | required | Run length and time step. See [time](#time). |
@@ -560,6 +563,132 @@ heating), and when the run needs more macro-particles than `max`.
     "density": 1e16, "temperature_ev": 2 }
 ],
 "particles": { "max": 2000000, "static_b": [0, 0, 0.05] }
+```
+
+## Version 2: world and material physics
+
+Version 2 keeps every version 1 key and adds what the world engine needs (docs/world.md):
+material properties beyond electromagnetics, the built-in material library, and the description
+of a multiphysics world. Today's solver runs the electromagnetic part; the world block is read,
+checked and saved so that physics modules can use it as they arrive. In a version 1 file these
+keys are ignored, as unknown keys always are.
+
+Unlike the rest of the format, the physics groups are strict: an unknown key inside `thermal`,
+`fluid`, `mechanical`, `acoustic` or `phase_change` is an error, so a misspelled property is
+never silently dropped.
+
+### Material physics groups
+
+Each entry of `materials` may add these groups. Values are SI. A **property** is a number, an
+object `{"value": x}`, or a table against temperature
+`{"T": [K, ...], "value": [...]}` (2 to 16 points, temperatures increasing; linear between points,
+held constant beyond the ends). A `"source"` key beside a value is allowed and ignored.
+
+| Group | Keys |
+|---|---|
+| `thermal` | `density` (kg/m³), `conductivity` (W/(m K)), `heat_capacity` (J/(kg K)), `emissivity` (0–1): properties |
+| `fluid` | `eos` (`"incompressible"` or `"ideal_gas"`), `viscosity` (Pa s, property), `density` (property), `molar_mass` (kg/mol), `gamma`, `surface_tension` (N/m) |
+| `mechanical` | `density`, `youngs_modulus` (Pa), `poisson_ratio`, `thermal_expansion` (1/K, linear), `yield_strength` (Pa): properties |
+| `acoustic` | `density`, `sound_speed` (m/s), `attenuation` (Np/m): properties |
+| `phase_change` | `melting_point` (K), `latent_fusion` (J/kg), `boiling_point` (K), `latent_vaporization` (J/kg): numbers |
+
+Density is one value shared by all groups. Checks: density, conductivity, heat capacity,
+viscosity, Young's modulus, yield strength and sound speed > 0; emissivity 0–1; Poisson's ratio
+between −1 and 0.5; attenuation and phase-change values ≥ 0; an ideal gas needs `molar_mass` > 0
+and `gamma` > 1.
+
+### Material library
+
+`"library": "<name>"` in a material entry starts it from the built-in library; the keys given in
+the entry then override the library's (electromagnetic keys one by one, physics groups key by
+key). The saved file holds the resulting values, not the library reference. The library is
+`data/materials/library.json`, built into HEM; every value in it names its source. Materials:
+`air`, `water`, `copper`, `aluminium`, `stainless_steel_304`, `glass`, `concrete`
+(`hem_material_library_count` / `_name` / `_get` in the C API).
+
+```json
+"materials": [
+  { "name": "pan", "library": "stainless_steel_304" },
+  { "name": "food", "eps_r": 40, "sigma": 1.2,
+    "thermal": { "density": 1000, "heat_capacity": 3600,
+                 "conductivity": { "T": [273, 373], "value": [0.5, 0.6] } } }
+]
+```
+
+### world
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `end_time` | number | not set | Simulated time to reach, s (≥ 0). |
+| `window` | number | chosen by the world | Synchronisation window between modules, s (≥ 0). |
+
+### regions
+
+Boxes with their own grids, for modules that do not run on the electromagnetic domain. At most
+64. The name `domain` is reserved for the electromagnetic domain.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Letters, digits, `_` or `-`; unique. |
+| `min`, `max` | vec3 | Extent, m; `max` > `min`. |
+| `cell` | vec3 | Cell size, m; > 0. Same grid limits as `domain`. |
+
+### physics
+
+The modules of the world. At most 64. The whole entry is kept as the module's configuration, so
+each kind of module documents its own further keys.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Unique; fields are named `name.field`. |
+| `kind` | string | The module: `em`, `heat`, ... (letters, digits, `_`, `-`). |
+| `region` | string | A region name, or `domain` (the default). |
+
+### couplings
+
+How fields move between modules (docs/world.md). At most 128.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `from`, `to` | string | required | `"module.field"`; two different modules of `physics`. |
+| `kind` | string | `direct` | `direct`, `time_averaged` or `picard`. |
+| `transfer` | string | `trilinear` | `trilinear` or `conservative` (keeps integrals of cell densities). |
+| `fill` | number | 0 | Value where the destination is outside the source region. |
+| `max_iterations` | number | 0 (= 20) | Picard iterations per window, 0–1000. |
+| `tolerance` | number | 0 (= 1e-6) | Picard relative change that ends a window. |
+| `theta` | number | 0 (= 0.5) | Picard weight of the end-of-window value, 0–1. |
+
+### outputs
+
+At most 64. `file` is a relative path inside the output folder: no `..`, no root, no drive.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `field` | string | `"module.field"` of a module in `physics`. |
+| `kind` | string | `series` (needs `at`, a vec3), `slice` (needs `axis` `x`/`y`/`z` and `position`) or `volume`. |
+| `every` | number | Interval, s (≥ 0; 0 = every window). |
+| `file` | string | Output file. |
+
+### Version 2 example
+
+```json
+{
+  "schema_version": 2,
+  "name": "Microwave heating",
+  "domain": { "min": 0, "max": 0.3, "cell": 0.01 },
+  "time": { "steps": 2000 },
+  "materials": [ { "name": "food", "eps_r": 40, "sigma": 1.2,
+                   "thermal": { "density": 1000, "conductivity": 0.5, "heat_capacity": 3600 } } ],
+  "objects": [ { "type": "box", "material": "food", "min": [0.1, 0.1, 0.1], "max": [0.2, 0.2, 0.15] } ],
+  "world": { "end_time": 60 },
+  "regions": [ { "name": "cavity", "min": 0, "max": 0.3, "cell": 0.005 } ],
+  "physics": [ { "name": "em", "kind": "em" },
+               { "name": "heat", "kind": "heat", "region": "cavity" } ],
+  "couplings": [ { "from": "em.loss_density", "to": "heat.source",
+                   "kind": "time_averaged", "transfer": "conservative" } ],
+  "outputs": [ { "field": "heat.T", "kind": "series", "at": [0.15, 0.15, 0.12],
+                 "every": 1, "file": "temperature.csv" } ]
+}
 ```
 
 ## Minimal example

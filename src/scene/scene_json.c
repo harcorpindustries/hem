@@ -1,7 +1,9 @@
 /*
- * JSON scene loader (schema_version 1).
+ * JSON scene loader (schema_version 1, and 2: scene_world.c reads what version 2 adds).
  */
 #include "hem/scene.h"
+
+#include "scene/scene_world.h"
 
 #include <cJSON.h>
 
@@ -16,6 +18,7 @@ typedef struct Ctx {
     size_t err_size;
     const char *base; /* directory of the scene file, with trailing separator, or "" */
     int type_error;   /* a key had the wrong JSON type (its message is kept) */
+    int schema;       /* schema_version of the document */
 } Ctx;
 
 static int fail(Ctx *c, const char *fmt, ...) {
@@ -218,9 +221,14 @@ static int parse_materials(Ctx *c, const cJSON *root, HemScene *s) {
         }
         HemMaterial m;
         memset(&m, 0, sizeof m);
-        snprintf(m.name, sizeof m.name, "%s", name);
         m.eps_r = 1.0;
         m.mu_r = 1.0;
+        /* schema 2: start from a material of the built-in library, then apply the keys given */
+        const char *lib = c->schema >= 2 ? get_string(c, it, "library") : NULL;
+        if (lib && hem_material_library_get(lib, &m, NULL, c->err, c->err_size) != 0) {
+            return -1;
+        }
+        snprintf(m.name, sizeof m.name, "%s", name);
         if (get_number(c, it, "eps_r", &m.eps_r, 0, name) < 0 ||
             get_number(c, it, "mu_r", &m.mu_r, 0, name) < 0 ||
             get_number(c, it, "sigma", &m.sigma, 0, name) < 0 ||
@@ -964,10 +972,11 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
     if (get_number(&c, root, "schema_version", &schema, 1, "scene") < 0) {
         goto done;
     }
-    if (schema != (double)HEM_SCENE_SCHEMA) {
-        fail(&c, "unsupported schema_version %g (expected %d)", schema, HEM_SCENE_SCHEMA);
+    if (schema != 1.0 && schema != (double)HEM_SCENE_SCHEMA_MAX) {
+        fail(&c, "unsupported schema_version %g (expected 1 or %d)", schema, HEM_SCENE_SCHEMA_MAX);
         goto done;
     }
+    c.schema = (int)schema;
     const char *name = get_string(&c, root, "name");
     if (name) {
         snprintf(s->name, sizeof s->name, "%s", name);
@@ -980,6 +989,9 @@ static int parse_scene(const char *text, const char *base, HemScene *s, char *er
         parse_far_field(&c, root, s) < 0 || parse_ports(&c, root, s) < 0 ||
         parse_species(&c, root, s) < 0 || parse_particle_sources(&c, root, s) < 0 ||
         parse_particle_settings(&c, root, s) < 0 || c.type_error) {
+        goto done;
+    }
+    if (c.schema >= 2 && hem_scene_world_parse(root, s, err, err_size) != 0) {
         goto done;
     }
     rc = hem_scene_validate(s, err, err_size);

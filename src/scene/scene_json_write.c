@@ -1,13 +1,16 @@
 /*
- * JSON scene writer (schema_version 1). The output parses back with hem_scene_parse_json to an
- * identical scene; numbers are printed with round-trip precision. When saving to a file, mesh
- * paths below the scene's folder are written relative to it, so the folder can be moved.
+ * JSON scene writer (schema_version 1, or 2 when the scene uses anything of version 2). The output
+ * parses back with hem_scene_parse_json to an identical scene; numbers are printed with round-trip
+ * precision. When saving to a file, mesh paths below the scene's folder are written relative to it,
+ * so the folder can be moved.
  */
 #if defined(__linux__)
 #define _XOPEN_SOURCE 700 /* realpath on glibc */
 #endif
 
 #include "hem/scene.h"
+
+#include "scene/scene_world.h"
 
 #include <cJSON.h>
 #include <stdio.h>
@@ -156,6 +159,7 @@ static cJSON *materials(const HemScene *s) {
                 cJSON_AddItemToArray(pa, po);
             }
         }
+        hem_scene_material_write_physics(o, s, m->name);
         cJSON_AddItemToArray(arr, o);
     }
     return arr;
@@ -278,7 +282,8 @@ static void particles(cJSON *root, const HemParticles *p) {
 
 static cJSON *build(const HemScene *s, const char *base) {
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddNumberToObject(root, "schema_version", HEM_SCENE_SCHEMA);
+    cJSON_AddNumberToObject(root, "schema_version",
+                            hem_scene_has_world(s) ? HEM_SCENE_SCHEMA_MAX : HEM_SCENE_SCHEMA);
     cJSON_AddStringToObject(root, "name", s->name);
 
     cJSON *d = cJSON_AddObjectToObject(root, "domain");
@@ -416,6 +421,7 @@ static cJSON *build(const HemScene *s, const char *base) {
         cJSON_AddNumberToObject(o, "points", s->sparams.nfreq);
     }
     particles(root, s->particles);
+    hem_scene_world_write(root, s);
     return root;
 }
 
