@@ -174,7 +174,18 @@ typedef struct App {
     int request_fix_all;     /* Edit > Fixes > Apply all */
     int request_load_direct; /* path prompt: load path_edit (already confirmed) */
     int request_save_path;   /* path prompt: save to sheet_path */
+
+    /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
+    char palette_query[96]; /* what was typed */
+    int palette_hot;        /* highlighted match, -1 none */
+    int palette_count;      /* matches shown last frame */
+    int palette_run;        /* keys this frame: 1 Enter (run), 2 down, 3 up, 0 none */
+    float palette_scroll;   /* px the list is scrolled */
+
 } App;
+
+/** Collapsible sections of the Simulation panel (HemPrefs.folded bits). */
+typedef enum HemFold { HEM_FOLD_GRID = 0, HEM_FOLD_DISPLAY = 1 } HemFold;
 
 /** Splitters between panels (the 8 px gaps), dragged to resize. */
 typedef enum HemSplit {
@@ -198,7 +209,8 @@ typedef enum HemSheet {
     HEM_SHEET_SHORTCUTS,
     HEM_SHEET_ABOUT,
     HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
-    HEM_SHEET_SAVE_PATH  /* type the path to save the scene to */
+    HEM_SHEET_SAVE_PATH, /* type the path to save the scene to */
+    HEM_SHEET_PALETTE    /* the command palette */
 } HemSheet;
 
 /** Keys a menu reacts to. */
@@ -222,8 +234,25 @@ void hem_menu_open(App *app, int index, int keyboard);
 void hem_menu_open_at(App *app, int index, const char *item);
 void hem_menu_close(App *app);
 int hem_menu_key(App *app, HemMenuKey key);
-/** Menu index for Alt + `letter` (F, E, S, V, A, H), or -1. */
+/** Menu index for Alt + `letter` (F, E, I, S, V, D, A, H), or -1. */
 int hem_menu_for_letter(int letter);
+
+/** One menu command, as the command palette lists it. */
+typedef struct HemCommand {
+    int menu, id;   /* menu index and item id: hem_menu_run runs it */
+    int enabled;    /* the menu would let it run now */
+    int checked;    /* a setting that is on, or the current choice */
+    char path[160]; /* "View > Panels > Log" style path (with the menu's names) */
+    char key[24];   /* its shortcut, or "" */
+} HemCommand;
+
+/** Every command of every menu and submenu, in menu order (`max` at most). */
+int hem_menu_commands(App *app, HemCommand *out, int max);
+/** Run a command (as picking it from its menu would). */
+void hem_menu_run(App *app, const HemCommand *cmd);
+/** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
+ *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption. Returns the count. */
+int hem_menu_insert_rows(const char **labels, int *kinds, int max);
 
 /** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
 void hem_sheet_frame(App *app);

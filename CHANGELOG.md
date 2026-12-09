@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
+  name and run it with Enter. Every item of every menu and submenu is listed with its menu
+  path and shortcut, and settings that are on are marked.
+- App: an **Insert** menu with everything a scene can hold, grouped under Geometry, Sources,
+  Measurement, Materials and Charged particles (it was Edit > Add). The Scene panel's
+  button is now **Insert** and shows the same groups.
+- App: a **Display** menu for how the field is drawn: the slice plane, the field component,
+  the colour map, the range and scale, the overlays, particles and the 3D volume (they were
+  part of the View menu, which now holds the working-area views, the panels and the
+  navigation setting). Long menus are grouped under dim captions.
+- App: an **Edited** tag next to the run state in the top bar while the scene has unsaved
+  or unapplied changes; its tooltip says which and the key that deals with them.
+- App: the Simulation panel's **Grid** and **Display** sections fold (click the title or its
+  chevron); the folded state is kept between sessions.
+
+### Changed
+
+- App: one name per thing across menus, panels and tooltips: Scene panel and Simulation
+  panel (not columns), Display (was Field view), Colour map (was Colours), Insert (was Add),
+  Point source. The pre-run checks say **No issues** instead of "Ready", which the top bar
+  uses for the run state (both said different things at once while running).
+- App: the Properties title names the selected item ("Properties · sphere").
+- App: Welcome screen is in the Help menu only (it was in File too).
+
 ## [1.4.1] - 2026-12-09
 
 ### Fixed
