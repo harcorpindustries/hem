@@ -181,8 +181,9 @@ static int t_entity_get(McpCall *c, const cJSON *args, McpResult *r) {
         }
     } else {
         cJSON *arr = cJSON_AddArrayToObject(r->data, "entities");
+        const cJSON *objs = doc ? cJSON_GetObjectItemCaseSensitive(doc, "objects") : NULL;
         const cJSON *o;
-        cJSON_ArrayForEach(o, doc ? cJSON_GetObjectItemCaseSensitive(doc, "objects") : NULL) {
+        cJSON_ArrayForEach(o, objs) {
             const cJSON *nm = cJSON_GetObjectItemCaseSensitive(o, "name");
             cJSON *e = cJSON_IsString(nm) ? hem_doc_entity(doc, nm->valuestring) : NULL;
             if (e) {

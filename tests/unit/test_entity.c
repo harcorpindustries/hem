@@ -116,11 +116,12 @@ static void test_entity_round_trip(void) {
 
     /* 1. give the plate a physics aspect: a region on its bounds, a heat source and a heat
      *    store on it, coupled */
-    const char *const attach[] = {
-        "entity.physics.attach",
+    static const char k_attach[] =
         "{\"entity\":\"plate\",\"cell\":0.05,\"modules\":[{\"name\":\"q\",\"kind\":\"source\"},"
-        "{\"name\":\"heat\",\"kind\":\"relaxation\",\"tau\":0.5}]}",
-        "item.add", "{\"list\":\"couplings\",\"item\":{\"from\":\"q.q\",\"to\":\"heat.source\"}}"};
+        "{\"name\":\"heat\",\"kind\":\"relaxation\",\"tau\":0.5}]}";
+    static const char k_couple[] =
+        "{\"list\":\"couplings\",\"item\":{\"from\":\"q.q\",\"to\":\"heat.source\"}}";
+    const char *const attach[] = {"entity.physics.attach", k_attach, "item.add", k_couple};
     CHECK(step(h, doc, "attach", attach, 2) == 0);
     CHECK(world_cells_x(doc) == 8); /* 0.4 m / 0.05 m */
     cJSON *e = hem_doc_entity(doc, "plate");
@@ -197,17 +198,18 @@ static void test_detach_keeps_others(void) {
     cJSON_AddItemToArray(objs, cJSON_Parse("{\"name\":\"rod\",\"type\":\"box\",\"material\":\"al\","
                                            "\"min\":[0.1,0.1,0.1],\"max\":[0.3,0.2,0.2]}"));
     CHECK(op(doc, "entity.physics.attach",
-             "{\"entity\":\"plate\",\"cell\":0.05,\"modules\":[{\"name\":\"q\",\"kind\":"
-             "\"source\"}]}") == 0);
+             "{\"entity\":\"plate\",\"cell\":0.05,\"modules\":[{\"name\":\"heat\","
+             "\"kind\":\"relaxation\"}]}") == 0);
     CHECK(op(doc, "entity.physics.attach",
-             "{\"entity\":\"rod\",\"cell\":0.05,\"modules\":[{\"name\":\"heat\",\"kind\":"
-             "\"relaxation\"}]}") == 0);
+             "{\"entity\":\"rod\",\"cell\":0.05,\"modules\":[{\"name\":\"q\",\"kind\":"
+             "\"source\"}]}") == 0);
     CHECK(op(doc, "item.add",
              "{\"list\":\"couplings\",\"item\":{\"from\":\"q.q\",\"to\":\"heat.source\"}}") == 0);
     CHECK(world_cells_x(doc) == 8);
     /* a region taken by another entity is not reused */
     CHECK(op(doc, "entity.physics.attach", "{\"entity\":\"rod\",\"region\":\"plate\"}") != 0);
-    /* detaching the plate drops its module and the coupling from it, and keeps the rod's */
+    /* detaching the plate drops its module and the coupling into it, and keeps the rod's
+     * source, which needs no input */
     CHECK(op(doc, "entity.physics.detach", "{\"entity\":\"plate\"}") == 0);
     CHECK(count(doc, "regions") == 1 && count(doc, "physics") == 1 && count(doc, "couplings") == 0);
     CHECK(world_cells_x(doc) == 4); /* the rod: 0.2 m / 0.05 m */
