@@ -199,6 +199,9 @@ cJSON *hem_option_set_json(const HemOptionSet *set) {
         if (p->flags & HEM_OPTF_ADVANCED) {
             cJSON_AddBoolToObject(j, "advanced", 1);
         }
+        if (p->flags & HEM_OPTF_SHARED) {
+            cJSON_AddBoolToObject(j, "shared", 1);
+        }
         if (p->type == HEM_OPT_REF && p->ref) {
             cJSON_AddStringToObject(j, "references", p->ref);
         }

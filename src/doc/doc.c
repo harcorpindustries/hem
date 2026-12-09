@@ -284,17 +284,20 @@ static void warn_walk(const cJSON *doc, const cJSON *node, const char *path, int
     int i = 0;
     for (const cJSON *it = node->child; it; it = it->next, ++i) {
         char p[256];
-        if (cJSON_IsArray(node)) {
-            snprintf(p, sizeof p, "%s/%d", path, i);
-        } else {
-            snprintf(p, sizeof p, "%s/%s", path, it->string ? it->string : "");
+        const int len = cJSON_IsArray(node)
+                            ? snprintf(p, sizeof p, "%s/%d", path, i)
+                            : snprintf(p, sizeof p, "%s/%s", path, it->string ? it->string : "");
+        if (len < 0 || len >= (int)sizeof p) {
+            continue; /* deeper than any option path */
         }
         const HemOptionSet *set = NULL;
         const HemOption *o = cJSON_IsObject(node) ? hem_doc_option(doc, p, &set) : NULL;
         char why[160];
         if (o && o->when && !hem_option_applies(set, o, node, why, sizeof why)) {
             char msg[448];
-            snprintf(msg, sizeof msg, "%s: %s; it is ignored", p, why);
+            if (snprintf(msg, sizeof msg, "%s: %s; it is ignored", p, why) < 0) {
+                continue;
+            }
             cJSON_AddItemToArray(out, cJSON_CreateString(msg));
         }
         if (cJSON_IsObject(it) || cJSON_IsArray(it)) {

@@ -29,7 +29,9 @@
 enum {
     HEM_OPTF_ANIMATABLE = 1, /* may change over time (keyframes, drivers) */
     HEM_OPTF_READONLY = 2,   /* computed or set by the program, shown but not edited */
-    HEM_OPTF_ADVANCED = 4    /* folded away by default in the editors */
+    HEM_OPTF_ADVANCED = 4,   /* folded away by default in the editors */
+    HEM_OPTF_SHARED = 8      /* one value shared by every sibling group that has the key (a
+                                material's density): setting it in one sets it in all */
 };
 
 typedef enum HemOptType {

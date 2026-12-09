@@ -199,6 +199,34 @@ static int exec_prop_set(cJSON *doc, const cJSON *p, cJSON *result, char *err, s
     if (o) {
         cJSON_AddStringToObject(result, "option_set", set->id);
     }
+    if (o && (o->flags & HEM_OPTF_SHARED)) {
+        /* .../<owner>/<group>/<key>: the same value in every group of the owner that has it */
+        char owner[512];
+        snprintf(owner, sizeof owner, "%s", path);
+        char *key = strrchr(owner, '/');
+        char *group = NULL;
+        if (key) {
+            *key = 0;
+            group = strrchr(owner, '/');
+        }
+        if (group) {
+            *group = 0;
+            cJSON *ow = (cJSON *)hem_doc_get(doc, owner);
+            cJSON *g;
+            cJSON_ArrayForEach(g, ow) {
+                if (!cJSON_IsObject(g) || !g->string) {
+                    continue;
+                }
+                char gp[640];
+                const int len = snprintf(gp, sizeof gp, "%s/%s/%s", owner, g->string, o->key);
+                const HemOptionSet *gs = NULL;
+                if (len > 0 && len < (int)sizeof gp && hem_doc_option(doc, gp, &gs) &&
+                    hem_doc_set(doc, gp, value, err, n) != 0) {
+                    return -1;
+                }
+            }
+        }
+    }
     return hem_doc_set(doc, path, value, err, n);
 }
 
@@ -269,6 +297,19 @@ static int exec_physics(cJSON *doc, const cJSON *p, cJSON *result, char *err, si
                 return -1;
             }
             cJSON_AddItemToObject(dst, kv->string, cJSON_Duplicate(kv, 1));
+            if (o->flags & HEM_OPTF_SHARED) {
+                /* one value for the material: every other group that has the key gets it */
+                cJSON *other;
+                cJSON_ArrayForEach(other, m) {
+                    char sid[64];
+                    snprintf(sid, sizeof sid, "material.%s", other->string ? other->string : "");
+                    if (other != dst && cJSON_IsObject(other) &&
+                        hem_option_find(hem_option_set_find(sid), kv->string)) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(other, kv->string);
+                        cJSON_AddItemToObject(other, kv->string, cJSON_Duplicate(kv, 1));
+                    }
+                }
+            }
         }
     }
     cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version", cJSON_CreateNumber(2));

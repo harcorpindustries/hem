@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   position only for slices, its point only for series). The app hides them where they do not
   apply; MCP `prop_set` refuses them with the reason; whole entries and patches still load and
   their replies carry `warnings` naming each ignored key with the same reason.
+- A material's density is one value shared by its groups (`shared` in `options_schema`): it is
+  now written in every group present instead of only the first, and setting it in any group
+  sets it in all, so it reads back where it was set. Older files load unchanged.
 - CI: `unit.option_parity` checks that every registered option is reachable from the app and
   from MCP. For settings kept as JSON, the app's inspector and MCP `prop_set` must accept or
   refuse each value alike and give the same scene; struct-bound options are read back with

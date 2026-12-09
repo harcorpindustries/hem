@@ -34,7 +34,8 @@
 #define ANIM HEM_OPTF_ANIMATABLE
 #define DENSITY \
     W("density", HEM_OPT_PROPERTY, "kg/m^3", 0.0, 1e6, 1, 0, 0.0, NULL, NULL, \
-      "Mass density (shared by every group).", OFF(density), 0, NULL)
+      "Mass density, one value shared by every group of the material.", OFF(density), \
+      HEM_OPTF_SHARED, NULL)
 /* clang-format on */
 
 static const HemOption k_thermal[] = {

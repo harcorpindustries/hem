@@ -156,8 +156,9 @@ int hem_inspect_names(const cJSON *doc, const char *ref_kind, const char **names
     if (ref_kind && strcmp(ref_kind, "region") == 0 && n < max) {
         names[n++] = "domain";
     }
+    const cJSON *entries = list ? cJSON_GetObjectItemCaseSensitive(doc, list) : NULL;
     const cJSON *it;
-    cJSON_ArrayForEach(it, list ? cJSON_GetObjectItemCaseSensitive(doc, list) : NULL) {
+    cJSON_ArrayForEach(it, entries) {
         const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
         if (cJSON_IsString(nm) && n < max) {
             names[n++] = nm->valuestring;

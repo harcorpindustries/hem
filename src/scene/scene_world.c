@@ -991,17 +991,15 @@ void hem_scene_material_write_physics(cJSON *mo, const HemScene *s, const char *
     if (!p) {
         return;
     }
-    /* density is shared: written in the first group present that has it */
-    int density_done = 0;
+    /* density is shared: written in every group present that has it (the loader reads any;
+     * property.set keeps them equal), so it reads back in the group it was set in */
     for (size_t i = 0; i < COUNT(k_groups); ++i) {
         if (!*(const int *)((const char *)p + k_groups[i].flag)) {
             continue;
         }
         const HemOptionSet *set = hem_option_set_find(k_groups[i].set);
-        const int has_density = hem_option_find(set, "density") != NULL;
         put_group(cJSON_AddObjectToObject(mo, k_groups[i].group), p, set,
-                  has_density && !density_done);
-        density_done |= has_density;
+                  hem_option_find(set, "density") != NULL);
     }
 }
 
