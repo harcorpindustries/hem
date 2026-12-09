@@ -4,7 +4,7 @@
 creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
 Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan). Today HEM is a complete
 GPU 3D FDTD electromagnetic simulator; the rest is on the roadmap in [PLAN.md](PLAN.md).
-Every feature is open both to people in the app and to AI agents through MCP.
+It is one universal tool, not a bundle: every object can be designed, wired, simulated, animated, rendered and manufactured in the same document, and every feature is open both to people in the app and to AI agents through MCP.
 
 > Status: stable 1.x releases. The C API and the scene format (schema version 1) only grow
 > within 1.x; nothing is removed or changed incompatibly. See [CHANGELOG.md](CHANGELOG.md).

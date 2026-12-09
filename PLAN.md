@@ -9,8 +9,23 @@ all running on the GPU and coupled in one scene. Alongside the physics, HEM grow
 This is a living document: phases are delivered in order as pull requests, and each release
 is recorded in [CHANGELOG.md](CHANGELOG.md).
 
+## One universal tool (the architecture everything follows)
+HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content, film, physics and the world layer are **views onto one shared model of the world**, and every feature works with every other one by construction:
+
+- **One object, many aspects.** An object is a single entity that can carry any combination of aspects: shape (B-rep, mesh, curves, SDF, voxels — converted on demand and kept in sync), material (appearance *and* physical properties in one asset), physics participation (which modules see it and how), electrical role (a net, a component, a board), mechanical role (a part, a joint, a body), animation (any property over time), manufacturing data (tolerances, process, toolpaths, print settings), metadata. Adding an aspect never means exporting to another tool. A modelled character can be 3D-printed; a CAD bracket can be sculpted, textured, rendered and simulated; a PCB is also a CAD body in its enclosure and a heat source in a thermal run.
+- **One document, one graph.** Everything lives in one document with one dependency graph: change a sketch dimension and the part, its drawing, the board outline that references it, the simulation mesh, the render and the animation that uses it all update. Links across domains are ordinary references between entities, not file exchanges.
+- **One time axis.** Animation time, simulation time and video timeline time are the same clock (with explicit mappings when a simulation runs faster or slower than playback). A keyframed robot arm, its simulated dynamics, its motor currents and the film shot of it all play back together and scrub together.
+- **One node system.** Geometry, shading, compositing, controllers, simulation set-ups and data processing are all node graphs in one engine with shared node types, so a simulation result can drive a shader, a sensor reading can drive animation, and a geometry node can generate a PCB pattern or a lattice for printing.
+- **One selection, one inspector, one set of units and tools.** Selecting something in any editor selects it everywhere (viewport, outliner, schematic, board, timeline, drawing). The inspector shows all of its aspects in sections. Transform, snap, measure, constraint and unit handling are shared by every editor.
+- **One viewport and renderer.** The same viewport shows CAD bodies, meshes, boards, robots, terrain and live simulation fields together; the same renderer makes engineering images, product shots and film frames.
+- **One material and asset system.** One library holds materials, parts, components, rigs, environments, brushes and presets, each usable in any context.
+- **One command system, one undo, one MCP.** Every action in every domain is an operator; undo, macros, scripting, plugins and MCP work identically everywhere, and an agent can chain steps across domains in one transaction.
+- **Workspaces are only layouts.** "Model", "Board", "Animate" or "Simulate" are arrangements of editors over the same document, never separate modes that lock data away.
+
+**Rule: every phase ships integrated.** Each phase states its integration points with the rest of HEM (which aspects it adds to objects, which nodes, which operators, which fields it reads and writes) and adds at least one **cross-domain integration test** to CI — for example: sketch a heatsink in CAD → place it on a PCB → run a thermal simulation with the board's real power map → render it with the simulated temperature as a colour → animate a camera move → export a 3D print; or sculpt a character → rig and animate it → simulate its cloth and hair with the physics modules → film it with a physical camera → edit, grade and deliver the shot.
+
 ## How this plan is organised
-- **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (document model, operators, workspaces).
+- **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
 - **Platform**: Phases 9–14 (scale, geometry, data, visualisation and UI, automation and MCP, quality and security).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
@@ -333,8 +348,8 @@ HEM becomes the place where things are **designed, built, animated and simulated
 
 Every feature below follows the ground rules: editable in the app **and** through MCP (generated from the same option schema and operator registry, Phase C0), validated where it has a correct answer, documented, and kept in DESIGN.md's theme.
 
-### Phase C0 — Document model, operators and workspaces (foundation for the whole suite)
-- **One document model**: a typed object graph (entities with components) holding everything: CAD bodies and features, meshes, curves, NURBS, volumes/voxels, SDFs, materials and shader graphs, textures, cameras, lights, rigs, animation, node trees, schematics, boards, simulation regions/modules/couplings, environments, results. Every property is described by the **option schema** (Phase 1) so it is automatically editable in the app, settable via MCP, saved in files, animatable and undoable.
+### Phase C0 — Document model, operators and workspaces (foundation for the whole tool)
+- **One document model** (the physics world of Phase 1 is part of it, not beside it): a typed object graph (entities with aspects/components) holding everything: CAD bodies and features, meshes, curves, NURBS, volumes/voxels, SDFs, materials and shader graphs, textures, cameras, lights, rigs, animation, node trees, schematics, boards, simulation regions/modules/couplings, environments, results. Every property is described by the **option schema** (Phase 1) so it is automatically editable in the app, settable via MCP, saved in files, animatable and undoable.
 - **Operator registry**: every action in the app (a menu item, a tool, a modifier, a sketch constraint, a routing step, a brush stroke) is a named operator with typed parameters, preconditions and undo data. The app, keyboard shortcuts, the command palette, scripts, macros and **MCP all call the same operators** — that is how parity is guaranteed, not hoped for.
 - **Undo/redo** over the whole document (operator-based, with memory-bounded history), autosave, crash recovery.
 - **Dependency graph**: parametric features, modifiers, constraints, drivers, node trees and simulations re-evaluate incrementally on the GPU/CPU when inputs change.
