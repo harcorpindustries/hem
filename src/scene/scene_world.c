@@ -144,7 +144,8 @@ typedef struct PropKey {
     size_t offset;
 } PropKey;
 
-#define PK(k) {#k, offsetof(HemMaterialPhysics, k)}
+#define PK(k)                                                                                      \
+    { #k, offsetof(HemMaterialPhysics, k) }
 
 static const PropKey k_thermal[] = {PK(density), PK(conductivity), PK(heat_capacity),
                                     PK(emissivity)};
