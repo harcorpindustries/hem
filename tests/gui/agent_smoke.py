@@ -145,6 +145,18 @@ try:
     res, d = call("log_clear", {})
     res, d = call("log_get", {})
     check(d.get("count", before) < before, "log cleared")
+    # view windows
+    res, d = call("window_open", {"kind": "view", "mode": "3d"})
+    check(not res.get("isError"), "view window requested")
+    time.sleep(2)
+    res, d = call("window_list", {})
+    wins = d.get("windows", [])
+    check(any(w.get("kind") == "view" and w.get("mode") == "3d" for w in wins),
+          "view window open")
+    res, d = call("window_close", {"all": True})
+    time.sleep(2)
+    res, d = call("window_list", {})
+    check(d.get("windows") == [], "windows closed")
     # the rest of the menus through app_control
     res, d = call("app_control", {"action": "speed", "steps_per_frame": 3})
     check(d.get("speed", {}).get("steps_per_frame") == 3 and

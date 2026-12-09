@@ -974,8 +974,8 @@ static void compute_layout(App *app) {
         app->point[ua] = g->origin[ua] + app->cursor_u * d[ua];
         app->point[va] = g->origin[va] + app->cursor_v * d[va];
         app->point_valid = 1;
-        app->point_value_valid = app->slice.cursor_valid;
-        app->point_value = app->slice.cursor_value;
+        app->point_value_valid = app->slice->cursor_valid;
+        app->point_value = app->slice->cursor_value;
     }
 }
 
@@ -2362,6 +2362,20 @@ static char *agent_state(App *app) {
         cJSON_AddNumberToObject(pt, "at_step", app->part.step);
     }
     cJSON_AddBoolToObject(o, "edits_pending", app->scene_dirty);
+    {
+        static const char *const kinds[HEM_WIN_KINDS] = {"view", "scene", "simulation", "log"};
+        cJSON *wl = cJSON_AddArrayToObject(o, "windows");
+        for (int i = 0; i < app->n_wins; ++i) {
+            const HemWin *w = app->wins[i];
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddNumberToObject(e, "index", i);
+            cJSON_AddStringToObject(e, "kind", kinds[w->kind % HEM_WIN_KINDS]);
+            if (w->kind == HEM_WIN_VIEW) {
+                cJSON_AddStringToObject(e, "mode", k_view_names[w->st.view_mode % 5]);
+            }
+            cJSON_AddItemToArray(wl, e);
+        }
+    }
     cJSON *spd = cJSON_AddObjectToObject(o, "speed");
     cJSON_AddBoolToObject(spd, "auto_speed", sim->auto_speed);
     cJSON_AddNumberToObject(spd, "steps_per_frame", sim->steps_per_frame);
@@ -2452,6 +2466,42 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         cJSON_Delete(o);
     } else if (strcmp(a, "log_clear") == 0) {
         hem_app_clear_log(app);
+    } else if (strcmp(a, "window_open") == 0) {
+        /* View > New view window, ... in a window: opens on the next frame */
+        static const char *const kinds[HEM_WIN_KINDS] = {"view", "scene", "simulation", "log"};
+        const char *kn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "kind"));
+        const char *mn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "mode"));
+        int kind = -1, mode = 0;
+        for (int i = 0; i < HEM_WIN_KINDS; ++i) {
+            kind = kn && strcmp(kn, kinds[i]) == 0 ? i : kind;
+        }
+        for (int i = 0; mn && i < 5; ++i) {
+            mode = strcmp(mn, k_view_names[i]) == 0 ? i : mode;
+        }
+        int open = 0;
+        for (int i = 0; kind > HEM_WIN_VIEW && i < app->n_wins; ++i) {
+            open |= app->wins[i]->kind == (HemWinKind)kind;
+        }
+        if (kind < 0) {
+            rc = -1;
+            snprintf(err, err_size, "window_open needs kind: view, scene, simulation or log");
+        } else if (kind == HEM_WIN_VIEW && app->n_wins >= HEM_MAX_WINS) {
+            rc = -1;
+            snprintf(err, err_size, "at most %d windows are open at once", HEM_MAX_WINS);
+        } else if (!open) { /* a panel already in its window stays */
+            app->request_window = kind + 1;
+            app->request_window_view = mode;
+        }
+    } else if (strcmp(a, "window_close") == 0) {
+        const cJSON *ix = cJSON_GetObjectItemCaseSensitive(req, "index");
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "all"))) {
+            app->request_windows_dock = 1; /* View > Put everything back */
+        } else if (cJSON_IsNumber(ix) && ix->valueint >= 0 && ix->valueint < app->n_wins) {
+            app->request_window_close = ix->valueint + 1;
+        } else {
+            rc = -1;
+            snprintf(err, err_size, "window_close needs index (see windows in the state) or all");
+        }
     } else if (strcmp(a, "speed") == 0) {
         /* Simulation > Auto speed, Steps per frame */
         const cJSON *as = cJSON_GetObjectItemCaseSensitive(req, "auto_speed");
@@ -3715,6 +3765,13 @@ int main(int argc, char **argv) {
             app.request_windows_dock = 0;
             while (app.n_wins > 0) {
                 window_close(&app, app.n_wins - 1, 1);
+            }
+        }
+        if (app.request_window_close) {
+            const int k = app.request_window_close - 1;
+            app.request_window_close = 0;
+            if (k >= 0 && k < app.n_wins) {
+                window_close(&app, k, 1);
             }
         }
         if (app.request_window_focus) {

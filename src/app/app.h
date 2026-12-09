@@ -226,6 +226,7 @@ typedef struct App {
     int request_window_view;  /* its view mode (HEM_WIN_VIEW) */
     int request_windows_dock; /* close every view window (panels go back) */
     int request_window_focus; /* bring view window i + 1 to the front */
+    int request_window_close; /* close view window i + 1 (a panel goes back) */
     int request_dock_current; /* the view window being drawn asked to be put back */
 
 } App;

@@ -112,6 +112,9 @@ the menu item runs:
 | `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, or `live` true | Simulation > Replay from the start, Back to live |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
+| `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
+| `window_close` | the window at `index`, or `all` true | the window's close button, View > Put everything back |
+| `window_list` | the app's state; `windows` lists the open ones (index, kind, mode) | View > Open windows |
 | `panel_set` | `panel` `scene`, `simulation` or `log` to `state` `open`, `collapsed` or `hidden` | View > Collapse, Scene panel, Simulation panel, Log |
 
 The others have tools already: Rename is `item_update` with a new `name`, Copy value at the
@@ -148,6 +151,7 @@ world_list, world_close
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
 panel_set
+window_open, window_close, window_list   the app's view and panel windows (app link only)
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use

@@ -114,6 +114,19 @@ static int t_panel_set(McpCall *c, const cJSON *args, McpResult *r) {
     return app_action(c, "panel", args, r);
 }
 
+static int t_window_open(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "window_open", args, r);
+}
+
+static int t_window_close(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "window_close", args, r);
+}
+
+static int t_window_list(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)args;
+    return app_action(c, "status", NULL, r);
+}
+
 static int t_app_screenshot(McpCall *c, const cJSON *args, McpResult *r) {
     (void)args;
     McpServer *srv = c->srv;
@@ -223,5 +236,23 @@ const McpTool mcp_tools_app[] = {
      "'log']},'state':{'type':'string','enum':['open','collapsed','hidden']}},"
      "'required':['panel','state']}",
      MCP_HOST_ONLY, t_panel_set},
+    {"window_open", "Open an app window",
+     "Open a window of the app (View > New view window, ... in a window): kind view (a second "
+     "working area showing mode field / far_field / sparams / 3d / photons) or the scene, "
+     "simulation or log panel in its own window (the panel leaves the main window). It opens "
+     "on the app's next frame; window_list shows it.",
+     "{'type':'object','properties':{'kind':{'type':'string','enum':['view','scene',"
+     "'simulation','log']},'mode':{'type':'string','enum':['field','far_field','sparams','3d',"
+     "'photons']}},'required':['kind']}",
+     MCP_HOST_ONLY, t_window_open},
+    {"window_close", "Close an app window",
+     "Close the app window at index (from window_list; a panel goes back into the main "
+     "window), or all true for every one (View > Put everything back). Done on the next frame.",
+     "{'type':'object','properties':{'index':{'type':'integer'},'all':{'type':'boolean'}}}",
+     MCP_HOST_ONLY, t_window_close},
+    {"window_list", "List the app's windows",
+     "The app's state, whose windows lists the open view and panel windows (index, kind, and "
+     "mode for a view).",
+     "{'type':'object','properties':{}}", MCP_HOST_ONLY | MCP_READ_ONLY, t_window_list},
 };
 const int mcp_tools_app_count = (int)(sizeof mcp_tools_app / sizeof mcp_tools_app[0]);
