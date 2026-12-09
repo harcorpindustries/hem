@@ -57,6 +57,14 @@ int hem_gpu_num_compact(HemGpuNum *num, WGPUBuffer flags, WGPUBuffer out, uint32
 int hem_gpu_num_rng_fill(HemGpuNum *num, WGPUBuffer out, uint32_t n, uint64_t seed, uint32_t c0,
                          uint32_t c1);
 
+/* Grid-to-grid transfer (world/transfer.h has the CPU reference and works out the mapping):
+ * destination sample i along axis a sits at source index first[a] + i * step[a]; conservative
+ * treats both as cell-centred densities (cell i covers [first + i step, first + (i + 1) step)).
+ * Recorded, not submitted. */
+int hem_gpu_num_transfer(HemGpuNum *num, WGPUBuffer src, const uint32_t scount[3], WGPUBuffer dst,
+                         const uint32_t dcount[3], const double first[3], const double step[3],
+                         int conservative, double fill);
+
 /* ------------------------------------------------------------------ Poisson */
 
 typedef struct HemGpuPoisson HemGpuPoisson;

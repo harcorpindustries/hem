@@ -9,6 +9,7 @@
 #include "numerics/gpu_num.h"
 #include "numerics/philox.h"
 #include "numerics/poisson.h"
+#include "world/transfer.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -285,6 +286,78 @@ static void test_mg_convergence(HemGpuNum *num) {
     CHECK(s3.rel_residual < 1e-3); /* at the f32 floor */
 }
 
+/* Grid-to-grid transfers on the GPU against world/transfer.c. */
+static void transfer_case(HemGpuNum *num, const HemGridSpec *gs, HemFieldLocation ls,
+                          const HemGridSpec *gd, HemFieldLocation ld, HemTransferMode mode,
+                          double fill) {
+    const HemSamples ss = hem_samples(gs, ls, 0), sd = hem_samples(gd, ld, 0);
+    const size_t ns = hem_samples_total(&ss), nd = hem_samples_total(&sd);
+    float *in = (float *)malloc(ns * sizeof(float));
+    float *cpu = (float *)malloc(nd * sizeof(float));
+    float *gpu = (float *)malloc(nd * sizeof(float));
+    if (!in || !cpu || !gpu) {
+        free(in);
+        free(cpu);
+        free(gpu);
+        CHECK(0);
+        return;
+    }
+    for (size_t q = 0; q < ns; ++q) {
+        in[q] = (float)(1.0 + 0.5 * sin(0.17 * (double)q) + 0.001 * (double)q);
+    }
+    CHECK(hem_transfer(&ss, in, &sd, cpu, mode, fill) == 0);
+    WGPUBuffer bs = hem_gpu_num_buffer(num, "t-src", ns * 4);
+    WGPUBuffer bd = hem_gpu_num_buffer(num, "t-dst", nd * 4);
+    double first[3], step[3];
+    hem_transfer_map(&ss, &sd, mode, first, step);
+    const uint32_t sc[3] = {(uint32_t)ss.count[0], (uint32_t)ss.count[1], (uint32_t)ss.count[2]};
+    const uint32_t dc[3] = {(uint32_t)sd.count[0], (uint32_t)sd.count[1], (uint32_t)sd.count[2]};
+    CHECK(hem_gpu_num_upload(num, bs, 0, in, ns * 4) == 0);
+    CHECK(hem_gpu_num_transfer(num, bs, sc, bd, dc, first, step, mode == HEM_TRANSFER_CONSERVATIVE,
+                               fill) == 0);
+    CHECK(hem_gpu_num_download(num, bd, 0, gpu, nd * 4) == 0);
+    double worst = 0.0;
+    for (size_t q = 0; q < nd; ++q) {
+        worst = fmax(worst, fabs((double)gpu[q] - cpu[q]) / (fabs((double)cpu[q]) + 1.0));
+    }
+    printf("  transfer %s %zu -> %zu: worst relative difference %.2e\n",
+           mode == HEM_TRANSFER_CONSERVATIVE ? "conservative" : "trilinear", ns, nd, worst);
+    CHECK(worst < 2e-5);
+    if (mode == HEM_TRANSFER_CONSERVATIVE && fill == 0.0) {
+        const double is = hem_cell_integral(&ss, in), idg = hem_cell_integral(&sd, gpu);
+        CHECK_NEAR(idg / is, 1.0, 1e-5);
+    }
+    hem_gpu_num_forget(num, bs);
+    hem_gpu_num_forget(num, bd);
+    wgpuBufferRelease(bs);
+    wgpuBufferRelease(bd);
+    free(in);
+    free(cpu);
+    free(gpu);
+}
+
+static HemGridSpec grid3(double o, double c, unsigned n) {
+    HemGridSpec g;
+    for (int a = 0; a < 3; ++a) {
+        g.origin[a] = o;
+        g.cell[a] = c;
+        g.n[a] = n;
+    }
+    return g;
+}
+
+static void test_transfer(HemGpuNum *num) {
+    const HemGridSpec fine = grid3(0.23, 0.05, 16), coarse = grid3(0.0, 0.1, 12);
+    const HemGridSpec far = grid3(1000.23, 0.05, 16), farc = grid3(1000.0, 0.1, 12);
+    transfer_case(num, &fine, HEM_LOC_CELL, &coarse, HEM_LOC_CELL, HEM_TRANSFER_CONSERVATIVE, 0.0);
+    transfer_case(num, &coarse, HEM_LOC_CELL, &fine, HEM_LOC_CELL, HEM_TRANSFER_CONSERVATIVE, 0.0);
+    transfer_case(num, &fine, HEM_LOC_CELL, &coarse, HEM_LOC_CELL, HEM_TRANSFER_CONSERVATIVE, 3.0);
+    transfer_case(num, &coarse, HEM_LOC_NODE, &fine, HEM_LOC_CELL, HEM_TRANSFER_TRILINEAR, -1.0);
+    transfer_case(num, &fine, HEM_LOC_EDGE, &coarse, HEM_LOC_FACE, HEM_TRANSFER_TRILINEAR, 0.0);
+    /* a kilometre from the origin: the mapping is worked out in double on the host */
+    transfer_case(num, &far, HEM_LOC_CELL, &farc, HEM_LOC_CELL, HEM_TRANSFER_CONSERVATIVE, 0.0);
+}
+
 int main(void) {
     HemGpu gpu;
     memset(&gpu, 0, sizeof gpu);
@@ -309,6 +382,7 @@ int main(void) {
         RUN_TEST_ARG(test_operator, num);
         RUN_TEST_ARG(test_solvers, num);
         RUN_TEST_ARG(test_mg_convergence, num);
+        RUN_TEST_ARG(test_transfer, num);
         CHECK(hem_gpu_num_error(num) == NULL);
         hem_gpu_num_destroy(num);
     }
