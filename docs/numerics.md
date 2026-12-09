@@ -1,0 +1,43 @@
+# Shared numerics
+
+`src/numerics/` holds the numerical building blocks that the physics modules of the world
+engine share: heat, pressure projection, electrostatics and particle methods all need the same
+sums, scans, random numbers and linear solvers. Each piece has a CPU reference implementation,
+and the GPU version is tested against it (`tests/unit/test_numerics.c`,
+`tests/gpu/test_gpu_numerics.c`). These are internal interfaces, not part of the public SDK.
+
+| Piece | CPU | GPU (`shaders/numerics/linalg.wgsl`) |
+|---|---|---|
+| Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers) |
+| Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
+| Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
+| Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
+| Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
+
+## Poisson solves
+
+`A u = f` on the interior nodes of a box (`nx * ny * nz`, spacing `hx, hy, hz`), with `u = 0` on
+the boundary. Node `(i, j, k)` is stored at `i + nx * (j + ny * k)`. Inhomogeneous boundary values
+go into `f`.
+
+- **Multigrid** coarsens by two in every axis, so sizes must be odd; `2^m - 1` coarsens all the
+  way. Full-weighting restriction, trilinear prolongation, two red-black sweeps before and after
+  each coarse correction, and enough sweeps on the coarsest level to solve it. A V-cycle reduces
+  the residual by about an order of magnitude whatever the grid size.
+- **Conjugate gradients** keep all scalars on the GPU (dot products are finished on the GPU in
+  a fixed order) and read one number back every ten iterations. When the recurrence says the
+  tolerance is met, the true residual is computed to confirm it.
+- **Jacobi** is the simple reference.
+
+The discrete solution converges to the analytic one at second order (the tests check that the
+error falls by about four each time the spacing halves, on the CPU and on the GPU).
+
+### Precision
+
+The GPU works in single precision. The residual `f - A u` subtracts terms about `diag * |u|` in
+size, where `diag = 2 (1/hx^2 + 1/hy^2 + 1/hz^2)`, so the relative residual that can be measured
+stops near `1e-7 * diag * |u| / |f|`: about `1e-5` on a 15³ unit cube and `1e-4` on 63³. Multigrid
+keeps improving the solution below that floor, so fine grids should be solved with a fixed number
+of V-cycles rather than a tolerance below the floor. Modules that need more (long transient heat,
+for example) store deviations from a reference value so the increments stay well inside float
+precision.

@@ -1,4 +1,13 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/harcorp_wordmark.png">
+    <img alt="Harcorp Industries" src="assets/brand/harcorp_wordmark_dark.png" width="360">
+  </picture>
+</p>
+
 # HEM
+
+*by [Harcorp Industries](https://harcorp.ai)*
 
 **A GPU world engine**: physics simulation, CAD, electronics design, robotics, 3D content
 creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).

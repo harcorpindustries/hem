@@ -69,6 +69,11 @@ static const StartExample k_examples[] = {
 };
 
 static const char *k_tips[] = {
+#ifdef __APPLE__
+    "Cmd+K finds any command by name.",
+#else
+    "Ctrl+K finds any command by name.",
+#endif
     "Drop a .json scene on the window to open it.",
     "Space runs or pauses, R resets, V toggles 3D.",
     "In 3D, click an object to edit it.",
