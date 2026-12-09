@@ -1,7 +1,7 @@
 # HEM
 
-**A GPU world engine**: physics simulation, CAD, electronics design and 3D content creation
-in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
+**A GPU world engine**: physics simulation, CAD, electronics design, robotics, 3D content
+creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
 Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan). Today HEM is a complete
 GPU 3D FDTD electromagnetic simulator; the rest is on the roadmap in [PLAN.md](PLAN.md).
 Every feature is open both to people in the app and to AI agents through MCP.
@@ -30,8 +30,11 @@ Every feature is open both to people in the app and to AI agents through MCP.
 - **Coming next (design suite):** parametric CAD (sketches, features, assemblies, drawings,
   CAM), electronics (schematics, circuit simulation, PCB layout checked with HEM's own field
   and thermal solvers), and 3D content creation (modelling, sculpting, UVs and texture
-  painting, materials, rendering, rigging, animation, VFX, compositing, video editing).
-  See [PLAN.md](PLAN.md).
+  painting, materials, rendering, rigging, animation, VFX, compositing).
+- **Coming next (robotics, film, plugins):** robots modelled, wired and simulated with
+  physically accurate sensors and controllers; characters and physically accurate films with
+  professional editing, colour grading and audio; 3D printing and stencils; and a stable plugin
+  SDK so any developer can extend HEM. See [PLAN.md](PLAN.md).
 
 ## Components
 
@@ -87,9 +90,10 @@ tree, link `hem_core` to use the same API as a static library.
 ## Roadmap
 
 HEM is becoming a GPU world engine: coupled physics from quantum and atomic scales up to
-planets (electromagnetics, heat and thermodynamics, acoustics, fluids, structures, particle
-methods, chemistry, gravity, optics, and environments for any celestial body), plus a full
-design suite (CAD, electronics, 3D modelling, sculpting, texturing, rendering and animation)
+planets and the universe (electromagnetics, heat and thermodynamics, acoustics, fluids,
+structures, particle methods, chemistry, gravity, optics, and environments for any celestial
+body), plus a full design suite (CAD, electronics, 3D modelling, sculpting, texturing,
+rendering and animation), robotics, film and video production, and a plugin platform, all
 on the same document, with everything editable by people and by AI agents through MCP. The full plan, phase by phase, is in
 [PLAN.md](PLAN.md).
 
@@ -104,7 +108,7 @@ on the same document, with everything editable by people and by AI agents throug
 | 1.5 (next) | GPU speed: fewer dispatches per step, DFT decimation, shared-memory tiling, multi-GPU |
 | 1.6 | Multiphysics core: world, regions, field registry, coupling, checkpoints, scene v2 |
 | 1.6 (with core) | Document model, operator registry and workspaces for the design suite |
-| 1.7 and later | Physics: heat, acoustics, fluids, structures, particle methods, environments for any celestial body, gravity, optics, quantum and atomic scales. Design suite: CAD, electronics, 3D content creation ([PLAN.md](PLAN.md)) |
+| 1.7 and later | Physics: heat, acoustics, fluids, structures, particle methods, environments for any celestial body, gravity, optics, quantum and atomic scales. Design suite: CAD, electronics, 3D content creation. Robotics, film and video, plugins ([PLAN.md](PLAN.md)) |
 
 ## Install
 

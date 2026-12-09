@@ -1,4 +1,4 @@
-# HEM plan: a GPU world engine — physics, CAD, electronics and 3D content in one tool
+# HEM plan: a GPU world engine — physics, CAD, electronics, robotics, 3D content and film in one tool
 
 HEM today is a GPU 3D FDTD electromagnetic simulator with charged particles (PIC), photon
 detectors, far field and RCS, S-parameters, a desktop app, a CLI, a C API and SDK, and an MCP
@@ -13,8 +13,17 @@ is recorded in [CHANGELOG.md](CHANGELOG.md).
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (document model, operators, workspaces).
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
 - **Platform**: Phases 9–14 (scale, geometry, data, visualisation and UI, automation and MCP, quality and security).
-- **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, video, assets, collaboration).
+- **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
+- **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
+- **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
+- **Plugin platform (Part F)**: Phases F1–F2 (stable SDK for third-party developers, safety, distribution, tooling).
 - **Releases**: Phase 15.
+
+## The range HEM is planned to cover
+- **Scale**: from quantum states, atoms and particles, through a single point, a tiny part or a circuit, to machines, buildings and superstructures (bridges, towers, space stations), planets, orbits, star systems and the large-scale universe.
+- **Making**: from a low-poly prop to high-poly characters and machines, from a sketch to a manufactured part, a 3D print, a solder-paste or spray stencil, a circuit board, or a working robot.
+- **Telling**: from a single render to a physically accurate film, edited, graded, mixed and delivered in HEM.
+- **Extending**: any developer can add physics, tools, formats, effects or editors as plugins, and everything they add is open to people and to AI agents alike.
 
 ## What "world engine" means here
 1. **A multiphysics core**: one world, many physics modules (EM, heat, fluids, acoustics, structures, particles, chemistry…) on GPU grids, coupled to each other.
@@ -160,6 +169,7 @@ Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past
 - **Rigid-body dynamics**: bodies with mass/inertia, contacts, joints; driven by fluid forces/pressure or EM forces (Lorentz/Maxwell stress).
 - **Fluid–structure interaction** (later): immersed boundary with LBM.
 - Nonlinear materials (plasticity), fracture: later, via MPM (Phase 6).
+- **Large structures and superstructures**: beams, shells and cables at building, bridge, tower, dam, ship, aircraft and space-station scale (structural elements on top of the voxel solver, sparse/AMR grids from Phase 9), wind and seismic loading from the fluid and elastic-wave modules, buckling, modal and fatigue analysis, construction sequencing.
 - Validation: cantilever deflection (beam theory), Lamb's problem, plate modes, thermal expansion of a bar, rigid pendulum/projectile.
 
 ---
@@ -225,16 +235,18 @@ ITU reference cases for each implemented recommendation, PE vs analytic flat-ear
 - Semiconductors: drift–diffusion (devices, solar cells), coupled to heat and EM.
 - Bio-heat (Pennes equation) for medical RF/microwave.
 - Molecular dynamics (simple pair potentials) as a particle pack — only if needed.
-- Out of scope (stated honestly): production-scale quantum chemistry, reactor physics/neutronics, quark-level physics (lattice QCD), general relativity, full global climate models.
+- Out of scope (stated honestly): production-scale quantum chemistry, reactor physics/neutronics, quark-level physics (lattice QCD), full general relativity, full global climate models. Plugins (Part F) can add any of these later on the same core.
 
-## Phase 8c — Gravity
+## Phase 8c — Gravity, orbits and the universe
 - **World gravity setting** used by every module automatically: a constant vector by default; in the environment layer, real Earth gravity varying with latitude and height (normal gravity formula), optionally a geoid/gravity-anomaly grid.
 - Where it acts: fluid buoyancy and hydrostatic pressure, free surfaces, the atmosphere's pressure and density profile, rigid bodies, DEM/SPH/MPM, droplets and tracers, charged particles (where it matters), structural self-weight.
 - **Self-gravity** (Newtonian): mass density → gravitational potential with the GPU multigrid/FFT Poisson solver; used by fluids and particles for self-gravitating gas, dust and debris clouds.
 - **Many-body orbital mechanics**: N-body with symplectic integrators (leapfrog/Yoshida), Barnes–Hut tree or particle-mesh on GPU for large N; orbits, tides, satellite paths that the environment layer can use (e.g. a satellite link moving overhead).
 - Options in the option schema, editable in the app and via MCP like everything else.
 - Validation: hydrostatic column (exact), Kepler orbits and energy/angular-momentum conservation over many orbits, two-body vs analytic, Plummer sphere equilibrium, projectile motion, buoyant plume vs similarity solutions.
-- Out of scope: general relativity.
+- **Solar system and beyond**: planetary ephemerides from public data, star catalogues for sky rendering and navigation, binary and multi-star systems, planetary rings, small bodies (asteroids, comets) with shape models.
+- **Cosmological scale**: N-body in comoving coordinates on an expanding background (standard cosmological models), particle-mesh and tree-PM gravity on GPU, simple hydrodynamics for gas, halo finding and statistics (power spectrum, mass function), visualisation of the large-scale structure; validated against published cosmological N-body comparisons at small scale.
+- Weak-field relativistic corrections where measurable (post-Newtonian precession, light travel time, gravitational time dilation for satellite clocks); full general relativity stays out of scope.
 
 ## Phase 8d — Optics
 HEM already does wave optics through FDTD (double slit, nanoscale gold sphere, photon detectors). This phase adds the methods that scale to real optical systems:
@@ -301,7 +313,7 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny — recommended).
 - **Optimisation & inverse design**: parameter sweeps, gradient-free optimisers (Nelder–Mead, CMA-ES), then **adjoint methods** (adjoint FDTD for EM inverse design, adjoint heat/flow) for gradient-based shape/topology optimisation.
 - Uncertainty quantification: Monte Carlo/Latin hypercube over material and geometry tolerances.
-- Plugin SDK: user modules (C + WGSL) loaded at runtime with the Phase 1.3 interface; sandbox rules documented.
+- Plugin SDK: see Part F (stable C ABI, every plugin feature exposed in the app and through MCP).
 
 ## Phase 14 — Quality, safety, security
 - **Validation suite per module** (listed in each phase) runs in CI on small grids; a nightly/weekly workflow runs larger validation and publishes a validation report (tables + plots) as an artifact; tolerances never loosened to make a test pass.
@@ -345,7 +357,7 @@ Every feature below follows the ground rules: editable in the app **and** throug
 - **Assemblies**: components and sub-assemblies, mates/joints (coincident, concentric, distance, angle, gear, rack-and-pinion, cam, screw, limit), motion study driven by the physics engine (rigid-body dynamics, Phase 5), exploded views, interference detection, bills of materials, top-down design (in-context references, skeletons), large-assembly modes (lightweight/LOD), patterns of components, fasteners/standard part libraries.
 - **Drawings** (2D documentation): sheets and title blocks, standard/projected/section/detail/broken/auxiliary views, dimensions (driving and reference), annotations, **GD&T** (feature control frames, datums), surface finish, weld symbols, tables (BOM, hole, revision), balloons, standards (ISO, ASME), export PDF/DXF/SVG.
 - **Tolerancing**: tolerance stack-up analysis (worst case, RSS, Monte Carlo — reusing Phase 13 UQ).
-- **Manufacturing (CAM)**: 2.5/3/5-axis milling toolpaths (facing, pocketing, contour, adaptive clearing, drilling, finishing), turning, laser/plasma/waterjet cutting, tool libraries, simulation of material removal (voxel/SDF), G-code post-processors; **3D printing**: slicing, supports, infill, print-time estimate, export (G-code, 3MF).
+- **Manufacturing (CAM)**: 2.5/3/5-axis milling toolpaths (facing, pocketing, contour, adaptive clearing, drilling, finishing), turning, laser/plasma/waterjet cutting, tool libraries, simulation of material removal (voxel/SDF), G-code post-processors; **3D printing**: slicing for FDM, resin (SLA/DLP), powder (SLS/MJF) and multi-material printers; supports (tree, linear, organic), infill and lattice structures (gyroid, TPMS, graded), adaptive layers, non-planar paths, printer and material profiles, print-time and cost estimates, print simulation (thermal warping and residual stress from Phases 2 and 5), export (G-code, 3MF). **Stencils**: solder-paste stencils generated from the PCB paste layer (Phase C5) with aperture reduction rules, spray/paint and lettering stencils from 2D designs with automatic bridges, laser-cut and 3D-printed stencil output.
 - **Import/export**: STEP (AP203/214/242), IGES, STL, 3MF, OBJ, DXF/DWG (DXF first), Parasolid/ACIS where specs allow, glTF, USD; PMI (product manufacturing information) where the format carries it.
 
 ### Phase C4 — Electronics: schematics and circuit simulation
@@ -398,7 +410,7 @@ Every feature below follows the ground rules: editable in the app **and** throug
 
 ### Phase C12 — Compositing, video editing, 2D and motion tracking
 - **Compositor**: node-based, GPU: colour correction, keying (chroma/luminance/difference), mattes, blurs, glare, lens distortion, defocus from depth, denoise, render-pass compositing, masks, file and render inputs, viewer/split views, outputs.
-- **Video sequence editor**: tracks/channels, cuts, transitions, effects, speed changes, colour grading, titles/text, audio tracks with waveform, mixing, scopes (waveform, vectorscope, histogram), proxies, export (image sequences; video via royalty-free codecs such as AV1/VP9 with optional encoders).
+- **Video sequence editor** (the basics here; Phase E3 grows it into a professional editor): tracks/channels, cuts, transitions, effects, speed changes, colour grading, titles/text, audio tracks with waveform, mixing, scopes (waveform, vectorscope, histogram), proxies, export (image sequences; video via royalty-free codecs such as AV1/VP9 with optional encoders).
 - **2D drawing and animation in 3D space**: stroke-based drawing with layers, frames, onion skin, fills, modifiers and effects.
 - **Motion tracking**: 2D feature tracking, camera solving (match-moving), planar tracking, object tracking, masks from tracks, lens undistortion; used to put rendered or simulated objects into filmed footage.
 - **2D vector design and layout**: paths and shapes with booleans, gradients and patterns, typography, artboards and pages, export SVG/PDF/PNG; used for drawings, panels, labels, silkscreen art and presentation sheets.
@@ -427,6 +439,77 @@ Architecture/BIM (walls, floors, roofs, stairs, IFC exchange), cable and wire-ha
 
 ---
 
+## Part D — Robotics and autonomous systems
+
+A robot is CAD (its body), electronics (its boards, motors and batteries), physics (its dynamics, contacts, sensors' physics) and software (its controller), so HEM can model all of it in one document.
+
+### Phase D1 — Robot modelling and dynamics
+- Robot description: links, joints (revolute, prismatic, spherical, universal, planar, fixed, continuous, mimic), limits, transmissions; built from the CAD assembly (Phase C3) or imported from standard open robot description formats (URDF, SDF, MJCF).
+- Kinematics: forward/inverse kinematics (analytic where available, numerical damped least squares, redundancy resolution), workspace and reachability maps, singularity analysis, Jacobians.
+- Dynamics: articulated-body algorithms (Featherstone) on CPU/GPU, closed loops, friction models, compliant and rigid contacts (shared with Phase 5 rigid bodies), soft robots (FEM/MPM, Phase 5/6), cables and tendons, deformable grippers.
+- Actuators: DC/BLDC/stepper motors and servos with electrical models (coupled to the circuit simulator, Phase C4: drivers, PWM, current limits, back-EMF, heating to Phase 2), hydraulics and pneumatics (fluid lines), series elastic actuators, gearboxes with backlash and efficiency, batteries (electrochemical/thermal models).
+- Vehicles: wheeled (tyre models, suspension), tracked, legged, aerial (multirotor and fixed-wing with aerodynamics from Phase 4 or reduced models), marine (hydrodynamics, buoyancy), space (orbital mechanics from Phase 8c, thrusters, reaction wheels, any environment from Phase 7.0 — a rover on Mars, a lander on the Moon).
+
+### Phase D2 — Sensors (simulated with real physics)
+- Cameras (RGB, depth, stereo, event cameras) through the renderer and the optics module (lens distortion, noise, rolling shutter, motion blur); thermal cameras from Phase 2 temperatures; LiDAR and time-of-flight through GPU ray tracing with material reflectance; radar through HEM's EM solvers or ray-based radar models; ultrasound/sonar through the acoustics module; IMU (accelerometer/gyro with bias, noise, temperature drift), GNSS (with the environment's ionosphere/multipath), magnetometer (with the environment's magnetic field), encoders, force/torque, tactile skins, proximity, barometers, microphones.
+- Sensor noise models and calibration targets; ground truth outputs (segmentation, depth, poses, bounding boxes) for training data generation.
+
+### Phase D3 — Control, planning, autonomy and learning
+- Controllers: PID, cascaded loops, state-space/LQR, MPC, impedance/admittance, whole-body control; block-diagram controller editor (node-based) with code export (C).
+- Motion planning: sampling planners (RRT*, PRM), trajectory optimisation, collision checking on GPU, grasp planning, navigation (maps, localisation, SLAM test benches).
+- Learning: GPU-parallel environments (thousands of robots at once) with a reinforcement-learning interface (Python, Gym-style), domain randomisation over materials, lighting, physics and environments, synthetic data generation.
+- Integration: a middleware bridge for common robot software stacks (as a plugin, out of process), software-in-the-loop and hardware-in-the-loop (real controllers over serial/CAN/network), firmware co-simulation with the circuit simulator, real-time mode with deterministic stepping.
+- Multi-robot and swarms, human models (biomechanics: skeletons, muscles, ergonomics) for collaborative robots and exoskeletons.
+- Validation: analytic pendulum/double pendulum, published rigid-body benchmark trajectories, motor models vs datasheet curves, sensor models vs reference data.
+
+---
+
+## Part E — Film, video and media production
+
+From a single high-poly model or character to a finished, physically accurate film: modelling (C6–C8), characters (C7, C10 and E1), physics-driven animation (C11 and the physics modules), rendering (C9), and editorial, colour, sound and delivery (E2–E4).
+
+### Phase E1 — Characters and creatures
+- Character creation: base meshes and topology tools, high-poly sculpting (C7), retopology, UDIM texturing (C8), skin/eye/hair shading (subsurface scattering, layered skin, eye refraction), hair and fur grooming and dynamics, clothing with simulation (cloth on GPU), wrinkles.
+- Rigging for performance: facial rigs (blend shapes + joints, corrective shapes, facial action units), body rigs with IK/FK switching, muscle and flesh simulation (FEM soft tissue, Phase 5), skin sliding, jiggle, crowds with instanced variations and behaviours.
+- Performance capture: body and facial motion capture import, retargeting, cleanup, lip-sync from audio.
+
+### Phase E2 — Film production pipeline
+- Story to shot: script/beat boards, storyboards (2D drawing, C12), animatics, previs, layout, shot and sequence management (frame ranges, handles, cameras, versions), asset tracking, notes and review/approval with annotations on frames.
+- Physically accurate filmmaking: real camera bodies and lenses (sensor sizes, focal lengths, aperture, focus breathing, bokeh), exposure and lighting in physical units (lux, candela, EV), physical sky/sun for any date, place or planet (Phase 7.0), every simulation (fluids, fire, destruction, cloth, hair, rigid bodies, crowds) run by the validated physics modules with art-directable controls on top.
+- Render management: render layers/passes, render farm through the job runner (Phase 9), deterministic re-renders, caching, progress and cost tracking.
+- Stereo 3D, VR/360 cameras, high-frame-rate, HDR rendering and delivery.
+
+### Phase E3 — Professional video editing
+- **Editing**: multi-track timeline with unlimited video and audio tracks; insert/overwrite/replace/fit-to-fill/append edits; ripple, roll, slip, slide and trim modes with dynamic trimming; three- and four-point editing; source/record monitors; markers and notes; nested sequences/compound clips; adjustment layers; multicam editing with sync by timecode/audio/markers; track locking, targeting, sync locks; JKL shuttling; keyboard-driven editing.
+- **Media management**: bins and smart bins, metadata and search, proxies and optimised media, relinking, consolidation, conform from interchange lists (EDL, XML/OTIO-style timelines), timecode, reel names, frame-rate and resolution mixing, 8K and beyond, 10/12/16-bit and float pipelines, variable-frame-rate handling.
+- **Effects and motion graphics**: transitions, speed changes and speed ramps, optical-flow retiming and frame interpolation, stabilisation, transforms with keyframes, crop/pan/zoom, picture-in-picture, blend modes, masks and rotoscoping (with tracking from C12), keying (chroma, luma, difference, 3D keyer), titles and animated text, shapes, motion-graphics templates, particles, lens effects, film grain, glow, blur, sharpen, noise reduction (temporal/spatial), object removal, beauty/retouch tools, 3D titles and 3D layers composited with HEM renders.
+- **Colour grading**: colour-managed pipeline (scene-referred, ACES-style transforms, display transforms for SDR/HDR10/HLG/Dolby-class targets as open specs allow), primary correction (lift/gamma/gain, offset, colour wheels, log wheels, temperature/tint, contrast/pivot), curves (custom, hue-vs-hue/sat/lum, lum-vs-sat), qualifiers (HSL, 3D), power windows with tracking, node-based grading with serial/parallel/layer nodes, LUT import/export, colour matching between shots, shot grouping, grade versions and stills gallery, HDR grading tools, scopes (waveform, parade, vectorscope, histogram, CIE chromaticity) with false-colour and gamut warnings.
+- **Audio post**: multi-track audio editing with clip gain, fades, crossfades; mixer with buses, sends, groups, VCA-style faders, automation; EQ, dynamics (compressor, limiter, gate, de-esser), reverb (including physical room acoustics from Phase 3), noise reduction, dialogue cleanup, pitch/time stretching, loudness metering and normalisation to broadcast standards, surround and object-based (immersive) mixing, foley and sound-effect libraries, ADR/voice recording, audio plugins through the plugin SDK.
+- **Captions and accessibility**: subtitles/captions editing, import/export of standard caption formats, burn-in, audio description tracks.
+- **Delivery**: render queue with presets, image sequences (EXR, DPX, TIFF, PNG), royalty-free codecs built in (AV1, VP9, FFV1, uncompressed), system codecs where the OS provides them (hardware H.264/HEVC/ProRes-class encode/decode through the platform's media frameworks), audio formats (WAV, FLAC, and compressed formats where the platform provides them), digital-cinema packages where specs are open, multiple deliverables per timeline, burn-ins, watermarking, smart rendering, background rendering, GPU-accelerated decode/encode where available.
+- **Collaboration**: multi-user projects with bin and timeline locking, shared review links (within the user's own infrastructure), change history.
+
+### Phase E4 — 2D, publishing and print outputs
+- 2D vector design and layout (from C12) extended for posters, packaging, labels and technical sheets; print-ready PDF with colour profiles; image editing with layers and masks for textures, matte paintings and thumbnails.
+
+---
+
+## Part F — Plugin platform (anyone can extend HEM)
+
+### Phase F1 — Plugin SDK
+- A **stable C ABI** (versioned, backward compatible within a major version) with headers, CMake package and examples, in the SDK archive that every release already ships.
+- Plugin types: physics modules (Phase 1.3 interface, with WGSL kernels), coupling strategies, operators/commands, node types (geometry, shading, compositing, simulation, controller), importers/exporters and file formats, brushes and tools, renderers and render passes, viewport overlays, UI panels/editors and workspaces, robot drivers and sensors, video effects/transitions/generators and codecs, audio effects, material and asset libraries, environment presets, validation suites, MCP tools.
+- **Everything a plugin adds is automatically available in the app and through MCP**, because plugins register through the same option schema and operator registry as built-in features (the parity rule applies to plugins too).
+- Languages: C (native, fastest), WGSL for GPU kernels, Lua and Python for scripts and lighter plugins; other languages through the C ABI.
+
+### Phase F2 — Safety, distribution and tooling
+- Isolation: plugins declare capabilities (files, network, GPU, processes); optional out-of-process hosting for untrusted plugins with a crash barrier; GPU resource budgets; signed plugin packages; a clear warning before enabling unsigned ones.
+- Distribution: a plugin manager in the app (install, update, enable/disable, per-project plugin sets), a registry format with versions and dependencies, offline installs.
+- Developer tooling: project templates, a plugin CI template (build and test on GitHub Actions for all platforms), hot reload during development, debugging and profiling views (GPU timings per kernel), documentation generator from the option schema, a validation kit so physics plugins can prove their accuracy the same way built-in modules do.
+- Compatibility tests in HEM's own CI against a set of sample plugins, so a release never silently breaks the ecosystem.
+
+---
+
 ## Phase 15 — Releases & roadmap
 SemVer stays 1.x as long as nothing breaks (everything here is additive).
 
@@ -445,18 +528,21 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | suite track A | C6–C9: polygon modelling, sculpting, UVs/texturing/materials, rendering |
 | suite track B | C1–C3: CAD kernel, sketcher, parametric parts, assemblies, drawings, CAM/3D printing |
 | suite track C | C4–C5: schematics, circuit simulation, PCB layout and verification with HEM's EM/thermal solvers |
-| suite track D | C10–C14: rigging/animation, VFX simulation, compositing/video/2D/tracking, assets, collaboration and extensibility |
+| suite track D | C10–C14: rigging/animation, VFX simulation, compositing/2D/tracking, assets, collaboration |
+| robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
+| film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
+| plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
 
-Size: the physics tracks and the four suite tracks can proceed in parallel once Phase 1 and C0 exist; each suite track is a multi-year product on its own (the CAD geometry kernel in particular), delivered in useful increments. Phase 0 is days; Phase 1 is the largest single structural change (weeks); each physics phase is weeks to months to reach *validated* quality. The order above puts the cheapest, most-reusable steps first (core → heat → acoustics reuse FDTD machinery) and the largest (fluids, world layer) after the numerics they depend on exist.
+Size: the physics tracks, the suite tracks, robotics, film and plugins can proceed in parallel once Phase 1 and C0 exist; each suite track is a multi-year product on its own (the CAD geometry kernel in particular), delivered in useful increments. Phase 0 is days; Phase 1 is the largest single structural change (weeks); each physics phase is weeks to months to reach *validated* quality. The order above puts the cheapest, most-reusable steps first (core → heat → acoustics reuse FDTD machinery) and the largest (fluids, world layer) after the numerics they depend on exist.
 
 ---
 
 ## Critical files (where the work lands)
 - Existing, to be wrapped/reused: `src/fdtd/fdtd_gpu.c`, `src/fdtd/fdtd_setup.c`, `shaders/fdtd.wgsl`, `src/fdtd/gpu_reduce.c`, `shaders/reduce.wgsl`, `src/gpu/gpu_context.c`, `src/gpu/readback.c`, `src/platform/pool.c`, `src/scene/scene.c`, `src/scene/scene_json.c`, `include/hem/scene.h` (`HemMaterial.reserved`), `include/hem/solver.h`, `src/api/solver.c`, `src/io/out_vti.c`, `src/app/volume.c`, `src/app/view3d.c`, `src/mcp/tools_*.c`.
-- New (suite): `src/doc/` (document model, operators, undo, dependency graph), `src/cad/` (kernel, sketcher, features, assemblies, drawings, CAM), `src/eda/` (schematic, SPICE, board, rules, outputs), `src/dcc/` (mesh, sculpt, uv, paint, shading, render, rig, anim, compositor, sequencer, tracking), `shaders/render/`, `docs/suite/*.md`.
+- New (suite): `src/doc/` (document model, operators, undo, dependency graph), `src/cad/` (kernel, sketcher, features, assemblies, drawings, CAM), `src/eda/` (schematic, SPICE, board, rules, outputs), `src/dcc/` (mesh, sculpt, uv, paint, shading, render, rig, anim, compositor, tracking), `src/robotics/` (description, kinematics, dynamics, sensors, control, planning, learning), `src/media/` (editing, colour, audio, codecs, delivery), `src/plugin/` (SDK, host, isolation, registry), `shaders/render/`, `docs/suite/*.md`.
 - New: `src/world/` (world, regions, registry, coupler, scheduler, checkpoint), `src/numerics/` (+ `shaders/numerics/*.wgsl`), one directory per module (`src/heat/`, `src/acoustics/`, `src/fluid/`, `src/struct/`, `src/particles/`, `src/env/`, `src/prop/`, `src/chem/`), `include/hem/world.h`, `docs/physics/*.md`, `examples/world/*.json`, `tests/validation/<module>/`.
 
 ## Verification (applies to every phase)
