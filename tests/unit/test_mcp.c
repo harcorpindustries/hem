@@ -635,7 +635,7 @@ static void test_resources(McpServer *srv, Cap *c) {
     cJSON_Delete(r);
     r = request(srv, c, "resources/templates/list", "{}");
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(r), "resourceTemplates")) ==
-          3);
+          5); /* examples, scene, job, world, file */
     cJSON_Delete(r);
 
     r = request(srv, c, "prompts/list", "{}");

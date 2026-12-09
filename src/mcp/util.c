@@ -348,7 +348,7 @@ void mcp_resolve_root(char *root, size_t size) {
     snprintf(root, size, "%s", real);
 }
 
-char *mcp_read_file(const char *path, size_t *size) {
+char *mcp_read_file(const char *path, size_t *size, long long max) {
     FILE *f = fopen(path, "rb");
     if (!f) {
         return NULL;
@@ -357,12 +357,12 @@ char *mcp_read_file(const char *path, size_t *size) {
      * open file is checked, so it cannot be swapped between the check and the read */
 #if defined(_WIN32)
     struct _stat64 st;
-    const int bad_kind = _fstat64(_fileno(f), &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG ||
-                         st.st_size > (long long)MCP_MAX_FILE;
+    const int bad_kind =
+        _fstat64(_fileno(f), &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG || st.st_size > max;
 #else
     struct stat st;
     const int bad_kind =
-        fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (off_t)MCP_MAX_FILE;
+        fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (off_t)max;
 #endif
     if (bad_kind) {
         fclose(f);
@@ -383,11 +383,11 @@ char *mcp_read_file(const char *path, size_t *size) {
         }
         const size_t got = fread(buf + len, 1, 65536, f);
         len += got;
-        if (got < 65536 || len > MCP_MAX_FILE) {
+        if (got < 65536 || (long long)len > max) {
             break; /* end of file, or a file that grew past the limit while being read */
         }
     }
-    const int bad = ferror(f) || len > MCP_MAX_FILE;
+    const int bad = ferror(f) || (long long)len > max;
     fclose(f);
     if (bad) {
         free(buf);

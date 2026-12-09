@@ -158,14 +158,31 @@ static const McpTool *find_tool(const McpServer *srv, const char *name) {
     return NULL;
 }
 
-static cJSON *tools_list(const McpServer *srv) {
+static cJSON *tools_list(const McpServer *srv, const cJSON *params) {
     cJSON *res = cJSON_CreateObject();
     cJSON *arr = cJSON_AddArrayToObject(res, "tools");
+    /* paged by the cursor of the last answer (an offset), page_size tools at a time */
+    long long from = 0, at = 0;
+    const cJSON *cur = cJSON_GetObjectItemCaseSensitive(params, "cursor");
+    if (cJSON_IsString(cur)) {
+        from = strtoll(cur->valuestring, NULL, 10);
+    }
     for (size_t g = 0; g < sizeof k_groups / sizeof k_groups[0]; ++g) {
         for (int i = 0; i < *k_groups[g].count; ++i) {
             const McpTool *t = &k_groups[g].tools[i];
             if ((t->hints & MCP_HOST_ONLY) && !srv->has_host) {
                 continue;
+            }
+            const long long index = at++;
+            if (index < from) {
+                continue;
+            }
+            if (index >= from + srv->limits.page_size) {
+                char buf[32];
+                snprintf(buf, sizeof buf, "%lld", index);
+                cJSON_DeleteItemFromObjectCaseSensitive(res, "nextCursor");
+                cJSON_AddStringToObject(res, "nextCursor", buf);
+                return res;
             }
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "name", t->name);
@@ -301,7 +318,7 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
         c->progress_token = cJSON_Duplicate(tok, 1);
     }
     hem_mutex_lock(&srv->lock);
-    if (srv->n_calls >= MCP_MAX_CALLS) {
+    if (srv->n_calls >= srv->limits.max_calls) {
         hem_mutex_unlock(&srv->lock);
         respond_error(ch, id, RPC_INTERNAL_ERROR,
                       "too many tool calls in progress; wait for some to finish");
@@ -365,10 +382,15 @@ static cJSON *initialize(McpServer *srv, const cJSON *params) {
     cJSON *caps = cJSON_AddObjectToObject(res, "capabilities");
     cJSON_AddBoolToObject(cJSON_AddObjectToObject(caps, "tools"), "listChanged", 0);
     cJSON *rc = cJSON_AddObjectToObject(caps, "resources");
-    cJSON_AddBoolToObject(rc, "subscribe", 0);
+    cJSON_AddBoolToObject(rc, "subscribe", 1);
     cJSON_AddBoolToObject(rc, "listChanged", 0);
     cJSON_AddBoolToObject(cJSON_AddObjectToObject(caps, "prompts"), "listChanged", 0);
     cJSON_AddObjectToObject(caps, "logging");
+    /* what this server allows: safety limits (no rate limits), cursors on long answers */
+    cJSON *hem = cJSON_AddObjectToObject(cJSON_AddObjectToObject(caps, "experimental"), "hem");
+    cJSON_AddItemToObject(hem, "limits", mcp_limits_json(&srv->limits));
+    cJSON_AddStringToObject(hem, "rate_limit", "none");
+    cJSON_AddStringToObject(hem, "pagination", "cursor");
     cJSON *si = cJSON_AddObjectToObject(res, "serverInfo");
     cJSON_AddStringToObject(si, "name", "hem");
     cJSON_AddStringToObject(si, "title", "HEM by Harcorp Industries");
@@ -435,7 +457,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
     } else if (strcmp(m, "ping") == 0) {
         respond(ch, id, cJSON_CreateObject());
     } else if (strcmp(m, "tools/list") == 0) {
-        respond(ch, id, tools_list(srv));
+        respond(ch, id, tools_list(srv, params));
     } else if (strcmp(m, "tools/call") == 0) {
         if (tools_call(srv, id, params, ch)) {
             return; /* the call thread answers and calls done */
@@ -446,6 +468,43 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         cJSON *res = cJSON_CreateObject();
         cJSON_AddItemToObject(res, "resourceTemplates", mcp_resource_templates());
         respond(ch, id, res);
+    } else if (strcmp(m, "resources/subscribe") == 0 || strcmp(m, "resources/unsubscribe") == 0) {
+        const cJSON *uri = cJSON_GetObjectItemCaseSensitive(params, "uri");
+        const int on = strcmp(m, "resources/subscribe") == 0;
+        int rc = cJSON_IsString(uri) && strlen(uri->valuestring) < 1024 ? 0 : -1;
+        hem_mutex_lock(&srv->lock);
+        int found = -1;
+        for (int i = 0; rc == 0 && i < srv->n_subs; ++i) {
+            if (strcmp(srv->subs[i], uri->valuestring) == 0) {
+                found = i;
+            }
+        }
+        if (rc == 0 && on && found < 0) {
+            char **a = srv->n_subs < srv->limits.max_subscriptions
+                           ? (char **)realloc(srv->subs, (size_t)(srv->n_subs + 1) * sizeof *a)
+                           : NULL;
+            char *copy = a ? (char *)malloc(strlen(uri->valuestring) + 1) : NULL;
+            if (a) {
+                srv->subs = a;
+            }
+            if (copy) {
+                memcpy(copy, uri->valuestring, strlen(uri->valuestring) + 1);
+                srv->subs[srv->n_subs++] = copy;
+            } else {
+                rc = -2;
+            }
+        } else if (rc == 0 && !on && found >= 0) {
+            free(srv->subs[found]);
+            srv->subs[found] = srv->subs[--srv->n_subs];
+        }
+        hem_mutex_unlock(&srv->lock);
+        if (rc == 0) {
+            respond(ch, id, cJSON_CreateObject());
+        } else {
+            respond_error(ch, id, RPC_INVALID_PARAMS,
+                          rc == -1 ? "uri must be a resource URI"
+                                   : "too many subscriptions (the max_subscriptions limit)");
+        }
     } else if (strcmp(m, "resources/read") == 0) {
         const cJSON *uri = cJSON_GetObjectItemCaseSensitive(params, "uri");
         char err[512] = "";
@@ -538,6 +597,8 @@ McpServer *mcp_server_create(const McpConfig *cfg, McpChannel *def) {
     srv->def = def;
     srv->backend = cfg->backend;
     srv->max_jobs = cfg->max_jobs > 0 ? cfg->max_jobs : 1;
+    srv->limits = cfg->limits;
+    mcp_limits_resolve(&srv->limits);
     srv->log_level = 3; /* warning and above until the client sets a level */
     srv->next_scene = 1;
     srv->next_job = 1;
@@ -561,6 +622,36 @@ McpServer *mcp_server_create(const McpConfig *cfg, McpChannel *def) {
         hem_log_set_sink(log_sink, srv);
     }
     return srv;
+}
+
+int mcp_subscribed_locked(const McpServer *srv, const char *uri) {
+    for (int i = 0; i < srv->n_subs; ++i) {
+        if (strcmp(srv->subs[i], uri) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void mcp_notify_updated(McpServer *srv, const char *uri) {
+    hem_mutex_lock(&srv->lock);
+    const int hit = mcp_subscribed_locked(srv, uri);
+    hem_mutex_unlock(&srv->lock);
+    if (hit) {
+        mcp_send_updated(srv, uri);
+    }
+}
+
+void mcp_send_updated(McpServer *srv, const char *uri) {
+    McpChannel *ch = srv->def;
+    if (!ch) {
+        return;
+    }
+    cJSON *msg = cJSON_CreateObject();
+    cJSON_AddStringToObject(msg, "jsonrpc", "2.0");
+    cJSON_AddStringToObject(msg, "method", "notifications/resources/updated");
+    cJSON_AddStringToObject(cJSON_AddObjectToObject(msg, "params"), "uri", uri);
+    mcp_send_json(ch, msg);
 }
 
 void mcp_server_cancel_all(McpServer *srv) {
@@ -591,6 +682,10 @@ void mcp_server_destroy(McpServer *srv) {
     hem_mutex_unlock(&srv->lock);
     mcp_jobs_free(srv);
     mcp_worlds_free(srv);
+    for (int i = 0; i < srv->n_subs; ++i) {
+        free(srv->subs[i]);
+    }
+    free(srv->subs);
     for (int i = 0; i < srv->n_scenes; ++i) {
         free(srv->scenes[i].json);
     }

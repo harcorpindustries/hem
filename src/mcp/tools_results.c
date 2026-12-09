@@ -784,21 +784,26 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
     free(count);
     free(expect);
 
-    /* listed hits cost far more as JSON than as the raw array: at most MCP_MAX_HITS in the
-     * answer (the file option writes all of them) */
-    const double hit_cap =
-        max_hits_d > 0.0 && max_hits_d < MCP_MAX_HITS ? max_hits_d : (double)MCP_MAX_HITS;
-    size_t keep = (size_t)n;
-    if ((double)keep > hit_cap) {
-        keep = (size_t)hit_cap;
+    /* hits a page at a time (max_hits per page, at most page_size; follow hits_next_cursor
+     * with the same seed): nothing is left out; the file option writes all of them at once */
+    long long from = 0;
+    if (mcp_cursor(args, "hits_cursor", &from, r) != 0) {
+        free(hits);
+        free(flux);
+        return -1;
     }
+    const double page = (double)c->srv->limits.page_size;
+    const double per = max_hits_d >= 1.0 ? (max_hits_d < page ? max_hits_d : page) : 1000.0;
+    from = from < (long long)n ? from : (long long)n;
+    long long to = from + (long long)per;
+    to = to < (long long)n ? to : (long long)n;
     cJSON *arr = cJSON_AddArrayToObject(r->data, "hits_uv_m");
-    for (size_t k = 0; k < keep; ++k) {
+    for (long long k = from; k < to; ++k) {
         cJSON_AddItemToArray(arr, cJSON_CreateDoubleArray(&hits[2 * k], 2));
     }
-    if (keep < (size_t)n) {
-        cJSON_AddNumberToObject(r->data, "hits_listed", (double)keep);
-    }
+    cJSON_AddNumberToObject(r->data, "hits_offset", (double)from);
+    cJSON_AddNumberToObject(r->data, "hits_total", (double)n);
+    mcp_next_cursor(r->data, "hits_next_cursor", to, (long long)n);
 
     const char *file = mcp_arg_str(args, "file");
     if (file) {
@@ -1503,9 +1508,11 @@ const McpTool mcp_tools_results[] = {
      "'Detector name (default the first)'},'photons':{'type':'integer','description':'Events "
      "to draw (default: from the scene)'},'seed':{'type':'integer','description':'Sampling seed "
      "(default: from the scene)'},'bins':{'type':'integer','description':'Histogram bins along u "
-     "(default 50)'},'max_hits':{'type':'integer','description':'Events listed in the answer "
-     "(default 1000, at most 100000; 0 = up to 100000; file writes "
-     "all)'},'image':{'type':'boolean','description':'Return a PNG of the "
+     "(default 50)'},'hits_cursor':{'type':'string','description':'hits_next_cursor of the last "
+     "page (keep the same seed)'},'max_hits':{'type':'integer','description':'Events listed per "
+     "page "
+     "(default 1000, at most the page_size limit; follow hits_next_cursor; file "
+     "writes all)'},'image':{'type':'boolean','description':'Return a PNG of the "
      "hits (default true)'},'colormap':{'type':'string','enum':['auto','night','diverging',"
      "'viridis']},'scale':{'type':'integer','description':'Pixels per bin'},"
      "'file':{'type':'string','description':'Write every event as CSV'}}}",

@@ -120,6 +120,27 @@ int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt,
 
 /* ------------------------------------------------------------------ job registry */
 
+static McpJob *find_job(McpServer *srv, int id);
+
+cJSON *mcp_job_resource(McpServer *srv, int id) {
+    if (id <= 0) {
+        return NULL;
+    }
+    hem_mutex_lock(&srv->lock);
+    const McpJob *job = find_job(srv, id);
+    cJSON *o = NULL;
+    if (job && job->id == id) {
+        o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "job", job->id);
+        cJSON_AddStringToObject(o, "scene", job->scene_id);
+        cJSON_AddStringToObject(o, "state", mcp_job_state_name(job->state));
+        cJSON_AddNumberToObject(o, "done", (double)job->done);
+        cJSON_AddNumberToObject(o, "total", (double)job->total);
+    }
+    hem_mutex_unlock(&srv->lock);
+    return o;
+}
+
 static McpJob *find_job(McpServer *srv, int id) {
     McpJob *best = NULL;
     for (int i = 0; i < srv->n_jobs; ++i) {
@@ -271,6 +292,14 @@ static void finish(McpJob *job, int state) {
     hem_mutex_lock(&srv->lock);
     job->state = state;
     job->t_end = hem_clock_seconds();
+    char uri[64];
+    snprintf(uri, sizeof uri, "hem://job/%d", id);
+    if (mcp_subscribed_locked(srv, uri)) {
+        /* tell subscribers while this thread still counts (the server cannot go away) */
+        hem_mutex_unlock(&srv->lock);
+        mcp_send_updated(srv, uri);
+        hem_mutex_lock(&srv->lock);
+    }
     srv->running--;
     job->worker = 0;
     srv->threads--;
@@ -577,10 +606,11 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     }
     snprintf(job->scene_name, sizeof job->scene_name, "%s", job->scene.name);
     hem_mutex_lock(&srv->lock);
-    if (srv->n_jobs >= MCP_MAX_JOBS) {
+    if (srv->n_jobs >= srv->limits.max_jobs) {
         hem_mutex_unlock(&srv->lock);
         job_free(job);
-        mcp_fail(r, "%d jobs are kept already; close finished ones with job_close", MCP_MAX_JOBS);
+        mcp_fail(r, "%d jobs are kept already; close finished ones with job_close",
+                 srv->limits.max_jobs);
         return NULL;
     }
     if (srv->n_jobs == srv->cap_jobs) {

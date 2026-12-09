@@ -100,7 +100,7 @@ static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult 
         return 0;
     }
     size_t size = 0;
-    char *text = mcp_read_file(scene_path, &size);
+    char *text = mcp_read_file(scene_path, &size, srv->limits.max_file);
     cJSON *doc = text ? cJSON_Parse(text) : NULL;
     free(text);
     if (!doc) {
@@ -259,6 +259,9 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
         snprintf(resolved, 64, "%s", sc->id);
         cJSON *out = cJSON_Parse(sc->json);
         hem_mutex_unlock(&srv->lock);
+        char uri[96];
+        snprintf(uri, sizeof uri, "hem://scene/%s", resolved);
+        mcp_notify_updated(srv, uri); /* subscribers learn of the change */
         return out;
     }
     cJSON *out = cJSON_Parse(norm);

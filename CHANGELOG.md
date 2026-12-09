@@ -98,6 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types, and `animatable`, `readonly` and `advanced` flags, published by `world_schema`; frame,
   region and environment references use them, and the moving parts of frames, the environment
   and the source module are marked animatable.
+- MCP: every safety limit (calls in progress, jobs, file size, worlds, windows, library,
+  subscriptions, page size, HTTP connections, body size and read time-out) is configurable with
+  a flag or a `HEM_MCP_*` environment variable, has a generous default and is reported in the
+  `initialize` capabilities; there is no rate limiting. Long answers are paged with cursors
+  instead of cut off (`tools/list`, `world_field_read`, photon hits). `resources/subscribe` on
+  scenes, jobs and worlds sends `notifications/resources/updated`; `hem://job/{id}` and
+  `hem://world/{id}` are new resources.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field

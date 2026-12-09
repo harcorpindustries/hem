@@ -152,15 +152,17 @@ typedef struct McpJob {
     char error[1024];
 } McpJob;
 
-/* Limits that keep a misbehaving client from exhausting the computer. */
-#define MCP_MAX_CALLS   64                  /* tool calls in progress at once */
-#define MCP_MAX_JOBS    256                 /* jobs kept (job_close frees finished ones) */
-#define MCP_MAX_FILE    ((size_t)256 << 20) /* bytes read from one file */
-#define MCP_MAX_HITS    100000              /* photon hits listed in one answer */
-#define MCP_MAX_WORLDS  16                  /* worlds open at once */
-#define MCP_MAX_WINDOWS 10000000L           /* windows one world_step / world_run call may take */
-#define MCP_MAX_VALUES  200000              /* field values returned by one world_field_read */
-#define MCP_MAX_LIBRARY 256                 /* materials in the session library */
+/* Limits live in McpServer.limits (configurable: mcp.h). */
+cJSON *mcp_limits_json(const McpLimits *l);
+/** A cursor argument (an offset given back by an earlier answer) into *out; 0 when absent. */
+int mcp_cursor(const cJSON *args, const char *key, long long *out, McpResult *r);
+/** Add `key` with the next cursor when next < total. */
+void mcp_next_cursor(cJSON *obj, const char *key, long long next, long long total);
+/** Tell subscribers that a resource changed (notifications/resources/updated). */
+void mcp_notify_updated(McpServer *srv, const char *uri);
+/** The same pieces: is anyone subscribed (srv->lock held), and send the notification. */
+int mcp_subscribed_locked(const McpServer *srv, const char *uri);
+void mcp_send_updated(McpServer *srv, const char *uri);
 
 struct McpServer {
     char root[MCP_PATH_MAX];
@@ -175,13 +177,16 @@ struct McpServer {
     HemMutex lock; /* everything below */
     HemCond cond;
     McpCall *calls;
-    int n_calls; /* tool calls in progress (at most MCP_MAX_CALLS) */
+    int n_calls; /* tool calls in progress (at most limits.max_calls) */
     int threads; /* call and job threads alive */
     McpScene *scenes;
     int n_scenes, cap_scenes, next_scene;
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
-    int log_level;            /* HemLogLevel forwarded to the client, or -1 for none */
+    int log_level;    /* HemLogLevel forwarded to the client, or -1 for none */
+    McpLimits limits; /* resolved */
+    char **subs;      /* subscribed resource URIs */
+    int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */
     int n_worlds, next_world;
     cJSON *library; /* the session material library: an array of material entries */
@@ -208,6 +213,10 @@ void mcp_scene_upgrade(cJSON *doc);
 
 /* worlds (tools_world.c) */
 void mcp_worlds_free(McpServer *srv);
+/** Status of world `id` for the hem://world/{id} resource, or NULL. */
+cJSON *mcp_world_resource(McpServer *srv, int id);
+/** Status of job `id` for the hem://job/{id} resource, or NULL. */
+cJSON *mcp_job_resource(McpServer *srv, int id);
 
 /* jobs (tools_run.c) */
 /** Look up a job (id <= 0: the most recent) and lock it; mcp_job_release unlocks. */
@@ -249,7 +258,7 @@ int mcp_out_path(McpServer *srv, const char *path, const char *default_name, cha
                  McpResult *r);
 const char *mcp_mime_for(const char *path);
 /** Read a whole file (malloc'd, NUL-terminated); NULL on failure. */
-char *mcp_read_file(const char *path, size_t *size);
+char *mcp_read_file(const char *path, size_t *size, long long max);
 /** Resolve symbolic links in the allowed folder (in place) so mcp_path can compare. */
 void mcp_resolve_root(char *root, size_t size);
 char *mcp_base64(const unsigned char *data, size_t size);
