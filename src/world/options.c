@@ -192,6 +192,42 @@ static const HemOption k_object[] = {
 };
 /* clang-format on */
 
+/* clang-format off */
+#define LISTS "materials|objects|sources|probes|monitors|ports|species|particle_sources|" \
+              "regions|physics|couplings|outputs|frames"
+static const HemOption k_op_patch[] = {
+    OPT("patch", HEM_OPT_ANY, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+        "JSON merge patch (RFC 7386) for the top level: objects merge, values replace, null "
+        "removes."),
+};
+static const HemOption k_op_item[] = {
+    OPT("list", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, LISTS, "The list."),
+    OPT("item", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "item.add: the new entry, in the scene format."),
+    OPT("name", HEM_OPT_STRING, "", 0, 0, 0, 0, 0.0, NULL, NULL, "The entry's name."),
+    OPT("index", HEM_OPT_INTEGER, "", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+        "The entry's index (instead of its name)."),
+    OPT("patch", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "item.update / item.duplicate: merge patch for the entry."),
+    OPT("new_name", HEM_OPT_STRING, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "item.duplicate: name of the copy (default: the next free numbered name)."),
+};
+static const HemOption k_op_prop[] = {
+    OPT("path", HEM_OPT_STRING, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+        "Property path: segments separated by '/', list entries by index or name, e.g. "
+        "materials/copper/thermal/conductivity."),
+    OPT("value", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "property.set: the value (checked against the property's option when it has one)."),
+};
+static const HemOption k_op_physics[] = {
+    OPT("material", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "The material."),
+    OPT("set", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "{group: {key: value}} merged into the material's groups (null removes a key)."),
+    OPT("remove_group", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, NULL,
+        "thermal|fluid|mechanical|acoustic|phase_change", "A group to remove."),
+};
+/* clang-format on */
+
 static const HemOption k_region[] = {
     {"name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
      "Unique name; 'domain' is reserved for the electromagnetic domain.", -1, 0, NULL},
@@ -327,6 +363,15 @@ static const HemOptionSet k_sets[] = {
      "A distant source and the background.", k_env_radiation, N(k_env_radiation), 1},
     {"environment.magnetic_field", "Magnetic field", "environment.magnetic_field",
      "The ambient magnetic field.", k_env_magnetic, N(k_env_magnetic), 1},
+    {"op.scene.patch", "Patch scene", "operator", "Parameters of the scene.patch operator.",
+     k_op_patch, N(k_op_patch), 0},
+    {"op.item", "List entry", "operator",
+     "Parameters of the item.add, item.update, item.remove and item.duplicate operators.",
+     k_op_item, N(k_op_item), 0},
+    {"op.property", "Property", "operator",
+     "Parameters of the property.set and property.unset operators.", k_op_prop, N(k_op_prop), 0},
+    {"op.material.physics", "Material physics", "operator",
+     "Parameters of the material.physics operator.", k_op_physics, N(k_op_physics), 0},
     {"object", "Object placement", "objects[]",
      "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
      k_object, N(k_object), 0},
@@ -364,7 +409,7 @@ const HemOption *hem_option_find(const HemOptionSet *set, const char *key) {
 
 static const char *const k_type_names[] = {"number", "integer",  "boolean", "string",   "enum",
                                            "vec3",   "property", "name",    "field",    "path",
-                                           "object", "map",      "array",   "reference"};
+                                           "object", "map",      "array",   "reference", "any"};
 
 cJSON *hem_option_set_json(const HemOptionSet *set) {
     cJSON *o = cJSON_CreateObject();
@@ -485,6 +530,7 @@ cJSON *hem_option_set_json_schema(const HemOptionSet *set) {
             break;
         case HEM_OPT_VEC3:
         case HEM_OPT_PROPERTY:
+        case HEM_OPT_ANY:
             break; /* number or array / object: described in words */
         default:
             cJSON_AddStringToObject(j, "type", "string");
@@ -684,6 +730,8 @@ int hem_option_check_value(const HemOption *o, const cJSON *v, const char *where
         return sub ? hem_option_check(sub, v, w2, err, n)
                    : oerr(err, n, "%s: '%s' has no option set", where, o->key);
     }
+    case HEM_OPT_ANY:
+        return v ? 0 : oerr(err, n, "%s: '%s' is missing", where, o->key);
     case HEM_OPT_REF:
         if (!cJSON_IsString(v) ||
             (v->valuestring[0] && !name_ok(v->valuestring, o->max > 0 ? (size_t)o->max : 47))) {

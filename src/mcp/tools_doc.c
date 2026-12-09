@@ -1,0 +1,258 @@
+/*
+ * Generic document tools: the operators (doc/doc.h) by name, any property by its path, atomic
+ * batches of operators, and undo / redo. Every scene edit of every tool is an operator and an
+ * undo step, so the app, scripts and agents share one set of actions and one history.
+ */
+#include "mcp/internal.h"
+
+#include "doc/doc.h"
+#include "world/options.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *scene_of(const cJSON *args) {
+    return mcp_arg_str(args, "scene");
+}
+
+static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)c;
+    (void)args;
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "operators");
+    for (int i = 0; i < hem_operator_count(); ++i) {
+        const HemOperator *op = hem_operator_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", op->name);
+        cJSON_AddStringToObject(o, "title", op->title);
+        cJSON_AddStringToObject(o, "description", op->description);
+        const HemOptionSet *set = hem_option_set_find(op->params);
+        if (set) {
+            cJSON_AddItemToObject(o, "params", hem_option_set_json_schema(set));
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    return 0;
+}
+
+/* Apply calls [{op, params}] to the scene as one transaction: all or nothing, one undo step. */
+static int run_batch(McpCall *c, const char *scene, const cJSON *calls, const char *label,
+                     McpResult *r) {
+    if (!cJSON_IsArray(calls) || cJSON_GetArraySize(calls) == 0) {
+        return mcp_fail(r, "calls must be a list of {op, params}");
+    }
+    char cur[64], id[64];
+    char *json = mcp_scene_json(c->srv, scene, cur, r);
+    if (!json) {
+        return -1;
+    }
+    cJSON *doc = cJSON_Parse(json);
+    free(json);
+    if (!doc) {
+        return mcp_fail(r, "stored scene is not valid JSON");
+    }
+    cJSON *before = cJSON_Duplicate(doc, 1);
+    cJSON *results = cJSON_CreateArray();
+    int i = 0, rc = 0;
+    const cJSON *call;
+    cJSON_ArrayForEach(call, calls) {
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(call, "op");
+        const HemOperator *op = cJSON_IsString(name) ? hem_operator_find(name->valuestring) : NULL;
+        if (!op) {
+            rc = mcp_fail(r, "call %d: no operator '%s' (op_list lists them); nothing was changed",
+                          i, cJSON_IsString(name) ? name->valuestring : "");
+            break;
+        }
+        cJSON *res = cJSON_CreateObject();
+        char err[1024] = "";
+        if (hem_operator_run(op, doc, cJSON_GetObjectItemCaseSensitive(call, "params"), res, err,
+                             sizeof err) != 0) {
+            cJSON_Delete(res);
+            rc = mcp_fail(r, "call %d (%s): %s; nothing was changed", i, op->name, err);
+            break;
+        }
+        cJSON_AddItemToArray(results, res);
+        ++i;
+    }
+    cJSON *out = NULL;
+    if (rc == 0) {
+        out = mcp_scene_commit(c->srv, cur, doc, before, label, id, r);
+        if (!out) {
+            /* the loader refused the result: the stored scene is unchanged */
+            char msg[sizeof r->error];
+            snprintf(msg, sizeof msg, "%s", r->error);
+            r->is_error = 0;
+            rc = mcp_fail(r, "%s; nothing was changed", msg);
+        }
+    }
+    if (rc == 0) {
+        cJSON_AddStringToObject(r->data, "scene", id);
+        cJSON_AddNumberToObject(r->data, "operations", i);
+        cJSON_AddItemToObject(r->data, "results", results);
+        results = NULL;
+        cJSON *hist = mcp_scene_history(c->srv, id);
+        if (hist) {
+            cJSON_AddItemToObject(r->data, "history", hist);
+        }
+    }
+    cJSON_Delete(results);
+    cJSON_Delete(out);
+    cJSON_Delete(before);
+    cJSON_Delete(doc);
+    return rc;
+}
+
+static int t_op_call(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *op = mcp_arg_str(args, "op");
+    if (!op) {
+        return mcp_fail(r, "give the operator's name (op_list lists them)");
+    }
+    cJSON *calls = cJSON_CreateArray();
+    cJSON *one = cJSON_CreateObject();
+    cJSON_AddStringToObject(one, "op", op);
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(args, "params");
+    cJSON_AddItemToObject(one, "params",
+                          params ? cJSON_Duplicate(params, 1) : cJSON_CreateObject());
+    cJSON_AddItemToArray(calls, one);
+    const int rc = run_batch(c, scene_of(args), calls, op, r);
+    cJSON_Delete(calls);
+    return rc;
+}
+
+static int t_batch(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *label = mcp_arg_str(args, "label");
+    return run_batch(c, scene_of(args), cJSON_GetObjectItemCaseSensitive(args, "calls"),
+                     label ? label : "batch", r);
+}
+
+static int t_prop_get(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *path = mcp_arg_str(args, "path");
+    char id[64];
+    char *json = mcp_scene_json(c->srv, scene_of(args), id, r);
+    if (!json) {
+        return -1;
+    }
+    cJSON *doc = cJSON_Parse(json);
+    free(json);
+    const cJSON *v = doc ? hem_doc_get(doc, path ? path : "") : NULL;
+    int rc = 0;
+    if (!v) {
+        rc = mcp_fail(r, "no property at '%s'", path ? path : "");
+    } else {
+        cJSON_AddStringToObject(r->data, "path", path ? path : "");
+        cJSON_AddItemToObject(r->data, "value", cJSON_Duplicate(v, 1));
+        const HemOptionSet *set = NULL;
+        const HemOption *o = hem_doc_option(doc, path ? path : "", &set);
+        if (o) {
+            /* the option, as world_schema describes it */
+            cJSON *sj = hem_option_set_json(set);
+            const cJSON *it;
+            cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(sj, "options")) {
+                const cJSON *k = cJSON_GetObjectItemCaseSensitive(it, "key");
+                if (cJSON_IsString(k) && strcmp(k->valuestring, o->key) == 0) {
+                    cJSON_AddItemToObject(r->data, "option", cJSON_Duplicate(it, 1));
+                }
+            }
+            cJSON_AddStringToObject(r->data, "option_set", set->id);
+            cJSON_Delete(sj);
+        }
+    }
+    cJSON_Delete(doc);
+    return rc;
+}
+
+static int t_prop_set(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *path = mcp_arg_str(args, "path");
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(args, "value");
+    cJSON *calls = cJSON_CreateArray();
+    cJSON *one = cJSON_CreateObject();
+    cJSON *params = cJSON_AddObjectToObject(one, "params");
+    if (value && !cJSON_IsNull(value)) {
+        cJSON_AddStringToObject(one, "op", "property.set");
+        cJSON_AddItemToObject(params, "value", cJSON_Duplicate(value, 1));
+    } else {
+        cJSON_AddStringToObject(one, "op", "property.unset");
+    }
+    cJSON_AddStringToObject(params, "path", path ? path : "");
+    cJSON_AddItemToArray(calls, one);
+    const int rc = run_batch(c, scene_of(args), calls, "property", r);
+    cJSON_Delete(calls);
+    return rc;
+}
+
+static int steps_of(const cJSON *args, int *steps, McpResult *r) {
+    double n = 1.0;
+    if (mcp_arg_num(args, "steps", &n, r) < 0) {
+        return -1;
+    }
+    *steps = mcp_clamp_int(n, 1, 1000000);
+    return 0;
+}
+
+static int t_undo(McpCall *c, const cJSON *args, McpResult *r) {
+    int steps = 1;
+    return steps_of(args, &steps, r) != 0 ? -1 : mcp_scene_undo(c, scene_of(args), 1, steps, r);
+}
+
+static int t_redo(McpCall *c, const cJSON *args, McpResult *r) {
+    int steps = 1;
+    return steps_of(args, &steps, r) != 0 ? -1 : mcp_scene_undo(c, scene_of(args), 0, steps, r);
+}
+
+static int t_history(McpCall *c, const cJSON *args, McpResult *r) {
+    char id[64];
+    char *json = mcp_scene_json(c->srv, scene_of(args), id, r);
+    if (!json) {
+        return -1;
+    }
+    free(json);
+    cJSON *h = mcp_scene_history(c->srv, id);
+    cJSON_AddStringToObject(r->data, "scene", id);
+    cJSON_AddItemToObject(r->data, "history", h ? h : cJSON_CreateObject());
+    return 0;
+}
+
+#define SCENE_P "'scene':{'type':'string','description':'Scene id (default: the most recent)'}"
+
+const McpTool mcp_tools_doc[] = {
+    {"op_list", "List operators",
+     "Every operator that changes a scene (the same actions the app and scripts use), with a "
+     "JSON Schema of its parameters. Call one with op_call, several at once with batch.",
+     "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_op_list},
+    {"op_call", "Call operator",
+     "Run one operator on a scene: one undo step. The result is checked by the scene loader; "
+     "when it is refused, nothing changes.",
+     "{'type':'object','properties':{" SCENE_P ",'op':{'type':'string'},'params':{'type':"
+     "'object'}},'required':['op']}",
+     MCP_DESTRUCTIVE, t_op_call},
+    {"batch", "Batch of operators",
+     "Run several operators as one transaction: all of them or none (the first failure, or the "
+     "loader refusing the result, leaves the scene as it was), recorded as one undo step.",
+     "{'type':'object','properties':{" SCENE_P ",'calls':{'type':'array','items':{'type':"
+     "'object','properties':{'op':{'type':'string'},'params':{'type':'object'}},'required':"
+     "['op']}},'label':{'type':'string','description':'Name of the undo step'}},"
+     "'required':['calls']}",
+     MCP_DESTRUCTIVE, t_batch},
+    {"prop_get", "Get property",
+     "Any property of a scene by its path (segments separated by '/', list entries by index or "
+     "name: materials/copper/thermal/conductivity, regions/0/cell, world/end_time), with its "
+     "option (type, unit, range, flags) when the schema describes it.",
+     "{'type':'object','properties':{" SCENE_P ",'path':{'type':'string'}},'required':['path']}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_prop_get},
+    {"prop_set", "Set property",
+     "Set any property by its path (null removes it), checked against its option when it has "
+     "one and by the scene loader; one undo step.",
+     "{'type':'object','properties':{" SCENE_P ",'path':{'type':'string'},'value':{}},"
+     "'required':['path']}",
+     MCP_DESTRUCTIVE, t_prop_set},
+    {"undo", "Undo", "Undo the last steps of a scene's history (every edit tool makes one).",
+     "{'type':'object','properties':{" SCENE_P ",'steps':{'type':'integer','minimum':1}}}",
+     MCP_DESTRUCTIVE, t_undo},
+    {"redo", "Redo", "Redo steps undone before (a new edit drops them).",
+     "{'type':'object','properties':{" SCENE_P ",'steps':{'type':'integer','minimum':1}}}",
+     MCP_DESTRUCTIVE, t_redo},
+    {"history", "Undo history", "The steps of a scene's history and where it stands.",
+     "{'type':'object','properties':{" SCENE_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_history},
+};
+
+const int mcp_tools_doc_count = (int)(sizeof mcp_tools_doc / sizeof mcp_tools_doc[0]);

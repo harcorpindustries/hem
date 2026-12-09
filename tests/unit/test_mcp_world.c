@@ -188,7 +188,8 @@ static cJSON *sample(const HemOption *o) {
         return m;
     }
     case HEM_OPT_OBJECT:
-        return NULL; /* covered by its own set */
+    case HEM_OPT_ANY:
+        return NULL; /* covered by its own set, or free-form */
     case HEM_OPT_REF:
         return cJSON_CreateString(o->ref && strcmp(o->ref, "region") == 0 ? "fine" : "f1");
     case HEM_OPT_ARRAY: {
@@ -300,6 +301,9 @@ static void test_reachable(McpServer *srv, Cap *c) {
     int checked = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
+        if (strcmp(set->location, "operator") == 0) {
+            continue; /* operator parameters, not scene keys */
+        }
         for (int k = 0; k < set->count; ++k) {
             const HemOption *o = &set->options[k];
             cJSON *v = sample(o);

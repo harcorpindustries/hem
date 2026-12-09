@@ -6,6 +6,7 @@
  */
 #include "mcp/internal.h"
 
+#include "doc/doc.h"
 #include "world/modules.h"
 #include "world/options.h"
 #include "world/transfer.h"
@@ -75,67 +76,16 @@ static cJSON *find_named(cJSON *arr, const char *name) {
 }
 
 static int edit_physics(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
-    const char *mat = mcp_arg_str(args, "material");
-    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, "materials");
-    cJSON *m = mat ? find_named(arr, mat) : NULL;
-    if (!m) {
-        return mcp_fail(r,
-                        "no material '%s' in the scene (built-in vacuum and pec have no "
-                        "physics groups)",
-                        mat ? mat : "");
+    cJSON *res = cJSON_CreateObject();
+    char err[1024] = "";
+    if (hem_operator_run(hem_operator_find("material.physics"), doc, args, res, err, sizeof err) !=
+        0) {
+        cJSON_Delete(res);
+        return mcp_fail(r, "%s", err);
     }
-    *where = cJSON_CreateNumber(0);
-    for (int i = 0; arr && i < cJSON_GetArraySize(arr); ++i) {
-        if (cJSON_GetArrayItem(arr, i) == m) {
-            cJSON_SetNumberValue(*where, i);
-        }
-    }
-    const char *drop = mcp_arg_str(args, "remove_group");
-    if (drop) {
-        if (!group_set(drop)) {
-            return mcp_fail(r, "unknown group '%s'", drop);
-        }
-        cJSON_DeleteItemFromObjectCaseSensitive(m, drop);
-    }
-    const cJSON *set = cJSON_GetObjectItemCaseSensitive(args, "set");
-    if (set) {
-        if (!cJSON_IsObject(set)) {
-            return mcp_fail(r, "set must be an object {group: {key: value}}");
-        }
-        const cJSON *g;
-        cJSON_ArrayForEach(g, set) {
-            const HemOptionSet *os = group_set(g->string);
-            if (!os || !cJSON_IsObject(g)) {
-                return mcp_fail(r,
-                                "set: '%s' is not a group (thermal, fluid, mechanical, "
-                                "acoustic, phase_change) with an object of values",
-                                g->string ? g->string : "");
-            }
-            cJSON *dst = cJSON_GetObjectItemCaseSensitive(m, g->string);
-            if (!dst) {
-                dst = cJSON_AddObjectToObject(m, g->string);
-            }
-            const cJSON *kv;
-            cJSON_ArrayForEach(kv, g) {
-                const HemOption *o = hem_option_find(os, kv->string);
-                if (!o) {
-                    return mcp_fail(r, "%s: unknown key '%s' (world_schema id %s lists them)",
-                                    g->string, kv->string, os->id);
-                }
-                cJSON_DeleteItemFromObjectCaseSensitive(dst, kv->string);
-                if (cJSON_IsNull(kv)) {
-                    continue;
-                }
-                char err[512];
-                if (hem_option_check_value(o, kv, g->string, err, sizeof err) != 0) {
-                    return mcp_fail(r, "%s", err);
-                }
-                cJSON_AddItemToObject(dst, kv->string, cJSON_Duplicate(kv, 1));
-            }
-        }
-    }
-    cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
-                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+    const cJSON *idx = cJSON_GetObjectItemCaseSensitive(res, "index");
+    *where = cJSON_CreateNumber(cJSON_IsNumber(idx) ? idx->valuedouble : 0);
+    cJSON_Delete(res);
     return 0;
 }
 

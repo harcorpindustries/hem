@@ -34,10 +34,10 @@ const struct HemOption *hem_doc_option(const cJSON *doc, const char *path,
 /* ------------------------------------------------------------------ operators */
 
 typedef struct HemOperator {
-    const char *name;        /* "scene.patch", "item.add", "property.set", ... */
+    const char *name; /* "scene.patch", "item.add", "property.set", ... */
     const char *title;
     const char *description;
-    const char *params;      /* option set id describing the parameters */
+    const char *params; /* option set id describing the parameters */
     /* precondition: 0 when the operator can run on doc with params, else -1 with a message */
     int (*poll)(const cJSON *doc, const cJSON *params, char *err, size_t err_size);
     /* change doc in place; may add to *result (an object) what the caller should know */

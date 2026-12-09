@@ -140,6 +140,7 @@ static const ToolGroup k_groups[] = {
     {mcp_tools_results, &mcp_tools_results_count},
     {mcp_tools_particles, &mcp_tools_particles_count},
     {mcp_tools_world, &mcp_tools_world_count},
+    {mcp_tools_doc, &mcp_tools_doc_count},
     {mcp_tools_app, &mcp_tools_app_count},
 };
 
@@ -681,6 +682,7 @@ void mcp_server_destroy(McpServer *srv) {
     hem_mutex_unlock(&srv->lock);
     mcp_jobs_free(srv);
     mcp_worlds_free(srv);
+    mcp_scene_history_free(srv);
     for (int i = 0; i < srv->n_subs; ++i) {
         free(srv->subs[i]);
     }
