@@ -1,0 +1,107 @@
+# World engine core (experimental)
+
+`include/hem/world.h` is the start of HEM's multiphysics core: one **world** in which several
+**physics modules** run, each on its own **region** and grid, exchanging **fields** through
+**couplings**. Electromagnetics will become the first module; heat, acoustics and fluids follow.
+The interface is experimental: it may change in any minor release and is outside the ABI
+guarantee of `hem/hem.h`.
+
+## Pieces
+
+| Piece | What it is |
+|---|---|
+| Region | A box of `nx * ny * nz` cells (`HemGridSpec`: origin, cell size, cell counts). Same limits as scenes: up to 1,048,576 cells per axis and 7e8 nodes. |
+| Module | A `HemModuleClass` (a table of callbacks) plus its state. It declares the fields it **provides** and **requires**, says its largest stable step, and advances itself. |
+| Field | `module.name`, an SI unit string, a location and a number of components, with a CPU copy the world allocates and an optional GPU buffer the module owns. |
+| Coupling | Carries a provided field to a required one, between any two regions, with a transfer mode and a coupling kind. |
+
+### Locations
+
+`HEM_LOC_CELL` (cell centres), `HEM_LOC_NODE` (corners), and the Yee staggerings
+`HEM_LOC_EDGE` (component *c* half a cell along axis *c*, like E) and `HEM_LOC_FACE` (component
+*c* half a cell off axis *c*, like H). Data are stored component after component, x fastest.
+
+### Units
+
+Units are SI strings: `W/m^3`, `kg m^-3`, `V/m`, `m/s^2`, `1`. They are parsed into exponents of
+kg, m, s, A, K, mol and cd (`hem_unit_parse`), so `W/m^3` and `kg m^-1 s^-3` are the same and a
+coupling from `K` to `W/m^3` is refused at setup. No prefixes: fields are in base SI units.
+
+### Transfers
+
+- **Trilinear** interpolates values: temperatures, velocities, field strengths.
+- **Conservative** (cell-centred only) gives each destination cell the volume-weighted mean of
+  the source cells it overlaps, so the integral of a density (a heat source in W/m³) is kept
+  exactly where the destination region covers the source.
+- Outside the source region the destination takes the coupling's `fill` value.
+
+The same arithmetic runs on the CPU (`src/world/transfer.c`) and on the GPU
+(`hem_gpu_num_transfer`, `shaders/numerics/linalg.wgsl`). The host works out the mapping in
+double precision, so regions far from the origin transfer as accurately as regions near it.
+
+## Time: windows, sub-steps and couplings
+
+The world advances in synchronisation **windows** (`hem_world_step(w, dt)`). In each window every
+module takes as many of its own steps as its `stable_dt` needs (sub-cycling): an
+electromagnetic module may take thousands of femtosecond steps while a heat module takes one.
+
+| Kind | Behaviour | Use |
+|---|---|---|
+| `HEM_COUPLE_DIRECT` | The consumer gets the provider's field at the start of the window and holds it over the window. First order in the window length. | Weak or one-way coupling. |
+| `HEM_COUPLE_TIME_AVERAGED` | The provider's field averaged over a window (over all its sub-steps) is delivered for the next window. | Fast physics feeding slow physics: cycle-averaged EM loss heating a body. |
+| `HEM_COUPLE_PICARD` | The window is repeated: modules are restored from a checkpoint and the exchange uses `(1 - theta) * start + theta * end`, until the exchanged fields change by less than the tolerance. With `theta = 0.5`, second order. | Stiff two-way coupling: conjugate heat transfer, temperature-dependent materials. |
+
+Modules in a Picard coupling must implement `checkpoint` and `restore`, and cannot also provide a
+time-averaged field.
+
+## Energy bookkeeping
+
+For couplings that carry a cell-centred power density (`W/m^3`), the world integrates the field
+over the source and destination regions at each exchange and accumulates **energy sent** and
+**energy received** (`hem_world_coupling_stats`). Modules report the energy they store, receive,
+emit and lose (`hem_world_module_stats`), so a run can show where every joule went; the tests
+check that the budget closes across two regions with different, misaligned grids.
+
+## Tests
+
+`tests/unit/test_world.c` builds worlds from three test-only modules (a heat source, a decaying
+store of energy, and a linear two-variable system) and checks:
+
+- unit parsing, and the setup errors for missing providers, unit mismatches, Picard modules
+  without checkpoints and misuse;
+- conservative transfers keep integrals, trilinear transfers are exact on linear functions;
+- sub-cycling is exact on a linear equation (37 sub-steps give the same answer as one, and the
+  analytic one);
+- the energy budget closes between a fine source region and a coarse, misaligned consumer;
+- time-averaged coupling delivers the window mean of a fast oscillation;
+- Picard coupling converges at second order where explicit exchange is first order.
+
+`tests/gpu/test_gpu_numerics.c` checks the GPU transfers against the CPU ones, including a pair of
+regions a kilometre from the origin.
+
+## Checkpoints
+
+`hem_world_save` / `hem_world_load` (and the `_memory` variants) store the whole state of a
+set-up world: its time, every module's checkpoint blob, every field, and each coupling's running
+average and statistics. A world loaded from a checkpoint continues bit for bit like the original
+(the tests compare the serialised state after the same windows). Uses: stop and resume long
+multiphysics runs, and branch one state into several what-if runs.
+
+File layout (little-endian):
+
+| Part | Contents |
+|---|---|
+| Header (24 bytes) | `HEMWORLD`, version (1), chunk count, flags (0), CRC-32 of the 20 bytes before it |
+| Chunk | tag, reserved (0), payload length (u64), payload, CRC-32 of the whole chunk before it |
+| `TIME` | world time (f64) |
+| `MODL` | module name, then its checkpoint blob |
+| `FELD` | field name, value count, values (f32) |
+| `CPLG` | coupling index, energy sent / received, exchanges, Picard iterations and last change, averaging time and accumulator |
+| `END ` | empty; nothing may follow |
+
+Loading reads the whole file and checks every size, checksum, name and count against the world
+before changing anything, so a truncated, damaged or mismatched file is refused and the world is
+left as it was (the tests truncate the file at thousands of lengths, change bytes everywhere and
+apply random mutations). Files are limited to 64 GiB. Compression is not done yet: the flags
+word is reserved for it. Every module that advances must implement `checkpoint` and `restore`;
+a restore blob may sit at any alignment, so modules copy from it rather than casting it.

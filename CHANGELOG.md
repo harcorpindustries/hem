@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stream compaction, Philox random numbers identical on the CPU and GPU, and Poisson solves
   (Jacobi, conjugate gradients, geometric multigrid) with a double-precision CPU reference.
   Internal; not part of the SDK yet.
+- World engine core (experimental, `include/hem/world.h`, docs/world.md): regions with their own
+  grids, physics modules behind a table of callbacks, fields with SI units checked at both ends,
+  couplings between regions (trilinear or integral-keeping conservative transfers, on the CPU and
+  the GPU), a multi-rate scheduler with sub-cycling, direct, time-averaged and Picard-iterated
+  couplings, and energy bookkeeping per coupling and per module.
+- World checkpoints (`hem_world_save` / `hem_world_load`): one versioned file with a CRC-32 on
+  the header and every chunk; a restored world continues bit for bit, and damaged, truncated or
+  mismatched files are refused without touching the world.
 
 ### Changed
 

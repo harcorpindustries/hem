@@ -53,6 +53,7 @@ install(FILES
   ${CMAKE_SOURCE_DIR}/include/hem/scene.h
   ${CMAKE_SOURCE_DIR}/include/hem/solver.h
   ${CMAKE_SOURCE_DIR}/include/hem/export.h
+  ${CMAKE_SOURCE_DIR}/include/hem/world.h
   ${HEM_GENERATED_DIR}/hem/version.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hem)
 install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
