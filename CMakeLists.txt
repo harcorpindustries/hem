@@ -168,6 +168,7 @@ if(HEM_BUILD_APP)
     src/app/menu.c
     src/app/panels.c
     src/app/sheets.c
+    src/app/windows.c
     src/app/results.c
     src/app/particles_view.c
     src/app/photons_view.c

@@ -277,6 +277,62 @@ Alignment rules:
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
 
+## Windows, editors and workspaces
+
+### View windows (`src/app/windows.c`)
+
+The app can open more OS windows on the same simulation, in the same theme, from **View >
+Windows**:
+
+- **New view window ▸** Slice, 3D, Far field, S-parameters, Photons: a second working area
+  with its own view, plane, display settings and camera, so a slice and the 3D view (or a
+  field and the far field) can be side by side. Its view tabs switch what it shows; its
+  title says which ("HEM · 3D").
+- **Scene panel / Simulation panel / Log in a window**: the panel moves out of the main
+  window (which closes the gap) into its own window. The panel's title has a quiet
+  **restore** icon (four corners pointing in) instead of the collapse chevron: it, the
+  menu item again, or closing the window puts the panel back.
+- **Open windows ▸** brings one to the front; **Put everything back** closes them all.
+
+Every window has the same 8 px margin and floating panels as the main one, its own fonts
+baked at its display's scale (a window on a Retina display and one on a 1x display each
+look right), and takes the mouse, the trackpad (pinch, rotate, two fingers) and the keys
+the same way. There is no menu bar in a view window: menus, the command palette and the
+sheets stay with the main window. Open windows and where they are come back at the next
+start; closing the main window closes them all.
+
+### Editors and workspaces (structure for later)
+
+HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered
+and simulated (PLAN.md). The UI is organised so that grows without a redesign:
+
+- **Editors** are the units of UI: a working area (slice, 3D, far field, S-parameters,
+  photons), the Scene tree with Properties, the Simulation panel, the log. Each is drawn by
+  one build function from App state and can live in the main window or in a view window
+  (`HemWinKind` in `src/app/windows.h`: a new editor is a new kind and a build case).
+- **Workspaces** will be saved arrangements of editors for one kind of work: Model, Mesh &
+  Sculpt, Texture & Shade, Schematic, Board, Rig & Animate, Render, Compose & Edit,
+  Simulate, World, Results. A workspace is a layout (the `HemLayout` of the main window plus
+  the view windows and what each shows), saved by name, picked from a row of tabs at the
+  left of the top bar. Only **Simulate** (today's layout) and **Results** (the result views)
+  have content now, so no workspace switcher is drawn yet: empty workspaces are not shown.
+- **Commands**: the menus and the command palette are built from one list of commands
+  (`HemCommand`: name and menu path as category, shortcut, enabled state, and the function
+  that runs it, `hem_menu_run`). An operator registry (each operator with a name, category,
+  shortcut, enabled test and run function) plugs into the same list, so every operator is
+  in the palette, and menus can be generated from categories.
+- **One tool, one document.** Workspaces are only arrangements of editors over the same
+  document; none locks data away in a mode. Every window and editor shares one
+  **selection** (pick an object in any 3D view and it is selected in the Scene tree, in
+  Properties and in every other view window), one **time cursor** (the timeline drives
+  the recorded frames in every view window; later also animation) and one **command list**
+  (the palette lists every command of every domain). View windows keep only what is about
+  looking: their view, plane, display settings and camera. The inspector (Properties)
+  grows sections per aspect of a thing (shape, material, physics, results) rather than one
+  panel per domain.
+- **Options**: editors for anything with options are generated from the option schema
+  (`src/schema/options.c`), the same description agents get through MCP.
+
 ## Components
 
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
@@ -298,7 +354,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Edit | Undo, Redo · Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Navigation:* Trackpad scroll zooms |
+| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |

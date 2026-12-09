@@ -100,7 +100,7 @@ static const char *state_title(HemSimState st) {
 }
 
 static void status_bar(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     /* 8 px top and bottom: the 28 px menu titles fill the bar's height */
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_PAD_X), S(8)));
@@ -275,7 +275,12 @@ static void kvf(struct nk_context *ctx, const char *k, float scale, const char *
 /* Section title with a quiet 24 px icon button at the right end of its row (collapse a
  * column or the log). Returns 1 when the button was clicked. */
 static int section_button(App *app, const char *title, HemIcon icon, const char *tooltip) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
+    if (app->win_index > 0) {
+        /* in a view window the button puts the panel back in the main window */
+        icon = HEM_ICON_RESTORE;
+        tooltip = "Put back in the main window";
+    }
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
@@ -285,14 +290,19 @@ static int section_button(App *app, const char *title, HemIcon icon, const char 
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
     const float bs = S(HEM_UI_ROW);
-    return hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon, tooltip,
-                          app->scale);
+    const int hit = hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon,
+                                   tooltip, app->scale);
+    if (hit && app->win_index > 0) {
+        app->request_dock_current = 1; /* the loop closes this window, the panel comes back */
+        return 0;
+    }
+    return hit;
 }
 
 /* Section title that folds its section: the title or the chevron at the right end toggles
  * it (kept in the prefs). Returns 1 while the section is open. */
 static int fold_section(App *app, const char *title, HemFold which, const char *what) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const unsigned bit = 1u << (unsigned)which;
     const int open = !(app->prefs.folded & bit);
     char tip[96];
@@ -327,7 +337,7 @@ static int fold_section(App *app, const char *title, HemFold which, const char *
 
 /* Group header: chevron, dim label and count. Returns 1 while the group is open. */
 static int tree_group(App *app, int bit, const char *label, int count) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     const int open = !(app->tree_closed & (1u << bit));
@@ -357,7 +367,7 @@ static int tree_group(App *app, int bit, const char *label, int count) {
 /* Selectable tree row (kind > 0), or a plain coloured row (kind 0). Long text is cut with
  * an ellipsis and shown whole in a tooltip. */
 static void tree_row(App *app, int kind, int index, const char *text, unsigned color) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
@@ -396,7 +406,7 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
 
 /* Label column of the property rows: 40 % of the panel's content width. */
 static float edit_label_w(App *app) {
-    return nk_window_get_content_region(&app->nk).w * 0.40f;
+    return nk_window_get_content_region(app->nk).w * 0.40f;
 }
 
 /* Help line of the option being drawn (edit_options): the label shows it as a tooltip. */
@@ -404,7 +414,7 @@ static const char *g_help;
 
 /* An editor's label, with the option's help as its tooltip. */
 static void label_cell(App *app, const char *k, int fit) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect b = nk_widget_bounds(ctx);
     if (fit) {
         hem_ui_label_fit(ctx, k, HEM_COL_TEXT_DIM, app->scale);
@@ -418,7 +428,7 @@ static void label_cell(App *app, const char *k, int fit) {
 
 /* A number with − / + steppers: `unit` "m", "s", "Hz" or "" for plain numbers. */
 static void edit_num(App *app, const char *k, double *v, const char *unit, double lo, double hi) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
     nk_layout_row_template_push_dynamic(ctx);
@@ -447,7 +457,7 @@ static void edit_num(App *app, const char *k, double *v, const char *unit, doubl
 /* Three fields under a caption (positions, sizes): typed values may carry units. */
 static void edit_vec3(App *app, const char *k, double v[3], const char *unit, double lo,
                       double hi) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
     label_cell(app, k, 0);
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 3);
@@ -462,7 +472,7 @@ static void edit_vec3(App *app, const char *k, double v[3], const char *unit, do
 }
 
 static int edit_combo(App *app, const char *k, int value, const char **items, int count) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
     nk_layout_row_template_push_dynamic(ctx);
@@ -486,7 +496,7 @@ static int edit_combo(App *app, const char *k, int value, const char **items, in
 /* A text field for a name (or any short text). Names must not be empty: an emptied field
  * keeps the old name. */
 static void edit_name(App *app, const char *k, char *name, int size) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
     nk_layout_row_template_push_dynamic(ctx);
@@ -505,7 +515,7 @@ static void edit_name(App *app, const char *k, char *name, int size) {
 
 /* A dim note across the panel (wraps). */
 static void note(App *app, const char *text, unsigned color) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const float w = nk_window_get_content_region(ctx).w;
     nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, text, w, app->scale), 1);
     hem_ui_note(ctx, text, color, app->scale);
@@ -513,7 +523,7 @@ static void note(App *app, const char *text, unsigned color) {
 
 /* A caption over a group of editors inside Properties. */
 static void subsection(App *app, const char *title) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV + 8), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
@@ -525,7 +535,7 @@ static void subsection(App *app, const char *title) {
 /* Editors for every option of an option set (src/schema/options.c) on `owner`: the same
  * description the MCP server gives agents, so people and agents edit the same things. */
 static void edit_options(App *app, const HemOptionSet *set, void *owner) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     if (!set || !owner) {
         return;
     }
@@ -623,7 +633,7 @@ static void edit_waveform(App *app, HemWaveform *w) {
 
 /* Dispersion terms of a material: each with its own editors, removable; add up to four. */
 static void edit_poles(App *app, HemMaterial *m) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     for (int k = 0; k < m->npoles && k < HEM_MAX_POLES; ++k) {
         char title[48];
         snprintf(title, sizeof title, "Dispersion term %d", k + 1);
@@ -682,7 +692,7 @@ static void edit_direction(App *app, const char *k, int *axis, int *direction) {
 }
 
 static void particle_properties(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemScene *sc = &app->sim.scene;
     HemParticles *pp = sc->particles;
     const float s = app->scale;
@@ -785,7 +795,7 @@ static void particle_properties(App *app) {
 }
 
 static void properties(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemScene *sc = &app->sim.scene;
     const float s = app->scale;
     if (!app->sim.has_scene || app->sel_kind == 0) {
@@ -936,7 +946,7 @@ static void properties(App *app) {
 }
 
 static void scene_panel(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     if (!nk_begin(ctx, "scene", nkr(app->r_scene), NK_WINDOW_BORDER)) {
         nk_end(ctx);
@@ -1142,7 +1152,7 @@ static const char *selection_name(const App *app) {
 
 /* Properties of the selected item, under the scene tree (its own scrolling window). */
 static void props_panel(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemSim *sim = &app->sim;
     const int locked = sim->sweep_active;
     if (!nk_begin(ctx, "properties", nkr(app->r_props), NK_WINDOW_BORDER)) {
@@ -1205,7 +1215,7 @@ static void props_panel(App *app) {
 /* -------------------------------------------------------------- control panel */
 
 static void oscilloscope(App *app, float height) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     nk_layout_row_dynamic(ctx, height, 1);
     struct nk_rect b;
@@ -1305,7 +1315,7 @@ static void oscilloscope(App *app, float height) {
  * well (not "Ready": that word belongs to the run state in the top bar), otherwise each
  * issue in its level's colour and its fix as a button. */
 static void checks_block(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     if (!sim->has_scene) {
         return;
@@ -1367,7 +1377,7 @@ static void checks_block(App *app) {
 }
 
 static void control_panel(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     const float s = app->scale;
     if (!nk_begin(ctx, "control", nkr(app->r_sim), NK_WINDOW_BORDER)) {
@@ -1486,11 +1496,11 @@ static void control_panel(App *app) {
     nk_bool ar = app->view.auto_range;
     if (hem_ui_toggle(ctx, "Auto", &ar, app->scale)) {
         if (!ar) {
-            app->view.range = app->slice.display_range;
+            app->view.range = app->slice->display_range;
         }
         app->view.auto_range = ar;
     }
-    snprintf(buf, sizeof buf, "\xc2\xb1%.3e %s", (double)app->slice.display_range,
+    snprintf(buf, sizeof buf, "\xc2\xb1%.3e %s", (double)app->slice->display_range,
              unit_for(app->view.component));
     hem_ui_mono(ctx, buf, HEM_COL_TITLE, NK_TEXT_RIGHT);
     if (!app->view.auto_range) {
@@ -1551,7 +1561,7 @@ static double collected_current(const App *app, int j) {
 /* The Particles plot: count, kinetic and field energy over the run, each scaled to its own
  * largest value (the rows say the values), in the oscilloscope's plot well. */
 static void particle_plot(App *app, float height) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemParticleView *v = &app->part;
     nk_layout_row_dynamic(ctx, height, 1);
     struct nk_rect b;
@@ -1593,7 +1603,7 @@ static void particle_plot(App *app, float height) {
 }
 
 static void particles_block(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemParticleView *v = &app->part;
     const float s = app->scale;
     char buf[96], val[48];
@@ -1648,7 +1658,7 @@ static void particles_block(App *app) {
 /* Probe signals under the Simulation panel: the plot takes the room the legend leaves, down
  * to 64 px; below that the window scrolls. */
 static void probes_panel(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     const float s = app->scale;
     if (!nk_begin(ctx, "probes", nkr(app->r_probes), NK_WINDOW_BORDER)) {
@@ -1724,7 +1734,7 @@ static void probes_panel(App *app) {
 /* -------------------------------------------------------------- log panel */
 
 static void log_panel(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     if (!nk_begin(ctx, "log", nkr(app->r_log), NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
         nk_end(ctx);
         return;
@@ -1794,7 +1804,7 @@ static void log_panel(App *app) {
 
 /* A collapsed side column: a 36 px strip with the button that opens it again. */
 static void column_strip(App *app, const char *name, HemRect r, int which) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, name, nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
         const float bs = S(HEM_UI_ROW);
@@ -1811,7 +1821,7 @@ static void column_strip(App *app, const char *name, HemRect r, int which) {
 
 /* The collapsed log: one row with its title, the latest line and the button that opens it. */
 static void log_strip(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect r = app->r_log;
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_PAD_X), S(6)));
     if (nk_begin(ctx, "log_strip", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
@@ -1850,7 +1860,7 @@ static void log_strip(App *app) {
 /* Focus button at the top right of the viewport, left of the view tabs: maximise the
  * working area (hide every panel) or bring the panels back. */
 static void focus_button(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect tabs = hem_results_tabs_rect(app);
     const float bs = tabs.h;
     const struct nk_rect r = nk_rect(tabs.x - S(HEM_UI_GAP) - bs, tabs.y, bs, bs);
@@ -1959,7 +1969,7 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
 }
 
 static void viewport_overlay(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     if (nk_begin(ctx, "viewport", nkr(app->r_view),
                  NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
@@ -2078,7 +2088,7 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->view.axis], pos, k_comp_items[app->view.component],
-                     (double)app -> slice.display_range, unit_for(app->view.component));
+                     (double)app -> slice -> display_range, unit_for(app->view.component));
             /* header at the top left: its first line centred on the view tabs' row while it
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
@@ -2122,7 +2132,7 @@ static void viewport_overlay(App *app) {
                 hem_format_length(pv, sv, sizeof sv);
                 snprintf(buf, sizeof buf, "%c %s  %c %s  %s %+.3e %s", "XYZ"[ua], su, "XYZ"[va], sv,
                          k_comp_items[app->view.component],
-                         app -> slice.cursor_valid ? (double)app->slice.cursor_value : 0.0,
+                         app -> slice -> cursor_valid ? (double)app -> slice -> cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);
@@ -2139,7 +2149,7 @@ static void viewport_overlay(App *app) {
             const float cbw = S(180), cbh = S(8);
             const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
             const float cby = v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(4) - cbh;
-            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->slice.display_range);
+            colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->slice->display_range);
             /* the particles' energy (or species) legend above it (narrow: above the timeline,
              * which then sits over the colour bar) */
             hem_particles_draw_legend(app, cv, f,
@@ -2159,7 +2169,7 @@ static void viewport_overlay(App *app) {
 
 /* 3D view: toolbar (top left) and a one-line hint (bottom left). */
 static void view3d_overlay(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect v = app->r_view;
     HemView3D *v3 = &app->v3d;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
@@ -2269,7 +2279,7 @@ static void tour_caption(App *app) {
     if (!t->active || !t->title[0]) {
         return;
     }
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect v = app->r_view;
     const struct nk_user_font *tf = &app->ui.font_display->handle;
     const struct nk_user_font *f = &app->ui.font_lead->handle;
@@ -2301,7 +2311,7 @@ static void tour_caption(App *app) {
 
 /* "Save changes?" over a dimmed window. Answers go to app->confirm_choice. */
 void hem_confirm_dialog(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
@@ -2387,7 +2397,7 @@ static void timeline_bar(App *app) {
         tl->index != app->view.index) {
         return;
     }
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect v = app->r_view;
     const float h = S(40);
     /* Along the bottom inset, beside the colour bar (field view; 180 px bar + inset + gap),
@@ -2467,7 +2477,7 @@ static void agent_card(App *app) {
         app->r_agent = (HemRect){0, 0, 0, 0};
         return;
     }
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const int on = hem_agent_running(app);
     const float w = S(392);
     static const char intro_off[] =
@@ -2556,7 +2566,7 @@ static void notice_toast(App *app) {
     if (!app->notice[0] || glfwGetTime() > app->notice_until) {
         return;
     }
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect v = app->r_view;
     const struct nk_user_font *f = ctx->style.font;
     const float pad = S(12), dot = S(8);
@@ -2642,6 +2652,49 @@ static void build_panels(App *app) {
     notice_toast(app);
 }
 
+/* A view window's contents (src/app/windows.c): one working area, or one panel moved out of
+ * the main window, filling the window with the usual 8 px margin. */
+void hem_panels_build_window(App *app, int kind) {
+    const float s = app->scale, gap = HEM_UI_GAP * s;
+    const float W = (float)app->fb_w, H = (float)app->fb_h;
+    const HemRect all = {gap, gap, W - 2 * gap, H - 2 * gap};
+    const HemRect top = {gap, gap, W - 2 * gap, (H - 3 * gap) * 0.42f};
+    const HemRect bottom = {gap, top.y + top.h + gap, W - 2 * gap, H - top.h - 3 * gap};
+    app->r_timeline = (HemRect){0, 0, 0, 0};
+    switch (kind) {
+    case 0: /* HEM_WIN_VIEW: compute_layout placed r_view */
+        if (app->view_mode == 0) {
+            viewport_overlay(app);
+            timeline_bar(app);
+        } else if (app->view_mode == 3) {
+            view3d_overlay(app);
+            timeline_bar(app);
+        } else {
+            hem_results_view(app);
+        }
+        hem_results_tabs(app);
+        notice_toast(app);
+        break;
+    case 1: /* HEM_WIN_SCENE */
+        app->r_scene = top;
+        app->r_props = bottom;
+        scene_panel(app);
+        props_panel(app);
+        break;
+    case 2: /* HEM_WIN_SIM */
+        app->r_sim = (HemRect){top.x, top.y, top.w, (H - 3 * gap) * 0.55f};
+        app->r_probes = (HemRect){gap, app->r_sim.y + app->r_sim.h + gap, W - 2 * gap,
+                                  H - app->r_sim.h - 3 * gap};
+        control_panel(app);
+        probes_panel(app);
+        break;
+    default: /* HEM_WIN_LOG */
+        app->r_log = all;
+        log_panel(app);
+        break;
+    }
+}
+
 void hem_panels_build(App *app) {
     app->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
     if (!app->confirm_open && !app->sheet && !app->menu_open) {
@@ -2650,7 +2703,7 @@ void hem_panels_build(App *app) {
         return;
     }
     /* the panels are drawn but see no input while a dialog, sheet or menu is up */
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_input saved = ctx->input;
     ctx->input.mouse.pos = ctx->input.mouse.prev = nk_vec2(-1e5f, -1e5f);
     ctx->input.mouse.delta = nk_vec2(0, 0);

@@ -326,6 +326,24 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_settings gui.smoke_edit_boundaries gui.smoke_edit_material
                        PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # view windows: a second working area in 3D beside the main window's slice, the log and the
+  # Scene panel moved to their own windows (both windows' pictures are kept)
+  add_test(NAME gui.smoke_window_view
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --window view:3d
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_main.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_3d.png)
+  add_test(NAME gui.smoke_window_log
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --window log
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_nolog.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_log.png)
+  add_test(NAME gui.smoke_window_scene
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --window scene
+                   --select object:0
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_noscene.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_scene.png)
+  set_tests_properties(gui.smoke_window_view gui.smoke_window_log gui.smoke_window_scene
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
