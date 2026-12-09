@@ -88,7 +88,7 @@ static const Shortcut k_view[] = {
 
 /* Dim the window and draw a card of w x h; returns the card. */
 static struct nk_rect card(App *app, float w, float h) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
     const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
     nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
     w = w > full.w - S(32) ? full.w - S(32) : w;
@@ -99,7 +99,7 @@ static struct nk_rect card(App *app, float w, float h) {
 }
 
 static float title_at(App *app, struct nk_rect c, const char *title) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_user_font *tf =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     nk_draw_text(nk_window_get_canvas(ctx),
@@ -110,7 +110,7 @@ static float title_at(App *app, struct nk_rect c, const char *title) {
 
 /* Key chips and descriptions, `n` rows from (x, y) in a column `w` wide; returns the bottom. */
 static float shortcut_column(App *app, float x, float y, float w, const Shortcut *k, int n) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
@@ -137,7 +137,7 @@ static float shortcut_column(App *app, float x, float y, float w, const Shortcut
 /* A right-aligned row of buttons along the bottom of the card. Returns the button clicked
  * (0-based) or -1. kinds[i] is a HemButtonKind. */
 static int buttons(App *app, struct nk_rect c, const char *const *labels, const int *kinds, int n) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
     float bx = c.x + c.w - S(24);
@@ -157,7 +157,7 @@ static int buttons(App *app, struct nk_rect c, const char *const *labels, const 
 }
 
 static void shortcuts_sheet(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const int ng = (int)(sizeof k_general / sizeof k_general[0]);
     const int nv = (int)(sizeof k_view / sizeof k_view[0]);
     const int rows = ng > nv ? ng : nv;
@@ -189,7 +189,7 @@ static void shortcuts_sheet(App *app) {
 }
 
 static void about_sheet(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect c = card(app, S(460), S(268));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -226,7 +226,7 @@ static void about_sheet(App *app) {
 }
 
 static void path_sheet(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const int open = app->sheet == HEM_SHEET_OPEN_PATH;
     const struct nk_rect c = card(app, S(560), S(216));
     const float top = title_at(app, c, open ? "Open scene" : "Save scene as");
@@ -324,7 +324,7 @@ static const char *last_part(const char *path) {
 }
 
 static void palette_sheet(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     static HemCommand all[PALETTE_MAX];
     static int shown[PALETTE_MAX];
     static char last_query[96] = "\x01";
@@ -478,14 +478,14 @@ static const char *const k_settings_tabs[] = {"General", "Navigation", "Simulati
 #define N_SETTINGS_TABS ((int)(sizeof k_settings_tabs / sizeof k_settings_tabs[0]))
 
 static void settings_note(App *app, const char *text) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const float w = nk_window_get_content_region(ctx).w;
     nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, text, w, app->scale), 1);
     hem_ui_note(ctx, text, HEM_COL_TEXT_DIM, app->scale);
 }
 
 static void settings_toggle(App *app, const char *label, int *value, int save) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     if (hem_ui_toggle(ctx, label, value, app->scale) && save) {
         hem_prefs_save(&app->prefs);
@@ -493,7 +493,7 @@ static void settings_toggle(App *app, const char *label, int *value, int save) {
 }
 
 static void settings_page(App *app, int tab) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     switch (tab) {
     case 0:
@@ -566,7 +566,7 @@ static void settings_page(App *app, int tab) {
 }
 
 static void settings_sheet(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect c = card(app, S(760), S(460));
     const float top = title_at(app, c, "Settings") + S(20);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -609,7 +609,7 @@ void hem_sheet_frame(App *app) {
     if (app->sheet == HEM_SHEET_NONE) {
         return;
     }
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));

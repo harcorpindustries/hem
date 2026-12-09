@@ -168,7 +168,7 @@ void hem_start_open_example(App *app, int i) {
 
 /* Header: the mark, name and a short line on the left, the two actions on the right. */
 static void start_header(App *app, float colw) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_user_font *display = &app->ui.font_display->handle;
     const struct nk_user_font *f = ctx->style.font;
     const float h = S(48), bh = S(32), by = (h - bh) * 0.5f;
@@ -204,7 +204,7 @@ static void start_header(App *app, float colw) {
 
 /* Footer: version and GPU on the left; settings, help links and the copyright on the right. */
 static void start_footer(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_user_font *f = ctx->style.font;
     char info[256];
     snprintf(info, sizeof info, "HEM %s (%s)  \xc2\xb7  %.96s  \xc2\xb7  %s", hem_version_string(),
@@ -237,7 +237,7 @@ static void start_footer(App *app) {
 }
 
 void hem_start_screen(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_rect R =
         nk_rect(app->r_left.x, app->r_left.y, app->r_right.x + app->r_right.w - app->r_left.x,
                 app->r_left.h);

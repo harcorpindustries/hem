@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file.
 - App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
   General, Navigation, Simulation, Display and Device.
+- App: **view windows** (View > Windows). A new view window is a second working area with
+  its own view, plane and camera (a slice and the 3D view side by side, or a field and its
+  far field); the Scene panel, the Simulation panel and the log can each move to a window of
+  their own and back (the restore icon in the panel's title, the menu item, or closing the
+  window). Every window keeps the theme, bakes its fonts for its own display and takes the
+  mouse, trackpad and keys like the main window; open windows come back at the next start.
 - App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
   controls and scene tree rows; Space or Enter activates it, Esc drops it.
 
