@@ -680,8 +680,7 @@ static int parse_outputs(const cJSON *root, HemWorldScene *w, char *err, size_t 
     return 0;
 }
 
-int hem_scene_region_bounds(const HemScene *s, const HemRegionSpec *r, double lo[3],
-                            double hi[3]) {
+int hem_scene_region_bounds(const HemScene *s, const HemRegionSpec *r, double lo[3], double hi[3]) {
     if (!r->entity[0]) {
         memcpy(lo, r->min, sizeof r->min);
         memcpy(hi, r->max, sizeof r->max);
@@ -739,9 +738,8 @@ int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
         }
     }
     if (parse_regions(root, w, err, n) != 0 || attach_regions(s, w, err, n) != 0 ||
-        parse_physics(root, w, err, n) != 0 ||
-        parse_couplings(root, w, err, n) != 0 || parse_outputs(root, w, err, n) != 0 ||
-        hem_scene_frames_parse(root, s, err, n) != 0) {
+        parse_physics(root, w, err, n) != 0 || parse_couplings(root, w, err, n) != 0 ||
+        parse_outputs(root, w, err, n) != 0 || hem_scene_frames_parse(root, s, err, n) != 0) {
         return -1;
     }
     /* material physics groups (and the library's, for materials taken from it) */
@@ -1015,8 +1013,8 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
     static const char *const kinds[3] = {"direct", "time_averaged", "picard"};
     static const char *const transfers[2] = {"trilinear", "conservative"};
     hem_scene_frames_write(root, s);
-    if (w->end_time > 0.0 || w->window > 0.0 || (w->playback_rate > 0.0 && w->playback_rate != 1.0) ||
-        w->time_offset != 0.0) {
+    if (w->end_time > 0.0 || w->window > 0.0 ||
+        (w->playback_rate > 0.0 && w->playback_rate != 1.0) || w->time_offset != 0.0) {
         cJSON *o = cJSON_AddObjectToObject(root, "world");
         if (w->end_time > 0.0) {
             cJSON_AddNumberToObject(o, "end_time", w->end_time);

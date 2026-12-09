@@ -150,6 +150,7 @@ world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
 op_list, op_call, batch                  operators by name; several as one transaction
 prop_get, prop_set                       any property by its path, with its option
+entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
 ```
@@ -259,6 +260,13 @@ back from the stored scene, and checks that every key of a stored version 2 scen
   `physics[].units` and the `environment` block are edited like the rest of the scene
   (`item_add` on `frames`, `scene_patch` for `environment`), checked by their option sets
   (`frame`, `environment`, `environment.gravity`, ..., `units`, `object`).
+- Objects are **entities** with aspects (docs/architecture.md). `entity_get` shows one object
+  (or all) with its shape, material and that material's physical property groups, frame, the
+  regions attached to it with their modules, and the couplings that use them. The operators
+  `entity.physics.attach` (a region that follows the object's bounds, and modules on it),
+  `entity.physics.detach`, `entity.rename` and `entity.remove` keep every reference whole: a
+  rename updates the regions that name the object, a removal takes its regions, modules,
+  couplings and outputs with it. Call them with `op_call` or in a `batch`; each is one undo step.
 - Module kinds available in the world now: `source` and `relaxation`, small reference modules
   with exact solutions for building and testing couplings. `em` is known but still runs with
   `run`; `world_open` says so.

@@ -366,7 +366,7 @@ typedef struct HemMaterialPhysics {
 typedef struct HemRegionSpec {
     char name[HEM_NAME_MAX];
     double min[3], max[3], cell[3];
-    char frame[HEM_NAME_MAX]; /* the frame it is placed in ("": the root) */
+    char frame[HEM_NAME_MAX];  /* the frame it is placed in ("": the root) */
     char entity[HEM_NAME_MAX]; /* attached to this object: its box is the object's bounds */
 } HemRegionSpec;
 

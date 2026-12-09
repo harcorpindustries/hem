@@ -28,7 +28,8 @@
 static const char *k_doc =
     "{\"schema_version\":2,\"name\":\"plate\",\"domain\":{\"min\":0,\"max\":1,\"cell\":0.05},"
     "\"time\":{\"steps\":10},"
-    "\"materials\":[{\"name\":\"al\",\"eps_r\":1,\"thermal\":{\"density\":2700,\"conductivity\":237,"
+    "\"materials\":[{\"name\":\"al\",\"eps_r\":1,\"thermal\":{\"density\":2700,\"conductivity\":"
+    "237,"
     "\"heat_capacity\":900}}],"
     "\"objects\":[{\"name\":\"plate\",\"type\":\"box\",\"material\":\"al\","
     "\"min\":[0.2,0.2,0.4],\"max\":[0.6,0.4,0.5]}],"
@@ -135,7 +136,8 @@ static void test_entity_round_trip(void) {
 
     /* 2. a geometry edit: the region follows the object (one graph) */
     const char *const move[] = {
-        "item.update", "{\"list\":\"objects\",\"name\":\"plate\",\"patch\":{\"max\":[0.8,0.4,0.5]}}"};
+        "item.update",
+        "{\"list\":\"objects\",\"name\":\"plate\",\"patch\":{\"max\":[0.8,0.4,0.5]}}"};
     CHECK(step(h, doc, "stretch", move, 1) == 0);
     CHECK(world_cells_x(doc) == 12);
 
@@ -207,8 +209,7 @@ static void test_detach_keeps_others(void) {
     CHECK(op(doc, "entity.physics.attach", "{\"entity\":\"rod\",\"region\":\"plate\"}") != 0);
     /* detaching the plate drops its module and the coupling from it, and keeps the rod's */
     CHECK(op(doc, "entity.physics.detach", "{\"entity\":\"plate\"}") == 0);
-    CHECK(count(doc, "regions") == 1 && count(doc, "physics") == 1 &&
-          count(doc, "couplings") == 0);
+    CHECK(count(doc, "regions") == 1 && count(doc, "physics") == 1 && count(doc, "couplings") == 0);
     CHECK(world_cells_x(doc) == 4); /* the rod: 0.2 m / 0.05 m */
     cJSON_Delete(doc);
 }
