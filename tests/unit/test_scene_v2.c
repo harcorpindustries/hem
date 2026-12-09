@@ -31,7 +31,7 @@ static const char *k_v2 =
     "\"objects\":[{\"name\":\"plate\",\"type\":\"box\",\"material\":\"food\","
     " \"min\":[0.1,0.1,0.1],\"max\":[0.2,0.2,0.15]}],"
     "\"sources\":[{\"name\":\"feed\",\"position\":[0.15,0.15,0.25],\"component\":\"Ez\","
-    " \"waveform\":{\"type\":\"cw\",\"frequency\":2.45e9,\"amplitude\":1}}],"
+    " \"waveform\":{\"type\":\"sine\",\"f0\":2.45e9,\"amplitude\":1}}],"
     "\"world\":{\"end_time\":60,\"window\":0.5},"
     "\"regions\":[{\"name\":\"cavity\",\"min\":0,\"max\":0.3,\"cell\":0.005}],"
     "\"physics\":[{\"name\":\"em\",\"kind\":\"em\"},"

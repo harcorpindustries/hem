@@ -954,7 +954,7 @@ static int parse_particle_settings(Ctx *c, const cJSON *root, HemScene *s) {
 
 static int parse_scene(const char *text, const char *base, HemScene *s, char *err,
                        size_t err_size) {
-    Ctx c = {err, err_size, base, 0};
+    Ctx c = {err, err_size, base, 0, 0};
     hem_scene_init(s);
     cJSON *root = cJSON_Parse(text);
     if (!root) {
@@ -1008,7 +1008,7 @@ int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_si
 }
 
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {
-    Ctx c = {err, err_size, "", 0};
+    Ctx c = {err, err_size, "", 0, 0};
     FILE *f = fopen(path, "rb");
     if (!f) {
         return fail(&c, "cannot open '%s'", path);
