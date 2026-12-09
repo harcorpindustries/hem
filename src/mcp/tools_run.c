@@ -53,6 +53,31 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
         }
         opt->gpu_tiling = cJSON_IsTrue(tl) ? 1 : 2;
     }
+    /* gpus: a count, "all" or "same:N" (N devices on one GPU, for testing) */
+    const cJSON *gp = cJSON_GetObjectItemCaseSensitive(args, "gpus");
+    if (gp) {
+        if (cJSON_IsNumber(gp) && gp->valuedouble >= 1.0 && gp->valuedouble <= 16.0) {
+            opt->gpu_count = (int)gp->valuedouble;
+        } else if (cJSON_IsString(gp) && strcmp(gp->valuestring, "all") == 0) {
+            opt->gpu_count = HEM_GPUS_ALL;
+        } else if (cJSON_IsString(gp) && strncmp(gp->valuestring, "same:", 5) == 0 &&
+                   atoi(gp->valuestring + 5) >= 2 && atoi(gp->valuestring + 5) <= 16) {
+            opt->gpu_count = -atoi(gp->valuestring + 5);
+        } else {
+            return mcp_fail(r, "gpus must be 1 to 16, \"all\" or \"same:N\"");
+        }
+    }
+    double halo = 0.0;
+    const int hr = mcp_arg_num(args, "halo", &halo, r);
+    if (hr < 0) {
+        return -1;
+    }
+    if (hr == 1) {
+        if (!(halo >= 1.0 && halo <= 64.0)) {
+            return mcp_fail(r, "halo must be 1 to 64");
+        }
+        opt->gpu_halo = (int)halo;
+    }
     const char *api = mcp_arg_str(args, "gpu_api");
     static const char *const apis[] = {"any", "vulkan", "metal", "dx12", "gl"};
     if (api) {
@@ -462,6 +487,8 @@ static void describe(McpJob *job, cJSON *o) {
         cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
         cJSON_AddNumberToObject(s, "dft_decimation", in->dft_decimation);
         cJSON_AddBoolToObject(s, "gpu_tiling", in->gpu_tiling);
+        cJSON_AddNumberToObject(s, "gpus", in->gpu_count);
+        cJSON_AddNumberToObject(s, "halo", in->gpu_halo);
         cJSON *res = cJSON_AddObjectToObject(o, "results");
         cJSON *pr = cJSON_AddArrayToObject(res, "probes");
         for (int i = 0; i < in->n_probes; ++i) {
@@ -836,7 +863,12 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     "'gpu_validation':{'type':'boolean','description':'Enable GPU validation layers (slow)'},"     \
     "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']},"                     \
     "'gpu_tiling':{'type':'boolean','description':'GPU field updates through workgroup memory "    \
-    "(same results; default: HEM_GPU_TILING, off)'}"
+    "(same results; default: HEM_GPU_TILING, off)'},"                                              \
+    "'gpus':{'type':['integer','string'],'description':'Cut the grid into slabs over several "     \
+    "GPUs: a count, all, or same:N (N devices on one GPU, for testing). Same results; "            \
+    "particles need one GPU. Default: HEM_GPUS, one GPU'},"                                        \
+    "'halo':{'type':'integer','description':'Ghost layers between slabs, swapped every halo "      \
+    "steps (default: chosen from the exchange latency)'}"
 
 #define DFT_PROP                                                                                   \
     "'dft_decimation':{'type':['string','integer'],'description':'DFT monitors accumulate "        \
