@@ -33,6 +33,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/backdrop.wgsl
   shaders/fdtd.wgsl
   shaders/reduce.wgsl
+  shaders/numerics/linalg.wgsl
 )
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
@@ -74,6 +75,12 @@ set(HEM_CORE_SOURCES
   src/io/scroll_input.c
   src/io/click_queue.c
   src/io/text_safe.c
+  src/numerics/poisson.c
+  src/numerics/gpu_num.c
+  src/world/units.c
+  src/world/transfer.c
+  src/world/world.c
+  src/world/checkpoint.c
 )
 
 # the CPU solver runs its loops on a thread pool

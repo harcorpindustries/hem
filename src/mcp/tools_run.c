@@ -875,6 +875,11 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     "every N steps for this run: auto (from the spectrum of the sources) or 1 to 1024 (1: "        \
     "every step). Default: the scene time.dft_decimation (auto unless set)'}"
 
+#define DFT_PROP                                                                                   \
+    "'dft_decimation':{'type':['string','integer'],'description':'DFT monitors accumulate "        \
+    "every N steps for this run: auto (from the spectrum of the sources) or 1 to 1024 (1: "        \
+    "every step). Default: the scene time.dft_decimation (auto unless set)'}"
+
 #define JOB_PROP "'job':{'type':'integer','description':'Job id (default: the most recent job)'}"
 #define WAIT_PROPS                                                                                 \
     "'wait':{'type':'boolean','description':'Wait until the job stops (default true); progress "   \

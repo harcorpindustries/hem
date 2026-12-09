@@ -50,6 +50,8 @@ void hem_prefs_load(HemPrefs *p) {
         int iv = 0;
         if (strncmp(line, "show_start=", 11) == 0) {
             p->show_start = line[11] != '0';
+        } else if (sscanf(line, "folded=%d", &iv) == 1) {
+            p->folded = (unsigned)iv;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
         } else if (sscanf(line, "layout_left_w=%f", &fv) == 1) {
@@ -101,6 +103,7 @@ void hem_prefs_save(const HemPrefs *p) {
     }
     fprintf(f, "show_start=%d\n", p->show_start ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
+    fprintf(f, "folded=%u\n", p->folded);
     const HemLayout *L = &p->layout;
     fprintf(f, "layout_left_w=%.1f\nlayout_right_w=%.1f\nlayout_log_h=%.1f\n", (double)L->left_w,
             (double)L->right_w, (double)L->log_h);
