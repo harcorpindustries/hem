@@ -1346,8 +1346,8 @@ void hem_menu_frame(App *app) {
     sub.n = 0;
     const Geo g = geo(app);
     const float W = (float)app->fb_w, H = (float)app->fb_h;
-    struct nk_rect mr = nk_rect(0, app->r_status.y + app->r_status.h + S(4),
-                                list_width(app, &top), list_height(app, &top));
+    struct nk_rect mr = nk_rect(0, app->r_status.y + app->r_status.h + S(4), list_width(app, &top),
+                                list_height(app, &top));
     if (context) { /* at the pointer; above it when there is no room below */
         mr.x = app->ctx_x;
         mr.y = app->ctx_y;
