@@ -152,8 +152,8 @@ int hem_world_save_memory(HemWorld *w, void **data, size_t *size) {
         return hem_world_fail(w, "set the world up before saving it");
     }
     for (int m = 0; m < w->nmodules; ++m) {
-        if (w->module[m].cls->advance &&
-            (!w->module[m].cls->checkpoint || !w->module[m].cls->restore)) {
+        if (w->module[m].cls.advance &&
+            (!w->module[m].cls.checkpoint || !w->module[m].cls.restore)) {
             return hem_world_fail(w, "module '%s' cannot checkpoint", w->module[m].name);
         }
     }
@@ -174,8 +174,8 @@ int hem_world_save_memory(HemWorld *w, void **data, size_t *size) {
     for (int m = 0; m < w->nmodules && rc == 0; ++m) {
         void *blob = NULL;
         size_t bytes = 0;
-        if (w->module[m].cls->checkpoint &&
-            w->module[m].cls->checkpoint(w->module[m].state, &blob, &bytes) != 0) {
+        if (w->module[m].cls.checkpoint &&
+            w->module[m].cls.checkpoint(w->module[m].state, &blob, &bytes) != 0) {
             rc = hem_world_fail(w, "module '%s' could not checkpoint", w->module[m].name);
             break;
         }
@@ -466,7 +466,7 @@ int hem_world_load_memory(HemWorld *w, const void *data, size_t size) {
         rc = hem_world_fail(w, "checkpoint: no time");
     }
     for (int m = 0; m < w->nmodules && rc == 0; ++m) {
-        if (w->module[m].cls->restore && !pl->seen_mod[m]) {
+        if (w->module[m].cls.restore && !pl->seen_mod[m]) {
             rc = hem_world_fail(w, "checkpoint: module '%s' is missing", w->module[m].name);
         }
     }
@@ -482,8 +482,8 @@ int hem_world_load_memory(HemWorld *w, const void *data, size_t size) {
     }
     /* everything checks: apply */
     for (int m = 0; m < w->nmodules && rc == 0; ++m) {
-        if (pl->seen_mod[m] && w->module[m].cls->restore &&
-            w->module[m].cls->restore(w->module[m].state, pl->blob[m], pl->blob_len[m]) != 0) {
+        if (pl->seen_mod[m] && w->module[m].cls.restore &&
+            w->module[m].cls.restore(w->module[m].state, pl->blob[m], pl->blob_len[m]) != 0) {
             rc = hem_world_fail(w,
                                 "checkpoint: module '%s' refused its state (the world is now "
                                 "partly restored)",

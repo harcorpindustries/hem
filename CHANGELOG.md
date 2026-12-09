@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- World engine: the module interface is versioned for plugins. `HemModuleClass` starts with
+  `abi_version` and `struct_size` (`HEM_MODULE_CLASS_HEADER`); a class built for another major
+  version is refused with a message naming both versions, and `hem_world_module_abi()` reports
+  this build's version. Callbacks are appended within a major version: the world copies each
+  class as far as its `struct_size` goes and reads the rest as NULL, so the class need not
+  outlive the world. `create` returns 0 or -1 with a message and hands back the state, which
+  may now be NULL for a module without state.
+
 - One option schema: the scene item sets (`src/schema`) and the world model's sets
   (`src/world/options`) are one module, `src/schema/`, with one option type and one registry.
   Options carry a label and help for people, struct binding for the app's item editors, and
