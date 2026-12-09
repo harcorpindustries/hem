@@ -65,7 +65,7 @@ static void src_fill(Source *s) {
     }
 }
 
-static void *src_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static void *src_make(HemWorld *w, int self, const void *config, char *err, size_t n) {
     cJSON *c = config_json(config, "module.source", err, n);
     if (!c) {
         return NULL;
@@ -86,6 +86,12 @@ static void *src_create(HemWorld *w, int self, const void *config, char *err, si
     cJSON_Delete(c);
     (void)self;
     return s;
+}
+
+static int src_create(HemWorld *w, int self, const void *config, void **state, char *err,
+                      size_t n) {
+    *state = src_make(w, self, config, err, n);
+    return *state ? 0 : -1;
 }
 
 static int src_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -161,9 +167,12 @@ static void src_destroy(void *st) {
     free(st);
 }
 
-static const HemModuleClass k_source = {
-    "source", NULL, src_create,     src_declare, src_setup, src_stable, src_advance,
-    NULL,     NULL, src_checkpoint, src_restore, src_stats, src_destroy};
+static const HemModuleClass k_source = {HEM_MODULE_CLASS_HEADER, .name = "source",
+                                        .create = src_create,    .declare = src_declare,
+                                        .setup = src_setup,      .stable_dt = src_stable,
+                                        .advance = src_advance,  .checkpoint = src_checkpoint,
+                                        .restore = src_restore,  .stats = src_stats,
+                                        .destroy = src_destroy};
 
 /* ------------------------------------------------------------------ relaxation */
 
@@ -179,7 +188,7 @@ typedef struct Relax {
     HemWorld *w;
 } Relax;
 
-static void *rel_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static void *rel_make(HemWorld *w, int self, const void *config, char *err, size_t n) {
     cJSON *c = config_json(config, "module.relaxation", err, n);
     if (!c) {
         return NULL;
@@ -199,6 +208,12 @@ static void *rel_create(HemWorld *w, int self, const void *config, char *err, si
     cJSON_Delete(c);
     (void)self;
     return r;
+}
+
+static int rel_create(HemWorld *w, int self, const void *config, void **state, char *err,
+                      size_t n) {
+    *state = rel_make(w, self, config, err, n);
+    return *state ? 0 : -1;
 }
 
 static int rel_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -308,8 +323,10 @@ static void rel_destroy(void *st) {
 }
 
 static const HemModuleClass k_relax = {
-    "relaxation", NULL, rel_create,     rel_declare, rel_setup, rel_stable, rel_advance,
-    NULL,         NULL, rel_checkpoint, rel_restore, rel_stats, rel_destroy};
+    HEM_MODULE_CLASS_HEADER, .name = "relaxation",         .create = rel_create,
+    .declare = rel_declare,  .setup = rel_setup,           .stable_dt = rel_stable,
+    .advance = rel_advance,  .checkpoint = rel_checkpoint, .restore = rel_restore,
+    .stats = rel_stats,      .destroy = rel_destroy};
 
 /* ------------------------------------------------------------------ registry */
 

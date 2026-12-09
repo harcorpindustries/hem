@@ -15,6 +15,29 @@ guarantee of `hem/hem.h`.
 | Field | `module.name`, an SI unit string, a location and a number of components, with a CPU copy the world allocates and an optional GPU buffer the module owns. |
 | Coupling | Carries a provided field to a required one, between any two regions, with a transfer mode and a coupling kind. |
 
+### Writing a module: the module ABI
+
+A module is a `HemModuleClass`: a versioned table of callbacks, the interface physics plugins
+will be built against. Start it with `HEM_MODULE_CLASS_HEADER` and name only the callbacks the
+module has:
+
+```c
+static const HemModuleClass k_heat = {HEM_MODULE_CLASS_HEADER, .name = "heat",
+                                      .create = heat_create, .declare = heat_declare,
+                                      .advance = heat_advance, .destroy = heat_destroy};
+```
+
+- `abi_version` and `struct_size` record what the module was built against. The world refuses a
+  class built for another major version (`HEM_MODULE_ABI_MAJOR`) with a message naming both
+  versions; `hem_world_module_abi()` gives this build's version for a loader to check first.
+- Within a major version callbacks are only appended (the minor version grows). The world copies
+  each class when the module is added, as far as the module's `struct_size` goes, and reads
+  every callback the module does not have as NULL; a newer module's extra callbacks are ignored.
+  The class therefore need not outlive the world.
+- `create(w, self, config, &state, err, n)` returns 0 and the module's state (which may be NULL
+  for a module without state), or -1 with a message the world reports as the reason.
+  `destroy` is called for a state create made.
+
 ### Locations
 
 `HEM_LOC_CELL` (cell centres), `HEM_LOC_NODE` (corners), and the Yee staggerings
