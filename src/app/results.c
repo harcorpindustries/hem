@@ -44,12 +44,12 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
 }
 
 static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
     const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : app->nk.style.font;
+        hem_theme_font_title() ? hem_theme_font_title() : app->nk->style.font;
     const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
     text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
-    text_at(cv, app->nk.style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+    text_at(cv, app->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
 }
 
 /* ------------------------------------------------------------------ view tabs */
@@ -64,7 +64,7 @@ HemRect hem_results_tabs_rect(const App *app) {
 }
 
 void hem_results_tabs(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect t = hem_results_tabs_rect(app);
     const float h = t.h;
     const struct nk_rect r = nk_rect(t.x, t.y, t.w, t.h);
@@ -119,8 +119,8 @@ static void axis_angles(int axis, int sign, double *theta, double *phi) {
 }
 
 static void polar_plot(App *app, struct nk_rect b, int f) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
-    const struct nk_user_font *sf = small_font(&app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
+    const struct nk_user_font *sf = small_font(app->nk);
     const HemSim *sim = &app->sim;
     const int n = HEM_FF_POINTS - 1;
     float vmax = -1e30f;
@@ -171,7 +171,7 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
 }
 
 static void far_field_view(App *app, struct nk_rect area) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     if (!sim->has_scene || !sim->scene.far_field.enabled) {
         empty_state(app, area, "No far-field box in this scene",
@@ -304,7 +304,7 @@ static int trace_visible(const App *app, int idx) {
  * index or -1. */
 static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ymax, double ystep,
                    const char *ylabel) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *sf = small_font(ctx);
     const HemSParams *sp = &app->sim.sp;
@@ -369,8 +369,8 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
 }
 
 static void smith_chart(App *app, struct nk_rect b, int hover_f) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
-    const struct nk_user_font *sf = small_font(&app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
+    const struct nk_user_font *sf = small_font(app->nk);
     const HemSParams *sp = &app->sim.sp;
     const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(14);
     if (R < S(40)) {
@@ -442,7 +442,7 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
 }
 
 static void sparams_view(App *app, struct nk_rect area) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     if (!sim->has_scene || sim->scene.n_ports == 0) {
         empty_state(app, area, "No ports in this scene",
@@ -622,7 +622,7 @@ void hem_results_view(App *app) {
     if (app->view_mode == 0) {
         return;
     }
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const HemRect v = app->r_view;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(16), S(12)));

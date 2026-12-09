@@ -23,6 +23,8 @@ enum {
     HEM_K_DISP_POST,
     HEM_K_CONFORMAL,
     HEM_K_PACK_X,
+    HEM_K_UPDATE_H_TILED, /* the field updates through workgroup memory (HEM_GPU_TILING) */
+    HEM_K_UPDATE_E_TILED,
     HEM_K_COUNT
 };
 
@@ -86,6 +88,7 @@ typedef struct HemFdtdGpu {
     WGPUBuffer staging;         /* readback buffer, kept between reads */
     uint64_t staging_size;
     uint32_t wg[3];               /* field update workgroup shape */
+    int tiling;                   /* field updates through workgroup memory (8 x 8 x 4) */
     WGPUBuffer mon_tab;           /* every DFT monitor (one dispatch, z = monitor) */
     uint32_t mon_gx, mon_gy;      /* workgroups covering the largest monitor */
     uint32_t dispatches_per_step; /* GPU dispatches of the last step encoded */

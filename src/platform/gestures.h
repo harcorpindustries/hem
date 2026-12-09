@@ -32,9 +32,12 @@ typedef struct HemScrollInfo {
     int momentum; /* 1: momentum (inertial) phase */
 } HemScrollInfo;
 
-/** Install the handlers for `window` (one window per process). Returns 1 when the system
- *  delivers pinch gestures to them, 0 when it cannot (then Ctrl + scroll zooms). */
+/** Install the handlers for `window` (up to 8 windows, each with its own handlers). Returns 1
+ *  when the system delivers pinch gestures to them, 0 when it cannot (then Ctrl + scroll
+ *  zooms). */
 int hem_gestures_install(GLFWwindow *window, const HemGestureHandlers *h);
+/** Forget `window`'s handlers (before destroying it). */
+void hem_gestures_remove(GLFWwindow *window);
 
 /** Details of the scroll event GLFW is reporting right now (call from the scroll callback). */
 HemScrollInfo hem_gestures_scroll_info(void);
