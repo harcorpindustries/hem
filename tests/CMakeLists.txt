@@ -267,14 +267,30 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
-  # menus and sheets: File with its Export submenu, View with Field at the smallest window,
-  # and the keyboard shortcuts sheet
+  # menus and sheets: File with its Export submenu, Display with Component at the smallest
+  # window, Insert, View and Display (group captions), the keyboard shortcuts sheet and the
+  # command palette (all commands, and a search)
   add_test(NAME gui.smoke_menu
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu file:export
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_menu.png)
   add_test(NAME gui.smoke_menu_narrow
-           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1024x640 --menu view:field
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1024x640 --menu display:component
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_narrow.png)
+  add_test(NAME gui.smoke_menu_insert
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu insert
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_insert.png)
+  add_test(NAME gui.smoke_menu_view
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu view
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_view.png)
+  add_test(NAME gui.smoke_menu_display
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu display:volume
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_display.png)
+  add_test(NAME gui.smoke_palette
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
+  add_test(NAME gui.smoke_palette_search
+           COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
@@ -337,7 +353,9 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_short.png)
   set_tests_properties(gui.smoke_layout gui.smoke_focus gui.smoke_short PROPERTIES LABELS "gui"
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
-  set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_shortcuts
+  set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
+                       gui.smoke_menu_view gui.smoke_menu_display gui.smoke_palette
+                       gui.smoke_palette_search gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # speed with particles shown (frames and steps per second in the log), and the frames

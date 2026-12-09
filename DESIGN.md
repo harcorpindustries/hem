@@ -95,7 +95,7 @@ Diverging for signed components.
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
 | Viridis | standard perceptual viridis | user choice |
 
-**Smooth field** (View menu, on by default): the slice texture keeps one texel per cell,
+**Smooth field** (Display menu, on by default): the slice texture keeps one texel per cell,
 and `shaders/slice_quad.wgsl` interpolates the colours bilinearly between cell centres at
 the screen's full resolution (HiDPI included), while material boundaries are drawn as
 lines one screen pixel wide exactly on the cell edges, so they stay crisp at any zoom (the
@@ -138,8 +138,20 @@ signs in use (−, ∞, ≤, ≥), so units and symbols are written properly: `�
 
 Writing rules:
 
-- **Title case** for section titles and labels ("Field view", "Auto range"). Don't use
+- **Title case** for section titles and labels ("Display", "Auto range"). Don't use
   all-caps or decorative prefixes.
+- **One name per thing**, the same in menus, panels, tooltips, the palette and the docs:
+
+  | Use | Not |
+  |---|---|
+  | Scene panel, Simulation panel | Scene column, Simulation column |
+  | Display (how the field is drawn) | Field view |
+  | Colour map | Colours |
+  | Insert (add something to the scene) | Add, Add item |
+  | Point source | Source (when other sources are near) |
+  | No issues (the pre-run checks) | Ready (that is the run state) |
+  | Edited (unsaved or unapplied changes) | Dirty, modified |
+  | Find a command (the palette) | Search, command bar |
 - **SI units with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
   `1.907 ps`, `30.00 mm`, `10.00 nm`, `500.0 THz`. Live values keep four significant
   digits so their width doesn't jump; labels and rulers drop trailing zeros (`140 mm`,
@@ -194,11 +206,11 @@ Alignment rules:
   zoom 1 nothing covers it.
 
 ```
-┌─ top bar (44): mark · HEM · File Edit Simulation View Agent Help · state · step … clock ─┐
+┌─ top bar (44): mark · HEM · File … Help · state · Edited · step … clock ─┐
 └──────────────────────────────────────────────────────────────────┘
 ┌─ Scene (300) ─┐ ┌──────────── viewport ───────────┐ ┌─ Simulation (360) ─┐
 │ Scene tree    │ │  rounded dot-grid card           │ │ Run · Step · Reset │
-│ Properties    │ │  field slice + overlays          │ │ Field view         │
+│ Properties    │ │  field slice + overlays          │ │ Grid ▾ · Display ▾ │
 │               │ │                                  │ │ Probes (plot)      │
 └───────────────┘ └──────────────────────────────────┘ └────────────────────┘
 ┌───────────────────────────── Log (132) ──────────────────────────┐
@@ -207,8 +219,13 @@ Alignment rules:
 
 - **Floating panels:** each panel floats on `HEM_COL_BG` with an **8 px gap** on every side
   (`compute_layout()` in `src/app/main_app.c`). The left column stacks **Scene** (the tree)
-  over **Properties**, the right column **Simulation** (run, checks, grid, Field view) over
-  **Probes**; each is its own window and scrolls on its own.
+  over **Properties**, the right column **Simulation** (run, checks, then the foldable
+  **Grid** and **Display** sections) over **Probes**; each is its own window and scrolls on
+  its own. The left side is the scene (what is simulated), the right side the run (how it
+  goes and how it is shown).
+- **Foldable sections:** a section title with a chevron at the right (up: open, down:
+  folded) folds what is under it; the title folds it too. Folded sections are kept in
+  `prefs.txt`. Used for the Simulation panel's Grid and Display.
 - **Resizing:** every gap between panels is a splitter: drag it to resize the panels on
   either side (the pointer shows a resize cursor over it), double-click it to put them back
   to the default size. Limits keep everything usable: the left column 220 to 640 px
@@ -221,7 +238,7 @@ Alignment rules:
 - **Collapsing and hiding:** the Scene and Simulation titles and the log's title have a
   quiet chevron button (24 px) at the right that collapses the column to a 36 px strip (or
   the log to a 36 px row with its latest line); the strip's chevron opens it again. View >
-  Scene column, Simulation column and Log (Cmd/Ctrl+1, 2, 3) hide or show them; the
+  Scene panel, Simulation panel and Log (Cmd/Ctrl+1, 2, 3) hide or show them; the
   viewport takes the room.
 - **Focus on the working area** (View menu, Cmd/Ctrl+Shift+F, or the maximise button left
   of the view tabs) hides every panel but the top bar; the same again brings back the
@@ -235,8 +252,10 @@ Alignment rules:
   `hem --scale F` forces a scale (the CI smoke tests check 1.5).
 - **Smallest window:** 1024 × 640 logical pixels.
 - **Narrow windows:** see Resizing above: the viewport keeps at least 480 px.
-- **Top bar:** the mark (20 px), **HEM** and the menu titles, then the state and the step,
-  always; time, speed and memory while they fit (memory drops out first); an **Agent on**
+- **Top bar:** the mark (20 px), **HEM** and the menu titles, then the state, an
+  **Edited** tag (warning colour) while the scene has unsaved or unapplied changes (its
+  tooltip says which and the key that deals with it; its 64 px column is always kept so
+  nothing moves when it appears) and the step, always; time, speed and memory while they fit (memory drops out first); an **Agent on**
   tag while the link runs (click it for the link card); the GPU name in what is left (or
   nothing under 80 px); the UTC clock on the right. Every column is as wide as the widest
   value it can show and is followed by the same 24 px gap, so nothing shifts as numbers
@@ -266,19 +285,25 @@ to match in `src/app/ui_theme.c`.
 ### Menu bar (`src/app/menu.c`)
 
 The menus are drawn in the top bar by the app itself, the same on every system. Panels
-keep what is used all the time (run controls, the scene tree and its editors, the key
-field-view settings); everything else lives in the menus, with a shortcut where one helps.
+keep what is used all the time (run controls, the scene tree and its editors, the display
+settings); everything else lives in the menus, with a shortcut where one helps. Each menu
+holds one kind of thing: **File** (scene files), **Edit** (changing the selection and the
+edits), **Insert** (adding to the scene), **Simulation** (running), **View** (what the
+working area shows and the panels around it), **Display** (how the field is drawn),
+**Agent**, **Help**. Long menus are grouped under dim captions.
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Welcome screen · Quit |
-| Edit | Undo, Redo · Add ▸ (Box ... Mesh, Particle species, Particle beam, Plasma, Cathode), Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Quit |
+| Edit | Undo, Redo · Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source *Measurement:* Probe *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | Slice, 3D, Far field, S-parameters, Photons · Plane ▸, Previous / Next slice, Field ▸, Colour map ▸ · Auto range, Log scale, Materials, Absorbing boundary (PML), Smooth field, Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) · Scene column, Simulation column, Log, Focus on the working area, Reset layout, Full screen · Fit view |
+| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Navigation:* Trackpad scroll zooms |
+| Display | *Slice:* Plane ▸, Previous / Next slice *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
-| Help | Keyboard shortcuts, Documentation, Welcome screen · About HEM |
+| Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
-(· marks a separator.) Every item raises the same request a button or a shortcut raises,
+(· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
@@ -289,14 +314,16 @@ so the work is done in one place in the main loop.
   radio dot (6 px, accent) sits in the 32 px left column; the label starts at 32 px; the
   shortcut is right-aligned in dim text; a submenu shows a small triangle. The highlighted
   item fills `PRESSED` (`HOVER` for the item whose submenu is open), inset 4 px with a 6 px
-  radius. Separators are 9 px rows with a 1 px `PRESSED` line. Disabled items are dim and
-  do nothing.
+  radius. Separators are 9 px rows with a 1 px `PRESSED` line. **Group captions** are
+  28 px rows with the group's name in dim text at 12 px (not selectable; the keys skip
+  them), with a 1 px `PRESSED` line above every caption but the first. Disabled items are
+  dim and do nothing.
 - **Submenus** open beside their item, or to the left when there is no room.
 - **Mouse:** a press on a title opens its menu and moving along the bar switches; releasing
   over an item picks it (press, drag, release works too). A press anywhere else closes the
   menu and goes no further.
-- **Keys:** Alt (pressed and released on its own) or F10 opens File; Alt+F, E, S, V, A, H
-  open a menu directly. Up / Down move, Right opens a submenu or goes to the next menu,
+- **Keys:** Alt (pressed and released on its own) or F10 opens File; Alt+F, E, I, S, V, D,
+  A, H open a menu directly (every title starts with its own letter). Up / Down move, Right opens a submenu or goes to the next menu,
   Left closes it or goes back, Enter or Space picks, Esc closes.
 - While a menu is open the panels see no input.
 
@@ -311,6 +338,16 @@ high and 104 px wide along the bottom right. Esc closes.
   colour.
 - **About HEM:** the 40 px mark, HEM in the display font, version and commit, a line on
   what HEM is, the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+- **Find a command** (Cmd/Ctrl+K, Help menu): a 640 px card with a search field at the
+  top (focused, "Type to find a command" in dim text while empty) and ten 32 px rows of
+  matches below. Every command of every menu and submenu is listed as its path,
+  "Display › Volume (3D) › Cloud", the parts before the command in dim text and the command
+  itself in text colour (title colour when highlighted); a 6 px accent dot marks a setting
+  that is on or the current choice; the shortcut is right-aligned in mono dim text.
+  Typing filters (every word must appear, any case); Up / Down move over the commands that
+  can run now (others are dim), Enter or a click runs one and closes the card, Esc or
+  Cmd/Ctrl+K again closes it. The list comes from the menus themselves, so a new menu item
+  is in the palette with no extra work.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open, and
   **Open** / **Save** (primary) and **Cancel**. Enter confirms.
@@ -594,7 +631,7 @@ show the field inside the domain as a volume, not only one slice.
   gamma or log scale over its range; signed components as 0.5 ± half), so 8 bits are
   enough and the hardware filters it. At most 256 texels per axis and 8 M in all: larger
   grids take every 2nd, 3rd… node, the same stride on every axis. The absorbing layers are
-  left out unless View > Absorbing boundary is on. Rebuilt when the step, the component,
+  left out unless Display > Absorbing boundary is on. Rebuilt when the step, the component,
   the scale or the range (to ~1 %) changes. The range follows the volume's own maximum
   like the slice's auto range (sources' own cells left out), or the manual range.
 - **Drawing:** after the geometry pass, a full-screen pass ray-marches the box of the
@@ -627,7 +664,7 @@ particles or nodes comes back) and picks an even sample of up to 200,000 particl
 drawing; both are read back asynchronously, so the app and the solver never wait for them.
 
 - **On the slice:** particles within a slab around the plane (2 cells across by default;
-  View > Particles) are 3 px squares at 92 % opacity under the source and probe markers,
+  Display > Particles) are 3 px squares at 92 % opacity under the source and probe markers,
   at most 30,000 (a larger sample is thinned evenly).
 - **In 3D:** up to 40,000 small crosses (0.6 cell) drawn with the line pipeline.
 - **Colour by energy** (default): kinetic energy on a log scale from a decade below the
@@ -756,7 +793,8 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+D, Delete | Duplicate, delete the selection |
 | Cmd/Ctrl+Enter | Apply edits |
 | Cmd/Ctrl+Q | Quit (asks about unsaved changes) |
-| Cmd/Ctrl+1, 2, 3 | Show or hide the Scene column, the Simulation column, the log |
+| Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
+| Cmd/Ctrl+K | Find a command |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
@@ -805,7 +843,7 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),
-  `smoke_menu_narrow.png` (View > Field at 1024 × 640), `smoke_shortcuts.png`,
+  `smoke_menu_narrow.png` (Display > Component at 1024 × 640), `smoke_shortcuts.png`,
   `smoke_layout.png` (resized panels), `smoke_focus.png` (working area maximised),
   `smoke_short.png` (1440 × 640: the side panels scroll) and `smoke_nano.png` (a 5 nm grid).
   Nothing may overlap or be cut off in any of them.
