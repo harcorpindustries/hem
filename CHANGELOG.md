@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (static charge, ringing) are summed exactly too; particles and short runs keep N = 1. New scene key `time.dft_decimation` (`"auto"` or a number; 1 restores the old
   behaviour), `hem-cli run --dft-decimation`, `HemScene.dft_decimation` and
   `HemSolverInfo.dft_decimation` (both take reserved space; the ABI is unchanged).
+- GPU solver: optional tiled field updates through workgroup memory (`HEM_GPU_TILING=1`,
+  `HemSolverOptions.gpu_tiling`, `hem-cli run --gpu-tiling on`), bit-identical to the plain
+  kernels. Off by default.
 - GPU benchmark: prints a digest of all results; the bench workflow reports whether a change
   left them bit-identical.
 - App: one name per thing across menus, panels and tooltips: Scene panel and Simulation
