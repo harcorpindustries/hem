@@ -78,6 +78,7 @@ set(HEM_CORE_SOURCES
   src/world/units.c
   src/world/transfer.c
   src/world/world.c
+  src/world/checkpoint.c
 )
 
 # the CPU solver runs its loops on a thread pool
