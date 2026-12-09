@@ -5,6 +5,7 @@
 #include "app/agent.h"
 #include "app/app.h"
 #include "app/inspect.h"
+#include "doc/doc.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "io/si_units.h"
@@ -1138,8 +1139,9 @@ static void material_physics(App *app, const char *name) {
 /* An object's version 2 keys (its frame), edited as JSON. */
 static void object_placement(App *app, const char *name) {
     cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    const cJSON *objects = doc ? cJSON_GetObjectItemCaseSensitive(doc, "objects") : NULL;
     const cJSON *it, *obj = NULL;
-    cJSON_ArrayForEach(it, doc ? cJSON_GetObjectItemCaseSensitive(doc, "objects") : NULL) {
+    cJSON_ArrayForEach(it, objects) {
         const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
         if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0) {
             obj = it;
@@ -1551,7 +1553,7 @@ static void scene_panel(App *app) {
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "Port %s  \xc2\xb7  %c, %.0f \xce\xa9%s",
-                         sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc->ports[i].impedance,
+                         sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
                          sc->ports[i].excite ? ", driven" : "");
                 tree_row(app, HEM_SEL_PORT, i, buf, 0);
             }
@@ -2692,7 +2694,7 @@ static void viewport_overlay(App *app) {
                      "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
                      app->view.axis == 0 ? "YZ" : (app->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->view.axis], pos, k_comp_items[app->view.component],
-                     (double)app->slice->display_range, unit_for(app->view.component));
+                     (double)app -> slice -> display_range, unit_for(app->view.component));
             /* header at the top left: its first line centred on the view tabs' row while it
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
@@ -2736,7 +2738,7 @@ static void viewport_overlay(App *app) {
                 hem_format_length(pv, sv, sizeof sv);
                 snprintf(buf, sizeof buf, "%c %s  %c %s  %s %+.3e %s", "XYZ"[ua], su, "XYZ"[va], sv,
                          k_comp_items[app->view.component],
-                         app->slice->cursor_valid ? (double)app->slice->cursor_value : 0.0,
+                         app -> slice -> cursor_valid ? (double)app -> slice -> cursor_value : 0.0,
                          unit_for(app->view.component));
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);
