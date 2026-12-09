@@ -123,7 +123,11 @@ same loader as files, so a bad edit is rejected with the loader's message and th
 as it was.
 
 - `scene_patch` changes top-level parts with a JSON merge patch: objects merge key by key,
-  arrays and values are replaced, `null` removes a key.
+  arrays and values are replaced, `null` removes a key. For example
+  `{"time": {"dft_decimation": 4}}` makes DFT monitors, far-field faces and photon
+  detectors accumulate every 4th step (`"auto"`, the default, picks it from the sources'
+  spectrum; 1 is every step; at most 1024), and `{"time": {"dft_decimation": null}}` goes
+  back to auto.
 - `item_add`, `item_update` and `item_remove` work on one entry of `materials`, `objects`,
   `sources`, `probes`, `monitors`, `ports`, `species` or `particle_sources`, found by
   `name` or `index`. The `particles` block (store size, seed, static fields) is changed with
