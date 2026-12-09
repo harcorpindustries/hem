@@ -231,7 +231,13 @@ static int add_field(HemWorld *w, int module, const char *name, const char *unit
     if (strlen(m->name) + 1 + strlen(name) >= sizeof full) {
         return set_error(w, "field name '%s.%s' is too long", m->name, name);
     }
-    snprintf(full, sizeof full, "%s.%s", m->name, name);
+    {
+        /* lengths checked above (snprintf would draw a truncation warning) */
+        const size_t lm = strlen(m->name), ln = strlen(name);
+        memcpy(full, m->name, lm);
+        full[lm] = '.';
+        memcpy(full + lm + 1, name, ln + 1);
+    }
     if (hem_world_find_field(w, full) >= 0) {
         return set_error(w, "field '%s' is declared twice", full);
     }
