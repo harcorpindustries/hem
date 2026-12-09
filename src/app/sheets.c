@@ -175,7 +175,15 @@ static void shortcuts_sheet(App *app) {
         struct nk_rect b;
         if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
             const float colw = (b.w - S(24)) * 0.5f;
-            shortcut_column(app, b.x, b.y, colw, k_general, ng);
+            Shortcut general[sizeof k_general / sizeof k_general[0]];
+            memcpy(general, k_general, sizeof general);
+            for (int i = 0; i < ng && app->native_menu; ++i) {
+                if (strcmp(general[i].keys, "Alt, F10") == 0) { /* macOS: the system bar */
+                    general[i].keys = "Ctrl+F2";
+                    general[i].what = "Go to the menu bar";
+                }
+            }
+            shortcut_column(app, b.x, b.y, colw, general, ng);
             shortcut_column(app, b.x + colw + S(24), b.y, colw, k_view, nv);
         }
         nk_group_end(ctx);

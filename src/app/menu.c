@@ -14,6 +14,7 @@
 #include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "io/text_safe.h"
+#include "platform/menubar.h"
 #include "platform/paths.h"
 
 #include <ctype.h>
@@ -998,6 +999,9 @@ static float title_width(App *app, int i) {
 }
 
 float hem_menu_bar_width(App *app) {
+    if (app->native_menu) {
+        return 0.0f; /* the titles are in the system menu bar */
+    }
     float w = 0;
     for (int i = 0; i < N_MENUS; ++i) {
         w += title_width(app, i);
@@ -1011,6 +1015,10 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
     const struct nk_user_font *f = ctx->style.font;
     const float h = S(28);
     float x = r.x;
+    if (app->native_menu) {
+        app->menu_count = 0;
+        return;
+    }
     app->menu_count = N_MENUS;
     for (int i = 0; i < N_MENUS; ++i) {
         const float w = title_width(app, i);
@@ -1054,17 +1062,22 @@ static void refresh_recent(App *app) {
     }
 }
 
+/* Bring up to date what menu `index` shows as it opens. */
+static void menu_refresh(App *app, int index) {
+    if (index == MENU_FILE) {
+        refresh_recent(app);
+    }
+    if (index == MENU_EDIT && app->sim.has_scene) {
+        hem_checks_run(&app->sim.scene, &app->checks); /* Fixes lists what is wrong now */
+        app->checks_frame = app->frame;
+    }
+}
+
 void hem_menu_open(App *app, int index, int keyboard) {
     if (index < 0 || index >= N_MENUS) {
         return;
     }
-    if (index == 0) {
-        refresh_recent(app);
-    }
-    if (index == 1 && app->sim.has_scene) {
-        hem_checks_run(&app->sim.scene, &app->checks); /* Fixes lists what is wrong now */
-        app->checks_frame = app->frame;
-    }
+    menu_refresh(app, index);
     app->menu_open = index + 1;
     app->menu_keyboard = keyboard;
     g_scroll_main = g_scroll_sub = 0.0f;
@@ -1535,4 +1548,97 @@ int hem_menu_insert_rows(const char **labels, int *kinds, int max) {
         }
     }
     return n;
+}
+
+/* ------------------------------------------------------------------ system menu bar */
+
+/* The same menus in the macOS menu bar (src/platform/menubar_macos.c): its rows come from
+ * menu_items / sub_items each time a menu opens and its items run through menu_do, so both
+ * bars always hold the same commands. */
+
+static int native_kind(MiKind k) {
+    switch (k) {
+    case MI_CHECK:
+        return HEM_MENUBAR_CHECK;
+    case MI_RADIO:
+        return HEM_MENUBAR_RADIO;
+    case MI_SUB:
+        return HEM_MENUBAR_SUB;
+    case MI_SEP:
+        return HEM_MENUBAR_SEP;
+    case MI_HEAD:
+        return HEM_MENUBAR_HEAD;
+    default:
+        return HEM_MENUBAR_ACTION;
+    }
+}
+
+static const char *native_title(void *user, int menu) {
+    (void)user;
+    return menu >= 0 && menu < N_MENUS ? k_titles[menu] : "";
+}
+
+static int native_rows(void *user, int menu, int sub, HemMenubarRow *out, int max) {
+    App *app = (App *)user;
+    MList l;
+    if (sub) {
+        sub_items(app, sub, &l);
+    } else {
+        menu_items(app, menu, &l);
+    }
+    /* the in-window menus close while a question is asked; these do nothing meanwhile */
+    const int blocked = app->confirm_open;
+    int n = 0;
+    for (int i = 0; i < l.n && n < max; ++i) {
+        const MItem *it = &l.it[i];
+        HemMenubarRow *r = &out[n++];
+        r->kind = native_kind(it->kind);
+        r->item = it->id;
+        r->enabled = it->enabled && !blocked;
+        r->checked = it->checked;
+        snprintf(r->label, sizeof r->label, "%s", it->label);
+        snprintf(r->key, sizeof r->key, "%s", it->key);
+    }
+    return n;
+}
+
+static void native_prepare(void *user, int menu) {
+    menu_refresh((App *)user, menu);
+}
+
+static void native_run(void *user, int menu, int id) {
+    App *app = (App *)user;
+    if (app->confirm_open || id == M_NONE || menu < 0 || menu >= N_MENUS) {
+        return;
+    }
+    app->sheet = HEM_SHEET_NONE; /* as from the palette: the command may open a sheet */
+    hem_menu_close(app);
+    hem_ui_cancel_press();
+    menu_do(app, menu, id);
+    app->t_active = glfwGetTime(); /* a frame now, even when the loop was idle */
+    glfwPostEmptyEvent();
+}
+
+int hem_menu_native_install(App *app) {
+    HemMenubarModel m;
+    memset(&m, 0, sizeof m);
+    m.app_name = "HEM";
+    m.n_menus = N_MENUS;
+    m.title = native_title;
+    m.rows = native_rows;
+    m.prepare = native_prepare;
+    m.run = native_run;
+    m.about_menu = MENU_HELP;
+    m.about_id = M_ABOUT;
+    m.settings_menu = MENU_FILE; /* File > Settings... becomes HEM > Settings... */
+    m.settings_id = M_SETTINGS;
+    m.quit_menu = MENU_FILE;
+    m.quit_id = M_QUIT;
+    m.help_menu = MENU_HELP;
+    m.user = app;
+    app->native_menu = hem_menubar_install(&m);
+    if (app->native_menu) {
+        hem_menu_close(app);
+    }
+    return app->native_menu;
 }
