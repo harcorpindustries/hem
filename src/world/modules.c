@@ -1,8 +1,8 @@
 #include "world/modules.h"
 
 #include "heat/heat.h"
+#include "schema/options.h"
 #include "world/module_em.h"
-#include "world/options.h"
 
 #include <cJSON.h>
 

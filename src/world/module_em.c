@@ -18,8 +18,10 @@
 /* ------------------------------------------------------------------ options */
 
 /* clang-format off */
-#define O(key, type, unit, lo, hi, open, req, def, defs, choices, desc, flags, ref) \
-    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, -1, flags, ref}
+#define O(k, t, u, lo, hi, open, req, d, ds, ch, h, fl, r) \
+    {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
+     .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
+     .offset = HEM_NO_OFFSET, .flags = (fl), .ref = (r)}
 
 static const HemOption k_em[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
@@ -67,18 +69,15 @@ static const HemOptionSet k_sets[] = {
      "wave sources: the FDTD solver runs until the fields are periodic and publishes the cycle-"
      "averaged absorbed power density loss_density (W/m^3); with a temperature coupled in, "
      "materials take eps_r and sigma at their objects' temperatures.",
-     k_em, (int)(sizeof k_em / sizeof k_em[0]), 1},
+     k_em, (int)(sizeof k_em / sizeof k_em[0]), 1, 0},
     {"em.dependence", "Temperature dependence", "physics[].dependence[] (kind em)",
      "Permittivity and conductivity of one material against temperature.", k_dep,
-     (int)(sizeof k_dep / sizeof k_dep[0]), 1},
+     (int)(sizeof k_dep / sizeof k_dep[0]), 1, 0},
 };
 
-int hem_em_option_set_count(void) {
-    return (int)(sizeof k_sets / sizeof k_sets[0]);
-}
-
-const HemOptionSet *hem_em_option_set_at(int index) {
-    return index >= 0 && index < hem_em_option_set_count() ? &k_sets[index] : NULL;
+const HemOptionSet *hem_em_option_sets(int *count) {
+    *count = (int)(sizeof k_sets / sizeof k_sets[0]);
+    return k_sets;
 }
 
 /* ------------------------------------------------------------------ set-up */

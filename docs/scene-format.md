@@ -609,7 +609,9 @@ held constant beyond the ends). A `"source"` key beside a value is allowed and i
 | `acoustic` | `density`, `sound_speed` (m/s), `attenuation` (Np/m): properties |
 | `phase_change` | `melting_point` (K), `latent_fusion` (J/kg), `boiling_point` (K), `latent_vaporization` (J/kg): numbers |
 
-Density is one value shared by all groups. Checks: density, conductivity, heat capacity,
+Density is one value shared by all groups: it may be given in any of them, HEM writes it in
+every group present, and setting or removing it in one group (app, `prop_set`,
+`material_physics`) sets or removes it in all. Checks: density, conductivity, heat capacity,
 viscosity, Young's modulus, yield strength and sound speed > 0; emissivity 0–1; Poisson's ratio
 between −1 and 0.5; attenuation and phase-change values ≥ 0; an ideal gas needs `molar_mass` > 0
 and `gamma` > 1.

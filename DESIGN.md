@@ -331,8 +331,9 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
   looking: their view, plane, display settings and camera. The inspector (Properties)
   grows sections per aspect of a thing (shape, material, physics, results) rather than one
   panel per domain.
-- **Options**: editors for anything with options are generated from the option schema
-  (`src/schema/options.c`), the same description agents get through MCP.
+- **Options**: editors for anything with options are generated from the one option schema
+  (`src/schema/`), the same description agents get through MCP; CI checks that every option
+  is reachable from the app and from MCP (`unit.option_parity`).
 
 ## Components
 
@@ -578,7 +579,7 @@ That makes Apply the one primary button in the Scene panel. Only the built-in va
 PEC materials and the read-outs (a mesh's file, triangle count and size) are read-only
 key–value rows; everything else in the scene format has an editor.
 
-**Editors come from the option schema** (`src/schema/options.c`): each scene item kind
+**Editors come from the option schema** (`src/schema/`): each scene item kind
 describes its options once, with the JSON key, a sentence-case label, a one-line help
 text, type, SI unit and range. `edit_options()` in `src/app/panels.c` draws them with the
 rows above (numbers and quantities, three-field vectors, combos for choices, toggles,
@@ -587,6 +588,27 @@ shows the help as the label's tooltip; the MCP server can give agents the same
 description (`hem_option_set_json_schema()`), and a unit test checks that every option
 reaches the scene file. A new kind of item (or a new physics module) gets its editor by
 adding an option set; don't hand-write a property panel.
+
+**Settings kept as JSON** (the world model) use the same schema: `edit_json_options()` draws
+each option of a set from the scene's document with the same rows (numbers with their unit,
+or the unit in the label when it is not a plain SI unit; three-field vectors; combos for
+choices and for references to frames, regions and objects, with "(default)" first; toggles;
+text for names, fields and paths; a property as one value with "Vary with temperature", or
+as (At, Value) rows with "Add point" / "Remove last point" / "One value"; a composition as
+name and value rows with a field and "Add"; a nested set under its caption; a list of
+entries of another set, such as a heat module's boundaries, sources and contacts, as one
+caption per entry ("Heat boundary 1") with that set's editors and "Remove Heat boundary 1",
+then "Add Heat boundary", which adds an entry with its required keys at their defaults). Every change is a
+`property.set` operator; a refused change leaves the scene as it was and the reason shows as
+an alert note under the editors. The scene tree's **World** group lists World, Environment,
+and the Frames, Regions, Physics, Couplings and Outputs lists with their entries; a list's
+row shows its count and an "Add frame" (region, ...) button, an entry shows its editors and
+"Remove region" (...). A physics module's kind is a combo of the module kinds the schema
+knows. An optional property that is set has a "Clear density" (...) button; a shared one
+(a material's density) shows "Shared with Thermal, Acoustic" under it, since setting or
+clearing it changes every group. Materials show their physical property groups under their EM
+options (each with
+"Add thermal properties" / "Remove thermal properties"); objects show their frame.
 
 | Selection | Editors |
 |---|---|
