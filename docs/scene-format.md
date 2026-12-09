@@ -88,8 +88,11 @@ summand stays below half the sampling rate. The fields of a linear simulation ho
 frequencies the excitation holds, so `"auto"` measures the highest frequency within 120 dB of
 the peak of every source's and the plane wave's actual sampled waveform (an FFT), takes the
 larger of that and the highest monitor frequency, f_hi, and uses `N = floor(1 / (4 f_hi dt))`
-(twice the Nyquist rate for the summand), at most 64. The last step of the run is always
-accumulated. N is 1 with charged particles (their fields are not limited to the excitation's
+(twice the Nyquist rate for the summand), at most 64. The fields need not have died away by
+the end of the run (a charge a current source left behind, a resonator still ringing), so the
+sum hands over smoothly to every step over the last 10 sigma steps, sigma = ceil(4.72 N): the
+decimated part stays exact. Runs shorter than 40 sigma steps accumulate every step. N is 1
+with charged particles (their fields are not limited to the excitation's
 spectrum), without sources or a plane wave, or for runs longer than 1048576 steps (the
 spectrum is not measured). An explicit number is used as given, so a value above what
 `"auto"` would pick can alias. `hem-cli run --dft-decimation N|auto` overrides the file, and
