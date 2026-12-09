@@ -652,30 +652,29 @@ int hem_option_check_value(const HemOption *o, const cJSON *v, const char *where
         }
         return 0;
     }
+    case HEM_OPT_OBJECT: {
+        const HemOptionSet *sub = hem_option_set_find(o->choices);
+        char w2[128];
+        snprintf(w2, sizeof w2, "%s.%s", where, o->key);
+        return sub ? hem_option_check(sub, v, w2, err, n)
+                   : oerr(err, n, "%s: '%s' has no option set", where, o->key);
     }
-case HEM_OPT_OBJECT: {
-    const HemOptionSet *sub = hem_option_set_find(o->choices);
-    char w2[128];
-    snprintf(w2, sizeof w2, "%s.%s", where, o->key);
-    return sub ? hem_option_check(sub, v, w2, err, n)
-               : oerr(err, n, "%s: '%s' has no option set", where, o->key);
-}
-case HEM_OPT_MAP: {
-    if (!cJSON_IsObject(v) || cJSON_GetArraySize(v) > 16) {
-        return oerr(err, n, "%s: '%s' must be an object of up to 16 names and numbers", where,
-                    o->key);
-    }
-    for (const cJSON *it = v->child; it; it = it->next) {
-        if (!it->string || !it->string[0] || strlen(it->string) > 15 || !cJSON_IsNumber(it) ||
-            !in_range(o, it->valuedouble)) {
-            return oerr(err, n, "%s: '%s' entries must be short names with numbers %g .. %g", where,
-                        o->key, o->min, o->max);
+    case HEM_OPT_MAP: {
+        if (!cJSON_IsObject(v) || cJSON_GetArraySize(v) > 16) {
+            return oerr(err, n, "%s: '%s' must be an object of up to 16 names and numbers", where,
+                        o->key);
         }
+        for (const cJSON *it = v->child; it; it = it->next) {
+            if (!it->string || !it->string[0] || strlen(it->string) > 15 || !cJSON_IsNumber(it) ||
+                !in_range(o, it->valuedouble)) {
+                return oerr(err, n, "%s: '%s' entries must be short names with numbers %g .. %g",
+                            where, o->key, o->min, o->max);
+            }
+        }
+        return 0;
     }
-    return 0;
-}
-}
-return oerr(err, n, "%s: '%s' has an unknown type", where, o->key);
+    }
+    return oerr(err, n, "%s: '%s' has an unknown type", where, o->key);
 }
 
 int hem_option_check(const HemOptionSet *set, const cJSON *obj, const char *where, char *err,
