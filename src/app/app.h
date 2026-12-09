@@ -255,6 +255,21 @@ int hem_menu_key(App *app, HemMenuKey key);
 /** Menu index for Alt + `letter` (F, E, I, S, V, D, A, H), or -1. */
 int hem_menu_for_letter(int letter);
 
+/*
+ * The command model. Every command the app offers lives in the menu model of menu.c (one
+ * list per menu, submenus beside their item); everything that shows commands is built from
+ * it, never from a list of its own:
+ *   - the in-window menu bar (hem_menu_bar_draw / hem_menu_frame),
+ *   - the command palette (hem_menu_commands: a flat list with paths and shortcuts),
+ *   - a native menu bar or an operator registry: call hem_menu_commands for the commands
+ *     (the path's first part is the menu, the parts between are submenus, `key` is the
+ *     shortcut written as "Cmd+Shift+S" / "Ctrl+Shift+S", "Space", "F1"...), show `enabled`
+ *     and `checked` as they come (call again before showing: they follow the app's state),
+ *     and run one with hem_menu_run. Group captions and separators are not commands.
+ * Adding a command = adding a menu item (and its case in menu_do); it then appears in the
+ * menus, the palette and anything else built on this.
+ */
+
 /** One menu command, as the command palette lists it. */
 typedef struct HemCommand {
     int menu, id;   /* menu index and item id: hem_menu_run runs it */
