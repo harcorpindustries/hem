@@ -337,12 +337,13 @@ model in `menu.c` (`hem_menu_native_install`) with the Objective-C runtime, and 
 are left out of the top bar (the mark, **HEM**, the state and the readouts stay). The look
 is the system's; the theme above applies to everything in the window.
 
-- **Order:** **HEM** (About HEM · Services ▸ · Hide HEM Cmd+H, Hide Others Option+Cmd+H, Show
-  All · Quit HEM Cmd+Q), then File, Edit, Insert, Simulation, View, Display, Agent as in the
-  table above, then the system's **Window** menu (Minimize Cmd+M, Zoom · Bring All to Front,
-  then the window list) and **Help** (with the system's search field over every item). About
-  HEM and Quit move to the HEM menu, so they are not repeated under Help and File. There is
-  no Settings item: the settings live in the menus.
+- **Order:** **HEM** (About HEM · Settings… Cmd+, · Services ▸ · Hide HEM Cmd+H, Hide Others
+  Option+Cmd+H, Show All · Quit HEM Cmd+Q), then File, Edit, Insert, Simulation, View,
+  Display, Agent as in the table above, then the system's **Window** menu (Minimize Cmd+M,
+  Zoom · Bring All to Front, then the window list) and **Help** (with the system's search
+  field over every item). About HEM, Settings and Quit move to the HEM menu, so they are not
+  repeated under Help and File. Settings, like Quit, is handled by the HEM menu itself:
+  Cmd+, opens it even while a text field has focus, as in other Mac apps.
 - **Rows:** captions become section headers (a disabled item before macOS 14) with a
   separator above all but the first; "..." reads "…"; check boxes and the chosen radio item
   get the system check mark; disabled items are dimmed. Each menu is rebuilt from the model

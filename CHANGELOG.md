@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - App (macOS): the menus are in the **system menu bar** at the top of the screen instead of
-  the window: HEM (About, Services, Hide, Quit), File, Edit, Insert, Simulation, View,
+  the window: HEM (About, Settings, Services, Hide, Quit), File, Edit, Insert, Simulation, View,
   Display, Agent, Window (Minimize, Zoom, Bring All to Front) and Help with the system's
   search field. They hold the same items as the in-window menus with their shortcuts, check
   marks and enabled state, rebuilt each time a menu opens; key presses still go to the app's

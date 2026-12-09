@@ -1557,8 +1557,8 @@ int hem_menu_native_install(App *app) {
     m.run = native_run;
     m.about_menu = MENU_HELP;
     m.about_id = M_ABOUT;
-    m.settings_menu = -1; /* no settings window: settings live in the menus */
-    m.settings_id = -1;
+    m.settings_menu = MENU_FILE; /* File > Settings... becomes HEM > Settings... */
+    m.settings_id = M_SETTINGS;
     m.quit_menu = MENU_FILE;
     m.quit_id = M_QUIT;
     m.help_menu = MENU_HELP;
