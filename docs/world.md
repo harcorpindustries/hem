@@ -108,12 +108,14 @@ a restore blob may sit at any alignment, so modules copy from it rather than cas
 
 ## Option schemas and module kinds
 
-Every setting of the world model is described once, in `src/world/options.c`: one option set
+Every setting of the world model is described once, in the option schema (`src/schema/`,
+the world's sets in `sets_world.c`): one option set
 per JSON object of the scene format (material groups, `world`, `region`, `physics`, `coupling`,
 `output`) and one per module kind (`module.<kind>`), each option with its type, SI unit, range,
 default and meaning. The scene loader parses and checks material groups and known modules'
 options from these sets, the MCP tools check edits against them and publish them
-(`world_schema`), and the app's editors will be built from them, so a setting added in one place
+(`world_schema`, `options_schema`), and the app's World pages and material and object
+editors are drawn from them, so a setting added in one place
 is available to people and agents alike. A CI test (`unit.mcp_world`) sets every option through
 MCP and checks every stored key has a set.
 

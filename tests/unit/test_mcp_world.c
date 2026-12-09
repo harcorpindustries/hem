@@ -1,6 +1,6 @@
 /*
  * MCP world tools (src/mcp/tools_world.c), end to end in memory:
- *   - every option of every option set (world/options.h) can be set through MCP and reads back
+ *   - every option of every option set (schema/options.h) can be set through MCP and reads back
  *     from the stored scene, and every key of a stored version 2 scene is described by an
  *     option set: the schema, the scene format and the tools agree in both directions
  *   - the material library (built-in and session) and material physics with evaluation at a
@@ -19,7 +19,7 @@
 
 #include "mcp/mcp.h"
 #include "platform/thread.h"
-#include "world/options.h"
+#include "schema/options.h"
 
 typedef struct Cap {
     McpChannel ch;
@@ -195,6 +195,10 @@ static cJSON *sample(const HemOption *o) {
             return cJSON_CreateString("ob");
         }
         return cJSON_CreateString(o->ref && strcmp(o->ref, "region") == 0 ? "fine" : "f1");
+    case HEM_OPT_UINT:
+    case HEM_OPT_FREQS:
+    case HEM_OPT_RECT:
+        return NULL; /* bound sets only: checked by unit.option_parity */
     case HEM_OPT_ARRAY: {
         if (o->ref) {
             return NULL; /* lists of objects: their set is checked on its own */
@@ -304,8 +308,8 @@ static void test_reachable(McpServer *srv, Cap *c) {
     int checked = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
-        if (strcmp(set->location, "operator") == 0) {
-            continue; /* operator parameters, not scene keys */
+        if (hem_option_set_is_operator(set) || set->bound) {
+            continue; /* operator parameters; bound sets: unit.option_parity */
         }
         for (int k = 0; k < set->count; ++k) {
             const HemOption *o = &set->options[k];
@@ -467,7 +471,8 @@ static int described(const char *set_id, const cJSON *obj, const char *where) {
             fprintf(stderr, "%s: key '%s' has no option in set %s\n", where, it->string, set_id);
             ok = 0;
         } else if (o->type == HEM_OPT_OBJECT) {
-            ok &= described(o->choices, it, it->string); /* nested: its own set */
+            const HemOptionSet *sub = hem_option_subset(o);
+            ok &= described(sub ? sub->id : "", it, it->string); /* nested: its own set */
         }
     }
     return ok;

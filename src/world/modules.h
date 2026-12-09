@@ -1,6 +1,6 @@
 /*
  * Module kinds the world can build from a scene (scene format version 2, "physics" entries),
- * each with its option set (world/options.h), and the builder that turns a scene's world block
+ * each with its option set (schema/options.h), and the builder that turns a scene's world block
  * into a set-up HemWorld.
  *
  * Built in so far: "source" and "relaxation", small reference modules with exact solutions that
@@ -18,7 +18,7 @@
 typedef struct HemModuleKind {
     const char *kind;
     const HemModuleClass *cls; /* NULL: known but not available yet (create fails clearly) */
-    const char *option_set;    /* id in world/options.h */
+    const char *option_set;    /* id in schema/options.h */
     /* Optional: the configuration create() gets, built from the scene for the module's grid
      * (materials and objects painted on its cells, ...) instead of the entry's JSON alone;
      * release frees it once the module is created. */
