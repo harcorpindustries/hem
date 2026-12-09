@@ -98,8 +98,7 @@ def banner(fonts, out):
     s = 2  # rendered at 2x for sharp README display
     W, H = 1280 * s, 400 * s
     img = Image.new("RGBA", (W, H), BG + (255,))
-    dot_grid(img, (0, 0, W, H), 32 * s, 1.6 * s, GRID, fade_from_x=W * 0.42)
-    watermark(img, W - 230 * s, H / 2 + 10 * s, 560 * s, 16)
+    dot_grid(img, (0, 0, W, H), 32 * s, 1.7 * s, (30, 35, 32), fade_from_x=W * 0.5)
     d = ImageDraw.Draw(img)
 
     # left column: the mark, then the type
