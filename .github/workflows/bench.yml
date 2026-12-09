@@ -89,6 +89,10 @@ jobs:
               echo "head, tiled field updates (HEM_GPU_TILING=1), round $r:"
               HEM_GPU_TILING=1 "$(exe head)" | tee -a tiled.txt || true
             done
+            # two devices on the one GPU: the exchange's cost and a correctness check; it is
+            # not a speed-up (one GPU does the work of both)
+            echo "head, 2 devices on one GPU (HEM_GPUS=same:2):"
+            HEM_GPUS=same:2 "$(exe head)" box rcs | tee -a multi.txt || true
             if [ -n "${{ inputs.shapes }}" ]; then
               for s in ${{ inputs.shapes }}; do
                 echo "head, field workgroup $s:"
@@ -115,4 +119,5 @@ jobs:
             }
             cmp_digest base.txt head.txt base head
             cmp_digest head.txt tiled.txt "head (plain)" "head tiled"
+            cmp_digest head.txt multi.txt "head (1 device)" "head on 2 devices"
           } | tee -a "$GITHUB_STEP_SUMMARY"

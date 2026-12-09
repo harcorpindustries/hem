@@ -61,8 +61,10 @@ set(HEM_CORE_SOURCES
   src/fdtd/pic_gpu.c
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
+  src/fdtd/fdtd_multi.c
   src/fdtd/nf2ff.c
   src/fdtd/dft_decim.c
+  src/fdtd/decomp.c
   src/fdtd/photons.c
   src/fdtd/sparams.c
   src/io/image_png.c

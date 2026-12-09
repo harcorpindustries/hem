@@ -56,6 +56,12 @@ int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);
 /** Requests adapter + device. `compatible_surface` may be NULL (headless). */
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface);
 void hem_gpu_destroy(HemGpu *gpu);
+/** Device on adapter `index` of the instance's adapter list (wgpuInstanceEnumerateAdapters
+ *  order); a negative index picks the adapter as hem_gpu_create_device does. Several HemGpu
+ *  may open the same adapter (several devices on one GPU). */
+int hem_gpu_create_device_at(HemGpu *gpu, const HemGpuOptions *opt, int index);
+/** Indices (as above) of the hardware GPUs, one per GPU; their number, -1 on failure. */
+int hem_gpu_hardware_adapters(const HemGpuOptions *opt, int *index, int max);
 
 /** Number of errors the device has reported so far (a mark for hem_gpu_error_since). */
 unsigned long hem_gpu_error_mark(const HemGpu *gpu);

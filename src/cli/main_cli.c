@@ -31,6 +31,7 @@ static void usage(void) {
            "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
+           "                   [--gpus N|all|same:N] [--halo K]\n"
            "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
@@ -50,12 +51,18 @@ static void usage(void) {
            "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
            "                   auto: from the sources' spectrum, the default)\n"
            "  --gpu-tiling on|off  field updates through workgroup memory (default off;\n"
-           "                   same results, speed depends on the GPU)\n\n"
+           "                   same results, speed depends on the GPU)\n"
+           "  --gpus N|all|same:N  cut the grid into slabs over N GPUs (all: every GPU;\n"
+           "                   same:N: N devices on one GPU, for testing); same results\n"
+           "  --halo K         ghost layers between slabs, swapped every K steps (default:\n"
+           "                   chosen from the exchange latency)\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
            "  HEM_GPU_VALIDATION=1           enable backend validation\n"
-           "  HEM_GPU_TILING=1               tiled field updates (as --gpu-tiling on)\n",
+           "  HEM_GPU_TILING=1               tiled field updates (as --gpu-tiling on)\n"
+           "  HEM_GPUS=N|all|same:N|i,j,...  several GPUs (as --gpus; i,j: adapter numbers)\n"
+           "  HEM_HALO=K                     ghost layers (as --halo)\n",
            hem_version_string());
 }
 
@@ -236,6 +243,7 @@ static int cmd_run(int argc, char **argv) {
     long particle_dump = 0;
     long dft_decimation = -1; /* -1: as the scene says */
     int tiling = 0;           /* 0: HEM_GPU_TILING, 1: on, 2: off */
+    int gpus = 0, halo = 0;   /* 0: HEM_GPUS / HEM_HALO */
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
@@ -251,6 +259,21 @@ static int cmd_run(int argc, char **argv) {
             particle_dump = atol(argv[++i]);
             if (particle_dump <= 0) {
                 fprintf(stderr, "run: --particle-dump needs a positive step count\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--gpus") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            gpus = strcmp(v, "all") == 0         ? HEM_GPUS_ALL
+                   : strncmp(v, "same:", 5) == 0 ? -atoi(v + 5)
+                                                 : atoi(v);
+            if (gpus == 0 || gpus < -16) {
+                fprintf(stderr, "run: --gpus needs a count, all or same:N\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--halo") == 0 && i + 1 < argc) {
+            halo = atoi(argv[++i]);
+            if (halo < 1 || halo > 64) {
+                fprintf(stderr, "run: --halo needs 1 to 64\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--gpu-tiling") == 0 && i + 1 < argc) {
@@ -301,6 +324,8 @@ static int cmd_run(int argc, char **argv) {
     HemSolverOptions opt;
     cli_options(&opt, use_cpu);
     opt.gpu_tiling = tiling;
+    opt.gpu_count = gpus;
+    opt.gpu_halo = halo;
     HemSolver *sv = hem_solver_create(&scene, &opt, err, sizeof err);
     if (!sv) {
         HEM_FAIL("setup: %s", err);
@@ -319,6 +344,9 @@ static int cmd_run(int argc, char **argv) {
     }
     HEM_INFO("solver: %s (%s), %.1f MiB", use_cpu ? "cpu" : "gpu", info.device,
              (double)info.gpu_bytes / (1024.0 * 1024.0));
+    if (info.gpu_count > 1) {
+        HEM_INFO("solver: %d GPUs, %d ghost layers", info.gpu_count, info.gpu_halo);
+    }
     if (info.n_monitors || info.far_field || info.n_detectors) {
         HEM_INFO("DFT monitors: every %d step%s", info.dft_decimation,
                  info.dft_decimation == 1 ? "" : "s");
