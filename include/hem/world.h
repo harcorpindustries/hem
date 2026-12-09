@@ -183,6 +183,140 @@ HEM_API int hem_unit_parse(const char *unit, int dims[7]);
 /** 1 when both strings parse and have the same dimensions. */
 HEM_API int hem_unit_compatible(const char *a, const char *b);
 
+/* ------------------------------------------------------------------ reference frames
+ * A tree of frames from the world's root (an inertial frame: for a planet, its centre; for a
+ * lab, the lab) down to regions and objects: body-fixed rotating frames, local East-North-Up
+ * frames on a body's surface, moving or fixed frames. Positions are double precision; each
+ * region's grid origin is its floating local origin, so GPU arithmetic in float stays accurate
+ * however far the region is from the root. Frame 0 is the root. */
+
+#define HEM_WORLD_MAX_FRAMES 64
+
+typedef enum HemFrameKind {
+    HEM_FRAME_FIXED = 0, /* origin and orientation fixed in the parent */
+    HEM_FRAME_ROTATING,  /* turns about `axis` (through its origin) at `rate` rad/s */
+    HEM_FRAME_MOVING,    /* origin moves at `velocity` m/s in the parent */
+    HEM_FRAME_ENU        /* East-North-Up at (lat, lon, height) on the parent body's ellipsoid */
+} HemFrameKind;
+
+typedef struct HemFrameDef {
+    char name[HEM_WORLD_NAME_MAX];
+    int parent; /* frame index (0: the root) */
+    HemFrameKind kind;
+    double origin[3];         /* m, in the parent (fixed, rotating, moving) */
+    double rotation[4];       /* orientation in the parent at the epoch: quaternion w, x, y, z */
+    double axis[3], rate;     /* rotating: unit axis in the frame, rad/s */
+    double velocity[3];       /* moving: m/s in the parent */
+    double epoch;             /* s: time at which origin / rotation hold */
+    double lat, lon, height;  /* ENU: degrees, degrees, m */
+    double equatorial_radius; /* ENU: the parent body's ellipsoid, m */
+    double flattening;        /* ENU: (a - b) / a */
+    double reserved[8];
+} HemFrameDef;
+
+/** Add a frame (before setup). Index of the frame, or -1. */
+HEM_API int hem_world_add_frame(HemWorld *w, const HemFrameDef *def);
+HEM_API int hem_world_frame_count(const HemWorld *w);
+HEM_API int hem_world_find_frame(const HemWorld *w, const char *name);
+/** A frame's definition. 0 on success. */
+HEM_API int hem_world_frame_info(const HemWorld *w, int frame, HemFrameDef *out);
+/** Place a region in a frame (default: the root). */
+HEM_API int hem_world_set_region_frame(HemWorld *w, int region, int frame);
+/** A point (m) given in frame `from` at time t, expressed in frame `to`. 0 on success. */
+HEM_API int hem_world_frame_point(const HemWorld *w, int from, int to, double t, const double p[3],
+                                  double out[3]);
+/** A vector (direction, velocity, field) rotated from frame `from` to `to` at time t. */
+HEM_API int hem_world_frame_vector(const HemWorld *w, int from, int to, double t, const double v[3],
+                                   double out[3]);
+/** A region-grid point in float relative to the region's origin (its floating origin), and
+ *  back: positions in the region's frame in double. */
+HEM_API void hem_world_to_local(const HemWorld *w, int region, const double p[3], float out[3]);
+HEM_API void hem_world_from_local(const HemWorld *w, int region, const float q[3], double out[3]);
+
+/* ------------------------------------------------------------------ unit scales
+ * A module may work in its own units (an atomic-scale module in nanometres and femtoseconds, an
+ * orbital one in kilometres and hours). It declares its length, time and energy units in SI
+ * (from declare, or the builder before setup); its fields hold values in those units, its
+ * advance() gets times in its time unit and stable_dt() answers in it. The world converts at
+ * every coupling; field reads, outputs and the energy budget are SI. Mass follows as
+ * energy * time^2 / length^2; current, temperature, amount and luminosity stay SI. */
+
+HEM_API int hem_world_set_unit_scales(HemWorld *w, int module, double length, double time,
+                                      double energy);
+/** A module's length, time and energy units in SI (1, 1, 1 unless set). */
+HEM_API int hem_world_get_unit_scales(const HemWorld *w, int module, double out[3]);
+/** Factor that turns one of this field's values into SI. */
+HEM_API double hem_world_field_si_factor(const HemWorld *w, int field);
+
+/* ------------------------------------------------------------------ environment
+ * The surroundings every module reads instead of constants: gravity, the ambient medium,
+ * radiation and the magnetic field, in a frame of the tree. A module that requires a field
+ * named "gravity" (m/s^2, 3 components), "pressure" (Pa), "temperature" (K), "density"
+ * (kg/m^3), "magnetic_field" (T, 3 components) or "irradiance" (W/m^2) with no coupling feeding
+ * it gets it from the environment, evaluated at its own samples (in its region's frame) at the
+ * start of each window. */
+
+typedef enum HemGravityModel {
+    HEM_GRAVITY_NONE = 0,
+    HEM_GRAVITY_UNIFORM,   /* constant vector */
+    HEM_GRAVITY_POINT_MASS /* -mu (r - c) / |r - c|^3, with J2 when given */
+} HemGravityModel;
+
+typedef enum HemMagneticModel {
+    HEM_MAGNETIC_NONE = 0,
+    HEM_MAGNETIC_UNIFORM, /* constant vector */
+    HEM_MAGNETIC_DIPOLE   /* a dipole of moment m at c */
+} HemMagneticModel;
+
+#define HEM_ENV_MAX_SPECIES 16
+
+typedef struct HemEnvironment {
+    int frame; /* the frame the vectors and centres below are given in */
+    HemGravityModel gravity_model;
+    double gravity[3]; /* uniform, m/s^2 */
+    double mu;         /* point mass: G M, m^3/s^2 */
+    double gravity_center[3];
+    double body_radius; /* m: J2 reference radius, and inside it gravity is linear in r */
+    double j2;          /* oblateness, about the frame's z axis */
+    double pressure;    /* Pa */
+    double temperature; /* K */
+    double density;     /* kg/m^3 (0: not given) */
+    int n_species;
+    char species[HEM_ENV_MAX_SPECIES][16];
+    double fraction[HEM_ENV_MAX_SPECIES]; /* mole fractions */
+    double irradiance;                    /* W/m^2 of a distant source (a star) */
+    double irradiance_direction[3];       /* unit vector towards the source */
+    double background_temperature;        /* K: of the sky / space */
+    HemMagneticModel magnetic_model;
+    double magnetic[3];      /* uniform, T */
+    double dipole_moment[3]; /* A m^2 */
+    double dipole_center[3];
+    double reserved[16];
+} HemEnvironment;
+
+HEM_API int hem_world_set_environment(HemWorld *w, const HemEnvironment *env);
+HEM_API const HemEnvironment *hem_world_environment(const HemWorld *w);
+/** One environment quantity ("gravity", "pressure", "temperature", "density",
+ *  "magnetic_field", "irradiance") at a point of frame `frame` at time t; vectors in that
+ *  frame. Components written to out (1 or 3). Number of components, or -1. */
+HEM_API int hem_world_environment_at(const HemWorld *w, const char *quantity, int frame, double t,
+                                     const double p[3], double out[3]);
+
+/* ------------------------------------------------------------------ checkpoints
+ * The whole state of a set-up world: time, every module's checkpoint blob, every field, and
+ * the couplings' running averages and statistics, in one versioned file with a CRC-32 on its
+ * header and on every chunk (docs/world.md). Loading needs a world set up the same way (same
+ * modules, fields and couplings); it checks the whole file first and changes nothing when the
+ * file is damaged or does not match. Every module that advances must support checkpoint and
+ * restore. A blob handed to restore may sit at any alignment: copy from it, never cast it. */
+
+HEM_API int hem_world_save(HemWorld *w, const char *path);
+HEM_API int hem_world_load(HemWorld *w, const char *path);
+/** The checkpoint in memory; release it with hem_world_free. */
+HEM_API int hem_world_save_memory(HemWorld *w, void **data, size_t *size);
+HEM_API int hem_world_load_memory(HemWorld *w, const void *data, size_t size);
+HEM_API void hem_world_free(void *p);
+
 #ifdef __cplusplus
 }
 #endif

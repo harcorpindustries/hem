@@ -1,5 +1,7 @@
 #include "hem/scene.h"
 
+#include "scene/scene_world.h"
+
 #include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
@@ -65,6 +67,7 @@ void hem_scene_free(HemScene *s) {
         free(s->particles->sources);
         free(s->particles);
     }
+    hem_scene_world_free(s->world);
     memset(s, 0, sizeof *s);
 }
 
@@ -632,6 +635,11 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         set_err(err, err_size, "time: courant must be in (0, 1]");
         return -1;
     }
+    if (s->dft_decimation < 0 || s->dft_decimation > HEM_MAX_DFT_DECIMATION) {
+        set_err(err, err_size, "time: dft_decimation must be 0 (auto) to %d",
+                HEM_MAX_DFT_DECIMATION);
+        return -1;
+    }
     if (hem_scene_step_count(s) < 0 || s->steps > HEM_MAX_STEPS) {
         set_err(err, err_size, "time: more than %ld steps", (long)HEM_MAX_STEPS);
         return -1;
@@ -870,7 +878,10 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
     }
-    return validate_particles(s, err, err_size);
+    if (validate_particles(s, err, err_size) != 0) {
+        return -1;
+    }
+    return hem_scene_world_validate(s, err, err_size);
 }
 
 /* ---------------------------------------------------------------- waveforms */

@@ -27,10 +27,24 @@ hem_test_exe(test_scroll_input unit/test_scroll_input.c)
 add_test(NAME unit.scroll_input COMMAND test_scroll_input)
 hem_test_exe(test_click_queue unit/test_click_queue.c)
 add_test(NAME unit.click_queue COMMAND test_click_queue)
+hem_test_exe(test_options unit/test_options.c)
+target_link_libraries(test_options PRIVATE hem_cjson)
+add_test(NAME unit.options COMMAND test_options)
+hem_test_exe(test_dft_decim unit/test_dft_decim.c)
+add_test(NAME unit.dft_decim COMMAND test_dft_decim)
+hem_test_exe(test_decomp unit/test_decomp.c)
+add_test(NAME unit.decomp COMMAND test_decomp ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_numerics unit/test_numerics.c)
 add_test(NAME unit.numerics COMMAND test_numerics)
 hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
+hem_test_exe(test_frames unit/test_frames.c)
+add_test(NAME unit.frames COMMAND test_frames)
+hem_test_exe(test_checkpoint unit/test_checkpoint.c)
+add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
+hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
+target_link_libraries(test_scene_v2 PRIVATE hem_cjson)
+add_test(NAME unit.scene_v2 COMMAND test_scene_v2 ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_review unit/test_review.c)
@@ -59,6 +73,10 @@ hem_test_exe(test_mcp unit/test_mcp.c)
 target_link_libraries(test_mcp PRIVATE hem_mcp)
 add_test(NAME unit.mcp COMMAND test_mcp ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR}/mcp-out)
 set_tests_properties(unit.mcp PROPERTIES LABELS "unit" TIMEOUT 1200)
+hem_test_exe(test_mcp_world unit/test_mcp_world.c)
+target_link_libraries(test_mcp_world PRIVATE hem_mcp)
+add_test(NAME unit.mcp_world COMMAND test_mcp_world ${CMAKE_BINARY_DIR}/mcp-world-out)
+set_tests_properties(unit.mcp_world PROPERTIES LABELS "unit" TIMEOUT 1200)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME unit.mcp_smoke
@@ -77,8 +95,8 @@ hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/histor
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.numerics
-                     unit.world PROPERTIES LABELS "unit")
+                     unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
+                     unit.scene_v2 unit.frames unit.dft_decim unit.options unit.decomp PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -150,6 +168,12 @@ set_tests_properties(validation.rcs.cpu PROPERTIES LABELS "unit;validation" TIME
 add_test(NAME validation.rcs.gpu COMMAND val_rcs --gpu)
 set_tests_properties(validation.rcs.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
 
+hem_test_exe(val_dft_decim validation/val_dft_decim.c)
+add_test(NAME validation.dft_decim.cpu COMMAND val_dft_decim)
+set_tests_properties(validation.dft_decim.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
+add_test(NAME validation.dft_decim.gpu COMMAND val_dft_decim --gpu)
+set_tests_properties(validation.dft_decim.gpu PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+
 hem_test_exe(val_ports validation/val_ports.c)
 add_test(NAME validation.ports.cpu COMMAND val_ports)
 set_tests_properties(validation.ports.cpu PROPERTIES LABELS "unit;validation" TIMEOUT 900)
@@ -181,6 +205,13 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
+hem_test_exe(test_multi_gpu gpu/test_multi_gpu.c)
+add_test(NAME gpu.multi COMMAND test_multi_gpu ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(gpu.multi PROPERTIES LABELS "gpu" TIMEOUT 1800)
+add_test(NAME gpu.cli_multi
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dipole_freespace.json --steps 60
+                 --gpus same:2 --halo 3 -o ${CMAKE_BINARY_DIR}/dipole_multi_probes.csv)
+set_tests_properties(gpu.cli_multi PROPERTIES LABELS "gpu" TIMEOUT 600)
 add_test(NAME gpu.cli_run
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --steps 400
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_probes.csv)
@@ -296,9 +327,56 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_palette_search
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
+  # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
+  add_test(NAME gui.smoke_settings
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:2
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
+  foreach(item plane_wave port monitor photon_detector far_field)
+    add_test(NAME gui.smoke_edit_${item}
+             COMMAND hem --smoke-test 20 --smoke-steps 2 --size 1600x1000 --insert ${item}
+                     --layout 360,360,132,0.34
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_edit_${item}.png)
+    set_tests_properties(gui.smoke_edit_${item} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  add_test(NAME gui.smoke_edit_boundaries
+           COMMAND hem --smoke-test 20 --smoke-steps 2 --size 1600x1000 --select boundaries
+                   --layout 360,360,132,0.34
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_edit_boundaries.png)
+  add_test(NAME gui.smoke_edit_material
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/nano_gold_sphere.json --smoke-test 20
+                   --smoke-steps 2 --size 1600x1000 --select material:2
+                   --layout 360,360,132,0.34
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_edit_material.png)
+  set_tests_properties(gui.smoke_settings gui.smoke_edit_boundaries gui.smoke_edit_material
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # view windows: a second working area in 3D beside the main window's slice, the log and the
+  # Scene panel moved to their own windows (both windows' pictures are kept)
+  add_test(NAME gui.smoke_window_view
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --window view:3d
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_main.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_3d.png)
+  add_test(NAME gui.smoke_window_log
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --window log
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_nolog.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_log.png)
+  add_test(NAME gui.smoke_window_scene
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --window scene
+                   --select object:0
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_noscene.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_scene.png)
+  set_tests_properties(gui.smoke_window_view gui.smoke_window_log gui.smoke_window_scene
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_about
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
+  set_tests_properties(gui.smoke_about PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start_narrow
            COMMAND hem --start --smoke-test 20 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)

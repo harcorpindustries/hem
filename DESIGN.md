@@ -277,6 +277,62 @@ Alignment rules:
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
 
+## Windows, editors and workspaces
+
+### View windows (`src/app/windows.c`)
+
+The app can open more OS windows on the same simulation, in the same theme, from **View >
+Windows**:
+
+- **New view window ▸** Slice, 3D, Far field, S-parameters, Photons: a second working area
+  with its own view, plane, display settings and camera, so a slice and the 3D view (or a
+  field and the far field) can be side by side. Its view tabs switch what it shows; its
+  title says which ("3D — HEM — Harcorp Industries", like every window's title).
+- **Scene panel / Simulation panel / Log in a window**: the panel moves out of the main
+  window (which closes the gap) into its own window. The panel's title has a quiet
+  **restore** icon (four corners pointing in) instead of the collapse chevron: it, the
+  menu item again, or closing the window puts the panel back.
+- **Open windows ▸** brings one to the front; **Put everything back** closes them all.
+
+Every window has the same 8 px margin and floating panels as the main one, its own fonts
+baked at its display's scale (a window on a Retina display and one on a 1x display each
+look right), and takes the mouse, the trackpad (pinch, rotate, two fingers) and the keys
+the same way. There is no menu bar in a view window: menus, the command palette and the
+sheets stay with the main window. Open windows and where they are come back at the next
+start; closing the main window closes them all.
+
+### Editors and workspaces (structure for later)
+
+HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered
+and simulated (PLAN.md). The UI is organised so that grows without a redesign:
+
+- **Editors** are the units of UI: a working area (slice, 3D, far field, S-parameters,
+  photons), the Scene tree with Properties, the Simulation panel, the log. Each is drawn by
+  one build function from App state and can live in the main window or in a view window
+  (`HemWinKind` in `src/app/windows.h`: a new editor is a new kind and a build case).
+- **Workspaces** will be saved arrangements of editors for one kind of work: Model, Mesh &
+  Sculpt, Texture & Shade, Schematic, Board, Rig & Animate, Render, Compose & Edit,
+  Simulate, World, Results. A workspace is a layout (the `HemLayout` of the main window plus
+  the view windows and what each shows), saved by name, picked from a row of tabs at the
+  left of the top bar. Only **Simulate** (today's layout) and **Results** (the result views)
+  have content now, so no workspace switcher is drawn yet: empty workspaces are not shown.
+- **Commands**: the menus and the command palette are built from one list of commands
+  (`HemCommand`: name and menu path as category, shortcut, enabled state, and the function
+  that runs it, `hem_menu_run`). An operator registry (each operator with a name, category,
+  shortcut, enabled test and run function) plugs into the same list, so every operator is
+  in the palette, and menus can be generated from categories.
+- **One tool, one document.** Workspaces are only arrangements of editors over the same
+  document; none locks data away in a mode. Every window and editor shares one
+  **selection** (pick an object in any 3D view and it is selected in the Scene tree, in
+  Properties and in every other view window), one **time cursor** (the timeline drives
+  the recorded frames in every view window; later also animation) and one **command list**
+  (the palette lists every command of every domain). View windows keep only what is about
+  looking: their view, plane, display settings and camera. The inspector (Properties)
+  grows sections per aspect of a thing (shape, material, physics, results) rather than one
+  panel per domain.
+- **Options**: editors for anything with options are generated from the option schema
+  (`src/schema/options.c`), the same description agents get through MCP.
+
 ## Components
 
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
@@ -294,11 +350,11 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Quit |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Settings... · Quit |
 | Edit | Undo, Redo · Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
-| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source *Measurement:* Probe *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Navigation:* Trackpad scroll zooms |
+| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
@@ -359,8 +415,8 @@ high and 104 px wide along the bottom right. Esc closes.
 - **Keyboard shortcuts** (F1, Help menu): two columns of rows 28 px high, each a key chip
   (`HEADER`, 6 px radius, mono title-colour text) on a 112 px column and the action in text
   colour.
-- **About HEM:** the 40 px mark, HEM in the display font, version and commit, a line on
-  what HEM is, the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+- **About HEM:** the 40 px mark, HEM in the display font, version and commit, the full
+  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved."
 - **Find a command** (Cmd/Ctrl+K, Help menu): a 640 px card with a search field at the
   top (focused, "Type to find a command" in dim text while empty) and ten 32 px rows of
   matches below. Every command of every menu and submenu is listed as its path,
@@ -371,9 +427,23 @@ high and 104 px wide along the bottom right. Esc closes.
   can run now (others are dim), Enter or a click runs one and closes the card, Esc or
   Cmd/Ctrl+K again closes it. The list comes from the menus themselves, so a new menu item
   is in the palette with no extra work.
+- **Settings** (File > Settings..., Cmd/Ctrl+,): a 760 px card with the categories on the
+  left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
+  `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
+  right, each a toggle or a labelled combo with a dim note under it. Every setting here also
+  has its menu item; the card gathers them in one place.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open, and
   **Open** / **Save** (primary) and **Cancel**. Enter confirms.
+
+### Keyboard focus
+
+Buttons, icon buttons, toggles, segmented controls, tree rows and the Settings categories
+take the keyboard focus (`hem_ui_focus_widget()`): Tab moves a **2 px accent ring**, 2 px
+outside the control and following its radius, to the next one in drawing order (Shift+Tab
+back), Space or Enter activates it. The ring only appears after Tab, so pointer use looks
+the same as before; a click anywhere or Esc removes it. Text fields keep Tab for
+themselves while they are being edited.
 
 ### Buttons (`hem_ui_button`, `hem_ui_icon_button`)
 
@@ -423,8 +493,12 @@ every label starts on one text column 16 px in from the panel padding: group hea
 dim triangle in those first 16 px and their label (`Objects  3`, dim, text on hover) on the
 column; rows ("Grid and time" and the items) put their text on the same column. Rows are
 24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
-uses `PRESSED` with title-colour text. Ports and the plane wave are listed in warn colour
-and can't be selected yet. With charged particles a **Particles** group follows the probes:
+uses `PRESSED` with title-colour text. The tree follows the scene: **Grid and time**,
+**Boundaries** ("absorbing", "metal", "periodic" or "mixed"), **Materials**, **Objects**,
+**Sources** (the plane wave, ports, the S-parameter sweep while there are ports, point
+sources) and **Measurement** (probes, field monitors and photon detectors with their plane,
+the far-field box); every row selects its editor. With charged particles a **Particles**
+group follows:
 "Particle settings", then each species ("electrons · electron, weight 1e+05") and each
 particle source ("gun · Beam, 20 keV, 500 mA"; plasmas give density and temperature,
 cathodes their direction).
@@ -451,11 +525,42 @@ Edits go into the in-memory scene straight away, but the grid is only rebuilt wh
 **Apply**, or when the solver is started: **Run**, **Step** and **Reset** apply pending edits
 first, like the agent's run, so a run always uses what the editors show. While there are unapplied edits, a warn-colour tag ("Edited, not applied yet")
 appears above the editors together with **Apply** (primary) and **Revert** (secondary).
-That makes Apply the one primary button in the Scene panel. Fields that can't be edited
-yet, such as names and dispersion poles, are shown as read-only key–value rows.
+That makes Apply the one primary button in the Scene panel. Only the built-in vacuum and
+PEC materials and the read-outs (a mesh's file, triangle count and size) are read-only
+key–value rows; everything else in the scene format has an editor.
+
+**Editors come from the option schema** (`src/schema/options.c`): each scene item kind
+describes its options once, with the JSON key, a sentence-case label, a one-line help
+text, type, SI unit and range. `edit_options()` in `src/app/panels.c` draws them with the
+rows above (numbers and quantities, three-field vectors, combos for choices, toggles,
+names as text fields, frequency lists with a count, a nested caption for a signal) and
+shows the help as the label's tooltip; the MCP server can give agents the same
+description (`hem_option_set_json_schema()`), and a unit test checks that every option
+reaches the scene file. A new kind of item (or a new physics module) gets its editor by
+adding an option set; don't hand-write a property panel.
+
+| Selection | Editors |
+|---|---|
+| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, cell size, domain |
+| Boundaries | Each face: absorbing (PML), metal (PEC) or periodic; PML thickness, grading order, σ factor, κ max, α max while a face absorbs |
+| Material | Name, perfect conductor, εr, μr, σ, σm, dispersion terms (Lorentz / Drude / Debye, up to four, each removable) |
+| Object | Name, material, the shape's geometry |
+| Point source | Name, component, position, signal |
+| Plane wave | Travel axis and sense, E-field axis, own box (min / max), signal |
+| Port | Name, axis, min / max, impedance, driven, signal |
+| S-parameter sweep | Points, start, stop |
+| Probe | Name, component, position |
+| Field monitor | Name, normal, position, frequencies (up to 8) |
+| Photon detector | Name, normal, position, frequency, photons, random seed, optional rectangle |
+| Far-field box | Box min / max, frequencies |
+| Particles | as before, with editable names |
+
+A signal (waveform) is a caption followed by its shape (Gaussian, modulated Gaussian,
+Ricker, continuous wave), amplitude, the frequencies that shape uses and its delay (0:
+automatic).
 
 While an S-parameter sweep runs the scene can't be edited (every port must run the same
-scene): the Add item combo, Duplicate / Delete and the editors give way to a warn note
+scene): the Insert list, Duplicate / Delete and the editors give way to a warn note
 saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 
 ### Scene panel actions
@@ -770,6 +875,50 @@ The result of an action shows where the user looks, not only in the log: a one-l
 (a refused delete, a sweep that can't start, a failed export or agent link). It stays 6 s
 (8 s for warnings) or until clicked.
 
+## Branding
+
+### HEM's mark
+
+The **faceted lotus atom**: eight solid diamond petals (the tips of four orbits) around a solid
+nucleus, in **one colour, white**, with softly rounded corners and clean gaps of negative
+space between the pieces. As a flower it is an eight-petal lotus seen from above, opening
+from a single point; as physics it is an atom.
+
+- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`, centre 50,50): each petal runs
+  along its axis (every 45°, the first pointing up) from an inner point at 19 to its widest
+  at 27 (half-width 7.8) and an outer point at 42; corners rounded by a 3.2 stroke; nucleus
+  radius 9. `hem_ui_draw_mark` draws the 6..94 part of it into its box.
+- **Colour:** `HEM_COL_TITLE` near-white in the app; white on the app icon's flat `#0A0A0A`
+  tile; near-black (`hem_mark_dark.svg`) on light backgrounds and in print. Never two
+  colours, never a gradient.
+- **App icon** (`hem_icon.svg`, `packaging/make_icons.py`): the mark at 80 % on a flat
+  near-black tile rounded at 22 %. Solid shapes stay crisp when small, so every size uses
+  the same drawing.
+- **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
+
+HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark
+(`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
+top-bar mark.
+
+- **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
+  hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only
+  while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
+  40 px and the wordmark 22 px tall, "HEM by Harcorp Industries", the copyright and a
+  **harcorp.ai** link in the accent colour). The welcome footer's copyright is a link to
+  the site. Nowhere else in the app: not on panels, not in the top bar.
+- **Rules:** white on HEM's dark surfaces only, proportions kept, clear space of at least a
+  quarter of the mark's height (the gaps above are 8 to 12 px for 20 to 40 px marks). The
+  64 px or 256 px mark and the 48 px or full wordmark are picked for the display scale.
+- **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
+  the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
+  "*scene* [•] — HEM — Harcorp Industries": the scene first (macOS centres titles), a dot
+  while there are unsaved changes. View and panel windows follow the same pattern with what
+  they show first ("3D — HEM — Harcorp Industries", "Log — HEM — Harcorp Industries").
+- **Packages:** macOS Info.plist (copyright and get-info string), the Windows version
+  resource of each executable (company, product, copyright) and the installer (publisher,
+  site, version info), the Linux desktop entry's comment.
+
 ## Motion
 
 Animation state is kept per widget in a small slot table keyed by window, label and
@@ -796,6 +945,8 @@ the GPU while the app builds the frame, and the app waits for them only before d
 
 | Key | Action |
 |---|---|
+| Tab / Shift+Tab | Move the focus ring over buttons, switches, segmented controls, icon buttons and tree rows, in the order they are drawn |
+| Space / Enter (with a focus ring) | Activate that control (a segmented control takes the next choice, a tree row is selected); Esc or a click drops the ring |
 | Space | Run / pause (applies pending edits first) |
 | . | Step once |
 | R | Reset fields (asks first once the solver has run) |

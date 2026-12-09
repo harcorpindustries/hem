@@ -86,7 +86,13 @@ jobs:
               "$(exe base)" | tee -a base.txt || true
               echo "head, round $r:"
               "$(exe head)" | tee -a head.txt || true
+              echo "head, tiled field updates (HEM_GPU_TILING=1), round $r:"
+              HEM_GPU_TILING=1 "$(exe head)" | tee -a tiled.txt || true
             done
+            # two devices on the one GPU: the exchange's cost and a correctness check; it is
+            # not a speed-up (one GPU does the work of both)
+            echo "head, 2 devices on one GPU (HEM_GPUS=same:2):"
+            HEM_GPUS=same:2 "$(exe head)" box rcs | tee -a multi.txt || true
             if [ -n "${{ inputs.shapes }}" ]; then
               for s in ${{ inputs.shapes }}; do
                 echo "head, field workgroup $s:"
@@ -95,18 +101,23 @@ jobs:
             fi
             echo '```'
             # best of the two rounds, steps/s
+            best() { awk -v c=$1 '$1=="BENCH" && $2==c && $3>m {m=$3} END {print m}' $2; }
             for c in box rcs plasma; do
-              b=$(awk -v c=$c '$1=="BENCH" && $2==c && $3>m {m=$3} END {print m}' base.txt)
-              h=$(awk -v c=$c '$1=="BENCH" && $2==c && $3>m {m=$3} END {print m}' head.txt)
-              awk -v c=$c -v b="$b" -v h="$h" 'BEGIN { if (b > 0) printf "- %s: base %.2f, head %.2f steps/s (%+.1f %%)\n", c, b, h, 100 * (h / b - 1) }'
+              b=$(best $c base.txt); h=$(best $c head.txt); t=$(best $c tiled.txt)
+              awk -v c=$c -v b="$b" -v h="$h" -v t="$t" 'BEGIN { if (b > 0) printf "- %s: base %.2f, head %.2f (%+.1f %%), head tiled %.2f (%+.1f %%) steps/s\n", c, b, h, 100 * (h / b - 1), t, 100 * (t / b - 1) }'
             done
-            # same digest: the two builds computed bit-identical fields, probes and monitors
-            for c in box rcs plasma; do
-              b=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' base.txt)
-              h=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' head.txt)
-              if [ -z "$b" ] || [ -z "$h" ]; then r="no digest"
-              elif [ "$b" = "$h" ]; then r="bit-identical to base"
-              else r="DIFFERENT from base ($b vs $h)"; fi
-              echo "- $c: $r"
-            done
+            # same digest: the two runs computed bit-identical fields, probes and monitors
+            cmp_digest() {
+              for c in box rcs plasma; do
+                b=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' $1 | sort -u)
+                h=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' $2 | sort -u)
+                if [ -z "$b" ] || [ -z "$h" ]; then r="no digest"
+                elif [ "$b" = "$h" ]; then r="bit-identical to $3"
+                else r="DIFFERENT from $3 ($(echo $b) vs $(echo $h))"; fi
+                echo "- $4 $c: $r"
+              done
+            }
+            cmp_digest base.txt head.txt base head
+            cmp_digest head.txt tiled.txt "head (plain)" "head tiled"
+            cmp_digest head.txt multi.txt "head (1 device)" "head on 2 devices"
           } | tee -a "$GITHUB_STEP_SUMMARY"

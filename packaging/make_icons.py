@@ -1,91 +1,94 @@
 #!/usr/bin/env python3
 """Generate the HEM application icon in every format the packages need.
 
-A short dipole in accent green radiating wavefronts, on the dark panel tone, inside a
-rounded square (corner radius 22 % of the tile, the macOS grid). Colours come from
-src/app/theme.h. Requires Pillow.
+HEM's mark, the faceted lotus atom: eight solid diamond petals (the tips of four orbits) around
+a solid nucleus, white, with softly rounded corners and clean gaps of negative space, on a
+flat near-black tile (corner radius 22 % of the tile, the macOS grid). The geometry is the
+100-unit design in assets/brand/hem_icon.svg. Solid shapes stay crisp when small, so every
+size uses the same drawing. Requires Pillow.
 
 usage: make_icons.py OUT_DIR
 writes: icon_1024.png, icon_256.png, hem.ico, hem.iconset/ (for iconutil)
 """
+import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
-BG = (17, 21, 20)          # HEM_COL_PANEL
-EDGE = (31, 38, 35)        # HEM_COL_BORDER
-ACCENT = (91, 255, 143)    # HEM_COL_ACCENT
-WARN = (255, 176, 0)       # HEM_COL_WARN
+TILE = (10, 10, 10)        # flat near-black
+MARK = (255, 255, 255)     # the mark: white
+
+# the design, in the 100-unit square of assets/brand/hem_icon.svg (centre 50,50), drawn at
+# 80 % inside the tile
+PETAL_INNER = 19.0         # each petal's inner point, from the centre
+PETAL_WIDEST = 27.0        # where it is widest
+PETAL_OUTER = 42.0         # its outer point
+PETAL_HALF_WIDTH = 7.8
+ROUNDING = 3.2             # corners are rounded by a stroke this wide
+NUCLEUS = 9.0
+SCALE = 0.8
+
+
+def petal(cx, cy, k, angle_deg):
+    t = math.radians(angle_deg)
+    ux, uy = math.cos(t), math.sin(t)
+    vx, vy = -uy, ux
+
+    def p(r, s):
+        return (cx + (r * ux + s * vx) * k, cy + (r * uy + s * vy) * k)
+
+    return [p(PETAL_INNER, 0), p(PETAL_WIDEST, PETAL_HALF_WIDTH), p(PETAL_OUTER, 0),
+            p(PETAL_WIDEST, -PETAL_HALF_WIDTH)]
 
 
 def render(size=1024):
-    ss = 4  # supersampling
+    ss = 4 if size >= 64 else 8  # supersampling
     S = size * ss
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
     pad = int(S * 0.098)           # macOS icon grid: 824 of 1024 is the tile
     tile = (pad, pad, S - pad, S - pad)
-    radius = int((S - 2 * pad) * 0.22)
-    d.rounded_rectangle(tile, radius=radius, fill=BG + (255,), outline=EDGE + (255,),
-                        width=int(S * 0.006))
-
-    cx, cy = S / 2, S / 2
-    # wavefronts: arcs to both sides, fading outwards
-    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    g = ImageDraw.Draw(glow)
-    for i, r in enumerate((0.16, 0.25, 0.34)):
-        rr = r * S
-        alpha = int(255 * (1.0 - 0.27 * i))
-        w = int(S * (0.026 - 0.004 * i))
-        box = (cx - rr, cy - rr, cx + rr, cy + rr)
-        for start in (-48, 180 - 48):
-            g.arc(box, start=start, end=start + 96, fill=ACCENT + (alpha,), width=w)
-    soft = glow.filter(ImageFilter.GaussianBlur(S * 0.012))
-    img = Image.alpha_composite(img, soft)
-    img = Image.alpha_composite(img, glow)
+    T = S - 2 * pad
+    radius = int(T * 0.22)
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
+    d.rounded_rectangle(tile, radius=radius, fill=TILE + (255,))
 
-    # the dipole: two arms with a feed gap, and a warm feed point
-    arm_w = S * 0.034
-    arm_h = S * 0.17
-    gap = S * 0.03
-    for sgn in (-1, 1):
-        y0 = cy + sgn * gap / 2
-        y1 = cy + sgn * (gap / 2 + arm_h)
-        top, bot = min(y0, y1), max(y0, y1)
-        # rectangle plus round end caps (a rounded_rectangle with radius = w/2 leaves a seam)
-        hw = arm_w / 2
-        col = (231, 238, 234, 255)
-        d.rectangle((cx - hw, top + hw, cx + hw, bot - hw), fill=col)
-        for yc in (top + hw, bot - hw):
-            d.ellipse((cx - hw, yc - hw, cx + hw, yc + hw), fill=col)
-    fr = S * 0.022
-    d.ellipse((cx - fr, cy - fr, cx + fr, cy + fr), fill=WARN + (255,))
-
-    # clip everything to the tile
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(tile, radius=radius, fill=255)
-    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    out.paste(img, (0, 0), mask)
-    return out.resize((size, size), Image.LANCZOS)
+    k = T / 96.0 * SCALE           # design units -> pixels
+    cx = cy = S / 2.0
+    col = MARK + (255,)
+    w = ROUNDING * k
+    for i in range(8):
+        pts = petal(cx, cy, k, i * 45 - 90)
+        d.polygon(pts, fill=col)
+        for j in range(4):  # round the corners: a stroke with round ends along each edge
+            a, b = pts[j], pts[(j + 1) % 4]
+            d.line([a, b], fill=col, width=max(1, int(round(w))))
+            d.ellipse((a[0] - w / 2, a[1] - w / 2, a[0] + w / 2, a[1] + w / 2), fill=col)
+    rn = NUCLEUS * k
+    d.ellipse((cx - rn, cy - rn, cx + rn, cy + rn), fill=col)
+    return img.resize((size, size), Image.LANCZOS)
 
 
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out_dir, exist_ok=True)
-    big = render(1024)
-    big.save(os.path.join(out_dir, "icon_1024.png"))
-    big.resize((256, 256), Image.LANCZOS).save(os.path.join(out_dir, "icon_256.png"))
-    big.save(os.path.join(out_dir, "hem.ico"),
-             sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    cache = {}
+
+    def icon(n):
+        if n not in cache:
+            cache[n] = render(n)
+        return cache[n]
+
+    icon(1024).save(os.path.join(out_dir, "icon_1024.png"))
+    icon(256).save(os.path.join(out_dir, "icon_256.png"))
+    ico_sizes = [16, 24, 32, 48, 64, 128, 256]
+    icon(256).save(os.path.join(out_dir, "hem.ico"), sizes=[(n, n) for n in ico_sizes],
+                   append_images=[icon(n) for n in ico_sizes[:-1]])
     iconset = os.path.join(out_dir, "hem.iconset")
     os.makedirs(iconset, exist_ok=True)
     for base in (16, 32, 128, 256, 512):
-        big.resize((base, base), Image.LANCZOS).save(
-            os.path.join(iconset, "icon_%dx%d.png" % (base, base)))
-        big.resize((base * 2, base * 2), Image.LANCZOS).save(
-            os.path.join(iconset, "icon_%dx%d@2x.png" % (base, base)))
+        icon(base).save(os.path.join(iconset, "icon_%dx%d.png" % (base, base)))
+        icon(base * 2).save(os.path.join(iconset, "icon_%dx%d@2x.png" % (base, base)))
     print("icons written to", out_dir)
 
 

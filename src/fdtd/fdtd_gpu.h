@@ -23,6 +23,10 @@ enum {
     HEM_K_DISP_POST,
     HEM_K_CONFORMAL,
     HEM_K_PACK_X,
+    HEM_K_UPDATE_H_TILED, /* the field updates through workgroup memory (HEM_GPU_TILING) */
+    HEM_K_UPDATE_E_TILED,
+    HEM_K_HALO_PACK, /* multi-GPU halo exchange (decomp.h); bound by hem_fdtd_gpu_halo_init */
+    HEM_K_HALO_UNPACK,
     HEM_K_COUNT
 };
 
@@ -85,8 +89,13 @@ typedef struct HemFdtdGpu {
     WGPUBuffer pack, pack_args; /* x-plane slice packing */
     WGPUBuffer staging;         /* readback buffer, kept between reads */
     uint64_t staging_size;
-    uint32_t wg[3];               /* field update workgroup shape */
-    WGPUBuffer mon_tab;           /* every DFT monitor (one dispatch, z = monitor) */
+    uint32_t wg[3];     /* field update workgroup shape */
+    int tiling;         /* field updates through workgroup memory (8 x 8 x 4) */
+    WGPUBuffer mon_tab; /* every DFT monitor (one dispatch, z = monitor) */
+    /* multi-GPU halo exchange: (kind, word) lists, the packed words (sent, then received)
+     * and each pass's (count, first word) */
+    WGPUBuffer halo_idx_send, halo_idx_recv, halo_buf, halo_arg_send, halo_arg_recv;
+    uint32_t halo_send, halo_recv;
     uint32_t mon_gx, mon_gy;      /* workgroups covering the largest monitor */
     uint32_t dispatches_per_step; /* GPU dispatches of the last step encoded */
     WGPUComputePipeline pipe[HEM_K_COUNT];
@@ -117,6 +126,18 @@ int hem_fdtd_gpu_read_ports(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy the DFT monitor buffer (setup->dft_count floats). */
 int hem_fdtd_gpu_read_dft(HemFdtdGpu *g, float *out);
 void hem_fdtd_gpu_destroy(HemFdtdGpu *g);
+
+/* Multi-GPU halo exchange (decomp.h): the state words this part sends and receives, as
+ * (kind, word) lists. 0 on success. */
+int hem_fdtd_gpu_halo_init(HemFdtdGpu *g, const uint32_t *send_kind, const uint32_t *send_word,
+                           uint32_t n_send, const uint32_t *recv_kind, const uint32_t *recv_word,
+                           uint32_t n_recv);
+/** Encode and submit the gather of the send words (returns at once). */
+int hem_fdtd_gpu_halo_pack(HemFdtdGpu *g);
+/** Wait for the gather and copy the n_send words to `out`. */
+int hem_fdtd_gpu_halo_read(HemFdtdGpu *g, float *out);
+/** Upload n_recv words and scatter them into the state arrays (returns at once). */
+int hem_fdtd_gpu_halo_unpack(HemFdtdGpu *g, const float *in);
 
 /* Particles on the GPU (pic_gpu.c). */
 typedef struct HemPicGpuStats {

@@ -233,7 +233,7 @@ jobs:
         run: >-
           xvfb-run -a -s "-screen 0 1920x1080x24"
           ctest --test-dir build -L gui --output-on-failure
-          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
+          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
 
   tsan:
     name: tsan (threads)
@@ -344,3 +344,33 @@ jobs:
         with:
           name: format-patch
           path: format.patch
+      - name: App icon preview
+        if: success()
+        run: |
+          python3 -m pip install --quiet "pillow==11.*"
+          python3 packaging/make_icons.py build-icons
+      - name: README banner and social card
+        if: success()
+        run: |
+          curl -fsSL -o inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          echo "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e  inter.zip" | sha256sum -c -
+          mkdir -p inter && unzip -q -o -j inter.zip "*/Inter-Regular.ttf" "*/Inter-Medium.ttf" "*/Inter-SemiBold.ttf" -d inter
+          python3 packaging/make_brand.py inter build-brand
+      - name: Upload README banner and social card
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brand-images
+          path: |
+            build-brand/hem_banner.png
+            build-brand/hem_social.png
+      - name: Upload app icon preview
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-icon
+          path: |
+            build-icons/icon_1024.png
+            build-icons/icon_256.png
+            build-icons/hem.iconset/icon_16x16.png
+            build-icons/hem.iconset/icon_32x32.png

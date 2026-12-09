@@ -151,7 +151,8 @@ typedef struct HemPlaneWave {
     double reserved[8]; /* zero; room for new fields within 1.x */
 } HemPlaneWave;
 
-#define HEM_MAX_DFT_FREQS 8
+#define HEM_MAX_DFT_FREQS      8
+#define HEM_MAX_DFT_DECIMATION 1024 /* largest explicit time.dft_decimation */
 
 typedef enum HemMonitorType {
     HEM_MONITOR_DFT_PLANE = 0,
@@ -307,6 +308,155 @@ typedef struct HemParticles {
 #define HEM_PARTICLES_DEFAULT_MAX 1000000L
 #define HEM_PARTICLES_MAX         100000000L
 
+/* ------------------------------------------------------------------ world (schema_version 2)
+ * Beyond electromagnetics: material properties for heat, fluids, structures, acoustics and
+ * phase change, and the description of a multiphysics world (regions, physics modules,
+ * couplings, outputs). Scenes with none of it stay schema_version 1. See docs/scene-format.md. */
+
+#define HEM_SCENE_SCHEMA_MAX 2  /* newest schema_version read and written */
+#define HEM_PROP_POINTS      16 /* points of a property table */
+#define HEM_MAX_REGIONS      64
+#define HEM_MAX_PHYSICS      64
+#define HEM_MAX_COUPLINGS    128
+#define HEM_MAX_OUTPUTS      64
+#define HEM_MAX_FRAMES       63
+#define HEM_FIELD_NAME_MAX   (2 * HEM_NAME_MAX) /* "module.field" */
+
+/** A material property: unset (n = 0), a constant (n = 1, v[0]), or a table against
+ *  temperature (n >= 2, T ascending in kelvin, linear between points, constant beyond). */
+typedef struct HemProperty {
+    int n;
+    double T[HEM_PROP_POINTS];
+    double v[HEM_PROP_POINTS];
+} HemProperty;
+
+typedef enum HemEos {
+    HEM_EOS_NONE = 0,
+    HEM_EOS_INCOMPRESSIBLE, /* constant density */
+    HEM_EOS_IDEAL_GAS       /* p = rho R T / M */
+} HemEos;
+
+/** Non-electromagnetic properties of the material of the same name (SI units). Groups not
+ *  present are zero. Density is shared by all groups. */
+typedef struct HemMaterialPhysics {
+    char name[HEM_NAME_MAX];
+    int has_thermal, has_fluid, has_mechanical, has_acoustic, has_phase_change;
+    HemProperty density;       /* kg/m^3 */
+    HemProperty conductivity;  /* thermal, W/(m K) */
+    HemProperty heat_capacity; /* J/(kg K) */
+    HemProperty emissivity;    /* 0..1 */
+    HemProperty viscosity;     /* dynamic, Pa s */
+    HemEos eos;
+    double molar_mass;             /* kg/mol (ideal gas) */
+    double gamma;                  /* heat capacity ratio (ideal gas) */
+    double surface_tension;        /* N/m */
+    HemProperty youngs_modulus;    /* Pa */
+    HemProperty poisson_ratio;     /* 1 */
+    HemProperty thermal_expansion; /* 1/K, linear */
+    HemProperty yield_strength;    /* Pa */
+    HemProperty sound_speed;       /* m/s */
+    HemProperty attenuation;       /* acoustic, Np/m */
+    double melting_point;          /* K */
+    double latent_fusion;          /* J/kg */
+    double boiling_point;          /* K (at 1 atm) */
+    double latent_vaporization;    /* J/kg */
+    double reserved[16];
+} HemMaterialPhysics;
+
+/** A region of the world: a box with its own grid. "domain" names the electromagnetic domain. */
+typedef struct HemRegionSpec {
+    char name[HEM_NAME_MAX];
+    double min[3], max[3], cell[3];
+    char frame[HEM_NAME_MAX]; /* the frame it is placed in ("": the root) */
+} HemRegionSpec;
+
+/** One physics module of the world. `config` is the module's whole JSON entry (heap). */
+typedef struct HemPhysicsSpec {
+    char name[HEM_NAME_MAX];
+    char kind[32];
+    char region[HEM_NAME_MAX];
+    char *config;
+} HemPhysicsSpec;
+
+/** A coupling: kind 0 direct, 1 time-averaged, 2 Picard; transfer 0 trilinear, 1 conservative
+ *  (the same numbers as HemCouplingKind / HemTransferMode in hem/world.h). */
+typedef struct HemCouplingSpec {
+    char from[HEM_FIELD_NAME_MAX], to[HEM_FIELD_NAME_MAX];
+    int kind, transfer;
+    double fill;
+    int max_iterations;
+    double tolerance, theta;
+} HemCouplingSpec;
+
+/** An output: "series" (a probe at `at`), "slice" (axis, position) or "volume", every `every` s. */
+typedef struct HemOutputSpec {
+    char field[HEM_FIELD_NAME_MAX];
+    char kind[16];
+    double every;
+    char file[256];
+    double at[3];
+    int axis;
+    double position;
+} HemOutputSpec;
+
+/** A reference frame (docs/world.md): kind 0 fixed, 1 rotating, 2 moving, 3 enu (the numbers of
+ *  HemFrameKind in hem/world.h). parent "" is the world's root frame. */
+typedef struct HemFrameSpec {
+    char name[HEM_NAME_MAX];
+    char parent[HEM_NAME_MAX];
+    int kind;
+    double origin[3];
+    double rotation_axis[3], rotation_angle; /* orientation in the parent: axis, degrees */
+    double axis[3], rate;                    /* rotating: axis, rad/s */
+    double velocity[3];                      /* moving: m/s */
+    double epoch;                            /* s */
+    double lat, lon, height;                 /* enu: degrees, degrees, m */
+    double equatorial_radius, flattening;    /* enu: the parent body's ellipsoid */
+} HemFrameSpec;
+
+/** The world's environment (all SI; vectors and centres in `frame`, "" the root). Models:
+ *  gravity 0 none, 1 uniform, 2 point mass; magnetic 0 none, 1 uniform, 2 dipole. */
+typedef struct HemEnvironmentSpec {
+    int present;
+    char frame[HEM_NAME_MAX];
+    int gravity_model;
+    double gravity[3], mu, center[3], radius, j2;
+    double pressure, temperature, density;
+    int n_species;
+    char species[16][16];
+    double fraction[16];
+    double irradiance, direction[3], background_temperature;
+    int magnetic_model;
+    double magnetic[3], moment[3], dipole_center[3];
+} HemEnvironmentSpec;
+
+/** An object placed in a frame (objects without one sit in the scene's own frame). */
+typedef struct HemObjectFrame {
+    char object[HEM_NAME_MAX];
+    char frame[HEM_NAME_MAX];
+} HemObjectFrame;
+
+typedef struct HemWorldScene {
+    double end_time; /* s (0: not set) */
+    double window;   /* synchronisation window, s (0: chosen by the world) */
+    HemRegionSpec *regions;
+    int n_regions;
+    HemPhysicsSpec *physics;
+    int n_physics;
+    HemCouplingSpec *couplings;
+    int n_couplings;
+    HemOutputSpec *outputs;
+    int n_outputs;
+    HemMaterialPhysics *materials; /* by material name; entries for removed materials are ignored */
+    int n_materials;
+    HemFrameSpec *frames;
+    int n_frames;
+    HemEnvironmentSpec environment;
+    HemObjectFrame *object_frames;
+    int n_object_frames;
+    double reserved[16];
+} HemWorldScene;
+
 typedef struct HemScene {
     char name[96];
     double domain_min[3];
@@ -335,7 +485,12 @@ typedef struct HemScene {
     int n_ports, cap_ports;
     HemSParamSweep sparams;
     HemParticles *particles; /* charged particles, or NULL (takes one of the reserved slots) */
-    double reserved[15];     /* zero; room for new fields within 1.x */
+    /* DFT monitors accumulate every N steps: 0 = auto (from the spectrum of the sources),
+     * 1 = every step (takes one of the reserved slots; since 1.5) */
+    int dft_decimation;
+    int pad_dft;
+    HemWorldScene *world; /* schema 2 world description, or NULL (another reserved slot) */
+    double reserved[13];  /* zero; room for new fields within 1.x */
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */
@@ -403,11 +558,32 @@ HEM_API void hem_mesh_raw_bounds(const HemMesh *mesh, double min[3], double max[
 HEM_API int hem_mesh_contains(HemMesh *mesh, double scale, const double translate[3],
                               const double p[3]);
 
-/** Load / parse a JSON scene (schema_version 1). 0 on success, else message in err. */
+/** The scene's world block, created empty on first use (NULL when out of memory). */
+HEM_API HemWorldScene *hem_scene_world(HemScene *s);
+/** 1 when the scene uses anything of schema_version 2 (it is then saved as version 2). */
+HEM_API int hem_scene_has_world(const HemScene *s);
+/** Physics properties of a material by name, or NULL. */
+HEM_API const HemMaterialPhysics *hem_scene_material_physics(const HemScene *s,
+                                                             const char *material);
+/** Add or replace the physics properties of the material named p->name. 0 on success. */
+HEM_API int hem_scene_set_material_physics(HemScene *s, const HemMaterialPhysics *p);
+/** A property at temperature T (K): the constant, or the table interpolated (clamped at the
+ *  ends). 0 when unset. */
+HEM_API double hem_property_eval(const HemProperty *p, double T);
+
+/** The built-in material library (data/materials/library.json, every value with its source):
+ *  names, and one material's electromagnetic and physical properties. */
+HEM_API int hem_material_library_count(void);
+HEM_API const char *hem_material_library_name(int index);
+HEM_API int hem_material_library_get(const char *name, HemMaterial *em, HemMaterialPhysics *phys,
+                                     char *err, size_t err_size);
+
+/** Load / parse a JSON scene (schema_version 1 or 2). 0 on success, else message in err. */
 HEM_API int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size);
 HEM_API int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size);
 
-/** Serialise a scene to JSON (schema_version 1); free() the result. NULL on failure.
+/** Serialise a scene to JSON (schema_version 1, or 2 when hem_scene_has_world); free() the
+ *  result. NULL on failure.
  *  The text parses back with hem_scene_parse_json to an identical scene. */
 HEM_API char *hem_scene_to_json(const HemScene *s);
 /** Write a scene as a JSON file. 0 on success, else message in err. */
