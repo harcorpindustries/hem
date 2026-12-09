@@ -53,6 +53,17 @@ void hem_ui_frame(double dt);
 void hem_ui_input(const struct nk_context *ctx);
 /** Forget the current press, so its release acts on nothing (a press that closed a menu). */
 void hem_ui_cancel_press(void);
+
+/** Keyboard focus (Tab, Shift+Tab, Space / Enter, Esc). Move the ring, ask whether a widget
+ *  has it, activate it, drop it. */
+void hem_ui_focus_move(int dir);
+int hem_ui_focus_active(void);
+void hem_ui_focus_activate(void);
+void hem_ui_focus_clear(void);
+/** Register a focusable control at `b` (drawn this frame; an empty rect keeps its place in
+ *  the Tab order when it is scrolled out of view): draws the focus ring when it has the
+ *  focus and returns 1 when Space or Enter activated it. */
+int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale);
 /** 1 when the left button was released over `r` this frame after being pressed inside it. */
 int hem_ui_clicked(const struct nk_context *ctx, struct nk_rect r);
 

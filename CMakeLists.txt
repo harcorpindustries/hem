@@ -34,6 +34,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/fdtd.wgsl
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
+  data/materials/library.json
 )
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
@@ -48,6 +49,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene.c
   src/scene/scene_json.c
   src/scene/scene_json_write.c
+  src/scene/scene_world.c
   src/scene/mesh.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
@@ -59,6 +61,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c
+  src/fdtd/dft_decim.c
   src/fdtd/photons.c
   src/fdtd/sparams.c
   src/io/image_png.c
@@ -71,12 +74,14 @@ set(HEM_CORE_SOURCES
   src/platform/pool.c
   src/io/scroll_input.c
   src/io/click_queue.c
+  src/schema/options.c
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/world/units.c
   src/world/transfer.c
   src/world/world.c
+  src/world/checkpoint.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -183,6 +188,7 @@ if(HEM_BUILD_APP)
     src/app/menu.c
     src/app/panels.c
     src/app/sheets.c
+    src/app/windows.c
     src/app/results.c
     src/app/particles_view.c
     src/app/photons_view.c

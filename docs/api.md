@@ -121,6 +121,14 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   `hem_solver_add_particles` places particles by hand.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
+- **Tiled field updates.** `HemSolverOptions.gpu_tiling` (0 = `HEM_GPU_TILING`, default
+  off; 1 = on; 2 = off) runs the GPU field updates through workgroup memory: each 8 x 8 x 4
+  workgroup loads the other field over its tile and one layer of neighbours once, then
+  updates from there. The results are bit-identical either way; whether it is faster depends
+  on the GPU (`hem-cli run --gpu-tiling on|off` to compare).
+- **DFT decimation.** Monitors accumulate every N steps; `HemScene.dft_decimation` (0 =
+  auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
+  the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).
 
 ## Photon detectors
 

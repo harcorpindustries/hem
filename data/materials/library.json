@@ -1,0 +1,143 @@
+{
+  "format": "hem-material-library",
+  "version": 1,
+  "notes": "Every number is {\"value\": ..., \"source\": key} or a table {\"T\": [K...], \"value\": [...], \"source\": key}; the keys are listed under \"sources\". Values are typical, at 300 K and 1 atm unless a table gives them against temperature. Check them against your own data for design work.",
+  "sources": {
+    "incropera": "F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine, Fundamentals of Heat and Mass Transfer, 6th ed., Wiley (2007): Table A.1 (metallic solids), A.3 (nonmetallic solids), A.4 (gases at 1 atm).",
+    "incropera-a11": "Incropera et al. (6th ed.), Table A.11: total normal emissivity of selected surfaces near 300 K.",
+    "nist-water": "NIST Chemistry WebBook, NIST Standard Reference Database 69, Thermophysical Properties of Fluid Systems: water at 300 K and 0.101325 MPa (IAPWS-95 formulation); saturation values at 0.101325 MPa.",
+    "malmberg-maryott": "C. G. Malmberg and A. A. Maryott, Dielectric constant of water from 0 to 100 C, J. Res. Natl. Bur. Stand. 56(1), 1-8 (1956): 78.30 at 25 C.",
+    "iec-60028": "IEC 60028, International standard of resistance for copper: annealed copper of 100 % IACS has a conductivity of 58.0 MS/m at 20 C.",
+    "crc": "W. M. Haynes (ed.), CRC Handbook of Chemistry and Physics, 95th ed. (2014): electrical resistivity of aluminium 2.65e-8 ohm m at 293 K; enthalpies of fusion of Al 10.71 kJ/mol and Cu 13.26 kJ/mol (converted with molar masses 26.982 and 63.546 g/mol).",
+    "its-90": "H. Preston-Thomas, The International Temperature Scale of 1990 (ITS-90), Metrologia 27, 3-10 (1990): defining fixed points, freezing point of aluminium 933.473 K and of copper 1357.77 K.",
+    "asm-desk": "J. R. Davis (ed.), ASM Metals Handbook Desk Edition, 2nd ed., ASM International (1998): typical room-temperature properties of C10100 copper, 1100 aluminium and AISI 304 stainless steel.",
+    "itu-p2040": "ITU-R Recommendation P.2040-1 (2015), Table 3: building materials with eps_r = a and sigma = c f^d (f in GHz); sigma given here at 1 GHz.",
+    "ideal-gas": "Ideal gas with R = 8.314462618 J/(mol K) (CODATA 2018), molar mass of dry air 0.0289647 kg/mol and gamma = 1.4; sound speed sqrt(gamma R T / M) at 300 K.",
+    "air-permittivity": "Dry air at 1 atm has a relative permittivity of about 1.00059; 1 is used for electromagnetic simulation (the difference is below a cell's dispersion error)."
+  },
+  "materials": [
+    {
+      "name": "air",
+      "description": "dry air at 1 atm",
+      "eps_r": {"value": 1.0, "source": "air-permittivity"},
+      "thermal": {
+        "density": {"value": 1.1614, "source": "incropera"},
+        "conductivity": {"T": [250, 300, 350, 400, 500], "value": [0.0223, 0.0263, 0.0300, 0.0338, 0.0407], "source": "incropera"},
+        "heat_capacity": {"T": [250, 300, 350, 400, 500], "value": [1006, 1007, 1009, 1014, 1030], "source": "incropera"}
+      },
+      "fluid": {
+        "eos": "ideal_gas",
+        "molar_mass": {"value": 0.0289647, "source": "ideal-gas"},
+        "gamma": {"value": 1.4, "source": "ideal-gas"},
+        "viscosity": {"T": [250, 300, 350, 400, 500], "value": [1.596e-5, 1.846e-5, 2.082e-5, 2.301e-5, 2.701e-5], "source": "incropera"}
+      },
+      "acoustic": {
+        "sound_speed": {"value": 347.2, "source": "ideal-gas"}
+      }
+    },
+    {
+      "name": "water",
+      "description": "liquid water at 1 atm",
+      "eps_r": {"value": 78.30, "source": "malmberg-maryott"},
+      "thermal": {
+        "density": {"value": 996.51, "source": "nist-water"},
+        "conductivity": {"value": 0.61032, "source": "nist-water"},
+        "heat_capacity": {"value": 4180.7, "source": "nist-water"}
+      },
+      "fluid": {
+        "eos": "incompressible",
+        "viscosity": {"value": 8.5383e-4, "source": "nist-water"}
+      },
+      "acoustic": {
+        "sound_speed": {"value": 1501.4, "source": "nist-water"}
+      },
+      "phase_change": {
+        "melting_point": {"value": 273.15, "source": "nist-water"},
+        "latent_fusion": {"value": 333550, "source": "nist-water"},
+        "boiling_point": {"value": 373.12, "source": "nist-water"},
+        "latent_vaporization": {"value": 2256400, "source": "nist-water"}
+      }
+    },
+    {
+      "name": "copper",
+      "description": "pure copper",
+      "sigma": {"value": 5.8e7, "source": "iec-60028"},
+      "thermal": {
+        "density": {"value": 8933, "source": "incropera"},
+        "conductivity": {"T": [100, 200, 300, 400, 600, 800, 1000, 1200], "value": [482, 413, 401, 393, 379, 366, 352, 339], "source": "incropera"},
+        "heat_capacity": {"T": [100, 200, 300, 400, 600, 800, 1000, 1200], "value": [252, 356, 385, 397, 417, 433, 451, 480], "source": "incropera"},
+        "emissivity": {"value": 0.03, "source": "incropera-a11"}
+      },
+      "mechanical": {
+        "youngs_modulus": {"value": 115e9, "source": "asm-desk"},
+        "poisson_ratio": {"value": 0.31, "source": "asm-desk"},
+        "thermal_expansion": {"value": 17.0e-6, "source": "asm-desk"}
+      },
+      "phase_change": {
+        "melting_point": {"value": 1357.77, "source": "its-90"},
+        "latent_fusion": {"value": 208700, "source": "crc"}
+      }
+    },
+    {
+      "name": "aluminium",
+      "description": "pure aluminium",
+      "sigma": {"value": 3.77e7, "source": "crc"},
+      "thermal": {
+        "density": {"value": 2702, "source": "incropera"},
+        "conductivity": {"T": [100, 200, 300, 400, 600, 800], "value": [302, 237, 237, 240, 231, 218], "source": "incropera"},
+        "heat_capacity": {"T": [100, 200, 300, 400, 600, 800], "value": [482, 798, 903, 949, 1033, 1146], "source": "incropera"},
+        "emissivity": {"value": 0.04, "source": "incropera-a11"}
+      },
+      "mechanical": {
+        "youngs_modulus": {"value": 68.9e9, "source": "asm-desk"},
+        "poisson_ratio": {"value": 0.33, "source": "asm-desk"},
+        "thermal_expansion": {"value": 23.6e-6, "source": "asm-desk"}
+      },
+      "phase_change": {
+        "melting_point": {"value": 933.473, "source": "its-90"},
+        "latent_fusion": {"value": 396900, "source": "crc"}
+      }
+    },
+    {
+      "name": "stainless_steel_304",
+      "description": "AISI 304 stainless steel",
+      "sigma": {"value": 1.39e6, "source": "asm-desk"},
+      "thermal": {
+        "density": {"value": 7900, "source": "incropera"},
+        "conductivity": {"T": [100, 200, 300, 400, 600, 800, 1000, 1200], "value": [9.2, 12.6, 14.9, 16.6, 19.8, 22.6, 25.4, 28.0], "source": "incropera"},
+        "heat_capacity": {"T": [100, 200, 300, 400, 600, 800, 1000, 1200], "value": [272, 402, 477, 515, 557, 582, 611, 640], "source": "incropera"},
+        "emissivity": {"value": 0.17, "source": "incropera-a11"}
+      },
+      "mechanical": {
+        "youngs_modulus": {"value": 193e9, "source": "asm-desk"},
+        "poisson_ratio": {"value": 0.29, "source": "asm-desk"},
+        "thermal_expansion": {"value": 17.3e-6, "source": "asm-desk"},
+        "yield_strength": {"value": 215e6, "source": "asm-desk"}
+      }
+    },
+    {
+      "name": "glass",
+      "description": "soda-lime plate glass",
+      "eps_r": {"value": 6.31, "source": "itu-p2040"},
+      "sigma": {"value": 0.0036, "source": "itu-p2040"},
+      "thermal": {
+        "density": {"value": 2500, "source": "incropera"},
+        "conductivity": {"value": 1.4, "source": "incropera"},
+        "heat_capacity": {"value": 750, "source": "incropera"},
+        "emissivity": {"value": 0.90, "source": "incropera-a11"}
+      }
+    },
+    {
+      "name": "concrete",
+      "description": "concrete (stone mix)",
+      "eps_r": {"value": 5.24, "source": "itu-p2040"},
+      "sigma": {"value": 0.0462, "source": "itu-p2040"},
+      "thermal": {
+        "density": {"value": 2300, "source": "incropera"},
+        "conductivity": {"value": 1.4, "source": "incropera"},
+        "heat_capacity": {"value": 880, "source": "incropera"},
+        "emissivity": {"value": 0.88, "source": "incropera-a11"}
+      }
+    }
+  ]
+}

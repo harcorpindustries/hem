@@ -26,16 +26,72 @@ static float g_dt = 1.0f / 60.0f;
 static double g_time = 0.0;
 static struct nk_vec2 g_press = {-1e9f, -1e9f}; /* where the left button last went down */
 
+/* Keyboard focus: Tab moves a ring through the focusable widgets in the order they are drawn
+ * (counted every frame), Space or Enter activates the one with the ring, a click or Esc
+ * clears it. */
+static int g_focus = -1;       /* index of the focused widget, -1 none */
+static int g_focus_n;          /* focusable widgets drawn so far this frame */
+static int g_focus_last_n;     /* ... in the last frame */
+static long g_focus_act_frame; /* frame Space / Enter was pressed for the focused widget */
+
 void hem_ui_frame(double dt) {
     g_frame++;
     g_dt = (float)(dt > 0.0 && dt < 0.25 ? dt : 1.0 / 60.0);
     g_time += g_dt;
+    g_focus_last_n = g_focus_n;
+    g_focus_n = 0;
+    if (g_focus >= g_focus_last_n) {
+        g_focus = -1; /* what had the ring is gone */
+    }
 }
 
 void hem_ui_input(const struct nk_context *ctx) {
     if (nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) {
         g_press = ctx->input.mouse.pos;
+        g_focus = -1;
     }
+}
+
+void hem_ui_focus_move(int dir) {
+    if (g_focus_last_n <= 0) {
+        g_focus = -1;
+    } else if (g_focus < 0) {
+        g_focus = dir > 0 ? 0 : g_focus_last_n - 1;
+    } else {
+        g_focus = (g_focus + (dir > 0 ? 1 : -1) + g_focus_last_n) % g_focus_last_n;
+    }
+}
+
+int hem_ui_focus_active(void) {
+    return g_focus >= 0;
+}
+
+void hem_ui_focus_activate(void) {
+    if (g_focus >= 0) {
+        g_focus_act_frame = g_frame;
+    }
+}
+
+void hem_ui_focus_clear(void) {
+    g_focus = -1;
+}
+
+int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale) {
+    const int idx = g_focus_n++;
+    if (idx != g_focus) {
+        return 0;
+    }
+    if (b.w > 0.0f && b.h > 0.0f) {
+        const float g = 2.0f * scale;
+        nk_stroke_rect(nk_window_get_canvas(ctx),
+                       nk_rect(b.x - g, b.y - g, b.w + 2 * g, b.h + 2 * g), radius + g,
+                       2.0f * scale, hem_nk(HEM_COL_ACCENT, 255));
+    }
+    if (g_focus_act_frame > 0 && g_focus_act_frame >= g_frame - 1) {
+        g_focus_act_frame = 0;
+        return 1;
+    }
+    return 0;
 }
 
 void hem_ui_cancel_press(void) {
@@ -249,7 +305,8 @@ int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const
     if (tooltip && hover && !down) {
         nk_tooltip(ctx, tooltip);
     }
-    return hover && hem_ui_clicked(ctx, r);
+    const int keyed = hem_ui_focus_widget(ctx, r, hem_theme_radius(HEM_UI_R_SM) * scale, scale);
+    return (hover && hem_ui_clicked(ctx, r)) || keyed;
 }
 
 /* ------------------------------------------------------------------ button */
@@ -259,6 +316,8 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
     if (st == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, nk_rect(0, 0, 0, 0), 0.0f,
+                            scale); /* keeps its place in Tab order */
         return 0;
     }
     const struct nk_input *in = &ctx->input;
@@ -307,7 +366,8 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
     if (tooltip && hover && !down) {
         nk_tooltip(ctx, tooltip);
     }
-    return clicked;
+    const int keyed = hem_ui_focus_widget(ctx, b, r, scale) && enabled;
+    return clicked || keyed;
 }
 
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
@@ -437,12 +497,16 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
                      float scale) {
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID || count < 1) {
+        hem_ui_focus_widget(ctx, nk_rect(0, 0, 0, 0), 0.0f, scale);
         return selected;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_input *in = &ctx->input;
     const struct nk_user_font *f = ctx->style.font;
     const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
+    if (hem_ui_focus_widget(ctx, b, r, scale)) {
+        selected = (selected + 1) % count; /* Space / Enter: the next choice */
+    }
     AnimSlot *an = anim_slot(ctx, items[0], b);
     if (!an->init) {
         an->on = (float)selected;
@@ -483,12 +547,16 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale) {
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, nk_rect(0, 0, 0, 0), 0.0f, scale);
         return 0;
     }
     const struct nk_input *in = &ctx->input;
     const int hover = nk_input_is_mouse_hovering_rect(in, b);
     int changed = 0;
-    if (hover && hem_ui_clicked(ctx, b)) {
+    const float fw = 28.0f * scale, fh = 16.0f * scale; /* the ring goes round the switch */
+    const int keyed =
+        hem_ui_focus_widget(ctx, nk_rect(b.x, b.y + (b.h - fh) * 0.5f, fw, fh), fh * 0.5f, scale);
+    if ((hover && hem_ui_clicked(ctx, b)) || keyed) {
         *value = !*value;
         changed = 1;
     }

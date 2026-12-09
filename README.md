@@ -9,9 +9,11 @@
 
 *by [Harcorp Industries](https://harcorp.ai)*
 
-**GPU-accelerated 3D FDTD electromagnetic simulator**, growing into a **GPU multiphysics
-world engine**, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/)
-(wgpu-native). Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan).
+**A GPU world engine**: physics simulation, CAD, electronics design, robotics, 3D content
+creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
+Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan). Today HEM is a complete
+GPU 3D FDTD electromagnetic simulator; the rest is on the roadmap in [PLAN.md](PLAN.md).
+It is one universal tool, not a bundle: every object can be designed, wired, simulated, animated, rendered and manufactured in the same document, and every feature is open both to people in the app and to AI agents through MCP.
 
 > Status: stable 1.x releases. The C API and the scene format (schema version 1) only grow
 > within 1.x; nothing is removed or changed incompatibly. See [CHANGELOG.md](CHANGELOG.md).
@@ -31,8 +33,18 @@ world engine**, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/)
 - **App:** live slices, a 3D scene view with the field as a volume (cloud and isosurfaces),
   far-field and S-parameter plots, timeline replay, trackpad gestures, resizable panels.
 - **Automation:** headless CLI, a C API and SDK, and an MCP server for agents.
-- **Coming next:** heat transfer, acoustics, fluids, structures and a real-world environment
-  layer, coupled in one scene. See [PLAN.md](PLAN.md).
+- **Coming next (physics):** heat transfer, acoustics, fluids, structures, gravity, optics,
+  quantum and atomic physics, and environments for any world (Earth, Mars, the Moon or a
+  custom one), coupled in one scene.
+- **Coming next (design suite):** parametric CAD (sketches, features, assemblies, engineering drawings and blueprints with GD&T,
+  CAM), electronics (schematics, circuit simulation, PCB layout checked with HEM's own field
+  and thermal solvers), and 3D content creation (modelling, sculpting, UVs and texture
+  painting, materials, rendering, rigging, animation, VFX, compositing).
+- **Coming next (2D and images):** SVG, PDF, DXF and image import that feeds CAD sketches, board art, textures, reliefs, stencils, cutting paths and physics patterns, plus bitmap-to-vector tracing.
+- **Coming next (robotics, film, plugins):** robots modelled, wired and simulated with
+  physically accurate sensors and controllers; characters and physically accurate films with
+  professional editing, colour grading and audio; 3D printing and stencils; and a stable plugin
+  SDK so any developer can extend HEM. See [PLAN.md](PLAN.md).
 
 ## Components
 
@@ -87,10 +99,12 @@ tree, link `hem_core` to use the same API as a static library.
 
 ## Roadmap
 
-HEM is becoming a GPU multiphysics world engine: electromagnetics, heat and
-thermodynamics, acoustics, fluids (air and water), structures, particle methods,
-chemistry, and an environment layer with terrain, weather and world-scale radio
-propagation, all coupled in one scene. The full plan, phase by phase, is in
+HEM is becoming a GPU world engine: coupled physics from quantum and atomic scales up to
+planets and the universe (electromagnetics, heat and thermodynamics, acoustics, fluids,
+structures, particle methods, chemistry, gravity, optics, and environments for any celestial
+body), plus a full design suite (CAD, electronics, 3D modelling, sculpting, texturing,
+rendering and animation), robotics, film and video production, and a plugin platform, all
+on the same document, with everything editable by people and by AI agents through MCP. The full plan, phase by phase, is in
 [PLAN.md](PLAN.md).
 
 | Release | Content |
@@ -103,7 +117,8 @@ propagation, all coupled in one scene. The full plan, phase by phase, is in
 | 1.4 | Trackpad gestures, faster CPU and GPU solvers, idle power saving, stricter CI |
 | 1.5 (next) | GPU speed: fewer dispatches per step, DFT decimation, shared-memory tiling, multi-GPU |
 | 1.6 | Multiphysics core: world, regions, field registry, coupling, checkpoints, scene v2 |
-| 1.7 and later | Heat, acoustics, fluids, structures, particle methods, environment layer ([PLAN.md](PLAN.md)) |
+| 1.6 (with core) | Document model, operator registry and workspaces for the design suite |
+| 1.7 and later | Physics: heat, acoustics, fluids, structures, particle methods, environments for any celestial body, gravity, optics, quantum and atomic scales. Design suite: CAD, electronics, 3D content creation. Robotics, film and video, plugins ([PLAN.md](PLAN.md)) |
 
 ## Install
 

@@ -11,6 +11,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/windows.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
 #include "io/out_csv.h"
@@ -52,34 +53,44 @@ typedef struct AppArgs {
     int xray;           /* 3D view in x-ray mode (screenshots) */
     double idle_test;   /* > 0: count the frames drawn in this many idle seconds, then exit */
     int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
+    const char *select; /* --select KIND[:INDEX] or --insert KIND: an item for Properties */
+    const char *window; /* --window KIND[:VIEW]: open a view window (screenshots) */
+    const char *window_shot; /* --window-screenshot FILE: its last frame */
+    int insert;              /* the item is added first (HemAddKind + 1) */
 } AppArgs;
 
 static void usage(void) {
-    printf("HEM %s\n\n"
-           "usage: hem [scene.json] [options]\n"
-           "  --version             print version and exit\n"
-           "  --size WxH            initial window size (default 1600x900)\n"
-           "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
-           "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
-           "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
-           "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
-           "  --view 3d|photons     start in the 3D or the Photons view\n"
-           "  --start               open the start screen (examples, recent files)\n"
-           "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
-           "  --tour DIR            play the scripted tour over the examples in DIR\n"
-           "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
-           "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
-           "  --scale F             UI scale (default: the display's)\n"
-           "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
-           "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
-           "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
-           "  --focus               start with the working area maximised\n"
-           "  --plane x|y|z         slice normal to this axis (screenshots)\n"
-           "  --volume MODE         3D volume display: off, cloud, iso or both (screenshots)\n"
-           "  --xray                3D view in x-ray mode (screenshots)\n"
-           "  --gesture trackpad    with --smoke-test: pinch and two-finger scroll the view\n"
-           "  --verbose             debug logging\n",
-           hem_version_string());
+    printf(
+        "HEM %s\n\n"
+        "usage: hem [scene.json] [options]\n"
+        "  --version             print version and exit\n"
+        "  --size WxH            initial window size (default 1600x900)\n"
+        "  --smoke-test N        run N frames with the solver running, then exit (CI)\n"
+        "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
+        "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
+        "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --view 3d|photons     start in the 3D or the Photons view\n"
+        "  --start               open the start screen (examples, recent files)\n"
+        "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
+        "  --tour DIR            play the scripted tour over the examples in DIR\n"
+        "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
+        "  --select KIND[:I]     select an item for Properties (grid, boundaries, port...)\n"
+        "  --insert KIND         insert an item and select it (plane_wave, port, monitor...)\n"
+        "  --window KIND[:VIEW]  open a view window: view[:slice|3d|far_field|sparams|photons],\n"
+        "                        scene, simulation or log\n"
+        "  --window-screenshot F with --smoke-test: write the view window's last frame\n"
+        "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
+        "  --scale F             UI scale (default: the display's)\n"
+        "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
+        "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
+        "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
+        "  --focus               start with the working area maximised\n"
+        "  --plane x|y|z         slice normal to this axis (screenshots)\n"
+        "  --volume MODE         3D volume display: off, cloud, iso or both (screenshots)\n"
+        "  --xray                3D view in x-ray mode (screenshots)\n"
+        "  --gesture trackpad    with --smoke-test: pinch and two-finger scroll the view\n"
+        "  --verbose             debug logging\n",
+        hem_version_string());
 }
 
 static int parse_args(int argc, char **argv, AppArgs *a) {
@@ -133,6 +144,15 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->menu = argv[++i];
         } else if (strcmp(s, "--sheet") == 0 && i + 1 < argc) {
             a->sheet = argv[++i];
+        } else if (strcmp(s, "--window") == 0 && i + 1 < argc) {
+            a->window = argv[++i];
+        } else if (strcmp(s, "--window-screenshot") == 0 && i + 1 < argc) {
+            a->window_shot = argv[++i];
+        } else if (strcmp(s, "--select") == 0 && i + 1 < argc) {
+            a->select = argv[++i];
+        } else if (strcmp(s, "--insert") == 0 && i + 1 < argc) {
+            a->select = argv[++i];
+            a->insert = 1;
         } else if (strcmp(s, "--layout") == 0 && i + 1 < argc) {
             a->layout = argv[++i];
         } else if (strcmp(s, "--focus") == 0) {
@@ -240,7 +260,7 @@ static void after_load(App *app) {
         app->view.component = (int)app->sim.scene.sources[0].component;
     }
     hem_app_default_view(app);
-    app->slice.display_range = 1e-12f;
+    app->slice->display_range = 1e-12f;
 }
 
 /* True when a file can be created in the directory of `path`. */
@@ -310,7 +330,7 @@ static void apply_edits(App *app) {
     if ((uint32_t)app->view.index >= nmax[app->view.axis]) {
         app->view.index = (int)(nmax[app->view.axis] / 2);
     }
-    app->slice.display_range = 1e-12f;
+    app->slice->display_range = 1e-12f;
 }
 
 static void load_path(App *app, const char *path);
@@ -574,11 +594,7 @@ void hem_app_load(App *app, const char *path) {
 
 /* Selection still pointing at an item after the scene was replaced. */
 static void clamp_selection(App *app) {
-    const int kind = hem_sel_item(app->sel_kind);
-    if (kind >= 0 && app->sel_index >= hem_scene_item_count(&app->sim.scene, (HemSceneItem)kind)) {
-        app->sel_kind = 0;
-    }
-    if (app->sel_kind == HEM_SEL_PARTICLES && !app->sim.scene.particles) {
+    if (!hem_app_selection_valid(app)) {
         app->sel_kind = 0;
     }
 }
@@ -719,6 +735,12 @@ static void request_reset_fields(App *app) {
 
 static void run_pending(App *app);
 
+/* Every window's title: what it shows first (macOS centres the title), then the product and
+ * the company, the same in the main window and the view and panel windows. */
+static void window_title(char *out, size_t size, const char *what, const char *mark) {
+    snprintf(out, size, "%.160s%s \xe2\x80\x94 HEM \xe2\x80\x94 " HEM_BRAND_COMPANY, what, mark);
+}
+
 static void update_title(App *app) {
     char t[256];
     const char *name = app->current_path[0] ? app->current_path : "";
@@ -728,9 +750,7 @@ static void update_title(App *app) {
         }
     }
     const int edited = app->sim.has_scene && hem_history_unsaved(&app->hist);
-    /* the scene first (macOS centres the title), then the product and the company */
-    snprintf(t, sizeof t, "%.160s%s \xe2\x80\x94 HEM \xe2\x80\x94 " HEM_BRAND_COMPANY,
-             name[0] ? name : "Untitled", edited ? " \xe2\x80\xa2" : "");
+    window_title(t, sizeof t, name[0] ? name : "Untitled", edited ? " \xe2\x80\xa2" : "");
     if (strcmp(t, app->title_shown) != 0) {
         glfwSetWindowTitle(app->window, t);
         snprintf(app->title_shown, sizeof app->title_shown, "%s", t);
@@ -826,8 +846,8 @@ static float clampf(float v, float lo, float hi) {
 
 static void compute_layout(App *app) {
     const float s = app->scale, W = (float)app->fb_w, H = (float)app->fb_h;
-    const float gap = HEM_UI_GAP * s; /* gap between floating panels */
-    const float top = HEM_UI_BAR_H * s;
+    const float gap = HEM_UI_GAP * s;                           /* gap between floating panels */
+    const float top = app->win_index ? 0.0f : HEM_UI_BAR_H * s; /* view windows: no top bar */
     HemLayout *L = &app->prefs.layout;
     /* Side columns at their saved widths (defaults 300 and 360), a collapsed one as a 36 px
      * strip, a hidden one gone (its rectangle stays at the edge with no width). When the
@@ -865,7 +885,7 @@ static void compute_layout(App *app) {
     if (L->log == HEM_PANEL_OPEN && log_h > max_log) {
         log_h = fmaxf(max_log, LOG_MIN * s);
     }
-    const float body_y = gap + top + gap;
+    const float body_y = top > 0.0f ? gap + top + gap : gap;
     const float body_h = H - body_y - gap - log_h - (log_h > 0.0f ? gap : 0.0f);
     app->r_status = (HemRect){gap, gap, W - 2 * gap, top};
     app->r_left = (HemRect){gap, body_y, left, body_h};
@@ -911,7 +931,7 @@ static void compute_layout(App *app) {
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
     const float margin = 48.0f * s; /* left and right: ticks and their labels */
     const HemRect v = app->r_view;
-    const float fh = app->nk.style.font ? app->nk.style.font->height : 16.0f * s;
+    const float fh = app->nk->style.font ? app->nk->style.font->height : 16.0f * s;
     /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
      * the tabs then the header under them; bottom band: the colour bar with the timeline
      * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
@@ -947,7 +967,7 @@ static void compute_layout(App *app) {
 
 /* The splitter (an 8 px gap between panels) under (x, y), or HEM_SPLIT_NONE. */
 static int splitter_at(const App *app, double x, double y) {
-    if (app->menu_open || app->sheet || app->confirm_open) {
+    if (app->menu_open || app->sheet || app->confirm_open || app->win_index > 0) {
         return HEM_SPLIT_NONE;
     }
     const HemLayout *L = &app->prefs.layout;
@@ -1138,9 +1158,9 @@ static int mouse_in_view(const App *app) {
         app->mouse_y < g.y + g.h) {
         return 0;
     }
-    for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
+    for (const struct nk_window *w = app->nk->begin; w; w = w->next) {
         if (w->popup.active && w->popup.win &&
-            nk_input_is_mouse_hovering_rect(&app->nk.input, w->popup.win->bounds)) {
+            nk_input_is_mouse_hovering_rect(&app->nk->input, w->popup.win->bounds)) {
             return 0;
         }
     }
@@ -1149,11 +1169,11 @@ static int mouse_in_view(const App *app) {
 
 /* True when the mouse is over a UI window drawn on top of the viewport (tabs, toolbars). */
 static int mouse_over_overlay(const App *app) {
-    for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
+    for (const struct nk_window *w = app->nk->begin; w; w = w->next) {
         /* windows that take no input (the hint, the volume legend, which spans the whole
          * view) are drawings, not controls: they must not block dragging the view */
         if (!(w->flags & k_inert_windows) && strcmp(w->name_string, "viewport") != 0 &&
-            nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
+            nk_input_is_mouse_hovering_rect(&app->nk->input, w->bounds)) {
             const HemRect v = app->r_view;
             /* only windows inside the viewport count; the side panels are outside it */
             if (w->bounds.x >= v.x - 1 && w->bounds.x + w->bounds.w <= v.x + v.w + 1) {
@@ -1171,7 +1191,7 @@ static App *app_from(GLFWwindow *w) {
 }
 
 static void on_char(GLFWwindow *w, unsigned int cp) {
-    nk_input_unicode(&app_from(w)->nk, cp);
+    nk_input_unicode(app_from(w)->nk, cp);
 }
 
 /* The timeline bar is on screen: a field or 3D view of the recorded plane. */
@@ -1284,18 +1304,17 @@ static void nav_scroll(App *app, double dx, double dy, HemScrollDevice dev, int 
 /* Topmost UI window under the pointer (for scroll amounts in its own units), or NULL. */
 static const struct nk_window *window_under(const App *app) {
     const struct nk_window *hit = NULL;
-    for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
+    for (const struct nk_window *w = app->nk->begin; w; w = w->next) {
         if (!(w->flags & k_inert_windows) &&
-            nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
+            nk_input_is_mouse_hovering_rect(&app->nk->input, w->bounds)) {
             hit = w;
         }
     }
     return hit;
 }
 
-static void on_scroll(GLFWwindow *w, double dx, double dy) {
-    App *app = app_from(w);
-    const HemScrollInfo info = hem_gestures_scroll_info();
+static void scroll_input(App *app, double dx, double dy, HemScrollInfo info) {
+    GLFWwindow *w = app->window;
     const HemScrollDevice dev =
         hem_scroll_classify(&app->scroll_cls, glfwGetTime(), dx, dy, info.precise);
     const int trackpad = dev == HEM_SCROLL_TRACKPAD;
@@ -1324,7 +1343,11 @@ static void on_scroll(GLFWwindow *w, double dx, double dy) {
         dy = hem_scroll_pixels(dy, ppu, sx) / (0.10 * h);
         dx = hem_scroll_pixels(dx, ppu, sx) / (0.05 * wd);
     }
-    nk_input_scroll(&app->nk, nk_vec2((float)dx, (float)dy));
+    nk_input_scroll(app->nk, nk_vec2((float)dx, (float)dy));
+}
+
+static void on_scroll(GLFWwindow *w, double dx, double dy) {
+    scroll_input(app_from(w), dx, dy, hem_gestures_scroll_info());
 }
 
 /* macOS pinch: zoom about the pointer. */
@@ -1372,8 +1395,7 @@ static void update_mouse(App *app) {
     }
 }
 
-static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
-    App *app = app_from(w);
+static void button_input(App *app, int button, int action, int mods) {
     if (button >= GLFW_MOUSE_BUTTON_LEFT && button <= GLFW_MOUSE_BUTTON_MIDDLE &&
         action != GLFW_REPEAT) {
         /* the UI sees every press and release, even a tap shorter than a frame */
@@ -1436,6 +1458,10 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     }
 }
 
+static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
+    button_input(app_from(w), button, action, mods);
+}
+
 static void on_close(GLFWwindow *w) {
     App *app = app_from(w);
     if (!app->quit_confirmed && !may_discard(app, HEM_PENDING_QUIT, NULL)) {
@@ -1453,10 +1479,9 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
     }
 }
 
-static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
+static void key_input(App *app, int key, int scancode, int action, int mods) {
     (void)scancode;
-    App *app = app_from(w);
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const nk_bool down = action != GLFW_RELEASE;
     const int ctrl = (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0;
     switch (key) {
@@ -1496,7 +1521,7 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     if (alt_key && action == GLFW_PRESS) {
         app->menu_alt_armed = 1;
     } else if (alt_key && action == GLFW_RELEASE) {
-        if (app->menu_alt_armed && !app->confirm_open && !app->sheet &&
+        if (app->menu_alt_armed && !app->confirm_open && !app->sheet && app->win_index == 0 &&
             !nk_item_is_any_active(ctx)) {
             if (app->menu_open) {
                 hem_menu_close(app);
@@ -1560,11 +1585,12 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
         return;
     }
-    if (key == GLFW_KEY_F10) {
+    if (key == GLFW_KEY_F10 && app->win_index == 0) {
         hem_menu_open(app, 0, 1);
         return;
     }
-    if ((mods & GLFW_MOD_ALT) && !ctrl && key >= GLFW_KEY_A && key <= GLFW_KEY_Z) {
+    if ((mods & GLFW_MOD_ALT) && !ctrl && key >= GLFW_KEY_A && key <= GLFW_KEY_Z &&
+        app->win_index == 0) {
         const int m = hem_menu_for_letter('A' + (key - GLFW_KEY_A)); /* Alt+F: File */
         if (m >= 0) {
             hem_menu_open(app, m, 1);
@@ -1577,6 +1603,10 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     }
     if (ctrl && key == GLFW_KEY_K) { /* every command, searchable */
         hem_sheet_open(app, HEM_SHEET_PALETTE);
+        return;
+    }
+    if (ctrl && key == GLFW_KEY_COMMA) {
+        hem_sheet_open(app, HEM_SHEET_SETTINGS);
         return;
     }
     /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
@@ -1620,16 +1650,31 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
     const int shift = (mods & GLFW_MOD_SHIFT) != 0;
+    /* keyboard focus: Tab / Shift+Tab move the ring over buttons, switches and tree rows;
+     * Space or Enter activates the control with the ring, Esc drops it */
+    if (key == GLFW_KEY_TAB && !ctrl) {
+        hem_ui_focus_move(shift ? -1 : 1);
+        return;
+    }
+    if (hem_ui_focus_active() && !ctrl &&
+        (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+        hem_ui_focus_activate();
+        return;
+    }
+    if (hem_ui_focus_active() && key == GLFW_KEY_ESCAPE) {
+        hem_ui_focus_clear();
+        return;
+    }
     if (ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
         if (app->scene_dirty) {
             app->request_apply = 1;
         }
     } else if (ctrl && key == GLFW_KEY_D) {
-        if (hem_sel_item(app->sel_kind) >= 0) {
+        if (hem_sel_can_duplicate(app->sel_kind)) {
             app->request_duplicate = 1;
         }
     } else if (!ctrl && key == GLFW_KEY_DELETE) {
-        if (hem_sel_item(app->sel_kind) >= 0) {
+        if (hem_sel_can_delete(app->sel_kind)) {
             app->request_delete = 1;
         }
     } else if (ctrl && key == GLFW_KEY_Z) {
@@ -1692,6 +1737,97 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     }
 }
 
+static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
+    key_input(app_from(w), key, scancode, action, mods);
+}
+
+/* ------------------------------------------------------------------ view windows' input */
+
+/* A view window's events wait in its queue until its frame (its state is in App then). */
+static HemWin *win_from(GLFWwindow *w) {
+    return (HemWin *)glfwGetWindowUserPointer(w);
+}
+
+static void win_on_char(GLFWwindow *w, unsigned int cp) {
+    const HemWinEvent e = {.type = HEM_WE_CHAR, .a = (int)cp};
+    hem_win_push(win_from(w), &e);
+}
+
+static void win_on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
+    const HemWinEvent e = {.type = HEM_WE_KEY, .a = key, .b = scancode, .c = action, .d = mods};
+    hem_win_push(win_from(w), &e);
+}
+
+static void win_on_button(GLFWwindow *w, int button, int action, int mods) {
+    const HemWinEvent e = {.type = HEM_WE_BUTTON, .a = button, .b = action, .c = mods};
+    hem_win_push(win_from(w), &e);
+}
+
+static void win_on_scroll(GLFWwindow *w, double dx, double dy) {
+    const HemScrollInfo info = hem_gestures_scroll_info(); /* only valid inside the callback */
+    const HemWinEvent e = {.type = HEM_WE_SCROLL,
+                           .x = dx,
+                           .y = dy,
+                           .precise = info.precise,
+                           .momentum = info.momentum};
+    hem_win_push(win_from(w), &e);
+}
+
+static void win_on_close(GLFWwindow *w) {
+    win_from(w)->closing = 1;
+    glfwSetWindowShouldClose(w, GLFW_FALSE); /* closed (and its panel put back) by the loop */
+}
+
+static void win_on_magnify(void *user, double m) {
+    const HemWinEvent e = {.type = HEM_WE_MAGNIFY, .x = m};
+    hem_win_push((HemWin *)user, &e);
+}
+
+static void win_on_rotate(void *user, double deg) {
+    const HemWinEvent e = {.type = HEM_WE_ROTATE, .x = deg};
+    hem_win_push((HemWin *)user, &e);
+}
+
+static void win_on_smart_zoom(void *user) {
+    const HemWinEvent e = {.type = HEM_WE_SMART_ZOOM};
+    hem_win_push((HemWin *)user, &e);
+}
+
+/* Feed a view window's queued events to the same input code the main window uses. */
+static void win_replay(App *app, HemWin *w) {
+    for (int i = 0; i < w->n_ev; ++i) {
+        const HemWinEvent *e = &w->ev[i];
+        switch (e->type) {
+        case HEM_WE_CHAR:
+            nk_input_unicode(app->nk, (nk_rune)e->a);
+            break;
+        case HEM_WE_KEY:
+            key_input(app, e->a, e->b, e->c, e->d);
+            break;
+        case HEM_WE_BUTTON:
+            button_input(app, e->a, e->b, e->c);
+            break;
+        case HEM_WE_SCROLL: {
+            const HemScrollInfo info = {e->precise, e->momentum};
+            scroll_input(app, e->x, e->y, info);
+            break;
+        }
+        case HEM_WE_MAGNIFY:
+            on_magnify(app, e->x);
+            break;
+        case HEM_WE_ROTATE:
+            on_rotate(app, e->x);
+            break;
+        case HEM_WE_SMART_ZOOM:
+            on_smart_zoom(app);
+            break;
+        default:
+            break;
+        }
+    }
+    w->n_ev = 0;
+}
+
 /* Idle: frames keep coming for IDLE_SETTLE_S after the last input or wake-up (animations,
  * fades and reads in flight settle), then the loop waits for the next event, waking every
  * IDLE_WAIT_S for the clock in the status bar. */
@@ -1699,7 +1835,12 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
 #define IDLE_WAIT_S   1.0
 
 /* Something on screen changes by itself: keep drawing. */
+static int windows_animating(const App *app);
+
 static int animating(const App *app) {
+    if (windows_animating(app)) {
+        return 1;
+    }
     const HemSim *sim = &app->sim;
     const double now = hem_clock_seconds();
     if (sim->state == HEM_SIM_RUNNING || sim->sweep_active || sim->ff_busy || sim->inflight ||
@@ -1759,11 +1900,9 @@ static void smoke_gesture(App *app, int k) {
     }
 }
 
-static void poll_input(App *app) {
-    struct nk_context *ctx = &app->nk;
-    nk_input_begin(ctx);
-    app->scroll_px_y = 0.0;
-    wait_or_poll(app);
+/* After the frame's events: the pointer, drags in progress and the buttons into the UI. */
+static void input_finish(App *app) {
+    struct nk_context *ctx = app->nk;
     update_mouse(app);
     splitter_drag(app);
     splitter_cursor(app);
@@ -1797,6 +1936,13 @@ static void poll_input(App *app) {
                     hem_click_queue_next(&app->clicks[GLFW_MOUSE_BUTTON_MIDDLE]));
     nk_input_end(ctx);
     hem_ui_input(ctx);
+}
+
+static void poll_input(App *app) {
+    nk_input_begin(app->nk);
+    app->scroll_px_y = 0.0;
+    wait_or_poll(app);
+    input_finish(app);
 }
 
 /* ------------------------------------------------------------------ rendering */
@@ -1865,7 +2011,7 @@ static void prepare_frame(App *app, float t) {
     const float rect[4] = {
         r.x / (float)app->fb_w * 2.0f - 1.0f, 1.0f - (r.y + r.h) / (float)app->fb_h * 2.0f,
         (r.x + r.w) / (float)app->fb_w * 2.0f - 1.0f, 1.0f - r.y / (float)app->fb_h * 2.0f};
-    hem_slice_prepare_draw(&app->slice, rect, app->view.effects, app->view.smooth,
+    hem_slice_prepare_draw(app->slice, rect, app->view.effects, app->view.smooth,
                            app->view.smooth && app->view.show_materials);
     if (app->view_mode == 3) {
         hem_particles_to_3d(app);
@@ -1874,12 +2020,12 @@ static void prepare_frame(App *app, float t) {
         app->v3d.interacting = app->orbiting || app->panning || glfwGetTime() < app->nav_until ||
                                app->sim.state == HEM_SIM_RUNNING;
         hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
-                           app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
+                           app->sim.has_setup ? &app->sim.setup : NULL, app->slice, &app->view,
                            app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h, app->fb_w, app->fb_h);
     } else {
         app->v3d.ready = 0;
     }
-    hem_ui_renderer_prepare(&app->ui, &app->nk, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
+    hem_ui_renderer_prepare(&app->ui, app->nk, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
 }
 
 static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
@@ -1903,14 +2049,14 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
         wgpuRenderPassEncoderSetScissorRect(pass, sc[0], sc[1], sc[2], sc[3]);
         hem_backdrop_draw(&app->backdrop, pass);
         if (app->view_mode == 0 && app->sim.has_solver && app->r_slice.w > 0.0f) {
-            hem_slice_draw(&app->slice, pass);
+            hem_slice_draw(app->slice, pass);
         }
         if (app->view_mode == 3) {
             hem_view3d_blit(&app->v3d, pass);
         }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
-    hem_ui_renderer_draw(&app->ui, &app->nk, pass, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
+    hem_ui_renderer_draw(&app->ui, app->nk, pass, (uint32_t)app->fb_w, (uint32_t)app->fb_h);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
 }
@@ -1933,11 +2079,14 @@ static int present_frame(App *app) {
     default:
         if ((int)st.status == (int)WGPUSurfaceGetCurrentTextureStatus_Occluded) {
             /* window hidden (behind other windows, another Space, minimised): skip drawing,
-             * keep the simulation running, and avoid spinning */
+             * keep the simulation running, and avoid spinning (the main window waits; a
+             * hidden view window just skips) */
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
             }
-            glfwWaitEventsTimeout(0.016);
+            if (app->win_index == 0) {
+                glfwWaitEventsTimeout(0.016);
+            }
             return 0;
         }
         HEM_FAIL("surface: get current texture failed (%d)", (int)st.status);
@@ -2450,7 +2599,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             app->view.index =
                 (int)(idx < 0 ? 0 : (idx >= (long)nmax[ax] ? (long)nmax[ax] - 1 : idx));
         }
-        app->slice.display_range = 1e-12f;
+        app->slice->display_range = 1e-12f;
     } else {
         rc = -1;
         snprintf(err, err_size, "unknown action '%.60s'", a);
@@ -2589,6 +2738,10 @@ static void work_area(int *w, int *h) {
 /* The smallest window the layout is made for: 1024 x 640 logical pixels (never more than
  * the display has room for). */
 static void set_size_limits(App *app) {
+    if (app->win_index > 0) { /* view windows: as small as their content allows */
+        glfwSetWindowSizeLimits(app->window, 240, 160, GLFW_DONT_CARE, GLFW_DONT_CARE);
+        return;
+    }
     const float px_per_coord = app->win_w > 0 ? (float)app->fb_w / (float)app->win_w : 1.0f;
     const float k = app->scale / (px_per_coord > 0.0f ? px_per_coord : 1.0f);
     int min_w = (int)(1024.0f * k), min_h = (int)(640.0f * k), aw, ah;
@@ -2615,8 +2768,8 @@ static void fit_window_to_display(App *app) {
 
 /* Theme sizes, fonts and radii for app->scale. */
 static void style_for_scale(App *app) {
-    nk_style_set_font(&app->nk, &app->ui.font->handle);
-    hem_theme_apply(&app->nk, app->scale);
+    nk_style_set_font(app->nk, &app->ui.font->handle);
+    hem_theme_apply(app->nk, app->scale);
     app->backdrop.radius = 8.0f * app->scale;
     hem_theme_set_fonts(&app->ui.font_title->handle, &app->ui.font_mono->handle,
                         &app->ui.font_small->handle);
@@ -2669,6 +2822,281 @@ static void notice_from_log(App *app) {
     }
 }
 
+/* ------------------------------------------------------------------ view windows */
+
+static const char *view_mode_title(int mode) {
+    static const char *const names[5] = {"Slice", "Far field", "S-parameters", "3D", "Photons"};
+    return mode >= 0 && mode < 5 ? names[mode] : "View";
+}
+
+/* Put view window i's state into App (and the main window's into the window's slot). */
+static void win_enter(App *app, int i) {
+    HemWin *w = app->wins[i];
+    hem_win_swap(app, &w->st);
+    app->win_index = i + 1;
+    if (w->ui_ready) {
+        hem_theme_set_fonts(&app->ui.font_title->handle, &app->ui.font_mono->handle,
+                            &app->ui.font_small->handle);
+    }
+}
+
+static void win_leave(App *app, int i) {
+    hem_win_swap(app, &app->wins[i]->st);
+    app->win_index = 0;
+    hem_theme_set_fonts(&app->ui.font_title->handle, &app->ui.font_mono->handle,
+                        &app->ui.font_small->handle);
+}
+
+/* The main window's panel a panel window holds (0 Scene, 1 Simulation, 2 log), or -1. */
+static int win_panel(HemWinKind kind) {
+    return kind == HEM_WIN_SCENE ? 0 : kind == HEM_WIN_SIM ? 1 : kind == HEM_WIN_LOG ? 2 : -1;
+}
+
+/* Remember the open windows (kind, view, place) for the next start. */
+static void windows_to_prefs(App *app) {
+    HemPrefs *p = &app->prefs;
+    p->n_wins = 0;
+    for (int i = 0; i < app->n_wins && p->n_wins < HEM_PREFS_WINS; ++i) {
+        const HemWin *w = app->wins[i];
+        int *v = p->wins[p->n_wins++];
+        v[0] = (int)w->kind;
+        v[1] = w->st.view_mode;
+        glfwGetWindowPos(w->st.window, &v[2], &v[3]);
+        glfwGetWindowSize(w->st.window, &v[4], &v[5]);
+    }
+}
+
+/* Close view window i: its GPU resources, its OS window; a panel goes back to the main
+ * window when `redock`. */
+static void window_close(App *app, int i, int redock) {
+    if (i < 0 || i >= app->n_wins) {
+        return;
+    }
+    HemWin *w = app->wins[i];
+    hem_gpu_wait_idle(&app->gpu);
+    win_enter(app, i);
+    if (w->v3d_ready) {
+        hem_view3d_destroy(&app->v3d);
+    }
+    if (w->slice_ready) {
+        hem_slice_destroy(app->slice);
+    }
+    if (w->backdrop_ready) {
+        hem_backdrop_destroy(&app->backdrop);
+    }
+    if (w->nk_ready) {
+        nk_free(app->nk);
+    }
+    if (w->ui_ready) {
+        hem_ui_renderer_destroy(&app->ui);
+    }
+    if (app->surface) {
+        if (app->configured) {
+            wgpuSurfaceUnconfigure(app->surface);
+        }
+        wgpuSurfaceRelease(app->surface);
+        app->surface = NULL;
+    }
+    win_leave(app, i);
+    hem_gestures_remove(w->st.window);
+    glfwDestroyWindow(w->st.window);
+    const HemWinKind kind = w->kind;
+    for (int k = i; k + 1 < app->n_wins; ++k) {
+        app->wins[k] = app->wins[k + 1];
+    }
+    app->wins[--app->n_wins] = NULL;
+    free(w);
+    if (redock) {
+        if (win_panel(kind) >= 0) {
+            hem_app_set_panel(app, win_panel(kind), HEM_PANEL_OPEN);
+        }
+        windows_to_prefs(app);
+        hem_prefs_save(&app->prefs);
+    }
+}
+
+/* Open a view window of `kind` (a working area starts in `view_mode`), at `geom` (x, y, w, h
+ * in screen coordinates) or at a default size. Returns its index, -1 on failure. */
+static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom) {
+    if (app->n_wins >= HEM_MAX_WINS) {
+        HEM_WARN("window: at most %d view windows", HEM_MAX_WINS);
+        return -1;
+    }
+    HemWin *w = (HemWin *)calloc(1, sizeof *w);
+    if (!w) {
+        return -1;
+    }
+    w->kind = kind;
+    w->app = app;
+    w->st.nk = &w->ctx;
+    w->st.slice = &w->slice;
+    /* a working area starts as the main window's view; panels have no view of their own */
+    w->st.view = app->view;
+    w->st.view_mode = kind == HEM_WIN_VIEW ? view_mode : 0;
+    w->st.zoom = 1.0f;
+    w->title_mode = w->st.view_mode;
+    w->st.ff_freq = app->ff_freq;
+    w->st.layout.left = w->st.layout.right = w->st.layout.log = HEM_PANEL_HIDDEN;
+    hem_scroll_classifier_init(&w->st.scroll_cls);
+    static const int sizes[HEM_WIN_KINDS][2] = {{960, 720}, {420, 820}, {420, 820}, {960, 320}};
+    const int ww = geom && geom[2] > 0 ? geom[2] : sizes[kind][0];
+    const int wh = geom && geom[3] > 0 ? geom[3] : sizes[kind][1];
+    char title[256];
+    window_title(title, sizeof title,
+                 kind == HEM_WIN_VIEW ? view_mode_title(view_mode) : hem_win_kind_title(kind), "");
+    GLFWwindow *gw = glfwCreateWindow(ww, wh, title, NULL, NULL);
+    if (!gw) {
+        free(w);
+        HEM_WARN("window: could not create a window");
+        return -1;
+    }
+    if (geom && geom[2] > 0) {
+        glfwSetWindowPos(gw, geom[0], geom[1]);
+    }
+    glfwSetWindowUserPointer(gw, w);
+    glfwSetCharCallback(gw, win_on_char);
+    glfwSetKeyCallback(gw, win_on_key);
+    glfwSetMouseButtonCallback(gw, win_on_button);
+    glfwSetScrollCallback(gw, win_on_scroll);
+    glfwSetWindowCloseCallback(gw, win_on_close);
+    w->st.window = gw;
+    const int i = app->n_wins++;
+    app->wins[i] = w;
+
+    win_enter(app, i);
+    app->surface = hem_glfw_create_surface(app->gpu.instance, app->window);
+    int ok = app->surface != NULL;
+    if (ok) {
+        app->format = pick_surface_format(app);
+        configure_surface(app);
+        app->scale = display_scale(app);
+        set_size_limits(app);
+        ok = hem_ui_renderer_init(&app->ui, &app->gpu, app->format, 14.0f * app->scale) == 0;
+        w->ui_ready = ok;
+    }
+    if (ok) {
+        ok = w->nk_ready = nk_init_default(app->nk, &app->ui.font->handle) ? 1 : 0;
+    }
+    if (ok) {
+        ok = w->backdrop_ready = hem_backdrop_init(&app->backdrop, &app->gpu, app->format) == 0;
+    }
+    if (ok) {
+        ok = w->slice_ready = hem_slice_init(app->slice, &app->gpu, app->format) == 0;
+    }
+    if (ok) {
+        ok = w->v3d_ready = hem_view3d_init(&app->v3d, &app->gpu, app->format) == 0;
+    }
+    if (ok) {
+        style_for_scale(app);
+    }
+    win_leave(app, i);
+    if (!ok) {
+        HEM_WARN("window: could not set up the %s window", hem_win_kind_title(kind));
+        window_close(app, i, 0);
+        return -1;
+    }
+    {
+        const HemGestureHandlers gh = {win_on_magnify, win_on_rotate, win_on_smart_zoom, w};
+        w->st.pinch = hem_gestures_install(gw, &gh);
+    }
+    if (win_panel(kind) >= 0) { /* the panel moves out of the main window */
+        hem_app_set_panel(app, win_panel(kind), HEM_PANEL_HIDDEN);
+    }
+    windows_to_prefs(app);
+    hem_prefs_save(&app->prefs);
+    return i;
+}
+
+/* Window > ...: a panel window toggles (open, or put back); a working area always opens. */
+static void window_toggle(App *app, HemWinKind kind, int view_mode) {
+    if (kind != HEM_WIN_VIEW) {
+        for (int i = 0; i < app->n_wins; ++i) {
+            if (app->wins[i]->kind == kind) {
+                window_close(app, i, 1);
+                return;
+            }
+        }
+    }
+    if (window_open(app, kind, view_mode, NULL) >= 0 && app->wins[app->n_wins - 1]) {
+        glfwFocusWindow(app->wins[app->n_wins - 1]->st.window);
+    }
+}
+
+/* One frame of view window i: its input, layout, contents and picture (written to `shot`
+ * when given). */
+static void window_frame(App *app, int i, const char *shot, float t) {
+    HemWin *w = app->wins[i];
+    const int main_mode = w->st.view_mode; /* the main window's, before the swap */
+    win_enter(app, i);
+    const int shares_view = w->kind != HEM_WIN_VIEW;
+    if (shares_view) { /* a panel window shows and changes the main window's display */
+        app->view = w->st.view;
+        app->ff_freq = w->st.ff_freq;
+    }
+    nk_input_begin(app->nk);
+    app->scroll_px_y = 0.0;
+    update_mouse(app);
+    win_replay(app, w);
+    input_finish(app);
+    int fw, fh;
+    glfwGetFramebufferSize(app->window, &fw, &fh);
+    if (fw != app->fb_w || fh != app->fb_h) {
+        configure_surface(app);
+    }
+    follow_display_scale(app);
+    if (app->configured) {
+        if (w->kind == HEM_WIN_VIEW) {
+            compute_layout(app);
+            if (app->view_mode == 0 || app->view_mode == 3) {
+                hem_slice_update(app->slice, &app->sim, &app->view, app->cursor_u, app->cursor_v,
+                                 &app->tl);
+            }
+            if (app->view_mode == 3 && main_mode != 3 && app->prefs.volume.mode != HEM_VOLUME_OFF) {
+                hem_volume_update(&app->volume, &app->sim, &app->view, &app->prefs.volume);
+            }
+            if (w->title_mode != app->view_mode) { /* the title names what it shows */
+                char title[256];
+                window_title(title, sizeof title, view_mode_title(app->view_mode), "");
+                glfwSetWindowTitle(app->window, title);
+                w->title_mode = app->view_mode;
+            }
+        }
+        app->request_dock_current = 0;
+        hem_panels_build_window(app, (int)w->kind);
+        if (app->request_dock_current) {
+            w->closing = 1;
+            app->request_dock_current = 0;
+        }
+        prepare_frame(app, t);
+        if (present_frame(app) == 0 && shot && screenshot(app, shot) != 0) {
+            HEM_FAIL("window: cannot write %s", shot);
+        }
+    }
+    nk_clear(app->nk);
+    if (shares_view) {
+        w->st.view = app->view;
+        w->st.ff_freq = app->ff_freq;
+    }
+    win_leave(app, i);
+}
+
+/* A view window is moving or has input waiting: keep drawing frames. */
+static int windows_animating(const App *app) {
+    const double now = glfwGetTime();
+    for (int i = 0; i < app->n_wins; ++i) {
+        const HemWin *w = app->wins[i];
+        if (w->n_ev > 0 || w->closing || w->st.orbiting || w->st.panning || now < w->st.nav_until) {
+            return 1;
+        }
+        for (int b = 0; b < 3; ++b) {
+            if (hem_click_queue_pending(&w->st.clicks[b])) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
@@ -2676,6 +3104,8 @@ int main(int argc, char **argv) {
     }
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
+    app.nk = &app.nk_main;
+    app.slice = &app.slice_main;
     hem_photons_init(&app.pv);
     hem_particles_init(&app.part);
     Recorder rec;
@@ -2735,9 +3165,9 @@ int main(int argc, char **argv) {
         goto done;
     }
     hem_brand_load(&app.brand, &app.ui, app.scale);
-    nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
+    nk_ready = nk_init_default(app.nk, &app.ui.font->handle);
     if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
-        hem_slice_init(&app.slice, &app.gpu, app.format) != 0 ||
+        hem_slice_init(app.slice, &app.gpu, app.format) != 0 ||
         hem_timeline_init(&app.tl, &app.gpu) != 0 ||
         hem_view3d_init(&app.v3d, &app.gpu, app.format) != 0 ||
         hem_volume_init(&app.volume, &app.gpu) != 0) {
@@ -2790,11 +3220,72 @@ int main(int argc, char **argv) {
             L->split_right = n >= 5 ? v[4] : 0.0f;
         }
     }
+    if (args.select) {
+        /* screenshots of the editors: select (or first insert) an item by kind */
+        static const struct {
+            const char *name;
+            int sel, add;
+        } kinds[] = {
+            {"grid", HEM_SEL_GRID, -1},
+            {"boundaries", HEM_SEL_BOUNDARY, -1},
+            {"material", HEM_SEL_MATERIAL, HEM_ADD_MATERIAL},
+            {"object", HEM_SEL_OBJECT, HEM_ADD_BOX},
+            {"source", HEM_SEL_SOURCE, HEM_ADD_SOURCE},
+            {"probe", HEM_SEL_PROBE, HEM_ADD_PROBE},
+            {"plane_wave", HEM_SEL_PLANE_WAVE, HEM_ADD_PLANE_WAVE},
+            {"port", HEM_SEL_PORT, HEM_ADD_PORT},
+            {"sweep", HEM_SEL_SWEEP, -1},
+            {"monitor", HEM_SEL_MONITOR, HEM_ADD_MONITOR},
+            {"photon_detector", HEM_SEL_MONITOR, HEM_ADD_PHOTON_DETECTOR},
+            {"far_field", HEM_SEL_FAR_FIELD, HEM_ADD_FAR_FIELD},
+        };
+        const char *colon = strchr(args.select, ':');
+        const size_t n = colon ? (size_t)(colon - args.select) : strlen(args.select);
+        for (size_t k = 0; k < sizeof kinds / sizeof kinds[0]; ++k) {
+            if (strlen(kinds[k].name) == n && strncmp(kinds[k].name, args.select, n) == 0) {
+                if (args.insert && kinds[k].add >= 0) {
+                    hem_app_add_item(&app, (HemAddKind)kinds[k].add);
+                } else {
+                    app.sel_kind = kinds[k].sel;
+                    app.sel_index = colon ? atoi(colon + 1) : 0;
+                }
+            }
+        }
+    }
+    if (args.window) {
+        static const char *const kinds[HEM_WIN_KINDS] = {"view", "scene", "simulation", "log"};
+        static const char *const modes[5] = {"slice", "far_field", "sparams", "3d", "photons"};
+        const char *colon = strchr(args.window, ':');
+        const size_t n = colon ? (size_t)(colon - args.window) : strlen(args.window);
+        int mode = 3;
+        for (int m = 0; colon && m < 5; ++m) {
+            if (strcmp(colon + 1, modes[m]) == 0) {
+                mode = m;
+            }
+        }
+        for (int k = 0; k < HEM_WIN_KINDS; ++k) {
+            if (strlen(kinds[k]) == n && strncmp(kinds[k], args.window, n) == 0) {
+                window_open(&app, (HemWinKind)k, mode, NULL);
+            }
+        }
+    } else if (!scripted) {
+        /* the windows that were open at the last exit, where they were */
+        HemPrefs saved = app.prefs;
+        for (int k = 0; k < saved.n_wins; ++k) {
+            const int *v = saved.wins[k];
+            if (v[0] >= 0 && v[0] < HEM_WIN_KINDS) {
+                window_open(&app, (HemWinKind)v[0], v[1], v + 2);
+            }
+        }
+    }
     if (args.focus) {
         hem_app_toggle_focus(&app);
     }
     if (args.sheet) {
-        if (strncmp(args.sheet, "palette", 7) == 0) { /* "palette:words" searches for them */
+        if (strncmp(args.sheet, "settings", 8) == 0) { /* "settings:N" opens category N */
+            hem_sheet_open(&app, HEM_SHEET_SETTINGS);
+            app.settings_tab = args.sheet[8] == ':' ? atoi(args.sheet + 9) : 0;
+        } else if (strncmp(args.sheet, "palette", 7) == 0) { /* "palette:words" searches */
             hem_sheet_open(&app, HEM_SHEET_PALETTE);
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
@@ -2920,7 +3411,7 @@ int main(int argc, char **argv) {
         }
         /* edits become undo steps once the pointer and the fields are let go */
         if (app.sim.has_scene && !app.sim.sweep_active && app.frame % 10 == 0 &&
-            !nk_item_is_any_active(&app.nk) &&
+            !nk_item_is_any_active(app.nk) &&
             glfwGetMouseButton(app.window, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) {
             hem_history_track(&app.hist, &app.sim.scene);
         }
@@ -3009,6 +3500,26 @@ int main(int argc, char **argv) {
             app.request_export_probes = 0;
             export_probes(&app);
         }
+        if (app.request_window) {
+            const int k = app.request_window - 1;
+            app.request_window = 0;
+            if (k >= 0 && k < HEM_WIN_KINDS) {
+                window_toggle(&app, (HemWinKind)k, app.request_window_view);
+            }
+        }
+        if (app.request_windows_dock) {
+            app.request_windows_dock = 0;
+            while (app.n_wins > 0) {
+                window_close(&app, app.n_wins - 1, 1);
+            }
+        }
+        if (app.request_window_focus) {
+            const int k = app.request_window_focus - 1;
+            app.request_window_focus = 0;
+            if (k >= 0 && k < app.n_wins) {
+                glfwFocusWindow(app.wins[k]->st.window);
+            }
+        }
         if (app.request_demo) {
             app.request_demo = 0;
             if (may_discard(&app, HEM_PENDING_DEMO, NULL)) {
@@ -3059,7 +3570,7 @@ int main(int argc, char **argv) {
             hem_menu_open_at(&app, hem_menu_for_letter(name[0]), item[0] ? item : NULL);
         }
         hem_timeline_capture(&app.tl, &app.sim, app.view.axis, app.view.index);
-        hem_slice_update(&app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);
+        hem_slice_update(app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);
         if (app.view_mode == 3 && app.prefs.volume.mode != HEM_VOLUME_OFF) {
             hem_volume_update(&app.volume, &app.sim, &app.view, &app.prefs.volume);
         }
@@ -3069,10 +3580,23 @@ int main(int argc, char **argv) {
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
         if (present_frame(&app) != 0) {
             rc = 1;
-            nk_clear(&app.nk);
+            nk_clear(app.nk);
             break;
         }
         ++app.frame;
+        {
+            /* the view windows, each with its state in App while it is drawn */
+            const int final = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
+            for (int i = 0; i < app.n_wins; ++i) {
+                window_frame(&app, i, final && i == 0 ? args.window_shot : NULL,
+                             (float)(glfwGetTime() - app.t_start));
+            }
+            for (int i = app.n_wins - 1; i >= 0; --i) {
+                if (app.wins[i]->closing) {
+                    window_close(&app, i, 1);
+                }
+            }
+        }
         if (app.request_screenshot > 0 && --app.request_screenshot == 0) {
             /* File > Export > Screenshot, frames after the menu closed */
             char shot[1100];
@@ -3094,11 +3618,11 @@ int main(int argc, char **argv) {
         }
         if (args.record && record_frame(&app, &rec, args.record) != 0) {
             rc = 1;
-            nk_clear(&app.nk);
+            nk_clear(app.nk);
             break;
         }
         if (args.tour && tour_done) {
-            nk_clear(&app.nk);
+            nk_clear(app.nk);
             break;
         }
         if (args.idle_test > 0.0) {
@@ -3118,7 +3642,7 @@ int main(int argc, char **argv) {
                     HEM_FAIL("idle: the app kept drawing with nothing to show");
                     rc = 1;
                 }
-                nk_clear(&app.nk);
+                nk_clear(app.nk);
                 break;
             }
         }
@@ -3139,13 +3663,20 @@ int main(int argc, char **argv) {
                 rc = 1;
             }
         }
-        nk_clear(&app.nk);
+        nk_clear(app.nk);
         if (last) {
             break;
         }
     }
 
 done:
+    if (app.n_wins > 0) {
+        windows_to_prefs(&app);
+        hem_prefs_save(&app.prefs);
+        while (app.n_wins > 0) {
+            window_close(&app, app.n_wins - 1, 0);
+        }
+    }
     hem_agent_stop(&app);
     if (record_finish(&rec) != 0) {
         rc = 1;
@@ -3160,10 +3691,10 @@ done:
     hem_photons_free(&app.pv);
     hem_particles_free(&app.part);
     hem_timeline_destroy(&app.tl);
-    hem_slice_destroy(&app.slice);
+    hem_slice_destroy(app.slice);
     hem_backdrop_destroy(&app.backdrop);
     if (nk_ready) {
-        nk_free(&app.nk);
+        nk_free(app.nk);
     }
     hem_ui_renderer_destroy(&app.ui);
     if (app.surface) {
