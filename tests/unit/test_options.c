@@ -74,6 +74,9 @@ static int keys_present(const HemOptionSet *set, void *owner, const cJSON *json,
         if (!hem_option_visible(o, owner)) {
             continue;
         }
+        if (o->type == HEM_OPT_BOOL && *(const int *)hem_option_ptr(o, owner) == 0) {
+            continue; /* a switch that is off is written as nothing ("pec" only when true) */
+        }
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(json, o->key);
         if (!v) {
             fprintf(stderr, "  %s: option '%s' (%s) is not in the scene file\n", where, o->key,
