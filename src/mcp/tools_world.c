@@ -9,7 +9,7 @@
 #include "doc/doc.h"
 #include "heat/heat.h"
 #include "world/modules.h"
-#include "world/options.h"
+#include "schema/options.h"
 #include "world/transfer.h"
 
 #include <math.h>

@@ -4,9 +4,18 @@
 
 /* clang-format off */
 #define BIG 1e300
-/* key, type, unit, min, max, min_open, required, def, def_str, choices, description, flags, ref */
-#define O(key, type, unit, lo, hi, open, req, def, defs, choices, desc, flags, ref) \
-    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, -1, flags, ref}
+/* one option: key, type, unit, min, max, min_open, required, default, default string, choices,
+ * help, flags, ref */
+#define O(k, t, u, lo, hi, open, req, d, ds, ch, h, fl, r) \
+    {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
+     .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
+     .offset = HEM_NO_OFFSET, .flags = (fl), .ref = (r)}
+/* the same, applying only when a sibling key has one of some values ("scheme=steady") */
+#define OW(wh, k, t, u, lo, hi, open, req, d, ds, ch, h, fl, r) \
+    {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
+     .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
+     .offset = HEM_NO_OFFSET, .flags = (fl), .ref = (r), .when = (wh)}
+#define IMPLICIT "scheme=backward_euler|crank_nicolson|steady"
 #define ANIM HEM_OPTF_ANIMATABLE
 #define ADV  HEM_OPTF_ADVANCED
 
@@ -36,20 +45,20 @@ static const HemOption k_heat[] = {
     O("device", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "auto", "auto|cpu|gpu",
       "Where it runs: cpu (double precision), gpu (single precision) or auto (the GPU for "
       "grids of 32768 cells or more, when one is available).", 0, NULL),
-    O("max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+    OW("scheme=backward_euler|crank_nicolson", "max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
       "Largest implicit step (0: one step per window). Explicit stepping always sub-steps at "
       "the stability limit.", 0, NULL),
-    O("safety", HEM_OPT_NUMBER, "1", 0.0, 1.0, 1, 0, 0.9, NULL, NULL,
+    OW("scheme=explicit", "safety", HEM_OPT_NUMBER, "1", 0.0, 1.0, 1, 0, 0.9, NULL, NULL,
       "Explicit steps as a fraction of the stability limit.", ADV, NULL),
-    O("tolerance", HEM_OPT_NUMBER, "1", 1e-14, 0.1, 0, 0, 1e-6, NULL, NULL,
+    OW(IMPLICIT, "tolerance", HEM_OPT_NUMBER, "1", 1e-14, 0.1, 0, 0, 1e-6, NULL, NULL,
       "Relative residual that ends each linear solve (single precision on the GPU stops near "
       "1e-6).", ADV, NULL),
-    O("max_iterations", HEM_OPT_INTEGER, "", 1.0, 1e6, 0, 0, 20000.0, NULL, NULL,
+    OW(IMPLICIT, "max_iterations", HEM_OPT_INTEGER, "", 1.0, 1e6, 0, 0, 20000.0, NULL, NULL,
       "Most conjugate-gradient iterations per solve.", ADV, NULL),
-    O("newton_iterations", HEM_OPT_INTEGER, "", 1.0, 1000.0, 0, 0, 50.0, NULL, NULL,
+    OW("scheme=steady", "newton_iterations", HEM_OPT_INTEGER, "", 1.0, 1000.0, 0, 0, 50.0, NULL, NULL,
       "Steady state: most Newton iterations (radiation makes the problem nonlinear).", ADV,
       NULL),
-    O("newton_tolerance", HEM_OPT_NUMBER, "K", 0.0, 1e6, 1, 0, 1e-6, NULL, NULL,
+    OW("scheme=steady", "newton_tolerance", HEM_OPT_NUMBER, "K", 0.0, 1e6, 1, 0, 1e-6, NULL, NULL,
       "Steady state: largest temperature change that ends the Newton iterations.", ADV, NULL),
     O("property_update", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 1.0, NULL, NULL,
       "Temperature-dependent properties are evaluated again when a cell's temperature has "
@@ -78,19 +87,19 @@ static const HemOption k_boundary[] = {
       "in; convection: h (T - T_ambient) out; radiation: emissivity sigma (T^4 - T_sink^4) out; "
       "convection_radiation: both; periodic: the opposite face continues (both faces of an "
       "axis).", 0, NULL),
-    O("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
+    OW("type=temperature", "temperature", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
       "temperature: the fixed surface temperature.", ANIM, NULL),
-    O("flux", HEM_OPT_NUMBER, "W/m^2", -1e12, 1e12, 0, 0, 0.0, NULL, NULL,
+    OW("type=flux", "flux", HEM_OPT_NUMBER, "W/m^2", -1e12, 1e12, 0, 0, 0.0, NULL, NULL,
       "flux: heat flux into the body (negative: out).", ANIM, NULL),
-    O("h", HEM_OPT_NUMBER, "W/(m^2 K)", 0.0, 1e9, 0, 0, 10.0, NULL, NULL,
+    OW("type=convection|convection_radiation", "h", HEM_OPT_NUMBER, "W/(m^2 K)", 0.0, 1e9, 0, 0, 10.0, NULL, NULL,
       "convection: heat transfer coefficient (still air about 5-10, forced air 10-200, water "
       "500-10000).", ANIM, NULL),
-    O("ambient", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
+    OW("type=convection|convection_radiation", "ambient", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
       "convection: fluid temperature (0 or absent: the environment's ambient temperature, else "
       "the initial temperature).", ANIM, NULL),
-    O("emissivity", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+    OW("type=radiation|convection_radiation", "emissivity", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
       "radiation: surface emissivity (absent: the material's, else 1).", ANIM, NULL),
-    O("radiation_temperature", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
+    OW("type=radiation|convection_radiation", "radiation_temperature", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
       "radiation: temperature of the surroundings (0 or absent: the environment's background "
       "temperature, else the ambient temperature).", ANIM, NULL),
 };
@@ -162,10 +171,7 @@ static const HemOptionSet k_sets[] = {
      k_op_setup, N(k_op_setup), 0},
 };
 
-int hem_heat_option_set_count(void) {
-    return N(k_sets);
-}
-
-const HemOptionSet *hem_heat_option_set_at(int index) {
-    return index >= 0 && index < N(k_sets) ? &k_sets[index] : NULL;
+const HemOptionSet *hem_heat_option_sets(int *count) {
+    *count = N(k_sets);
+    return k_sets;
 }

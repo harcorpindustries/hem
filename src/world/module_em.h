@@ -16,7 +16,7 @@
 
 #include "hem/scene.h"
 #include "hem/world.h"
-#include "world/options.h"
+#include "schema/options.h"
 
 extern const HemModuleClass hem_em_module;
 
@@ -24,8 +24,8 @@ void *hem_em_prepare_config(const HemScene *s, const HemPhysicsSpec *p, const He
                             char *err, size_t err_size);
 void hem_em_release_config(void *config);
 
-int hem_em_option_set_count(void);
-const HemOptionSet *hem_em_option_set_at(int index);
+/* The module's option sets (module.em, em.dependence), for the registry. */
+const HemOptionSet *hem_em_option_sets(int *count);
 
 /* What an em module did (for tools and tests). */
 typedef struct HemEmReport {
