@@ -324,6 +324,31 @@ static void run_compare(int mode) {
             CHECK(dd < 1e-3);
             free(D);
         }
+        {
+            /* the tiled field updates (HEM_GPU_TILING) give bit-identical results */
+            gpu.tiling = !gpu.tiling;
+            HemFdtdGpu t;
+            CHECK(hem_fdtd_gpu_init(&t, &gpu, &setup) == 0);
+            gpu.tiling = !gpu.tiling;
+            hem_fdtd_gpu_run(&t, 50);
+            hem_fdtd_gpu_run(&t, setup.steps);
+            float *E2 = (float *)malloc(nf * sizeof(float));
+            float *H2 = (float *)malloc(nf * sizeof(float));
+            float *P2 = (float *)malloc((np ? np : 1) * sizeof(float));
+            CHECK(hem_fdtd_gpu_read_fields(&t, E2, H2) == 0);
+            CHECK(hem_fdtd_gpu_read_probes(&t, P2) == 0);
+            const int same = memcmp(E, E2, nf * sizeof(float)) == 0 &&
+                             memcmp(H, H2, nf * sizeof(float)) == 0 &&
+                             (np == 0 || memcmp(P, P2, np * sizeof(float)) == 0);
+            printf("[%s] tiled %s vs plain: %s\n", names[mode], t.tiling ? "on" : "off",
+                   same ? "bit-identical" : "DIFFERENT");
+            CHECK(t.tiling != g.tiling);
+            CHECK(same);
+            free(E2);
+            free(H2);
+            free(P2);
+            hem_fdtd_gpu_destroy(&t);
+        }
         free(E);
         free(H);
         free(P);
