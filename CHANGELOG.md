@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - World checkpoints (`hem_world_save` / `hem_world_load`): one versioned file with a CRC-32 on
   the header and every chunk; a restored world continues bit for bit, and damaged, truncated or
   mismatched files are refused without touching the world.
+- Scene format version 2 (docs/scene-format.md): material properties for heat, fluids,
+  structures, acoustics and phase change (constants or tables against temperature), a built-in
+  material library in which every value names its source (`"library": "copper"`), and the world
+  block (regions, physics, couplings, outputs). Version 1 files load unchanged and scenes that use
+  nothing new still save as version 1.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field

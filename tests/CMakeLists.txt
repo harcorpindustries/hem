@@ -38,6 +38,9 @@ hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
+hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
+target_link_libraries(test_scene_v2 PRIVATE hem_cjson)
+add_test(NAME unit.scene_v2 COMMAND test_scene_v2 ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_review unit/test_review.c)
@@ -84,8 +87,8 @@ hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/histor
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.options unit.numerics unit.world
-                     unit.checkpoint unit.dft_decim PROPERTIES LABELS "unit")
+                     unit.scroll_input unit.click_queue unit.dft_decim unit.numerics unit.world
+                     unit.checkpoint unit.scene_v2 unit.options PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
