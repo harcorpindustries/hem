@@ -1,600 +1,129 @@
 /*
- * The option sets of the scene items (see options.h). Keep each set in the order the
- * editors should show it; labels are sentence case and name the quantity, help lines say
- * what it does in plain words.
+ * The option schema registry (see options.h): one list of every option set, joined from the
+ * scene item tables (sets_items.c) and the world model's tables (sets_world.c), and everything
+ * done with a set: JSON and JSON Schema for agents, checking JSON against it, labels for
+ * people, and access to bound structs. All of it is constant: no state, no allocation outside
+ * what the caller is handed.
  */
 #include "schema/options.h"
 
 #include "hem/scene.h"
+#include "schema/sets.h"
 
-#include <cJSON.h>
+#include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-/* lengths from a picometre to 10 km, frequencies from 1 Hz to 100 PHz */
-#define LEN_MAX  1e4
-#define FREQ_MIN 1.0
-#define FREQ_MAX 1e17
+/* ranges at or beyond this mean "no limit" */
+#define UNBOUNDED 1e299
 
-#define NUM(k, l, h, u, lo, hi, owner, field)                                                      \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_NUMBER, .unit = (u), .min = (lo),   \
-        .max = (hi), .offset = offsetof(owner, field)                                              \
+/* ------------------------------------------------------------------ the registry */
+
+int hem_option_set_count(void) {
+    int ni, nw;
+    hem_schema_item_sets(&ni);
+    hem_schema_world_sets(&nw);
+    return ni + nw;
+}
+
+const HemOptionSet *hem_option_set_at(int index) {
+    int ni, nw;
+    const HemOptionSet *items = hem_schema_item_sets(&ni);
+    const HemOptionSet *world = hem_schema_world_sets(&nw);
+    if (index < 0) {
+        return NULL;
     }
-#define VEC(k, l, h, u, lo, hi, owner, field)                                                      \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = (h), .type = HEM_OPT_VEC3, .unit = (u), .min = (lo),     \
-        .max = (hi), .offset = offsetof(owner, field)                                              \
+    if (index < ni) {
+        return &items[index];
     }
-#define NAME(owner)                                                                                \
-    {                                                                                              \
-        .key = "name", .label = "Name", .help = "Unique name, used in results and by agents",      \
-        .type = HEM_OPT_STRING, .unit = "", .max_count = HEM_NAME_MAX,                             \
-        .offset = offsetof(owner, name)                                                            \
-    }
-
-/* ------------------------------------------------------------------ shared choices */
-
-static const char *const k_axes[3] = {"X", "Y", "Z"};
-static const char *const k_axes_json[3] = {"x", "y", "z"};
-static const int k_axes_v[3] = {0, 1, 2};
-static const char *const k_sign[2] = {"+ (towards larger values)",
-                                      "\xe2\x88\x92 (towards smaller values)"};
-static const char *const k_sign_json[2] = {"+", "-"};
-static const int k_sign_v[2] = {1, -1};
-static const char *const k_ecomp[3] = {"Ex", "Ey", "Ez"};
-static const char *const k_comp[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};
-static const int k_comp_v[6] = {0, 1, 2, 3, 4, 5};
-
-/* ------------------------------------------------------------------ waveform */
-
-static int wave_is_gaussian(const void *o) {
-    return ((const HemWaveform *)o)->type == HEM_WAVE_GAUSSIAN;
-}
-static int wave_has_f0(const void *o) {
-    return ((const HemWaveform *)o)->type != HEM_WAVE_GAUSSIAN;
-}
-static int wave_is_mod(const void *o) {
-    return ((const HemWaveform *)o)->type == HEM_WAVE_MOD_GAUSSIAN;
+    return index - ni < nw ? &world[index - ni] : NULL;
 }
 
-static const char *const k_wave[4] = {"Gaussian", "Modulated Gaussian", "Ricker",
-                                      "Continuous wave"};
-static const char *const k_wave_json[4] = {"gaussian", "modulated_gaussian", "ricker", "sine"};
-static const int k_wave_v[4] = {HEM_WAVE_GAUSSIAN, HEM_WAVE_MOD_GAUSSIAN, HEM_WAVE_RICKER,
-                                HEM_WAVE_SINE};
-
-static const HemOption k_waveform[] = {
-    {.key = "type",
-     .label = "Waveform",
-     .help = "Shape of the signal in time",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 4,
-     .items = k_wave,
-     .json_items = k_wave_json,
-     .values = k_wave_v,
-     .offset = offsetof(HemWaveform, type)},
-    NUM("amplitude", "Amplitude",
-        "Peak value: A for current sources, V/m for plane waves, V for ports", "", -1e12, 1e12,
-        HemWaveform, amplitude),
-    {.key = "f_max",
-     .label = "f max",
-     .help = "Highest frequency: the spectrum is 20 dB down here",
-     .type = HEM_OPT_NUMBER,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemWaveform, f_max),
-     .visible = wave_is_gaussian},
-    {.key = "f0",
-     .label = "f0",
-     .help = "Centre, peak or continuous-wave frequency",
-     .type = HEM_OPT_NUMBER,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemWaveform, f0),
-     .visible = wave_has_f0},
-    {.key = "bandwidth",
-     .label = "Bandwidth",
-     .help = "Width of the band, 20 dB down at its edges",
-     .type = HEM_OPT_NUMBER,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemWaveform, bandwidth),
-     .visible = wave_is_mod},
-    {.key = "delay",
-     .label = "Delay",
-     .help = "Time of the peak; 0 picks one automatically",
-     .type = HEM_OPT_NUMBER,
-     .unit = "s",
-     .min = 0.0,
-     .max = 1e3,
-     .offset = offsetof(HemWaveform, delay),
-     .flags = HEM_OPT_ADVANCED},
-};
-
-static const HemOptionSet k_set_waveform = {"waveform", "Waveform", "waveform", k_waveform,
-                                            (int)(sizeof k_waveform / sizeof k_waveform[0])};
-
-#define WAVE(owner, field)                                                                         \
-    {                                                                                              \
-        .key = "waveform", .label = "Signal", .help = "What drives it over time",                  \
-        .type = HEM_OPT_OBJECT, .unit = "", .offset = offsetof(owner, field),                      \
-        .sub = &k_set_waveform                                                                     \
-    }
-
-/* ------------------------------------------------------------------ point source, probe */
-
-static const HemOption k_source[] = {
-    NAME(HemSource),
-    {.key = "component",
-     .label = "Component",
-     .help = "Electric field component it drives",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_ecomp,
-     .json_items = k_ecomp,
-     .values = k_comp_v,
-     .offset = offsetof(HemSource, component)},
-    VEC("position", "Position", "Where the current element sits", "m", -LEN_MAX, LEN_MAX, HemSource,
-        position),
-    WAVE(HemSource, wave),
-};
-
-static const HemOption k_probe[] = {
-    NAME(HemProbe),
-    {.key = "component",
-     .label = "Component",
-     .help = "Field component it records",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 6,
-     .items = k_comp,
-     .json_items = k_comp,
-     .values = k_comp_v,
-     .offset = offsetof(HemProbe, component)},
-    VEC("position", "Position", "Where the field is recorded", "m", -LEN_MAX, LEN_MAX, HemProbe,
-        position),
-};
-
-/* ------------------------------------------------------------------ plane wave */
-
-static int pw_has_box(const void *o) {
-    return ((const HemPlaneWave *)o)->has_box;
-}
-
-static const HemOption k_plane_wave[] = {
-    {.key = "direction",
-     .label = "Travels along",
-     .help = "Axis the wave travels along",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_axes,
-     .json_items = k_axes_json,
-     .values = k_axes_v,
-     .offset = offsetof(HemPlaneWave, axis)},
-    {.key = "direction",
-     .label = "Towards",
-     .help = "Which way along that axis",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 2,
-     .items = k_sign,
-     .json_items = k_sign_json,
-     .values = k_sign_v,
-     .offset = offsetof(HemPlaneWave, direction)},
-    {.key = "polarization",
-     .label = "E field along",
-     .help = "Axis of the electric field (not the travel axis)",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_axes,
-     .json_items = k_axes_json,
-     .values = k_axes_v,
-     .offset = offsetof(HemPlaneWave, polarization)},
-    {.key = "box",
-     .label = "Own box",
-     .help = "Off: the wave fills the domain 4 cells in from its edges",
-     .type = HEM_OPT_BOOL,
-     .unit = "",
-     .offset = offsetof(HemPlaneWave, has_box)},
-    {.key = "box",
-     .label = "Box min",
-     .help = "Corner of the total-field box",
-     .type = HEM_OPT_VEC3,
-     .unit = "m",
-     .min = -LEN_MAX,
-     .max = LEN_MAX,
-     .offset = offsetof(HemPlaneWave, box_min),
-     .visible = pw_has_box},
-    {.key = "box",
-     .label = "Box max",
-     .help = "Opposite corner of the total-field box",
-     .type = HEM_OPT_VEC3,
-     .unit = "m",
-     .min = -LEN_MAX,
-     .max = LEN_MAX,
-     .offset = offsetof(HemPlaneWave, box_max),
-     .visible = pw_has_box},
-    WAVE(HemPlaneWave, wave),
-};
-
-/* ------------------------------------------------------------------ ports and the sweep */
-
-static const HemOption k_port[] = {
-    NAME(HemPort),
-    {.key = "direction",
-     .label = "Along",
-     .help = "Axis of the port's edges (its voltage)",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_axes,
-     .json_items = k_axes_json,
-     .values = k_axes_v,
-     .offset = offsetof(HemPort, axis)},
-    VEC("min", "Min", "Start of the port's edges (and one corner of its sheet)", "m", -LEN_MAX,
-        LEN_MAX, HemPort, min),
-    VEC("max", "Max", "End of the port's edges (and the opposite corner)", "m", -LEN_MAX, LEN_MAX,
-        HemPort, max),
-    NUM("impedance", "Impedance (\xce\xa9)", "Internal resistance and reference impedance", "",
-        1e-3, 1e6, HemPort, impedance),
-    {.key = "excite",
-     .label = "Driven",
-     .help = "Drives the port in a plain run (sweeps drive each in turn)",
-     .type = HEM_OPT_BOOL,
-     .unit = "",
-     .offset = offsetof(HemPort, excite)},
-    WAVE(HemPort, wave),
-};
-
-static const HemOption k_sweep[] = {
-    {.key = "points",
-     .label = "Points",
-     .help = "Frequencies in the sweep (0: none)",
-     .type = HEM_OPT_INT,
-     .unit = "",
-     .min = 0,
-     .max = 100000,
-     .offset = offsetof(HemSParamSweep, nfreq)},
-    NUM("start", "Start", "Lowest frequency of the sweep", "Hz", FREQ_MIN, FREQ_MAX, HemSParamSweep,
-        f_start),
-    NUM("stop", "Stop", "Highest frequency of the sweep", "Hz", FREQ_MIN, FREQ_MAX, HemSParamSweep,
-        f_stop),
-};
-
-/* ------------------------------------------------------------------ monitors */
-
-static int mon_has_rect(const void *o) {
-    return ((const HemMonitor *)o)->has_rect;
-}
-
-static const HemOption k_monitor[] = {
-    NAME(HemMonitor),
-    {.key = "normal",
-     .label = "Normal",
-     .help = "Axis at right angles to the plane",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_axes,
-     .json_items = k_axes_json,
-     .values = k_axes_v,
-     .offset = offsetof(HemMonitor, axis)},
-    NUM("position", "Position", "Where the plane crosses its normal axis", "m", -LEN_MAX, LEN_MAX,
-        HemMonitor, position),
-    {.key = "frequencies",
-     .label = "Frequency",
-     .help = "Frequencies the plane records (up to 8)",
-     .type = HEM_OPT_FREQS,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemMonitor, freq),
-     .count_offset = offsetof(HemMonitor, nfreq),
-     .max_count = HEM_MAX_DFT_FREQS},
-};
-
-static const HemOption k_photon_detector[] = {
-    NAME(HemMonitor),
-    {.key = "normal",
-     .label = "Normal",
-     .help = "Axis at right angles to the detector",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_axes,
-     .json_items = k_axes_json,
-     .values = k_axes_v,
-     .offset = offsetof(HemMonitor, axis)},
-    NUM("position", "Position", "Where the detector crosses its normal axis", "m", -LEN_MAX,
-        LEN_MAX, HemMonitor, position),
-    NUM("frequency", "Frequency", "Frequency of the light it counts", "Hz", FREQ_MIN, FREQ_MAX,
-        HemMonitor, freq),
-    NUM("photons", "Photons", "Detection events to sample from the flux", "", 1.0, HEM_MAX_PHOTONS,
-        HemMonitor, photons),
-    {.key = "seed",
-     .label = "Random seed",
-     .help = "Same seed, same detection events",
-     .type = HEM_OPT_UINT,
-     .unit = "",
-     .min = 0.0,
-     .max = 4294967295.0,
-     .offset = offsetof(HemMonitor, seed),
-     .flags = HEM_OPT_ADVANCED},
-    {.key = "min",
-     .label = "Limit to a rectangle",
-     .help = "Off: the whole plane inside the PML",
-     .type = HEM_OPT_BOOL,
-     .unit = "",
-     .offset = offsetof(HemMonitor, has_rect)},
-    {.key = "min",
-     .label = "Rectangle",
-     .help = "In-plane limits: first axis min, max, second axis min, max",
-     .type = HEM_OPT_RECT,
-     .unit = "m",
-     .min = -LEN_MAX,
-     .max = LEN_MAX,
-     .offset = offsetof(HemMonitor, rect),
-     .visible = mon_has_rect},
-};
-
-static const HemOption k_far_field[] = {
-    VEC("box", "Box min", "Corner of the closed box the far field is computed from", "m", -LEN_MAX,
-        LEN_MAX, HemFarField, box_min),
-    VEC("box", "Box max", "Opposite corner (it must enclose the plane wave's box)", "m", -LEN_MAX,
-        LEN_MAX, HemFarField, box_max),
-    {.key = "frequencies",
-     .label = "Frequency",
-     .help = "Frequencies of the far field (up to 8)",
-     .type = HEM_OPT_FREQS,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemFarField, freq),
-     .count_offset = offsetof(HemFarField, nfreq),
-     .max_count = HEM_MAX_DFT_FREQS},
-};
-
-/* ------------------------------------------------------------------ boundaries and PML */
-
-static const char *const k_bc[3] = {"Absorbing (PML)", "Metal (PEC)", "Periodic"};
-static const char *const k_bc_json[3] = {"cpml", "pec", "periodic"};
-static const int k_bc_v[3] = {HEM_BC_CPML, HEM_BC_PEC, HEM_BC_PERIODIC};
-
-#define FACE(k, l, i)                                                                              \
-    {                                                                                              \
-        .key = (k), .label = (l), .help = "What the domain does at this face",                     \
-        .type = HEM_OPT_ENUM, .unit = "", .n_items = 3, .items = k_bc, .json_items = k_bc_json,    \
-        .values = k_bc_v, .offset = offsetof(HemScene, boundary) + (i) * sizeof(HemBoundary)       \
-    }
-
-static const HemOption k_boundaries[] = {
-    FACE("x-", "Low X", 0),  FACE("x+", "High X", 1), FACE("y-", "Low Y", 2),
-    FACE("y+", "High Y", 3), FACE("z-", "Low Z", 4),  FACE("z+", "High Z", 5),
-};
-
-static const HemOption k_pml[] = {
-    {.key = "cells",
-     .label = "Thickness (cells)",
-     .help = "Cells of absorbing layer outside the domain",
-     .type = HEM_OPT_INT,
-     .unit = "",
-     .min = 1,
-     .max = 64,
-     .offset = offsetof(HemPmlSettings, cells)},
-    {.key = "order",
-     .label = "Grading order",
-     .help = "How fast the absorption grows into the layer",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 1.0,
-     .max = 6.0,
-     .offset = offsetof(HemPmlSettings, order),
-     .flags = HEM_OPT_ADVANCED},
-    {.key = "sigma_factor",
-     .label = "\xcf\x83 factor",
-     .help = "Scale of the largest conductivity",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 0.01,
-     .max = 10.0,
-     .offset = offsetof(HemPmlSettings, sigma_factor),
-     .flags = HEM_OPT_ADVANCED},
-    {.key = "kappa_max",
-     .label = "\xce\xba max",
-     .help = "Stretching at the outer edge (1: none)",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 1.0,
-     .max = 50.0,
-     .offset = offsetof(HemPmlSettings, kappa_max),
-     .flags = HEM_OPT_ADVANCED},
-    {.key = "alpha_max",
-     .label = "\xce\xb1 max (S/m)",
-     .help = "Frequency shift that damps slow waves",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 0.0,
-     .max = 1.0,
-     .offset = offsetof(HemPmlSettings, alpha_max),
-     .flags = HEM_OPT_ADVANCED},
-};
-
-/* ------------------------------------------------------------------ materials */
-
-static int mat_not_pec(const void *o) {
-    return !((const HemMaterial *)o)->pec;
-}
-
-static const HemOption k_material[] = {
-    NAME(HemMaterial),
-    {.key = "pec",
-     .label = "Perfect conductor",
-     .help = "Ideal metal: no field inside",
-     .type = HEM_OPT_BOOL,
-     .unit = "",
-     .offset = offsetof(HemMaterial, pec)},
-    {.key = "eps_r",
-     .label = "\xce\xb5r",
-     .help = "Relative permittivity (at infinite frequency when dispersive)",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 1.0,
-     .max = 1e4,
-     .offset = offsetof(HemMaterial, eps_r),
-     .visible = mat_not_pec},
-    {.key = "mu_r",
-     .label = "\xce\xbcr",
-     .help = "Relative permeability",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 1.0,
-     .max = 1e4,
-     .offset = offsetof(HemMaterial, mu_r),
-     .visible = mat_not_pec},
-    {.key = "sigma",
-     .label = "\xcf\x83 (S/m)",
-     .help = "Electric conductivity (losses)",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 0.0,
-     .max = 1e9,
-     .offset = offsetof(HemMaterial, sigma),
-     .visible = mat_not_pec},
-    {.key = "sigma_m",
-     .label = "\xcf\x83m (\xce\xa9/m)",
-     .help = "Magnetic loss",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 0.0,
-     .max = 1e9,
-     .offset = offsetof(HemMaterial, sigma_m),
-     .visible = mat_not_pec},
-};
-
-static int pole_lorentz(const void *o) {
-    return ((const HemPole *)o)->type == HEM_POLE_LORENTZ;
-}
-static int pole_drude(const void *o) {
-    return ((const HemPole *)o)->type == HEM_POLE_DRUDE;
-}
-static int pole_debye(const void *o) {
-    return ((const HemPole *)o)->type == HEM_POLE_DEBYE;
-}
-static int pole_has_deps(const void *o) {
-    return ((const HemPole *)o)->type != HEM_POLE_DRUDE;
-}
-static int pole_has_gamma(const void *o) {
-    return ((const HemPole *)o)->type != HEM_POLE_DEBYE;
-}
-
-static const char *const k_pole[3] = {"Lorentz", "Drude", "Debye"};
-static const char *const k_pole_json[3] = {"lorentz", "drude", "debye"};
-static const int k_pole_v[3] = {HEM_POLE_LORENTZ, HEM_POLE_DRUDE, HEM_POLE_DEBYE};
-
-static const HemOption k_pole_opts[] = {
-    {.key = "type",
-     .label = "Model",
-     .help = "Resonance (Lorentz), free electrons (Drude) or relaxation (Debye)",
-     .type = HEM_OPT_ENUM,
-     .unit = "",
-     .n_items = 3,
-     .items = k_pole,
-     .json_items = k_pole_json,
-     .values = k_pole_v,
-     .offset = offsetof(HemPole, type)},
-    {.key = "delta_eps",
-     .label = "\xce\x94\xce\xb5",
-     .help = "Strength of the term",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = -1e6,
-     .max = 1e6,
-     .offset = offsetof(HemPole, delta_eps),
-     .visible = pole_has_deps},
-    {.key = "f0",
-     .label = "f0",
-     .help = "Resonance frequency",
-     .type = HEM_OPT_NUMBER,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemPole, f0),
-     .visible = pole_lorentz},
-    {.key = "fp",
-     .label = "Plasma frequency",
-     .help = "Drude plasma frequency",
-     .type = HEM_OPT_NUMBER,
-     .unit = "Hz",
-     .min = FREQ_MIN,
-     .max = FREQ_MAX,
-     .offset = offsetof(HemPole, fp),
-     .visible = pole_drude},
-    {.key = "gamma",
-     .label = "Damping (1/s)",
-     .help = "Collision or damping rate",
-     .type = HEM_OPT_NUMBER,
-     .unit = "",
-     .min = 0.0,
-     .max = 1e18,
-     .offset = offsetof(HemPole, gamma),
-     .visible = pole_has_gamma},
-    {.key = "tau",
-     .label = "Relaxation time",
-     .help = "Debye relaxation time",
-     .type = HEM_OPT_NUMBER,
-     .unit = "s",
-     .min = 1e-20,
-     .max = 1.0,
-     .offset = offsetof(HemPole, tau),
-     .visible = pole_debye},
-};
-
-/* ------------------------------------------------------------------ the sets */
-
-#define SET(id, title, json, opts)                                                                 \
-    { id, title, json, opts, (int)(sizeof opts / sizeof opts[0]) }
-
-static const HemOptionSet k_sets[] = {
-    SET("waveform", "Waveform", "waveform", k_waveform),
-    SET("source", "Point source", "sources[]", k_source),
-    SET("probe", "Probe", "probes[]", k_probe),
-    SET("plane_wave", "Plane wave", "plane_wave", k_plane_wave),
-    SET("port", "Port", "ports[]", k_port),
-    SET("sparams", "S-parameter sweep", "sparams", k_sweep),
-    SET("monitor", "Field monitor", "monitors[]", k_monitor),
-    SET("photon_detector", "Photon detector", "monitors[]", k_photon_detector),
-    SET("far_field", "Far-field box", "far_field", k_far_field),
-    SET("boundaries", "Boundaries", "boundaries", k_boundaries),
-    SET("pml", "Absorbing layer (PML)", "pml", k_pml),
-    SET("material", "Material", "materials[]", k_material),
-    SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
-};
-
-int hem_item_option_set_count(void) {
-    return (int)(sizeof k_sets / sizeof k_sets[0]);
-}
-
-const HemOptionSet *hem_item_option_set_at(int i) {
-    return i >= 0 && i < hem_item_option_set_count() ? &k_sets[i] : NULL;
-}
-
-const HemOptionSet *hem_item_option_set_find(const char *id) {
-    for (int i = 0; id && i < hem_item_option_set_count(); ++i) {
-        if (strcmp(k_sets[i].id, id) == 0) {
-            return &k_sets[i];
+const HemOptionSet *hem_option_set_find(const char *id) {
+    const int n = hem_option_set_count();
+    for (int i = 0; id && i < n; ++i) {
+        const HemOptionSet *s = hem_option_set_at(i);
+        if (strcmp(s->id, id) == 0) {
+            return s;
         }
     }
     return NULL;
 }
+
+const HemOption *hem_option_find(const HemOptionSet *set, const char *key) {
+    for (int i = 0; set && key && i < set->count; ++i) {
+        if (strcmp(set->options[i].key, key) == 0) {
+            return &set->options[i];
+        }
+    }
+    return NULL;
+}
+
+const HemOptionSet *hem_option_subset(const HemOption *o) {
+    if (!o || o->type != HEM_OPT_OBJECT) {
+        return NULL;
+    }
+    return o->sub ? o->sub : hem_option_set_find(o->choices);
+}
+
+int hem_option_set_is_operator(const HemOptionSet *set) {
+    return set && set->location && strcmp(set->location, "operator") == 0;
+}
+
+/* ------------------------------------------------------------------ for people */
+
+const char *hem_option_label(const HemOption *o, char *buf, size_t size) {
+    if (o->label) {
+        return o->label;
+    }
+    if (!buf || size == 0) {
+        return o->key;
+    }
+    snprintf(buf, size, "%s", o->key);
+    for (char *p = buf; *p; ++p) {
+        if (*p == '_') {
+            *p = ' ';
+        }
+    }
+    if (buf[0] >= 'a' && buf[0] <= 'z') {
+        buf[0] = (char)(buf[0] - 'a' + 'A');
+    }
+    return buf;
+}
+
+int hem_option_choice_count(const HemOption *o) {
+    if (o->n_items > 0) {
+        return o->n_items;
+    }
+    if (!o->choices || !o->choices[0] || o->type == HEM_OPT_OBJECT) {
+        return 0;
+    }
+    int n = 1;
+    for (const char *s = o->choices; *s; ++s) {
+        n += *s == '|';
+    }
+    return n;
+}
+
+const char *hem_option_choice(const HemOption *o, int i, char *buf, size_t size) {
+    if (i < 0 || i >= hem_option_choice_count(o)) {
+        return NULL;
+    }
+    if (o->n_items > 0) {
+        return o->json_items ? o->json_items[i] : o->items[i];
+    }
+    const char *s = o->choices;
+    for (int k = 0; k < i; ++k) {
+        s = strchr(s, '|') + 1;
+    }
+    const char *e = strchr(s, '|');
+    const size_t len = e ? (size_t)(e - s) : strlen(s);
+    snprintf(buf, size, "%.*s", (int)len, s);
+    return buf;
+}
+
+/* ------------------------------------------------------------------ bound sets */
 
 void *hem_option_ptr(const HemOption *o, void *owner) {
     return (char *)owner + o->offset;
@@ -614,112 +143,594 @@ int hem_option_enum_index(const HemOption *o, const void *owner) {
     return 0;
 }
 
-/* ------------------------------------------------------------------ JSON schema */
+/* ------------------------------------------------------------------ JSON */
 
-static cJSON *option_schema(const HemOption *o);
+/* in the order of HemOptType */
+static const char *type_name(HemOptType t) {
+    static const char *const names[HEM_OPT_TYPE_COUNT] = {
+        "number",   "integer",   "boolean", "string",   "enum",        "vec3",
+        "property", "name",      "field",   "path",     "object",      "map",
+        "array",    "reference", "any",     "unsigned", "frequencies", "rect"};
+    return (int)t >= 0 && (int)t < HEM_OPT_TYPE_COUNT ? names[t] : "any";
+}
 
-static cJSON *set_schema(const HemOptionSet *set) {
+static int is_number_type(HemOptType t) {
+    return t == HEM_OPT_NUMBER || t == HEM_OPT_INTEGER || t == HEM_OPT_UINT ||
+           t == HEM_OPT_PROPERTY || t == HEM_OPT_VEC3 || t == HEM_OPT_FREQS;
+}
+
+cJSON *hem_option_set_json(const HemOptionSet *set) {
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "id", set->id);
+    cJSON_AddStringToObject(o, "title", set->title);
+    cJSON_AddStringToObject(o, "location", set->location ? set->location : "");
+    cJSON_AddStringToObject(o, "description", set->description ? set->description : "");
+    cJSON_AddBoolToObject(o, "strict", set->strict);
+    cJSON_AddBoolToObject(o, "bound", set->bound);
+    cJSON *arr = cJSON_AddArrayToObject(o, "options");
+    for (int i = 0; i < set->count; ++i) {
+        const HemOption *p = &set->options[i];
+        cJSON *j = cJSON_CreateObject();
+        char lb[64];
+        cJSON_AddStringToObject(j, "key", p->key);
+        cJSON_AddStringToObject(j, "label", hem_option_label(p, lb, sizeof lb));
+        cJSON_AddStringToObject(j, "type", type_name(p->type));
+        if (p->unit && p->unit[0]) {
+            cJSON_AddStringToObject(j, "unit", p->unit);
+        }
+        if (is_number_type(p->type)) {
+            if (p->min > -UNBOUNDED) {
+                cJSON_AddNumberToObject(j, "min", p->min);
+            }
+            if (p->max < UNBOUNDED) {
+                cJSON_AddNumberToObject(j, "max", p->max);
+            }
+            if (p->min_open) {
+                cJSON_AddBoolToObject(j, "min_exclusive", 1);
+            }
+        }
+        cJSON_AddBoolToObject(j, "required", p->required);
+        if (p->flags & HEM_OPTF_ANIMATABLE) {
+            cJSON_AddBoolToObject(j, "animatable", 1);
+        }
+        if (p->flags & HEM_OPTF_READONLY) {
+            cJSON_AddBoolToObject(j, "readonly", 1);
+        }
+        if (p->flags & HEM_OPTF_ADVANCED) {
+            cJSON_AddBoolToObject(j, "advanced", 1);
+        }
+        if (p->flags & HEM_OPTF_SHARED) {
+            cJSON_AddBoolToObject(j, "shared", 1);
+        }
+        if (p->type == HEM_OPT_REF && p->ref) {
+            cJSON_AddStringToObject(j, "references", p->ref);
+        }
+        if (p->type == HEM_OPT_ARRAY) {
+            cJSON_AddStringToObject(j, "items", p->ref ? p->ref : "number");
+        }
+        if (!p->required && !set->bound) {
+            if (p->def_str) {
+                cJSON_AddStringToObject(j, "default", p->def_str);
+            } else if (p->type == HEM_OPT_NUMBER || p->type == HEM_OPT_INTEGER) {
+                cJSON_AddNumberToObject(j, "default", p->def);
+            }
+        }
+        if (p->type == HEM_OPT_OBJECT) {
+            const HemOptionSet *sub = hem_option_subset(p);
+            cJSON_AddStringToObject(j, "set", sub ? sub->id : "");
+        } else {
+            const int nc = hem_option_choice_count(p);
+            if (nc > 0) {
+                cJSON *ch = cJSON_AddArrayToObject(j, "choices");
+                for (int k = 0; k < nc; ++k) {
+                    char buf[64];
+                    cJSON_AddItemToArray(
+                        ch, cJSON_CreateString(hem_option_choice(p, k, buf, sizeof buf)));
+                }
+            }
+        }
+        if (p->when) {
+            cJSON_AddStringToObject(j, "applies_when", p->when);
+        }
+        cJSON_AddStringToObject(j, "description", p->help ? p->help : "");
+        cJSON_AddItemToArray(arr, j);
+    }
+    return o;
+}
+
+static cJSON *set_schema(const HemOptionSet *set, int depth);
+
+static void add_number_range(cJSON *j, const HemOption *p) {
+    if (p->min > -UNBOUNDED) {
+        cJSON_AddNumberToObject(j, p->min_open ? "exclusiveMinimum" : "minimum", p->min);
+    }
+    if (p->max < UNBOUNDED) {
+        cJSON_AddNumberToObject(j, "maximum", p->max);
+    }
+}
+
+static cJSON *number_items(void) {
+    cJSON *it = cJSON_CreateObject();
+    cJSON_AddStringToObject(it, "type", "number");
+    return it;
+}
+
+static cJSON *option_schema(const HemOptionSet *set, const HemOption *p, int depth) {
+    const HemOptionSet *sub = hem_option_subset(p);
+    if (sub && depth < 4) {
+        return set_schema(sub, depth + 1);
+    }
+    cJSON *j = cJSON_CreateObject();
+    char desc[640], lb[64];
+    snprintf(desc, sizeof desc, "%s: %s%s%s%s%s%s%s", hem_option_label(p, lb, sizeof lb),
+             p->help ? p->help : "", p->unit && p->unit[0] ? " [" : "", p->unit ? p->unit : "",
+             p->unit && p->unit[0] ? "]" : "", p->when ? " (only when " : "",
+             p->when ? p->when : "", p->when ? ")" : "");
+    cJSON_AddStringToObject(j, "description", desc);
+    switch (p->type) {
+    case HEM_OPT_NUMBER:
+    case HEM_OPT_INTEGER:
+        cJSON_AddStringToObject(j, "type", p->type == HEM_OPT_NUMBER ? "number" : "integer");
+        add_number_range(j, p);
+        break;
+    case HEM_OPT_UINT:
+        cJSON_AddStringToObject(j, "type", "integer");
+        cJSON_AddNumberToObject(j, "minimum", p->min > 0.0 ? p->min : 0.0);
+        if (p->max > 0.0 && p->max < UNBOUNDED) {
+            cJSON_AddNumberToObject(j, "maximum", p->max);
+        }
+        break;
+    case HEM_OPT_BOOL:
+        cJSON_AddStringToObject(j, "type", "boolean");
+        break;
+    case HEM_OPT_ENUM: {
+        cJSON_AddStringToObject(j, "type", "string");
+        cJSON *e = cJSON_AddArrayToObject(j, "enum");
+        for (int k = 0; k < hem_option_choice_count(p); ++k) {
+            char buf[64];
+            cJSON_AddItemToArray(e, cJSON_CreateString(hem_option_choice(p, k, buf, sizeof buf)));
+        }
+        break;
+    }
+    case HEM_OPT_STRING:
+        cJSON_AddStringToObject(j, "type", "string");
+        if (set->bound && p->max_count > 1) {
+            cJSON_AddNumberToObject(j, "maxLength", p->max_count - 1);
+        } else if (p->max > 0.0) {
+            cJSON_AddNumberToObject(j, "maxLength", p->max);
+        }
+        break;
+    case HEM_OPT_NAME:
+    case HEM_OPT_FIELD:
+    case HEM_OPT_PATH:
+    case HEM_OPT_REF:
+        cJSON_AddStringToObject(j, "type", "string");
+        break;
+    case HEM_OPT_VEC3:
+        if (set->bound) {
+            cJSON_AddStringToObject(j, "type", "array");
+            cJSON_AddNumberToObject(j, "minItems", 3);
+            cJSON_AddNumberToObject(j, "maxItems", 3);
+            cJSON_AddItemToObject(j, "items", number_items());
+        }
+        break; /* JSON sets: a number or 3 numbers, described in words */
+    case HEM_OPT_OBJECT:
+    case HEM_OPT_MAP:
+        cJSON_AddStringToObject(j, "type", "object");
+        break;
+    case HEM_OPT_ARRAY: {
+        cJSON_AddStringToObject(j, "type", "array");
+        const HemOptionSet *items = p->ref ? hem_option_set_find(p->ref) : NULL;
+        if (items && depth < 4) {
+            cJSON_AddItemToObject(j, "items", set_schema(items, depth + 1));
+        } else if (!p->ref) {
+            cJSON_AddItemToObject(j, "items", number_items());
+        }
+        break;
+    }
+    case HEM_OPT_FREQS:
+        cJSON_AddStringToObject(j, "type", "array");
+        cJSON_AddNumberToObject(j, "minItems", 1);
+        if (p->max_count > 0) {
+            cJSON_AddNumberToObject(j, "maxItems", p->max_count);
+        }
+        cJSON_AddItemToObject(j, "items", number_items());
+        break;
+    case HEM_OPT_RECT:
+        cJSON_AddStringToObject(j, "type", "array");
+        cJSON_AddNumberToObject(j, "minItems", 4);
+        cJSON_AddNumberToObject(j, "maxItems", 4);
+        cJSON_AddItemToObject(j, "items", number_items());
+        break;
+    case HEM_OPT_PROPERTY:
+    case HEM_OPT_ANY:
+        break; /* number or object: described in words */
+    }
+    return j;
+}
+
+static cJSON *set_schema(const HemOptionSet *set, int depth) {
     cJSON *s = cJSON_CreateObject();
     cJSON_AddStringToObject(s, "type", "object");
     cJSON_AddStringToObject(s, "title", set->title);
+    if (set->description && strcmp(set->description, set->title) != 0) {
+        cJSON_AddStringToObject(s, "description", set->description);
+    }
     cJSON *props = cJSON_AddObjectToObject(s, "properties");
-    for (int i = 0; i < set->n; ++i) {
-        const HemOption *o = &set->opts[i];
-        cJSON *prev = cJSON_GetObjectItemCaseSensitive(props, o->key);
-        cJSON *p = option_schema(o);
+    cJSON *req = cJSON_CreateArray();
+    for (int i = 0; i < set->count; ++i) {
+        const HemOption *p = &set->options[i];
+        cJSON *prev = cJSON_GetObjectItemCaseSensitive(props, p->key);
+        cJSON *j = option_schema(set, p, depth);
         if (!prev) {
-            cJSON_AddItemToObject(props, o->key, p);
-            continue;
+            cJSON_AddItemToObject(props, p->key, j);
+        } else {
+            /* several options share one key ("direction" = axis and sign; "box" = min and
+             * max): describe the key once, with every part's label and help */
+            const cJSON *d = cJSON_GetObjectItemCaseSensitive(j, "description");
+            const cJSON *pd = cJSON_GetObjectItemCaseSensitive(prev, "description");
+            if (cJSON_IsString(d) && cJSON_IsString(pd)) {
+                char buf[1400];
+                snprintf(buf, sizeof buf, "%s; %s", pd->valuestring, d->valuestring);
+                cJSON_ReplaceItemInObjectCaseSensitive(prev, "description",
+                                                       cJSON_CreateString(buf));
+            }
+            cJSON_DeleteItemFromObjectCaseSensitive(prev, "enum");
+            cJSON_DeleteItemFromObjectCaseSensitive(prev, "type");
+            cJSON_Delete(j);
         }
-        /* several options share one key ("direction" = axis and sign; "box" = min and max):
-         * describe the key once, with every part's label and help */
-        const cJSON *d = cJSON_GetObjectItemCaseSensitive(p, "description");
-        const cJSON *pd = cJSON_GetObjectItemCaseSensitive(prev, "description");
-        if (cJSON_IsString(d) && cJSON_IsString(pd)) {
-            char buf[1024];
-            snprintf(buf, sizeof buf, "%s; %s", pd->valuestring, d->valuestring);
-            cJSON_ReplaceItemInObjectCaseSensitive(prev, "description", cJSON_CreateString(buf));
+        if (p->required) {
+            cJSON_AddItemToArray(req, cJSON_CreateString(p->key));
         }
-        cJSON_DeleteItemFromObjectCaseSensitive(prev, "enum");
-        cJSON_DeleteItemFromObjectCaseSensitive(prev, "type");
-        cJSON_Delete(p);
+    }
+    if (cJSON_GetArraySize(req) > 0) {
+        cJSON_AddItemToObject(s, "required", req);
+    } else {
+        cJSON_Delete(req);
     }
     return s;
 }
 
-static cJSON *option_schema(const HemOption *o) {
-    if (o->type == HEM_OPT_OBJECT && o->sub) {
-        return set_schema(o->sub);
-    }
-    cJSON *p = cJSON_CreateObject();
-    char desc[512];
-    snprintf(desc, sizeof desc, "%s: %s%s%s%s", o->label, o->help, o->unit[0] ? " (unit: " : "",
-             o->unit, o->unit[0] ? ")" : "");
-    cJSON_AddStringToObject(p, "description", desc);
-    switch (o->type) {
-    case HEM_OPT_NUMBER:
-    case HEM_OPT_INT:
-    case HEM_OPT_UINT:
-        cJSON_AddStringToObject(p, "type", o->type == HEM_OPT_NUMBER ? "number" : "integer");
-        cJSON_AddNumberToObject(p, "minimum", o->min);
-        cJSON_AddNumberToObject(p, "maximum", o->max);
-        break;
-    case HEM_OPT_BOOL:
-        cJSON_AddStringToObject(p, "type", "boolean");
-        break;
-    case HEM_OPT_ENUM: {
-        cJSON_AddStringToObject(p, "type", "string");
-        cJSON *e = cJSON_AddArrayToObject(p, "enum");
-        for (int i = 0; i < o->n_items; ++i) {
-            cJSON_AddItemToArray(
-                e, cJSON_CreateString(o->json_items ? o->json_items[i] : o->items[i]));
-        }
-        break;
-    }
-    case HEM_OPT_VEC3:
-        cJSON_AddStringToObject(p, "type", "array");
-        cJSON_AddNumberToObject(p, "minItems", 3);
-        cJSON_AddNumberToObject(p, "maxItems", 3);
-        cJSON_AddItemToObject(p, "items", cJSON_Parse("{\"type\":\"number\"}"));
-        break;
-    case HEM_OPT_STRING:
-        cJSON_AddStringToObject(p, "type", "string");
-        cJSON_AddNumberToObject(p, "maxLength", o->max_count - 1);
-        break;
-    case HEM_OPT_FREQS:
-        cJSON_AddStringToObject(p, "type", "array");
-        cJSON_AddNumberToObject(p, "minItems", 1);
-        cJSON_AddNumberToObject(p, "maxItems", o->max_count);
-        cJSON_AddItemToObject(p, "items", cJSON_Parse("{\"type\":\"number\"}"));
-        break;
-    case HEM_OPT_RECT:
-        cJSON_AddStringToObject(p, "type", "array");
-        break;
-    case HEM_OPT_OBJECT:
-        cJSON_AddStringToObject(p, "type", "object");
-        break;
-    }
-    return p;
+cJSON *hem_option_set_json_schema(const HemOptionSet *set) {
+    return set ? set_schema(set, 0) : NULL;
 }
 
-char *hem_item_option_set_json_schema(const HemOptionSet *set) {
-    if (!set) {
-        return NULL;
+/* ------------------------------------------------------------------ checking */
+
+static int oerr(char *err, size_t n, const char *fmt, ...) {
+    if (err && n) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(err, n, fmt, ap);
+        va_end(ap);
     }
-    cJSON *s = set_schema(set);
-    if (!s) {
-        return NULL;
+    return -1;
+}
+
+static int in_range(const HemOption *o, double v) {
+    if (!isfinite(v)) {
+        return 0;
     }
-    char *text = cJSON_PrintUnformatted(s);
-    cJSON_Delete(s);
-    if (!text) {
-        return NULL;
+    if (o->min_open ? !(v > o->min) : !(v >= o->min)) {
+        return 0;
     }
-    const size_t n = strlen(text);
-    char *out = (char *)malloc(n + 1); /* plain malloc memory: callers free() it */
-    if (out) {
-        memcpy(out, text, n + 1);
+    return v <= o->max;
+}
+
+static int name_ok(const char *s, size_t max) {
+    if (!s || !*s || strlen(s) > max) {
+        return 0;
     }
-    cJSON_free(text);
-    return out;
+    for (const char *p = s; *p; ++p) {
+        const char c = *p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int choice_ok(const HemOption *o, const char *v) {
+    const int nc = hem_option_choice_count(o);
+    for (int i = 0; i < nc; ++i) {
+        char buf[64];
+        const char *c = hem_option_choice(o, i, buf, sizeof buf);
+        if (c && strcmp(c, v) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int path_ok(const char *f) {
+    if (!f || !*f || strlen(f) >= 256 || f[0] == '/' || f[0] == '\\' || strchr(f, ':')) {
+        return 0;
+    }
+    const char *p = f;
+    while (*p) {
+        const char *e = p;
+        while (*e && *e != '/' && *e != '\\') {
+            ++e;
+        }
+        if (e - p == 2 && p[0] == '.' && p[1] == '.') {
+            return 0;
+        }
+        p = *e ? e + 1 : e;
+    }
+    return 1;
+}
+
+static int field_ok(const char *s) {
+    const char *dot = s ? strchr(s, '.') : NULL;
+    if (!dot || strchr(dot + 1, '.') || dot == s || strlen(s) >= 96) {
+        return 0;
+    }
+    char mod[96];
+    memcpy(mod, s, (size_t)(dot - s));
+    mod[dot - s] = 0;
+    return name_ok(mod, 47) && name_ok(dot + 1, 47);
+}
+
+static int numbers_ok(const HemOption *o, const cJSON *v, int lo_count, int hi_count) {
+    const int m = cJSON_GetArraySize(v);
+    if (!cJSON_IsArray(v) || m < lo_count || m > hi_count) {
+        return 0;
+    }
+    for (const cJSON *x = v->child; x; x = x->next) {
+        if (!cJSON_IsNumber(x) || (o->max > o->min && !in_range(o, x->valuedouble))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int hem_option_check_value(const HemOption *o, const cJSON *v, const char *where, char *err,
+                           size_t n) {
+    switch (o->type) {
+    case HEM_OPT_NUMBER:
+    case HEM_OPT_INTEGER:
+        if (!cJSON_IsNumber(v) || !in_range(o, v->valuedouble) ||
+            (o->type == HEM_OPT_INTEGER && v->valuedouble != floor(v->valuedouble))) {
+            return oerr(err, n, "%s: '%s' must be a%s number %s%g .. %g", where, o->key,
+                        o->type == HEM_OPT_INTEGER ? " whole" : "", o->min_open ? "above " : "",
+                        o->min, o->max);
+        }
+        return 0;
+    case HEM_OPT_UINT:
+        if (!cJSON_IsNumber(v) || v->valuedouble < 0.0 || v->valuedouble > 4294967295.0 ||
+            v->valuedouble != floor(v->valuedouble) ||
+            (o->max > o->min && !in_range(o, v->valuedouble))) {
+            return oerr(err, n, "%s: '%s' must be a whole number >= 0", where, o->key);
+        }
+        return 0;
+    case HEM_OPT_BOOL:
+        return cJSON_IsBool(v) ? 0 : oerr(err, n, "%s: '%s' must be true or false", where, o->key);
+    case HEM_OPT_STRING: {
+        const size_t max = o->max_count > 1 ? (size_t)(o->max_count - 1)
+                           : o->max > 0.0   ? (size_t)o->max
+                                            : 0;
+        if (!cJSON_IsString(v) || (max > 0 && strlen(v->valuestring) > max)) {
+            return oerr(err, n, "%s: '%s' must be a string", where, o->key);
+        }
+        return 0;
+    }
+    case HEM_OPT_ENUM:
+        if (!cJSON_IsString(v) || !choice_ok(o, v->valuestring)) {
+            return oerr(err, n, "%s: '%s' must be one of %s", where, o->key,
+                        o->choices ? o->choices : "its choices");
+        }
+        return 0;
+    case HEM_OPT_NAME:
+        if (!cJSON_IsString(v) || !name_ok(v->valuestring, o->max > 0 ? (size_t)o->max : 47) ||
+            (o->choices && !choice_ok(o, v->valuestring))) {
+            return oerr(err, n, "%s: '%s' must be a name of letters, digits, _ or -%s%s", where,
+                        o->key, o->choices ? " and one of " : "", o->choices ? o->choices : "");
+        }
+        return 0;
+    case HEM_OPT_FIELD:
+        if (!cJSON_IsString(v) || !field_ok(v->valuestring)) {
+            return oerr(err, n, "%s: '%s' must be a field \"module.field\"", where, o->key);
+        }
+        return 0;
+    case HEM_OPT_PATH:
+        if (!cJSON_IsString(v) || !path_ok(v->valuestring)) {
+            return oerr(err, n, "%s: '%s' must be a relative path (no '..', root or drive)", where,
+                        o->key);
+        }
+        return 0;
+    case HEM_OPT_VEC3:
+        if (cJSON_IsNumber(v)) {
+            return in_range(o, v->valuedouble)
+                       ? 0
+                       : oerr(err, n, "%s: '%s' is out of range", where, o->key);
+        }
+        if (!cJSON_IsArray(v) || cJSON_GetArraySize(v) != 3) {
+            return oerr(err, n, "%s: '%s' must be a number or 3 numbers", where, o->key);
+        }
+        for (int a = 0; a < 3; ++a) {
+            const cJSON *x = cJSON_GetArrayItem(v, a);
+            if (!cJSON_IsNumber(x) || !in_range(o, x->valuedouble)) {
+                return oerr(err, n, "%s: '%s' must be 3 numbers in range", where, o->key);
+            }
+        }
+        return 0;
+    case HEM_OPT_PROPERTY: {
+        if (cJSON_IsNumber(v)) {
+            return in_range(o, v->valuedouble) ? 0
+                                               : oerr(err, n, "%s: '%s' = %g is out of range",
+                                                      where, o->key, v->valuedouble);
+        }
+        const cJSON *T = cJSON_GetObjectItemCaseSensitive(v, "T");
+        const cJSON *val = cJSON_GetObjectItemCaseSensitive(v, "value");
+        if (!cJSON_IsObject(v) || !val) {
+            return oerr(err, n, "%s: '%s' must be a number, {value} or {T, value}", where, o->key);
+        }
+        if (!T) {
+            return cJSON_IsNumber(val) && in_range(o, val->valuedouble)
+                       ? 0
+                       : oerr(err, n, "%s: '%s' value is out of range", where, o->key);
+        }
+        const int m = cJSON_GetArraySize(T);
+        if (!cJSON_IsArray(T) || !cJSON_IsArray(val) || m != cJSON_GetArraySize(val) || m < 2 ||
+            m > HEM_PROP_POINTS) {
+            return oerr(err, n,
+                        "%s: '%s' table needs arrays 'T' and 'value' of the same length, 2 to %d",
+                        where, o->key, HEM_PROP_POINTS);
+        }
+        double prev = -1.0;
+        for (int i = 0; i < m; ++i) {
+            const cJSON *t = cJSON_GetArrayItem(T, i), *x = cJSON_GetArrayItem(val, i);
+            if (!cJSON_IsNumber(t) || !isfinite(t->valuedouble) || t->valuedouble < 0.0 ||
+                !(t->valuedouble > prev)) {
+                return oerr(err, n, "%s: '%s' temperatures must be >= 0 K and increasing", where,
+                            o->key);
+            }
+            prev = t->valuedouble;
+            if (!cJSON_IsNumber(x) || !in_range(o, x->valuedouble)) {
+                return oerr(err, n, "%s: '%s' table value is out of range", where, o->key);
+            }
+        }
+        return 0;
+    }
+    case HEM_OPT_OBJECT: {
+        const HemOptionSet *sub = hem_option_subset(o);
+        char w2[128];
+        snprintf(w2, sizeof w2, "%s.%s", where, o->key);
+        return sub ? hem_option_check(sub, v, w2, err, n)
+                   : oerr(err, n, "%s: '%s' has no option set", where, o->key);
+    }
+    case HEM_OPT_ANY:
+        return v ? 0 : oerr(err, n, "%s: '%s' is missing", where, o->key);
+    case HEM_OPT_REF:
+        if (!cJSON_IsString(v) ||
+            (v->valuestring[0] && !name_ok(v->valuestring, o->max > 0 ? (size_t)o->max : 47))) {
+            return oerr(err, n, "%s: '%s' must name a %s (letters, digits, _ or -)", where, o->key,
+                        o->ref ? o->ref : "entity");
+        }
+        return 0;
+    case HEM_OPT_ARRAY: {
+        if (!cJSON_IsArray(v) || cJSON_GetArraySize(v) > HEM_OPT_ARRAY_MAX) {
+            return oerr(err, n, "%s: '%s' must be a list of at most %d items", where, o->key,
+                        HEM_OPT_ARRAY_MAX);
+        }
+        const HemOptionSet *items = o->ref ? hem_option_set_find(o->ref) : NULL;
+        int i = 0;
+        for (const cJSON *it = v->child; it; it = it->next, ++i) {
+            char w2[128];
+            snprintf(w2, sizeof w2, "%s.%s[%d]", where, o->key, i);
+            if (items) {
+                if (hem_option_check(items, it, w2, err, n) != 0) {
+                    return -1;
+                }
+            } else if (!cJSON_IsNumber(it) || !in_range(o, it->valuedouble)) {
+                return oerr(err, n, "%s: must be a number %g .. %g", w2, o->min, o->max);
+            }
+        }
+        return 0;
+    }
+    case HEM_OPT_MAP: {
+        if (!cJSON_IsObject(v) || cJSON_GetArraySize(v) > 16) {
+            return oerr(err, n, "%s: '%s' must be an object of up to 16 names and numbers", where,
+                        o->key);
+        }
+        for (const cJSON *it = v->child; it; it = it->next) {
+            if (!it->string || !it->string[0] || strlen(it->string) > 15 || !cJSON_IsNumber(it) ||
+                !in_range(o, it->valuedouble)) {
+                return oerr(err, n, "%s: '%s' entries must be short names with numbers %g .. %g",
+                            where, o->key, o->min, o->max);
+            }
+        }
+        return 0;
+    }
+    case HEM_OPT_FREQS:
+        return numbers_ok(o, v, 1, o->max_count > 0 ? o->max_count : HEM_OPT_ARRAY_MAX)
+                   ? 0
+                   : oerr(err, n, "%s: '%s' must be a list of frequencies in range", where, o->key);
+    case HEM_OPT_RECT:
+        return numbers_ok(o, v, 4, 4) ? 0
+                                      : oerr(err, n, "%s: '%s' must be 4 numbers", where, o->key);
+    }
+    return oerr(err, n, "%s: '%s' has an unknown type", where, o->key);
+}
+
+int hem_option_check(const HemOptionSet *set, const cJSON *obj, const char *where, char *err,
+                     size_t n) {
+    if (!cJSON_IsObject(obj)) {
+        return oerr(err, n, "%s: must be an object", where);
+    }
+    for (int i = 0; i < set->count; ++i) {
+        const HemOption *o = &set->options[i];
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, o->key);
+        if (!v) {
+            if (o->required) {
+                return oerr(err, n, "%s: missing '%s'", where, o->key);
+            }
+            continue;
+        }
+        if (hem_option_check_value(o, v, where, err, n) != 0) {
+            return -1;
+        }
+    }
+    if (set->strict) {
+        for (const cJSON *it = obj->child; it; it = it->next) {
+            if (it->string && !hem_option_find(set, it->string)) {
+                return oerr(err, n, "%s: unknown key '%s'", where, it->string);
+            }
+        }
+    }
+    return 0;
+}
+
+double hem_option_number(const HemOptionSet *set, const cJSON *obj, const char *key) {
+    const HemOption *o = hem_option_find(set, key);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (cJSON_IsNumber(v)) {
+        return v->valuedouble;
+    }
+    return o ? o->def : 0.0;
+}
+
+int hem_option_applies(const HemOptionSet *set, const HemOption *o, const cJSON *obj, char *why,
+                       size_t why_size) {
+    if (!o || !o->when || !o->when[0]) {
+        return 1;
+    }
+    const char *eq = strchr(o->when, '=');
+    if (!eq) {
+        return 1;
+    }
+    char key[64];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - o->when), o->when);
+    const char *cur = hem_option_string(set, obj, key);
+    const char *s = eq + 1;
+    while (cur && *s) {
+        const char *e = strchr(s, '|');
+        const size_t len = e ? (size_t)(e - s) : strlen(s);
+        if (strlen(cur) == len && strncmp(cur, s, len) == 0) {
+            return 1;
+        }
+        s += len + (e ? 1 : 0);
+    }
+    if (why && why_size) {
+        char vals[128];
+        snprintf(vals, sizeof vals, "%s", eq + 1);
+        for (char *p = vals; *p; ++p) {
+            if (*p == '|') {
+                *p = '/';
+            }
+        }
+        snprintf(why, why_size, "'%s' applies only when %s is %s, not %s", o->key, key, vals,
+                 cur ? cur : "unset");
+    }
+    return 0;
+}
+
+const char *hem_option_string(const HemOptionSet *set, const cJSON *obj, const char *key) {
+    const HemOption *o = hem_option_find(set, key);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (cJSON_IsString(v)) {
+        return v->valuestring;
+    }
+    return o ? o->def_str : NULL;
 }

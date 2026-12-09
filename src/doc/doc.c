@@ -3,7 +3,7 @@
  */
 #include "doc/doc.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -272,6 +272,49 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
         *set = o ? s : NULL;
     }
     return o;
+}
+
+/* ------------------------------------------------------------------ ignored keys */
+
+static void warn_walk(const cJSON *doc, const cJSON *node, const char *path, int depth,
+                      cJSON *out) {
+    if (depth > 4 || !node) {
+        return;
+    }
+    int i = 0;
+    for (const cJSON *it = node->child; it; it = it->next, ++i) {
+        char p[256];
+        const int len = cJSON_IsArray(node)
+                            ? snprintf(p, sizeof p, "%s/%d", path, i)
+                            : snprintf(p, sizeof p, "%s/%s", path, it->string ? it->string : "");
+        if (len < 0 || len >= (int)sizeof p) {
+            continue; /* deeper than any option path */
+        }
+        const HemOptionSet *set = NULL;
+        const HemOption *o = cJSON_IsObject(node) ? hem_doc_option(doc, p, &set) : NULL;
+        char why[160];
+        if (o && o->when && !hem_option_applies(set, o, node, why, sizeof why)) {
+            char msg[448];
+            if (snprintf(msg, sizeof msg, "%s: %s; it is ignored", p, why) < 0) {
+                continue;
+            }
+            cJSON_AddItemToArray(out, cJSON_CreateString(msg));
+        }
+        if (cJSON_IsObject(it) || cJSON_IsArray(it)) {
+            warn_walk(doc, it, p, depth + 1, out);
+        }
+    }
+}
+
+cJSON *hem_doc_warnings(const cJSON *doc) {
+    static const char *const roots[] = {"world",   "environment", "frames",
+                                        "regions", "physics",     "couplings",
+                                        "outputs", "objects",     "materials"};
+    cJSON *out = cJSON_CreateArray();
+    for (size_t i = 0; doc && i < sizeof roots / sizeof roots[0]; ++i) {
+        warn_walk(doc, cJSON_GetObjectItemCaseSensitive(doc, roots[i]), roots[i], 0, out);
+    }
+    return out;
 }
 
 /* ------------------------------------------------------------------ history */
