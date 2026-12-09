@@ -63,10 +63,10 @@ typedef struct HemSolverOptions {
                                  * (default off), 1 = on, 2 = off (since 1.5) */
     /* Several GPUs (since 1.5): 0 = HEM_GPUS (default one GPU), 1 = one, N >= 2 = the first N
      * hardware GPUs, HEM_GPUS_ALL = every hardware GPU, -N = N devices on the adapter a
-     * single-GPU run would use (testing). The
-     * grid is cut into slabs, one per GPU, with gpu_halo ghost layers swapped every gpu_halo
-     * steps (0 = HEM_HALO, else chosen from the exchange latency). The results are the single
-     * GPU's; scenes with particles need one GPU. */
+     * single-GPU run would use (testing). The grid is cut into slabs, one per GPU, with
+     * gpu_halo ghost layers swapped every gpu_halo steps (0 = HEM_HALO, else chosen from the
+     * exchange latency). The results are the single GPU's; scenes with particles need one
+     * GPU. */
     int gpu_count;
     int gpu_halo;
     double reserved[6]; /* zero; room for new fields within 1.x */
