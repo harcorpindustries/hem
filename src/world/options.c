@@ -430,8 +430,8 @@ const HemOption *hem_option_find(const HemOptionSet *set, const char *key) {
     return NULL;
 }
 
-static const char *const k_type_names[] = {"number", "integer",  "boolean", "string",   "enum",
-                                           "vec3",   "property", "name",    "field",    "path",
+static const char *const k_type_names[] = {"number", "integer",  "boolean", "string",    "enum",
+                                           "vec3",   "property", "name",    "field",     "path",
                                            "object", "map",      "array",   "reference", "any"};
 
 cJSON *hem_option_set_json(const HemOptionSet *set) {

@@ -91,7 +91,7 @@ typedef struct McpScene {
     char *json; /* normalised scene JSON (hem_scene_to_json output) */
     char path[MCP_PATH_MAX];
     int dirty;
-    int host;                /* backed by the hosting app */
+    int host;                   /* backed by the hosting app */
     struct HemDocHistory *hist; /* undo history (doc/doc.h), made on the first edit */
 } McpScene;
 
@@ -184,9 +184,9 @@ struct McpServer {
     int n_scenes, cap_scenes, next_scene;
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
-    int log_level;                /* HemLogLevel forwarded to the client, or -1 for none */
-    McpLimits limits;             /* resolved */
-    char **subs;                  /* subscribed resource URIs */
+    int log_level;                   /* HemLogLevel forwarded to the client, or -1 for none */
+    McpLimits limits;                /* resolved */
+    char **subs;                     /* subscribed resource URIs */
     struct HemDocHistory *host_hist; /* undo history of the app's scene */
     int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */
