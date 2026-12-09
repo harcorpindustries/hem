@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stream compaction, Philox random numbers identical on the CPU and GPU, and Poisson solves
   (Jacobi, conjugate gradients, geometric multigrid) with a double-precision CPU reference.
   Internal; not part of the SDK yet.
+- World engine core (experimental, `include/hem/world.h`, docs/world.md): regions with their own
+  grids, physics modules behind a table of callbacks, fields with SI units checked at both ends,
+  couplings between regions (trilinear or integral-keeping conservative transfers, on the CPU and
+  the GPU), a multi-rate scheduler with sub-cycling, direct, time-averaged and Picard-iterated
+  couplings, and energy bookkeeping per coupling and per module.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
