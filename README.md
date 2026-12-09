@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p><img src="assets/brand/hem_icon.svg" alt="" width="64"></p>
+
 # HEM
 
 *by [Harcorp Industries](https://harcorp.ai)*

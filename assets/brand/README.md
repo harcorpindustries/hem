@@ -1,4 +1,22 @@
-# Harcorp Industries brand assets
+# Brand assets
+
+## HEM
+
+HEM's mark: an open ring with a dot at its centre and a dot in its gap, in one colour. Its
+ring and gap echo the Harcorp mark, so the two read as one family.
+
+| File | What | Use on |
+|------|------|--------|
+| `hem_icon.svg` | The app icon: the mark in accent green on the dark tile | anywhere the app is represented |
+| `hem_mark.svg` | The mark alone, accent green `#5BFF8F` | dark backgrounds |
+| `hem_mark_white.svg` | The mark alone, near-white `#E7EEEA` | dark backgrounds, single colour |
+| `hem_mark_dark.svg` | The mark alone, near-black `#111514` | light backgrounds, print |
+
+The packaged icons (`.icns`, `.ico`, PNG) are drawn from the same geometry by
+`packaging/make_icons.py`, and the app draws it with `hem_ui_draw_mark`. Keep it in one
+colour; keep the gap at the lower right.
+
+## Harcorp Industries
 
 HEM is developed by Harcorp Industries (https://harcorp.ai). These files are used by the app,
 the installers and the documentation.
@@ -12,7 +30,7 @@ the installers and the documentation.
 
 Rules: keep the proportions, never recolour other than white or near-black, keep clear space
 around the mark of at least a quarter of its height, and do not place it on busy imagery.
-HEM's own product icon stays separate from the company mark.
+HEM's mark (above) stays separate from the company mark.
 
 The Harcorp name, mark and wordmark are trademarks of Harcorp Industries and are not covered
 by any licence to the source code (see LICENSE).

@@ -802,15 +802,24 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
 }
 
 void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size, float scale) {
-    /* the corner keeps the proportion of an 8 px radius on a 28 px mark */
-    const float r = hem_theme_radius(HEM_UI_R_MD) * scale * size / (28.0f * scale);
-    nk_fill_rect(cv, nk_rect(x, y, size, size), r, hem_nk(HEM_COL_ACCENT, 255));
-    /* one period of a wave across the middle, in the background colour */
-    float pts[2 * 17];
-    for (int i = 0; i < 17; ++i) {
-        const float t = (float)i / 16.0f;
-        pts[2 * i] = x + size * (0.2f + 0.6f * t);
-        pts[2 * i + 1] = y + size * (0.5f - 0.2f * sinf(6.2831853f * t));
+    /* HEM's mark, in one colour: an open ring (its gap at the lower right, like the Harcorp
+     * mark's) with a dot at its centre and one in the gap. The design is the 100-unit square
+     * of assets/brand/hem_mark.svg; its 14..86 part fills the size x size box. */
+    const float k = size / 72.0f;
+    const float cx = x + 36.0f * k, cy = y + 36.0f * k;
+    const float r = 32.0f * k;
+    const float th = fmaxf(1.5f * scale, 7.0f * k);
+    const float deg = 3.14159265f / 180.0f;
+    const struct nk_color c = hem_nk(HEM_COL_ACCENT, 255);
+    nk_stroke_arc(cv, cx, cy, r, 70.0f * deg, 380.0f * deg, th, c);
+    const float ends[2] = {70.0f * deg, 20.0f * deg};
+    for (int i = 0; i < 2; ++i) { /* round ends */
+        const float ex = cx + r * cosf(ends[i]), ey = cy + r * sinf(ends[i]);
+        nk_fill_circle(cv, nk_rect(ex - th * 0.5f, ey - th * 0.5f, th, th), c);
     }
-    nk_stroke_polyline(cv, pts, 17, fmaxf(1.5f * scale, size * 0.09f), hem_nk(HEM_COL_BG, 255));
+    const float dc = fmaxf(1.5f * scale, 7.5f * k);
+    nk_fill_circle(cv, nk_rect(cx - dc, cy - dc, 2.0f * dc, 2.0f * dc), c);
+    const float dg = fmaxf(1.25f * scale, 6.5f * k);
+    const float gx = cx + r * cosf(45.0f * deg), gy = cy + r * sinf(45.0f * deg);
+    nk_fill_circle(cv, nk_rect(gx - dg, gy - dg, 2.0f * dg, 2.0f * dg), c);
 }

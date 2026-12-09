@@ -1,67 +1,77 @@
 #!/usr/bin/env python3
 """Generate the HEM application icon in every format the packages need.
 
-A short dipole in accent green radiating wavefronts, on the dark panel tone, inside a
-rounded square (corner radius 22 % of the tile, the macOS grid). Colours come from
-src/app/theme.h. Requires Pillow.
+HEM's mark in one colour: an open ring (its gap at the lower right, like the Harcorp mark's)
+with a dot at its centre and a dot in the gap, in accent green on the dark tile, inside a
+rounded square (corner radius 22 % of the tile, the macOS grid). The geometry is the
+100-unit design in assets/brand/hem_icon.svg. Colours come from src/app/theme.h.
+Requires Pillow.
 
 usage: make_icons.py OUT_DIR
 writes: icon_1024.png, icon_256.png, hem.ico, hem.iconset/ (for iconutil)
 """
+import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
-BG = (17, 21, 20)          # HEM_COL_PANEL
-EDGE = (31, 38, 35)        # HEM_COL_BORDER
+TILE_HI = (28, 36, 32)     # top-left of the tile's soft gradient
+TILE_LO = (9, 12, 11)      # its far corner (close to HEM_COL_BG)
+EDGE = (42, 51, 47)        # hairline round the tile
 ACCENT = (91, 255, 143)    # HEM_COL_ACCENT
-WARN = (255, 176, 0)       # HEM_COL_WARN
+
+# the design, in the 100-unit square of assets/brand/hem_icon.svg (tile 2..98)
+RING_R = 32.0
+RING_W = 7.0
+GAP_FROM, GAP_TO = 20.0, 70.0   # degrees, clockwise from 3 o'clock: the gap at the lower right
+DOT_CENTRE = 7.5
+DOT_GAP = 6.5
 
 
 def render(size=1024):
     ss = 4  # supersampling
     S = size * ss
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
     pad = int(S * 0.098)           # macOS icon grid: 824 of 1024 is the tile
     tile = (pad, pad, S - pad, S - pad)
-    radius = int((S - 2 * pad) * 0.22)
-    d.rounded_rectangle(tile, radius=radius, fill=BG + (255,), outline=EDGE + (255,),
-                        width=int(S * 0.006))
+    T = S - 2 * pad
+    radius = int(T * 0.22)
 
-    cx, cy = S / 2, S / 2
-    # wavefronts: arcs to both sides, fading outwards
-    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    g = ImageDraw.Draw(glow)
-    for i, r in enumerate((0.16, 0.25, 0.34)):
-        rr = r * S
-        alpha = int(255 * (1.0 - 0.27 * i))
-        w = int(S * (0.026 - 0.004 * i))
-        box = (cx - rr, cy - rr, cx + rr, cy + rr)
-        for start in (-48, 180 - 48):
-            g.arc(box, start=start, end=start + 96, fill=ACCENT + (alpha,), width=w)
-    soft = glow.filter(ImageFilter.GaussianBlur(S * 0.012))
-    img = Image.alpha_composite(img, soft)
-    img = Image.alpha_composite(img, glow)
+    def P(v):  # design units -> pixels
+        return pad + (v - 2.0) / 96.0 * T
+
+    def L(v):  # design length -> pixels
+        return v / 96.0 * T
+
+    # tile: a soft radial gradient from the upper left
+    g = Image.radial_gradient("L").resize((int(T * 2.2), int(T * 2.2)), Image.BILINEAR)
+    chans = [g.point(lambda v, a=a, b=b: int(a + (b - a) * v / 255.0))
+             for a, b in zip(TILE_HI, TILE_LO)]
+    grad = Image.merge("RGB", chans).convert("RGBA")
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    gx = int(pad + 0.30 * T - grad.width / 2)
+    gy = int(pad + 0.18 * T - grad.height / 2)
+    img.paste(grad, (gx, gy))
     d = ImageDraw.Draw(img)
+    d.rounded_rectangle(tile, radius=radius, outline=EDGE + (255,), width=max(1, int(S * 0.002)))
 
-    # the dipole: two arms with a feed gap, and a warm feed point
-    arm_w = S * 0.034
-    arm_h = S * 0.17
-    gap = S * 0.03
-    for sgn in (-1, 1):
-        y0 = cy + sgn * gap / 2
-        y1 = cy + sgn * (gap / 2 + arm_h)
-        top, bot = min(y0, y1), max(y0, y1)
-        # rectangle plus round end caps (a rounded_rectangle with radius = w/2 leaves a seam)
-        hw = arm_w / 2
-        col = (231, 238, 234, 255)
-        d.rectangle((cx - hw, top + hw, cx + hw, bot - hw), fill=col)
-        for yc in (top + hw, bot - hw):
-            d.ellipse((cx - hw, yc - hw, cx + hw, yc + hw), fill=col)
-    fr = S * 0.022
-    d.ellipse((cx - fr, cy - fr, cx + fr, cy + fr), fill=WARN + (255,))
+    col = ACCENT + (255,)
+    cx = cy = P(50.0)
+    r = L(RING_R)
+    w = L(RING_W)
+    outer = r + w / 2
+    d.arc((cx - outer, cy - outer, cx + outer, cy + outer), start=GAP_TO, end=GAP_FROM + 360.0,
+          fill=col, width=int(round(w)))
+    for ang in (GAP_TO, GAP_FROM):  # round ends
+        a = math.radians(ang)
+        ex, ey = cx + r * math.cos(a), cy + r * math.sin(a)
+        d.ellipse((ex - w / 2, ey - w / 2, ex + w / 2, ey + w / 2), fill=col)
+    rc = L(DOT_CENTRE)
+    d.ellipse((cx - rc, cy - rc, cx + rc, cy + rc), fill=col)
+    a = math.radians((GAP_FROM + GAP_TO) / 2)
+    gx2, gy2 = cx + r * math.cos(a), cy + r * math.sin(a)
+    rg = L(DOT_GAP)
+    d.ellipse((gx2 - rg, gy2 - rg, gx2 + rg, gy2 + rg), fill=col)
 
     # clip everything to the tile
     mask = Image.new("L", (S, S), 0)

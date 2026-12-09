@@ -854,10 +854,28 @@ The result of an action shows where the user looks, not only in the log: a one-l
 
 ## Branding
 
+### HEM's mark
+
+An open ring with a dot at its centre and a dot in its gap, in **one colour**. The gap sits at
+the lower right (20° to 70° clockwise from 3 o'clock), like the gap in the Harcorp mark, so
+the two marks read as one family; the dot in the gap sits on the ring's circle at 45°.
+
+- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`): ring radius 32, stroke 7 with
+  round ends; centre dot radius 7.5; gap dot radius 6.5. `hem_ui_draw_mark` draws the 14..86
+  part of it into its box, with strokes and dots never under 1.5 px (1.25 px for the gap dot).
+- **Colour:** accent green `HEM_COL_ACCENT` in the app and on the app icon's dark tile;
+  near-white or near-black (`hem_mark_white.svg`, `hem_mark_dark.svg`) where one neutral
+  colour is needed. Never two colours, never a gradient on the mark itself.
+- **App icon** (`hem_icon.svg`, `packaging/make_icons.py`): the mark on a dark tile with a
+  soft radial gradient from the upper left (`#1C2420` to `#090C0B`) and a `#2A332F`
+  hairline, rounded at 22 % of the tile.
+- **Sizes:** top bar 20 px, welcome header 32 px, About 40 px (as before).
+
+
 HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark
 (`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
-(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and stays
-the app's icon and top-bar mark.
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
+top-bar mark.
 
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
   hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only

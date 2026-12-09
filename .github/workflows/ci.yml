@@ -344,3 +344,18 @@ jobs:
         with:
           name: format-patch
           path: format.patch
+      - name: App icon preview
+        if: success()
+        run: |
+          python3 -m pip install --quiet "pillow==11.*"
+          python3 packaging/make_icons.py build-icons
+      - name: Upload app icon preview
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-icon
+          path: |
+            build-icons/icon_1024.png
+            build-icons/icon_256.png
+            build-icons/hem.iconset/icon_16x16.png
+            build-icons/hem.iconset/icon_32x32.png
