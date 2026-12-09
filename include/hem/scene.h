@@ -367,6 +367,7 @@ typedef struct HemRegionSpec {
     char name[HEM_NAME_MAX];
     double min[3], max[3], cell[3];
     char frame[HEM_NAME_MAX]; /* the frame it is placed in ("": the root) */
+    char entity[HEM_NAME_MAX]; /* attached to this object: its box is the object's bounds */
 } HemRegionSpec;
 
 /** One physics module of the world. `config` is the module's whole JSON entry (heap). */
@@ -438,6 +439,9 @@ typedef struct HemObjectFrame {
 typedef struct HemWorldScene {
     double end_time; /* s (0: not set) */
     double window;   /* synchronisation window, s (0: chosen by the world) */
+    /* the one time axis: playback (animation, timeline) time = time_offset + simulation time /
+     * playback_rate (simulation seconds per playback second; 0: 1) */
+    double playback_rate, time_offset;
     HemRegionSpec *regions;
     int n_regions;
     HemPhysicsSpec *physics;
@@ -552,6 +556,17 @@ HEM_API void hem_mesh_raw_bounds(const HemMesh *mesh, double min[3], double max[
 /** Point-in-mesh test for the mesh placed with `scale` and `translate`. */
 HEM_API int hem_mesh_contains(HemMesh *mesh, double scale, const double translate[3],
                               const double p[3]);
+
+/** Axis-aligned bounds of a shape (box, sphere, cylinder, mesh; wires and sheets by their
+ *  min / max). */
+HEM_API void hem_shape_bounds(const HemShape *shape, double lo[3], double hi[3]);
+/** A region's box: its own min / max, or the bounds of the object it is attached to (derived on
+ *  every call, so it follows edits of the object). -1 when that object does not exist. */
+HEM_API int hem_scene_region_bounds(const HemScene *s, const HemRegionSpec *r, double lo[3],
+                                    double hi[3]);
+/** Simulation time to playback (animation / timeline) time and back, by the world's mapping. */
+HEM_API double hem_world_playback_time(const HemWorldScene *w, double simulation_time);
+HEM_API double hem_world_simulation_time(const HemWorldScene *w, double playback_time);
 
 /** The scene's world block, created empty on first use (NULL when out of memory). */
 HEM_API HemWorldScene *hem_scene_world(HemScene *s);

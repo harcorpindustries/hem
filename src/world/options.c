@@ -82,6 +82,11 @@ static const HemOption k_world[] = {
      "Simulated time to reach (0: not set).", -1, 0, NULL},
     {"window", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
      "Synchronisation window between modules (0: chosen by the world).", -1, 0, NULL},
+    {"playback_rate", HEM_OPT_NUMBER, "1", 0.0, BIG, 1, 0, 1.0, NULL, NULL,
+     "Simulated seconds per second of playback on the shared time axis (animation, timeline).",
+     -1, 0, NULL},
+    {"time_offset", HEM_OPT_NUMBER, "s", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+     "Playback time at which the simulation starts.", -1, 0, NULL},
 };
 
 /* clang-format off */
@@ -219,6 +224,17 @@ static const HemOption k_op_prop[] = {
     OPT("value", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
         "property.set: the value (checked against the property's option when it has one)."),
 };
+static const HemOption k_op_entity[] = {
+    OPT("entity", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "The object."),
+    OPT("region", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, NULL, NULL,
+        "entity.physics.attach: the region (default: named after the object)."),
+    OPT("cell", HEM_OPT_VEC3, "m", 0.0, 1e299, 1, 0, 0.0, NULL, NULL,
+        "entity.physics.attach: cell size of the region (needed when it is new)."),
+    OPT("modules", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+        "entity.physics.attach: physics entries {name, kind, ...} to put on the region."),
+    OPT("new_name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, NULL, NULL,
+        "entity.rename: the new name."),
+};
 static const HemOption k_op_physics[] = {
     OPT("material", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "The material."),
     OPT("set", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
@@ -231,13 +247,17 @@ static const HemOption k_op_physics[] = {
 static const HemOption k_region[] = {
     {"name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
      "Unique name; 'domain' is reserved for the electromagnetic domain.", -1, 0, NULL},
-    {"min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL, "Lower corner.", -1, 0, NULL},
-    {"max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL,
-     "Upper corner (greater than min on every axis).", -1, 0, NULL},
+    {"min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+     "Lower corner (required unless the region is attached to an entity).", -1, 0, NULL},
+    {"max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+     "Upper corner, greater than min on every axis (required unless attached to an entity).",
+     -1, 0, NULL},
     {"cell", HEM_OPT_VEC3, "m", 0.0, BIG, 1, 1, 0.0, NULL, NULL,
      "Cell size (grid limits as for the domain).", -1, 0, NULL},
     OPTX("frame", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
          "Frame the region is placed in (absent: the world's root).", 0, "frame"),
+    OPTX("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+         "Object the region is attached to: its box follows the object's bounds.", 0, "object"),
 };
 
 /* clang-format off */
@@ -370,6 +390,9 @@ static const HemOptionSet k_sets[] = {
      k_op_item, N(k_op_item), 0},
     {"op.property", "Property", "operator",
      "Parameters of the property.set and property.unset operators.", k_op_prop, N(k_op_prop), 0},
+    {"op.entity", "Entity", "operator",
+     "Parameters of the entity operators (attach / detach physics, rename, remove).",
+     k_op_entity, N(k_op_entity), 0},
     {"op.material.physics", "Material physics", "operator",
      "Parameters of the material.physics operator.", k_op_physics, N(k_op_physics), 0},
     {"object", "Object placement", "objects[]",

@@ -45,6 +45,15 @@ typedef struct HemOperator {
     int (*exec)(cJSON *doc, const cJSON *params, cJSON *result, char *err, size_t err_size);
 } HemOperator;
 
+/* ------------------------------------------------------------------ entities (entity.c) */
+
+/* An object of the scene with all its aspects (shape, material and its physical groups,
+ * placement, physics regions and modules, couplings), joined from wherever the scene format
+ * keeps them. NULL when there is no such object; the caller deletes the result. */
+cJSON *hem_doc_entity(const cJSON *doc, const char *name);
+/* The entity operators (entity.physics.attach / detach, entity.rename, entity.remove). */
+const HemOperator *hem_entity_operators(int *count);
+
 int hem_operator_count(void);
 const HemOperator *hem_operator_at(int index);
 const HemOperator *hem_operator_find(const char *name);

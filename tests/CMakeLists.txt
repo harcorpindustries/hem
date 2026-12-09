@@ -39,6 +39,9 @@ add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_doc unit/test_doc.c)
 target_link_libraries(test_doc PRIVATE hem_cjson)
 add_test(NAME unit.doc COMMAND test_doc)
+hem_test_exe(test_entity unit/test_entity.c)
+target_link_libraries(test_entity PRIVATE hem_cjson)
+add_test(NAME unit.entity COMMAND test_entity)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
@@ -104,7 +107,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics
                      unit.world unit.checkpoint unit.scene_v2
-                     unit.frames unit.options unit.doc PROPERTIES LABELS "unit")
+                     unit.frames unit.options unit.doc unit.entity PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
