@@ -303,7 +303,8 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
     const HemFdtdSetup *s = &sv->setup;
     info->backend = sv->backend;
     if (sv->multi) {
-        snprintf(info->device, sizeof info->device, "%d x %s", sv->multi->n,
+        /* "<n> x <adapter>", the name cut to fit */
+        snprintf(info->device, sizeof info->device, "%d x %.200s", sv->multi->n,
                  sv->multi->gpu[0].adapter_name);
         info->gpu_count = sv->multi->n;
         info->gpu_halo = (int)sv->multi->d.halo;
