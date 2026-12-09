@@ -140,6 +140,7 @@ An aspect is added the same way every time:
 - `HemWorld` owns its GPU and CPU state and is built from a `HemScene`. Module configurations are
   parsed when modules are created, so the world keeps no pointer into the scene or the document.
   Either can change or be freed while a world runs.
-- Registries (operators, option sets, module kinds) are constant tables. Two lazily filled
-  statics remain and are scheduled for removal: the material library's name cache and the
-  CRC-32 table.
+- Registries (operators, option sets, module kinds) are constant tables, and so are the
+  material library's names (generated from `data/materials/library.json` at build time) and
+  the CRC-32 table. Nothing in these paths is filled lazily or shared between instances: state
+  that needs a lock lives in the object that owns it (an MCP server's send lock is the server's).
