@@ -5,6 +5,8 @@
  */
 #include "mcp/internal.h"
 
+#include "doc/doc.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -546,8 +548,10 @@ static int t_scene_set(McpCall *c, const cJSON *args, McpResult *r) {
         cJSON_Delete(doc);
         return -1;
     }
+    cJSON *before = cJSON_Parse(old);
     free(old);
-    cJSON *out = store(c->srv, cur, doc, NULL, 0, id, r);
+    cJSON *out = mcp_scene_commit(c->srv, cur, doc, before, "scene_set", id, r);
+    cJSON_Delete(before);
     cJSON_Delete(doc);
     if (!out) {
         return -1;
@@ -557,29 +561,135 @@ static int t_scene_set(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
-/* RFC 7386 JSON merge patch; consumes target, returns the result. */
-static cJSON *merge_patch(cJSON *target, const cJSON *patch) {
-    if (!cJSON_IsObject(patch)) {
-        cJSON_Delete(target);
-        return cJSON_Duplicate(patch, 1);
-    }
-    if (!cJSON_IsObject(target)) {
-        cJSON_Delete(target);
-        target = cJSON_CreateObject();
-    }
-    for (const cJSON *it = patch->child; it; it = it->next) {
-        if (cJSON_IsNull(it)) {
-            cJSON_DeleteItemFromObjectCaseSensitive(target, it->string);
-            continue;
-        }
-        cJSON *cur = cJSON_DetachItemFromObjectCaseSensitive(target, it->string);
-        cJSON_AddItemToObject(target, it->string, merge_patch(cur, it));
-    }
-    return target;
-}
-
 /* Read-modify-store of a scene document. `edit` returns 0 or fails r. */
 typedef McpEditFn EditFn;
+
+/* The history of scene id (srv->lock held), made on first use; NULL for an unknown scene. */
+static HemDocHistory *history_locked(McpServer *srv, const char *id) {
+    HemDocHistory **slot = NULL;
+    if (is_host(srv, id)) {
+        slot = &srv->host_hist;
+    } else {
+        McpScene *sc = find_scene(srv, id);
+        slot = sc ? &sc->hist : NULL;
+    }
+    if (slot && !*slot) {
+        *slot = hem_doc_history_new(1000);
+    }
+    return slot ? *slot : NULL;
+}
+
+static void record(McpServer *srv, const char *id, const char *label, const cJSON *before,
+                   const cJSON *after) {
+    hem_mutex_lock(&srv->lock);
+    HemDocHistory *h = history_locked(srv, id);
+    if (h) {
+        hem_doc_history_record(h, label, before, after);
+    }
+    hem_mutex_unlock(&srv->lock);
+}
+
+cJSON *mcp_scene_commit(McpServer *srv, const char *id, cJSON *doc, const cJSON *before,
+                        const char *label, char resolved[64], McpResult *r) {
+    cJSON *out = store(srv, id, doc, NULL, 0, resolved, r);
+    if (out && before) {
+        record(srv, resolved, label, before, out);
+    }
+    return out;
+}
+
+int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult *r) {
+    McpServer *srv = c->srv;
+    char cur[64], id[64];
+    char *json = mcp_scene_json(srv, scene, cur, r);
+    if (!json) {
+        return -1;
+    }
+    free(json);
+    cJSON *labels = cJSON_AddArrayToObject(r->data, undo ? "undone" : "redone");
+    for (int k = 0; k < steps; ++k) {
+        hem_mutex_lock(&srv->lock);
+        HemDocHistory *h = history_locked(srv, cur);
+        const char *label = NULL;
+        const cJSON *patch = h ? (undo ? hem_doc_history_undo_patch(h, &label)
+                                       : hem_doc_history_redo_patch(h, &label))
+                               : NULL;
+        cJSON *pc = patch ? cJSON_Duplicate(patch, 1) : NULL;
+        char lab[64];
+        snprintf(lab, sizeof lab, "%s", label ? label : "");
+        hem_mutex_unlock(&srv->lock);
+        if (!pc) {
+            if (k == 0) {
+                return mcp_fail(r, "nothing to %s", undo ? "undo" : "redo");
+            }
+            break;
+        }
+        json = mcp_scene_json(srv, cur, cur, r);
+        cJSON *doc = json ? cJSON_Parse(json) : NULL;
+        free(json);
+        doc = doc ? hem_json_merge(doc, pc) : NULL;
+        cJSON_Delete(pc);
+        cJSON *out = doc ? store(srv, cur, doc, NULL, 0, id, r) : NULL;
+        cJSON_Delete(doc);
+        if (!out) {
+            return r->is_error ? -1 : mcp_fail(r, "the scene could not be restored");
+        }
+        cJSON_Delete(out);
+        hem_mutex_lock(&srv->lock);
+        h = history_locked(srv, cur);
+        if (h) {
+            hem_doc_history_moved(h, undo);
+        }
+        hem_mutex_unlock(&srv->lock);
+        cJSON_AddItemToArray(labels, cJSON_CreateString(lab));
+    }
+    cJSON_AddStringToObject(r->data, "scene", cur);
+    cJSON *hist = mcp_scene_history(srv, cur);
+    if (hist) {
+        cJSON_AddItemToObject(r->data, "history", hist);
+    }
+    return 0;
+}
+
+cJSON *mcp_scene_history(McpServer *srv, const char *id) {
+    hem_mutex_lock(&srv->lock);
+    HemDocHistory *h = history_locked(srv, id);
+    cJSON *o = NULL;
+    if (h) {
+        o = cJSON_CreateObject();
+        cJSON_AddItemToObject(o, "steps", hem_doc_history_json(h));
+        cJSON_AddNumberToObject(o, "position", hem_doc_history_position(h));
+        cJSON_AddBoolToObject(o, "can_undo", hem_doc_history_can_undo(h));
+        cJSON_AddBoolToObject(o, "can_redo", hem_doc_history_can_redo(h));
+    }
+    hem_mutex_unlock(&srv->lock);
+    return o;
+}
+
+void mcp_scene_history_free(McpServer *srv) {
+    for (int i = 0; i < srv->n_scenes; ++i) {
+        hem_doc_history_free(srv->scenes[i].hist);
+        srv->scenes[i].hist = NULL;
+    }
+    hem_doc_history_free(srv->host_hist);
+    srv->host_hist = NULL;
+}
+
+/* One operator on the document: the edit every list and patch tool makes. */
+static int op_edit(const char *name, cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    cJSON *res = cJSON_CreateObject();
+    char err[1024] = "";
+    if (hem_operator_run(hem_operator_find(name), doc, args, res, err, sizeof err) != 0) {
+        cJSON_Delete(res);
+        return mcp_fail(r, "%s", err);
+    }
+    const cJSON *idx = cJSON_GetObjectItemCaseSensitive(res, "index");
+    if (cJSON_IsNumber(idx) && where) {
+        *where = cJSON_CreateNumber(idx->valuedouble);
+    }
+    cJSON_Delete(res);
+    return 0;
+}
 
 static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, const char *list) {
     char cur[64], id[64];
@@ -593,12 +703,16 @@ static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, 
         return mcp_fail(r, "stored scene is not valid JSON");
     }
     cJSON *where = NULL; /* identifies the edited item for the reply */
+    cJSON *before = cJSON_Duplicate(doc, 1);
     if (edit(doc, args, r, &where) != 0) {
         cJSON_Delete(doc);
+        cJSON_Delete(before);
         cJSON_Delete(where);
         return -1;
     }
-    cJSON *out = store(c->srv, cur, doc, NULL, 0, id, r);
+    /* one undo step, named after the tool */
+    cJSON *out = mcp_scene_commit(c->srv, cur, doc, before, c->tool, id, r);
+    cJSON_Delete(before);
     cJSON_Delete(doc);
     if (!out) {
         cJSON_Delete(where);
@@ -624,24 +738,27 @@ static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, 
     return 0;
 }
 
+static const char *list_arg(const cJSON *args, McpResult *r);
+
 static int edit_patch(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    return op_edit("scene.patch", doc, args, r, where);
+}
+
+static int edit_add(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    return list_arg(args, r) ? op_edit("item.add", doc, args, r, where) : -1;
+}
+
+static int edit_update(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    return list_arg(args, r) ? op_edit("item.update", doc, args, r, where) : -1;
+}
+
+static int edit_remove(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
     (void)where;
-    const cJSON *patch = cJSON_GetObjectItemCaseSensitive(args, "patch");
-    if (!cJSON_IsObject(patch)) {
-        return mcp_fail(r, "patch must be an object");
-    }
-    cJSON *res = merge_patch(cJSON_Duplicate(doc, 1), patch);
-    /* move the patched content back into doc */
-    while (doc->child) {
-        cJSON_Delete(cJSON_DetachItemViaPointer(doc, doc->child));
-    }
-    while (res->child) {
-        cJSON *it = res->child;
-        cJSON_DetachItemViaPointer(res, it);
-        cJSON_AddItemToObject(doc, it->string, it);
-    }
-    cJSON_Delete(res);
-    return 0;
+    return list_arg(args, r) ? op_edit("item.remove", doc, args, r, NULL) : -1;
+}
+
+static int edit_duplicate(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    return list_arg(args, r) ? op_edit("item.duplicate", doc, args, r, where) : -1;
 }
 
 static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
@@ -662,136 +779,6 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
     mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
                 "species, particle_sources, regions, physics, couplings, outputs, frames");
     return NULL;
-}
-
-/* Index of the item named by args (name or index) in arr, or -1 with r failed. */
-static int find_item(const cJSON *arr, const cJSON *args, McpResult *r) {
-    const int n = cJSON_GetArraySize(arr);
-    double idx;
-    const int has = mcp_arg_num(args, "index", &idx, r);
-    if (has < 0) {
-        return -1;
-    }
-    if (has) {
-        if (idx < 0 || idx >= n || idx != floor(idx)) {
-            mcp_fail(r, "index %g is outside 0..%d", idx, n - 1);
-            return -1;
-        }
-        return (int)idx;
-    }
-    const char *name = mcp_arg_str(args, "name");
-    if (!name) {
-        mcp_fail(r, "give the item's name or index");
-        return -1;
-    }
-    for (int i = 0; i < n; ++i) {
-        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(arr, i), "name");
-        if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0) {
-            return i;
-        }
-    }
-    mcp_fail(r, "no item named '%s'", name);
-    return -1;
-}
-
-static int edit_add(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
-    const char *list = list_arg(args, r);
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(args, "item");
-    if (!list) {
-        return -1;
-    }
-    if (!cJSON_IsObject(item)) {
-        return mcp_fail(r, "item must be an object in the scene format");
-    }
-    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, list);
-    if (!arr) {
-        arr = cJSON_AddArrayToObject(doc, list);
-    }
-    *where = cJSON_CreateNumber(cJSON_GetArraySize(arr));
-    cJSON_AddItemToArray(arr, cJSON_Duplicate(item, 1));
-    return 0;
-}
-
-static int edit_update(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
-    const char *list = list_arg(args, r);
-    const cJSON *patch = cJSON_GetObjectItemCaseSensitive(args, "patch");
-    if (!list) {
-        return -1;
-    }
-    if (!cJSON_IsObject(patch)) {
-        return mcp_fail(r, "patch must be an object");
-    }
-    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, list);
-    const int i = find_item(arr, args, r);
-    if (i < 0) {
-        return -1;
-    }
-    cJSON *cur = cJSON_DetachItemFromArray(arr, i);
-    cJSON_InsertItemInArray(arr, i, merge_patch(cur, patch));
-    *where = cJSON_CreateNumber(i);
-    return 0;
-}
-
-static int edit_remove(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
-    (void)where;
-    const char *list = list_arg(args, r);
-    if (!list) {
-        return -1;
-    }
-    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, list);
-    const int i = find_item(arr, args, r);
-    if (i < 0) {
-        return -1;
-    }
-    cJSON_DeleteItemFromArray(arr, i);
-    return 0;
-}
-
-static int edit_duplicate(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
-    const char *list = list_arg(args, r);
-    if (!list) {
-        return -1;
-    }
-    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, list);
-    const int i = find_item(arr, args, r);
-    if (i < 0) {
-        return -1;
-    }
-    cJSON *copy = cJSON_Duplicate(cJSON_GetArrayItem(arr, i), 1);
-    const char *want = mcp_arg_str(args, "new_name");
-    char name[HEM_NAME_MAX];
-    const cJSON *old = cJSON_GetObjectItemCaseSensitive(copy, "name");
-    if (want) {
-        snprintf(name, sizeof name, "%s", want);
-    } else {
-        /* "box" -> "box2", "box2" -> "box3", ... until unused */
-        char stem[HEM_NAME_MAX];
-        snprintf(stem, sizeof stem, "%s", cJSON_IsString(old) ? old->valuestring : "item");
-        size_t n = strlen(stem);
-        while (n > 0 && stem[n - 1] >= '0' && stem[n - 1] <= '9') {
-            stem[--n] = '\0';
-        }
-        for (int k = 2; k < 100000; ++k) {
-            snprintf(name, sizeof name, "%.38s%d", stem, k);
-            int used = 0;
-            for (const cJSON *it = arr->child; it; it = it->next) {
-                const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
-                used |= cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0;
-            }
-            if (!used) {
-                break;
-            }
-        }
-    }
-    cJSON_DeleteItemFromObjectCaseSensitive(copy, "name");
-    cJSON_AddStringToObject(copy, "name", name);
-    const cJSON *patch = cJSON_GetObjectItemCaseSensitive(args, "patch");
-    if (cJSON_IsObject(patch)) {
-        copy = merge_patch(copy, patch);
-    }
-    *where = cJSON_CreateNumber(cJSON_GetArraySize(arr));
-    cJSON_AddItemToArray(arr, copy);
-    return 0;
 }
 
 static int t_item_duplicate(McpCall *c, const cJSON *args, McpResult *r) {
@@ -1137,6 +1124,7 @@ static int t_scene_close(McpCall *c, const cJSON *args, McpResult *r) {
     McpScene *sc = find_scene(srv, id);
     if (sc) {
         free(sc->json);
+        hem_doc_history_free(sc->hist);
         const int i = (int)(sc - srv->scenes);
         memmove(sc, sc + 1, (size_t)(srv->n_scenes - i - 1) * sizeof *sc);
         srv->n_scenes--;

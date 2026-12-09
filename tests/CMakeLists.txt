@@ -43,6 +43,9 @@ add_test(NAME unit.frames COMMAND test_frames)
 hem_test_exe(test_world_options unit/test_world_options.c)
 target_link_libraries(test_world_options PRIVATE hem_cjson)
 add_test(NAME unit.world_options COMMAND test_world_options)
+hem_test_exe(test_doc unit/test_doc.c)
+target_link_libraries(test_doc PRIVATE hem_cjson)
+add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
@@ -84,6 +87,10 @@ hem_test_exe(test_mcp_limits unit/test_mcp_limits.c)
 target_link_libraries(test_mcp_limits PRIVATE hem_mcp)
 add_test(NAME unit.mcp_limits COMMAND test_mcp_limits ${CMAKE_BINARY_DIR}/mcp-limits-out)
 set_tests_properties(unit.mcp_limits PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
+target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
+add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
+set_tests_properties(unit.mcp_doc PROPERTIES LABELS "unit" TIMEOUT 600)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME unit.mcp_smoke
@@ -114,8 +121,8 @@ endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
-                     unit.scene_v2 unit.frames unit.world_options unit.dft_decim unit.options
-                     unit.decomp PROPERTIES LABELS "unit")
+                     unit.scene_v2 unit.frames unit.world_options unit.doc unit.dft_decim
+                     unit.options unit.decomp PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)

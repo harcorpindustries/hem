@@ -105,6 +105,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of cut off (`tools/list`, `world_field_read`, photon hits). `resources/subscribe` on
   scenes, jobs and worlds sends `notifications/resources/updated`; `hem://job/{id}` and
   `hem://world/{id}` are new resources.
+- Operators and undo: every scene edit is a named operator (`src/doc/`: `scene.patch`, `item.*`,
+  `property.set` / `unset`, `material.physics`) with typed parameters from the option schema, and
+  a step in a per-scene undo history kept as JSON merge patches. MCP: `op_list`, `op_call`,
+  `batch` (all or nothing, one undo step), `prop_get` / `prop_set` (any property by path, checked
+  against its option), `undo`, `redo`, `history`; the existing edit tools go through the
+  operators and are undoable.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field

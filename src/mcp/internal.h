@@ -83,6 +83,8 @@ extern const McpTool mcp_tools_particles[];
 extern const int mcp_tools_particles_count;
 extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
+extern const McpTool mcp_tools_doc[];
+extern const int mcp_tools_doc_count;
 
 /* ------------------------------------------------------------------ session state */
 
@@ -91,7 +93,8 @@ typedef struct McpScene {
     char *json; /* normalised scene JSON (hem_scene_to_json output) */
     char path[MCP_PATH_MAX];
     int dirty;
-    int host; /* backed by the hosting app */
+    int host;                   /* backed by the hosting app */
+    struct HemDocHistory *hist; /* undo history (doc/doc.h), made on the first edit */
 } McpScene;
 
 typedef enum McpJobState {
@@ -183,9 +186,10 @@ struct McpServer {
     int n_scenes, cap_scenes, next_scene;
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
-    int log_level;    /* HemLogLevel forwarded to the client, or -1 for none */
-    McpLimits limits; /* resolved */
-    char **subs;      /* subscribed resource URIs */
+    int log_level;                   /* HemLogLevel forwarded to the client, or -1 for none */
+    McpLimits limits;                /* resolved */
+    char **subs;                     /* subscribed resource URIs */
+    struct HemDocHistory *host_hist; /* undo history of the app's scene */
     int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */
     int n_worlds, next_world;
@@ -208,6 +212,15 @@ char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResul
  *  (index in *item_out) is returned; NULL returns the whole scene. */
 typedef int (*McpEditFn)(cJSON *doc, const cJSON *args, McpResult *r, cJSON **item_out);
 int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, const char *list);
+/** Store an edited document of scene `id` (checked by the scene loader) and record the step
+ *  `label` (before -> stored) in its undo history. Returns the stored scene (caller deletes). */
+cJSON *mcp_scene_commit(McpServer *srv, const char *id, cJSON *doc, const cJSON *before,
+                        const char *label, char resolved[64], McpResult *r);
+/** Undo (undo = 1) or redo `steps` steps of scene `id`; fills r with what was done. */
+int mcp_scene_undo(McpCall *c, const char *id, int undo, int steps, McpResult *r);
+/** The undo history of scene `id` as JSON, or NULL. */
+cJSON *mcp_scene_history(McpServer *srv, const char *id);
+void mcp_scene_history_free(McpServer *srv);
 /** A version 1 document that uses version 2 keys becomes version 2 (in place). */
 void mcp_scene_upgrade(cJSON *doc);
 

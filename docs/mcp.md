@@ -178,6 +178,9 @@ world_open, world_step, world_run,       build and run a world from a scene's ve
 world_status, world_fields,              energy budget, field registry, field values
 world_field_read, world_checkpoint,      save / load the whole state
 world_frames, world_environment          frames and transforms; the environment at a point
+op_list, op_call, batch                  operators by name; several as one transaction
+prop_get, prop_set                       any property by its path, with its option
+undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,

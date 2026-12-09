@@ -202,3 +202,20 @@ serves the CAD, electronics and content parts of the document as they arrive:
 Flags: `animatable` (may change over time: keyframes and drivers will use it), `readonly`
 (computed, shown but not edited), `advanced` (tucked away in editors). `world_schema` publishes
 all of it, with a JSON Schema per set.
+
+## Operators and undo
+
+Every change to a scene is an **operator** (`src/doc/`): a named action with parameters described
+by an option set, a precondition and an execution. The built-in ones are `scene.patch`,
+`item.add`, `item.update`, `item.remove`, `item.duplicate`, `property.set`, `property.unset` and
+`material.physics`. The MCP edit tools are made of them, and the app and scripts will use the
+same ones, so every way of editing a scene does the same thing and lands in the same undo
+history.
+
+The history keeps each step as two JSON merge patches (undo and redo) between the stored scenes,
+up to 1000 steps per scene; a new step after an undo drops the steps that were undone. A
+**batch** runs several operators as one transaction: if one fails, or the scene loader refuses
+the result, nothing changes; otherwise it is one undo step. Properties are addressed by path:
+segments separated by `/`, list entries by index or by name
+(`materials/copper/thermal/conductivity`, `regions/0/cell`, `world/end_time`), and checked
+against their option when the schema describes them.
