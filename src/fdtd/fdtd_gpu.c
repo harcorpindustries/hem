@@ -29,6 +29,7 @@ typedef struct GpuParams {
     float inv_dt;
     uint32_t nport, nconf;
     uint32_t tf_rhi[4];
+    uint32_t goff[4], gn[4]; /* part of a larger grid (decomp.h); gn = this grid otherwise */
 } GpuParams;
 
 typedef struct GpuMonitor {
@@ -393,6 +394,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         p.face_hi[a] = s->tf_face_hi[a];
         p.tf_rlo[a] = s->tf_rlo[a];
         p.tf_rhi[a] = s->tf_rhi[a];
+        const uint32_t dims[3] = {s->nx, s->ny, s->nz};
+        p.goff[a] = s->gn[a] ? s->goff[a] : 0u;
+        p.gn[a] = s->gn[a] ? s->gn[a] : dims[a];
     }
     g->params = make_buffer_from(gpu, "fdtd-params", &p, sizeof p, WGPUBufferUsage_Uniform);
     g->E = make_buffer(gpu, "fdtd-E", field_bytes, st | WGPUBufferUsage_CopySrc, NULL);

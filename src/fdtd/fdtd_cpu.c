@@ -147,10 +147,14 @@ static void make_layout(const HemFdtdSetup *s, Layout *L) {
     L->idx = (float)(1.0 / s->dx);
     L->idy = (float)(1.0 / s->dy);
     L->idz = (float)(1.0 / s->dz);
-    /* hem_pml_slot(i) < 0 exactly for np <= i < n - 1 - np; also keep 0 < i < n - 1 */
-    const uint32_t np0 = s->np[0];
-    L->xa = np0 > 1u ? np0 : 1u;
-    L->xb = s->nx > np0 + 1u ? s->nx - 1u - np0 : 0u;
+    /* hem_pml_slot_at(i) < 0 exactly for np <= goff + i < gn - 1 - np (gn, goff: the whole
+     * grid this one is part of; see fdtd.h); also keep 0 < i < n - 1 */
+    const uint32_t np0 = s->np[0], off = s->gn[0] ? s->goff[0] : 0u;
+    const uint32_t gn0 = s->gn[0] ? s->gn[0] : s->nx;
+    const uint32_t lo = np0 > off ? np0 - off : 0u;
+    L->xa = lo > 1u ? lo : 1u;
+    const uint32_t hi = gn0 > np0 + 1u + off ? gn0 - 1u - np0 - off : 0u;
+    L->xb = hi < s->nx - 1u ? hi : (s->nx > 0u ? s->nx - 1u : 0u);
     if (L->xb < L->xa) {
         L->xb = L->xa; /* no fast range */
     }
@@ -165,11 +169,11 @@ static void h_cell(const HemFdtdSetup *s, const Layout *L, const float *E, float
     const size_t n = L->n, sxy = L->sxy;
     const float *Ex = E, *Ey = E + n, *Ez = E + 2 * n;
     float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
-    const long sk = hem_pml_slot(k, nz, s->np[2]);
+    const long sk = hem_pml_slot_at(s, 2, k);
     const float *pz = L->ph[2] + 4 * (size_t)k;
-    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const long sj = hem_pml_slot_at(s, 1, j);
     const float *py = L->ph[1] + 4 * (size_t)j;
-    const long si = hem_pml_slot(i, nx, s->np[0]);
+    const long si = hem_pml_slot_at(s, 0, i);
     const float *px = L->ph[0] + 4 * (size_t)i;
     const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
     const size_t ix = (size_t)si + L->wx * ((size_t)j + (size_t)ny * k);
@@ -222,8 +226,8 @@ static void h_row(const HemFdtdSetup *s, const Layout *L, const float *E, float 
     const uint32_t *HEM_RESTRICT mat = s->mat_h + cb;
     const float *HEM_RESTRICT coef = s->coef;
     const float *HEM_RESTRICT px = L->ph[0];
-    const long sk = hem_pml_slot(k, nz, s->np[2]);
-    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const long sk = hem_pml_slot_at(s, 2, k);
+    const long sj = hem_pml_slot_at(s, 1, j);
     const float *py = L->ph[1] + 4 * (size_t)j;
     const float *pz = L->ph[2] + 4 * (size_t)k;
     const float py0 = py[0], py1 = py[1], py2 = py[2];
@@ -298,17 +302,17 @@ static void e_cell(const HemFdtdSetup *s, const Layout *L, float *E, const float
     const float *Hx = H, *Hy = H + n, *Hz = H + 2 * n;
     const float *Jx = J, *Jy = J ? J + n : NULL, *Jz = J ? J + 2 * n : NULL;
     const int ik = (k > 0 || s->periodic[2]) && k + 1 < nz;
-    const long sk = hem_pml_slot(k, nz, s->np[2]);
+    const long sk = hem_pml_slot_at(s, 2, k);
     const float *pz = L->pe[2] + 4 * (size_t)k;
     /* offset to the k-1 plane (wraps to nz-2 on a periodic axis) */
     const size_t okm = k > 0 ? sxy : (size_t)0 - sxy * (nz - 2);
     const int ij = (j > 0 || s->periodic[1]) && j + 1 < ny;
-    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const long sj = hem_pml_slot_at(s, 1, j);
     const float *py = L->pe[1] + 4 * (size_t)j;
     const size_t ojm = j > 0 ? (size_t)nx : (size_t)0 - (size_t)nx * (ny - 2);
     const int ii = (i > 0 || s->periodic[0]) && i + 1 < nx;
     const size_t oim = i > 0 ? (size_t)1 : (size_t)0 - (size_t)(nx - 2);
-    const long si = hem_pml_slot(i, nx, s->np[0]);
+    const long si = hem_pml_slot_at(s, 0, i);
     const float *px = L->pe[0] + 4 * (size_t)i;
     const size_t c = i + nx * ((size_t)j + (size_t)ny * k);
     const size_t ix = (size_t)si + L->wx * ((size_t)j + (size_t)ny * k);
@@ -373,8 +377,8 @@ static void e_row(const HemFdtdSetup *s, const Layout *L, float *E, const float 
     const uint32_t *HEM_RESTRICT mat = s->mat_e + cb;
     const float *HEM_RESTRICT coef = s->coef;
     const float *HEM_RESTRICT px = L->pe[0];
-    const long sk = hem_pml_slot(k, nz, s->np[2]);
-    const long sj = hem_pml_slot(j, ny, s->np[1]);
+    const long sk = hem_pml_slot_at(s, 2, k);
+    const long sj = hem_pml_slot_at(s, 1, j);
     const float *py = L->pe[1] + 4 * (size_t)j;
     const float *pz = L->pe[2] + 4 * (size_t)k;
     const float py0 = py[0], py1 = py[1], py2 = py[2];
