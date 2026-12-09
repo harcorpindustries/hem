@@ -189,6 +189,15 @@ static cJSON *sample(const HemOption *o) {
     }
     case HEM_OPT_OBJECT:
         return NULL; /* covered by its own set */
+    case HEM_OPT_REF:
+        return cJSON_CreateString(o->ref && strcmp(o->ref, "region") == 0 ? "fine" : "f1");
+    case HEM_OPT_ARRAY: {
+        if (o->ref) {
+            return NULL; /* lists of objects: their set is checked on its own */
+        }
+        const double v[2] = {mid, mid};
+        return cJSON_CreateDoubleArray(v, 2);
+    }
     }
     return cJSON_CreateNull();
 }

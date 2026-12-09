@@ -14,6 +14,15 @@
 #include <cJSON.h>
 #include <stddef.h>
 
+#define HEM_OPT_ARRAY_MAX 65536
+
+/* Option flags */
+enum {
+    HEM_OPTF_ANIMATABLE = 1, /* may change over time (keyframes, drivers) */
+    HEM_OPTF_READONLY = 2,   /* computed or set by the program, shown but not edited */
+    HEM_OPTF_ADVANCED = 4    /* tucked away in editors */
+};
+
 typedef enum HemOptType {
     HEM_OPT_NUMBER = 0, /* finite number in [min, max] */
     HEM_OPT_INTEGER,    /* whole number in [min, max] */
@@ -26,7 +35,11 @@ typedef enum HemOptType {
     HEM_OPT_FIELD,    /* "module.field" */
     HEM_OPT_PATH,     /* a relative path inside the output folder */
     HEM_OPT_OBJECT,   /* a nested object described by the set named in `choices` */
-    HEM_OPT_MAP       /* an object of names to numbers in [min, max] (up to 16 entries) */
+    HEM_OPT_MAP,      /* an object of names to numbers in [min, max] (up to 16 entries) */
+    HEM_OPT_ARRAY,    /* a list: of objects of the set named in `ref`, else of numbers in
+                         [min, max]; at most HEM_OPT_ARRAY_MAX items */
+    HEM_OPT_REF       /* the name of another entity of the kind named in `ref` ("frame",
+                         "region", "material", ...); "" means the default */
 } HemOptType;
 
 typedef struct HemOption {
@@ -40,7 +53,9 @@ typedef struct HemOption {
     const char *def_str; /* default of strings and enums (NULL: none) */
     const char *choices; /* enums: "a|b|c" */
     const char *description;
-    long offset; /* material groups: byte offset in HemMaterialPhysics, else -1 */
+    long offset;     /* material groups: byte offset in HemMaterialPhysics, else -1 */
+    unsigned flags;  /* HEM_OPTF_* */
+    const char *ref; /* references: the entity kind; arrays: the element set (NULL: numbers) */
 } HemOption;
 
 typedef struct HemOptionSet {

@@ -82,6 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dipole) that modules read through the field registry. Scene keys `frames`, `environment`,
   `regions[].frame`, `objects[].frame`, `physics[].units`; MCP `world_frames`,
   `world_environment`, the `frames` list and the option sets for all of it.
+- Option schemas describe any entity: new `reference` (to a frame, region, ...) and `array`
+  types, and `animatable`, `readonly` and `advanced` flags, published by `world_schema`; frame,
+  region and environment references use them, and the moving parts of frames, the environment
+  and the source module are marked animatable.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
