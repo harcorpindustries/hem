@@ -20,8 +20,8 @@ on:
         description: Ref to compare against
         default: main
       shapes:
-        description: Field workgroup shapes to try on this ref (space separated, x,y,z)
-        default: "8,8,4 16,4,4 32,4,2 64,2,2"
+        description: Field workgroup shapes to try on this ref (space separated x,y,z; empty skips)
+        default: ""
 
 permissions:
   contents: read
@@ -79,13 +79,34 @@ jobs:
           {
             echo "### ${{ matrix.name }}"
             echo '```'
-            echo "base (${{ inputs.base || 'main' }}):"
-            "$(exe base)" || true
-            for s in ${{ inputs.shapes || '8,8,4 16,4,4 32,4,2 64,2,2' }}; do
-              echo "head, field workgroup $s:"
-              HEM_FIELD_WG="$s" "$(exe head)" box || true
+            # base and head alternate (twice each) so a runner that slows down over time
+            # (thermal limits, neighbours) does not favour whichever ran first
+            for r in 1 2; do
+              echo "base (${{ inputs.base || 'main' }}), round $r:"
+              "$(exe base)" | tee -a base.txt || true
+              echo "head, round $r:"
+              "$(exe head)" | tee -a head.txt || true
             done
-            echo "head (default shape):"
-            "$(exe head)" || true
+            if [ -n "${{ inputs.shapes }}" ]; then
+              for s in ${{ inputs.shapes }}; do
+                echo "head, field workgroup $s:"
+                HEM_FIELD_WG="$s" "$(exe head)" box || true
+              done
+            fi
             echo '```'
+            # best of the two rounds, steps/s
+            for c in box rcs plasma; do
+              b=$(awk -v c=$c '$1=="BENCH" && $2==c && $3>m {m=$3} END {print m}' base.txt)
+              h=$(awk -v c=$c '$1=="BENCH" && $2==c && $3>m {m=$3} END {print m}' head.txt)
+              awk -v c=$c -v b="$b" -v h="$h" 'BEGIN { if (b > 0) printf "- %s: base %.2f, head %.2f steps/s (%+.1f %%)\n", c, b, h, 100 * (h / b - 1) }'
+            done
+            # same digest: the two builds computed bit-identical fields, probes and monitors
+            for c in box rcs plasma; do
+              b=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' base.txt)
+              h=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' head.txt)
+              if [ -z "$b" ] || [ -z "$h" ]; then r="no digest"
+              elif [ "$b" = "$h" ]; then r="bit-identical to base"
+              else r="DIFFERENT from base ($b vs $h)"; fi
+              echo "- $c: $r"
+            done
           } | tee -a "$GITHUB_STEP_SUMMARY"
