@@ -79,6 +79,8 @@ typedef struct App {
     char path_edit[512];
     int sel_kind; /* HemSel: what the scene tree and Properties show */
     int sel_index;
+    char inspect_error[256];  /* why the last edit of a JSON-kept setting was refused, or "" */
+    char inspect_new_key[16]; /* the name being typed for a new map entry (a composition) */
     int plot_hidden[HEM_MAX_PLOT_PROBES];
     int plot_db;
     int log_follow;
@@ -457,8 +459,21 @@ typedef enum HemSel {
     HEM_SEL_MONITOR = 11,   /* a field monitor or a photon detector (HemScene.monitors) */
     HEM_SEL_FAR_FIELD = 12, /* the far-field box */
     HEM_SEL_BOUNDARY = 13,  /* boundaries and the PML */
-    HEM_SEL_SWEEP = 14      /* the S-parameter sweep */
+    HEM_SEL_SWEEP = 14,     /* the S-parameter sweep */
+    HEM_SEL_WORLD = 15      /* a world page or one of its entries (hem_world_sel) */
 } HemSel;
+
+/** sel_index of HEM_SEL_WORLD: a page of the World group (HemWorldPage), and its entry
+ *  (-1: the page itself, for World and Environment and for a list's overview). */
+static inline int hem_world_sel(int page, int entry) {
+    return page * 65536 + (entry + 1);
+}
+static inline int hem_world_sel_page(int index) {
+    return index / 65536;
+}
+static inline int hem_world_sel_entry(int index) {
+    return index % 65536 - 1;
+}
 
 /** The scene item kind of a selection, or -1 (grid, particle settings, nothing). */
 static inline int hem_sel_item(int sel) {

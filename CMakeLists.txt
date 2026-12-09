@@ -79,6 +79,8 @@ set(HEM_CORE_SOURCES
   src/io/scroll_input.c
   src/io/click_queue.c
   src/schema/options.c
+  src/schema/sets_items.c
+  src/schema/sets_world.c
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
@@ -93,7 +95,6 @@ set(HEM_CORE_SOURCES
   src/world/transfer.c
   src/world/world.c
   src/world/checkpoint.c
-  src/world/options.c
   src/world/modules.c
   src/world/frames.c
   src/doc/doc.c
@@ -206,6 +207,7 @@ if(HEM_BUILD_APP)
     src/app/commands.c
     src/app/edit.c
     src/app/history.c
+    src/app/inspect.c
     src/app/logbuf.c
     src/app/menu.c
     src/app/panels.c
