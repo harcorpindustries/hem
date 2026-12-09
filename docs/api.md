@@ -136,7 +136,8 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   read works as before (`HemSolverInfo.gpu_count`, `gpu_halo` report the split). Lumped
   ports never straddle a cut (the cuts move); scenes with particles need one GPU (a clear
   error). It only helps with more than one GPU: `-N` / `same:N` runs N devices on one GPU,
-  which is for testing and slower than one device. The app always uses one GPU.
+  which is for testing and slower than one device. The app always uses one GPU. From the
+  command line: `hem-cli run scene.json --gpus N|all|same:N [--halo K]`.
 - **DFT decimation.** Monitors accumulate every N steps; `HemScene.dft_decimation` (0 =
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).

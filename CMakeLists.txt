@@ -34,6 +34,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/fdtd.wgsl
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
+  data/materials/library.json
 )
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
@@ -48,6 +49,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene.c
   src/scene/scene_json.c
   src/scene/scene_json_write.c
+  src/scene/scene_world.c
   src/scene/mesh.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
@@ -74,6 +76,7 @@ set(HEM_CORE_SOURCES
   src/platform/pool.c
   src/io/scroll_input.c
   src/io/click_queue.c
+  src/schema/options.c
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
@@ -169,6 +172,7 @@ if(HEM_BUILD_APP)
     src/app/menu.c
     src/app/panels.c
     src/app/sheets.c
+    src/app/windows.c
     src/app/results.c
     src/app/particles_view.c
     src/app/photons_view.c

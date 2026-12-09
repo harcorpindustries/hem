@@ -20,6 +20,7 @@
 
 #include <math.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -245,6 +246,11 @@ static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *o
 
 /* The options struct is part of the ABI: new fields come out of the reserved space. */
 _Static_assert(sizeof(HemSolverOptions) == 80, "HemSolverOptions must stay 80 bytes");
+/* So is the info struct (tests/api/abi-*.txt): the ints after n_detectors and the reserved
+ * doubles together keep the 64 bytes they had in 1.0. */
+_Static_assert(sizeof(HemSolverInfo) == 440, "HemSolverInfo must stay 440 bytes");
+_Static_assert(sizeof(HemSolverInfo) - offsetof(HemSolverInfo, n_detectors) == 64,
+               "HemSolverInfo: new fields must come out of the reserved space");
 
 HemSolver *hem_solver_create(const HemScene *scene, const HemSolverOptions *opt, char *err,
                              size_t err_size) {
