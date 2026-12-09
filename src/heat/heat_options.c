@@ -123,6 +123,23 @@ static const HemOption k_aniso[] = {
     O("factors", HEM_OPT_VEC3, "1", 0.0, 1e6, 1, 1, 0.0, NULL, NULL,
       "Conductivity along x, y and z as multiples of the material's conductivity.", 0, NULL),
 };
+static const HemOption k_op_setup[] = {
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "The object to heat: its region follows its bounds.", 0, "object"),
+    O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "An existing region (or 'domain') instead of an object; with an object, the name of its "
+      "region (default: the object's name).", 0, "region"),
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "heat", NULL,
+      "The heat module (created, or updated when it exists).", 0, NULL),
+    O("cell", HEM_OPT_VEC3, "m", 0.0, 1e299, 1, 0, 0.0, NULL, NULL,
+      "Cell size of the region (needed when it is new).", 0, NULL),
+    O("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Options of the module (module.heat), merged into it; null removes one.", 0, NULL),
+    O("source_from", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "A power density (W/m^3) of another module to heat with, e.g. em.loss_density.", 0, NULL),
+    O("coupling", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "time_averaged",
+      "direct|time_averaged|picard", "How that source is exchanged (docs/world.md).", 0, NULL),
+};
 /* clang-format on */
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -141,6 +158,8 @@ static const HemOptionSet k_sets[] = {
      "A thermal contact resistance between two objects or materials.", k_contact, N(k_contact), 1},
     {"heat.anisotropy", "Anisotropic conductivity", "physics[].anisotropy[] (kind heat)",
      "Direction-dependent conductivity of one material.", k_aniso, N(k_aniso), 1},
+    {"op.heat.setup", "Heat physics", "operator", "Parameters of the heat.setup operator.",
+     k_op_setup, N(k_op_setup), 0},
 };
 
 int hem_heat_option_set_count(void) {

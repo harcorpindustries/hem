@@ -811,3 +811,38 @@ const HemGridSpec *hem_world_region_grid(const HemWorld *w, int region) {
     }
     return &w->region[region].g;
 }
+
+int hem_world_module_count(const HemWorld *w) {
+    return w ? w->nmodules : 0;
+}
+
+const char *hem_world_module_name(const HemWorld *w, int module) {
+    return w && module >= 0 && module < w->nmodules ? w->module[module].name : "";
+}
+
+int hem_world_field_at(HemWorld *w, int field, int component, const double p[3], double *out) {
+    if (!w || !out || !p || field < 0 || field >= w->nfields) {
+        return -1;
+    }
+    const Field *f = &w->field[field];
+    if (component < 0 || component >= f->info.components || !f->data) {
+        return -1;
+    }
+    const HemGridSpec *g = &w->region[f->info.region].g;
+    const int staggered = f->info.location >= HEM_LOC_EDGE;
+    size_t off = 0;
+    for (int k = 0; k < component; ++k) {
+        const HemSamples sk = hem_samples(g, f->info.location, staggered ? k : 0);
+        off += hem_samples_total(&sk);
+    }
+    const HemSamples s = hem_samples(g, f->info.location, staggered ? component : 0);
+    size_t idx[3];
+    for (int a = 0; a < 3; ++a) {
+        double q = floor((p[a] - s.origin[a]) / s.cell[a] - s.off[a] + 0.5);
+        q = q < 0.0 ? 0.0 : (q > (double)(s.count[a] - 1) ? (double)(s.count[a] - 1) : q);
+        idx[a] = (size_t)q;
+    }
+    const size_t q = idx[0] + s.count[0] * (idx[1] + s.count[1] * idx[2]);
+    *out = (double)f->data[off + q] * hem_world_field_factor(w, field);
+    return 0;
+}

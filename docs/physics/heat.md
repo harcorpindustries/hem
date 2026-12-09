@@ -87,6 +87,15 @@ the same joules leave one module and arrive in the other. The module publishes `
 `contacts` add a resistance per area (m² K/W) on every face between two objects or materials
 (`a`, `b`): bolted joints, thermal paste, gaps.
 
+## Tools
+
+| Where | How |
+|---|---|
+| Document operators | `heat.setup` (an object or region, options, a coupled source: one undo step); every option by its path with `property.set` (`physics/heat/boundaries/0/h`) |
+| MCP | `heat_setup`; `world_open`, `world_run`; `heat_report` (temperatures, power, energy budget, last solve), `heat_probe` (T at points, paged), `world_field_read`, `world_status`; `world_schema` id `module.heat` |
+| Command line | `hem-cli world scene.json --heat-scheme crank_nicolson --heat KEY=VALUE --set PATH=VALUE --ambient K --probe heat.T@x,y,z` |
+| C API | `hem_world_build`, `hem_world_field_at`, `hem_world_module_stats`, `hem_scene_json_set` |
+
 ## Discretisation
 
 Finite volumes on the region's uniform grid, one temperature per cell centre.

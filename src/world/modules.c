@@ -518,3 +518,7 @@ HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
     }
     return w;
 }
+
+HemWorld *hem_world_build(const HemScene *scene, char *err, size_t err_size) {
+    return hem_world_from_scene(scene, err, err_size);
+}

@@ -221,6 +221,9 @@ int mcp_scene_undo(McpCall *c, const char *id, int undo, int steps, McpResult *r
 /** The undo history of scene `id` as JSON, or NULL. */
 cJSON *mcp_scene_history(McpServer *srv, const char *id);
 void mcp_scene_history_free(McpServer *srv);
+/** Apply operator calls [{op, params}] to scene `scene` as one transaction (all or nothing,
+ *  one undo step labelled `label`); fills r with the results and the history (tools_doc.c). */
+int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *label, McpResult *r);
 /** A version 1 document that uses version 2 keys becomes version 2 (in place). */
 void mcp_scene_upgrade(cJSON *doc);
 

@@ -4,6 +4,7 @@
 #include "hem/hem.h"
 #include "hem/scene.h"
 #include "hem/solver.h"
+#include "hem/world.h"
 #include "io/text_safe.h"
 
 #include <math.h>
@@ -32,7 +33,12 @@ static void usage(void) {
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
            "                   [--gpus N|all|same:N] [--halo K]\n"
-           "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n\n"
+           "       hem-cli sparams <scene.json> [--cpu] [--out-dir DIR]\n"
+           "       hem-cli world <scene.json> [--until S] [--window S] [--every S]\n"
+           "                   [--set PATH=VALUE]... [--heat KEY=VALUE]...\n"
+           "                   [--heat-scheme S] [--heat-device D] [--ambient K]\n"
+           "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
+           "                   [--load-checkpoint F] [--save-checkpoint F]\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -56,6 +62,19 @@ static void usage(void) {
            "                   same:N: N devices on one GPU, for testing); same results\n"
            "  --halo K         ghost layers between slabs, swapped every K steps (default:\n"
            "                   chosen from the exchange latency)\n\n"
+           "world options (multiphysics: heat, ...; docs/world.md):\n"
+           "  --until S        run to this time (default: world.end_time)\n"
+           "  --window S       synchronisation window (default: world.window)\n"
+           "  --set PATH=VALUE set any scene property by its path before building, checked\n"
+           "                   against its option (VALUE is JSON), e.g.\n"
+           "                   --set physics/heat/boundaries/0/h=25\n"
+           "  --heat KEY=VALUE set an option on every heat module (module.heat keys)\n"
+           "  --heat-scheme S  explicit | backward_euler | crank_nicolson | steady\n"
+           "  --heat-device D  auto | cpu | gpu\n"
+           "  --ambient K      the environment's ambient temperature\n"
+           "  --probe F@X,Y,Z  write field F at a point every --every seconds (default: every\n"
+           "                   window) to -o FILE (default world_probes.csv)\n"
+           "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
@@ -531,7 +550,318 @@ static int cmd_sparams(int argc, char **argv) {
     return rc;
 }
 
+/* ------------------------------------------------------------------ world */
+
+#define CLI_MAX_PROBES 64
+
+typedef struct CliProbe {
+    char field[128];
+    double at[3];
+    int index;
+} CliProbe;
+
+static char *read_text(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NULL;
+    }
+    char *buf = NULL;
+    size_t len = 0, cap = 0;
+    for (;;) {
+        if (len + 4096 + 1 > cap) {
+            cap = cap ? 2 * cap : 65536;
+            char *nb = (char *)realloc(buf, cap);
+            if (!nb) {
+                free(buf);
+                fclose(f);
+                return NULL;
+            }
+            buf = nb;
+        }
+        const size_t got = fread(buf + len, 1, 4096, f);
+        len += got;
+        if (got < 4096) {
+            break;
+        }
+    }
+    fclose(f);
+    buf[len] = '\0';
+    return buf;
+}
+
+/* Set path = value in the scene text (replaced); 0 on success. */
+static int set_path(char **json, const char *path, const char *value) {
+    char err[512] = "";
+    char *next = hem_scene_json_set(*json, path, value, err, sizeof err);
+    if (!next) {
+        fprintf(stderr, "world: --set %s: %s\n", path, err);
+        return -1;
+    }
+    free(*json);
+    *json = next;
+    return 0;
+}
+
+/* key=value on every heat module of the scene. */
+static int set_heat(char **json, const char *kv) {
+    const char *eq = strchr(kv, '=');
+    if (!eq || eq == kv) {
+        fprintf(stderr, "world: --heat needs KEY=VALUE\n");
+        return -1;
+    }
+    char key[128];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - kv), kv);
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(*json, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "world: %s\n", err);
+        return -1;
+    }
+    int n = 0, rc = 0;
+    for (int i = 0; s.world && rc == 0 && i < s.world->n_physics; ++i) {
+        if (strcmp(s.world->physics[i].kind, "heat") == 0) {
+            char path[256];
+            snprintf(path, sizeof path, "physics/%s/%s", s.world->physics[i].name, key);
+            rc = set_path(json, path, eq + 1);
+            ++n;
+        }
+    }
+    hem_scene_free(&s);
+    if (rc == 0 && n == 0) {
+        fprintf(stderr, "world: --heat: the scene has no heat module\n");
+        rc = -1;
+    }
+    return rc;
+}
+
+static int parse_probe(const char *arg, CliProbe *p) {
+    const char *at = strchr(arg, '@');
+    if (!at || at == arg || (size_t)(at - arg) >= sizeof p->field) {
+        return -1;
+    }
+    snprintf(p->field, sizeof p->field, "%.*s", (int)(at - arg), arg);
+    return sscanf(at + 1, "%lf,%lf,%lf", &p->at[0], &p->at[1], &p->at[2]) == 3 ? 0 : -1;
+}
+
+static void print_budget(HemWorld *w) {
+    double in = 0.0, lost = 0.0, stored = 0.0;
+    for (int m = 0; m < hem_world_module_count(w); ++m) {
+        HemModuleStats st;
+        hem_world_module_stats(w, m, &st);
+        printf("  %-16s stored %.6g J, in %.6g J, out %.6g J, lost %.6g J, %ld steps\n",
+               hem_world_module_name(w, m), st.energy_stored, st.energy_in, st.energy_out,
+               st.energy_lost, st.steps);
+        in += st.energy_in;
+        lost += st.energy_lost;
+        stored += st.energy_stored;
+    }
+    printf("  balance (in - lost - stored): %.3g J\n", in - lost - stored);
+}
+
+static void print_fields(HemWorld *w) {
+    for (int f = 0; f < hem_world_field_count(w); ++f) {
+        HemFieldInfo fi;
+        hem_world_field_info(w, f, &fi);
+        const float *d = hem_world_field_data(w, f);
+        if (!fi.provided || !d || fi.values == 0) {
+            continue;
+        }
+        double lo = d[0], hi = d[0], sum = 0.0;
+        for (size_t i = 0; i < fi.values; ++i) {
+            lo = fmin(lo, d[i]);
+            hi = fmax(hi, d[i]);
+            sum += d[i];
+        }
+        const double k = hem_world_field_si_factor(w, f);
+        printf("  %-20s %s: min %.6g, max %.6g, mean %.6g\n", fi.name, fi.unit, lo * k, hi * k,
+               sum / (double)fi.values * k);
+    }
+}
+
+/* Run a scene's world: hem-cli world scene.json [options]. */
+static int cmd_world(int argc, char **argv) {
+    const char *scene_path = NULL, *csv = "world_probes.csv", *load = NULL, *save = NULL;
+    double until = 0.0, window = 0.0, every = 0.0;
+    CliProbe probes[CLI_MAX_PROBES];
+    int nprobes = 0;
+    /* edits are applied in order after the scene is read */
+    const char *edits[256][2];
+    int nedits = 0;
+    for (int i = 0; i < argc; ++i) {
+        const char *a = argv[i];
+        const int more = i + 1 < argc;
+        if (strcmp(a, "--until") == 0 && more) {
+            until = atof(argv[++i]);
+        } else if (strcmp(a, "--window") == 0 && more) {
+            window = atof(argv[++i]);
+        } else if (strcmp(a, "--every") == 0 && more) {
+            every = atof(argv[++i]);
+        } else if (strcmp(a, "-o") == 0 && more) {
+            csv = argv[++i];
+        } else if (strcmp(a, "--load-checkpoint") == 0 && more) {
+            load = argv[++i];
+        } else if (strcmp(a, "--save-checkpoint") == 0 && more) {
+            save = argv[++i];
+        } else if (strcmp(a, "--probe") == 0 && more) {
+            if (nprobes == CLI_MAX_PROBES || parse_probe(argv[++i], &probes[nprobes]) != 0) {
+                fprintf(stderr, "world: --probe FIELD@X,Y,Z (at most %d)\n", CLI_MAX_PROBES);
+                return 2;
+            }
+            ++nprobes;
+        } else if ((strcmp(a, "--set") == 0 || strcmp(a, "--heat") == 0 ||
+                    strcmp(a, "--heat-scheme") == 0 || strcmp(a, "--heat-device") == 0 ||
+                    strcmp(a, "--ambient") == 0) &&
+                   more && nedits < 256) {
+            edits[nedits][0] = a;
+            edits[nedits][1] = argv[++i];
+            ++nedits;
+        } else if (a[0] != '-' && !scene_path) {
+            scene_path = a;
+        } else {
+            fprintf(stderr, "world: unknown or incomplete argument '%s'\n", a);
+            return 2;
+        }
+    }
+    if (!scene_path) {
+        fprintf(stderr, "world: missing scene file\n");
+        return 2;
+    }
+    char *json = read_text(scene_path);
+    if (!json) {
+        HEM_FAIL("world: cannot read %s", scene_path);
+        return 1;
+    }
+    int rc = 0;
+    for (int e = 0; rc == 0 && e < nedits; ++e) {
+        const char *flag = edits[e][0], *arg = edits[e][1];
+        char buf[512];
+        if (strcmp(flag, "--set") == 0) {
+            const char *eq = strchr(arg, '=');
+            if (!eq || eq == arg) {
+                fprintf(stderr, "world: --set needs PATH=VALUE\n");
+                rc = -1;
+                break;
+            }
+            snprintf(buf, sizeof buf, "%.*s", (int)(eq - arg), arg);
+            rc = set_path(&json, buf, eq + 1);
+        } else if (strcmp(flag, "--heat") == 0) {
+            rc = set_heat(&json, arg);
+        } else if (strcmp(flag, "--heat-scheme") == 0 || strcmp(flag, "--heat-device") == 0) {
+            snprintf(buf, sizeof buf, "%s=\"%s\"",
+                     strcmp(flag, "--heat-scheme") == 0 ? "scheme" : "device", arg);
+            rc = set_heat(&json, buf);
+        } else {
+            rc = set_path(&json, "environment/ambient/temperature", arg);
+        }
+    }
+    HemScene scene;
+    char err[1024] = "";
+    if (rc == 0 && hem_scene_parse_json(json, &scene, err, sizeof err) != 0) {
+        HEM_FAIL("world: %s", err);
+        rc = -1;
+    }
+    free(json);
+    if (rc != 0) {
+        return 1;
+    }
+    if (window <= 0.0) {
+        window = scene.world ? scene.world->window : 0.0;
+    }
+    if (until <= 0.0) {
+        until = scene.world ? scene.world->end_time : 0.0;
+    }
+    HemWorld *w = hem_world_build(&scene, err, sizeof err);
+    hem_scene_free(&scene);
+    if (!w) {
+        HEM_FAIL("world: %s", err);
+        return 1;
+    }
+    if (!(window > 0.0) || !(until > 0.0)) {
+        HEM_FAIL("world: give --window and --until (or world.window and world.end_time)");
+        hem_world_destroy(w);
+        return 1;
+    }
+    if (load && hem_world_load(w, load) != 0) {
+        HEM_FAIL("world: %s", hem_world_error(w));
+        hem_world_destroy(w);
+        return 1;
+    }
+    for (int p = 0; p < nprobes; ++p) {
+        probes[p].index = hem_world_find_field(w, probes[p].field);
+        if (probes[p].index < 0) {
+            HEM_FAIL("world: no field '%s'", probes[p].field);
+            hem_world_destroy(w);
+            return 1;
+        }
+    }
+    FILE *out = nprobes ? fopen(csv, "w") : NULL;
+    if (nprobes && !out) {
+        HEM_FAIL("world: cannot write %s", csv);
+        hem_world_destroy(w);
+        return 1;
+    }
+    if (out) {
+        fprintf(out, "time_s");
+        for (int p = 0; p < nprobes; ++p) {
+            fprintf(out, ",%s@%g;%g;%g", probes[p].field, probes[p].at[0], probes[p].at[1],
+                    probes[p].at[2]);
+        }
+        fprintf(out, "\n");
+    }
+    const double t0 = hem_clock_seconds();
+    double next_row = hem_world_time(w);
+    long windows = 0;
+    while (rc == 0 && hem_world_time(w) < until * (1.0 - 1e-12)) {
+        if (out && hem_world_time(w) >= next_row - 1e-12 * until) {
+            fprintf(out, "%.9g", hem_world_time(w));
+            for (int p = 0; p < nprobes; ++p) {
+                double v = NAN;
+                hem_world_field_at(w, probes[p].index, 0, probes[p].at, &v);
+                fprintf(out, ",%.9g", v);
+            }
+            fprintf(out, "\n");
+            next_row += every > 0.0 ? every : window;
+        }
+        const double left = until - hem_world_time(w);
+        if (hem_world_step(w, left < window ? left : window) != 0) {
+            HEM_FAIL("world: %s", hem_world_error(w));
+            rc = -1;
+        }
+        ++windows;
+    }
+    if (out) {
+        fprintf(out, "%.9g", hem_world_time(w));
+        for (int p = 0; p < nprobes; ++p) {
+            double v = NAN;
+            hem_world_field_at(w, probes[p].index, 0, probes[p].at, &v);
+            fprintf(out, ",%.9g", v);
+        }
+        fprintf(out, "\n");
+        fclose(out);
+    }
+    if (rc == 0) {
+        HEM_INFO("world: %ld windows to t = %g s in %.2f s", windows, hem_world_time(w),
+                 hem_clock_seconds() - t0);
+        printf("fields at t = %g s:\n", hem_world_time(w));
+        print_fields(w);
+        printf("energy:\n");
+        print_budget(w);
+        if (nprobes) {
+            HEM_INFO("world: wrote %s", csv);
+        }
+    }
+    if (rc == 0 && save && hem_world_save(w, save) != 0) {
+        HEM_FAIL("world: %s", hem_world_error(w));
+        rc = -1;
+    }
+    hem_world_destroy(w);
+    return rc == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "world") == 0) {
+        return cmd_world(argc - 2, argv + 2);
+    }
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
         return cmd_run(argc - 2, argv + 2);
     }

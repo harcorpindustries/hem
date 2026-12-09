@@ -88,6 +88,7 @@ set(HEM_CORE_SOURCES
   src/heat/heat_cpu.c
   src/heat/heat_gpu.c
   src/heat/heat_module.c
+  src/heat/heat_ops.c
   src/world/units.c
   src/world/transfer.c
   src/world/world.c

@@ -220,6 +220,9 @@ typedef struct HeatReport {
 } HeatReport;
 
 int heat_module_report(void *state, HeatReport *out);
+/* The state of module `module` of a world when it is a heat module (its name in *name), else
+ * NULL. */
+void *heat_world_module(HemWorld *w, int module, const char **name);
 /* Temperature (K) at a point of the region (cell value, inactive cells give NAN). */
 double heat_module_probe(void *state, const double p[3]);
 

@@ -209,6 +209,21 @@ Flags: `animatable` (may change over time: keyframes and drivers will use it), `
 (computed, shown but not edited), `advanced` (tucked away in editors). `world_schema` publishes
 all of it, with a JSON Schema per set.
 
+## From the command line and the API
+
+`hem_world_build` builds a set-up world from a loaded scene, exactly as the app and the MCP
+server do; `hem_scene_json_set` sets one property of a scene document by its path, checked
+against its option. `hem-cli world scene.json` puts them together:
+
+```
+hem-cli world examples/world/heat_board.json --until 600 --heat-scheme crank_nicolson \
+    --set physics/heat/sources/0/power=5 --ambient 308 \
+    --probe heat.T@0.03,0.03,0.0046 -o chip.csv --save-checkpoint board.ckpt
+```
+
+It prints every published field's minimum, maximum and mean and each module's energy budget
+at the end; `--load-checkpoint` resumes a saved run.
+
 ## Operators and undo
 
 Every change to a scene is an **operator** (`src/doc/`): a named action with parameters described

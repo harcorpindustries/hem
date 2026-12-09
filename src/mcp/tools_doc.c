@@ -36,8 +36,8 @@ static int t_op_list(McpCall *c, const cJSON *args, McpResult *r) {
 }
 
 /* Apply calls [{op, params}] to the scene as one transaction: all or nothing, one undo step. */
-static int run_batch(McpCall *c, const char *scene, const cJSON *calls, const char *label,
-                     McpResult *r) {
+int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *label,
+                McpResult *r) {
     if (!cJSON_IsArray(calls) || cJSON_GetArraySize(calls) == 0) {
         return mcp_fail(r, "calls must be a list of {op, params}");
     }
@@ -114,15 +114,15 @@ static int t_op_call(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON_AddItemToObject(one, "params",
                           params ? cJSON_Duplicate(params, 1) : cJSON_CreateObject());
     cJSON_AddItemToArray(calls, one);
-    const int rc = run_batch(c, scene_of(args), calls, op, r);
+    const int rc = mcp_run_ops(c, scene_of(args), calls, op, r);
     cJSON_Delete(calls);
     return rc;
 }
 
 static int t_batch(McpCall *c, const cJSON *args, McpResult *r) {
     const char *label = mcp_arg_str(args, "label");
-    return run_batch(c, scene_of(args), cJSON_GetObjectItemCaseSensitive(args, "calls"),
-                     label ? label : "batch", r);
+    return mcp_run_ops(c, scene_of(args), cJSON_GetObjectItemCaseSensitive(args, "calls"),
+                       label ? label : "batch", r);
 }
 
 static int t_prop_get(McpCall *c, const cJSON *args, McpResult *r) {
@@ -210,7 +210,7 @@ static int t_prop_set(McpCall *c, const cJSON *args, McpResult *r) {
     }
     cJSON_AddStringToObject(params, "path", path ? path : "");
     cJSON_AddItemToArray(calls, one);
-    const int rc = run_batch(c, scene_of(args), calls, "property", r);
+    const int rc = mcp_run_ops(c, scene_of(args), calls, "property", r);
     cJSON_Delete(calls);
     return rc;
 }

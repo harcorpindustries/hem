@@ -310,6 +310,29 @@ HEM_API int hem_world_environment_at(const HemWorld *w, const char *quantity, in
  * file is damaged or does not match. Every module that advances must support checkpoint and
  * restore. A blob handed to restore may sit at any alignment: copy from it, never cast it. */
 
+/* ------------------------------------------------------------------ scenes
+ * Worlds from scene documents, for every client of the API (the CLI, scripts, plugins): the
+ * same builder the app and the MCP server use. */
+
+/** A set-up world from a scene's version 2 world block: its frames, regions, environment,
+ *  physics modules (each configured from its entry and, for kinds such as heat, from the
+ *  scene's objects and materials) and couplings. NULL with a message in err. */
+HEM_API HemWorld *hem_world_build(const HemScene *scene, char *err, size_t err_size);
+HEM_API int hem_world_module_count(const HemWorld *w);
+/** A module's name ("" when there is no such module). */
+HEM_API const char *hem_world_module_name(const HemWorld *w, int module);
+/** One component of a field at the sample nearest a point of its region (m, in the region's
+ *  frame), in SI. 0 on success. */
+HEM_API int hem_world_field_at(HemWorld *w, int field, int component, const double p[3],
+                               double *out);
+/** Set one property of a scene document (JSON text) by its path, as the document operators
+ *  do: segments separated by '/', list entries by index or name ("physics/heat/scheme",
+ *  "physics/heat/boundaries/0/h", "environment/ambient/temperature"). `value` is JSON text
+ *  (text that is not JSON is taken as a string) and is checked against the property's option.
+ *  The new document (release it with hem_world_free), or NULL with a message. */
+HEM_API char *hem_scene_json_set(const char *json, const char *path, const char *value, char *err,
+                                 size_t err_size);
+
 HEM_API int hem_world_save(HemWorld *w, const char *path);
 HEM_API int hem_world_load(HemWorld *w, const char *path);
 /** The checkpoint in memory; release it with hem_world_free. */
