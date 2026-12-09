@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own keyboard handler, so each shortcut acts once and not while a text field has focus.
   The top bar keeps the mark, the name and the readouts. `HEM_INWINDOW_MENU=1` keeps the
   menus in the window. Windows and Linux keep the in-window menus.
+- Branding: the Harcorp Industries mark and wordmark in the welcome screen's header and in
+  About (with "HEM by Harcorp Industries", the copyright and a link to https://harcorp.ai);
+  the window title reads "scene — HEM — Harcorp Industries" (a dot while there are unsaved
+  changes); `hem`, `hem-cli` and `hem-mcp --version` add a credit line; the MCP server's
+  title is "HEM by Harcorp Industries" with the site; Windows executables carry a version
+  resource (company, product, copyright); the installer, the macOS Info.plist and the Linux
+  desktop entry name the company. The images are embedded at build time and decoded with
+  stb_image (pinned by SHA-256 like stb_image_write).
+- MCP: `options_schema` lists every scene item's and setting's options as JSON schema (the
+  description the app's editors are drawn from), all of them or one set by id.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
   name and run it with Enter. Every item of every menu and submenu is listed with its menu
   path and shortcut, and settings that are on are marked.
@@ -44,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - World checkpoints (`hem_world_save` / `hem_world_load`): one versioned file with a CRC-32 on
   the header and every chunk; a restored world continues bit for bit, and damaged, truncated or
   mismatched files are refused without touching the world.
+- Scene format version 2 (docs/scene-format.md): material properties for heat, fluids,
+  structures, acoustics and phase change (constants or tables against temperature), a built-in
+  material library in which every value names its source (`"library": "copper"`), and the world
+  block (regions, physics, couplings, outputs). Version 1 files load unchanged and scenes that use
+  nothing new still save as version 1.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
@@ -58,6 +73,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file.
 - App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
   General, Navigation, Simulation, Display and Device.
+- App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
+  controls and scene tree rows; Space or Enter activates it, Esc drops it.
+
+- App: every option of the scene format can now be edited in the app. New editors for the
+  plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
+  box, the boundaries of each face and the PML settings, a material's dispersion terms
+  (Lorentz, Drude, Debye), a waveform's delay, the run length as steps or as a time, and
+  names. All of them can be inserted from Insert (and deleted or duplicated where that
+  makes sense), and the scene tree lists them under Sources and Measurement.
+- Option schema (`src/schema/options.h`): one description of every editable option (JSON
+  key, label, help, type, unit, range). The app's editors are drawn from it, its help lines
+  are the editors' tooltips, `hem_option_set_json_schema()` gives the same description as
+  JSON schema for agents, and `unit.options` checks that every option reaches the scene
+  file.
+- App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
+  General, Navigation, Simulation, Display and Device.
+- App: **view windows** (View > Windows). A new view window is a second working area with
+  its own view, plane and camera (a slice and the 3D view side by side, or a field and its
+  far field); the Scene panel, the Simulation panel and the log can each move to a window of
+  their own and back (the restore icon in the panel's title, the menu item, or closing the
+  window). Every window keeps the theme, bakes its fonts for its own display and takes the
+  mouse, trackpad and keys like the main window; open windows come back at the next start.
 - App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
   controls and scene tree rows; Space or Enter activates it, Esc drops it.
 

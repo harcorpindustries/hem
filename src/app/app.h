@@ -3,6 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
+#include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
 #include "app/logbuf.h"
@@ -36,10 +37,18 @@ typedef struct App {
     int configured;
     float scale; /* framebuffer pixels per logical pixel */
 
-    struct nk_context nk;
+    /* Fields from `window` to the layout rectangles belong to one OS window: while a view
+     * window (src/app/windows.c) is built and drawn they hold its state, and the main
+     * window's wait in its HemWinState. The UI context and the slice are pointers because
+     * they hold pointers to themselves (or a pending GPU readback does). */
+    struct nk_context *nk; /* the window being built (main: &nk_main) */
+    struct nk_context nk_main;
     HemUiRenderer ui;
+    HemBrand brand; /* the company mark and wordmark, as images in `ui` */
     HemBackdrop backdrop;
-    HemSlice slice;
+    HemSlice *slice; /* main: &slice_main */
+    HemSlice slice_main;
+    int win_index; /* 0: the main window is in these fields; i + 1: view window i */
     HemTimeline tl;
     HemView3D v3d;
     HemVolume volume; /* the field as a volume in the 3D view */
@@ -140,7 +149,7 @@ typedef struct App {
     int menu_sub;                 /* item of the open menu whose submenu is open + 1; 0 none */
     int menu_keyboard;            /* opened or driven from the keyboard */
     int menu_alt_armed;           /* Alt went down with no other key since */
-    HemRect menu_title[8];        /* menu titles in the top bar, this frame */
+    HemRect menu_title[10];       /* menu titles in the top bar, this frame */
     int menu_count;               /* titles drawn */
     HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
     int native_menu;              /* macOS: the menus are in the system menu bar, not the window */
@@ -183,6 +192,15 @@ typedef struct App {
     int palette_run;        /* keys this frame: 1 Enter (run), 2 down, 3 up, 0 none */
     float palette_scroll;   /* px the list is scrolled */
     int settings_tab;       /* Settings: the category shown */
+
+    /* view windows (src/app/windows.c) */
+    struct HemWin *wins[6]; /* open windows, HEM_MAX_WINS at most */
+    int n_wins;
+    int request_window;       /* open a window: HemWinKind + 1 */
+    int request_window_view;  /* its view mode (HEM_WIN_VIEW) */
+    int request_windows_dock; /* close every view window (panels go back) */
+    int request_window_focus; /* bring view window i + 1 to the front */
+    int request_dock_current; /* the view window being drawn asked to be put back */
 
 } App;
 
@@ -239,6 +257,21 @@ void hem_menu_close(App *app);
 int hem_menu_key(App *app, HemMenuKey key);
 /** Menu index for Alt + `letter` (F, E, I, S, V, D, A, H), or -1. */
 int hem_menu_for_letter(int letter);
+
+/*
+ * The command model. Every command the app offers lives in the menu model of menu.c (one
+ * list per menu, submenus beside their item); everything that shows commands is built from
+ * it, never from a list of its own:
+ *   - the in-window menu bar (hem_menu_bar_draw / hem_menu_frame),
+ *   - the command palette (hem_menu_commands: a flat list with paths and shortcuts),
+ *   - a native menu bar or an operator registry: call hem_menu_commands for the commands
+ *     (the path's first part is the menu, the parts between are submenus, `key` is the
+ *     shortcut written as "Cmd+Shift+S" / "Ctrl+Shift+S", "Space", "F1"...), show `enabled`
+ *     and `checked` as they come (call again before showing: they follow the app's state),
+ *     and run one with hem_menu_run. Group captions and separators are not commands.
+ * Adding a command = adding a menu item (and its case in menu_do); it then appears in the
+ * menus, the palette and anything else built on this.
+ */
 
 /** One menu command, as the command palette lists it. */
 typedef struct HemCommand {
@@ -418,5 +451,7 @@ void hem_app_notice(App *app, unsigned color, const char *fmt, ...);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);
+/** Build a view window's contents (its state is in App; `kind` is a HemWinKind). */
+void hem_panels_build_window(App *app, int kind);
 
 #endif

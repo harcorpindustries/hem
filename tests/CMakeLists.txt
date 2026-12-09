@@ -38,6 +38,9 @@ hem_test_exe(test_world unit/test_world.c)
 add_test(NAME unit.world COMMAND test_world)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
+hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
+target_link_libraries(test_scene_v2 PRIVATE hem_cjson)
+add_test(NAME unit.scene_v2 COMMAND test_scene_v2 ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_review unit/test_review.c)
@@ -91,8 +94,8 @@ if(APPLE)
 endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.options unit.numerics unit.world
-                     unit.checkpoint unit.dft_decim PROPERTIES LABELS "unit")
+                     unit.scroll_input unit.click_queue unit.dft_decim unit.numerics unit.world
+                     unit.checkpoint unit.scene_v2 unit.options PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -333,9 +336,32 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_settings gui.smoke_edit_boundaries gui.smoke_edit_material
                        PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # view windows: a second working area in 3D beside the main window's slice, the log and the
+  # Scene panel moved to their own windows (both windows' pictures are kept)
+  add_test(NAME gui.smoke_window_view
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --window view:3d
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_main.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_3d.png)
+  add_test(NAME gui.smoke_window_log
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --window log
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_nolog.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_log.png)
+  add_test(NAME gui.smoke_window_scene
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --window scene
+                   --select object:0
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_window_noscene.png
+                   --window-screenshot ${CMAKE_BINARY_DIR}/smoke_window_scene.png)
+  set_tests_properties(gui.smoke_window_view gui.smoke_window_log gui.smoke_window_scene
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_about
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
+  set_tests_properties(gui.smoke_about PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start_narrow
            COMMAND hem --start --smoke-test 20 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)
