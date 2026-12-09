@@ -287,7 +287,7 @@ Windows**:
 - **New view window ▸** Slice, 3D, Far field, S-parameters, Photons: a second working area
   with its own view, plane, display settings and camera, so a slice and the 3D view (or a
   field and the far field) can be side by side. Its view tabs switch what it shows; its
-  title says which ("HEM · 3D").
+  title says which ("3D — HEM — Harcorp Industries", like every window's title).
 - **Scene panel / Simulation panel / Log in a window**: the panel moves out of the main
   window (which closes the gap) into its own window. The panel's title has a quiet
   **restore** icon (four corners pointing in) instead of the collapse chevron: it, the
@@ -851,6 +851,31 @@ The result of an action shows where the user looks, not only in the log: a one-l
 "Saved …", "Probes written to …"), warn or alert. Every WARN or FAIL log line shows here too
 (a refused delete, a sweep that can't start, a failed export or agent link). It stays 6 s
 (8 s for warnings) or until clicked.
+
+## Branding
+
+HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark
+(`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and stays
+the app's icon and top-bar mark.
+
+- **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
+  hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only
+  while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
+  40 px and the wordmark 22 px tall, "HEM by Harcorp Industries", the copyright and a
+  **harcorp.ai** link in the accent colour). The welcome footer's copyright is a link to
+  the site. Nowhere else in the app: not on panels, not in the top bar.
+- **Rules:** white on HEM's dark surfaces only, proportions kept, clear space of at least a
+  quarter of the mark's height (the gaps above are 8 to 12 px for 20 to 40 px marks). The
+  64 px or 256 px mark and the 48 px or full wordmark are picked for the display scale.
+- **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
+  the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
+  "*scene* [•] — HEM — Harcorp Industries": the scene first (macOS centres titles), a dot
+  while there are unsaved changes. View and panel windows follow the same pattern with what
+  they show first ("3D — HEM — Harcorp Industries", "Log — HEM — Harcorp Industries").
+- **Packages:** macOS Info.plist (copyright and get-info string), the Windows version
+  resource of each executable (company, product, copyright) and the installer (publisher,
+  site, version info), the Linux desktop entry's comment.
 
 ## Motion
 
