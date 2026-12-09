@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Heat transfer (Phase 2.1, docs/physics/heat.md): the `heat` module of the world engine
+  solves `rho cp dT/dt = div(k grad T) + Q` on a region's grid, built from the scene's objects
+  and the `thermal` groups of their materials (library materials included, with properties
+  against temperature). Explicit, backward Euler, Crank–Nicolson and steady-state schemes;
+  anisotropic conductivity, harmonic-mean interfaces and contact resistances between objects
+  or materials; fixed temperature, heat flux, convection, radiation, combined, symmetry and
+  periodic boundaries on the faces of the region and on body surfaces; volumetric sources on
+  objects, materials or the region, and a coupled `source` field. Ambient and sky
+  temperatures come from the scene's environment. The CPU path runs in double precision, the
+  GPU path in single precision on `T - T0`; both keep the energy budget with compensated sums
+  and checkpoint bit for bit. Every option is in the option schema (`module.heat`,
+  `heat.boundary`, `heat.source`, `heat.contact`, `heat.anisotropy`), so MCP and the scene
+  loader check and edit them. Validated in CI against the erfc slab, a steady 3D series
+  solution with anisotropy, a composite wall with contact resistance, radiation to a sink,
+  the energy budget, checkpoints and the GPU against the CPU. Examples:
+  `examples/world/heat_board.json`, `examples/world/heat_mars_plate.json`.
+- Shared numerics: variable-coefficient 7-point operators and their Jacobi-preconditioned
+  conjugate-gradient solver on the CPU (`numerics/stencil.h`) and the GPU
+  (`hem_gpu_stencil_*`), and physics modules' own kernels in the numerics command stream.
+- World: a module kind can prepare its configuration from the scene for its region's grid;
+  module kinds can keep their option sets with their code.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added

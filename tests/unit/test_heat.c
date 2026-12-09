@@ -392,7 +392,41 @@ static void test_errors(void) {
     refused("\"boundaries\":[]", "no cell");
 }
 
-int main(void) {
+/* ------------------------------------------------------------------ examples */
+
+static void test_examples(const char *dir) {
+    static const char *const files[] = {"world/heat_board.json", "world/heat_mars_plate.json"};
+    for (size_t i = 0; dir && i < sizeof files / sizeof files[0]; ++i) {
+        char path[1024], err[1024] = "";
+        snprintf(path, sizeof path, "%s/%s", dir, files[i]);
+        HemScene s;
+        if (hem_scene_load_json(path, &s, err, sizeof err) != 0) {
+            printf("  %s: %s\n", files[i], err);
+            CHECK(0);
+            continue;
+        }
+        const double window = s.world ? s.world->window : 1.0;
+        HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+        hem_scene_free(&s);
+        if (!w) {
+            printf("  %s: %s\n", files[i], err);
+            CHECK(0);
+            continue;
+        }
+        HeatReport rep;
+        memset(&rep, 0, sizeof rep);
+        CHECK(heat_steps(w, window, 5) == 0);
+        CHECK(heat_module_report(hem_world_module_state(w, 0), &rep) == 0);
+        printf("  %s: %d cells, after %g s T %.2f .. %.2f K, %.3g W in, %.3g W through the "
+               "boundary\n",
+               files[i], rep.active, 5 * window, rep.t_min, rep.t_max, rep.power_source,
+               rep.power_boundary);
+        CHECK(rep.t_max > rep.t_min && isfinite(rep.t_max));
+        hem_world_destroy(w);
+    }
+}
+
+int main(int argc, char **argv) {
     hem_log_set_level(HEM_LOG_WARN);
     RUN_TEST(test_stencil);
     RUN_TEST(test_erfc);
@@ -403,5 +437,6 @@ int main(void) {
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_one_tool);
     RUN_TEST(test_errors);
+    test_examples(argc > 1 ? argv[1] : NULL);
     return TEST_EXIT();
 }

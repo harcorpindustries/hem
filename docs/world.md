@@ -125,9 +125,15 @@ electromagnetic domain), physics entries and couplings. Available now:
 |---|---|---|
 | `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
+| `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
 
-They are small reference modules with exact solutions, for building and testing couplings,
-checkpoints and the energy budget end to end. `em` is a known kind that still runs outside the
+`source` and `relaxation` are small reference modules with exact solutions, for building and
+testing couplings, checkpoints and the energy budget end to end. A module kind may also
+*prepare* its configuration from the scene for its region's grid (`HemModuleKind.prepare`):
+`heat` paints the objects' materials on its cells, resolves sources and contacts to cells, and
+takes the environment, so the world itself never holds a pointer into the scene. Module kinds
+may keep their option sets with their code (`src/heat/heat_options.c`); the registry joins
+them. `em` is a known kind that still runs outside the
 world (the `run` tool) until the electromagnetic module is wrapped.
 
 ## Anywhere, at any scale: frames, units and the environment
