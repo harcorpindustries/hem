@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- App: a light tap on a trackpad (tap to click) now works everywhere. Buttons only saw a press
+  when it lasted into the next frame, so a quick tap was often missed and a firm click was
+  needed; every press and release now reaches the UI, one per frame.
+- App: dragging the 3D view to orbit works while the volume view is on. Its colour bar is
+  drawn in a window that covers the whole view, and that window was taken for a control, so
+  the drag (and two-finger orbit) was ignored.
+- App: a click acts where the pointer is at the moment of the press, not where it was when
+  the last frame began.
+
 ## [1.4.0] - 2026-12-09
 
 ### Changed

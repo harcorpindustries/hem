@@ -69,6 +69,7 @@ set(HEM_CORE_SOURCES
   src/platform/thread.c
   src/platform/pool.c
   src/io/scroll_input.c
+  src/io/click_queue.c
   src/io/text_safe.c
 )
 
