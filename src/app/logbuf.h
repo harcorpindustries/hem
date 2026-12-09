@@ -24,5 +24,7 @@ typedef struct HemLogBuf {
 void hem_logbuf_attach(HemLogBuf *b);
 /** i-th oldest valid line (0 <= i < count). */
 const HemLogLine *hem_logbuf_line(const HemLogBuf *b, unsigned i);
+/** Forget every line (the log panel's Clear). */
+void hem_logbuf_clear(HemLogBuf *b);
 
 #endif

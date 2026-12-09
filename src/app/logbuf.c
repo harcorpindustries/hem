@@ -21,6 +21,11 @@ void hem_logbuf_attach(HemLogBuf *b) {
     hem_log_set_sink(sink, b);
 }
 
+void hem_logbuf_clear(HemLogBuf *b) {
+    b->count = 0;
+    b->serial++;
+}
+
 const HemLogLine *hem_logbuf_line(const HemLogBuf *b, unsigned i) {
     unsigned start = (b->head + HEM_LOGBUF_LINES - b->count) % HEM_LOGBUF_LINES;
     return &b->lines[(start + i) % HEM_LOGBUF_LINES];

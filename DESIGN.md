@@ -295,11 +295,11 @@ working area shows and the panels around it), **Display** (how the field is draw
 | Menu | Items |
 |---|---|
 | File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Quit |
-| Edit | Undo, Redo · Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
-| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source *Measurement:* Probe *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
-| Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source *Measurement:* Probe, Probe at the pointer *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
+| Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
+| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Navigation:* Trackpad scroll zooms |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
@@ -340,15 +340,28 @@ Taps go through the click queue like every other click.
 
 | Place | Items |
 |---|---|
-| Working area | *(with an object selected)* Duplicate, Delete · Insert ▸, Fit view *Working area:* Slice, 3D, then *Field:* Plane ▸, Component ▸, Colour map ▸, Auto range, Log scale (slice) or *Display:* Volume (3D) ▸, Particles ▸ (3D) |
-| Scene tree row | Duplicate, Delete · Insert ▸, Fit view |
-| Probe plot | *Export:* Probe signals (.csv), S-parameters (.csv), Far field (.csv) |
-| Timeline | Run / Pause, Step once, Reset fields |
-| Other panels, the log | Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen |
+| Working area | *(the selection)* Duplicate, Delete, Rename, Hide, Isolate, Show all · *(on the slice)* Probe at the pointer, Cut across here, Copy value at the pointer · *(3D)* Slice through the selection · Insert ▸, Fit view *Working area:* Slice, 3D, then *Field:* Plane ▸, Component ▸, Colour map ▸, Auto range, Log scale (slice) or *Display:* Volume (3D) ▸, Particles ▸ (3D) |
+| Scene tree row | Duplicate, Delete, Rename, Hide, Isolate, Show all · Slice through the selection, Insert ▸, Fit view |
+| Probe plot | Copy probe values *Export:* Probe signals (.csv), S-parameters (.csv), Far field (.csv) |
+| Timeline | Run / Pause, Step once, Reset fields · Replay from the start, Back to live |
+| The log | Copy line (the line clicked), Copy all, Clear *Collapse:* Log *Panels:* the layout |
+| Side panels | *Collapse:* the panel clicked *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen |
 
 In 3D a right click first selects the object under the pointer (or nothing); on a scene tree
-row it selects the row. Only commands that already exist are offered: there is no Rename,
-Hide / Isolate, Copy line or Clear log yet, so those are not in the menus either.
+row it selects the row. Every row is a command of the menus (and so of the palette), and the
+agent link has the same commands as tools (docs/mcp.md).
+
+- **At the pointer:** the slice position last under the pointer is kept while a menu is open,
+  so Probe at the pointer, Cut across here (the slice turns to the plane across the current
+  one through that point) and Copy value at the pointer act where the menu was opened; from
+  the menu bar they use the last position the pointer had on the slice.
+- **Rename** (F2) turns the Name row in Properties into a text field; Enter or leaving it keeps
+  a name that is not empty and not taken (a notice says why otherwise).
+- **Hide / Isolate / Show all** change what the 3D view draws and picks, not the scene: the
+  hidden objects are kept by name with the user's preferences. The selection outline still
+  shows a hidden object that is selected.
+- **Copy** puts plain text on the clipboard (a field value with its position; the probes'
+  latest values as tab-separated rows; log lines as shown) and confirms with a notice.
 
 ### Sheets (`src/app/sheets.c`)
 
@@ -823,6 +836,8 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
 | Alt, F10, Alt+letter | Open the menus |
 | Shift+F10, Menu key, right click | The context menu of the place under the pointer |
+| F2 | Rename the selection |
+| H, I | Hide (or show) the selected object, isolate it |
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
@@ -868,7 +883,8 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),
   `smoke_menu_narrow.png` (Display > Component at 1024 × 640), `smoke_context_object.png`
-  and `smoke_context_tree.png` (context menus), `smoke_shortcuts.png`,
+  `smoke_context_tree.png` and `smoke_context_slice.png` (context menus),
+  `smoke_shortcuts.png`,
   `smoke_layout.png` (resized panels), `smoke_focus.png` (working area maximised),
   `smoke_short.png` (1440 × 640: the side panels scroll) and `smoke_nano.png` (a 5 nm grid).
   Nothing may overlap or be cut off in any of them.

@@ -128,6 +128,23 @@ enum {
     M_DOCS,
     M_ABOUT,
     M_PALETTE,
+    M_RENAME,
+    M_HIDE,
+    M_ISOLATE,
+    M_SHOW_ALL,
+    M_PROBE_AT,
+    M_SLICE_SEL,
+    M_SLICE_CROSS,
+    M_COPY_VALUE,
+    M_COPY_PROBES,
+    M_TL_START,
+    M_TL_LIVE,
+    M_LOG_COPY_LINE,
+    M_LOG_COPY_ALL,
+    M_LOG_CLEAR,
+    M_COLLAPSE_SCENE, /* + 0 Scene, 1 Simulation, 2 the log */
+    M_COLLAPSE_SIM,
+    M_COLLAPSE_LOG,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -153,7 +170,9 @@ enum {
     SUB_CMAP,
     SUB_PARTICLES,
     SUB_VOLUME,
-    SUB_INSERT /* the Insert menu as a submenu (context menus) */
+    SUB_INSERT, /* the Insert menu as a submenu (context menus) */
+    SUB_COLLAPSE,
+    SUB_LOG
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -255,10 +274,84 @@ static void insert_items(const App *app, MList *l) {
         const int k = k_insert_groups[i];
         if (k >= 0) {
             add(l, MI_ACTION, M_ADD0 + k, k_add_items[k], "", ok, 0);
+            if (k_add_kind[k] == HEM_ADD_PROBE) { /* where the pointer was on the slice */
+                add(l, MI_ACTION, M_PROBE_AT, "Probe at the pointer", "",
+                    ok && app->point_valid && app->sim.has_setup, 0);
+            }
         } else if (head < nheads) {
             add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
         }
     }
+}
+
+/* Rows shared by the menus and the context menus, so both offer a command the same way. */
+static int object_selected(const App *app) {
+    return app->sim.has_scene && app->sel_kind == HEM_SEL_OBJECT && app->sel_index >= 0 &&
+           app->sel_index < app->sim.scene.n_shapes;
+}
+
+static void add_selection_rows(App *app, MList *l) {
+    const int ok = app->sim.has_scene && !app->sim.sweep_active;
+    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_item(app->sel_kind) >= 0,
+        0);
+    add(l, MI_ACTION, M_DELETE, "Delete", "Delete", ok && hem_sel_item(app->sel_kind) >= 0, 0);
+    add(l, MI_ACTION, M_RENAME, "Rename", "F2", hem_app_can_rename(app), 0);
+}
+
+static void add_visibility_rows(App *app, MList *l) {
+    const int obj = object_selected(app);
+    add(l, MI_CHECK, M_HIDE, "Hide", "H", obj, obj && hem_app_object_hidden(app, app->sel_index));
+    add(l, MI_ACTION, M_ISOLATE, "Isolate", "I", obj, 0);
+    add(l, MI_ACTION, M_SHOW_ALL, "Show all", "", hem_app_hidden_count(app) > 0, 0);
+}
+
+static int point_ok(const App *app) {
+    return app->point_valid && app->sim.has_setup && app->view_mode == 0;
+}
+
+static void add_slice_rows(App *app, MList *l) {
+    double c[3];
+    add(l, MI_ACTION, M_SLICE_SEL, "Slice through the selection", "",
+        app->sim.has_setup && hem_app_selection_centre(app, c), 0);
+    add(l, MI_ACTION, M_SLICE_CROSS, "Cut across here", "", point_ok(app), 0);
+}
+
+static void add_copy_rows(App *app, MList *l) {
+    const HemSim *sim = &app->sim;
+    add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "",
+        point_ok(app) && app->point_value_valid, 0);
+    add(l, MI_ACTION, M_COPY_PROBES, "Copy probe values", "",
+        sim->has_setup && sim->setup.nprobe > 0 && sim->probe_upto > 0, 0);
+}
+
+static void add_timeline_rows(App *app, MList *l) {
+    add(l, MI_ACTION, M_TL_START, "Replay from the start", "", app->tl.count > 0, 0);
+    add(l, MI_ACTION, M_TL_LIVE, "Back to live", "Esc", app->tl.reviewing, 0);
+}
+
+static void add_log_rows(App *app, MList *l) {
+    add(l, MI_ACTION, M_LOG_COPY_LINE, "Copy line", "", app->log.count > 0, 0);
+    add(l, MI_ACTION, M_LOG_COPY_ALL, "Copy all", "", app->log.count > 0, 0);
+    add(l, MI_ACTION, M_LOG_CLEAR, "Clear", "", app->log.count > 0, 0);
+}
+
+/* Collapse panel `which` (0 Scene, 1 Simulation, 2 the log): checked while collapsed. */
+static void add_collapse_row(App *app, MList *l, int which) {
+    static const char *const names[3] = {"Scene panel", "Simulation panel", "Log"};
+    const HemLayout *L = &app->prefs.layout;
+    const int cur = which == 0 ? L->left : (which == 1 ? L->right : L->log);
+    add(l, MI_CHECK, M_COLLAPSE_SCENE + which, names[which], "", 1, cur == HEM_PANEL_COLLAPSED);
+}
+
+static void add_layout_rows(App *app, MList *l) {
+    add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", MOD "1", 1,
+        app->prefs.layout.left != HEM_PANEL_HIDDEN);
+    add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", MOD "2", 1,
+        app->prefs.layout.right != HEM_PANEL_HIDDEN);
+    add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->prefs.layout.log != HEM_PANEL_HIDDEN);
+    add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
+    add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
+    add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
 }
 
 /* The context menu of the place that was right-clicked (app->ctx_where): a few commands of
@@ -268,15 +361,34 @@ static void context_items(App *app, MList *l) {
     const int scene = sim->has_scene, locked = sim->sweep_active;
     switch (app->ctx_where) {
     case HEM_CTX_VIEW:
-    case HEM_CTX_TREE:
-        if (scene && !locked && hem_sel_item(app->sel_kind) >= 0) { /* the selection */
-            add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", 1, 0);
-            add(l, MI_ACTION, M_DELETE, "Delete", "Delete", 1, 0);
+    case HEM_CTX_TREE: {
+        const int tree = app->ctx_where == HEM_CTX_TREE;
+        if (scene && hem_sel_item(app->sel_kind) >= 0) { /* the selection */
+            add_selection_rows(app, l);
+        }
+        if (object_selected(app)) {
+            add(l, MI_CHECK, M_HIDE, "Hide", "H", 1, hem_app_object_hidden(app, app->sel_index));
+            add(l, MI_ACTION, M_ISOLATE, "Isolate", "I", 1, 0);
+        }
+        if (hem_app_hidden_count(app) > 0) {
+            add(l, MI_ACTION, M_SHOW_ALL, "Show all", "", 1, 0);
+        }
+        if (l->n > 0) {
             sep(l);
+        }
+        if (!tree && point_ok(app)) { /* at the point that was clicked on the slice */
+            add(l, MI_ACTION, M_PROBE_AT, "Probe at the pointer", "", scene && !locked, 0);
+            add(l, MI_ACTION, M_SLICE_CROSS, "Cut across here", "", 1, 0);
+            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "",
+                app->point_value_valid, 0);
+        }
+        double c[3];
+        if ((tree || app->view_mode == 3) && sim->has_setup && hem_app_selection_centre(app, c)) {
+            add(l, MI_ACTION, M_SLICE_SEL, "Slice through the selection", "", 1, 0);
         }
         add(l, MI_SUB, SUB_INSERT, "Insert", "", scene && !locked, 0);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
-        if (app->ctx_where == HEM_CTX_TREE) {
+        if (tree) {
             break;
         }
         add(l, MI_HEAD, 0, "Working area", "", 0, 0);
@@ -295,7 +407,10 @@ static void context_items(App *app, MList *l) {
             add(l, MI_SUB, SUB_PARTICLES, "Particles", "", 1, 0);
         }
         break;
+    }
     case HEM_CTX_PLOT:
+        add(l, MI_ACTION, M_COPY_PROBES, "Copy probe values", "",
+            sim->has_setup && sim->setup.nprobe > 0 && sim->probe_upto > 0, 0);
         add(l, MI_HEAD, 0, "Export", "", 0, 0);
         add(l, MI_ACTION, M_EXP_PROBES, "Probe signals (.csv)", "",
             sim->has_setup && sim->setup.nprobe > 0, 0);
@@ -307,17 +422,22 @@ static void context_items(App *app, MList *l) {
         add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
         add(l, MI_ACTION, M_STEP, "Step once", ".", scene && !running, 0);
         add(l, MI_ACTION, M_RESET, "Reset fields", "R", sim->has_setup, 0);
+        sep(l);
+        add_timeline_rows(app, l);
         break;
     }
-    default: /* the panels and the log: the layout */
-        add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", MOD "1", 1,
-            app->prefs.layout.left != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", MOD "2", 1,
-            app->prefs.layout.right != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->prefs.layout.log != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
-        add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
-        add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
+    case HEM_CTX_LOG:
+        add_log_rows(app, l);
+        add(l, MI_HEAD, 0, "Collapse", "", 0, 0);
+        add_collapse_row(app, l, 2);
+        add(l, MI_HEAD, 0, "Panels", "", 0, 0);
+        add_layout_rows(app, l);
+        break;
+    default: /* the side panels: the layout */
+        add(l, MI_HEAD, 0, "Collapse", "", 0, 0);
+        add_collapse_row(app, l, app->ctx_panel == 1 ? 1 : 0);
+        add(l, MI_HEAD, 0, "Panels", "", 0, 0);
+        add_layout_rows(app, l);
         break;
     }
 }
@@ -345,10 +465,9 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REDO, "Redo", MOD "Shift+Z",
             hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
-        add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D",
-            scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
-        add(l, MI_ACTION, M_DELETE, "Delete", "Delete",
-            scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
+        add_selection_rows(app, l);
+        sep(l);
+        add_copy_rows(app, l);
         sep(l);
         add(l, MI_ACTION, M_APPLY, "Apply edits", MOD "Enter", app->scene_dirty, 0);
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
@@ -365,6 +484,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
         add(l, MI_ACTION, M_STEP, "Step once", ".", scene && !running, 0);
         add(l, MI_ACTION, M_RESET, "Reset fields", "R", sim->has_setup, 0);
+        add_timeline_rows(app, l);
         sep(l);
         add(l, MI_ACTION, M_SWEEP, locked ? "Cancel S-parameter sweep" : "Run S-parameter sweep",
             "", scene && sim->scene.n_ports > 0, 0);
@@ -381,15 +501,12 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, app->view_mode == 2);
         add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, app->view_mode == 4);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        add(l, MI_HEAD, 0, "Objects", "", 0, 0);
+        add_visibility_rows(app, l);
         add(l, MI_HEAD, 0, "Panels", "", 0, 0);
-        add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", MOD "1", 1,
-            app->prefs.layout.left != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", MOD "2", 1,
-            app->prefs.layout.right != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->prefs.layout.log != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
-        add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
-        add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
+        add_layout_rows(app, l);
+        add(l, MI_SUB, SUB_COLLAPSE, "Collapse", "", 1, 0);
+        add(l, MI_SUB, SUB_LOG, "Log lines", "", app->log.count > 0, 0);
         add(l, MI_HEAD, 0, "Navigation", "", 0, 0);
         add(l, MI_CHECK, M_SCROLL_ZOOM, "Trackpad scroll zooms", "", 1, app->prefs.scroll_zoom);
         break;
@@ -398,6 +515,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
         add(l, MI_ACTION, M_PREV_SLICE, "Previous slice", "[", sim->has_setup, 0);
         add(l, MI_ACTION, M_NEXT_SLICE, "Next slice", "]", sim->has_setup, 0);
+        add_slice_rows(app, l);
         add(l, MI_HEAD, 0, "Field", "", 0, 0);
         add(l, MI_SUB, SUB_FIELD, "Component", "", 1, 0);
         add(l, MI_SUB, SUB_CMAP, "Colour map", "", 1, 0);
@@ -464,6 +582,14 @@ static void sub_items(App *app, int sub, MList *l) {
         break;
     case SUB_INSERT:
         insert_items(app, l);
+        break;
+    case SUB_COLLAPSE:
+        for (int k = 0; k < 3; ++k) {
+            add_collapse_row(app, l, k);
+        }
+        break;
+    case SUB_LOG:
+        add_log_rows(app, l);
         break;
     case SUB_FIXES: {
         int n = 0;
@@ -865,6 +991,63 @@ static void menu_do(App *app, int menu, int id) {
     case M_PALETTE:
         hem_sheet_open(app, HEM_SHEET_PALETTE);
         break;
+    case M_RENAME:
+        hem_app_rename_start(app);
+        break;
+    case M_HIDE:
+        hem_app_visibility(app,
+                           hem_app_object_hidden(app, app->sel_index) ? HEM_VIS_SHOW : HEM_VIS_HIDE,
+                           app->sel_index);
+        break;
+    case M_ISOLATE:
+        hem_app_visibility(app, HEM_VIS_ISOLATE, app->sel_index);
+        break;
+    case M_SHOW_ALL:
+        hem_app_visibility(app, HEM_VIS_SHOW_ALL, -1);
+        break;
+    case M_PROBE_AT:
+        if (app->point_valid) {
+            hem_app_probe_at(app, app->point);
+        }
+        break;
+    case M_SLICE_SEL:
+        hem_app_slice_through_selection(app);
+        break;
+    case M_SLICE_CROSS:
+        if (app->point_valid) {
+            hem_app_slice_across(app, app->point);
+        }
+        break;
+    case M_COPY_VALUE:
+        hem_app_copy_value(app);
+        break;
+    case M_COPY_PROBES:
+        hem_app_copy_probes(app);
+        break;
+    case M_TL_START:
+        if (app->tl.count > 0) {
+            app->tl.playing = 0;
+            hem_timeline_seek(&app->tl, 0);
+        }
+        break;
+    case M_TL_LIVE:
+        hem_timeline_live(&app->tl);
+        break;
+    case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
+        hem_app_copy_log(app, app->ctx_log_line >= 0 ? app->ctx_log_line
+                                                     : (int)app->log.count - 1);
+        break;
+    case M_LOG_COPY_ALL:
+        hem_app_copy_log(app, -1);
+        break;
+    case M_LOG_CLEAR:
+        hem_app_clear_log(app);
+        break;
+    case M_COLLAPSE_SCENE:
+    case M_COLLAPSE_SIM:
+    case M_COLLAPSE_LOG:
+        hem_app_toggle_collapsed(app, id - M_COLLAPSE_SCENE);
+        break;
     default:
         break;
     }
@@ -1043,6 +1226,7 @@ void hem_menu_open(App *app, int index, int keyboard) {
         hem_checks_run(&app->sim.scene, &app->checks); /* Fixes lists what is wrong now */
         app->checks_frame = app->frame;
     }
+    app->ctx_log_line = -1; /* Copy line from the bar copies the latest line */
     app->menu_open = index + 1;
     app->menu_keyboard = keyboard;
     g_scroll_main = g_scroll_sub = 0.0f;
@@ -1504,6 +1688,7 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
 }
 
 void hem_menu_run(App *app, const HemCommand *cmd) {
+    app->ctx_log_line = -1;
     if (cmd && cmd->enabled && cmd->id != M_NONE) {
         menu_do(app, cmd->menu, cmd->id);
     }
@@ -1549,7 +1734,10 @@ static int context_at(const App *app, float x, float y, int tree) {
     if (inside(app->r_probes, x, y) && app->prefs.layout.right == HEM_PANEL_OPEN) {
         return HEM_CTX_PLOT;
     }
-    if (inside(app->r_left, x, y) || inside(app->r_right, x, y) || inside(app->r_log, x, y)) {
+    if (inside(app->r_log, x, y)) {
+        return HEM_CTX_LOG;
+    }
+    if (inside(app->r_left, x, y) || inside(app->r_right, x, y)) {
         return HEM_CTX_PANELS;
     }
     return -1;
@@ -1563,6 +1751,8 @@ void hem_menu_context_open(App *app, HemContext where, float x, float y, int key
     app->ctx_where = (int)where;
     app->ctx_x = x;
     app->ctx_y = y;
+    app->ctx_panel = inside(app->r_right, x, y) ? 1 : (inside(app->r_log, x, y) ? 2 : 0);
+    app->ctx_log_line = where == HEM_CTX_LOG ? app->log_line_hit - 1 : -1;
     app->menu_open = MENU_CONTEXT + 1;
     app->menu_keyboard = keyboard;
     g_scroll_main = g_scroll_sub = 0.0f;
@@ -1577,6 +1767,8 @@ void hem_menu_context_frame(App *app) {
     const float mx = in->mouse.pos.x, my = in->mouse.pos.y;
     const int tree = app->ctx_tree_hit;
     app->ctx_tree_hit = 0;
+    const int log_line = app->log_line_hit;
+    app->log_line_hit = 0;
     if (!b->clicked) {
         return;
     }
@@ -1598,7 +1790,9 @@ void hem_menu_context_frame(App *app) {
         app->sel_kind = pk.kind;
         app->sel_index = pk.index;
     }
+    app->log_line_hit = log_line; /* the line the menu is about */
     hem_menu_context_open(app, (HemContext)where, mx, my, 0);
+    app->log_line_hit = 0;
 }
 
 void hem_menu_context_key(App *app) {

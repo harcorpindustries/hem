@@ -93,6 +93,24 @@ the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1)
 second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
 then shows it, and the state reports the settings and the volume's range.
 
+The commands of the app's context menus are tools too (app link only), each the same function
+the menu item runs:
+
+| Tool | Does | Menu item |
+|------|------|-----------|
+| `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
+| `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
+| `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, or `live` true | Simulation > Replay from the start, Back to live |
+| `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
+| `log_clear` | empty the log panel | View > Log lines > Clear |
+| `panel_set` | `panel` `scene`, `simulation` or `log` to `state` `open`, `collapsed` or `hidden` | View > Collapse, Scene panel, Simulation panel, Log |
+
+The others have tools already: Rename is `item_update` with a new `name`, Copy value at the
+pointer is `field_at`, Copy probe values is `probes`, Copy line / Copy all is `log_get`. The
+app's state (`app_control` `status` and every answer above) also lists `hidden_objects` and
+the `panels`' states.
+
 ## How the tools fit together
 
 ```
@@ -111,6 +129,9 @@ particles, particle_trace                 charged particles: totals, energies, t
 export                                   files: CSV, VTI (ParaView), Touchstone
 device_info, selftest, mesh_info         system and files
 app_control, app_screenshot              the app's own run and window (app link only)
+view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
+timeline_seek, log_get, log_clear,
+panel_set
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use

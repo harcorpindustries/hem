@@ -45,6 +45,75 @@ static int t_app_control(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* The tools below are single app_control actions with a schema of their own: `args` go to
+ * the app with `action` set (the same functions as the app's menus and context menus). */
+static int app_action(McpCall *c, const char *action, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    if (!srv->has_host || !srv->host.control) {
+        return mcp_fail(r, "only available when the HEM app hosts the server");
+    }
+    cJSON *req = args ? cJSON_Duplicate(args, 1) : cJSON_CreateObject();
+    if (!req) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(req, "action");
+    cJSON_AddStringToObject(req, "action", action);
+    char *text = cJSON_PrintUnformatted(req);
+    cJSON_Delete(req);
+    char err[512] = "";
+    char *state = text ? srv->host.control(srv->host.user, text, err, sizeof err) : NULL;
+    free(text);
+    if (!state) {
+        return mcp_fail(r, "%s", err[0] ? err : "the app did not answer");
+    }
+    cJSON *doc = cJSON_Parse(state);
+    free(state);
+    if (!doc) {
+        return mcp_fail(r, "bad answer from the app");
+    }
+    cJSON_Delete(r->data);
+    r->data = doc;
+    return 0;
+}
+
+static int t_view_visibility(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "visibility", args, r);
+}
+
+static int t_slice_set(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "slice", args, r);
+}
+
+static int t_probe_add_at(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "probe_at", args, r);
+}
+
+static int t_timeline_seek(McpCall *c, const cJSON *args, McpResult *r) {
+    cJSON *req = args ? cJSON_Duplicate(args, 1) : cJSON_CreateObject();
+    if (!req) {
+        return mcp_fail(r, "out of memory");
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "start"))) {
+        cJSON_DeleteItemFromObjectCaseSensitive(req, "frame");
+        cJSON_AddNumberToObject(req, "frame", 0); /* the first recorded frame */
+    }
+    const int rc = app_action(c, "timeline", req, r);
+    cJSON_Delete(req);
+    return rc;
+}
+
+static int t_log_get(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "log", args, r);
+}
+
+static int t_log_clear(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "log_clear", args, r);
+}
+
+static int t_panel_set(McpCall *c, const cJSON *args, McpResult *r) {
+    return app_action(c, "panel", args, r);
+}
+
 static int t_app_screenshot(McpCall *c, const cJSON *args, McpResult *r) {
     (void)args;
     McpServer *srv = c->srv;
@@ -104,5 +173,47 @@ const McpTool mcp_tools_app[] = {
     {"app_screenshot", "Screenshot of the app",
      "A picture of the HEM app window as the user sees it now (field view, plots, panels).",
      "{'type':'object','properties':{}}", MCP_HOST_ONLY | MCP_READ_ONLY, t_app_screenshot},
+    {"view_visibility", "Hide or show objects",
+     "Which objects the app's 3D view shows (View > Hide, Isolate, Show all; a view setting "
+     "kept with the user's preferences, not in the scene). op hide / show / isolate (hide "
+     "every object but this one) take the object's name; show_all needs none. Returns the "
+     "app's state with hidden_objects.",
+     "{'type':'object','properties':{'op':{'type':'string','enum':['hide','show','isolate',"
+     "'show_all']},'object':{'type':'string'}},'required':['op']}",
+     MCP_HOST_ONLY, t_view_visibility},
+    {"slice_set", "Set the slice",
+     "Show the field on the plane normal to axis at position (metres) in the app (Display > "
+     "Cut across here and Slice through the selection do the same at the pointer or the "
+     "selection).",
+     "{'type':'object','properties':{'axis':{'type':'string','enum':['x','y','z']},"
+     "'position':{'type':'number'}},'required':['position']}",
+     MCP_HOST_ONLY, t_slice_set},
+    {"probe_add_at", "Add a probe at a point",
+     "Add a probe (Ez) at position [x, y, z] in metres to the app's scene and select it, as "
+     "Insert > Probe at the pointer does; one undo step. item_add adds one with every field.",
+     "{'type':'object','properties':{'position':{'type':'array','items':{'type':'number'},"
+     "'minItems':3,'maxItems':3}},'required':['position']}",
+     MCP_HOST_ONLY, t_probe_add_at},
+    {"timeline_seek", "Replay or go live",
+     "Move the app's timeline: start true replays from the first recorded frame (Simulation > "
+     "Replay from the start), frame or fraction picks one, live true goes back to the live "
+     "fields (Back to live). Returns the app's state.",
+     "{'type':'object','properties':{'start':{'type':'boolean'},'frame':{'type':'integer'},"
+     "'fraction':{'type':'number'},'live':{'type':'boolean'}}}",
+     MCP_HOST_ONLY, t_timeline_seek},
+    {"log_get", "Read the app's log",
+     "The lines of the app's log panel, oldest first: time (s), level and text; last limits "
+     "them to the newest ones.",
+     "{'type':'object','properties':{'last':{'type':'integer'}}}",
+     MCP_HOST_ONLY | MCP_READ_ONLY, t_log_get},
+    {"log_clear", "Clear the app's log", "Empty the app's log panel (View > Log lines > Clear).",
+     "{'type':'object','properties':{}}", MCP_HOST_ONLY, t_log_clear},
+    {"panel_set", "Open, collapse or hide a panel",
+     "Show a panel of the app open, collapsed to a strip or hidden: panel scene / simulation / "
+     "log (View > Collapse and the Scene panel, Simulation panel and Log items).",
+     "{'type':'object','properties':{'panel':{'type':'string','enum':['scene','simulation',"
+     "'log']},'state':{'type':'string','enum':['open','collapsed','hidden']}},"
+     "'required':['panel','state']}",
+     MCP_HOST_ONLY, t_panel_set},
 };
 const int mcp_tools_app_count = (int)(sizeof mcp_tools_app / sizeof mcp_tools_app[0]);

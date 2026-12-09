@@ -401,6 +401,36 @@ static float edit_label_w(App *app) {
     return nk_window_get_content_region(&app->nk).w * 0.40f;
 }
 
+/* An item's name: read-only, or a text field while it is being renamed (Edit > Rename, F2,
+ * the context menus). Enter, or leaving the field, keeps a new name that is not empty and not
+ * taken. */
+static void name_row(App *app, int sel_kind, int index, const char *name) {
+    struct nk_context *ctx = &app->nk;
+    if (app->rename_kind != sel_kind || app->rename_index != index) {
+        app->rename_kind = 0; /* another item is shown now: the rename is dropped */
+        kv(ctx, "Name", name, app->scale);
+        return;
+    }
+    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+    nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_end(ctx);
+    hem_ui_label_fit(ctx, "Name", HEM_COL_TEXT_DIM, app->scale);
+    if (app->rename_focus) {
+        nk_edit_focus(ctx, 0);
+        app->rename_focus = 0;
+    }
+    const nk_flags ev = nk_edit_string_zero_terminated(
+        ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->rename_buf,
+        (int)sizeof app->rename_buf, nk_filter_default);
+    if (ev & (NK_EDIT_COMMITTED | NK_EDIT_DEACTIVATED)) {
+        hem_app_rename_commit(app);
+        if (ev & NK_EDIT_COMMITTED) {
+            nk_edit_unfocus(ctx);
+        }
+    }
+}
+
 /* A number with − / + steppers: `unit` "m", "s", "Hz" or "" for plain numbers. */
 static void edit_num(App *app, const char *k, double *v, const char *unit, double lo, double hi) {
     struct nk_context *ctx = &app->nk;
@@ -533,7 +563,7 @@ static void particle_properties(App *app) {
         hem_ui_label_fit(ctx, "Static fields act on the particles only", HEM_COL_TEXT_DIM, s);
     } else if (app->sel_kind == HEM_SEL_SPECIES && app->sel_index < pp->n_species) {
         HemSpecies *sp = &pp->species[app->sel_index];
-        kv(ctx, "Name", sp->name, s);
+        name_row(app, HEM_SEL_SPECIES, app->sel_index, sp->name);
         static const char *kinds[4] = {"Electron", "Positron", "Proton", "Custom"};
         static const char *const presets[3] = {"electron", "positron", "proton"};
         const char *k = species_kind(sp);
@@ -560,7 +590,7 @@ static void particle_properties(App *app) {
         hem_ui_label_fit(ctx, "Weight: real particles per simulated one", HEM_COL_TEXT_DIM, s);
     } else if (app->sel_kind == HEM_SEL_PSOURCE && app->sel_index < pp->n_sources) {
         HemParticleSource *ps = &pp->sources[app->sel_index];
-        kv(ctx, "Name", ps->name, s);
+        name_row(app, HEM_SEL_PSOURCE, app->sel_index, ps->name);
         static const char *types[3] = {"Beam", "Plasma", "Emission (cathode)"};
         ps->type = (HemParticleSourceType)edit_combo(app, "Type", (int)ps->type % 3, types, 3);
         const char *names[HEM_MAX_SPECIES];
@@ -644,7 +674,7 @@ static void properties(App *app) {
         (void)tmp;
     } else if (app->sel_kind == 1 && app->sel_index < sc->n_materials) {
         HemMaterial *m = &sc->materials[app->sel_index];
-        kv(ctx, "Name", m->name, s);
+        name_row(app, HEM_SEL_MATERIAL, app->sel_index, m->name);
         if (app->sel_index < 2) {
             kv(ctx, "Type", m->pec ? "PEC (built-in)" : "Vacuum (built-in)", s);
         } else if (m->pec) {
@@ -668,7 +698,7 @@ static void properties(App *app) {
         for (int i = 0; i < sc->n_materials; ++i) {
             names[i] = sc->materials[i].name;
         }
-        kv(ctx, "Name", sh->name, s);
+        name_row(app, HEM_SEL_OBJECT, app->sel_index, sh->name);
         kv(ctx, "Type", types[sh->type], s);
         sh->material = edit_combo(app, "Material", sh->material, names, sc->n_materials);
         if (sh->type == HEM_SHAPE_MESH) {
@@ -718,14 +748,14 @@ static void properties(App *app) {
         }
     } else if (app->sel_kind == 3 && app->sel_index < sc->n_sources) {
         HemSource *src = &sc->sources[app->sel_index];
-        kv(ctx, "Name", src->name, s);
+        name_row(app, HEM_SEL_SOURCE, app->sel_index, src->name);
         src->component =
             (HemComponent)edit_combo(app, "Component", (int)src->component % 3, e_comps, 3);
         edit_vec3(app, "Position", src->position, "m", -LEN_MAX, LEN_MAX);
         edit_waveform(app, &src->wave);
     } else if (app->sel_kind == 4 && app->sel_index < sc->n_probes) {
         HemProbe *p = &sc->probes[app->sel_index];
-        kv(ctx, "Name", p->name, s);
+        name_row(app, HEM_SEL_PROBE, app->sel_index, p->name);
         p->component = (HemComponent)edit_combo(app, "Component", (int)p->component, all_comps, 6);
         edit_vec3(app, "Position", p->position, "m", -LEN_MAX, LEN_MAX);
     } else if (app->sel_kind >= HEM_SEL_SPECIES) {
@@ -1516,6 +1546,13 @@ static void log_panel(App *app) {
             nk_layout_row_template_push_static(ctx, S(44));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_end(ctx);
+            const struct nk_rect lb_row = nk_widget_bounds(ctx);
+            const struct nk_mouse_button *rb = &ctx->input.mouse.buttons[NK_BUTTON_RIGHT];
+            if (rb->clicked && !rb->down && ctx->input.mouse.pos.y >= lb_row.y &&
+                ctx->input.mouse.pos.y < lb_row.y + lb_row.h &&
+                nk_input_is_mouse_hovering_rect(&ctx->input, nkr(app->r_log))) {
+                app->log_line_hit = (int)i + 1; /* its context menu is about this line */
+            }
             int minutes = (int)(l->t / 60.0);
             snprintf(buf, sizeof buf, "[T+%02d:%06.3f]", minutes, l->t - 60.0 * minutes);
             hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);

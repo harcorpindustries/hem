@@ -45,7 +45,7 @@ typedef struct AppArgs {
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
     const char *menu;   /* open this menu (and item's submenu): "file", "view:field" */
-    const char *ctx;    /* open a context menu: "object" or "tree" (screenshots) */
+    const char *ctx;    /* open a context menu: "object", "tree", "slice" (screenshots) */
     const char *sheet;  /* open a sheet: "shortcuts", "about" or "palette[:words]" */
     const char *layout; /* "LEFT,RIGHT,LOG[,SPLIT_LEFT,SPLIT_RIGHT]" panel sizes (screenshots) */
     int focus;          /* start with the working area maximised */
@@ -72,7 +72,7 @@ static void usage(void) {
            "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
            "  --scale F             UI scale (default: the display's)\n"
            "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
-           "  --context object|tree open the context menu of the first object (screenshots)\n"
+           "  --context object|tree|slice  a context menu of the first object (screenshots)\n"
            "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
            "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
            "  --focus               start with the working area maximised\n"
@@ -943,6 +943,17 @@ static void compute_layout(App *app) {
         app->cursor_u = (int)((app->mouse_x - r.x) / r.w * (double)w);
         app->cursor_v = (int)((1.0 - (app->mouse_y - r.y) / r.h) * (double)h);
     }
+    /* the point: where the pointer last was on the slice (kept while a menu is open, so the
+     * commands "at the pointer" act where the menu was opened) */
+    if (app->cursor_u >= 0 && app->view_mode == 0 && !app->menu_open && !app->sheet &&
+        !app->confirm_open) {
+        app->point[app->view.axis] = g->origin[app->view.axis] + app->view.index * d[app->view.axis];
+        app->point[ua] = g->origin[ua] + app->cursor_u * d[ua];
+        app->point[va] = g->origin[va] + app->cursor_v * d[va];
+        app->point_valid = 1;
+        app->point_value_valid = app->slice.cursor_valid;
+        app->point_value = app->slice.cursor_value;
+    }
 }
 
 /* ------------------------------------------------------------------ splitters and panels */
@@ -1696,6 +1707,14 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         }
     } else if (key == GLFW_KEY_V) {
         app->view_mode = app->view_mode == 3 ? 0 : 3;
+    } else if (key == GLFW_KEY_F2) {
+        hem_app_rename_start(app); /* the selection's name becomes a text field */
+    } else if (key == GLFW_KEY_H && app->sel_kind == HEM_SEL_OBJECT) {
+        hem_app_visibility(app,
+                           hem_app_object_hidden(app, app->sel_index) ? HEM_VIS_SHOW : HEM_VIS_HIDE,
+                           app->sel_index);
+    } else if (key == GLFW_KEY_I && app->sel_kind == HEM_SEL_OBJECT) {
+        hem_app_visibility(app, HEM_VIS_ISOLATE, app->sel_index);
     } else if (key == GLFW_KEY_B) {
         if (app->view_mode != 3) {
             app->view_mode = 3; /* the volume only shows in 3D */
@@ -1889,6 +1908,7 @@ static void prepare_frame(App *app, float t) {
         app->v3d.volume_set = app->prefs.volume;
         app->v3d.interacting = app->orbiting || app->panning || glfwGetTime() < app->nav_until ||
                                app->sim.state == HEM_SIM_RUNNING;
+        hem_app_hidden_sync(app); /* objects hidden by View > Hide / Isolate */
         hem_view3d_prepare(&app->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, &app->slice, &app->view,
                            app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h, app->fb_w, app->fb_h);
@@ -2187,6 +2207,20 @@ static char *agent_state(App *app) {
         cJSON_AddNumberToObject(pt, "escaped_charge_c", app->part.escaped);
         cJSON_AddNumberToObject(pt, "at_step", app->part.step);
     }
+    cJSON *hid = cJSON_AddArrayToObject(o, "hidden_objects");
+    for (int i = 0; sim->has_scene && i < sim->scene.n_shapes; ++i) {
+        if (hem_app_object_hidden(app, i)) {
+            cJSON_AddItemToArray(hid, cJSON_CreateString(sim->scene.shapes[i].name));
+        }
+    }
+    {
+        static const char *const states[3] = {"open", "collapsed", "hidden"};
+        const HemLayout *L = &app->prefs.layout;
+        cJSON *lay = cJSON_AddObjectToObject(o, "panels");
+        cJSON_AddStringToObject(lay, "scene", states[L->left % 3]);
+        cJSON_AddStringToObject(lay, "simulation", states[L->right % 3]);
+        cJSON_AddStringToObject(lay, "log", states[L->log % 3]);
+    }
     cJSON *tl = cJSON_AddObjectToObject(o, "timeline");
     cJSON_AddNumberToObject(tl, "frames", app->tl.count);
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
@@ -2230,9 +2264,50 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     const cJSON *act = cJSON_GetObjectItemCaseSensitive(req, "action");
     const char *a = cJSON_IsString(act) ? act->valuestring : "status";
     int rc = 0;
+    char *answer = NULL; /* an answer other than the app's state */
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "log") == 0) {
+        /* the log panel's lines, oldest first (the last `last` of them) */
+        const cJSON *last = cJSON_GetObjectItemCaseSensitive(req, "last");
+        const unsigned n = app->log.count;
+        const unsigned k = cJSON_IsNumber(last) && last->valuedouble >= 1.0 &&
+                                   last->valuedouble < (double)n
+                               ? (unsigned)last->valuedouble
+                               : n;
+        cJSON *o = cJSON_CreateObject();
+        cJSON *lines = cJSON_AddArrayToObject(o, "lines");
+        for (unsigned i = n - k; i < n; ++i) {
+            const HemLogLine *l = hem_logbuf_line(&app->log, i);
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddNumberToObject(e, "t", l->t);
+            cJSON_AddStringToObject(e, "level", hem_log_level_tag(l->level));
+            cJSON_AddStringToObject(e, "text", l->text);
+            cJSON_AddItemToArray(lines, e);
+        }
+        cJSON_AddNumberToObject(o, "count", n);
+        answer = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+    } else if (strcmp(a, "log_clear") == 0) {
+        hem_app_clear_log(app);
+    } else if (strcmp(a, "panel") == 0) {
+        static const char *const panels[3] = {"scene", "simulation", "log"};
+        static const char *const states[3] = {"open", "collapsed", "hidden"};
+        const char *pn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "panel"));
+        const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "state"));
+        int which = -1, state = -1;
+        for (int i = 0; i < 3; ++i) {
+            which = pn && strcmp(pn, panels[i]) == 0 ? i : which;
+            state = st && strcmp(st, states[i]) == 0 ? i : state;
+        }
+        if (which < 0 || state < 0) {
+            rc = -1;
+            snprintf(err, err_size, "panel needs panel (scene, simulation, log) and state "
+                                    "(open, collapsed, hidden)");
+        } else {
+            hem_app_set_panel(app, which, state);
+        }
     } else if (strcmp(a, "open") == 0 && unsaved_work(app)) {
         /* opening replaces the scene and its undo history: never over the user's unsaved
          * work without them */
@@ -2339,6 +2414,54 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 hem_timeline_seek(&app->tl, 0);
             }
             app->tl.playing = cJSON_IsTrue(pl);
+        }
+    } else if (strcmp(a, "visibility") == 0) {
+        static const char *const ops[4] = {"hide", "show", "isolate", "show_all"};
+        const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
+        const char *obj = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "object"));
+        int k = -1, index = -1;
+        for (int i = 0; op && i < 4; ++i) {
+            k = strcmp(op, ops[i]) == 0 ? i : k;
+        }
+        for (int i = 0; obj && i < sim->scene.n_shapes; ++i) {
+            index = strcmp(obj, sim->scene.shapes[i].name) == 0 ? i : index;
+        }
+        if (k < 0) {
+            rc = -1;
+            snprintf(err, err_size, "visibility needs op: hide, show, isolate or show_all");
+        } else if (hem_app_visibility(app, (HemVisibility)k, index) != 0) {
+            rc = -1;
+            snprintf(err, err_size, "no object named '%.100s'", obj ? obj : "");
+        }
+    } else if (strcmp(a, "slice") == 0) {
+        const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
+        const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
+        const int ax = axis && axis[0] >= 'x' && axis[0] <= 'z' && !axis[1] ? axis[0] - 'x'
+                                                                            : app->view.axis;
+        if (!cJSON_IsNumber(pos)) {
+            rc = -1;
+            snprintf(err, err_size, "slice needs position (metres)");
+        } else {
+            hem_app_slice_set(app, ax, pos->valuedouble);
+            app->view_mode = app->view_mode == 3 ? 3 : 0;
+        }
+    } else if (strcmp(a, "probe_at") == 0) {
+        const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
+        double p[3] = {0, 0, 0};
+        int ok = cJSON_IsArray(pos) && cJSON_GetArraySize(pos) == 3;
+        for (int i = 0; ok && i < 3; ++i) {
+            const cJSON *v = cJSON_GetArrayItem(pos, i);
+            ok = cJSON_IsNumber(v);
+            p[i] = ok ? v->valuedouble : 0.0;
+        }
+        if (!ok) {
+            rc = -1;
+            snprintf(err, err_size, "probe_at needs position [x, y, z] in metres");
+        } else if (hem_app_probe_at(app, p) != 0) {
+            rc = -1;
+            snprintf(err, err_size, "no probe could be added now");
+        } else {
+            apply_edits(app); /* like the agent's other edits: applied, one undo step */
         }
     } else if (strcmp(a, "view") == 0) {
         const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "mode"));
@@ -2473,7 +2596,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     }
     cJSON_Delete(req);
     if (rc == 0) {
-        *out = agent_state(app);
+        *out = answer ? answer : agent_state(app);
+    } else {
+        free(answer);
     }
     return rc;
 }
@@ -3078,6 +3203,17 @@ int main(int argc, char **argv) {
             app.sel_kind = HEM_SEL_OBJECT;
             app.sel_index = 0;
             const int tree = strcmp(args.ctx, "tree") == 0;
+            if (strcmp(args.ctx, "slice") == 0 && app.sim.has_setup) {
+                /* on the slice: the point is the middle of the grid */
+                const HemFdtdSetup *g = &app.sim.setup;
+                const double d[3] = {g->dx, g->dy, g->dz};
+                const uint32_t n[3] = {g->nx, g->ny, g->nz};
+                for (int a = 0; a < 3; ++a) {
+                    app.point[a] = g->origin[a] + 0.5 * (double)n[a] * d[a];
+                }
+                app.point_valid = 1;
+                app.view_mode = 0;
+            }
             const HemRect r = tree ? app.r_scene : app.r_view;
             const float x = r.x + r.w * (tree ? 0.45f : 0.4f);
             const float y = r.y + r.h * (tree ? 0.3f : 0.35f);
@@ -3172,6 +3308,8 @@ int main(int argc, char **argv) {
 
 done:
     hem_agent_stop(&app);
+    free(app.hidden);
+    app.hidden = NULL;
     if (record_finish(&rec) != 0) {
         rc = 1;
     }

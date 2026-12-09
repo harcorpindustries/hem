@@ -290,6 +290,9 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_context_tree
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --context tree
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_context_tree.png)
+  add_test(NAME gui.smoke_context_slice
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --context slice
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_context_slice.png)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
@@ -360,7 +363,7 @@ if(HEM_BUILD_APP)
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
-                       gui.smoke_context_tree gui.smoke_palette
+                       gui.smoke_context_tree gui.smoke_context_slice gui.smoke_palette
                        gui.smoke_palette_search gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

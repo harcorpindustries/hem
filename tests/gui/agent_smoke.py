@@ -115,6 +115,37 @@ try:
     res, d = call("app_control", {"action": "view", "colormap": "viridis", "log_db": 0,
                                   "show_pml": False})
     check(d["view"]["log_db"] == 0 and d["view"]["show_pml"] is False, "display options set")
+    # the commands of the context menus, as tools
+    names = [t["name"] for t in rpc("tools/list", {})["result"]["tools"]]
+    for name in ("view_visibility", "slice_set", "probe_add_at", "timeline_seek", "log_get",
+                 "log_clear", "panel_set"):
+        check(name in names, "tool %s listed" % name)
+    objs = [o["name"] for o in scene.get("objects", [])]
+    if objs:
+        res, d = call("view_visibility", {"op": "hide", "object": objs[0]})
+        check(d.get("hidden_objects") == [objs[0]], "object hidden in the view")
+        res, d = call("view_visibility", {"op": "show_all"})
+        check(d.get("hidden_objects") == [], "every object shown again")
+    res, d = call("slice_set", {"axis": "x", "position": mid[0]})
+    check(d["view"]["axis"] == "x" and
+          abs(d["view"]["position_m"] - mid[0]) <= 0.05 * (hi[0] - lo[0]),
+          "slice set by position")
+    res, d = call("timeline_seek", {"start": True})
+    check(d.get("timeline", {}).get("frame") == 0, "timeline back to the start")
+    res, d = call("timeline_seek", {"live": True})
+    check(d.get("timeline", {}).get("reviewing") is False, "timeline live again")
+    res, d = call("probe_add_at", {"position": mid})
+    check(not res.get("isError"), "probe added at a point")
+    res, d = call("panel_set", {"panel": "log", "state": "collapsed"})
+    check(d.get("panels", {}).get("log") == "collapsed", "log collapsed")
+    res, d = call("panel_set", {"panel": "log", "state": "open"})
+    res, d = call("log_get", {"last": 5})
+    check(0 < len(d.get("lines", [])) <= 5, "log lines read")
+    before = d.get("count", 0)
+    res, d = call("log_clear", {})
+    res, d = call("log_get", {})
+    check(d.get("count", before) < before, "log cleared")
+    res, d = call("app_control", {"action": "undo"})  # the probe added at a point
     res, d = call("app_control", {"action": "undo"})
     res, d = call("scene_get", {"scene": "app"})
     check(not any(pr.get("name") == "agent_probe" for pr in d["json"].get("probes", [])),

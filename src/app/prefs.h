@@ -7,6 +7,9 @@
 #define HEM_APP_PREFS_H
 
 #define HEM_RECENT_MAX 8
+/* objects hidden in the views (View > Hide, Isolate), by name; a view setting, not the scene's */
+#define HEM_HIDDEN_MAX  64
+#define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
 /** How a side column or the log is shown. */
 enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
@@ -48,7 +51,10 @@ typedef struct HemPrefs {
                                  panning the slice and orbiting the 3D view */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
-    int read_only;                     /* scripted runs (smoke, tour): never write */
+    /* names of the objects hidden in the views */
+    int n_hidden;
+    char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
+    int read_only; /* scripted runs (smoke, tour): never write */
 } HemPrefs;
 
 /** Defaults, then whatever the settings file holds. */

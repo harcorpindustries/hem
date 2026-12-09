@@ -159,6 +159,7 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/agent.c
     src/app/backdrop.c
+    src/app/commands.c
     src/app/edit.c
     src/app/history.c
     src/app/logbuf.c
