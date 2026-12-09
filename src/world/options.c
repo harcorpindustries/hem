@@ -1,6 +1,7 @@
 #include "world/options.h"
 
 #include "heat/heat_options.h"
+#include "world/module_em.h"
 #include "hem/scene.h"
 
 #include <math.h>
@@ -275,7 +276,6 @@ static const HemOption k_region[] = {
 
 static const HemOption k_physics[] = {PHYSICS_COMMON(NULL)};
 
-static const HemOption k_mod_em[] = {PHYSICS_COMMON("em")};
 
 static const HemOption k_mod_source[] = {
     PHYSICS_COMMON("source"),
@@ -359,10 +359,6 @@ static const HemOptionSet k_sets[] = {
      k_coupling, N(k_coupling), 0},
     {"output", "Output", "outputs[]", "A field written to a file while the world runs.", k_output,
      N(k_output), 0},
-    {"module.em", "Electromagnetics", "physics[] (kind em)",
-     "The FDTD solver on the scene's domain, materials, objects and sources. It joins the world "
-     "engine in a later release; until then run it with the run tool.",
-     k_mod_em, N(k_mod_em), 0},
     {"module.source", "Heat source", "physics[] (kind source)",
      "Publishes q (W/m^3): a uniform heat-source density, optionally modulated, on its region. "
      "A reference module for building and testing couplings.",
@@ -406,15 +402,37 @@ static const HemOptionSet k_sets[] = {
 };
 
 /* The registry: the sets above, then the sets physics modules keep with their code. */
+typedef struct ModuleSets {
+    int (*count)(void);
+    const HemOptionSet *(*at)(int index);
+} ModuleSets;
+
+static const ModuleSets k_module_sets[] = {
+    {hem_em_option_set_count, hem_em_option_set_at},
+    {hem_heat_option_set_count, hem_heat_option_set_at},
+};
+
 int hem_option_set_count(void) {
-    return N(k_sets) + hem_heat_option_set_count();
+    int n = N(k_sets);
+    for (int t = 0; t < N(k_module_sets); ++t) {
+        n += k_module_sets[t].count();
+    }
+    return n;
 }
 
 const HemOptionSet *hem_option_set_at(int index) {
     if (index >= 0 && index < N(k_sets)) {
         return &k_sets[index];
     }
-    return hem_heat_option_set_at(index - N(k_sets));
+    index -= N(k_sets);
+    for (int t = 0; index >= 0 && t < N(k_module_sets); ++t) {
+        const int n = k_module_sets[t].count();
+        if (index < n) {
+            return k_module_sets[t].at(index);
+        }
+        index -= n;
+    }
+    return NULL;
 }
 
 const HemOptionSet *hem_option_set_find(const char *id) {

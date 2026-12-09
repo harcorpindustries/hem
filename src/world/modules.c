@@ -1,6 +1,7 @@
 #include "world/modules.h"
 
 #include "heat/heat.h"
+#include "world/module_em.h"
 #include "world/options.h"
 
 #include <cJSON.h>
@@ -315,7 +316,7 @@ static const HemModuleClass k_relax = {
 /* ------------------------------------------------------------------ registry */
 
 static const HemModuleKind k_kinds[] = {
-    {"em", NULL, "module.em", NULL, NULL},
+    {"em", &hem_em_module, "module.em", hem_em_prepare_config, hem_em_release_config},
     {"source", &k_source, "module.source", NULL, NULL},
     {"relaxation", &k_relax, "module.relaxation", NULL, NULL},
     {"heat", &hem_heat_module, "module.heat", hem_heat_prepare_config, hem_heat_release_config},
