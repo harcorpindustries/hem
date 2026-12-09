@@ -124,11 +124,14 @@ static void test_floating_origin(void) {
     const double p[3] = {1e11 + 0.0105, 2e11 + 0.0005, -5e10 + 0.0155};
     float q[3];
     hem_world_to_local(w, r, p, q);
-    CHECK_NEAR(q[0], 0.0105, 1e-9);
-    CHECK_NEAR(q[2], 0.0155, 1e-9);
+    /* a double holds 1e11 m to about 1.5e-5 m: that is the precision of the absolute position,
+     * and the local float keeps all of it */
+    CHECK_NEAR(q[0], 0.0105, 3e-5);
+    CHECK_NEAR(q[2], 0.0155, 3e-5);
+    CHECK_NEAR(q[0], p[0] - 1e11, 1e-9);
     double back[3];
     hem_world_from_local(w, r, q, back);
-    /* float at the absolute position would be off by kilometres; locally it is exact to 1e-9 */
+    /* float at the absolute position would be off by kilometres */
     CHECK(fabs(back[0] - p[0]) < 1e-4 && fabs(back[2] - p[2]) < 1e-4);
     CHECK(fabs((double)(float)p[0] - p[0]) > 100.0);
     hem_world_destroy(w);
