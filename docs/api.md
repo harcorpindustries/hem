@@ -126,6 +126,18 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   workgroup loads the other field over its tile and one layer of neighbours once, then
   updates from there. The results are bit-identical either way; whether it is faster depends
   on the GPU (`hem-cli run --gpu-tiling on|off` to compare).
+- **Several GPUs.** `HemSolverOptions.gpu_count` (or `HEM_GPUS`) cuts the grid into slabs
+  along its longest axis that is not periodic, one per GPU: N (the first N GPUs),
+  `HEM_GPUS_ALL` / `all` (every GPU), or adapter numbers `i,j,...` in `HEM_GPUS`. Each slab
+  also holds `gpu_halo` (`HEM_HALO`) layers of its neighbours, which are swapped through the
+  host every `gpu_halo` steps; by default the depth balances the extra updates of those
+  layers against the swap's latency. The results are bit-identical to one GPU: probes,
+  ports and monitors are recorded by the GPU that owns them and put back together, so every
+  read works as before (`HemSolverInfo.gpu_count`, `gpu_halo` report the split). Lumped
+  ports never straddle a cut (the cuts move); scenes with particles need one GPU (a clear
+  error). It only helps with more than one GPU: `-N` / `same:N` runs N devices on one GPU,
+  which is for testing and slower than one device. The app always uses one GPU. From the
+  command line: `hem-cli run scene.json --gpus N|all|same:N [--halo K]`.
 - **DFT decimation.** Monitors accumulate every N steps; `HemScene.dft_decimation` (0 =
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).

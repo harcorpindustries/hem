@@ -183,6 +183,8 @@ static WGPUAdapter request_adapter(HemGpu *gpu, WGPUSurface surface, int force_f
 
 /* ---------------------------------------------------------------- device */
 
+static int open_device(HemGpu *gpu);
+
 typedef struct DeviceWait {
     int done;
     WGPURequestDeviceStatus status;
@@ -268,7 +270,77 @@ int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface com
         HEM_FAIL("gpu: no compatible GPU adapter found");
         return -1;
     }
+    return open_device(gpu);
+}
 
+#define HEM_GPU_MAX_ADAPTERS 64
+
+/* The instance's adapters (caller releases them); their number, -1 when too many. */
+static int enumerate(HemGpu *gpu, WGPUAdapter *list) {
+    const size_t n = wgpuInstanceEnumerateAdapters(gpu->instance, NULL, NULL);
+    if (n > HEM_GPU_MAX_ADAPTERS / 2) {
+        return -1;
+    }
+    /* room for adapters that appear between the two calls */
+    const size_t got = wgpuInstanceEnumerateAdapters(gpu->instance, NULL, list);
+    return got > HEM_GPU_MAX_ADAPTERS ? -1 : (int)got;
+}
+
+int hem_gpu_create_device_at(HemGpu *gpu, const HemGpuOptions *opt, int index) {
+    if (index < 0) {
+        return hem_gpu_create_device(gpu, opt, NULL);
+    }
+    gpu->tiling = opt->tiling;
+    WGPUAdapter list[HEM_GPU_MAX_ADAPTERS];
+    const int n = enumerate(gpu, list);
+    if (n < 0) {
+        HEM_FAIL("gpu: too many adapters");
+        return -1;
+    }
+    gpu->adapter = NULL;
+    for (int i = 0; i < n; ++i) {
+        if (i == index) {
+            gpu->adapter = list[i];
+        } else {
+            wgpuAdapterRelease(list[i]);
+        }
+    }
+    if (!gpu->adapter) {
+        HEM_FAIL("gpu: no adapter %d (%d found)", index, n);
+        return -1;
+    }
+    return open_device(gpu);
+}
+
+int hem_gpu_hardware_adapters(const HemGpuOptions *opt, int *index, int max) {
+    HemGpu gpu;
+    if (hem_gpu_create_instance(&gpu, opt) != 0) {
+        return -1;
+    }
+    WGPUAdapter list[HEM_GPU_MAX_ADAPTERS];
+    const int n = enumerate(&gpu, list);
+    int count = 0;
+    for (int i = 0; i < n; ++i) {
+        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+        if (wgpuAdapterGetInfo(list[i], &info) == WGPUStatus_Success) {
+            /* one entry per GPU: the default backend's (GL and Vulkan list the same GPU) */
+            const int hw = info.adapterType == WGPUAdapterType_DiscreteGPU ||
+                           info.adapterType == WGPUAdapterType_IntegratedGPU;
+            const int gl = info.backendType == WGPUBackendType_OpenGL ||
+                           info.backendType == WGPUBackendType_OpenGLES;
+            if (hw && !gl && count < max) {
+                index[count++] = i;
+            }
+            wgpuAdapterInfoFreeMembers(info);
+        }
+        wgpuAdapterRelease(list[i]);
+    }
+    hem_gpu_destroy(&gpu);
+    return count;
+}
+
+/* The device, queue and limits of the chosen adapter. */
+static int open_device(HemGpu *gpu) {
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     if (wgpuAdapterGetInfo(gpu->adapter, &info) == WGPUStatus_Success) {
         hem_sv_copy(gpu->adapter_name, sizeof gpu->adapter_name, info.device);
