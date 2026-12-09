@@ -38,8 +38,9 @@ typedef enum HemOptType {
     HEM_OPT_MAP,      /* an object of names to numbers in [min, max] (up to 16 entries) */
     HEM_OPT_ARRAY,    /* a list: of objects of the set named in `ref`, else of numbers in
                          [min, max]; at most HEM_OPT_ARRAY_MAX items */
-    HEM_OPT_REF       /* the name of another entity of the kind named in `ref` ("frame",
+    HEM_OPT_REF,      /* the name of another entity of the kind named in `ref` ("frame",
                          "region", "material", ...); "" means the default */
+    HEM_OPT_ANY       /* any JSON value (an operator's patch or item; checked where it lands) */
 } HemOptType;
 
 typedef struct HemOption {
