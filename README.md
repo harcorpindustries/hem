@@ -27,7 +27,7 @@ Every feature is open both to people in the app and to AI agents through MCP.
 - **Coming next (physics):** heat transfer, acoustics, fluids, structures, gravity, optics,
   quantum and atomic physics, and environments for any world (Earth, Mars, the Moon or a
   custom one), coupled in one scene.
-- **Coming next (design suite):** parametric CAD (sketches, features, assemblies, drawings,
+- **Coming next (design suite):** parametric CAD (sketches, features, assemblies, engineering drawings and blueprints with GD&T,
   CAM), electronics (schematics, circuit simulation, PCB layout checked with HEM's own field
   and thermal solvers), and 3D content creation (modelling, sculpting, UVs and texture
   painting, materials, rendering, rigging, animation, VFX, compositing).
