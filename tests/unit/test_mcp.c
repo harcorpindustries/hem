@@ -228,6 +228,23 @@ static void test_scenes(McpServer *srv, Cap *c, const char *out_dir) {
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "examples")) >= 8);
     cJSON_Delete(r);
 
+    /* the option schema: every set, or one by id, each an object schema */
+    r = tool(srv, c, "options_schema", "{}", 1, &d);
+    const cJSON *sets = cJSON_GetObjectItemCaseSensitive(d, "sets");
+    CHECK(cJSON_GetArraySize(sets) >= 5);
+    for (const cJSON *s = sets ? sets->child : NULL; s; s = s->next) {
+        const cJSON *schema = cJSON_GetObjectItemCaseSensitive(s, "schema");
+        CHECK(str(s, "id")[0] && strcmp(str(schema, "type"), "object") == 0);
+    }
+    cJSON_Delete(r);
+    r = tool(srv, c, "options_schema", "{\"set\":\"plane_wave\"}", 1, &d);
+    sets = cJSON_GetObjectItemCaseSensitive(d, "sets");
+    CHECK(cJSON_GetArraySize(sets) == 1 &&
+          strcmp(str(cJSON_GetArrayItem(sets, 0), "json"), "plane_wave") == 0);
+    cJSON_Delete(r);
+    r = tool(srv, c, "options_schema", "{\"set\":\"no_such_set\"}", 0, NULL);
+    cJSON_Delete(r);
+
     r = tool(srv, c, "scene_open", "{\"example\":\"pec_cavity\"}", 1, &d);
     CHECK(strcmp(str(d, "scene"), "s1") == 0);
     CHECK(num(cJSON_GetObjectItemCaseSensitive(d, "counts"), "probes") == 3);
