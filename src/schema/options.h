@@ -60,9 +60,9 @@ typedef struct HemOptionSet {
 } HemOptionSet;
 
 /** Every option set (scene items and settings), and one by id (NULL when unknown). */
-int hem_option_set_count(void);
-const HemOptionSet *hem_option_set_at(int i);
-const HemOptionSet *hem_option_set_find(const char *id);
+int hem_item_option_set_count(void);
+const HemOptionSet *hem_item_option_set_at(int i);
+const HemOptionSet *hem_item_option_set_find(const char *id);
 
 /** Pointer to an option's value inside `owner`. */
 void *hem_option_ptr(const HemOption *o, void *owner);
@@ -74,6 +74,6 @@ int hem_option_enum_index(const HemOption *o, const void *owner);
 /** JSON schema of an option set (an "object" with one property per JSON key, with type,
  *  unit and range in the description and minimum / maximum / enum where they apply) as
  *  text; free() it. NULL on failure. */
-char *hem_option_set_json_schema(const HemOptionSet *set);
+char *hem_item_option_set_json_schema(const HemOptionSet *set);
 
 #endif

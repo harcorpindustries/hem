@@ -153,7 +153,7 @@ static void test_parity(void) {
     };
     const int nmap = (int)(sizeof map / sizeof map[0]);
     for (int k = 0; k < nmap; ++k) {
-        const HemOptionSet *set = hem_option_set_find(map[k].id);
+        const HemOptionSet *set = hem_item_option_set_find(map[k].id);
         CHECK(set != NULL);
         if (set) {
             set_all(set, map[k].owner);
@@ -166,7 +166,7 @@ static void test_parity(void) {
     s.materials[mi].pec = 0;
     s.plane_wave.polarization = (s.plane_wave.axis + 1) % 3;
     s.boundary[0] = HEM_BC_CPML; /* the PML settings are written while a face absorbs */
-    const HemOptionSet *pole = hem_option_set_find("pole");
+    const HemOptionSet *pole = hem_item_option_set_find("pole");
     CHECK(pole != NULL);
     if (pole) {
         set_all(pole, &s.materials[mi].poles[0]);
@@ -177,7 +177,7 @@ static void test_parity(void) {
     cJSON *root = text ? cJSON_Parse(text) : NULL;
     CHECK(root != NULL);
     for (int k = 0; root && k < nmap; ++k) {
-        const HemOptionSet *set = hem_option_set_find(map[k].id);
+        const HemOptionSet *set = hem_item_option_set_find(map[k].id);
         const cJSON *obj =
             map[k].list ? cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, map[k].list),
                                              map[k].index)
@@ -195,7 +195,7 @@ static void test_parity(void) {
         const cJSON *poles = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(mats, 0), "poles");
         CHECK(poles != NULL);
         if (poles) {
-            CHECK(keys_present(hem_option_set_find("pole"), &s.materials[mi].poles[0],
+            CHECK(keys_present(hem_item_option_set_find("pole"), &s.materials[mi].poles[0],
                                cJSON_GetArrayItem(poles, 0), "pole"));
         }
     }
@@ -205,9 +205,9 @@ static void test_parity(void) {
 }
 
 static void test_json_schema(void) {
-    for (int i = 0; i < hem_option_set_count(); ++i) {
-        const HemOptionSet *set = hem_option_set_at(i);
-        char *text = hem_option_set_json_schema(set);
+    for (int i = 0; i < hem_item_option_set_count(); ++i) {
+        const HemOptionSet *set = hem_item_option_set_at(i);
+        char *text = hem_item_option_set_json_schema(set);
         CHECK(text != NULL);
         cJSON *j = text ? cJSON_Parse(text) : NULL;
         CHECK(j != NULL);
@@ -219,14 +219,14 @@ static void test_json_schema(void) {
         cJSON_Delete(j);
         free(text);
     }
-    CHECK(hem_option_set_find("nothing") == NULL);
-    CHECK(hem_option_set_at(-1) == NULL);
+    CHECK(hem_item_option_set_find("nothing") == NULL);
+    CHECK(hem_item_option_set_at(-1) == NULL);
 }
 
 static void test_ranges(void) {
     /* every number has a sane range and every enum's values and labels line up */
-    for (int i = 0; i < hem_option_set_count(); ++i) {
-        const HemOptionSet *set = hem_option_set_at(i);
+    for (int i = 0; i < hem_item_option_set_count(); ++i) {
+        const HemOptionSet *set = hem_item_option_set_at(i);
         for (int k = 0; k < set->n; ++k) {
             const HemOption *o = &set->opts[k];
             CHECK(o->key && o->key[0] && o->label && o->label[0] && o->help && o->unit);

@@ -5,6 +5,7 @@
 #include "scene/scene_world.h"
 
 #include "embed/library_json.h"
+#include "world/options.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -139,36 +140,23 @@ double hem_property_eval(const HemProperty *p, double T) {
 
 /* ------------------------------------------------------------------ material physics */
 
-typedef struct PropKey {
-    const char *key;
-    size_t offset;
-} PropKey;
+/* The groups and their keys come from the option sets (world/options.c): the same description
+ * the MCP tools and the app's editors use. */
+static const struct {
+    const char *group, *set;
+    size_t flag; /* offset of the has_ flag */
+} k_groups[] = {
+    {"thermal", "material.thermal", offsetof(HemMaterialPhysics, has_thermal)},
+    {"fluid", "material.fluid", offsetof(HemMaterialPhysics, has_fluid)},
+    {"mechanical", "material.mechanical", offsetof(HemMaterialPhysics, has_mechanical)},
+    {"acoustic", "material.acoustic", offsetof(HemMaterialPhysics, has_acoustic)},
+    {"phase_change", "material.phase_change", offsetof(HemMaterialPhysics, has_phase_change)},
+};
 
-#define PK(k)                                                                                      \
-    { #k, offsetof(HemMaterialPhysics, k) }
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
-static const PropKey k_thermal[] = {PK(density), PK(conductivity), PK(heat_capacity),
-                                    PK(emissivity)};
-static const PropKey k_fluid[] = {PK(density), PK(viscosity)};
-static const PropKey k_mech[] = {PK(density), PK(youngs_modulus), PK(poisson_ratio),
-                                 PK(thermal_expansion), PK(yield_strength)};
-static const PropKey k_acoustic[] = {PK(density), PK(sound_speed), PK(attenuation)};
-static const PropKey k_fluid_scalars[] = {PK(molar_mass), PK(gamma), PK(surface_tension)};
-static const PropKey k_phase_scalars[] = {PK(melting_point), PK(latent_fusion), PK(boiling_point),
-                                          PK(latent_vaporization)};
-
-static int in_list(const char *key, const PropKey *l, size_t n) {
-    for (size_t i = 0; i < n; ++i) {
-        if (strcmp(key, l[i].key) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/* One group object: properties into p; only keys present change anything. */
-static int parse_group(const cJSON *g, const char *mat, const char *group, const PropKey *props,
-                       size_t nprops, const PropKey *scalars, size_t nscalars,
+/* One group object: values into p; only keys present change anything. */
+static int parse_group(const cJSON *g, const char *mat, const char *group, const HemOptionSet *set,
                        HemMaterialPhysics *p, char *err, size_t n) {
     char where[128];
     snprintf(where, sizeof where, "material '%s' %s", mat, group);
@@ -181,25 +169,22 @@ static int parse_group(const cJSON *g, const char *mat, const char *group, const
         if (!key) {
             continue;
         }
-        if (in_list(key, props, nprops)) {
-            for (size_t i = 0; i < nprops; ++i) {
-                if (strcmp(key, props[i].key) == 0 &&
-                    parse_property(it, (HemProperty *)((char *)p + props[i].offset), where, key,
-                                   err, n) != 0) {
-                    return -1;
-                }
+        const HemOption *o = hem_option_find(set, key);
+        if (!o) {
+            return ferr(err, n, "%s: unknown key '%s'", where, key);
+        }
+        if (o->type == HEM_OPT_PROPERTY) {
+            if (parse_property(it, (HemProperty *)((char *)p + o->offset), where, key, err, n) !=
+                0) {
+                return -1;
             }
-        } else if (scalars && in_list(key, scalars, nscalars)) {
+        } else if (o->type == HEM_OPT_NUMBER) {
             double v = 0.0;
             if (hem_scene_number_or_value(g, key, &v) != 0) {
                 return ferr(err, n, "%s: '%s' must be a finite number", where, key);
             }
-            for (size_t i = 0; i < nscalars; ++i) {
-                if (strcmp(key, scalars[i].key) == 0) {
-                    memcpy((char *)p + scalars[i].offset, &v, sizeof v);
-                }
-            }
-        } else if (strcmp(group, "fluid") == 0 && strcmp(key, "eos") == 0) {
+            memcpy((char *)p + o->offset, &v, sizeof v);
+        } else if (strcmp(key, "eos") == 0) {
             if (!cJSON_IsString(it)) {
                 return ferr(err, n, "%s: 'eos' must be a string", where);
             }
@@ -211,52 +196,27 @@ static int parse_group(const cJSON *g, const char *mat, const char *group, const
                 return ferr(err, n, "%s: unknown eos '%s' (incompressible, ideal_gas)", where,
                             it->valuestring);
             }
-        } else {
-            return ferr(err, n, "%s: unknown key '%s'", where, key);
         }
     }
     return 0;
 }
-
-#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
 /* Every physics group of a material entry into p (which may hold library values to override).
  * 1 when any group was present, 0 when none, -1 on error. */
 static int parse_physics_groups(const cJSON *m, const char *name, HemMaterialPhysics *p, char *err,
                                 size_t n) {
     int any = 0;
-    const cJSON *g;
-    if ((g = cJSON_GetObjectItemCaseSensitive(m, "thermal")) != NULL) {
-        if (parse_group(g, name, "thermal", k_thermal, COUNT(k_thermal), NULL, 0, p, err, n)) {
+    for (size_t i = 0; i < COUNT(k_groups); ++i) {
+        const cJSON *g = cJSON_GetObjectItemCaseSensitive(m, k_groups[i].group);
+        if (!g) {
+            continue;
+        }
+        const HemOptionSet *set = hem_option_set_find(k_groups[i].set);
+        if (!set || parse_group(g, name, k_groups[i].group, set, p, err, n) != 0) {
             return -1;
         }
-        p->has_thermal = any = 1;
-    }
-    if ((g = cJSON_GetObjectItemCaseSensitive(m, "fluid")) != NULL) {
-        if (parse_group(g, name, "fluid", k_fluid, COUNT(k_fluid), k_fluid_scalars,
-                        COUNT(k_fluid_scalars), p, err, n)) {
-            return -1;
-        }
-        p->has_fluid = any = 1;
-    }
-    if ((g = cJSON_GetObjectItemCaseSensitive(m, "mechanical")) != NULL) {
-        if (parse_group(g, name, "mechanical", k_mech, COUNT(k_mech), NULL, 0, p, err, n)) {
-            return -1;
-        }
-        p->has_mechanical = any = 1;
-    }
-    if ((g = cJSON_GetObjectItemCaseSensitive(m, "acoustic")) != NULL) {
-        if (parse_group(g, name, "acoustic", k_acoustic, COUNT(k_acoustic), NULL, 0, p, err, n)) {
-            return -1;
-        }
-        p->has_acoustic = any = 1;
-    }
-    if ((g = cJSON_GetObjectItemCaseSensitive(m, "phase_change")) != NULL) {
-        if (parse_group(g, name, "phase_change", NULL, 0, k_phase_scalars, COUNT(k_phase_scalars),
-                        p, err, n)) {
-            return -1;
-        }
-        p->has_phase_change = any = 1;
+        *(int *)((char *)p + k_groups[i].flag) = 1;
+        any = 1;
     }
     return any;
 }
@@ -845,6 +805,20 @@ int hem_scene_world_validate(const HemScene *s, char *err, size_t n) {
                 return ferr(err, n, "physics '%s' is defined twice", p->name);
             }
         }
+        /* a known kind's options are checked against its option set */
+        char sid[64];
+        snprintf(sid, sizeof sid, "module.%s", p->kind);
+        const HemOptionSet *ms = hem_option_set_find(sid);
+        if (ms && p->config) {
+            cJSON *cfg = cJSON_Parse(p->config);
+            char where[96];
+            snprintf(where, sizeof where, "physics '%s'", p->name);
+            const int bad = !cfg || hem_option_check(ms, cfg, where, err, n) != 0;
+            cJSON_Delete(cfg);
+            if (bad) {
+                return -1;
+            }
+        }
     }
     for (int i = 0; i < w->n_couplings; ++i) {
         const HemCouplingSpec *c = &w->couplings[i];
@@ -876,18 +850,24 @@ int hem_scene_world_validate(const HemScene *s, char *err, size_t n) {
     for (int i = 0; i < w->n_materials; ++i) {
         const HemMaterialPhysics *p = &w->materials[i];
         const char *m = p->name;
-        if (prop_check(&p->density, 0.0, 1e6, 1, m, "density", err, n) ||
-            prop_check(&p->conductivity, 0.0, 1e5, 1, m, "conductivity", err, n) ||
-            prop_check(&p->heat_capacity, 0.0, 1e6, 1, m, "heat_capacity", err, n) ||
-            prop_check(&p->emissivity, 0.0, 1.0, 0, m, "emissivity", err, n) ||
-            prop_check(&p->viscosity, 0.0, 1e9, 1, m, "viscosity", err, n) ||
-            prop_check(&p->youngs_modulus, 0.0, 1e13, 1, m, "youngs_modulus", err, n) ||
-            prop_check(&p->poisson_ratio, -1.0, 0.5, 1, m, "poisson_ratio", err, n) ||
-            prop_check(&p->thermal_expansion, -1e-2, 1e-2, 0, m, "thermal_expansion", err, n) ||
-            prop_check(&p->yield_strength, 0.0, 1e12, 1, m, "yield_strength", err, n) ||
-            prop_check(&p->sound_speed, 0.0, 1e5, 1, m, "sound_speed", err, n) ||
-            prop_check(&p->attenuation, 0.0, 1e9, 0, m, "attenuation", err, n)) {
-            return -1;
+        for (size_t gi = 0; gi < COUNT(k_groups); ++gi) {
+            const HemOptionSet *set = hem_option_set_find(k_groups[gi].set);
+            for (int k = 0; set && k < set->count; ++k) {
+                const HemOption *o = &set->options[k];
+                if (o->type == HEM_OPT_PROPERTY &&
+                    prop_check((const HemProperty *)((const char *)p + o->offset), o->min, o->max,
+                               o->min_open, m, o->key, err, n) != 0) {
+                    return -1;
+                }
+                if (o->type == HEM_OPT_NUMBER) {
+                    double v;
+                    memcpy(&v, (const char *)p + o->offset, sizeof v);
+                    if (!isfinite(v) || v < o->min || v > o->max) {
+                        return ferr(err, n, "material '%s': %s = %g is out of range %g .. %g", m,
+                                    o->key, v, o->min, o->max);
+                    }
+                }
+            }
         }
         const double sc[4] = {p->melting_point, p->latent_fusion, p->boiling_point,
                               p->latent_vaporization};
@@ -923,18 +903,26 @@ static void put_prop(cJSON *o, const char *key, const HemProperty *p) {
     cJSON_AddItemToObject(t, "value", cJSON_CreateDoubleArray(p->v, m));
 }
 
-static void put_props(cJSON *g, const HemMaterialPhysics *p, const PropKey *l, size_t n) {
-    for (size_t i = 0; i < n; ++i) {
-        put_prop(g, l[i].key, (const HemProperty *)((const char *)p + l[i].offset));
-    }
-}
-
-static void put_scalars(cJSON *g, const HemMaterialPhysics *p, const PropKey *l, size_t n) {
-    for (size_t i = 0; i < n; ++i) {
-        double v;
-        memcpy(&v, (const char *)p + l[i].offset, sizeof v);
-        if (v != 0.0) {
-            cJSON_AddNumberToObject(g, l[i].key, v);
+/* The values of one group, in the order of its option set. Density is shared: it is written
+ * only where `with_density`. */
+static void put_group(cJSON *g, const HemMaterialPhysics *p, const HemOptionSet *set,
+                      int with_density) {
+    for (int k = 0; set && k < set->count; ++k) {
+        const HemOption *o = &set->options[k];
+        if (strcmp(o->key, "density") == 0 && !with_density) {
+            continue;
+        }
+        if (o->type == HEM_OPT_PROPERTY) {
+            put_prop(g, o->key, (const HemProperty *)((const char *)p + o->offset));
+        } else if (o->type == HEM_OPT_NUMBER) {
+            double v;
+            memcpy(&v, (const char *)p + o->offset, sizeof v);
+            if (v != 0.0) {
+                cJSON_AddNumberToObject(g, o->key, v);
+            }
+        } else if (strcmp(o->key, "eos") == 0 && p->eos != HEM_EOS_NONE) {
+            cJSON_AddStringToObject(g, "eos",
+                                    p->eos == HEM_EOS_IDEAL_GAS ? "ideal_gas" : "incompressible");
         }
     }
 }
@@ -944,36 +932,17 @@ void hem_scene_material_write_physics(cJSON *mo, const HemScene *s, const char *
     if (!p) {
         return;
     }
-    /* density is shared: written in the first group present */
+    /* density is shared: written in the first group present that has it */
     int density_done = 0;
-    HemMaterialPhysics q = *p;
-    if (p->has_thermal) {
-        put_props(cJSON_AddObjectToObject(mo, "thermal"), &q, k_thermal, COUNT(k_thermal));
-        density_done = 1;
-    }
-    if (density_done) {
-        q.density.n = 0;
-    }
-    if (p->has_fluid) {
-        cJSON *g = cJSON_AddObjectToObject(mo, "fluid");
-        if (p->eos != HEM_EOS_NONE) {
-            cJSON_AddStringToObject(g, "eos",
-                                    p->eos == HEM_EOS_IDEAL_GAS ? "ideal_gas" : "incompressible");
+    for (size_t i = 0; i < COUNT(k_groups); ++i) {
+        if (!*(const int *)((const char *)p + k_groups[i].flag)) {
+            continue;
         }
-        put_props(g, &q, k_fluid, COUNT(k_fluid));
-        put_scalars(g, &q, k_fluid_scalars, COUNT(k_fluid_scalars));
-        q.density.n = 0;
-    }
-    if (p->has_mechanical) {
-        put_props(cJSON_AddObjectToObject(mo, "mechanical"), &q, k_mech, COUNT(k_mech));
-        q.density.n = 0;
-    }
-    if (p->has_acoustic) {
-        put_props(cJSON_AddObjectToObject(mo, "acoustic"), &q, k_acoustic, COUNT(k_acoustic));
-    }
-    if (p->has_phase_change) {
-        put_scalars(cJSON_AddObjectToObject(mo, "phase_change"), &q, k_phase_scalars,
-                    COUNT(k_phase_scalars));
+        const HemOptionSet *set = hem_option_set_find(k_groups[i].set);
+        const int has_density = hem_option_find(set, "density") != NULL;
+        put_group(cJSON_AddObjectToObject(mo, k_groups[i].group), p, set,
+                  has_density && !density_done);
+        density_done |= has_density;
     }
 }
 

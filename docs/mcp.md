@@ -112,6 +112,12 @@ particles, particle_trace                 charged particles: totals, energies, t
 export                                   files: CSV, VTI (ParaView), Touchstone
 device_info, selftest, mesh_info         system and files
 app_control, app_screenshot              the app's own run and window (app link only)
+world_schema                             every setting of the world model: type, unit, range
+material_physics, material_library       material properties beyond EM; the material library
+world_open, world_step, world_run,       build and run a world from a scene's version 2 block
+world_status, world_fields,              energy budget, field registry, field values
+world_field_read, world_checkpoint,      save / load the whole state
+world_list, world_close
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use
@@ -130,8 +136,10 @@ as it was.
   spectrum; 1 is every step; at most 1024), and `{"time": {"dft_decimation": null}}` goes
   back to auto.
 - `item_add`, `item_update` and `item_remove` work on one entry of `materials`, `objects`,
-  `sources`, `probes`, `monitors`, `ports`, `species` or `particle_sources`, found by
-  `name` or `index`. The `particles` block (store size, seed, static fields) is changed with
+  `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
+  lists `regions`, `physics`, `couplings` and `outputs`, found by `name` or `index`
+  (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
+  version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
   `scene_patch`.
 - `options_schema` describes, as JSON schema, every option of every scene item and setting
   (an option set per kind: its `id`, `title`, where it sits in the scene file and one
@@ -195,6 +203,41 @@ its GPU memory until `job_close`.
 - Results that are large come back thinned to `max_points` (set 0 for all); `export` and the
   `file` options write everything. Files are returned as links (`file://`) that can be read
   as resources.
+
+### World model
+
+Everything of the world engine (docs/world.md) is editable here, and the tools, the scene
+loader and the app's editors read the same **option schemas** (`src/world/options.c`), so they
+cannot drift apart: a CI test sets every option of every schema through these tools and reads it
+back from the stored scene, and checks that every key of a stored version 2 scene has a schema.
+
+- `world_schema` lists the option sets: `material.thermal`, `.fluid`, `.mechanical`,
+  `.acoustic`, `.phase_change`, `world`, `region`, `physics`, `coupling`, `output`, and one per
+  module kind (`module.source`, `module.relaxation`, `module.em`, ...). With `id` it gives one
+  set in full: every key's type, SI unit, range, default and meaning, and a JSON Schema.
+- `material_physics` reads a scene material's property groups, sets values (`set: {thermal:
+  {conductivity: 401}}`; numbers, `{value}`, or tables `{T: [...], value: [...]}`; `null`
+  removes a key), checked against the schema before the scene loader sees them, removes a
+  group, and evaluates every property at a `temperature`.
+- `material_library` lists and gets the built-in library (every value with its source; read
+  only), keeps a session library of your own (`put`, `remove`, `save` and `load` a file), and
+  copies a material into a scene (`use`, with `as` for its name there).
+- `world_open` builds a world from a scene's regions, physics and couplings (each module's
+  options checked against its schema) and returns its id and field registry. `world_step`
+  advances whole windows, `world_run` advances to a time (default the scene's
+  `world.end_time`) with progress and cancellation. `world_status` gives each module's energy
+  (stored, received, emitted, lost) and steps, each coupling's energy sent and received and
+  Picard iterations, and the balance `received - lost - (stored - stored at open)`.
+  `world_fields` lists the registry with minimum, maximum and mean; `world_field_read` returns
+  one component at the sample nearest a point, or its values thinned to `max_values`.
+  `world_checkpoint` saves or loads the whole state (a mismatched or damaged file changes
+  nothing). `world_close` frees it.
+- Module kinds available in the world now: `source` and `relaxation`, small reference modules
+  with exact solutions for building and testing couplings. `em` is known but still runs with
+  `run`; `world_open` says so.
+- Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
+  materials in the session library. Each world is locked while a call uses it, so two calls on
+  one world take turns; closing a world another call is using frees it when that call ends.
 
 ## Example session
 

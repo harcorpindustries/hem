@@ -82,6 +82,8 @@ set(HEM_CORE_SOURCES
   src/world/transfer.c
   src/world/world.c
   src/world/checkpoint.c
+  src/world/options.c
+  src/world/modules.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -133,10 +135,12 @@ add_library(hem_mcp STATIC
   src/mcp/server.c
   src/mcp/util.c
   src/mcp/tools_scene.c
+  src/mcp/tools_options.c
   src/mcp/tools_run.c
   src/mcp/tools_results.c
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
+  src/mcp/tools_world.c
   src/mcp/resources.c
   src/mcp/prompts.c
   src/mcp/http.c

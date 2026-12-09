@@ -628,7 +628,7 @@ static void edit_options(App *app, const HemOptionSet *set, void *owner) {
 }
 
 static void edit_waveform(App *app, HemWaveform *w) {
-    edit_options(app, hem_option_set_find("waveform"), w);
+    edit_options(app, hem_item_option_set_find("waveform"), w);
 }
 
 /* Dispersion terms of a material: each with its own editors, removable; add up to four. */
@@ -638,7 +638,7 @@ static void edit_poles(App *app, HemMaterial *m) {
         char title[48];
         snprintf(title, sizeof title, "Dispersion term %d", k + 1);
         subsection(app, title);
-        edit_options(app, hem_option_set_find("pole"), &m->poles[k]);
+        edit_options(app, hem_item_option_set_find("pole"), &m->poles[k]);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
         nk_spacing(ctx, 1);
         if (hem_ui_button(ctx, "Remove term", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -845,7 +845,7 @@ static void properties(App *app) {
             kv(ctx, "Name", m->name, s);
             kv(ctx, "Type", m->pec ? "PEC (built-in)" : "Vacuum (built-in)", s);
         } else {
-            edit_options(app, hem_option_set_find("material"), m);
+            edit_options(app, hem_item_option_set_find("material"), m);
             if (!m->pec) {
                 edit_poles(app, m);
             }
@@ -907,38 +907,36 @@ static void properties(App *app) {
             }
         }
     } else if (app->sel_kind == HEM_SEL_SOURCE && app->sel_index < sc->n_sources) {
-        edit_options(app, hem_option_set_find("source"), &sc->sources[app->sel_index]);
+        edit_options(app, hem_item_option_set_find("source"), &sc->sources[app->sel_index]);
     } else if (app->sel_kind == HEM_SEL_PROBE && app->sel_index < sc->n_probes) {
-        edit_options(app, hem_option_set_find("probe"), &sc->probes[app->sel_index]);
+        edit_options(app, hem_item_option_set_find("probe"), &sc->probes[app->sel_index]);
     } else if (app->sel_kind == HEM_SEL_PLANE_WAVE && sc->plane_wave.enabled) {
-        edit_options(app, hem_option_set_find("plane_wave"), &sc->plane_wave);
+        edit_options(app, hem_item_option_set_find("plane_wave"), &sc->plane_wave);
         if (sc->plane_wave.polarization == sc->plane_wave.axis) {
             note(app, "The E field must be across the travel axis", HEM_COL_WARN);
         }
     } else if (app->sel_kind == HEM_SEL_PORT && app->sel_index < sc->n_ports) {
-        edit_options(app, hem_option_set_find("port"), &sc->ports[app->sel_index]);
+        edit_options(app, hem_item_option_set_find("port"), &sc->ports[app->sel_index]);
     } else if (app->sel_kind == HEM_SEL_SWEEP) {
-        edit_options(app, hem_option_set_find("sparams"), &sc->sparams);
+        edit_options(app, hem_item_option_set_find("sparams"), &sc->sparams);
         note(app, "Simulation > Run S-parameter sweep drives each port in turn", HEM_COL_TEXT_DIM);
     } else if (app->sel_kind == HEM_SEL_MONITOR && app->sel_index < sc->n_monitors) {
         HemMonitor *m = &sc->monitors[app->sel_index];
-        edit_options(app,
-                     hem_option_set_find(m->type == HEM_MONITOR_PHOTON_DETECTOR ? "photon_detector"
-                                                                                : "monitor"),
-                     m);
+        const char *kind = m->type == HEM_MONITOR_PHOTON_DETECTOR ? "photon_detector" : "monitor";
+        edit_options(app, hem_item_option_set_find(kind), m);
     } else if (app->sel_kind == HEM_SEL_FAR_FIELD && sc->far_field.enabled) {
-        edit_options(app, hem_option_set_find("far_field"), &sc->far_field);
+        edit_options(app, hem_item_option_set_find("far_field"), &sc->far_field);
         note(app, "Open the Far field view after a run for the radar cross-section",
              HEM_COL_TEXT_DIM);
     } else if (app->sel_kind == HEM_SEL_BOUNDARY) {
-        edit_options(app, hem_option_set_find("boundaries"), sc);
+        edit_options(app, hem_item_option_set_find("boundaries"), sc);
         int cpml = 0;
         for (int f = 0; f < 6; ++f) {
             cpml |= sc->boundary[f] == HEM_BC_CPML;
         }
         if (cpml) {
             subsection(app, "Absorbing layer (PML)");
-            edit_options(app, hem_option_set_find("pml"), &sc->pml);
+            edit_options(app, hem_item_option_set_find("pml"), &sc->pml);
         }
     } else if (app->sel_kind >= HEM_SEL_SPECIES) {
         particle_properties(app);

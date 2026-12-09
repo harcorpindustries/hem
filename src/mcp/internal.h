@@ -70,6 +70,8 @@ typedef struct McpTool {
 } McpTool;
 
 extern const McpTool mcp_tools_scene[];
+/* options_schema (tools_options.c), listed with the scene tools */
+int mcp_tool_options_schema(McpCall *c, const cJSON *args, McpResult *r);
 extern const int mcp_tools_scene_count;
 extern const McpTool mcp_tools_run[];
 extern const int mcp_tools_run_count;
@@ -79,6 +81,8 @@ extern const McpTool mcp_tools_app[];
 extern const int mcp_tools_app_count;
 extern const McpTool mcp_tools_particles[];
 extern const int mcp_tools_particles_count;
+extern const McpTool mcp_tools_world[];
+extern const int mcp_tools_world_count;
 
 /* ------------------------------------------------------------------ session state */
 
@@ -149,10 +153,14 @@ typedef struct McpJob {
 } McpJob;
 
 /* Limits that keep a misbehaving client from exhausting the computer. */
-#define MCP_MAX_CALLS 64                  /* tool calls in progress at once */
-#define MCP_MAX_JOBS  256                 /* jobs kept (job_close frees finished ones) */
-#define MCP_MAX_FILE  ((size_t)256 << 20) /* bytes read from one file */
-#define MCP_MAX_HITS  100000              /* photon hits listed in one answer */
+#define MCP_MAX_CALLS   64                  /* tool calls in progress at once */
+#define MCP_MAX_JOBS    256                 /* jobs kept (job_close frees finished ones) */
+#define MCP_MAX_FILE    ((size_t)256 << 20) /* bytes read from one file */
+#define MCP_MAX_HITS    100000              /* photon hits listed in one answer */
+#define MCP_MAX_WORLDS  16                  /* worlds open at once */
+#define MCP_MAX_WINDOWS 10000000L           /* windows one world_step / world_run call may take */
+#define MCP_MAX_VALUES  200000              /* field values returned by one world_field_read */
+#define MCP_MAX_LIBRARY 256                 /* materials in the session library */
 
 struct McpServer {
     char root[MCP_PATH_MAX];
@@ -173,7 +181,10 @@ struct McpServer {
     int n_scenes, cap_scenes, next_scene;
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
-    int log_level; /* HemLogLevel forwarded to the client, or -1 for none */
+    int log_level;            /* HemLogLevel forwarded to the client, or -1 for none */
+    struct McpWorld **worlds; /* open worlds (tools_world.c) */
+    int n_worlds, next_world;
+    cJSON *library; /* the session material library: an array of material entries */
     int initialized;
     char protocol[32];
     char client[128];
@@ -186,6 +197,17 @@ struct McpServer {
 int mcp_scene_read(McpServer *srv, const char *id, HemScene *out, char resolved[64], McpResult *r);
 /** Normalised JSON of a scene (malloc'd). */
 char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResult *r);
+
+/** Read-modify-store of a scene document: `edit` changes the parsed document (0, or fails r),
+ *  then the scene loader checks and normalises it. `list` names the list whose edited item
+ *  (index in *item_out) is returned; NULL returns the whole scene. */
+typedef int (*McpEditFn)(cJSON *doc, const cJSON *args, McpResult *r, cJSON **item_out);
+int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, const char *list);
+/** A version 1 document that uses version 2 keys becomes version 2 (in place). */
+void mcp_scene_upgrade(cJSON *doc);
+
+/* worlds (tools_world.c) */
+void mcp_worlds_free(McpServer *srv);
 
 /* jobs (tools_run.c) */
 /** Look up a job (id <= 0: the most recent) and lock it; mcp_job_release unlocks. */

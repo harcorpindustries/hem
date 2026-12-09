@@ -11,7 +11,6 @@
 #include <string.h>
 
 #include "scene/checks.h"
-#include "schema/options.h"
 
 /* ------------------------------------------------------------------ store */
 
@@ -138,6 +137,37 @@ static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult 
     return rc;
 }
 
+void mcp_scene_upgrade(cJSON *doc) {
+    static const char *const top[] = {"world", "regions", "physics", "couplings", "outputs"};
+    static const char *const groups[] = {"thermal",  "fluid",        "mechanical",
+                                         "acoustic", "phase_change", "library"};
+    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(doc, "schema_version");
+    if (!cJSON_IsNumber(ver) || ver->valuedouble != 1.0) {
+        return;
+    }
+    int v2 = 0;
+    for (size_t i = 0; i < sizeof top / sizeof top[0]; ++i) {
+        v2 |= cJSON_GetObjectItemCaseSensitive(doc, top[i]) != NULL;
+    }
+    const cJSON *m;
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "materials")) {
+        for (size_t i = 0; i < sizeof groups / sizeof groups[0]; ++i) {
+            v2 |= cJSON_GetObjectItemCaseSensitive(m, groups[i]) != NULL;
+        }
+    }
+    if (v2) {
+        cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
+                                               cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+    }
+}
+
+static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit,
+                      const char *list);
+
+int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, const char *list) {
+    return edit_scene(c, args, r, edit, list);
+}
+
 /* Load `doc` with the scene loader and store the normalised result under `id` (a new scene
  * when `create`). Returns the stored scene as a cJSON object (caller deletes) or NULL. */
 static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
@@ -149,6 +179,7 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
     if (!cJSON_GetObjectItemCaseSensitive(doc, "schema_version")) {
         cJSON_AddNumberToObject(doc, "schema_version", HEM_SCENE_SCHEMA);
     }
+    mcp_scene_upgrade(doc);
     if (resolve_meshes(srv, doc, r) != 0) {
         return NULL;
     }
@@ -341,53 +372,6 @@ static int t_examples(McpCall *c, const cJSON *args, McpResult *r) {
     }
     if (cJSON_GetArraySize(arr) == 0) {
         cJSON_AddStringToObject(r->data, "note", "no example folder was found next to hem-mcp");
-    }
-    return 0;
-}
-
-/* One option set as {id, title, json, schema}. NULL on failure. */
-static cJSON *option_set_json(const HemOptionSet *set) {
-    char *text = hem_option_set_json_schema(set);
-    cJSON *schema = text ? cJSON_Parse(text) : NULL;
-    free(text);
-    if (!schema) {
-        return NULL;
-    }
-    cJSON *o = cJSON_CreateObject();
-    cJSON_AddStringToObject(o, "id", set->id);
-    cJSON_AddStringToObject(o, "title", set->title);
-    cJSON_AddStringToObject(o, "json", set->json ? set->json : "");
-    cJSON_AddItemToObject(o, "schema", schema);
-    return o;
-}
-
-/* The option schema (src/schema/options.h): what each scene item and setting can hold, the
- * same description the app's editors are drawn from. */
-static int t_options_schema(McpCall *c, const cJSON *args, McpResult *r) {
-    (void)c;
-    const char *id = mcp_arg_str(args, "set");
-    cJSON *arr = cJSON_AddArrayToObject(r->data, "sets");
-    for (int i = 0; i < hem_option_set_count(); ++i) {
-        const HemOptionSet *set = hem_option_set_at(i);
-        if (!set || (id && strcmp(id, set->id) != 0)) {
-            continue;
-        }
-        cJSON *o = option_set_json(set);
-        if (!o) {
-            return mcp_fail(r, "the schema of '%s' could not be made", set->id);
-        }
-        cJSON_AddItemToArray(arr, o);
-    }
-    if (id && cJSON_GetArraySize(arr) == 0) {
-        char known[1024] = "";
-        size_t n = 0;
-        for (int i = 0; i < hem_option_set_count() && n < sizeof known; ++i) {
-            const HemOptionSet *set = hem_option_set_at(i);
-            const int k =
-                snprintf(known + n, sizeof known - n, "%s%s", n ? ", " : "", set ? set->id : "");
-            n += k > 0 ? (size_t)k : 0;
-        }
-        return mcp_fail(r, "no option set '%.60s' (known: %s)", id, known);
     }
     return 0;
 }
@@ -588,7 +572,7 @@ static cJSON *merge_patch(cJSON *target, const cJSON *patch) {
 }
 
 /* Read-modify-store of a scene document. `edit` returns 0 or fails r. */
-typedef int (*EditFn)(cJSON *doc, const cJSON *args, McpResult *r, cJSON **item_out);
+typedef McpEditFn EditFn;
 
 static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, const char *list) {
     char cur[64], id[64];
@@ -657,8 +641,9 @@ static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_patch, NULL);
 }
 
-static const char *const k_lists[] = {"materials", "objects", "sources", "probes",
-                                      "monitors",  "ports",   "species", "particle_sources"};
+static const char *const k_lists[] = {"materials", "objects", "sources",   "probes",
+                                      "monitors",  "ports",   "species",   "particle_sources",
+                                      "regions",   "physics", "couplings", "outputs"};
 
 static const char *list_arg(const cJSON *args, McpResult *r) {
     const char *l = mcp_arg_str(args, "list");
@@ -668,7 +653,7 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
         }
     }
     mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
-                "species, particle_sources");
+                "species, particle_sources, regions, physics, couplings, outputs");
     return NULL;
 }
 
@@ -1305,9 +1290,7 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
     "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports'," \
-    "'species',"                                                                                   \
-    "'particle_sources']"                                                                          \
-    "}"
+    "'species','particle_sources','regions','physics','couplings','outputs']}"
 
 const McpTool mcp_tools_scene[] = {
     {"examples", "List example scenes",
@@ -1321,7 +1304,7 @@ const McpTool mcp_tools_scene[] = {
      "maximum / enum where they apply). The app's editors are drawn from the same "
      "description. set picks one by id; without it every set is listed.",
      "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
-     t_options_schema},
+     mcp_tool_options_schema},
     {"scene_new", "New scene",
      "Create an empty scene: a box-shaped domain with absorbing (CPML) walls and no objects. "
      "Add materials, objects, sources and probes with item_add.",

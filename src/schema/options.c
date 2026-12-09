@@ -579,16 +579,16 @@ static const HemOptionSet k_sets[] = {
     SET("pole", "Dispersion term", "materials[].poles[]", k_pole_opts),
 };
 
-int hem_option_set_count(void) {
+int hem_item_option_set_count(void) {
     return (int)(sizeof k_sets / sizeof k_sets[0]);
 }
 
-const HemOptionSet *hem_option_set_at(int i) {
-    return i >= 0 && i < hem_option_set_count() ? &k_sets[i] : NULL;
+const HemOptionSet *hem_item_option_set_at(int i) {
+    return i >= 0 && i < hem_item_option_set_count() ? &k_sets[i] : NULL;
 }
 
-const HemOptionSet *hem_option_set_find(const char *id) {
-    for (int i = 0; id && i < hem_option_set_count(); ++i) {
+const HemOptionSet *hem_item_option_set_find(const char *id) {
+    for (int i = 0; id && i < hem_item_option_set_count(); ++i) {
         if (strcmp(k_sets[i].id, id) == 0) {
             return &k_sets[i];
         }
@@ -702,7 +702,7 @@ static cJSON *option_schema(const HemOption *o) {
     return p;
 }
 
-char *hem_option_set_json_schema(const HemOptionSet *set) {
+char *hem_item_option_set_json_schema(const HemOptionSet *set) {
     if (!set) {
         return NULL;
     }

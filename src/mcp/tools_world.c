@@ -1,0 +1,1018 @@
+/*
+ * World tools: the option schemas, material physics and the material library, and worlds built
+ * from a scene's version 2 world block (step, run, status, fields, field reads, checkpoints).
+ * Scene editing of regions, physics, couplings and outputs goes through item_add / item_update
+ * / item_remove (tools_scene.c), and world settings through scene_patch.
+ */
+#include "mcp/internal.h"
+
+#include "world/modules.h"
+#include "world/options.h"
+#include "world/transfer.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ------------------------------------------------------------------ schemas */
+
+static int t_world_schema(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)c;
+    const char *id = mcp_arg_str(args, "id");
+    if (id) {
+        const HemOptionSet *set = hem_option_set_find(id);
+        if (!set) {
+            return mcp_fail(r, "no option set '%s' (world_schema without id lists them)", id);
+        }
+        cJSON_AddItemToObject(r->data, "set", hem_option_set_json(set));
+        cJSON_AddItemToObject(r->data, "json_schema", hem_option_set_json_schema(set));
+        return 0;
+    }
+    cJSON *sets = cJSON_AddArrayToObject(r->data, "sets");
+    for (int i = 0; i < hem_option_set_count(); ++i) {
+        const HemOptionSet *s = hem_option_set_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", s->id);
+        cJSON_AddStringToObject(o, "title", s->title);
+        cJSON_AddStringToObject(o, "location", s->location);
+        cJSON_AddNumberToObject(o, "options", s->count);
+        cJSON_AddStringToObject(o, "description", s->description);
+        cJSON_AddItemToArray(sets, o);
+    }
+    cJSON *kinds = cJSON_AddArrayToObject(r->data, "module_kinds");
+    for (int i = 0; i < hem_module_kind_count(); ++i) {
+        const HemModuleKind *k = hem_module_kind_at(i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "kind", k->kind);
+        cJSON_AddBoolToObject(o, "runs_in_world", k->cls != NULL);
+        cJSON_AddStringToObject(o, "options", k->option_set);
+        cJSON_AddItemToArray(kinds, o);
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ material physics */
+
+static const char *const k_groups[] = {"thermal", "fluid", "mechanical", "acoustic",
+                                       "phase_change"};
+
+static const HemOptionSet *group_set(const char *group) {
+    char id[64];
+    snprintf(id, sizeof id, "material.%s", group ? group : "");
+    return hem_option_set_find(id);
+}
+
+static cJSON *find_named(cJSON *arr, const char *name) {
+    cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0) {
+            return it;
+        }
+    }
+    return NULL;
+}
+
+static int edit_physics(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    const char *mat = mcp_arg_str(args, "material");
+    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, "materials");
+    cJSON *m = mat ? find_named(arr, mat) : NULL;
+    if (!m) {
+        return mcp_fail(r,
+                        "no material '%s' in the scene (built-in vacuum and pec have no "
+                        "physics groups)",
+                        mat ? mat : "");
+    }
+    *where = cJSON_CreateNumber(0);
+    for (int i = 0; arr && i < cJSON_GetArraySize(arr); ++i) {
+        if (cJSON_GetArrayItem(arr, i) == m) {
+            cJSON_SetNumberValue(*where, i);
+        }
+    }
+    const char *drop = mcp_arg_str(args, "remove_group");
+    if (drop) {
+        if (!group_set(drop)) {
+            return mcp_fail(r, "unknown group '%s'", drop);
+        }
+        cJSON_DeleteItemFromObjectCaseSensitive(m, drop);
+    }
+    const cJSON *set = cJSON_GetObjectItemCaseSensitive(args, "set");
+    if (set) {
+        if (!cJSON_IsObject(set)) {
+            return mcp_fail(r, "set must be an object {group: {key: value}}");
+        }
+        const cJSON *g;
+        cJSON_ArrayForEach(g, set) {
+            const HemOptionSet *os = group_set(g->string);
+            if (!os || !cJSON_IsObject(g)) {
+                return mcp_fail(r,
+                                "set: '%s' is not a group (thermal, fluid, mechanical, "
+                                "acoustic, phase_change) with an object of values",
+                                g->string ? g->string : "");
+            }
+            cJSON *dst = cJSON_GetObjectItemCaseSensitive(m, g->string);
+            if (!dst) {
+                dst = cJSON_AddObjectToObject(m, g->string);
+            }
+            const cJSON *kv;
+            cJSON_ArrayForEach(kv, g) {
+                const HemOption *o = hem_option_find(os, kv->string);
+                if (!o) {
+                    return mcp_fail(r, "%s: unknown key '%s' (world_schema id %s lists them)",
+                                    g->string, kv->string, os->id);
+                }
+                cJSON_DeleteItemFromObjectCaseSensitive(dst, kv->string);
+                if (cJSON_IsNull(kv)) {
+                    continue;
+                }
+                char err[512];
+                if (hem_option_check_value(o, kv, g->string, err, sizeof err) != 0) {
+                    return mcp_fail(r, "%s", err);
+                }
+                cJSON_AddItemToObject(dst, kv->string, cJSON_Duplicate(kv, 1));
+            }
+        }
+    }
+    cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
+                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+    return 0;
+}
+
+static int t_material_physics(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *mat = mcp_arg_str(args, "material");
+    if (!mat) {
+        return mcp_fail(r, "give the material's name");
+    }
+    if (cJSON_GetObjectItemCaseSensitive(args, "set") ||
+        cJSON_GetObjectItemCaseSensitive(args, "remove_group")) {
+        if (mcp_scene_edit(c, args, r, edit_physics, "materials") != 0) {
+            return -1;
+        }
+    }
+    /* read back from the stored scene: groups as stored, and values at a temperature */
+    HemScene s;
+    char id[64];
+    if (mcp_scene_read(c->srv, mcp_arg_str(args, "scene"), &s, id, r) != 0) {
+        return -1;
+    }
+    const HemMaterialPhysics *p = hem_scene_material_physics(&s, mat);
+    if (hem_scene_find_material(&s, mat) < 0) {
+        hem_scene_free(&s);
+        return mcp_fail(r, "no material '%s' in the scene", mat);
+    }
+    cJSON_AddStringToObject(r->data, "material", mat);
+    cJSON *groups = cJSON_AddObjectToObject(r->data, "groups");
+    char id2[64];
+    char *json = mcp_scene_json(c->srv, id, id2, r);
+    cJSON *doc = json ? cJSON_Parse(json) : NULL;
+    free(json);
+    const cJSON *entry =
+        doc ? find_named(cJSON_GetObjectItemCaseSensitive(doc, "materials"), mat) : NULL;
+    for (size_t i = 0; entry && i < sizeof k_groups / sizeof k_groups[0]; ++i) {
+        const cJSON *g = cJSON_GetObjectItemCaseSensitive(entry, k_groups[i]);
+        if (g) {
+            cJSON_AddItemToObject(groups, k_groups[i], cJSON_Duplicate(g, 1));
+        }
+    }
+    cJSON_Delete(doc);
+    double T = 0.0;
+    const int has_t = mcp_arg_num(args, "temperature", &T, r);
+    if (has_t < 0) {
+        hem_scene_free(&s);
+        return -1;
+    }
+    if (has_t && p) {
+        cJSON *at = cJSON_AddObjectToObject(r->data, "at_temperature");
+        cJSON_AddNumberToObject(at, "T", T);
+        for (size_t i = 0; i < sizeof k_groups / sizeof k_groups[0]; ++i) {
+            const HemOptionSet *os = group_set(k_groups[i]);
+            for (int k = 0; os && k < os->count; ++k) {
+                const HemOption *o = &os->options[k];
+                if (o->type == HEM_OPT_PROPERTY) {
+                    const HemProperty *pr = (const HemProperty *)((const char *)p + o->offset);
+                    if (pr->n > 0 && !cJSON_GetObjectItemCaseSensitive(at, o->key)) {
+                        cJSON_AddNumberToObject(at, o->key, hem_property_eval(pr, T));
+                    }
+                }
+            }
+        }
+    }
+    hem_scene_free(&s);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ material library */
+
+/* Check a material entry by loading it in a tiny version 2 scene. */
+static int check_material(const cJSON *entry, McpResult *r) {
+    cJSON *doc = cJSON_Parse("{\"schema_version\":2,\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},"
+                             "\"time\":{\"steps\":1}}");
+    if (!doc) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(doc, "materials"), cJSON_Duplicate(entry, 1));
+    char *text = cJSON_PrintUnformatted(doc);
+    cJSON_Delete(doc);
+    HemScene s;
+    char err[1024] = "";
+    const int rc = text ? hem_scene_parse_json(text, &s, err, sizeof err) : -1;
+    free(text);
+    if (rc != 0) {
+        return mcp_fail(r, "material: %s", err[0] ? err : "out of memory");
+    }
+    hem_scene_free(&s);
+    return 0;
+}
+
+static int builtin_index(const char *name) {
+    for (int i = 0; name && i < hem_material_library_count(); ++i) {
+        if (strcmp(hem_material_library_name(i), name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int edit_use(cJSON *doc, const cJSON *args, McpResult *r, cJSON **where) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(args, "_item");
+    cJSON *arr = cJSON_GetObjectItemCaseSensitive(doc, "materials");
+    if (!arr) {
+        arr = cJSON_AddArrayToObject(doc, "materials");
+    }
+    const cJSON *nm = cJSON_GetObjectItemCaseSensitive(item, "name");
+    if (cJSON_IsString(nm) && find_named(arr, nm->valuestring)) {
+        return mcp_fail(r, "the scene already has a material '%s' (give another 'as')",
+                        nm->valuestring);
+    }
+    *where = cJSON_CreateNumber(cJSON_GetArraySize(arr));
+    cJSON_AddItemToArray(arr, cJSON_Duplicate(item, 1));
+    cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
+                                           cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+    return 0;
+}
+
+static int t_material_library(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    const char *action = mcp_arg_str(args, "action");
+    const char *name = mcp_arg_str(args, "name");
+    if (!action || strcmp(action, "list") == 0) {
+        cJSON *arr = cJSON_AddArrayToObject(r->data, "materials");
+        for (int i = 0; i < hem_material_library_count(); ++i) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", hem_material_library_name(i));
+            cJSON_AddBoolToObject(o, "builtin", 1);
+            cJSON_AddItemToArray(arr, o);
+        }
+        hem_mutex_lock(&srv->lock);
+        const cJSON *it;
+        cJSON_ArrayForEach(it, srv->library) {
+            cJSON *o = cJSON_CreateObject();
+            const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+            cJSON_AddStringToObject(o, "name", cJSON_IsString(nm) ? nm->valuestring : "");
+            cJSON_AddBoolToObject(o, "builtin", 0);
+            cJSON_AddItemToArray(arr, o);
+        }
+        hem_mutex_unlock(&srv->lock);
+        return 0;
+    }
+    if (strcmp(action, "get") == 0 || strcmp(action, "use") == 0) {
+        if (!name) {
+            return mcp_fail(r, "give the library material's name");
+        }
+        cJSON *entry = NULL;
+        if (builtin_index(name) >= 0) {
+            HemMaterial em;
+            HemMaterialPhysics ph;
+            char err[256];
+            if (hem_material_library_get(name, &em, &ph, err, sizeof err) != 0) {
+                return mcp_fail(r, "%s", err);
+            }
+            /* the values as a scene material: build it through the scene writer */
+            HemScene s;
+            hem_scene_init(&s);
+            s.domain_max[0] = s.domain_max[1] = s.domain_max[2] = 1.0;
+            s.cell[0] = s.cell[1] = s.cell[2] = 0.5;
+            s.steps = 1;
+            hem_scene_add_material(&s, &em);
+            hem_scene_set_material_physics(&s, &ph);
+            char *text = hem_scene_to_json(&s);
+            hem_scene_free(&s);
+            cJSON *doc = text ? cJSON_Parse(text) : NULL;
+            free(text);
+            entry =
+                doc ? cJSON_Duplicate(
+                          cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(doc, "materials"), 0),
+                          1)
+                    : NULL;
+            cJSON_Delete(doc);
+            if (entry) {
+                cJSON_AddStringToObject(r->data, "sources",
+                                        "data/materials/library.json in the HEM sources names the "
+                                        "source of every value");
+            }
+        } else {
+            hem_mutex_lock(&srv->lock);
+            const cJSON *e = find_named(srv->library, name);
+            entry = e ? cJSON_Duplicate(e, 1) : NULL;
+            hem_mutex_unlock(&srv->lock);
+        }
+        if (!entry) {
+            return mcp_fail(r, "no library material '%s'", name);
+        }
+        if (strcmp(action, "get") == 0) {
+            cJSON_AddItemToObject(r->data, "material", entry);
+            cJSON_AddBoolToObject(r->data, "builtin", builtin_index(name) >= 0);
+            return 0;
+        }
+        const char *as = mcp_arg_str(args, "as");
+        cJSON_DeleteItemFromObjectCaseSensitive(entry, "name");
+        cJSON_AddStringToObject(entry, "name", as ? as : name);
+        cJSON *a = cJSON_Duplicate(args, 1);
+        cJSON_AddItemToObject(a, "_item", entry);
+        const int rc = mcp_scene_edit(c, a, r, edit_use, "materials");
+        cJSON_Delete(a);
+        return rc;
+    }
+    if (strcmp(action, "put") == 0) {
+        const cJSON *m = cJSON_GetObjectItemCaseSensitive(args, "material");
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(m, "name");
+        if (!cJSON_IsObject(m) || !cJSON_IsString(nm) || !nm->valuestring[0]) {
+            return mcp_fail(r, "material must be an object with a 'name', in the scene format");
+        }
+        if (builtin_index(nm->valuestring) >= 0) {
+            return mcp_fail(r, "'%s' is a built-in material: put it under another name",
+                            nm->valuestring);
+        }
+        if (cJSON_GetObjectItemCaseSensitive(m, "library")) {
+            return mcp_fail(r, "a library material cannot refer to another ('library' key)");
+        }
+        if (check_material(m, r) != 0) {
+            return -1;
+        }
+        hem_mutex_lock(&srv->lock);
+        if (!srv->library) {
+            srv->library = cJSON_CreateArray();
+        }
+        cJSON *old = find_named(srv->library, nm->valuestring);
+        int rc = 0;
+        if (old) {
+            cJSON_ReplaceItemViaPointer(srv->library, old, cJSON_Duplicate(m, 1));
+        } else if (cJSON_GetArraySize(srv->library) >= MCP_MAX_LIBRARY) {
+            rc = -1;
+        } else {
+            cJSON_AddItemToArray(srv->library, cJSON_Duplicate(m, 1));
+        }
+        hem_mutex_unlock(&srv->lock);
+        if (rc) {
+            return mcp_fail(r, "the session library holds at most %d materials", MCP_MAX_LIBRARY);
+        }
+        cJSON_AddStringToObject(r->data, "stored", nm->valuestring);
+        cJSON_AddBoolToObject(r->data, "replaced", old != NULL);
+        return 0;
+    }
+    if (strcmp(action, "remove") == 0) {
+        if (builtin_index(name) >= 0) {
+            return mcp_fail(r, "built-in materials cannot be removed");
+        }
+        hem_mutex_lock(&srv->lock);
+        cJSON *e = name ? find_named(srv->library, name) : NULL;
+        if (e) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(srv->library, e));
+        }
+        hem_mutex_unlock(&srv->lock);
+        if (!e) {
+            return mcp_fail(r, "no session library material '%s'", name ? name : "");
+        }
+        cJSON_AddStringToObject(r->data, "removed", name);
+        return 0;
+    }
+    if (strcmp(action, "save") == 0) {
+        char path[MCP_PATH_MAX];
+        if (mcp_out_path(srv, mcp_arg_str(args, "path"), "materials.json", path, sizeof path, r) !=
+            0) {
+            return -1;
+        }
+        cJSON *doc = cJSON_CreateObject();
+        cJSON_AddStringToObject(doc, "format", "hem-material-library");
+        cJSON_AddNumberToObject(doc, "version", 1);
+        hem_mutex_lock(&srv->lock);
+        cJSON_AddItemToObject(doc, "materials",
+                              srv->library ? cJSON_Duplicate(srv->library, 1)
+                                           : cJSON_CreateArray());
+        hem_mutex_unlock(&srv->lock);
+        char *text = cJSON_Print(doc);
+        cJSON_Delete(doc);
+        FILE *f = text ? fopen(path, "wb") : NULL;
+        const int ok = f && fputs(text, f) >= 0;
+        if (f && fclose(f) != 0) {
+            free(text);
+            return mcp_fail(r, "writing %s failed", path);
+        }
+        free(text);
+        if (!ok) {
+            return mcp_fail(r, "cannot write %s", path);
+        }
+        cJSON_AddStringToObject(r->data, "path", path);
+        mcp_add_file_link(r, path, "application/json", "session material library");
+        return 0;
+    }
+    if (strcmp(action, "load") == 0) {
+        char path[MCP_PATH_MAX];
+        const char *p = mcp_arg_str(args, "path");
+        if (!p || mcp_path(srv, p, path, sizeof path, r) != 0) {
+            return p ? -1 : mcp_fail(r, "give the library file's path");
+        }
+        size_t size = 0;
+        char *text = mcp_read_file(path, &size);
+        cJSON *doc = text ? cJSON_Parse(text) : NULL;
+        free(text);
+        const cJSON *mats = cJSON_GetObjectItemCaseSensitive(doc, "materials");
+        if (!cJSON_IsArray(mats) || cJSON_GetArraySize(mats) > MCP_MAX_LIBRARY) {
+            cJSON_Delete(doc);
+            return mcp_fail(r, "%s is not a material library of at most %d materials", path,
+                            MCP_MAX_LIBRARY);
+        }
+        const cJSON *m;
+        cJSON_ArrayForEach(m, mats) {
+            const cJSON *nm = cJSON_GetObjectItemCaseSensitive(m, "name");
+            if (!cJSON_IsString(nm) || builtin_index(nm->valuestring) >= 0 ||
+                cJSON_GetObjectItemCaseSensitive(m, "library") || check_material(m, r) != 0) {
+                cJSON_Delete(doc);
+                return r->is_error ? -1
+                                   : mcp_fail(r, "library entries need a name that is not a "
+                                                 "built-in material, and no 'library' key");
+            }
+        }
+        hem_mutex_lock(&srv->lock);
+        cJSON_Delete(srv->library);
+        srv->library = cJSON_Duplicate(mats, 1);
+        hem_mutex_unlock(&srv->lock);
+        cJSON_AddNumberToObject(r->data, "loaded", cJSON_GetArraySize(mats));
+        cJSON_Delete(doc);
+        return 0;
+    }
+    return mcp_fail(r, "action must be list, get, put, remove, use, save or load");
+}
+
+/* ------------------------------------------------------------------ worlds */
+
+typedef struct McpWorld {
+    int id;
+    char scene_id[64];
+    HemWorld *w;
+    double window, end_time, stored0;
+    HemMutex lock;
+    int users;   /* calls holding it (srv->lock) */
+    int closing; /* removed from the list (srv->lock) */
+} McpWorld;
+
+static void world_free(McpWorld *mw) {
+    hem_world_destroy(mw->w);
+    hem_mutex_destroy(&mw->lock);
+    free(mw);
+}
+
+void mcp_worlds_free(McpServer *srv) {
+    for (int i = 0; i < srv->n_worlds; ++i) {
+        world_free(srv->worlds[i]);
+    }
+    free(srv->worlds);
+    srv->worlds = NULL;
+    srv->n_worlds = 0;
+    cJSON_Delete(srv->library);
+    srv->library = NULL;
+}
+
+static McpWorld *world_acquire(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    double id = 0.0;
+    if (mcp_arg_num(args, "world", &id, r) < 0) {
+        return NULL;
+    }
+    hem_mutex_lock(&srv->lock);
+    McpWorld *mw = NULL;
+    for (int i = 0; i < srv->n_worlds; ++i) {
+        if (id <= 0.0 ? (!mw || srv->worlds[i]->id > mw->id) : srv->worlds[i]->id == (int)id) {
+            mw = srv->worlds[i];
+        }
+    }
+    if (mw) {
+        ++mw->users;
+    }
+    hem_mutex_unlock(&srv->lock);
+    if (!mw) {
+        if (id > 0.0) {
+            mcp_fail(r, "no world %g (world_list shows them)", id);
+        } else {
+            mcp_fail(r, "no world yet: build one with world_open");
+        }
+        return NULL;
+    }
+    hem_mutex_lock(&mw->lock);
+    return mw;
+}
+
+static void world_release(McpServer *srv, McpWorld *mw) {
+    hem_mutex_unlock(&mw->lock);
+    hem_mutex_lock(&srv->lock);
+    const int last = --mw->users == 0 && mw->closing;
+    hem_mutex_unlock(&srv->lock);
+    if (last) {
+        world_free(mw);
+    }
+}
+
+static double total_stored(HemWorld *w) {
+    double s = 0.0;
+    for (int m = 0; m < HEM_WORLD_MAX_MODULES; ++m) {
+        HemModuleStats st;
+        if (hem_world_module_stats(w, m, &st) != 0) {
+            break;
+        }
+        s += st.energy_stored;
+    }
+    return s;
+}
+
+static void add_fields(cJSON *arr, HemWorld *w, int with_stats) {
+    for (int f = 0; f < hem_world_field_count(w); ++f) {
+        HemFieldInfo fi;
+        hem_world_field_info(w, f, &fi);
+        static const char *const locs[4] = {"cell", "node", "edge", "face"};
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", fi.name);
+        cJSON_AddStringToObject(o, "unit", fi.unit);
+        cJSON_AddStringToObject(o, "location", locs[fi.location & 3]);
+        cJSON_AddNumberToObject(o, "components", fi.components);
+        const HemGridSpec *g = hem_world_region_grid(w, fi.region);
+        cJSON_AddNumberToObject(o, "region", fi.region);
+        if (g) {
+            cJSON_AddItemToObject(
+                o, "cells",
+                cJSON_CreateIntArray((const int[]){(int)g->n[0], (int)g->n[1], (int)g->n[2]}, 3));
+        }
+        cJSON_AddBoolToObject(o, "provided", fi.provided);
+        cJSON_AddNumberToObject(o, "values", (double)fi.values);
+        if (with_stats) {
+            const float *d = hem_world_field_data(w, f);
+            double lo = INFINITY, hi = -INFINITY, sum = 0.0;
+            for (size_t i = 0; d && i < fi.values; ++i) {
+                lo = fmin(lo, d[i]);
+                hi = fmax(hi, d[i]);
+                sum += d[i];
+            }
+            if (fi.values) {
+                cJSON_AddNumberToObject(o, "min", lo);
+                cJSON_AddNumberToObject(o, "max", hi);
+                cJSON_AddNumberToObject(o, "mean", sum / (double)fi.values);
+            }
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+}
+
+static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    HemScene s;
+    char sid[64];
+    if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &s, sid, r) != 0) {
+        return -1;
+    }
+    char err[1024] = "";
+    HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+    const double window = s.world ? s.world->window : 0.0;
+    const double end_time = s.world ? s.world->end_time : 0.0;
+    hem_scene_free(&s);
+    if (!w) {
+        return mcp_fail(r, "%s", err);
+    }
+    McpWorld *mw = (McpWorld *)calloc(1, sizeof *mw);
+    if (!mw) {
+        hem_world_destroy(w);
+        return mcp_fail(r, "out of memory");
+    }
+    mw->w = w;
+    mw->window = window;
+    mw->end_time = end_time;
+    mw->stored0 = total_stored(w);
+    snprintf(mw->scene_id, sizeof mw->scene_id, "%s", sid);
+    hem_mutex_init(&mw->lock);
+    hem_mutex_lock(&srv->lock);
+    int rc = 0;
+    if (srv->n_worlds >= MCP_MAX_WORLDS) {
+        rc = -1;
+    } else {
+        McpWorld **a =
+            (McpWorld **)realloc(srv->worlds, (size_t)(srv->n_worlds + 1) * sizeof *srv->worlds);
+        if (!a) {
+            rc = -2;
+        } else {
+            srv->worlds = a;
+            mw->id = ++srv->next_world;
+            srv->worlds[srv->n_worlds++] = mw;
+        }
+    }
+    hem_mutex_unlock(&srv->lock);
+    if (rc) {
+        world_free(mw);
+        return rc == -1 ? mcp_fail(r, "at most %d worlds at once: close one with world_close",
+                                   MCP_MAX_WORLDS)
+                        : mcp_fail(r, "out of memory");
+    }
+    cJSON_AddNumberToObject(r->data, "world", mw->id);
+    cJSON_AddStringToObject(r->data, "scene", sid);
+    cJSON_AddNumberToObject(r->data, "window", window);
+    cJSON_AddNumberToObject(r->data, "end_time", end_time);
+    add_fields(cJSON_AddArrayToObject(r->data, "fields"), w, 0);
+    /* mw is owned by srv->worlds now (world_close / mcp_worlds_free release it) */
+    // cppcheck-suppress memleak
+    return 0;
+}
+
+static int window_of(const McpWorld *mw, const cJSON *args, double *dt, McpResult *r) {
+    *dt = mw->window;
+    if (mcp_arg_num(args, "dt", dt, r) < 0) {
+        return -1;
+    }
+    if (!(*dt > 0.0) || !isfinite(*dt)) {
+        return mcp_fail(r, "give the window length 'dt' in seconds (the scene's world.window is "
+                           "not set)");
+    }
+    return 0;
+}
+
+static void status_into(cJSON *o, McpWorld *mw) {
+    HemWorld *w = mw->w;
+    cJSON_AddNumberToObject(o, "world", mw->id);
+    cJSON_AddNumberToObject(o, "time", hem_world_time(w));
+    cJSON *mods = cJSON_AddArrayToObject(o, "modules");
+    double stored = 0, in = 0, out = 0, lost = 0;
+    for (int m = 0; m < HEM_WORLD_MAX_MODULES; ++m) {
+        HemModuleStats st;
+        if (hem_world_module_stats(w, m, &st) != 0) {
+            break;
+        }
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddNumberToObject(j, "index", m);
+        cJSON_AddNumberToObject(j, "energy_stored", st.energy_stored);
+        cJSON_AddNumberToObject(j, "energy_in", st.energy_in);
+        cJSON_AddNumberToObject(j, "energy_out", st.energy_out);
+        cJSON_AddNumberToObject(j, "energy_lost", st.energy_lost);
+        cJSON_AddNumberToObject(j, "steps", (double)st.steps);
+        cJSON_AddItemToArray(mods, j);
+        stored += st.energy_stored;
+        in += st.energy_in;
+        out += st.energy_out;
+        lost += st.energy_lost;
+    }
+    cJSON *cps = cJSON_AddArrayToObject(o, "couplings");
+    double sent = 0, received = 0;
+    for (int k = 0; k < HEM_WORLD_MAX_COUPLES; ++k) {
+        HemCouplingStats cs;
+        if (hem_world_coupling_stats(w, k, &cs) != 0) {
+            break;
+        }
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddNumberToObject(j, "index", k);
+        cJSON_AddNumberToObject(j, "energy_sent", cs.energy_sent);
+        cJSON_AddNumberToObject(j, "energy_received", cs.energy_received);
+        cJSON_AddNumberToObject(j, "exchanges", (double)cs.exchanges);
+        cJSON_AddNumberToObject(j, "iterations", (double)cs.iterations);
+        cJSON_AddNumberToObject(j, "last_change", cs.last_change);
+        cJSON_AddItemToArray(cps, j);
+        sent += cs.energy_sent;
+        received += cs.energy_received;
+    }
+    cJSON *e = cJSON_AddObjectToObject(o, "energy");
+    cJSON_AddNumberToObject(e, "stored", stored);
+    cJSON_AddNumberToObject(e, "stored_at_open", mw->stored0);
+    cJSON_AddNumberToObject(e, "emitted", out);
+    cJSON_AddNumberToObject(e, "received", in);
+    cJSON_AddNumberToObject(e, "lost", lost);
+    cJSON_AddNumberToObject(e, "coupling_sent", sent);
+    cJSON_AddNumberToObject(e, "coupling_received", received);
+    /* what the modules took in either stayed or was lost */
+    cJSON_AddNumberToObject(e, "balance", in - lost - (stored - mw->stored0));
+}
+
+static int t_world_step(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    double dt = 0.0, nw = 1.0;
+    int rc = window_of(mw, args, &dt, r);
+    if (rc == 0 && mcp_arg_num(args, "windows", &nw, r) < 0) {
+        rc = -1;
+    }
+    if (rc == 0 && (!(nw >= 1.0) || nw > (double)MCP_MAX_WINDOWS || nw != floor(nw))) {
+        rc = mcp_fail(r, "windows must be a whole number 1 .. %ld", MCP_MAX_WINDOWS);
+    }
+    long done = 0;
+    for (long i = 0; rc == 0 && i < (long)nw; ++i) {
+        if (c->cancelled) {
+            rc = mcp_fail(r, "cancelled after %ld windows", done);
+            break;
+        }
+        if (hem_world_step(mw->w, dt) != 0) {
+            rc = mcp_fail(r, "%s", hem_world_error(mw->w));
+            break;
+        }
+        ++done;
+    }
+    if (rc == 0) {
+        cJSON_AddNumberToObject(r->data, "windows", (double)done);
+        status_into(r->data, mw);
+    }
+    world_release(c->srv, mw);
+    return rc;
+}
+
+static int t_world_run(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    double dt = 0.0, until = mw->end_time;
+    int rc = window_of(mw, args, &dt, r);
+    if (rc == 0 && mcp_arg_num(args, "until", &until, r) < 0) {
+        rc = -1;
+    }
+    const double t0 = hem_world_time(mw->w);
+    if (rc == 0 && (!(until > t0) || !isfinite(until))) {
+        rc = mcp_fail(r,
+                      "'until' (default: the scene's world.end_time) must be later than the "
+                      "world's time %g s",
+                      t0);
+    }
+    double windows = rc == 0 ? ceil((until - t0) / dt - 1e-9) : 0.0;
+    if (rc == 0 && windows > (double)MCP_MAX_WINDOWS) {
+        rc = mcp_fail(r, "that is %.3g windows; at most %ld per call (use a longer dt)", windows,
+                      MCP_MAX_WINDOWS);
+    }
+    const long n = (long)windows;
+    long last_report = -1;
+    for (long i = 0; rc == 0 && i < n; ++i) {
+        if (c->cancelled) {
+            rc = mcp_fail(r, "cancelled at t = %g s", hem_world_time(mw->w));
+            break;
+        }
+        const double step = i + 1 == n ? until - hem_world_time(mw->w) : dt;
+        if (hem_world_step(mw->w, step > 0.0 ? step : dt) != 0) {
+            rc = mcp_fail(r, "%s", hem_world_error(mw->w));
+            break;
+        }
+        const long pct = (i + 1) * 100 / n;
+        if (pct != last_report) {
+            mcp_progress(c, (double)(i + 1), (double)n, "running the world");
+            last_report = pct;
+        }
+    }
+    if (rc == 0) {
+        cJSON_AddNumberToObject(r->data, "windows", (double)n);
+        status_into(r->data, mw);
+    }
+    world_release(c->srv, mw);
+    return rc;
+}
+
+static int t_world_status(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    status_into(r->data, mw);
+    cJSON_AddStringToObject(r->data, "scene", mw->scene_id);
+    world_release(c->srv, mw);
+    return 0;
+}
+
+static int t_world_fields(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    add_fields(cJSON_AddArrayToObject(r->data, "fields"), mw->w, 1);
+    world_release(c->srv, mw);
+    return 0;
+}
+
+static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    HemWorld *w = mw->w;
+    const char *name = mcp_arg_str(args, "field");
+    const int f = hem_world_find_field(w, name);
+    int rc = 0;
+    HemFieldInfo fi;
+    memset(&fi, 0, sizeof fi);
+    if (f < 0 || hem_world_field_info(w, f, &fi) != 0) {
+        rc = mcp_fail(r, "no field '%s' (world_fields lists them)", name ? name : "");
+    }
+    double comp = 0.0, maxv = 10000.0;
+    double at[3];
+    int has_at = 0;
+    if (rc == 0 && (mcp_arg_num(args, "component", &comp, r) < 0 ||
+                    mcp_arg_num(args, "max_values", &maxv, r) < 0 ||
+                    (has_at = mcp_arg_vec3(args, "at", at, r)) < 0)) {
+        rc = -1;
+    }
+    if (rc == 0 && (comp < 0 || comp >= fi.components || comp != floor(comp))) {
+        rc = mcp_fail(r, "component must be 0 .. %d", fi.components - 1);
+    }
+    if (rc == 0) {
+        const HemGridSpec *g = hem_world_region_grid(w, fi.region);
+        const int ci = (int)comp;
+        const int cs = fi.location >= HEM_LOC_EDGE ? ci : 0;
+        size_t off = 0;
+        for (int k = 0; k < ci; ++k) {
+            const HemSamples sk = hem_samples(g, fi.location, fi.location >= HEM_LOC_EDGE ? k : 0);
+            off += hem_samples_total(&sk);
+        }
+        const HemSamples sm = hem_samples(g, fi.location, cs);
+        const float *d = hem_world_field_data(w, f) + off;
+        const size_t n = hem_samples_total(&sm);
+        cJSON_AddStringToObject(r->data, "field", fi.name);
+        cJSON_AddStringToObject(r->data, "unit", fi.unit);
+        cJSON_AddNumberToObject(r->data, "time", hem_world_time(w));
+        cJSON_AddItemToObject(
+            r->data, "samples",
+            cJSON_CreateIntArray(
+                (const int[]){(int)sm.count[0], (int)sm.count[1], (int)sm.count[2]}, 3));
+        if (has_at) {
+            size_t idx[3];
+            for (int a = 0; a < 3; ++a) {
+                double q = floor((at[a] - sm.origin[a]) / sm.cell[a] - sm.off[a] + 0.5);
+                q = q < 0 ? 0 : (q > (double)(sm.count[a] - 1) ? (double)(sm.count[a] - 1) : q);
+                idx[a] = (size_t)q;
+            }
+            const size_t q = idx[0] + sm.count[0] * (idx[1] + sm.count[1] * idx[2]);
+            cJSON_AddNumberToObject(r->data, "value", d[q]);
+            double pos[3];
+            for (int a = 0; a < 3; ++a) {
+                pos[a] = sm.origin[a] + ((double)idx[a] + sm.off[a]) * sm.cell[a];
+            }
+            cJSON_AddItemToObject(r->data, "sample_position", cJSON_CreateDoubleArray(pos, 3));
+        } else {
+            if (!(maxv >= 1.0)) {
+                maxv = 1.0;
+            }
+            if (maxv > MCP_MAX_VALUES) {
+                maxv = MCP_MAX_VALUES;
+            }
+            const size_t stride = mcp_add_series(r->data, "values", d, n, 1, (size_t)maxv);
+            cJSON_AddNumberToObject(r->data, "stride", (double)stride);
+            cJSON_AddStringToObject(r->data, "order", "x fastest, then y, then z");
+        }
+    }
+    world_release(c->srv, mw);
+    return rc;
+}
+
+static int t_world_checkpoint(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *action = mcp_arg_str(args, "action");
+    const char *p = mcp_arg_str(args, "path");
+    if (!action || (strcmp(action, "save") != 0 && strcmp(action, "load") != 0)) {
+        return mcp_fail(r, "action must be save or load");
+    }
+    const int save = strcmp(action, "save") == 0;
+    char path[MCP_PATH_MAX];
+    if (save ? mcp_out_path(c->srv, p, "world.hwc", path, sizeof path, r) != 0
+             : (!p ? mcp_fail(r, "give the checkpoint's path")
+                   : mcp_path(c->srv, p, path, sizeof path, r)) != 0) {
+        return -1;
+    }
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    const int rc = save ? hem_world_save(mw->w, path) : hem_world_load(mw->w, path);
+    if (rc != 0) {
+        mcp_fail(r, "%s", hem_world_error(mw->w));
+    } else {
+        cJSON_AddStringToObject(r->data, "path", path);
+        cJSON_AddNumberToObject(r->data, "time", hem_world_time(mw->w));
+        if (save) {
+            mcp_add_file_link(r, path, "application/octet-stream", "world checkpoint");
+        }
+    }
+    world_release(c->srv, mw);
+    return rc == 0 ? 0 : -1;
+}
+
+static int t_world_list(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)args;
+    McpServer *srv = c->srv;
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "worlds");
+    hem_mutex_lock(&srv->lock);
+    for (int i = 0; i < srv->n_worlds; ++i) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "world", srv->worlds[i]->id);
+        cJSON_AddStringToObject(o, "scene", srv->worlds[i]->scene_id);
+        cJSON_AddItemToArray(arr, o);
+    }
+    hem_mutex_unlock(&srv->lock);
+    return 0;
+}
+
+static int t_world_close(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    McpServer *srv = c->srv;
+    hem_mutex_lock(&srv->lock);
+    for (int i = 0; i < srv->n_worlds; ++i) {
+        if (srv->worlds[i] == mw) {
+            srv->worlds[i] = srv->worlds[--srv->n_worlds];
+            break;
+        }
+    }
+    mw->closing = 1;
+    hem_mutex_unlock(&srv->lock);
+    cJSON_AddNumberToObject(r->data, "closed", mw->id);
+    world_release(srv, mw); /* frees it when no other call holds it */
+    return 0;
+}
+
+/* ------------------------------------------------------------------ table */
+
+#define SCENE_P "'scene':{'type':'string','description':'Scene id (default: the most recent)'}"
+#define WORLD_P "'world':{'type':'integer','description':'World id (default: the most recent)'}"
+
+const McpTool mcp_tools_world[] = {
+    {"world_schema", "World option schemas",
+     "The declarative schema of every setting of the world model: material physics groups "
+     "(material.thermal, .fluid, .mechanical, .acoustic, .phase_change), world, region, "
+     "physics, coupling, output, and each module kind's options (module.<kind>): key, type, "
+     "unit, range, default and meaning. Without id: the list of sets and module kinds.",
+     "{'type':'object','properties':{'id':{'type':'string','description':'Option set id'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_schema},
+    {"material_physics", "Material physics",
+     "Read or change a scene material's non-electromagnetic properties. set: {group: {key: "
+     "value}} merges values (a number, {value}, or a table {T:[K...], value:[...]}; null removes "
+     "a key), checked against the option schema; remove_group drops a group; temperature "
+     "returns every property evaluated there.",
+     "{'type':'object','properties':{" SCENE_P ",'material':{'type':'string'},"
+     "'set':{'type':'object'},'remove_group':{'type':'string','enum':['thermal','fluid',"
+     "'mechanical','acoustic','phase_change']},'temperature':{'type':'number','description':"
+     "'K'}},'required':['material']}",
+     MCP_DESTRUCTIVE, t_material_physics},
+    {"material_library", "Material library",
+     "The built-in material library (every value with its source; read only) and a session "
+     "library of your own. action list | get {name} | put {material} (add or replace a session "
+     "material, in the scene format) | remove {name} | use {name, as} (copy into a scene's "
+     "materials) | save {path} | load {path}.",
+     "{'type':'object','properties':{" SCENE_P ",'action':{'type':'string','enum':['list','get',"
+     "'put','remove','use','save','load']},'name':{'type':'string'},'as':{'type':'string'},"
+     "'material':{'type':'object'},'path':{'type':'string'}},'required':['action']}",
+     MCP_FILES, t_material_library},
+    {"world_open", "Open world",
+     "Build a world from a scene's version 2 world block (regions, physics, couplings) and set it "
+     "up. Returns the world id and its field registry.",
+     "{'type':'object','properties':{" SCENE_P "}}", 0, t_world_open},
+    {"world_list", "List worlds", "The open worlds and the scenes they were built from.",
+     "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_list},
+    {"world_step", "Step world",
+     "Advance a world by a number of synchronisation windows of dt seconds (default: the scene's "
+     "world.window). Returns the status with the energy budget.",
+     "{'type':'object','properties':{" WORLD_P ",'windows':{'type':'integer','minimum':1},"
+     "'dt':{'type':'number','description':'Window length, s'}}}",
+     0, t_world_step},
+    {"world_run", "Run world",
+     "Advance a world until a time (default: the scene's world.end_time), with progress and "
+     "cancellation.",
+     "{'type':'object','properties':{" WORLD_P ",'until':{'type':'number','description':'s'},"
+     "'dt':{'type':'number','description':'Window length, s'}}}",
+     0, t_world_run},
+    {"world_status", "World status",
+     "Time, every module's energy (stored, received, emitted, lost) and steps, every coupling's "
+     "energy sent and received and Picard iterations, and the energy balance.",
+     "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_world_status},
+    {"world_fields", "World fields",
+     "The field registry: every field's name, unit, location, components, region and grid, "
+     "whether a module publishes or needs it, and its minimum, maximum and mean.",
+     "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_world_fields},
+    {"world_field_read", "Read world field",
+     "Values of one component of a field: the value at the sample nearest a point (at), or the "
+     "values (thinned to max_values, x fastest).",
+     "{'type':'object','properties':{" WORLD_P ",'field':{'type':'string','description':"
+     "'module.field'},'component':{'type':'integer','minimum':0},'at':{'description':"
+     "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1}},'required':['field']}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_field_read},
+    {"world_checkpoint", "World checkpoint",
+     "Save the whole state of a world to a file, or load one saved from a world built the same "
+     "way (refused, and nothing changed, if it does not match).",
+     "{'type':'object','properties':{" WORLD_P ",'action':{'type':'string','enum':['save',"
+     "'load']},'path':{'type':'string'}},'required':['action']}",
+     MCP_FILES | MCP_DESTRUCTIVE, t_world_checkpoint},
+    {"world_close", "Close world", "Forget a world (its state is lost unless saved).",
+     "{'type':'object','properties':{" WORLD_P "}}", MCP_DESTRUCTIVE, t_world_close},
+};
+
+const int mcp_tools_world_count = (int)(sizeof mcp_tools_world / sizeof mcp_tools_world[0]);

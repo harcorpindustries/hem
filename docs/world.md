@@ -105,3 +105,27 @@ left as it was (the tests truncate the file at thousands of lengths, change byte
 apply random mutations). Files are limited to 64 GiB. Compression is not done yet: the flags
 word is reserved for it. Every module that advances must implement `checkpoint` and `restore`;
 a restore blob may sit at any alignment, so modules copy from it rather than casting it.
+
+## Option schemas and module kinds
+
+Every setting of the world model is described once, in `src/world/options.c`: one option set
+per JSON object of the scene format (material groups, `world`, `region`, `physics`, `coupling`,
+`output`) and one per module kind (`module.<kind>`), each option with its type, SI unit, range,
+default and meaning. The scene loader parses and checks material groups and known modules'
+options from these sets, the MCP tools check edits against them and publish them
+(`world_schema`), and the app's editors will be built from them, so a setting added in one place
+is available to people and agents alike. A CI test (`unit.mcp_world`) sets every option through
+MCP and checks every stored key has a set.
+
+Module kinds (`src/world/modules.c`) pair a `HemModuleClass` with its option set.
+`hem_world_from_scene` builds a set-up world from a scene's regions (`domain` is the
+electromagnetic domain), physics entries and couplings. Available now:
+
+| Kind | Publishes / needs | Model |
+|---|---|---|
+| `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
+| `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
+
+They are small reference modules with exact solutions, for building and testing couplings,
+checkpoints and the energy budget end to end. `em` is a known kind that still runs outside the
+world (the `run` tool) until the electromagnetic module is wrapped.
