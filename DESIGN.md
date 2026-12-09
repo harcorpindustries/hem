@@ -321,6 +321,15 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
   that runs it, `hem_menu_run`). An operator registry (each operator with a name, category,
   shortcut, enabled test and run function) plugs into the same list, so every operator is
   in the palette, and menus can be generated from categories.
+- **One tool, one document.** Workspaces are only arrangements of editors over the same
+  document; none locks data away in a mode. Every window and editor shares one
+  **selection** (pick an object in any 3D view and it is selected in the Scene tree, in
+  Properties and in every other view window), one **time cursor** (the timeline drives
+  the recorded frames in every view window; later also animation) and one **command list**
+  (the palette lists every command of every domain). View windows keep only what is about
+  looking: their view, plane, display settings and camera. The inspector (Properties)
+  grows sections per aspect of a thing (shape, material, physics, results) rather than one
+  panel per domain.
 - **Options**: editors for anything with options are generated from the option schema
   (`src/schema/options.c`), the same description agents get through MCP.
 
