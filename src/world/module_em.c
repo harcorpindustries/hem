@@ -411,7 +411,7 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
             continue;
         }
         HemMaterial m = s.materials[s.shapes[o].material];
-        snprintf(m.name, sizeof m.name, "%.40s@%d", s.materials[s.shapes[o].material].name, o);
+        snprintf(m.name, sizeof m.name, "%.30s@%d", s.materials[s.shapes[o].material].name, o);
         if (d->eps.n) {
             m.eps_r = hem_property_eval(&d->eps, t_obj[o]);
         }
