@@ -755,6 +755,7 @@ static int cmd_world(int argc, char **argv) {
         }
     }
     HemScene scene;
+    memset(&scene, 0, sizeof scene);
     char err[1024] = "";
     if (rc == 0 && hem_scene_parse_json(json, &scene, err, sizeof err) != 0) {
         HEM_FAIL("world: %s", err);
