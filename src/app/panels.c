@@ -19,6 +19,12 @@
 
 #define S(x) ((x) * app->scale)
 
+#ifdef __APPLE__
+#define MOD "Cmd+"
+#else
+#define MOD "Ctrl+"
+#endif
+
 static const char *const k_comp_items[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
 static const char *const k_cmap_items[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
 static const unsigned k_trace_colors[HEM_MAX_PLOT_PROBES] = {0x5BFF8F, 0xFFB000, 0x00D8FF,
@@ -116,6 +122,10 @@ static void status_bar(App *app) {
     const float brand_w = (20 + 8) + tf->width(tf->userdata, tf->height, "HEM", 3) / s + 16;
     const float menus_w = hem_menu_bar_width(app) / s;
     const float state_w = 88.0f;
+    /* unsaved changes show next to the run state ("Edited"); the column is always kept so
+     * nothing moves when it appears */
+    const float edit_w = 64.0f;
+    const int edited = sim->has_scene && (app->scene_dirty || hem_history_unsaved(&app->hist));
     char step_max[64];
     snprintf(step_max, sizeof step_max, "%u / %u", sim->has_setup ? sim->setup.steps : 0u,
              sim->has_setup ? sim->setup.steps : 0u);
@@ -127,7 +137,7 @@ static void status_bar(App *app) {
     const float agent_w = agent_on ? 80.0f : 0.0f;
     const float clock_w = 84.0f;
     const float avail = app->r_status.w / s - 2 * HEM_UI_PAD_X;
-    float used = brand_w + menus_w + gap + state_w + gap + step_w + gap + clock_w +
+    float used = brand_w + menus_w + gap + state_w + edit_w + gap + step_w + gap + clock_w +
                  (agent_on ? agent_w + gap : 0.0f);
     const int show_time = used + time_w + gap <= avail;
     used += show_time ? time_w + gap : 0;
@@ -137,7 +147,7 @@ static void status_bar(App *app) {
     used += show_mem ? mem_w + gap : 0;
     const float gpu_w = avail - used - gap;
     nk_style_push_vec2(ctx, &ctx->style.window.spacing, nk_vec2(0, ctx->style.window.spacing.y));
-    nk_layout_row_begin(ctx, NK_STATIC, h, 12);
+    nk_layout_row_begin(ctx, NK_STATIC, h, 13);
 
     /* the mark and the name, then the menu titles */
     nk_layout_row_push(ctx, S(brand_w + menus_w));
@@ -157,6 +167,17 @@ static void status_bar(App *app) {
     nk_layout_row_push(ctx, S(state_w + gap));
     hem_ui_tag(ctx, state_title(sim->state), state_color(sim->state), sim->state == HEM_SIM_RUNNING,
                s);
+    nk_layout_row_push(ctx, S(edit_w));
+    if (edited) {
+        const struct nk_rect eb = nk_widget_bounds(ctx);
+        hem_ui_tag(ctx, "Edited", HEM_COL_WARN, 0, s);
+        if (!app->menu_open && nk_input_is_mouse_hovering_rect(&ctx->input, eb)) {
+            nk_tooltip(ctx, app->scene_dirty ? "Edits not applied yet (" MOD "Enter applies them)"
+                                             : "Unsaved changes (" MOD "S saves them)");
+        }
+    } else {
+        nk_spacing(ctx, 1);
+    }
 
     nk_layout_row_push(ctx, S(step_w + gap));
     if (sim->has_setup) {
@@ -250,12 +271,6 @@ static void kvf(struct nk_context *ctx, const char *k, float scale, const char *
     kv(ctx, k, v, scale);
 }
 
-#ifdef __APPLE__
-#define MOD "Cmd+"
-#else
-#define MOD "Ctrl+"
-#endif
-
 /* Section title with a quiet 24 px icon button at the right end of its row (collapse a
  * column or the log). Returns 1 when the button was clicked. */
 static int section_button(App *app, const char *title, HemIcon icon, const char *tooltip) {
@@ -271,6 +286,36 @@ static int section_button(App *app, const char *title, HemIcon icon, const char 
     const float bs = S(HEM_UI_ROW);
     return hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon, tooltip,
                           app->scale);
+}
+
+/* Section title that folds its section: the title or the chevron at the right end toggles
+ * it (kept in the prefs). Returns 1 while the section is open. */
+static int fold_section(App *app, const char *title, HemFold which, const char *what) {
+    struct nk_context *ctx = &app->nk;
+    const unsigned bit = 1u << (unsigned)which;
+    const int open = !(app->prefs.folded & bit);
+    char tip[96];
+    snprintf(tip, sizeof tip, "%s %s", open ? "Hide" : "Show", what);
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        return open;
+    }
+    const struct nk_user_font *f =
+        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
+    const float bs = S(HEM_UI_ROW);
+    const struct nk_rect icon = nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs);
+    int toggle = hem_ui_icon_at(ctx, icon, open ? HEM_ICON_CHEVRON_UP : HEM_ICON_CHEVRON_DOWN, tip,
+                                app->scale);
+    if (!toggle && hem_ui_clicked(ctx, nk_rect(b.x, b.y, b.w - bs, b.h))) {
+        toggle = 1; /* the title folds it too */
+    }
+    if (toggle) {
+        app->prefs.folded ^= bit;
+        hem_prefs_save(&app->prefs);
+    }
+    return !(app->prefs.folded & bit);
 }
 
 /* ------------------------------------------------------------ scene tree */
@@ -690,7 +735,7 @@ static void scene_panel(App *app) {
         return;
     }
     if (section_button(app, "Scene", HEM_ICON_CHEVRON_LEFT,
-                       "Collapse the Scene column (" MOD "1 hides it)")) {
+                       "Collapse the Scene panel (" MOD "1 hides it)")) {
         hem_app_set_panel(app, 0, HEM_PANEL_COLLAPSED);
     }
     /* opening, saving, undo and redo are in the File and Edit menus and their shortcuts */
@@ -784,26 +829,23 @@ static void scene_panel(App *app) {
     }
     const int locked = sim->sweep_active; /* every port of a sweep runs the same scene */
     if (sim->has_scene && !locked) {
-        enum { N_ADD = 13 };
-        static const char *const add_items[N_ADD] = {
-            "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
-            "Source",        "Probe",  "Material",          "Mesh (STL)...", "Particle species",
-            "Particle beam", "Plasma", "Cathode (emission)"};
-        static const int add_kind[N_ADD] = {
-            HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
-            HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
-            HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
+        /* the Insert menu's items, grouped the same way under their captions */
+        const char *labels[32];
+        int kinds[32];
+        const int n = hem_menu_insert_rows(labels, kinds, 32);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         const float w = nk_widget_width(ctx);
-        if (nk_combo_begin_symbol_label(ctx, "Add item", NK_SYMBOL_PLUS,
-                                        nk_vec2(w, S(HEM_UI_ROW + 8) * (float)N_ADD + S(12)))) {
+        if (nk_combo_begin_symbol_label(ctx, "Insert", NK_SYMBOL_PLUS,
+                                        nk_vec2(w, S(HEM_UI_ROW + 8) * (float)n + S(12)))) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
-            for (int i = 0; i < N_ADD; ++i) {
-                if (nk_combo_item_label(ctx, add_items[i], NK_TEXT_LEFT)) {
-                    if (add_kind[i] < 0) {
+            for (int i = 0; i < n; ++i) {
+                if (kinds[i] == -2) {
+                    hem_ui_label(ctx, labels[i], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+                } else if (nk_combo_item_label(ctx, labels[i], NK_TEXT_LEFT)) {
+                    if (kinds[i] < 0) {
                         app->request_add_mesh = 1;
                     } else {
-                        app->request_add = add_kind[i] + 1;
+                        app->request_add = kinds[i] + 1;
                     }
                 }
             }
@@ -811,6 +853,36 @@ static void scene_panel(App *app) {
         }
     }
     nk_end(ctx);
+}
+
+/* Name of what is selected, for the Properties title ("" when nothing is). */
+static const char *selection_name(const App *app) {
+    const HemScene *sc = &app->sim.scene;
+    const int i = app->sel_index;
+    if (!app->sim.has_scene || i < 0) {
+        return "";
+    }
+    const HemParticles *pp = sc->particles;
+    switch (app->sel_kind) {
+    case HEM_SEL_GRID:
+        return "Grid and time";
+    case HEM_SEL_MATERIAL:
+        return i < sc->n_materials ? sc->materials[i].name : "";
+    case HEM_SEL_OBJECT:
+        return i < sc->n_shapes ? sc->shapes[i].name : "";
+    case HEM_SEL_SOURCE:
+        return i < sc->n_sources ? sc->sources[i].name : "";
+    case HEM_SEL_PROBE:
+        return i < sc->n_probes ? sc->probes[i].name : "";
+    case HEM_SEL_PARTICLES:
+        return "Particle settings";
+    case HEM_SEL_SPECIES:
+        return pp && i < pp->n_species ? pp->species[i].name : "";
+    case HEM_SEL_PSOURCE:
+        return pp && i < pp->n_sources ? pp->sources[i].name : "";
+    default:
+        return "";
+    }
 }
 
 /* Properties of the selected item, under the scene tree (its own scrolling window). */
@@ -822,7 +894,19 @@ static void props_panel(App *app) {
         nk_end(ctx);
         return;
     }
-    hem_ui_section(ctx, "Properties", app->scale);
+    {
+        /* the title says what is selected: "Properties · sphere" */
+        char title[128];
+        const char *what = selection_name(app);
+        if (what && what[0]) {
+            snprintf(title, sizeof title, "Properties  \xc2\xb7  %s", what);
+        } else {
+            snprintf(title, sizeof title, "Properties");
+        }
+        hem_ui_fit_text(hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font, title,
+                        sizeof title, nk_window_get_content_region(ctx).w);
+        hem_ui_section(ctx, title, app->scale);
+    }
     if (locked) {
         static const char msg[] = "Editing is paused while the S-parameter sweep runs. Cancel "
                                   "the sweep to edit now.";
@@ -959,8 +1043,9 @@ static void oscilloscope(App *app, float height) {
     }
 }
 
-/* Pre-run checks under the run controls: "Ready" with the grid resolution when all is
- * well, otherwise each issue with a dot in its level's colour and its fix as a button. */
+/* Pre-run checks under the run controls: "No issues" with the grid resolution when all is
+ * well (not "Ready": that word belongs to the run state in the top bar), otherwise each
+ * issue in its level's colour and its fix as a button. */
 static void checks_block(App *app) {
     struct nk_context *ctx = &app->nk;
     HemSim *sim = &app->sim;
@@ -982,7 +1067,7 @@ static void checks_block(App *app) {
         nk_layout_row_template_push_static(ctx, S(72));
         nk_layout_row_template_push_dynamic(ctx);
         nk_layout_row_template_end(ctx);
-        hem_ui_tag(ctx, "Ready", HEM_COL_ACCENT, 0, app->scale);
+        hem_ui_tag(ctx, "No issues", HEM_COL_ACCENT, 0, app->scale);
         if (r->cells_per_wl > 0.0) {
             char fq[32];
             hem_format_si(r->f_hi, "Hz", 3, 1, fq, sizeof fq);
@@ -1033,7 +1118,7 @@ static void control_panel(App *app) {
     }
     char buf[160];
     if (section_button(app, "Simulation", HEM_ICON_CHEVRON_RIGHT,
-                       "Collapse the Simulation column (" MOD "2 hides it)")) {
+                       "Collapse the Simulation panel (" MOD "2 hides it)")) {
         hem_app_set_panel(app, 1, HEM_PANEL_COLLAPSED);
     }
     nk_layout_row_template_begin(ctx, S(32));
@@ -1069,10 +1154,10 @@ static void control_panel(App *app) {
     /* speed, exports and the overlay toggles are in the Simulation, File and View menus */
     checks_block(app);
 
-    if (sim->has_setup) {
+    if (sim->has_setup && fold_section(app, "Grid", HEM_FOLD_GRID, "the grid details")) {
         const HemFdtdSetup *g = &sim->setup;
         char a[32], b[32], c[32];
-        kvf(ctx, "Grid", s, "%u \xc3\x97 %u \xc3\x97 %u", g->nx, g->ny, g->nz);
+        kvf(ctx, "Size", s, "%u \xc3\x97 %u \xc3\x97 %u", g->nx, g->ny, g->nz);
         kvf(ctx, "Nodes", s, "%.3f M", (double)g->n * 1e-6);
         hem_format_si(g->dx, "m", 3, 1, a, sizeof a);
         hem_format_si(g->dy, "m", 3, 1, b, sizeof b);
@@ -1087,8 +1172,12 @@ static void control_panel(App *app) {
         kvf(ctx, "PML", s, "%u / %u / %u cells", g->np[0], g->np[1], g->np[2]);
     }
 
-    /* Field view: label column, then the control, so every control starts at one x */
-    hem_ui_section(ctx, "Field view", s);
+    /* Display: how the field is drawn (the Display menu has the same settings). Label column,
+     * then the control, so every control starts at one x */
+    if (!fold_section(app, "Display", HEM_FOLD_DISPLAY, "the display settings")) {
+        nk_end(ctx);
+        return;
+    }
     const float lw = S(HEM_UI_LABEL_W);
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
@@ -1127,7 +1216,7 @@ static void control_panel(App *app) {
     hem_ui_label(ctx, "Field", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->view.component = nk_combo(ctx, k_comp_items, 8, app->view.component, (int)S(HEM_UI_ROW),
                                    nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 8 + S(12)));
-    hem_ui_label(ctx, "Colours", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->view.colormap = nk_combo(ctx, k_cmap_items, 4, app->view.colormap, (int)S(HEM_UI_ROW),
                                   nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
@@ -1453,7 +1542,7 @@ static void column_strip(App *app, const char *name, HemRect r, int which) {
         const float bs = S(HEM_UI_ROW);
         if (hem_ui_icon_at(ctx, nk_rect(r.x + (r.w - bs) * 0.5f, r.y + S(HEM_UI_PAD_Y), bs, bs),
                            which == 0 ? HEM_ICON_CHEVRON_RIGHT : HEM_ICON_CHEVRON_LEFT,
-                           which == 0 ? "Show the Scene column" : "Show the Simulation column",
+                           which == 0 ? "Show the Scene panel" : "Show the Simulation panel",
                            app->scale)) {
             hem_app_set_panel(app, which, HEM_PANEL_OPEN);
         }
