@@ -143,6 +143,7 @@ typedef struct App {
     HemRect menu_title[8];        /* menu titles in the top bar, this frame */
     int menu_count;               /* titles drawn */
     HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
+    int native_menu;              /* macOS: the menus are in the system menu bar, not the window */
 
     /* sheets: shortcuts, about, and the path prompt when no file dialog exists */
     int sheet;            /* HemSheet */
@@ -253,6 +254,9 @@ void hem_menu_run(App *app, const HemCommand *cmd);
 /** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
  *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption. Returns the count. */
 int hem_menu_insert_rows(const char **labels, int *kinds, int max);
+/** macOS: put the menus in the system menu bar (and take their titles out of the top bar).
+ *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
+int hem_menu_native_install(App *app);
 
 /** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
 void hem_sheet_frame(App *app);

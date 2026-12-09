@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App (macOS): the menus are in the **system menu bar** at the top of the screen instead of
+  the window: HEM (About, Services, Hide, Quit), File, Edit, Insert, Simulation, View,
+  Display, Agent, Window (Minimize, Zoom, Bring All to Front) and Help with the system's
+  search field. They hold the same items as the in-window menus with their shortcuts, check
+  marks and enabled state, rebuilt each time a menu opens; key presses still go to the app's
+  own keyboard handler, so each shortcut acts once and not while a text field has focus.
+  The top bar keeps the mark, the name and the readouts. `HEM_INWINDOW_MENU=1` keeps the
+  menus in the window. Windows and Linux keep the in-window menus.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
   name and run it with Enter. Every item of every menu and submenu is listed with its menu
   path and shortcut, and settings that are on are marked.
