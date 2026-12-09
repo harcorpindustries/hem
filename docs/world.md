@@ -125,7 +125,12 @@ electromagnetic domain), physics entries and couplings. Available now:
 |---|---|---|
 | `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
+| `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') |E|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
 | `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
+
+Electromagnetics in a world is the time-harmonic form: it answers "how much power does this
+continuous wave deposit", which is what slow physics needs. Transient electromagnetics
+(pulses, S-parameters, far fields, particles) still runs with `run` / `hem-cli run`.
 
 `source` and `relaxation` are small reference modules with exact solutions, for building and
 testing couplings, checkpoints and the energy budget end to end. A module kind may also

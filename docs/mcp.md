@@ -318,9 +318,11 @@ back from the stored scene, and checks that every key of a stored version 2 scen
   `entity.physics.detach`, `entity.rename` and `entity.remove` keep every reference whole: a
   rename updates the regions that name the object, a removal takes its regions, modules,
   couplings and outputs with it. Call them with `op_call` or in a `batch`; each is one undo step.
-- Module kinds available in the world now: `heat` (heat conduction, docs/physics/heat.md) and
-  `source` and `relaxation`, small reference modules with exact solutions for building and
-  testing couplings. `em` is known but still runs with `run`; `world_open` says so.
+- Module kinds available in the world now: `em` (time-harmonic electromagnetics: the
+  cycle-averaged absorbed power of the scene's continuous-wave sources, with materials that
+  follow a coupled temperature), `heat` (heat conduction, docs/physics/heat.md), and `source`
+  and `relaxation`, small reference modules with exact solutions for building and testing
+  couplings. Transient electromagnetics runs with `run`.
 - Heat: `heat_setup` gives an object (a region that follows its bounds) or a region a heat
   module with its options (scheme, boundaries, sources, contacts, anisotropy, device,
   tolerances; `world_schema` id `module.heat` lists every key) and couples another module's

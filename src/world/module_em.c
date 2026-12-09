@@ -158,9 +158,9 @@ typedef struct Em {
     HemGridSpec grid; /* the domain's */
     size_t ncell;
     double vol;
-    double *loss;      /* W/m^3 per cell */
-    int *cell_obj;     /* per cell: the object (with a dependent material) it is in, or -1 */
-    double *t_solved;  /* per object: the mean temperature of the last solve (NAN: none) */
+    double *loss;     /* W/m^3 per cell */
+    int *cell_obj;    /* per cell: the object (with a dependent material) it is in, or -1 */
+    double *t_solved; /* per object: the mean temperature of the last solve (NAN: none) */
     int solved, solves;
     long fdtd_steps, steps;
     double energy_out;
@@ -294,7 +294,8 @@ static void *em_create(HemWorld *w, int self, const void *config, char *err, siz
             }
             EmDep *d = &e->dep[e->ndep++];
             const cJSON *m = cJSON_GetObjectItemCaseSensitive(it, "material");
-            snprintf(d->material, sizeof d->material, "%s", cJSON_IsString(m) ? m->valuestring : "");
+            snprintf(d->material, sizeof d->material, "%s",
+                     cJSON_IsString(m) ? m->valuestring : "");
             property_from(cJSON_GetObjectItemCaseSensitive(it, "eps_r"), &d->eps);
             property_from(cJSON_GetObjectItemCaseSensitive(it, "sigma"), &d->sig);
             if (hem_scene_find_material(&e->scene, d->material) < 0) {
@@ -490,8 +491,8 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     for (int c = 0; rc == 0 && c < 3; ++c) {
         const int a1 = (c + 1) % 3, a2 = (c + 2) % 3;
         for (int k = 0; rc == 0 && k < info.nodes[2]; ++k) {
-            if (hem_solver_read_material_slice(sv, (HemComponent)(HEM_EX + c), 2, k, mat,
-                                               plane) != 0) {
+            if (hem_solver_read_material_slice(sv, (HemComponent)(HEM_EX + c), 2, k, mat, plane) !=
+                0) {
                 rc = -1;
                 snprintf(err, n, "electromagnetics: cannot read the materials");
                 break;
@@ -500,7 +501,8 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                 for (int i = 0; i < info.nodes[0]; ++i) {
                     const int mi = mat[(size_t)i + (size_t)info.nodes[0] * j];
                     const double sg = mi >= 0 && mi < s.n_materials ? sig_eff[mi] : 0.0;
-                    const size_t node = (size_t)i + (size_t)info.nodes[0] * ((size_t)j + (size_t)info.nodes[1] * k);
+                    const size_t node =
+                        (size_t)i + (size_t)info.nodes[0] * ((size_t)j + (size_t)info.nodes[1] * k);
                     const double qd = sg * acc[(size_t)c * nn + node] / (double)navg;
                     double pos[3];
                     hem_solver_node_position(sv, (HemComponent)(HEM_EX + c), i, j, k, pos);
@@ -512,15 +514,15 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
                     const long m2 = lround((pos[a2] - g->origin[a2]) / g->cell[a2]);
                     for (long d1 = m1 - 1; d1 <= m1; ++d1) {
                         for (long d2 = m2 - 1; d2 <= m2; ++d2) {
-                            if (d1 < 0 || d2 < 0 || d1 >= (long)g->n[a1] ||
-                                d2 >= (long)g->n[a2]) {
+                            if (d1 < 0 || d2 < 0 || d1 >= (long)g->n[a1] || d2 >= (long)g->n[a2]) {
                                 continue;
                             }
                             size_t idx[3];
                             idx[c] = (size_t)fc;
                             idx[a1] = (size_t)d1;
                             idx[a2] = (size_t)d2;
-                            const size_t cell = idx[0] + g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
+                            const size_t cell =
+                                idx[0] + g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
                             sum[(size_t)c * e->ncell + cell] += qd;
                             ++cnt[(size_t)c * e->ncell + cell];
                         }
@@ -573,14 +575,12 @@ static double power_now(const Em *e) {
     return p;
 }
 
-static int em_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
-    Em *e = (Em *)st;
-    (void)w;
-    (void)t;
+/* Solve again when there is no solution yet or an object's temperature has moved enough. */
+static int solve_if_needed(Em *e, char *err, size_t n) {
     const int nobj = e->scene.n_shapes;
-    double *tobj = e->coupled && e->ndep ? (double *)malloc((size_t)(nobj > 0 ? nobj : 1) *
-                                                            sizeof(double))
-                                         : NULL;
+    double *tobj = e->coupled && e->ndep
+                       ? (double *)malloc((size_t)(nobj > 0 ? nobj : 1) * sizeof(double))
+                       : NULL;
     int again = !e->solved;
     if (tobj) {
         object_temperatures(e, tobj);
@@ -591,11 +591,37 @@ static int em_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
             }
         }
     }
-    if (again && solve(e, tobj, err, n) != 0) {
-        free(tobj);
+    const int rc = again ? solve(e, tobj, err, n) : 0;
+    free(tobj);
+    if (rc == 0 && again) {
+        write_field(e);
+    }
+    return rc;
+}
+
+/* The world reads loss_density (at the first exchange, before any step): solve first. */
+static int em_provide(void *st, HemWorld *w, int field) {
+    Em *e = (Em *)st;
+    (void)w;
+    (void)field;
+    if (e->solved) {
+        return 0;
+    }
+    char err[512] = "";
+    if (solve_if_needed(e, err, sizeof err) != 0) {
+        HEM_FAIL("em: %s", err);
         return -1;
     }
-    free(tobj);
+    return 0;
+}
+
+static int em_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
+    Em *e = (Em *)st;
+    (void)w;
+    (void)t;
+    if (solve_if_needed(e, err, n) != 0) {
+        return -1;
+    }
     e->energy_out += power_now(e) * dt;
     ++e->steps;
     write_field(e);
@@ -655,10 +681,9 @@ static void em_stats(void *st, HemModuleStats *o) {
     o->bytes = (double)e->ncell * sizeof(double);
 }
 
-const HemModuleClass hem_em_module = {"em",         NULL,          em_create,     em_declare,
-                                      em_setup,     NULL,          em_advance,    NULL,
-                                      NULL,         em_checkpoint, em_restore,    em_stats,
-                                      em_destroy};
+const HemModuleClass hem_em_module = {"em",       NULL,       em_create,  em_declare, em_setup,
+                                      NULL,       em_advance, em_provide, NULL,       em_checkpoint,
+                                      em_restore, em_stats,   em_destroy};
 
 int hem_em_module_report(HemWorld *w, int module, HemEmReport *out) {
     memset(out, 0, sizeof *out);
@@ -671,5 +696,12 @@ int hem_em_module_report(HemWorld *w, int module, HemEmReport *out) {
     out->solves = e->solves;
     out->fdtd_steps = e->fdtd_steps;
     out->energy_out = e->energy_out;
+    out->temperature = NAN;
+    for (int o = 0; o < e->scene.n_shapes && e->t_solved; ++o) {
+        if (isfinite(e->t_solved[o])) {
+            out->temperature = e->t_solved[o];
+            break;
+        }
+    }
     return 0;
 }

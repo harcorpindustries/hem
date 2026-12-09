@@ -34,7 +34,9 @@ typedef struct HemEmReport {
     int solves;         /* field solutions so far */
     long fdtd_steps;    /* FDTD steps of the last solution */
     double energy_out;  /* J emitted as loss so far */
-    double reserved[4];
+    double temperature; /* K: mean temperature of the first temperature-dependent object at
+                           the last solve (NAN: none) */
+    double reserved[3];
 } HemEmReport;
 
 /* The report of module `module` when it is an em module; -1 otherwise. */

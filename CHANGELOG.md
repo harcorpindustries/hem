@@ -36,6 +36,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--save-checkpoint` / `--load-checkpoint` to stop and resume. New public calls:
   `hem_world_build`, `hem_world_module_count`, `hem_world_module_name`, `hem_world_field_at`
   and `hem_scene_json_set`.
+- Electromagnetics in the world engine: the `em` module runs the scene's continuous-wave
+  sources on the FDTD solver to a periodic state and publishes the cycle-averaged absorbed
+  power density `em.loss_density` (`½ (σ + ω ε0 ε'') |E|²`, conductivity and dispersive
+  losses) on the domain's cells. Coupled into `heat.source` it heats bodies; with `heat.T`
+  coupled back, materials listed in its `dependence` take eps_r and sigma at their objects'
+  temperature and the fields are solved again as it moves (a quasi-static loop; Picard
+  coupling also works). Validated against the transfer-matrix absorption of a lossy slab and
+  the resulting temperature rise; a cross-domain test drives it all through entity
+  operators: the entity's material sets the EM loss, the loss heats it, and its temperature
+  changes its permittivity and conductivity. Options in the schema (`module.em`,
+  `em.dependence`).
 - Shared numerics: variable-coefficient 7-point operators and their Jacobi-preconditioned
   conjugate-gradient solver on the CPU (`numerics/stencil.h`) and the GPU
   (`hem_gpu_stencil_*`), and physics modules' own kernels in the numerics command stream.

@@ -276,7 +276,6 @@ static const HemOption k_region[] = {
 
 static const HemOption k_physics[] = {PHYSICS_COMMON(NULL)};
 
-
 static const HemOption k_mod_source[] = {
     PHYSICS_COMMON("source"),
     {"power_density", HEM_OPT_NUMBER, "W/m^3", -1e15, 1e15, 0, 0, 1e6, NULL, NULL,
