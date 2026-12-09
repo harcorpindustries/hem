@@ -27,6 +27,9 @@ hem_test_exe(test_scroll_input unit/test_scroll_input.c)
 add_test(NAME unit.scroll_input COMMAND test_scroll_input)
 hem_test_exe(test_click_queue unit/test_click_queue.c)
 add_test(NAME unit.click_queue COMMAND test_click_queue)
+hem_test_exe(test_options unit/test_options.c)
+target_link_libraries(test_options PRIVATE hem_cjson)
+add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_numerics unit/test_numerics.c)
@@ -81,8 +84,8 @@ hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/histor
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.dft_decim unit.numerics
-                     unit.world unit.checkpoint PROPERTIES LABELS "unit")
+                     unit.scroll_input unit.click_queue unit.options unit.numerics unit.world
+                     unit.checkpoint unit.dft_decim PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -299,6 +302,30 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_palette_search
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
+  # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
+  add_test(NAME gui.smoke_settings
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:2
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
+  foreach(item plane_wave port monitor photon_detector far_field)
+    add_test(NAME gui.smoke_edit_${item}
+             COMMAND hem --smoke-test 20 --smoke-steps 2 --size 1600x1000 --insert ${item}
+                     --layout 360,360,132,0.34
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_edit_${item}.png)
+    set_tests_properties(gui.smoke_edit_${item} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  add_test(NAME gui.smoke_edit_boundaries
+           COMMAND hem --smoke-test 20 --smoke-steps 2 --size 1600x1000 --select boundaries
+                   --layout 360,360,132,0.34
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_edit_boundaries.png)
+  add_test(NAME gui.smoke_edit_material
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/nano_gold_sphere.json --smoke-test 20
+                   --smoke-steps 2 --size 1600x1000 --select material:2
+                   --layout 360,360,132,0.34
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_edit_material.png)
+  set_tests_properties(gui.smoke_settings gui.smoke_edit_boundaries gui.smoke_edit_material
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)

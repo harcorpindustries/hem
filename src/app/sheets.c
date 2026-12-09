@@ -54,6 +54,8 @@ static const Shortcut k_general[] = {
     {MOD "Enter", "Apply edits"},
     {"Alt, F10", "Open the menus"},
     {MOD "K", "Find a command"},
+    {MOD ",", "Settings"},
+    {"Tab, Shift+Tab", "Move the focus over controls"},
     {"F1", "This list"},
     {"Esc", "Close a menu, dialog or the welcome screen"},
     {MOD "1  2  3", "Show or hide Scene, Simulation, Log"},
@@ -469,6 +471,140 @@ static void palette_sheet(App *app) {
     }
 }
 
+/* ------------------------------------------------------------ settings */
+
+static const char *const k_settings_tabs[] = {"General", "Navigation", "Simulation", "Display",
+                                              "Device"};
+#define N_SETTINGS_TABS ((int)(sizeof k_settings_tabs / sizeof k_settings_tabs[0]))
+
+static void settings_note(App *app, const char *text) {
+    struct nk_context *ctx = &app->nk;
+    const float w = nk_window_get_content_region(ctx).w;
+    nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, text, w, app->scale), 1);
+    hem_ui_note(ctx, text, HEM_COL_TEXT_DIM, app->scale);
+}
+
+static void settings_toggle(App *app, const char *label, int *value, int save) {
+    struct nk_context *ctx = &app->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    if (hem_ui_toggle(ctx, label, value, app->scale) && save) {
+        hem_prefs_save(&app->prefs);
+    }
+}
+
+static void settings_page(App *app, int tab) {
+    struct nk_context *ctx = &app->nk;
+    HemSim *sim = &app->sim;
+    switch (tab) {
+    case 0:
+        settings_toggle(app, "Show the welcome screen at startup", &app->prefs.show_start, 1);
+        settings_note(app, "Help > Welcome screen opens it at any time.");
+        break;
+    case 1:
+        settings_toggle(app, "Trackpad scroll zooms", &app->prefs.scroll_zoom, 1);
+        settings_note(app, "Off: two fingers pan the slice and orbit the 3D view, and a pinch "
+                           "zooms. On: two fingers zoom, like a mouse wheel. A mouse wheel "
+                           "always zooms.");
+        break;
+    case 2: {
+        settings_toggle(app, "Auto speed", &sim->auto_speed, 0);
+        settings_note(app, "Auto speed runs as many steps per frame as keep the window smooth.");
+        if (!sim->auto_speed) {
+            static const int spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
+            static const char *const labels[] = {"1",  "2",   "5",   "10",  "20",
+                                                 "50", "100", "200", "500", "1000"};
+            int cur = 0;
+            for (int i = 0; i < 10; ++i) {
+                if (spf[i] == sim->steps_per_frame) {
+                    cur = i;
+                }
+            }
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Steps per frame", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float w = nk_widget_width(ctx);
+            cur = nk_combo(ctx, (const char **)labels, 10, cur, (int)S(HEM_UI_ROW),
+                           nk_vec2(w, S(HEM_UI_ROW + 4) * 8 + S(12)));
+            sim->steps_per_frame = spf[cur];
+        }
+        break;
+    }
+    case 3: {
+        settings_toggle(app, "Smooth field", &app->view.smooth, 0);
+        settings_toggle(app, "Show materials", &app->view.show_materials, 0);
+        settings_toggle(app, "Show the absorbing boundary (PML)", &app->view.show_pml, 0);
+        settings_toggle(app, "Scanlines and vignette", &app->view.effects, 0);
+        settings_toggle(app, "Log scale", &app->view.log_scale, 0);
+        static const char *const cmaps[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
+        nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+        nk_layout_row_template_push_static(ctx, S(160));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_end(ctx);
+        hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        const float w = nk_widget_width(ctx);
+        app->view.colormap =
+            nk_combo(ctx, (const char **)cmaps, 4, app->view.colormap, (int)S(HEM_UI_ROW),
+                     nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
+        settings_note(app, "The Display menu and the Simulation panel's Display section have "
+                           "these too.");
+        break;
+    }
+    default: {
+        char buf[200];
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+        hem_ui_kv(ctx, "GPU", app->gpu.adapter_name, HEM_COL_TITLE);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+        snprintf(buf, sizeof buf, "%s", hem_gpu_backend_name(app->gpu.backend_type));
+        hem_ui_kv(ctx, "Graphics API", buf, HEM_COL_TITLE);
+        settings_note(app, "HEM picks the GPU when it starts. The simulation runs on it "
+                           "through compute shaders; without a usable GPU it runs on the CPU.");
+        break;
+    }
+    }
+}
+
+static void settings_sheet(App *app) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_rect c = card(app, S(760), S(460));
+    const float top = title_at(app, c, "Settings") + S(20);
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *f = ctx->style.font;
+    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    const float list_w = S(168), row = S(32);
+    /* the categories on the left, the selected one's settings on the right */
+    for (int i = 0; i < N_SETTINGS_TABS; ++i) {
+        const struct nk_rect r = nk_rect(c.x + S(16), top + row * (float)i, list_w, row);
+        const int sel = app->settings_tab == i;
+        const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, r);
+        if (sel || hover) {
+            nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+                         hem_nk(sel ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+        }
+        hem_ui_text_bottom(cv, f, r.x + S(12), r.y + (row + f->height) * 0.5f, k_settings_tabs[i],
+                           sel || hover ? HEM_COL_TITLE : HEM_COL_TEXT);
+        if (hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->scale)) {
+            app->settings_tab = i;
+        }
+    }
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 2);
+    nk_layout_space_push(ctx, nk_rect(c.x + S(16) + list_w + S(24), top,
+                                      c.w - list_w - S(16 + 24 + 24), by - S(16) - top));
+    nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
+    if (nk_group_begin(ctx, "settings_page", 0)) {
+        settings_page(app,
+                      ((app->settings_tab % N_SETTINGS_TABS) + N_SETTINGS_TABS) % N_SETTINGS_TABS);
+        nk_group_end(ctx);
+    }
+    nk_style_pop_vec2(ctx);
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+        app->sheet = HEM_SHEET_NONE;
+    }
+    nk_layout_space_end(ctx);
+}
+
 void hem_sheet_frame(App *app) {
     if (app->sheet == HEM_SHEET_NONE) {
         return;
@@ -492,6 +628,9 @@ void hem_sheet_frame(App *app) {
             break;
         case HEM_SHEET_PALETTE:
             palette_sheet(app);
+            break;
+        case HEM_SHEET_SETTINGS:
+            settings_sheet(app);
             break;
         case HEM_SHEET_NONE:
             break;
