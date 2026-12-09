@@ -101,6 +101,7 @@ scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
 waveform, material_eps, geometry_at      inspect excitations, materials, geometry
+options_schema                           what each scene item and setting can hold (JSON schema)
 run, sparams_run                         start a job (waits, with progress)
 job_status, job_wait, job_continue,      follow and steer jobs
 job_cancel, job_close, job_list
@@ -128,6 +129,10 @@ as it was.
   `sources`, `probes`, `monitors`, `ports`, `species` or `particle_sources`, found by
   `name` or `index`. The `particles` block (store size, seed, static fields) is changed with
   `scene_patch`.
+- `options_schema` describes, as JSON schema, every option of every scene item and setting
+  (an option set per kind: its `id`, `title`, where it sits in the scene file and one
+  property per JSON key with type, unit and range). It is the same description the app's
+  property editors and Settings are drawn from; `set` picks one by id.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
 
