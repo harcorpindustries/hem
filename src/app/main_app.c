@@ -1116,6 +1116,10 @@ void hem_app_toggle_fullscreen(App *app) {
     }
 }
 
+/* Windows that cannot be clicked: hidden, closed, or drawings that take no input. */
+static const nk_flags k_inert_windows =
+    (nk_flags)NK_WINDOW_HIDDEN | (nk_flags)NK_WINDOW_CLOSED | (nk_flags)NK_WINDOW_NO_INPUT;
+
 /* True when the mouse is over the viewport and not over an open popup (e.g. a combo
  * list) that overlaps it. The viewport overlay window itself is ignored. */
 static int mouse_in_view(const App *app) {
@@ -1146,7 +1150,7 @@ static int mouse_over_overlay(const App *app) {
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
         /* windows that take no input (the hint, the volume legend, which spans the whole
          * view) are drawings, not controls: they must not block dragging the view */
-        if (!(w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED | NK_WINDOW_NO_INPUT)) &&
+        if (!(w->flags & k_inert_windows) &&
             strcmp(w->name_string, "viewport") != 0 &&
             nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
             const HemRect v = app->r_view;
@@ -1280,7 +1284,7 @@ static void nav_scroll(App *app, double dx, double dy, HemScrollDevice dev, int 
 static const struct nk_window *window_under(const App *app) {
     const struct nk_window *hit = NULL;
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
-        if (!(w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED | NK_WINDOW_NO_INPUT)) &&
+        if (!(w->flags & k_inert_windows) &&
             nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
             hit = w;
         }
