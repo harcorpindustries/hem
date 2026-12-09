@@ -856,21 +856,23 @@ The result of an action shows where the user looks, not only in the log: a one-l
 
 ### HEM's mark
 
-An open ring with a dot at its centre and a dot in its gap, in **one colour**. The gap sits at
-the lower right (20° to 70° clockwise from 3 o'clock), like the gap in the Harcorp mark, so
-the two marks read as one family; the dot in the gap sits on the ring's circle at 45°.
+The **lotus atom**: four pointed orbits crossing at a nucleus, in **one colour, white**. As a
+flower it is an eight-petal lotus seen from above, opening from a single point; as physics
+it is an atom. No ring.
 
-- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`): ring radius 32, stroke 7 with
-  round ends; centre dot radius 7.5; gap dot radius 6.5. `hem_ui_draw_mark` draws the 14..86
-  part of it into its box, with strokes and dots never under 1.5 px (1.25 px for the gap dot).
-- **Colour:** accent green `HEM_COL_ACCENT` in the app and on the app icon's dark tile;
-  near-white or near-black (`hem_mark_white.svg`, `hem_mark_dark.svg`) where one neutral
-  colour is needed. Never two colours, never a gradient on the mark itself.
+- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`): each orbit is a lens of two
+  circular arcs running 34 units each way from the centre and 11.3 units wide at its middle,
+  at 0°, 45°, 90° and 135°; line 3.6 (3.4 on the app icon), round joins; nucleus radius 7.5
+  (7 on the icon). `hem_ui_draw_mark` draws the 12..88 part of it into its box, lines never
+  under 1.25 px and the nucleus never under 1.5 px.
+- **Colour:** `HEM_COL_TITLE` near-white in the app; `#F4F7F5` on the app icon's dark tile;
+  near-black (`hem_mark_dark.svg`) on light backgrounds and in print. Never two colours,
+  never a gradient on the mark itself.
 - **App icon** (`hem_icon.svg`, `packaging/make_icons.py`): the mark on a dark tile with a
   soft radial gradient from the upper left (`#1C2420` to `#090C0B`) and a `#2A332F`
-  hairline, rounded at 22 % of the tile.
-- **Sizes:** top bar 20 px, welcome header 32 px, About 40 px (as before).
-
+  hairline, rounded at 22 % of the tile. Small sizes are drawn, not shrunk: line 5.5 at
+  32 px and below, and at 16 px two orbits (0° and 90°) with line 9 and nucleus 11.
+- **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
 
 HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark
 (`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images

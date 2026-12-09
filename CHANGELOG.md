@@ -100,10 +100,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- New HEM mark: an open ring with a dot at its centre and one in its gap, in one colour, echoing
-  the Harcorp mark. It replaces the wave mark in the top bar, the welcome screen and About, and
-  the dipole app icon in every package (`packaging/make_icons.py`); SVG versions are in
-  `assets/brand/` (`hem_icon.svg`, `hem_mark.svg`, `hem_mark_white.svg`, `hem_mark_dark.svg`).
+- New HEM mark, the lotus atom: four pointed orbits crossing at a nucleus, an eight-petal
+  lotus seen from above and an atom, in white. It replaces the wave mark in the top bar, the
+  welcome screen and About, and the dipole app icon in every package
+  (`packaging/make_icons.py`, which now draws small sizes with heavier lines instead of
+  shrinking); SVG versions are in `assets/brand/` (`hem_icon.svg`, `hem_mark.svg`,
+  `hem_mark_dark.svg`).
 - GPU solver: fewer dispatches per step, with bit-identical results. The step counter moves on
   inside the H update instead of in a one-thread dispatch of its own, every DFT monitor is
   accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port

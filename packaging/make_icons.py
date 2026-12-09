@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Generate the HEM application icon in every format the packages need.
 
-HEM's mark in one colour: an open ring (its gap at the lower right, like the Harcorp mark's)
-with a dot at its centre and a dot in the gap, in accent green on the dark tile, inside a
-rounded square (corner radius 22 % of the tile, the macOS grid). The geometry is the
-100-unit design in assets/brand/hem_icon.svg. Colours come from src/app/theme.h.
-Requires Pillow.
+HEM's mark, the lotus atom: four pointed orbits crossing at a nucleus, which read as an
+eight-petal lotus seen from above and as an atom. White on the dark tile, inside a rounded
+square (corner radius 22 % of the tile, the macOS grid). The geometry is the 100-unit design
+in assets/brand/hem_icon.svg; small sizes are drawn with heavier lines (and two orbits at
+16 px) instead of being shrunk, so they stay crisp. Requires Pillow.
 
 usage: make_icons.py OUT_DIR
 writes: icon_1024.png, icon_256.png, hem.ico, hem.iconset/ (for iconutil)
@@ -19,29 +19,50 @@ from PIL import Image, ImageDraw
 TILE_HI = (28, 36, 32)     # top-left of the tile's soft gradient
 TILE_LO = (9, 12, 11)      # its far corner (close to HEM_COL_BG)
 EDGE = (42, 51, 47)        # hairline round the tile
-ACCENT = (91, 255, 143)    # HEM_COL_ACCENT
+MARK = (244, 247, 245)     # the mark: near-white
 
-# the design, in the 100-unit square of assets/brand/hem_icon.svg (tile 2..98)
-RING_R = 32.0
-RING_W = 7.0
-GAP_FROM, GAP_TO = 20.0, 70.0   # degrees, clockwise from 3 o'clock: the gap at the lower right
-DOT_CENTRE = 7.5
-DOT_GAP = 6.5
+# the design, in the 100-unit square of assets/brand/hem_icon.svg (tile 2..98, centre 50,50)
+ORBIT_HALF_LEN = 34.0      # each orbit runs from the centre 34 units each way
+ORBIT_HALF_WIDTH = 11.3    # and bulges 11.3 units at its middle (two circular arcs)
+
+
+def style(size):
+    """Line weight, nucleus radius and orbit angles (degrees) for a target pixel size."""
+    if size <= 20:
+        return 9.0, 11.0, 12.5, (90, 0)
+    if size <= 40:
+        return 5.5, 9.0, ORBIT_HALF_WIDTH, (90, 0, 45, 135)
+    if size <= 72:
+        return 4.0, 7.5, ORBIT_HALF_WIDTH, (90, 0, 45, 135)
+    return 3.4, 7.0, ORBIT_HALF_WIDTH, (90, 0, 45, 135)
+
+
+def lens_points(cx, cy, half_len, half_w, angle_deg, k, n=24):
+    """The outline of one pointed orbit (a lens of two circular arcs), in pixels."""
+    R = (half_len * half_len + half_w * half_w) / (2.0 * half_w)
+    t = math.radians(angle_deg)
+    ux, uy = math.cos(t), math.sin(t)
+    vx, vy = -uy, ux
+    pts = []
+    for side in (1.0, -1.0):
+        rng = range(n + 1) if side > 0 else range(n, -1, -1)
+        for i in rng:
+            x = -half_len + 2.0 * half_len * i / n
+            h = math.sqrt(max(R * R - x * x, 0.0)) - (R - half_w)
+            px = x * ux + side * h * vx
+            py = x * uy + side * h * vy
+            pts.append((cx + px * k, cy + py * k))
+    return pts
 
 
 def render(size=1024):
-    ss = 4  # supersampling
+    ss = 4 if size >= 64 else 8  # supersampling
     S = size * ss
     pad = int(S * 0.098)           # macOS icon grid: 824 of 1024 is the tile
     tile = (pad, pad, S - pad, S - pad)
     T = S - 2 * pad
     radius = int(T * 0.22)
-
-    def P(v):  # design units -> pixels
-        return pad + (v - 2.0) / 96.0 * T
-
-    def L(v):  # design length -> pixels
-        return v / 96.0 * T
+    k = T / 96.0                   # design units -> pixels
 
     # tile: a soft radial gradient from the upper left
     g = Image.radial_gradient("L").resize((int(T * 2.2), int(T * 2.2)), Image.BILINEAR)
@@ -49,29 +70,21 @@ def render(size=1024):
              for a, b in zip(TILE_HI, TILE_LO)]
     grad = Image.merge("RGB", chans).convert("RGBA")
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    gx = int(pad + 0.30 * T - grad.width / 2)
-    gy = int(pad + 0.18 * T - grad.height / 2)
-    img.paste(grad, (gx, gy))
+    img.paste(grad, (int(pad + 0.30 * T - grad.width / 2), int(pad + 0.18 * T - grad.height / 2)))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle(tile, radius=radius, outline=EDGE + (255,), width=max(1, int(S * 0.002)))
+    if size >= 64:
+        d.rounded_rectangle(tile, radius=radius, outline=EDGE + (255,),
+                            width=max(1, int(S * 0.002)))
 
-    col = ACCENT + (255,)
-    cx = cy = P(50.0)
-    r = L(RING_R)
-    w = L(RING_W)
-    outer = r + w / 2
-    d.arc((cx - outer, cy - outer, cx + outer, cy + outer), start=GAP_TO, end=GAP_FROM + 360.0,
-          fill=col, width=int(round(w)))
-    for ang in (GAP_TO, GAP_FROM):  # round ends
-        a = math.radians(ang)
-        ex, ey = cx + r * math.cos(a), cy + r * math.sin(a)
-        d.ellipse((ex - w / 2, ey - w / 2, ex + w / 2, ey + w / 2), fill=col)
-    rc = L(DOT_CENTRE)
-    d.ellipse((cx - rc, cy - rc, cx + rc, cy + rc), fill=col)
-    a = math.radians((GAP_FROM + GAP_TO) / 2)
-    gx2, gy2 = cx + r * math.cos(a), cy + r * math.sin(a)
-    rg = L(DOT_GAP)
-    d.ellipse((gx2 - rg, gy2 - rg, gx2 + rg, gy2 + rg), fill=col)
+    line_w, nucleus, half_w, angles = style(size)
+    col = MARK + (255,)
+    cx = cy = pad + (50.0 - 2.0) * k
+    w = max(1, int(round(line_w * k)))
+    for ang in angles:
+        pts = lens_points(cx, cy, ORBIT_HALF_LEN, half_w, ang, k)
+        d.line(pts + [pts[0], pts[1]], fill=col, width=w, joint="curve")
+    rn = nucleus * k
+    d.ellipse((cx - rn, cy - rn, cx + rn, cy + rn), fill=col)
 
     # clip everything to the tile
     mask = Image.new("L", (S, S), 0)
@@ -84,18 +97,23 @@ def render(size=1024):
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out_dir, exist_ok=True)
-    big = render(1024)
-    big.save(os.path.join(out_dir, "icon_1024.png"))
-    big.resize((256, 256), Image.LANCZOS).save(os.path.join(out_dir, "icon_256.png"))
-    big.save(os.path.join(out_dir, "hem.ico"),
-             sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    cache = {}
+
+    def icon(n):
+        if n not in cache:
+            cache[n] = render(n)
+        return cache[n]
+
+    icon(1024).save(os.path.join(out_dir, "icon_1024.png"))
+    icon(256).save(os.path.join(out_dir, "icon_256.png"))
+    ico_sizes = [16, 24, 32, 48, 64, 128, 256]
+    icon(256).save(os.path.join(out_dir, "hem.ico"), sizes=[(n, n) for n in ico_sizes],
+                   append_images=[icon(n) for n in ico_sizes[:-1]])
     iconset = os.path.join(out_dir, "hem.iconset")
     os.makedirs(iconset, exist_ok=True)
     for base in (16, 32, 128, 256, 512):
-        big.resize((base, base), Image.LANCZOS).save(
-            os.path.join(iconset, "icon_%dx%d.png" % (base, base)))
-        big.resize((base * 2, base * 2), Image.LANCZOS).save(
-            os.path.join(iconset, "icon_%dx%d@2x.png" % (base, base)))
+        icon(base).save(os.path.join(iconset, "icon_%dx%d.png" % (base, base)))
+        icon(base * 2).save(os.path.join(iconset, "icon_%dx%d@2x.png" % (base, base)))
     print("icons written to", out_dir)
 
 
