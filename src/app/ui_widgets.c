@@ -802,15 +802,26 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
 }
 
 void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size, float scale) {
-    /* the corner keeps the proportion of an 8 px radius on a 28 px mark */
-    const float r = hem_theme_radius(HEM_UI_R_MD) * scale * size / (28.0f * scale);
-    nk_fill_rect(cv, nk_rect(x, y, size, size), r, hem_nk(HEM_COL_ACCENT, 255));
-    /* one period of a wave across the middle, in the background colour */
-    float pts[2 * 17];
-    for (int i = 0; i < 17; ++i) {
-        const float t = (float)i / 16.0f;
-        pts[2 * i] = x + size * (0.2f + 0.6f * t);
-        pts[2 * i + 1] = y + size * (0.5f - 0.2f * sinf(6.2831853f * t));
+    /* HEM's mark, the faceted lotus atom: eight solid diamond petals (the tips of four orbits)
+     * around a solid nucleus, in near-white. The design is the 100-unit square of
+     * assets/brand/hem_mark.svg; its 6..94 part fills the size x size box. */
+    const float k = size / 88.0f;
+    const float cx = x + 44.0f * k, cy = y + 44.0f * k;
+    const struct nk_color c = hem_nk(HEM_COL_TITLE, 255);
+    const float round_w = fmaxf(0.75f * scale, 3.2f * k); /* softens the corners */
+    for (int i = 0; i < 8; ++i) {
+        const float a = (float)i * 0.78539816f - 1.57079633f;
+        const float ux = cosf(a), uy = sinf(a), vx = -uy, vy = ux;
+        const float r[4] = {19.0f, 27.0f, 42.0f, 27.0f};
+        const float w[4] = {0.0f, 7.8f, 0.0f, -7.8f};
+        float pts[8];
+        for (int j = 0; j < 4; ++j) {
+            pts[2 * j] = cx + (r[j] * ux + w[j] * vx) * k;
+            pts[2 * j + 1] = cy + (r[j] * uy + w[j] * vy) * k;
+        }
+        nk_fill_polygon(cv, pts, 4, c);
+        nk_stroke_polygon(cv, pts, 4, round_w, c);
     }
-    nk_stroke_polyline(cv, pts, 17, fmaxf(1.5f * scale, size * 0.09f), hem_nk(HEM_COL_BG, 255));
+    const float rn = fmaxf(1.5f * scale, 9.0f * k);
+    nk_fill_circle(cv, nk_rect(cx - rn, cy - rn, 2.0f * rn, 2.0f * rn), c);
 }

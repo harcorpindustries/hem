@@ -100,6 +100,13 @@ if(Python3_FOUND)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
+if(APPLE)
+  # the system menu bar built from a menu model, without an event loop
+  hem_test_exe(test_menubar unit/test_menubar.c ${CMAKE_SOURCE_DIR}/src/platform/menubar_macos.c)
+  target_link_libraries(test_menubar PRIVATE "-framework Cocoa" objc)
+  add_test(NAME unit.menubar COMMAND test_menubar)
+  set_tests_properties(unit.menubar PROPERTIES LABELS "unit" TIMEOUT 120)
+endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
@@ -322,6 +329,13 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_menu_display
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu display:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_display.png)
+  # context menus (right click): an object in the 3D view, and a scene tree row
+  add_test(NAME gui.smoke_context_object
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --view 3d --context object
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_context_object.png)
+  add_test(NAME gui.smoke_context_tree
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --context tree
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_context_tree.png)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
@@ -438,7 +452,8 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_layout gui.smoke_focus gui.smoke_short PROPERTIES LABELS "gui"
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
-                       gui.smoke_menu_view gui.smoke_menu_display gui.smoke_palette
+                       gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
+                       gui.smoke_context_tree gui.smoke_palette
                        gui.smoke_palette_search gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

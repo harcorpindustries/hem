@@ -46,6 +46,7 @@ typedef struct AppArgs {
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
     const char *menu;   /* open this menu (and item's submenu): "file", "view:field" */
+    const char *ctx;    /* open a context menu: "object" or "tree" (screenshots) */
     const char *sheet;  /* open a sheet: "shortcuts", "about" or "palette[:words]" */
     const char *layout; /* "LEFT,RIGHT,LOG[,SPLIT_LEFT,SPLIT_RIGHT]" panel sizes (screenshots) */
     int focus;          /* start with the working area maximised */
@@ -82,6 +83,7 @@ static void usage(void) {
         "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
         "  --scale F             UI scale (default: the display's)\n"
         "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
+        "  --context object|tree open the context menu of the first object (screenshots)\n"
         "  --sheet NAME          open the shortcuts or about sheet (screenshots)\n"
         "  --layout L,R,LOG[,SL,SR]  column widths, log height (px) and splits (0..1)\n"
         "  --focus               start with the working area maximised\n"
@@ -91,6 +93,19 @@ static void usage(void) {
         "  --gesture trackpad    with --smoke-test: pinch and two-finger scroll the view\n"
         "  --verbose             debug logging\n",
         hem_version_string());
+}
+
+/* macOS: the menus go in the system menu bar, unless HEM_INWINDOW_MENU=1 (debugging, the
+ * same screenshots as elsewhere) or a --menu screenshot keeps them in the window. */
+static int want_native_menu(const AppArgs *a) {
+#if defined(__APPLE__)
+    const char *env = getenv("HEM_INWINDOW_MENU");
+    const int in_window = env && env[0] && strcmp(env, "0") != 0;
+    return !in_window && !a->menu;
+#else
+    (void)a;
+    return 0;
+#endif
 }
 
 static int parse_args(int argc, char **argv, AppArgs *a) {
@@ -142,6 +157,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--menu") == 0 && i + 1 < argc) {
             a->menu = argv[++i];
+        } else if (strcmp(s, "--context") == 0 && i + 1 < argc) {
+            a->ctx = argv[++i];
         } else if (strcmp(s, "--sheet") == 0 && i + 1 < argc) {
             a->sheet = argv[++i];
         } else if (strcmp(s, "--window") == 0 && i + 1 < argc) {
@@ -1396,6 +1413,16 @@ static void update_mouse(App *app) {
 }
 
 static void button_input(App *app, int button, int action, int mods) {
+#if defined(__APPLE__)
+    /* Control + click is the right click of a one-button mouse or trackpad */
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && (mods & GLFW_MOD_CONTROL)) {
+        app->ctrl_click = 1;
+        button = GLFW_MOUSE_BUTTON_RIGHT;
+    } else if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && app->ctrl_click) {
+        app->ctrl_click = 0;
+        button = GLFW_MOUSE_BUTTON_RIGHT;
+    }
+#endif
     if (button >= GLFW_MOUSE_BUTTON_LEFT && button <= GLFW_MOUSE_BUTTON_MIDDLE &&
         action != GLFW_REPEAT) {
         /* the UI sees every press and release, even a tap shorter than a frame */
@@ -1519,7 +1546,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     /* Alt (or Option) pressed and let go on its own opens the menus, like F10 */
     const int alt_key = key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT;
     if (alt_key && action == GLFW_PRESS) {
-        app->menu_alt_armed = 1;
+        app->menu_alt_armed = !app->native_menu; /* not with the system menu bar */
     } else if (alt_key && action == GLFW_RELEASE) {
         if (app->menu_alt_armed && !app->confirm_open && !app->sheet && app->win_index == 0 &&
             !nk_item_is_any_active(ctx)) {
@@ -1585,12 +1612,16 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
         return;
     }
-    if (key == GLFW_KEY_F10 && app->win_index == 0) {
+    if ((key == GLFW_KEY_F10 && (mods & GLFW_MOD_SHIFT)) || key == GLFW_KEY_MENU) {
+        hem_menu_context_key(app); /* the context menu, from the keyboard */
+        return;
+    }
+    if (key == GLFW_KEY_F10 && !app->native_menu && app->win_index == 0) {
         hem_menu_open(app, 0, 1);
         return;
     }
-    if ((mods & GLFW_MOD_ALT) && !ctrl && key >= GLFW_KEY_A && key <= GLFW_KEY_Z &&
-        app->win_index == 0) {
+    if ((mods & GLFW_MOD_ALT) && !ctrl && !app->native_menu && key >= GLFW_KEY_A &&
+        key <= GLFW_KEY_Z && app->win_index == 0) {
         const int m = hem_menu_for_letter('A' + (key - GLFW_KEY_A)); /* Alt+F: File */
         if (m >= 0) {
             hem_menu_open(app, m, 1);
@@ -3114,6 +3145,10 @@ int main(int argc, char **argv) {
     HEM_INFO("HEM %s (%s) started", hem_version_string(), hem_git_sha());
 
     glfwSetErrorCallback(on_glfw_error);
+    const int native_menu = want_native_menu(&args);
+    if (native_menu) {
+        glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE); /* ours replaces GLFW's default one */
+    }
     if (!glfwInit()) {
         HEM_FAIL("glfw: init failed");
         return 1;
@@ -3308,6 +3343,9 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (native_menu && !hem_menu_native_install(&app)) {
+        HEM_WARN("the system menu bar is not available: the menus stay in the window");
+    }
     rc = 0;
     app.t_start = glfwGetTime();
     /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
@@ -3568,6 +3606,16 @@ int main(int argc, char **argv) {
                 snprintf(item, sizeof item, "%s", colon + 1);
             }
             hem_menu_open_at(&app, hem_menu_for_letter(name[0]), item[0] ? item : NULL);
+        }
+        if (args.ctx && app.frame == 2 && app.sim.has_scene && app.sim.scene.n_shapes > 0) {
+            /* the first object selected, then its menu in the view or the scene tree */
+            app.sel_kind = HEM_SEL_OBJECT;
+            app.sel_index = 0;
+            const int tree = strcmp(args.ctx, "tree") == 0;
+            const HemRect r = tree ? app.r_scene : app.r_view;
+            const float x = r.x + r.w * (tree ? 0.45f : 0.4f);
+            const float y = r.y + r.h * (tree ? 0.3f : 0.35f);
+            hem_menu_context_open(&app, tree ? HEM_CTX_TREE : HEM_CTX_VIEW, x, y, 0);
         }
         hem_timeline_capture(&app.tl, &app.sim, app.view.axis, app.view.index);
         hem_slice_update(app.slice, &app.sim, &app.view, app.cursor_u, app.cursor_v, &app.tl);
