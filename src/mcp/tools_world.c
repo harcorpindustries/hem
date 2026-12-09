@@ -358,14 +358,15 @@ static int t_material_library(McpCall *c, const cJSON *args, McpResult *r) {
         int rc = 0;
         if (old) {
             cJSON_ReplaceItemViaPointer(srv->library, old, cJSON_Duplicate(m, 1));
-        } else if (cJSON_GetArraySize(srv->library) >= MCP_MAX_LIBRARY) {
+        } else if (cJSON_GetArraySize(srv->library) >= srv->limits.max_library) {
             rc = -1;
         } else {
             cJSON_AddItemToArray(srv->library, cJSON_Duplicate(m, 1));
         }
         hem_mutex_unlock(&srv->lock);
         if (rc) {
-            return mcp_fail(r, "the session library holds at most %d materials", MCP_MAX_LIBRARY);
+            return mcp_fail(r, "the session library holds at most %d materials",
+                            srv->limits.max_library);
         }
         cJSON_AddStringToObject(r->data, "stored", nm->valuestring);
         cJSON_AddBoolToObject(r->data, "replaced", old != NULL);
@@ -424,14 +425,14 @@ static int t_material_library(McpCall *c, const cJSON *args, McpResult *r) {
             return p ? -1 : mcp_fail(r, "give the library file's path");
         }
         size_t size = 0;
-        char *text = mcp_read_file(path, &size);
+        char *text = mcp_read_file(path, &size, srv->limits.max_file);
         cJSON *doc = text ? cJSON_Parse(text) : NULL;
         free(text);
         const cJSON *mats = cJSON_GetObjectItemCaseSensitive(doc, "materials");
-        if (!cJSON_IsArray(mats) || cJSON_GetArraySize(mats) > MCP_MAX_LIBRARY) {
+        if (!cJSON_IsArray(mats) || cJSON_GetArraySize(mats) > srv->limits.max_library) {
             cJSON_Delete(doc);
             return mcp_fail(r, "%s is not a material library of at most %d materials", path,
-                            MCP_MAX_LIBRARY);
+                            srv->limits.max_library);
         }
         const cJSON *m;
         cJSON_ArrayForEach(m, mats) {
@@ -601,7 +602,7 @@ static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
     hem_mutex_init(&mw->lock);
     hem_mutex_lock(&srv->lock);
     int rc = 0;
-    if (srv->n_worlds >= MCP_MAX_WORLDS) {
+    if (srv->n_worlds >= srv->limits.max_worlds) {
         rc = -1;
     } else {
         McpWorld **a =
@@ -618,7 +619,7 @@ static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
     if (rc) {
         world_free(mw);
         return rc == -1 ? mcp_fail(r, "at most %d worlds at once: close one with world_close",
-                                   MCP_MAX_WORLDS)
+                                   srv->limits.max_worlds)
                         : mcp_fail(r, "out of memory");
     }
     cJSON_AddNumberToObject(r->data, "world", mw->id);
@@ -697,6 +698,33 @@ static void status_into(cJSON *o, McpWorld *mw) {
     cJSON_AddNumberToObject(e, "balance", in - lost - (stored - mw->stored0));
 }
 
+cJSON *mcp_world_resource(McpServer *srv, int id) {
+    hem_mutex_lock(&srv->lock);
+    McpWorld *mw = NULL;
+    for (int i = 0; i < srv->n_worlds; ++i) {
+        if (srv->worlds[i]->id == id) {
+            mw = srv->worlds[i];
+            ++mw->users;
+        }
+    }
+    hem_mutex_unlock(&srv->lock);
+    if (!mw) {
+        return NULL;
+    }
+    hem_mutex_lock(&mw->lock);
+    cJSON *o = cJSON_CreateObject();
+    status_into(o, mw);
+    world_release(srv, mw);
+    return o;
+}
+
+/* Subscribers of hem://world/{id} learn that it moved on. */
+static void world_changed(McpServer *srv, int id) {
+    char uri[64];
+    snprintf(uri, sizeof uri, "hem://world/%d", id);
+    mcp_notify_updated(srv, uri);
+}
+
 static int t_world_step(McpCall *c, const cJSON *args, McpResult *r) {
     McpWorld *mw = world_acquire(c, args, r);
     if (!mw) {
@@ -707,8 +735,8 @@ static int t_world_step(McpCall *c, const cJSON *args, McpResult *r) {
     if (rc == 0 && mcp_arg_num(args, "windows", &nw, r) < 0) {
         rc = -1;
     }
-    if (rc == 0 && (!(nw >= 1.0) || nw > (double)MCP_MAX_WINDOWS || nw != floor(nw))) {
-        rc = mcp_fail(r, "windows must be a whole number 1 .. %ld", MCP_MAX_WINDOWS);
+    if (rc == 0 && (!(nw >= 1.0) || nw > (double)c->srv->limits.max_windows || nw != floor(nw))) {
+        rc = mcp_fail(r, "windows must be a whole number 1 .. %lld", c->srv->limits.max_windows);
     }
     long done = 0;
     for (long i = 0; rc == 0 && i < (long)nw; ++i) {
@@ -726,7 +754,11 @@ static int t_world_step(McpCall *c, const cJSON *args, McpResult *r) {
         cJSON_AddNumberToObject(r->data, "windows", (double)done);
         status_into(r->data, mw);
     }
+    const int wid = mw->id;
     world_release(c->srv, mw);
+    if (rc == 0) {
+        world_changed(c->srv, wid);
+    }
     return rc;
 }
 
@@ -748,9 +780,9 @@ static int t_world_run(McpCall *c, const cJSON *args, McpResult *r) {
                       t0);
     }
     double windows = rc == 0 ? ceil((until - t0) / dt - 1e-9) : 0.0;
-    if (rc == 0 && windows > (double)MCP_MAX_WINDOWS) {
-        rc = mcp_fail(r, "that is %.3g windows; at most %ld per call (use a longer dt)", windows,
-                      MCP_MAX_WINDOWS);
+    if (rc == 0 && windows > (double)c->srv->limits.max_windows) {
+        rc = mcp_fail(r, "that is %.3g windows; at most %lld per call (use a longer dt)", windows,
+                      c->srv->limits.max_windows);
     }
     const long n = (long)windows;
     long last_report = -1;
@@ -774,7 +806,11 @@ static int t_world_run(McpCall *c, const cJSON *args, McpResult *r) {
         cJSON_AddNumberToObject(r->data, "windows", (double)n);
         status_into(r->data, mw);
     }
+    const int wid = mw->id;
     world_release(c->srv, mw);
+    if (rc == 0) {
+        world_changed(c->srv, wid);
+    }
     return rc;
 }
 
@@ -813,12 +849,15 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
     if (f < 0 || hem_world_field_info(w, f, &fi) != 0) {
         rc = mcp_fail(r, "no field '%s' (world_fields lists them)", name ? name : "");
     }
-    double comp = 0.0, maxv = 10000.0;
+    double comp = 0.0, maxv = 0.0, limit = (double)c->srv->limits.page_size;
     double at[3];
-    int has_at = 0;
-    if (rc == 0 && (mcp_arg_num(args, "component", &comp, r) < 0 ||
-                    mcp_arg_num(args, "max_values", &maxv, r) < 0 ||
-                    (has_at = mcp_arg_vec3(args, "at", at, r)) < 0)) {
+    int has_at = 0, has_max = 0;
+    long long cursor = 0;
+    if (rc == 0 &&
+        (mcp_arg_num(args, "component", &comp, r) < 0 ||
+         (has_max = mcp_arg_num(args, "max_values", &maxv, r)) < 0 ||
+         mcp_arg_num(args, "limit", &limit, r) < 0 || mcp_cursor(args, "cursor", &cursor, r) != 0 ||
+         (has_at = mcp_arg_vec3(args, "at", at, r)) < 0)) {
         rc = -1;
     }
     if (rc == 0 && (comp < 0 || comp >= fi.components || comp != floor(comp))) {
@@ -860,13 +899,10 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
                 pos[a] = sm.origin[a] + ((double)idx[a] + sm.off[a]) * sm.cell[a];
             }
             cJSON_AddItemToObject(r->data, "sample_position", cJSON_CreateDoubleArray(pos, 3));
-        } else {
-            if (!(maxv >= 1.0)) {
-                maxv = 1.0;
-            }
-            if (maxv > MCP_MAX_VALUES) {
-                maxv = MCP_MAX_VALUES;
-            }
+        } else if (has_max) {
+            /* an overview: every n-th value, at most max_values of them */
+            const double page = (double)c->srv->limits.page_size;
+            maxv = maxv < 1.0 ? 1.0 : (maxv > page ? page : maxv);
             float *si = si_factor != 1.0 ? (float *)malloc((n ? n : 1) * sizeof(float)) : NULL;
             for (size_t i = 0; si && i < n; ++i) {
                 si[i] = (float)(d[i] * si_factor);
@@ -875,6 +911,22 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
                 mcp_add_series(r->data, "values", si ? si : d, n, 1, (size_t)maxv);
             free(si);
             cJSON_AddNumberToObject(r->data, "stride", (double)stride);
+            cJSON_AddStringToObject(r->data, "order", "x fastest, then y, then z");
+        } else {
+            /* every value, a page at a time: nothing is left out */
+            const double page = (double)c->srv->limits.page_size;
+            limit = limit < 1.0 ? 1.0 : (limit > page ? page : limit);
+            const long long total = (long long)n;
+            const long long from = cursor < total ? cursor : total;
+            long long to = from + (long long)limit;
+            to = to < total ? to : total;
+            cJSON *vals = cJSON_AddArrayToObject(r->data, "values");
+            for (long long i = from; i < to; ++i) {
+                cJSON_AddItemToArray(vals, cJSON_CreateNumber((double)d[i] * si_factor));
+            }
+            cJSON_AddNumberToObject(r->data, "offset", (double)from);
+            cJSON_AddNumberToObject(r->data, "total", (double)total);
+            mcp_next_cursor(r->data, "next_cursor", to, total);
             cJSON_AddStringToObject(r->data, "order", "x fastest, then y, then z");
         }
     }
@@ -1106,11 +1158,16 @@ const McpTool mcp_tools_world[] = {
      "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_world_fields},
     {"world_field_read", "Read world field",
-     "Values of one component of a field: the value at the sample nearest a point (at), or the "
-     "values (thinned to max_values, x fastest).",
+     "Values of one component of a field in SI: the value at the sample nearest a point (at), "
+     "every value a page at a time (follow next_cursor), or an overview of every n-th value "
+     "(max_values). x fastest.",
      "{'type':'object','properties':{" WORLD_P ",'field':{'type':'string','description':"
      "'module.field'},'component':{'type':'integer','minimum':0},'at':{'description':"
-     "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1}},'required':['field']}",
+     "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1,'description':'An overview: every "
+     "n-th "
+     "value'},'cursor':{'type':'string','description':'next_cursor of the last page'},"
+     "'limit':{'type':'integer','minimum':1,'description':'Values per page (default and most: "
+     "the page_size limit)'}},'required':['field']}",
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_field_read},
     {"world_checkpoint", "World checkpoint",
      "Save the whole state of a world to a file, or load one saved from a world built the same "

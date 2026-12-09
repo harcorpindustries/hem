@@ -42,16 +42,47 @@ Most MCP clients take a configuration like this one:
 | `--http PORT` | Serve over HTTP at `http://127.0.0.1:PORT/mcp` instead of stdio. |
 | `--token TOKEN` | With `--http`: require `Authorization: Bearer TOKEN` (8 characters or more). Without it a random token is made up and printed at start. |
 | `--no-token` | With `--http`: accept requests without a token. Any program on this computer can then use the server and its files. |
+| `--max-…`, `--page-size`, `--http-…` | Safety limits: see [below](#safety-limits-paging-and-subscriptions). |
 
 In practice the limit is the GPU's memory: `device_info` reports it, and `scene_check`
-estimates what a scene needs. Fixed limits exist only to keep a malformed request from taking
-the computer down: up to 1,048,576 cells along an axis and 700 million in the grid, 10⁹ time
-steps, 64 tool calls in progress at once, 256 jobs kept (`job_close` frees finished ones),
-256 MiB read from one file, 64 MiB in one HTTP request, and 100,000 photon hits listed in one
-`photons` answer (its `file` option writes all of them). `particle_trace` runs its own solver
-and takes a run slot like a job, so at most `--jobs` solvers run at once and further traces
-wait their turn. In the app, `app_control` `open` with a `path` follows the same path rules as
-the other tools.
+estimates what a scene needs. The scene format has its own limits (up to 1,048,576 cells along
+an axis and 700 million in the grid, 10⁹ time steps). `particle_trace` runs its own solver and
+takes a run slot like a job, so at most `--jobs` solvers run at once and further traces wait
+their turn. In the app, `app_control` `open` with a `path` follows the same path rules as the
+other tools.
+
+### Safety limits, paging and subscriptions
+
+There is **no rate limiting** of tool calls. A few **safety limits** keep a malformed or runaway
+client from exhausting the computer; each has a generous default, can be raised with a flag or
+an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the client in the
+`initialize` answer (`capabilities.experimental.hem.limits`, with `rate_limit: "none"` and
+`pagination: "cursor"`):
+
+| Flag | Default | Limits |
+|---|---|---|
+| `--max-calls N` | 256 | tool calls in progress at once |
+| `--max-jobs N` | 1024 | jobs kept (`job_close` frees finished ones) |
+| `--max-file BYTES` | 1 GiB | bytes read from one file |
+| `--max-worlds N` | 64 | worlds open at once |
+| `--max-windows N` | 10⁹ | windows one `world_step` / `world_run` call takes |
+| `--max-library N` | 4096 | materials in the session library |
+| `--max-subscriptions N` | 4096 | resource subscriptions |
+| `--page-size N` | 100,000 | items per page of a long answer |
+| `--http-max-conns N` | 256 | HTTP connections at once |
+| `--http-max-body BYTES` | 256 MiB | bytes of one HTTP request |
+| `--http-read-timeout-s S` | 60 | seconds before a stalled HTTP client is dropped |
+
+**Nothing is cut off.** Long answers come in pages with a cursor: `tools/list` (`nextCursor`),
+`world_field_read` (`next_cursor`: every value of a field, a page at a time; `max_values` asks
+for an overview of every n-th value instead) and `photons` (`hits_next_cursor`, with the same
+`seed`). Follow the cursor until it is absent.
+
+**Subscriptions.** `resources/subscribe` to `hem://scene/{id}`, `hem://job/{id}` or
+`hem://world/{id}` sends `notifications/resources/updated` when the scene is edited, the job
+finishes, or the world steps; `resources/read` gives the new state. Notifications go to the
+server's own channel (stdio, and the app's agent link); the HTTP transport has no server-sent
+stream yet, so HTTP clients read the resources when they need them.
 
 Over HTTP the server listens on 127.0.0.1 only, and refuses requests whose `Origin` or `Host`
 header names another site (a web page cannot reach it). With `--root`, paths are checked

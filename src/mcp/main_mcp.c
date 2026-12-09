@@ -33,6 +33,20 @@ static void usage(FILE *f) {
             "  --root DIR         only read and write files below DIR (default: anywhere)\n"
             "  --backend B        auto (default), gpu or cpu\n"
             "  --jobs N           simulations running at the same time (default 1)\n"
+            "\n"
+            "safety limits (no rate limits; 0 or absent: the default; also HEM_MCP_<NAME>):\n"
+            "  --max-calls N          tool calls in progress at once (256)\n"
+            "  --max-jobs N           jobs kept (1024)\n"
+            "  --max-file BYTES       bytes read from one file (1 GiB)\n"
+            "  --max-worlds N         worlds open at once (64)\n"
+            "  --max-windows N        windows per world_step / world_run call (1e9)\n"
+            "  --max-library N        materials in the session library (4096)\n"
+            "  --max-subscriptions N  resource subscriptions (4096)\n"
+            "  --page-size N          items per page of a long answer (100000)\n"
+            "  --http-max-conns N     HTTP connections at once (256)\n"
+            "  --http-max-body BYTES  bytes of one HTTP request (256 MiB)\n"
+            "  --http-read-timeout-s S  seconds before a stalled HTTP client is dropped (60)\n"
+            "\n"
             "  --print-config     print a client configuration for this install and exit\n"
             "  --version          print the version and exit\n"
             "  --help             show this help\n",
@@ -148,6 +162,14 @@ int main(int argc, char **argv) {
     if (hem_path_examples_dir(examples, sizeof examples) == 0) {
         cfg.examples_dir = examples;
     }
+    {
+        /* limits: environment first, flags override */
+        char lerr[256];
+        if (mcp_limits_from_env(&cfg.limits, lerr, sizeof lerr) != 0) {
+            fprintf(stderr, "hem-mcp: %s\n", lerr);
+            return 2;
+        }
+    }
     int http_port = -1;
     const char *token = NULL;
     int no_token = 0;
@@ -164,6 +186,13 @@ int main(int argc, char **argv) {
         } else if (strcmp(a, "--print-config") == 0) {
             print_config();
             return 0;
+        } else if (more && (strncmp(a, "--max-", 6) == 0 || strcmp(a, "--page-size") == 0 ||
+                            strncmp(a, "--http-", 7) == 0)) {
+            char lerr[256];
+            if (mcp_limits_set(&cfg.limits, a + 2, argv[++i], lerr, sizeof lerr) != 0) {
+                fprintf(stderr, "hem-mcp: %s\n", lerr);
+                return 2;
+            }
         } else if (strcmp(a, "--out-dir") == 0 && more) {
             cfg.out_dir = argv[++i];
         } else if (strcmp(a, "--root") == 0 && more) {

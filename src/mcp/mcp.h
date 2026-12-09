@@ -43,6 +43,36 @@ typedef struct McpHostScene {
     void *user;
 } McpHostScene;
 
+/** Safety limits, not rate limits (there is no rate limiting of calls): they keep a misbehaving
+ *  client from exhausting the computer. Every field may be set by a flag of hem-mcp or an
+ *  environment variable; 0 takes the default. The server reports them in its capabilities.
+ *  Answers that could be long are paged with cursors, so nothing is cut off. */
+typedef struct McpLimits {
+    int max_calls;           /* tool calls in progress at once (256) */
+    int max_jobs;            /* jobs kept (1024) */
+    long long max_file;      /* bytes read from one file (1 GiB) */
+    int max_worlds;          /* worlds open at once (64) */
+    long long max_windows;   /* windows one world_step / world_run call may take (1e9) */
+    int max_library;         /* materials in the session library (4096) */
+    int max_subscriptions;   /* resource subscriptions (4096) */
+    int page_size;           /* items per page of a paged answer (100000) */
+    int http_max_conns;      /* HTTP connections served at once (256) */
+    long long http_max_body; /* bytes of one HTTP request (256 MiB) */
+    int http_read_timeout_s; /* seconds before a stalled HTTP client is dropped (60) */
+} McpLimits;
+
+/** Every limit at its default. */
+void mcp_limits_defaults(McpLimits *l);
+/** Fields left at 0 take their defaults. */
+void mcp_limits_resolve(McpLimits *l);
+/** Set one limit by name ("max-calls", "max_calls", ...; see mcp_limit_names) from text.
+ *  0 on success, -1 with a message. */
+int mcp_limits_set(McpLimits *l, const char *name, const char *value, char *err, size_t err_size);
+/** Read HEM_MCP_<NAME> environment variables (HEM_MCP_MAX_CALLS, ...). -1 on a bad value. */
+int mcp_limits_from_env(McpLimits *l, char *err, size_t err_size);
+/** Names of the limits, NULL-terminated (with underscores; flags use dashes). */
+extern const char *const mcp_limit_names[];
+
 typedef struct McpConfig {
     const char *root;         /* NULL: files anywhere; else reads and writes stay below it */
     const char *out_dir;      /* default folder for result files (created when needed) */
@@ -50,6 +80,7 @@ typedef struct McpConfig {
     HemBackend backend;       /* default solver backend */
     int max_jobs;             /* runs at the same time (>= 1) */
     const McpHostScene *host; /* NULL for the stand-alone server */
+    McpLimits limits;         /* 0 fields: defaults */
 } McpConfig;
 
 typedef struct McpServer McpServer;

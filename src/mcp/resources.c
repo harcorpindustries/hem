@@ -68,6 +68,9 @@ cJSON *mcp_resource_templates(void) {
         {"hem://examples/{name}", "example", "Example scene",
          "A bundled example scene (names from the examples tool)"},
         {"hem://scene/{id}", "scene", "Open scene", "The current JSON of an open scene"},
+        {"hem://job/{id}", "job", "Job", "State and progress of a job (subscribe for changes)"},
+        {"hem://world/{id}", "world", "World",
+         "Time, energies and couplings of an open world (subscribe for changes)"},
         {"file:///{path}", "file", "File", "A file, such as a result written by a tool"},
     };
     for (size_t i = 0; i < sizeof t / sizeof t[0]; ++i) {
@@ -119,6 +122,20 @@ cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_
         free(json);
         return out;
     }
+    if (strncmp(uri, "hem://job/", 10) == 0 || strncmp(uri, "hem://world/", 12) == 0) {
+        const int job = uri[6] == 'j';
+        cJSON *st =
+            job ? mcp_job_resource(srv, atoi(uri + 10)) : mcp_world_resource(srv, atoi(uri + 12));
+        if (!st) {
+            snprintf(err, err_size, "no such %s", job ? "job" : "world");
+            return NULL;
+        }
+        char *text = cJSON_Print(st);
+        cJSON_Delete(st);
+        cJSON *out = text_contents(uri, "application/json", text ? text : "{}");
+        free(text);
+        return out;
+    }
     char path[MCP_PATH_MAX];
     if (strncmp(uri, "hem://examples/", 15) == 0) {
         const char *name = uri + 15;
@@ -144,10 +161,10 @@ cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_
         return NULL;
     }
     size_t size = 0;
-    char *data = mcp_read_file(path, &size);
+    char *data = mcp_read_file(path, &size, srv->limits.max_file);
     if (!data) {
         snprintf(err, err_size, "cannot read %.400s (missing, not a regular file or over %d MiB)",
-                 path, (int)(MCP_MAX_FILE >> 20));
+                 path, (int)(srv->limits.max_file >> 20));
         return NULL;
     }
     const char *mime = mcp_mime_for(path);

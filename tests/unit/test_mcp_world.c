@@ -686,6 +686,8 @@ int main(int argc, char **argv) {
     cfg.out_dir = argv[1];
     cfg.backend = HEM_BACKEND_CPU;
     cfg.max_jobs = 1;
+    cfg.limits.max_worlds = 16; /* the caps the test checks */
+    cfg.limits.max_windows = 10000000;
     McpServer *srv = mcp_server_create(&cfg, &c.ch);
     CHECK(srv != NULL);
     if (!srv) {

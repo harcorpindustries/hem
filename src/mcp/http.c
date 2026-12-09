@@ -30,9 +30,8 @@ typedef int Sock;
 #define close_sock close
 #endif
 
-#define MAX_BODY       (64u << 20) /* 64 MiB: scenes with inline meshes can be large */
-#define MAX_CONNS      64          /* connections served at once; more are refused */
-#define READ_TIMEOUT_S 30          /* a client that stops sending mid-request is dropped */
+/* body size, connections and read time-out: McpLimits (http_max_body, http_max_conns,
+ * http_read_timeout_s), configurable, generous by default */
 
 struct McpHttp {
     McpServer *srv;
@@ -45,6 +44,7 @@ struct McpHttp {
     HemMutex lock;
     HemCond cond;
     int conns; /* connection threads alive */
+    McpLimits limits;
 };
 
 /* ------------------------------------------------------------------ socket helpers */
@@ -348,7 +348,7 @@ static void conn_thread(void *arg) {
         } else if (strcmp(method, "POST") != 0) {
             /* no server-initiated stream (GET) and no sessions to end (DELETE) */
             send_status(c->s, 405, "Method Not Allowed", NULL);
-        } else if (need > MAX_BODY) {
+        } else if ((long long)need > h->limits.http_max_body) {
             send_status(c->s, 413, "Payload Too Large", NULL);
         } else {
             /* read the rest of the body */
@@ -416,7 +416,7 @@ static void accept_thread(void *arg) {
             continue;
         }
         hem_mutex_lock(&h->lock);
-        const int busy = h->conns >= MAX_CONNS;
+        const int busy = h->conns >= h->limits.http_max_conns;
         hem_mutex_unlock(&h->lock);
         if (busy) {
             send_status(s, 503, "Service Unavailable", "{\"error\":\"too many connections\"}");
@@ -424,7 +424,7 @@ static void accept_thread(void *arg) {
             free(c);
             continue;
         }
-        set_read_timeout(s, READ_TIMEOUT_S);
+        set_read_timeout(s, h->limits.http_read_timeout_s);
         c->ch.send = conn_send;
         c->ch.done = conn_done;
         c->http = h;
@@ -485,6 +485,8 @@ McpHttp *mcp_http_start(const McpConfig *cfg, int port, const char *token, char 
     h->listener = s;
     h->port = ntohs(addr.sin_port);
     snprintf(h->token, sizeof h->token, "%s", token ? token : "");
+    h->limits = cfg->limits;
+    mcp_limits_resolve(&h->limits);
     hem_mutex_init(&h->lock);
     hem_cond_init(&h->cond);
     h->srv = mcp_server_create(cfg, NULL);
