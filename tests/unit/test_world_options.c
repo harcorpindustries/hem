@@ -88,8 +88,16 @@ static int ok_value(const HemOption *o, const char *json) {
 }
 
 static void test_values(void) {
-    HemOption num = {"x", HEM_OPT_NUMBER, "m",  0.0, 10.0,          1, 0,
-                     1.0, NULL,           NULL, "x", HEM_NO_OFFSET, 0, NULL};
+    HemOption num;
+    memset(&num, 0, sizeof num);
+    num.key = "x";
+    num.type = HEM_OPT_NUMBER;
+    num.unit = "m";
+    num.max = 10.0;
+    num.min_open = 1;
+    num.def = 1.0;
+    num.help = "x";
+    num.offset = HEM_NO_OFFSET;
     CHECK(ok_value(&num, "5") && !ok_value(&num, "0") && !ok_value(&num, "11"));
     CHECK(!ok_value(&num, "\"5\""));
     HemOption in = num;

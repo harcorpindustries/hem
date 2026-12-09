@@ -15,82 +15,88 @@
 #define BIG 1e300
 #define OFF(field) offsetof(HemMaterialPhysics, field)
 /* key, type, unit, min, max, min_open, required, def, def_str, choices, description */
+/* one option, as designated initializers: key, type, unit, min, max, min_open, required,
+ * default, default string, choices, help, offset, flags, ref */
+#define W(k, t, u, lo, hi, open, req, d, ds, ch, h, off, fl, r) \
+    {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
+     .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
+     .offset = (off), .flags = (fl), .ref = (r)}
 #define OPT(key, type, unit, lo, hi, open, req, def, defs, choices, desc) \
-    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, HEM_NO_OFFSET, 0, NULL}
+    W(key, type, unit, lo, hi, open, req, def, defs, choices, desc, HEM_NO_OFFSET, 0, NULL)
 /* the same with flags and a reference kind (or array element set) */
 #define OPTX(key, type, unit, lo, hi, open, req, def, defs, choices, desc, flags, ref) \
-    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, HEM_NO_OFFSET, flags, ref}
+    W(key, type, unit, lo, hi, open, req, def, defs, choices, desc, HEM_NO_OFFSET, flags, ref)
 #define ANIM HEM_OPTF_ANIMATABLE
 #define DENSITY \
-    {"density", HEM_OPT_PROPERTY, "kg/m^3", 0.0, 1e6, 1, 0, 0.0, NULL, NULL, \
-     "Mass density (shared by every group).", OFF(density), 0, NULL}
+    W("density", HEM_OPT_PROPERTY, "kg/m^3", 0.0, 1e6, 1, 0, 0.0, NULL, NULL, \
+      "Mass density (shared by every group).", OFF(density), 0, NULL)
 /* clang-format on */
 
 static const HemOption k_thermal[] = {
     DENSITY,
-    {"conductivity", HEM_OPT_PROPERTY, "W/(m K)", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
-     "Thermal conductivity.", OFF(conductivity), 0, NULL},
-    {"heat_capacity", HEM_OPT_PROPERTY, "J/(kg K)", 0.0, 1e6, 1, 0, 0.0, NULL, NULL,
-     "Specific heat capacity at constant pressure.", OFF(heat_capacity), 0, NULL},
-    {"emissivity", HEM_OPT_PROPERTY, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Total hemispherical emissivity of the surface, 0 to 1.", OFF(emissivity), 0, NULL},
+    W("conductivity", HEM_OPT_PROPERTY, "W/(m K)", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
+      "Thermal conductivity.", OFF(conductivity), 0, NULL),
+    W("heat_capacity", HEM_OPT_PROPERTY, "J/(kg K)", 0.0, 1e6, 1, 0, 0.0, NULL, NULL,
+      "Specific heat capacity at constant pressure.", OFF(heat_capacity), 0, NULL),
+    W("emissivity", HEM_OPT_PROPERTY, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Total hemispherical emissivity of the surface, 0 to 1.", OFF(emissivity), 0, NULL),
 };
 
 static const HemOption k_fluid[] = {
-    {"eos", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, NULL, "incompressible|ideal_gas",
-     "Equation of state: constant density, or p = rho R T / M.", HEM_NO_OFFSET, 0, NULL},
+    W("eos", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, NULL, "incompressible|ideal_gas",
+      "Equation of state: constant density, or p = rho R T / M.", HEM_NO_OFFSET, 0, NULL),
     DENSITY,
-    {"viscosity", HEM_OPT_PROPERTY, "Pa s", 0.0, 1e9, 1, 0, 0.0, NULL, NULL, "Dynamic viscosity.",
-     OFF(viscosity), 0, NULL},
-    {"molar_mass", HEM_OPT_NUMBER, "kg/mol", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
-     "Molar mass (ideal gas; must be > 0 then).", OFF(molar_mass), 0, NULL},
-    {"gamma", HEM_OPT_NUMBER, "1", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
-     "Heat capacity ratio cp / cv (ideal gas; must be > 1 then).", OFF(gamma), 0, NULL},
-    {"surface_tension", HEM_OPT_NUMBER, "N/m", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
-     "Surface tension against air.", OFF(surface_tension), 0, NULL},
+    W("viscosity", HEM_OPT_PROPERTY, "Pa s", 0.0, 1e9, 1, 0, 0.0, NULL, NULL, "Dynamic viscosity.",
+      OFF(viscosity), 0, NULL),
+    W("molar_mass", HEM_OPT_NUMBER, "kg/mol", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
+      "Molar mass (ideal gas; must be > 0 then).", OFF(molar_mass), 0, NULL),
+    W("gamma", HEM_OPT_NUMBER, "1", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
+      "Heat capacity ratio cp / cv (ideal gas; must be > 1 then).", OFF(gamma), 0, NULL),
+    W("surface_tension", HEM_OPT_NUMBER, "N/m", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
+      "Surface tension against air.", OFF(surface_tension), 0, NULL),
 };
 
 static const HemOption k_mech[] = {
     DENSITY,
-    {"youngs_modulus", HEM_OPT_PROPERTY, "Pa", 0.0, 1e13, 1, 0, 0.0, NULL, NULL, "Young's modulus.",
-     OFF(youngs_modulus), 0, NULL},
-    {"poisson_ratio", HEM_OPT_PROPERTY, "1", -1.0, 0.5, 1, 0, 0.0, NULL, NULL,
-     "Poisson's ratio, above -1 and at most 0.5.", OFF(poisson_ratio), 0, NULL},
-    {"thermal_expansion", HEM_OPT_PROPERTY, "1/K", -1e-2, 1e-2, 0, 0, 0.0, NULL, NULL,
-     "Linear thermal expansion coefficient.", OFF(thermal_expansion), 0, NULL},
-    {"yield_strength", HEM_OPT_PROPERTY, "Pa", 0.0, 1e12, 1, 0, 0.0, NULL, NULL, "Yield strength.",
-     OFF(yield_strength), 0, NULL},
+    W("youngs_modulus", HEM_OPT_PROPERTY, "Pa", 0.0, 1e13, 1, 0, 0.0, NULL, NULL,
+      "Young's modulus.", OFF(youngs_modulus), 0, NULL),
+    W("poisson_ratio", HEM_OPT_PROPERTY, "1", -1.0, 0.5, 1, 0, 0.0, NULL, NULL,
+      "Poisson's ratio, above -1 and at most 0.5.", OFF(poisson_ratio), 0, NULL),
+    W("thermal_expansion", HEM_OPT_PROPERTY, "1/K", -1e-2, 1e-2, 0, 0, 0.0, NULL, NULL,
+      "Linear thermal expansion coefficient.", OFF(thermal_expansion), 0, NULL),
+    W("yield_strength", HEM_OPT_PROPERTY, "Pa", 0.0, 1e12, 1, 0, 0.0, NULL, NULL, "Yield strength.",
+      OFF(yield_strength), 0, NULL),
 };
 
 static const HemOption k_acoustic[] = {
     DENSITY,
-    {"sound_speed", HEM_OPT_PROPERTY, "m/s", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
-     "Speed of sound (longitudinal waves).", OFF(sound_speed), 0, NULL},
-    {"attenuation", HEM_OPT_PROPERTY, "Np/m", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-     "Amplitude attenuation of sound.", OFF(attenuation), 0, NULL},
+    W("sound_speed", HEM_OPT_PROPERTY, "m/s", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
+      "Speed of sound (longitudinal waves).", OFF(sound_speed), 0, NULL),
+    W("attenuation", HEM_OPT_PROPERTY, "Np/m", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+      "Amplitude attenuation of sound.", OFF(attenuation), 0, NULL),
 };
 
 static const HemOption k_phase[] = {
-    {"melting_point", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
-     "Melting point at 1 atm.", OFF(melting_point), 0, NULL},
-    {"latent_fusion", HEM_OPT_NUMBER, "J/kg", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-     "Latent heat of fusion.", OFF(latent_fusion), 0, NULL},
-    {"boiling_point", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
-     "Boiling point at 1 atm.", OFF(boiling_point), 0, NULL},
-    {"latent_vaporization", HEM_OPT_NUMBER, "J/kg", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-     "Latent heat of vaporization.", OFF(latent_vaporization), 0, NULL},
+    W("melting_point", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
+      "Melting point at 1 atm.", OFF(melting_point), 0, NULL),
+    W("latent_fusion", HEM_OPT_NUMBER, "J/kg", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+      "Latent heat of fusion.", OFF(latent_fusion), 0, NULL),
+    W("boiling_point", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
+      "Boiling point at 1 atm.", OFF(boiling_point), 0, NULL),
+    W("latent_vaporization", HEM_OPT_NUMBER, "J/kg", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+      "Latent heat of vaporization.", OFF(latent_vaporization), 0, NULL),
 };
 
 static const HemOption k_world[] = {
-    {"end_time", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Simulated time to reach (0: not set).", HEM_NO_OFFSET, 0, NULL},
-    {"window", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Synchronisation window between modules (0: chosen by the world).", HEM_NO_OFFSET, 0, NULL},
-    {"playback_rate", HEM_OPT_NUMBER, "1", 0.0, BIG, 1, 0, 1.0, NULL, NULL,
-     "Simulated seconds per second of playback on the shared time axis (animation, timeline).",
-     HEM_NO_OFFSET, 0, NULL},
-    {"time_offset", HEM_OPT_NUMBER, "s", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Playback time at which the simulation starts.", HEM_NO_OFFSET, 0, NULL},
+    W("end_time", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Simulated time to reach (0: not set).", HEM_NO_OFFSET, 0, NULL),
+    W("window", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Synchronisation window between modules (0: chosen by the world).", HEM_NO_OFFSET, 0, NULL),
+    W("playback_rate", HEM_OPT_NUMBER, "1", 0.0, BIG, 1, 0, 1.0, NULL, NULL,
+      "Simulated seconds per second of playback on the shared time axis (animation, timeline).",
+      HEM_NO_OFFSET, 0, NULL),
+    W("time_offset", HEM_OPT_NUMBER, "s", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Playback time at which the simulation starts.", HEM_NO_OFFSET, 0, NULL),
 };
 
 /* clang-format off */
@@ -249,15 +255,16 @@ static const HemOption k_op_physics[] = {
 /* clang-format on */
 
 static const HemOption k_region[] = {
-    {"name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
-     "Unique name; 'domain' is reserved for the electromagnetic domain.", HEM_NO_OFFSET, 0, NULL},
-    {"min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Lower corner (required unless the region is attached to an entity).", HEM_NO_OFFSET, 0, NULL},
-    {"max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Upper corner, greater than min on every axis (required unless attached to an entity).",
-     HEM_NO_OFFSET, 0, NULL},
-    {"cell", HEM_OPT_VEC3, "m", 0.0, BIG, 1, 1, 0.0, NULL, NULL,
-     "Cell size (grid limits as for the domain).", HEM_NO_OFFSET, 0, NULL},
+    W("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+      "Unique name; 'domain' is reserved for the electromagnetic domain.", HEM_NO_OFFSET, 0, NULL),
+    W("min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Lower corner (required unless the region is attached to an entity).", HEM_NO_OFFSET, 0,
+      NULL),
+    W("max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Upper corner, greater than min on every axis (required unless attached to an entity).",
+      HEM_NO_OFFSET, 0, NULL),
+    W("cell", HEM_OPT_VEC3, "m", 0.0, BIG, 1, 1, 0.0, NULL, NULL,
+      "Cell size (grid limits as for the domain).", HEM_NO_OFFSET, 0, NULL),
     OPTX("frame", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
          "Frame the region is placed in (absent: the world's root).", 0, "frame"),
     OPTX("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
@@ -282,134 +289,145 @@ static const HemOption k_mod_em[] = {PHYSICS_COMMON("em")};
 
 static const HemOption k_mod_source[] = {
     PHYSICS_COMMON("source"),
-    {"power_density", HEM_OPT_NUMBER, "W/m^3", -1e15, 1e15, 0, 0, 1e6, NULL, NULL,
-     "Mean heat-source density over the region.", HEM_NO_OFFSET, ANIM, NULL},
-    {"modulation", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Depth of a sinusoidal modulation, 0 to 1.", HEM_NO_OFFSET, ANIM, NULL},
-    {"frequency", HEM_OPT_NUMBER, "Hz", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
-     "Frequency of the modulation.", HEM_NO_OFFSET, ANIM, NULL},
-    {"max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Largest step it takes (0: one step per window).", HEM_NO_OFFSET, 0, NULL},
+    W("power_density", HEM_OPT_NUMBER, "W/m^3", -1e15, 1e15, 0, 0, 1e6, NULL, NULL,
+      "Mean heat-source density over the region.", HEM_NO_OFFSET, ANIM, NULL),
+    W("modulation", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Depth of a sinusoidal modulation, 0 to 1.", HEM_NO_OFFSET, ANIM, NULL),
+    W("frequency", HEM_OPT_NUMBER, "Hz", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
+      "Frequency of the modulation.", HEM_NO_OFFSET, ANIM, NULL),
+    W("max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Largest step it takes (0: one step per window).", HEM_NO_OFFSET, 0, NULL),
 };
 
 static const HemOption k_mod_relax[] = {
     PHYSICS_COMMON("relaxation"),
-    {"tau", HEM_OPT_NUMBER, "s", 0.0, 1e12, 1, 0, 1.0, NULL, NULL,
-     "Relaxation time: du/dt = source - u / tau.", HEM_NO_OFFSET, 0, NULL},
-    {"initial", HEM_OPT_NUMBER, "J/m^3", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
-     "Energy density at the start.", HEM_NO_OFFSET, 0, NULL},
-    {"max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Largest step it takes (0: one step per window).", HEM_NO_OFFSET, 0, NULL},
+    W("tau", HEM_OPT_NUMBER, "s", 0.0, 1e12, 1, 0, 1.0, NULL, NULL,
+      "Relaxation time: du/dt = source - u / tau.", HEM_NO_OFFSET, 0, NULL),
+    W("initial", HEM_OPT_NUMBER, "J/m^3", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+      "Energy density at the start.", HEM_NO_OFFSET, 0, NULL),
+    W("max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Largest step it takes (0: one step per window).", HEM_NO_OFFSET, 0, NULL),
 };
 
 static const HemOption k_coupling[] = {
-    {"from", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL,
-     "Field published by a module, \"module.field\".", HEM_NO_OFFSET, 0, NULL},
-    {"to", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL,
-     "Field another module needs, \"module.field\".", HEM_NO_OFFSET, 0, NULL},
-    {"kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "direct", "direct|time_averaged|picard",
-     "direct: held over each window; time_averaged: window mean delivered for the next window; "
-     "picard: windows repeated until the exchange settles.",
-     HEM_NO_OFFSET, 0, NULL},
-    {"transfer", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "trilinear", "trilinear|conservative",
-     "trilinear interpolates values; conservative keeps integrals of cell densities.",
-     HEM_NO_OFFSET, 0, NULL},
-    {"fill", HEM_OPT_NUMBER, "", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Value where the destination lies outside the source region.", HEM_NO_OFFSET, 0, NULL},
-    {"max_iterations", HEM_OPT_INTEGER, "", 0.0, 1000.0, 0, 0, 0.0, NULL, NULL,
-     "Picard: iterations per window (0: 20).", HEM_NO_OFFSET, 0, NULL},
-    {"tolerance", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Picard: relative change that ends a window (0: 1e-6).", HEM_NO_OFFSET, 0, NULL},
-    {"theta", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Picard: weight of the end-of-window value (0: 0.5).", HEM_NO_OFFSET, 0, NULL},
+    W("from", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "Field published by a module, \"module.field\".", HEM_NO_OFFSET, 0, NULL),
+    W("to", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL,
+      "Field another module needs, \"module.field\".", HEM_NO_OFFSET, 0, NULL),
+    W("kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "direct", "direct|time_averaged|picard",
+      "direct: held over each window; time_averaged: window mean delivered for the next window; "
+      "picard: windows repeated until the exchange settles.",
+      HEM_NO_OFFSET, 0, NULL),
+    W("transfer", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "trilinear", "trilinear|conservative",
+      "trilinear interpolates values; conservative keeps integrals of cell densities.",
+      HEM_NO_OFFSET, 0, NULL),
+    W("fill", HEM_OPT_NUMBER, "", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Value where the destination lies outside the source region.", HEM_NO_OFFSET, 0, NULL),
+    W("max_iterations", HEM_OPT_INTEGER, "", 0.0, 1000.0, 0, 0, 0.0, NULL, NULL,
+      "Picard: iterations per window (0: 20).", HEM_NO_OFFSET, 0, NULL),
+    W("tolerance", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Picard: relative change that ends a window (0: 1e-6).", HEM_NO_OFFSET, 0, NULL),
+    W("theta", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Picard: weight of the end-of-window value (0: 0.5).", HEM_NO_OFFSET, 0, NULL),
 };
 
 static const HemOption k_output[] = {
-    {"field", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL, "Field to write, \"module.field\".",
-     HEM_NO_OFFSET, 0, NULL},
-    {"kind", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, "series|slice|volume",
-     "series: values at a point over time; slice: a plane; volume: the whole field.", HEM_NO_OFFSET,
-     0, NULL},
-    {"file", HEM_OPT_PATH, "", 0, 255, 0, 1, 0.0, NULL, NULL, "Relative path in the output folder.",
-     HEM_NO_OFFSET, 0, NULL},
-    {"every", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Interval between writes (0: every window).", HEM_NO_OFFSET, 0, NULL},
-    {"at", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Point of a series.", HEM_NO_OFFSET,
-     0, NULL},
-    {"axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z", "Normal of a slice.", HEM_NO_OFFSET,
-     0, NULL},
-    {"position", HEM_OPT_NUMBER, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Position of a slice along its axis.", HEM_NO_OFFSET, 0, NULL},
+    W("field", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL, "Field to write, \"module.field\".",
+      HEM_NO_OFFSET, 0, NULL),
+    W("kind", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, "series|slice|volume",
+      "series: values at a point over time; slice: a plane; volume: the whole field.",
+      HEM_NO_OFFSET, 0, NULL),
+    W("file", HEM_OPT_PATH, "", 0, 255, 0, 1, 0.0, NULL, NULL,
+      "Relative path in the output folder.", HEM_NO_OFFSET, 0, NULL),
+    W("every", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+      "Interval between writes (0: every window).", HEM_NO_OFFSET, 0, NULL),
+    W("at", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Point of a series.",
+      HEM_NO_OFFSET, 0, NULL),
+    W("axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z", "Normal of a slice.", HEM_NO_OFFSET,
+      0, NULL),
+    W("position", HEM_OPT_NUMBER, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Position of a slice along its axis.", HEM_NO_OFFSET, 0, NULL),
 };
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
+/* one set, as designated initializers: id, title, location, description, options, count,
+ * strict */
+#define S(i, t, loc, d, opts, n, st)                                                               \
+    {.id = (i),                                                                                    \
+     .title = (t),                                                                                 \
+     .location = (loc),                                                                            \
+     .description = (d),                                                                           \
+     .options = (opts),                                                                            \
+     .count = (n),                                                                                 \
+     .strict = (st)}
+
 static const HemOptionSet k_sets[] = {
-    {"material.thermal", "Thermal", "materials[].thermal",
-     "Heat conduction and radiation properties of a material.", k_thermal, N(k_thermal), 1},
-    {"material.fluid", "Fluid", "materials[].fluid", "Properties of a liquid or gas.", k_fluid,
-     N(k_fluid), 1},
-    {"material.mechanical", "Mechanical", "materials[].mechanical",
-     "Elastic and strength properties of a solid.", k_mech, N(k_mech), 1},
-    {"material.acoustic", "Acoustic", "materials[].acoustic", "Sound propagation properties.",
-     k_acoustic, N(k_acoustic), 1},
-    {"material.phase_change", "Phase change", "materials[].phase_change",
-     "Melting and boiling points and latent heats.", k_phase, N(k_phase), 1},
-    {"world", "World", "world", "Run length and synchronisation of the world.", k_world, N(k_world),
-     0},
-    {"region", "Region", "regions[]", "A box with its own grid for modules to run on.", k_region,
-     N(k_region), 0},
-    {"physics", "Physics module", "physics[]",
-     "A module of the world; each kind adds its own options (module.<kind>).", k_physics,
-     N(k_physics), 0},
-    {"coupling", "Coupling", "couplings[]", "How a field moves from one module to another.",
-     k_coupling, N(k_coupling), 0},
-    {"output", "Output", "outputs[]", "A field written to a file while the world runs.", k_output,
-     N(k_output), 0},
-    {"module.em", "Electromagnetics", "physics[] (kind em)",
-     "The FDTD solver on the scene's domain, materials, objects and sources. It joins the world "
-     "engine in a later release; until then run it with the run tool.",
-     k_mod_em, N(k_mod_em), 0},
-    {"module.source", "Heat source", "physics[] (kind source)",
-     "Publishes q (W/m^3): a uniform heat-source density, optionally modulated, on its region. "
-     "A reference module for building and testing couplings.",
-     k_mod_source, N(k_mod_source), 1},
-    {"units", "Unit scales", "physics[].units",
-     "A module's own units, in SI; values it publishes and needs are converted at couplings.",
-     k_units, N(k_units), 1},
-    {"frame", "Reference frame", "frames[]",
-     "A frame of the world's frame tree, placed in its parent.", k_frame, N(k_frame), 1},
-    {"environment", "Environment", "environment",
-     "Gravity, ambient medium, radiation and magnetic field the modules read.", k_environment,
-     N(k_environment), 1},
-    {"environment.gravity", "Gravity", "environment.gravity", "The gravity model.", k_env_gravity,
-     N(k_env_gravity), 1},
-    {"environment.ambient", "Ambient medium", "environment.ambient",
-     "Pressure, temperature, density and composition around everything.", k_env_ambient,
-     N(k_env_ambient), 1},
-    {"environment.radiation", "Radiation", "environment.radiation",
-     "A distant source and the background.", k_env_radiation, N(k_env_radiation), 1},
-    {"environment.magnetic_field", "Magnetic field", "environment.magnetic_field",
-     "The ambient magnetic field.", k_env_magnetic, N(k_env_magnetic), 1},
-    {"op.scene.patch", "Patch scene", "operator", "Parameters of the scene.patch operator.",
-     k_op_patch, N(k_op_patch), 0},
-    {"op.item", "List entry", "operator",
-     "Parameters of the item.add, item.update, item.remove and item.duplicate operators.",
-     k_op_item, N(k_op_item), 0},
-    {"op.property", "Property", "operator",
-     "Parameters of the property.set and property.unset operators.", k_op_prop, N(k_op_prop), 0},
-    {"op.entity", "Entity", "operator",
-     "Parameters of the entity operators (attach / detach physics, rename, remove).", k_op_entity,
-     N(k_op_entity), 0},
-    {"op.material.physics", "Material physics", "operator",
-     "Parameters of the material.physics operator.", k_op_physics, N(k_op_physics), 0},
-    {"object", "Object placement", "objects[]",
-     "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
-     k_object, N(k_object), 0},
-    {"module.relaxation", "Relaxation store", "physics[] (kind relaxation)",
-     "Needs source (W/m^3), publishes u (J/m^3) with du/dt = source - u / tau, solved exactly. "
-     "A reference module for building and testing couplings.",
-     k_mod_relax, N(k_mod_relax), 1},
+    S("material.thermal", "Thermal", "materials[].thermal",
+      "Heat conduction and radiation properties of a material.", k_thermal, N(k_thermal), 1),
+    S("material.fluid", "Fluid", "materials[].fluid", "Properties of a liquid or gas.", k_fluid,
+      N(k_fluid), 1),
+    S("material.mechanical", "Mechanical", "materials[].mechanical",
+      "Elastic and strength properties of a solid.", k_mech, N(k_mech), 1),
+    S("material.acoustic", "Acoustic", "materials[].acoustic", "Sound propagation properties.",
+      k_acoustic, N(k_acoustic), 1),
+    S("material.phase_change", "Phase change", "materials[].phase_change",
+      "Melting and boiling points and latent heats.", k_phase, N(k_phase), 1),
+    S("world", "World", "world", "Run length and synchronisation of the world.", k_world,
+      N(k_world), 0),
+    S("region", "Region", "regions[]", "A box with its own grid for modules to run on.", k_region,
+      N(k_region), 0),
+    S("physics", "Physics module", "physics[]",
+      "A module of the world; each kind adds its own options (module.<kind>).", k_physics,
+      N(k_physics), 0),
+    S("coupling", "Coupling", "couplings[]", "How a field moves from one module to another.",
+      k_coupling, N(k_coupling), 0),
+    S("output", "Output", "outputs[]", "A field written to a file while the world runs.", k_output,
+      N(k_output), 0),
+    S("module.em", "Electromagnetics", "physics[] (kind em)",
+      "The FDTD solver on the scene's domain, materials, objects and sources. It joins the world "
+      "engine in a later release; until then run it with the run tool.",
+      k_mod_em, N(k_mod_em), 0),
+    S("module.source", "Heat source", "physics[] (kind source)",
+      "Publishes q (W/m^3): a uniform heat-source density, optionally modulated, on its region. "
+      "A reference module for building and testing couplings.",
+      k_mod_source, N(k_mod_source), 1),
+    S("units", "Unit scales", "physics[].units",
+      "A module's own units, in SI; values it publishes and needs are converted at couplings.",
+      k_units, N(k_units), 1),
+    S("frame", "Reference frame", "frames[]",
+      "A frame of the world's frame tree, placed in its parent.", k_frame, N(k_frame), 1),
+    S("environment", "Environment", "environment",
+      "Gravity, ambient medium, radiation and magnetic field the modules read.", k_environment,
+      N(k_environment), 1),
+    S("environment.gravity", "Gravity", "environment.gravity", "The gravity model.", k_env_gravity,
+      N(k_env_gravity), 1),
+    S("environment.ambient", "Ambient medium", "environment.ambient",
+      "Pressure, temperature, density and composition around everything.", k_env_ambient,
+      N(k_env_ambient), 1),
+    S("environment.radiation", "Radiation", "environment.radiation",
+      "A distant source and the background.", k_env_radiation, N(k_env_radiation), 1),
+    S("environment.magnetic_field", "Magnetic field", "environment.magnetic_field",
+      "The ambient magnetic field.", k_env_magnetic, N(k_env_magnetic), 1),
+    S("op.scene.patch", "Patch scene", "operator", "Parameters of the scene.patch operator.",
+      k_op_patch, N(k_op_patch), 0),
+    S("op.item", "List entry", "operator",
+      "Parameters of the item.add, item.update, item.remove and item.duplicate operators.",
+      k_op_item, N(k_op_item), 0),
+    S("op.property", "Property", "operator",
+      "Parameters of the property.set and property.unset operators.", k_op_prop, N(k_op_prop), 0),
+    S("op.entity", "Entity", "operator",
+      "Parameters of the entity operators (attach / detach physics, rename, remove).", k_op_entity,
+      N(k_op_entity), 0),
+    S("op.material.physics", "Material physics", "operator",
+      "Parameters of the material.physics operator.", k_op_physics, N(k_op_physics), 0),
+    S("object", "Object placement", "objects[]",
+      "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
+      k_object, N(k_object), 0),
+    S("module.relaxation", "Relaxation store", "physics[] (kind relaxation)",
+      "Needs source (W/m^3), publishes u (J/m^3) with du/dt = source - u / tau, solved exactly. "
+      "A reference module for building and testing couplings.",
+      k_mod_relax, N(k_mod_relax), 1),
 };
 
 const HemOptionSet *hem_schema_world_sets(int *count) {

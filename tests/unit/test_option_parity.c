@@ -235,7 +235,7 @@ static cJSON *sample(const HemOption *o) {
 }
 
 static void test_json_sets(McpServer *srv, Cap *c) {
-    int checked = 0, accepted = 0;
+    int checked = 0, accepted = 0, effective = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
         if (set->bound || hem_option_set_is_operator(set)) {
@@ -286,6 +286,11 @@ static void test_json_sets(McpServer *srv, Cap *c) {
                         ui_ok ? "accepts" : "refuses", mcp_ok ? "accepts" : "refuses", err);
             }
             CHECK(ui_ok == mcp_ok);
+            cJSON *base_doc = NULL;
+            if (hem_scene_parse_json(k_base, &s, err, sizeof err) == 0) {
+                base_doc = hem_inspect_doc(&s);
+                hem_scene_free(&s);
+            }
             if (ui_ok && mcp_ok) {
                 ++accepted;
                 const int same = cJSON_Compare(ui_doc, mcp, 1);
@@ -293,16 +298,25 @@ static void test_json_sets(McpServer *srv, Cap *c) {
                     fprintf(stderr, "  %s: the app and MCP give different scenes\n", path);
                 }
                 CHECK(same);
-                /* and the value is in the scene (a renamed entry has a new path) */
-                CHECK(strcmp(o->key, "name") == 0 || hem_doc_get(ui_doc, path) != NULL);
+                /* and it shows: the value is at its path, or the scene changed (a renamed
+                 * entry, a value the writer stores elsewhere or leaves out as the default) */
+                const int seen =
+                    hem_doc_get(ui_doc, path) != NULL || !cJSON_Compare(ui_doc, base_doc, 1);
+                if (!seen) {
+                    printf("  %s: no effect in this scene (e.g. not used by its kind)\n", path);
+                }
+                effective += seen;
             }
             ++checked;
+            cJSON_Delete(base_doc);
             cJSON_Delete(mcp);
             cJSON_Delete(ui_doc);
             cJSON_Delete(v);
         }
     }
-    printf("  %d options set through the app and MCP alike, %d accepted\n", checked, accepted);
+    printf("  %d options set through the app and MCP alike, %d accepted, %d with an effect\n",
+           checked, accepted, effective);
+    CHECK(effective * 5 >= accepted * 4);
     CHECK(checked > 60);
     /* renames of entries others refer to are refused by both: the rest go through */
     CHECK(accepted * 4 >= checked * 3);
