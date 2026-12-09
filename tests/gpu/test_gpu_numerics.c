@@ -323,7 +323,13 @@ static void transfer_case(HemGpuNum *num, const HemGridSpec *gs, HemFieldLocatio
     printf("  transfer %s %zu -> %zu: worst relative difference %.2e\n",
            mode == HEM_TRANSFER_CONSERVATIVE ? "conservative" : "trilinear", ns, nd, worst);
     CHECK(worst < 2e-5);
-    if (mode == HEM_TRANSFER_CONSERVATIVE && fill == 0.0) {
+    int covers = 1; /* the integral is kept only where the destination covers the source */
+    for (int a = 0; a < 3; ++a) {
+        covers &= sd.origin[a] <= ss.origin[a] + 1e-12 &&
+                  sd.origin[a] + (double)sd.count[a] * sd.cell[a] >=
+                      ss.origin[a] + (double)ss.count[a] * ss.cell[a] - 1e-12;
+    }
+    if (mode == HEM_TRANSFER_CONSERVATIVE && fill == 0.0 && covers) {
         const double is = hem_cell_integral(&ss, in), idg = hem_cell_integral(&sd, gpu);
         CHECK_NEAR(idg / is, 1.0, 1e-5);
     }
