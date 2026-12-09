@@ -1033,7 +1033,8 @@ static void menu_do(App *app, int menu, int id) {
         hem_timeline_live(&app->tl);
         break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
-        hem_app_copy_log(app, app->ctx_log_line >= 0 ? app->ctx_log_line : (int)app->log_view.count - 1);
+        hem_app_copy_log(app,
+                         app->ctx_log_line >= 0 ? app->ctx_log_line : (int)app->log_view.count - 1);
         break;
     case M_LOG_COPY_ALL:
         hem_app_copy_log(app, -1);
