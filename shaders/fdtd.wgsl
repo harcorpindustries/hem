@@ -79,7 +79,7 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(15) var<storage, read_write> inc_h: array<f32>;
 @group(0) @binding(16) var<storage, read> inc_wave: array<f32>;
 @group(0) @binding(17) var<storage, read_write> dft: array<f32>;
-@group(0) @binding(18) var<uniform> M: Monitor;
+@group(0) @binding(18) var<storage, read> mons: array<Monitor>; // all DFT monitors
 @group(0) @binding(19) var<storage, read> disp_idx: array<u32>;
 @group(0) @binding(20) var<storage, read> disp_mat: array<u32>;
 @group(0) @binding(21) var<storage, read> pole_tab: array<vec4<f32>>;
@@ -141,6 +141,11 @@ fn width(np: u32) -> u32 {
 
 @compute @workgroup_size(8, 8, 4) // field
 fn update_h(@builtin(global_invocation_id) g: vec3<u32>) {
+    // The step counter moves on at the start of each step, here rather than in a dispatch of
+    // its own: update_h never reads it, and the kernels later in the step read counter[0] - 1.
+    if (g.x == 0u && g.y == 0u && g.z == 0u) {
+        counter[0] = counter[0] + 1u;
+    }
     let i = g.x;
     let j = g.y;
     let k = g.z;
@@ -283,15 +288,45 @@ fn apply_sources(@builtin(global_invocation_id) g: vec3<u32>,
     if (s >= P.nsrc) {
         return;
     }
-    let step = counter[0];
+    let step = counter[0] - 1u; // update_h has moved the counter on
     let idx = src_idx[s];
     E[idx] = E[idx] + src_wave[step * P.nsrc + s];
 }
 
+// Probes and lumped-port voltages in one dispatch (both only read the fields): workgroups
+// [0, nport) each reduce one port (strided sum over its edges, then a tree reduction), the
+// rest record 64 probes each. The reduction's barriers run in every workgroup, so they stay
+// in uniform control flow on every backend (D3D's compiler insists); probe workgroups add up
+// nothing.
 @compute @workgroup_size(64)
-fn record_probes(@builtin(global_invocation_id) g: vec3<u32>,
-                 @builtin(num_workgroups) nw: vec3<u32>) {
-    let p = flat_index(g, nw);
+fn record(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+          @builtin(local_invocation_index) li: u32) {
+    let w = wg.x + wg.y * nw.x;
+    let step = counter[0] - 1u; // update_h has moved the counter on
+    let is_port = w < P.nport;
+    var acc = 0.0;
+    var t = vec4<u32>(0u, 0u, 0u, 0u);
+    if (is_port) {
+        t = port_tab[w];
+        for (var i = li; i < t.y; i = i + 64u) {
+            acc = acc + E[port_edge[t.x + i]];
+        }
+    }
+    port_red[li] = acc;
+    workgroupBarrier();
+    for (var s = 32u; s > 0u; s = s >> 1u) {
+        if (li < s) {
+            port_red[li] = port_red[li] + port_red[li + s];
+        }
+        workgroupBarrier();
+    }
+    if (is_port) {
+        if (li == 0u) {
+            port_v[step * P.nport + w] = port_red[0] * bitcast<f32>(t.z);
+        }
+        return;
+    }
+    let p = (w - P.nport) * 64u + li;
     if (p >= P.nprobe) {
         return;
     }
@@ -302,12 +337,7 @@ fn record_probes(@builtin(global_invocation_id) g: vec3<u32>,
     } else {
         v = E[code];
     }
-    probe_out[counter[0] * P.nprobe + p] = v;
-}
-
-@compute @workgroup_size(1)
-fn advance_step() {
-    counter[0] = counter[0] + 1u;
+    probe_out[step * P.nprobe + p] = v;
 }
 
 // ------------------------------------------------------------------ periodic sync
@@ -575,7 +605,7 @@ fn inc_update_e(@builtin(global_invocation_id) g: vec3<u32>,
                 @builtin(num_workgroups) nw: vec3<u32>) {
     let m = flat_index(g, nw);
     if (m == P.inc_src) {
-        inc_e[m] = inc_wave[counter[0]];
+        inc_e[m] = inc_wave[counter[0] - 1u]; // update_h has moved the counter on
         return;
     }
     if (m == 0u || m + 1u >= P.inc_len) {
@@ -587,31 +617,33 @@ fn inc_update_e(@builtin(global_invocation_id) g: vec3<u32>,
 // ------------------------------------------------------------------ DFT plane monitor
 
 @compute @workgroup_size(16, 16, 1)
-fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
+fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>,
+             @builtin(workgroup_id) wg: vec3<u32>) {
+    let mi = wg.z; // one dispatch for every monitor: z picks the monitor
     let u = g.x;
     let v = g.y;
-    if (u >= M.w || v >= M.h) {
+    if (u >= mons[mi].w || v >= mons[mi].h) {
         return;
     }
-    let uu = u + M.u0;
-    let vv = v + M.v0;
+    let uu = u + mons[mi].u0;
+    let vv = v + mons[mi].v0;
     var q: vec3<u32>;
-    if (M.axis == 0u) {
-        q = vec3<u32>(M.index, uu, vv);
-    } else if (M.axis == 1u) {
-        q = vec3<u32>(uu, M.index, vv);
+    if (mons[mi].axis == 0u) {
+        q = vec3<u32>(mons[mi].index, uu, vv);
+    } else if (mons[mi].axis == 1u) {
+        q = vec3<u32>(uu, mons[mi].index, vv);
     } else {
-        q = vec3<u32>(uu, vv, M.index);
+        q = vec3<u32>(uu, vv, mons[mi].index);
     }
-    let cells = M.w * M.h;
-    let cell = u + M.w * v;
+    let cells = mons[mi].w * mons[mi].h;
+    let cell = u + mons[mi].w * v;
     let head = bitcast<vec4<u32>>(phasor[0]);
-    let row = 1u + (counter[0] - head.x) * head.y;
+    let row = 1u + (counter[0] - 1u - head.x) * head.y; // counter moved on in update_h
     // no dynamically indexed vector writes (not supported by the D3D FXC backend)
-    let below = vec3<u32>(select(0u, 1u, M.axis == 0u), select(0u, 1u, M.axis == 1u),
-                          select(0u, 1u, M.axis == 2u));
-    for (var slot = 0u; slot < M.ncomp; slot = slot + 1u) {
-        let code = M.code[slot / 4u][slot % 4u];
+    let below = vec3<u32>(select(0u, 1u, mons[mi].axis == 0u), select(0u, 1u, mons[mi].axis == 1u),
+                          select(0u, 1u, mons[mi].axis == 2u));
+    for (var slot = 0u; slot < mons[mi].ncomp; slot = slot + 1u) {
+        let code = mons[mi].code[slot / 4u][slot % 4u];
         let comp = code & 7u;
         var qq = q;
         if ((code & 8u) != 0u) {
@@ -624,10 +656,10 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>) {
         } else {
             val = H[(comp - 3u) * P.n + c];
         }
-        for (var f = 0u; f < M.nfreq; f = f + 1u) {
-            let ph = phasor[row + M.fslot[f / 4u][f % 4u]];
+        for (var f = 0u; f < mons[mi].nfreq; f = f + 1u) {
+            let ph = phasor[row + mons[mi].fslot[f / 4u][f % 4u]];
             let cs = select(ph.zw, ph.xy, comp < 3u);
-            let base = M.offset + (f * M.ncomp + slot) * 2u * cells;
+            let base = mons[mi].offset + (f * mons[mi].ncomp + slot) * 2u * cells;
             dft[base + cell] = dft[base + cell] + val * cs.x;
             dft[base + cells + cell] = dft[base + cells + cell] - val * cs.y;
         }
@@ -687,31 +719,6 @@ fn disp_post(@builtin(global_invocation_id) g: vec3<u32>,
     let idx = disp_idx[k];
     let cb = coef[disp_mat[k]].y;
     E[idx] = E[idx] - cb * disp_dp[k] * P.inv_dt;
-}
-
-// ------------------------------------------------------------------ lumped port voltages
-// One workgroup per port: strided sum over the port edges, then a tree reduction.
-
-@compute @workgroup_size(64)
-fn port_voltage(@builtin(workgroup_id) wg: vec3<u32>,
-                @builtin(local_invocation_index) li: u32) {
-    let p = wg.x;
-    let t = port_tab[p];
-    var acc = 0.0;
-    for (var i = li; i < t.y; i = i + 64u) {
-        acc = acc + E[port_edge[t.x + i]];
-    }
-    port_red[li] = acc;
-    workgroupBarrier();
-    for (var s = 32u; s > 0u; s = s >> 1u) {
-        if (li < s) {
-            port_red[li] = port_red[li] + port_red[li + s];
-        }
-        workgroupBarrier();
-    }
-    if (li == 0u) {
-        port_v[counter[0] * P.nport + p] = port_red[0] * bitcast<f32>(t.z);
-    }
 }
 
 // Conformal PEC: H += sum coef * E on faces cut by a curved PEC surface (after update_h).
@@ -1190,7 +1197,7 @@ fn pic_inject_pre(@builtin(global_invocation_id) g: vec3<u32>,
 fn pic_inject(@builtin(global_invocation_id) g: vec3<u32>,
               @builtin(num_workgroups) nw: vec3<u32>) {
     let head = bitcast<vec4<u32>>(pinj[0]);
-    pic_inject_entry(1u + counter[0] - head.x, flat_index(g, nw));
+    pic_inject_entry(counter[0] - head.x, flat_index(g, nw)); // 1 + (step - head), step = counter - 1
 }
 
 fn pic_hash(v: u32) -> u32 {
@@ -1257,7 +1264,7 @@ fn pic_emit(@builtin(global_invocation_id) g: vec3<u32>,
     pcarry[cell] = want - count;
     let n = u32(count);
     let u = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(dir) * bitcast<f32>(r.z));
-    let step = counter[0];
+    let step = counter[0] - 1u; // update_h has moved the counter on
     for (var k = 0u; k < n; k = k + 1u) {
         var x = pic_set_f(vec3<f32>(0.0, 0.0, 0.0), a, f32(h0.w));
         x = pic_set_f(x, b, f32(ib) + pic_rand(step, cell, 2u * k));
