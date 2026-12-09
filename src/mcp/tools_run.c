@@ -433,6 +433,7 @@ static void describe(McpJob *job, cJSON *o) {
         cJSON_AddItemToObject(s, "nodes", cJSON_CreateIntArray(in->nodes, 3));
         cJSON_AddNumberToObject(s, "dt_s", in->dt);
         cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
+        cJSON_AddNumberToObject(s, "dft_decimation", in->dft_decimation);
         cJSON *res = cJSON_AddObjectToObject(o, "results");
         cJSON *pr = cJSON_AddArrayToObject(res, "probes");
         for (int i = 0; i < in->n_probes; ++i) {

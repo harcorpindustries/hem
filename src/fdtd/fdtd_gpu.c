@@ -1,5 +1,6 @@
 #include "fdtd/fdtd_gpu.h"
 
+#include "fdtd/dft_decim.h"
 #include "hem/hem.h"
 
 #include <math.h>
@@ -128,16 +129,18 @@ static void write_phasors(HemFdtdGpu *g, uint32_t first, uint32_t count) {
     const uint32_t head[4] = {first, nf, 0u, 0u};
     memcpy(h, head, sizeof head);
     const double two_pi = 6.283185307179586476925;
+    /* decimated: each accumulated sample stands for N steps (dft_decim.h) */
+    const double w = (double)(s->dft_every > 1u ? s->dft_every : 1u);
     for (uint32_t t = 0; t < count; ++t) {
         const double n = (double)(first + t);
         for (uint32_t f = 0; f < nf; ++f) {
             const double fdt = g->phasor_freq[f] * s->dt;
             const double ce = fmod(fdt * (n + 1.0), 1.0), ch = fmod(fdt * (n + 0.5), 1.0);
             float *o = &h[4u * (1u + (size_t)t * nf + f)];
-            o[0] = (float)cos(two_pi * ce);
-            o[1] = (float)sin(two_pi * ce);
-            o[2] = (float)cos(two_pi * ch);
-            o[3] = (float)sin(two_pi * ch);
+            o[0] = (float)(w * cos(two_pi * ce));
+            o[1] = (float)(w * sin(two_pi * ce));
+            o[2] = (float)(w * cos(two_pi * ch));
+            o[3] = (float)(w * sin(two_pi * ch));
         }
     }
     wgpuQueueWriteBuffer(g->gpu->queue, g->phasor, 0, h,
@@ -683,7 +686,7 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (s->tfsf) {
                 dispatch_1d(pass, g, HEM_K_INC_E, gi);
             }
-            if (s->nmon) {
+            if (s->nmon && hem_dft_step(g->step + i, s->steps, s->dft_every)) {
                 dispatch(pass, g, HEM_K_DFT, g->mon_gx, g->mon_gy, s->nmon);
             }
             if (gr) {

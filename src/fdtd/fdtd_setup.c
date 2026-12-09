@@ -1,4 +1,6 @@
 #include "fdtd/fdtd.h"
+
+#include "fdtd/dft_decim.h"
 #include "fdtd/pic.h"
 
 #include <math.h>
@@ -853,6 +855,9 @@ int hem_fdtd_setup_build(const HemScene *scene, HemFdtdSetup *o, char *err, size
         hem_fdtd_setup_free(o);
         return -1;
     }
+    /* DFT decimation: as asked, or from the measured spectrum of the excitation */
+    o->dft_every =
+        scene->dft_decimation > 0 ? (uint32_t)scene->dft_decimation : hem_dft_decimation_auto(o);
     return 0;
 }
 

@@ -145,6 +145,20 @@ static int parse_time(Ctx *c, const cJSON *root, HemScene *s) {
     if (get_number(c, t, "courant", &s->courant, 0, "time") < 0) {
         return -1;
     }
+    /* "dft_decimation": "auto" (default) or a whole number of steps */
+    const cJSON *dd = cJSON_GetObjectItemCaseSensitive(t, "dft_decimation");
+    if (dd) {
+        if (cJSON_IsString(dd) && strcmp(dd->valuestring, "auto") == 0) {
+            s->dft_decimation = 0;
+        } else if (cJSON_IsNumber(dd) && dd->valuedouble >= 1.0 &&
+                   dd->valuedouble <= HEM_MAX_DFT_DECIMATION &&
+                   dd->valuedouble == floor(dd->valuedouble)) {
+            s->dft_decimation = (int)dd->valuedouble;
+        } else {
+            return fail(c, "time: 'dft_decimation' must be \"auto\" or a whole number from 1 to %d",
+                        HEM_MAX_DFT_DECIMATION);
+        }
+    }
     return 0;
 }
 
