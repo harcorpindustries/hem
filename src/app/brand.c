@@ -48,8 +48,8 @@ void hem_brand_load(HemBrand *b, HemUiRenderer *r, float scale) {
                                   hem_embed_harcorp_mark_256_png_size, "the mark")
                            : load(r, hem_embed_harcorp_mark_64_png,
                                   hem_embed_harcorp_mark_64_png_size, "the mark");
-    /* the wordmark at 12 to 16 logical px: the 48 px version up to scale 3, else full size */
-    b->wordmark = scale <= 3.0f ? load(r, hem_embed_harcorp_wordmark_48_png,
+    /* the wordmark at 16 to 22 logical px: the 48 px version up to scale 2, else full size */
+    b->wordmark = scale <= 2.0f ? load(r, hem_embed_harcorp_wordmark_48_png,
                                        hem_embed_harcorp_wordmark_48_png_size, "the wordmark")
                                 : load(r, hem_embed_harcorp_wordmark_png,
                                        hem_embed_harcorp_wordmark_png_size, "the wordmark");

@@ -218,7 +218,7 @@ static void about_sheet(App *app) {
      * credit, its site and the copyright */
     nk_stroke_line(cv, c.x + S(24), y, c.x + c.w - S(24), y, 1.0f, hem_nk(HEM_COL_PRESSED, 255));
     y += S(16);
-    const float cm = S(32), wh = S(13);
+    const float cm = S(40), wh = S(22);
     hem_brand_draw_mark(cv, &app->brand, c.x + S(24), y, cm, 255);
     hem_brand_draw_wordmark(cv, &app->brand, c.x + S(24) + cm + S(12), y + (cm - wh) * 0.5f, wh,
                             255);

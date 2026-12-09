@@ -190,7 +190,7 @@ static void start_header(App *app, float colw) {
         const float vw = hem_ui_text_bottom(cv, f, x + nw + S(12), vy, ver, HEM_COL_TEXT_DIM);
         /* by the company: a hairline, then its mark and wordmark, small and a little dimmed,
          * while they fit before the buttons */
-        const float cm = S(18), wh = S(11);
+        const float cm = S(20), wh = S(16);
         const float bx = x + nw + S(12) + vw + S(20);
         if (bx + S(1) + S(16) + cm + S(8) + wh * app->brand.wordmark_aspect <= b.x + b.w) {
             const float cy = b.y + b.h * 0.5f;

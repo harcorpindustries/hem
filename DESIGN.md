@@ -755,13 +755,13 @@ HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark a
 the app's icon and top-bar mark.
 
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
-  hairline, the mark at 18 px and the wordmark 11 px tall, both at 84 % white, shown only
+  hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only
   while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
-  32 px and the wordmark 13 px tall, "HEM by Harcorp Industries", the copyright and a
+  40 px and the wordmark 22 px tall, "HEM by Harcorp Industries", the copyright and a
   **harcorp.ai** link in the accent colour). The welcome footer's copyright is a link to
   the site. Nowhere else in the app: not on panels, not in the top bar.
 - **Rules:** white on HEM's dark surfaces only, proportions kept, clear space of at least a
-  quarter of the mark's height (the gaps above are 8 to 12 px for 18 to 32 px marks). The
+  quarter of the mark's height (the gaps above are 8 to 12 px for 20 to 40 px marks). The
   64 px or 256 px mark and the 48 px or full wordmark are picked for the display scale.
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
