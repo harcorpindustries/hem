@@ -139,6 +139,7 @@ static const ToolGroup k_groups[] = {
     {mcp_tools_run, &mcp_tools_run_count},
     {mcp_tools_results, &mcp_tools_results_count},
     {mcp_tools_particles, &mcp_tools_particles_count},
+    {mcp_tools_world, &mcp_tools_world_count},
     {mcp_tools_app, &mcp_tools_app_count},
 };
 
@@ -370,7 +371,8 @@ static cJSON *initialize(McpServer *srv, const cJSON *params) {
     cJSON_AddObjectToObject(caps, "logging");
     cJSON *si = cJSON_AddObjectToObject(res, "serverInfo");
     cJSON_AddStringToObject(si, "name", "hem");
-    cJSON_AddStringToObject(si, "title", "HEM electromagnetic simulator");
+    cJSON_AddStringToObject(si, "title", "HEM by Harcorp Industries");
+    cJSON_AddStringToObject(si, "websiteUrl", "https://harcorp.ai");
     cJSON_AddStringToObject(si, "version", hem_version_string());
     cJSON_AddStringToObject(res, "instructions", k_instructions);
     return res;
@@ -588,6 +590,7 @@ void mcp_server_destroy(McpServer *srv) {
     }
     hem_mutex_unlock(&srv->lock);
     mcp_jobs_free(srv);
+    mcp_worlds_free(srv);
     for (int i = 0; i < srv->n_scenes; ++i) {
         free(srv->scenes[i].json);
     }

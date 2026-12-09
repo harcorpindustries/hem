@@ -23,6 +23,7 @@ typedef struct HemGpuOptions {
     int force_fallback;    /* prefer a software / fallback adapter (CI) */
     HemGpuBackend backend; /* restrict instance backends */
     int validation;        /* enable backend validation layers */
+    int tiling;            /* FDTD field updates through workgroup memory (HEM_GPU_TILING=1) */
 } HemGpuOptions;
 
 /* Errors the device reported through its callbacks (shared by every user of the device). */
@@ -44,16 +45,23 @@ typedef struct HemGpu {
     char adapter_vendor[128];
     char adapter_driver[256];
     HemGpuStatus *status; /* heap: the device callbacks hold this pointer */
+    int tiling;           /* from HemGpuOptions.tiling: the FDTD solver's tiled kernels */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,
- *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1 */
+ *  HEM_GPU_BACKEND=vulkan|metal|dx12|gl, HEM_GPU_VALIDATION=1, HEM_GPU_TILING=1 */
 void hem_gpu_options_from_env(HemGpuOptions *opt);
 
 int hem_gpu_create_instance(HemGpu *gpu, const HemGpuOptions *opt);
 /** Requests adapter + device. `compatible_surface` may be NULL (headless). */
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface);
 void hem_gpu_destroy(HemGpu *gpu);
+/** Device on adapter `index` of the instance's adapter list (wgpuInstanceEnumerateAdapters
+ *  order); a negative index picks the adapter as hem_gpu_create_device does. Several HemGpu
+ *  may open the same adapter (several devices on one GPU). */
+int hem_gpu_create_device_at(HemGpu *gpu, const HemGpuOptions *opt, int index);
+/** Indices (as above) of the hardware GPUs, one per GPU; their number, -1 on failure. */
+int hem_gpu_hardware_adapters(const HemGpuOptions *opt, int *index, int max);
 
 /** Number of errors the device has reported so far (a mark for hem_gpu_error_since). */
 unsigned long hem_gpu_error_mark(const HemGpu *gpu);

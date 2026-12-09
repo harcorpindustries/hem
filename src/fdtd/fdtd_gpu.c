@@ -1,5 +1,6 @@
 #include "fdtd/fdtd_gpu.h"
 
+#include "fdtd/dft_decim.h"
 #include "hem/hem.h"
 
 #include <math.h>
@@ -28,6 +29,7 @@ typedef struct GpuParams {
     float inv_dt;
     uint32_t nport, nconf;
     uint32_t tf_rhi[4];
+    uint32_t goff[4], gn[4]; /* part of a larger grid (decomp.h); gn = this grid otherwise */
 } GpuParams;
 
 typedef struct GpuMonitor {
@@ -130,14 +132,16 @@ static void write_phasors(HemFdtdGpu *g, uint32_t first, uint32_t count) {
     const double two_pi = 6.283185307179586476925;
     for (uint32_t t = 0; t < count; ++t) {
         const double n = (double)(first + t);
+        /* decimated: the step's weight in the sum (dft_decim.h) */
+        const double w = hem_dft_weight(first + t, s->steps, s->dft_every);
         for (uint32_t f = 0; f < nf; ++f) {
             const double fdt = g->phasor_freq[f] * s->dt;
             const double ce = fmod(fdt * (n + 1.0), 1.0), ch = fmod(fdt * (n + 0.5), 1.0);
             float *o = &h[4u * (1u + (size_t)t * nf + f)];
-            o[0] = (float)cos(two_pi * ce);
-            o[1] = (float)sin(two_pi * ce);
-            o[2] = (float)cos(two_pi * ch);
-            o[3] = (float)sin(two_pi * ch);
+            o[0] = (float)(w * cos(two_pi * ce));
+            o[1] = (float)(w * sin(two_pi * ce));
+            o[2] = (float)(w * cos(two_pi * ch));
+            o[3] = (float)(w * sin(two_pi * ch));
         }
     }
     wgpuQueueWriteBuffer(g->gpu->queue, g->phasor, 0, h,
@@ -286,6 +290,16 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                         ? gpu->limits.maxComputeWorkgroupsPerDimension
                         : 65535u;
     field_wg(g->wg);
+    g->tiling = gpu->tiling;
+    if (g->tiling) {
+        /* the tiled kernels' shape is fixed: the tile is the workgroup */
+        if (g->wg[0] != 8u || g->wg[1] != 8u || g->wg[2] != 4u) {
+            HEM_INFO("fdtd: tiled field updates use 8x8x4 workgroups (HEM_FIELD_WG ignored)");
+        }
+        g->wg[0] = 8u;
+        g->wg[1] = 8u;
+        g->wg[2] = 4u;
+    }
     g->err_mark = hem_gpu_error_mark(gpu);
     if (hem_gpu_error_since(gpu, g->err_mark)) {
         return gpu_fail(g, "%s", hem_gpu_error_since(gpu, g->err_mark));
@@ -380,6 +394,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         p.face_hi[a] = s->tf_face_hi[a];
         p.tf_rlo[a] = s->tf_rlo[a];
         p.tf_rhi[a] = s->tf_rhi[a];
+        const uint32_t dims[3] = {s->nx, s->ny, s->nz};
+        p.goff[a] = s->gn[a] ? s->goff[a] : 0u;
+        p.gn[a] = s->gn[a] ? s->gn[a] : dims[a];
     }
     g->params = make_buffer_from(gpu, "fdtd-params", &p, sizeof p, WGPUBufferUsage_Uniform);
     g->E = make_buffer(gpu, "fdtd-E", field_bytes, st | WGPUBufferUsage_CopySrc, NULL);
@@ -458,9 +475,10 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
         return -1;
     }
     static const char *const entry[HEM_K_COUNT] = {
-        "update_h",  "update_e", "apply_sources", "record",       "sync_h",
-        "sync_e",    "tfsf_h",   "tfsf_e",        "inc_update_h", "inc_update_e",
-        "dft_plane", "disp_pre", "disp_post",     "conformal_h",  "pack_plane_x"};
+        "update_h",       "update_e",       "apply_sources", "record",       "sync_h",
+        "sync_e",         "tfsf_h",         "tfsf_e",        "inc_update_h", "inc_update_e",
+        "dft_plane",      "disp_pre",       "disp_post",     "conformal_h",  "pack_plane_x",
+        "update_h_tiled", "update_e_tiled", "halo_pack",     "halo_unpack"};
     for (int k = 0; k < HEM_K_COUNT; ++k) {
         WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
         pd.label = hem_sv(entry[k]);
@@ -492,6 +510,8 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                            {24, g->port_edge}, {25, g->port_tab}, {26, g->port_v}};
     g->bind[HEM_K_UPDATE_H] = make_bind_group(g, g->pipe[HEM_K_UPDATE_H], bh, 8);
     g->bind[HEM_K_UPDATE_E] = make_bind_group(g, g->pipe[HEM_K_UPDATE_E], be, 7);
+    g->bind[HEM_K_UPDATE_H_TILED] = make_bind_group(g, g->pipe[HEM_K_UPDATE_H_TILED], bh, 8);
+    g->bind[HEM_K_UPDATE_E_TILED] = make_bind_group(g, g->pipe[HEM_K_UPDATE_E_TILED], be, 7);
     g->bind[HEM_K_SOURCES] = make_bind_group(g, g->pipe[HEM_K_SOURCES], bs, 5);
     g->bind[HEM_K_RECORD] = make_bind_group(g, g->pipe[HEM_K_RECORD], bp, 9);
     const BindSpec bsh[] = {{0, g->params}, {2, g->H}};
@@ -565,6 +585,9 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                            {17, g->dft},   {18, g->mon_tab}, {28, g->phasor}};
     g->bind[HEM_K_DFT] = make_bind_group(g, g->pipe[HEM_K_DFT], bm, 7);
     for (int k = 0; k < HEM_K_COUNT; ++k) {
+        if (k == HEM_K_HALO_PACK || k == HEM_K_HALO_UNPACK) {
+            continue; /* bound when a multi-GPU run sets up its exchange */
+        }
         if (!g->bind[k]) {
             gpu_fail(g, "bind group %d failed", k);
             hem_fdtd_gpu_destroy(g);
@@ -644,7 +667,7 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (g->pic) {
                 hem_pic_gpu_encode_gather(g, pass); /* H^{n-1/2} at the particles */
             }
-            dispatch(pass, g, HEM_K_UPDATE_H, gx, gy, gz);
+            dispatch(pass, g, g->tiling ? HEM_K_UPDATE_H_TILED : HEM_K_UPDATE_H, gx, gy, gz);
             if (gc) {
                 dispatch_1d(pass, g, HEM_K_CONFORMAL, gc);
             }
@@ -666,7 +689,7 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (g->pic) {
                 hem_pic_gpu_encode_update_e(g, pass, gx, gy, gz); /* with -Cb J */
             } else {
-                dispatch(pass, g, HEM_K_UPDATE_E, gx, gy, gz);
+                dispatch(pass, g, g->tiling ? HEM_K_UPDATE_E_TILED : HEM_K_UPDATE_E, gx, gy, gz);
             }
             if (gd) {
                 dispatch_1d(pass, g, HEM_K_DISP_POST, gd);
@@ -683,7 +706,7 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (s->tfsf) {
                 dispatch_1d(pass, g, HEM_K_INC_E, gi);
             }
-            if (s->nmon) {
+            if (s->nmon && hem_dft_weight(g->step + i, s->steps, s->dft_every) != 0.0) {
                 dispatch(pass, g, HEM_K_DFT, g->mon_gx, g->mon_gy, s->nmon);
             }
             if (gr) {
@@ -708,6 +731,116 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
         }
     }
     return 0;
+}
+
+/* ------------------------------------------------------------------ multi-GPU halo exchange */
+
+static WGPUBuffer halo_list(HemFdtdGpu *g, const char *label, const uint32_t *kind,
+                            const uint32_t *word, uint32_t n) {
+    uint32_t *pairs = (uint32_t *)malloc(2u * (n ? n : 1u) * sizeof(uint32_t));
+    if (!pairs) {
+        return NULL;
+    }
+    for (uint32_t t = 0; t < n; ++t) {
+        pairs[2u * t] = kind[t];
+        pairs[2u * t + 1u] = word[t];
+    }
+    WGPUBuffer b = make_buffer_from(g->gpu, label, n ? pairs : NULL, 8u * (uint64_t)n,
+                                    WGPUBufferUsage_Storage);
+    free(pairs);
+    return b;
+}
+
+static int read_buffer_at(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64_t bytes,
+                          void *dst);
+
+int hem_fdtd_gpu_halo_init(HemFdtdGpu *g, const uint32_t *send_kind, const uint32_t *send_word,
+                           uint32_t n_send, const uint32_t *recv_kind, const uint32_t *recv_word,
+                           uint32_t n_recv) {
+    if (begin_ops(g) != 0) {
+        return -1;
+    }
+    const uint64_t words = (uint64_t)n_send + n_recv;
+    if (check_size(g, "the halo exchange", 8u * (uint64_t)(n_send > n_recv ? n_send : n_recv)) !=
+            0 ||
+        check_size(g, "the halo exchange", 4u * words) != 0) {
+        return -1;
+    }
+    g->halo_send = n_send;
+    g->halo_recv = n_recv;
+    g->halo_idx_send = halo_list(g, "fdtd-halo-send", send_kind, send_word, n_send);
+    g->halo_idx_recv = halo_list(g, "fdtd-halo-recv", recv_kind, recv_word, n_recv);
+    g->halo_buf = make_buffer(g->gpu, "fdtd-halo", 4u * words,
+                              WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc, NULL);
+    const uint32_t as[4] = {n_send, 0u, 0u, 0u}, ar[4] = {n_recv, n_send, 0u, 0u};
+    g->halo_arg_send =
+        make_buffer_from(g->gpu, "fdtd-halo-arg", as, sizeof as, WGPUBufferUsage_Uniform);
+    g->halo_arg_recv =
+        make_buffer_from(g->gpu, "fdtd-halo-arg", ar, sizeof ar, WGPUBufferUsage_Uniform);
+    if (!g->halo_idx_send || !g->halo_idx_recv || !g->halo_buf || !g->halo_arg_send ||
+        !g->halo_arg_recv) {
+        return gpu_fail(g, "out of GPU memory for the halo exchange");
+    }
+    const BindSpec bs[] = {{1, g->E},         {2, g->H},
+                           {12, g->psi_e},    {13, g->psi_h},
+                           {22, g->disp_p},   {31, g->halo_idx_send},
+                           {32, g->halo_buf}, {33, g->halo_arg_send}};
+    const BindSpec br[] = {{1, g->E},         {2, g->H},
+                           {12, g->psi_e},    {13, g->psi_h},
+                           {22, g->disp_p},   {31, g->halo_idx_recv},
+                           {32, g->halo_buf}, {33, g->halo_arg_recv}};
+    g->bind[HEM_K_HALO_PACK] = make_bind_group(g, g->pipe[HEM_K_HALO_PACK], bs, 8);
+    g->bind[HEM_K_HALO_UNPACK] = make_bind_group(g, g->pipe[HEM_K_HALO_UNPACK], br, 8);
+    if (!g->bind[HEM_K_HALO_PACK] || !g->bind[HEM_K_HALO_UNPACK]) {
+        return gpu_fail(g, "halo bind groups failed");
+    }
+    return check_device(g);
+}
+
+static int halo_pass(HemFdtdGpu *g, int k, uint32_t n) {
+    if (n == 0) {
+        return 0;
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->gpu->device, NULL);
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, NULL);
+    dispatch_1d(pass, g, k, (n + 63u) / 64u);
+    wgpuComputePassEncoderEnd(pass);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+    wgpuQueueSubmit(g->gpu->queue, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuComputePassEncoderRelease(pass);
+    wgpuCommandEncoderRelease(enc);
+    wgpuDevicePoll(g->gpu->device, 0u, NULL);
+    return 0;
+}
+
+int hem_fdtd_gpu_halo_pack(HemFdtdGpu *g) {
+    if (!g->halo_buf || begin_ops(g) != 0) {
+        return -1;
+    }
+    return halo_pass(g, HEM_K_HALO_PACK, g->halo_send);
+}
+
+int hem_fdtd_gpu_halo_read(HemFdtdGpu *g, float *out) {
+    if (!g->halo_buf) {
+        return -1;
+    }
+    if (g->halo_send == 0) {
+        return 0;
+    }
+    return read_buffer_at(g, g->halo_buf, 0, 4u * (uint64_t)g->halo_send, out);
+}
+
+int hem_fdtd_gpu_halo_unpack(HemFdtdGpu *g, const float *in) {
+    if (!g->halo_buf || begin_ops(g) != 0) {
+        return -1;
+    }
+    if (g->halo_recv == 0) {
+        return 0;
+    }
+    wgpuQueueWriteBuffer(g->gpu->queue, g->halo_buf, 4u * (uint64_t)g->halo_send, in,
+                         4u * (size_t)g->halo_recv);
+    return halo_pass(g, HEM_K_HALO_UNPACK, g->halo_recv);
 }
 
 /* The readback buffer, grown to at least `bytes` (kept between reads: no buffer per read). */
@@ -903,12 +1036,41 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
             wgpuComputePipelineRelease(g->pipe[k]);
         }
     }
-    WGPUBuffer *bufs[] = {&g->params,   &g->E,        &g->H,        &g->mat_e,     &g->mat_h,
-                          &g->coef,     &g->src_idx,  &g->src_wave, &g->probe_idx, &g->probe_out,
-                          &g->counter,  &g->prof,     &g->psi_e,    &g->psi_h,     &g->inc_e,
-                          &g->inc_h,    &g->inc_wave, &g->dft,      &g->disp_idx,  &g->disp_mat,
-                          &g->pole_tab, &g->disp_p,   &g->disp_dp,  &g->port_edge, &g->port_tab,
-                          &g->port_v,   &g->conf,     &g->phasor,   &g->pack,      &g->pack_args};
+    WGPUBuffer *bufs[] = {&g->params,
+                          &g->E,
+                          &g->H,
+                          &g->mat_e,
+                          &g->mat_h,
+                          &g->coef,
+                          &g->src_idx,
+                          &g->src_wave,
+                          &g->probe_idx,
+                          &g->probe_out,
+                          &g->counter,
+                          &g->prof,
+                          &g->psi_e,
+                          &g->psi_h,
+                          &g->inc_e,
+                          &g->inc_h,
+                          &g->inc_wave,
+                          &g->dft,
+                          &g->disp_idx,
+                          &g->disp_mat,
+                          &g->pole_tab,
+                          &g->disp_p,
+                          &g->disp_dp,
+                          &g->port_edge,
+                          &g->port_tab,
+                          &g->port_v,
+                          &g->conf,
+                          &g->phasor,
+                          &g->pack,
+                          &g->pack_args,
+                          &g->halo_idx_send,
+                          &g->halo_idx_recv,
+                          &g->halo_buf,
+                          &g->halo_arg_send,
+                          &g->halo_arg_recv};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; ++i) {
         if (*bufs[i]) {
             wgpuBufferRelease(*bufs[i]);

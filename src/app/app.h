@@ -3,6 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
+#include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
 #include "app/logbuf.h"
@@ -36,10 +37,18 @@ typedef struct App {
     int configured;
     float scale; /* framebuffer pixels per logical pixel */
 
-    struct nk_context nk;
+    /* Fields from `window` to the layout rectangles belong to one OS window: while a view
+     * window (src/app/windows.c) is built and drawn they hold its state, and the main
+     * window's wait in its HemWinState. The UI context and the slice are pointers because
+     * they hold pointers to themselves (or a pending GPU readback does). */
+    struct nk_context *nk; /* the window being built (main: &nk_main) */
+    struct nk_context nk_main;
     HemUiRenderer ui;
+    HemBrand brand; /* the company mark and wordmark, as images in `ui` */
     HemBackdrop backdrop;
-    HemSlice slice;
+    HemSlice *slice; /* main: &slice_main */
+    HemSlice slice_main;
+    int win_index; /* 0: the main window is in these fields; i + 1: view window i */
     HemTimeline tl;
     HemView3D v3d;
     HemVolume volume; /* the field as a volume in the 3D view */
@@ -141,7 +150,7 @@ typedef struct App {
     int menu_sub;                 /* item of the open menu whose submenu is open + 1; 0 none */
     int menu_keyboard;            /* opened or driven from the keyboard */
     int menu_alt_armed;           /* Alt went down with no other key since */
-    HemRect menu_title[8];        /* menu titles in the top bar, this frame */
+    HemRect menu_title[10];       /* menu titles in the top bar, this frame */
     int menu_count;               /* titles drawn */
     HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
     int ctx_where;                /* the context menu's place (HemContext) */
@@ -208,6 +217,16 @@ typedef struct App {
     int palette_count;      /* matches shown last frame */
     int palette_run;        /* keys this frame: 1 Enter (run), 2 down, 3 up, 0 none */
     float palette_scroll;   /* px the list is scrolled */
+    int settings_tab;       /* Settings: the category shown */
+
+    /* view windows (src/app/windows.c) */
+    struct HemWin *wins[6]; /* open windows, HEM_MAX_WINS at most */
+    int n_wins;
+    int request_window;       /* open a window: HemWinKind + 1 */
+    int request_window_view;  /* its view mode (HEM_WIN_VIEW) */
+    int request_windows_dock; /* close every view window (panels go back) */
+    int request_window_focus; /* bring view window i + 1 to the front */
+    int request_dock_current; /* the view window being drawn asked to be put back */
 
 } App;
 
@@ -237,7 +256,8 @@ typedef enum HemSheet {
     HEM_SHEET_ABOUT,
     HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
     HEM_SHEET_SAVE_PATH, /* type the path to save the scene to */
-    HEM_SHEET_PALETTE    /* the command palette */
+    HEM_SHEET_PALETTE,   /* the command palette */
+    HEM_SHEET_SETTINGS   /* File > Settings */
 } HemSheet;
 
 /** Keys a menu reacts to. */
@@ -329,6 +349,21 @@ void hem_app_clear_log(App *app);
 /** Collapse a side column or the log (0 Scene, 1 Simulation, 2 the log), or open it again. */
 void hem_app_toggle_collapsed(App *app, int which);
 
+/*
+ * The command model. Every command the app offers lives in the menu model of menu.c (one
+ * list per menu, submenus beside their item); everything that shows commands is built from
+ * it, never from a list of its own:
+ *   - the in-window menu bar (hem_menu_bar_draw / hem_menu_frame),
+ *   - the command palette (hem_menu_commands: a flat list with paths and shortcuts),
+ *   - a native menu bar or an operator registry: call hem_menu_commands for the commands
+ *     (the path's first part is the menu, the parts between are submenus, `key` is the
+ *     shortcut written as "Cmd+Shift+S" / "Ctrl+Shift+S", "Space", "F1"...), show `enabled`
+ *     and `checked` as they come (call again before showing: they follow the app's state),
+ *     and run one with hem_menu_run. Group captions and separators are not commands.
+ * Adding a command = adding a menu item (and its case in menu_do); it then appears in the
+ * menus, the palette and anything else built on this.
+ */
+
 /** One menu command, as the command palette lists it. */
 typedef struct HemCommand {
     int menu, id;   /* menu index and item id: hem_menu_run runs it */
@@ -390,10 +425,15 @@ typedef enum HemAddKind {
     HEM_ADD_MATERIAL,
     HEM_ADD_WIRE,
     HEM_ADD_SHEET,
-    HEM_ADD_SPECIES, /* an electron species */
-    HEM_ADD_BEAM,    /* a particle beam (adds an electron species when there is none) */
-    HEM_ADD_PLASMA,  /* a plasma box (likewise) */
-    HEM_ADD_EMISSION /* an emitting cathode plane (likewise) */
+    HEM_ADD_SPECIES,  /* an electron species */
+    HEM_ADD_BEAM,     /* a particle beam (adds an electron species when there is none) */
+    HEM_ADD_PLASMA,   /* a plasma box (likewise) */
+    HEM_ADD_EMISSION, /* an emitting cathode plane (likewise) */
+    HEM_ADD_PLANE_WAVE,
+    HEM_ADD_PORT,
+    HEM_ADD_MONITOR,         /* a DFT field monitor plane */
+    HEM_ADD_PHOTON_DETECTOR, /* a photon detector plane */
+    HEM_ADD_FAR_FIELD        /* the far-field box */
 } HemAddKind;
 
 /** What is selected (App.sel_kind). The scene items map to HemSceneItem with hem_sel_item. */
@@ -403,10 +443,16 @@ typedef enum HemSel {
     HEM_SEL_OBJECT = 2,
     HEM_SEL_SOURCE = 3,
     HEM_SEL_PROBE = 4,
-    HEM_SEL_GRID = 5,     /* grid and time */
-    HEM_SEL_SPECIES = 6,  /* a particle species */
-    HEM_SEL_PSOURCE = 7,  /* a particle source */
-    HEM_SEL_PARTICLES = 8 /* the particle settings */
+    HEM_SEL_GRID = 5,      /* grid and time */
+    HEM_SEL_SPECIES = 6,   /* a particle species */
+    HEM_SEL_PSOURCE = 7,   /* a particle source */
+    HEM_SEL_PARTICLES = 8, /* the particle settings */
+    HEM_SEL_PLANE_WAVE = 9,
+    HEM_SEL_PORT = 10,
+    HEM_SEL_MONITOR = 11,   /* a field monitor or a photon detector (HemScene.monitors) */
+    HEM_SEL_FAR_FIELD = 12, /* the far-field box */
+    HEM_SEL_BOUNDARY = 13,  /* boundaries and the PML */
+    HEM_SEL_SWEEP = 14      /* the S-parameter sweep */
 } HemSel;
 
 /** The scene item kind of a selection, or -1 (grid, particle settings, nothing). */
@@ -427,6 +473,15 @@ static inline int hem_sel_item(int sel) {
     default:
         return -1;
     }
+}
+
+/** The selection can be deleted / duplicated (Edit menu, Delete, Cmd/Ctrl+D). */
+static inline int hem_sel_can_delete(int sel) {
+    return hem_sel_item(sel) >= 0 || sel == HEM_SEL_PLANE_WAVE || sel == HEM_SEL_PORT ||
+           sel == HEM_SEL_MONITOR || sel == HEM_SEL_FAR_FIELD;
+}
+static inline int hem_sel_can_duplicate(int sel) {
+    return hem_sel_item(sel) >= 0 || sel == HEM_SEL_PORT || sel == HEM_SEL_MONITOR;
 }
 
 /** The selection kind showing a scene item kind. */
@@ -454,6 +509,8 @@ void hem_app_add_item(App *app, HemAddKind what);
 void hem_app_add_mesh(App *app, const char *stl_path);
 void hem_app_duplicate_selected(App *app);
 void hem_app_delete_selected(App *app);
+/** The selection still points at something in the scene (after undo, reload...). */
+int hem_app_selection_valid(const App *app);
 
 /** Results views (src/app/results.c): the Field / Far field / S-parameters switch and the
  *  plots drawn in place of the field viewport. */
@@ -482,5 +539,7 @@ void hem_app_notice(App *app, unsigned color, const char *fmt, ...);
 
 /** Build all panels for this frame. */
 void hem_panels_build(App *app);
+/** Build a view window's contents (its state is in App; `kind` is a HemWinKind). */
+void hem_panels_build_window(App *app, int kind);
 
 #endif

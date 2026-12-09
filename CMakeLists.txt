@@ -34,6 +34,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/fdtd.wgsl
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
+  data/materials/library.json
 )
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
@@ -48,6 +49,8 @@ set(HEM_CORE_SOURCES
   src/scene/scene.c
   src/scene/scene_json.c
   src/scene/scene_json_write.c
+  src/scene/scene_world.c
+  src/scene/scene_frames.c
   src/scene/mesh.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
@@ -58,7 +61,10 @@ set(HEM_CORE_SOURCES
   src/fdtd/pic_gpu.c
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
+  src/fdtd/fdtd_multi.c
   src/fdtd/nf2ff.c
+  src/fdtd/dft_decim.c
+  src/fdtd/decomp.c
   src/fdtd/photons.c
   src/fdtd/sparams.c
   src/io/image_png.c
@@ -71,12 +77,17 @@ set(HEM_CORE_SOURCES
   src/platform/pool.c
   src/io/scroll_input.c
   src/io/click_queue.c
+  src/schema/options.c
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/world/units.c
   src/world/transfer.c
   src/world/world.c
+  src/world/checkpoint.c
+  src/world/options.c
+  src/world/modules.c
+  src/world/frames.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -103,7 +114,19 @@ endif()
 
 # ---------------------------------------------------------------- cli
 # the CLI is a client of the public API only (no access to src/)
+# Windows: version resource (company, product, copyright) in each executable
+function(hem_version_resource target name description)
+  if(WIN32)
+    set(HEM_RC_NAME "${name}")
+    set(HEM_RC_DESCRIPTION "${description}")
+    configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/version.rc.in
+                   ${CMAKE_BINARY_DIR}/${name}_version.rc @ONLY)
+    target_sources(${target} PRIVATE ${CMAKE_BINARY_DIR}/${name}_version.rc)
+  endif()
+endfunction()
+
 add_executable(hem-cli src/cli/main_cli.c)
+hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hem-cli PRIVATE hem_core)
 hem_set_warnings(hem-cli)
@@ -116,10 +139,12 @@ add_library(hem_mcp STATIC
   src/mcp/server.c
   src/mcp/util.c
   src/mcp/tools_scene.c
+  src/mcp/tools_options.c
   src/mcp/tools_run.c
   src/mcp/tools_results.c
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
+  src/mcp/tools_world.c
   src/mcp/resources.c
   src/mcp/prompts.c
   src/mcp/http.c
@@ -134,6 +159,7 @@ endif()
 hem_set_warnings(hem_mcp)
 
 add_executable(hem-mcp src/mcp/main_mcp.c src/platform/paths.c)
+hem_version_resource(hem-mcp hem-mcp "HEM MCP server")
 target_compile_definitions(hem-mcp PRIVATE
   HEM_SOURCE_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 target_link_libraries(hem-mcp PRIVATE hem_mcp)
@@ -152,6 +178,10 @@ if(HEM_BUILD_APP)
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
     "${HEM_INTER_DIR}/Inter-Medium.ttf"
+    assets/brand/harcorp_mark_256.png
+    assets/brand/harcorp_mark_64.png
+    assets/brand/harcorp_wordmark.png
+    assets/brand/harcorp_wordmark_48.png
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 
@@ -159,6 +189,7 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/agent.c
     src/app/backdrop.c
+    src/app/brand.c
     src/app/commands.c
     src/app/edit.c
     src/app/history.c
@@ -166,6 +197,7 @@ if(HEM_BUILD_APP)
     src/app/menu.c
     src/app/panels.c
     src/app/sheets.c
+    src/app/windows.c
     src/app/results.c
     src/app/particles_view.c
     src/app/photons_view.c
@@ -195,12 +227,13 @@ if(HEM_BUILD_APP)
   target_include_directories(hem_nuklear PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem_nuklear SYSTEM PUBLIC ${HEM_NUKLEAR_DIR})
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR})
+  target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR} ${HEM_STB_DIR})
   target_link_libraries(hem PRIVATE hem_core hem_mcp hem_nuklear glfw)
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
   endif()
   if(WIN32)
+    hem_version_resource(hem hem "HEM electromagnetic simulator")
     target_link_libraries(hem PRIVATE comdlg32)
     # GUI subsystem (no console window from the Start menu), keeping main() as entry point
     set_target_properties(hem PROPERTIES WIN32_EXECUTABLE ON)

@@ -1,6 +1,7 @@
 #include "platform/gestures.h"
 
 #include <stddef.h>
+#include <string.h>
 
 #if defined(__APPLE__)
 
@@ -8,7 +9,14 @@
 #include <objc/runtime.h>
 id glfwGetCocoaWindow(GLFWwindow *window);
 
-static HemGestureHandlers g_handlers;
+/* every window's content view has the same class: one set of methods serves all of them,
+ * and each event goes to the handlers of the window whose view it came to */
+#define MAX_VIEWS 8
+static struct {
+    id view;
+    GLFWwindow *window;
+    HemGestureHandlers h;
+} g_views[MAX_VIEWS];
 static int g_installed;
 static HemScrollInfo g_scroll = {-1, 0};
 static IMP g_scroll_original; /* GLFW's scrollWheel: */
@@ -20,30 +28,39 @@ typedef BOOL (*MsgBool)(id, SEL);
 typedef unsigned long (*MsgUInt)(id, SEL);
 typedef void (*EventHandler)(id, SEL, id);
 
+static const HemGestureHandlers *handlers_for(id view) {
+    for (int i = 0; i < MAX_VIEWS; ++i) {
+        if (g_views[i].view && g_views[i].view == view) {
+            return &g_views[i].h;
+        }
+    }
+    return NULL;
+}
+
 static void on_magnify(id self, SEL cmd, id event) {
-    (void)self;
     (void)cmd;
-    if (g_handlers.magnify && event) {
+    const HemGestureHandlers *h = handlers_for(self);
+    if (h && h->magnify && event) {
         const double m = ((MsgDouble)objc_msgSend)(event, sel_registerName("magnification"));
-        g_handlers.magnify(g_handlers.user, m);
+        h->magnify(h->user, m);
     }
 }
 
 static void on_rotate(id self, SEL cmd, id event) {
-    (void)self;
     (void)cmd;
-    if (g_handlers.rotate && event) {
+    const HemGestureHandlers *h = handlers_for(self);
+    if (h && h->rotate && event) {
         const float deg = ((MsgFloat)objc_msgSend)(event, sel_registerName("rotation"));
-        g_handlers.rotate(g_handlers.user, (double)deg);
+        h->rotate(h->user, (double)deg);
     }
 }
 
 static void on_smart_magnify(id self, SEL cmd, id event) {
-    (void)self;
     (void)cmd;
     (void)event;
-    if (g_handlers.smart_zoom) {
-        g_handlers.smart_zoom(g_handlers.user);
+    const HemGestureHandlers *h = handlers_for(self);
+    if (h && h->smart_zoom) {
+        h->smart_zoom(h->user);
     }
 }
 
@@ -65,16 +82,27 @@ static void on_scroll_wheel(id self, SEL cmd, id event) {
 }
 
 int hem_gestures_install(GLFWwindow *window, const HemGestureHandlers *h) {
-    if (h) {
-        g_handlers = *h;
-    }
-    if (g_installed) {
-        return 1;
-    }
     id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
     id view = ns_window ? ((MsgId)objc_msgSend)(ns_window, sel_registerName("contentView")) : NULL;
     if (!view) {
         return 0;
+    }
+    int slot = -1;
+    for (int i = 0; i < MAX_VIEWS; ++i) {
+        if (g_views[i].window == window || (slot < 0 && !g_views[i].view)) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        return 0;
+    }
+    g_views[slot].view = view;
+    g_views[slot].window = window;
+    if (h) {
+        g_views[slot].h = *h;
+    }
+    if (g_installed) {
+        return 1;
     }
     Class cls = object_getClass(view);
     const SEL scroll = sel_registerName("scrollWheel:");
@@ -89,6 +117,14 @@ int hem_gestures_install(GLFWwindow *window, const HemGestureHandlers *h) {
                         "v@:@");
     g_installed = 1;
     return 1;
+}
+
+void hem_gestures_remove(GLFWwindow *window) {
+    for (int i = 0; i < MAX_VIEWS; ++i) {
+        if (g_views[i].window == window) {
+            memset(&g_views[i], 0, sizeof g_views[i]);
+        }
+    }
 }
 
 HemScrollInfo hem_gestures_scroll_info(void) {
@@ -113,6 +149,10 @@ int hem_gestures_install(GLFWwindow *window, const HemGestureHandlers *h) {
     (void)window;
     (void)h;
     return 0;
+}
+
+void hem_gestures_remove(GLFWwindow *window) {
+    (void)window;
 }
 
 HemScrollInfo hem_gestures_scroll_info(void) {

@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the other panels (the layout). Every item is a command of the menus, built from the same
   model, with its shortcut; in 3D the right click selects the object first. A right drag
   still pans.
+- Branding: the Harcorp Industries mark and wordmark in the welcome screen's header and in
+  About (with "HEM by Harcorp Industries", the copyright and a link to https://harcorp.ai);
+  the window title reads "scene — HEM — Harcorp Industries" (a dot while there are unsaved
+  changes); `hem`, `hem-cli` and `hem-mcp --version` add a credit line; the MCP server's
+  title is "HEM by Harcorp Industries" with the site; Windows executables carry a version
+  resource (company, product, copyright); the installer, the macOS Info.plist and the Linux
+  desktop entry name the company. The images are embedded at build time and decoded with
+  stb_image (pinned by SHA-256 like stb_image_write).
+- MCP: `options_schema` lists every scene item's and setting's options as JSON schema (the
+  description the app's editors are drawn from), all of them or one set by id.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
   name and run it with Enter. Every item of every menu and submenu is listed with its menu
   path and shortcut, and settings that are on are marked.
@@ -49,14 +59,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   couplings between regions (trilinear or integral-keeping conservative transfers, on the CPU and
   the GPU), a multi-rate scheduler with sub-cycling, direct, time-averaged and Picard-iterated
   couplings, and energy bookkeeping per coupling and per module.
+- World checkpoints (`hem_world_save` / `hem_world_load`): one versioned file with a CRC-32 on
+  the header and every chunk; a restored world continues bit for bit, and damaged, truncated or
+  mismatched files are refused without touching the world.
+- Scene format version 2 (docs/scene-format.md): material properties for heat, fluids,
+  structures, acoustics and phase change (constants or tables against temperature), a built-in
+  material library in which every value names its source (`"library": "copper"`), and the world
+  block (regions, physics, couplings, outputs). Version 1 files load unchanged and scenes that use
+  nothing new still save as version 1.
+- MCP parity for the world model: one declarative option schema per setting group and module kind
+  (`src/world/options.c`: type, unit, range, default, meaning), read by the scene loader and the
+  MCP tools alike; `world_schema`, `material_physics`, `material_library` (built-in and session
+  libraries), the version 2 lists in `item_add` / `item_update` / `item_remove`, and worlds built
+  from a scene (`world_open`, `world_step`, `world_run`, `world_status` with the energy budget,
+  `world_fields`, `world_field_read`, `world_checkpoint`, `world_close`). Two reference module
+  kinds, `source` and `relaxation`, run in the world now. A CI test sets every option of every
+  schema through MCP and checks every stored key has a schema.
+- World engine anywhere and at any scale: a tree of reference frames (fixed, rotating, moving,
+  East-North-Up on an ellipsoid) with time-dependent transforms, regions and objects placed in
+  frames, double-precision positions with a floating origin per region for the GPU, per-module
+  unit scales converted at couplings, and an environment (gravity uniform or point mass with J2,
+  ambient pressure, temperature, density and composition, radiation, magnetic field uniform or
+  dipole) that modules read through the field registry. Scene keys `frames`, `environment`,
+  `regions[].frame`, `objects[].frame`, `physics[].units`; MCP `world_frames`,
+  `world_environment`, the `frames` list and the option sets for all of it.
+
+- App: every option of the scene format can now be edited in the app. New editors for the
+  plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
+  box, the boundaries of each face and the PML settings, a material's dispersion terms
+  (Lorentz, Drude, Debye), a waveform's delay, the run length as steps or as a time, and
+  names. All of them can be inserted from Insert (and deleted or duplicated where that
+  makes sense), and the scene tree lists them under Sources and Measurement.
+- Option schema (`src/schema/options.h`): one description of every editable option (JSON
+  key, label, help, type, unit, range). The app's editors are drawn from it, its help lines
+  are the editors' tooltips, `hem_option_set_json_schema()` gives the same description as
+  JSON schema for agents, and `unit.options` checks that every option reaches the scene
+  file.
+- App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
+  General, Navigation, Simulation, Display and Device.
+- App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
+  controls and scene tree rows; Space or Enter activates it, Esc drops it.
+
+- App: every option of the scene format can now be edited in the app. New editors for the
+  plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
+  box, the boundaries of each face and the PML settings, a material's dispersion terms
+  (Lorentz, Drude, Debye), a waveform's delay, the run length as steps or as a time, and
+  names. All of them can be inserted from Insert (and deleted or duplicated where that
+  makes sense), and the scene tree lists them under Sources and Measurement.
+- Option schema (`src/schema/options.h`): one description of every editable option (JSON
+  key, label, help, type, unit, range). The app's editors are drawn from it, its help lines
+  are the editors' tooltips, `hem_option_set_json_schema()` gives the same description as
+  JSON schema for agents, and `unit.options` checks that every option reaches the scene
+  file.
+- App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
+  General, Navigation, Simulation, Display and Device.
+- App: **view windows** (View > Windows). A new view window is a second working area with
+  its own view, plane and camera (a slice and the 3D view side by side, or a field and its
+  far field); the Scene panel, the Simulation panel and the log can each move to a window of
+  their own and back (the restore icon in the panel's title, the menu item, or closing the
+  window). Every window keeps the theme, bakes its fonts for its own display and takes the
+  mouse, trackpad and keys like the main window; open windows come back at the next start.
+- App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
+  controls and scene tree rows; Space or Enter activates it, Esc drops it.
 
 ### Changed
 
+- HEM's full name is **Holonomic Estimation Machine**: shown under HEM in About, in the README
+  banner and on the repository's social card. A new `packaging/make_brand.py` renders the
+  banner and the card (Inter, the lotus mark, "Powered by" Harcorp Industries) in CI.
+- New HEM mark, the faceted lotus atom: eight solid diamond petals (the tips of four orbits)
+  around a solid nucleus, white on a flat near-black tile. It replaces the wave mark in the
+  top bar, the welcome screen and About, and the dipole app icon in every package
+  (`packaging/make_icons.py`); SVG versions are in `assets/brand/` (`hem_icon.svg`,
+  `hem_mark.svg`, `hem_mark_dark.svg`).
 - GPU solver: fewer dispatches per step, with bit-identical results. The step counter moves on
   inside the H update instead of in a one-thread dispatch of its own, every DFT monitor is
   accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port
   voltages are recorded together. A plane wave with a far-field box and a monitor goes from 14
   dispatches per step to 7, a dipole in a CPML box from 4 to 3.
+- DFT monitors, far-field faces and photon detectors accumulate every N steps instead of
+  every step, on both solvers. N is chosen from the measured spectrum of the sources and
+  the plane wave (everything within 120 dB of the peak) and the monitor frequencies, with
+  the sampling rate at least twice the Nyquist rate of the DFT summand, and the sum hands
+  over smoothly to every step near the end of the run, so fields that have not died away
+  (static charge, ringing) are summed exactly too; particles and short runs keep N = 1. New scene key `time.dft_decimation` (`"auto"` or a number; 1 restores the old
+  behaviour), `hem-cli run --dft-decimation`, `HemScene.dft_decimation` and
+  `HemSolverInfo.dft_decimation` (both take reserved space; the ABI is unchanged).
+- GPU solver: optional tiled field updates through workgroup memory (`HEM_GPU_TILING=1`,
+  `HemSolverOptions.gpu_tiling`, `hem-cli run --gpu-tiling on`), bit-identical to the plain
+  kernels. Off by default.
+- Several GPUs: `hem-cli run --gpus N|all` (`HEM_GPUS`, `HemSolverOptions.gpu_count`) cuts
+  the grid into slabs, one per GPU, with deep ghost layers swapped through the host every
+  few steps (`--halo`, `HEM_HALO`; chosen from the swap latency by default). Bit-identical
+  to one GPU. Particles need one GPU; lumped ports are never cut. Only useful on machines
+  with more than one GPU.
 - GPU benchmark: prints a digest of all results; the bench workflow reports whether a change
   left them bit-identical.
 - App: one name per thing across menus, panels and tooltips: Scene panel and Simulation

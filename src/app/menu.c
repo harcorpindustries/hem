@@ -12,6 +12,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/windows.h"
 #include "io/text_safe.h"
 #include "platform/paths.h"
 
@@ -145,6 +146,11 @@ enum {
     M_COLLAPSE_SCENE, /* + 0 Scene, 1 Simulation, 2 the log */
     M_COLLAPSE_SIM,
     M_COLLAPSE_LOG,
+    M_SETTINGS,
+    M_WIN_SCENE,
+    M_WIN_SIM,
+    M_WIN_LOG,
+    M_WIN_DOCK,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -154,9 +160,11 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900, /* particles: 900 show, 901 / 902 colour, 910 + k slab */
-    M_VOL0 = 1000  /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                    * level, 50 + quality */
+    M_PART0 = 900,     /* particles: 900 show, 901 / 902 colour, 910 + k slab */
+    M_VOL0 = 1000,     /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                        * level, 50 + quality */
+    M_WINVIEW0 = 1100, /* a new view window showing view mode + k */
+    M_WINFOCUS0 = 1200 /* bring view window k to the front */
 };
 
 enum {
@@ -172,7 +180,9 @@ enum {
     SUB_VOLUME,
     SUB_INSERT, /* the Insert menu as a submenu (context menus) */
     SUB_COLLAPSE,
-    SUB_LOG
+    SUB_LOG,
+    SUB_NEWVIEW,
+    SUB_WINDOWS
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -199,19 +209,34 @@ static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 #define N_SPF ((int)(sizeof k_spf / sizeof k_spf[0]))
 
 static const char *const k_add_items[] = {
-    "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
-    "Point source",  "Probe",  "Material",          "Mesh (STL)...", "Particle species",
-    "Particle beam", "Plasma", "Cathode (emission)"};
-static const int k_add_kind[] = {
-    HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
-    HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
-    HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
-#define N_ADD ((int)(sizeof k_add_kind / sizeof k_add_kind[0]))
+    "Box",           "Sphere",          "Cylinder",           "Thin wire",     "Sheet",
+    "Point source",  "Probe",           "Material",           "Mesh (STL)...", "Particle species",
+    "Particle beam", "Plasma",          "Cathode (emission)", "Plane wave",    "Port",
+    "Field monitor", "Photon detector", "Far-field box"};
+static const int k_add_kind[] = {HEM_ADD_BOX,
+                                 HEM_ADD_SPHERE,
+                                 HEM_ADD_CYLINDER,
+                                 HEM_ADD_WIRE,
+                                 HEM_ADD_SHEET,
+                                 HEM_ADD_SOURCE,
+                                 HEM_ADD_PROBE,
+                                 HEM_ADD_MATERIAL,
+                                 -1,
+                                 HEM_ADD_SPECIES,
+                                 HEM_ADD_BEAM,
+                                 HEM_ADD_PLASMA,
+                                 HEM_ADD_EMISSION,
+                                 HEM_ADD_PLANE_WAVE,
+                                 HEM_ADD_PORT,
+                                 HEM_ADD_MONITOR,
+                                 HEM_ADD_PHOTON_DETECTOR,
+                                 HEM_ADD_FAR_FIELD};
 
 /* The Insert menu: groups of k_add_items, each under a caption (-1 ends a group). */
 static const char *const k_insert_heads[] = {"Geometry", "Sources", "Measurement", "Materials",
                                              "Charged particles"};
-static const int k_insert_groups[] = {0, 1, 2, 3, 4, 8, -1, 5, -1, 6, -1, 7, -1, 9, 10, 11, 12};
+static const int k_insert_groups[] = {0, 1,  2,  3,  4,  8, -1, 5, 13, 14, -1,
+                                      6, 15, 16, 17, -1, 7, -1, 9, 10, 11, 12};
 
 static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */
 #define N_SLAB ((int)(sizeof k_slab / sizeof k_slab[0]))
@@ -292,8 +317,8 @@ static int object_selected(const App *app) {
 
 static void add_selection_rows(App *app, MList *l) {
     const int ok = app->sim.has_scene && !app->sim.sweep_active;
-    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_item(app->sel_kind) >= 0, 0);
-    add(l, MI_ACTION, M_DELETE, "Delete", "Delete", ok && hem_sel_item(app->sel_kind) >= 0, 0);
+    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_can_duplicate(app->sel_kind), 0);
+    add(l, MI_ACTION, M_DELETE, "Delete", "Delete", ok && hem_sel_can_delete(app->sel_kind), 0);
     add(l, MI_ACTION, M_RENAME, "Rename", "F2", hem_app_can_rename(app), 0);
 }
 
@@ -441,6 +466,16 @@ static void context_items(App *app, MList *l) {
     }
 }
 
+/* The open view window of `kind`, or -1. */
+static int window_of(const App *app, HemWinKind kind) {
+    for (int i = 0; i < app->n_wins; ++i) {
+        if (app->wins[i] && app->wins[i]->kind == kind) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void menu_items(App *app, int menu, MList *l) {
     const HemSim *sim = &app->sim;
     const int scene = sim->has_scene, locked = sim->sweep_active;
@@ -456,6 +491,8 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_SAVE, "Save", MOD "S", scene, 0);
         add(l, MI_ACTION, M_SAVE_AS, "Save as...", MOD "Shift+S", scene, 0);
         add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
+        sep(l);
+        add(l, MI_ACTION, M_SETTINGS, "Settings...", MOD ",", 1, 0);
         sep(l);
         add(l, MI_ACTION, M_QUIT, "Quit", MOD "Q", 1, 0);
         break;
@@ -506,6 +543,15 @@ static void menu_items(App *app, int menu, MList *l) {
         add_layout_rows(app, l);
         add(l, MI_SUB, SUB_COLLAPSE, "Collapse", "", 1, 0);
         add(l, MI_SUB, SUB_LOG, "Log lines", "", app->log_view.count > 0, 0);
+        add(l, MI_HEAD, 0, "Windows", "", 0, 0);
+        add(l, MI_SUB, SUB_NEWVIEW, "New view window", "", app->n_wins < HEM_MAX_WINS, 0);
+        add(l, MI_CHECK, M_WIN_SCENE, "Scene panel in a window", "", 1,
+            window_of(app, HEM_WIN_SCENE) >= 0);
+        add(l, MI_CHECK, M_WIN_SIM, "Simulation panel in a window", "", 1,
+            window_of(app, HEM_WIN_SIM) >= 0);
+        add(l, MI_CHECK, M_WIN_LOG, "Log in a window", "", 1, window_of(app, HEM_WIN_LOG) >= 0);
+        add(l, MI_SUB, SUB_WINDOWS, "Open windows", "", app->n_wins > 0, 0);
+        add(l, MI_ACTION, M_WIN_DOCK, "Put everything back", "", app->n_wins > 0, 0);
         add(l, MI_HEAD, 0, "Navigation", "", 0, 0);
         add(l, MI_CHECK, M_SCROLL_ZOOM, "Trackpad scroll zooms", "", 1, app->prefs.scroll_zoom);
         break;
@@ -589,6 +635,30 @@ static void sub_items(App *app, int sub, MList *l) {
         break;
     case SUB_LOG:
         add_log_rows(app, l);
+        break;
+    case SUB_NEWVIEW: {
+        static const int modes[5] = {0, 3, 1, 2, 4};
+        static const char *const labels[5] = {"Slice", "3D", "Far field", "S-parameters",
+                                              "Photons"};
+        for (int k = 0; k < 5; ++k) {
+            add(l, MI_ACTION, M_WINVIEW0 + modes[k], labels[k], "", 1, 0);
+        }
+        break;
+    }
+    case SUB_WINDOWS:
+        for (int i = 0; i < app->n_wins; ++i) {
+            const HemWin *w = app->wins[i];
+            static const char *const modes[5] = {"Slice", "Far field", "S-parameters", "3D",
+                                                 "Photons"};
+            char label[64];
+            if (w->kind == HEM_WIN_VIEW) {
+                snprintf(label, sizeof label, "View %d  \xc2\xb7  %s", i + 1,
+                         w->st.view_mode >= 0 && w->st.view_mode < 5 ? modes[w->st.view_mode] : "");
+            } else {
+                snprintf(label, sizeof label, "%s", hem_win_kind_title(w->kind));
+            }
+            add(l, MI_ACTION, M_WINFOCUS0 + i, label, "", 1, 0);
+        }
         break;
     case SUB_FIXES: {
         int n = 0;
@@ -705,6 +775,16 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_WINFOCUS0) {
+        app->request_window_focus = id - M_WINFOCUS0 + 1;
+        return;
+    }
+    if (id >= M_WINVIEW0) {
+        app->request_window = HEM_WIN_VIEW + 1;
+        app->request_window_view = id - M_WINVIEW0;
+        app->start_open = 0;
+        return;
+    }
     /* editing, running and viewing happen in the editor: leave the start screen */
     if (menu >= MENU_EDIT && menu <= MENU_DISPLAY && app->start_open) {
         app->start_open = 0;
@@ -900,7 +980,7 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_AUTO_RANGE:
         if (app->view.auto_range) {
-            app->view.range = app->slice.display_range; /* manual starts where auto was */
+            app->view.range = app->slice->display_range; /* manual starts where auto was */
         }
         app->view.auto_range = !app->view.auto_range;
         break;
@@ -1047,6 +1127,20 @@ static void menu_do(App *app, int menu, int id) {
     case M_COLLAPSE_LOG:
         hem_app_toggle_collapsed(app, id - M_COLLAPSE_SCENE);
         break;
+    case M_SETTINGS:
+        hem_sheet_open(app, HEM_SHEET_SETTINGS);
+        break;
+    case M_WIN_SCENE:
+    case M_WIN_SIM:
+    case M_WIN_LOG:
+        app->request_window = (id == M_WIN_SCENE ? HEM_WIN_SCENE
+                               : id == M_WIN_SIM ? HEM_WIN_SIM
+                                                 : HEM_WIN_LOG) +
+                              1;
+        break;
+    case M_WIN_DOCK:
+        app->request_windows_dock = 1;
+        break;
     default:
         break;
     }
@@ -1082,7 +1176,7 @@ static float list_height(const App *app, const MList *l) {
 
 static float list_width(App *app, const MList *l) {
     const Geo g = geo(app);
-    const struct nk_user_font *f = app->nk.style.font;
+    const struct nk_user_font *f = app->nk->style.font;
     float lw = 0, kw = 0;
     int subs = 0;
     for (int i = 0; i < l->n; ++i) {
@@ -1153,7 +1247,7 @@ static int next_item(const MList *l, int from, int dir) {
 /* ------------------------------------------------------------------ bar */
 
 static float title_width(App *app, int i) {
-    const struct nk_user_font *f = app->nk.style.font;
+    const struct nk_user_font *f = app->nk->style.font;
     return f->width(f->userdata, f->height, k_titles[i], (int)strlen(k_titles[i])) + S(20);
 }
 
@@ -1166,7 +1260,7 @@ float hem_menu_bar_width(App *app) {
 }
 
 void hem_menu_bar_draw(App *app, struct nk_rect r) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const float h = S(28);
@@ -1378,7 +1472,7 @@ static void scroll_list(App *app, const MList *l, struct nk_rect r, float conten
 
 static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, int hot,
                       int open_sub) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const Geo g = geo(app);
@@ -1470,7 +1564,7 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
 }
 
 static void begin_popup(App *app, const char *name, struct nk_rect r) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, name, r, NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
@@ -1479,7 +1573,7 @@ static void begin_popup(App *app, const char *name, struct nk_rect r) {
 }
 
 static void end_popup(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     nk_end(ctx);
     nk_style_pop_vec2(ctx);
     nk_style_pop_style_item(ctx);
@@ -1490,7 +1584,7 @@ static int over(HemRect r, float x, float y) {
 }
 
 void hem_menu_frame(App *app) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     const struct nk_input *in = &ctx->input;
     const float mx = in->mouse.pos.x, my = in->mouse.pos.y;
     const int pressed = nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT);
@@ -1761,7 +1855,7 @@ void hem_menu_context_open(App *app, HemContext where, float x, float y, int key
 }
 
 void hem_menu_context_frame(App *app) {
-    const struct nk_input *in = &app->nk.input;
+    const struct nk_input *in = &app->nk->input;
     const struct nk_mouse_button *b = &in->mouse.buttons[NK_BUTTON_RIGHT];
     const float mx = in->mouse.pos.x, my = in->mouse.pos.y;
     const int tree = app->ctx_tree_hit;

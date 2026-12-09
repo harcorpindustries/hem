@@ -137,6 +137,41 @@ static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult 
     return rc;
 }
 
+void mcp_scene_upgrade(cJSON *doc) {
+    static const char *const top[] = {"world",   "regions", "physics",    "couplings",
+                                      "outputs", "frames",  "environment"};
+    static const char *const groups[] = {"thermal",  "fluid",        "mechanical",
+                                         "acoustic", "phase_change", "library"};
+    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(doc, "schema_version");
+    if (!cJSON_IsNumber(ver) || ver->valuedouble != 1.0) {
+        return;
+    }
+    int v2 = 0;
+    for (size_t i = 0; i < sizeof top / sizeof top[0]; ++i) {
+        v2 |= cJSON_GetObjectItemCaseSensitive(doc, top[i]) != NULL;
+    }
+    const cJSON *m;
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "materials")) {
+        for (size_t i = 0; i < sizeof groups / sizeof groups[0]; ++i) {
+            v2 |= cJSON_GetObjectItemCaseSensitive(m, groups[i]) != NULL;
+        }
+    }
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "objects")) {
+        v2 |= cJSON_GetObjectItemCaseSensitive(m, "frame") != NULL;
+    }
+    if (v2) {
+        cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
+                                               cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+    }
+}
+
+static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit,
+                      const char *list);
+
+int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, const char *list) {
+    return edit_scene(c, args, r, edit, list);
+}
+
 /* Load `doc` with the scene loader and store the normalised result under `id` (a new scene
  * when `create`). Returns the stored scene as a cJSON object (caller deletes) or NULL. */
 static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
@@ -148,6 +183,7 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
     if (!cJSON_GetObjectItemCaseSensitive(doc, "schema_version")) {
         cJSON_AddNumberToObject(doc, "schema_version", HEM_SCENE_SCHEMA);
     }
+    mcp_scene_upgrade(doc);
     if (resolve_meshes(srv, doc, r) != 0) {
         return NULL;
     }
@@ -540,7 +576,7 @@ static cJSON *merge_patch(cJSON *target, const cJSON *patch) {
 }
 
 /* Read-modify-store of a scene document. `edit` returns 0 or fails r. */
-typedef int (*EditFn)(cJSON *doc, const cJSON *args, McpResult *r, cJSON **item_out);
+typedef McpEditFn EditFn;
 
 static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, const char *list) {
     char cur[64], id[64];
@@ -609,8 +645,9 @@ static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_patch, NULL);
 }
 
-static const char *const k_lists[] = {"materials", "objects", "sources", "probes",
-                                      "monitors",  "ports",   "species", "particle_sources"};
+static const char *const k_lists[] = {
+    "materials",        "objects", "sources", "probes",    "monitors", "ports", "species",
+    "particle_sources", "regions", "physics", "couplings", "outputs",  "frames"};
 
 static const char *list_arg(const cJSON *args, McpResult *r) {
     const char *l = mcp_arg_str(args, "list");
@@ -620,7 +657,7 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
         }
     }
     mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
-                "species, particle_sources");
+                "species, particle_sources, regions, physics, couplings, outputs, frames");
     return NULL;
 }
 
@@ -1257,15 +1294,21 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
     "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports'," \
-    "'species',"                                                                                   \
-    "'particle_sources']"                                                                          \
-    "}"
+    "'species','particle_sources','regions','physics','couplings','outputs','frames']}"
 
 const McpTool mcp_tools_scene[] = {
     {"examples", "List example scenes",
      "List the example scenes that ship with HEM, with a short description of each. Open one "
      "with scene_open {example: name}.",
      "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_examples},
+    {"options_schema", "Option schema",
+     "What every scene item and setting can hold, as JSON schema: for each option set its id, "
+     "title, where it sits in the scene file (json, e.g. plane_wave or ports[]) and a schema "
+     "with one property per JSON key (type, unit and range in the description, minimum / "
+     "maximum / enum where they apply). The app's editors are drawn from the same "
+     "description. set picks one by id; without it every set is listed.",
+     "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     mcp_tool_options_schema},
     {"scene_new", "New scene",
      "Create an empty scene: a box-shaped domain with absorbing (CPML) walls and no objects. "
      "Add materials, objects, sources and probes with item_add.",
@@ -1302,10 +1345,11 @@ const McpTool mcp_tools_scene[] = {
      MCP_DESTRUCTIVE, t_scene_set},
     {"scene_patch", "Patch scene",
      "Change top-level parts of a scene with a JSON merge patch (RFC 7386): objects are merged "
-     "key by key, arrays and values are replaced, null removes a key. Use it for domain, time, "
-     "boundaries, pml, plane_wave, far_field, sparams, particles (store size, seed, static "
-     "fields) and name; use item_add / item_update / item_remove for list entries. Returns the "
-     "scene as stored.",
+     "key by key, arrays and values are replaced, null removes a key. Use it for domain, time "
+     "(steps, and dft_decimation: \"auto\" or 1 to 1024, how often DFT monitors, far-field "
+     "faces and photon detectors accumulate; null for auto), boundaries, pml, plane_wave, "
+     "far_field, sparams, particles (store size, seed, static fields) and name; use item_add / "
+     "item_update / item_remove for list entries. Returns the scene as stored.",
      "{'type':'object','properties':{" SCENE_PROP ",'patch':{'type':'object'}},"
      "'required':['patch']}",
      MCP_DESTRUCTIVE, t_scene_patch},
