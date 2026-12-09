@@ -7,7 +7,7 @@
 
 #include "heat/heat_ops.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -171,6 +171,48 @@ static int exec_duplicate(cJSON *doc, const cJSON *p, cJSON *result, char *err, 
 
 /* ------------------------------------------------------------------ properties */
 
+/* A shared option (HEM_OPTF_SHARED) at .../<owner>/<group>/<key>: set `value` (or remove it,
+ * value NULL) in every group of the owner whose set has the key, so the groups never disagree.
+ * The number of groups that held it before, or -1 with a message. */
+static int shared_apply(cJSON *doc, const char *path, const HemOption *o, const cJSON *value,
+                        char *err, size_t n) {
+    char owner[512];
+    snprintf(owner, sizeof owner, "%s", path);
+    char *key = strrchr(owner, '/');
+    char *group = NULL;
+    if (key) {
+        *key = 0;
+        group = strrchr(owner, '/');
+    }
+    if (!group) {
+        return 0;
+    }
+    *group = 0;
+    cJSON *ow = (cJSON *)hem_doc_get(doc, owner);
+    int held = 0;
+    cJSON *g;
+    cJSON_ArrayForEach(g, ow) {
+        if (!cJSON_IsObject(g) || !g->string) {
+            continue;
+        }
+        char gp[640];
+        const int len = snprintf(gp, sizeof gp, "%s/%s/%s", owner, g->string, o->key);
+        const HemOptionSet *gs = NULL;
+        if (len <= 0 || len >= (int)sizeof gp || !hem_doc_option(doc, gp, &gs)) {
+            continue;
+        }
+        held += cJSON_GetObjectItemCaseSensitive(g, o->key) != NULL;
+        if (value) {
+            if (hem_doc_set(doc, gp, value, err, n) != 0) {
+                return -1;
+            }
+        } else {
+            cJSON_DeleteItemFromObjectCaseSensitive(g, o->key);
+        }
+    }
+    return held;
+}
+
 static int exec_prop_set(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
     const char *path = pstr(p, "path");
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(p, "value");
@@ -185,8 +227,24 @@ static int exec_prop_set(cJSON *doc, const cJSON *p, cJSON *result, char *err, s
     if (o && (o->flags & HEM_OPTF_READONLY)) {
         return oerr(err, n, "%s is read only", path);
     }
+    if (o && o->when) {
+        /* the object it would land in: the path without its last segment */
+        char parent[512];
+        snprintf(parent, sizeof parent, "%s", path);
+        char *slash = strrchr(parent, '/');
+        if (slash) {
+            *slash = 0;
+        }
+        char why[160];
+        if (slash && !hem_option_applies(set, o, hem_doc_get(doc, parent), why, sizeof why)) {
+            return oerr(err, n, "%s: %s; set that first", path, why);
+        }
+    }
     if (o) {
         cJSON_AddStringToObject(result, "option_set", set->id);
+    }
+    if (o && (o->flags & HEM_OPTF_SHARED) && shared_apply(doc, path, o, value, err, n) < 0) {
+        return -1;
     }
     return hem_doc_set(doc, path, value, err, n);
 }
@@ -194,7 +252,17 @@ static int exec_prop_set(cJSON *doc, const cJSON *p, cJSON *result, char *err, s
 static int exec_prop_unset(cJSON *doc, const cJSON *p, cJSON *result, char *err, size_t n) {
     (void)result;
     const char *path = pstr(p, "path");
-    return path ? hem_doc_unset(doc, path, err, n) : oerr(err, n, "property.unset needs a path");
+    if (!path) {
+        return oerr(err, n, "property.unset needs a path");
+    }
+    const HemOptionSet *set = NULL;
+    const HemOption *o = hem_doc_option(doc, path, &set);
+    if (o && (o->flags & HEM_OPTF_SHARED)) {
+        /* removed from one group, removed from all: one step */
+        const int held = shared_apply(doc, path, o, NULL, err, n);
+        return held < 0 ? -1 : held > 0 ? 0 : oerr(err, n, "path '%s' is not set", path);
+    }
+    return hem_doc_unset(doc, path, err, n);
 }
 
 /* ------------------------------------------------------------------ material physics */
@@ -252,12 +320,37 @@ static int exec_physics(cJSON *doc, const cJSON *p, cJSON *result, char *err, si
             }
             cJSON_DeleteItemFromObjectCaseSensitive(dst, kv->string);
             if (cJSON_IsNull(kv)) {
+                if (o->flags & HEM_OPTF_SHARED) { /* removed from one group, removed from all */
+                    cJSON *other;
+                    cJSON_ArrayForEach(other, m) {
+                        char sid[64];
+                        snprintf(sid, sizeof sid, "material.%s",
+                                 other->string ? other->string : "");
+                        if (cJSON_IsObject(other) &&
+                            hem_option_find(hem_option_set_find(sid), kv->string)) {
+                            cJSON_DeleteItemFromObjectCaseSensitive(other, kv->string);
+                        }
+                    }
+                }
                 continue;
             }
             if (hem_option_check_value(o, kv, g->string, err, n) != 0) {
                 return -1;
             }
             cJSON_AddItemToObject(dst, kv->string, cJSON_Duplicate(kv, 1));
+            if (o->flags & HEM_OPTF_SHARED) {
+                /* one value for the material: every other group that has the key gets it */
+                cJSON *other;
+                cJSON_ArrayForEach(other, m) {
+                    char sid[64];
+                    snprintf(sid, sizeof sid, "material.%s", other->string ? other->string : "");
+                    if (other != dst && cJSON_IsObject(other) &&
+                        hem_option_find(hem_option_set_find(sid), kv->string)) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(other, kv->string);
+                        cJSON_AddItemToObject(other, kv->string, cJSON_Duplicate(kv, 1));
+                    }
+                }
+            }
         }
     }
     cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version", cJSON_CreateNumber(2));

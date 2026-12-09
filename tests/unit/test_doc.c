@@ -8,7 +8,7 @@
 
 #include "doc/doc.h"
 #include "numerics/philox.h"
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <stdlib.h>

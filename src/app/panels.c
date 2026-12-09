@@ -4,6 +4,8 @@
  */
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/inspect.h"
+#include "doc/doc.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "io/si_units.h"
@@ -432,8 +434,10 @@ static void label_cell(App *app, const char *k, int fit) {
     }
 }
 
-/* A number with − / + steppers: `unit` "m", "s", "Hz" or "" for plain numbers. */
-static void edit_num(App *app, const char *k, double *v, const char *unit, double lo, double hi) {
+/* A number with − / + steppers, its field keyed by `id` (fields with the same label stay
+ * apart): `unit` "m", "s", "Hz" or "" for plain numbers. */
+static void edit_num_id(App *app, const char *k, const char *id, double *v, const char *unit,
+                        double lo, double hi) {
     struct nk_context *ctx = app->nk;
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
@@ -442,7 +446,7 @@ static void edit_num(App *app, const char *k, double *v, const char *unit, doubl
     nk_layout_row_template_push_static(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_end(ctx);
     label_cell(app, k, 1);
-    if (hem_ui_quantity(ctx, k, v, unit, lo, hi)) {
+    if (hem_ui_quantity(ctx, id, v, unit, lo, hi)) {
         app->scene_dirty = 1;
     }
     char tip[128];
@@ -460,21 +464,31 @@ static void edit_num(App *app, const char *k, double *v, const char *unit, doubl
     }
 }
 
-/* Three fields under a caption (positions, sizes): typed values may carry units. */
-static void edit_vec3(App *app, const char *k, double v[3], const char *unit, double lo,
-                      double hi) {
+static void edit_num(App *app, const char *k, double *v, const char *unit, double lo, double hi) {
+    edit_num_id(app, k, k, v, unit, lo, hi);
+}
+
+/* Three fields under a caption (positions, sizes), keyed by `id`: typed values may carry
+ * units. */
+static void edit_vec3_id(App *app, const char *k, const char *id_base, double v[3],
+                         const char *unit, double lo, double hi) {
     struct nk_context *ctx = app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
     label_cell(app, k, 0);
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 3);
     static const char axes[3] = {'x', 'y', 'z'};
     for (int i = 0; i < 3; ++i) {
-        char id[96];
-        snprintf(id, sizeof id, "%s.%c", k, axes[i]);
+        char id[300];
+        snprintf(id, sizeof id, "%s.%c", id_base, axes[i]);
         if (hem_ui_quantity(ctx, id, &v[i], unit, lo, hi)) {
             app->scene_dirty = 1;
         }
     }
+}
+
+static void edit_vec3(App *app, const char *k, double v[3], const char *unit, double lo,
+                      double hi) {
+    edit_vec3_id(app, k, k, v, unit, lo, hi);
 }
 
 static int edit_combo(App *app, const char *k, int value, const char **items, int count) {
@@ -549,8 +563,8 @@ static void edit_options(App *app, const HemOptionSet *set, void *owner) {
     if (!set || !owner) {
         return;
     }
-    for (int i = 0; i < set->n; ++i) {
-        const HemOption *o = &set->opts[i];
+    for (int i = 0; i < set->count; ++i) {
+        const HemOption *o = &set->options[i];
         if (!hem_option_visible(o, owner)) {
             continue;
         }
@@ -560,7 +574,7 @@ static void edit_options(App *app, const HemOptionSet *set, void *owner) {
         case HEM_OPT_NUMBER:
             edit_num(app, o->label, (double *)p, o->unit, o->min, o->max);
             break;
-        case HEM_OPT_INT: {
+        case HEM_OPT_INTEGER: {
             int *v = (int *)p;
             double d = (double)*v;
             edit_num(app, o->label, &d, o->unit, o->min, o->max);
@@ -632,13 +646,587 @@ static void edit_options(App *app, const HemOptionSet *set, void *owner) {
             subsection(app, o->label);
             edit_options(app, o->sub, p);
             break;
+        default:
+            break; /* JSON-only types: those sets are edited by edit_json_options */
         }
     }
     g_help = NULL;
 }
 
+/* ------------------------------------------------------------------ settings kept as JSON */
+
+/* Apply one value (NULL: remove the key) through the document operators (app/inspect.c); a
+ * refused edit leaves the scene as it was and says why under the editors. Takes `value`. */
+static void json_commit(App *app, const char *path, cJSON *value) {
+    char err[256] = "";
+    if (hem_inspect_set(&app->sim.scene, path, value, err, sizeof err) == 0) {
+        app->inspect_error[0] = 0;
+        app->scene_dirty = 1;
+        app->checks_frame = -1;
+    } else {
+        snprintf(app->inspect_error, sizeof app->inspect_error, "%s", err);
+    }
+    cJSON_Delete(value);
+}
+
+static int json_button(App *app, const char *label) {
+    return hem_ui_button(app->nk, label, HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                         app->scale);
+}
+
+/* Units the SI field parses and prefixes ("km", "ms", "GHz"); others go in the label. */
+static int si_unit(const char *u) {
+    static const char *const ok[] = {"m", "s", "Hz", "K", "Pa", "J", "W", "T", "A", "V", "N"};
+    for (size_t i = 0; u && i < sizeof ok / sizeof ok[0]; ++i) {
+        if (strcmp(u, ok[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static double json_num(const cJSON *v, double def) {
+    return cJSON_IsNumber(v) ? v->valuedouble : def;
+}
+
+static void edit_json_options(App *app, const HemOptionSet *set, const cJSON *doc, const cJSON *obj,
+                              const char *path, int depth);
+
+/* A list of numbers (an array option without an element set): one row each, with add and
+ * remove. */
+static void edit_json_numbers(App *app, const HemOption *o, const char *lb, const cJSON *v,
+                              const char *kp, const char *unit) {
+    struct nk_context *ctx = app->nk;
+    const int n = cJSON_GetArraySize(v);
+    subsection(app, lb);
+    for (int i = 0; i < n; ++i) {
+        double d = json_num(cJSON_GetArrayItem(v, i), 0.0);
+        const double before = d;
+        char k[32], id[300];
+        snprintf(k, sizeof k, "%d", i + 1);
+        snprintf(id, sizeof id, "%s/%d", kp, i);
+        edit_num_id(app, k, id, &d, unit, o->min, o->max);
+        if (d != before) {
+            cJSON *nv = cJSON_Duplicate(v, 1);
+            cJSON_ReplaceItemInArray(nv, i, cJSON_CreateNumber(d));
+            json_commit(app, kp, nv);
+            return;
+        }
+    }
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+    if (json_button(app, "Add value")) {
+        cJSON *nv = v ? cJSON_Duplicate(v, 1) : cJSON_CreateArray();
+        cJSON_AddItemToArray(nv,
+                             cJSON_CreateNumber(n > 0 ? json_num(cJSON_GetArrayItem(v, n - 1), 0.0)
+                                                      : (o->min > 0.0 ? o->min : 0.0)));
+        json_commit(app, kp, nv);
+    } else if (n > 0 && json_button(app, "Remove last")) {
+        cJSON *nv = cJSON_Duplicate(v, 1);
+        cJSON_DeleteItemFromArray(nv, n - 1);
+        json_commit(app, kp, nv);
+    }
+}
+
+/* A temperature-dependent property: one value, or a table of (T, value) rows. */
+static void edit_json_property(App *app, const HemOption *o, const char *lb, const cJSON *v,
+                               const char *kp, const char *unit) {
+    struct nk_context *ctx = app->nk;
+    const cJSON *T = cJSON_GetObjectItemCaseSensitive(v, "T");
+    if (!cJSON_IsArray(T)) {
+        const cJSON *val = cJSON_IsObject(v) ? cJSON_GetObjectItemCaseSensitive(v, "value") : v;
+        double d = json_num(val, 0.0);
+        const double before = d;
+        edit_num_id(app, lb, kp, &d, unit, o->min, o->max);
+        if (d != before) {
+            json_commit(app, kp, cJSON_CreateNumber(d));
+            return;
+        }
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        if (v && json_button(app, "Vary with temperature")) {
+            cJSON *t = cJSON_CreateObject();
+            const double Ts[2] = {273.15, 373.15}, vs[2] = {d, d};
+            cJSON_AddItemToObject(t, "T", cJSON_CreateDoubleArray(Ts, 2));
+            cJSON_AddItemToObject(t, "value", cJSON_CreateDoubleArray(vs, 2));
+            json_commit(app, kp, t);
+        }
+        return;
+    }
+    const cJSON *val = cJSON_GetObjectItemCaseSensitive(v, "value");
+    const int n = cJSON_GetArraySize(T);
+    subsection(app, lb);
+    for (int i = 0; i < n; ++i) {
+        double t = json_num(cJSON_GetArrayItem(T, i), 0.0),
+               x = json_num(cJSON_GetArrayItem(val, i), 0.0);
+        const double t0 = t, x0 = x;
+        char id[300];
+        snprintf(id, sizeof id, "%s/T/%d", kp, i);
+        edit_num_id(app, "At", id, &t, "K", 0.0, 1e9);
+        snprintf(id, sizeof id, "%s/value/%d", kp, i);
+        edit_num_id(app, "Value", id, &x, unit, o->min, o->max);
+        if (t != t0 || x != x0) {
+            cJSON *nv = cJSON_Duplicate(v, 1);
+            cJSON_ReplaceItemInArray(cJSON_GetObjectItemCaseSensitive(nv, "T"), i,
+                                     cJSON_CreateNumber(t));
+            cJSON_ReplaceItemInArray(cJSON_GetObjectItemCaseSensitive(nv, "value"), i,
+                                     cJSON_CreateNumber(x));
+            json_commit(app, kp, nv);
+            return;
+        }
+    }
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+    if (n < HEM_PROP_POINTS && json_button(app, "Add point")) {
+        cJSON *nv = cJSON_Duplicate(v, 1);
+        cJSON_AddItemToArray(
+            cJSON_GetObjectItemCaseSensitive(nv, "T"),
+            cJSON_CreateNumber(json_num(cJSON_GetArrayItem(T, n - 1), 300.0) + 100.0));
+        cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(nv, "value"),
+                             cJSON_CreateNumber(json_num(cJSON_GetArrayItem(val, n - 1), 0.0)));
+        json_commit(app, kp, nv);
+    } else if (json_button(app, n > 2 ? "Remove last point" : "One value")) {
+        if (n > 2) {
+            cJSON *nv = cJSON_Duplicate(v, 1);
+            cJSON_DeleteItemFromArray(cJSON_GetObjectItemCaseSensitive(nv, "T"), n - 1);
+            cJSON_DeleteItemFromArray(cJSON_GetObjectItemCaseSensitive(nv, "value"), n - 1);
+            json_commit(app, kp, nv);
+        } else {
+            json_commit(app, kp, cJSON_CreateNumber(json_num(cJSON_GetArrayItem(val, 0), 0.0)));
+        }
+    }
+}
+
+/* A map of names to numbers (an ambient composition): a row per entry, and one to add. */
+static void edit_json_map(App *app, const HemOption *o, const char *lb, const cJSON *v,
+                          const char *kp, const char *unit) {
+    struct nk_context *ctx = app->nk;
+    subsection(app, lb);
+    const cJSON *it;
+    cJSON_ArrayForEach(it, v) {
+        double d = json_num(it, 0.0);
+        const double before = d;
+        char id[300];
+        snprintf(id, sizeof id, "%s/%s", kp, it->string);
+        edit_num_id(app, it->string, id, &d, unit, o->min, o->max);
+        if (d != before) {
+            cJSON *nv = cJSON_Duplicate(v, 1);
+            cJSON_ReplaceItemInObjectCaseSensitive(nv, it->string, cJSON_CreateNumber(d));
+            json_commit(app, kp, nv);
+            return;
+        }
+    }
+    char add[300];
+    snprintf(add, sizeof add, "%s/+", kp);
+    char *name_buf = app->inspect_new_key;
+    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_push_static(ctx, S(80));
+    nk_layout_row_template_end(ctx);
+    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, name_buf, (int)sizeof app->inspect_new_key,
+                                   nk_filter_default);
+    if (json_button(app, "Add") && name_buf[0]) {
+        cJSON *nv = v ? cJSON_Duplicate(v, 1) : cJSON_CreateObject();
+        cJSON_DeleteItemFromObjectCaseSensitive(nv, name_buf);
+        cJSON_AddNumberToObject(nv, name_buf, o->min > 0.0 ? o->min : 0.0);
+        json_commit(app, kp, nv);
+        name_buf[0] = 0;
+    }
+}
+
+/* A text value (a name, a field "module.field", a file path). */
+static void edit_json_text(App *app, const char *label, const cJSON *v, const char *kp) {
+    char buf[128], before[128];
+    snprintf(buf, sizeof buf, "%s", cJSON_IsString(v) ? v->valuestring : "");
+    memcpy(before, buf, sizeof buf);
+    edit_name(app, label, buf, (int)sizeof buf);
+    if (strcmp(buf, before) != 0) {
+        json_commit(app, kp, cJSON_CreateString(buf));
+    }
+}
+
+/* A physics module's kind: every module.<kind> set of the schema. */
+static void edit_json_kind(App *app, const char *label, const cJSON *v, const char *kp) {
+    const char *kinds[32];
+    int nk = 0, ci = 0;
+    for (int i = 0; i < hem_option_set_count() && nk < 32; ++i) {
+        const HemOptionSet *s = hem_option_set_at(i);
+        if (strncmp(s->id, "module.", 7) == 0) {
+            if (cJSON_IsString(v) && strcmp(v->valuestring, s->id + 7) == 0) {
+                ci = nk;
+            }
+            kinds[nk++] = s->id + 7;
+        }
+    }
+    const int ni = edit_combo(app, label, ci, kinds, nk);
+    if (ni != ci) {
+        json_commit(app, kp, cJSON_CreateString(kinds[ni]));
+    }
+}
+
+/* Under a shared option (a material's density): which other groups hold the same value, so
+ * the scope of an edit is plain ("Shared with Thermal, Acoustic"). `path` is the group's. */
+static void shared_hint(App *app, const HemOption *o, const cJSON *doc, const char *path) {
+    char owner[256];
+    snprintf(owner, sizeof owner, "%s", path);
+    char *slash = strrchr(owner, '/');
+    if (!slash) {
+        return;
+    }
+    const char *self = slash + 1;
+    *slash = 0;
+    char text[256] = "";
+    size_t len = 0;
+    const cJSON *g;
+    cJSON_ArrayForEach(g, hem_doc_get(doc, owner)) {
+        if (!cJSON_IsObject(g) || !g->string || strcmp(g->string, self) == 0) {
+            continue;
+        }
+        char sid[64];
+        snprintf(sid, sizeof sid, "material.%s", g->string);
+        const HemOptionSet *gs = hem_option_set_find(sid);
+        if (gs && hem_option_find(gs, o->key) && len < sizeof text) {
+            const int k = snprintf(text + len, sizeof text - len, "%s%s",
+                                   len ? ", " : "Shared with ", gs->title);
+            len += k > 0 ? (size_t)k : 0;
+        }
+    }
+    if (len) {
+        note(app, text, HEM_COL_TEXT_DIM);
+    }
+}
+
+/* A new entry of a list of objects: each required key at its default (or the first choice). */
+static cJSON *default_entry(const HemOptionSet *sub) {
+    cJSON *e = cJSON_CreateObject();
+    for (int i = 0; i < sub->count; ++i) {
+        const HemOption *o = &sub->options[i];
+        if (!o->required) {
+            continue;
+        }
+        char buf[64];
+        switch (o->type) {
+        case HEM_OPT_ENUM:
+            cJSON_AddStringToObject(
+                e, o->key, o->def_str ? o->def_str : hem_option_choice(o, 0, buf, sizeof buf));
+            break;
+        case HEM_OPT_NUMBER:
+        case HEM_OPT_INTEGER:
+            cJSON_AddNumberToObject(e, o->key, o->def > o->min || !o->min_open ? o->def : o->max);
+            break;
+        case HEM_OPT_VEC3: {
+            const double one[3] = {1.0, 1.0, 1.0};
+            cJSON_AddItemToObject(e, o->key, cJSON_CreateDoubleArray(one, 3));
+            break;
+        }
+        default:
+            cJSON_AddStringToObject(e, o->key, o->def_str ? o->def_str : "a");
+            break;
+        }
+    }
+    return e;
+}
+
+/* A list of objects of another set (a heat module's boundaries, sources, ...): each entry with
+ * its own editors and a remove button, then an add button. */
+static void edit_json_list(App *app, const HemOption *o, const char *lb, const cJSON *doc,
+                           const cJSON *v, const char *kp, int depth) {
+    struct nk_context *ctx = app->nk;
+    const HemOptionSet *sub = o->ref ? hem_option_set_find(o->ref) : NULL;
+    if (!sub || depth >= 4) {
+        return;
+    }
+    const int n = cJSON_GetArraySize(v);
+    subsection(app, lb);
+    for (int i = 0; i < n; ++i) {
+        char title[96], path[300];
+        snprintf(title, sizeof title, "%s %d", sub->title, i + 1);
+        snprintf(path, sizeof path, "%s/%d", kp, i);
+        subsection(app, title);
+        edit_json_options(app, sub, doc, cJSON_GetArrayItem(v, i), path, depth + 1);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        char rm[128];
+        snprintf(rm, sizeof rm, "Remove %s %d", sub->title, i + 1);
+        if (json_button(app, rm)) {
+            cJSON *nv = cJSON_Duplicate(v, 1);
+            cJSON_DeleteItemFromArray(nv, i);
+            json_commit(app, kp, nv);
+            return;
+        }
+    }
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    char add[96];
+    snprintf(add, sizeof add, "Add %s", sub->title);
+    if (json_button(app, add)) {
+        cJSON *nv = cJSON_IsArray(v) ? cJSON_Duplicate(v, 1) : cJSON_CreateArray();
+        cJSON_AddItemToArray(nv, default_entry(sub));
+        json_commit(app, kp, nv);
+    }
+}
+
+/* One option of a JSON-kept set: the value at `path`/key in `obj`. */
+static void edit_json_option(App *app, const HemOption *o, const cJSON *doc, const cJSON *obj,
+                             const char *path, int depth) {
+    struct nk_context *ctx = app->nk;
+    char lbuf[64], label[128], kp[256];
+    const char *lb = hem_option_label(o, lbuf, sizeof lbuf);
+    const int si = si_unit(o->unit);
+    const char *unit = si ? o->unit : "";
+    if (!si && o->unit && o->unit[0] && strcmp(o->unit, "1") != 0) {
+        snprintf(label, sizeof label, "%s (%s)", lb, o->unit);
+    } else {
+        snprintf(label, sizeof label, "%s", lb);
+    }
+    snprintf(kp, sizeof kp, "%s/%s", path, o->key);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, o->key);
+    const double lo = o->min > -1e299 ? o->min : -1e300, hi = o->max < 1e299 ? o->max : 1e300;
+    g_help = o->help;
+    switch (o->type) {
+    case HEM_OPT_NUMBER:
+    case HEM_OPT_INTEGER:
+    case HEM_OPT_UINT: {
+        double d = json_num(v, o->def);
+        const double before = d;
+        edit_num_id(app, label, kp, &d, unit, o->type == HEM_OPT_UINT && lo < 0.0 ? 0.0 : lo, hi);
+        if (d != before) {
+            json_commit(app, kp,
+                        cJSON_CreateNumber(o->type == HEM_OPT_NUMBER ? d : floor(d + 0.5)));
+        }
+        break;
+    }
+    case HEM_OPT_BOOL: {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        nk_bool on = cJSON_IsTrue(v);
+        if (hem_ui_toggle(ctx, label, &on, app->scale)) {
+            json_commit(app, kp, cJSON_CreateBool(on));
+        }
+        break;
+    }
+    case HEM_OPT_ENUM: {
+        const char *items[32];
+        char bufs[32][64];
+        const int nc = hem_option_choice_count(o);
+        const char *cur = cJSON_IsString(v) ? v->valuestring : o->def_str;
+        int ci = 0;
+        for (int i = 0; i < nc && i < 32; ++i) {
+            items[i] = hem_option_choice(o, i, bufs[i], sizeof bufs[i]);
+            if (cur && strcmp(items[i], cur) == 0) {
+                ci = i;
+            }
+        }
+        const int ni = edit_combo(app, label, ci, items, nc < 32 ? nc : 32);
+        if (ni != ci && ni >= 0 && ni < nc) {
+            json_commit(app, kp, cJSON_CreateString(items[ni]));
+        }
+        break;
+    }
+    case HEM_OPT_REF: {
+        const char *names[HEM_MAX_REGIONS + 2];
+        names[0] = "(default)";
+        const int n = 1 + hem_inspect_names(doc, o->ref, names + 1, HEM_MAX_REGIONS);
+        const char *cur = cJSON_IsString(v) ? v->valuestring : "";
+        int ci = 0;
+        for (int i = 1; i < n; ++i) {
+            if (strcmp(names[i], cur) == 0) {
+                ci = i;
+            }
+        }
+        const int ni = edit_combo(app, label, ci, names, n);
+        if (ni != ci) {
+            json_commit(app, kp, ni == 0 ? NULL : cJSON_CreateString(names[ni]));
+        }
+        break;
+    }
+    case HEM_OPT_NAME:
+        if (strcmp(o->key, "kind") == 0 && depth == 0 && strncmp(path, "physics/", 8) == 0) {
+            edit_json_kind(app, label, v, kp);
+        } else {
+            edit_json_text(app, label, v, kp);
+        }
+        break;
+    case HEM_OPT_STRING:
+    case HEM_OPT_FIELD:
+    case HEM_OPT_PATH:
+        edit_json_text(app, label, v, kp);
+        break;
+    case HEM_OPT_VEC3: {
+        double d[3];
+        for (int a = 0; a < 3; ++a) {
+            d[a] = cJSON_IsArray(v) ? json_num(cJSON_GetArrayItem(v, a), 0.0) : json_num(v, 0.0);
+        }
+        const double b0 = d[0], b1 = d[1], b2 = d[2];
+        edit_vec3_id(app, label, kp, d, unit, lo, hi);
+        if (d[0] != b0 || d[1] != b1 || d[2] != b2) {
+            json_commit(app, kp, cJSON_CreateDoubleArray(d, 3));
+        }
+        break;
+    }
+    case HEM_OPT_PROPERTY:
+        edit_json_property(app, o, label, v, kp, unit);
+        if (o->flags & HEM_OPTF_SHARED) {
+            shared_hint(app, o, doc, path);
+        }
+        if (v && !o->required) {
+            char clear[160];
+            snprintf(clear, sizeof clear, "Clear %s", lb);
+            if (clear[6] >= 'A' && clear[6] <= 'Z') {
+                clear[6] = (char)(clear[6] - 'A' + 'a'); /* "Clear density" */
+            }
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+            if (json_button(app, clear)) {
+                json_commit(app, kp, NULL); /* property.unset (a shared one: in every group) */
+            }
+        }
+        break;
+    case HEM_OPT_MAP:
+        edit_json_map(app, o, label, v, kp, unit);
+        break;
+    case HEM_OPT_OBJECT: {
+        const HemOptionSet *sub = hem_option_subset(o);
+        if (sub && depth < 4) {
+            subsection(app, label);
+            edit_json_options(app, sub, doc, v, kp, depth + 1);
+        }
+        break;
+    }
+    case HEM_OPT_ARRAY:
+        if (!o->ref) {
+            edit_json_numbers(app, o, label, v, kp, unit);
+        } else {
+            edit_json_list(app, o, label, doc, v, kp, depth);
+        }
+        break;
+    default:
+        break; /* operator parameters and bound-only types */
+    }
+    g_help = NULL;
+}
+
+/* Editors for every option of a JSON-kept set on the object `obj` at document `path`. */
+static void edit_json_options(App *app, const HemOptionSet *set, const cJSON *doc, const cJSON *obj,
+                              const char *path, int depth) {
+    for (int i = 0; set && i < set->count; ++i) {
+        /* an option that does not apply here (a slice's axis on a volume output) is hidden;
+         * property.set would refuse it too */
+        if (hem_option_applies(set, &set->options[i], obj, NULL, 0)) {
+            edit_json_option(app, &set->options[i], doc, obj, path, depth);
+        }
+    }
+}
+
+/* The page or list entry of the World group the selection points at. */
+static void world_properties(App *app) {
+    struct nk_context *ctx = app->nk;
+    const int page = hem_world_sel_page(app->sel_index);
+    const int entry = hem_world_sel_entry(app->sel_index);
+    const HemWorldPageInfo *pg = hem_world_page(page);
+    cJSON *doc = pg ? hem_inspect_doc(&app->sim.scene) : NULL;
+    if (!doc) {
+        return;
+    }
+    const cJSON *obj = cJSON_GetObjectItemCaseSensitive(doc, pg->key);
+    if (!pg->is_list) {
+        edit_json_options(app, hem_option_set_find(pg->set), doc, obj, pg->key, 0);
+    } else if (entry < 0 || entry >= cJSON_GetArraySize(obj)) {
+        const int n = cJSON_GetArraySize(obj);
+        char buf[96];
+        snprintf(buf, sizeof buf, "%d %s%s", n, pg->noun, n == 1 ? "" : "s");
+        note(app, buf, HEM_COL_TEXT_DIM);
+        snprintf(buf, sizeof buf, "Add %s", pg->noun);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        if (json_button(app, buf)) {
+            char err[256] = "";
+            const int at = hem_inspect_add(&app->sim.scene, page, NULL, err, sizeof err);
+            if (at >= 0) {
+                app->sel_index = hem_world_sel(page, at);
+                app->inspect_error[0] = 0;
+                app->scene_dirty = 1;
+                app->checks_frame = -1;
+            } else {
+                snprintf(app->inspect_error, sizeof app->inspect_error, "%s", err);
+            }
+        }
+    } else {
+        const cJSON *e = cJSON_GetArrayItem(obj, entry);
+        char path[96];
+        snprintf(path, sizeof path, "%s/%d", pg->key, entry);
+        edit_json_options(app, hem_inspect_entry_set(page, e), doc, e, path, 0);
+        char buf[96];
+        snprintf(buf, sizeof buf, "Remove %s", pg->noun);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        if (json_button(app, buf)) {
+            char err[256] = "";
+            if (hem_inspect_remove(&app->sim.scene, page, entry, err, sizeof err) == 0) {
+                app->sel_index = hem_world_sel(page, -1);
+                app->inspect_error[0] = 0;
+                app->scene_dirty = 1;
+                app->checks_frame = -1;
+            } else {
+                snprintf(app->inspect_error, sizeof app->inspect_error, "%s", err);
+            }
+        }
+    }
+    cJSON_Delete(doc);
+}
+
+/* A material's physical property groups (thermal, fluid, ...), edited as JSON. */
+static void material_physics(App *app, const char *name) {
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    if (!doc) {
+        return;
+    }
+    const cJSON *mats = cJSON_GetObjectItemCaseSensitive(doc, "materials");
+    const cJSON *m = NULL, *it;
+    cJSON_ArrayForEach(it, mats) {
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0) {
+            m = it;
+        }
+    }
+    for (int i = 0; m && i < hem_inspect_json_set_count(); ++i) {
+        const HemOptionSet *set = hem_option_set_find(hem_inspect_json_set(i));
+        if (!set || strncmp(set->id, "material.", 9) != 0) {
+            continue;
+        }
+        const char *group = set->id + 9;
+        char path[160];
+        snprintf(path, sizeof path, "materials/%s/%s", name, group);
+        const cJSON *g = cJSON_GetObjectItemCaseSensitive(m, group);
+        subsection(app, set->title);
+        if (g) {
+            edit_json_options(app, set, doc, g, path, 0);
+        }
+        nk_layout_row_dynamic(app->nk, S(HEM_UI_ROW), 1);
+        char label[64];
+        snprintf(label, sizeof label, g ? "Remove %s properties" : "Add %s properties", set->title);
+        for (char *p = label + 4; *p; ++p) {
+            *p = (char)((*p >= 'A' && *p <= 'Z') ? *p - 'A' + 'a' : *p);
+        }
+        if (json_button(app, label)) {
+            json_commit(app, path, g ? NULL : cJSON_CreateObject());
+        }
+    }
+    cJSON_Delete(doc);
+}
+
+/* An object's version 2 keys (its frame), edited as JSON. */
+static void object_placement(App *app, const char *name) {
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    const cJSON *objects = doc ? cJSON_GetObjectItemCaseSensitive(doc, "objects") : NULL;
+    const cJSON *it, *obj = NULL;
+    cJSON_ArrayForEach(it, objects) {
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (cJSON_IsString(nm) && strcmp(nm->valuestring, name) == 0) {
+            obj = it;
+        }
+    }
+    if (obj) {
+        char path[96];
+        snprintf(path, sizeof path, "objects/%s", name);
+        edit_json_options(app, hem_option_set_find("object"), doc, obj, path, 0);
+    }
+    cJSON_Delete(doc);
+}
+
 static void edit_waveform(App *app, HemWaveform *w) {
-    edit_options(app, hem_item_option_set_find("waveform"), w);
+    edit_options(app, hem_option_set_find("waveform"), w);
 }
 
 /* Dispersion terms of a material: each with its own editors, removable; add up to four. */
@@ -648,7 +1236,7 @@ static void edit_poles(App *app, HemMaterial *m) {
         char title[48];
         snprintf(title, sizeof title, "Dispersion term %d", k + 1);
         subsection(app, title);
-        edit_options(app, hem_item_option_set_find("pole"), &m->poles[k]);
+        edit_options(app, hem_option_set_find("pole"), &m->poles[k]);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
         nk_spacing(ctx, 1);
         if (hem_ui_button(ctx, "Remove term", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -855,10 +1443,13 @@ static void properties(App *app) {
             kv(ctx, "Name", m->name, s);
             kv(ctx, "Type", m->pec ? "PEC (built-in)" : "Vacuum (built-in)", s);
         } else {
-            edit_options(app, hem_item_option_set_find("material"), m);
+            edit_options(app, hem_option_set_find("material"), m);
             if (!m->pec) {
                 edit_poles(app, m);
             }
+            char mname[HEM_NAME_MAX];
+            snprintf(mname, sizeof mname, "%s", m->name);
+            material_physics(app, mname); /* may replace the scene: m is not used after */
         }
     } else if (app->sel_kind == HEM_SEL_OBJECT && app->sel_index < sc->n_shapes) {
         HemShape *sh = &sc->shapes[app->sel_index];
@@ -916,42 +1507,52 @@ static void properties(App *app) {
                 sh->axis = edit_combo(app, "Axis", sh->axis, axes, 3);
             }
         }
+        char oname[HEM_NAME_MAX];
+        snprintf(oname, sizeof oname, "%s", sh->name);
+        object_placement(app, oname); /* may replace the scene: sh is not used after */
     } else if (app->sel_kind == HEM_SEL_SOURCE && app->sel_index < sc->n_sources) {
-        edit_options(app, hem_item_option_set_find("source"), &sc->sources[app->sel_index]);
+        edit_options(app, hem_option_set_find("source"), &sc->sources[app->sel_index]);
     } else if (app->sel_kind == HEM_SEL_PROBE && app->sel_index < sc->n_probes) {
-        edit_options(app, hem_item_option_set_find("probe"), &sc->probes[app->sel_index]);
+        edit_options(app, hem_option_set_find("probe"), &sc->probes[app->sel_index]);
     } else if (app->sel_kind == HEM_SEL_PLANE_WAVE && sc->plane_wave.enabled) {
-        edit_options(app, hem_item_option_set_find("plane_wave"), &sc->plane_wave);
+        edit_options(app, hem_option_set_find("plane_wave"), &sc->plane_wave);
         if (sc->plane_wave.polarization == sc->plane_wave.axis) {
             note(app, "The E field must be across the travel axis", HEM_COL_WARN);
         }
     } else if (app->sel_kind == HEM_SEL_PORT && app->sel_index < sc->n_ports) {
-        edit_options(app, hem_item_option_set_find("port"), &sc->ports[app->sel_index]);
+        edit_options(app, hem_option_set_find("port"), &sc->ports[app->sel_index]);
     } else if (app->sel_kind == HEM_SEL_SWEEP) {
-        edit_options(app, hem_item_option_set_find("sparams"), &sc->sparams);
+        edit_options(app, hem_option_set_find("sparams"), &sc->sparams);
         note(app, "Simulation > Run S-parameter sweep drives each port in turn", HEM_COL_TEXT_DIM);
     } else if (app->sel_kind == HEM_SEL_MONITOR && app->sel_index < sc->n_monitors) {
         HemMonitor *m = &sc->monitors[app->sel_index];
         const char *kind = m->type == HEM_MONITOR_PHOTON_DETECTOR ? "photon_detector" : "monitor";
-        edit_options(app, hem_item_option_set_find(kind), m);
+        edit_options(app, hem_option_set_find(kind), m);
     } else if (app->sel_kind == HEM_SEL_FAR_FIELD && sc->far_field.enabled) {
-        edit_options(app, hem_item_option_set_find("far_field"), &sc->far_field);
+        edit_options(app, hem_option_set_find("far_field"), &sc->far_field);
         note(app, "Open the Far field view after a run for the radar cross-section",
              HEM_COL_TEXT_DIM);
     } else if (app->sel_kind == HEM_SEL_BOUNDARY) {
-        edit_options(app, hem_item_option_set_find("boundaries"), sc);
+        edit_options(app, hem_option_set_find("boundaries"), sc);
         int cpml = 0;
         for (int f = 0; f < 6; ++f) {
             cpml |= sc->boundary[f] == HEM_BC_CPML;
         }
         if (cpml) {
             subsection(app, "Absorbing layer (PML)");
-            edit_options(app, hem_item_option_set_find("pml"), &sc->pml);
+            edit_options(app, hem_option_set_find("pml"), &sc->pml);
         }
+    } else if (app->sel_kind == HEM_SEL_WORLD) {
+        world_properties(app);
     } else if (app->sel_kind >= HEM_SEL_SPECIES) {
         particle_properties(app);
     }
+    if (app->inspect_error[0]) {
+        note(app, app->inspect_error, HEM_COL_ALERT);
+    }
 }
+
+static void world_tree(App *app);
 
 static void scene_panel(App *app) {
     struct nk_context *ctx = app->nk;
@@ -1088,6 +1689,9 @@ static void scene_panel(App *app) {
             }
         }
     }
+    if (sim->has_scene) {
+        world_tree(app);
+    }
     const int locked = sim->sweep_active; /* every port of a sweep runs the same scene */
     if (sim->has_scene && !locked) {
         /* the Insert menu's items, grouped the same way under their captions */
@@ -1114,6 +1718,59 @@ static void scene_panel(App *app) {
         }
     }
     nk_end(ctx);
+}
+
+/* The World group of the scene tree: the world model's settings and lists (kept as JSON in
+ * the scene and edited through the document operators, app/inspect.c). */
+static void world_tree(App *app) {
+    cJSON *doc = hem_inspect_doc(&app->sim.scene);
+    if (!doc) {
+        return;
+    }
+    int total = 0;
+    for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
+        const HemWorldPageInfo *info = hem_world_page(pg);
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
+        total += info->is_list ? cJSON_GetArraySize(v) : (v != NULL);
+    }
+    if (tree_group(app, 5, "World", total)) {
+        for (int pg = 0; pg < HEM_PAGE_COUNT; ++pg) {
+            const HemWorldPageInfo *info = hem_world_page(pg);
+            const cJSON *v = cJSON_GetObjectItemCaseSensitive(doc, info->key);
+            char buf[160];
+            if (!info->is_list) {
+                snprintf(buf, sizeof buf, "%s%s", info->title, v ? "" : "  \xc2\xb7  not set");
+                tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, -1), buf, 0);
+                continue;
+            }
+            snprintf(buf, sizeof buf, "%s  \xc2\xb7  %d", info->title, cJSON_GetArraySize(v));
+            tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, -1), buf, 0);
+            int k = 0;
+            const cJSON *e;
+            cJSON_ArrayForEach(e, v) {
+                const cJSON *nm = cJSON_GetObjectItemCaseSensitive(e, "name");
+                const cJSON *from = cJSON_GetObjectItemCaseSensitive(e, "from");
+                const cJSON *to = cJSON_GetObjectItemCaseSensitive(e, "to");
+                const cJSON *field = cJSON_GetObjectItemCaseSensitive(e, "field");
+                const cJSON *kind = cJSON_GetObjectItemCaseSensitive(e, "kind");
+                if (cJSON_IsString(nm)) {
+                    snprintf(buf, sizeof buf, "    %s%s%s", nm->valuestring,
+                             cJSON_IsString(kind) ? "  \xc2\xb7  " : "",
+                             cJSON_IsString(kind) ? kind->valuestring : "");
+                } else if (cJSON_IsString(from) && cJSON_IsString(to)) {
+                    snprintf(buf, sizeof buf, "    %s \xe2\x86\x92 %s", from->valuestring,
+                             to->valuestring);
+                } else {
+                    snprintf(buf, sizeof buf, "    %s%s%s",
+                             cJSON_IsString(field) ? field->valuestring : info->noun,
+                             cJSON_IsString(kind) ? "  \xc2\xb7  " : "",
+                             cJSON_IsString(kind) ? kind->valuestring : "");
+                }
+                tree_row(app, HEM_SEL_WORLD, hem_world_sel(pg, k++), buf, 0);
+            }
+        }
+    }
+    cJSON_Delete(doc);
 }
 
 /* Name of what is selected, for the Properties title ("" when nothing is). */
@@ -1153,6 +1810,10 @@ static const char *selection_name(const App *app) {
         return pp && i < pp->n_species ? pp->species[i].name : "";
     case HEM_SEL_PSOURCE:
         return pp && i < pp->n_sources ? pp->sources[i].name : "";
+    case HEM_SEL_WORLD: {
+        const HemWorldPageInfo *pg = hem_world_page(hem_world_sel_page(i));
+        return pg ? pg->title : "";
+    }
     default:
         return "";
     }
