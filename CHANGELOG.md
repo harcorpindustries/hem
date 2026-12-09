@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- GPU solver: fewer dispatches per step, with bit-identical results. The step counter moves on
+  inside the H update instead of in a one-thread dispatch of its own, every DFT monitor is
+  accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port
+  voltages are recorded together. A plane wave with a far-field box and a monitor goes from 14
+  dispatches per step to 7, a dipole in a CPML box from 4 to 3.
+- GPU benchmark: prints a digest of all results; the bench workflow reports whether a change
+  left them bit-identical.
+
 ## [1.4.1] - 2026-12-09
 
 ### Fixed

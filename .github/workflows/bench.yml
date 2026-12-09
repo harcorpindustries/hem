@@ -80,12 +80,21 @@ jobs:
             echo "### ${{ matrix.name }}"
             echo '```'
             echo "base (${{ inputs.base || 'main' }}):"
-            "$(exe base)" || true
+            "$(exe base)" | tee base.txt || true
             for s in ${{ inputs.shapes || '8,8,4 16,4,4 32,4,2 64,2,2' }}; do
               echo "head, field workgroup $s:"
               HEM_FIELD_WG="$s" "$(exe head)" box || true
             done
             echo "head (default shape):"
-            "$(exe head)" || true
+            "$(exe head)" | tee head.txt || true
             echo '```'
+            # same digest: the two builds computed bit-identical fields, probes and monitors
+            for c in box rcs plasma; do
+              b=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' base.txt)
+              h=$(awk -v c=$c '$1=="DIGEST" && $2==c {print $3}' head.txt)
+              if [ -z "$b" ] || [ -z "$h" ]; then r="no digest"
+              elif [ "$b" = "$h" ]; then r="bit-identical to base"
+              else r="DIFFERENT from base ($b vs $h)"; fi
+              echo "- $c: $r"
+            done
           } | tee -a "$GITHUB_STEP_SUMMARY"
