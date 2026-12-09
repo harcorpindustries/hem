@@ -196,7 +196,9 @@ its GPU memory until `job_close`.
   option: `backend`
   (auto, gpu, cpu), `fallback_adapter`, `gpu_validation`, `gpu_api` (vulkan, metal, dx12,
   gl) and `gpu_tiling` (true: the field updates go through workgroup memory; same results,
-  speed depends on the GPU). The job's `solver` object reports `gpu_tiling`.
+  speed depends on the GPU), `gpus` (a count, `"all"` or `"same:N"`: cut the grid into
+  slabs over several GPUs, same results, particles need one GPU) and `halo` (ghost layers
+  between slabs). The job's `solver` object reports `gpu_tiling`, `gpus` and `halo`.
 - `run` and `sparams_run` take `dft_decimation` (`"auto"` or 1 to 1024) to override the
   scene's `time.dft_decimation` for that run; set it in the scene with
   `scene_patch {time: {dft_decimation: 4}}` (read it back with `scene_get`; absent means

@@ -40,6 +40,8 @@ struct Params {
     nport: u32,
     nconf: u32,
     tf_rhi: vec4<u32>,
+    goff: vec4<u32>, // a part of a larger grid (multi-GPU): global node of local node 0
+    gn: vec4<u32>,   // ... and that grid's size (decides the CPML slots)
 };
 
 struct Monitor {
@@ -95,6 +97,11 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(28) var<storage, read> phasor: array<vec4<f32>>;
 @group(0) @binding(29) var<storage, read_write> pack: array<f32>;
 @group(0) @binding(30) var<storage, read> pack_args: array<u32>; // component, plane index
+// Multi-GPU halo exchange (src/fdtd/decomp.h): (kind, word) of each state word to copy, the
+// packed words, and (count, first word in halo_buf).
+@group(0) @binding(31) var<storage, read> halo_idx: array<vec2<u32>>;
+@group(0) @binding(32) var<storage, read_write> halo_buf: array<f32>;
+@group(0) @binding(33) var<uniform> halo_arg: vec4<u32>;
 
 var<workgroup> port_red: array<f32, 64>;
 
@@ -135,6 +142,12 @@ fn cpml_h(d: f32, pr: vec4<f32>, s: i32, idx: u32) -> f32 {
     return t;
 }
 
+// CPML slot of local node i along axis a, at its position in the whole grid.
+fn pml_slot(i: u32, a: u32) -> i32 {
+    let np = select(select(P.npz, P.npy, a == 1u), P.npx, a == 0u);
+    return slot(i + P.goff[a], P.gn[a], np);
+}
+
 fn width(np: u32) -> u32 {
     return select(0u, 2u * np + 1u, np > 0u);
 }
@@ -159,9 +172,9 @@ fn update_h(@builtin(global_invocation_id) g: vec3<u32>) {
     let c = i + nx * (j + ny * k);
     let m = mat_h[c];
 
-    let si = slot(i, nx, P.npx);
-    let sj = slot(j, ny, P.npy);
-    let sk = slot(k, P.nz, P.npz);
+    let si = pml_slot(i, 0u);
+    let sj = pml_slot(j, 1u);
+    let sk = pml_slot(k, 2u);
     let hbase = nx + ny + P.nz;
     let px = prof[hbase + i];
     let py = prof[hbase + nx + j];
@@ -213,9 +226,9 @@ fn e_node(i: u32, j: u32, k: u32, j3: vec3<f32>) {
     let cjm = select(c - nx, c + nx * (ny - 2u), j == 0u);
     let ckm = select(c - sxy, c + sxy * (P.nz - 2u), k == 0u);
 
-    let si = slot(i, nx, P.npx);
-    let sj = slot(j, ny, P.npy);
-    let sk = slot(k, P.nz, P.npz);
+    let si = pml_slot(i, 0u);
+    let sj = pml_slot(j, 1u);
+    let sk = pml_slot(k, 2u);
     let px = prof[i];
     let py = prof[nx + j];
     let pz = prof[nx + ny + k];
@@ -350,9 +363,9 @@ fn update_h_tiled(@builtin(global_invocation_id) g: vec3<u32>,
     let c = i + nx * (j + ny * k);
     let m = mat_h[c];
 
-    let si = slot(i, nx, P.npx);
-    let sj = slot(j, ny, P.npy);
-    let sk = slot(k, P.nz, P.npz);
+    let si = pml_slot(i, 0u);
+    let sj = pml_slot(j, 1u);
+    let sk = pml_slot(k, 2u);
     let hbase = nx + ny + P.nz;
     let px = prof[hbase + i];
     let py = prof[hbase + nx + j];
@@ -432,9 +445,9 @@ fn update_e_tiled(@builtin(global_invocation_id) g: vec3<u32>,
     let ij = (j > 0u || is_periodic(1u)) && j + 1u < ny;
     let ik = (k > 0u || is_periodic(2u)) && k + 1u < P.nz;
 
-    let si = slot(i, nx, P.npx);
-    let sj = slot(j, ny, P.npy);
-    let sk = slot(k, P.nz, P.npz);
+    let si = pml_slot(i, 0u);
+    let sj = pml_slot(j, 1u);
+    let sk = pml_slot(k, 2u);
     let px = prof[i];
     let py = prof[nx + j];
     let pz = prof[nx + ny + k];
@@ -856,6 +869,54 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>,
             dft[base + cell] = dft[base + cell] + val * cs.x;
             dft[base + cells + cell] = dft[base + cells + cell] - val * cs.y;
         }
+    }
+}
+
+// ------------------------------------------------------------------ multi-GPU halo exchange
+// kind: 0 E, 1 H, 2 psi E, 3 psi H, 4 dispersive polarisation (HEM_HALO_* in decomp.h)
+
+@compute @workgroup_size(64)
+fn halo_pack(@builtin(global_invocation_id) g: vec3<u32>,
+             @builtin(num_workgroups) nw: vec3<u32>) {
+    let t = flat_index(g, nw);
+    if (t >= halo_arg.x) {
+        return;
+    }
+    let e = halo_idx[t];
+    var v = 0.0;
+    if (e.x == 0u) {
+        v = E[e.y];
+    } else if (e.x == 1u) {
+        v = H[e.y];
+    } else if (e.x == 2u) {
+        v = psi_e[e.y];
+    } else if (e.x == 3u) {
+        v = psi_h[e.y];
+    } else {
+        v = disp_p[e.y];
+    }
+    halo_buf[halo_arg.y + t] = v;
+}
+
+@compute @workgroup_size(64)
+fn halo_unpack(@builtin(global_invocation_id) g: vec3<u32>,
+               @builtin(num_workgroups) nw: vec3<u32>) {
+    let t = flat_index(g, nw);
+    if (t >= halo_arg.x) {
+        return;
+    }
+    let e = halo_idx[t];
+    let v = halo_buf[halo_arg.y + t];
+    if (e.x == 0u) {
+        E[e.y] = v;
+    } else if (e.x == 1u) {
+        H[e.y] = v;
+    } else if (e.x == 2u) {
+        psi_e[e.y] = v;
+    } else if (e.x == 3u) {
+        psi_h[e.y] = v;
+    } else {
+        disp_p[e.y] = v;
     }
 }
 

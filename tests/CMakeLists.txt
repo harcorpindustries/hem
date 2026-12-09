@@ -32,6 +32,8 @@ target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
+hem_test_exe(test_decomp unit/test_decomp.c)
+add_test(NAME unit.decomp COMMAND test_decomp ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_numerics unit/test_numerics.c)
 add_test(NAME unit.numerics COMMAND test_numerics)
 hem_test_exe(test_world unit/test_world.c)
@@ -94,7 +96,7 @@ add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
-                     unit.scene_v2 unit.frames unit.dft_decim unit.options PROPERTIES LABELS "unit")
+                     unit.scene_v2 unit.frames unit.dft_decim unit.options unit.decomp PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -203,6 +205,13 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
+hem_test_exe(test_multi_gpu gpu/test_multi_gpu.c)
+add_test(NAME gpu.multi COMMAND test_multi_gpu ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(gpu.multi PROPERTIES LABELS "gpu" TIMEOUT 1800)
+add_test(NAME gpu.cli_multi
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dipole_freespace.json --steps 60
+                 --gpus same:2 --halo 3 -o ${CMAKE_BINARY_DIR}/dipole_multi_probes.csv)
+set_tests_properties(gpu.cli_multi PROPERTIES LABELS "gpu" TIMEOUT 600)
 add_test(NAME gpu.cli_run
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --steps 400
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_probes.csv)

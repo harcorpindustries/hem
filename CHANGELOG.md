@@ -124,6 +124,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GPU solver: optional tiled field updates through workgroup memory (`HEM_GPU_TILING=1`,
   `HemSolverOptions.gpu_tiling`, `hem-cli run --gpu-tiling on`), bit-identical to the plain
   kernels. Off by default.
+- Several GPUs: `hem-cli run --gpus N|all` (`HEM_GPUS`, `HemSolverOptions.gpu_count`) cuts
+  the grid into slabs, one per GPU, with deep ghost layers swapped through the host every
+  few steps (`--halo`, `HEM_HALO`; chosen from the swap latency by default). Bit-identical
+  to one GPU. Particles need one GPU; lumped ports are never cut. Only useful on machines
+  with more than one GPU.
 - GPU benchmark: prints a digest of all results; the bench workflow reports whether a change
   left them bit-identical.
 - App: one name per thing across menus, panels and tooltips: Scene panel and Simulation

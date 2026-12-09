@@ -69,6 +69,10 @@ typedef struct HemFdtdSetup {
     /* periodic axes: node n-1 mirrors node 0 */
     uint32_t periodic[3];
 
+    /* A part of a larger grid (decomp.h): node i of this grid is node i + goff[a] of a grid
+     * with gn[a] nodes along axis a, which decides the CPML slots. gn 0: this whole grid. */
+    uint32_t goff[3], gn[3];
+
     /* TFSF plane wave (axis-aligned). Field points are addressed with doubled coordinates
      * X2 = 2 * node + stagger; the total-field region is tf_lo2 <= X2 <= tf_hi2 per axis. */
     int tfsf;
@@ -186,6 +190,14 @@ static inline long hem_pml_slot(uint32_t i, uint32_t n, uint32_t np) {
         return (long)(np + i + np + 1 - n);
     }
     return -1;
+}
+
+/** CPML slab slot of local node i along axis a (global position when the setup is a part of
+ *  a larger grid, see goff / gn); -1 outside the PML. */
+static inline long hem_pml_slot_at(const HemFdtdSetup *s, int a, uint32_t i) {
+    const uint32_t n[3] = {s->nx, s->ny, s->nz};
+    return s->gn[a] ? hem_pml_slot(i + s->goff[a], s->gn[a], s->np[a])
+                    : hem_pml_slot(i, n[a], s->np[a]);
 }
 
 /** Total-field test for a doubled coordinate (used by the TFSF corrections). */
