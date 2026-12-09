@@ -9,6 +9,8 @@
 #ifndef HEM_DOC_DOC_H
 #define HEM_DOC_DOC_H
 
+#include "world/options.h"
+
 #include <cJSON.h>
 #include <stddef.h>
 
@@ -28,8 +30,7 @@ const cJSON *hem_doc_get(const cJSON *doc, const char *path);
 int hem_doc_set(cJSON *doc, const char *path, const cJSON *value, char *err, size_t err_size);
 int hem_doc_unset(cJSON *doc, const char *path, char *err, size_t err_size);
 /* The option describing a path of a scene document, or NULL (unknown or not described). */
-const struct HemOption *hem_doc_option(const cJSON *doc, const char *path,
-                                       const struct HemOptionSet **set);
+const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOptionSet **set);
 
 /* ------------------------------------------------------------------ operators */
 
