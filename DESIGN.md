@@ -252,7 +252,8 @@ Alignment rules:
   `hem --scale F` forces a scale (the CI smoke tests check 1.5).
 - **Smallest window:** 1024 × 640 logical pixels.
 - **Narrow windows:** see Resizing above: the viewport keeps at least 480 px.
-- **Top bar:** the mark (20 px), **HEM** and the menu titles, then the state, an
+- **Top bar:** the mark (20 px), **HEM** and the menu titles (not on macOS, where the menus
+  are in the system menu bar and the columns after **HEM** move left), then the state, an
   **Edited** tag (warning colour) while the scene has unsaved or unapplied changes (its
   tooltip says which and the key that deals with it; its 64 px column is always kept so
   nothing moves when it appears) and the step, always; time, speed and memory while they fit (memory drops out first); an **Agent on**
@@ -340,7 +341,9 @@ to match in `src/app/ui_theme.c`.
 
 ### Menu bar (`src/app/menu.c`)
 
-The menus are drawn in the top bar by the app itself, the same on every system. Panels
+On Windows and Linux the menus are drawn in the top bar by the app itself; on macOS they are
+in the system menu bar (see **System menu bar** below), built from the same model, so both
+hold the same items with the same names, shortcuts, captions and state. Panels
 keep what is used all the time (run controls, the scene tree and its editors, the display
 settings); everything else lives in the menus, with a shortcut where one helps. Each menu
 holds one kind of thing: **File** (scene files), **Edit** (changing the selection and the
@@ -405,6 +408,39 @@ Taps go through the click queue like every other click.
 In 3D a right click first selects the object under the pointer (or nothing); on a scene tree
 row it selects the row. Only commands that already exist are offered: there is no Rename,
 Hide / Isolate, Copy line or Clear log yet, so those are not in the menus either.
+
+#### System menu bar (macOS, `src/platform/menubar_macos.c`)
+
+On macOS the menus are native menus in the bar at the top of the screen, built from the
+model in `menu.c` (`hem_menu_native_install`) with the Objective-C runtime, and the titles
+are left out of the top bar (the mark, **HEM**, the state and the readouts stay). The look
+is the system's; the theme above applies to everything in the window.
+
+- **Order:** **HEM** (About HEM · Settings… Cmd+, · Services ▸ · Hide HEM Cmd+H, Hide Others
+  Option+Cmd+H, Show All · Quit HEM Cmd+Q), then File, Edit, Insert, Simulation, View,
+  Display, Agent as in the table above, then the system's **Window** menu (Minimize Cmd+M,
+  Zoom · Bring All to Front, then the window list) and **Help** (with the system's search
+  field over every item). About HEM, Settings and Quit move to the HEM menu, so they are not
+  repeated under Help and File. Settings, like Quit, is handled by the HEM menu itself:
+  Cmd+, opens it even while a text field has focus, as in other Mac apps.
+- **Rows:** captions become section headers (a disabled item before macOS 14) with a
+  separator above all but the first; "..." reads "…"; check boxes and the chosen radio item
+  get the system check mark; disabled items are dimmed. Each menu is rebuilt from the model
+  just before it opens (`menuNeedsUpdate:`), so Run / Pause, Start / Stop link, Open recent,
+  Examples, Fixes and every check mark are current. Picking an item runs it as the in-window
+  menu would (closing any sheet first, as the palette does); while the "Save changes?"
+  dialog is up the items are disabled.
+- **Shortcuts:** shown next to the items (⌘ for Cmd, and the bare keys such as Space, F, V,
+  [ and F1), but the app's menus do not take key presses (`menuHasKeyEquivalent:` answers
+  no): every press still reaches the window and the app's one keyboard handler, so a
+  shortcut acts once, waits while a text field has focus, and sheets and dialogs keep their
+  own keys. Only the HEM and Window menus handle their own keys (Cmd+Q, Cmd+H,
+  Option+Cmd+H, Cmd+M). Quit goes through the app's quit request, so unsaved changes are
+  still asked about.
+- Alt / F10 do not open the in-window menus while the system menu bar is in use (Ctrl+F2,
+  the system's key, moves to the menu bar).
+- `HEM_INWINDOW_MENU=1` keeps the menus in the window on macOS (debugging, and screenshots
+  that match the other systems); so does `--menu`.
 
 ### Sheets (`src/app/sheets.c`)
 
@@ -972,7 +1008,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
-| Alt, F10, Alt+letter | Open the menus |
+| Alt, F10, Alt+letter | Open the menus (in the window; on macOS Ctrl+F2 reaches the system menu bar) |
 | Shift+F10, Menu key, right click | The context menu of the place under the pointer |
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames |
