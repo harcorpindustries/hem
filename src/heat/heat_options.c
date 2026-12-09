@@ -158,17 +158,18 @@ static const HemOptionSet k_sets[] = {
      "Transient or steady heat conduction on its region: rho cp dT/dt = div(k grad T) + Q, "
      "with the materials' thermal properties, boundary conditions, sources and contact "
      "resistances. Publishes T (K); needs source (W/m^3) when a coupling feeds it.",
-     k_heat, N(k_heat), 1},
+     k_heat, N(k_heat), 1, 0},
     {"heat.boundary", "Heat boundary", "physics[].boundaries[] (kind heat)",
-     "A boundary condition of a heat module.", k_boundary, N(k_boundary), 1},
+     "A boundary condition of a heat module.", k_boundary, N(k_boundary), 1, 0},
     {"heat.source", "Heat source", "physics[].sources[] (kind heat)",
-     "A volumetric heat source of a heat module.", k_source, N(k_source), 1},
+     "A volumetric heat source of a heat module.", k_source, N(k_source), 1, 0},
     {"heat.contact", "Contact resistance", "physics[].contacts[] (kind heat)",
-     "A thermal contact resistance between two objects or materials.", k_contact, N(k_contact), 1},
+     "A thermal contact resistance between two objects or materials.", k_contact, N(k_contact), 1,
+     0},
     {"heat.anisotropy", "Anisotropic conductivity", "physics[].anisotropy[] (kind heat)",
-     "Direction-dependent conductivity of one material.", k_aniso, N(k_aniso), 1},
+     "Direction-dependent conductivity of one material.", k_aniso, N(k_aniso), 1, 0},
     {"op.heat.setup", "Heat physics", "operator", "Parameters of the heat.setup operator.",
-     k_op_setup, N(k_op_setup), 0},
+     k_op_setup, N(k_op_setup), 0, 0},
 };
 
 const HemOptionSet *hem_heat_option_sets(int *count) {
