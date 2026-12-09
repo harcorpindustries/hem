@@ -174,7 +174,7 @@ static void test_auto(void) {
              "\"materials\":[{\"name\":\"al\",\"library\":\"aluminium\"}],"
              "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.4,0.4,0.24],\"cell\":0.01}],"
              "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
-             "\"background\":\"al\",\"sources\":[{\"power\":100}],"
+             "\"background\":\"al\",\"phase_change\":false,\"sources\":[{\"power\":100}],"
              "\"boundaries\":[{\"where\":\"all\",\"type\":\"convection\",\"h\":20}]}]}");
     HemWorld *w = heat_must_build(json);
     HeatReport rep;
