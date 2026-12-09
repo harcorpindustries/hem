@@ -251,10 +251,10 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_TSAN=ON -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON
       - name: Build
         run: cmake --build build --parallel
-      - name: Threaded tests (MCP server, jobs, particles on the CPU)
+      - name: Threaded tests (MCP server, jobs, particles on the CPU, the app log)
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
-        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_smoke|pic|pic_backends|core)$"
+        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_smoke|pic|pic_backends|core|logbuf)$"
 
   analyze:
     name: analyze (clang-tidy, cppcheck)

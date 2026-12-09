@@ -93,6 +93,14 @@ the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1)
 second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
 then shows it, and the state reports the settings and the volume's range.
 
+`app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
+vignette) and `scroll_zoom` (trackpad scrolling zooms instead of panning), `speed` sets
+`auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),
+`layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
+restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
+The state reports them (`view.effects`, `view.scroll_zoom`, `speed`, `focus`, `fullscreen`,
+`edits_pending`).
+
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
 

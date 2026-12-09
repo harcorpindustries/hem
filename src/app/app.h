@@ -46,6 +46,7 @@ typedef struct App {
     HemTour tour;
     HemSim sim;
     HemLogBuf log;
+    HemLogView log_view; /* the log's lines this frame (a snapshot: the UI reads only this) */
 
     HemSliceSettings view;
     float zoom, pan_x, pan_y;

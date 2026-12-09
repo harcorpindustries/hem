@@ -137,7 +137,8 @@ static void set_hidden(HemPrefs *p, const char *name, int hide) {
         }
         snprintf(p->hidden[p->n_hidden++], sizeof p->hidden[0], "%s", name);
     } else if (!hide && at >= 0) {
-        memmove(p->hidden[at], p->hidden[at + 1], sizeof p->hidden[0] * (size_t)(p->n_hidden - at - 1));
+        memmove(p->hidden[at], p->hidden[at + 1],
+                sizeof p->hidden[0] * (size_t)(p->n_hidden - at - 1));
         p->n_hidden--;
     }
 }
@@ -349,7 +350,8 @@ static size_t log_line_text(const HemLogLine *l, char *out, size_t size) {
 }
 
 void hem_app_copy_log(App *app, int line) {
-    const HemLogBuf *lb = &app->log;
+    hem_logbuf_snapshot(&app->log, &app->log_view);
+    const HemLogView *lb = &app->log_view;
     if (lb->count == 0) {
         return;
     }
@@ -363,7 +365,7 @@ void hem_app_copy_log(App *app, int line) {
     size_t n = 0;
     text[0] = '\0';
     for (unsigned i = first; i <= last; ++i) {
-        n += log_line_text(hem_logbuf_line(lb, i), text + n, cap - n);
+        n += log_line_text(&lb->lines[i], text + n, cap - n);
     }
     glfwSetClipboardString(app->window, text);
     free(text);
@@ -372,7 +374,8 @@ void hem_app_copy_log(App *app, int line) {
 
 void hem_app_clear_log(App *app) {
     hem_logbuf_clear(&app->log);
-    app->log_seen = app->log.serial;
+    hem_logbuf_snapshot(&app->log, &app->log_view);
+    app->log_seen = app->log_view.serial;
 }
 
 /* ------------------------------------------------------------------ panels */
@@ -380,5 +383,6 @@ void hem_app_clear_log(App *app) {
 void hem_app_toggle_collapsed(App *app, int which) {
     const HemLayout *L = &app->prefs.layout;
     const int cur = which == 0 ? L->left : (which == 1 ? L->right : L->log);
-    hem_app_set_panel(app, which, cur == HEM_PANEL_COLLAPSED ? HEM_PANEL_OPEN : HEM_PANEL_COLLAPSED);
+    hem_app_set_panel(app, which,
+                      cur == HEM_PANEL_COLLAPSED ? HEM_PANEL_OPEN : HEM_PANEL_COLLAPSED);
 }

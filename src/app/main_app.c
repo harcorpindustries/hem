@@ -947,7 +947,8 @@ static void compute_layout(App *app) {
      * commands "at the pointer" act where the menu was opened) */
     if (app->cursor_u >= 0 && app->view_mode == 0 && !app->menu_open && !app->sheet &&
         !app->confirm_open) {
-        app->point[app->view.axis] = g->origin[app->view.axis] + app->view.index * d[app->view.axis];
+        app->point[app->view.axis] =
+            g->origin[app->view.axis] + app->view.index * d[app->view.axis];
         app->point[ua] = g->origin[ua] + app->cursor_u * d[ua];
         app->point[va] = g->origin[va] + app->cursor_v * d[va];
         app->point_valid = 1;
@@ -2174,6 +2175,8 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "show_materials", app->view.show_materials);
     cJSON_AddBoolToObject(v, "show_pml", app->view.show_pml);
     cJSON_AddBoolToObject(v, "smooth", app->view.smooth);
+    cJSON_AddBoolToObject(v, "effects", app->view.effects);
+    cJSON_AddBoolToObject(v, "scroll_zoom", app->prefs.scroll_zoom);
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
                             app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
@@ -2207,6 +2210,12 @@ static char *agent_state(App *app) {
         cJSON_AddNumberToObject(pt, "escaped_charge_c", app->part.escaped);
         cJSON_AddNumberToObject(pt, "at_step", app->part.step);
     }
+    cJSON_AddBoolToObject(o, "edits_pending", app->scene_dirty);
+    cJSON *spd = cJSON_AddObjectToObject(o, "speed");
+    cJSON_AddBoolToObject(spd, "auto_speed", sim->auto_speed);
+    cJSON_AddNumberToObject(spd, "steps_per_frame", sim->steps_per_frame);
+    cJSON_AddBoolToObject(o, "focus", app->focus);
+    cJSON_AddBoolToObject(o, "fullscreen", app->fullscreen);
     cJSON *hid = cJSON_AddArrayToObject(o, "hidden_objects");
     for (int i = 0; sim->has_scene && i < sim->scene.n_shapes; ++i) {
         if (hem_app_object_hidden(app, i)) {
@@ -2271,15 +2280,16 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     } else if (strcmp(a, "log") == 0) {
         /* the log panel's lines, oldest first (the last `last` of them) */
         const cJSON *last = cJSON_GetObjectItemCaseSensitive(req, "last");
-        const unsigned n = app->log.count;
-        const unsigned k = cJSON_IsNumber(last) && last->valuedouble >= 1.0 &&
-                                   last->valuedouble < (double)n
-                               ? (unsigned)last->valuedouble
-                               : n;
+        hem_logbuf_snapshot(&app->log, &app->log_view);
+        const unsigned n = app->log_view.count;
+        const unsigned k =
+            cJSON_IsNumber(last) && last->valuedouble >= 1.0 && last->valuedouble < (double)n
+                ? (unsigned)last->valuedouble
+                : n;
         cJSON *o = cJSON_CreateObject();
         cJSON *lines = cJSON_AddArrayToObject(o, "lines");
         for (unsigned i = n - k; i < n; ++i) {
-            const HemLogLine *l = hem_logbuf_line(&app->log, i);
+            const HemLogLine *l = &app->log_view.lines[i];
             cJSON *e = cJSON_CreateObject();
             cJSON_AddNumberToObject(e, "t", l->t);
             cJSON_AddStringToObject(e, "level", hem_log_level_tag(l->level));
@@ -2291,6 +2301,33 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         cJSON_Delete(o);
     } else if (strcmp(a, "log_clear") == 0) {
         hem_app_clear_log(app);
+    } else if (strcmp(a, "speed") == 0) {
+        /* Simulation > Auto speed, Steps per frame */
+        const cJSON *as = cJSON_GetObjectItemCaseSensitive(req, "auto_speed");
+        const cJSON *spf = cJSON_GetObjectItemCaseSensitive(req, "steps_per_frame");
+        if (cJSON_IsNumber(spf)) {
+            const double k = spf->valuedouble;
+            sim->steps_per_frame = k < 1.0 ? 1 : (k > 100000.0 ? 100000 : (int)(k + 0.5));
+            sim->auto_speed = 0; /* as picking a number in the menu */
+        }
+        if (cJSON_IsBool(as)) {
+            sim->auto_speed = cJSON_IsTrue(as);
+        }
+    } else if (strcmp(a, "layout") == 0) {
+        /* View > Focus on the working area, Full screen, Reset layout */
+        const cJSON *fo = cJSON_GetObjectItemCaseSensitive(req, "focus");
+        const cJSON *fs = cJSON_GetObjectItemCaseSensitive(req, "fullscreen");
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "reset"))) {
+            memset(&app->prefs.layout, 0, sizeof app->prefs.layout);
+            app->focus = 0;
+            hem_prefs_save(&app->prefs);
+        }
+        if (cJSON_IsBool(fo) && cJSON_IsTrue(fo) != app->focus) {
+            hem_app_toggle_focus(app);
+        }
+        if (cJSON_IsBool(fs) && cJSON_IsTrue(fs) != app->fullscreen) {
+            hem_app_toggle_fullscreen(app);
+        }
     } else if (strcmp(a, "panel") == 0) {
         static const char *const panels[3] = {"scene", "simulation", "log"};
         static const char *const states[3] = {"open", "collapsed", "hidden"};
@@ -2303,8 +2340,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         }
         if (which < 0 || state < 0) {
             rc = -1;
-            snprintf(err, err_size, "panel needs panel (scene, simulation, log) and state "
-                                    "(open, collapsed, hidden)");
+            snprintf(err, err_size,
+                     "panel needs panel (scene, simulation, log) and state "
+                     "(open, collapsed, hidden)");
         } else {
             hem_app_set_panel(app, which, state);
         }
@@ -2415,6 +2453,20 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
             app->tl.playing = cJSON_IsTrue(pl);
         }
+    } else if (strcmp(a, "apply") == 0) {
+        /* Edit > Apply edits: the grid is rebuilt from the scene as edited */
+        if (app->scene_dirty) {
+            apply_edits(app);
+        }
+        if (app->scene_dirty) {
+            rc = -1;
+            snprintf(err, err_size, "the edits could not be applied: %.400s", sim->error);
+        }
+    } else if (strcmp(a, "revert") == 0) {
+        /* Edit > Revert edits: back to the scene the grid was built from */
+        if (app->scene_dirty) {
+            revert(app);
+        }
     } else if (strcmp(a, "visibility") == 0) {
         static const char *const ops[4] = {"hide", "show", "isolate", "show_all"};
         const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
@@ -2436,8 +2488,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     } else if (strcmp(a, "slice") == 0) {
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
         const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
-        const int ax = axis && axis[0] >= 'x' && axis[0] <= 'z' && !axis[1] ? axis[0] - 'x'
-                                                                            : app->view.axis;
+        const int ax =
+            axis && axis[0] >= 'x' && axis[0] <= 'z' && !axis[1] ? axis[0] - 'x' : app->view.axis;
         if (!cJSON_IsNumber(pos)) {
             rc = -1;
             snprintf(err, err_size, "slice needs position (metres)");
@@ -2515,6 +2567,15 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *sf = cJSON_GetObjectItemCaseSensitive(req, "smooth");
         if (cJSON_IsBool(sf)) {
             app->view.smooth = cJSON_IsTrue(sf);
+        }
+        const cJSON *fx = cJSON_GetObjectItemCaseSensitive(req, "effects");
+        if (cJSON_IsBool(fx)) {
+            app->view.effects = cJSON_IsTrue(fx); /* scanlines and vignette */
+        }
+        const cJSON *sz = cJSON_GetObjectItemCaseSensitive(req, "scroll_zoom");
+        if (cJSON_IsBool(sz) && cJSON_IsTrue(sz) != app->prefs.scroll_zoom) {
+            app->prefs.scroll_zoom = cJSON_IsTrue(sz);
+            hem_prefs_save(&app->prefs);
         }
         const cJSON *shp = cJSON_GetObjectItemCaseSensitive(req, "show_particles");
         if (cJSON_IsBool(shp)) {
@@ -2794,14 +2855,14 @@ void hem_app_notice(App *app, unsigned color, const char *fmt, ...) {
  * (a refused delete, a sweep that cannot start, a failed export) is seen where the user
  * looks. */
 static void notice_from_log(App *app) {
-    const HemLogBuf *lb = &app->log;
+    const HemLogView *lb = &app->log_view;
     unsigned fresh = lb->serial - app->notice_serial;
     app->notice_serial = lb->serial;
     if (fresh > lb->count) {
         fresh = lb->count;
     }
     for (unsigned i = lb->count - fresh; i < lb->count; ++i) {
-        const HemLogLine *l = hem_logbuf_line(lb, i);
+        const HemLogLine *l = &lb->lines[i];
         if (l->level == HEM_LOG_WARN || l->level == HEM_LOG_FAIL) {
             snprintf(app->notice, sizeof app->notice, "%s", l->text);
             app->notice_color = l->level == HEM_LOG_FAIL ? HEM_COL_ALERT : HEM_COL_WARN;
@@ -3156,6 +3217,7 @@ int main(int argc, char **argv) {
             }
         }
         update_title(&app);
+        hem_logbuf_snapshot(&app.log, &app.log_view); /* lines come from other threads */
         notice_from_log(&app);
         if (!app.configured) {
             glfwWaitEventsTimeout(0.05);

@@ -145,12 +145,20 @@ const McpTool mcp_tools_app[] = {
      "volume: volume off / cloud / iso / both, volume_threshold (0..1 on the colour scale), "
      "volume_opacity (per cell, 0..1), iso_level_db and iso_level2_db (isosurfaces in dB "
      "below the range; iso_level2_db 0 turns the second off), volume_quality low / medium / "
-     "high, xray). Returns the app's state: "
+     "high, xray, effects (scanlines and vignette), scroll_zoom (trackpad scrolling zooms)); "
+     "speed (auto_speed, steps_per_frame); layout (focus on the working area, fullscreen, "
+     "reset true for the default layout; panel_set opens or collapses one panel); apply and "
+     "revert (Edit > Apply edits / Revert edits: the grid follows the edited scene, or the "
+     "edits are dropped). Returns the app's state: "
      "run state, step, time, view, timeline, undo state and, with charged particles, their "
      "count, energies and escaped charge. Analysis runs the user need not watch can use run "
      "instead.",
      "{'type':'object','properties':{'action':{'type':'string','enum':['status','run','pause',"
-     "'reset','step','sweep','undo','redo','open','timeline','view']},'steps':{'type':'integer'},"
+     "'reset','step','sweep','undo','redo','open','timeline','view','speed','layout','apply',"
+     "'revert']},'steps':{'type':'integer'},"
+     "'effects':{'type':'boolean'},'scroll_zoom':{'type':'boolean'},"
+     "'auto_speed':{'type':'boolean'},'steps_per_frame':{'type':'integer'},"
+     "'focus':{'type':'boolean'},'fullscreen':{'type':'boolean'},'reset':{'type':'boolean'},"
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
      "'fraction':{'type':'number'},'play':{'type':'boolean'},'live':{'type':'boolean'},"
      "'mode':{'type':'string','enum':['field','far_field','sparams','3d','photons']},"
@@ -204,8 +212,8 @@ const McpTool mcp_tools_app[] = {
     {"log_get", "Read the app's log",
      "The lines of the app's log panel, oldest first: time (s), level and text; last limits "
      "them to the newest ones.",
-     "{'type':'object','properties':{'last':{'type':'integer'}}}",
-     MCP_HOST_ONLY | MCP_READ_ONLY, t_log_get},
+     "{'type':'object','properties':{'last':{'type':'integer'}}}", MCP_HOST_ONLY | MCP_READ_ONLY,
+     t_log_get},
     {"log_clear", "Clear the app's log", "Empty the app's log panel (View > Log lines > Clear).",
      "{'type':'object','properties':{}}", MCP_HOST_ONLY, t_log_clear},
     {"panel_set", "Open, collapse or hide a panel",

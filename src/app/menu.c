@@ -292,8 +292,7 @@ static int object_selected(const App *app) {
 
 static void add_selection_rows(App *app, MList *l) {
     const int ok = app->sim.has_scene && !app->sim.sweep_active;
-    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_item(app->sel_kind) >= 0,
-        0);
+    add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", ok && hem_sel_item(app->sel_kind) >= 0, 0);
     add(l, MI_ACTION, M_DELETE, "Delete", "Delete", ok && hem_sel_item(app->sel_kind) >= 0, 0);
     add(l, MI_ACTION, M_RENAME, "Rename", "F2", hem_app_can_rename(app), 0);
 }
@@ -330,9 +329,9 @@ static void add_timeline_rows(App *app, MList *l) {
 }
 
 static void add_log_rows(App *app, MList *l) {
-    add(l, MI_ACTION, M_LOG_COPY_LINE, "Copy line", "", app->log.count > 0, 0);
-    add(l, MI_ACTION, M_LOG_COPY_ALL, "Copy all", "", app->log.count > 0, 0);
-    add(l, MI_ACTION, M_LOG_CLEAR, "Clear", "", app->log.count > 0, 0);
+    add(l, MI_ACTION, M_LOG_COPY_LINE, "Copy line", "", app->log_view.count > 0, 0);
+    add(l, MI_ACTION, M_LOG_COPY_ALL, "Copy all", "", app->log_view.count > 0, 0);
+    add(l, MI_ACTION, M_LOG_CLEAR, "Clear", "", app->log_view.count > 0, 0);
 }
 
 /* Collapse panel `which` (0 Scene, 1 Simulation, 2 the log): checked while collapsed. */
@@ -379,8 +378,8 @@ static void context_items(App *app, MList *l) {
         if (!tree && point_ok(app)) { /* at the point that was clicked on the slice */
             add(l, MI_ACTION, M_PROBE_AT, "Probe at the pointer", "", scene && !locked, 0);
             add(l, MI_ACTION, M_SLICE_CROSS, "Cut across here", "", 1, 0);
-            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "",
-                app->point_value_valid, 0);
+            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "", app->point_value_valid,
+                0);
         }
         double c[3];
         if ((tree || app->view_mode == 3) && sim->has_setup && hem_app_selection_centre(app, c)) {
@@ -506,7 +505,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_HEAD, 0, "Panels", "", 0, 0);
         add_layout_rows(app, l);
         add(l, MI_SUB, SUB_COLLAPSE, "Collapse", "", 1, 0);
-        add(l, MI_SUB, SUB_LOG, "Log lines", "", app->log.count > 0, 0);
+        add(l, MI_SUB, SUB_LOG, "Log lines", "", app->log_view.count > 0, 0);
         add(l, MI_HEAD, 0, "Navigation", "", 0, 0);
         add(l, MI_CHECK, M_SCROLL_ZOOM, "Trackpad scroll zooms", "", 1, app->prefs.scroll_zoom);
         break;
@@ -1034,8 +1033,7 @@ static void menu_do(App *app, int menu, int id) {
         hem_timeline_live(&app->tl);
         break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
-        hem_app_copy_log(app, app->ctx_log_line >= 0 ? app->ctx_log_line
-                                                     : (int)app->log.count - 1);
+        hem_app_copy_log(app, app->ctx_log_line >= 0 ? app->ctx_log_line : (int)app->log_view.count - 1);
         break;
     case M_LOG_COPY_ALL:
         hem_app_copy_log(app, -1);

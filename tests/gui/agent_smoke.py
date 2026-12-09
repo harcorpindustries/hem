@@ -145,6 +145,22 @@ try:
     res, d = call("log_clear", {})
     res, d = call("log_get", {})
     check(d.get("count", before) < before, "log cleared")
+    # the rest of the menus through app_control
+    res, d = call("app_control", {"action": "speed", "steps_per_frame": 3})
+    check(d.get("speed", {}).get("steps_per_frame") == 3 and
+          d["speed"]["auto_speed"] is False, "steps per frame set")
+    res, d = call("app_control", {"action": "speed", "auto_speed": True})
+    check(d.get("speed", {}).get("auto_speed") is True, "auto speed on")
+    res, d = call("app_control", {"action": "view", "effects": False, "scroll_zoom": True})
+    check(d["view"]["effects"] is False and d["view"]["scroll_zoom"] is True, "view settings set")
+    res, d = call("app_control", {"action": "layout", "focus": True})
+    check(d.get("focus") is True, "focus on the working area")
+    res, d = call("app_control", {"action": "layout", "focus": False, "reset": True})
+    check(d.get("focus") is False and d.get("panels", {}).get("log") == "open", "layout reset")
+    res, d = call("app_control", {"action": "apply"})
+    check(not res.get("isError") and d.get("edits_pending") is False, "edits applied")
+    res, d = call("app_control", {"action": "revert"})
+    check(not res.get("isError"), "revert with nothing pending")
     res, d = call("app_control", {"action": "undo"})  # the probe added at a point
     res, d = call("app_control", {"action": "undo"})
     res, d = call("scene_get", {"scene": "app"})

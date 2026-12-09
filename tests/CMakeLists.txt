@@ -75,6 +75,10 @@ if(Python3_FOUND)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
+# the app's log buffer: lines from several threads while the UI reads and clears
+hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
+add_test(NAME unit.logbuf COMMAND test_logbuf)
+set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics

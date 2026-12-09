@@ -1514,7 +1514,7 @@ static void log_panel(App *app) {
      * down to whole lines: the group then ends on a line boundary, so following the tail
      * never leaves the top line half hidden (and the window never clips the group). */
     static nk_uint scroll_x = 0, scroll_y = 0;
-    const HemLogBuf *lb = &app->log;
+    const HemLogView *lb = &app->log_view;
     const float line_h = S(15) + ctx->style.window.spacing.y;
     const float pad = ctx->style.window.group_padding.y;
     /* from below the title row to the bottom of what the window shows */
@@ -1540,7 +1540,7 @@ static void log_panel(App *app) {
     if (nk_group_scrolled_offset_begin(ctx, &scroll_x, &scroll_y, "log-lines", 0)) {
         char buf[64];
         for (unsigned i = 0; i < lb->count; ++i) {
-            const HemLogLine *l = hem_logbuf_line(lb, i);
+            const HemLogLine *l = &lb->lines[i];
             nk_layout_row_template_begin(ctx, S(15));
             nk_layout_row_template_push_static(ctx, S(110));
             nk_layout_row_template_push_static(ctx, S(44));
@@ -1606,9 +1606,9 @@ static void log_strip(App *app) {
         nk_layout_row_template_push_static(ctx, S(HEM_UI_ROW));
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Log", HEM_COL_TITLE, NK_TEXT_LEFT);
-        const HemLogBuf *lb = &app->log;
+        const HemLogView *lb = &app->log_view;
         if (lb->count > 0) {
-            const HemLogLine *l = hem_logbuf_line(lb, lb->count - 1);
+            const HemLogLine *l = &lb->lines[lb->count - 1];
             if (hem_theme_font_mono()) {
                 nk_style_push_font(ctx, hem_theme_font_mono());
             }
