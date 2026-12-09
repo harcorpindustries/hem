@@ -436,6 +436,11 @@ static double scene_extent(const HemScene *s) {
     return e > 0.0 ? e : 1.0;
 }
 
+/* Object `i` is hidden in this view. */
+static int object_hidden(const HemView3D *v, int i) {
+    return v->hidden && i < v->n_hidden && v->hidden[i];
+}
+
 static void build_geometry(HemView3D *v, const HemScene *s, const HemFdtdSetup *g, int sel_kind,
                            int sel_index) {
     Buf t = {v->verts, 0, v->cap};
@@ -448,7 +453,9 @@ static void build_geometry(HemView3D *v, const HemScene *s, const HemFdtdSetup *
         const int sel = sel_kind == 2 && sel_index == i;
         double mn[3], mx[3];
         shape_bounds(sh, mn, mx);
-        if (shape_visible(s, sh)) {
+        if (object_hidden(v, i)) {
+            /* hidden: nothing, or the selection's outline */
+        } else if (shape_visible(s, sh)) {
             shape_color(s, sh, sel, c);
             shape_tris(&t, s, sh, c);
         } else { /* vacuum carves a hole: outline only */
@@ -960,7 +967,10 @@ void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup 
     if (ensure_targets(v, (uint32_t)w, (uint32_t)h) != 0) {
         return;
     }
-    const uint64_t hsh = scene_hash(scene, setup, sel_kind, sel_index, v->xray);
+    uint64_t hsh = scene_hash(scene, setup, sel_kind, sel_index, v->xray);
+    if (v->hidden && v->n_hidden > 0) {
+        hsh = fnv(hsh, v->hidden, (size_t)v->n_hidden);
+    }
     if (hsh != v->hash || !v->vbuf) {
         build_geometry(v, scene, setup, sel_kind, sel_index);
         const uint64_t bytes = (uint64_t)(v->nverts ? v->nverts : 1) * V3D_STRIDE * sizeof(float);
@@ -1329,7 +1339,7 @@ HemPick hem_view3d_pick(const HemView3D *v, const HemScene *scene, double px, do
     double t;
     for (int i = 0; i < scene->n_shapes; ++i) {
         const HemShape *sh = &scene->shapes[i];
-        if (!ray_shape(v, scene, v->eye, d, sh, tol, &t)) {
+        if (object_hidden(v, i) || !ray_shape(v, scene, v->eye, d, sh, tol, &t)) {
             continue;
         }
         if (shape_visible(scene, sh) || v->xray) {

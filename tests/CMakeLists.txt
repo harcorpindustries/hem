@@ -96,6 +96,10 @@ if(Python3_FOUND)
 endif()
 hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
+# the app's log buffer: lines from several threads while the UI reads and clears
+hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
+add_test(NAME unit.logbuf COMMAND test_logbuf)
+set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 if(APPLE)
   # the system menu bar built from a menu model, without an event loop
   hem_test_exe(test_menubar unit/test_menubar.c ${CMAKE_SOURCE_DIR}/src/platform/menubar_macos.c)
@@ -332,6 +336,9 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_context_tree
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --context tree
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_context_tree.png)
+  add_test(NAME gui.smoke_context_slice
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --context slice
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_context_slice.png)
   add_test(NAME gui.smoke_palette
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet palette
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette.png)
@@ -449,7 +456,7 @@ if(HEM_BUILD_APP)
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
-                       gui.smoke_context_tree gui.smoke_palette
+                       gui.smoke_context_tree gui.smoke_context_slice gui.smoke_palette
                        gui.smoke_palette_search gui.smoke_shortcuts
                        gui.smoke_start_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

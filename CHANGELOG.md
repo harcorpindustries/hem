@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App: commands at a place, in the menus, the palette, the context menus and the agent link:
+  **Rename** (F2: the cursor goes to the Name field in Properties), **Hide** (H) / **Isolate** (I) /
+  **Show all** objects in the 3D view (a view setting kept with the preferences, not in the
+  scene), **Probe at the pointer**, **Cut across here** and **Slice through the selection**,
+  **Copy value at the pointer** and **Copy probe values**, **Replay from the start** and
+  **Back to live**, the log's **Copy line**, **Copy all** and **Clear**, and **Collapse** for
+  each panel. New agent tools in the app: `view_visibility`, `slice_set`, `probe_add_at`,
+  `timeline_seek`, `log_get`, `log_clear` and `panel_set`, and for the view windows
+  `window_open`, `window_close` and `window_list`; the app's state lists the hidden objects,
+  the panels and the open windows. `app_control` also takes `speed`, `layout`, `apply`,
+  `revert`, and `effects` / `scroll_zoom` in `view`. The app's log is thread-safe (the UI
+  reads a snapshot; Clear no longer races with lines from other threads).
 - App: **context menus**. A right click (two-finger click or Control + click on macOS,
   Shift+F10 or the Menu key) opens a short menu of what is under the pointer: the working
   area (Duplicate and Delete for the selection, Insert, Fit view, the view and the field
