@@ -13,16 +13,16 @@
 #include <string.h>
 
 #define GPU_AUTO_CELLS 32768u /* device "auto": the GPU from this many cells on */
-#define BLOB_VERSION   1.0
+#define BLOB_VERSION   2.0
 
 typedef struct Heat {
     HeatSetup *setup; /* owned */
     HeatConfig cfg;
     HeatModel m;
     int have_model;
-    HeatGpu *gpu; /* NULL: on the CPU */
-    double *theta, *theta_eval, *acc, *acc_c;
-    float *scratch; /* 2 n floats */
+    HeatGpu *gpu;                                        /* NULL: on the CPU */
+    double *theta, *theta_eval, *acc, *acc_c, *enthalpy; /* enthalpy: phase change */
+    float *scratch;                                      /* 2 n floats */
     double e_source;
     long steps;
     HeatStepStats last;
@@ -162,7 +162,7 @@ static int heat_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     }
     h->have_model = 1;
     const size_t nc = h->m.ncell ? h->m.ncell : 1;
-    h->theta = (double *)calloc(4 * nc, sizeof(double));
+    h->theta = (double *)calloc(5 * nc, sizeof(double));
     h->scratch = (float *)calloc(2 * nc, sizeof(float));
     if (!h->theta || !h->scratch) {
         snprintf(err, n, "out of memory");
@@ -171,9 +171,15 @@ static int heat_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     h->theta_eval = h->theta + nc;
     h->acc = h->theta_eval + nc;
     h->acc_c = h->acc + nc;
+    h->enthalpy = h->acc_c + nc;
     set_power(h);
-    const int want_gpu = h->cfg.device == HEAT_DEVICE_GPU ||
-                         (h->cfg.device == HEAT_DEVICE_AUTO && h->m.ncell >= GPU_AUTO_CELLS);
+    if (h->m.lc && h->cfg.device == HEAT_DEVICE_GPU) {
+        snprintf(err, n, "phase change runs on the CPU for now: use device cpu or auto");
+        return -1;
+    }
+    const int want_gpu =
+        !h->m.lc && (h->cfg.device == HEAT_DEVICE_GPU ||
+                     (h->cfg.device == HEAT_DEVICE_AUTO && h->m.ncell >= GPU_AUTO_CELLS));
     if (want_gpu) {
         char e2[256] = "";
         h->gpu = heat_gpu_create(&h->m, e2, sizeof e2);
@@ -233,8 +239,10 @@ static int heat_advance(void *st, HemWorld *w, double t, double dt, char *err, s
             }
         }
     } else {
-        rc = heat_cpu_step(&h->m, &h->cfg, h->theta, dt, h->acc, h->acc_c, &h->e_source, &h->last,
-                           err, n);
+        rc = h->m.lc ? heat_cpu_step_enthalpy(&h->m, &h->cfg, h->theta, h->enthalpy, dt, h->acc,
+                                              h->acc_c, &h->e_source, &h->last, err, n)
+                     : heat_cpu_step(&h->m, &h->cfg, h->theta, dt, h->acc, h->acc_c, &h->e_source,
+                                     &h->last, err, n);
     }
     if (rc != 0) {
         return -1;
@@ -285,7 +293,7 @@ static int heat_checkpoint(void *st, void **blob, size_t *size) {
     if (boundary_energy(h, &eb) != 0) {
         return -1;
     }
-    const size_t bytes = (8 + 5 * nc) * sizeof(double);
+    const size_t bytes = (8 + 6 * nc) * sizeof(double);
     double *b = (double *)malloc(bytes);
     if (!b) {
         return -1;
@@ -300,6 +308,7 @@ static int heat_checkpoint(void *st, void **blob, size_t *size) {
     memcpy(b + 8 + 2 * nc, h->acc, nc * sizeof(double));
     memcpy(b + 8 + 3 * nc, h->acc_c, nc * sizeof(double));
     memcpy(b + 8 + 4 * nc, h->m.p, nc * sizeof(double));
+    memcpy(b + 8 + 5 * nc, h->enthalpy, nc * sizeof(double));
     *blob = b;
     *size = bytes;
     return 0;
@@ -309,7 +318,7 @@ static int heat_restore(void *st, const void *blob, size_t size) {
     Heat *h = (Heat *)st;
     const size_t nc = h->m.ncell;
     double head[8];
-    if (size != (8 + 5 * nc) * sizeof(double)) {
+    if (size != (8 + 6 * nc) * sizeof(double)) {
         return -1;
     }
     /* the blob may sit at any alignment: copy, never cast */
@@ -326,6 +335,7 @@ static int heat_restore(void *st, const void *blob, size_t size) {
     memcpy(h->acc, p + 2 * nc * sizeof(double), nc * sizeof(double));
     memcpy(h->acc_c, p + 3 * nc * sizeof(double), nc * sizeof(double));
     memcpy(h->m.p, p + 4 * nc * sizeof(double), nc * sizeof(double));
+    memcpy(h->enthalpy, p + 5 * nc * sizeof(double), nc * sizeof(double));
     if (h->m.varies && h->cfg.property_update > 0.0) {
         heat_model_coefficients(&h->m, h->theta_eval);
     }
@@ -356,7 +366,7 @@ static int heat_restore(void *st, const void *blob, size_t size) {
 static double stored_energy(const Heat *h) {
     double s = 0.0;
     for (size_t q = 0; q < h->m.ncell; ++q) {
-        s += h->m.cv[q] * h->theta[q];
+        s += h->m.lc ? h->enthalpy[q] : h->m.cv[q] * h->theta[q];
     }
     return s;
 }
@@ -411,6 +421,17 @@ int heat_module_report(void *state, HeatReport *out) {
     out->last = h->last;
     out->on_gpu = h->gpu != NULL;
     out->stable_dt = heat_model_stable_dt(&h->m, fmax(out->t_max, h->m.t0));
+    out->liquid_fraction = NAN;
+    if (h->m.lc) {
+        double lv = 0.0, v = 0.0;
+        for (size_t q = 0; q < h->m.ncell; ++q) {
+            if (h->m.lc[q] > 0.0) {
+                lv += heat_liquid_fraction(&h->m, q, h->theta[q]);
+                v += 1.0;
+            }
+        }
+        out->liquid_fraction = v > 0.0 ? lv / v : NAN;
+    }
     return 0;
 }
 

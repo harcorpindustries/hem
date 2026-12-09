@@ -105,6 +105,20 @@ temperature, and the fields are solved again when it has moved by `temperature_u
 temperature moves in seconds. With `"kind": "picard"` on the temperature coupling (and
 `direct` on the loss) the world repeats each window until the exchange settles.
 
+### Phase change
+
+A material whose `phase_change` group gives a `melting_point` and a `latent_fusion` melts and
+solidifies (set `"phase_change": false` on the module to ignore it). The module then keeps the
+**enthalpy** of each cell, sensible plus latent, as its state: the latent heat is taken up
+linearly over a mushy zone of `mushy_range` kelvin (default 1) centred on the melting point,
+and the temperature follows from the enthalpy. Explicit steps update the enthalpy directly;
+implicit steps iterate Newton on `(H(T) − H^n)/dt = beta L(T) + (1 − beta) L(T^n)` with the
+apparent capacity `dH/dT` on the diagonal and the corrections applied to the enthalpy (Voller
+and Swaminathan's scheme), so a cell can cross the whole mushy zone in one step without losing
+latent heat. The stored energy then includes the latent heat, and the budget still closes.
+`heat_report` gives the mean liquid fraction of the cells that melt. Phase change runs on the
+CPU for now (`device auto` picks it).
+
 ### Contacts
 
 `contacts` add a resistance per area (m² K/W) on every face between two objects or materials
@@ -200,4 +214,5 @@ error and are not loosened.
 | GPU against CPU, four schemes | the CPU run | within 1e-3 of the temperature range |
 | Microwave heating: a 2.45 GHz plane wave on a 2 cm slab (eps_r 10, sigma 0.5 S/m) | transfer-matrix absorbed power, and `P t / (rho cp V)` | see `tests/unit/test_heat_em.c` (within 3 %); every joule the EM module emits is stored by heat (1e-6) |
 | The loop: the slab's eps_r and sigma follow its temperature | the transfer-matrix power at the slab's temperature, window by window | within 3 % at every re-solve |
+| Stefan problem: wax at its melting point, the face raised 10 K, 1 h | front `s = 2 lambda sqrt(alpha t)` | see `tests/unit/test_heat.c` (explicit within 2 %, backward Euler within 3 %); latent heat in the energy budget (1e-6) |
 | A copper plate on Mars (environment ambient 210 K) | lumped `T = T_amb + P / (h A)` | within 1 % of the rise; follows the ambient when it is edited |
