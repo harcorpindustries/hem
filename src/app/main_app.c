@@ -95,6 +95,19 @@ static void usage(void) {
         hem_version_string());
 }
 
+/* macOS: the menus go in the system menu bar, unless HEM_INWINDOW_MENU=1 (debugging, the
+ * same screenshots as elsewhere) or a --menu screenshot keeps them in the window. */
+static int want_native_menu(const AppArgs *a) {
+#if defined(__APPLE__)
+    const char *env = getenv("HEM_INWINDOW_MENU");
+    const int in_window = env && env[0] && strcmp(env, "0") != 0;
+    return !in_window && !a->menu;
+#else
+    (void)a;
+    return 0;
+#endif
+}
+
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
     a->width = 1600;
@@ -1545,7 +1558,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     /* Alt (or Option) pressed and let go on its own opens the menus, like F10 */
     const int alt_key = key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT;
     if (alt_key && action == GLFW_PRESS) {
-        app->menu_alt_armed = 1;
+        app->menu_alt_armed = !app->native_menu; /* not with the system menu bar */
     } else if (alt_key && action == GLFW_RELEASE) {
         if (app->menu_alt_armed && !app->confirm_open && !app->sheet && app->win_index == 0 &&
             !nk_item_is_any_active(ctx)) {
@@ -1615,12 +1628,12 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         hem_menu_context_key(app); /* the context menu, from the keyboard */
         return;
     }
-    if (key == GLFW_KEY_F10 && app->win_index == 0) {
+    if (key == GLFW_KEY_F10 && !app->native_menu && app->win_index == 0) {
         hem_menu_open(app, 0, 1);
         return;
     }
-    if ((mods & GLFW_MOD_ALT) && !ctrl && key >= GLFW_KEY_A && key <= GLFW_KEY_Z &&
-        app->win_index == 0) {
+    if ((mods & GLFW_MOD_ALT) && !ctrl && !app->native_menu && key >= GLFW_KEY_A &&
+        key <= GLFW_KEY_Z && app->win_index == 0) {
         const int m = hem_menu_for_letter('A' + (key - GLFW_KEY_A)); /* Alt+F: File */
         if (m >= 0) {
             hem_menu_open(app, m, 1);
@@ -3368,6 +3381,10 @@ int main(int argc, char **argv) {
     HEM_INFO("HEM %s (%s) started", hem_version_string(), hem_git_sha());
 
     glfwSetErrorCallback(on_glfw_error);
+    const int native_menu = want_native_menu(&args);
+    if (native_menu) {
+        glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE); /* ours replaces GLFW's default one */
+    }
     if (!glfwInit()) {
         HEM_FAIL("glfw: init failed");
         return 1;
@@ -3562,6 +3579,9 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (native_menu && !hem_menu_native_install(&app)) {
+        HEM_WARN("the system menu bar is not available: the menus stay in the window");
+    }
     rc = 0;
     app.t_start = glfwGetTime();
     /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */

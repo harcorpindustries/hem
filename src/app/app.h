@@ -158,6 +158,7 @@ typedef struct App {
     float ctx_px, ctx_py;         /* where the right button went down */
     int ctx_tree_hit;             /* a scene tree row took the right click this frame */
     int ctrl_click;               /* macOS: a Control + click, handled as a right click */
+    int native_menu;              /* macOS: the menus are in the system menu bar, not the window */
 
     /* commands at a place (src/app/commands.c) */
     /* the panel a context menu opened on (0 Scene, 1 Simulation, 2 the log), the log line it
@@ -381,6 +382,9 @@ void hem_menu_run(App *app, const HemCommand *cmd);
 /** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
  *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption. Returns the count. */
 int hem_menu_insert_rows(const char **labels, int *kinds, int max);
+/** macOS: put the menus in the system menu bar (and take their titles out of the top bar).
+ *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
+int hem_menu_native_install(App *app);
 
 /** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
 void hem_sheet_frame(App *app);

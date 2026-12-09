@@ -97,6 +97,13 @@ add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
 add_test(NAME unit.logbuf COMMAND test_logbuf)
 set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
+if(APPLE)
+  # the system menu bar built from a menu model, without an event loop
+  hem_test_exe(test_menubar unit/test_menubar.c ${CMAKE_SOURCE_DIR}/src/platform/menubar_macos.c)
+  target_link_libraries(test_menubar PRIVATE "-framework Cocoa" objc)
+  add_test(NAME unit.menubar COMMAND test_menubar)
+  set_tests_properties(unit.menubar PROPERTIES LABELS "unit" TIMEOUT 120)
+endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
