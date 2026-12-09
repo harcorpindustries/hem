@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or unapplied changes; its tooltip says which and the key that deals with them.
 - App: the Simulation panel's **Grid** and **Display** sections fold (click the title or its
   chevron); the folded state is kept between sessions.
+- Numerics: a shared GPU numerics library for the coming physics modules (`src/numerics/`,
+  `shaders/numerics/linalg.wgsl`, docs/numerics.md): sums and dot products, exclusive scans and
+  stream compaction, Philox random numbers identical on the CPU and GPU, and Poisson solves
+  (Jacobi, conjugate gradients, geometric multigrid) with a double-precision CPU reference.
+  Internal; not part of the SDK yet.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field

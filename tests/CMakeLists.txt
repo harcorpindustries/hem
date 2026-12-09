@@ -30,6 +30,8 @@ add_test(NAME unit.click_queue COMMAND test_click_queue)
 hem_test_exe(test_options unit/test_options.c)
 target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
+hem_test_exe(test_numerics unit/test_numerics.c)
+add_test(NAME unit.numerics COMMAND test_numerics)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_review unit/test_review.c)
@@ -76,7 +78,8 @@ hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/histor
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.options PROPERTIES LABELS "unit")
+                     unit.scroll_input unit.click_queue unit.options unit.numerics PROPERTIES
+                     LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -172,6 +175,10 @@ set_tests_properties(gpu.pic PROPERTIES LABELS "gpu" TIMEOUT 1800)
 hem_test_exe(test_reduce gpu/test_reduce.c)
 add_test(NAME gpu.reduce COMMAND test_reduce)
 set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
+# shared numerics: reductions, scans, random numbers and Poisson solvers against the CPU
+hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
+add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
+set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
