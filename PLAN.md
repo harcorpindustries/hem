@@ -21,6 +21,7 @@ is recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## The range HEM is planned to cover
 - **Scale**: from quantum states, atoms and particles, through a single point, a tiny part or a circuit, to machines, buildings and superstructures (bridges, towers, space stations), planets, orbits, star systems and the large-scale universe.
+- **Input**: any 2D drawing, SVG or vector file, photo or scan, CAD file, mesh, circuit design, robot description, footage or audio can be brought in and used for design or simulation (Phase C13b and C13).
 - **Making**: from a low-poly prop to high-poly characters and machines, from a sketch to a manufactured part, a 3D print, a solder-paste or spray stencil, a circuit board, or a working robot.
 - **Telling**: from a single render to a physically accurate film, edited, graded, mixed and delivered in HEM.
 - **Extending**: any developer can add physics, tools, formats, effects or editors as plugins, and everything they add is open to people and to AI agents alike.
@@ -419,7 +420,22 @@ Every feature below follows the ground rules: editable in the app **and** throug
 ### Phase C13 — Assets, libraries and interchange
 - Asset browser: local and shared libraries of materials, parts, footprints, symbols, brushes, rigs, environments, node groups, HDRIs; tags, search, previews generated in CI-style batch jobs; drag-and-drop into any document.
 - Standard parts: fasteners, bearings, profiles, electronic components (with symbol + footprint + 3D model + physical properties).
-- Interchange: glTF 2.0, USD (layers, variants, references), FBX-class skeleton/animation import, Alembic-class caches, OBJ/MTL, PLY, STL/3MF, STEP/IGES, DXF/SVG, image formats (PNG, JPEG, EXR, HDR, TIFF), audio (WAV, FLAC), all import/export operators exposed through MCP with the same limits discipline.
+- Interchange (3D; for 2D, vector and image formats see C13b): glTF 2.0, USD (layers, variants, references), FBX-class skeleton/animation import, Alembic-class caches, OBJ/MTL, PLY, STL/3MF, STEP/IGES, DXF/SVG, image formats (PNG, JPEG, EXR, HDR, TIFF), audio (WAV, FLAC), all import/export operators exposed through MCP with the same limits discipline.
+
+### Phase C13b — 2D, vector and image import and use everywhere
+HEM opens and uses 2D content as a first-class input to every part of the tool, not only as a picture:
+- **Vector import**: SVG (paths, shapes, groups, transforms, text as outlines or editable text, gradients, clip paths, stroke styles, units/viewBox), PDF and EPS (vector content of pages), DXF/DWG-class CAD drawings (layers, blocks, dimensions), font outlines (TrueType/OpenType). Imported vectors become editable 2D geometry with their layers kept.
+- **Image import**: PNG, JPEG, WebP, TIFF (including 16-bit and multi-page), BMP, GIF, EXR and HDR (float), RAW camera images where an open decoder exists, image sequences; colour profiles respected (ICC), alpha kept; very large images tiled.
+- **What 2D input can become**:
+  - CAD: sketches (with optional constraint inference), extrusions, revolves, embossing/engraving text and logos onto parts, drawing underlays and templates;
+  - electronics: board outlines, silkscreen art and logos, copper artwork, panel/front-plate designs, stencil artwork;
+  - 3D content: reference images in the viewport (front/side/top, camera-matched), textures and decals, displacement and normal maps, height maps to terrain or relief meshes, image-based lighting, curves from SVG paths for modelling, motion paths and text;
+  - 3D printing and manufacturing: lithophanes and reliefs from images, cutting/engraving paths (laser, plasma, vinyl, CNC) from vectors, stencils with automatic bridges;
+  - physics: geometry and material maps (an image or SVG becomes a dielectric pattern, a metasurface, a heat-source map, an obstacle layout for fluids), measured data images (e.g. thermal camera frames) as boundary or comparison data;
+  - film and video: footage, stills, titles, overlays, masks and mattes.
+- **Bitmap to vector**: tracing (outline and centreline, colour quantisation, smoothing, corner detection) to turn scans, logos and drawings into editable vectors.
+- **2D editing and export**: the vector/2D editor of Phase C12/E4 edits all of it; export SVG, PDF, DXF, PNG/JPEG/EXR/TIFF; image adjustments, crop, scale and colour conversion built in.
+- Every import and conversion is an operator with options, so it is available in the app and through MCP with the same limits discipline (size checks, fuzzed parsers — Phase 14).
 
 ### Phase C14 — Collaboration, versioning and extensibility
 - Multi-user editing of one document (operation-based sync over the same operator registry), presence and selection of collaborators, comments/markups pinned to geometry, review mode.

@@ -31,6 +31,7 @@ Every feature is open both to people in the app and to AI agents through MCP.
   CAM), electronics (schematics, circuit simulation, PCB layout checked with HEM's own field
   and thermal solvers), and 3D content creation (modelling, sculpting, UVs and texture
   painting, materials, rendering, rigging, animation, VFX, compositing).
+- **Coming next (2D and images):** SVG, PDF, DXF and image import that feeds CAD sketches, board art, textures, reliefs, stencils, cutting paths and physics patterns, plus bitmap-to-vector tracing.
 - **Coming next (robotics, film, plugins):** robots modelled, wired and simulated with
   physically accurate sensors and controllers; characters and physically accurate films with
   professional editing, colour grading and audio; 3D printing and stencils; and a stable plugin
