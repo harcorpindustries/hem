@@ -352,6 +352,38 @@ static void test_reachable(McpServer *srv, Cap *c) {
                 char rm[128];
                 snprintf(rm, sizeof rm, "{\"list\":\"%s\",\"index\":%d}", list, index);
                 call0(srv, c, "item_remove", rm, 1);
+            } else if (strncmp(set->id, "heat.", 5) == 0) {
+                /* an entry of one of a heat module's lists, with the key set */
+                static const char *const lists[4][3] = {
+                    {"heat.boundary", "boundaries", "{\"where\":\"xmin\",\"type\":\"convection\"}"},
+                    {"heat.source", "sources", "{\"power\":1}"},
+                    {"heat.contact", "contacts", "{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}"},
+                    {"heat.anisotropy", "anisotropy", "{\"material\":\"m\",\"factors\":[1,2,3]}"}};
+                int li = 0;
+                while (li < 3 && strcmp(lists[li][0], set->id) != 0) {
+                    ++li;
+                }
+                cJSON *el = cJSON_Parse(lists[li][2]);
+                cJSON_DeleteItemFromObjectCaseSensitive(el, o->key);
+                cJSON_AddItemToObject(el, o->key, cJSON_Duplicate(v, 1));
+                cJSON *item = cJSON_Parse("{\"name\":\"ht\",\"kind\":\"heat\",\"region\":\"r\"}");
+                cJSON_AddItemToArray(cJSON_AddArrayToObject(item, lists[li][1]), el);
+                cJSON *a = cJSON_CreateObject();
+                cJSON_AddStringToObject(a, "list", "physics");
+                cJSON_AddItemToObject(a, "item", item);
+                cJSON *resp = NULL;
+                const cJSON *d = call(srv, c, "item_add", a, 1, &resp);
+                const int index = (int)num(d, "index");
+                doc = scene(srv, c);
+                const cJSON *stored =
+                    cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(doc, "physics"), index);
+                const cJSON *entry =
+                    cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(stored, lists[li][1]), 0);
+                ok = same(v, cJSON_GetObjectItemCaseSensitive(entry, o->key));
+                cJSON_Delete(resp);
+                char rm[128];
+                snprintf(rm, sizeof rm, "{\"list\":\"physics\",\"index\":%d}", index);
+                call0(srv, c, "item_remove", rm, 1);
             } else if (strncmp(set->id, "material.", 9) == 0) {
                 const char *group = set->id + 9;
                 cJSON *a = cJSON_CreateObject();

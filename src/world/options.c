@@ -1,5 +1,6 @@
 #include "world/options.h"
 
+#include "heat/heat_options.h"
 #include "hem/scene.h"
 
 #include <math.h>
@@ -404,18 +405,23 @@ static const HemOptionSet k_sets[] = {
      k_mod_relax, N(k_mod_relax), 1},
 };
 
+/* The registry: the sets above, then the sets physics modules keep with their code. */
 int hem_option_set_count(void) {
-    return N(k_sets);
+    return N(k_sets) + hem_heat_option_set_count();
 }
 
 const HemOptionSet *hem_option_set_at(int index) {
-    return index >= 0 && index < N(k_sets) ? &k_sets[index] : NULL;
+    if (index >= 0 && index < N(k_sets)) {
+        return &k_sets[index];
+    }
+    return hem_heat_option_set_at(index - N(k_sets));
 }
 
 const HemOptionSet *hem_option_set_find(const char *id) {
-    for (int i = 0; id && i < N(k_sets); ++i) {
-        if (strcmp(k_sets[i].id, id) == 0) {
-            return &k_sets[i];
+    for (int i = 0; id && i < hem_option_set_count(); ++i) {
+        const HemOptionSet *set = hem_option_set_at(i);
+        if (strcmp(set->id, id) == 0) {
+            return set;
         }
     }
     return NULL;

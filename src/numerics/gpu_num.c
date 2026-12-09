@@ -9,14 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Must match struct Params in shaders/numerics/linalg.wgsl. */
-typedef struct Params {
-    uint32_t nx, ny, nz, n;
-    uint32_t cx, cy, cz, color;
-    float ihx2, ihy2, ihz2, omega;
-    uint32_t u0, u1, u2, u3;
-    float ga[4], gb[4];
-} Params;
+/* struct Params in shaders/numerics/linalg.wgsl (gpu_num.h) */
+typedef HemGpuNumParams Params;
 
 enum {
     K_LAP,
@@ -42,14 +36,18 @@ enum {
     K_FLAG01,
     K_TRI,
     K_CONS,
+    K_ST_APPLY,
+    K_ST_PRECOND,
+    K_VSUB,
     K_COUNT
 };
 
 static const char *const k_entry[K_COUNT] = {
-    "lap_apply",     "residual", "rbgs",   "jacobi",       "restrict_fw",  "prolong_add",
-    "vzero",         "vcopy",    "vsum",   "vsumsq",       "vdot",         "finalize",
-    "axpy",          "xpby",     "scopy",  "scan_block",   "scan_add",     "scan_total",
-    "scatter_index", "rng_fill", "flag01", "transfer_tri", "transfer_cons"};
+    "lap_apply",     "residual", "rbgs",   "jacobi",       "restrict_fw",   "prolong_add",
+    "vzero",         "vcopy",    "vsum",   "vsumsq",       "vdot",          "finalize",
+    "axpy",          "xpby",     "scopy",  "scan_block",   "scan_add",      "scan_total",
+    "scatter_index", "rng_fill", "flag01", "transfer_tri", "transfer_cons", "st7_apply",
+    "st7_precond",   "vsub"};
 
 #define GROUP        256u
 #define SLOTS        2048u /* parameter slots per submit */
@@ -57,6 +55,7 @@ static const char *const k_entry[K_COUNT] = {
 #define S_PARTIALS   (1u << 20)
 #define BIND_CACHE   96
 #define DEFAULT_UCAP (1u << 22)
+#define MAX_MODULES  8 /* shader modules of added kernels */
 
 typedef struct BindEntry {
     WGPUBuffer a, b, c;
@@ -68,7 +67,10 @@ struct HemGpuNum {
     WGPUShaderModule mod;
     WGPUBindGroupLayout bgl;
     WGPUPipelineLayout layout;
-    WGPUComputePipeline pipe[K_COUNT];
+    WGPUComputePipeline pipe[K_COUNT + HEM_GPU_NUM_MAX_EXTRA];
+    int nextra;
+    WGPUShaderModule extra_mod[MAX_MODULES];
+    int nextra_mod;
     WGPUBuffer params;
     uint32_t slot_size;
     unsigned char *host_params;
@@ -412,10 +414,13 @@ void hem_gpu_num_destroy(HemGpuNum *num) {
     for (int i = 0; i < num->ncache; ++i) {
         wgpuBindGroupRelease(num->cache[i].bg);
     }
-    for (int k = 0; k < K_COUNT; ++k) {
+    for (int k = 0; k < K_COUNT + num->nextra; ++k) {
         if (num->pipe[k]) {
             wgpuComputePipelineRelease(num->pipe[k]);
         }
+    }
+    for (int m = 0; m < num->nextra_mod; ++m) {
+        wgpuShaderModuleRelease(num->extra_mod[m]);
     }
     WGPUBuffer bs[] = {num->params,   num->S,        num->U,      num->dummy[0],
                        num->dummy[1], num->dummy[2], num->staging};
@@ -664,6 +669,60 @@ int hem_gpu_num_rng_fill(HemGpuNum *num, WGPUBuffer out, uint32_t n, uint64_t se
         return -1;
     }
     return hem_gpu_num_flush(num);
+}
+
+/* ------------------------------------------------------------------ a module's own kernels */
+
+int hem_gpu_num_add_kernels(HemGpuNum *num, const char *label, const char *wgsl,
+                            const char *const *entries, int count) {
+    if (num->failed) {
+        return -1;
+    }
+    if (count < 1 || num->nextra + count > HEM_GPU_NUM_MAX_EXTRA ||
+        num->nextra_mod == MAX_MODULES) {
+        return fail(num, "too many kernels added (at most %d in %d shaders)", HEM_GPU_NUM_MAX_EXTRA,
+                    MAX_MODULES);
+    }
+    WGPUShaderModule mod = hem_gpu_shader_module(num->gpu, label, wgsl);
+    if (!mod) {
+        return fail(num, "shader '%s' did not compile", label);
+    }
+    num->extra_mod[num->nextra_mod++] = mod;
+    const int first = K_COUNT + num->nextra;
+    for (int i = 0; i < count; ++i) {
+        WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+        pd.label = hem_sv(entries[i]);
+        pd.layout = num->layout;
+        pd.compute.module = mod;
+        pd.compute.entryPoint = hem_sv(entries[i]);
+        WGPUComputePipeline pipe = wgpuDeviceCreateComputePipeline(num->gpu->device, &pd);
+        if (!pipe) {
+            return fail(num, "kernel '%s' of '%s' could not be built", entries[i], label);
+        }
+        num->pipe[K_COUNT + num->nextra++] = pipe;
+    }
+    if (check_device(num) != 0) {
+        return -1;
+    }
+    return first;
+}
+
+int hem_gpu_num_run(HemGpuNum *num, int kernel, WGPUBuffer a, WGPUBuffer b, WGPUBuffer c,
+                    const HemGpuNumParams *p, uint64_t items) {
+    if (kernel < K_COUNT || kernel >= K_COUNT + num->nextra) {
+        return fail(num, "no kernel %d", kernel);
+    }
+    return dispatch(num, kernel, a, b, c, p, items);
+}
+
+int hem_gpu_num_zero(HemGpuNum *num, WGPUBuffer buf, uint32_t n) {
+    Params p = params_n(n);
+    return dispatch(num, K_ZERO, buf, NULL, NULL, &p, n);
+}
+
+int hem_gpu_num_copy(HemGpuNum *num, WGPUBuffer src, WGPUBuffer dst, uint32_t n) {
+    Params p = params_n(n);
+    return dispatch(num, K_COPY, src, dst, NULL, &p, n);
 }
 
 /* ------------------------------------------------------------------ grid transfer */
@@ -1008,6 +1067,220 @@ int hem_gpu_poisson_solve(HemGpuPoisson *p, HemSolveMethod method, double rel_to
     st.converged = rc == 0;
     if (stats) {
         *stats = st;
+    }
+    return rc;
+}
+
+/* ------------------------------------------------------------------ variable-coefficient stencil
+ */
+
+struct HemGpuStencil {
+    HemGpuNum *num;
+    uint32_t dims[3];
+    uint32_t n;
+    unsigned periodic;
+    WGPUBuffer coef; /* the caller's */
+    WGPUBuffer x, b, r, z, p, q;
+};
+
+static Params st_params(const HemGpuStencil *st, double offdiag) {
+    Params p;
+    memset(&p, 0, sizeof p);
+    p.nx = st->dims[0];
+    p.ny = st->dims[1];
+    p.nz = st->dims[2];
+    p.n = st->n;
+    p.u2 = st->periodic;
+    p.u3 = 0;
+    p.omega = (float)offdiag;
+    return p;
+}
+
+HemGpuStencil *hem_gpu_stencil_create(HemGpuNum *num, const uint32_t n[3], unsigned periodic,
+                                      WGPUBuffer coef, char *err, size_t err_size) {
+    const uint64_t total = (uint64_t)n[0] * n[1] * n[2];
+    if (n[0] == 0 || n[1] == 0 || n[2] == 0 || !coef) {
+        snprintf(err, err_size, "stencil: bad grid or no coefficients");
+        return NULL;
+    }
+    if (total > (uint64_t)S_PARTIALS * GROUP) {
+        snprintf(err, err_size, "stencil: grid of %llu cells is too large",
+                 (unsigned long long)total);
+        return NULL;
+    }
+    HemGpuStencil *st = (HemGpuStencil *)calloc(1, sizeof *st);
+    if (!st) {
+        snprintf(err, err_size, "out of memory");
+        return NULL;
+    }
+    st->num = num;
+    memcpy(st->dims, n, sizeof st->dims);
+    st->n = (uint32_t)total;
+    st->periodic = periodic & 7u;
+    st->coef = coef;
+    const uint64_t bytes = (uint64_t)st->n * 4u;
+    st->x = hem_gpu_num_buffer(num, "stencil-x", bytes);
+    st->b = hem_gpu_num_buffer(num, "stencil-b", bytes);
+    st->r = hem_gpu_num_buffer(num, "stencil-r", bytes);
+    st->z = hem_gpu_num_buffer(num, "stencil-z", bytes);
+    st->p = hem_gpu_num_buffer(num, "stencil-p", bytes);
+    st->q = hem_gpu_num_buffer(num, "stencil-q", bytes);
+    if (!st->x || !st->b || !st->r || !st->z || !st->p || !st->q) {
+        snprintf(err, err_size, "stencil: buffer allocation failed");
+        hem_gpu_stencil_destroy(st);
+        return NULL;
+    }
+    return st;
+}
+
+void hem_gpu_stencil_destroy(HemGpuStencil *st) {
+    if (!st) {
+        return;
+    }
+    WGPUBuffer bs[6] = {st->x, st->b, st->r, st->z, st->p, st->q};
+    for (int i = 0; i < 6; ++i) {
+        if (bs[i]) {
+            hem_gpu_num_forget(st->num, bs[i]);
+            wgpuBufferRelease(bs[i]);
+        }
+    }
+    free(st);
+}
+
+WGPUBuffer hem_gpu_stencil_x(const HemGpuStencil *st) {
+    return st->x;
+}
+
+WGPUBuffer hem_gpu_stencil_b(const HemGpuStencil *st) {
+    return st->b;
+}
+
+int hem_gpu_stencil_apply(HemGpuStencil *st, double offdiag, WGPUBuffer x, WGPUBuffer out) {
+    Params a = st_params(st, offdiag);
+    return dispatch(st->num, K_ST_APPLY, x, out, st->coef, &a, st->n);
+}
+
+/* dst = b - A x: the true residual */
+static int st_residual(HemGpuStencil *st, double offdiag, WGPUBuffer dst) {
+    Params v = params_n(st->n);
+    if (hem_gpu_stencil_apply(st, offdiag, st->x, st->q) != 0) {
+        return -1;
+    }
+    return dispatch(st->num, K_VSUB, dst, st->b, st->q, &v, st->n);
+}
+
+/* z = M^-1 r, p = z, S[RZ] = r . z */
+static int st_restart(HemGpuStencil *st, double offdiag) {
+    Params a = st_params(st, offdiag);
+    if (dispatch(st->num, K_ST_PRECOND, st->r, st->z, st->coef, &a, st->n) != 0 ||
+        hem_gpu_num_copy(st->num, st->z, st->p, st->n) != 0) {
+        return -1;
+    }
+    return dot_to_slot(st->num, st->r, st->z, st->n, SL_RZ);
+}
+
+/* One conjugate-gradient iteration, recorded. */
+static int st_iteration(HemGpuStencil *st, double offdiag) {
+    HemGpuNum *num = st->num;
+    const uint32_t n = st->n;
+    Params a = st_params(st, offdiag), v = params_n(n), cp = params_n(0);
+    Params ax = v, xp = v;
+    ax.u0 = SL_RZ;
+    ax.u1 = SL_PQ;
+    xp.u0 = SL_RZN;
+    xp.u1 = SL_RZ;
+    cp.u0 = SL_RZ;
+    cp.u1 = SL_RZN;
+    if (dispatch(num, K_ST_APPLY, st->p, st->q, st->coef, &a, n) != 0 ||
+        dot_to_slot(num, st->p, st->q, n, SL_PQ) != 0) {
+        return -1;
+    }
+    ax.omega = 1.0f;
+    if (dispatch(num, K_AXPY, st->x, st->p, NULL, &ax, n) != 0) {
+        return -1;
+    }
+    ax.omega = -1.0f;
+    if (dispatch(num, K_AXPY, st->r, st->q, NULL, &ax, n) != 0 ||
+        dispatch(num, K_ST_PRECOND, st->r, st->z, st->coef, &a, n) != 0 ||
+        dot_to_slot(num, st->r, st->z, n, SL_RZN) != 0 ||
+        dispatch(num, K_XPBY, st->p, st->z, NULL, &xp, n) != 0 ||
+        dispatch(num, K_SCOPY, NULL, NULL, NULL, &cp, 1) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int hem_gpu_stencil_solve(HemGpuStencil *st, double offdiag, int zero_x, double rel_tol,
+                          int max_iter, HemSolveStats *stats) {
+    HemGpuNum *num = st->num;
+    HemSolveStats sv = {0, 0.0, 0};
+    const uint32_t n = st->n;
+    int rc = num->failed || max_iter < 0 ? -1 : 1;
+    double bb = 0.0;
+    if (rc == 1 && zero_x && hem_gpu_num_zero(num, st->x, n) != 0) {
+        rc = -1;
+    }
+    if (rc == 1 && hem_gpu_num_sumsq(num, st->b, n, &bb) != 0) {
+        rc = -1;
+    }
+    const double bnorm = sqrt(bb);
+    if (rc == 1 && bnorm == 0.0) {
+        /* A is positive definite: b = 0 has x = 0 */
+        rc = hem_gpu_num_zero(num, st->x, n) != 0 ? -1 : 0;
+    }
+    if (rc == 1 && (st_residual(st, offdiag, st->r) != 0 || st_restart(st, offdiag) != 0)) {
+        rc = -1;
+    }
+    const int check = 10;
+    for (int it = 0; rc == 1 && it < max_iter; ++it) {
+        if (st_iteration(st, offdiag) != 0) {
+            rc = -1;
+            break;
+        }
+        sv.iterations = it + 1;
+        if ((it + 1) % check != 0 && it + 1 != max_iter) {
+            continue;
+        }
+        double rr = 0.0;
+        if (hem_gpu_num_sumsq(num, st->r, n, &rr) != 0) {
+            rc = -1;
+            break;
+        }
+        if (sqrt(rr) > rel_tol * bnorm) {
+            continue;
+        }
+        /* the recurrence drifts from the true residual in f32: confirm with the true one, and
+         * restart from it when they disagree */
+        double tt = 0.0;
+        if (st_residual(st, offdiag, st->r) != 0 || hem_gpu_num_sumsq(num, st->r, n, &tt) != 0) {
+            rc = -1;
+            break;
+        }
+        sv.rel_residual = sqrt(tt) / bnorm;
+        if (sv.rel_residual <= rel_tol) {
+            rc = 0;
+            break;
+        }
+        if (st_restart(st, offdiag) != 0) {
+            rc = -1;
+            break;
+        }
+    }
+    if (rc == 1) {
+        double tt = 0.0;
+        if (st_residual(st, offdiag, st->r) != 0 || hem_gpu_num_sumsq(num, st->r, n, &tt) != 0) {
+            rc = -1;
+        } else {
+            sv.rel_residual = sqrt(tt) / bnorm;
+            rc = sv.rel_residual <= rel_tol ? 0 : 1;
+        }
+    }
+    if (rc >= 0 && hem_gpu_num_flush(num) != 0) {
+        rc = -1;
+    }
+    sv.converged = rc == 0;
+    if (stats) {
+        *stats = sv;
     }
     return rc;
 }
