@@ -15,6 +15,7 @@ typedef struct Params {
     uint32_t cx, cy, cz, color;
     float ihx2, ihy2, ihz2, omega;
     uint32_t u0, u1, u2, u3;
+    float ga[4], gb[4];
 } Params;
 
 enum {
@@ -39,13 +40,16 @@ enum {
     K_SCATTER,
     K_RNG,
     K_FLAG01,
+    K_TRI,
+    K_CONS,
     K_COUNT
 };
 
 static const char *const k_entry[K_COUNT] = {
-    "lap_apply", "residual",   "rbgs",     "jacobi",     "restrict_fw",   "prolong_add", "vzero",
-    "vcopy",     "vsum",       "vsumsq",   "vdot",       "finalize",      "axpy",        "xpby",
-    "scopy",     "scan_block", "scan_add", "scan_total", "scatter_index", "rng_fill",    "flag01"};
+    "lap_apply",     "residual", "rbgs",   "jacobi",       "restrict_fw",  "prolong_add",
+    "vzero",         "vcopy",    "vsum",   "vsumsq",       "vdot",         "finalize",
+    "axpy",          "xpby",     "scopy",  "scan_block",   "scan_add",     "scan_total",
+    "scatter_index", "rng_fill", "flag01", "transfer_tri", "transfer_cons"};
 
 #define GROUP        256u
 #define SLOTS        2048u /* parameter slots per submit */
@@ -660,6 +664,38 @@ int hem_gpu_num_rng_fill(HemGpuNum *num, WGPUBuffer out, uint32_t n, uint64_t se
         return -1;
     }
     return hem_gpu_num_flush(num);
+}
+
+/* ------------------------------------------------------------------ grid transfer */
+
+int hem_gpu_num_transfer(HemGpuNum *num, WGPUBuffer src, const uint32_t scount[3], WGPUBuffer dst,
+                         const uint32_t dcount[3], const double first[3], const double step[3],
+                         int conservative, double fill) {
+    if (num->failed) {
+        return -1;
+    }
+    if (src == dst) {
+        return fail(num, "transfer needs two buffers");
+    }
+    Params p;
+    memset(&p, 0, sizeof p);
+    p.nx = scount[0];
+    p.ny = scount[1];
+    p.nz = scount[2];
+    p.cx = dcount[0];
+    p.cy = dcount[1];
+    p.cz = dcount[2];
+    const uint64_t n = (uint64_t)dcount[0] * dcount[1] * dcount[2];
+    if (n > 0xFFFFFFFFull || p.nx == 0 || p.ny == 0 || p.nz == 0) {
+        return fail(num, "transfer size out of range");
+    }
+    p.n = (uint32_t)n;
+    for (int a = 0; a < 3; ++a) {
+        p.ga[a] = (float)first[a];
+        p.gb[a] = (float)step[a];
+    }
+    p.ga[3] = (float)fill;
+    return dispatch(num, conservative ? K_CONS : K_TRI, src, dst, NULL, &p, n);
 }
 
 /* ------------------------------------------------------------------ Poisson */

@@ -59,6 +59,7 @@ set(HEM_CORE_SOURCES
   src/fdtd/gpu_reduce.c
   src/fdtd/fdtd_gpu.c
   src/fdtd/nf2ff.c
+  src/fdtd/dft_decim.c
   src/fdtd/photons.c
   src/fdtd/sparams.c
   src/io/image_png.c
@@ -71,9 +72,14 @@ set(HEM_CORE_SOURCES
   src/platform/pool.c
   src/io/scroll_input.c
   src/io/click_queue.c
+  src/schema/options.c
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
+  src/world/units.c
+  src/world/transfer.c
+  src/world/world.c
+  src/world/checkpoint.c
 )
 
 # the CPU solver runs its loops on a thread pool

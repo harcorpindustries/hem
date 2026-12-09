@@ -182,6 +182,7 @@ typedef struct App {
     int palette_count;      /* matches shown last frame */
     int palette_run;        /* keys this frame: 1 Enter (run), 2 down, 3 up, 0 none */
     float palette_scroll;   /* px the list is scrolled */
+    int settings_tab;       /* Settings: the category shown */
 
 } App;
 
@@ -211,7 +212,8 @@ typedef enum HemSheet {
     HEM_SHEET_ABOUT,
     HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
     HEM_SHEET_SAVE_PATH, /* type the path to save the scene to */
-    HEM_SHEET_PALETTE    /* the command palette */
+    HEM_SHEET_PALETTE,   /* the command palette */
+    HEM_SHEET_SETTINGS   /* File > Settings */
 } HemSheet;
 
 /** Keys a menu reacts to. */
@@ -302,10 +304,15 @@ typedef enum HemAddKind {
     HEM_ADD_MATERIAL,
     HEM_ADD_WIRE,
     HEM_ADD_SHEET,
-    HEM_ADD_SPECIES, /* an electron species */
-    HEM_ADD_BEAM,    /* a particle beam (adds an electron species when there is none) */
-    HEM_ADD_PLASMA,  /* a plasma box (likewise) */
-    HEM_ADD_EMISSION /* an emitting cathode plane (likewise) */
+    HEM_ADD_SPECIES,  /* an electron species */
+    HEM_ADD_BEAM,     /* a particle beam (adds an electron species when there is none) */
+    HEM_ADD_PLASMA,   /* a plasma box (likewise) */
+    HEM_ADD_EMISSION, /* an emitting cathode plane (likewise) */
+    HEM_ADD_PLANE_WAVE,
+    HEM_ADD_PORT,
+    HEM_ADD_MONITOR,         /* a DFT field monitor plane */
+    HEM_ADD_PHOTON_DETECTOR, /* a photon detector plane */
+    HEM_ADD_FAR_FIELD        /* the far-field box */
 } HemAddKind;
 
 /** What is selected (App.sel_kind). The scene items map to HemSceneItem with hem_sel_item. */
@@ -315,10 +322,16 @@ typedef enum HemSel {
     HEM_SEL_OBJECT = 2,
     HEM_SEL_SOURCE = 3,
     HEM_SEL_PROBE = 4,
-    HEM_SEL_GRID = 5,     /* grid and time */
-    HEM_SEL_SPECIES = 6,  /* a particle species */
-    HEM_SEL_PSOURCE = 7,  /* a particle source */
-    HEM_SEL_PARTICLES = 8 /* the particle settings */
+    HEM_SEL_GRID = 5,      /* grid and time */
+    HEM_SEL_SPECIES = 6,   /* a particle species */
+    HEM_SEL_PSOURCE = 7,   /* a particle source */
+    HEM_SEL_PARTICLES = 8, /* the particle settings */
+    HEM_SEL_PLANE_WAVE = 9,
+    HEM_SEL_PORT = 10,
+    HEM_SEL_MONITOR = 11,   /* a field monitor or a photon detector (HemScene.monitors) */
+    HEM_SEL_FAR_FIELD = 12, /* the far-field box */
+    HEM_SEL_BOUNDARY = 13,  /* boundaries and the PML */
+    HEM_SEL_SWEEP = 14      /* the S-parameter sweep */
 } HemSel;
 
 /** The scene item kind of a selection, or -1 (grid, particle settings, nothing). */
@@ -339,6 +352,15 @@ static inline int hem_sel_item(int sel) {
     default:
         return -1;
     }
+}
+
+/** The selection can be deleted / duplicated (Edit menu, Delete, Cmd/Ctrl+D). */
+static inline int hem_sel_can_delete(int sel) {
+    return hem_sel_item(sel) >= 0 || sel == HEM_SEL_PLANE_WAVE || sel == HEM_SEL_PORT ||
+           sel == HEM_SEL_MONITOR || sel == HEM_SEL_FAR_FIELD;
+}
+static inline int hem_sel_can_duplicate(int sel) {
+    return hem_sel_item(sel) >= 0 || sel == HEM_SEL_PORT || sel == HEM_SEL_MONITOR;
 }
 
 /** The selection kind showing a scene item kind. */
@@ -366,6 +388,8 @@ void hem_app_add_item(App *app, HemAddKind what);
 void hem_app_add_mesh(App *app, const char *stl_path);
 void hem_app_duplicate_selected(App *app);
 void hem_app_delete_selected(App *app);
+/** The selection still points at something in the scene (after undo, reload...). */
+int hem_app_selection_valid(const App *app);
 
 /** Results views (src/app/results.c): the Field / Far field / S-parameters switch and the
  *  plots drawn in place of the field viewport. */

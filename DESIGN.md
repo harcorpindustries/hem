@@ -297,9 +297,9 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Quit |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Settings... · Quit |
 | Edit | Undo, Redo · Duplicate, Delete · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
-| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source *Measurement:* Probe *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
@@ -383,9 +383,23 @@ high and 104 px wide along the bottom right. Esc closes.
   can run now (others are dim), Enter or a click runs one and closes the card, Esc or
   Cmd/Ctrl+K again closes it. The list comes from the menus themselves, so a new menu item
   is in the palette with no extra work.
+- **Settings** (File > Settings..., Cmd/Ctrl+,): a 760 px card with the categories on the
+  left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
+  `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
+  right, each a toggle or a labelled combo with a dim note under it. Every setting here also
+  has its menu item; the card gathers them in one place.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open, and
   **Open** / **Save** (primary) and **Cancel**. Enter confirms.
+
+### Keyboard focus
+
+Buttons, icon buttons, toggles, segmented controls, tree rows and the Settings categories
+take the keyboard focus (`hem_ui_focus_widget()`): Tab moves a **2 px accent ring**, 2 px
+outside the control and following its radius, to the next one in drawing order (Shift+Tab
+back), Space or Enter activates it. The ring only appears after Tab, so pointer use looks
+the same as before; a click anywhere or Esc removes it. Text fields keep Tab for
+themselves while they are being edited.
 
 ### Buttons (`hem_ui_button`, `hem_ui_icon_button`)
 
@@ -435,8 +449,12 @@ every label starts on one text column 16 px in from the panel padding: group hea
 dim triangle in those first 16 px and their label (`Objects  3`, dim, text on hover) on the
 column; rows ("Grid and time" and the items) put their text on the same column. Rows are
 24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
-uses `PRESSED` with title-colour text. Ports and the plane wave are listed in warn colour
-and can't be selected yet. With charged particles a **Particles** group follows the probes:
+uses `PRESSED` with title-colour text. The tree follows the scene: **Grid and time**,
+**Boundaries** ("absorbing", "metal", "periodic" or "mixed"), **Materials**, **Objects**,
+**Sources** (the plane wave, ports, the S-parameter sweep while there are ports, point
+sources) and **Measurement** (probes, field monitors and photon detectors with their plane,
+the far-field box); every row selects its editor. With charged particles a **Particles**
+group follows:
 "Particle settings", then each species ("electrons · electron, weight 1e+05") and each
 particle source ("gun · Beam, 20 keV, 500 mA"; plasmas give density and temperature,
 cathodes their direction).
@@ -463,11 +481,42 @@ Edits go into the in-memory scene straight away, but the grid is only rebuilt wh
 **Apply**, or when the solver is started: **Run**, **Step** and **Reset** apply pending edits
 first, like the agent's run, so a run always uses what the editors show. While there are unapplied edits, a warn-colour tag ("Edited, not applied yet")
 appears above the editors together with **Apply** (primary) and **Revert** (secondary).
-That makes Apply the one primary button in the Scene panel. Fields that can't be edited
-yet, such as names and dispersion poles, are shown as read-only key–value rows.
+That makes Apply the one primary button in the Scene panel. Only the built-in vacuum and
+PEC materials and the read-outs (a mesh's file, triangle count and size) are read-only
+key–value rows; everything else in the scene format has an editor.
+
+**Editors come from the option schema** (`src/schema/options.c`): each scene item kind
+describes its options once, with the JSON key, a sentence-case label, a one-line help
+text, type, SI unit and range. `edit_options()` in `src/app/panels.c` draws them with the
+rows above (numbers and quantities, three-field vectors, combos for choices, toggles,
+names as text fields, frequency lists with a count, a nested caption for a signal) and
+shows the help as the label's tooltip; the MCP server can give agents the same
+description (`hem_option_set_json_schema()`), and a unit test checks that every option
+reaches the scene file. A new kind of item (or a new physics module) gets its editor by
+adding an option set; don't hand-write a property panel.
+
+| Selection | Editors |
+|---|---|
+| Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, cell size, domain |
+| Boundaries | Each face: absorbing (PML), metal (PEC) or periodic; PML thickness, grading order, σ factor, κ max, α max while a face absorbs |
+| Material | Name, perfect conductor, εr, μr, σ, σm, dispersion terms (Lorentz / Drude / Debye, up to four, each removable) |
+| Object | Name, material, the shape's geometry |
+| Point source | Name, component, position, signal |
+| Plane wave | Travel axis and sense, E-field axis, own box (min / max), signal |
+| Port | Name, axis, min / max, impedance, driven, signal |
+| S-parameter sweep | Points, start, stop |
+| Probe | Name, component, position |
+| Field monitor | Name, normal, position, frequencies (up to 8) |
+| Photon detector | Name, normal, position, frequency, photons, random seed, optional rectangle |
+| Far-field box | Box min / max, frequencies |
+| Particles | as before, with editable names |
+
+A signal (waveform) is a caption followed by its shape (Gaussian, modulated Gaussian,
+Ricker, continuous wave), amplitude, the frequencies that shape uses and its delay (0:
+automatic).
 
 While an S-parameter sweep runs the scene can't be edited (every port must run the same
-scene): the Add item combo, Duplicate / Delete and the editors give way to a warn note
+scene): the Insert list, Duplicate / Delete and the editors give way to a warn note
 saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 
 ### Scene panel actions
@@ -808,6 +857,8 @@ the GPU while the app builds the frame, and the app waits for them only before d
 
 | Key | Action |
 |---|---|
+| Tab / Shift+Tab | Move the focus ring over buttons, switches, segmented controls, icon buttons and tree rows, in the order they are drawn |
+| Space / Enter (with a focus ring) | Activate that control (a segmented control takes the next choice, a tree row is selected); Esc or a click drops the ring |
 | Space | Run / pause (applies pending edits first) |
 | . | Step once |
 | R | Reset fields (asks first once the solver has run) |

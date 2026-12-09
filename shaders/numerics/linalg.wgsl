@@ -12,6 +12,8 @@ struct Params {
     cx: u32, cy: u32, cz: u32, color: u32, // coarse grid; red-black colour
     ihx2: f32, ihy2: f32, ihz2: f32, omega: f32,
     u0: u32, u1: u32, u2: u32, u3: u32,    // offsets / slots, per kernel
+    ga: vec4<f32>,                         // grid transfer: source index of the first
+    gb: vec4<f32>,                         // destination sample (ga.xyz), per-sample step (gb.xyz), fill (ga.w)
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -412,4 +414,99 @@ fn rng_fill(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             U[P.u0 + b * 4u + w] = r[w];
         }
     }
+}
+
+// ---------------------------------------------------------------- grid-to-grid transfer
+// (src/world/transfer.c is the CPU reference.) Source samples: grid nx * ny * nz in A.
+// Destination samples: grid cx * cy * cz in B (n of them). Destination sample i along an axis
+// sits at source index ga + i * gb (worked out on the host in double, so large coordinates keep
+// their precision); ga.w is the fill value outside the source.
+
+struct Loc {
+    ok: bool,
+    i0: u32,
+    w: f32,
+};
+
+fn locate(f: f32, cnt: u32) -> Loc {
+    let last = f32(cnt - 1u);
+    var r: Loc;
+    r.ok = f >= -1e-5 && f <= last + 1e-5;
+    let fl = clamp(floor(f), 0.0, max(last - 1.0, 0.0));
+    r.i0 = u32(fl);
+    r.w = select(clamp(f - fl, 0.0, 1.0), 0.0, cnt <= 1u);
+    return r;
+}
+
+fn src_at(i: u32, j: u32, k: u32) -> f32 {
+    return A[min(i, P.nx - 1u) + P.nx * (min(j, P.ny - 1u) + P.ny * min(k, P.nz - 1u))];
+}
+
+fn dst_ijk(q: u32) -> vec3<u32> {
+    return vec3<u32>(q % P.cx, (q / P.cx) % P.cy, q / (P.cx * P.cy));
+}
+
+@compute @workgroup_size(256)
+fn transfer_tri(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q >= P.n) {
+        return;
+    }
+    let d = vec3<f32>(dst_ijk(q));
+    let f = P.ga.xyz + d * P.gb.xyz;
+    let lx = locate(f.x, P.nx);
+    let ly = locate(f.y, P.ny);
+    let lz = locate(f.z, P.nz);
+    if (!(lx.ok && ly.ok && lz.ok)) {
+        B[q] = P.ga.w;
+        return;
+    }
+    var v = 0.0;
+    for (var c = 0u; c < 8u; c++) {
+        let di = c & 1u;
+        let dj = (c >> 1u) & 1u;
+        let dk = (c >> 2u) & 1u;
+        let w = select(1.0 - lx.w, lx.w, di == 1u) * select(1.0 - ly.w, ly.w, dj == 1u) *
+                select(1.0 - lz.w, lz.w, dk == 1u);
+        if (w != 0.0) {
+            v += w * src_at(lx.i0 + di, ly.i0 + dj, lz.i0 + dk);
+        }
+    }
+    B[q] = v;
+}
+
+fn ovl(m: u32, lo: f32, hi: f32) -> f32 {
+    return max(min(hi, f32(m) + 1.0) - max(lo, f32(m)), 0.0);
+}
+
+// Conservative: destination cell i covers source index interval [ga + i gb, ga + (i + 1) gb).
+@compute @workgroup_size(256)
+fn transfer_cons(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                 @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q >= P.n) {
+        return;
+    }
+    let d = vec3<f32>(dst_ijk(q));
+    let lo = P.ga.xyz + d * P.gb.xyz;
+    let hi = lo + P.gb.xyz;
+    let cnt = vec3<f32>(f32(P.nx), f32(P.ny), f32(P.nz));
+    let a = vec3<u32>(clamp(floor(lo), vec3<f32>(0.0), cnt));
+    let b = vec3<u32>(clamp(ceil(hi), vec3<f32>(0.0), cnt));
+    var sum = 0.0;
+    var covered = 0.0;
+    for (var k = a.z; k < b.z; k++) {
+        let oz = ovl(k, lo.z, hi.z);
+        for (var j = a.y; j < b.y; j++) {
+            let oyz = oz * ovl(j, lo.y, hi.y);
+            for (var i = a.x; i < b.x; i++) {
+                let v = oyz * ovl(i, lo.x, hi.x);
+                sum += v * A[i + P.nx * (j + P.ny * k)];
+                covered += v;
+            }
+        }
+    }
+    let vol = P.gb.x * P.gb.y * P.gb.z;
+    B[q] = (sum + max(vol - covered, 0.0) * P.ga.w) / vol;
 }

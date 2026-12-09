@@ -9,6 +9,7 @@
  * sets the count; see platform/pool.h). Every cell is computed with the same arithmetic
  * whatever the thread count, so the fields do not depend on it.
  */
+#include "fdtd/dft_decim.h"
 #include "fdtd/fdtd.h"
 #include "fdtd/pic.h"
 #include "platform/pool.h"
@@ -643,7 +644,8 @@ static void inc_update_e(const HemFdtdSetup *s, float *e, const float *h, uint32
 }
 
 static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H, float *dft,
-                           uint32_t step) {
+                           uint32_t step, float w) {
+    /* w: the step's weight in the sum (1 unless decimated, dft_decim.h) */
     for (uint32_t mi = 0; mi < s->nmon; ++mi) {
         const HemFdtdMonitor *m = &s->mon[mi];
         const size_t cells = (size_t)m->w * m->h;
@@ -654,8 +656,8 @@ static void dft_accumulate(const HemFdtdSetup *s, const float *E, const float *H
             const double ce = (double)(step + 1u) * cyc, ch = ((double)step + 0.5) * cyc;
             const float ph_e = (float)(6.283185307179586 * (ce - floor(ce)));
             const float ph_h = (float)(6.283185307179586 * (ch - floor(ch)));
-            const float cr_e = cosf(ph_e), si_e = sinf(ph_e);
-            const float cr_h = cosf(ph_h), si_h = sinf(ph_h);
+            const float cr_e = w * cosf(ph_e), si_e = w * sinf(ph_e);
+            const float cr_h = w * cosf(ph_h), si_h = w * sinf(ph_h);
             for (uint32_t v = 0; v < m->h; ++v) {
                 for (uint32_t u = 0; u < m->w; ++u) {
                     uint32_t q[3];
@@ -778,8 +780,9 @@ void hem_fdtd_cpu_run(HemFdtdCpu *cpu, uint32_t nsteps) {
         if (s->tfsf) {
             inc_update_e(s, cpu->inc_e, cpu->inc_h, step);
         }
-        if (s->dft_count) {
-            dft_accumulate(s, cpu->E, cpu->H, cpu->dft, step);
+        const double dft_w = s->dft_count ? hem_dft_weight(step, s->steps, s->dft_every) : 0.0;
+        if (dft_w != 0.0) {
+            dft_accumulate(s, cpu->E, cpu->H, cpu->dft, step, (float)dft_w);
         }
         for (uint32_t p = 0; p < s->nport; ++p) {
             float acc = 0.0f;

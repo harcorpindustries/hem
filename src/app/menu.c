@@ -129,6 +129,7 @@ enum {
     M_DOCS,
     M_ABOUT,
     M_PALETTE,
+    M_SETTINGS,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -178,19 +179,34 @@ static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 #define N_SPF ((int)(sizeof k_spf / sizeof k_spf[0]))
 
 static const char *const k_add_items[] = {
-    "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
-    "Point source",  "Probe",  "Material",          "Mesh (STL)...", "Particle species",
-    "Particle beam", "Plasma", "Cathode (emission)"};
-static const int k_add_kind[] = {
-    HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
-    HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
-    HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
-#define N_ADD ((int)(sizeof k_add_kind / sizeof k_add_kind[0]))
+    "Box",           "Sphere",          "Cylinder",           "Thin wire",     "Sheet",
+    "Point source",  "Probe",           "Material",           "Mesh (STL)...", "Particle species",
+    "Particle beam", "Plasma",          "Cathode (emission)", "Plane wave",    "Port",
+    "Field monitor", "Photon detector", "Far-field box"};
+static const int k_add_kind[] = {HEM_ADD_BOX,
+                                 HEM_ADD_SPHERE,
+                                 HEM_ADD_CYLINDER,
+                                 HEM_ADD_WIRE,
+                                 HEM_ADD_SHEET,
+                                 HEM_ADD_SOURCE,
+                                 HEM_ADD_PROBE,
+                                 HEM_ADD_MATERIAL,
+                                 -1,
+                                 HEM_ADD_SPECIES,
+                                 HEM_ADD_BEAM,
+                                 HEM_ADD_PLASMA,
+                                 HEM_ADD_EMISSION,
+                                 HEM_ADD_PLANE_WAVE,
+                                 HEM_ADD_PORT,
+                                 HEM_ADD_MONITOR,
+                                 HEM_ADD_PHOTON_DETECTOR,
+                                 HEM_ADD_FAR_FIELD};
 
 /* The Insert menu: groups of k_add_items, each under a caption (-1 ends a group). */
 static const char *const k_insert_heads[] = {"Geometry", "Sources", "Measurement", "Materials",
                                              "Charged particles"};
-static const int k_insert_groups[] = {0, 1, 2, 3, 4, 8, -1, 5, -1, 6, -1, 7, -1, 9, 10, 11, 12};
+static const int k_insert_groups[] = {0, 1,  2,  3,  4,  8, -1, 5, 13, 14, -1,
+                                      6, 15, 16, 17, -1, 7, -1, 9, 10, 11, 12};
 
 static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */
 #define N_SLAB ((int)(sizeof k_slab / sizeof k_slab[0]))
@@ -259,6 +275,8 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_SAVE_AS, "Save as...", MOD "Shift+S", scene, 0);
         add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
         sep(l);
+        add(l, MI_ACTION, M_SETTINGS, "Settings...", MOD ",", 1, 0);
+        sep(l);
         add(l, MI_ACTION, M_QUIT, "Quit", MOD "Q", 1, 0);
         break;
     case MENU_EDIT:
@@ -267,9 +285,9 @@ static void menu_items(App *app, int menu, MList *l) {
             hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D",
-            scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
+            scene && !locked && hem_sel_can_duplicate(app->sel_kind), 0);
         add(l, MI_ACTION, M_DELETE, "Delete", "Delete",
-            scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
+            scene && !locked && hem_sel_can_delete(app->sel_kind), 0);
         sep(l);
         add(l, MI_ACTION, M_APPLY, "Apply edits", MOD "Enter", app->scene_dirty, 0);
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
@@ -793,6 +811,9 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_PALETTE:
         hem_sheet_open(app, HEM_SHEET_PALETTE);
+        break;
+    case M_SETTINGS:
+        hem_sheet_open(app, HEM_SHEET_SETTINGS);
         break;
     default:
         break;

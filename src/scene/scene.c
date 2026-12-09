@@ -632,6 +632,11 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         set_err(err, err_size, "time: courant must be in (0, 1]");
         return -1;
     }
+    if (s->dft_decimation < 0 || s->dft_decimation > HEM_MAX_DFT_DECIMATION) {
+        set_err(err, err_size, "time: dft_decimation must be 0 (auto) to %d",
+                HEM_MAX_DFT_DECIMATION);
+        return -1;
+    }
     if (hem_scene_step_count(s) < 0 || s->steps > HEM_MAX_STEPS) {
         set_err(err, err_size, "time: more than %ld steps", (long)HEM_MAX_STEPS);
         return -1;

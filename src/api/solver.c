@@ -65,6 +65,9 @@ static void gpu_options(const HemSolverOptions *opt, HemGpuOptions *g) {
         if (opt->gpu_api > HEM_GPU_API_ANY && opt->gpu_api <= HEM_GPU_API_GL) {
             g->backend = (HemGpuBackend)opt->gpu_api; /* same numbering */
         }
+        if (opt->gpu_tiling == 1 || opt->gpu_tiling == 2) {
+            g->tiling = opt->gpu_tiling == 1;
+        }
     }
 }
 
@@ -224,6 +227,8 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
     info->far_field = s->nf2ff;
     info->far_field_nfreq = s->nf2ff ? (int)s->mon[s->ff_mon[0]].nfreq : 0;
     info->subcell_faces = s->nconf;
+    info->dft_decimation = (int)(s->dft_every ? s->dft_every : 1u);
+    info->gpu_tiling = sv->backend == HEM_BACKEND_GPU && sv->g.tiling;
 }
 
 const char *hem_solver_error(const HemSolver *sv) {
