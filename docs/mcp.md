@@ -161,7 +161,11 @@ same loader as files, so a bad edit is rejected with the loader's message and th
 as it was.
 
 - `scene_patch` changes top-level parts with a JSON merge patch: objects merge key by key,
-  arrays and values are replaced, `null` removes a key.
+  arrays and values are replaced, `null` removes a key. For example
+  `{"time": {"dft_decimation": 4}}` makes DFT monitors, far-field faces and photon
+  detectors accumulate every 4th step (`"auto"`, the default, picks it from the sources'
+  spectrum; 1 is every step; at most 1024), and `{"time": {"dft_decimation": null}}` goes
+  back to auto.
 - `item_add`, `item_update` and `item_remove` work on one entry of `materials`, `objects`,
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
   lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
@@ -216,8 +220,9 @@ its GPU memory until `job_close`.
   objects and material are at given points.
 - `run`, `sparams_run`, `particle_trace`, `device_info` and `selftest` take every solver
   option: `backend`
-  (auto, gpu, cpu), `fallback_adapter`, `gpu_validation` and `gpu_api` (vulkan, metal, dx12,
-  gl).
+  (auto, gpu, cpu), `fallback_adapter`, `gpu_validation`, `gpu_api` (vulkan, metal, dx12,
+  gl) and `gpu_tiling` (true: the field updates go through workgroup memory; same results,
+  speed depends on the GPU). The job's `solver` object reports `gpu_tiling`.
 - `run` and `sparams_run` take `dft_decimation` (`"auto"` or 1 to 1024) to override the
   scene's `time.dft_decimation` for that run; set it in the scene with
   `scene_patch {time: {dft_decimation: 4}}` (read it back with `scene_get`; absent means

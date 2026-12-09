@@ -37,9 +37,142 @@ static void select_item(App *app, HemSceneItem kind, int index) {
     app->scene_dirty = 1;
 }
 
+static void select_sel(App *app, HemSel sel, int index) {
+    app->sel_kind = sel;
+    app->sel_index = index;
+    app->scene_dirty = 1;
+}
+
+/* A frequency in the scene's band for new monitors: the first source's (or plane wave's or
+ * port's) centre, else about 20 cells per wavelength. */
+static double scene_frequency(const HemScene *s) {
+    const HemWaveform *w = s->n_sources > 0        ? &s->sources[0].wave
+                           : s->plane_wave.enabled ? &s->plane_wave.wave
+                           : s->n_ports > 0        ? &s->ports[0].wave
+                                                   : NULL;
+    if (w) {
+        if (w->type == HEM_WAVE_GAUSSIAN && w->f_max > 0.0) {
+            return 0.5 * w->f_max;
+        }
+        if (w->f0 > 0.0) {
+            return w->f0;
+        }
+    }
+    const double cmax = s->cell[0] > s->cell[1]
+                            ? (s->cell[0] > s->cell[2] ? s->cell[0] : s->cell[2])
+                            : (s->cell[1] > s->cell[2] ? s->cell[1] : s->cell[2]);
+    return HEM_C0 / (20.0 * (cmax > 0.0 ? cmax : 1e-3));
+}
+
+/* A Gaussian pulse that 10 cells per wavelength resolve (like new point sources). */
+static HemWaveform default_pulse(const HemScene *s, double amplitude) {
+    HemWaveform w;
+    memset(&w, 0, sizeof w);
+    w.type = HEM_WAVE_GAUSSIAN;
+    w.amplitude = amplitude;
+    w.f_max = 2.0 * scene_frequency(s);
+    return w;
+}
+
+/* "port1", "port2"...: the first name no port (or monitor) has. */
+static void unique_list_name(const HemScene *s, int ports, const char *base,
+                             char out[HEM_NAME_MAX]) {
+    for (int k = 1; k < 10000; ++k) {
+        snprintf(out, HEM_NAME_MAX, "%s%d", base, k);
+        int used = 0;
+        const int n = ports ? s->n_ports : s->n_monitors;
+        for (int i = 0; i < n && !used; ++i) {
+            used = strcmp(ports ? s->ports[i].name : s->monitors[i].name, out) == 0;
+        }
+        if (!used) {
+            return;
+        }
+    }
+}
+
+/* Excitations and measurements that are not HemSceneItems: plane wave, ports, monitors,
+ * photon detectors and the far-field box. Returns 1 when `what` was one of them. */
+static int add_special(App *app, HemAddKind what) {
+    HemScene *s = &app->sim.scene;
+    double c[3], ext[3];
+    domain_center(s, c, ext);
+    switch (what) {
+    case HEM_ADD_PLANE_WAVE:
+        if (!s->plane_wave.enabled) { /* along +x, E along z, over the default box */
+            memset(&s->plane_wave, 0, sizeof s->plane_wave);
+            s->plane_wave.enabled = 1;
+            s->plane_wave.axis = 0;
+            s->plane_wave.direction = 1;
+            s->plane_wave.polarization = 2;
+            s->plane_wave.wave = default_pulse(s, 1.0);
+        }
+        select_sel(app, HEM_SEL_PLANE_WAVE, 0);
+        return 1;
+    case HEM_ADD_PORT: {
+        HemPort p;
+        memset(&p, 0, sizeof p);
+        unique_list_name(s, 1, "port", p.name);
+        p.axis = 2; /* a z-directed port four cells long through the centre */
+        memcpy(p.min, c, sizeof c);
+        memcpy(p.max, c, sizeof c);
+        p.min[2] = c[2] - 2.0 * s->cell[2];
+        p.max[2] = c[2] + 2.0 * s->cell[2];
+        p.impedance = 50.0;
+        p.excite = s->n_ports == 0;
+        p.wave = default_pulse(s, 1.0);
+        const int idx = hem_scene_add_port(s, &p);
+        if (idx < 0) {
+            HEM_WARN("edit: a scene has at most %d ports", HEM_MAX_PORTS);
+            return 1;
+        }
+        select_sel(app, HEM_SEL_PORT, idx);
+        return 1;
+    }
+    case HEM_ADD_MONITOR:
+    case HEM_ADD_PHOTON_DETECTOR: {
+        HemMonitor m;
+        memset(&m, 0, sizeof m);
+        const int photons = what == HEM_ADD_PHOTON_DETECTOR;
+        unique_list_name(s, 0, photons ? "detector" : "monitor", m.name);
+        m.type = photons ? HEM_MONITOR_PHOTON_DETECTOR : HEM_MONITOR_DFT_PLANE;
+        m.axis = 2;
+        m.position = photons ? c[2] + 0.3 * ext[2] : c[2];
+        m.nfreq = 1;
+        m.freq[0] = scene_frequency(s);
+        if (photons) {
+            m.photons = 10000.0;
+            m.seed = 1u;
+        }
+        const int idx = hem_scene_add_monitor(s, &m);
+        if (idx >= 0) {
+            select_sel(app, HEM_SEL_MONITOR, idx);
+        }
+        return 1;
+    }
+    case HEM_ADD_FAR_FIELD:
+        if (!s->far_field.enabled) { /* 2 cells in from the domain: outside the plane wave's box */
+            memset(&s->far_field, 0, sizeof s->far_field);
+            s->far_field.enabled = 1;
+            for (int a = 0; a < 3; ++a) {
+                s->far_field.box_min[a] = s->domain_min[a] + 2.0 * s->cell[a];
+                s->far_field.box_max[a] = s->domain_max[a] - 2.0 * s->cell[a];
+            }
+            s->far_field.nfreq = 1;
+            s->far_field.freq[0] = scene_frequency(s);
+        }
+        select_sel(app, HEM_SEL_FAR_FIELD, 0);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 void hem_app_add_item(App *app, HemAddKind what) {
     HemSim *sim = &app->sim;
     if (!sim->has_scene) {
+        return;
+    }
+    if (add_special(app, what)) {
         return;
     }
     HemScene *s = &sim->scene;
@@ -219,6 +352,8 @@ void hem_app_add_item(App *app, HemAddKind what) {
         idx = hem_scene_add_material(s, &m);
         break;
     }
+    default: /* handled by add_special */
+        break;
     }
     if (idx < 0) {
         HEM_WARN("edit: could not add the item (limit reached?)");
@@ -318,6 +453,34 @@ static void offset_copy(HemScene *s, HemSceneItem kind, int i) {
 
 void hem_app_duplicate_selected(App *app) {
     HemSim *sim = &app->sim;
+    HemScene *s = &sim->scene;
+    if (sim->has_scene && app->sel_kind == HEM_SEL_PORT && app->sel_index < s->n_ports) {
+        HemPort p = s->ports[app->sel_index];
+        unique_list_name(s, 1, "port", p.name);
+        p.excite = 0;
+        for (int a = 0; a < 3; ++a) { /* beside the original */
+            p.min[a] += a == 0 ? 4.0 * s->cell[0] : 0.0;
+            p.max[a] += a == 0 ? 4.0 * s->cell[0] : 0.0;
+        }
+        const int idx = hem_scene_add_port(s, &p);
+        if (idx >= 0) {
+            select_sel(app, HEM_SEL_PORT, idx);
+        } else {
+            HEM_WARN("edit: a scene has at most %d ports", HEM_MAX_PORTS);
+        }
+        return;
+    }
+    if (sim->has_scene && app->sel_kind == HEM_SEL_MONITOR && app->sel_index < s->n_monitors) {
+        HemMonitor m = s->monitors[app->sel_index];
+        unique_list_name(s, 0, m.type == HEM_MONITOR_PHOTON_DETECTOR ? "detector" : "monitor",
+                         m.name);
+        m.position += 4.0 * s->cell[m.axis % 3];
+        const int idx = hem_scene_add_monitor(s, &m);
+        if (idx >= 0) {
+            select_sel(app, HEM_SEL_MONITOR, idx);
+        }
+        return;
+    }
     if (!sim->has_scene || hem_sel_item(app->sel_kind) < 0) {
         return;
     }
@@ -331,9 +494,32 @@ void hem_app_duplicate_selected(App *app) {
     select_item(app, kind, idx);
 }
 
+/* Delete a plane wave, far-field box, port or monitor. Returns 1 when the selection was one. */
+static int delete_special(App *app) {
+    HemScene *s = &app->sim.scene;
+    const int i = app->sel_index;
+    if (app->sel_kind == HEM_SEL_PLANE_WAVE) {
+        s->plane_wave.enabled = 0;
+    } else if (app->sel_kind == HEM_SEL_FAR_FIELD) {
+        s->far_field.enabled = 0;
+    } else if (app->sel_kind == HEM_SEL_PORT && i >= 0 && i < s->n_ports) {
+        memmove(&s->ports[i], &s->ports[i + 1], (size_t)(s->n_ports - i - 1) * sizeof *s->ports);
+        --s->n_ports;
+    } else if (app->sel_kind == HEM_SEL_MONITOR && i >= 0 && i < s->n_monitors) {
+        memmove(&s->monitors[i], &s->monitors[i + 1],
+                (size_t)(s->n_monitors - i - 1) * sizeof *s->monitors);
+        --s->n_monitors;
+    } else {
+        return 0;
+    }
+    app->sel_kind = 0;
+    app->scene_dirty = 1;
+    return 1;
+}
+
 void hem_app_delete_selected(App *app) {
     HemSim *sim = &app->sim;
-    if (!sim->has_scene || hem_sel_item(app->sel_kind) < 0) {
+    if (!sim->has_scene || delete_special(app) || hem_sel_item(app->sel_kind) < 0) {
         return;
     }
     char err[256];
@@ -344,4 +530,32 @@ void hem_app_delete_selected(App *app) {
     }
     app->sel_kind = 0;
     app->scene_dirty = 1;
+}
+
+int hem_app_selection_valid(const App *app) {
+    const HemScene *s = &app->sim.scene;
+    const int i = app->sel_index;
+    if (!app->sim.has_scene) {
+        return app->sel_kind == 0;
+    }
+    const int kind = hem_sel_item(app->sel_kind);
+    if (kind >= 0) {
+        return i >= 0 && i < hem_scene_item_count(s, (HemSceneItem)kind);
+    }
+    switch (app->sel_kind) {
+    case HEM_SEL_PARTICLES:
+        return s->particles != NULL;
+    case HEM_SEL_PLANE_WAVE:
+        return s->plane_wave.enabled;
+    case HEM_SEL_FAR_FIELD:
+        return s->far_field.enabled;
+    case HEM_SEL_PORT:
+        return i >= 0 && i < s->n_ports;
+    case HEM_SEL_MONITOR:
+        return i >= 0 && i < s->n_monitors;
+    case HEM_SEL_SWEEP:
+        return s->n_ports > 0;
+    default:
+        return 1;
+    }
 }

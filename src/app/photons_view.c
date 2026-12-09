@@ -201,12 +201,12 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
 }
 
 static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(&app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
     const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : app->nk.style.font;
+        hem_theme_font_title() ? hem_theme_font_title() : app->nk->style.font;
     const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
     text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
-    text_at(cv, app->nk.style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+    text_at(cv, app->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
 }
 
 /* Fill a grid of gu x gv values over rectangle r with the night-vision colour map (v up). */
@@ -242,7 +242,7 @@ static void draw_grid(struct nk_command_buffer *cv, struct nk_rect r, const floa
 
 /* The detector plane: photons (density + newest dots) or the flux. */
 static void plane_panel(App *app, struct nk_rect box, long k) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     nk_fill_rect(cv, box, S(6), hem_nk(WELL, 255));
@@ -320,7 +320,7 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
 
 /* Photons per bin along u, against the counts the flux predicts for the same number. */
 static void histogram_panel(App *app, struct nk_rect box, long k) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     const struct nk_user_font *sf = small_font(ctx);
@@ -371,7 +371,7 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
 }
 
 static void side_bar(App *app, struct nk_rect box, long k) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     const struct nk_user_font *f = ctx->style.font;
@@ -426,7 +426,7 @@ static void side_bar(App *app, struct nk_rect box, long k) {
 /* ------------------------------------------------------------------ entry */
 
 void hem_photons_draw(App *app, struct nk_rect area) {
-    struct nk_context *ctx = &app->nk;
+    struct nk_context *ctx = app->nk;
     HemSim *sim = &app->sim;
     HemPhotonView *pv = &app->pv;
     int nd_scene = 0;

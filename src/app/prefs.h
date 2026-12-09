@@ -7,6 +7,7 @@
 #define HEM_APP_PREFS_H
 
 #define HEM_RECENT_MAX 8
+#define HEM_PREFS_WINS 6
 
 /** How a side column or the log is shown. */
 enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
@@ -48,6 +49,8 @@ typedef struct HemPrefs {
                                  panning the slice and orbiting the 3D view */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
+    int n_wins;                        /* view windows open at the last exit */
+    int wins[HEM_PREFS_WINS][6];       /* each: kind, view mode, x, y, width, height */
     int read_only;                     /* scripted runs (smoke, tour): never write */
 } HemPrefs;
 
