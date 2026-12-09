@@ -36,6 +36,17 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/numerics/linalg.wgsl
   data/materials/library.json
 )
+# the material library's names as a constant table
+set(HEM_LIBRARY_NAMES "${HEM_GENERATED_DIR}/embed/library_names.h")
+add_custom_command(
+  OUTPUT "${HEM_LIBRARY_NAMES}"
+  COMMAND "${CMAKE_COMMAND}" -DIN=${CMAKE_SOURCE_DIR}/data/materials/library.json
+          -DOUT=${HEM_LIBRARY_NAMES} -P "${CMAKE_SOURCE_DIR}/cmake/LibraryNames.cmake"
+  DEPENDS "${CMAKE_SOURCE_DIR}/data/materials/library.json"
+          "${CMAKE_SOURCE_DIR}/cmake/LibraryNames.cmake"
+  COMMENT "Listing the material library"
+  VERBATIM)
+list(APPEND HEM_SHADER_HEADERS "${HEM_LIBRARY_NAMES}")
 add_custom_target(hem_shaders DEPENDS ${HEM_SHADER_HEADERS})
 
 # ---------------------------------------------------------------- core library

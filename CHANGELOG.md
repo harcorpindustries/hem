@@ -43,6 +43,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previous fields (`id`, `title`, `json`, `schema`) are still there. `world_schema` reads the
   same registry and so now also lists the scene item sets.
 
+### Fixed
+
+- No mutable statics left in the core and the MCP server: the CRC-32 table of world
+  checkpoints is a constant table instead of one filled on first use, the material library's
+  names come from a table generated at build time from `data/materials/library.json` instead of
+  a cache filled on first use, and the MCP server's send lock belongs to each server instead of
+  the process (two servers in one process no longer share it, and it is freed with the server).
+
 ## [1.5.0] - 2026-12-10
 
 ### Added
