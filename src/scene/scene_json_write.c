@@ -301,6 +301,9 @@ static cJSON *build(const HemScene *s, const char *base) {
         cJSON_AddNumberToObject(t, "duration", s->duration);
     }
     cJSON_AddNumberToObject(t, "courant", s->courant);
+    if (s->dft_decimation > 0) {
+        cJSON_AddNumberToObject(t, "dft_decimation", (double)s->dft_decimation);
+    }
 
     static const char *const faces[6] = {"x-", "x+", "y-", "y+", "z-", "z+"};
     cJSON *b = cJSON_AddObjectToObject(root, "boundaries");

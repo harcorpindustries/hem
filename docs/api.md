@@ -121,6 +121,9 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   `hem_solver_add_particles` places particles by hand.
 - **Graphics API.** `HemSolverOptions.gpu_api` picks Vulkan, Metal, D3D12 or OpenGL
   (overriding `HEM_GPU_BACKEND`).
+- **DFT decimation.** Monitors accumulate every N steps; `HemScene.dft_decimation` (0 =
+  auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
+  the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).
 
 ## Photon detectors
 
