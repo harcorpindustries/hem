@@ -12,72 +12,76 @@
 #define OFF(field) ((long)offsetof(HemMaterialPhysics, field))
 /* key, type, unit, min, max, min_open, required, def, def_str, choices, description */
 #define OPT(key, type, unit, lo, hi, open, req, def, defs, choices, desc) \
-    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, -1}
+    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, -1, 0, NULL}
+/* the same with flags and a reference kind (or array element set) */
+#define OPTX(key, type, unit, lo, hi, open, req, def, defs, choices, desc, flags, ref) \
+    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, -1, flags, ref}
+#define ANIM HEM_OPTF_ANIMATABLE
 #define DENSITY \
     {"density", HEM_OPT_PROPERTY, "kg/m^3", 0.0, 1e6, 1, 0, 0.0, NULL, NULL, \
-     "Mass density (shared by every group).", OFF(density)}
+     "Mass density (shared by every group).", OFF(density), 0, NULL}
 /* clang-format on */
 
 static const HemOption k_thermal[] = {
     DENSITY,
     {"conductivity", HEM_OPT_PROPERTY, "W/(m K)", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
-     "Thermal conductivity.", OFF(conductivity)},
+     "Thermal conductivity.", OFF(conductivity), 0, NULL},
     {"heat_capacity", HEM_OPT_PROPERTY, "J/(kg K)", 0.0, 1e6, 1, 0, 0.0, NULL, NULL,
-     "Specific heat capacity at constant pressure.", OFF(heat_capacity)},
+     "Specific heat capacity at constant pressure.", OFF(heat_capacity), 0, NULL},
     {"emissivity", HEM_OPT_PROPERTY, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Total hemispherical emissivity of the surface, 0 to 1.", OFF(emissivity)},
+     "Total hemispherical emissivity of the surface, 0 to 1.", OFF(emissivity), 0, NULL},
 };
 
 static const HemOption k_fluid[] = {
     {"eos", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, NULL, "incompressible|ideal_gas",
-     "Equation of state: constant density, or p = rho R T / M.", -1},
+     "Equation of state: constant density, or p = rho R T / M.", -1, 0, NULL},
     DENSITY,
     {"viscosity", HEM_OPT_PROPERTY, "Pa s", 0.0, 1e9, 1, 0, 0.0, NULL, NULL, "Dynamic viscosity.",
-     OFF(viscosity)},
+     OFF(viscosity), 0, NULL},
     {"molar_mass", HEM_OPT_NUMBER, "kg/mol", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
-     "Molar mass (ideal gas; must be > 0 then).", OFF(molar_mass)},
+     "Molar mass (ideal gas; must be > 0 then).", OFF(molar_mass), 0, NULL},
     {"gamma", HEM_OPT_NUMBER, "1", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
-     "Heat capacity ratio cp / cv (ideal gas; must be > 1 then).", OFF(gamma)},
+     "Heat capacity ratio cp / cv (ideal gas; must be > 1 then).", OFF(gamma), 0, NULL},
     {"surface_tension", HEM_OPT_NUMBER, "N/m", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
-     "Surface tension against air.", OFF(surface_tension)},
+     "Surface tension against air.", OFF(surface_tension), 0, NULL},
 };
 
 static const HemOption k_mech[] = {
     DENSITY,
     {"youngs_modulus", HEM_OPT_PROPERTY, "Pa", 0.0, 1e13, 1, 0, 0.0, NULL, NULL, "Young's modulus.",
-     OFF(youngs_modulus)},
+     OFF(youngs_modulus), 0, NULL},
     {"poisson_ratio", HEM_OPT_PROPERTY, "1", -1.0, 0.5, 1, 0, 0.0, NULL, NULL,
-     "Poisson's ratio, above -1 and at most 0.5.", OFF(poisson_ratio)},
+     "Poisson's ratio, above -1 and at most 0.5.", OFF(poisson_ratio), 0, NULL},
     {"thermal_expansion", HEM_OPT_PROPERTY, "1/K", -1e-2, 1e-2, 0, 0, 0.0, NULL, NULL,
-     "Linear thermal expansion coefficient.", OFF(thermal_expansion)},
+     "Linear thermal expansion coefficient.", OFF(thermal_expansion), 0, NULL},
     {"yield_strength", HEM_OPT_PROPERTY, "Pa", 0.0, 1e12, 1, 0, 0.0, NULL, NULL, "Yield strength.",
-     OFF(yield_strength)},
+     OFF(yield_strength), 0, NULL},
 };
 
 static const HemOption k_acoustic[] = {
     DENSITY,
     {"sound_speed", HEM_OPT_PROPERTY, "m/s", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
-     "Speed of sound (longitudinal waves).", OFF(sound_speed)},
+     "Speed of sound (longitudinal waves).", OFF(sound_speed), 0, NULL},
     {"attenuation", HEM_OPT_PROPERTY, "Np/m", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-     "Amplitude attenuation of sound.", OFF(attenuation)},
+     "Amplitude attenuation of sound.", OFF(attenuation), 0, NULL},
 };
 
 static const HemOption k_phase[] = {
     {"melting_point", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
-     "Melting point at 1 atm.", OFF(melting_point)},
+     "Melting point at 1 atm.", OFF(melting_point), 0, NULL},
     {"latent_fusion", HEM_OPT_NUMBER, "J/kg", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-     "Latent heat of fusion.", OFF(latent_fusion)},
+     "Latent heat of fusion.", OFF(latent_fusion), 0, NULL},
     {"boiling_point", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
-     "Boiling point at 1 atm.", OFF(boiling_point)},
+     "Boiling point at 1 atm.", OFF(boiling_point), 0, NULL},
     {"latent_vaporization", HEM_OPT_NUMBER, "J/kg", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-     "Latent heat of vaporization.", OFF(latent_vaporization)},
+     "Latent heat of vaporization.", OFF(latent_vaporization), 0, NULL},
 };
 
 static const HemOption k_world[] = {
     {"end_time", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Simulated time to reach (0: not set).", -1},
+     "Simulated time to reach (0: not set).", -1, 0, NULL},
     {"window", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Synchronisation window between modules (0: chosen by the world).", -1},
+     "Synchronisation window between modules (0: chosen by the world).", -1, 0, NULL},
 };
 
 /* clang-format off */
@@ -92,31 +96,31 @@ static const HemOption k_units[] = {
 
 static const HemOption k_frame[] = {
     OPT("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Unique frame name."),
-    OPT("parent", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
-        "Parent frame, defined earlier in the list (absent: the world's root)."),
+    OPTX("parent", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Parent frame, defined earlier in the list (absent: the world's root).", 0, "frame"),
     OPT("kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "fixed", "fixed|rotating|moving|enu",
         "fixed; rotating about axis at rate; moving at velocity; enu: East-North-Up on the "
         "parent body's surface at lat, lon, height."),
-    OPT("origin", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Origin in the parent at the epoch (not for enu)."),
-    OPT("rotation_axis", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Orientation in the parent: axis of a rotation by rotation_angle."),
-    OPT("rotation_angle", HEM_OPT_NUMBER, "deg", -360.0, 360.0, 0, 0, 0.0, NULL, NULL,
-        "Orientation in the parent: angle about rotation_axis."),
+    OPTX("origin", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Origin in the parent at the epoch (not for enu).", ANIM, NULL),
+    OPTX("rotation_axis", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Orientation in the parent: axis of a rotation by rotation_angle.", ANIM, NULL),
+    OPTX("rotation_angle", HEM_OPT_NUMBER, "deg", -360.0, 360.0, 0, 0, 0.0, NULL, NULL,
+        "Orientation in the parent: angle about rotation_axis.", ANIM, NULL),
     OPT("axis", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
         "Rotating: the spin axis, in the frame."),
-    OPT("rate", HEM_OPT_NUMBER, "rad/s", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
-        "Rotating: angular rate (Earth: 7.2921159e-5)."),
-    OPT("velocity", HEM_OPT_VEC3, "m/s", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Moving: velocity of the origin in the parent."),
+    OPTX("rate", HEM_OPT_NUMBER, "rad/s", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Rotating: angular rate (Earth: 7.2921159e-5).", ANIM, NULL),
+    OPTX("velocity", HEM_OPT_VEC3, "m/s", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Moving: velocity of the origin in the parent.", ANIM, NULL),
     OPT("epoch", HEM_OPT_NUMBER, "s", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
         "World time at which origin and orientation hold."),
-    OPT("lat", HEM_OPT_NUMBER, "deg", -90.0, 90.0, 0, 0, 0.0, NULL, NULL,
-        "ENU: geodetic latitude."),
-    OPT("lon", HEM_OPT_NUMBER, "deg", -360.0, 360.0, 0, 0, 0.0, NULL, NULL,
-        "ENU: longitude (east positive)."),
-    OPT("height", HEM_OPT_NUMBER, "m", -1e12, 1e12, 0, 0, 0.0, NULL, NULL,
-        "ENU: height above the ellipsoid."),
+    OPTX("lat", HEM_OPT_NUMBER, "deg", -90.0, 90.0, 0, 0, 0.0, NULL, NULL,
+        "ENU: geodetic latitude.", ANIM, NULL),
+    OPTX("lon", HEM_OPT_NUMBER, "deg", -360.0, 360.0, 0, 0, 0.0, NULL, NULL,
+        "ENU: longitude (east positive).", ANIM, NULL),
+    OPTX("height", HEM_OPT_NUMBER, "m", -1e12, 1e12, 0, 0, 0.0, NULL, NULL,
+        "ENU: height above the ellipsoid.", ANIM, NULL),
     OPT("equatorial_radius", HEM_OPT_NUMBER, "m", 0.0, 1e15, 1, 0, 6378137.0, NULL, NULL,
         "ENU: the parent body's equatorial radius (default: Earth, WGS84)."),
     OPT("flattening", HEM_OPT_NUMBER, "1", 0.0, 0.999, 0, 0, 0.0033528106647474805, NULL, NULL,
@@ -124,8 +128,8 @@ static const HemOption k_frame[] = {
 };
 
 static const HemOption k_environment[] = {
-    OPT("frame", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
-        "Frame the vectors and centres are given in (absent: the root)."),
+    OPTX("frame", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Frame the vectors and centres are given in (absent: the root).", 0, "frame"),
     OPT("gravity", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "environment.gravity",
         "Gravity."),
     OPT("ambient", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "environment.ambient",
@@ -139,12 +143,12 @@ static const HemOption k_environment[] = {
 static const HemOption k_env_gravity[] = {
     OPT("model", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "none", "none|uniform|point_mass",
         "none; uniform (vector); point_mass (mu, center, radius, j2)."),
-    OPT("vector", HEM_OPT_VEC3, "m/s^2", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
-        "Uniform gravity (Earth's surface: [0, 0, -9.80665] in an ENU frame)."),
-    OPT("mu", HEM_OPT_NUMBER, "m^3/s^2", 0.0, 1e30, 0, 0, 0.0, NULL, NULL,
-        "Point mass: G M (Earth 3.986004418e14, Mars 4.282837e13, Moon 4.9048695e12)."),
-    OPT("center", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Point mass: centre of the body."),
+    OPTX("vector", HEM_OPT_VEC3, "m/s^2", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Uniform gravity (Earth's surface: [0, 0, -9.80665] in an ENU frame).", ANIM, NULL),
+    OPTX("mu", HEM_OPT_NUMBER, "m^3/s^2", 0.0, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Point mass: G M (Earth 3.986004418e14, Mars 4.282837e13, Moon 4.9048695e12).", ANIM, NULL),
+    OPTX("center", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Point mass: centre of the body.", ANIM, NULL),
     OPT("radius", HEM_OPT_NUMBER, "m", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
         "Point mass: body radius (J2 reference; gravity falls linearly inside)."),
     OPT("j2", HEM_OPT_NUMBER, "1", -1.0, 1.0, 0, 0, 0.0, NULL, NULL,
@@ -152,52 +156,52 @@ static const HemOption k_env_gravity[] = {
 };
 
 static const HemOption k_env_ambient[] = {
-    OPT("pressure", HEM_OPT_NUMBER, "Pa", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
-        "Ambient pressure (0: vacuum)."),
-    OPT("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-        "Ambient temperature."),
-    OPT("density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
-        "Ambient density (0: not given)."),
+    OPTX("pressure", HEM_OPT_NUMBER, "Pa", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
+        "Ambient pressure (0: vacuum).", ANIM, NULL),
+    OPTX("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+        "Ambient temperature.", ANIM, NULL),
+    OPTX("density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
+        "Ambient density (0: not given).", ANIM, NULL),
     OPT("composition", HEM_OPT_MAP, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
         "Mole fractions by species, e.g. {\"N2\": 0.78, \"O2\": 0.21}."),
 };
 
 static const HemOption k_env_radiation[] = {
-    OPT("irradiance", HEM_OPT_NUMBER, "W/m^2", 0.0, 1e30, 0, 0, 0.0, NULL, NULL,
-        "Irradiance from a distant source (the Sun at 1 au: 1361)."),
-    OPT("direction", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Direction towards the source."),
-    OPT("background_temperature", HEM_OPT_NUMBER, "K", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-        "Temperature of the sky or space background (deep space: 2.725)."),
+    OPTX("irradiance", HEM_OPT_NUMBER, "W/m^2", 0.0, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Irradiance from a distant source (the Sun at 1 au: 1361).", ANIM, NULL),
+    OPTX("direction", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Direction towards the source.", ANIM, NULL),
+    OPTX("background_temperature", HEM_OPT_NUMBER, "K", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+        "Temperature of the sky or space background (deep space: 2.725).", ANIM, NULL),
 };
 
 static const HemOption k_env_magnetic[] = {
     OPT("model", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "none", "none|uniform|dipole",
         "none; uniform (vector); dipole (moment, center)."),
-    OPT("vector", HEM_OPT_VEC3, "T", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
-        "Uniform magnetic flux density."),
-    OPT("moment", HEM_OPT_VEC3, "A m^2", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Dipole moment (Earth: about 8e22)."),
-    OPT("center", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
-        "Dipole centre."),
+    OPTX("vector", HEM_OPT_VEC3, "T", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Uniform magnetic flux density.", ANIM, NULL),
+    OPTX("moment", HEM_OPT_VEC3, "A m^2", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Dipole moment (Earth: about 8e22).", ANIM, NULL),
+    OPTX("center", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Dipole centre.", ANIM, NULL),
 };
 
 static const HemOption k_object[] = {
-    OPT("frame", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
-        "Frame the object is placed in (absent: the scene's own frame)."),
+    OPTX("frame", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Frame the object is placed in (absent: the scene's own frame).", 0, "frame"),
 };
 /* clang-format on */
 
 static const HemOption k_region[] = {
     {"name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
-     "Unique name; 'domain' is reserved for the electromagnetic domain.", -1},
-    {"min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL, "Lower corner.", -1},
+     "Unique name; 'domain' is reserved for the electromagnetic domain.", -1, 0, NULL},
+    {"min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL, "Lower corner.", -1, 0, NULL},
     {"max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 1, 0.0, NULL, NULL,
-     "Upper corner (greater than min on every axis).", -1},
+     "Upper corner (greater than min on every axis).", -1, 0, NULL},
     {"cell", HEM_OPT_VEC3, "m", 0.0, BIG, 1, 1, 0.0, NULL, NULL,
-     "Cell size (grid limits as for the domain).", -1},
-    OPT("frame", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
-        "Frame the region is placed in (absent: the world's root)."),
+     "Cell size (grid limits as for the domain).", -1, 0, NULL},
+    OPTX("frame", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Frame the region is placed in (absent: the world's root).", 0, "frame"),
 };
 
 /* clang-format off */
@@ -206,8 +210,8 @@ static const HemOption k_region[] = {
         "Unique module name; its fields are called name.field."),                                  \
     OPT("kind", HEM_OPT_NAME, "", 0, 31, 0, 1, 0.0, NULL, kind_choices,                            \
         "Which physics module runs."),                                                             \
-    OPT("region", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "domain", NULL,                              \
-        "Region it runs on ('domain': the electromagnetic domain)."),                              \
+    OPTX("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "domain", NULL,                              \
+        "Region it runs on ('domain': the electromagnetic domain).", 0, "region"),                              \
     OPT("units", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "units",                               \
         "The module's own length, time and energy units (default SI); the world converts.")
 /* clang-format on */
@@ -219,59 +223,59 @@ static const HemOption k_mod_em[] = {PHYSICS_COMMON("em")};
 static const HemOption k_mod_source[] = {
     PHYSICS_COMMON("source"),
     {"power_density", HEM_OPT_NUMBER, "W/m^3", -1e15, 1e15, 0, 0, 1e6, NULL, NULL,
-     "Mean heat-source density over the region.", -1},
+     "Mean heat-source density over the region.", -1, ANIM, NULL},
     {"modulation", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Depth of a sinusoidal modulation, 0 to 1.", -1},
+     "Depth of a sinusoidal modulation, 0 to 1.", -1, ANIM, NULL},
     {"frequency", HEM_OPT_NUMBER, "Hz", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
-     "Frequency of the modulation.", -1},
+     "Frequency of the modulation.", -1, ANIM, NULL},
     {"max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Largest step it takes (0: one step per window).", -1},
+     "Largest step it takes (0: one step per window).", -1, 0, NULL},
 };
 
 static const HemOption k_mod_relax[] = {
     PHYSICS_COMMON("relaxation"),
     {"tau", HEM_OPT_NUMBER, "s", 0.0, 1e12, 1, 0, 1.0, NULL, NULL,
-     "Relaxation time: du/dt = source - u / tau.", -1},
+     "Relaxation time: du/dt = source - u / tau.", -1, 0, NULL},
     {"initial", HEM_OPT_NUMBER, "J/m^3", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
-     "Energy density at the start.", -1},
+     "Energy density at the start.", -1, 0, NULL},
     {"max_step", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Largest step it takes (0: one step per window).", -1},
+     "Largest step it takes (0: one step per window).", -1, 0, NULL},
 };
 
 static const HemOption k_coupling[] = {
     {"from", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL,
-     "Field published by a module, \"module.field\".", -1},
+     "Field published by a module, \"module.field\".", -1, 0, NULL},
     {"to", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL,
-     "Field another module needs, \"module.field\".", -1},
+     "Field another module needs, \"module.field\".", -1, 0, NULL},
     {"kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "direct", "direct|time_averaged|picard",
      "direct: held over each window; time_averaged: window mean delivered for the next window; "
      "picard: windows repeated until the exchange settles.",
-     -1},
+     -1, 0, NULL},
     {"transfer", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "trilinear", "trilinear|conservative",
-     "trilinear interpolates values; conservative keeps integrals of cell densities.", -1},
+     "trilinear interpolates values; conservative keeps integrals of cell densities.", -1, 0, NULL},
     {"fill", HEM_OPT_NUMBER, "", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Value where the destination lies outside the source region.", -1},
+     "Value where the destination lies outside the source region.", -1, 0, NULL},
     {"max_iterations", HEM_OPT_INTEGER, "", 0.0, 1000.0, 0, 0, 0.0, NULL, NULL,
-     "Picard: iterations per window (0: 20).", -1},
+     "Picard: iterations per window (0: 20).", -1, 0, NULL},
     {"tolerance", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Picard: relative change that ends a window (0: 1e-6).", -1},
+     "Picard: relative change that ends a window (0: 1e-6).", -1, 0, NULL},
     {"theta", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
-     "Picard: weight of the end-of-window value (0: 0.5).", -1},
+     "Picard: weight of the end-of-window value (0: 0.5).", -1, 0, NULL},
 };
 
 static const HemOption k_output[] = {
     {"field", HEM_OPT_FIELD, "", 0, 0, 0, 1, 0.0, NULL, NULL, "Field to write, \"module.field\".",
-     -1},
+     -1, 0, NULL},
     {"kind", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL, "series|slice|volume",
-     "series: values at a point over time; slice: a plane; volume: the whole field.", -1},
+     "series: values at a point over time; slice: a plane; volume: the whole field.", -1, 0, NULL},
     {"file", HEM_OPT_PATH, "", 0, 255, 0, 1, 0.0, NULL, NULL, "Relative path in the output folder.",
-     -1},
+     -1, 0, NULL},
     {"every", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
-     "Interval between writes (0: every window).", -1},
-    {"at", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Point of a series.", -1},
-    {"axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z", "Normal of a slice.", -1},
+     "Interval between writes (0: every window).", -1, 0, NULL},
+    {"at", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Point of a series.", -1, 0, NULL},
+    {"axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z", "Normal of a slice.", -1, 0, NULL},
     {"position", HEM_OPT_NUMBER, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-     "Position of a slice along its axis.", -1},
+     "Position of a slice along its axis.", -1, 0, NULL},
 };
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -391,6 +395,21 @@ cJSON *hem_option_set_json(const HemOptionSet *set) {
             }
         }
         cJSON_AddBoolToObject(j, "required", p->required);
+        if (p->flags & HEM_OPTF_ANIMATABLE) {
+            cJSON_AddBoolToObject(j, "animatable", 1);
+        }
+        if (p->flags & HEM_OPTF_READONLY) {
+            cJSON_AddBoolToObject(j, "readonly", 1);
+        }
+        if (p->flags & HEM_OPTF_ADVANCED) {
+            cJSON_AddBoolToObject(j, "advanced", 1);
+        }
+        if (p->type == HEM_OPT_REF && p->ref) {
+            cJSON_AddStringToObject(j, "references", p->ref);
+        }
+        if (p->type == HEM_OPT_ARRAY) {
+            cJSON_AddStringToObject(j, "items", p->ref ? p->ref : "number");
+        }
         if (!p->required) {
             if (p->def_str) {
                 cJSON_AddStringToObject(j, "default", p->def_str);
@@ -457,6 +476,12 @@ cJSON *hem_option_set_json_schema(const HemOptionSet *set) {
         case HEM_OPT_OBJECT:
         case HEM_OPT_MAP:
             cJSON_AddStringToObject(j, "type", "object");
+            break;
+        case HEM_OPT_ARRAY:
+            cJSON_AddStringToObject(j, "type", "array");
+            if (!p->ref) {
+                cJSON_AddStringToObject(cJSON_AddObjectToObject(j, "items"), "type", "number");
+            }
             break;
         case HEM_OPT_VEC3:
         case HEM_OPT_PROPERTY:

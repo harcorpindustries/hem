@@ -181,3 +181,24 @@ different `GM`, radius and ambient. Presets for Earth, Mars, the Moon, orbits an
 with Phase 7.0; until then every value is set by hand or by an agent through MCP. Gravity here
 is gravitation only: a module in a rotating frame adds the frame's own centrifugal and Coriolis
 terms.
+
+### Option types and flags
+
+The schema describes any entity's properties, not only physics modules, so the same mechanism
+serves the CAD, electronics and content parts of the document as they arrive:
+
+| Type | Values |
+|---|---|
+| `number`, `integer` | in `[min, max]` (an exclusive minimum where marked), with an SI unit |
+| `boolean`, `string`, `enum` (with `choices`) | |
+| `vec3` | three numbers, or one for all three |
+| `property` | a number, `{value}`, or a table against temperature |
+| `name`, `field` (`module.field`), `path` (relative, inside the output folder) | |
+| `reference` | the name of another entity of the kind given (`frame`, `region`, ...); `""` is the default |
+| `object` | a nested object described by another set |
+| `map` | names to numbers (a composition) |
+| `array` | a list of objects of another set, or of numbers in range |
+
+Flags: `animatable` (may change over time: keyframes and drivers will use it), `readonly`
+(computed, shown but not edited), `advanced` (tucked away in editors). `world_schema` publishes
+all of it, with a JSON Schema per set.
