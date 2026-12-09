@@ -228,6 +228,7 @@ void hem_solver_get_info(const HemSolver *sv, HemSolverInfo *info) {
     info->far_field_nfreq = s->nf2ff ? (int)s->mon[s->ff_mon[0]].nfreq : 0;
     info->subcell_faces = s->nconf;
     info->dft_decimation = (int)(s->dft_every ? s->dft_every : 1u);
+    info->gpu_tiling = sv->backend == HEM_BACKEND_GPU && sv->g.tiling;
 }
 
 const char *hem_solver_error(const HemSolver *sv) {

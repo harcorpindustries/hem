@@ -46,6 +46,13 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
     }
     opt->force_fallback_adapter = mcp_arg_bool(args, "fallback_adapter", 0);
     opt->gpu_validation = mcp_arg_bool(args, "gpu_validation", 0);
+    const cJSON *tl = cJSON_GetObjectItemCaseSensitive(args, "gpu_tiling");
+    if (tl) {
+        if (!cJSON_IsBool(tl)) {
+            return mcp_fail(r, "gpu_tiling must be true or false");
+        }
+        opt->gpu_tiling = cJSON_IsTrue(tl) ? 1 : 2;
+    }
     const char *api = mcp_arg_str(args, "gpu_api");
     static const char *const apis[] = {"any", "vulkan", "metal", "dx12", "gl"};
     if (api) {
@@ -454,6 +461,7 @@ static void describe(McpJob *job, cJSON *o) {
         cJSON_AddNumberToObject(s, "dt_s", in->dt);
         cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
         cJSON_AddNumberToObject(s, "dft_decimation", in->dft_decimation);
+        cJSON_AddBoolToObject(s, "gpu_tiling", in->gpu_tiling);
         cJSON *res = cJSON_AddObjectToObject(o, "results");
         cJSON *pr = cJSON_AddArrayToObject(res, "probes");
         for (int i = 0; i < in->n_probes; ++i) {
@@ -826,7 +834,9 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     "CPU reference solver'},"                                                                      \
     "'fallback_adapter':{'type':'boolean','description':'Prefer a software GPU adapter'},"         \
     "'gpu_validation':{'type':'boolean','description':'Enable GPU validation layers (slow)'},"     \
-    "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']}"
+    "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']},"                     \
+    "'gpu_tiling':{'type':'boolean','description':'GPU field updates through workgroup memory "    \
+    "(same results; default: HEM_GPU_TILING, off)'}"
 
 #define DFT_PROP                                                                                   \
     "'dft_decimation':{'type':['string','integer'],'description':'DFT monitors accumulate "        \
