@@ -1,7 +1,7 @@
 /*
  * Sheets: modal cards over the dimmed window, in the style of the "Save changes?" dialog.
- * Keyboard shortcuts, About HEM, and a path prompt used for Open and Save as when the
- * system has no file dialog (Linux without zenity or kdialog).
+ * Keyboard shortcuts, About HEM, the command palette, and a path prompt used for Open and
+ * Save as when the system has no file dialog (Linux without zenity or kdialog).
  */
 #include "app/app.h"
 #include "app/theme.h"
@@ -10,6 +10,7 @@
 #include "hem/hem.h"
 #include "io/text_safe.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -29,6 +30,11 @@ void hem_sheet_open(App *app, HemSheet sheet) {
         app->sheet_path[0] = '\0';
     } else if (sheet == HEM_SHEET_SAVE_PATH) {
         snprintf(app->sheet_path, sizeof app->sheet_path, "%s", app->current_path);
+    } else if (sheet == HEM_SHEET_PALETTE) {
+        app->palette_query[0] = '\0';
+        app->palette_hot = -1;
+        app->palette_run = 0;
+        app->palette_scroll = 0.0f;
     }
 }
 
@@ -47,6 +53,7 @@ static const Shortcut k_general[] = {
     {"Delete", "Delete the selection"},
     {MOD "Enter", "Apply edits"},
     {"Alt, F10", "Open the menus"},
+    {MOD "K", "Find a command"},
     {"F1", "This list"},
     {"Esc", "Close a menu, dialog or the welcome screen"},
     {MOD "1  2  3", "Show or hide Scene, Simulation, Log"},
@@ -265,6 +272,203 @@ static void path_sheet(App *app) {
     }
 }
 
+/* ------------------------------------------------------------ command palette */
+
+#define PALETTE_MAX 512
+
+/* Every word of `query` (space separated, any case) is somewhere in `text`. */
+static int matches(const char *text, const char *query) {
+    char word[96];
+    const char *q = query;
+    while (*q) {
+        while (*q == ' ') {
+            ++q;
+        }
+        size_t n = 0;
+        while (q[n] && q[n] != ' ' && n + 1 < sizeof word) {
+            word[n] = (char)tolower((unsigned char)q[n]);
+            ++n;
+        }
+        word[n] = '\0';
+        q += n;
+        while (*q && *q != ' ') {
+            ++q;
+        }
+        if (n == 0) {
+            continue;
+        }
+        int found = 0;
+        for (const char *t = text; *t && !found; ++t) {
+            size_t k = 0;
+            while (k < n && t[k] && tolower((unsigned char)t[k]) == word[k]) {
+                ++k;
+            }
+            found = k == n;
+        }
+        if (!found) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Start of the last part of a "A › B › C" path (the command's own name). */
+static const char *last_part(const char *path) {
+    const char *name = path;
+    for (const char *p = path; (p = strstr(p, "\xe2\x80\xba ")) != NULL; p += 4) {
+        name = p + 4;
+    }
+    return name;
+}
+
+static void palette_sheet(App *app) {
+    struct nk_context *ctx = &app->nk;
+    static HemCommand all[PALETTE_MAX];
+    static int shown[PALETTE_MAX];
+    static char last_query[96] = "\x01";
+    const int n_all = hem_menu_commands(app, all, PALETTE_MAX);
+    int n = 0;
+    for (int i = 0; i < n_all; ++i) {
+        if (matches(all[i].path, app->palette_query)) {
+            shown[n++] = i;
+        }
+    }
+    if (strcmp(last_query, app->palette_query) != 0) {
+        /* a new search: the first match that can run is highlighted, at the top */
+        snprintf(last_query, sizeof last_query, "%s", app->palette_query);
+        app->palette_hot = -1;
+        for (int i = 0; i < n && app->palette_hot < 0; ++i) {
+            if (all[shown[i]].enabled) {
+                app->palette_hot = i;
+            }
+        }
+        app->palette_scroll = 0.0f;
+    }
+    if (app->palette_hot >= n) {
+        app->palette_hot = n - 1;
+    }
+    app->palette_count = n;
+    if (app->palette_run == 2 || app->palette_run == 3) {
+        /* the arrow keys: the next match that can run, below (2) or above (3) */
+        const int dir = app->palette_run == 2 ? 1 : -1;
+        for (int i = app->palette_hot + dir; i >= 0 && i < n; i += dir) {
+            if (all[shown[i]].enabled) {
+                app->palette_hot = i;
+                break;
+            }
+        }
+    }
+
+    const struct nk_user_font *f = ctx->style.font;
+    const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
+    const float row = S(32), field_h = S(HEM_UI_ROW + 4), hint_h = f->height + S(20);
+    const struct nk_rect c = card(app, S(640), S(24) + field_h + S(16) + row * 10 + hint_h + S(16));
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 1);
+    /* the search field: everything typed goes to it */
+    nk_layout_space_push(ctx, nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), field_h));
+    nk_edit_focus(ctx, 0);
+    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, app->palette_query,
+                                   (int)sizeof app->palette_query, nk_filter_default);
+    nk_layout_space_end(ctx);
+    if (!app->palette_query[0]) {
+        hem_ui_text_bottom(cv, f, c.x + S(24 + 10), c.y + S(24) + (field_h + f->height) * 0.5f,
+                           "Type to find a command", HEM_COL_TEXT_DIM);
+    }
+
+    /* the matches, scrolled to keep the highlighted one in view */
+    const float ly = c.y + S(24) + field_h + S(16);
+    const struct nk_rect list =
+        nk_rect(c.x + S(16), ly, c.w - S(32), c.y + c.h - S(16) - hint_h - ly);
+    const float content = row * (float)n;
+    const float max_scroll = content > list.h ? content - list.h : 0.0f;
+    const struct nk_input *in = &ctx->input;
+    const int over = nk_input_is_mouse_hovering_rect(in, list);
+    if (over && app->scroll_px_y != 0.0) {
+        app->palette_scroll -= (float)app->scroll_px_y;
+    }
+    if (app->palette_hot >= 0 && app->palette_run != 0) { /* moved or run by the keys */
+        const float hy = row * (float)app->palette_hot;
+        if (hy < app->palette_scroll) {
+            app->palette_scroll = hy;
+        } else if (hy + row > app->palette_scroll + list.h) {
+            app->palette_scroll = hy + row - list.h;
+        }
+    }
+    app->palette_scroll = app->palette_scroll < 0.0f         ? 0.0f
+                          : app->palette_scroll > max_scroll ? max_scroll
+                                                             : app->palette_scroll;
+    int run = app->palette_run == 1 ? app->palette_hot : -1;
+    app->palette_run = 0;
+    nk_push_scissor(cv, list);
+    if (n == 0) {
+        hem_ui_text_bottom(cv, f, list.x + S(12), list.y + (row + f->height) * 0.5f,
+                           "No command matches", HEM_COL_TEXT_DIM);
+    }
+    const int moved = in->mouse.delta.x != 0.0f || in->mouse.delta.y != 0.0f;
+    for (int i = 0; i < n; ++i) {
+        const float y = list.y + row * (float)i - app->palette_scroll;
+        if (y + row < list.y || y > list.y + list.h) {
+            continue;
+        }
+        const HemCommand *cmd = &all[shown[i]];
+        const struct nk_rect r = nk_rect(list.x, y, list.w, row);
+        const int hover = over && nk_input_is_mouse_hovering_rect(in, r);
+        if (hover && moved && cmd->enabled) {
+            app->palette_hot = i;
+        }
+        if (i == app->palette_hot && cmd->enabled) {
+            nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+                         hem_nk(HEM_COL_PRESSED, 255));
+        }
+        if (hover && cmd->enabled && hem_ui_clicked(ctx, r)) {
+            run = i;
+        }
+        /* a dot for a setting that is on, the path with the command's own name brighter,
+         * and its shortcut on the right */
+        const float cy = y + row * 0.5f, by = cy + f->height * 0.5f;
+        if (cmd->checked) {
+            const float d = S(6);
+            nk_fill_rect(cv, nk_rect(r.x + S(10), cy - d * 0.5f, d, d), d * 0.5f,
+                         hem_nk(HEM_COL_ACCENT, 255));
+        }
+        float right = r.x + r.w - S(12);
+        if (cmd->key[0]) {
+            const int kn = (int)strlen(cmd->key);
+            const float kw = m->width(m->userdata, m->height, cmd->key, kn);
+            hem_ui_text_bottom(cv, m, right - kw, cy + m->height * 0.5f, cmd->key,
+                               HEM_COL_TEXT_DIM);
+            right -= kw + S(24);
+        }
+        char text[160];
+        snprintf(text, sizeof text, "%s", cmd->path);
+        const float tx = r.x + S(28);
+        hem_ui_fit_text(f, text, sizeof text, right - tx);
+        const char *name = last_part(text);
+        const unsigned name_col = !cmd->enabled           ? HEM_COL_TEXT_DIM
+                                  : i == app->palette_hot ? HEM_COL_TITLE
+                                                          : HEM_COL_TEXT;
+        if (name != text) {
+            char head[160];
+            snprintf(head, sizeof head, "%.*s", (int)(name - text), text);
+            const float hw = hem_ui_text_bottom(cv, f, tx, by, head, HEM_COL_TEXT_DIM);
+            hem_ui_text_bottom(cv, f, tx + hw, by, name, name_col);
+        } else {
+            hem_ui_text_bottom(cv, f, tx, by, text, name_col);
+        }
+    }
+    nk_push_scissor(cv, nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h));
+    hem_ui_text_bottom(cv, f, c.x + S(24), c.y + c.h - S(16),
+                       "\xe2\x86\x91 \xe2\x86\x93 to choose, Enter to run, Esc to close",
+                       HEM_COL_TEXT_DIM);
+    if (run >= 0 && run < n && all[shown[run]].enabled) {
+        const HemCommand cmd = all[shown[run]];
+        app->sheet = HEM_SHEET_NONE; /* the command may open a sheet of its own */
+        hem_ui_cancel_press();
+        hem_menu_run(app, &cmd);
+    }
+}
+
 void hem_sheet_frame(App *app) {
     if (app->sheet == HEM_SHEET_NONE) {
         return;
@@ -285,6 +489,9 @@ void hem_sheet_frame(App *app) {
         case HEM_SHEET_OPEN_PATH:
         case HEM_SHEET_SAVE_PATH:
             path_sheet(app);
+            break;
+        case HEM_SHEET_PALETTE:
+            palette_sheet(app);
             break;
         case HEM_SHEET_NONE:
             break;

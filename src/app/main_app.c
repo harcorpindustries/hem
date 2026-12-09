@@ -45,7 +45,7 @@ typedef struct AppArgs {
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
     const char *menu;   /* open this menu (and item's submenu): "file", "view:field" */
-    const char *sheet;  /* open a sheet: "shortcuts" or "about" */
+    const char *sheet;  /* open a sheet: "shortcuts", "about" or "palette[:words]" */
     const char *layout; /* "LEFT,RIGHT,LOG[,SPLIT_LEFT,SPLIT_RIGHT]" panel sizes (screenshots) */
     int focus;          /* start with the working area maximised */
     int volume;         /* > 0: volume display 1 + HEM_VOLUME_* (screenshots) */
@@ -1517,6 +1517,20 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         return;
     }
     if (app->sheet) { /* sheets: Esc closes; the path prompt's field takes the rest */
+        if (app->sheet == HEM_SHEET_PALETTE) { /* arrows choose, Enter runs, the field types */
+            if (key == GLFW_KEY_DOWN || key == GLFW_KEY_UP) {
+                app->palette_run = key == GLFW_KEY_DOWN ? 2 : 3;
+                return;
+            }
+            if (action == GLFW_PRESS && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+                app->palette_run = 1;
+                return;
+            }
+            if (action == GLFW_PRESS && ctrl && key == GLFW_KEY_K) {
+                app->sheet = HEM_SHEET_NONE; /* the same keys close it again */
+                return;
+            }
+        }
         if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) {
             app->sheet = HEM_SHEET_NONE;
         } else if (action == GLFW_PRESS && key == GLFW_KEY_F1 &&
@@ -1557,6 +1571,10 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     }
     if (key == GLFW_KEY_F1) {
         hem_sheet_open(app, HEM_SHEET_SHORTCUTS);
+        return;
+    }
+    if (ctrl && key == GLFW_KEY_K) { /* every command, searchable */
+        hem_sheet_open(app, HEM_SHEET_PALETTE);
         return;
     }
     /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
@@ -2773,8 +2791,15 @@ int main(int argc, char **argv) {
         hem_app_toggle_focus(&app);
     }
     if (args.sheet) {
-        hem_sheet_open(&app,
-                       strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT : HEM_SHEET_SHORTCUTS);
+        if (strncmp(args.sheet, "palette", 7) == 0) { /* "palette:words" searches for them */
+            hem_sheet_open(&app, HEM_SHEET_PALETTE);
+            if (args.sheet[7] == ':') {
+                snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
+            }
+        } else {
+            hem_sheet_open(&app, strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT
+                                                                  : HEM_SHEET_SHORTCUTS);
+        }
     }
     if (args.record) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
