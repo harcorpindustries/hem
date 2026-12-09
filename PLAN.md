@@ -1,23 +1,31 @@
-# HEM plan: from EM simulator to a GPU multiphysics world engine
+# HEM plan: a GPU world engine — physics, CAD, electronics and 3D content in one tool
 
 HEM today is a GPU 3D FDTD electromagnetic simulator with charged particles (PIC), photon
 detectors, far field and RCS, S-parameters, a desktop app, a CLI, a C API and SDK, and an MCP
 server. This plan takes it beyond electromagnetics: heat and thermodynamics, acoustics, air
 and water flow, structures, particle methods, chemistry and a real-world environment layer,
-all running on the GPU and coupled in one scene.
+all running on the GPU and coupled in one scene. Alongside the physics, HEM grows a full design suite — parametric CAD, schematic and PCB design, and 3D modelling, sculpting, texturing, rendering and animation — on the same document, so whatever is designed can be simulated without leaving the tool, and every feature is open to people in the app and to AI agents through MCP.
 
 This is a living document: phases are delivered in order as pull requests, and each release
 is recorded in [CHANGELOG.md](CHANGELOG.md).
+
+## How this plan is organised
+- **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (document model, operators, workspaces).
+- **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
+- **Platform**: Phases 9–14 (scale, geometry, data, visualisation and UI, automation and MCP, quality and security).
+- **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, video, assets, collaboration).
+- **Releases**: Phase 15.
 
 ## What "world engine" means here
 1. **A multiphysics core**: one world, many physics modules (EM, heat, fluids, acoustics, structures, particles, chemistry…) on GPU grids, coupled to each other.
 2. **An environment layer**: real terrain, buildings, atmosphere, weather, sun, oceans — so the engine can simulate a piece of the real world (weather changes the air's refractive index, which bends and ducts radio waves, so the environment matters for EM propagation).
 3. **Any environment, any scale**: nothing about Earth is hard-coded. Gravity, atmosphere, surface, radiation, magnetic field, day length and terrain all come from an environment description, so a scene can be on Earth, Mars, the Moon, Titan, in orbit, in deep space, inside a vacuum chamber, or on a fully custom world. Scale runs from quantum states and atoms up to planets and orbits, through a set of solvers each valid in its own range, coupled across scales (Phase 8e and the multiscale framework in Phase 1).
-4. **Two speeds of use**: *accurate* (validated engineering results) and *interactive* (coarser, real-time preview of the same scene). Same scene, same code, different resolution and tolerances.
+4. **A design suite on the same document**: everything a CAD tool, an electronics design tool and a 3D animation and design tool offer (Part C), sharing one data model, one undo history, one file and one MCP surface with the physics.
+5. **Two speeds of use**: *accurate* (validated engineering results) and *interactive* (coarser, real-time preview of the same scene). Same scene, same code, different resolution and tolerances.
 
 Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits, squash merges, SemVer; DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
 
-**Rule: humans and agents edit everything.** Every option of every physics module, material, coupling, region, solver setting, output and view is editable both in the app (by people) and through the MCP server (by AI agents), in the same release. The MCP server is never a subset of the app or the C API. Each module describes its options once, in a declarative **option schema** (name, type, unit, range, default, description, which physics it belongs to); the app's editors, the MCP tools, the scene-format docs and validation are all generated from that one description, and a CI check fails if any scene key is missing from the app or from MCP.
+**Rule: humans and agents edit everything.** Every option of every physics module, design feature, material, coupling, region, solver setting, output and view is editable both in the app (by people) and through the MCP server (by AI agents), in the same release. The MCP server is never a subset of the app or the C API. Each module describes its options once, in a declarative **option schema** (name, type, unit, range, default, description, which physics it belongs to); the app's editors, the MCP tools, the scene-format docs and validation are all generated from that one description, and a CI check fails if any scene key is missing from the app or from MCP.
 
 ---
 
@@ -288,7 +296,7 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 ## Phase 13 — Automation, scripting, optimisation
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
-- **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. Same caps/locking/limits discipline as today; a CI check that nothing in the app or C API is missing from MCP.
+- **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls; safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
 - In-app agent link: same tools.
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny — recommended).
 - **Optimisation & inverse design**: parameter sweeps, gradient-free optimisers (Nelder–Mead, CMA-ES), then **adjoint methods** (adjoint FDTD for EM inverse design, adjoint heat/flow) for gradient-based shape/topology optimisation.
@@ -302,6 +310,122 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Sanitizers, TSan, cppcheck, clang-tidy, MSVC /analyze on all new code (as today); **fuzzing** of every parser (scene v2, GRIB/NetCDF/GeoTIFF readers, mesh importers, MCP JSON) in a CI fuzz job; size/count limits for all new inputs; untrusted data files never trusted.
 - Licence review of every new dependency (THIRD_PARTY_NOTICES), SHA-256-pinned downloads as today; data-set licences (terrain, building, material data) recorded.
 - Documentation per module: theory, numerics, limits, validation results, examples; `docs/` grows `physics/*.md`.
+
+## Part C — The design suite: CAD, electronics, and 3D content creation
+
+HEM becomes the place where things are **designed, built, animated and simulated** in one document: a part drawn in CAD, the circuit board inside it, the textured and animated model of the product, and the physics of all of it share one data model, one undo history, one file and one MCP surface. Nothing is exported between tools to be simulated; the design *is* the simulation input.
+
+Every feature below follows the ground rules: editable in the app **and** through MCP (generated from the same option schema and operator registry, Phase C0), validated where it has a correct answer, documented, and kept in DESIGN.md's theme.
+
+### Phase C0 — Document model, operators and workspaces (foundation for the whole suite)
+- **One document model**: a typed object graph (entities with components) holding everything: CAD bodies and features, meshes, curves, NURBS, volumes/voxels, SDFs, materials and shader graphs, textures, cameras, lights, rigs, animation, node trees, schematics, boards, simulation regions/modules/couplings, environments, results. Every property is described by the **option schema** (Phase 1) so it is automatically editable in the app, settable via MCP, saved in files, animatable and undoable.
+- **Operator registry**: every action in the app (a menu item, a tool, a modifier, a sketch constraint, a routing step, a brush stroke) is a named operator with typed parameters, preconditions and undo data. The app, keyboard shortcuts, the command palette, scripts, macros and **MCP all call the same operators** — that is how parity is guaranteed, not hoped for.
+- **Undo/redo** over the whole document (operator-based, with memory-bounded history), autosave, crash recovery.
+- **Dependency graph**: parametric features, modifiers, constraints, drivers, node trees and simulations re-evaluate incrementally on the GPU/CPU when inputs change.
+- **Project file**: one container (chunked, compressed, versioned, checksummed — the checkpoint format from Phase 1.8) with embedded or linked assets; incremental saves; linked libraries across files.
+- **Workspaces** in the app: Model (CAD), Mesh & Sculpt, Texture & Shade, Schematic, Board (PCB), Rig & Animate, Render, Compose & Edit (video), Simulate, World, Results — each a saved layout of editors over the same document, all multi-window capable.
+- **Editors** (panels usable in any workspace or window): 3D viewport, 2D sketch view, outliner/scene tree, properties/inspector, node editor (shading, geometry, compositing, simulation graphs), timeline, dope sheet, graph editor, NLA, UV editor, image/texture editor, schematic editor, board editor, library browser, asset browser, spreadsheet (attribute data), console, text/script editor, file browser, info/log, 2D drawing canvas, sequencer, movie-clip tracker, preferences.
+- **Selection, snapping and transforms** shared by all editors: pivot modes, orientations (global/local/normal/view/custom), precision input with units and expressions, snapping to grid/vertex/edge/face/centre/perpendicular/tangent/increment, measure tools.
+
+### Phase C1 — CAD: 2D sketching and the geometry kernel
+- **Geometry kernel in C** (staged, because this is the largest piece of the suite): robust predicates (exact/adaptive arithmetic), curves (lines, arcs, conics, splines, NURBS), surfaces (planes, quadrics, tori, NURBS, offsets, sweeps, lofts), topology (B-rep: solids, shells, faces, loops, edges, vertices), tessellation for display and simulation, tolerant modelling. Stage 1: mesh + SDF + NURBS; stage 2: exact B-rep booleans and fillets; stage 3: healing imported geometry.
+- **Sketcher**: lines, polylines, arcs, circles, ellipses, splines, slots, polygons, text, construction geometry, offsets, trims/extends, mirrors, patterns; **geometric constraints** (coincident, parallel, perpendicular, tangent, concentric, equal, symmetric, horizontal/vertical, fix, midpoint, curvature continuity) and **dimensional constraints** with expressions and variables; a GPU/CPU constraint solver with diagnosis of under/over-constrained sketches.
+- Reference geometry: planes, axes, points, coordinate systems.
+
+### Phase C2 — CAD: parametric part modelling
+- Features: extrude, revolve, sweep, loft, boundary/blend, rib, hole (standard hole wizard: clearance, tapped, counterbore, countersink), thread (cosmetic and modelled), fillet (constant/variable/face/full-round), chamfer, shell, draft, thicken, offset, split, combine, mirror, linear/circular/curve-driven/sketch/table patterns, wrap/emboss, deform/flex.
+- Booleans (union, subtract, intersect), multi-body parts, direct modelling (push/pull faces, move/replace/delete faces) alongside history-based modelling; feature tree with rollback, reorder, suppress, configurations/variants and design tables; global parameters and equations.
+- Surfacing: ruled, filled/patch, extend, trim/untrim, knit, offset surfaces; class-A continuity tools (G1/G2/G3), zebra/curvature analysis.
+- Sheet metal: base/edge/miter flanges, hems, jogs, bends with K-factor/bend tables, unfold/flat patterns, forming tools, relief.
+- Weldments/frames: structural profiles along sketches, trims, gussets, cut lists.
+- Mould tools: parting lines/surfaces, core/cavity, draft analysis.
+- Mass properties, interference/clearance checks, section views, measurement.
+
+### Phase C3 — CAD: assemblies, drawings and manufacturing
+- **Assemblies**: components and sub-assemblies, mates/joints (coincident, concentric, distance, angle, gear, rack-and-pinion, cam, screw, limit), motion study driven by the physics engine (rigid-body dynamics, Phase 5), exploded views, interference detection, bills of materials, top-down design (in-context references, skeletons), large-assembly modes (lightweight/LOD), patterns of components, fasteners/standard part libraries.
+- **Drawings** (2D documentation): sheets and title blocks, standard/projected/section/detail/broken/auxiliary views, dimensions (driving and reference), annotations, **GD&T** (feature control frames, datums), surface finish, weld symbols, tables (BOM, hole, revision), balloons, standards (ISO, ASME), export PDF/DXF/SVG.
+- **Tolerancing**: tolerance stack-up analysis (worst case, RSS, Monte Carlo — reusing Phase 13 UQ).
+- **Manufacturing (CAM)**: 2.5/3/5-axis milling toolpaths (facing, pocketing, contour, adaptive clearing, drilling, finishing), turning, laser/plasma/waterjet cutting, tool libraries, simulation of material removal (voxel/SDF), G-code post-processors; **3D printing**: slicing, supports, infill, print-time estimate, export (G-code, 3MF).
+- **Import/export**: STEP (AP203/214/242), IGES, STL, 3MF, OBJ, DXF/DWG (DXF first), Parasolid/ACIS where specs allow, glTF, USD; PMI (product manufacturing information) where the format carries it.
+
+### Phase C4 — Electronics: schematics and circuit simulation
+- **Schematic capture**: hierarchical sheets, buses, net labels, power symbols, multi-unit parts, annotations, ERC (electrical rules check), net classes, variants, cross-probing with the board.
+- **Libraries**: symbols, footprints and 3D models linked per part; library editor; part parameters (manufacturer, MPN, ratings), supplier data fields; import of common library formats.
+- **Circuit simulation**: SPICE-class analog simulator in C (DC operating point, DC sweep, AC, transient, noise, Monte Carlo, temperature sweeps) with standard device models (R, L, C, sources, diodes, BJTs, MOSFETs incl. BSIM-class models, transmission lines, controlled sources, behavioural sources); digital logic simulation (event-driven, Verilog subset) and mixed-signal; **S-parameter blocks from HEM's EM solver** inside the circuit (a board trace or antenna simulated in 3D becomes a circuit element).
+- RF tools: Smith chart, matching-network synthesis, filter design (lumped and distributed), transmission-line calculators, link budgets.
+- Power: power-tree, regulator/thermal checks.
+
+### Phase C5 — Electronics: PCB layout and verification
+- **Board editor**: stack-up manager (layers, materials, thicknesses, impedance), board outline, keep-outs, footprints placement (manual, grouped, rooms), interactive router (push-and-shove, walk-around), differential pairs, length tuning/meanders, length/phase matching groups, via types (through, blind, buried, micro, back-drilled), teardrops, copper pours/planes with thermal reliefs, stitching/shielding vias, autorouter (GPU-assisted maze/topological), multi-board projects, flex/rigid-flex, embedded components.
+- **Rules**: design rules (clearances, widths, via sizes per net class), DRC (live and batch), manufacturing checks (DFM: acid traps, slivers, annular ring), assembly checks (DFA).
+- **Analysis with HEM's own solvers** (the reason this belongs here): impedance and crosstalk (2D field solver + 3D FDTD), signal integrity (eye diagrams, S-parameters of nets and connectors), power integrity (PDN impedance, IR drop via DC solver), EMI/EMC radiation (FDTD of the whole board in its enclosure), antenna design on board, **thermal** (Phase 2: component power → board temperature), **mechanical** (Phase 5: warpage, vibration), drop tests.
+- **Outputs**: Gerber X2/X3, Excellon drill, ODB++, IPC-2581, IPC-D-356 netlists, pick-and-place, BOM, assembly drawings, fabrication drawings, 3D board export (STEP) to the CAD side of the same document (enclosure fit checks live).
+- IC/chip-level layout (polygons, DRC/LVS on simple processes) and FPGA flows are listed as later packs.
+
+### Phase C6 — 3D content: polygon modelling and procedural geometry
+- **Mesh modelling**: vertices/edges/faces, extrude, inset, bevel (with profiles), loop cut, knife, bridge, fill, grid fill, spin, screw, merge, dissolve, split, separate, symmetry/mirror editing, proportional editing, edge creasing and sharpness, normals tools (custom split normals), poly-build, retopology tools (snapping to surfaces, quad remesher).
+- **Modifiers** (non-destructive stack): subdivision surface (Catmull–Clark on GPU), mirror, array, bevel, boolean, solidify, remesh (voxel/quad), decimate, smooth/laplacian, displace, shrinkwrap, lattice/curve/surface deform, weld, wireframe, triangulate, data transfer, weighted normals, cast, simple deform, skin, screw, multires.
+- **Curves and surfaces for art**: Bézier and NURBS curves, bevelled/extruded curves, text objects with fonts, metaballs, point clouds, volumes (OpenVDB-style sparse grids reused from Phase 9).
+- **Geometry nodes**: a procedural node system for modelling, scattering, instancing, attribute processing, simulation zones (connected to the physics modules), field evaluation on GPU.
+- Instances and collections, linked duplicates, attributes on any element (spreadsheet editor to inspect them).
+
+### Phase C7 — 3D content: sculpting
+- Brushes: draw, clay, clay strips, inflate, blob, crease, smooth, flatten, fill, scrape, pinch, grab, snake hook, thumb, nudge, rotate, elastic deform, pose, boundary, cloth (simulated), layer, mask, draw face sets, multiplane scrape, displacement eraser/smear, paint (vertex colour) — each with falloff curves, stroke methods (space, dots, drag-dot, line, curve, anchored), spacing, stabiliser, pressure/tilt support for tablets, symmetry (radial and mirrored), dyntopo (dynamic topology), multiresolution levels, voxel remesh, masking/face sets/auto-masking, alphas/stencils, custom brush assets.
+- GPU sculpt engine for millions of polygons; undo per stroke.
+
+### Phase C8 — 3D content: UVs, texturing and materials
+- **UV editing**: seams, unwrap (angle-based, conformal, smart project, lightmap pack), pinning, stitching, packing (with rotation/margins), UDIM tiles, texel-density tools, distortion display.
+- **Texture painting**: paint on the model and in 2D, layers with blend modes and masks, brushes shared with sculpting, stencils, clone/smear/soften, projection painting, baking (normal, AO, curvature, position, thickness, cavity, displacement, lightmaps, from high-poly to low-poly with cages), procedural textures (noise, Voronoi, wave, gradient, brick, checker, musgrave/fractal), smart materials and generators driven by mesh curvature/AO.
+- **Materials**: physically based shading (metal/roughness, specular, clearcoat, sheen, transmission with dispersion, subsurface scattering, emission, thin film, anisotropy, volume absorption/scattering) in a **shader node editor**; material layers; the same material carries **physical properties** for HEM's solvers (Phase 1.5) so the render look and the simulated physics come from one asset.
+- Image editor: layers, adjustments, colour management (ACES/OCIO-style transforms, display transforms), HDR/EXR support.
+
+### Phase C9 — Rendering
+- **Real-time viewport renderer** (WebGPU): PBR, image-based lighting, shadows, screen-space reflections/AO, bloom, depth of field, motion blur, volumetrics, transparency, wireframe/matcap/x-ray modes.
+- **Path tracer** on GPU (compute-shader BVH traversal, hardware ray queries where wgpu exposes them): unidirectional with MIS, next-event estimation, light trees for many lights, caustics options, spectral rendering mode (uses physical dispersion), volumes, hair/curves, motion blur, depth of field, adaptive sampling, denoising (built-in GPU denoiser), render passes/AOVs, light groups, cryptomatte-style ID passes, render layers/view layers, holdouts.
+- **Physically based camera and sensor** shared with optics (Phase 8d): lenses with real aberrations if wanted, exposure, ISO, shutter, white balance.
+- Lights: point, spot, area (rect/disk/mesh), sun/sky (physical sky from the environment layer, any planet), HDRI, IES profiles, emissive meshes.
+- Batch rendering, render farm through the job runner (Phase 9), render queue in the app.
+
+### Phase C10 — Rigging and animation
+- **Rigging**: armatures/bones, bone constraints (IK with pole targets, spline IK, copy location/rotation/scale, damped track, stretch-to, limit, child-of, action, armature), automatic and manual skin weights (heat diffusion on GPU), weight painting, shape keys/blend shapes, corrective shapes, drivers with expressions, custom bone shapes, rig templates (biped, quadruped, face), deformers (lattice, mesh deform, surface deform), control widgets.
+- **Animation**: keyframes on **any property** (because every property is in the option schema — including simulation parameters, environments and EM sources), timeline, dope sheet, graph editor (Bézier/linear/constant, handles, F-curve modifiers: noise, cycles, envelope), non-linear animation (actions, strips, blending), motion paths, onion skinning, pose library, auto-keying, keying sets, retiming, baking.
+- **Character tools**: motion capture import (BVH, FBX-style skeletons), retargeting, walk-cycle helpers, crowd basics (instanced agents with simple behaviours).
+- Camera animation, camera rigs (crane, dolly, follow path), shot management.
+
+### Phase C11 — Simulation for animation and VFX (reusing the world engine)
+- The same physics modules, in "art direction" mode with controllable parameters and caches: rigid bodies, soft bodies, **cloth** (with self-collision), **hair/fur** (grooming tools: comb, cut, length, clump, guides, children, dynamics), particles (emitters, forces, collisions), **liquids** (free-surface fluids, Phase 4), **smoke and fire** (Phase 4 + Phase 8 combustion), destruction/fracture (MPM/rigid fracture, Phase 6), force fields (wind, vortex, turbulence, magnetic, gravity from the environment), ocean surfaces.
+- Caching to disk (per frame, streamed), cache editing/retiming, simulation nodes in geometry nodes.
+
+### Phase C12 — Compositing, video editing, 2D and motion tracking
+- **Compositor**: node-based, GPU: colour correction, keying (chroma/luminance/difference), mattes, blurs, glare, lens distortion, defocus from depth, denoise, render-pass compositing, masks, file and render inputs, viewer/split views, outputs.
+- **Video sequence editor**: tracks/channels, cuts, transitions, effects, speed changes, colour grading, titles/text, audio tracks with waveform, mixing, scopes (waveform, vectorscope, histogram), proxies, export (image sequences; video via royalty-free codecs such as AV1/VP9 with optional encoders).
+- **2D drawing and animation in 3D space**: stroke-based drawing with layers, frames, onion skin, fills, modifiers and effects.
+- **Motion tracking**: 2D feature tracking, camera solving (match-moving), planar tracking, object tracking, masks from tracks, lens undistortion; used to put rendered or simulated objects into filmed footage.
+- **2D vector design and layout**: paths and shapes with booleans, gradients and patterns, typography, artboards and pages, export SVG/PDF/PNG; used for drawings, panels, labels, silkscreen art and presentation sheets.
+- **Audio**: import, playback, scrubbing, sync with the timeline; acoustics module (Phase 3) can auralise a scene into the soundtrack.
+
+### Phase C13 — Assets, libraries and interchange
+- Asset browser: local and shared libraries of materials, parts, footprints, symbols, brushes, rigs, environments, node groups, HDRIs; tags, search, previews generated in CI-style batch jobs; drag-and-drop into any document.
+- Standard parts: fasteners, bearings, profiles, electronic components (with symbol + footprint + 3D model + physical properties).
+- Interchange: glTF 2.0, USD (layers, variants, references), FBX-class skeleton/animation import, Alembic-class caches, OBJ/MTL, PLY, STL/3MF, STEP/IGES, DXF/SVG, image formats (PNG, JPEG, EXR, HDR, TIFF), audio (WAV, FLAC), all import/export operators exposed through MCP with the same limits discipline.
+
+### Phase C14 — Collaboration, versioning and extensibility
+- Multi-user editing of one document (operation-based sync over the same operator registry), presence and selection of collaborators, comments/markups pinned to geometry, review mode.
+- Version history and branching of designs (built on the project container), diff of documents (geometry, parameters, netlists), design approvals.
+- Scripting (embedded Lua + Python over the C SDK), macros recorded from operators, custom panels from scripts, add-ons/plugins (C + WGSL modules, sandboxed), custom node types, custom brushes/materials/parts.
+- Localisation and accessibility: translatable UI strings, keyboard-only use, screen-reader labels where the platform allows, colour-blind-safe palettes inside the theme.
+
+### Later packs (listed so nothing is forgotten)
+Architecture/BIM (walls, floors, roofs, stairs, IFC exchange), cable and wire-harness design, enclosure and plastic-part design helpers, IC/chip layout (DRC/LVS), FPGA flows, firmware/embedded co-simulation with the circuit simulator, product rendering configurators, game-ready export (LODs, lightmaps, collision meshes), VR/AR review.
+
+### MCP for the whole suite (no rate limits)
+- Every operator and every property of the document is an MCP tool or resource, generated from the operator registry and option schema; there is **no rate limiting or throttling** of tool calls.
+- Generic tools: query the document graph, get/set any property by path, create/delete/duplicate/link any entity, call any operator with parameters, batch many calls atomically (transactions with undo), subscribe to document/simulation events (streamed notifications), paginate any large answer instead of capping it, transfer large binary data (meshes, textures, images, caches, renders) as resources or files instead of inline JSON.
+- Viewport and render tools: set cameras, take screenshots of any editor or window, render frames/animations, read pixels.
+- Concurrency and size limits stay only where they protect the machine (memory exhaustion, malformed input, disk); they are configurable (flags/env), raised to generous defaults, and reported in the server's capabilities so agents can plan around them. The local token and localhost binding stay on by default for security.
+- MCP parity tests in CI: every operator and every schema property reachable and round-trippable through MCP.
+
+---
 
 ## Phase 15 — Releases & roadmap
 SemVer stays 1.x as long as nothing breaks (everything here is additive).
@@ -317,16 +441,22 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | 1.12 | Phase 6 particle methods |
 | 1.13–1.14 | Phase 7 world layer + world-scale propagation |
 | next | Phase 7.0 environments and celestial bodies, Phase 8c gravity, Phase 8d optics, Phase 8e quantum/atomic/subatomic |
+| with 1.6 | Phase C0 document model, operator registry and workspaces (built together with the multiphysics core, since both rest on the option schema) |
+| suite track A | C6–C9: polygon modelling, sculpting, UVs/texturing/materials, rendering |
+| suite track B | C1–C3: CAD kernel, sketcher, parametric parts, assemblies, drawings, CAM/3D printing |
+| suite track C | C4–C5: schematics, circuit simulation, PCB layout and verification with HEM's EM/thermal solvers |
+| suite track D | C10–C14: rigging/animation, VFX simulation, compositing/video/2D/tracking, assets, collaboration and extensibility |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
 
-Size: Phase 0 is days; Phase 1 is the largest single structural change (weeks); each physics phase is weeks to months to reach *validated* quality. The order above puts the cheapest, most-reusable steps first (core → heat → acoustics reuse FDTD machinery) and the largest (fluids, world layer) after the numerics they depend on exist.
+Size: the physics tracks and the four suite tracks can proceed in parallel once Phase 1 and C0 exist; each suite track is a multi-year product on its own (the CAD geometry kernel in particular), delivered in useful increments. Phase 0 is days; Phase 1 is the largest single structural change (weeks); each physics phase is weeks to months to reach *validated* quality. The order above puts the cheapest, most-reusable steps first (core → heat → acoustics reuse FDTD machinery) and the largest (fluids, world layer) after the numerics they depend on exist.
 
 ---
 
 ## Critical files (where the work lands)
 - Existing, to be wrapped/reused: `src/fdtd/fdtd_gpu.c`, `src/fdtd/fdtd_setup.c`, `shaders/fdtd.wgsl`, `src/fdtd/gpu_reduce.c`, `shaders/reduce.wgsl`, `src/gpu/gpu_context.c`, `src/gpu/readback.c`, `src/platform/pool.c`, `src/scene/scene.c`, `src/scene/scene_json.c`, `include/hem/scene.h` (`HemMaterial.reserved`), `include/hem/solver.h`, `src/api/solver.c`, `src/io/out_vti.c`, `src/app/volume.c`, `src/app/view3d.c`, `src/mcp/tools_*.c`.
+- New (suite): `src/doc/` (document model, operators, undo, dependency graph), `src/cad/` (kernel, sketcher, features, assemblies, drawings, CAM), `src/eda/` (schematic, SPICE, board, rules, outputs), `src/dcc/` (mesh, sculpt, uv, paint, shading, render, rig, anim, compositor, sequencer, tracking), `shaders/render/`, `docs/suite/*.md`.
 - New: `src/world/` (world, regions, registry, coupler, scheduler, checkpoint), `src/numerics/` (+ `shaders/numerics/*.wgsl`), one directory per module (`src/heat/`, `src/acoustics/`, `src/fluid/`, `src/struct/`, `src/particles/`, `src/env/`, `src/prop/`, `src/chem/`), `include/hem/world.h`, `docs/physics/*.md`, `examples/world/*.json`, `tests/validation/<module>/`.
 
 ## Verification (applies to every phase)
