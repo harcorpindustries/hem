@@ -181,9 +181,9 @@ struct McpServer {
     int n_scenes, cap_scenes, next_scene;
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
-    int log_level;            /* HemLogLevel forwarded to the client, or -1 for none */
-    McpLimits limits;         /* resolved */
-    char **subs;              /* subscribed resource URIs */
+    int log_level;    /* HemLogLevel forwarded to the client, or -1 for none */
+    McpLimits limits; /* resolved */
+    char **subs;      /* subscribed resource URIs */
     int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */
     int n_worlds, next_world;
