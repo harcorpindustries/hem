@@ -201,7 +201,7 @@ static const HemOption k_region[] = {
     {"cell", HEM_OPT_VEC3, "m", 0.0, BIG, 1, 1, 0.0, NULL, NULL,
      "Cell size (grid limits as for the domain).", -1, 0, NULL},
     OPTX("frame", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
-        "Frame the region is placed in (absent: the world's root).", 0, "frame"),
+         "Frame the region is placed in (absent: the world's root).", 0, "frame"),
 };
 
 /* clang-format off */
@@ -362,9 +362,9 @@ const HemOption *hem_option_find(const HemOptionSet *set, const char *key) {
     return NULL;
 }
 
-static const char *const k_type_names[] = {"number", "integer", "boolean",  "string",
-                                           "enum",   "vec3",    "property", "name",
-                                           "field",  "path",    "object",   "map"};
+static const char *const k_type_names[] = {"number", "integer",  "boolean", "string",   "enum",
+                                           "vec3",   "property", "name",    "field",    "path",
+                                           "object", "map",      "array",   "reference"};
 
 cJSON *hem_option_set_json(const HemOptionSet *set) {
     cJSON *o = cJSON_CreateObject();
@@ -683,6 +683,33 @@ int hem_option_check_value(const HemOption *o, const cJSON *v, const char *where
         snprintf(w2, sizeof w2, "%s.%s", where, o->key);
         return sub ? hem_option_check(sub, v, w2, err, n)
                    : oerr(err, n, "%s: '%s' has no option set", where, o->key);
+    }
+    case HEM_OPT_REF:
+        if (!cJSON_IsString(v) ||
+            (v->valuestring[0] && !name_ok(v->valuestring, o->max > 0 ? (size_t)o->max : 47))) {
+            return oerr(err, n, "%s: '%s' must name a %s (letters, digits, _ or -)", where, o->key,
+                        o->ref ? o->ref : "entity");
+        }
+        return 0;
+    case HEM_OPT_ARRAY: {
+        if (!cJSON_IsArray(v) || cJSON_GetArraySize(v) > HEM_OPT_ARRAY_MAX) {
+            return oerr(err, n, "%s: '%s' must be a list of at most %d items", where, o->key,
+                        HEM_OPT_ARRAY_MAX);
+        }
+        const HemOptionSet *items = o->ref ? hem_option_set_find(o->ref) : NULL;
+        int i = 0;
+        for (const cJSON *it = v->child; it; it = it->next, ++i) {
+            char w2[128];
+            snprintf(w2, sizeof w2, "%s.%s[%d]", where, o->key, i);
+            if (items) {
+                if (hem_option_check(items, it, w2, err, n) != 0) {
+                    return -1;
+                }
+            } else if (!cJSON_IsNumber(it) || !in_range(o, it->valuedouble)) {
+                return oerr(err, n, "%s: must be a number %g .. %g", w2, o->min, o->max);
+            }
+        }
+        return 0;
     }
     case HEM_OPT_MAP: {
         if (!cJSON_IsObject(v) || cJSON_GetArraySize(v) > 16) {
