@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Branding: the Harcorp Industries mark and wordmark in the welcome screen's header and in
+  About (with "HEM by Harcorp Industries", the copyright and a link to https://harcorp.ai);
+  the window title reads "scene — HEM — Harcorp Industries" (a dot while there are unsaved
+  changes); `hem`, `hem-cli` and `hem-mcp --version` add a credit line; the MCP server's
+  title is "HEM by Harcorp Industries" with the site; Windows executables carry a version
+  resource (company, product, copyright); the installer, the macOS Info.plist and the Linux
+  desktop entry name the company. The images are embedded at build time and decoded with
+  stb_image (pinned by SHA-256 like stb_image_write).
 - MCP: `options_schema` lists every scene item's and setting's options as JSON schema (the
   description the app's editors are drawn from), all of them or one set by id.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
