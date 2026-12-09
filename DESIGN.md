@@ -856,22 +856,21 @@ The result of an action shows where the user looks, not only in the log: a one-l
 
 ### HEM's mark
 
-The **lotus atom**: four pointed orbits crossing at a nucleus, in **one colour, white**. As a
-flower it is an eight-petal lotus seen from above, opening from a single point; as physics
-it is an atom. No ring.
+The **faceted lotus atom**: eight solid diamond petals (the tips of four orbits) around a solid
+nucleus, in **one colour, white**, with softly rounded corners and clean gaps of negative
+space between the pieces. As a flower it is an eight-petal lotus seen from above, opening
+from a single point; as physics it is an atom.
 
-- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`): each orbit is a lens of two
-  circular arcs running 34 units each way from the centre and 11.3 units wide at its middle,
-  at 0°, 45°, 90° and 135°; line 3.6 (3.4 on the app icon), round joins; nucleus radius 7.5
-  (7 on the icon). `hem_ui_draw_mark` draws the 12..88 part of it into its box, lines never
-  under 1.25 px and the nucleus never under 1.5 px.
-- **Colour:** `HEM_COL_TITLE` near-white in the app; `#F4F7F5` on the app icon's dark tile;
-  near-black (`hem_mark_dark.svg`) on light backgrounds and in print. Never two colours,
-  never a gradient on the mark itself.
-- **App icon** (`hem_icon.svg`, `packaging/make_icons.py`): the mark on a dark tile with a
-  soft radial gradient from the upper left (`#1C2420` to `#090C0B`) and a `#2A332F`
-  hairline, rounded at 22 % of the tile. Small sizes are drawn, not shrunk: line 5.5 at
-  32 px and below, and at 16 px two orbits (0° and 90°) with line 9 and nucleus 11.
+- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`, centre 50,50): each petal runs
+  along its axis (every 45°, the first pointing up) from an inner point at 19 to its widest
+  at 27 (half-width 7.8) and an outer point at 42; corners rounded by a 3.2 stroke; nucleus
+  radius 9. `hem_ui_draw_mark` draws the 6..94 part of it into its box.
+- **Colour:** `HEM_COL_TITLE` near-white in the app; white on the app icon's flat `#0A0A0A`
+  tile; near-black (`hem_mark_dark.svg`) on light backgrounds and in print. Never two
+  colours, never a gradient.
+- **App icon** (`hem_icon.svg`, `packaging/make_icons.py`): the mark at 80 % on a flat
+  near-black tile rounded at 22 %. Solid shapes stay crisp when small, so every size uses
+  the same drawing.
 - **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
 
 HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark

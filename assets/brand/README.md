@@ -2,20 +2,20 @@
 
 ## HEM
 
-HEM's mark, the **lotus atom**: four pointed orbits crossing at a nucleus. Seen as a flower it
-is an eight-petal lotus opening from a single point; seen as physics it is an atom. It stands
-for HEM's range, from a point to a superstructure.
+HEM's mark, the **faceted lotus atom**: eight solid diamond petals, the tips of four orbits,
+around a solid nucleus. Seen as a flower it is an eight-petal lotus opening from a single
+point; seen as physics it is an atom. It stands for HEM's range, from a point to a
+superstructure.
 
 | File | What | Use on |
 |------|------|--------|
-| `hem_icon.svg` | The app icon: the mark in near-white on the dark tile | anywhere the app is represented |
-| `hem_mark.svg` | The mark alone, near-white `#F4F7F5` | dark backgrounds |
+| `hem_icon.svg` | The app icon: the mark in white on a flat near-black tile | anywhere the app is represented |
+| `hem_mark.svg` | The mark alone, white | dark backgrounds |
 | `hem_mark_dark.svg` | The mark alone, near-black `#111514` | light backgrounds, print |
 
 The packaged icons (`.icns`, `.ico`, PNG) are drawn from the same geometry by
-`packaging/make_icons.py` (heavier lines at 32 px and below, two orbits at 16 px), and the app
-draws it with `hem_ui_draw_mark`. Keep it in one colour, white or near-black; keep the four
-orbits at 0°, 45°, 90° and 135°.
+`packaging/make_icons.py`, and the app draws it with `hem_ui_draw_mark`. Keep it in one
+colour, white or near-black; keep the clear gaps between the pieces.
 
 ## Harcorp Industries
 

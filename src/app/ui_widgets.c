@@ -802,38 +802,26 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
 }
 
 void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size, float scale) {
-    /* HEM's mark, the lotus atom: four pointed orbits (lenses of two circular arcs) crossing
-     * at a nucleus, an eight-petal lotus seen from above and an atom, in near-white. The
-     * design is the 100-unit square of assets/brand/hem_mark.svg; its 12..88 part fills the
-     * size x size box. */
-    const float k = size / 76.0f;
-    const float cx = x + 38.0f * k, cy = y + 38.0f * k;
-    const float half_len = 34.0f, half_w = 11.3f;
-    const float rr = (half_len * half_len + half_w * half_w) / (2.0f * half_w);
-    const float th = fmaxf(1.25f * scale, 3.6f * k);
+    /* HEM's mark, the faceted lotus atom: eight solid diamond petals (the tips of four orbits)
+     * around a solid nucleus, in near-white. The design is the 100-unit square of
+     * assets/brand/hem_mark.svg; its 6..94 part fills the size x size box. */
+    const float k = size / 88.0f;
+    const float cx = x + 44.0f * k, cy = y + 44.0f * k;
     const struct nk_color c = hem_nk(HEM_COL_TITLE, 255);
-    enum { N = 12 };
-    float pts[2 * (2 * (N + 1) + 1)];
-    for (int o = 0; o < 4; ++o) {
-        const float a = (float)o * 0.78539816f; /* 0, 45, 90, 135 degrees */
+    const float round_w = fmaxf(0.75f * scale, 3.2f * k); /* softens the corners */
+    for (int i = 0; i < 8; ++i) {
+        const float a = (float)i * 0.78539816f - 1.57079633f;
         const float ux = cosf(a), uy = sinf(a), vx = -uy, vy = ux;
-        int m = 0;
-        for (int side = 0; side < 2; ++side) {
-            const float sg = side == 0 ? 1.0f : -1.0f;
-            for (int i = 0; i <= N; ++i) {
-                const int j = side == 0 ? i : N - i;
-                const float t = -half_len + 2.0f * half_len * (float)j / (float)N;
-                const float h = sqrtf(fmaxf(rr * rr - t * t, 0.0f)) - (rr - half_w);
-                pts[2 * m] = cx + (t * ux + sg * h * vx) * k;
-                pts[2 * m + 1] = cy + (t * uy + sg * h * vy) * k;
-                ++m;
-            }
+        const float r[4] = {19.0f, 27.0f, 42.0f, 27.0f};
+        const float w[4] = {0.0f, 7.8f, 0.0f, -7.8f};
+        float pts[8];
+        for (int j = 0; j < 4; ++j) {
+            pts[2 * j] = cx + (r[j] * ux + w[j] * vx) * k;
+            pts[2 * j + 1] = cy + (r[j] * uy + w[j] * vy) * k;
         }
-        pts[2 * m] = pts[0]; /* close the outline */
-        pts[2 * m + 1] = pts[1];
-        ++m;
-        nk_stroke_polyline(cv, pts, m, th, c);
+        nk_fill_polygon(cv, pts, 4, c);
+        nk_stroke_polygon(cv, pts, 4, round_w, c);
     }
-    const float rn = fmaxf(1.5f * scale, 7.5f * k);
+    const float rn = fmaxf(1.5f * scale, 9.0f * k);
     nk_fill_circle(cv, nk_rect(cx - rn, cy - rn, 2.0f * rn, 2.0f * rn), c);
 }
