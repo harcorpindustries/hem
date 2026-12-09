@@ -392,8 +392,8 @@ high and 104 px wide along the bottom right. Esc closes.
 - **Keyboard shortcuts** (F1, Help menu): two columns of rows 28 px high, each a key chip
   (`HEADER`, 6 px radius, mono title-colour text) on a 112 px column and the action in text
   colour.
-- **About HEM:** the 40 px mark, HEM in the display font, version and commit, a line on
-  what HEM is, the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+- **About HEM:** the 40 px mark, HEM in the display font, version and commit, the full
+  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved."
 - **Find a command** (Cmd/Ctrl+K, Help menu): a 640 px card with a search field at the
   top (focused, "Type to find a command" in dim text while empty) and ten 32 px rows of
   matches below. Every command of every menu and submenu is listed as its path,
@@ -854,10 +854,29 @@ The result of an action shows where the user looks, not only in the log: a one-l
 
 ## Branding
 
+### HEM's mark
+
+The **faceted lotus atom**: eight solid diamond petals (the tips of four orbits) around a solid
+nucleus, in **one colour, white**, with softly rounded corners and clean gaps of negative
+space between the pieces. As a flower it is an eight-petal lotus seen from above, opening
+from a single point; as physics it is an atom.
+
+- **Geometry** (100-unit design, `assets/brand/hem_mark.svg`, centre 50,50): each petal runs
+  along its axis (every 45°, the first pointing up) from an inner point at 19 to its widest
+  at 27 (half-width 7.8) and an outer point at 42; corners rounded by a 3.2 stroke; nucleus
+  radius 9. `hem_ui_draw_mark` draws the 6..94 part of it into its box.
+- **Colour:** `HEM_COL_TITLE` near-white in the app; white on the app icon's flat `#0A0A0A`
+  tile; near-black (`hem_mark_dark.svg`) on light backgrounds and in print. Never two
+  colours, never a gradient.
+- **App icon** (`hem_icon.svg`, `packaging/make_icons.py`): the mark at 80 % on a flat
+  near-black tile rounded at 22 %. Solid shapes stay crisp when small, so every size uses
+  the same drawing.
+- **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
+
 HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark
 (`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
-(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and stays
-the app's icon and top-bar mark.
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
+top-bar mark.
 
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
   hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only

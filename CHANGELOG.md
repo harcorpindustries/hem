@@ -108,6 +108,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- HEM's full name is **Holonomic Estimation Machine**: shown under HEM in About, in the README
+  banner and on the repository's social card. A new `packaging/make_brand.py` renders the
+  banner and the card (Inter, the lotus mark, "Powered by" Harcorp Industries) in CI.
+- New HEM mark, the faceted lotus atom: eight solid diamond petals (the tips of four orbits)
+  around a solid nucleus, white on a flat near-black tile. It replaces the wave mark in the
+  top bar, the welcome screen and About, and the dipole app icon in every package
+  (`packaging/make_icons.py`); SVG versions are in `assets/brand/` (`hem_icon.svg`,
+  `hem_mark.svg`, `hem_mark_dark.svg`).
 - GPU solver: fewer dispatches per step, with bit-identical results. The step counter moves on
   inside the H update instead of in a one-thread dispatch of its own, every DFT monitor is
   accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port

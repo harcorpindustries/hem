@@ -206,7 +206,7 @@ static void about_sheet(App *app) {
     snprintf(buf, sizeof buf, "Version %s (%s)", hem_version_string(), hem_git_sha());
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT);
     y += lh;
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "GPU 3D FDTD electromagnetic simulator",
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "Holonomic Estimation Machine",
                        HEM_COL_TEXT_DIM);
     y += lh;
     char adapter[124];
