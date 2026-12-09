@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resource (company, product, copyright); the installer, the macOS Info.plist and the Linux
   desktop entry name the company. The images are embedded at build time and decoded with
   stb_image (pinned by SHA-256 like stb_image_write).
+- MCP: `options_schema` lists every scene item's and setting's options as JSON schema (the
+  description the app's editors are drawn from), all of them or one set by id.
 - App: **Find a command** (Cmd/Ctrl+K, or Help > Find a command): type part of any command's
   name and run it with Enter. Every item of every menu and submenu is listed with its menu
   path and shortcut, and settings that are on are marked.
