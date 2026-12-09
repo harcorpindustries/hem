@@ -360,13 +360,10 @@ static const HemOption k_output[] = {
 /* one set, as designated initializers: id, title, location, description, options, count,
  * strict */
 #define S(i, t, loc, d, opts, n, st)                                                               \
-    {.id = (i),                                                                                    \
-     .title = (t),                                                                                 \
-     .location = (loc),                                                                            \
-     .description = (d),                                                                           \
-     .options = (opts),                                                                            \
-     .count = (n),                                                                                 \
-     .strict = (st)}
+    {                                                                                              \
+        .id = (i), .title = (t), .location = (loc), .description = (d), .options = (opts),         \
+        .count = (n), .strict = (st)                                                               \
+    }
 
 static const HemOptionSet k_sets[] = {
     S("material.thermal", "Thermal", "materials[].thermal",

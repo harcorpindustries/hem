@@ -23,7 +23,7 @@
 
 #define HEM_OPT_ARRAY_MAX 65536
 /* offset of an option that is not bound to a struct */
-#define HEM_NO_OFFSET ((size_t)-1)
+#define HEM_NO_OFFSET ((size_t) - 1)
 
 /* Option flags */
 enum {
