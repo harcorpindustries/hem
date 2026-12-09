@@ -24,6 +24,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App: the Simulation panel's **Grid** and **Display** sections fold (click the title or its
   chevron); the folded state is kept between sessions.
 
+- App: every option of the scene format can now be edited in the app. New editors for the
+  plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
+  box, the boundaries of each face and the PML settings, a material's dispersion terms
+  (Lorentz, Drude, Debye), a waveform's delay, the run length as steps or as a time, and
+  names. All of them can be inserted from Insert (and deleted or duplicated where that
+  makes sense), and the scene tree lists them under Sources and Measurement.
+- Option schema (`src/schema/options.h`): one description of every editable option (JSON
+  key, label, help, type, unit, range). The app's editors are drawn from it, its help lines
+  are the editors' tooltips, `hem_option_set_json_schema()` gives the same description as
+  JSON schema for agents, and `unit.options` checks that every option reaches the scene
+  file.
+- App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
+  General, Navigation, Simulation, Display and Device.
+- App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
+  controls and scene tree rows; Space or Enter activates it, Esc drops it.
+
 ### Changed
 
 - App: one name per thing across menus, panels and tooltips: Scene panel and Simulation

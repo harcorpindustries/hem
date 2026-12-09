@@ -52,6 +52,8 @@ typedef struct AppArgs {
     int xray;           /* 3D view in x-ray mode (screenshots) */
     double idle_test;   /* > 0: count the frames drawn in this many idle seconds, then exit */
     int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
+    const char *select; /* --select KIND[:INDEX] or --insert KIND: an item for Properties */
+    int insert;         /* the item is added first (HemAddKind + 1) */
 } AppArgs;
 
 static void usage(void) {
@@ -68,6 +70,8 @@ static void usage(void) {
            "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
            "  --tour DIR            play the scripted tour over the examples in DIR\n"
            "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
+           "  --select KIND[:I]     select an item for Properties (grid, boundaries, port...)\n"
+           "  --insert KIND         insert an item and select it (plane_wave, port, monitor...)\n"
            "  --agent-port PORT     start the AI agent link (MCP over HTTP) on PORT (0: any)\n"
            "  --scale F             UI scale (default: the display's)\n"
            "  --menu NAME[:ITEM]    open a menu, and the submenu of ITEM (screenshots)\n"
@@ -132,6 +136,11 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->menu = argv[++i];
         } else if (strcmp(s, "--sheet") == 0 && i + 1 < argc) {
             a->sheet = argv[++i];
+        } else if (strcmp(s, "--select") == 0 && i + 1 < argc) {
+            a->select = argv[++i];
+        } else if (strcmp(s, "--insert") == 0 && i + 1 < argc) {
+            a->select = argv[++i];
+            a->insert = 1;
         } else if (strcmp(s, "--layout") == 0 && i + 1 < argc) {
             a->layout = argv[++i];
         } else if (strcmp(s, "--focus") == 0) {
@@ -573,11 +582,7 @@ void hem_app_load(App *app, const char *path) {
 
 /* Selection still pointing at an item after the scene was replaced. */
 static void clamp_selection(App *app) {
-    const int kind = hem_sel_item(app->sel_kind);
-    if (kind >= 0 && app->sel_index >= hem_scene_item_count(&app->sim.scene, (HemSceneItem)kind)) {
-        app->sel_kind = 0;
-    }
-    if (app->sel_kind == HEM_SEL_PARTICLES && !app->sim.scene.particles) {
+    if (!hem_app_selection_valid(app)) {
         app->sel_kind = 0;
     }
 }
@@ -1577,6 +1582,10 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
         hem_sheet_open(app, HEM_SHEET_PALETTE);
         return;
     }
+    if (ctrl && key == GLFW_KEY_COMMA) {
+        hem_sheet_open(app, HEM_SHEET_SETTINGS);
+        return;
+    }
     /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
      * working area, Cmd/Ctrl+1 / 2 / 3 show or hide the Scene column, the Simulation column
      * and the log (plain 1 / 2 / 3 pick the plane) */
@@ -1618,16 +1627,31 @@ static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
     const int shift = (mods & GLFW_MOD_SHIFT) != 0;
+    /* keyboard focus: Tab / Shift+Tab move the ring over buttons, switches and tree rows;
+     * Space or Enter activates the control with the ring, Esc drops it */
+    if (key == GLFW_KEY_TAB && !ctrl) {
+        hem_ui_focus_move(shift ? -1 : 1);
+        return;
+    }
+    if (hem_ui_focus_active() && !ctrl &&
+        (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+        hem_ui_focus_activate();
+        return;
+    }
+    if (hem_ui_focus_active() && key == GLFW_KEY_ESCAPE) {
+        hem_ui_focus_clear();
+        return;
+    }
     if (ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
         if (app->scene_dirty) {
             app->request_apply = 1;
         }
     } else if (ctrl && key == GLFW_KEY_D) {
-        if (hem_sel_item(app->sel_kind) >= 0) {
+        if (hem_sel_can_duplicate(app->sel_kind)) {
             app->request_duplicate = 1;
         }
     } else if (!ctrl && key == GLFW_KEY_DELETE) {
-        if (hem_sel_item(app->sel_kind) >= 0) {
+        if (hem_sel_can_delete(app->sel_kind)) {
             app->request_delete = 1;
         }
     } else if (ctrl && key == GLFW_KEY_Z) {
@@ -2787,11 +2811,46 @@ int main(int argc, char **argv) {
             L->split_right = n >= 5 ? v[4] : 0.0f;
         }
     }
+    if (args.select) {
+        /* screenshots of the editors: select (or first insert) an item by kind */
+        static const struct {
+            const char *name;
+            int sel, add;
+        } kinds[] = {
+            {"grid", HEM_SEL_GRID, -1},
+            {"boundaries", HEM_SEL_BOUNDARY, -1},
+            {"material", HEM_SEL_MATERIAL, HEM_ADD_MATERIAL},
+            {"object", HEM_SEL_OBJECT, HEM_ADD_BOX},
+            {"source", HEM_SEL_SOURCE, HEM_ADD_SOURCE},
+            {"probe", HEM_SEL_PROBE, HEM_ADD_PROBE},
+            {"plane_wave", HEM_SEL_PLANE_WAVE, HEM_ADD_PLANE_WAVE},
+            {"port", HEM_SEL_PORT, HEM_ADD_PORT},
+            {"sweep", HEM_SEL_SWEEP, -1},
+            {"monitor", HEM_SEL_MONITOR, HEM_ADD_MONITOR},
+            {"photon_detector", HEM_SEL_MONITOR, HEM_ADD_PHOTON_DETECTOR},
+            {"far_field", HEM_SEL_FAR_FIELD, HEM_ADD_FAR_FIELD},
+        };
+        const char *colon = strchr(args.select, ':');
+        const size_t n = colon ? (size_t)(colon - args.select) : strlen(args.select);
+        for (size_t k = 0; k < sizeof kinds / sizeof kinds[0]; ++k) {
+            if (strlen(kinds[k].name) == n && strncmp(kinds[k].name, args.select, n) == 0) {
+                if (args.insert && kinds[k].add >= 0) {
+                    hem_app_add_item(&app, (HemAddKind)kinds[k].add);
+                } else {
+                    app.sel_kind = kinds[k].sel;
+                    app.sel_index = colon ? atoi(colon + 1) : 0;
+                }
+            }
+        }
+    }
     if (args.focus) {
         hem_app_toggle_focus(&app);
     }
     if (args.sheet) {
-        if (strncmp(args.sheet, "palette", 7) == 0) { /* "palette:words" searches for them */
+        if (strncmp(args.sheet, "settings", 8) == 0) { /* "settings:N" opens category N */
+            hem_sheet_open(&app, HEM_SHEET_SETTINGS);
+            app.settings_tab = args.sheet[8] == ':' ? atoi(args.sheet + 9) : 0;
+        } else if (strncmp(args.sheet, "palette", 7) == 0) { /* "palette:words" searches */
             hem_sheet_open(&app, HEM_SHEET_PALETTE);
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);

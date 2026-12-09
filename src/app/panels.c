@@ -8,6 +8,7 @@
 #include "app/ui_widgets.h"
 #include "io/si_units.h"
 #include "io/slice_image.h"
+#include "schema/options.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -379,8 +380,11 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     if (cut && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
         nk_tooltip(ctx, text);
     }
-    if (kind > 0 && hem_ui_clicked(ctx, b)) {
-        app->sel_kind = sel ? 0 : kind;
+    const int keyed =
+        kind > 0 &&
+        hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->scale, app->scale);
+    if (kind > 0 && (hem_ui_clicked(ctx, b) || keyed)) {
+        app->sel_kind = sel && !keyed ? 0 : kind; /* the keys select; a click on it again clears */
         app->sel_index = index;
     }
 }
@@ -395,6 +399,23 @@ static float edit_label_w(App *app) {
     return nk_window_get_content_region(&app->nk).w * 0.40f;
 }
 
+/* Help line of the option being drawn (edit_options): the label shows it as a tooltip. */
+static const char *g_help;
+
+/* An editor's label, with the option's help as its tooltip. */
+static void label_cell(App *app, const char *k, int fit) {
+    struct nk_context *ctx = &app->nk;
+    const struct nk_rect b = nk_widget_bounds(ctx);
+    if (fit) {
+        hem_ui_label_fit(ctx, k, HEM_COL_TEXT_DIM, app->scale);
+    } else {
+        hem_ui_label(ctx, k, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    }
+    if (g_help && g_help[0] && !app->menu_open && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
+        nk_tooltip(ctx, g_help);
+    }
+}
+
 /* A number with − / + steppers: `unit` "m", "s", "Hz" or "" for plain numbers. */
 static void edit_num(App *app, const char *k, double *v, const char *unit, double lo, double hi) {
     struct nk_context *ctx = &app->nk;
@@ -404,7 +425,7 @@ static void edit_num(App *app, const char *k, double *v, const char *unit, doubl
     nk_layout_row_template_push_static(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_end(ctx);
-    hem_ui_label_fit(ctx, k, HEM_COL_TEXT_DIM, app->scale);
+    label_cell(app, k, 1);
     if (hem_ui_quantity(ctx, k, v, unit, lo, hi)) {
         app->scene_dirty = 1;
     }
@@ -428,7 +449,7 @@ static void edit_vec3(App *app, const char *k, double v[3], const char *unit, do
                       double hi) {
     struct nk_context *ctx = &app->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
-    hem_ui_label(ctx, k, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    label_cell(app, k, 0);
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 3);
     static const char axes[3] = {'x', 'y', 'z'};
     for (int i = 0; i < 3; ++i) {
@@ -446,7 +467,7 @@ static int edit_combo(App *app, const char *k, int value, const char **items, in
     nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_end(ctx);
-    hem_ui_label_fit(ctx, k, HEM_COL_TEXT_DIM, app->scale);
+    label_cell(app, k, 1);
     const float w = nk_widget_width(ctx);
     const int nv = nk_combo(ctx, items, count, value, (int)S(HEM_UI_ROW),
                             nk_vec2(w, S(HEM_UI_ROW + 4) * (float)(count < 8 ? count : 8) + S(12)));
@@ -462,17 +483,176 @@ static int edit_combo(App *app, const char *k, int value, const char **items, in
 #define FREQ_MIN 1.0
 #define FREQ_MAX 1e17
 
-static void edit_waveform(App *app, HemWaveform *w) {
-    static const char *waves[4] = {"Gaussian", "Mod. Gaussian", "Ricker", "CW"};
-    w->type = (HemWaveformType)edit_combo(app, "Waveform", (int)w->type, waves, 4);
-    edit_num(app, "Amplitude", &w->amplitude, "", -1e12, 1e12);
-    if (w->type == HEM_WAVE_GAUSSIAN) {
-        edit_num(app, "f max", &w->f_max, "Hz", FREQ_MIN, FREQ_MAX);
-    } else {
-        edit_num(app, "f0", &w->f0, "Hz", FREQ_MIN, FREQ_MAX);
+/* A text field for a name (or any short text). Names must not be empty: an emptied field
+ * keeps the old name. */
+static void edit_name(App *app, const char *k, char *name, int size) {
+    struct nk_context *ctx = &app->nk;
+    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+    nk_layout_row_template_push_static(ctx, edit_label_w(app) - S(HEM_UI_GAP));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_end(ctx);
+    label_cell(app, k, 1);
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", name);
+    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, buf,
+                                   size < (int)sizeof buf ? size : (int)sizeof buf,
+                                   nk_filter_default);
+    if (buf[0] && strcmp(buf, name) != 0) {
+        snprintf(name, (size_t)size, "%s", buf);
+        app->scene_dirty = 1;
     }
-    if (w->type == HEM_WAVE_MOD_GAUSSIAN) {
-        edit_num(app, "Bandwidth", &w->bandwidth, "Hz", FREQ_MIN, FREQ_MAX);
+}
+
+/* A dim note across the panel (wraps). */
+static void note(App *app, const char *text, unsigned color) {
+    struct nk_context *ctx = &app->nk;
+    const float w = nk_window_get_content_region(ctx).w;
+    nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, text, w, app->scale), 1);
+    hem_ui_note(ctx, text, color, app->scale);
+}
+
+/* A caption over a group of editors inside Properties. */
+static void subsection(App *app, const char *title) {
+    struct nk_context *ctx = &app->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV + 8), 1);
+    struct nk_rect b;
+    if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
+        hem_ui_text_bottom(nk_window_get_canvas(ctx), ctx->style.font, b.x, b.y + b.h - S(4), title,
+                           HEM_COL_TEXT);
+    }
+}
+
+/* Editors for every option of an option set (src/schema/options.c) on `owner`: the same
+ * description the MCP server gives agents, so people and agents edit the same things. */
+static void edit_options(App *app, const HemOptionSet *set, void *owner) {
+    struct nk_context *ctx = &app->nk;
+    if (!set || !owner) {
+        return;
+    }
+    for (int i = 0; i < set->n; ++i) {
+        const HemOption *o = &set->opts[i];
+        if (!hem_option_visible(o, owner)) {
+            continue;
+        }
+        void *p = hem_option_ptr(o, owner);
+        g_help = o->help;
+        switch (o->type) {
+        case HEM_OPT_NUMBER:
+            edit_num(app, o->label, (double *)p, o->unit, o->min, o->max);
+            break;
+        case HEM_OPT_INT: {
+            int *v = (int *)p;
+            double d = (double)*v;
+            edit_num(app, o->label, &d, o->unit, o->min, o->max);
+            *v = (int)lround(d);
+            break;
+        }
+        case HEM_OPT_UINT: {
+            unsigned *v = (unsigned *)p;
+            double d = (double)*v;
+            edit_num(app, o->label, &d, o->unit, o->min, o->max);
+            *v = (unsigned)(d + 0.5);
+            break;
+        }
+        case HEM_OPT_BOOL: {
+            int *v = (int *)p;
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+            const struct nk_rect b = nk_widget_bounds(ctx);
+            nk_bool on = *v != 0;
+            if (hem_ui_toggle(ctx, o->label, &on, app->scale)) {
+                *v = on ? 1 : 0;
+                app->scene_dirty = 1;
+            }
+            if (o->help[0] && !app->menu_open && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
+                nk_tooltip(ctx, o->help);
+            }
+            break;
+        }
+        case HEM_OPT_ENUM: {
+            const int cur = hem_option_enum_index(o, owner);
+            const int nv = edit_combo(app, o->label, cur, (const char **)o->items, o->n_items);
+            *(int *)p = o->values[nv >= 0 && nv < o->n_items ? nv : cur];
+            break;
+        }
+        case HEM_OPT_VEC3:
+            edit_vec3(app, o->label, (double *)p, o->unit, o->min, o->max);
+            break;
+        case HEM_OPT_STRING:
+            edit_name(app, o->label, (char *)p, o->max_count);
+            break;
+        case HEM_OPT_FREQS: {
+            int *n = (int *)((char *)owner + o->count_offset);
+            double *f = (double *)p;
+            double cnt = (double)(*n < 1 ? 1 : *n);
+            edit_num(app, "Frequencies", &cnt, "", 1.0, (double)o->max_count);
+            const int nn = (int)lround(cnt);
+            for (int k = *n; k < nn; ++k) { /* new ones continue the last step */
+                f[k] = k > 1 ? 2.0 * f[k - 1] - f[k - 2] : (k == 1 ? 1.5 * f[0] : f[0]);
+            }
+            *n = nn;
+            for (int k = 0; k < nn; ++k) {
+                char label[48];
+                snprintf(label, sizeof label, nn == 1 ? "%s" : "%s %d", o->label, k + 1);
+                edit_num(app, label, &f[k], o->unit, o->min, o->max);
+            }
+            break;
+        }
+        case HEM_OPT_RECT: {
+            static const char *const parts[4] = {"First axis min", "First axis max",
+                                                 "Second axis min", "Second axis max"};
+            float *r = (float *)p;
+            for (int k = 0; k < 4; ++k) {
+                double d = (double)r[k];
+                edit_num(app, parts[k], &d, o->unit, o->min, o->max);
+                r[k] = (float)d;
+            }
+            break;
+        }
+        case HEM_OPT_OBJECT:
+            subsection(app, o->label);
+            edit_options(app, o->sub, p);
+            break;
+        }
+    }
+    g_help = NULL;
+}
+
+static void edit_waveform(App *app, HemWaveform *w) {
+    edit_options(app, hem_option_set_find("waveform"), w);
+}
+
+/* Dispersion terms of a material: each with its own editors, removable; add up to four. */
+static void edit_poles(App *app, HemMaterial *m) {
+    struct nk_context *ctx = &app->nk;
+    for (int k = 0; k < m->npoles && k < HEM_MAX_POLES; ++k) {
+        char title[48];
+        snprintf(title, sizeof title, "Dispersion term %d", k + 1);
+        subsection(app, title);
+        edit_options(app, hem_option_set_find("pole"), &m->poles[k]);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        nk_spacing(ctx, 1);
+        if (hem_ui_button(ctx, "Remove term", HEM_ICON_MINUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                          app->scale)) {
+            memmove(&m->poles[k], &m->poles[k + 1],
+                    (size_t)(m->npoles - k - 1) * sizeof m->poles[0]);
+            memset(&m->poles[m->npoles - 1], 0, sizeof m->poles[0]);
+            --m->npoles;
+            app->scene_dirty = 1;
+            break;
+        }
+    }
+    if (m->npoles < HEM_MAX_POLES) {
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        if (hem_ui_button(ctx, "Add dispersion term", HEM_ICON_PLUS, HEM_BTN_SECONDARY,
+                          HEM_COL_ACCENT, app->scale)) {
+            HemPole *pl = &m->poles[m->npoles++];
+            memset(pl, 0, sizeof *pl);
+            pl->type = HEM_POLE_LORENTZ; /* a mild resonance as a starting point */
+            pl->delta_eps = 1.0;
+            pl->f0 = 1e9;
+            pl->gamma = 1e8;
+            app->scene_dirty = 1;
+        }
     }
 }
 
@@ -527,7 +707,7 @@ static void particle_properties(App *app) {
         hem_ui_label_fit(ctx, "Static fields act on the particles only", HEM_COL_TEXT_DIM, s);
     } else if (app->sel_kind == HEM_SEL_SPECIES && app->sel_index < pp->n_species) {
         HemSpecies *sp = &pp->species[app->sel_index];
-        kv(ctx, "Name", sp->name, s);
+        edit_name(app, "Name", sp->name, (int)sizeof sp->name);
         static const char *kinds[4] = {"Electron", "Positron", "Proton", "Custom"};
         static const char *const presets[3] = {"electron", "positron", "proton"};
         const char *k = species_kind(sp);
@@ -554,7 +734,7 @@ static void particle_properties(App *app) {
         hem_ui_label_fit(ctx, "Weight: real particles per simulated one", HEM_COL_TEXT_DIM, s);
     } else if (app->sel_kind == HEM_SEL_PSOURCE && app->sel_index < pp->n_sources) {
         HemParticleSource *ps = &pp->sources[app->sel_index];
-        kv(ctx, "Name", ps->name, s);
+        edit_name(app, "Name", ps->name, (int)sizeof ps->name);
         static const char *types[3] = {"Beam", "Plasma", "Emission (cathode)"};
         ps->type = (HemParticleSourceType)edit_combo(app, "Type", (int)ps->type % 3, types, 3);
         const char *names[HEM_MAX_SPECIES];
@@ -613,11 +793,24 @@ static void properties(App *app) {
         hem_ui_label(ctx, "Select an item above to edit it", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         return;
     }
-    static const char *e_comps[3] = {"Ex", "Ey", "Ez"};
-    static const char *all_comps[6] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz"};
     static const char *axes[3] = {"X", "Y", "Z"};
     char tmp[64];
-    if (app->sel_kind == 5) {
+    if (app->sel_kind == HEM_SEL_GRID) {
+        edit_name(app, "Scene name", sc->name, (int)sizeof sc->name);
+        /* the run's length as a number of steps or as a simulated time */
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        nk_bool by_time = sc->steps <= 0;
+        if (hem_ui_toggle(ctx, "Length as a time", &by_time, app->scale)) {
+            const double dt = hem_scene_dt(sc);
+            if (by_time) {
+                sc->duration = (double)sc->steps * dt;
+                sc->steps = 0;
+            } else {
+                const double n = dt > 0.0 ? sc->duration / dt + 0.5 : 1000.0;
+                sc->steps = n < 10.0 ? 10 : (n > 1e9 ? 1000000000L : (long)n);
+            }
+            app->scene_dirty = 1;
+        }
         if (sc->steps > 0) {
             double st = (double)sc->steps;
             edit_num(app, "Steps", &st, "", 10.0, 1e9);
@@ -636,25 +829,18 @@ static void properties(App *app) {
         edit_vec3(app, "Domain min", sc->domain_min, "m", -LEN_MAX, LEN_MAX);
         edit_vec3(app, "Domain max", sc->domain_max, "m", -LEN_MAX, LEN_MAX);
         (void)tmp;
-    } else if (app->sel_kind == 1 && app->sel_index < sc->n_materials) {
+    } else if (app->sel_kind == HEM_SEL_MATERIAL && app->sel_index < sc->n_materials) {
         HemMaterial *m = &sc->materials[app->sel_index];
-        kv(ctx, "Name", m->name, s);
         if (app->sel_index < 2) {
+            kv(ctx, "Name", m->name, s);
             kv(ctx, "Type", m->pec ? "PEC (built-in)" : "Vacuum (built-in)", s);
-        } else if (m->pec) {
-            kv(ctx, "Type", "PEC", s);
         } else {
-            kv(ctx, "Type", m->npoles ? "Dispersive" : "Dielectric", s);
-            edit_num(app, m->npoles ? "\xce\xb5\xe2\x88\x9e" : "\xce\xb5r", &m->eps_r, "", 1.0,
-                     1e4);
-            edit_num(app, "\xce\xbcr", &m->mu_r, "", 1.0, 1e4);
-            edit_num(app, "\xcf\x83 (S/m)", &m->sigma, "", 0.0, 1e9);
-            edit_num(app, "\xcf\x83m (\xce\xa9/m)", &m->sigma_m, "", 0.0, 1e9);
-            if (m->npoles) {
-                kvf(ctx, "Poles", s, "%d (edit in JSON)", m->npoles);
+            edit_options(app, hem_option_set_find("material"), m);
+            if (!m->pec) {
+                edit_poles(app, m);
             }
         }
-    } else if (app->sel_kind == 2 && app->sel_index < sc->n_shapes) {
+    } else if (app->sel_kind == HEM_SEL_OBJECT && app->sel_index < sc->n_shapes) {
         HemShape *sh = &sc->shapes[app->sel_index];
         static const char *const types[6] = {"Box",        "Sphere",    "Cylinder",
                                              "Mesh (STL)", "Thin wire", "Sheet"};
@@ -662,7 +848,7 @@ static void properties(App *app) {
         for (int i = 0; i < sc->n_materials; ++i) {
             names[i] = sc->materials[i].name;
         }
-        kv(ctx, "Name", sh->name, s);
+        edit_name(app, "Name", sh->name, (int)sizeof sh->name);
         kv(ctx, "Type", types[sh->type], s);
         sh->material = edit_combo(app, "Material", sh->material, names, sc->n_materials);
         if (sh->type == HEM_SHAPE_MESH) {
@@ -710,18 +896,40 @@ static void properties(App *app) {
                 sh->axis = edit_combo(app, "Axis", sh->axis, axes, 3);
             }
         }
-    } else if (app->sel_kind == 3 && app->sel_index < sc->n_sources) {
-        HemSource *src = &sc->sources[app->sel_index];
-        kv(ctx, "Name", src->name, s);
-        src->component =
-            (HemComponent)edit_combo(app, "Component", (int)src->component % 3, e_comps, 3);
-        edit_vec3(app, "Position", src->position, "m", -LEN_MAX, LEN_MAX);
-        edit_waveform(app, &src->wave);
-    } else if (app->sel_kind == 4 && app->sel_index < sc->n_probes) {
-        HemProbe *p = &sc->probes[app->sel_index];
-        kv(ctx, "Name", p->name, s);
-        p->component = (HemComponent)edit_combo(app, "Component", (int)p->component, all_comps, 6);
-        edit_vec3(app, "Position", p->position, "m", -LEN_MAX, LEN_MAX);
+    } else if (app->sel_kind == HEM_SEL_SOURCE && app->sel_index < sc->n_sources) {
+        edit_options(app, hem_option_set_find("source"), &sc->sources[app->sel_index]);
+    } else if (app->sel_kind == HEM_SEL_PROBE && app->sel_index < sc->n_probes) {
+        edit_options(app, hem_option_set_find("probe"), &sc->probes[app->sel_index]);
+    } else if (app->sel_kind == HEM_SEL_PLANE_WAVE && sc->plane_wave.enabled) {
+        edit_options(app, hem_option_set_find("plane_wave"), &sc->plane_wave);
+        if (sc->plane_wave.polarization == sc->plane_wave.axis) {
+            note(app, "The E field must be across the travel axis", HEM_COL_WARN);
+        }
+    } else if (app->sel_kind == HEM_SEL_PORT && app->sel_index < sc->n_ports) {
+        edit_options(app, hem_option_set_find("port"), &sc->ports[app->sel_index]);
+    } else if (app->sel_kind == HEM_SEL_SWEEP) {
+        edit_options(app, hem_option_set_find("sparams"), &sc->sparams);
+        note(app, "Simulation > Run S-parameter sweep drives each port in turn", HEM_COL_TEXT_DIM);
+    } else if (app->sel_kind == HEM_SEL_MONITOR && app->sel_index < sc->n_monitors) {
+        HemMonitor *m = &sc->monitors[app->sel_index];
+        edit_options(app,
+                     hem_option_set_find(m->type == HEM_MONITOR_PHOTON_DETECTOR ? "photon_detector"
+                                                                                : "monitor"),
+                     m);
+    } else if (app->sel_kind == HEM_SEL_FAR_FIELD && sc->far_field.enabled) {
+        edit_options(app, hem_option_set_find("far_field"), &sc->far_field);
+        note(app, "Open the Far field view after a run for the radar cross-section",
+             HEM_COL_TEXT_DIM);
+    } else if (app->sel_kind == HEM_SEL_BOUNDARY) {
+        edit_options(app, hem_option_set_find("boundaries"), sc);
+        int cpml = 0;
+        for (int f = 0; f < 6; ++f) {
+            cpml |= sc->boundary[f] == HEM_BC_CPML;
+        }
+        if (cpml) {
+            subsection(app, "Absorbing layer (PML)");
+            edit_options(app, hem_option_set_find("pml"), &sc->pml);
+        }
     } else if (app->sel_kind >= HEM_SEL_SPECIES) {
         particle_properties(app);
     }
@@ -749,7 +957,21 @@ static void scene_panel(App *app) {
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
         hem_ui_label_fit(ctx, sc->name, HEM_COL_TEXT, app->scale);
         char buf[200];
-        tree_row(app, 5, 0, "Grid and time", 0);
+        tree_row(app, HEM_SEL_GRID, 0, "Grid and time", 0);
+        {
+            int pml = 0, pec = 0, per = 0;
+            for (int f = 0; f < 6; ++f) {
+                pml += sc->boundary[f] == HEM_BC_CPML;
+                pec += sc->boundary[f] == HEM_BC_PEC;
+                per += sc->boundary[f] == HEM_BC_PERIODIC;
+            }
+            snprintf(buf, sizeof buf, "Boundaries  \xc2\xb7  %s",
+                     pml == 6   ? "absorbing"
+                     : pec == 6 ? "metal"
+                     : per == 6 ? "periodic"
+                                : "mixed");
+            tree_row(app, HEM_SEL_BOUNDARY, 0, buf, 0);
+        }
         if (tree_group(app, 0, "Materials", sc->n_materials)) {
             for (int i = 0; i < sc->n_materials; ++i) {
                 const HemMaterial *m = &sc->materials[i];
@@ -778,13 +1000,18 @@ static void scene_panel(App *app) {
                 snprintf(buf, sizeof buf, "Plane wave %c%c, E%c",
                          sc->plane_wave.direction > 0 ? '+' : '-', "XYZ"[sc->plane_wave.axis],
                          "xyz"[sc->plane_wave.polarization]);
-                tree_row(app, 0, 0, buf, HEM_COL_WARN);
+                tree_row(app, HEM_SEL_PLANE_WAVE, 0, buf, 0);
             }
             for (int i = 0; i < sc->n_ports; ++i) {
                 snprintf(buf, sizeof buf, "Port %s  \xc2\xb7  %c, %.0f \xce\xa9%s",
                          sc->ports[i].name, "XYZ"[sc->ports[i].axis], sc -> ports[i].impedance,
                          sc->ports[i].excite ? ", driven" : "");
-                tree_row(app, 0, 0, buf, HEM_COL_WARN);
+                tree_row(app, HEM_SEL_PORT, i, buf, 0);
+            }
+            if (sc->n_ports > 0) {
+                snprintf(buf, sizeof buf, "S-parameter sweep  \xc2\xb7  %d points",
+                         sc->sparams.nfreq);
+                tree_row(app, HEM_SEL_SWEEP, 0, buf, 0);
             }
             for (int i = 0; i < sc->n_sources; ++i) {
                 snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s", sc->sources[i].name,
@@ -792,11 +1019,27 @@ static void scene_panel(App *app) {
                 tree_row(app, 3, i, buf, 0);
             }
         }
-        if (tree_group(app, 3, "Probes", sc->n_probes)) {
+        if (tree_group(app, 3, "Measurement",
+                       sc->n_probes + sc->n_monitors + (sc->far_field.enabled ? 1 : 0))) {
             for (int i = 0; i < sc->n_probes; ++i) {
-                snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s", sc->probes[i].name,
+                snprintf(buf, sizeof buf, "%s  \xc2\xb7  probe, %s", sc->probes[i].name,
                          hem_component_name(sc->probes[i].component));
-                tree_row(app, 4, i, buf, 0);
+                tree_row(app, HEM_SEL_PROBE, i, buf, 0);
+            }
+            for (int i = 0; i < sc->n_monitors; ++i) {
+                const HemMonitor *m = &sc->monitors[i];
+                char pos[32];
+                hem_format_length(m->position, pos, sizeof pos);
+                snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, %c = %s", m->name,
+                         m->type == HEM_MONITOR_PHOTON_DETECTOR ? "photon detector"
+                                                                : "field monitor",
+                         "XYZ"[m->axis % 3], pos);
+                tree_row(app, HEM_SEL_MONITOR, i, buf, 0);
+            }
+            if (sc->far_field.enabled) {
+                snprintf(buf, sizeof buf, "Far-field box  \xc2\xb7  %d frequenc%s",
+                         sc->far_field.nfreq, sc->far_field.nfreq == 1 ? "y" : "ies");
+                tree_row(app, HEM_SEL_FAR_FIELD, 0, buf, 0);
             }
         }
         const HemParticles *pp = sc->particles;
@@ -876,6 +1119,18 @@ static const char *selection_name(const App *app) {
         return i < sc->n_probes ? sc->probes[i].name : "";
     case HEM_SEL_PARTICLES:
         return "Particle settings";
+    case HEM_SEL_PLANE_WAVE:
+        return "Plane wave";
+    case HEM_SEL_PORT:
+        return i < sc->n_ports ? sc->ports[i].name : "";
+    case HEM_SEL_MONITOR:
+        return i < sc->n_monitors ? sc->monitors[i].name : "";
+    case HEM_SEL_FAR_FIELD:
+        return "Far-field box";
+    case HEM_SEL_BOUNDARY:
+        return "Boundaries";
+    case HEM_SEL_SWEEP:
+        return "S-parameter sweep";
     case HEM_SEL_SPECIES:
         return pp && i < pp->n_species ? pp->species[i].name : "";
     case HEM_SEL_PSOURCE:
@@ -916,11 +1171,14 @@ static void props_panel(App *app) {
         nk_end(ctx);
         return;
     }
-    if (app->sim.has_scene && hem_sel_item(app->sel_kind) >= 0) {
+    if (app->sim.has_scene && hem_sel_can_delete(app->sel_kind)) {
+        const int dup = hem_sel_can_duplicate(app->sel_kind);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
-        if (hem_ui_button(ctx, "Duplicate", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                          app->scale)) {
+        if (dup && hem_ui_button(ctx, "Duplicate", HEM_ICON_PLUS, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                                 app->scale)) {
             app->request_duplicate = 1;
+        } else if (!dup) {
+            nk_spacing(ctx, 1);
         }
         if (hem_ui_button(ctx, "Delete", HEM_ICON_MINUS, HEM_BTN_DANGER, HEM_COL_ACCENT,
                           app->scale)) {
