@@ -8,6 +8,9 @@
 
 #define HEM_RECENT_MAX 8
 #define HEM_PREFS_WINS 6
+/* objects hidden in the views (View > Hide, Isolate), by name; a view setting, not the scene's */
+#define HEM_HIDDEN_MAX  64
+#define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
 /** How a side column or the log is shown. */
 enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
@@ -52,6 +55,9 @@ typedef struct HemPrefs {
     int n_wins;                        /* view windows open at the last exit */
     int wins[HEM_PREFS_WINS][6];       /* each: kind, view mode, x, y, width, height */
     int read_only;                     /* scripted runs (smoke, tour): never write */
+    /* names of the objects hidden in the views */
+    int n_hidden;
+    char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
 } HemPrefs;
 
 /** Defaults, then whatever the settings file holds. */

@@ -92,6 +92,9 @@ void hem_prefs_load(HemPrefs *p) {
             p->volume.two_levels = iv != 0;
         } else if (sscanf(line, "volume_quality=%d", &iv) == 1) {
             p->volume.quality = iv >= 0 && iv <= 2 ? iv : 1;
+        } else if (strncmp(line, "hidden=", 7) == 0 && p->n_hidden < HEM_HIDDEN_MAX && line[7] &&
+                   strlen(line + 7) < sizeof p->hidden[0]) {
+            memcpy(p->hidden[p->n_hidden++], line + 7, strlen(line + 7) + 1);
         } else if (strncmp(line, "recent=", 7) == 0 && p->n_recent < HEM_RECENT_MAX && line[7] &&
                    strlen(line + 7) < sizeof p->recent[0]) {
             memcpy(p->recent[p->n_recent++], line + 7, strlen(line + 7) + 1);
@@ -129,6 +132,9 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "volume_two_levels=%d\nvolume_quality=%d\n", V->two_levels ? 1 : 0, V->quality);
     for (int i = 0; i < p->n_recent; ++i) {
         fprintf(f, "recent=%s\n", p->recent[i]);
+    }
+    for (int i = 0; i < p->n_hidden; ++i) {
+        fprintf(f, "hidden=%s\n", p->hidden[i]);
     }
     fclose(f);
 }

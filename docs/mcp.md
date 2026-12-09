@@ -124,6 +124,35 @@ the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1)
 second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
 then shows it, and the state reports the settings and the volume's range.
 
+`app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
+vignette) and `scroll_zoom` (trackpad scrolling zooms instead of panning), `speed` sets
+`auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),
+`layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
+restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
+The state reports them (`view.effects`, `view.scroll_zoom`, `speed`, `focus`, `fullscreen`,
+`edits_pending`).
+
+The commands of the app's context menus are tools too (app link only), each the same function
+the menu item runs:
+
+| Tool | Does | Menu item |
+|------|------|-----------|
+| `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
+| `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
+| `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, or `live` true | Simulation > Replay from the start, Back to live |
+| `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
+| `log_clear` | empty the log panel | View > Log lines > Clear |
+| `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
+| `window_close` | the window at `index`, or `all` true | the window's close button, View > Put everything back |
+| `window_list` | the app's state; `windows` lists the open ones (index, kind, mode) | View > Open windows |
+| `panel_set` | `panel` `scene`, `simulation` or `log` to `state` `open`, `collapsed` or `hidden` | View > Collapse, Scene panel, Simulation panel, Log |
+
+The others have tools already: Rename is `item_update` with a new `name`, Copy value at the
+pointer is `field_at`, Copy probe values is `probes`, Copy line / Copy all is `log_get`. The
+app's state (`app_control` `status` and every answer above) also lists `hidden_objects` and
+the `panels`' states.
+
 ## How the tools fit together
 
 ```
@@ -154,6 +183,10 @@ prop_get, prop_set                       any property by its path, with its opti
 entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
+view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
+timeline_seek, log_get, log_clear,
+panel_set
+window_open, window_close, window_list   the app's view and panel windows (app link only)
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use

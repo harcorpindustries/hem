@@ -52,6 +52,10 @@ typedef struct HemView3D {
     /* options */
     int xray;
     int show_slice;
+    /* objects hidden in this view (View > Hide / Isolate): `hidden[i]` for object i < n_hidden,
+     * owned by the app */
+    const unsigned char *hidden;
+    int n_hidden;
 
     /* the field as a volume: drawn when `volume` is set and volume_set.mode is not off */
     struct HemVolume *volume;
