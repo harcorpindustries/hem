@@ -565,8 +565,8 @@ static int t_scene_set(McpCall *c, const cJSON *args, McpResult *r) {
 typedef McpEditFn EditFn;
 
 /* The history of scene id (srv->lock held), made on first use; NULL for an unknown scene. */
-static HemHistory *history_locked(McpServer *srv, const char *id) {
-    HemHistory **slot = NULL;
+static HemDocHistory *history_locked(McpServer *srv, const char *id) {
+    HemDocHistory **slot = NULL;
     if (is_host(srv, id)) {
         slot = &srv->host_hist;
     } else {
@@ -574,7 +574,7 @@ static HemHistory *history_locked(McpServer *srv, const char *id) {
         slot = sc ? &sc->hist : NULL;
     }
     if (slot && !*slot) {
-        *slot = hem_history_new(1000);
+        *slot = hem_doc_history_new(1000);
     }
     return slot ? *slot : NULL;
 }
@@ -582,9 +582,9 @@ static HemHistory *history_locked(McpServer *srv, const char *id) {
 static void record(McpServer *srv, const char *id, const char *label, const cJSON *before,
                    const cJSON *after) {
     hem_mutex_lock(&srv->lock);
-    HemHistory *h = history_locked(srv, id);
+    HemDocHistory *h = history_locked(srv, id);
     if (h) {
-        hem_history_record(h, label, before, after);
+        hem_doc_history_record(h, label, before, after);
     }
     hem_mutex_unlock(&srv->lock);
 }
@@ -609,11 +609,11 @@ int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult
     cJSON *labels = cJSON_AddArrayToObject(r->data, undo ? "undone" : "redone");
     for (int k = 0; k < steps; ++k) {
         hem_mutex_lock(&srv->lock);
-        HemHistory *h = history_locked(srv, cur);
+        HemDocHistory *h = history_locked(srv, cur);
         const char *label = NULL;
-        const cJSON *patch =
-            h ? (undo ? hem_history_undo_patch(h, &label) : hem_history_redo_patch(h, &label))
-              : NULL;
+        const cJSON *patch = h ? (undo ? hem_doc_history_undo_patch(h, &label)
+                                       : hem_doc_history_redo_patch(h, &label))
+                               : NULL;
         cJSON *pc = patch ? cJSON_Duplicate(patch, 1) : NULL;
         char lab[64];
         snprintf(lab, sizeof lab, "%s", label ? label : "");
@@ -638,7 +638,7 @@ int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult
         hem_mutex_lock(&srv->lock);
         h = history_locked(srv, cur);
         if (h) {
-            hem_history_moved(h, undo);
+            hem_doc_history_moved(h, undo);
         }
         hem_mutex_unlock(&srv->lock);
         cJSON_AddItemToArray(labels, cJSON_CreateString(lab));
@@ -653,14 +653,14 @@ int mcp_scene_undo(McpCall *c, const char *scene, int undo, int steps, McpResult
 
 cJSON *mcp_scene_history(McpServer *srv, const char *id) {
     hem_mutex_lock(&srv->lock);
-    HemHistory *h = history_locked(srv, id);
+    HemDocHistory *h = history_locked(srv, id);
     cJSON *o = NULL;
     if (h) {
         o = cJSON_CreateObject();
-        cJSON_AddItemToObject(o, "steps", hem_history_json(h));
-        cJSON_AddNumberToObject(o, "position", hem_history_position(h));
-        cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(h));
-        cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(h));
+        cJSON_AddItemToObject(o, "steps", hem_doc_history_json(h));
+        cJSON_AddNumberToObject(o, "position", hem_doc_history_position(h));
+        cJSON_AddBoolToObject(o, "can_undo", hem_doc_history_can_undo(h));
+        cJSON_AddBoolToObject(o, "can_redo", hem_doc_history_can_redo(h));
     }
     hem_mutex_unlock(&srv->lock);
     return o;
@@ -668,10 +668,10 @@ cJSON *mcp_scene_history(McpServer *srv, const char *id) {
 
 void mcp_scene_history_free(McpServer *srv) {
     for (int i = 0; i < srv->n_scenes; ++i) {
-        hem_history_free(srv->scenes[i].hist);
+        hem_doc_history_free(srv->scenes[i].hist);
         srv->scenes[i].hist = NULL;
     }
-    hem_history_free(srv->host_hist);
+    hem_doc_history_free(srv->host_hist);
     srv->host_hist = NULL;
 }
 
@@ -1124,7 +1124,7 @@ static int t_scene_close(McpCall *c, const cJSON *args, McpResult *r) {
     McpScene *sc = find_scene(srv, id);
     if (sc) {
         free(sc->json);
-        hem_history_free(sc->hist);
+        hem_doc_history_free(sc->hist);
         const int i = (int)(sc - srv->scenes);
         memmove(sc, sc + 1, (size_t)(srv->n_scenes - i - 1) * sizeof *sc);
         srv->n_scenes--;

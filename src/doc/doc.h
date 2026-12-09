@@ -56,23 +56,24 @@ int hem_operator_run(const HemOperator *op, cJSON *doc, const cJSON *params, cJS
 
 /* ------------------------------------------------------------------ history */
 
-typedef struct HemHistory HemHistory;
+typedef struct HemDocHistory HemDocHistory;
 
-HemHistory *hem_history_new(int max_steps);
-void hem_history_free(HemHistory *h);
-void hem_history_clear(HemHistory *h);
+HemDocHistory *hem_doc_history_new(int max_steps);
+void hem_doc_history_free(HemDocHistory *h);
+void hem_doc_history_clear(HemDocHistory *h);
 /* Record a step from the document before and after (nothing when they are equal). Later
  * (undone) steps are dropped. */
-int hem_history_record(HemHistory *h, const char *label, const cJSON *before, const cJSON *after);
-int hem_history_can_undo(const HemHistory *h);
-int hem_history_can_redo(const HemHistory *h);
+int hem_doc_history_record(HemDocHistory *h, const char *label, const cJSON *before,
+                           const cJSON *after);
+int hem_doc_history_can_undo(const HemDocHistory *h);
+int hem_doc_history_can_redo(const HemDocHistory *h);
 /* The patch that undoes / redoes the current step (owned by the history), and its label; the
- * caller applies it and then calls hem_history_moved. NULL when there is nothing. */
-const cJSON *hem_history_undo_patch(const HemHistory *h, const char **label);
-const cJSON *hem_history_redo_patch(const HemHistory *h, const char **label);
-void hem_history_moved(HemHistory *h, int undo);
+ * caller applies it and then calls hem_doc_history_moved. NULL when there is nothing. */
+const cJSON *hem_doc_history_undo_patch(const HemDocHistory *h, const char **label);
+const cJSON *hem_doc_history_redo_patch(const HemDocHistory *h, const char **label);
+void hem_doc_history_moved(HemDocHistory *h, int undo);
 /* Steps as JSON [{label, done}], oldest first (caller deletes). */
-cJSON *hem_history_json(const HemHistory *h);
-int hem_history_position(const HemHistory *h);
+cJSON *hem_doc_history_json(const HemDocHistory *h);
+int hem_doc_history_position(const HemDocHistory *h);
 
 #endif

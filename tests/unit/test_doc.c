@@ -157,29 +157,29 @@ static void test_operators(void) {
 }
 
 static void test_history(void) {
-    HemHistory *h = hem_history_new(3);
+    HemDocHistory *h = hem_doc_history_new(3);
     cJSON *v0 = cJSON_Parse("{\"x\":0}"), *v1 = cJSON_Parse("{\"x\":1}"),
           *v2 = cJSON_Parse("{\"x\":2,\"y\":true}");
-    CHECK(!hem_history_can_undo(h));
-    CHECK(hem_history_record(h, "same", v0, v0) == 0 && !hem_history_can_undo(h));
-    hem_history_record(h, "one", v0, v1);
-    hem_history_record(h, "two", v1, v2);
+    CHECK(!hem_doc_history_can_undo(h));
+    CHECK(hem_doc_history_record(h, "same", v0, v0) == 0 && !hem_doc_history_can_undo(h));
+    hem_doc_history_record(h, "one", v0, v1);
+    hem_doc_history_record(h, "two", v1, v2);
     const char *label = NULL;
-    const cJSON *u = hem_history_undo_patch(h, &label);
+    const cJSON *u = hem_doc_history_undo_patch(h, &label);
     CHECK(u && strcmp(label, "two") == 0);
     cJSON *cur = hem_json_merge(cJSON_Duplicate(v2, 1), u);
     CHECK(same(cur, v1));
-    hem_history_moved(h, 1);
-    CHECK(hem_history_can_redo(h));
-    cJSON *again = hem_json_merge(cJSON_Duplicate(cur, 1), hem_history_redo_patch(h, NULL));
+    hem_doc_history_moved(h, 1);
+    CHECK(hem_doc_history_can_redo(h));
+    cJSON *again = hem_json_merge(cJSON_Duplicate(cur, 1), hem_doc_history_redo_patch(h, NULL));
     CHECK(same(again, v2));
     /* a new step after an undo drops the redo */
-    hem_history_record(h, "three", v1, v0);
-    CHECK(!hem_history_can_redo(h) && hem_history_position(h) == 2);
+    hem_doc_history_record(h, "three", v1, v0);
+    CHECK(!hem_doc_history_can_redo(h) && hem_doc_history_position(h) == 2);
     /* a full history forgets the oldest */
-    hem_history_record(h, "four", v0, v1);
-    hem_history_record(h, "five", v1, v2);
-    cJSON *js = hem_history_json(h);
+    hem_doc_history_record(h, "four", v0, v1);
+    hem_doc_history_record(h, "five", v1, v2);
+    cJSON *js = hem_doc_history_json(h);
     CHECK(cJSON_GetArraySize(js) == 3);
     CHECK(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(js, 0), "label")->valuestring, "three") ==
           0);
@@ -189,7 +189,7 @@ static void test_history(void) {
     cJSON_Delete(v0);
     cJSON_Delete(v1);
     cJSON_Delete(v2);
-    hem_history_free(h);
+    hem_doc_history_free(h);
 }
 
 int main(void) {

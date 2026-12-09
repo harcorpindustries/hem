@@ -281,13 +281,13 @@ typedef struct Step {
     cJSON *undo, *redo;
 } Step;
 
-struct HemHistory {
+struct HemDocHistory {
     Step *steps;
     int count, pos, max; /* steps [0, pos) are done */
 };
 
-HemHistory *hem_history_new(int max_steps) {
-    HemHistory *h = (HemHistory *)calloc(1, sizeof *h);
+HemDocHistory *hem_doc_history_new(int max_steps) {
+    HemDocHistory *h = (HemDocHistory *)calloc(1, sizeof *h);
     if (h) {
         h->max = max_steps > 0 ? max_steps : 1000;
     }
@@ -300,7 +300,7 @@ static void drop(Step *s) {
     s->undo = s->redo = NULL;
 }
 
-void hem_history_clear(HemHistory *h) {
+void hem_doc_history_clear(HemDocHistory *h) {
     for (int i = 0; h && i < h->count; ++i) {
         drop(&h->steps[i]);
     }
@@ -309,16 +309,17 @@ void hem_history_clear(HemHistory *h) {
     }
 }
 
-void hem_history_free(HemHistory *h) {
+void hem_doc_history_free(HemDocHistory *h) {
     if (!h) {
         return;
     }
-    hem_history_clear(h);
+    hem_doc_history_clear(h);
     free(h->steps);
     free(h);
 }
 
-int hem_history_record(HemHistory *h, const char *label, const cJSON *before, const cJSON *after) {
+int hem_doc_history_record(HemDocHistory *h, const char *label, const cJSON *before,
+                           const cJSON *after) {
     if (!h) {
         return -1;
     }
@@ -352,16 +353,16 @@ int hem_history_record(HemHistory *h, const char *label, const cJSON *before, co
     return 0;
 }
 
-int hem_history_can_undo(const HemHistory *h) {
+int hem_doc_history_can_undo(const HemDocHistory *h) {
     return h && h->pos > 0;
 }
 
-int hem_history_can_redo(const HemHistory *h) {
+int hem_doc_history_can_redo(const HemDocHistory *h) {
     return h && h->pos < h->count;
 }
 
-const cJSON *hem_history_undo_patch(const HemHistory *h, const char **label) {
-    if (!hem_history_can_undo(h)) {
+const cJSON *hem_doc_history_undo_patch(const HemDocHistory *h, const char **label) {
+    if (!hem_doc_history_can_undo(h)) {
         return NULL;
     }
     if (label) {
@@ -370,8 +371,8 @@ const cJSON *hem_history_undo_patch(const HemHistory *h, const char **label) {
     return h->steps[h->pos - 1].undo;
 }
 
-const cJSON *hem_history_redo_patch(const HemHistory *h, const char **label) {
-    if (!hem_history_can_redo(h)) {
+const cJSON *hem_doc_history_redo_patch(const HemDocHistory *h, const char **label) {
+    if (!hem_doc_history_can_redo(h)) {
         return NULL;
     }
     if (label) {
@@ -380,7 +381,7 @@ const cJSON *hem_history_redo_patch(const HemHistory *h, const char **label) {
     return h->steps[h->pos].redo;
 }
 
-void hem_history_moved(HemHistory *h, int undo) {
+void hem_doc_history_moved(HemDocHistory *h, int undo) {
     if (undo && h->pos > 0) {
         --h->pos;
     } else if (!undo && h->pos < h->count) {
@@ -388,7 +389,7 @@ void hem_history_moved(HemHistory *h, int undo) {
     }
 }
 
-cJSON *hem_history_json(const HemHistory *h) {
+cJSON *hem_doc_history_json(const HemDocHistory *h) {
     cJSON *a = cJSON_CreateArray();
     for (int i = 0; h && i < h->count; ++i) {
         cJSON *o = cJSON_CreateObject();
@@ -399,6 +400,6 @@ cJSON *hem_history_json(const HemHistory *h) {
     return a;
 }
 
-int hem_history_position(const HemHistory *h) {
+int hem_doc_history_position(const HemDocHistory *h) {
     return h ? h->pos : 0;
 }
