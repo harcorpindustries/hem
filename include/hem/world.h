@@ -183,6 +183,21 @@ HEM_API int hem_unit_parse(const char *unit, int dims[7]);
 /** 1 when both strings parse and have the same dimensions. */
 HEM_API int hem_unit_compatible(const char *a, const char *b);
 
+/* ------------------------------------------------------------------ checkpoints
+ * The whole state of a set-up world: time, every module's checkpoint blob, every field, and
+ * the couplings' running averages and statistics, in one versioned file with a CRC-32 on its
+ * header and on every chunk (docs/world.md). Loading needs a world set up the same way (same
+ * modules, fields and couplings); it checks the whole file first and changes nothing when the
+ * file is damaged or does not match. Every module that advances must support checkpoint and
+ * restore. A blob handed to restore may sit at any alignment: copy from it, never cast it. */
+
+HEM_API int hem_world_save(HemWorld *w, const char *path);
+HEM_API int hem_world_load(HemWorld *w, const char *path);
+/** The checkpoint in memory; release it with hem_world_free. */
+HEM_API int hem_world_save_memory(HemWorld *w, void **data, size_t *size);
+HEM_API int hem_world_load_memory(HemWorld *w, const void *data, size_t size);
+HEM_API void hem_world_free(void *p);
+
 #ifdef __cplusplus
 }
 #endif

@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   couplings between regions (trilinear or integral-keeping conservative transfers, on the CPU and
   the GPU), a multi-rate scheduler with sub-cycling, direct, time-averaged and Picard-iterated
   couplings, and energy bookkeeping per coupling and per module.
+- World checkpoints (`hem_world_save` / `hem_world_load`): one versioned file with a CRC-32 on
+  the header and every chunk; a restored world continues bit for bit, and damaged, truncated or
+  mismatched files are refused without touching the world.
 
 ### Changed
 
