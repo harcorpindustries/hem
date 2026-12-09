@@ -190,7 +190,7 @@ static void shortcuts_sheet(App *app) {
 
 static void about_sheet(App *app) {
     struct nk_context *ctx = app->nk;
-    const struct nk_rect c = card(app, S(460), S(268));
+    const struct nk_rect c = card(app, S(480), S(388));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *display = &app->ui.font_display->handle;
@@ -215,9 +215,29 @@ static void about_sheet(App *app) {
              hem_gpu_backend_name(app->gpu.backend_type));
     hem_ui_fit_text(f, buf, sizeof buf, c.w - S(48));
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT_DIM);
+    y += lh + S(12);
+    /* the company: its mark and wordmark (clear space a quarter of the mark around them), the
+     * credit, its site and the copyright */
+    nk_stroke_line(cv, c.x + S(24), y, c.x + c.w - S(24), y, 1.0f, hem_nk(HEM_COL_PRESSED, 255));
+    y += S(16);
+    const float cm = S(40), wh = S(22);
+    hem_brand_draw_mark(cv, &app->brand, c.x + S(24), y, cm, 255);
+    hem_brand_draw_wordmark(cv, &app->brand, c.x + S(24) + cm + S(12), y + (cm - wh) * 0.5f, wh,
+                            255);
+    y += cm + S(12);
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, HEM_BRAND_CREDIT, HEM_COL_TEXT);
     y += lh;
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,
                        "\xc2\xa9 2026 Harcorp Industries. All rights reserved.", HEM_COL_TEXT_DIM);
+    y += lh;
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 1);
+    nk_layout_space_push(ctx, nk_rect(c.x + S(24), y, S(160), f->height + S(4)));
+    if (hem_ui_link(ctx, "harcorp.ai", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
+        if (hem_open_url(HEM_BRAND_URL) != 0) {
+            HEM_WARN("cannot open a browser; Harcorp Industries is at %s", HEM_BRAND_URL);
+        }
+    }
+    nk_layout_space_end(ctx);
     static const char *const labels[1] = {"Close"};
     static const int kinds[1] = {HEM_BTN_SECONDARY};
     if (buttons(app, c, labels, kinds, 1) == 0) {
