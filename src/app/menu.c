@@ -162,6 +162,7 @@ enum {
     SUB_CMAP,
     SUB_PARTICLES,
     SUB_VOLUME,
+    SUB_INSERT, /* the Insert menu as a submenu (context menus) */
     SUB_NEWVIEW,
     SUB_WINDOWS
 };
@@ -183,6 +184,8 @@ enum {
     MENU_HELP
 };
 #define N_MENUS ((int)(sizeof k_titles / sizeof k_titles[0]))
+/* the context menu (right click): opened by the pointer, with no title in the bar */
+#define MENU_CONTEXT N_MENUS
 
 static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 #define N_SPF ((int)(sizeof k_spf / sizeof k_spf[0]))
@@ -268,6 +271,83 @@ static int any_fix(const App *app) {
     return 0;
 }
 
+/* The Insert menu's rows: everything a scene holds, grouped by what it is. */
+static void insert_items(const App *app, MList *l) {
+    const int ok = app->sim.has_scene && !app->sim.sweep_active;
+    const int nheads = (int)(sizeof k_insert_heads / sizeof k_insert_heads[0]);
+    int head = 0;
+    add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
+    for (int i = 0; i < (int)(sizeof k_insert_groups / sizeof k_insert_groups[0]); ++i) {
+        const int k = k_insert_groups[i];
+        if (k >= 0) {
+            add(l, MI_ACTION, M_ADD0 + k, k_add_items[k], "", ok, 0);
+        } else if (head < nheads) {
+            add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
+        }
+    }
+}
+
+/* The context menu of the place that was right-clicked (app->ctx_where): a few commands of
+ * the menus, with the same ids, names and shortcuts. */
+static void context_items(App *app, MList *l) {
+    const HemSim *sim = &app->sim;
+    const int scene = sim->has_scene, locked = sim->sweep_active;
+    switch (app->ctx_where) {
+    case HEM_CTX_VIEW:
+    case HEM_CTX_TREE:
+        if (scene && !locked && hem_sel_item(app->sel_kind) >= 0) { /* the selection */
+            add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D", 1, 0);
+            add(l, MI_ACTION, M_DELETE, "Delete", "Delete", 1, 0);
+            sep(l);
+        }
+        add(l, MI_SUB, SUB_INSERT, "Insert", "", scene && !locked, 0);
+        add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        if (app->ctx_where == HEM_CTX_TREE) {
+            break;
+        }
+        add(l, MI_HEAD, 0, "Working area", "", 0, 0);
+        add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, app->view_mode == 0);
+        add(l, MI_RADIO, M_VIEW_3D, "3D", "V", 1, app->view_mode == 3);
+        if (app->view_mode == 0) {
+            add(l, MI_HEAD, 0, "Field", "", 0, 0);
+            add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
+            add(l, MI_SUB, SUB_FIELD, "Component", "", 1, 0);
+            add(l, MI_SUB, SUB_CMAP, "Colour map", "", 1, 0);
+            add(l, MI_CHECK, M_AUTO_RANGE, "Auto range", "", 1, app->view.auto_range);
+            add(l, MI_CHECK, M_LOG_SCALE, "Log scale", "", 1, app->view.log_scale);
+        } else if (app->view_mode == 3) {
+            add(l, MI_HEAD, 0, "Display", "", 0, 0);
+            add(l, MI_SUB, SUB_VOLUME, "Volume (3D)", "", 1, 0);
+            add(l, MI_SUB, SUB_PARTICLES, "Particles", "", 1, 0);
+        }
+        break;
+    case HEM_CTX_PLOT:
+        add(l, MI_HEAD, 0, "Export", "", 0, 0);
+        add(l, MI_ACTION, M_EXP_PROBES, "Probe signals (.csv)", "",
+            sim->has_setup && sim->setup.nprobe > 0, 0);
+        add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
+        add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);
+        break;
+    case HEM_CTX_TIMELINE: {
+        const int running = sim->state == HEM_SIM_RUNNING;
+        add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
+        add(l, MI_ACTION, M_STEP, "Step once", ".", scene && !running, 0);
+        add(l, MI_ACTION, M_RESET, "Reset fields", "R", sim->has_setup, 0);
+        break;
+    }
+    default: /* the panels and the log: the layout */
+        add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", MOD "1", 1,
+            app->prefs.layout.left != HEM_PANEL_HIDDEN);
+        add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", MOD "2", 1,
+            app->prefs.layout.right != HEM_PANEL_HIDDEN);
+        add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->prefs.layout.log != HEM_PANEL_HIDDEN);
+        add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
+        add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
+        add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
+        break;
+    }
+}
+
 /* The open view window of `kind`, or -1. */
 static int window_of(const App *app, HemWinKind kind) {
     for (int i = 0; i < app->n_wins; ++i) {
@@ -312,23 +392,12 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
         add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
         break;
-    case MENU_INSERT: {
-        /* everything a scene holds, grouped by what it is (the Scene panel's Insert button
-         * opens this menu too) */
-        const int ok = scene && !locked;
-        const int nheads = (int)(sizeof k_insert_heads / sizeof k_insert_heads[0]);
-        int head = 0;
-        add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
-        for (int i = 0; i < (int)(sizeof k_insert_groups / sizeof k_insert_groups[0]); ++i) {
-            const int k = k_insert_groups[i];
-            if (k >= 0) {
-                add(l, MI_ACTION, M_ADD0 + k, k_add_items[k], "", ok, 0);
-            } else if (head < nheads) {
-                add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
-            }
-        }
+    case MENU_INSERT: /* (the Scene panel's Insert button shows the same rows) */
+        insert_items(app, l);
         break;
-    }
+    case MENU_CONTEXT:
+        context_items(app, l);
+        break;
     case MENU_SIM: {
         const int running = sim->state == HEM_SIM_RUNNING;
         add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
@@ -439,6 +508,9 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_EXP_PHOTONS, "Photons (.csv)", "", app->pv.n > 0, 0);
         sep(l);
         add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
+        break;
+    case SUB_INSERT:
+        insert_items(app, l);
         break;
     case SUB_NEWVIEW: {
         static const int modes[5] = {0, 3, 1, 2, 4};
@@ -1155,6 +1227,7 @@ int hem_menu_key(App *app, HemMenuKey key) {
         sub_items(app, top.it[sub_at].id, &sub);
     }
     const int in_sub = sub.n > 0 && app->menu_sub_hot >= 0;
+    const int context = app->menu_open == MENU_CONTEXT + 1; /* no menus beside it */
     app->menu_keyboard = 1;
     switch (key) {
     case HEM_MENU_KEY_UP:
@@ -1172,7 +1245,7 @@ int hem_menu_key(App *app, HemMenuKey key) {
         if (!in_sub && app->menu_hot >= 0 && top.it[app->menu_hot].kind == MI_SUB &&
             top.it[app->menu_hot].enabled) {
             activate(app, &top, &sub, app->menu_hot, 0);
-        } else {
+        } else if (!context) {
             hem_menu_open(app, (app->menu_open) % N_MENUS, 1);
         }
         break;
@@ -1180,7 +1253,7 @@ int hem_menu_key(App *app, HemMenuKey key) {
         if (in_sub || app->menu_sub) {
             app->menu_sub = 0;
             app->menu_sub_hot = -1;
-        } else {
+        } else if (!context) {
             hem_menu_open(app, (app->menu_open - 2 + N_MENUS) % N_MENUS, 1);
         }
         break;
@@ -1369,7 +1442,8 @@ void hem_menu_frame(App *app) {
     if (!app->menu_open) {
         return;
     }
-    if (title >= 0 && moved && app->menu_open != title + 1) {
+    const int context = app->menu_open == MENU_CONTEXT + 1;
+    if (title >= 0 && moved && app->menu_open != title + 1 && !context) {
         hem_menu_open(app, title, 0);
     }
 
@@ -1379,9 +1453,18 @@ void hem_menu_frame(App *app) {
     sub.n = 0;
     const Geo g = geo(app);
     const float W = (float)app->fb_w, H = (float)app->fb_h;
-    const HemRect t = app->menu_title[menu];
-    struct nk_rect mr = nk_rect(t.x, app->r_status.y + app->r_status.h + S(4),
-                                list_width(app, &top), list_height(app, &top));
+    struct nk_rect mr = nk_rect(0, app->r_status.y + app->r_status.h + S(4), list_width(app, &top),
+                                list_height(app, &top));
+    if (context) { /* at the pointer; above it when there is no room below */
+        mr.x = app->ctx_x;
+        mr.y = app->ctx_y;
+        if (mr.y + mr.h > H - S(8) && app->ctx_y - mr.h >= S(8)) {
+            mr.y = app->ctx_y - mr.h;
+        }
+        mr.y = fmaxf(S(8), mr.y);
+    } else {
+        mr.x = app->menu_title[menu].x;
+    }
     if (mr.x + mr.w > W - S(8)) {
         mr.x = W - S(8) - mr.w;
     }
@@ -1458,7 +1541,10 @@ void hem_menu_frame(App *app) {
         activate(app, &top, &sub, in_main, 0);
         return;
     }
-    if (pressed && !on_main && !on_sub && title < 0) {
+    const int right = nk_input_is_mouse_pressed(in, NK_BUTTON_RIGHT);
+    if ((pressed || right) && !on_main && !on_sub && title < 0) {
+        app->ctx_px = mx; /* a right click elsewhere opens the menu of that place */
+        app->ctx_py = my;
         hem_menu_close(app); /* a press anywhere else closes the menu (and goes no further) */
         hem_ui_cancel_press();
         return;
@@ -1548,6 +1634,91 @@ int hem_menu_insert_rows(const char **labels, int *kinds, int max) {
         }
     }
     return n;
+}
+
+/* ------------------------------------------------------------------ context menus */
+
+static int inside(HemRect r, float x, float y) {
+    return r.w > 0.0f && r.h > 0.0f && over(r, x, y);
+}
+
+/* The place under (x, y), or -1 for none. `tree`: a scene tree row is under it. */
+static int context_at(const App *app, float x, float y, int tree) {
+    if (inside(app->r_timeline, x, y)) {
+        return HEM_CTX_TIMELINE;
+    }
+    if (inside(app->r_view, x, y)) {
+        return HEM_CTX_VIEW;
+    }
+    if (inside(app->r_scene, x, y) && tree) {
+        return HEM_CTX_TREE;
+    }
+    if (inside(app->r_probes, x, y) && app->prefs.layout.right == HEM_PANEL_OPEN) {
+        return HEM_CTX_PLOT;
+    }
+    if (inside(app->r_left, x, y) || inside(app->r_right, x, y) || inside(app->r_log, x, y)) {
+        return HEM_CTX_PANELS;
+    }
+    return -1;
+}
+
+void hem_menu_context_open(App *app, HemContext where, float x, float y, int keyboard) {
+    if (app->confirm_open || app->sheet || app->start_open) {
+        return;
+    }
+    hem_menu_close(app);
+    app->ctx_where = (int)where;
+    app->ctx_x = x;
+    app->ctx_y = y;
+    app->menu_open = MENU_CONTEXT + 1;
+    app->menu_keyboard = keyboard;
+    g_scroll_main = g_scroll_sub = 0.0f;
+    MList l;
+    menu_items(app, MENU_CONTEXT, &l);
+    app->menu_hot = keyboard ? first_item(&l) : -1;
+}
+
+void hem_menu_context_frame(App *app) {
+    const struct nk_input *in = &app->nk->input;
+    const struct nk_mouse_button *b = &in->mouse.buttons[NK_BUTTON_RIGHT];
+    const float mx = in->mouse.pos.x, my = in->mouse.pos.y;
+    const int tree = app->ctx_tree_hit;
+    app->ctx_tree_hit = 0;
+    if (!b->clicked) {
+        return;
+    }
+    if (b->down) { /* the press: where a click must end to count (a right drag pans) */
+        app->ctx_px = mx;
+        app->ctx_py = my;
+        return;
+    }
+    if (fabsf(mx - app->ctx_px) + fabsf(my - app->ctx_py) >= S(4) || app->menu_open) {
+        return;
+    }
+    const int where = context_at(app, mx, my, tree);
+    if (where < 0) {
+        return;
+    }
+    if (where == HEM_CTX_VIEW && app->view_mode == 3 && app->sim.has_scene) {
+        /* on an object: it is selected (and its commands lead the menu) */
+        const HemPick pk = hem_view3d_pick(&app->v3d, &app->sim.scene, mx, my);
+        app->sel_kind = pk.kind;
+        app->sel_index = pk.index;
+    }
+    hem_menu_context_open(app, (HemContext)where, mx, my, 0);
+}
+
+void hem_menu_context_key(App *app) {
+    const float mx = (float)app->mouse_x, my = (float)app->mouse_y;
+    const int selected = hem_sel_item(app->sel_kind) >= 0;
+    int where = context_at(app, mx, my, selected);
+    float x = mx, y = my;
+    if (where < 0) { /* the pointer is elsewhere: the working area's menu, in its middle */
+        where = HEM_CTX_VIEW;
+        x = app->r_view.x + app->r_view.w * 0.5f;
+        y = app->r_view.y + app->r_view.h * 0.5f;
+    }
+    hem_menu_context_open(app, (HemContext)where, x, y, 1);
 }
 
 /* ------------------------------------------------------------------ system menu bar */

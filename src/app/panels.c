@@ -397,6 +397,12 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
         app->sel_kind = sel && !keyed ? 0 : kind; /* the keys select; a click on it again clears */
         app->sel_index = index;
     }
+    const struct nk_mouse_button *rb = &ctx->input.mouse.buttons[NK_BUTTON_RIGHT];
+    if (kind > 0 && rb->clicked && !rb->down && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
+        app->sel_kind = kind; /* a right click selects the row, then its menu opens */
+        app->sel_index = index;
+        app->ctx_tree_hit = 1;
+    }
 }
 
 /* ------------------------------------------------------------ property editors */
@@ -2697,7 +2703,8 @@ void hem_panels_build(App *app) {
     app->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
     if (!app->confirm_open && !app->sheet && !app->menu_open) {
         build_panels(app);
-        hem_menu_frame(app); /* a press on a menu title opens it */
+        hem_menu_context_frame(app); /* a right click opens the menu of what is under it */
+        hem_menu_frame(app);         /* a press on a menu title opens it */
         return;
     }
     /* the panels are drawn but see no input while a dialog, sheet or menu is up */

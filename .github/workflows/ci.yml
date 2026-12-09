@@ -233,7 +233,7 @@ jobs:
         run: >-
           xvfb-run -a -s "-screen 0 1920x1080x24"
           ctest --test-dir build -L gui --output-on-failure
-          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
+          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
 
   tsan:
     name: tsan (threads)

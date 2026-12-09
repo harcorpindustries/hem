@@ -386,6 +386,29 @@ so the work is done in one place in the main loop.
   Left closes it or goes back, Enter or Space picks, Esc closes.
 - While a menu is open the panels see no input.
 
+#### Context menus
+
+A right click (two-finger click, or Control + click on macOS; Shift+F10 or the Menu key from
+the keyboard) opens a short menu of the place under the pointer. It is the same popup as the
+menus (the card, rows, captions, check marks, shortcuts, submenus, scrolling and keys above),
+opened at the pointer (above it when there is no room below, kept inside the window), and its
+rows are commands of the menus with the same ids, names and shortcuts, built by the same code
+(`context_items` in `menu.c`), so they never drift from the menus, the palette or the agent
+tools. A click must end where it started (within 4 px): a right drag still pans the view.
+Taps go through the click queue like every other click.
+
+| Place | Items |
+|---|---|
+| Working area | *(with an object selected)* Duplicate, Delete · Insert ▸, Fit view *Working area:* Slice, 3D, then *Field:* Plane ▸, Component ▸, Colour map ▸, Auto range, Log scale (slice) or *Display:* Volume (3D) ▸, Particles ▸ (3D) |
+| Scene tree row | Duplicate, Delete · Insert ▸, Fit view |
+| Probe plot | *Export:* Probe signals (.csv), S-parameters (.csv), Far field (.csv) |
+| Timeline | Run / Pause, Step once, Reset fields |
+| Other panels, the log | Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen |
+
+In 3D a right click first selects the object under the pointer (or nothing); on a scene tree
+row it selects the row. Only commands that already exist are offered: there is no Rename,
+Hide / Isolate, Copy line or Clear log yet, so those are not in the menus either.
+
 #### System menu bar (macOS, `src/platform/menubar_macos.c`)
 
 On macOS the menus are native menus in the bar at the top of the screen, built from the
@@ -986,6 +1009,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
 | Alt, F10, Alt+letter | Open the menus (in the window; on macOS Ctrl+F2 reaches the system menu bar) |
+| Shift+F10, Menu key, right click | The context menu of the place under the pointer |
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
@@ -1030,7 +1054,8 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),
-  `smoke_menu_narrow.png` (Display > Component at 1024 × 640), `smoke_shortcuts.png`,
+  `smoke_menu_narrow.png` (Display > Component at 1024 × 640), `smoke_context_object.png`
+  and `smoke_context_tree.png` (context menus), `smoke_shortcuts.png`,
   `smoke_layout.png` (resized panels), `smoke_focus.png` (working area maximised),
   `smoke_short.png` (1440 × 640: the side panels scroll) and `smoke_nano.png` (a 5 nm grid).
   Nothing may overlap or be cut off in any of them.
