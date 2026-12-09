@@ -144,8 +144,7 @@ typedef struct PropKey {
     size_t offset;
 } PropKey;
 
-#define PK(k)                                                                                      \
-    { #k, offsetof(HemMaterialPhysics, k) }
+#define PK(k) {#k, offsetof(HemMaterialPhysics, k)}
 
 static const PropKey k_thermal[] = {PK(density), PK(conductivity), PK(heat_capacity),
                                     PK(emissivity)};
@@ -196,7 +195,7 @@ static int parse_group(const cJSON *g, const char *mat, const char *group, const
             }
             for (size_t i = 0; i < nscalars; ++i) {
                 if (strcmp(key, scalars[i].key) == 0) {
-                    *(double *)((char *)p + scalars[i].offset) = v;
+                    memcpy((char *)p + scalars[i].offset, &v, sizeof v);
                 }
             }
         } else if (strcmp(group, "fluid") == 0 && strcmp(key, "eos") == 0) {
@@ -931,7 +930,8 @@ static void put_props(cJSON *g, const HemMaterialPhysics *p, const PropKey *l, s
 
 static void put_scalars(cJSON *g, const HemMaterialPhysics *p, const PropKey *l, size_t n) {
     for (size_t i = 0; i < n; ++i) {
-        const double v = *(const double *)((const char *)p + l[i].offset);
+        double v;
+        memcpy(&v, (const char *)p + l[i].offset, sizeof v);
         if (v != 0.0) {
             cJSON_AddNumberToObject(g, l[i].key, v);
         }
