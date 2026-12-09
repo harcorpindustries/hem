@@ -30,6 +30,7 @@
 #define HEM_WORLD_H
 
 #include "hem/export.h"
+#include "hem/scene.h"
 
 #include <stddef.h>
 
