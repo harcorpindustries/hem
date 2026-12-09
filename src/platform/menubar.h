@@ -27,11 +27,11 @@
 /** Kinds of rows (the same order as the app's menu model). */
 typedef enum HemMenubarKind {
     HEM_MENUBAR_ACTION = 0,
-    HEM_MENUBAR_CHECK,  /* a setting: a check mark while on */
-    HEM_MENUBAR_RADIO,  /* one of a group: a check mark on the chosen one */
-    HEM_MENUBAR_SUB,    /* opens a submenu; `id` names it */
-    HEM_MENUBAR_SEP,    /* separator */
-    HEM_MENUBAR_HEAD    /* a caption over a group (not selectable) */
+    HEM_MENUBAR_CHECK, /* a setting: a check mark while on */
+    HEM_MENUBAR_RADIO, /* one of a group: a check mark on the chosen one */
+    HEM_MENUBAR_SUB,   /* opens a submenu; `item` names it */
+    HEM_MENUBAR_SEP,   /* separator */
+    HEM_MENUBAR_HEAD   /* a caption over a group (not selectable) */
 } HemMenubarKind;
 
 /** One row of a menu. `key` is the shortcut as the app writes it ("Cmd+Shift+S", "F1",

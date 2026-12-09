@@ -235,8 +235,7 @@ static void test_keys(void) {
     CHECK(hem_menubar_key("Cmd+N", k, sizeof k, &m) && strcmp(k, "n") == 0 && m == CMD);
     CHECK(hem_menubar_key("Cmd+Shift+S", k, sizeof k, &m) && strcmp(k, "s") == 0 &&
           m == (CMD | SHIFT));
-    CHECK(hem_menubar_key("Cmd+Alt+H", k, sizeof k, &m) && strcmp(k, "h") == 0 &&
-          m == (CMD | ALT));
+    CHECK(hem_menubar_key("Cmd+Alt+H", k, sizeof k, &m) && strcmp(k, "h") == 0 && m == (CMD | ALT));
     CHECK(hem_menubar_key("Cmd+Enter", k, sizeof k, &m) && strcmp(k, "\r") == 0 && m == CMD);
     CHECK(hem_menubar_key("Cmd+,", k, sizeof k, &m) && strcmp(k, ",") == 0 && m == CMD);
     CHECK(hem_menubar_key("Space", k, sizeof k, &m) && strcmp(k, " ") == 0 && m == 0);

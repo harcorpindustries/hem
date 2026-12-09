@@ -216,10 +216,9 @@ static id new_item(const char *title, const char *action, const char *key) {
     if (!key || !hem_menubar_key(key, equiv, sizeof equiv, &mask)) {
         equiv[0] = '\0';
     }
-    id item = ((MsgItemInit)objc_msgSend)(msg(cls("NSMenuItem"), "alloc"),
-                                          sel("initWithTitle:action:keyEquivalent:"),
-                                          ns_string(title), action ? sel(action) : (SEL)0,
-                                          ns_string(equiv));
+    id item = ((MsgItemInit)objc_msgSend)(
+        msg(cls("NSMenuItem"), "alloc"), sel("initWithTitle:action:keyEquivalent:"),
+        ns_string(title), action ? sel(action) : (SEL)0, ns_string(equiv));
     if (item && equiv[0]) {
         ((MsgVoidUInt)objc_msgSend)(item, sel("setKeyEquivalentModifierMask:"), mask);
     }
@@ -307,8 +306,8 @@ static void fill(id ns, int menu, const HemMenubarRow *rows, int n, int depth) {
                 id sub = new_menu(label);
                 send_bool(sub, "setAutoenablesItems:", 0);
                 send_id(sub, "setDelegate:", g_target);
-                const int sn = g_model.rows(g_model.user, menu, r->item, g_rows[1],
-                                            HEM_MENUBAR_MAX_ROWS);
+                const int sn =
+                    g_model.rows(g_model.user, menu, r->item, g_rows[1], HEM_MENUBAR_MAX_ROWS);
                 fill(sub, menu, g_rows[1], sn, 1);
                 send_id(it, "setSubmenu:", sub);
                 msg(sub, "release");
