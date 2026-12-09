@@ -383,8 +383,8 @@ static int t_options_schema(McpCall *c, const cJSON *args, McpResult *r) {
         size_t n = 0;
         for (int i = 0; i < hem_option_set_count() && n < sizeof known; ++i) {
             const HemOptionSet *set = hem_option_set_at(i);
-            const int k = snprintf(known + n, sizeof known - n, "%s%s", n ? ", " : "",
-                                   set ? set->id : "");
+            const int k =
+                snprintf(known + n, sizeof known - n, "%s%s", n ? ", " : "", set ? set->id : "");
             n += k > 0 ? (size_t)k : 0;
         }
         return mcp_fail(r, "no option set '%.60s' (known: %s)", id, known);
@@ -1320,8 +1320,8 @@ const McpTool mcp_tools_scene[] = {
      "with one property per JSON key (type, unit and range in the description, minimum / "
      "maximum / enum where they apply). The app's editors are drawn from the same "
      "description. set picks one by id; without it every set is listed.",
-     "{'type':'object','properties':{'set':{'type':'string'}}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_options_schema},
+     "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_options_schema},
     {"scene_new", "New scene",
      "Create an empty scene: a box-shaped domain with absorbing (CPML) walls and no objects. "
      "Add materials, objects, sources and probes with item_add.",
