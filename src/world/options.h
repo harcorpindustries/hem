@@ -54,8 +54,8 @@ typedef struct HemOption {
     const char *def_str; /* default of strings and enums (NULL: none) */
     const char *choices; /* enums: "a|b|c" */
     const char *description;
-    long offset;    /* material groups: byte offset in HemMaterialPhysics, else -1 */
-    unsigned flags; /* HEM_OPTF_* */
+    long offset;     /* material groups: byte offset in HemMaterialPhysics, else -1 */
+    unsigned flags;  /* HEM_OPTF_* */
     const char *ref; /* references: the entity kind; arrays: the element set (NULL: numbers) */
 } HemOption;
 

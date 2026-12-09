@@ -415,6 +415,9 @@ int hem_world_setup(HemWorld *w) {
     }
     for (int ci = 0; ci < w->ncouples; ++ci) {
         Couple *c = &w->couple[ci];
+        if (c->src < 0) {
+            continue; /* filled from the environment: no buffers of its own */
+        }
         const size_t ns = w->field[c->src].info.values;
         if (c->d.kind == HEM_COUPLE_TIME_AVERAGED) {
             c->acc = (float *)calloc(ns, sizeof(float));

@@ -106,7 +106,7 @@ static int t_probes(McpCall *c, const cJSON *args, McpResult *r) {
         return rc;
     }
     /* copy what is needed so the job can run on while the spectra are computed */
-    char (*names)[HEM_NAME_MAX] = (char (*)[HEM_NAME_MAX])calloc((size_t)np, HEM_NAME_MAX);
+    char(*names)[HEM_NAME_MAX] = (char(*)[HEM_NAME_MAX])calloc((size_t)np, HEM_NAME_MAX);
     int *comps = (int *)calloc((size_t)np, sizeof(int));
     if (!names || !comps) {
         free(names);
