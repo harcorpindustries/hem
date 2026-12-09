@@ -13,18 +13,10 @@
 /* key, type, unit, min, max, min_open, required, def, def_str, choices, description, offset */
 
 #define DENSITY                                                                                    \
-    {"density",                                                                                    \
-     HEM_OPT_PROPERTY,                                                                             \
-     "kg/m^3",                                                                                     \
-     0.0,                                                                                          \
-     1e6,                                                                                          \
-     1,                                                                                            \
-     0,                                                                                            \
-     0.0,                                                                                          \
-     NULL,                                                                                         \
-     NULL,                                                                                         \
-     "Mass density (shared by every group).",                                                      \
-     OFF(density)}
+    {                                                                                              \
+        "density", HEM_OPT_PROPERTY, "kg/m^3", 0.0, 1e6, 1, 0, 0.0, NULL, NULL,                    \
+            "Mass density (shared by every group).", OFF(density)                                  \
+    }
 
 static const HemOption k_thermal[] = {
     DENSITY,
@@ -123,18 +115,10 @@ static const HemOption k_region[] = {
          kind_choices,                                                                             \
          "Which physics module runs.",                                                             \
          -1},                                                                                      \
-        {"region",                                                                                 \
-         HEM_OPT_NAME,                                                                             \
-         "",                                                                                       \
-         0,                                                                                        \
-         47,                                                                                       \
-         0,                                                                                        \
-         0,                                                                                        \
-         0.0,                                                                                      \
-         "domain",                                                                                 \
-         NULL,                                                                                     \
-         "Region it runs on ('domain': the electromagnetic domain).",                              \
-         -1}
+    {                                                                                              \
+        "region", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "domain", NULL,                              \
+            "Region it runs on ('domain': the electromagnetic domain).", -1                        \
+    }
 
 static const HemOption k_physics[] = {PHYSICS_COMMON(NULL)};
 

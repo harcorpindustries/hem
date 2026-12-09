@@ -625,6 +625,8 @@ static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON_AddNumberToObject(r->data, "window", window);
     cJSON_AddNumberToObject(r->data, "end_time", end_time);
     add_fields(cJSON_AddArrayToObject(r->data, "fields"), w, 0);
+    /* mw is owned by srv->worlds now (world_close / mcp_worlds_free release it) */
+    // cppcheck-suppress memleak
     return 0;
 }
 
@@ -806,6 +808,7 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
     const int f = hem_world_find_field(w, name);
     int rc = 0;
     HemFieldInfo fi;
+    memset(&fi, 0, sizeof fi);
     if (f < 0 || hem_world_field_info(w, f, &fi) != 0) {
         rc = mcp_fail(r, "no field '%s' (world_fields lists them)", name ? name : "");
     }
