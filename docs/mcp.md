@@ -222,6 +222,10 @@ its GPU memory until `job_close`.
   option: `backend`
   (auto, gpu, cpu), `fallback_adapter`, `gpu_validation` and `gpu_api` (vulkan, metal, dx12,
   gl).
+- `run` and `sparams_run` take `dft_decimation` (`"auto"` or 1 to 1024) to override the
+  scene's `time.dft_decimation` for that run; set it in the scene with
+  `scene_patch {time: {dft_decimation: 4}}` (read it back with `scene_get`; absent means
+  auto). The job's `solver` object reports the `dft_decimation` in use.
 - Results that are large come back thinned to `max_points` (set 0 for all); `export` and the
   `file` options write everything. Files are returned as links (`file://`) that can be read
   as resources.

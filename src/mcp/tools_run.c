@@ -62,6 +62,26 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
     return 0;
 }
 
+/* dft_decimation: "auto" or 1..HEM_MAX_DFT_DECIMATION, for this run (the scene's
+ * time.dft_decimation otherwise) */
+static int dft_decimation_arg(const cJSON *args, HemScene *scene, McpResult *r) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(args, "dft_decimation");
+    if (!v) {
+        return 0;
+    }
+    if (cJSON_IsString(v) && strcmp(v->valuestring, "auto") == 0) {
+        scene->dft_decimation = 0;
+    } else if (cJSON_IsNumber(v) && v->valuedouble >= 1.0 &&
+               v->valuedouble <= HEM_MAX_DFT_DECIMATION &&
+               v->valuedouble == floor(v->valuedouble)) {
+        scene->dft_decimation = (int)v->valuedouble;
+    } else {
+        return mcp_fail(r, "dft_decimation must be \"auto\" or a whole number from 1 to %d",
+                        HEM_MAX_DFT_DECIMATION);
+    }
+    return 0;
+}
+
 int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r) {
     return options_arg(args, def, opt, r);
 }
@@ -462,6 +482,7 @@ static void describe(McpJob *job, cJSON *o) {
         cJSON_AddItemToObject(s, "nodes", cJSON_CreateIntArray(in->nodes, 3));
         cJSON_AddNumberToObject(s, "dt_s", in->dt);
         cJSON_AddNumberToObject(s, "gpu_mb", (double)in->gpu_bytes / 1048576.0);
+        cJSON_AddNumberToObject(s, "dft_decimation", in->dft_decimation);
         cJSON *res = cJSON_AddObjectToObject(o, "results");
         cJSON *pr = cJSON_AddArrayToObject(res, "probes");
         for (int i = 0; i < in->n_probes; ++i) {
@@ -541,7 +562,8 @@ static McpJob *new_job(McpCall *c, const cJSON *args, McpJobKind kind, McpResult
     job->kind = kind;
     hem_mutex_init(&job->lock);
     if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &job->scene, job->scene_id, r) != 0 ||
-        options_arg(args, srv->backend, &job->opt, r) != 0) {
+        options_arg(args, srv->backend, &job->opt, r) != 0 ||
+        dft_decimation_arg(args, &job->scene, r) != 0) {
         hem_scene_free(&job->scene);
         hem_mutex_destroy(&job->lock);
         free(job);
@@ -836,6 +858,11 @@ static int t_selftest(McpCall *c, const cJSON *args, McpResult *r) {
     "'gpu_validation':{'type':'boolean','description':'Enable GPU validation layers (slow)'},"     \
     "'gpu_api':{'type':'string','enum':['any','vulkan','metal','dx12','gl']}"
 
+#define DFT_PROP                                                                                   \
+    "'dft_decimation':{'type':['string','integer'],'description':'DFT monitors accumulate "        \
+    "every N steps for this run: auto (from the spectrum of the sources) or 1 to 1024 (1: "        \
+    "every step). Default: the scene time.dft_decimation (auto unless set)'}"
+
 #define JOB_PROP "'job':{'type':'integer','description':'Job id (default: the most recent job)'}"
 #define WAIT_PROPS                                                                                 \
     "'wait':{'type':'boolean','description':'Wait until the job stops (default true); progress "   \
@@ -851,13 +878,14 @@ const McpTool mcp_tools_run[] = {
      "names of its probes, monitors and far-field frequencies.",
      "{'type':'object','properties':{'scene':{'type':'string'},"
      "'steps':{'type':'integer','description':'Pause after this step (default: run to the "
-     "end)'}," GPU_PROPS "," WAIT_PROPS "}}",
+     "end)'}," DFT_PROP "," GPU_PROPS "," WAIT_PROPS "}}",
      0, t_run},
     {"sparams_run", "Run S-parameter sweep",
      "Run one simulation per port of the scene and compute the S-matrix over the scene's "
      "sparams sweep. Read it with sparams; export with export.",
-     "{'type':'object','properties':{'scene':{'type':'string'}," GPU_PROPS "," WAIT_PROPS "}}", 0,
-     t_sparams_run},
+     "{'type':'object','properties':{'scene':{'type':'string'}," DFT_PROP "," GPU_PROPS
+     "," WAIT_PROPS "}}",
+     0, t_sparams_run},
     {"job_continue", "Continue run",
      "Continue a paused or cancelled run, by a number of steps or to the end.",
      "{'type':'object','properties':{" JOB_PROP ",'steps':{'type':'integer','description':'More "

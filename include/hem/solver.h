@@ -83,7 +83,7 @@ typedef struct HemSolverInfo {
     int far_field_nfreq;    /* far-field frequencies */
     unsigned subcell_faces; /* conformal / thin-wire face corrections */
     int n_detectors;        /* photon detectors, in scene order */
-    int reserved_int;       /* zero */
+    int dft_decimation;     /* DFT monitors accumulate every this many steps (since 1.5) */
     double reserved[7];     /* zero; room for new fields within 1.x */
 } HemSolverInfo;
 

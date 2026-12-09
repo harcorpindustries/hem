@@ -77,12 +77,29 @@ material is PEC.
 | `steps` | number | one of `steps` / `duration` | Number of time steps. Truncated to an integer. | |
 | `duration` | number | one of `steps` / `duration` | Simulated time, s. Used when `steps` is absent or not positive. | |
 | `courant` | number | `0.99` | Fraction of the 3D CFL limit. | `0 < courant <= 1`. |
+| `dft_decimation` | string or number | `"auto"` | DFT monitors, far-field faces and photon detectors accumulate every N steps instead of every step. `"auto"` picks N from the spectrum of the sources and the plane wave; `1` accumulates every step. | `"auto"` or a whole number 1 to 1024. |
 
 At least one of `steps` and `duration` must be present. If `steps` is positive it is used and
 `duration` is ignored. Otherwise the step count is `ceil(duration / dt)`. The resulting step
 count must be positive.
 
 The time step is `dt = courant / (c0 * sqrt(1/dx^2 + 1/dy^2 + 1/dz^2))`.
+
+**DFT decimation.** A DFT monitor sums `E(t) exp(-j 2 pi f t) dt` over the run. Sampling the sum
+every N steps (each sample weighted by N) gives the same result as long as everything in the
+summand stays below half the sampling rate. The fields of a linear simulation hold only the
+frequencies the excitation holds, so `"auto"` measures the highest frequency within 120 dB of
+the peak of every source's and the plane wave's actual sampled waveform (an FFT), takes the
+larger of that and the highest monitor frequency, f_hi, and uses `N = floor(1 / (4 f_hi dt))`
+(twice the Nyquist rate for the summand), at most 64. The fields need not have died away by
+the end of the run (a charge a current source left behind, a resonator still ringing), so the
+sum hands over smoothly to every step over the last 10 sigma steps, sigma = ceil(4.72 N): the
+decimated part stays exact. Runs shorter than 40 sigma steps accumulate every step. N is 1
+with charged particles (their fields are not limited to the excitation's
+spectrum), without sources or a plane wave, or for runs longer than 1048576 steps (the
+spectrum is not measured). An explicit number is used as given, so a value above what
+`"auto"` would pick can alias. `hem-cli run --dft-decimation N|auto` overrides the file, and
+`HemSolverInfo.dft_decimation` reports the N in use.
 
 ## boundaries
 
