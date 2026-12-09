@@ -1223,7 +1223,7 @@ static App *app_from(GLFWwindow *w) {
 }
 
 static void on_char(GLFWwindow *w, unsigned int cp) {
-    nk_input_unicode(app_from(w)->nk, cp);
+    nk_input_unicode(app_from(w)->w->nk, cp);
 }
 
 /* The timeline bar is on screen: a field or 3D view of the recorded plane. */
