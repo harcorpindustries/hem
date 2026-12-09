@@ -414,8 +414,8 @@ agent link has the same commands as tools (docs/mcp.md).
   so Probe at the pointer, Cut across here (the slice turns to the plane across the current
   one through that point) and Copy value at the pointer act where the menu was opened; from
   the menu bar they use the last position the pointer had on the slice.
-- **Rename** (F2) turns the Name row in Properties into a text field; Enter or leaving it keeps
-  a name that is not empty and not taken (a notice says why otherwise).
+- **Rename** (F2) opens Properties if needed and puts the cursor in the selection's Name
+  field (names are edited there).
 - **Hide / Isolate / Show all** change what the 3D view draws and picks, not the scene: the
   hidden objects are kept by name with the user's preferences. The selection outline still
   shows a hidden object that is selected.

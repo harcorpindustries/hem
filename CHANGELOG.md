@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - App: commands at a place, in the menus, the palette, the context menus and the agent link:
-  **Rename** (F2, an inline name field in Properties), **Hide** (H) / **Isolate** (I) /
+  **Rename** (F2: the cursor goes to the Name field in Properties), **Hide** (H) / **Isolate** (I) /
   **Show all** objects in the 3D view (a view setting kept with the preferences, not in the
   scene), **Probe at the pointer**, **Cut across here** and **Slice through the selection**,
   **Copy value at the pointer** and **Copy probe values**, **Replay from the start** and
