@@ -7,7 +7,10 @@
  *   plasma  one million macro-particles in a periodic 64 mm box
  *
  * usage: bench_gpu [box|rcs|plasma ...]   (all by default)
- * Prints "BENCH <case> <steps/s> <Mnode-steps/s>" lines.
+ * Prints "BENCH <case> <steps/s> <Mnode-steps/s>" lines, then "DIGEST <case> <hash>": a hash of
+ * every field value, probe sample, monitor amplitude and far-field value at the end of the
+ * timed run. Two builds that give the same digest computed bit-identical results (bench.yml
+ * compares them).
  */
 #include "hem/hem.h"
 
@@ -20,6 +23,65 @@ static double now_s(void) {
     struct timespec ts;
     timespec_get(&ts, TIME_UTC);
     return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+
+/* FNV-1a over the bytes of n floats */
+static unsigned long long fnv(unsigned long long h, const void *p, size_t bytes) {
+    const unsigned char *b = (const unsigned char *)p;
+    for (size_t i = 0; i < bytes; ++i) {
+        h = (h ^ b[i]) * 1099511628211ull;
+    }
+    return h;
+}
+
+/* Hash of everything the solver computed so far; 0 when a read fails. */
+static unsigned long long digest(HemSolver *sv, const HemSolverInfo *in) {
+    unsigned long long h = 1469598103934665603ull;
+    const size_t n = (size_t)in->nodes[0] * (size_t)in->nodes[1] * (size_t)in->nodes[2];
+    const long done = hem_solver_steps_done(sv);
+    size_t np = (size_t)(done > 0 ? done : 0) * (size_t)in->n_probes;
+    size_t most = n > np ? n : np;
+    for (int m = 0; m < in->n_monitors; ++m) {
+        HemMonitorInfo mi;
+        if (hem_solver_monitor_info(sv, m, &mi) == 0) {
+            const size_t c = 6u * (size_t)mi.width * (size_t)mi.height;
+            most = c > most ? c : most;
+        }
+    }
+    float *buf = (float *)malloc((most ? most : 1) * sizeof(float));
+    if (!buf) {
+        return 0;
+    }
+    for (int c = HEM_EX; c <= HEM_HZ; ++c) {
+        if (hem_solver_read_field(sv, (HemComponent)c, buf, n) != 0) {
+            free(buf);
+            return 0;
+        }
+        h = fnv(h, buf, n * sizeof(float));
+    }
+    if (np && hem_solver_read_probes(sv, buf, np) == 0) {
+        h = fnv(h, buf, np * sizeof(float));
+    }
+    for (int m = 0; m < in->n_monitors; ++m) {
+        HemMonitorInfo mi;
+        if (hem_solver_monitor_info(sv, m, &mi) != 0) {
+            continue;
+        }
+        const size_t c = 6u * (size_t)mi.width * (size_t)mi.height;
+        for (int f = 0; f < mi.nfreq; ++f) {
+            if (hem_solver_read_monitor(sv, m, f, buf, c) == 0) {
+                h = fnv(h, buf, c * sizeof(float));
+            }
+        }
+    }
+    for (int f = 0; in->far_field && f < in->far_field_nfreq; ++f) {
+        double r[3];
+        if (hem_solver_rcs(sv, f, 1.0, 0.5, r) == 0) {
+            h = fnv(h, r, sizeof r);
+        }
+    }
+    free(buf);
+    return h;
 }
 
 static const char box_scene[] =
@@ -93,6 +155,7 @@ static int run_case(const char *name, const char *txt, long warm, long steps) {
         const double sps = (double)steps / (t1 - t0);
         printf("BENCH %-7s %10.2f steps/s %10.1f Mnode-steps/s  (%.2f M nodes, %ld steps)\n", name,
                sps, sps * nodes * 1e-6, nodes * 1e-6, steps);
+        printf("DIGEST %-7s %016llx\n", name, digest(sv, &in));
     }
     free(buf);
     hem_solver_destroy(sv);
