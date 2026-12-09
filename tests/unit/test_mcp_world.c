@@ -713,7 +713,20 @@ static void test_worlds(McpServer *srv, Cap *c, const char *out) {
 
 /* Heat physics on an entity through heat_setup (one undo step), run, reported, probed, edited
  * by its property path, and undone. */
+static void close_worlds(McpServer *srv, Cap *c) {
+    cJSON *resp = NULL;
+    const cJSON *d = call(srv, c, "world_list", NULL, 1, &resp);
+    const cJSON *it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(d, "worlds")) {
+        char args[64];
+        snprintf(args, sizeof args, "{\"world\":%d}", (int)num(it, "world"));
+        call0(srv, c, "world_close", args, 1);
+    }
+    cJSON_Delete(resp);
+}
+
 static void test_heat_tools(McpServer *srv, Cap *c) {
+    close_worlds(srv, c); /* the cap test before filled every slot */
     static const char k_board[] =
         "{\"schema_version\":2,\"name\":\"board\",\"domain\":{\"min\":0,\"max\":0.1,"
         "\"cell\":0.01},\"time\":{\"steps\":1},"
