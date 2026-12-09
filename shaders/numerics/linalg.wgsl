@@ -357,6 +357,16 @@ fn scatter_index(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
     }
 }
 
+// U[u0 + i] = 1 if it was non-zero, else 0, for i < n (compaction counts flags, not values)
+@compute @workgroup_size(256)
+fn flag01(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+          @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        U[P.u0 + q] = select(0u, 1u, U[P.u0 + q] != 0u);
+    }
+}
+
 // ---------------------------------------------------------------- random numbers
 
 fn mulhilo(a: u32, b: u32) -> vec2<u32> {

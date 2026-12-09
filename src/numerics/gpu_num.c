@@ -38,13 +38,14 @@ enum {
     K_SCAN_TOTAL,
     K_SCATTER,
     K_RNG,
+    K_FLAG01,
     K_COUNT
 };
 
 static const char *const k_entry[K_COUNT] = {
     "lap_apply", "residual",   "rbgs",     "jacobi",     "restrict_fw",   "prolong_add", "vzero",
     "vcopy",     "vsum",       "vsumsq",   "vdot",       "finalize",      "axpy",        "xpby",
-    "scopy",     "scan_block", "scan_add", "scan_total", "scatter_index", "rng_fill"};
+    "scopy",     "scan_block", "scan_add", "scan_total", "scatter_index", "rng_fill",    "flag01"};
 
 #define GROUP        256u
 #define SLOTS        2048u /* parameter slots per submit */
@@ -540,14 +541,22 @@ static long scan_in_place(HemGpuNum *num, uint32_t off, uint32_t n, uint32_t sum
     return (long)g + used;
 }
 
-/* Layout in U: original [0, n), scanned [n, 2n), block sums from 2n, then `extra` words. */
-static int scan_setup(HemGpuNum *num, WGPUBuffer in, uint32_t n, uint32_t *after) {
+/* Layout in U: original [0, n), scanned [n, 2n), block sums from 2n, then `extra` words. With
+ * `flags`, both copies become 0 / 1 first (compaction counts items, not their values). */
+static int scan_setup(HemGpuNum *num, WGPUBuffer in, uint32_t n, int flags, uint32_t *after) {
     if ((uint64_t)2 * n + 8 > num->u_cap) {
         return fail(num, "scan of %u items needs more than the %u scratch words", n, num->u_cap);
     }
     if (copy_buf(num, in, 0, num->U, 0, (uint64_t)n * 4u) != 0 ||
         copy_buf(num, in, 0, num->U, (uint64_t)n * 4u, (uint64_t)n * 4u) != 0) {
         return -1;
+    }
+    if (flags) {
+        Params f = params_n(2 * n);
+        f.u0 = 0;
+        if (dispatch(num, K_FLAG01, NULL, NULL, NULL, &f, 2 * (uint64_t)n) != 0) {
+            return -1;
+        }
     }
     const long used = scan_in_place(num, n, n, 2 * n);
     if (used < 0) {
@@ -580,7 +589,7 @@ int hem_gpu_num_scan_u32(HemGpuNum *num, WGPUBuffer in, WGPUBuffer out, uint32_t
         return 0;
     }
     uint32_t after = 0;
-    if (scan_setup(num, in, n, &after) != 0) {
+    if (scan_setup(num, in, n, 0, &after) != 0) {
         return -1;
     }
     if ((uint64_t)after + 1 > num->u_cap) {
@@ -605,7 +614,7 @@ int hem_gpu_num_compact(HemGpuNum *num, WGPUBuffer flags, WGPUBuffer out, uint32
         return 0;
     }
     uint32_t after = 0;
-    if (scan_setup(num, flags, n, &after) != 0) {
+    if (scan_setup(num, flags, n, 1, &after) != 0) {
         return -1;
     }
     const uint32_t list = after, slot = after + n;
