@@ -55,6 +55,7 @@ typedef struct App {
     HemTour tour;
     HemSim sim;
     HemLogBuf log;
+    HemLogView log_view; /* the log's lines this frame (a snapshot: the UI reads only this) */
 
     HemSliceSettings view;
     float zoom, pan_x, pan_y;
@@ -152,6 +153,33 @@ typedef struct App {
     HemRect menu_title[10];       /* menu titles in the top bar, this frame */
     int menu_count;               /* titles drawn */
     HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
+    int ctx_where;                /* the context menu's place (HemContext) */
+    float ctx_x, ctx_y;           /* where it opens (the pointer) */
+    float ctx_px, ctx_py;         /* where the right button went down */
+    int ctx_tree_hit;             /* a scene tree row took the right click this frame */
+    int ctrl_click;               /* macOS: a Control + click, handled as a right click */
+    int native_menu;              /* macOS: the menus are in the system menu bar, not the window */
+
+    /* commands at a place (src/app/commands.c) */
+    /* the panel a context menu opened on (0 Scene, 1 Simulation, 2 the log), the log line it
+     * opened on (-1 none), and the log line that took this frame's right click (line + 1) */
+    int ctx_panel;
+    int ctx_log_line;
+    int log_line_hit;
+    /* the slice position last under the pointer (metres) and the field there: Probe at the
+     * pointer, Cut across here, Copy value at the pointer */
+    int point_valid;
+    double point[3];
+    int point_value_valid;
+    float point_value;
+    /* the item being renamed (its selection kind; 0 none) and the name typed so far */
+    int rename_kind;
+    int rename_index;
+    int rename_focus;
+    char rename_buf[HEM_HIDDEN_NAME];
+    /* per object of the scene: hidden in the 3D view (from prefs.hidden, by name) */
+    unsigned char *hidden;
+    int hidden_n;
 
     /* sheets: shortcuts, about, and the path prompt when no file dialog exists */
     int sheet;            /* HemSheet */
@@ -199,6 +227,7 @@ typedef struct App {
     int request_window_view;  /* its view mode (HEM_WIN_VIEW) */
     int request_windows_dock; /* close every view window (panels go back) */
     int request_window_focus; /* bring view window i + 1 to the front */
+    int request_window_close; /* close view window i + 1 (a panel goes back) */
     int request_dock_current; /* the view window being drawn asked to be put back */
 
 } App;
@@ -257,6 +286,71 @@ int hem_menu_key(App *app, HemMenuKey key);
 /** Menu index for Alt + `letter` (F, E, I, S, V, D, A, H), or -1. */
 int hem_menu_for_letter(int letter);
 
+/** Places with a context menu (right click, Control + click on macOS, Shift+F10). */
+typedef enum HemContext {
+    HEM_CTX_VIEW = 0, /* the working area: the selection, Insert, view and display */
+    HEM_CTX_TREE,     /* a scene tree row: the selection, Insert, Fit view */
+    HEM_CTX_PLOT,     /* the probe plot: exports */
+    HEM_CTX_TIMELINE, /* the timeline: run, step, reset, replay */
+    HEM_CTX_PANELS,   /* the side panels: collapse, the layout */
+    HEM_CTX_LOG       /* the log: copy, clear, collapse, the layout */
+} HemContext;
+
+/** Open the context menu of `where` at (x, y) (framebuffer px); `keyboard`: highlight the
+ *  first item. Its items are commands of the menus (the same ids, names and shortcuts). */
+void hem_menu_context_open(App *app, HemContext where, float x, float y, int keyboard);
+/** After the panels: a right click (press and release in place) opens the menu of the place
+ *  under the pointer; in 3D it first selects the object there. */
+void hem_menu_context_frame(App *app);
+/** Shift+F10 / the Menu key: the menu of the place under the pointer, else the working
+ *  area's. */
+void hem_menu_context_key(App *app);
+
+/** Commands at a place (src/app/commands.c): the menus, the context menus, the keys and the
+ *  agent link (app_control) use the same functions. */
+typedef enum HemVisibility {
+    HEM_VIS_HIDE = 0, /* hide one object */
+    HEM_VIS_SHOW,     /* show one object again */
+    HEM_VIS_ISOLATE,  /* hide every object but one */
+    HEM_VIS_SHOW_ALL  /* show every object */
+} HemVisibility;
+
+/** The selection can be renamed (an item with a name of its own; not a built-in material). */
+int hem_app_can_rename(const App *app);
+/** Rename the selection in place: its Name row in Properties becomes a text field. */
+void hem_app_rename_start(App *app);
+/** The name field was left: keep the typed name if it is not empty and not taken. */
+void hem_app_rename_commit(App *app);
+/** Rename item `index` of selection kind `sel_kind`. 0, or -1 with `err`. */
+int hem_app_rename(App *app, int sel_kind, int index, const char *name, char *err, size_t err_size);
+/** Change which objects the 3D view shows (a view setting kept in prefs, not in the scene).
+ *  `object` is an object index (ignored by HEM_VIS_SHOW_ALL). 0, or -1 for no such object. */
+int hem_app_visibility(App *app, HemVisibility op, int object);
+/** Object `i` is hidden in the views. */
+int hem_app_object_hidden(const App *app, int i);
+/** Hidden objects of the open scene. */
+int hem_app_hidden_count(const App *app);
+/** Bring app->hidden up to date with the scene (each frame, before the 3D view). */
+void hem_app_hidden_sync(App *app);
+/** Add a probe at `pos` (metres), selected. 0, or -1 when there is no scene. */
+int hem_app_probe_at(App *app, const double pos[3]);
+/** The centre of the selection (an object, source or probe): 1, or 0 when it has none. */
+int hem_app_selection_centre(const App *app, double c[3]);
+/** Slice through the selection's centre along the current plane's normal. */
+int hem_app_slice_through_selection(App *app);
+/** Turn the slice to the plane across the current one through `pos` (its horizontal axis
+ *  becomes the normal). */
+void hem_app_slice_across(App *app, const double pos[3]);
+/** Set the slice plane: `axis` 0..2 and the position along it (metres). */
+void hem_app_slice_set(App *app, int axis, double position);
+/** The clipboard: the field at the point, the probes' latest values, log lines. */
+void hem_app_copy_value(App *app);
+void hem_app_copy_probes(App *app);
+void hem_app_copy_log(App *app, int line); /* -1: every line */
+void hem_app_clear_log(App *app);
+/** Collapse a side column or the log (0 Scene, 1 Simulation, 2 the log), or open it again. */
+void hem_app_toggle_collapsed(App *app, int which);
+
 /*
  * The command model. Every command the app offers lives in the menu model of menu.c (one
  * list per menu, submenus beside their item); everything that shows commands is built from
@@ -288,6 +382,9 @@ void hem_menu_run(App *app, const HemCommand *cmd);
 /** The Insert menu's rows for the Scene panel's Insert list: `labels[i]` with `kinds[i]` a
  *  HemAddKind, -1 for an STL mesh (file picker), or -2 for a group caption. Returns the count. */
 int hem_menu_insert_rows(const char **labels, int *kinds, int max);
+/** macOS: put the menus in the system menu bar (and take their titles out of the top bar).
+ *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
+int hem_menu_native_install(App *app);
 
 /** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
 void hem_sheet_frame(App *app);

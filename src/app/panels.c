@@ -397,6 +397,12 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
         app->sel_kind = sel && !keyed ? 0 : kind; /* the keys select; a click on it again clears */
         app->sel_index = index;
     }
+    const struct nk_mouse_button *rb = &ctx->input.mouse.buttons[NK_BUTTON_RIGHT];
+    if (kind > 0 && rb->clicked && !rb->down && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
+        app->sel_kind = kind; /* a right click selects the row, then its menu opens */
+        app->sel_index = index;
+        app->ctx_tree_hit = 1;
+    }
 }
 
 /* ------------------------------------------------------------ property editors */
@@ -504,6 +510,10 @@ static void edit_name(App *app, const char *k, char *name, int size) {
     label_cell(app, k, 1);
     char buf[128];
     snprintf(buf, sizeof buf, "%s", name);
+    if (app->rename_focus && strcmp(k, "Name") == 0) { /* Edit > Rename, F2 */
+        nk_edit_focus(ctx, 0);
+        app->rename_focus = 0;
+    }
     nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, buf,
                                    size < (int)sizeof buf ? size : (int)sizeof buf,
                                    nk_filter_default);
@@ -1744,7 +1754,7 @@ static void log_panel(App *app) {
      * down to whole lines: the group then ends on a line boundary, so following the tail
      * never leaves the top line half hidden (and the window never clips the group). */
     static nk_uint scroll_x = 0, scroll_y = 0;
-    const HemLogBuf *lb = &app->log;
+    const HemLogView *lb = &app->log_view;
     const float line_h = S(15) + ctx->style.window.spacing.y;
     const float pad = ctx->style.window.group_padding.y;
     /* from below the title row to the bottom of what the window shows */
@@ -1770,12 +1780,19 @@ static void log_panel(App *app) {
     if (nk_group_scrolled_offset_begin(ctx, &scroll_x, &scroll_y, "log-lines", 0)) {
         char buf[64];
         for (unsigned i = 0; i < lb->count; ++i) {
-            const HemLogLine *l = hem_logbuf_line(lb, i);
+            const HemLogLine *l = &lb->lines[i];
             nk_layout_row_template_begin(ctx, S(15));
             nk_layout_row_template_push_static(ctx, S(110));
             nk_layout_row_template_push_static(ctx, S(44));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_end(ctx);
+            const struct nk_rect lb_row = nk_widget_bounds(ctx);
+            const struct nk_mouse_button *rb = &ctx->input.mouse.buttons[NK_BUTTON_RIGHT];
+            if (rb->clicked && !rb->down && ctx->input.mouse.pos.y >= lb_row.y &&
+                ctx->input.mouse.pos.y < lb_row.y + lb_row.h &&
+                nk_input_is_mouse_hovering_rect(&ctx->input, nkr(app->r_log))) {
+                app->log_line_hit = (int)i + 1; /* its context menu is about this line */
+            }
             int minutes = (int)(l->t / 60.0);
             snprintf(buf, sizeof buf, "[T+%02d:%06.3f]", minutes, l->t - 60.0 * minutes);
             hem_ui_label(ctx, buf, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
@@ -1829,9 +1846,9 @@ static void log_strip(App *app) {
         nk_layout_row_template_push_static(ctx, S(HEM_UI_ROW));
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Log", HEM_COL_TITLE, NK_TEXT_LEFT);
-        const HemLogBuf *lb = &app->log;
+        const HemLogView *lb = &app->log_view;
         if (lb->count > 0) {
-            const HemLogLine *l = hem_logbuf_line(lb, lb->count - 1);
+            const HemLogLine *l = &lb->lines[lb->count - 1];
             if (hem_theme_font_mono()) {
                 nk_style_push_font(ctx, hem_theme_font_mono());
             }
@@ -2697,7 +2714,8 @@ void hem_panels_build(App *app) {
     app->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
     if (!app->confirm_open && !app->sheet && !app->menu_open) {
         build_panels(app);
-        hem_menu_frame(app); /* a press on a menu title opens it */
+        hem_menu_context_frame(app); /* a right click opens the menu of what is under it */
+        hem_menu_frame(app);         /* a press on a menu title opens it */
         return;
     }
     /* the panels are drawn but see no input while a dialog, sheet or menu is up */

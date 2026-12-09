@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App: commands at a place, in the menus, the palette, the context menus and the agent link:
+  **Rename** (F2: the cursor goes to the Name field in Properties), **Hide** (H) / **Isolate** (I) /
+  **Show all** objects in the 3D view (a view setting kept with the preferences, not in the
+  scene), **Probe at the pointer**, **Cut across here** and **Slice through the selection**,
+  **Copy value at the pointer** and **Copy probe values**, **Replay from the start** and
+  **Back to live**, the log's **Copy line**, **Copy all** and **Clear**, and **Collapse** for
+  each panel. New agent tools in the app: `view_visibility`, `slice_set`, `probe_add_at`,
+  `timeline_seek`, `log_get`, `log_clear` and `panel_set`, and for the view windows
+  `window_open`, `window_close` and `window_list`; the app's state lists the hidden objects,
+  the panels and the open windows. `app_control` also takes `speed`, `layout`, `apply`,
+  `revert`, and `effects` / `scroll_zoom` in `view`. The app's log is thread-safe (the UI
+  reads a snapshot; Clear no longer races with lines from other threads).
+- App: **context menus**. A right click (two-finger click or Control + click on macOS,
+  Shift+F10 or the Menu key) opens a short menu of what is under the pointer: the working
+  area (Duplicate and Delete for the selection, Insert, Fit view, the view and the field
+  display), a scene tree row, the probe plot (exports), the timeline (run, step, reset) and
+  the other panels (the layout). Every item is a command of the menus, built from the same
+  model, with its shortcut; in 3D the right click selects the object first. A right drag
+  still pans.
+- App (macOS): the menus are in the **system menu bar** at the top of the screen instead of
+  the window: HEM (About, Settings, Services, Hide, Quit), File, Edit, Insert, Simulation, View,
+  Display, Agent, Window (Minimize, Zoom, Bring All to Front) and Help with the system's
+  search field. They hold the same items as the in-window menus with their shortcuts, check
+  marks and enabled state, rebuilt each time a menu opens; key presses still go to the app's
+  own keyboard handler, so each shortcut acts once and not while a text field has focus.
+  The top bar keeps the mark, the name and the readouts. `HEM_INWINDOW_MENU=1` keeps the
+  menus in the window. Windows and Linux keep the in-window menus.
 - Branding: the Harcorp Industries mark and wordmark in the welcome screen's header and in
   About (with "HEM by Harcorp Industries", the copyright and a link to https://harcorp.ai);
   the window title reads "scene — HEM — Harcorp Industries" (a dot while there are unsaved
@@ -125,6 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- HEM's full name is **Holonomic Estimation Machine**: shown under HEM in About, in the README
+  banner and on the repository's social card. A new `packaging/make_brand.py` renders the
+  banner and the card (Inter, the lotus mark, "Powered by" Harcorp Industries) in CI.
+- New HEM mark, the faceted lotus atom: eight solid diamond petals (the tips of four orbits)
+  around a solid nucleus, white on a flat near-black tile. It replaces the wave mark in the
+  top bar, the welcome screen and About, and the dipole app icon in every package
+  (`packaging/make_icons.py`); SVG versions are in `assets/brand/` (`hem_icon.svg`,
+  `hem_mark.svg`, `hem_mark_dark.svg`).
 - GPU solver: fewer dispatches per step, with bit-identical results. The step counter moves on
   inside the H update instead of in a one-thread dispatch of its own, every DFT monitor is
   accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port

@@ -53,6 +53,8 @@ static const Shortcut k_general[] = {
     {"Delete", "Delete the selection"},
     {MOD "Enter", "Apply edits"},
     {"Alt, F10", "Open the menus"},
+    {"Shift+F10", "Context menu (also right click)"},
+    {"F2", "Rename the selection"},
     {MOD "K", "Find a command"},
     {MOD ",", "Settings"},
     {"Tab, Shift+Tab", "Move the focus over controls"},
@@ -72,6 +74,7 @@ static const Shortcut k_view[] = {
     {"V", "Slice or 3D view"},
     {"B", "3D volume: off, cloud, isosurface, both"},
     {"F", "Fit the view"},
+    {"H  I", "Hide, isolate the selected object"},
     {"Left  Right", "Step through the recording"},
     {"Wheel, pinch", "Zoom about the pointer"},
     {MOD "Scroll", "Zoom (trackpads too)"},
@@ -175,7 +178,15 @@ static void shortcuts_sheet(App *app) {
         struct nk_rect b;
         if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
             const float colw = (b.w - S(24)) * 0.5f;
-            shortcut_column(app, b.x, b.y, colw, k_general, ng);
+            Shortcut general[sizeof k_general / sizeof k_general[0]];
+            memcpy(general, k_general, sizeof general);
+            for (int i = 0; i < ng && app->native_menu; ++i) {
+                if (strcmp(general[i].keys, "Alt, F10") == 0) { /* macOS: the system bar */
+                    general[i].keys = "Ctrl+F2";
+                    general[i].what = "Go to the menu bar";
+                }
+            }
+            shortcut_column(app, b.x, b.y, colw, general, ng);
             shortcut_column(app, b.x + colw + S(24), b.y, colw, k_view, nv);
         }
         nk_group_end(ctx);
@@ -206,7 +217,7 @@ static void about_sheet(App *app) {
     snprintf(buf, sizeof buf, "Version %s (%s)", hem_version_string(), hem_git_sha());
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT);
     y += lh;
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "GPU 3D FDTD electromagnetic simulator",
+    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "Holonomic Estimation Machine",
                        HEM_COL_TEXT_DIM);
     y += lh;
     char adapter[124];

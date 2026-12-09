@@ -194,6 +194,7 @@ if(HEM_BUILD_APP)
     src/app/agent.c
     src/app/backdrop.c
     src/app/brand.c
+    src/app/commands.c
     src/app/edit.c
     src/app/history.c
     src/app/logbuf.c
@@ -250,6 +251,8 @@ if(HEM_BUILD_APP)
     endif()
   endif()
   if(APPLE)
+    # the menus in the system menu bar (Objective-C runtime from C)
+    target_sources(hem PRIVATE src/platform/menubar_macos.c)
     target_link_libraries(hem PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework Metal" objc)
   endif()
   hem_set_warnings(hem)
