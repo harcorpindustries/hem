@@ -359,6 +359,11 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_about
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
+  set_tests_properties(gui.smoke_about PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start_narrow
            COMMAND hem --start --smoke-test 20 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)

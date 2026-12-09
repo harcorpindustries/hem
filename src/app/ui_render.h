@@ -9,6 +9,8 @@
 #include "app/nk.h"
 #include "gpu/gpu_context.h"
 
+#define HEM_UI_MAX_IMAGES 8
+
 typedef struct HemUiRenderer {
     HemGpu *gpu;
     WGPURenderPipeline pipeline;
@@ -30,6 +32,12 @@ typedef struct HemUiRenderer {
     struct nk_draw_null_texture tex_null;
     float font_px; /* size the atlas was baked at */
     struct nk_buffer cmds, verts, idx;
+    /* images drawn with nk_draw_image (nk_image_id(i + 1)); the font atlas is id 0 */
+    WGPUTexture img_tex[HEM_UI_MAX_IMAGES];
+    WGPUTextureView img_view[HEM_UI_MAX_IMAGES];
+    WGPUBindGroup img_bind[HEM_UI_MAX_IMAGES];
+    int img_w[HEM_UI_MAX_IMAGES], img_h[HEM_UI_MAX_IMAGES];
+    int n_img;
 } HemUiRenderer;
 
 /** Bakes the embedded fonts (Inter UI, Inter title/caption, JetBrains Mono) at `px` pixels. */
@@ -44,5 +52,9 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
 void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
                           uint32_t fb_w, uint32_t fb_h);
 void hem_ui_renderer_destroy(HemUiRenderer *r);
+/** Upload an RGBA8 image (straight alpha) for nk_draw_image. Returns its nk_image (handle id
+ *  > 0), or an image with id 0 (draw nothing) on failure. */
+struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char *rgba, int w,
+                                          int h);
 
 #endif
