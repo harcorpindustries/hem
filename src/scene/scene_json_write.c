@@ -176,6 +176,7 @@ static cJSON *objects(const HemScene *s, const char *base) {
         /* an index outside the table (only possible through the C API) reads as vacuum */
         const int mi = sh->material >= 0 && sh->material < s->n_materials ? sh->material : 0;
         cJSON_AddStringToObject(o, "material", s->materials[mi].name);
+        hem_scene_object_write_frame(o, s, sh->name);
         if (sh->type == HEM_SHAPE_MESH) {
             char rel[2048];
             relative_to(hem_mesh_path(sh->mesh), base, rel, sizeof rel);

@@ -319,7 +319,7 @@ int hem_scene_has_world(const HemScene *s) {
     }
     const HemWorldScene *w = s->world;
     if (w->n_regions || w->n_physics || w->n_couplings || w->n_outputs || w->end_time > 0.0 ||
-        w->window > 0.0) {
+        w->window > 0.0 || hem_scene_frames_used(s)) {
         return 1;
     }
     for (int i = 0; i < w->n_materials; ++i) { /* physics of a material still in the scene */
@@ -381,6 +381,7 @@ void hem_scene_world_free(HemWorldScene *w) {
     free(w->couplings);
     free(w->outputs);
     free(w->materials);
+    hem_scene_frames_free(w);
     free(w);
 }
 
@@ -687,7 +688,8 @@ int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
         }
     }
     if (parse_regions(root, w, err, n) != 0 || parse_physics(root, w, err, n) != 0 ||
-        parse_couplings(root, w, err, n) != 0 || parse_outputs(root, w, err, n) != 0) {
+        parse_couplings(root, w, err, n) != 0 || parse_outputs(root, w, err, n) != 0 ||
+        hem_scene_frames_parse(root, s, err, n) != 0) {
         return -1;
     }
     /* material physics groups (and the library's, for materials taken from it) */
@@ -884,7 +886,7 @@ int hem_scene_world_validate(const HemScene *s, char *err, size_t n) {
             return ferr(err, n, "material '%s': bad fluid values", m);
         }
     }
-    return 0;
+    return hem_scene_frames_validate(s, err, n);
 }
 
 /* ------------------------------------------------------------------ writing */
@@ -953,6 +955,7 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
     }
     static const char *const kinds[3] = {"direct", "time_averaged", "picard"};
     static const char *const transfers[2] = {"trilinear", "conservative"};
+    hem_scene_frames_write(root, s);
     if (w->end_time > 0.0 || w->window > 0.0) {
         cJSON *o = cJSON_AddObjectToObject(root, "world");
         if (w->end_time > 0.0) {
@@ -971,6 +974,9 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
             cJSON_AddItemToObject(o, "min", cJSON_CreateDoubleArray(r->min, 3));
             cJSON_AddItemToObject(o, "max", cJSON_CreateDoubleArray(r->max, 3));
             cJSON_AddItemToObject(o, "cell", cJSON_CreateDoubleArray(r->cell, 3));
+            if (r->frame[0]) {
+                cJSON_AddStringToObject(o, "frame", r->frame);
+            }
             cJSON_AddItemToArray(a, o);
         }
     }

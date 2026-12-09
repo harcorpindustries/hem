@@ -59,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `world_fields`, `world_field_read`, `world_checkpoint`, `world_close`). Two reference module
   kinds, `source` and `relaxation`, run in the world now. A CI test sets every option of every
   schema through MCP and checks every stored key has a schema.
+- World engine anywhere and at any scale: a tree of reference frames (fixed, rotating, moving,
+  East-North-Up on an ellipsoid) with time-dependent transforms, regions and objects placed in
+  frames, double-precision positions with a floating origin per region for the GPU, per-module
+  unit scales converted at couplings, and an environment (gravity uniform or point mass with J2,
+  ambient pressure, temperature, density and composition, radiation, magnetic field uniform or
+  dipole) that modules read through the field registry. Scene keys `frames`, `environment`,
+  `regions[].frame`, `objects[].frame`, `physics[].units`; MCP `world_frames`,
+  `world_environment`, the `frames` list and the option sets for all of it.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field

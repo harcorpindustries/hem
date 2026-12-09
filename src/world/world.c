@@ -43,6 +43,9 @@ HemWorld *hem_world_create(void) {
     HemWorld *w = (HemWorld *)calloc(1, sizeof *w);
     if (w) {
         w->declaring = -1;
+        snprintf(w->frame[0].name, sizeof w->frame[0].name, "root");
+        w->frame[0].rotation[0] = 1.0;
+        w->nframes = 1;
     }
     return w;
 }
@@ -144,6 +147,7 @@ int hem_world_add_module(HemWorld *w, const HemModuleClass *cls, const char *nam
     snprintf(m->name, sizeof m->name, "%s", name);
     m->cls = cls;
     m->region = region;
+    m->scale[0] = m->scale[1] = m->scale[2] = 1.0;
     m->state = cls->create(w, idx, config, err, sizeof err);
     if (!m->state) {
         return set_error(w, "module '%s': %s", name, err[0] ? err : "could not be created");
@@ -319,10 +323,40 @@ static int wire(HemWorld *w) {
         }
     }
     for (int f = 0; f < w->nfields; ++f) {
-        if (!w->field[f].info.provided && w->field[f].coupling < 0) {
-            return set_error(w, "'%s' is required but no coupling provides it",
-                             w->field[f].info.name);
+        Field *fd = &w->field[f];
+        if (fd->info.provided || fd->coupling >= 0) {
+            continue;
         }
+        /* an environment quantity with no coupling comes from the environment */
+        const char *dot = strchr(fd->info.name, '.');
+        const char *q = dot ? dot + 1 : fd->info.name;
+        int comps = 0;
+        const char *unit = hem_environment_unit(q, &comps);
+        if (!unit) {
+            return set_error(w, "'%s' is required but no coupling provides it", fd->info.name);
+        }
+        int dims[7];
+        hem_unit_parse(unit, dims);
+        if (memcmp(dims, fd->dims, sizeof dims) != 0 || fd->info.components != comps) {
+            return set_error(w,
+                             "'%s' would come from the environment, which gives it in %s with "
+                             "%d component(s)",
+                             fd->info.name, unit, comps);
+        }
+        if (w->ncouples == HEM_WORLD_MAX_COUPLES) {
+            return set_error(w, "too many couplings (at most %d)", HEM_WORLD_MAX_COUPLES);
+        }
+        Couple *c = &w->couple[w->ncouples];
+        memset(c, 0, sizeof *c);
+        snprintf(c->env, sizeof c->env, "%s", q);
+        snprintf(c->from, sizeof c->from, "environment.%s", q);
+        snprintf(c->to, sizeof c->to, "%s", fd->info.name);
+        c->d.from = c->from;
+        c->d.to = c->to;
+        c->d.kind = HEM_COUPLE_DIRECT;
+        c->src = -1;
+        c->dst = f;
+        fd->coupling = w->ncouples++;
     }
     for (int m = 0; m < w->nmodules; ++m) {
         if (w->module[m].picard && (!w->module[m].cls->checkpoint || !w->module[m].cls->restore)) {
@@ -381,6 +415,9 @@ int hem_world_setup(HemWorld *w) {
     }
     for (int ci = 0; ci < w->ncouples; ++ci) {
         Couple *c = &w->couple[ci];
+        if (c->src < 0) {
+            continue; /* filled from the environment: no buffers of its own */
+        }
         const size_t ns = w->field[c->src].info.values;
         if (c->d.kind == HEM_COUPLE_TIME_AVERAGED) {
             c->acc = (float *)calloc(ns, sizeof(float));
@@ -395,6 +432,13 @@ int hem_world_setup(HemWorld *w) {
             if (!c->start || !c->end || !c->blend) {
                 return set_error(w, "out of memory");
             }
+        }
+    }
+    /* environment quantities are there before the modules set up */
+    for (int ci = 0; ci < w->ncouples; ++ci) {
+        if (w->couple[ci].env[0] &&
+            hem_world_fill_environment(w, w->couple[ci].dst, w->couple[ci].env) != 0) {
+            return -1;
         }
     }
     for (int m = 0; m < w->nmodules; ++m) {
@@ -431,13 +475,20 @@ static int move(HemWorld *w, const Couple *c, const float *values) {
         os += hem_samples_total(&ss);
         od += hem_samples_total(&sd);
     }
+    /* each module's own units: through SI */
+    const double ratio = hem_world_field_factor(w, c->src) / hem_world_field_factor(w, c->dst);
+    if (ratio != 1.0) {
+        for (size_t q = 0; q < fd->info.values; ++q) {
+            fd->data[q] = (float)(fd->data[q] * ratio);
+        }
+    }
     return 0;
 }
 
 static double power_of(HemWorld *w, int field, const float *values) {
     const Field *f = &w->field[field];
     const HemSamples s = hem_samples(&w->region[f->info.region].g, f->info.location, 0);
-    return hem_cell_integral(&s, values);
+    return hem_cell_integral(&s, values) * hem_world_field_factor(w, field);
 }
 
 static int refresh(HemWorld *w, int field) {
@@ -473,7 +524,9 @@ static int advance_module(HemWorld *w, int mi, double t, double dt) {
     if (!m->cls->advance) {
         return 0;
     }
-    double sdt = m->cls->stable_dt ? m->cls->stable_dt(m->state) : 0.0;
+    /* the module counts time in its own unit */
+    const double T = m->scale[1];
+    double sdt = m->cls->stable_dt ? m->cls->stable_dt(m->state) * T : 0.0;
     double nsub = 1.0;
     if (sdt > 0.0 && isfinite(sdt)) {
         nsub = ceil(dt / sdt * (1.0 - 1e-12));
@@ -490,7 +543,7 @@ static int advance_module(HemWorld *w, int mi, double t, double dt) {
     char err[256];
     for (long s = 0; s < n; ++s) {
         err[0] = 0;
-        if (m->cls->advance(m->state, w, t + (double)s * h, h, err, sizeof err) != 0) {
+        if (m->cls->advance(m->state, w, (t + (double)s * h) / T, h / T, err, sizeof err) != 0) {
             return set_error(w, "module '%s': %s", m->name, err[0] ? err : "advance failed");
         }
         for (int ci = 0; ci < w->ncouples; ++ci) {
@@ -638,7 +691,17 @@ int hem_world_step(HemWorld *w, double dt) {
     }
     for (int ci = 0; ci < w->ncouples; ++ci) {
         Couple *c = &w->couple[ci];
-        if (c->d.kind == HEM_COUPLE_DIRECT) {
+        if (c->env[0]) {
+            const Field *fe = &w->field[c->dst];
+            const Module *me = &w->module[fe->info.module];
+            if (hem_world_fill_environment(w, c->dst, c->env) != 0) {
+                return -1;
+            }
+            if (me->cls->accept && me->cls->accept(me->state, w, c->dst) != 0) {
+                return set_error(w, "module '%s' did not accept '%s'", me->name, fe->info.name);
+            }
+            ++c->st.exchanges;
+        } else if (c->d.kind == HEM_COUPLE_DIRECT) {
             if (refresh(w, c->src) != 0 || deliver(w, ci, w->field[c->src].data, dt) != 0) {
                 return -1;
             }

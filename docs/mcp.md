@@ -117,6 +117,7 @@ material_physics, material_library       material properties beyond EM; the mate
 world_open, world_step, world_run,       build and run a world from a scene's version 2 block
 world_status, world_fields,              energy budget, field registry, field values
 world_field_read, world_checkpoint,      save / load the whole state
+world_frames, world_environment          frames and transforms; the environment at a point
 world_list, world_close
 ```
 
@@ -137,7 +138,7 @@ as it was.
   back to auto.
 - `item_add`, `item_update` and `item_remove` work on one entry of `materials`, `objects`,
   `sources`, `probes`, `monitors`, `ports`, `species`, `particle_sources`, and the version 2
-  lists `regions`, `physics`, `couplings` and `outputs`, found by `name` or `index`
+  lists `regions`, `physics`, `couplings`, `outputs` and `frames`, found by `name` or `index`
   (couplings and outputs by `index`). The `world` block is changed with `scene_patch`. A
   version 1 scene becomes version 2 as soon as it uses something of version 2. The `particles` block (store size, seed, static fields) is changed with
   `scene_patch`.
@@ -234,6 +235,12 @@ back from the stored scene, and checks that every key of a stored version 2 scen
   one component at the sample nearest a point, or its values thinned to `max_values`.
   `world_checkpoint` saves or loads the whole state (a mismatched or damaged file changes
   nothing). `world_close` frees it.
+- `world_frames` lists the frame tree and carries a point or vector between two frames at a
+  time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
+  irradiance at a point of a frame, as modules see them. Frames, regions and objects in frames,
+  `physics[].units` and the `environment` block are edited like the rest of the scene
+  (`item_add` on `frames`, `scene_patch` for `environment`), checked by their option sets
+  (`frame`, `environment`, `environment.gravity`, ..., `units`, `object`).
 - Module kinds available in the world now: `source` and `relaxation`, small reference modules
   with exact solutions for building and testing couplings. `em` is known but still runs with
   `run`; `world_open` says so.

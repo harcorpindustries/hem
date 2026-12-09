@@ -24,7 +24,9 @@ typedef enum HemOptType {
     HEM_OPT_PROPERTY, /* number, {"value"}, or a table {"T": [K], "value": [...]} */
     HEM_OPT_NAME,     /* letters, digits, _ and - (an item's name, a region or module name) */
     HEM_OPT_FIELD,    /* "module.field" */
-    HEM_OPT_PATH      /* a relative path inside the output folder */
+    HEM_OPT_PATH,     /* a relative path inside the output folder */
+    HEM_OPT_OBJECT,   /* a nested object described by the set named in `choices` */
+    HEM_OPT_MAP       /* an object of names to numbers in [min, max] (up to 16 entries) */
 } HemOptType;
 
 typedef struct HemOption {
