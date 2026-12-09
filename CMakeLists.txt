@@ -75,6 +75,9 @@ set(HEM_CORE_SOURCES
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
+  src/world/units.c
+  src/world/transfer.c
+  src/world/world.c
 )
 
 # the CPU solver runs its loops on a thread pool
