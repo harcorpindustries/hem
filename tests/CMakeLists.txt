@@ -29,6 +29,8 @@ hem_test_exe(test_click_queue unit/test_click_queue.c)
 add_test(NAME unit.click_queue COMMAND test_click_queue)
 hem_test_exe(test_numerics unit/test_numerics.c)
 add_test(NAME unit.numerics COMMAND test_numerics)
+hem_test_exe(test_world unit/test_world.c)
+add_test(NAME unit.world COMMAND test_world)
 hem_test_exe(test_scale unit/test_scale.c)
 add_test(NAME unit.scale COMMAND test_scale)
 hem_test_exe(test_review unit/test_review.c)
@@ -75,7 +77,8 @@ hem_test_exe(test_history unit/test_history.c ${CMAKE_SOURCE_DIR}/src/app/histor
 add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.numerics PROPERTIES LABELS "unit")
+                     unit.scroll_input unit.click_queue unit.numerics
+                     unit.world PROPERTIES LABELS "unit")
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
