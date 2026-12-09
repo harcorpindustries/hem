@@ -392,7 +392,12 @@ HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
     }
     for (int i = 0; ok && i < ws->n_regions; ++i) {
         const HemRegionSpec *r = &ws->regions[i];
-        const HemGridSpec g = hem_region_grid(r->min, r->max, r->cell);
+        double lo[3], hi[3];
+        ok = hem_scene_region_bounds(s, r, lo, hi) == 0;
+        if (!ok) {
+            break;
+        }
+        const HemGridSpec g = hem_region_grid(lo, hi, r->cell);
         const int idx = hem_world_add_region(w, r->name, &g);
         ok = idx >= 0;
         if (ok && r->frame[0]) {

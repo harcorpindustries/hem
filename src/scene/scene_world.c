@@ -319,7 +319,8 @@ int hem_scene_has_world(const HemScene *s) {
     }
     const HemWorldScene *w = s->world;
     if (w->n_regions || w->n_physics || w->n_couplings || w->n_outputs || w->end_time > 0.0 ||
-        w->window > 0.0 || hem_scene_frames_used(s)) {
+        w->window > 0.0 || (w->playback_rate > 0.0 && w->playback_rate != 1.0) ||
+        w->time_offset != 0.0 || hem_scene_frames_used(s)) {
         return 1;
     }
     for (int i = 0; i < w->n_materials; ++i) { /* physics of a material still in the scene */
@@ -475,8 +476,15 @@ static int parse_regions(const cJSON *root, HemWorldScene *w, char *err, size_t 
                         HEM_NAME_MAX - 1);
         }
         snprintf(r->name, sizeof r->name, "%s", name);
-        if (vec3_of(it, "min", r->min, 1, name, err, n) != 0 ||
-            vec3_of(it, "max", r->max, 1, name, err, n) != 0 ||
+        /* a region attached to an object takes the object's bounds (min / max then optional) */
+        const char *ent = str_of(it, "entity");
+        if (wrong_type(it, "entity") || (ent && ent[0] && !name_ok(ent, HEM_NAME_MAX))) {
+            return ferr(err, n, "region '%s': 'entity' must name an object", name);
+        }
+        snprintf(r->entity, sizeof r->entity, "%s", ent ? ent : "");
+        const int need = r->entity[0] ? 0 : 1;
+        if (vec3_of(it, "min", r->min, need, name, err, n) < 0 ||
+            vec3_of(it, "max", r->max, need, name, err, n) < 0 ||
             vec3_of(it, "cell", r->cell, 1, name, err, n) != 0) {
             return -1;
         }
@@ -672,6 +680,46 @@ static int parse_outputs(const cJSON *root, HemWorldScene *w, char *err, size_t 
     return 0;
 }
 
+int hem_scene_region_bounds(const HemScene *s, const HemRegionSpec *r, double lo[3], double hi[3]) {
+    if (!r->entity[0]) {
+        memcpy(lo, r->min, sizeof r->min);
+        memcpy(hi, r->max, sizeof r->max);
+        return 0;
+    }
+    for (int k = 0; s && k < s->n_shapes; ++k) {
+        if (strcmp(s->shapes[k].name, r->entity) == 0) {
+            hem_shape_bounds(&s->shapes[k], lo, hi);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+/* Regions attached to an object take its bounds (kept as a cache; the bounds are derived again
+ * by hem_scene_region_bounds wherever they are used, so they follow later edits of the object). */
+static int attach_regions(const HemScene *s, HemWorldScene *w, char *err, size_t n) {
+    for (int i = 0; i < w->n_regions; ++i) {
+        HemRegionSpec *r = &w->regions[i];
+        double lo[3], hi[3];
+        if (hem_scene_region_bounds(s, r, lo, hi) != 0) {
+            return ferr(err, n, "region '%s': no object '%s' to attach to", r->name, r->entity);
+        }
+        memcpy(r->min, lo, sizeof lo);
+        memcpy(r->max, hi, sizeof hi);
+    }
+    return 0;
+}
+
+double hem_world_playback_time(const HemWorldScene *w, double t) {
+    const double rate = w && w->playback_rate > 0.0 ? w->playback_rate : 1.0;
+    return (w ? w->time_offset : 0.0) + t / rate;
+}
+
+double hem_world_simulation_time(const HemWorldScene *w, double t) {
+    const double rate = w && w->playback_rate > 0.0 ? w->playback_rate : 1.0;
+    return (t - (w ? w->time_offset : 0.0)) * rate;
+}
+
 int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
     HemWorldScene *w = hem_scene_world(s);
     if (!w) {
@@ -683,13 +731,15 @@ int hem_scene_world_parse(const cJSON *root, HemScene *s, char *err, size_t n) {
             return ferr(err, n, "'world' must be an object");
         }
         if (num_of(wo, "end_time", &w->end_time, "world", err, n) < 0 ||
-            num_of(wo, "window", &w->window, "world", err, n) < 0) {
+            num_of(wo, "window", &w->window, "world", err, n) < 0 ||
+            num_of(wo, "playback_rate", &w->playback_rate, "world", err, n) < 0 ||
+            num_of(wo, "time_offset", &w->time_offset, "world", err, n) < 0) {
             return -1;
         }
     }
-    if (parse_regions(root, w, err, n) != 0 || parse_physics(root, w, err, n) != 0 ||
-        parse_couplings(root, w, err, n) != 0 || parse_outputs(root, w, err, n) != 0 ||
-        hem_scene_frames_parse(root, s, err, n) != 0) {
+    if (parse_regions(root, w, err, n) != 0 || attach_regions(s, w, err, n) != 0 ||
+        parse_physics(root, w, err, n) != 0 || parse_couplings(root, w, err, n) != 0 ||
+        parse_outputs(root, w, err, n) != 0 || hem_scene_frames_parse(root, s, err, n) != 0) {
         return -1;
     }
     /* material physics groups (and the library's, for materials taken from it) */
@@ -736,14 +786,18 @@ static int prop_check(const HemProperty *p, double lo, double hi, int lo_open, c
     return 0;
 }
 
-static int region_ok(const HemRegionSpec *r, char *err, size_t n) {
+static int region_ok(const HemScene *s, const HemRegionSpec *r, char *err, size_t n) {
+    double lo[3], hi[3];
+    if (hem_scene_region_bounds(s, r, lo, hi) != 0) {
+        return ferr(err, n, "region '%s': no object '%s' to attach to", r->name, r->entity);
+    }
     double total = 1.0;
     for (int a = 0; a < 3; ++a) {
-        if (!(r->max[a] > r->min[a]) || !(r->cell[a] > 0.0)) {
+        if (!(hi[a] > lo[a]) || !(r->cell[a] > 0.0)) {
             return ferr(err, n, "region '%s': max must exceed min and cells must be positive",
                         r->name);
         }
-        const double cells = ceil((r->max[a] - r->min[a]) / r->cell[a] - 1e-9);
+        const double cells = ceil((hi[a] - lo[a]) / r->cell[a] - 1e-9);
         if (cells > HEM_MAX_GRID_NODES - 1) {
             return ferr(err, n, "region '%s': more than %d cells along an axis", r->name,
                         HEM_MAX_GRID_NODES - 1);
@@ -772,6 +826,9 @@ int hem_scene_world_validate(const HemScene *s, char *err, size_t n) {
     if (!w) {
         return 0;
     }
+    if (!(w->playback_rate >= 0.0) || !isfinite(w->playback_rate) || !isfinite(w->time_offset)) {
+        return ferr(err, n, "world: 'playback_rate' must be > 0 and 'time_offset' finite");
+    }
     if (!(w->end_time >= 0.0) || !(w->window >= 0.0) || !isfinite(w->end_time) ||
         !isfinite(w->window)) {
         return ferr(err, n, "world: 'end_time' and 'window' must be >= 0");
@@ -784,7 +841,7 @@ int hem_scene_world_validate(const HemScene *s, char *err, size_t n) {
         if (strcmp(w->regions[i].name, "domain") == 0) {
             return ferr(err, n, "region 'domain' is the electromagnetic domain: pick another name");
         }
-        if (region_ok(&w->regions[i], err, n) != 0) {
+        if (region_ok(s, &w->regions[i], err, n) != 0) {
             return -1;
         }
         for (int j = 0; j < i; ++j) {
@@ -956,13 +1013,20 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
     static const char *const kinds[3] = {"direct", "time_averaged", "picard"};
     static const char *const transfers[2] = {"trilinear", "conservative"};
     hem_scene_frames_write(root, s);
-    if (w->end_time > 0.0 || w->window > 0.0) {
+    if (w->end_time > 0.0 || w->window > 0.0 ||
+        (w->playback_rate > 0.0 && w->playback_rate != 1.0) || w->time_offset != 0.0) {
         cJSON *o = cJSON_AddObjectToObject(root, "world");
         if (w->end_time > 0.0) {
             cJSON_AddNumberToObject(o, "end_time", w->end_time);
         }
         if (w->window > 0.0) {
             cJSON_AddNumberToObject(o, "window", w->window);
+        }
+        if (w->playback_rate > 0.0 && w->playback_rate != 1.0) {
+            cJSON_AddNumberToObject(o, "playback_rate", w->playback_rate);
+        }
+        if (w->time_offset != 0.0) {
+            cJSON_AddNumberToObject(o, "time_offset", w->time_offset);
         }
     }
     if (w->n_regions) {
@@ -971,8 +1035,12 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
             const HemRegionSpec *r = &w->regions[i];
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "name", r->name);
-            cJSON_AddItemToObject(o, "min", cJSON_CreateDoubleArray(r->min, 3));
-            cJSON_AddItemToObject(o, "max", cJSON_CreateDoubleArray(r->max, 3));
+            if (r->entity[0]) {
+                cJSON_AddStringToObject(o, "entity", r->entity); /* bounds follow the object */
+            } else {
+                cJSON_AddItemToObject(o, "min", cJSON_CreateDoubleArray(r->min, 3));
+                cJSON_AddItemToObject(o, "max", cJSON_CreateDoubleArray(r->max, 3));
+            }
             cJSON_AddItemToObject(o, "cell", cJSON_CreateDoubleArray(r->cell, 3));
             if (r->frame[0]) {
                 cJSON_AddStringToObject(o, "frame", r->frame);

@@ -191,6 +191,9 @@ static cJSON *sample(const HemOption *o) {
     case HEM_OPT_ANY:
         return NULL; /* covered by its own set, or free-form */
     case HEM_OPT_REF:
+        if (o->ref && strcmp(o->ref, "object") == 0) {
+            return cJSON_CreateString("ob");
+        }
         return cJSON_CreateString(o->ref && strcmp(o->ref, "region") == 0 ? "fine" : "f1");
     case HEM_OPT_ARRAY: {
         if (o->ref) {

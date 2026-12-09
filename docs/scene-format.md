@@ -638,6 +638,12 @@ key). The saved file holds the resulting values, not the library reference. The 
 |---|---|---|---|
 | `end_time` | number | not set | Simulated time to reach, s (≥ 0). |
 | `window` | number | chosen by the world | Synchronisation window between modules, s (≥ 0). |
+| `playback_rate` | number | 1 | Simulated seconds per second of playback (> 0). |
+| `time_offset` | number | 0 | Playback time at which the simulation starts, s. |
+
+There is one time axis: animation and timeline (playback) time is
+`time_offset + simulation time / playback_rate`, so a simulation of a microsecond can be shown
+over a second of animation, and scrubbing either one moves the other.
 
 ### regions
 
@@ -647,8 +653,13 @@ Boxes with their own grids, for modules that do not run on the electromagnetic d
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | string | Letters, digits, `_` or `-`; unique. |
-| `min`, `max` | vec3 | Extent, m; `max` > `min`. |
+| `entity` | string | An object the region belongs to: its box is the object's bounds, and follows the object when it changes (then `min` and `max` are not given). |
+| `min`, `max` | vec3 | Extent, m; `max` > `min`. Required unless `entity` is given. |
 | `cell` | vec3 | Cell size, m; > 0. Same grid limits as `domain`. |
+
+A region with `entity` is the object's **physics aspect**: the modules on it are the physics the
+object takes part in. The reference must name an object of the scene; removing the object
+without removing the region is refused (the `entity.remove` operator removes both).
 
 ### physics
 

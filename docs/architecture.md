@@ -1,0 +1,142 @@
+# Architecture: one document, entities with aspects
+
+HEM is one tool. CAD, electronics, animation, rendering and physics are views of one document.
+This note explains how the three cores that exist now fit that model, what each one owns, and
+the rules for adding to them. They are the world runtime (`include/hem/world.h`), the option
+schema (`src/world/options.h`) and the document (`src/doc/`).
+
+```
+             people (app editors)        agents (MCP)          scripts, plugins
+                        \                    |                    /
+                         +------ operators (src/doc) ------------+
+                                   |  one registry, one undo history
+                                   v
+          document  (scene JSON: objects, materials, regions, physics, couplings, ...)
+                                   |  checked by the option schemas (src/world/options.c)
+                                   v
+          scene loader  ->  HemScene  (validated; every reference resolved)
+                                   |
+                                   v
+          world runtime  ->  HemWorld  (regions, fields, modules, couplings on GPU grids)
+```
+
+## The three layers
+
+**Document (`src/doc/`).** The document is the scene in its JSON form. Every change to it is an
+**operator**: a named action with parameters described by an option set. Operators run on a
+copy and replace the document only when they succeed, so a failure changes nothing. Each change
+is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP tools,
+the app and scripts call the same operators by name (`op_list`, `op_call`, `batch`). An agent can
+therefore chain steps across domains in one transaction and undo it as one step.
+
+**Option schema (`src/world/options.c`).** Every key of every part of the document is described
+once: its type, SI unit, range, default, meaning and flags (animatable, read-only, advanced).
+References say what they point to. The loader validates against these descriptions, the MCP
+tools describe themselves from them, and the app's inspector is generated from them. A CI test
+sets every option through MCP and reads it back, so nothing can be editable in one place and
+not in another.
+
+**World runtime (`include/hem/world.h`).** Regions with grids, fields with units, modules
+behind a versioned vtable, couplings, sub-cycling and energy bookkeeping. The runtime does not
+know about the document. It is built from a validated `HemScene` (`hem_world_from_scene`) and
+can be rebuilt at any time. This keeps it a testable pure core and the future plugin ABI small:
+a physics plugin sees grids and fields, never the editor.
+
+## Entities and aspects
+
+An **entity** is an object of the scene (`objects[]`). Its **aspects** are kept where the scene
+format already keeps them and joined by reference. They are not copied into the entity, so each
+fact has one home:
+
+| Aspect | Where it lives | Joined by |
+|---|---|---|
+| shape | `objects[i]` (box, sphere, cylinder, mesh, wire, sheet) | the entry itself |
+| material, appearance and physical properties | `materials[]` (EM keys and the `thermal`, `fluid`, `mechanical`, `acoustic`, `phase_change` groups) | `objects[i].material` |
+| placement | `frames[]` | `objects[i].frame` |
+| physics participation | `regions[]` with `entity`, and `physics[]` on those regions | `regions[].entity`, `physics[].region` |
+| couplings and outputs | `couplings[]`, `outputs[]` | `module.field` names |
+| electrical, mechanical, animation, manufacturing, metadata | not yet; see "Adding an aspect" | |
+
+`hem_doc_entity` (MCP `entity_get`) returns one entity with all its aspects in one object. The
+app's inspector shows the same object in sections. A region attached to an entity has no box of
+its own: `hem_scene_region_bounds` takes it from the object's bounds every time it is used. So
+stretching the object stretches the simulation grid, and undoing the stretch shrinks it again.
+
+## One dependency graph
+
+References between parts of the document are the edges of one graph. There is no second copy of
+the data to keep in sync. The graph is kept whole in three ways:
+
+1. **Derived, never cached.** Anything computed from a referenced entity, such as a region's box
+   from its object, is computed where it is used. It cannot go stale.
+2. **Operators follow references.** `entity.rename` updates every reference to the object.
+   `entity.remove` and `entity.physics.detach` remove what depends on it: regions, the modules
+   on them, and the couplings and outputs that use those modules. Generic operators such as
+   `item.remove` do not follow references.
+3. **The loader refuses dangling references.** Every operator's result goes through the loader
+   before it is stored. A document with a reference to nothing (a region naming a removed
+   object, a coupling naming a missing module) is refused, and nothing changes.
+
+The graph will grow as aspects are added: sketches driving parts, boards referencing outlines,
+renders reading simulated fields. The three rules stay the same.
+
+## One time axis
+
+Simulation time and playback time (animation, timeline, video) are one clock with an explicit
+mapping in the document: `world.playback_rate` (simulated seconds per second of playback) and
+`world.time_offset` (playback time at which the simulation starts).
+`hem_world_playback_time` and `hem_world_simulation_time` convert in both directions.
+Options flagged `animatable` in the schema will be keyed in playback time when animation lands.
+A module will read them at the playback time that matches its simulation time, so a keyframed
+robot arm and its simulated dynamics scrub together. The mapping exists now; keyframes do not
+yet.
+
+## One operator, undo and MCP surface
+
+- Every edit is an operator in the registry (`hem_operator_count` / `hem_operator_at`). The
+  registry joins domain tables: the generic operators (`scene.patch`, `item.*`,
+  `property.*`, `material.physics`) and the entity operators (`entity.*`). A new domain adds its
+  own table instead of growing a single file.
+- Every operator's parameters are an option set (`op.*`), so `op_list` gives agents a JSON
+  Schema for each one, and the app can build its dialog from the same description.
+- There is one history per document. The app, MCP and scripts all record steps in it, and
+  `batch` records several operators as one step.
+
+## One selection
+
+A selection is a list of **property paths** into the document (`objects/plate`,
+`materials/al/thermal`, `regions/plate`), the same paths that `prop_get` / `prop_set` and the
+operators use. Because every editor addresses the document by these paths, selecting an entity
+in one editor can select it everywhere: viewport, outliner, inspector, timeline and field views.
+The selection belongs to the open document, not to an editor. MCP will read and set it through
+the same paths when the app's selection is exposed. That is not built yet; the paths are the
+contract it will use.
+
+## Adding an aspect
+
+An aspect is added the same way every time:
+
+1. An **option set** describing its keys (`src/world/options.c`), with `ref` on every key that
+   names another part of the document.
+2. A **home** in the document: keys on the object, when the aspect belongs to one object, or a
+   list whose entries reference objects, when it is shared or has its own identity (regions).
+3. The loader **validates** it and resolves its references.
+4. `hem_doc_entity` **joins** it into the entity view.
+5. The entity operators **follow** its references (rename, remove). If it needs actions of its
+   own, it gets an operator table of its own.
+6. A **cross-domain integration test** in CI edits it through operators together with another
+   aspect, undoes the edit, and checks that the document and the world validate again
+   (`tests/unit/test_entity.c` is the first).
+
+## Ownership and lifetimes
+
+- The document (cJSON) is owned by whoever opened it: the app, or the MCP scene store.
+  Operators borrow it for one call.
+- `HemScene` owns everything parsed from the document. It is rebuilt from the document and never
+  edited behind the document's back.
+- `HemWorld` owns its GPU and CPU state and is built from a `HemScene`. Module configurations are
+  parsed when modules are created, so the world keeps no pointer into the scene or the document.
+  Either can change or be freed while a world runs.
+- Registries (operators, option sets, module kinds) are constant tables. Two lazily filled
+  statics remain and are scheduled for removal: the material library's name cache and the
+  CRC-32 table.

@@ -285,18 +285,32 @@ static const HemOperator k_ops[] = {
      NULL, exec_physics},
 };
 
+/* The registry: the generic operators above, then each domain's table (entities, ...). */
+#define N_GENERIC ((int)(sizeof k_ops / sizeof k_ops[0]))
+
 int hem_operator_count(void) {
-    return (int)(sizeof k_ops / sizeof k_ops[0]);
+    int ne;
+    hem_entity_operators(&ne);
+    return N_GENERIC + ne;
 }
 
 const HemOperator *hem_operator_at(int index) {
-    return index >= 0 && index < hem_operator_count() ? &k_ops[index] : NULL;
+    int ne;
+    const HemOperator *ent = hem_entity_operators(&ne);
+    if (index < 0) {
+        return NULL;
+    }
+    if (index < N_GENERIC) {
+        return &k_ops[index];
+    }
+    return index - N_GENERIC < ne ? &ent[index - N_GENERIC] : NULL;
 }
 
 const HemOperator *hem_operator_find(const char *name) {
     for (int i = 0; name && i < hem_operator_count(); ++i) {
-        if (strcmp(k_ops[i].name, name) == 0) {
-            return &k_ops[i];
+        const HemOperator *op = hem_operator_at(i);
+        if (strcmp(op->name, name) == 0) {
+            return op;
         }
     }
     return NULL;

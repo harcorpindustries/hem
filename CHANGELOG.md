@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Entities with aspects (docs/architecture.md): a scene object carries its shape, material
+  (with its physical property groups), frame, and a **physics aspect**: regions with
+  `entity` follow the object's bounds, so editing the object reshapes the simulation grid and
+  undoing the edit restores it. New operators `entity.physics.attach`, `entity.physics.detach`,
+  `entity.rename` and `entity.remove` keep every reference whole. The MCP tool `entity_get`
+  shows an object with all its aspects. One time axis: `world.playback_rate` and
+  `world.time_offset` map simulation time to animation and timeline time. A cross-domain CI
+  test edits shape, material and physics through operators, undoes them, and checks that the
+  scene and the world validate again after every step.
 - App: commands at a place, in the menus, the palette, the context menus and the agent link:
   **Rename** (F2: the cursor goes to the Name field in Properties), **Hide** (H) / **Isolate** (I) /
   **Show all** objects in the 3D view (a view setting kept with the preferences, not in the

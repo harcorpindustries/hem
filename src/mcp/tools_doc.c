@@ -161,6 +161,41 @@ static int t_prop_get(McpCall *c, const cJSON *args, McpResult *r) {
     return rc;
 }
 
+/* One object with all its aspects, or every object's when no name is given. */
+static int t_entity_get(McpCall *c, const cJSON *args, McpResult *r) {
+    const char *name = mcp_arg_str(args, "entity");
+    char id[64];
+    char *json = mcp_scene_json(c->srv, scene_of(args), id, r);
+    if (!json) {
+        return -1;
+    }
+    cJSON *doc = cJSON_Parse(json);
+    free(json);
+    int rc = 0;
+    if (name) {
+        cJSON *e = doc ? hem_doc_entity(doc, name) : NULL;
+        if (!e) {
+            rc = mcp_fail(r, "no object '%s' in the scene", name);
+        } else {
+            cJSON_AddItemToObject(r->data, "entity", e);
+        }
+    } else {
+        cJSON *arr = cJSON_AddArrayToObject(r->data, "entities");
+        const cJSON *objs = doc ? cJSON_GetObjectItemCaseSensitive(doc, "objects") : NULL;
+        const cJSON *o;
+        cJSON_ArrayForEach(o, objs) {
+            const cJSON *nm = cJSON_GetObjectItemCaseSensitive(o, "name");
+            cJSON *e = cJSON_IsString(nm) ? hem_doc_entity(doc, nm->valuestring) : NULL;
+            if (e) {
+                cJSON_AddItemToArray(arr, e);
+            }
+        }
+    }
+    cJSON_AddStringToObject(r->data, "scene", id);
+    cJSON_Delete(doc);
+    return rc;
+}
+
 static int t_prop_set(McpCall *c, const cJSON *args, McpResult *r) {
     const char *path = mcp_arg_str(args, "path");
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(args, "value");
@@ -245,6 +280,13 @@ const McpTool mcp_tools_doc[] = {
      "{'type':'object','properties':{" SCENE_P ",'path':{'type':'string'},'value':{}},"
      "'required':['path']}",
      MCP_DESTRUCTIVE, t_prop_set},
+    {"entity_get", "Get entity",
+     "An object with all its aspects in one place: shape, material and its physical property "
+     "groups, placement, the physics regions attached to it with their modules, and the "
+     "couplings that use them. Without 'entity', every object. Change aspects with the entity.* "
+     "operators (op_call) or any other operator.",
+     "{'type':'object','properties':{" SCENE_P ",'entity':{'type':'string'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_entity_get},
     {"undo", "Undo", "Undo the last steps of a scene's history (every edit tool makes one).",
      "{'type':'object','properties':{" SCENE_P ",'steps':{'type':'integer','minimum':1}}}",
      MCP_DESTRUCTIVE, t_undo},

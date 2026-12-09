@@ -89,6 +89,7 @@ set(HEM_CORE_SOURCES
   src/world/modules.c
   src/world/frames.c
   src/doc/doc.c
+  src/doc/entity.c
   src/doc/ops.c
 )
 

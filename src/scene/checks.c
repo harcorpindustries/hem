@@ -76,7 +76,7 @@ static double max_index(const HemScene *s) {
     return n;
 }
 
-static void shape_bounds(const HemShape *sh, double lo[3], double hi[3]) {
+void hem_shape_bounds(const HemShape *sh, double lo[3], double hi[3]) {
     switch (sh->type) {
     case HEM_SHAPE_SPHERE:
         for (int a = 0; a < 3; ++a) {
@@ -228,7 +228,7 @@ static void check_boundary(const HemScene *s, HemCheckReport *r) {
     memcpy(want_max, s->domain_max, sizeof want_max);
     for (int i = 0; i < s->n_shapes; ++i) {
         double lo[3], hi[3];
-        shape_bounds(&s->shapes[i], lo, hi);
+        hem_shape_bounds(&s->shapes[i], lo, hi);
         int out = 0;
         for (int a = 0; a < 3; ++a) {
             if (hi[a] < s->domain_min[a] || lo[a] > s->domain_max[a]) {
