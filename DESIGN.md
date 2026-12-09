@@ -392,8 +392,8 @@ high and 104 px wide along the bottom right. Esc closes.
 - **Keyboard shortcuts** (F1, Help menu): two columns of rows 28 px high, each a key chip
   (`HEADER`, 6 px radius, mono title-colour text) on a 112 px column and the action in text
   colour.
-- **About HEM:** the 40 px mark, HEM in the display font, version and commit, a line on
-  what HEM is, the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+- **About HEM:** the 40 px mark, HEM in the display font, version and commit, the full
+  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved."
 - **Find a command** (Cmd/Ctrl+K, Help menu): a 640 px card with a search field at the
   top (focused, "Type to find a command" in dim text while empty) and ten 32 px rows of
   matches below. Every command of every menu and submenu is listed as its path,
