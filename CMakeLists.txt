@@ -75,6 +75,7 @@ set(HEM_CORE_SOURCES
   src/platform/pool.c
   src/io/scroll_input.c
   src/io/click_queue.c
+  src/schema/options.c
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
@@ -174,6 +175,7 @@ if(HEM_BUILD_APP)
     src/app/menu.c
     src/app/panels.c
     src/app/sheets.c
+    src/app/windows.c
     src/app/results.c
     src/app/particles_view.c
     src/app/photons_view.c

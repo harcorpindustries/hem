@@ -35,6 +35,7 @@ void hem_gpu_options_from_env(HemGpuOptions *opt) {
     memset(opt, 0, sizeof *opt);
     opt->force_fallback = env_flag("HEM_FORCE_FALLBACK_ADAPTER");
     opt->validation = env_flag("HEM_GPU_VALIDATION");
+    opt->tiling = env_flag("HEM_GPU_TILING");
     const char *b = getenv("HEM_GPU_BACKEND");
     if (b) {
         if (strcmp(b, "vulkan") == 0) {
@@ -253,6 +254,7 @@ const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark) {
 
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface) {
     gpu->adapter = NULL;
+    gpu->tiling = opt->tiling;
     if (opt->force_fallback) {
         gpu->adapter = request_adapter(gpu, compatible_surface, 1);
         if (!gpu->adapter) {
