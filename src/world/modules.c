@@ -1,0 +1,411 @@
+#include "world/modules.h"
+
+#include "world/options.h"
+
+#include <cJSON.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const double k_two_pi = 6.283185307179586476925286766559;
+
+static double cell_volume(HemWorld *w, int field) {
+    HemFieldInfo fi;
+    if (hem_world_field_info(w, field, &fi) != 0) {
+        return 0.0;
+    }
+    const HemGridSpec *g = hem_world_region_grid(w, fi.region);
+    return g ? g->cell[0] * g->cell[1] * g->cell[2] : 0.0;
+}
+
+static size_t field_values(HemWorld *w, int field) {
+    HemFieldInfo fi;
+    return hem_world_field_info(w, field, &fi) == 0 ? fi.values : 0;
+}
+
+/* Parse a physics entry against its option set. */
+static cJSON *config_json(const void *config, const char *set_id, char *err, size_t n) {
+    cJSON *c = cJSON_Parse(config ? (const char *)config : "{}");
+    if (!c) {
+        snprintf(err, n, "configuration is not valid JSON");
+        return NULL;
+    }
+    const HemOptionSet *set = hem_option_set_find(set_id);
+    if (set && hem_option_check(set, c, set->id, err, n) != 0) {
+        cJSON_Delete(c);
+        return NULL;
+    }
+    return c;
+}
+
+/* ------------------------------------------------------------------ source */
+
+typedef struct Source {
+    double power, depth, freq, max_step;
+    double t, emitted;
+    int q;
+    HemWorld *w;
+} Source;
+
+static double src_value(const Source *s, double t) {
+    return s->power * (1.0 + s->depth * sin(k_two_pi * s->freq * t));
+}
+
+static void src_fill(Source *s) {
+    float *q = hem_world_field_data(s->w, s->q);
+    const size_t n = field_values(s->w, s->q);
+    const float v = (float)src_value(s, s->t);
+    for (size_t i = 0; i < n; ++i) {
+        q[i] = v;
+    }
+}
+
+static void *src_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+    cJSON *c = config_json(config, "module.source", err, n);
+    if (!c) {
+        return NULL;
+    }
+    const HemOptionSet *set = hem_option_set_find("module.source");
+    Source *s = (Source *)calloc(1, sizeof *s);
+    if (s) {
+        s->power = hem_option_number(set, c, "power_density");
+        s->depth = hem_option_number(set, c, "modulation");
+        s->freq = hem_option_number(set, c, "frequency");
+        s->max_step = hem_option_number(set, c, "max_step");
+        s->w = w;
+    } else {
+        snprintf(err, n, "out of memory");
+    }
+    cJSON_Delete(c);
+    (void)self;
+    return s;
+}
+
+static int src_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
+    Source *s = (Source *)st;
+    s->q = hem_world_provide(w, self, "q", "W/m^3", HEM_LOC_CELL, 1);
+    (void)err;
+    (void)n;
+    return s->q < 0 ? -1 : 0;
+}
+
+static int src_setup(void *st, HemWorld *w, char *err, size_t n) {
+    src_fill((Source *)st);
+    (void)w;
+    (void)err;
+    (void)n;
+    return 0;
+}
+
+static double src_stable(void *st) {
+    return ((Source *)st)->max_step;
+}
+
+static int src_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
+    Source *s = (Source *)st;
+    /* exact integral of q over [t, t + dt] */
+    double integral = s->power * dt;
+    if (s->freq > 0.0 && s->depth != 0.0) {
+        const double om = k_two_pi * s->freq;
+        integral += s->power * s->depth * (cos(om * t) - cos(om * (t + dt))) / om;
+    }
+    s->emitted += integral * cell_volume(w, s->q) * (double)field_values(w, s->q);
+    s->t = t + dt;
+    src_fill(s);
+    (void)err;
+    (void)n;
+    return 0;
+}
+
+static int src_checkpoint(void *st, void **blob, size_t *size) {
+    const Source *s = (const Source *)st;
+    double *b = (double *)malloc(2 * sizeof(double));
+    if (!b) {
+        return -1;
+    }
+    b[0] = s->t;
+    b[1] = s->emitted;
+    *blob = b;
+    *size = 2 * sizeof(double);
+    return 0;
+}
+
+static int src_restore(void *st, const void *blob, size_t size) {
+    Source *s = (Source *)st;
+    double b[2];
+    if (size != sizeof b) {
+        return -1;
+    }
+    memcpy(b, blob, sizeof b);
+    s->t = b[0];
+    s->emitted = b[1];
+    return 0;
+}
+
+static void src_stats(void *st, HemModuleStats *o) {
+    o->energy_out = ((Source *)st)->emitted;
+}
+
+static void src_destroy(void *st) {
+    free(st);
+}
+
+static const HemModuleClass k_source = {
+    "source", NULL, src_create,     src_declare, src_setup, src_stable, src_advance,
+    NULL,     NULL, src_checkpoint, src_restore, src_stats, src_destroy};
+
+/* ------------------------------------------------------------------ relaxation */
+
+typedef struct Relax {
+    double tau, initial, max_step;
+    double *e;
+    size_t n;
+    double in, lost;
+    long steps;
+    int src, u;
+    HemWorld *w;
+} Relax;
+
+static void *rel_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+    cJSON *c = config_json(config, "module.relaxation", err, n);
+    if (!c) {
+        return NULL;
+    }
+    const HemOptionSet *set = hem_option_set_find("module.relaxation");
+    Relax *r = (Relax *)calloc(1, sizeof *r);
+    if (r) {
+        r->tau = hem_option_number(set, c, "tau");
+        r->initial = hem_option_number(set, c, "initial");
+        r->max_step = hem_option_number(set, c, "max_step");
+        r->w = w;
+    } else {
+        snprintf(err, n, "out of memory");
+    }
+    cJSON_Delete(c);
+    (void)self;
+    return r;
+}
+
+static int rel_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
+    Relax *r = (Relax *)st;
+    r->src = hem_world_require(w, self, "source", "W/m^3", HEM_LOC_CELL, 1);
+    r->u = hem_world_provide(w, self, "u", "J/m^3", HEM_LOC_CELL, 1);
+    (void)err;
+    (void)n;
+    return r->src < 0 || r->u < 0 ? -1 : 0;
+}
+
+static int rel_setup(void *st, HemWorld *w, char *err, size_t n) {
+    Relax *r = (Relax *)st;
+    r->n = field_values(w, r->u);
+    r->e = (double *)malloc((r->n ? r->n : 1) * sizeof(double));
+    if (!r->e) {
+        snprintf(err, n, "out of memory");
+        return -1;
+    }
+    float *u = hem_world_field_data(w, r->u);
+    for (size_t i = 0; i < r->n; ++i) {
+        r->e[i] = r->initial;
+        u[i] = (float)r->initial;
+    }
+    return 0;
+}
+
+static double rel_stable(void *st) {
+    return ((Relax *)st)->max_step;
+}
+
+static int rel_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
+    Relax *r = (Relax *)st;
+    const float *s = hem_world_field_data(w, r->src);
+    float *u = hem_world_field_data(w, r->u);
+    const double k = exp(-dt / r->tau);
+    const double vol = cell_volume(w, r->u);
+    for (size_t i = 0; i < r->n; ++i) {
+        const double before = r->e[i];
+        r->e[i] = before * k + s[i] * r->tau * (1.0 - k); /* exact with the source held */
+        const double got = s[i] * dt * vol;
+        r->in += got;
+        r->lost += got - (r->e[i] - before) * vol;
+        u[i] = (float)r->e[i];
+    }
+    ++r->steps;
+    (void)t;
+    (void)err;
+    (void)n;
+    return 0;
+}
+
+static int rel_checkpoint(void *st, void **blob, size_t *size) {
+    const Relax *r = (const Relax *)st;
+    const size_t bytes = (r->n + 3) * sizeof(double);
+    double *b = (double *)malloc(bytes);
+    if (!b) {
+        return -1;
+    }
+    memcpy(b, r->e, r->n * sizeof(double));
+    b[r->n] = r->in;
+    b[r->n + 1] = r->lost;
+    b[r->n + 2] = (double)r->steps;
+    *blob = b;
+    *size = bytes;
+    return 0;
+}
+
+static int rel_restore(void *st, const void *blob, size_t size) {
+    Relax *r = (Relax *)st;
+    if (size != (r->n + 3) * sizeof(double)) {
+        return -1;
+    }
+    double tail[3]; /* the blob may sit at any alignment: copy, never cast */
+    memcpy(r->e, blob, r->n * sizeof(double));
+    memcpy(tail, (const unsigned char *)blob + r->n * sizeof(double), sizeof tail);
+    r->in = tail[0];
+    r->lost = tail[1];
+    r->steps = (long)tail[2];
+    return 0;
+}
+
+static void rel_stats(void *st, HemModuleStats *o) {
+    const Relax *r = (const Relax *)st;
+    const double vol = cell_volume(r->w, r->u);
+    double s = 0.0;
+    for (size_t i = 0; i < r->n; ++i) {
+        s += r->e[i] * vol;
+    }
+    o->energy_stored = s;
+    o->energy_in = r->in;
+    o->energy_lost = r->lost;
+    o->bytes = (double)(r->n * sizeof(double));
+    o->steps = r->steps;
+}
+
+static void rel_destroy(void *st) {
+    Relax *r = (Relax *)st;
+    free(r->e);
+    free(r);
+}
+
+static const HemModuleClass k_relax = {
+    "relaxation", NULL, rel_create,     rel_declare, rel_setup, rel_stable, rel_advance,
+    NULL,         NULL, rel_checkpoint, rel_restore, rel_stats, rel_destroy};
+
+/* ------------------------------------------------------------------ registry */
+
+static const HemModuleKind k_kinds[] = {
+    {"em", NULL, "module.em"},
+    {"source", &k_source, "module.source"},
+    {"relaxation", &k_relax, "module.relaxation"},
+};
+
+int hem_module_kind_count(void) {
+    return (int)(sizeof k_kinds / sizeof k_kinds[0]);
+}
+
+const HemModuleKind *hem_module_kind_at(int index) {
+    return index >= 0 && index < hem_module_kind_count() ? &k_kinds[index] : NULL;
+}
+
+const HemModuleKind *hem_module_kind_find(const char *kind) {
+    for (int i = 0; kind && i < hem_module_kind_count(); ++i) {
+        if (strcmp(k_kinds[i].kind, kind) == 0) {
+            return &k_kinds[i];
+        }
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ builder */
+
+HemGridSpec hem_region_grid(const double min[3], const double max[3], const double cell[3]) {
+    HemGridSpec g;
+    for (int a = 0; a < 3; ++a) {
+        g.origin[a] = min[a];
+        g.cell[a] = cell[a];
+        const double c = floor((max[a] - min[a]) / cell[a] + 0.5);
+        g.n[a] = c < 1.0 ? 1u : (unsigned)c;
+    }
+    return g;
+}
+
+HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
+    const HemWorldScene *ws = s ? s->world : NULL;
+    if (!ws || ws->n_physics == 0) {
+        snprintf(err, n, "the scene has no physics modules (scene format version 2, 'physics')");
+        return NULL;
+    }
+    HemWorld *w = hem_world_create();
+    if (!w) {
+        snprintf(err, n, "out of memory");
+        return NULL;
+    }
+    int domain = -1;
+    int ok = 1;
+    for (int i = 0; ok && i < ws->n_regions; ++i) {
+        const HemRegionSpec *r = &ws->regions[i];
+        const HemGridSpec g = hem_region_grid(r->min, r->max, r->cell);
+        ok = hem_world_add_region(w, r->name, &g) >= 0;
+    }
+    for (int i = 0; ok && i < ws->n_physics; ++i) {
+        const HemPhysicsSpec *p = &ws->physics[i];
+        const HemModuleKind *k = hem_module_kind_find(p->kind);
+        if (!k) {
+            char known[256] = "";
+            for (int j = 0; j < hem_module_kind_count(); ++j) {
+                if (k_kinds[j].cls) {
+                    strncat(known, known[0] ? ", " : "", sizeof known - strlen(known) - 1);
+                    strncat(known, k_kinds[j].kind, sizeof known - strlen(known) - 1);
+                }
+            }
+            snprintf(err, n, "physics '%s': unknown kind '%s' (available: %s)", p->name, p->kind,
+                     known);
+            hem_world_destroy(w);
+            return NULL;
+        }
+        if (!k->cls) {
+            snprintf(err, n,
+                     "physics '%s': the '%s' module does not run inside the world engine yet "
+                     "(run electromagnetics with the run tool)",
+                     p->name, p->kind);
+            hem_world_destroy(w);
+            return NULL;
+        }
+        int region = -1;
+        if (strcmp(p->region, "domain") == 0) {
+            if (domain < 0) {
+                const HemGridSpec g = hem_region_grid(s->domain_min, s->domain_max, s->cell);
+                domain = hem_world_add_region(w, "domain", &g);
+            }
+            region = domain;
+        } else {
+            for (int r = 0; r < ws->n_regions; ++r) {
+                if (strcmp(ws->regions[r].name, p->region) == 0) {
+                    region = r;
+                }
+            }
+        }
+        ok = region >= 0 && hem_world_add_module(w, k->cls, p->name, region, p->config) >= 0;
+    }
+    for (int i = 0; ok && i < ws->n_couplings; ++i) {
+        const HemCouplingSpec *c = &ws->couplings[i];
+        HemCouplingDesc d;
+        memset(&d, 0, sizeof d);
+        d.from = c->from;
+        d.to = c->to;
+        d.kind = (HemCouplingKind)c->kind;
+        d.transfer = (HemTransferMode)c->transfer;
+        d.fill = c->fill;
+        d.max_iterations = c->max_iterations;
+        d.tolerance = c->tolerance;
+        d.theta = c->theta;
+        ok = hem_world_couple(w, &d) >= 0;
+    }
+    if (!ok || hem_world_setup(w) != 0) {
+        snprintf(err, n, "%s", hem_world_error(w)[0] ? hem_world_error(w) : "world setup failed");
+        hem_world_destroy(w);
+        return NULL;
+    }
+    return w;
+}

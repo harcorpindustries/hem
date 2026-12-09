@@ -1,0 +1,631 @@
+/*
+ * MCP world tools (src/mcp/tools_world.c), end to end in memory:
+ *   - every option of every option set (world/options.h) can be set through MCP and reads back
+ *     from the stored scene, and every key of a stored version 2 scene is described by an
+ *     option set: the schema, the scene format and the tools agree in both directions
+ *   - the material library (built-in and session) and material physics with evaluation at a
+ *     temperature
+ *   - worlds: open, step, run, status with the energy budget, field registry and reads, checkpoint
+ *     save / load continuing bit for bit, close, and the errors
+ *
+ * usage: test_mcp_world OUT_DIR
+ */
+#include "hem_test.h"
+
+#include <cJSON.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mcp/mcp.h"
+#include "platform/thread.h"
+#include "world/options.h"
+
+typedef struct Cap {
+    McpChannel ch;
+    HemMutex lock;
+    HemCond cond;
+    cJSON *msgs;
+    int bad;
+} Cap;
+
+static void cap_send(McpChannel *ch, const char *json) {
+    Cap *c = (Cap *)ch;
+    cJSON *m = cJSON_Parse(json);
+    hem_mutex_lock(&c->lock);
+    if (m) {
+        cJSON_AddItemToArray(c->msgs, m);
+    } else {
+        c->bad++;
+    }
+    hem_cond_broadcast(&c->cond);
+    hem_mutex_unlock(&c->lock);
+}
+
+static cJSON *wait_response(Cap *c, int id) {
+    const double end = hem_clock_seconds() + 600.0;
+    cJSON *found = NULL;
+    hem_mutex_lock(&c->lock);
+    while (!found && hem_clock_seconds() < end) {
+        for (cJSON *m = c->msgs->child; m; m = m->next) {
+            const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "id");
+            if (cJSON_IsNumber(mid) && mid->valueint == id &&
+                !cJSON_GetObjectItemCaseSensitive(m, "method")) {
+                found = cJSON_Duplicate(m, 1);
+                cJSON_Delete(cJSON_DetachItemViaPointer(c->msgs, m));
+                break;
+            }
+        }
+        if (!found) {
+            hem_cond_wait(&c->cond, &c->lock, 200);
+        }
+    }
+    hem_mutex_unlock(&c->lock);
+    return found;
+}
+
+static int g_id = 1;
+
+/* tools/call with an argument object (consumed); returns structuredContent (caller deletes the
+ * returned response through *resp). */
+static const cJSON *call(McpServer *srv, Cap *c, const char *tool, cJSON *args, int expect_ok,
+                         cJSON **resp) {
+    cJSON *params = cJSON_CreateObject();
+    cJSON_AddStringToObject(params, "name", tool);
+    cJSON_AddItemToObject(params, "arguments", args ? args : cJSON_CreateObject());
+    cJSON *msg = cJSON_CreateObject();
+    const int id = ++g_id;
+    cJSON_AddStringToObject(msg, "jsonrpc", "2.0");
+    cJSON_AddNumberToObject(msg, "id", id);
+    cJSON_AddStringToObject(msg, "method", "tools/call");
+    cJSON_AddItemToObject(msg, "params", params);
+    char *text = cJSON_PrintUnformatted(msg);
+    cJSON_Delete(msg);
+    mcp_server_handle(srv, text, &c->ch);
+    free(text);
+    cJSON *r = wait_response(c, id);
+    *resp = r;
+    const cJSON *res = cJSON_GetObjectItemCaseSensitive(r, "result");
+    const int err = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "isError"));
+    CHECK(res != NULL);
+    if (err == expect_ok) {
+        char *s = cJSON_PrintUnformatted(r);
+        fprintf(stderr, "tool %s %s: %.800s\n", tool, expect_ok ? "failed" : "did not fail",
+                s ? s : "");
+        free(s);
+    }
+    CHECK(err != expect_ok);
+    return cJSON_GetObjectItemCaseSensitive(res, "structuredContent");
+}
+
+/* call and discard */
+static void call0(McpServer *srv, Cap *c, const char *tool, const char *args_json, int expect_ok) {
+    cJSON *resp = NULL;
+    call(srv, c, tool, cJSON_Parse(args_json), expect_ok, &resp);
+    cJSON_Delete(resp);
+}
+
+static const char *error_text(const cJSON *resp) {
+    const cJSON *content = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(resp, "result"), "content");
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(content, 0), "text");
+    return cJSON_IsString(t) ? t->valuestring : "";
+}
+
+static double num(const cJSON *o, const char *key) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsNumber(v) ? v->valuedouble : NAN;
+}
+
+/* The stored scene (caller deletes). */
+static cJSON *scene(McpServer *srv, Cap *c) {
+    cJSON *resp = NULL;
+    const cJSON *d = call(srv, c, "scene_get", NULL, 1, &resp);
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(d, "json");
+    cJSON *out = cJSON_IsString(j) ? cJSON_Parse(j->valuestring) : cJSON_Duplicate(j, 1);
+    cJSON_Delete(resp);
+    return out;
+}
+
+static const char *k_base =
+    "{\"schema_version\":2,\"name\":\"world\",\"domain\":{\"min\":0,\"max\":1,\"cell\":0.25},"
+    "\"time\":{\"steps\":10},\"materials\":[{\"name\":\"m\",\"eps_r\":2,"
+    "\"fluid\":{\"molar_mass\":0.029,\"gamma\":1.4}}],"
+    "\"world\":{\"window\":0.1,\"end_time\":1},"
+    "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":1,\"cell\":0.25},"
+    "{\"name\":\"fine\",\"min\":0.25,\"max\":0.75,\"cell\":0.125}],"
+    "\"physics\":[{\"name\":\"a\",\"kind\":\"source\",\"region\":\"fine\",\"max_step\":0.02},"
+    "{\"name\":\"b\",\"kind\":\"relaxation\",\"region\":\"r\"}],"
+    "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\",\"transfer\":\"conservative\"}]}";
+
+/* ------------------------------------------------------------------ reachability */
+
+#define BIG 1e299
+
+static cJSON *sample(const HemOption *o) {
+    const double lo = o->min > -BIG ? o->min : -1.0;
+    const double hi = o->max < BIG ? o->max : lo + 3.0;
+    double mid = 0.5 * (lo + hi);
+    if (mid == 0.0) {
+        mid = 0.25 * hi;
+    }
+    switch (o->type) {
+    case HEM_OPT_NUMBER:
+        return cJSON_CreateNumber(o->min > -BIG || o->max < BIG ? mid : 1.5);
+    case HEM_OPT_INTEGER:
+        return cJSON_CreateNumber(floor(mid) > 0 ? floor(mid) : 1);
+    case HEM_OPT_BOOL:
+        return cJSON_CreateTrue();
+    case HEM_OPT_ENUM: {
+        const char *last = strrchr(o->choices, '|');
+        return cJSON_CreateString(last ? last + 1 : o->choices);
+    }
+    case HEM_OPT_VEC3: {
+        const double v[3] = {0.1, 0.2, 0.3};
+        return cJSON_CreateDoubleArray(v, 3);
+    }
+    case HEM_OPT_PROPERTY: {
+        cJSON *p = cJSON_CreateObject();
+        const double T[2] = {250.0, 350.0}, val[2] = {mid, mid};
+        cJSON_AddItemToObject(p, "T", cJSON_CreateDoubleArray(T, 2));
+        cJSON_AddItemToObject(p, "value", cJSON_CreateDoubleArray(val, 2));
+        return p;
+    }
+    case HEM_OPT_NAME:
+        return cJSON_CreateString(o->choices ? o->choices : "x2");
+    case HEM_OPT_FIELD:
+        return cJSON_CreateString(strcmp(o->key, "to") == 0 ? "b.other" : "a.other");
+    case HEM_OPT_PATH:
+        return cJSON_CreateString("out/x.csv");
+    case HEM_OPT_STRING:
+        return cJSON_CreateString("text");
+    }
+    return cJSON_CreateNull();
+}
+
+static int same(const cJSON *a, const cJSON *b) {
+    if (cJSON_IsNumber(a) && cJSON_IsNumber(b)) {
+        return fabs(a->valuedouble - b->valuedouble) <= 1e-12 * fabs(a->valuedouble) + 1e-300;
+    }
+    if (cJSON_IsArray(a) && cJSON_IsArray(b)) {
+        if (cJSON_GetArraySize(a) != cJSON_GetArraySize(b)) {
+            return 0;
+        }
+        for (int i = 0; i < cJSON_GetArraySize(a); ++i) {
+            if (!same(cJSON_GetArrayItem(a, i), cJSON_GetArrayItem(b, i))) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    if (cJSON_IsObject(a) && cJSON_IsObject(b)) {
+        for (const cJSON *it = a->child; it; it = it->next) {
+            if (!same(it, cJSON_GetObjectItemCaseSensitive(b, it->string))) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    return cJSON_Compare(a, b, 1);
+}
+
+static cJSON *find_by(cJSON *arr, const char *key, const char *value) {
+    cJSON *it;
+    cJSON_ArrayForEach(it, arr) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(it, key);
+        if (cJSON_IsString(v) && strcmp(v->valuestring, value) == 0) {
+            return it;
+        }
+    }
+    return NULL;
+}
+
+/* A valid list item for a set, with `key` set to `v` (consumed). */
+static cJSON *item_for(const HemOptionSet *set, const char *key, cJSON *v, const char **list) {
+    cJSON *it = NULL;
+    if (strcmp(set->id, "region") == 0) {
+        *list = "regions";
+        it = cJSON_Parse("{\"name\":\"rt\",\"min\":0,\"max\":1,\"cell\":0.1}");
+    } else if (strcmp(set->id, "physics") == 0 || strncmp(set->id, "module.", 7) == 0) {
+        *list = "physics";
+        it = cJSON_Parse("{\"name\":\"pt\",\"kind\":\"unknown_kind\",\"region\":\"r\"}");
+        if (strncmp(set->id, "module.", 7) == 0) {
+            cJSON_ReplaceItemInObjectCaseSensitive(it, "kind", cJSON_CreateString(set->id + 7));
+        }
+        if (strcmp(key, "region") == 0) {
+            cJSON_Delete(v);
+            v = cJSON_CreateString("fine");
+        }
+    } else if (strcmp(set->id, "coupling") == 0) {
+        *list = "couplings";
+        it = cJSON_Parse("{\"from\":\"a.q\",\"to\":\"b.source\"}");
+    } else if (strcmp(set->id, "output") == 0) {
+        *list = "outputs";
+        it = cJSON_Parse("{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}");
+        if (strcmp(key, "at") == 0) {
+            cJSON_ReplaceItemInObjectCaseSensitive(it, "kind", cJSON_CreateString("series"));
+        } else if (strcmp(key, "axis") == 0 || strcmp(key, "position") == 0 ||
+                   strcmp(key, "kind") == 0) {
+            cJSON_ReplaceItemInObjectCaseSensitive(it, "kind", cJSON_CreateString("slice"));
+            cJSON_AddStringToObject(it, "axis", "y");
+            cJSON_AddNumberToObject(it, "position", 0.5);
+            if (strcmp(key, "kind") == 0) {
+                cJSON_Delete(v);
+                v = cJSON_CreateString("slice");
+            }
+        }
+    }
+    if (it) {
+        cJSON_DeleteItemFromObjectCaseSensitive(it, key);
+        cJSON_AddItemToObject(it, key, v);
+    } else {
+        cJSON_Delete(v);
+    }
+    return it;
+}
+
+static void test_reachable(McpServer *srv, Cap *c) {
+    int checked = 0;
+    for (int si = 0; si < hem_option_set_count(); ++si) {
+        const HemOptionSet *set = hem_option_set_at(si);
+        for (int k = 0; k < set->count; ++k) {
+            const HemOption *o = &set->options[k];
+            cJSON *v = sample(o);
+            int ok = 0;
+            cJSON *doc = NULL;
+            if (strncmp(set->id, "material.", 9) == 0) {
+                const char *group = set->id + 9;
+                cJSON *a = cJSON_CreateObject();
+                cJSON_AddStringToObject(a, "material", "m");
+                cJSON *g = cJSON_AddObjectToObject(cJSON_AddObjectToObject(a, "set"), group);
+                cJSON_AddItemToObject(g, o->key, cJSON_Duplicate(v, 1));
+                cJSON *resp = NULL;
+                call(srv, c, "material_physics", a, 1, &resp);
+                cJSON_Delete(resp);
+                doc = scene(srv, c);
+                const cJSON *m =
+                    find_by(cJSON_GetObjectItemCaseSensitive(doc, "materials"), "name", "m");
+                const cJSON *got = cJSON_GetObjectItemCaseSensitive(
+                    cJSON_GetObjectItemCaseSensitive(m, group), o->key);
+                if (!got && strcmp(o->key, "density") == 0) { /* shared: in the first group */
+                    for (const cJSON *gg = m ? m->child : NULL; gg && !got; gg = gg->next) {
+                        got = cJSON_GetObjectItemCaseSensitive(gg, "density");
+                    }
+                }
+                ok = got && same(v, got);
+            } else if (strcmp(set->id, "world") == 0) {
+                cJSON *a = cJSON_CreateObject();
+                cJSON_AddItemToObject(
+                    cJSON_AddObjectToObject(cJSON_AddObjectToObject(a, "patch"), "world"), o->key,
+                    cJSON_Duplicate(v, 1));
+                cJSON *resp = NULL;
+                call(srv, c, "scene_patch", a, 1, &resp);
+                cJSON_Delete(resp);
+                doc = scene(srv, c);
+                ok = same(v, cJSON_GetObjectItemCaseSensitive(
+                                 cJSON_GetObjectItemCaseSensitive(doc, "world"), o->key));
+                /* put the window back for the runs below */
+                call0(srv, c, "scene_patch",
+                      "{\"patch\":{\"world\":{\"window\":0.1,\"end_time\":1}}}", 1);
+            } else {
+                const char *list = NULL;
+                cJSON *item = item_for(set, o->key, cJSON_Duplicate(v, 1), &list);
+                if (item) {
+                    const cJSON *want = cJSON_GetObjectItemCaseSensitive(item, o->key);
+                    cJSON *want_copy = cJSON_Duplicate(want, 1);
+                    cJSON *a = cJSON_CreateObject();
+                    cJSON_AddStringToObject(a, "list", list);
+                    cJSON_AddItemToObject(a, "item", item);
+                    cJSON *resp = NULL;
+                    const cJSON *d = call(srv, c, "item_add", a, 1, &resp);
+                    const double index = num(d, "index");
+                    doc = scene(srv, c);
+                    const cJSON *stored =
+                        cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(doc, list), (int)index);
+                    ok = same(want_copy, cJSON_GetObjectItemCaseSensitive(stored, o->key));
+                    cJSON_Delete(want_copy);
+                    cJSON_Delete(resp);
+                    char rm[128];
+                    snprintf(rm, sizeof rm, "{\"list\":\"%s\",\"index\":%d}", list, (int)index);
+                    call0(srv, c, "item_remove", rm, 1);
+                }
+            }
+            if (!ok) {
+                char *vs = cJSON_PrintUnformatted(v);
+                fprintf(stderr, "not reachable through MCP: %s.%s = %s\n", set->id, o->key,
+                        vs ? vs : "");
+                free(vs);
+            }
+            CHECK(ok);
+            checked += ok;
+            cJSON_Delete(v);
+            cJSON_Delete(doc);
+        }
+    }
+    printf("  %d options set through MCP and read back\n", checked);
+    CHECK(checked > 50);
+}
+
+/* Every key of a stored version 2 scene is described by an option set. */
+static int described(const char *set_id, const cJSON *obj, const char *where) {
+    const HemOptionSet *set = hem_option_set_find(set_id);
+    int ok = set != NULL;
+    for (const cJSON *it = obj ? obj->child : NULL; set && it; it = it->next) {
+        if (!hem_option_find(set, it->string)) {
+            fprintf(stderr, "%s: key '%s' has no option in set %s\n", where, it->string, set_id);
+            ok = 0;
+        }
+    }
+    return ok;
+}
+
+static void test_described(McpServer *srv, Cap *c) {
+    call0(srv, c, "scene_patch",
+          "{\"patch\":{\"outputs\":[{\"field\":\"b.u\",\"kind\":\"slice\",\"axis\":\"z\","
+          "\"position\":0.5,\"every\":0.2,\"file\":\"u.vti\"},{\"field\":\"b.u\",\"kind\":"
+          "\"series\",\"at\":[0.5,0.5,0.5],\"file\":\"u.csv\"}],"
+          "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\",\"transfer\":\"conservative\","
+          "\"fill\":0.5,\"max_iterations\":3,\"tolerance\":0.1,\"theta\":0.4}]}}",
+          1);
+    cJSON *resp = NULL;
+    cJSON *a = cJSON_Parse("{\"material\":\"m\",\"set\":{\"thermal\":{\"density\":2,"
+                           "\"conductivity\":1,\"heat_capacity\":3,\"emissivity\":0.5},"
+                           "\"mechanical\":{\"youngs_modulus\":1e9,\"poisson_ratio\":0.3,"
+                           "\"thermal_expansion\":1e-5,\"yield_strength\":1e6},"
+                           "\"acoustic\":{\"sound_speed\":300,\"attenuation\":0.1},"
+                           "\"phase_change\":{\"melting_point\":300,\"latent_fusion\":1,"
+                           "\"boiling_point\":400,\"latent_vaporization\":2},"
+                           "\"fluid\":{\"eos\":\"ideal_gas\",\"viscosity\":1e-5,"
+                           "\"surface_tension\":0.07}}}");
+    call(srv, c, "material_physics", a, 1, &resp);
+    cJSON_Delete(resp);
+    cJSON *doc = scene(srv, c);
+    int ok = described("world", cJSON_GetObjectItemCaseSensitive(doc, "world"), "world");
+    const cJSON *it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(doc, "regions")) {
+        ok &= described("region", it, "regions[]");
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(doc, "physics")) {
+        const cJSON *kind = cJSON_GetObjectItemCaseSensitive(it, "kind");
+        char id[64];
+        snprintf(id, sizeof id, "module.%s", cJSON_IsString(kind) ? kind->valuestring : "");
+        ok &= described(hem_option_set_find(id) ? id : "physics", it, "physics[]");
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(doc, "couplings")) {
+        ok &= described("coupling", it, "couplings[]");
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(doc, "outputs")) {
+        ok &= described("output", it, "outputs[]");
+    }
+    static const char *const groups[] = {"thermal", "fluid", "mechanical", "acoustic",
+                                         "phase_change"};
+    const cJSON *m = find_by(cJSON_GetObjectItemCaseSensitive(doc, "materials"), "name", "m");
+    for (size_t g = 0; g < sizeof groups / sizeof groups[0]; ++g) {
+        char id[64];
+        snprintf(id, sizeof id, "material.%s", groups[g]);
+        const cJSON *grp = cJSON_GetObjectItemCaseSensitive(m, groups[g]);
+        CHECK(grp != NULL);
+        ok &= described(id, grp, groups[g]);
+    }
+    CHECK(ok);
+    cJSON_Delete(doc);
+    /* the schema tool lists every set, and gives each one in full */
+    const cJSON *d = call(srv, c, "world_schema", NULL, 1, &resp);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "sets")) ==
+          hem_option_set_count());
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "module_kinds")) >= 3);
+    cJSON_Delete(resp);
+    d = call(srv, c, "world_schema", cJSON_Parse("{\"id\":\"material.thermal\"}"), 1, &resp);
+    const cJSON *set = cJSON_GetObjectItemCaseSensitive(d, "set");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(set, "options")) == 4);
+    CHECK(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(d, "json_schema")));
+    cJSON_Delete(resp);
+    call0(srv, c, "world_schema", "{\"id\":\"nope\"}", 0);
+    /* values outside the schema are refused with its message */
+    call(srv, c, "material_physics",
+         cJSON_Parse("{\"material\":\"m\",\"set\":{\"thermal\":{\"emissivity\":2}}}"), 0, &resp);
+    CHECK(strstr(error_text(resp), "emissivity") != NULL);
+    cJSON_Delete(resp);
+    call0(srv, c, "material_physics",
+          "{\"material\":\"m\",\"set\":{\"thermal\":{\"conductvity\":2}}}", 0);
+    call0(srv, c, "item_add",
+          "{\"list\":\"physics\",\"item\":{\"name\":\"s2\",\"kind\":\"source\",\"modulation\":3}}",
+          0);
+    call0(srv, c, "item_add",
+          "{\"list\":\"physics\",\"item\":{\"name\":\"s2\",\"kind\":\"source\",\"colour\":1}}", 0);
+    /* back to the plain coupling for the runs (a fill would add energy outside the source) */
+    call0(srv, c, "scene_patch",
+          "{\"patch\":{\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\","
+          "\"transfer\":\"conservative\"}]}}",
+          1);
+}
+
+/* ------------------------------------------------------------------ materials */
+
+static void test_materials(McpServer *srv, Cap *c, const char *out) {
+    cJSON *resp = NULL;
+    const cJSON *d =
+        call(srv, c, "material_library", cJSON_Parse("{\"action\":\"list\"}"), 1, &resp);
+    CHECK(find_by(cJSON_GetObjectItemCaseSensitive(d, "materials"), "name", "copper") != NULL);
+    cJSON_Delete(resp);
+    d = call(srv, c, "material_library", cJSON_Parse("{\"action\":\"get\",\"name\":\"copper\"}"), 1,
+             &resp);
+    const cJSON *cu = cJSON_GetObjectItemCaseSensitive(d, "material");
+    CHECK(num(cu, "sigma") == 5.8e7);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cu, "thermal") != NULL);
+    cJSON_Delete(resp);
+    call0(srv, c, "material_library",
+          "{\"action\":\"put\",\"material\":{\"name\":\"foam\",\"eps_r\":1.1,"
+          "\"thermal\":{\"conductivity\":0.03,\"density\":30}}}",
+          1);
+    call0(srv, c, "material_library",
+          "{\"action\":\"put\",\"material\":{\"name\":\"bad\",\"thermal\":{\"emissivity\":2}}}", 0);
+    call0(srv, c, "material_library",
+          "{\"action\":\"put\",\"material\":{\"name\":\"copper\",\"eps_r\":2}}", 0);
+    call0(srv, c, "material_library", "{\"action\":\"use\",\"name\":\"foam\",\"as\":\"pad\"}", 1);
+    call0(srv, c, "material_library", "{\"action\":\"use\",\"name\":\"copper\",\"as\":\"cu\"}", 1);
+    call0(srv, c, "material_library", "{\"action\":\"use\",\"name\":\"copper\",\"as\":\"cu\"}", 0);
+    cJSON *doc = scene(srv, c);
+    const cJSON *mats = cJSON_GetObjectItemCaseSensitive(doc, "materials");
+    const cJSON *pad = find_by((cJSON *)mats, "name", "pad");
+    const cJSON *cum = find_by((cJSON *)mats, "name", "cu");
+    CHECK(pad && num(pad, "eps_r") == 1.1 && cJSON_GetObjectItemCaseSensitive(pad, "thermal"));
+    CHECK(cum && num(cum, "sigma") == 5.8e7 && cJSON_GetObjectItemCaseSensitive(cum, "mechanical"));
+    cJSON_Delete(doc);
+    /* properties at a temperature */
+    d = call(srv, c, "material_physics", cJSON_Parse("{\"material\":\"cu\",\"temperature\":500}"),
+             1, &resp);
+    CHECK(fabs(num(cJSON_GetObjectItemCaseSensitive(d, "at_temperature"), "conductivity") - 386.0) <
+          1e-9);
+    cJSON_Delete(resp);
+    /* save and load the session library */
+    char args[1024];
+    snprintf(args, sizeof args, "{\"action\":\"save\",\"path\":\"%s/lib.json\"}", out);
+    call0(srv, c, "material_library", args, 1);
+    call0(srv, c, "material_library", "{\"action\":\"remove\",\"name\":\"foam\"}", 1);
+    call0(srv, c, "material_library", "{\"action\":\"remove\",\"name\":\"foam\"}", 0);
+    call0(srv, c, "material_library", "{\"action\":\"remove\",\"name\":\"copper\"}", 0);
+    snprintf(args, sizeof args, "{\"action\":\"load\",\"path\":\"%s/lib.json\"}", out);
+    call0(srv, c, "material_library", args, 1);
+    call0(srv, c, "material_library", "{\"action\":\"get\",\"name\":\"foam\"}", 1);
+    call0(srv, c, "material_library", "{\"action\":\"fly\"}", 0);
+}
+
+/* ------------------------------------------------------------------ worlds */
+
+static double read_at(McpServer *srv, Cap *c, const char *field) {
+    char args[256];
+    snprintf(args, sizeof args, "{\"field\":\"%s\",\"at\":[0.5,0.5,0.5]}", field);
+    cJSON *resp = NULL;
+    const cJSON *d = call(srv, c, "world_field_read", cJSON_Parse(args), 1, &resp);
+    const double v = num(d, "value");
+    cJSON_Delete(resp);
+    return v;
+}
+
+static void test_worlds(McpServer *srv, Cap *c, const char *out) {
+    cJSON *resp = NULL;
+    const cJSON *d = call(srv, c, "world_open", NULL, 1, &resp);
+    CHECK(num(d, "world") >= 1);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "fields")) == 3);
+    cJSON_Delete(resp);
+    d = call(srv, c, "world_step", cJSON_Parse("{\"windows\":10}"), 1, &resp);
+    CHECK(fabs(num(d, "time") - 1.0) < 1e-9);
+    const cJSON *e = cJSON_GetObjectItemCaseSensitive(d, "energy");
+    /* the fine source region covers a quarter of... its emission is what the store took in */
+    CHECK(fabs(num(e, "coupling_sent") / num(e, "emitted") - 1.0) < 1e-5);
+    CHECK(fabs(num(e, "coupling_received") / num(e, "coupling_sent") - 1.0) < 1e-5);
+    CHECK(fabs(num(e, "received") / num(e, "coupling_received") - 1.0) < 1e-9);
+    CHECK(fabs(num(e, "balance")) <= 1e-9 * num(e, "received"));
+    cJSON_Delete(resp);
+    d = call(srv, c, "world_fields", NULL, 1, &resp);
+    const cJSON *fu = find_by(cJSON_GetObjectItemCaseSensitive(d, "fields"), "name", "b.u");
+    CHECK(fu && num(fu, "max") > 0.0 &&
+          strcmp(cJSON_GetObjectItemCaseSensitive(fu, "unit")->valuestring, "J/m^3") == 0);
+    cJSON_Delete(resp);
+    /* the store's centre cell is inside the source region: q = 1e6 W/m^3 there (default), a
+     * quarter... it averages the fine cells it covers, all inside: u = q tau (1 - e^-t) */
+    const double u1 = read_at(srv, c, "b.u");
+    CHECK(fabs(u1 / (1e6 * (1.0 - exp(-1.0))) - 1.0) < 1e-4);
+    d = call(srv, c, "world_field_read", cJSON_Parse("{\"field\":\"b.u\",\"max_values\":10}"), 1,
+             &resp);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "values")) <= 10);
+    cJSON_Delete(resp);
+    /* checkpoint: save, step, load, step: the same values */
+    char args[1024];
+    snprintf(args, sizeof args, "{\"action\":\"save\",\"path\":\"%s/w.hwc\"}", out);
+    call0(srv, c, "world_checkpoint", args, 1);
+    call0(srv, c, "world_step", "{\"windows\":5}", 1);
+    const double ua = read_at(srv, c, "b.u");
+    snprintf(args, sizeof args, "{\"action\":\"load\",\"path\":\"%s/w.hwc\"}", out);
+    call0(srv, c, "world_checkpoint", args, 1);
+    CHECK(read_at(srv, c, "b.u") == u1);
+    call0(srv, c, "world_step", "{\"windows\":5}", 1);
+    CHECK(read_at(srv, c, "b.u") == ua);
+    /* run to a time, with progress */
+    d = call(srv, c, "world_run", cJSON_Parse("{\"until\":2.0}"), 1, &resp);
+    CHECK(fabs(num(d, "time") - 2.0) < 1e-9);
+    cJSON_Delete(resp);
+    call0(srv, c, "world_run", "{\"until\":1.0}", 0);    /* not later than now */
+    call0(srv, c, "world_step", "{\"windows\":0}", 0);   /* at least one */
+    call0(srv, c, "world_step", "{\"windows\":1e9}", 0); /* over the cap */
+    call0(srv, c, "world_field_read", "{\"field\":\"b.nothing\"}", 0);
+    call0(srv, c, "world_field_read", "{\"field\":\"b.u\",\"component\":3}", 0);
+    snprintf(args, sizeof args, "{\"action\":\"load\",\"path\":\"%s/lib.json\"}", out);
+    call0(srv, c, "world_checkpoint", args, 0); /* not a checkpoint */
+    d = call(srv, c, "world_status", NULL, 1, &resp);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "modules")) == 2);
+    cJSON_Delete(resp);
+    call0(srv, c, "world_list", "{}", 1);
+    call0(srv, c, "world_close", "{}", 1);
+    call0(srv, c, "world_status", "{}", 0);
+    call0(srv, c, "world_close", "{\"world\":99}", 0);
+    /* a world from a scene whose module does not run in the world engine yet */
+    call0(
+        srv, c, "scene_open",
+        "{\"id\":\"emonly\",\"json\":{\"schema_version\":2,\"domain\":{\"min\":0,\"max\":1,"
+        "\"cell\":0.25},\"time\":{\"steps\":10},\"physics\":[{\"name\":\"em\",\"kind\":\"em\"}]}}",
+        1);
+    call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"emonly\"}"), 0, &resp);
+    CHECK(strstr(error_text(resp), "does not run inside the world engine") != NULL);
+    cJSON_Delete(resp);
+    call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"base\"}"), 1, &resp);
+    cJSON_Delete(resp);
+    /* the cap on open worlds */
+    int refused = 0;
+    for (int i = 0; i < 20; ++i) {
+        call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"base\"}"), i < 15, &resp);
+        refused += strstr(error_text(resp), "at most") != NULL;
+        cJSON_Delete(resp);
+    }
+    CHECK(refused == 5);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "usage: test_mcp_world OUT_DIR\n");
+        return 2;
+    }
+    Cap c;
+    memset(&c, 0, sizeof c);
+    c.ch.send = cap_send;
+    hem_mutex_init(&c.lock);
+    hem_cond_init(&c.cond);
+    c.msgs = cJSON_CreateArray();
+    McpConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.out_dir = argv[1];
+    cfg.backend = HEM_BACKEND_CPU;
+    cfg.max_jobs = 1;
+    McpServer *srv = mcp_server_create(&cfg, &c.ch);
+    CHECK(srv != NULL);
+    if (!srv) {
+        return TEST_EXIT();
+    }
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "base");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_base));
+    cJSON *resp = NULL;
+    call(srv, &c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    {
+        int before = hem_test_failures;
+        test_reachable(srv, &c);
+        printf("[%s] test_reachable\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_described(srv, &c);
+        printf("[%s] test_described\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_materials(srv, &c, argv[1]);
+        printf("[%s] test_materials\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_worlds(srv, &c, argv[1]);
+        printf("[%s] test_worlds\n", hem_test_failures == before ? " OK " : "FAIL");
+    }
+    mcp_server_destroy(srv);
+    CHECK(c.bad == 0);
+    cJSON_Delete(c.msgs);
+    hem_cond_destroy(&c.cond);
+    hem_mutex_destroy(&c.lock);
+    return TEST_EXIT();
+}

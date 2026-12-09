@@ -137,6 +137,37 @@ static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult 
     return rc;
 }
 
+void mcp_scene_upgrade(cJSON *doc) {
+    static const char *const top[] = {"world", "regions", "physics", "couplings", "outputs"};
+    static const char *const groups[] = {"thermal",  "fluid",        "mechanical",
+                                         "acoustic", "phase_change", "library"};
+    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(doc, "schema_version");
+    if (!cJSON_IsNumber(ver) || ver->valuedouble != 1.0) {
+        return;
+    }
+    int v2 = 0;
+    for (size_t i = 0; i < sizeof top / sizeof top[0]; ++i) {
+        v2 |= cJSON_GetObjectItemCaseSensitive(doc, top[i]) != NULL;
+    }
+    const cJSON *m;
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "materials")) {
+        for (size_t i = 0; i < sizeof groups / sizeof groups[0]; ++i) {
+            v2 |= cJSON_GetObjectItemCaseSensitive(m, groups[i]) != NULL;
+        }
+    }
+    if (v2) {
+        cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
+                                               cJSON_CreateNumber(HEM_SCENE_SCHEMA_MAX));
+    }
+}
+
+static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit,
+                      const char *list);
+
+int mcp_scene_edit(McpCall *c, const cJSON *args, McpResult *r, McpEditFn edit, const char *list) {
+    return edit_scene(c, args, r, edit, list);
+}
+
 /* Load `doc` with the scene loader and store the normalised result under `id` (a new scene
  * when `create`). Returns the stored scene as a cJSON object (caller deletes) or NULL. */
 static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path, int create,
@@ -148,6 +179,7 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
     if (!cJSON_GetObjectItemCaseSensitive(doc, "schema_version")) {
         cJSON_AddNumberToObject(doc, "schema_version", HEM_SCENE_SCHEMA);
     }
+    mcp_scene_upgrade(doc);
     if (resolve_meshes(srv, doc, r) != 0) {
         return NULL;
     }
@@ -540,7 +572,7 @@ static cJSON *merge_patch(cJSON *target, const cJSON *patch) {
 }
 
 /* Read-modify-store of a scene document. `edit` returns 0 or fails r. */
-typedef int (*EditFn)(cJSON *doc, const cJSON *args, McpResult *r, cJSON **item_out);
+typedef McpEditFn EditFn;
 
 static int edit_scene(McpCall *c, const cJSON *args, McpResult *r, EditFn edit, const char *list) {
     char cur[64], id[64];
@@ -609,8 +641,9 @@ static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_patch, NULL);
 }
 
-static const char *const k_lists[] = {"materials", "objects", "sources", "probes",
-                                      "monitors",  "ports",   "species", "particle_sources"};
+static const char *const k_lists[] = {"materials", "objects", "sources",   "probes",
+                                      "monitors",  "ports",   "species",   "particle_sources",
+                                      "regions",   "physics", "couplings", "outputs"};
 
 static const char *list_arg(const cJSON *args, McpResult *r) {
     const char *l = mcp_arg_str(args, "list");
@@ -620,7 +653,7 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
         }
     }
     mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
-                "species, particle_sources");
+                "species, particle_sources, regions, physics, couplings, outputs");
     return NULL;
 }
 
@@ -1257,9 +1290,7 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
     "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports'," \
-    "'species',"                                                                                   \
-    "'particle_sources']"                                                                          \
-    "}"
+    "'species','particle_sources','regions','physics','couplings','outputs']}"
 
 const McpTool mcp_tools_scene[] = {
     {"examples", "List example scenes",

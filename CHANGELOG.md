@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   material library in which every value names its source (`"library": "copper"`), and the world
   block (regions, physics, couplings, outputs). Version 1 files load unchanged and scenes that use
   nothing new still save as version 1.
+- MCP parity for the world model: one declarative option schema per setting group and module kind
+  (`src/world/options.c`: type, unit, range, default, meaning), read by the scene loader and the
+  MCP tools alike; `world_schema`, `material_physics`, `material_library` (built-in and session
+  libraries), the version 2 lists in `item_add` / `item_update` / `item_remove`, and worlds built
+  from a scene (`world_open`, `world_step`, `world_run`, `world_status` with the energy budget,
+  `world_fields`, `world_field_read`, `world_checkpoint`, `world_close`). Two reference module
+  kinds, `source` and `relaxation`, run in the world now. A CI test sets every option of every
+  schema through MCP and checks every stored key has a schema.
 
 ## [1.4.1] - 2026-12-09
 
