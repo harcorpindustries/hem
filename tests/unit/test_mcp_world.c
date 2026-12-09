@@ -136,7 +136,10 @@ static const char *k_base =
     "{\"name\":\"fine\",\"min\":0.25,\"max\":0.75,\"cell\":0.125}],"
     "\"physics\":[{\"name\":\"a\",\"kind\":\"source\",\"region\":\"fine\",\"max_step\":0.02},"
     "{\"name\":\"b\",\"kind\":\"relaxation\",\"region\":\"r\"}],"
-    "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\",\"transfer\":\"conservative\"}]}";
+    "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\",\"transfer\":\"conservative\"}],"
+    "\"frames\":[{\"name\":\"f1\"}],"
+    "\"objects\":[{\"name\":\"ob\",\"type\":\"box\",\"material\":\"m\",\"min\":[0.1,0.1,0.1],"
+    "\"max\":[0.2,0.2,0.2]}]}";
 
 /* ------------------------------------------------------------------ reachability */
 
@@ -179,6 +182,13 @@ static cJSON *sample(const HemOption *o) {
         return cJSON_CreateString("out/x.csv");
     case HEM_OPT_STRING:
         return cJSON_CreateString("text");
+    case HEM_OPT_MAP: {
+        cJSON *m = cJSON_CreateObject();
+        cJSON_AddNumberToObject(m, "N2", 0.5);
+        return m;
+    }
+    case HEM_OPT_OBJECT:
+        return NULL; /* covered by its own set */
     }
     return cJSON_CreateNull();
 }
@@ -223,7 +233,20 @@ static cJSON *find_by(cJSON *arr, const char *key, const char *value) {
 /* A valid list item for a set, with `key` set to `v` (consumed). */
 static cJSON *item_for(const HemOptionSet *set, const char *key, cJSON *v, const char **list) {
     cJSON *it = NULL;
-    if (strcmp(set->id, "region") == 0) {
+    if (strcmp(set->id, "frame") == 0) {
+        *list = "frames";
+        it = cJSON_Parse("{\"name\":\"ft\"}");
+    } else if (strcmp(set->id, "object") == 0) {
+        *list = "objects";
+        it = cJSON_Parse("{\"name\":\"ob2\",\"type\":\"box\",\"material\":\"m\","
+                         "\"min\":[0.1,0.1,0.1],\"max\":[0.3,0.3,0.3]}");
+    } else if (strcmp(set->id, "units") == 0) {
+        *list = "physics";
+        it = cJSON_Parse("{\"name\":\"pu\",\"kind\":\"source\",\"region\":\"r\"}");
+        cJSON *u = cJSON_AddObjectToObject(it, "units");
+        cJSON_AddItemToObject(u, key, v);
+        return it;
+    } else if (strcmp(set->id, "region") == 0) {
         *list = "regions";
         it = cJSON_Parse("{\"name\":\"rt\",\"min\":0,\"max\":1,\"cell\":0.1}");
     } else if (strcmp(set->id, "physics") == 0 || strncmp(set->id, "module.", 7) == 0) {
@@ -271,9 +294,49 @@ static void test_reachable(McpServer *srv, Cap *c) {
         for (int k = 0; k < set->count; ++k) {
             const HemOption *o = &set->options[k];
             cJSON *v = sample(o);
+            if (!v) {
+                continue; /* a nested object: its own set is checked */
+            }
+            if (strcmp(o->key, "frame") == 0 || strcmp(o->key, "parent") == 0) {
+                cJSON_Delete(v);
+                v = cJSON_CreateString("f1"); /* must name a frame that exists */
+            }
             int ok = 0;
             cJSON *doc = NULL;
-            if (strncmp(set->id, "material.", 9) == 0) {
+            if (strncmp(set->id, "environment", 11) == 0) {
+                /* environment and its sub-objects: through scene_patch */
+                const char *sub = set->id[11] == '.' ? set->id + 12 : NULL;
+                cJSON *a = cJSON_CreateObject();
+                cJSON *e =
+                    cJSON_AddObjectToObject(cJSON_AddObjectToObject(a, "patch"), "environment");
+                cJSON *dst = sub ? cJSON_AddObjectToObject(e, sub) : e;
+                cJSON_AddItemToObject(dst, o->key, cJSON_Duplicate(v, 1));
+                cJSON *resp = NULL;
+                call(srv, c, "scene_patch", a, 1, &resp);
+                cJSON_Delete(resp);
+                doc = scene(srv, c);
+                const cJSON *env = cJSON_GetObjectItemCaseSensitive(doc, "environment");
+                const cJSON *holder = sub ? cJSON_GetObjectItemCaseSensitive(env, sub) : env;
+                ok = same(v, cJSON_GetObjectItemCaseSensitive(holder, o->key));
+            } else if (strcmp(set->id, "units") == 0) {
+                const char *list = NULL;
+                cJSON *item = item_for(set, o->key, cJSON_Duplicate(v, 1), &list);
+                cJSON *a = cJSON_CreateObject();
+                cJSON_AddStringToObject(a, "list", list);
+                cJSON_AddItemToObject(a, "item", item);
+                cJSON *resp = NULL;
+                const cJSON *d = call(srv, c, "item_add", a, 1, &resp);
+                const int index = (int)num(d, "index");
+                doc = scene(srv, c);
+                const cJSON *stored =
+                    cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(doc, list), index);
+                ok = same(v, cJSON_GetObjectItemCaseSensitive(
+                                 cJSON_GetObjectItemCaseSensitive(stored, "units"), o->key));
+                cJSON_Delete(resp);
+                char rm[128];
+                snprintf(rm, sizeof rm, "{\"list\":\"%s\",\"index\":%d}", list, index);
+                call0(srv, c, "item_remove", rm, 1);
+            } else if (strncmp(set->id, "material.", 9) == 0) {
                 const char *group = set->id + 9;
                 cJSON *a = cJSON_CreateObject();
                 cJSON_AddStringToObject(a, "material", "m");
@@ -351,9 +414,12 @@ static int described(const char *set_id, const cJSON *obj, const char *where) {
     const HemOptionSet *set = hem_option_set_find(set_id);
     int ok = set != NULL;
     for (const cJSON *it = obj ? obj->child : NULL; set && it; it = it->next) {
-        if (!hem_option_find(set, it->string)) {
+        const HemOption *o = hem_option_find(set, it->string);
+        if (!o) {
             fprintf(stderr, "%s: key '%s' has no option in set %s\n", where, it->string, set_id);
             ok = 0;
+        } else if (o->type == HEM_OPT_OBJECT) {
+            ok &= described(o->choices, it, it->string); /* nested: its own set */
         }
     }
     return ok;
@@ -397,6 +463,12 @@ static void test_described(McpServer *srv, Cap *c) {
     cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(doc, "outputs")) {
         ok &= described("output", it, "outputs[]");
     }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(doc, "frames")) {
+        ok &= described("frame", it, "frames[]");
+    }
+    CHECK(cJSON_GetObjectItemCaseSensitive(doc, "environment") != NULL);
+    ok &= described("environment", cJSON_GetObjectItemCaseSensitive(doc, "environment"),
+                    "environment");
     static const char *const groups[] = {"thermal", "fluid", "mechanical", "acoustic",
                                          "phase_change"};
     const cJSON *m = find_by(cJSON_GetObjectItemCaseSensitive(doc, "materials"), "name", "m");
@@ -557,6 +629,14 @@ static void test_worlds(McpServer *srv, Cap *c, const char *out) {
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "modules")) == 2);
     cJSON_Delete(resp);
     call0(srv, c, "world_list", "{}", 1);
+    d = call(srv, c, "world_frames", cJSON_Parse("{\"to\":\"f1\",\"point\":[1,2,3]}"), 1, &resp);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(d, "frames")) >= 2);
+    CHECK(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(d, "point")));
+    cJSON_Delete(resp);
+    call0(srv, c, "world_frames", "{\"to\":\"nowhere\"}", 0);
+    d = call(srv, c, "world_environment", cJSON_Parse("{\"at\":[0,0,0]}"), 1, &resp);
+    CHECK(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(d, "values")));
+    cJSON_Delete(resp);
     call0(srv, c, "world_close", "{}", 1);
     call0(srv, c, "world_status", "{}", 0);
     call0(srv, c, "world_close", "{\"world\":99}", 0);

@@ -13,6 +13,7 @@
 typedef struct Region {
     char name[HEM_WORLD_NAME_MAX];
     HemGridSpec g;
+    int frame; /* the frame the grid is placed in (0: the root) */
 } Region;
 
 typedef struct Module {
@@ -20,7 +21,8 @@ typedef struct Module {
     const HemModuleClass *cls;
     void *state;
     int region;
-    int picard; /* part of a Picard group */
+    int picard;      /* part of a Picard group */
+    double scale[3]; /* SI value of its length, time and energy units */
 } Module;
 
 typedef struct Field {
@@ -41,6 +43,7 @@ typedef struct Couple {
     float *start, *end; /* Picard: source values at the window start / latest estimate */
     float *blend;
     HemCouplingStats st;
+    char env[32]; /* filled from the environment (src is -1): the quantity */
 } Couple;
 
 struct HemWorld {
@@ -55,8 +58,19 @@ struct HemWorld {
     int declaring; /* module index inside declare, else -1 */
     int ready;
     double t;
+    HemFrameDef frame[HEM_WORLD_MAX_FRAMES]; /* 0: the root */
+    int nframes;
+    HemEnvironment env;
+    int has_env;
     char error[512];
 };
+
+/* SI value of one unit of a field (its module's scales and the field's dimensions). */
+double hem_world_field_factor(const HemWorld *w, int field);
+/* Fill a required field from the environment at the world's time. */
+int hem_world_fill_environment(HemWorld *w, int field, const char *quantity);
+/* Units and components of an environment quantity; NULL if it is not one. */
+const char *hem_environment_unit(const char *quantity, int *components);
 
 /* CRC-32 (IEEE 802.3, as zlib's crc32): start with crc = 0. */
 uint32_t hem_crc32(uint32_t crc, const void *data, size_t n);

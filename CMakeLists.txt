@@ -50,6 +50,7 @@ set(HEM_CORE_SOURCES
   src/scene/scene_json.c
   src/scene/scene_json_write.c
   src/scene/scene_world.c
+  src/scene/scene_frames.c
   src/scene/mesh.c
   src/scene/checks.c
   src/fdtd/fdtd_setup.c
@@ -82,6 +83,7 @@ set(HEM_CORE_SOURCES
   src/world/checkpoint.c
   src/world/options.c
   src/world/modules.c
+  src/world/frames.c
 )
 
 # the CPU solver runs its loops on a thread pool

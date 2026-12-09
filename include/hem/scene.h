@@ -318,6 +318,7 @@ typedef struct HemParticles {
 #define HEM_MAX_PHYSICS      64
 #define HEM_MAX_COUPLINGS    128
 #define HEM_MAX_OUTPUTS      64
+#define HEM_MAX_FRAMES       63
 #define HEM_FIELD_NAME_MAX   (2 * HEM_NAME_MAX) /* "module.field" */
 
 /** A material property: unset (n = 0), a constant (n = 1, v[0]), or a table against
@@ -365,6 +366,7 @@ typedef struct HemMaterialPhysics {
 typedef struct HemRegionSpec {
     char name[HEM_NAME_MAX];
     double min[3], max[3], cell[3];
+    char frame[HEM_NAME_MAX]; /* the frame it is placed in ("": the root) */
 } HemRegionSpec;
 
 /** One physics module of the world. `config` is the module's whole JSON entry (heap). */
@@ -396,6 +398,43 @@ typedef struct HemOutputSpec {
     double position;
 } HemOutputSpec;
 
+/** A reference frame (docs/world.md): kind 0 fixed, 1 rotating, 2 moving, 3 enu (the numbers of
+ *  HemFrameKind in hem/world.h). parent "" is the world's root frame. */
+typedef struct HemFrameSpec {
+    char name[HEM_NAME_MAX];
+    char parent[HEM_NAME_MAX];
+    int kind;
+    double origin[3];
+    double rotation_axis[3], rotation_angle; /* orientation in the parent: axis, degrees */
+    double axis[3], rate;                    /* rotating: axis, rad/s */
+    double velocity[3];                      /* moving: m/s */
+    double epoch;                            /* s */
+    double lat, lon, height;                 /* enu: degrees, degrees, m */
+    double equatorial_radius, flattening;    /* enu: the parent body's ellipsoid */
+} HemFrameSpec;
+
+/** The world's environment (all SI; vectors and centres in `frame`, "" the root). Models:
+ *  gravity 0 none, 1 uniform, 2 point mass; magnetic 0 none, 1 uniform, 2 dipole. */
+typedef struct HemEnvironmentSpec {
+    int present;
+    char frame[HEM_NAME_MAX];
+    int gravity_model;
+    double gravity[3], mu, center[3], radius, j2;
+    double pressure, temperature, density;
+    int n_species;
+    char species[16][16];
+    double fraction[16];
+    double irradiance, direction[3], background_temperature;
+    int magnetic_model;
+    double magnetic[3], moment[3], dipole_center[3];
+} HemEnvironmentSpec;
+
+/** An object placed in a frame (objects without one sit in the scene's own frame). */
+typedef struct HemObjectFrame {
+    char object[HEM_NAME_MAX];
+    char frame[HEM_NAME_MAX];
+} HemObjectFrame;
+
 typedef struct HemWorldScene {
     double end_time; /* s (0: not set) */
     double window;   /* synchronisation window, s (0: chosen by the world) */
@@ -409,6 +448,11 @@ typedef struct HemWorldScene {
     int n_outputs;
     HemMaterialPhysics *materials; /* by material name; entries for removed materials are ignored */
     int n_materials;
+    HemFrameSpec *frames;
+    int n_frames;
+    HemEnvironmentSpec environment;
+    HemObjectFrame *object_frames;
+    int n_object_frames;
     double reserved[16];
 } HemWorldScene;
 

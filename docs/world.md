@@ -129,3 +129,55 @@ electromagnetic domain), physics entries and couplings. Available now:
 They are small reference modules with exact solutions, for building and testing couplings,
 checkpoints and the energy budget end to end. `em` is a known kind that still runs outside the
 world (the `run` tool) until the electromagnetic module is wrapped.
+
+## Anywhere, at any scale: frames, units and the environment
+
+### Reference frames
+
+A world has a tree of frames. Frame 0, `root`, is inertial: the centre of a planet, of the Sun,
+or a lab. Below it:
+
+| Kind | Placement in its parent |
+|---|---|
+| `fixed` | an origin and an orientation (axis and angle) |
+| `rotating` | as fixed, and turning about `axis` at `rate` rad/s since `epoch` (a planet's body-fixed frame: Earth 7.2921159e-5 rad/s) |
+| `moving` | as fixed, its origin moving at `velocity` m/s since `epoch` (a vehicle, an orbiter in a straight-line approximation) |
+| `enu` | East-North-Up at `lat`, `lon`, `height` on the parent body's ellipsoid (`equatorial_radius`, `flattening`; WGS84 by default) |
+
+Regions and objects are placed in frames (`"frame"` in scene format version 2). Points and
+vectors move between any two frames at any time (`hem_world_frame_point`,
+`hem_world_frame_vector`). Everything is double precision on the CPU. On the GPU each region
+works relative to its own origin (its *floating origin*: `hem_world_to_local` /
+`hem_world_from_local`), so a 1 mm grid a hundred million kilometres from the root keeps its
+precision in float; the tests check exactly that.
+
+### Unit scales
+
+A module can work in its own units: an atomic-scale module in nanometres, femtoseconds and
+electronvolts, an orbital one in kilometres and hours. It declares its length, time and energy
+units in SI (`"units": {"length": 1e-9, "time": 1e-15, "energy": 1.602176634e-19}` on its
+physics entry, or `hem_world_set_unit_scales`). Its fields then hold values in its units,
+`advance()` gets times in its time unit and `stable_dt()` answers in it. The world converts
+every value that crosses a coupling, through SI (mass follows as energy × time² / length²;
+current, temperature, amount and luminosity stay SI). Field reads, outputs and the energy budget
+are SI. The tests run the same physics with one module in SI and in millimetres, milliseconds
+and microjoules and get the same answer.
+
+### Environment
+
+Modules read their surroundings from the world instead of constants:
+
+| Quantity | Unit | Models |
+|---|---|---|
+| `gravity` | m/s² (3 components) | none, uniform vector, point mass `GM` with an optional J2 term (linear inside the body's radius) |
+| `magnetic_field` | T (3 components) | none, uniform vector, dipole |
+| `pressure`, `temperature`, `density` | Pa, K, kg/m³ | ambient values, and a composition by mole fraction |
+| `irradiance` | W/m² | a distant source (with its direction) and a background temperature |
+
+A module that requires a field with one of these names (and its unit) and no coupling feeding it
+gets it from the environment, evaluated at its own samples in its region's frame at the start of
+each window. A vacuum is simply an environment with zero pressure; another planet is a
+different `GM`, radius and ambient. Presets for Earth, Mars, the Moon, orbits and vacuum come
+with Phase 7.0; until then every value is set by hand or by an agent through MCP. Gravity here
+is gravitation only: a module in a rotating frame adds the frame's own centrifugal and Coriolis
+terms.

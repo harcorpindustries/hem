@@ -562,10 +562,11 @@ static void add_fields(cJSON *arr, HemWorld *w, int with_stats) {
                 hi = fmax(hi, d[i]);
                 sum += d[i];
             }
-            if (fi.values) {
-                cJSON_AddNumberToObject(o, "min", lo);
-                cJSON_AddNumberToObject(o, "max", hi);
-                cJSON_AddNumberToObject(o, "mean", sum / (double)fi.values);
+            if (fi.values) { /* in SI */
+                const double k = hem_world_field_si_factor(w, f);
+                cJSON_AddNumberToObject(o, "min", lo * k);
+                cJSON_AddNumberToObject(o, "max", hi * k);
+                cJSON_AddNumberToObject(o, "mean", sum / (double)fi.values * k);
             }
         }
         cJSON_AddItemToArray(arr, o);
@@ -831,6 +832,9 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
         }
         const HemSamples sm = hem_samples(g, fi.location, cs);
         const float *d = hem_world_field_data(w, f) + off;
+        /* values come back in SI whatever units the module works in */
+        const double si_factor = hem_world_field_si_factor(w, f);
+        cJSON_AddNumberToObject(r->data, "module_unit_factor", si_factor);
         const size_t n = hem_samples_total(&sm);
         cJSON_AddStringToObject(r->data, "field", fi.name);
         cJSON_AddStringToObject(r->data, "unit", fi.unit);
@@ -847,7 +851,7 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
                 idx[a] = (size_t)q;
             }
             const size_t q = idx[0] + sm.count[0] * (idx[1] + sm.count[1] * idx[2]);
-            cJSON_AddNumberToObject(r->data, "value", d[q]);
+            cJSON_AddNumberToObject(r->data, "value", d[q] * si_factor);
             double pos[3];
             for (int a = 0; a < 3; ++a) {
                 pos[a] = sm.origin[a] + ((double)idx[a] + sm.off[a]) * sm.cell[a];
@@ -860,10 +864,113 @@ static int t_world_field_read(McpCall *c, const cJSON *args, McpResult *r) {
             if (maxv > MCP_MAX_VALUES) {
                 maxv = MCP_MAX_VALUES;
             }
-            const size_t stride = mcp_add_series(r->data, "values", d, n, 1, (size_t)maxv);
+            float *si = si_factor != 1.0 ? (float *)malloc((n ? n : 1) * sizeof(float)) : NULL;
+            for (size_t i = 0; si && i < n; ++i) {
+                si[i] = (float)(d[i] * si_factor);
+            }
+            const size_t stride =
+                mcp_add_series(r->data, "values", si ? si : d, n, 1, (size_t)maxv);
+            free(si);
             cJSON_AddNumberToObject(r->data, "stride", (double)stride);
             cJSON_AddStringToObject(r->data, "order", "x fastest, then y, then z");
         }
+    }
+    world_release(c->srv, mw);
+    return rc;
+}
+
+static int frame_arg(HemWorld *w, const cJSON *args, const char *key, McpResult *r) {
+    const char *name = mcp_arg_str(args, key);
+    if (!name || !name[0]) {
+        return 0;
+    }
+    const int f = hem_world_find_frame(w, name);
+    if (f < 0) {
+        mcp_fail(r, "no frame '%s' (world_frames lists them)", name);
+    }
+    return f;
+}
+
+static int t_world_frames(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    HemWorld *w = mw->w;
+    static const char *const kinds[4] = {"fixed", "rotating", "moving", "enu"};
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "frames");
+    for (int i = 0; i < hem_world_frame_count(w); ++i) {
+        HemFrameDef d;
+        hem_world_frame_info(w, i, &d);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", d.name);
+        HemFrameDef p;
+        cJSON_AddStringToObject(o, "parent",
+                                i > 0 && hem_world_frame_info(w, d.parent, &p) == 0 ? p.name : "");
+        cJSON_AddStringToObject(o, "kind", kinds[d.kind & 3]);
+        cJSON_AddItemToArray(arr, o);
+    }
+    int rc = 0;
+    double t = hem_world_time(w), v[3];
+    const int from = frame_arg(w, args, "from", r), to = frame_arg(w, args, "to", r);
+    if (from < 0 || to < 0 || mcp_arg_num(args, "time", &t, r) < 0) {
+        rc = -1;
+    }
+    for (int k = 0; rc == 0 && k < 2; ++k) {
+        const char *key = k ? "vector" : "point";
+        const int has = mcp_arg_vec3(args, key, v, r);
+        if (has < 0) {
+            rc = -1;
+        } else if (has) {
+            double out[3];
+            if ((k ? hem_world_frame_vector(w, from, to, t, v, out)
+                   : hem_world_frame_point(w, from, to, t, v, out)) != 0) {
+                rc = mcp_fail(r, "frame transform failed");
+            } else {
+                cJSON_AddItemToObject(r->data, key, cJSON_CreateDoubleArray(out, 3));
+            }
+        }
+    }
+    if (rc == 0) {
+        cJSON_AddNumberToObject(r->data, "time", t);
+    }
+    world_release(c->srv, mw);
+    return rc;
+}
+
+static int t_world_environment(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    HemWorld *w = mw->w;
+    static const char *const qs[] = {"gravity",     "magnetic_field", "pressure",
+                                     "temperature", "density",        "irradiance"};
+    double t = hem_world_time(w), p[3] = {0, 0, 0};
+    const int frame = frame_arg(w, args, "frame", r);
+    int rc = frame < 0 || mcp_arg_num(args, "time", &t, r) < 0 || mcp_arg_vec3(args, "at", p, r) < 0
+                 ? -1
+                 : 0;
+    if (rc == 0) {
+        const HemEnvironment *e = hem_world_environment(w);
+        cJSON_AddBoolToObject(r->data, "set", e != NULL);
+        cJSON *vals = cJSON_AddObjectToObject(r->data, "values");
+        for (size_t i = 0; i < sizeof qs / sizeof qs[0]; ++i) {
+            double out[3];
+            const int nc = hem_world_environment_at(w, qs[i], frame, t, p, out);
+            if (nc == 3) {
+                cJSON_AddItemToObject(vals, qs[i], cJSON_CreateDoubleArray(out, 3));
+            } else if (nc == 1) {
+                cJSON_AddNumberToObject(vals, qs[i], out[0]);
+            }
+        }
+        if (e && e->n_species) {
+            cJSON *comp = cJSON_AddObjectToObject(r->data, "composition");
+            for (int k = 0; k < e->n_species; ++k) {
+                cJSON_AddNumberToObject(comp, e->species[k], e->fraction[k]);
+            }
+        }
+        cJSON_AddNumberToObject(r->data, "time", t);
     }
     world_release(c->srv, mw);
     return rc;
@@ -1008,6 +1115,19 @@ const McpTool mcp_tools_world[] = {
      "{'type':'object','properties':{" WORLD_P ",'action':{'type':'string','enum':['save',"
      "'load']},'path':{'type':'string'}},'required':['action']}",
      MCP_FILES | MCP_DESTRUCTIVE, t_world_checkpoint},
+    {"world_frames", "World frames",
+     "The world's reference frames (name, parent, kind), and a point and / or vector carried "
+     "from one frame to another at a time (default: the world's time).",
+     "{'type':'object','properties':{" WORLD_P ",'from':{'type':'string','description':"
+     "'Frame name (default: root)'},'to':{'type':'string'},'point':{'description':'[x,y,z] m'},"
+     "'vector':{'description':'[x,y,z]'},'time':{'type':'number','description':'s'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_frames},
+    {"world_environment", "World environment",
+     "Gravity, magnetic field, pressure, temperature, density and irradiance of the world's "
+     "environment at a point of a frame and a time, as the modules see them.",
+     "{'type':'object','properties':{" WORLD_P ",'at':{'description':'[x,y,z] m'},'frame':{"
+     "'type':'string'},'time':{'type':'number','description':'s'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_environment},
     {"world_close", "Close world", "Forget a world (its state is lost unless saved).",
      "{'type':'object','properties':{" WORLD_P "}}", MCP_DESTRUCTIVE, t_world_close},
 };

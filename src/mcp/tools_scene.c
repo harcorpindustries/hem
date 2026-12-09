@@ -138,7 +138,8 @@ static int check_scene_meshes(McpServer *srv, const char *scene_path, McpResult 
 }
 
 void mcp_scene_upgrade(cJSON *doc) {
-    static const char *const top[] = {"world", "regions", "physics", "couplings", "outputs"};
+    static const char *const top[] = {"world",   "regions", "physics",    "couplings",
+                                      "outputs", "frames",  "environment"};
     static const char *const groups[] = {"thermal",  "fluid",        "mechanical",
                                          "acoustic", "phase_change", "library"};
     const cJSON *ver = cJSON_GetObjectItemCaseSensitive(doc, "schema_version");
@@ -154,6 +155,9 @@ void mcp_scene_upgrade(cJSON *doc) {
         for (size_t i = 0; i < sizeof groups / sizeof groups[0]; ++i) {
             v2 |= cJSON_GetObjectItemCaseSensitive(m, groups[i]) != NULL;
         }
+    }
+    cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(doc, "objects")) {
+        v2 |= cJSON_GetObjectItemCaseSensitive(m, "frame") != NULL;
     }
     if (v2) {
         cJSON_ReplaceItemInObjectCaseSensitive(doc, "schema_version",
@@ -641,9 +645,9 @@ static int t_scene_patch(McpCall *c, const cJSON *args, McpResult *r) {
     return edit_scene(c, args, r, edit_patch, NULL);
 }
 
-static const char *const k_lists[] = {"materials", "objects", "sources",   "probes",
-                                      "monitors",  "ports",   "species",   "particle_sources",
-                                      "regions",   "physics", "couplings", "outputs"};
+static const char *const k_lists[] = {
+    "materials",        "objects", "sources", "probes",    "monitors", "ports", "species",
+    "particle_sources", "regions", "physics", "couplings", "outputs",  "frames"};
 
 static const char *list_arg(const cJSON *args, McpResult *r) {
     const char *l = mcp_arg_str(args, "list");
@@ -653,7 +657,7 @@ static const char *list_arg(const cJSON *args, McpResult *r) {
         }
     }
     mcp_fail(r, "list must be one of materials, objects, sources, probes, monitors, ports, "
-                "species, particle_sources, regions, physics, couplings, outputs");
+                "species, particle_sources, regions, physics, couplings, outputs, frames");
     return NULL;
 }
 
@@ -1290,7 +1294,7 @@ static int t_mesh_info(McpCall *c, const cJSON *args, McpResult *r) {
     "'scene':{'type':'string','description':'Scene id (default: the most recent scene)'}"
 #define LIST_PROP                                                                                  \
     "'list':{'type':'string','enum':['materials','objects','sources','probes','monitors','ports'," \
-    "'species','particle_sources','regions','physics','couplings','outputs']}"
+    "'species','particle_sources','regions','physics','couplings','outputs','frames']}"
 
 const McpTool mcp_tools_scene[] = {
     {"examples", "List example scenes",

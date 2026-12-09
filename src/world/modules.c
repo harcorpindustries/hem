@@ -43,14 +43,17 @@ static cJSON *config_json(const void *config, const char *set_id, char *err, siz
 /* ------------------------------------------------------------------ source */
 
 typedef struct Source {
-    double power, depth, freq, max_step;
-    double t, emitted;
-    int q;
+    double power, depth, freq, max_step; /* SI, from the options */
+    double t, emitted;                   /* t in the module's time unit; emitted in J */
+    double sc[3];                        /* its length, time and energy units */
+    int q, self;
     HemWorld *w;
 } Source;
 
+/* q at module time t, in the module's units of power density */
 static double src_value(const Source *s, double t) {
-    return s->power * (1.0 + s->depth * sin(k_two_pi * s->freq * t));
+    const double unit = s->sc[2] / (s->sc[1] * s->sc[0] * s->sc[0] * s->sc[0]);
+    return s->power * (1.0 + s->depth * sin(k_two_pi * s->freq * t * s->sc[1])) / unit;
 }
 
 static void src_fill(Source *s) {
@@ -75,6 +78,8 @@ static void *src_create(HemWorld *w, int self, const void *config, char *err, si
         s->freq = hem_option_number(set, c, "frequency");
         s->max_step = hem_option_number(set, c, "max_step");
         s->w = w;
+        s->self = self;
+        s->sc[0] = s->sc[1] = s->sc[2] = 1.0;
     } else {
         snprintf(err, n, "out of memory");
     }
@@ -92,7 +97,9 @@ static int src_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
 }
 
 static int src_setup(void *st, HemWorld *w, char *err, size_t n) {
-    src_fill((Source *)st);
+    Source *s = (Source *)st;
+    hem_world_get_unit_scales(w, s->self, s->sc);
+    src_fill(s);
     (void)w;
     (void)err;
     (void)n;
@@ -100,16 +107,18 @@ static int src_setup(void *st, HemWorld *w, char *err, size_t n) {
 }
 
 static double src_stable(void *st) {
-    return ((Source *)st)->max_step;
+    const Source *s = (const Source *)st;
+    return s->max_step / s->sc[1];
 }
 
 static int src_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
     Source *s = (Source *)st;
-    /* exact integral of q over [t, t + dt] */
-    double integral = s->power * dt;
+    /* exact integral of q over [t, t + dt], in SI */
+    const double ts = t * s->sc[1], dts = dt * s->sc[1];
+    double integral = s->power * dts;
     if (s->freq > 0.0 && s->depth != 0.0) {
         const double om = k_two_pi * s->freq;
-        integral += s->power * s->depth * (cos(om * t) - cos(om * (t + dt))) / om;
+        integral += s->power * s->depth * (cos(om * ts) - cos(om * (ts + dts))) / om;
     }
     s->emitted += integral * cell_volume(w, s->q) * (double)field_values(w, s->q);
     s->t = t + dt;
@@ -159,7 +168,9 @@ static const HemModuleClass k_source = {
 /* ------------------------------------------------------------------ relaxation */
 
 typedef struct Relax {
-    double tau, initial, max_step;
+    double tau, initial, max_step; /* SI, from the options */
+    double sc[3];                  /* its length, time and energy units */
+    int self;
     double *e;
     size_t n;
     double in, lost;
@@ -180,6 +191,8 @@ static void *rel_create(HemWorld *w, int self, const void *config, char *err, si
         r->initial = hem_option_number(set, c, "initial");
         r->max_step = hem_option_number(set, c, "max_step");
         r->w = w;
+        r->self = self;
+        r->sc[0] = r->sc[1] = r->sc[2] = 1.0;
     } else {
         snprintf(err, n, "out of memory");
     }
@@ -199,6 +212,9 @@ static int rel_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
 
 static int rel_setup(void *st, HemWorld *w, char *err, size_t n) {
     Relax *r = (Relax *)st;
+    hem_world_get_unit_scales(w, r->self, r->sc);
+    r->tau /= r->sc[1];                                        /* to its time unit */
+    r->initial /= r->sc[2] / (r->sc[0] * r->sc[0] * r->sc[0]); /* its energy density */
     r->n = field_values(w, r->u);
     r->e = (double *)malloc((r->n ? r->n : 1) * sizeof(double));
     if (!r->e) {
@@ -214,7 +230,8 @@ static int rel_setup(void *st, HemWorld *w, char *err, size_t n) {
 }
 
 static double rel_stable(void *st) {
-    return ((Relax *)st)->max_step;
+    const Relax *r = (const Relax *)st;
+    return r->max_step / r->sc[1];
 }
 
 static int rel_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
@@ -222,7 +239,8 @@ static int rel_advance(void *st, HemWorld *w, double t, double dt, char *err, si
     const float *s = hem_world_field_data(w, r->src);
     float *u = hem_world_field_data(w, r->u);
     const double k = exp(-dt / r->tau);
-    const double vol = cell_volume(w, r->u);
+    /* the cell volume in its own length unit */
+    const double vol = cell_volume(w, r->u) / (r->sc[0] * r->sc[0] * r->sc[0]);
     for (size_t i = 0; i < r->n; ++i) {
         const double before = r->e[i];
         r->e[i] = before * k + s[i] * r->tau * (1.0 - k); /* exact with the source held */
@@ -270,14 +288,15 @@ static int rel_restore(void *st, const void *blob, size_t size) {
 
 static void rel_stats(void *st, HemModuleStats *o) {
     const Relax *r = (const Relax *)st;
-    const double vol = cell_volume(r->w, r->u);
+    const double vol = cell_volume(r->w, r->u) / (r->sc[0] * r->sc[0] * r->sc[0]);
     double s = 0.0;
     for (size_t i = 0; i < r->n; ++i) {
         s += r->e[i] * vol;
     }
-    o->energy_stored = s;
-    o->energy_in = r->in;
-    o->energy_lost = r->lost;
+    /* reported in joules */
+    o->energy_stored = s * r->sc[2];
+    o->energy_in = r->in * r->sc[2];
+    o->energy_lost = r->lost * r->sc[2];
     o->bytes = (double)(r->n * sizeof(double));
     o->steps = r->steps;
 }
@@ -343,10 +362,70 @@ HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
     }
     int domain = -1;
     int ok = 1;
+    /* frames, in order: a parent comes before its children */
+    for (int i = 0; ok && i < ws->n_frames; ++i) {
+        const HemFrameSpec *f = &ws->frames[i];
+        HemFrameDef d;
+        memset(&d, 0, sizeof d);
+        snprintf(d.name, sizeof d.name, "%s", f->name);
+        d.parent = f->parent[0] ? hem_world_find_frame(w, f->parent) : 0;
+        d.kind = (HemFrameKind)f->kind;
+        memcpy(d.origin, f->origin, sizeof d.origin);
+        const double half = 0.5 * f->rotation_angle * 3.14159265358979323846 / 180.0;
+        const double an = sqrt(f->rotation_axis[0] * f->rotation_axis[0] +
+                               f->rotation_axis[1] * f->rotation_axis[1] +
+                               f->rotation_axis[2] * f->rotation_axis[2]);
+        d.rotation[0] = cos(half);
+        for (int a = 0; a < 3; ++a) {
+            d.rotation[1 + a] = an > 0.0 ? sin(half) * f->rotation_axis[a] / an : 0.0;
+        }
+        memcpy(d.axis, f->axis, sizeof d.axis);
+        d.rate = f->rate;
+        memcpy(d.velocity, f->velocity, sizeof d.velocity);
+        d.epoch = f->epoch;
+        d.lat = f->lat;
+        d.lon = f->lon;
+        d.height = f->height;
+        d.equatorial_radius = f->equatorial_radius;
+        d.flattening = f->flattening;
+        ok = d.parent >= 0 && hem_world_add_frame(w, &d) >= 0;
+    }
     for (int i = 0; ok && i < ws->n_regions; ++i) {
         const HemRegionSpec *r = &ws->regions[i];
         const HemGridSpec g = hem_region_grid(r->min, r->max, r->cell);
-        ok = hem_world_add_region(w, r->name, &g) >= 0;
+        const int idx = hem_world_add_region(w, r->name, &g);
+        ok = idx >= 0;
+        if (ok && r->frame[0]) {
+            ok = hem_world_set_region_frame(w, idx, hem_world_find_frame(w, r->frame)) == 0;
+        }
+    }
+    if (ok && ws->environment.present) {
+        const HemEnvironmentSpec *e = &ws->environment;
+        HemEnvironment env;
+        memset(&env, 0, sizeof env);
+        env.frame = e->frame[0] ? hem_world_find_frame(w, e->frame) : 0;
+        env.gravity_model = (HemGravityModel)e->gravity_model;
+        memcpy(env.gravity, e->gravity, sizeof env.gravity);
+        env.mu = e->mu;
+        memcpy(env.gravity_center, e->center, sizeof env.gravity_center);
+        env.body_radius = e->radius;
+        env.j2 = e->j2;
+        env.pressure = e->pressure;
+        env.temperature = e->temperature;
+        env.density = e->density;
+        env.n_species = e->n_species;
+        for (int k = 0; k < e->n_species && k < HEM_ENV_MAX_SPECIES; ++k) {
+            snprintf(env.species[k], sizeof env.species[k], "%s", e->species[k]);
+            env.fraction[k] = e->fraction[k];
+        }
+        env.irradiance = e->irradiance;
+        memcpy(env.irradiance_direction, e->direction, sizeof env.irradiance_direction);
+        env.background_temperature = e->background_temperature;
+        env.magnetic_model = (HemMagneticModel)e->magnetic_model;
+        memcpy(env.magnetic, e->magnetic, sizeof env.magnetic);
+        memcpy(env.dipole_moment, e->moment, sizeof env.dipole_moment);
+        memcpy(env.dipole_center, e->dipole_center, sizeof env.dipole_center);
+        ok = env.frame >= 0 && hem_world_set_environment(w, &env) == 0;
     }
     for (int i = 0; ok && i < ws->n_physics; ++i) {
         const HemPhysicsSpec *p = &ws->physics[i];
@@ -386,7 +465,18 @@ HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
                 }
             }
         }
-        ok = region >= 0 && hem_world_add_module(w, k->cls, p->name, region, p->config) >= 0;
+        const int mi =
+            region >= 0 ? hem_world_add_module(w, k->cls, p->name, region, p->config) : -1;
+        ok = mi >= 0;
+        cJSON *cfg = ok ? cJSON_Parse(p->config) : NULL;
+        const cJSON *units = cJSON_GetObjectItemCaseSensitive(cfg, "units");
+        if (ok && units) {
+            const HemOptionSet *us = hem_option_set_find("units");
+            ok = hem_world_set_unit_scales(w, mi, hem_option_number(us, units, "length"),
+                                           hem_option_number(us, units, "time"),
+                                           hem_option_number(us, units, "energy")) == 0;
+        }
+        cJSON_Delete(cfg);
     }
     for (int i = 0; ok && i < ws->n_couplings; ++i) {
         const HemCouplingSpec *c = &ws->couplings[i];

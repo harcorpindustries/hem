@@ -669,6 +669,43 @@ At most 64. `file` is a relative path inside the output folder: no `..`, no root
 | `every` | number | Interval, s (≥ 0; 0 = every window). |
 | `file` | string | Output file. |
 
+### frames
+
+The world's reference frames (docs/world.md), each placed in a parent defined before it (absent
+`parent`: the root). At most 63. Strict: unknown keys are errors.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Unique; not `root`. |
+| `parent` | string | root | An earlier frame. |
+| `kind` | string | `fixed` | `fixed`, `rotating`, `moving` or `enu`. |
+| `origin` | vec3 | 0 | m, in the parent at `epoch` (not for `enu`). |
+| `rotation_axis`, `rotation_angle` | vec3, number | z, 0 | Orientation in the parent: axis and degrees. |
+| `axis`, `rate` | vec3, number | z, 0 | `rotating`: spin axis and rad/s. |
+| `velocity` | vec3 | 0 | `moving`: m/s in the parent. |
+| `epoch` | number | 0 | s: when origin and orientation hold. |
+| `lat`, `lon`, `height` | number | 0 | `enu`: degrees, degrees, m. |
+| `equatorial_radius`, `flattening` | number | WGS84 | `enu`: the parent body's ellipsoid. |
+
+`regions[].frame` and `objects[].frame` place a region or an object in a frame.
+
+### environment
+
+What the modules see around them. Strict at every level.
+
+| Key | Contents |
+|---|---|
+| `frame` | Frame the vectors and centres are given in (default: root). |
+| `gravity` | `model` (`none`, `uniform`, `point_mass`), `vector` (m/s²), `mu` (G M, m³/s²), `center` (m), `radius` (m), `j2`. |
+| `ambient` | `pressure` (Pa), `temperature` (K), `density` (kg/m³), `composition` (`{"N2": 0.78, ...}`, mole fractions adding up to at most 1). |
+| `radiation` | `irradiance` (W/m²), `direction` (towards the source), `background_temperature` (K). |
+| `magnetic_field` | `model` (`none`, `uniform`, `dipole`), `vector` (T), `moment` (A m²), `center` (m). |
+
+### physics units
+
+`physics[].units` gives a module its own units: `length` (m), `time` (s), `energy` (J), each
+> 0, default 1 (SI). The world converts at couplings; reads and outputs are SI.
+
 ### Version 2 example
 
 ```json

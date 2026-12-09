@@ -7,24 +7,16 @@
 #include <stdio.h>
 #include <string.h>
 
-#define BIG        1e300
+/* clang-format off */
+#define BIG 1e300
 #define OFF(field) ((long)offsetof(HemMaterialPhysics, field))
-
-/* key, type, unit, min, max, min_open, required, def, def_str, choices, description, offset */
-
-#define DENSITY                                                                                    \
-    {"density",                                                                                    \
-     HEM_OPT_PROPERTY,                                                                             \
-     "kg/m^3",                                                                                     \
-     0.0,                                                                                          \
-     1e6,                                                                                          \
-     1,                                                                                            \
-     0,                                                                                            \
-     0.0,                                                                                          \
-     NULL,                                                                                         \
-     NULL,                                                                                         \
-     "Mass density (shared by every group).",                                                      \
-     OFF(density)}
+/* key, type, unit, min, max, min_open, required, def, def_str, choices, description */
+#define OPT(key, type, unit, lo, hi, open, req, def, defs, choices, desc) \
+    {key, type, unit, lo, hi, open, req, def, defs, choices, desc, -1}
+#define DENSITY \
+    {"density", HEM_OPT_PROPERTY, "kg/m^3", 0.0, 1e6, 1, 0, 0.0, NULL, NULL, \
+     "Mass density (shared by every group).", OFF(density)}
+/* clang-format on */
 
 static const HemOption k_thermal[] = {
     DENSITY,
@@ -88,6 +80,114 @@ static const HemOption k_world[] = {
      "Synchronisation window between modules (0: chosen by the world).", -1},
 };
 
+/* clang-format off */
+static const HemOption k_units[] = {
+    OPT("length", HEM_OPT_NUMBER, "m", 0.0, 1e30, 1, 0, 1.0, NULL, NULL,
+        "One length unit of the module, in metres (1e-9: nanometres)."),
+    OPT("time", HEM_OPT_NUMBER, "s", 0.0, 1e30, 1, 0, 1.0, NULL, NULL,
+        "One time unit of the module, in seconds (1e-15: femtoseconds)."),
+    OPT("energy", HEM_OPT_NUMBER, "J", 0.0, 1e60, 1, 0, 1.0, NULL, NULL,
+        "One energy unit of the module, in joules (1.602176634e-19: electronvolts)."),
+};
+
+static const HemOption k_frame[] = {
+    OPT("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Unique frame name."),
+    OPT("parent", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Parent frame, defined earlier in the list (absent: the world's root)."),
+    OPT("kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "fixed", "fixed|rotating|moving|enu",
+        "fixed; rotating about axis at rate; moving at velocity; enu: East-North-Up on the "
+        "parent body's surface at lat, lon, height."),
+    OPT("origin", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Origin in the parent at the epoch (not for enu)."),
+    OPT("rotation_axis", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Orientation in the parent: axis of a rotation by rotation_angle."),
+    OPT("rotation_angle", HEM_OPT_NUMBER, "deg", -360.0, 360.0, 0, 0, 0.0, NULL, NULL,
+        "Orientation in the parent: angle about rotation_axis."),
+    OPT("axis", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Rotating: the spin axis, in the frame."),
+    OPT("rate", HEM_OPT_NUMBER, "rad/s", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Rotating: angular rate (Earth: 7.2921159e-5)."),
+    OPT("velocity", HEM_OPT_VEC3, "m/s", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Moving: velocity of the origin in the parent."),
+    OPT("epoch", HEM_OPT_NUMBER, "s", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "World time at which origin and orientation hold."),
+    OPT("lat", HEM_OPT_NUMBER, "deg", -90.0, 90.0, 0, 0, 0.0, NULL, NULL,
+        "ENU: geodetic latitude."),
+    OPT("lon", HEM_OPT_NUMBER, "deg", -360.0, 360.0, 0, 0, 0.0, NULL, NULL,
+        "ENU: longitude (east positive)."),
+    OPT("height", HEM_OPT_NUMBER, "m", -1e12, 1e12, 0, 0, 0.0, NULL, NULL,
+        "ENU: height above the ellipsoid."),
+    OPT("equatorial_radius", HEM_OPT_NUMBER, "m", 0.0, 1e15, 1, 0, 6378137.0, NULL, NULL,
+        "ENU: the parent body's equatorial radius (default: Earth, WGS84)."),
+    OPT("flattening", HEM_OPT_NUMBER, "1", 0.0, 0.999, 0, 0, 0.0033528106647474805, NULL, NULL,
+        "ENU: the parent body's flattening (a - b) / a (default: Earth, WGS84)."),
+};
+
+static const HemOption k_environment[] = {
+    OPT("frame", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Frame the vectors and centres are given in (absent: the root)."),
+    OPT("gravity", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "environment.gravity",
+        "Gravity."),
+    OPT("ambient", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "environment.ambient",
+        "The surrounding medium."),
+    OPT("radiation", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "environment.radiation",
+        "Radiation from a distant source and the background."),
+    OPT("magnetic_field", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL,
+        "environment.magnetic_field", "The ambient magnetic field."),
+};
+
+static const HemOption k_env_gravity[] = {
+    OPT("model", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "none", "none|uniform|point_mass",
+        "none; uniform (vector); point_mass (mu, center, radius, j2)."),
+    OPT("vector", HEM_OPT_VEC3, "m/s^2", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Uniform gravity (Earth's surface: [0, 0, -9.80665] in an ENU frame)."),
+    OPT("mu", HEM_OPT_NUMBER, "m^3/s^2", 0.0, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Point mass: G M (Earth 3.986004418e14, Mars 4.282837e13, Moon 4.9048695e12)."),
+    OPT("center", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Point mass: centre of the body."),
+    OPT("radius", HEM_OPT_NUMBER, "m", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
+        "Point mass: body radius (J2 reference; gravity falls linearly inside)."),
+    OPT("j2", HEM_OPT_NUMBER, "1", -1.0, 1.0, 0, 0, 0.0, NULL, NULL,
+        "Point mass: oblateness term about the frame's z axis (Earth 1.08263e-3)."),
+};
+
+static const HemOption k_env_ambient[] = {
+    OPT("pressure", HEM_OPT_NUMBER, "Pa", 0.0, 1e15, 0, 0, 0.0, NULL, NULL,
+        "Ambient pressure (0: vacuum)."),
+    OPT("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+        "Ambient temperature."),
+    OPT("density", HEM_OPT_NUMBER, "kg/m^3", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
+        "Ambient density (0: not given)."),
+    OPT("composition", HEM_OPT_MAP, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+        "Mole fractions by species, e.g. {\"N2\": 0.78, \"O2\": 0.21}."),
+};
+
+static const HemOption k_env_radiation[] = {
+    OPT("irradiance", HEM_OPT_NUMBER, "W/m^2", 0.0, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Irradiance from a distant source (the Sun at 1 au: 1361)."),
+    OPT("direction", HEM_OPT_VEC3, "1", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Direction towards the source."),
+    OPT("background_temperature", HEM_OPT_NUMBER, "K", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
+        "Temperature of the sky or space background (deep space: 2.725)."),
+};
+
+static const HemOption k_env_magnetic[] = {
+    OPT("model", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "none", "none|uniform|dipole",
+        "none; uniform (vector); dipole (moment, center)."),
+    OPT("vector", HEM_OPT_VEC3, "T", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+        "Uniform magnetic flux density."),
+    OPT("moment", HEM_OPT_VEC3, "A m^2", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Dipole moment (Earth: about 8e22)."),
+    OPT("center", HEM_OPT_VEC3, "m", -1e300, 1e300, 0, 0, 0.0, NULL, NULL,
+        "Dipole centre."),
+};
+
+static const HemOption k_object[] = {
+    OPT("frame", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Frame the object is placed in (absent: the scene's own frame)."),
+};
+/* clang-format on */
+
 static const HemOption k_region[] = {
     {"name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
      "Unique name; 'domain' is reserved for the electromagnetic domain.", -1},
@@ -96,45 +196,21 @@ static const HemOption k_region[] = {
      "Upper corner (greater than min on every axis).", -1},
     {"cell", HEM_OPT_VEC3, "m", 0.0, BIG, 1, 1, 0.0, NULL, NULL,
      "Cell size (grid limits as for the domain).", -1},
+    OPT("frame", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "", NULL,
+        "Frame the region is placed in (absent: the world's root)."),
 };
 
+/* clang-format off */
 #define PHYSICS_COMMON(kind_choices)                                                               \
-    {"name",                                                                                       \
-     HEM_OPT_NAME,                                                                                 \
-     "",                                                                                           \
-     0,                                                                                            \
-     47,                                                                                           \
-     0,                                                                                            \
-     1,                                                                                            \
-     0.0,                                                                                          \
-     NULL,                                                                                         \
-     NULL,                                                                                         \
-     "Unique module name; its fields are called name.field.",                                      \
-     -1},                                                                                          \
-        {"kind",                                                                                   \
-         HEM_OPT_NAME,                                                                             \
-         "",                                                                                       \
-         0,                                                                                        \
-         31,                                                                                       \
-         0,                                                                                        \
-         1,                                                                                        \
-         0.0,                                                                                      \
-         NULL,                                                                                     \
-         kind_choices,                                                                             \
-         "Which physics module runs.",                                                             \
-         -1},                                                                                      \
-        {"region",                                                                                 \
-         HEM_OPT_NAME,                                                                             \
-         "",                                                                                       \
-         0,                                                                                        \
-         47,                                                                                       \
-         0,                                                                                        \
-         0,                                                                                        \
-         0.0,                                                                                      \
-         "domain",                                                                                 \
-         NULL,                                                                                     \
-         "Region it runs on ('domain': the electromagnetic domain).",                              \
-         -1}
+    OPT("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,                                    \
+        "Unique module name; its fields are called name.field."),                                  \
+    OPT("kind", HEM_OPT_NAME, "", 0, 31, 0, 1, 0.0, NULL, kind_choices,                            \
+        "Which physics module runs."),                                                             \
+    OPT("region", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "domain", NULL,                              \
+        "Region it runs on ('domain': the electromagnetic domain)."),                              \
+    OPT("units", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "units",                               \
+        "The module's own length, time and energy units (default SI); the world converts.")
+/* clang-format on */
 
 static const HemOption k_physics[] = {PHYSICS_COMMON(NULL)};
 
@@ -230,6 +306,26 @@ static const HemOptionSet k_sets[] = {
      "Publishes q (W/m^3): a uniform heat-source density, optionally modulated, on its region. "
      "A reference module for building and testing couplings.",
      k_mod_source, N(k_mod_source), 1},
+    {"units", "Unit scales", "physics[].units",
+     "A module's own units, in SI; values it publishes and needs are converted at couplings.",
+     k_units, N(k_units), 1},
+    {"frame", "Reference frame", "frames[]",
+     "A frame of the world's frame tree, placed in its parent.", k_frame, N(k_frame), 1},
+    {"environment", "Environment", "environment",
+     "Gravity, ambient medium, radiation and magnetic field the modules read.", k_environment,
+     N(k_environment), 1},
+    {"environment.gravity", "Gravity", "environment.gravity", "The gravity model.", k_env_gravity,
+     N(k_env_gravity), 1},
+    {"environment.ambient", "Ambient medium", "environment.ambient",
+     "Pressure, temperature, density and composition around everything.", k_env_ambient,
+     N(k_env_ambient), 1},
+    {"environment.radiation", "Radiation", "environment.radiation",
+     "A distant source and the background.", k_env_radiation, N(k_env_radiation), 1},
+    {"environment.magnetic_field", "Magnetic field", "environment.magnetic_field",
+     "The ambient magnetic field.", k_env_magnetic, N(k_env_magnetic), 1},
+    {"object", "Object placement", "objects[]",
+     "Version 2 keys of an object (its electromagnetic keys are in docs/scene-format.md).",
+     k_object, N(k_object), 0},
     {"module.relaxation", "Relaxation store", "physics[] (kind relaxation)",
      "Needs source (W/m^3), publishes u (J/m^3) with du/dt = source - u / tau, solved exactly. "
      "A reference module for building and testing couplings.",
@@ -262,8 +358,9 @@ const HemOption *hem_option_find(const HemOptionSet *set, const char *key) {
     return NULL;
 }
 
-static const char *const k_type_names[] = {"number", "integer",  "boolean", "string", "enum",
-                                           "vec3",   "property", "name",    "field",  "path"};
+static const char *const k_type_names[] = {"number", "integer", "boolean",  "string",
+                                           "enum",   "vec3",    "property", "name",
+                                           "field",  "path",    "object",   "map"};
 
 cJSON *hem_option_set_json(const HemOptionSet *set) {
     cJSON *o = cJSON_CreateObject();
@@ -301,7 +398,9 @@ cJSON *hem_option_set_json(const HemOptionSet *set) {
                 cJSON_AddNumberToObject(j, "default", p->def);
             }
         }
-        if (p->choices) {
+        if (p->type == HEM_OPT_OBJECT) {
+            cJSON_AddStringToObject(j, "set", p->choices);
+        } else if (p->choices) {
             cJSON *ch = cJSON_AddArrayToObject(j, "choices");
             const char *s = p->choices;
             while (*s) {
@@ -355,6 +454,10 @@ cJSON *hem_option_set_json_schema(const HemOptionSet *set) {
             cJSON_Delete(e);
             break;
         }
+        case HEM_OPT_OBJECT:
+        case HEM_OPT_MAP:
+            cJSON_AddStringToObject(j, "type", "object");
+            break;
         case HEM_OPT_VEC3:
         case HEM_OPT_PROPERTY:
             break; /* number or array / object: described in words */
@@ -550,7 +653,29 @@ int hem_option_check_value(const HemOption *o, const cJSON *v, const char *where
         return 0;
     }
     }
-    return oerr(err, n, "%s: '%s' has an unknown type", where, o->key);
+case HEM_OPT_OBJECT: {
+    const HemOptionSet *sub = hem_option_set_find(o->choices);
+    char w2[128];
+    snprintf(w2, sizeof w2, "%s.%s", where, o->key);
+    return sub ? hem_option_check(sub, v, w2, err, n)
+               : oerr(err, n, "%s: '%s' has no option set", where, o->key);
+}
+case HEM_OPT_MAP: {
+    if (!cJSON_IsObject(v) || cJSON_GetArraySize(v) > 16) {
+        return oerr(err, n, "%s: '%s' must be an object of up to 16 names and numbers", where,
+                    o->key);
+    }
+    for (const cJSON *it = v->child; it; it = it->next) {
+        if (!it->string || !it->string[0] || strlen(it->string) > 15 || !cJSON_IsNumber(it) ||
+            !in_range(o, it->valuedouble)) {
+            return oerr(err, n, "%s: '%s' entries must be short names with numbers %g .. %g", where,
+                        o->key, o->min, o->max);
+        }
+    }
+    return 0;
+}
+}
+return oerr(err, n, "%s: '%s' has an unknown type", where, o->key);
 }
 
 int hem_option_check(const HemOptionSet *set, const cJSON *obj, const char *where, char *err,
