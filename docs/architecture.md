@@ -3,7 +3,7 @@
 HEM is one tool. CAD, electronics, animation, rendering and physics are views of one document.
 This note explains how the three cores that exist now fit that model, what each one owns, and
 the rules for adding to them. They are the world runtime (`include/hem/world.h`), the option
-schema (`src/world/options.h`) and the document (`src/doc/`).
+schema (`src/schema/options.h`) and the document (`src/doc/`).
 
 ```
              people (app editors)        agents (MCP)          scripts, plugins
@@ -12,7 +12,7 @@ schema (`src/world/options.h`) and the document (`src/doc/`).
                                    |  one registry, one undo history
                                    v
           document  (scene JSON: objects, materials, regions, physics, couplings, ...)
-                                   |  checked by the option schemas (src/world/options.c)
+                                   |  checked by the option schema (src/schema)
                                    v
           scene loader  ->  HemScene  (validated; every reference resolved)
                                    |
@@ -29,12 +29,15 @@ is one step of the **history**, stored as a pair of merge patches (RFC 7386). Th
 the app and scripts call the same operators by name (`op_list`, `op_call`, `batch`). An agent can
 therefore chain steps across domains in one transaction and undo it as one step.
 
-**Option schema (`src/world/options.c`).** Every key of every part of the document is described
-once: its type, SI unit, range, default, meaning and flags (animatable, read-only, advanced).
-References say what they point to. The loader validates against these descriptions, the MCP
-tools describe themselves from them, and the app's inspector is generated from them. A CI test
-sets every option through MCP and reads it back, so nothing can be editable in one place and
-not in another.
+**Option schema (`src/schema/`).** One module and one registry describe every key of every part
+of the document once: its label and help, type, SI unit, range, default and flags (animatable,
+read-only, advanced). References say what they point to. Scene item sets are also *bound* to
+their C structs (each option knows where its value lives), so the app's editors change those
+structs directly; every other set is edited as JSON through the document operators. The loader
+validates against these descriptions, the MCP tools describe themselves from them
+(`options_schema`), and the app's inspector is drawn from them. CI (`unit.option_parity`)
+checks that every option is reachable from the app and from MCP and that both change a scene in
+exactly the same way, so nothing can be editable in one place and not in the other.
 
 **World runtime (`include/hem/world.h`).** Regions with grids, fields with units, modules
 behind a versioned vtable, couplings, sub-cycling and energy bookkeeping. The runtime does not
@@ -116,7 +119,7 @@ contract it will use.
 
 An aspect is added the same way every time:
 
-1. An **option set** describing its keys (`src/world/options.c`), with `ref` on every key that
+1. An **option set** describing its keys (`src/schema/sets_world.c`), with `ref` on every key that
    names another part of the document.
 2. A **home** in the document: keys on the object, when the aspect belongs to one object, or a
    list whose entries reference objects, when it is shared or has its own identity (regions).

@@ -1,11 +1,11 @@
 /*
  * Scene format version 2: reference frames, the environment, and placing regions and objects in
- * frames. Checked against the option sets of world/options.c ("frame", "environment" and its
+ * frames. Checked against the option sets of schema/sets_world.c ("frame", "environment" and its
  * sub-sets, "object", "region"), so the format, the MCP tools and the editors agree.
  */
 #include "scene/scene_world.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <math.h>
 #include <stdarg.h>

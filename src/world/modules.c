@@ -1,6 +1,6 @@
 #include "world/modules.h"
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 

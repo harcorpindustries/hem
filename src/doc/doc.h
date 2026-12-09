@@ -1,7 +1,7 @@
 /*
  * Documents, operators and undo (internal). A document is a JSON object (today: a scene in the
  * scene format). Every change to it is an operator: a named action with typed parameters
- * (described by an option set, world/options.h), a precondition, and an execution that changes
+ * (described by an option set, schema/options.h), a precondition, and an execution that changes
  * the document. The history keeps each step as a pair of JSON merge patches (redo, undo), so the
  * app, scripts and MCP share one set of operators and one undo stack, and a group of steps can
  * be applied as one transaction that is kept or dropped whole.
@@ -9,7 +9,7 @@
 #ifndef HEM_DOC_DOC_H
 #define HEM_DOC_DOC_H
 
-#include "world/options.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <stddef.h>
@@ -31,6 +31,11 @@ int hem_doc_set(cJSON *doc, const char *path, const cJSON *value, char *err, siz
 int hem_doc_unset(cJSON *doc, const char *path, char *err, size_t err_size);
 /* The option describing a path of a scene document, or NULL (unknown or not described). */
 const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOptionSet **set);
+/* Keys of a scene document that the loader ignores because their option does not apply where
+ * they are (an output's "axis" when it is not a slice): an array of messages, one per key,
+ * "outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is ignored" (the
+ * same words property.set refuses it with). Empty when there are none; caller deletes. */
+cJSON *hem_doc_warnings(const cJSON *doc);
 
 /* ------------------------------------------------------------------ operators */
 
