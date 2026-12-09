@@ -183,6 +183,19 @@ static int exec_prop_set(cJSON *doc, const cJSON *p, cJSON *result, char *err, s
     if (o && (o->flags & HEM_OPTF_READONLY)) {
         return oerr(err, n, "%s is read only", path);
     }
+    if (o && o->when) {
+        /* the object it would land in: the path without its last segment */
+        char parent[512];
+        snprintf(parent, sizeof parent, "%s", path);
+        char *slash = strrchr(parent, '/');
+        if (slash) {
+            *slash = 0;
+        }
+        char why[160];
+        if (slash && !hem_option_applies(set, o, hem_doc_get(doc, parent), why, sizeof why)) {
+            return oerr(err, n, "%s: %s; set that first", path, why);
+        }
+    }
     if (o) {
         cJSON_AddStringToObject(result, "option_set", set->id);
     }

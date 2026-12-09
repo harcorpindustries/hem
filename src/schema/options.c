@@ -226,6 +226,9 @@ cJSON *hem_option_set_json(const HemOptionSet *set) {
                 }
             }
         }
+        if (p->when) {
+            cJSON_AddStringToObject(j, "applies_when", p->when);
+        }
         cJSON_AddStringToObject(j, "description", p->help ? p->help : "");
         cJSON_AddItemToArray(arr, j);
     }
@@ -256,9 +259,10 @@ static cJSON *option_schema(const HemOptionSet *set, const HemOption *p, int dep
     }
     cJSON *j = cJSON_CreateObject();
     char desc[640], lb[64];
-    snprintf(desc, sizeof desc, "%s: %s%s%s%s", hem_option_label(p, lb, sizeof lb),
+    snprintf(desc, sizeof desc, "%s: %s%s%s%s%s%s%s", hem_option_label(p, lb, sizeof lb),
              p->help ? p->help : "", p->unit && p->unit[0] ? " [" : "", p->unit ? p->unit : "",
-             p->unit && p->unit[0] ? "]" : "");
+             p->unit && p->unit[0] ? "]" : "", p->when ? " (only when " : "",
+             p->when ? p->when : "", p->when ? ")" : "");
     cJSON_AddStringToObject(j, "description", desc);
     switch (p->type) {
     case HEM_OPT_NUMBER:
@@ -682,6 +686,41 @@ double hem_option_number(const HemOptionSet *set, const cJSON *obj, const char *
         return v->valuedouble;
     }
     return o ? o->def : 0.0;
+}
+
+int hem_option_applies(const HemOptionSet *set, const HemOption *o, const cJSON *obj, char *why,
+                       size_t why_size) {
+    if (!o || !o->when || !o->when[0]) {
+        return 1;
+    }
+    const char *eq = strchr(o->when, '=');
+    if (!eq) {
+        return 1;
+    }
+    char key[64];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - o->when), o->when);
+    const char *cur = hem_option_string(set, obj, key);
+    const char *s = eq + 1;
+    while (cur && *s) {
+        const char *e = strchr(s, '|');
+        const size_t len = e ? (size_t)(e - s) : strlen(s);
+        if (strlen(cur) == len && strncmp(cur, s, len) == 0) {
+            return 1;
+        }
+        s += len + (e ? 1 : 0);
+    }
+    if (why && why_size) {
+        char vals[128];
+        snprintf(vals, sizeof vals, "%s", eq + 1);
+        for (char *p = vals; *p; ++p) {
+            if (*p == '|') {
+                *p = '/';
+            }
+        }
+        snprintf(why, why_size, "'%s' applies only when %s is %s, not %s", o->key, key, vals,
+                 cur ? cur : "unset");
+    }
+    return 0;
 }
 
 const char *hem_option_string(const HemOptionSet *set, const cJSON *obj, const char *key) {

@@ -235,7 +235,7 @@ static cJSON *sample(const HemOption *o) {
 }
 
 static void test_json_sets(McpServer *srv, Cap *c) {
-    int checked = 0, accepted = 0, effective = 0;
+    int checked = 0, accepted = 0, inapplicable = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
         if (set->bound || hem_option_set_is_operator(set)) {
@@ -286,10 +286,19 @@ static void test_json_sets(McpServer *srv, Cap *c) {
                         ui_ok ? "accepts" : "refuses", mcp_ok ? "accepts" : "refuses", err);
             }
             CHECK(ui_ok == mcp_ok);
+            /* an option whose `when` rule does not hold for the entry is refused by both */
             cJSON *base_doc = NULL;
             if (hem_scene_parse_json(k_base, &s, err, sizeof err) == 0) {
                 base_doc = hem_inspect_doc(&s);
                 hem_scene_free(&s);
+            }
+            const int applies = hem_option_applies(set, o, hem_doc_get(base_doc, base), NULL, 0);
+            if (!applies) {
+                ++inapplicable;
+                if (ui_ok || mcp_ok) {
+                    fprintf(stderr, "  %s: does not apply here but was accepted\n", path);
+                }
+                CHECK(!ui_ok && !mcp_ok);
             }
             if (ui_ok && mcp_ok) {
                 ++accepted;
@@ -298,14 +307,27 @@ static void test_json_sets(McpServer *srv, Cap *c) {
                     fprintf(stderr, "  %s: the app and MCP give different scenes\n", path);
                 }
                 CHECK(same);
-                /* and it shows: the value is at its path, or the scene changed (a renamed
-                 * entry, a value the writer stores elsewhere or leaves out as the default) */
-                const int seen =
-                    hem_doc_get(ui_doc, path) != NULL || !cJSON_Compare(ui_doc, base_doc, 1);
-                if (!seen) {
-                    printf("  %s: no effect in this scene (e.g. not used by its kind)\n", path);
+                /* and the value is in the scene, exactly (a renamed entry under its new name) */
+                char at[300];
+                snprintf(at, sizeof at, "%s", path);
+                if (strcmp(o->key, "name") == 0 && cJSON_IsString(v)) {
+                    char parent[256];
+                    snprintf(parent, sizeof parent, "%s", base);
+                    char *slash = strrchr(parent, '/');
+                    if (slash) {
+                        *slash = 0;
+                    }
+                    snprintf(at, sizeof at, "%s/%s/name", parent, v->valuestring);
                 }
-                effective += seen;
+                const cJSON *got = hem_doc_get(ui_doc, at);
+                const int exact = got && cJSON_Compare(got, v, 1);
+                if (!exact) {
+                    char *t = got ? cJSON_PrintUnformatted(got) : NULL;
+                    fprintf(stderr, "  %s: accepted, but the scene holds %s\n", at,
+                            t ? t : "nothing");
+                    free(t);
+                }
+                CHECK(exact);
             }
             ++checked;
             cJSON_Delete(base_doc);
@@ -314,12 +336,12 @@ static void test_json_sets(McpServer *srv, Cap *c) {
             cJSON_Delete(v);
         }
     }
-    printf("  %d options set through the app and MCP alike, %d accepted, %d with an effect\n",
-           checked, accepted, effective);
-    CHECK(effective * 5 >= accepted * 4);
+    printf("  %d options set through the app and MCP alike: %d accepted and read back, %d not "
+           "applicable here and refused by both\n",
+           checked, accepted, inapplicable);
+    CHECK(inapplicable > 0); /* the rule is exercised */
     CHECK(checked > 60);
-    /* renames of entries others refer to are refused by both: the rest go through */
-    CHECK(accepted * 4 >= checked * 3);
+    /* the rest are renames of entries others refer to, refused by both */
 }
 
 /* ------------------------------------------------------------------ the bound sets */

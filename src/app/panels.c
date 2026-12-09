@@ -986,7 +986,11 @@ static void edit_json_option(App *app, const HemOption *o, const cJSON *doc, con
 static void edit_json_options(App *app, const HemOptionSet *set, const cJSON *doc, const cJSON *obj,
                               const char *path, int depth) {
     for (int i = 0; set && i < set->count; ++i) {
-        edit_json_option(app, &set->options[i], doc, obj, path, depth);
+        /* an option that does not apply here (a slice's axis on a volume output) is hidden;
+         * property.set would refuse it too */
+        if (hem_option_applies(set, &set->options[i], obj, NULL, 0)) {
+            edit_json_option(app, &set->options[i], doc, obj, path, depth);
+        }
     }
 }
 

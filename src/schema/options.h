@@ -86,6 +86,10 @@ typedef struct HemOption {
     int max_count;                     /* FREQS: array length; bound STRING: buffer size */
     const struct HemOptionSet *sub;    /* OBJECT of a bound set */
     int (*visible)(const void *owner); /* bound: shown only when this says so (NULL: always) */
+    /* JSON sets: the option applies only when a sibling key has one of some values,
+     * "kind=slice" or "model=point_mass|uniform" (the sibling's default counts when it is
+     * absent). Elsewhere it is ignored, so the editors hide it and property.set refuses it. */
+    const char *when;
 } HemOption;
 
 typedef struct HemOptionSet {
@@ -151,5 +155,11 @@ int hem_option_check_value(const HemOption *o, const cJSON *v, const char *where
 double hem_option_number(const HemOptionSet *set, const cJSON *obj, const char *key);
 /** A string or enum option's value, or its default (may be NULL). */
 const char *hem_option_string(const HemOptionSet *set, const cJSON *obj, const char *key);
+
+/** Does the option apply to `obj`, the object of `set` it would be set in (its `when` rule)?
+ *  1 when it has no rule. When it does not, `why` says so ("applies only when kind is slice,
+ *  not volume"). */
+int hem_option_applies(const HemOptionSet *set, const HemOption *o, const cJSON *obj, char *why,
+                       size_t why_size);
 
 #endif

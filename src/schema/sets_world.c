@@ -21,6 +21,11 @@
     {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
      .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
      .offset = (off), .flags = (fl), .ref = (r)}
+/* the same with a `when` rule (the option applies only then) */
+#define WW(wh, k, t, u, lo, hi, open, req, d, ds, ch, h, off, fl, r) \
+    {.key = (k), .type = (t), .unit = (u), .min = (lo), .max = (hi), .min_open = (open), \
+     .required = (req), .def = (d), .def_str = (ds), .choices = (ch), .help = (h), \
+     .offset = (off), .flags = (fl), .ref = (r), .when = (wh)}
 #define OPT(key, type, unit, lo, hi, open, req, def, defs, choices, desc) \
     W(key, type, unit, lo, hi, open, req, def, defs, choices, desc, HEM_NO_OFFSET, 0, NULL)
 /* the same with flags and a reference kind (or array element set) */
@@ -341,12 +346,12 @@ static const HemOption k_output[] = {
       "Relative path in the output folder.", HEM_NO_OFFSET, 0, NULL),
     W("every", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
       "Interval between writes (0: every window).", HEM_NO_OFFSET, 0, NULL),
-    W("at", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Point of a series.",
-      HEM_NO_OFFSET, 0, NULL),
-    W("axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z", "Normal of a slice.", HEM_NO_OFFSET,
-      0, NULL),
-    W("position", HEM_OPT_NUMBER, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
-      "Position of a slice along its axis.", HEM_NO_OFFSET, 0, NULL),
+    WW("kind=series", "at", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+       "Point of a series.", HEM_NO_OFFSET, 0, NULL),
+    WW("kind=slice", "axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z", "Normal of a slice.",
+       HEM_NO_OFFSET, 0, NULL),
+    WW("kind=slice", "position", HEM_OPT_NUMBER, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+       "Position of a slice along its axis.", HEM_NO_OFFSET, 0, NULL),
 };
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
