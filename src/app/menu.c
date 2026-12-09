@@ -1,5 +1,6 @@
 /*
- * Menu bar: File, Edit, Simulation, View, Agent and Help, drawn in the top bar and opened
+ * Menu bar: File, Edit, Insert, Simulation, View, Display, Agent and Help, drawn in the top
+ * bar and opened
  * over the window. The same on every system. Menus open on a press over their title (or
  * Alt / F10 and the arrow keys), switch while the pointer moves along the bar, show
  * shortcuts on the right, check marks for settings, and submenus to the side. Every item
@@ -49,7 +50,13 @@ int hem_open_url(const char *url) {
 
 /* ------------------------------------------------------------------ the model */
 
-typedef enum MiKind { MI_ACTION = 0, MI_CHECK, MI_RADIO, MI_SUB, MI_SEP } MiKind;
+/* MI_HEAD: a dim caption that names the group of items under it (not selectable) */
+typedef enum MiKind { MI_ACTION = 0, MI_CHECK, MI_RADIO, MI_SUB, MI_SEP, MI_HEAD } MiKind;
+
+/* Rows that are not commands: separators and group captions. */
+static int inert(MiKind k) {
+    return k == MI_SEP || k == MI_HEAD;
+}
 
 typedef struct MItem {
     MiKind kind;
@@ -120,6 +127,7 @@ enum {
     M_SHORTCUTS,
     M_DOCS,
     M_ABOUT,
+    M_PALETTE,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -138,7 +146,6 @@ enum {
     SUB_RECENT = 1,
     SUB_EXAMPLES,
     SUB_EXPORT,
-    SUB_ADD,
     SUB_FIXES,
     SUB_SPEED,
     SUB_PLANE,
@@ -151,7 +158,19 @@ enum {
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
 static int g_scroll_sub_at = -1;          /* item whose submenu g_scroll_sub belongs to */
 
-static const char *const k_titles[] = {"File", "Edit", "Simulation", "View", "Agent", "Help"};
+/* Every title starts with its own letter: Alt + that letter opens it. */
+static const char *const k_titles[] = {"File", "Edit",    "Insert", "Simulation",
+                                       "View", "Display", "Agent",  "Help"};
+enum {
+    MENU_FILE = 0,
+    MENU_EDIT,
+    MENU_INSERT,
+    MENU_SIM,
+    MENU_VIEW,
+    MENU_DISPLAY,
+    MENU_AGENT,
+    MENU_HELP
+};
 #define N_MENUS ((int)(sizeof k_titles / sizeof k_titles[0]))
 
 static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
@@ -159,13 +178,18 @@ static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 
 static const char *const k_add_items[] = {
     "Box",           "Sphere", "Cylinder",          "Thin wire",     "Sheet",
-    "Source",        "Probe",  "Material",          "Mesh (STL)...", "Particle species",
+    "Point source",  "Probe",  "Material",          "Mesh (STL)...", "Particle species",
     "Particle beam", "Plasma", "Cathode (emission)"};
 static const int k_add_kind[] = {
     HEM_ADD_BOX,    HEM_ADD_SPHERE, HEM_ADD_CYLINDER, HEM_ADD_WIRE, HEM_ADD_SHEET,
     HEM_ADD_SOURCE, HEM_ADD_PROBE,  HEM_ADD_MATERIAL, -1,           HEM_ADD_SPECIES,
     HEM_ADD_BEAM,   HEM_ADD_PLASMA, HEM_ADD_EMISSION};
 #define N_ADD ((int)(sizeof k_add_kind / sizeof k_add_kind[0]))
+
+/* The Insert menu: groups of k_add_items, each under a caption (-1 ends a group). */
+static const char *const k_insert_heads[] = {"Geometry", "Sources", "Measurement", "Materials",
+                                             "Charged particles"};
+static const int k_insert_groups[] = {0, 1, 2, 3, 4, 8, -1, 5, -1, 6, -1, 7, -1, 9, 10, 11, 12};
 
 static const int k_slab[] = {1, 2, 4, 8, 0}; /* cells across the slab; 0 all */
 #define N_SLAB ((int)(sizeof k_slab / sizeof k_slab[0]))
@@ -223,7 +247,7 @@ static void menu_items(App *app, int menu, MList *l) {
     const int scene = sim->has_scene, locked = sim->sweep_active;
     l->n = 0;
     switch (menu) {
-    case 0: /* File */
+    case MENU_FILE:
         add(l, MI_ACTION, M_NEW, "New scene", MOD "N", 1, 0);
         add(l, MI_ACTION, M_OPEN, "Open...", MOD "O", 1, 0);
         add(l, MI_SUB, SUB_RECENT, "Open recent", "", app->prefs.n_recent > 0, 0);
@@ -234,16 +258,13 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_SAVE_AS, "Save as...", MOD "Shift+S", scene, 0);
         add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
         sep(l);
-        add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
-        sep(l);
         add(l, MI_ACTION, M_QUIT, "Quit", MOD "Q", 1, 0);
         break;
-    case 1: /* Edit */
+    case MENU_EDIT:
         add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
         add(l, MI_ACTION, M_REDO, "Redo", MOD "Shift+Z",
             hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
-        add(l, MI_SUB, SUB_ADD, "Add", "", scene && !locked, 0);
         add(l, MI_ACTION, M_DUPLICATE, "Duplicate", MOD "D",
             scene && !locked && hem_sel_item(app->sel_kind) >= 0, 0);
         add(l, MI_ACTION, M_DELETE, "Delete", "Delete",
@@ -253,7 +274,24 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_REVERT, "Revert edits", "", app->scene_dirty, 0);
         add(l, MI_SUB, SUB_FIXES, "Fixes", "", scene && !locked && any_fix(app), 0);
         break;
-    case 2: { /* Simulation */
+    case MENU_INSERT: {
+        /* everything a scene holds, grouped by what it is (the Scene panel's Insert button
+         * opens this menu too) */
+        const int ok = scene && !locked;
+        const int nheads = (int)(sizeof k_insert_heads / sizeof k_insert_heads[0]);
+        int head = 0;
+        add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
+        for (int i = 0; i < (int)(sizeof k_insert_groups / sizeof k_insert_groups[0]); ++i) {
+            const int k = k_insert_groups[i];
+            if (k >= 0) {
+                add(l, MI_ACTION, M_ADD0 + k, k_add_items[k], "", ok, 0);
+            } else if (head < nheads) {
+                add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
+            }
+        }
+        break;
+    }
+    case MENU_SIM: {
         const int running = sim->state == HEM_SIM_RUNNING;
         add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
         add(l, MI_ACTION, M_STEP, "Step once", ".", scene && !running, 0);
@@ -266,48 +304,53 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_SUB, SUB_SPEED, "Steps per frame", "", 1, 0);
         break;
     }
-    case 3: /* View */
+    case MENU_VIEW: /* what the working area shows, and the panels around it */
+        add(l, MI_HEAD, 0, "Working area", "", 0, 0);
         add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, app->view_mode == 0);
         add(l, MI_RADIO, M_VIEW_3D, "3D", "V", 1, app->view_mode == 3);
         add(l, MI_RADIO, M_VIEW_FF, "Far field", "", 1, app->view_mode == 1);
         add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, app->view_mode == 2);
         add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, app->view_mode == 4);
-        sep(l);
-        add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
-        add(l, MI_ACTION, M_PREV_SLICE, "Previous slice", "[", sim->has_setup, 0);
-        add(l, MI_ACTION, M_NEXT_SLICE, "Next slice", "]", sim->has_setup, 0);
-        add(l, MI_SUB, SUB_FIELD, "Field", "", 1, 0);
-        add(l, MI_SUB, SUB_CMAP, "Colour map", "", 1, 0);
-        sep(l);
-        add(l, MI_CHECK, M_AUTO_RANGE, "Auto range", "", 1, app->view.auto_range);
-        add(l, MI_CHECK, M_LOG_SCALE, "Log scale", "", 1, app->view.log_scale);
-        add(l, MI_CHECK, M_MATERIALS, "Materials", "", 1, app->view.show_materials);
-        add(l, MI_CHECK, M_PML, "Absorbing boundary (PML)", "", 1, app->view.show_pml);
-        add(l, MI_CHECK, M_SMOOTH, "Smooth field", "", 1, app->view.smooth);
-        add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
-        add(l, MI_SUB, SUB_PARTICLES, "Particles", "", 1, 0);
-        add(l, MI_SUB, SUB_VOLUME, "Volume (3D)", "", 1, 0);
-        sep(l);
-        add(l, MI_CHECK, M_PANEL_SCENE, "Scene column", MOD "1", 1,
+        add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        add(l, MI_HEAD, 0, "Panels", "", 0, 0);
+        add(l, MI_CHECK, M_PANEL_SCENE, "Scene panel", MOD "1", 1,
             app->prefs.layout.left != HEM_PANEL_HIDDEN);
-        add(l, MI_CHECK, M_PANEL_SIM, "Simulation column", MOD "2", 1,
+        add(l, MI_CHECK, M_PANEL_SIM, "Simulation panel", MOD "2", 1,
             app->prefs.layout.right != HEM_PANEL_HIDDEN);
         add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->prefs.layout.log != HEM_PANEL_HIDDEN);
         add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
         add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
         add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
-        sep(l);
-        add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
+        add(l, MI_HEAD, 0, "Navigation", "", 0, 0);
         add(l, MI_CHECK, M_SCROLL_ZOOM, "Trackpad scroll zooms", "", 1, app->prefs.scroll_zoom);
         break;
-    case 4: { /* Agent */
+    case MENU_DISPLAY: /* how the field, and what moves in it, is drawn */
+        add(l, MI_HEAD, 0, "Slice", "", 0, 0);
+        add(l, MI_SUB, SUB_PLANE, "Plane", "", 1, 0);
+        add(l, MI_ACTION, M_PREV_SLICE, "Previous slice", "[", sim->has_setup, 0);
+        add(l, MI_ACTION, M_NEXT_SLICE, "Next slice", "]", sim->has_setup, 0);
+        add(l, MI_HEAD, 0, "Field", "", 0, 0);
+        add(l, MI_SUB, SUB_FIELD, "Component", "", 1, 0);
+        add(l, MI_SUB, SUB_CMAP, "Colour map", "", 1, 0);
+        add(l, MI_CHECK, M_AUTO_RANGE, "Auto range", "", 1, app->view.auto_range);
+        add(l, MI_CHECK, M_LOG_SCALE, "Log scale", "", 1, app->view.log_scale);
+        add(l, MI_CHECK, M_SMOOTH, "Smooth field", "", 1, app->view.smooth);
+        add(l, MI_HEAD, 0, "Overlays", "", 0, 0);
+        add(l, MI_CHECK, M_MATERIALS, "Materials", "", 1, app->view.show_materials);
+        add(l, MI_CHECK, M_PML, "Absorbing boundary (PML)", "", 1, app->view.show_pml);
+        add(l, MI_CHECK, M_EFFECTS, "Scanlines and vignette", "", 1, app->view.effects);
+        add(l, MI_SUB, SUB_PARTICLES, "Particles", "", 1, 0);
+        add(l, MI_SUB, SUB_VOLUME, "Volume (3D)", "", 1, 0);
+        break;
+    case MENU_AGENT: {
         const int on = hem_agent_running(app);
         add(l, MI_ACTION, M_AGENT_LINK, on ? "Stop link" : "Start link", "", 1, 0);
         add(l, MI_CHECK, M_AGENT_CARD, "Show link details", "", 1, app->agent_card);
         add(l, MI_ACTION, M_AGENT_COPY, "Copy client config", "", on, 0);
         break;
     }
-    case 5: /* Help */
+    case MENU_HELP:
+        add(l, MI_ACTION, M_PALETTE, "Find a command...", MOD "K", 1, 0);
         add(l, MI_ACTION, M_SHORTCUTS, "Keyboard shortcuts", "F1", 1, 0);
         add(l, MI_ACTION, M_DOCS, "Documentation", "", 1, 0);
         add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
@@ -349,11 +392,6 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_EXP_PHOTONS, "Photons (.csv)", "", app->pv.n > 0, 0);
         sep(l);
         add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
-        break;
-    case SUB_ADD:
-        for (int i = 0; i < N_ADD; ++i) {
-            add(l, MI_ACTION, M_ADD0 + i, k_add_items[i], "", 1, 0);
-        }
         break;
     case SUB_FIXES: {
         int n = 0;
@@ -471,7 +509,7 @@ static void fit_view(App *app) {
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
     /* editing, running and viewing happen in the editor: leave the start screen */
-    if (menu >= 1 && menu <= 3 && app->start_open) {
+    if (menu >= MENU_EDIT && menu <= MENU_DISPLAY && app->start_open) {
         app->start_open = 0;
     }
     if (id >= M_VOL0) {
@@ -752,6 +790,9 @@ static void menu_do(App *app, int menu, int id) {
     case M_ABOUT:
         hem_sheet_open(app, HEM_SHEET_ABOUT);
         break;
+    case M_PALETTE:
+        hem_sheet_open(app, HEM_SHEET_PALETTE);
+        break;
     default:
         break;
     }
@@ -825,7 +866,7 @@ static int item_at(const App *app, const MList *l, struct nk_rect r, float scrol
     for (int i = 0; i < l->n; ++i) {
         const float h = l->it[i].kind == MI_SEP ? g.sep_h : g.item_h;
         if (my >= y && my < y + h) {
-            return l->it[i].kind == MI_SEP ? -1 : i;
+            return inert(l->it[i].kind) ? -1 : i;
         }
         y += h;
     }
@@ -834,7 +875,7 @@ static int item_at(const App *app, const MList *l, struct nk_rect r, float scrol
 
 static int first_item(const MList *l) {
     for (int i = 0; i < l->n; ++i) {
-        if (l->it[i].kind != MI_SEP) {
+        if (!inert(l->it[i].kind)) {
             return i;
         }
     }
@@ -848,7 +889,7 @@ static int next_item(const MList *l, int from, int dir) {
     int i = from;
     for (int k = 0; k < l->n; ++k) {
         i = i < 0 ? (dir > 0 ? 0 : l->n - 1) : (i + dir + l->n) % l->n;
-        if (l->it[i].kind != MI_SEP) {
+        if (!inert(l->it[i].kind)) {
             return i;
         }
     }
@@ -952,7 +993,7 @@ void hem_menu_open_at(App *app, int index, const char *item) {
     MList l;
     menu_items(app, index, &l);
     for (int i = 0; item && i < l.n; ++i) {
-        if (l.it[i].kind == MI_SEP) {
+        if (inert(l.it[i].kind)) {
             continue;
         }
         const size_t n = strlen(item);
@@ -977,7 +1018,7 @@ void hem_menu_open_at(App *app, int index, const char *item) {
 static void activate(App *app, const MList *top, const MList *sub, int i, int in_sub) {
     const int menu = app->menu_open - 1;
     const MItem *it = in_sub ? &sub->it[i] : &top->it[i];
-    if (!it->enabled || it->kind == MI_SEP) {
+    if (!it->enabled || inert(it->kind)) {
         return;
     }
     if (it->kind == MI_SUB) {
@@ -1106,6 +1147,20 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
             nk_stroke_line(cv, r.x + S(12), ly, r.x + r.w - S(12), ly, 1.0f,
                            hem_nk(HEM_COL_PRESSED, 255));
             y += g.sep_h;
+            continue;
+        }
+        if (it->kind == MI_HEAD) { /* a caption over its group, a rule above all but the first */
+            if (i > 0) {
+                const float ly = floorf(y) + 0.5f;
+                nk_stroke_line(cv, r.x + S(12), ly, r.x + r.w - S(12), ly, 1.0f,
+                               hem_nk(HEM_COL_PRESSED, 255));
+            }
+            const int hn = (int)strlen(it->label);
+            nk_draw_text(cv,
+                         nk_rect(r.x + S(12), y + (g.item_h - f->height) * 0.5f + S(2),
+                                 f->width(f->userdata, f->height, it->label, hn) + 2, f->height),
+                         it->label, hn, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+            y += g.item_h;
             continue;
         }
         const struct nk_rect row = nk_rect(r.x + S(4), y, r.w - S(8), g.item_h);
@@ -1310,4 +1365,80 @@ void hem_menu_frame(App *app) {
         draw_list(app, &sub, sr, g_scroll_sub, app->menu_sub_hot, 0);
         end_popup(app);
     }
+}
+
+/* ------------------------------------------------------------------ commands */
+
+/* " › " between the parts of a command's path */
+#define PATH_SEP " \xe2\x80\xba "
+
+static void command_at(HemCommand *c, int menu, const char *parent, const MItem *it) {
+    c->menu = menu;
+    c->id = it->id;
+    c->enabled = it->enabled;
+    c->checked = it->checked && (it->kind == MI_CHECK || it->kind == MI_RADIO);
+    if (parent) {
+        snprintf(c->path, sizeof c->path, "%s" PATH_SEP "%s" PATH_SEP "%s", k_titles[menu], parent,
+                 it->label);
+    } else {
+        snprintf(c->path, sizeof c->path, "%s" PATH_SEP "%s", k_titles[menu], it->label);
+    }
+    snprintf(c->key, sizeof c->key, "%s", it->key);
+}
+
+int hem_menu_commands(App *app, HemCommand *out, int max) {
+    int n = 0;
+    for (int m = 0; m < N_MENUS && n < max; ++m) {
+        MList top;
+        menu_items(app, m, &top);
+        for (int i = 0; i < top.n && n < max; ++i) {
+            const MItem *it = &top.it[i];
+            if (inert(it->kind)) {
+                continue;
+            }
+            if (it->kind != MI_SUB) {
+                if (it->id != M_NONE) {
+                    command_at(&out[n++], m, NULL, it);
+                }
+                continue;
+            }
+            MList sub;
+            sub_items(app, it->id, &sub);
+            for (int k = 0; k < sub.n && n < max; ++k) {
+                const MItem *si = &sub.it[k];
+                if (!inert(si->kind) && si->id != M_NONE) {
+                    command_at(&out[n], m, it->label, si);
+                    out[n].enabled = out[n].enabled && it->enabled;
+                    ++n;
+                }
+            }
+        }
+    }
+    return n;
+}
+
+void hem_menu_run(App *app, const HemCommand *cmd) {
+    if (cmd && cmd->enabled && cmd->id != M_NONE) {
+        menu_do(app, cmd->menu, cmd->id);
+    }
+}
+
+int hem_menu_insert_rows(const char **labels, int *kinds, int max) {
+    const int nheads = (int)(sizeof k_insert_heads / sizeof k_insert_heads[0]);
+    int n = 0, head = 0;
+    if (n < max) {
+        labels[n] = k_insert_heads[head++];
+        kinds[n++] = -2;
+    }
+    for (int i = 0; i < (int)(sizeof k_insert_groups / sizeof k_insert_groups[0]) && n < max; ++i) {
+        const int k = k_insert_groups[i];
+        if (k >= 0) {
+            labels[n] = k_add_items[k];
+            kinds[n++] = k_add_kind[k];
+        } else if (head < nheads) {
+            labels[n] = k_insert_heads[head++];
+            kinds[n++] = -2;
+        }
+    }
+    return n;
 }
