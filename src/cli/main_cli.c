@@ -480,7 +480,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
         if (strcmp(a, "--version") == 0) {
-            printf("hem-cli %s (%s)\n", hem_version_string(), hem_git_sha());
+            printf("hem-cli %s (%s)\nHEM by Harcorp Industries - https://harcorp.ai\n",
+                   hem_version_string(), hem_git_sha());
             return 0;
         } else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
             usage();

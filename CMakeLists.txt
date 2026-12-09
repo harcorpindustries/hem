@@ -103,7 +103,19 @@ endif()
 
 # ---------------------------------------------------------------- cli
 # the CLI is a client of the public API only (no access to src/)
+# Windows: version resource (company, product, copyright) in each executable
+function(hem_version_resource target name description)
+  if(WIN32)
+    set(HEM_RC_NAME "${name}")
+    set(HEM_RC_DESCRIPTION "${description}")
+    configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/version.rc.in
+                   ${CMAKE_BINARY_DIR}/${name}_version.rc @ONLY)
+    target_sources(${target} PRIVATE ${CMAKE_BINARY_DIR}/${name}_version.rc)
+  endif()
+endfunction()
+
 add_executable(hem-cli src/cli/main_cli.c)
+hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(hem-cli PRIVATE hem_core)
 hem_set_warnings(hem-cli)
@@ -134,6 +146,7 @@ endif()
 hem_set_warnings(hem_mcp)
 
 add_executable(hem-mcp src/mcp/main_mcp.c src/platform/paths.c)
+hem_version_resource(hem-mcp hem-mcp "HEM MCP server")
 target_compile_definitions(hem-mcp PRIVATE
   HEM_SOURCE_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 target_link_libraries(hem-mcp PRIVATE hem_mcp)
@@ -152,6 +165,10 @@ if(HEM_BUILD_APP)
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
     "${HEM_INTER_DIR}/Inter-Medium.ttf"
+    assets/brand/harcorp_mark_256.png
+    assets/brand/harcorp_mark_64.png
+    assets/brand/harcorp_wordmark.png
+    assets/brand/harcorp_wordmark_48.png
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 
@@ -159,6 +176,7 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/agent.c
     src/app/backdrop.c
+    src/app/brand.c
     src/app/edit.c
     src/app/history.c
     src/app/logbuf.c
@@ -194,12 +212,13 @@ if(HEM_BUILD_APP)
   target_include_directories(hem_nuklear PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem_nuklear SYSTEM PUBLIC ${HEM_NUKLEAR_DIR})
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR})
+  target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR} ${HEM_STB_DIR})
   target_link_libraries(hem PRIVATE hem_core hem_mcp hem_nuklear glfw)
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
   endif()
   if(WIN32)
+    hem_version_resource(hem hem "HEM electromagnetic simulator")
     target_link_libraries(hem PRIVATE comdlg32)
     # GUI subsystem (no console window from the Start menu), keeping main() as entry point
     set_target_properties(hem PROPERTIES WIN32_EXECUTABLE ON)

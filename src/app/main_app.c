@@ -90,7 +90,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
     for (int i = 1; i < argc; ++i) {
         const char *s = argv[i];
         if (strcmp(s, "--version") == 0) {
-            printf("hem %s (%s)\n", hem_version_string(), hem_git_sha());
+            printf("hem %s (%s)\nHEM by Harcorp Industries - https://harcorp.ai\n",
+                   hem_version_string(), hem_git_sha());
             exit(0);
         } else if (strcmp(s, "--help") == 0 || strcmp(s, "-h") == 0) {
             usage();
@@ -727,8 +728,9 @@ static void update_title(App *app) {
         }
     }
     const int edited = app->sim.has_scene && hem_history_unsaved(&app->hist);
-    snprintf(t, sizeof t, "%.160s%s - HEM %.20s", name[0] ? name : "Untitled",
-             edited ? " (edited)" : "", hem_version_string());
+    /* the scene first (macOS centres the title), then the product and the company */
+    snprintf(t, sizeof t, "%.160s%s \xe2\x80\x94 HEM \xe2\x80\x94 " HEM_BRAND_COMPANY,
+             name[0] ? name : "Untitled", edited ? " \xe2\x80\xa2" : "");
     if (strcmp(t, app->title_shown) != 0) {
         glfwSetWindowTitle(app->window, t);
         snprintf(app->title_shown, sizeof app->title_shown, "%s", t);
@@ -2732,6 +2734,7 @@ int main(int argc, char **argv) {
     if (hem_ui_renderer_init(&app.ui, &app.gpu, app.format, 14.0f * app.scale) != 0) {
         goto done;
     }
+    hem_brand_load(&app.brand, &app.ui, app.scale);
     nk_ready = nk_init_default(&app.nk, &app.ui.font->handle);
     if (!nk_ready || hem_backdrop_init(&app.backdrop, &app.gpu, app.format) != 0 ||
         hem_slice_init(&app.slice, &app.gpu, app.format) != 0 ||

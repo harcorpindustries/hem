@@ -278,10 +278,17 @@ void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPa
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, r->vbuf, 0, r->vcap);
     wgpuRenderPassEncoderSetIndexBuffer(pass, r->ibuf, WGPUIndexFormat_Uint16, 0, r->icap);
     uint32_t offset = 0;
+    int bound = 0; /* texture id of the bind group in use: 0 the font atlas */
     const struct nk_draw_command *cmd;
     nk_draw_foreach(cmd, ctx, &r->cmds) {
         if (!cmd->elem_count) {
             continue;
+        }
+        const int tex = cmd->texture.id > 0 && cmd->texture.id <= r->n_img ? cmd->texture.id : 0;
+        if (tex != bound) {
+            wgpuRenderPassEncoderSetBindGroup(pass, 0, tex ? r->img_bind[tex - 1] : r->bind_group,
+                                              0, NULL);
+            bound = tex;
         }
         float x0 = cmd->clip_rect.x, y0 = cmd->clip_rect.y;
         float x1 = x0 + cmd->clip_rect.w, y1 = y0 + cmd->clip_rect.h;
@@ -342,5 +349,75 @@ void hem_ui_renderer_destroy(HemUiRenderer *r) {
     if (r->font_tex) {
         wgpuTextureRelease(r->font_tex);
     }
+    for (int i = 0; i < r->n_img; ++i) {
+        if (r->img_bind[i]) {
+            wgpuBindGroupRelease(r->img_bind[i]);
+        }
+        if (r->img_view[i]) {
+            wgpuTextureViewRelease(r->img_view[i]);
+        }
+        if (r->img_tex[i]) {
+            wgpuTextureRelease(r->img_tex[i]);
+        }
+    }
     memset(r, 0, sizeof *r);
+}
+
+struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char *rgba, int w,
+                                          int h) {
+    struct nk_image none = nk_image_id(0);
+    if (!r->gpu || !rgba || w <= 0 || h <= 0 || w > 4096 || h > 4096 ||
+        r->n_img >= HEM_UI_MAX_IMAGES) {
+        return none;
+    }
+    /* the UI shader blends straight alpha like the font atlas: upload as it is */
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.label = hem_sv("ui-image");
+    td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+    td.dimension = WGPUTextureDimension_2D;
+    td.size.width = (uint32_t)w;
+    td.size.height = (uint32_t)h;
+    td.size.depthOrArrayLayers = 1;
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.mipLevelCount = 1;
+    td.sampleCount = 1;
+    WGPUTexture tex = wgpuDeviceCreateTexture(r->gpu->device, &td);
+    if (!tex) {
+        return none;
+    }
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = tex;
+    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    lay.bytesPerRow = (uint32_t)w * 4u;
+    lay.rowsPerImage = (uint32_t)h;
+    WGPUExtent3D ext = {(uint32_t)w, (uint32_t)h, 1};
+    wgpuQueueWriteTexture(r->gpu->queue, &dst, rgba, (size_t)w * (size_t)h * 4u, &lay, &ext);
+    WGPUTextureView view = wgpuTextureCreateView(tex, NULL);
+    WGPUBindGroupEntry e[3];
+    for (int i = 0; i < 3; ++i) {
+        WGPUBindGroupEntry z = WGPU_BIND_GROUP_ENTRY_INIT;
+        e[i] = z;
+        e[i].binding = (uint32_t)i;
+    }
+    e[0].buffer = r->uniforms;
+    e[0].size = 64;
+    e[1].textureView = view;
+    e[2].sampler = r->sampler;
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = r->layout;
+    bgd.entryCount = 3;
+    bgd.entries = e;
+    const int k = r->n_img++;
+    r->img_tex[k] = tex;
+    r->img_view[k] = view;
+    r->img_bind[k] = wgpuDeviceCreateBindGroup(r->gpu->device, &bgd);
+    r->img_w[k] = w;
+    r->img_h[k] = h;
+    struct nk_image img = nk_image_id(k + 1);
+    img.w = (nk_ushort)w;
+    img.h = (nk_ushort)h;
+    img.region[0] = img.region[1] = 0;
+    img.region[2] = (nk_ushort)w;
+    img.region[3] = (nk_ushort)h;
+    return img;
 }

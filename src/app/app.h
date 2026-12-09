@@ -3,6 +3,7 @@
 #define HEM_APP_APP_H
 
 #include "app/backdrop.h"
+#include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
 #include "app/logbuf.h"
@@ -38,6 +39,7 @@ typedef struct App {
 
     struct nk_context nk;
     HemUiRenderer ui;
+    HemBrand brand; /* the company mark and wordmark, as images in `ui` */
     HemBackdrop backdrop;
     HemSlice slice;
     HemTimeline tl;

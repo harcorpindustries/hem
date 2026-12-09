@@ -186,8 +186,19 @@ static void start_header(App *app, float colw) {
         const float nw = hem_ui_text_bottom(cv, display, x, bottom, "HEM", HEM_COL_TITLE);
         char ver[64];
         snprintf(ver, sizeof ver, "%s", hem_version_string());
-        hem_ui_text_bottom(cv, f, x + nw + S(12), bottom - (display->height - f->height) * 0.2f,
-                           ver, HEM_COL_TEXT_DIM);
+        const float vy = bottom - (display->height - f->height) * 0.2f;
+        const float vw = hem_ui_text_bottom(cv, f, x + nw + S(12), vy, ver, HEM_COL_TEXT_DIM);
+        /* by the company: a hairline, then its mark and wordmark, small and a little dimmed,
+         * while they fit before the buttons */
+        const float cm = S(18), wh = S(11);
+        const float bx = x + nw + S(12) + vw + S(20);
+        if (bx + S(1) + S(16) + cm + S(8) + wh * app->brand.wordmark_aspect <= b.x + b.w) {
+            const float cy = b.y + b.h * 0.5f;
+            nk_stroke_line(cv, bx, cy - S(10), bx, cy + S(10), 1.0f, hem_nk(HEM_COL_PRESSED, 255));
+            const float mx = bx + S(16);
+            hem_brand_draw_mark(cv, &app->brand, mx, cy - cm * 0.5f, cm, 215);
+            hem_brand_draw_wordmark(cv, &app->brand, mx + cm + S(8), cy - wh * 0.5f, wh, 215);
+        }
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
     if (hem_ui_button(ctx, "Open scene...", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
@@ -233,7 +244,11 @@ static void start_footer(App *app) {
             HEM_WARN("cannot open a browser; the documentation is at %s", HEM_DOCS_URL);
         }
     }
-    hem_ui_label(ctx, copy, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
+    if (hem_ui_link(ctx, copy, HEM_COL_TEXT_DIM, NK_TEXT_RIGHT)) { /* the company's site */
+        if (hem_open_url(HEM_BRAND_URL) != 0) {
+            HEM_WARN("cannot open a browser; Harcorp Industries is at %s", HEM_BRAND_URL);
+        }
+    }
 }
 
 void hem_start_screen(App *app) {
