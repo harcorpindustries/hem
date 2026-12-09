@@ -17,6 +17,7 @@
 #include "app/ui_render.h"
 #include "app/view3d.h"
 #include "app/volume.h"
+#include "io/click_queue.h"
 #include "io/scroll_input.h"
 #include "platform/surface_glfw.h"
 
@@ -59,6 +60,7 @@ typedef struct App {
     double press_x, press_y;        /* where it went down (click vs. drag) */
     double orbit_travel;            /* pixels moved since the press */
     double mouse_x, mouse_y;        /* framebuffer pixels */
+    HemClickQueue clicks[3];        /* left, right, middle: one transition per frame for the UI */
     int cursor_u, cursor_v;         /* slice texel under the mouse, -1 if none */
 
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice;

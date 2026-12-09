@@ -1116,6 +1116,10 @@ void hem_app_toggle_fullscreen(App *app) {
     }
 }
 
+/* Windows that cannot be clicked: hidden, closed, or drawings that take no input. */
+static const nk_flags k_inert_windows =
+    (nk_flags)NK_WINDOW_HIDDEN | (nk_flags)NK_WINDOW_CLOSED | (nk_flags)NK_WINDOW_NO_INPUT;
+
 /* True when the mouse is over the viewport and not over an open popup (e.g. a combo
  * list) that overlaps it. The viewport overlay window itself is ignored. */
 static int mouse_in_view(const App *app) {
@@ -1144,8 +1148,9 @@ static int mouse_in_view(const App *app) {
 /* True when the mouse is over a UI window drawn on top of the viewport (tabs, toolbars). */
 static int mouse_over_overlay(const App *app) {
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
-        if (!(w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED)) &&
-            strcmp(w->name_string, "viewport") != 0 && strcmp(w->name_string, "view3dhint") != 0 &&
+        /* windows that take no input (the hint, the volume legend, which spans the whole
+         * view) are drawings, not controls: they must not block dragging the view */
+        if (!(w->flags & k_inert_windows) && strcmp(w->name_string, "viewport") != 0 &&
             nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
             const HemRect v = app->r_view;
             /* only windows inside the viewport count; the side panels are outside it */
@@ -1278,7 +1283,7 @@ static void nav_scroll(App *app, double dx, double dy, HemScrollDevice dev, int 
 static const struct nk_window *window_under(const App *app) {
     const struct nk_window *hit = NULL;
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
-        if (!(w->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED)) &&
+        if (!(w->flags & k_inert_windows) &&
             nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
             hit = w;
         }
@@ -1351,8 +1356,28 @@ static void on_smart_zoom(void *user) {
     }
 }
 
+/* The pointer where it is now, in framebuffer pixels (button events act on this, not on
+ * where it was when the last frame began). */
+static void update_mouse(App *app) {
+    double x, y;
+    glfwGetCursorPos(app->window, &x, &y);
+    const double sx = app->win_w > 0 ? (double)app->fb_w / app->win_w : 1.0;
+    const double sy = app->win_h > 0 ? (double)app->fb_h / app->win_h : 1.0;
+    app->mouse_x = x * sx;
+    app->mouse_y = y * sy;
+    if (app->tour.active) { /* the tour drives the view: keep the pointer out of it */
+        app->mouse_x = app->mouse_y = -1e5;
+    }
+}
+
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     App *app = app_from(w);
+    if (button >= GLFW_MOUSE_BUTTON_LEFT && button <= GLFW_MOUSE_BUTTON_MIDDLE &&
+        action != GLFW_REPEAT) {
+        /* the UI sees every press and release, even a tap shorter than a frame */
+        hem_click_queue_push(&app->clicks[button], action == GLFW_PRESS);
+    }
+    update_mouse(app);
     /* Shift or Option/Alt + drag pans (a trackpad has no right or middle button to hold) */
     const int pan_mod = (mods & (GLFW_MOD_SHIFT | GLFW_MOD_ALT)) != 0;
     if (button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -1662,6 +1687,11 @@ static int animating(const App *app) {
         app->orbiting || app->panning || hem_particles_busy(&app->part)) {
         return 1;
     }
+    for (int b = 0; b < 3; ++b) {
+        if (hem_click_queue_pending(&app->clicks[b])) {
+            return 1; /* a tap's release still to hand to the UI */
+        }
+    }
     if (app->notice[0] && now < app->notice_until) {
         return 1; /* the notice fades out */
     }
@@ -1714,15 +1744,7 @@ static void poll_input(App *app) {
     nk_input_begin(ctx);
     app->scroll_px_y = 0.0;
     wait_or_poll(app);
-    double x, y;
-    glfwGetCursorPos(app->window, &x, &y);
-    const double sx = app->win_w > 0 ? (double)app->fb_w / app->win_w : 1.0;
-    const double sy = app->win_h > 0 ? (double)app->fb_h / app->win_h : 1.0;
-    app->mouse_x = x * sx;
-    app->mouse_y = y * sy;
-    if (app->tour.active) { /* the tour drives the view: keep the pointer out of it */
-        app->mouse_x = app->mouse_y = -1e5;
-    }
+    update_mouse(app);
     splitter_drag(app);
     splitter_cursor(app);
     if (app->orbiting) {
@@ -1746,12 +1768,13 @@ static void poll_input(App *app) {
         app->pan_last_y = app->mouse_y;
     }
     nk_input_motion(ctx, (int)app->mouse_x, (int)app->mouse_y);
+    /* one transition per button per frame: a tap shows as a press, then a release */
     nk_input_button(ctx, NK_BUTTON_LEFT, (int)app->mouse_x, (int)app->mouse_y,
-                    glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+                    hem_click_queue_next(&app->clicks[GLFW_MOUSE_BUTTON_LEFT]));
     nk_input_button(ctx, NK_BUTTON_RIGHT, (int)app->mouse_x, (int)app->mouse_y,
-                    glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+                    hem_click_queue_next(&app->clicks[GLFW_MOUSE_BUTTON_RIGHT]));
     nk_input_button(ctx, NK_BUTTON_MIDDLE, (int)app->mouse_x, (int)app->mouse_y,
-                    glfwGetMouseButton(app->window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
+                    hem_click_queue_next(&app->clicks[GLFW_MOUSE_BUTTON_MIDDLE]));
     nk_input_end(ctx);
     hem_ui_input(ctx);
 }
