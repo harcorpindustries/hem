@@ -1150,8 +1150,7 @@ static int mouse_over_overlay(const App *app) {
     for (const struct nk_window *w = app->nk.begin; w; w = w->next) {
         /* windows that take no input (the hint, the volume legend, which spans the whole
          * view) are drawings, not controls: they must not block dragging the view */
-        if (!(w->flags & k_inert_windows) &&
-            strcmp(w->name_string, "viewport") != 0 &&
+        if (!(w->flags & k_inert_windows) && strcmp(w->name_string, "viewport") != 0 &&
             nk_input_is_mouse_hovering_rect(&app->nk.input, w->bounds)) {
             const HemRect v = app->r_view;
             /* only windows inside the viewport count; the side panels are outside it */
