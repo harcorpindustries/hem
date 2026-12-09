@@ -1,0 +1,67 @@
+/*
+ * World internals shared by world.c and checkpoint.c (not part of the public API).
+ */
+#ifndef HEM_WORLD_INTERNAL_H
+#define HEM_WORLD_INTERNAL_H
+
+#include "hem/hem.h"
+#include "hem/world.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct Region {
+    char name[HEM_WORLD_NAME_MAX];
+    HemGridSpec g;
+} Region;
+
+typedef struct Module {
+    char name[HEM_WORLD_NAME_MAX];
+    const HemModuleClass *cls;
+    void *state;
+    int region;
+    int picard; /* part of a Picard group */
+} Module;
+
+typedef struct Field {
+    HemFieldInfo info;
+    int dims[7];
+    float *data;
+    int coupling; /* required fields: the coupling that fills it, else -1 */
+} Field;
+
+typedef struct Couple {
+    HemCouplingDesc d;
+    char from[2 * HEM_WORLD_NAME_MAX], to[2 * HEM_WORLD_NAME_MAX];
+    int src, dst;
+    int power;  /* a cell-centred power density: energy is counted */
+    float *acc; /* time average: running integral of the source over the window */
+    double acc_t;
+    int have_avg;
+    float *start, *end; /* Picard: source values at the window start / latest estimate */
+    float *blend;
+    HemCouplingStats st;
+} Couple;
+
+struct HemWorld {
+    Region region[HEM_WORLD_MAX_REGIONS];
+    int nregions;
+    Module module[HEM_WORLD_MAX_MODULES];
+    int nmodules;
+    Field field[HEM_WORLD_MAX_FIELDS];
+    int nfields;
+    Couple couple[HEM_WORLD_MAX_COUPLES];
+    int ncouples;
+    int declaring; /* module index inside declare, else -1 */
+    int ready;
+    double t;
+    char error[512];
+};
+
+/* CRC-32 (IEEE 802.3, as zlib's crc32): start with crc = 0. */
+uint32_t hem_crc32(uint32_t crc, const void *data, size_t n);
+
+/* Set the world's error message; returns -1. */
+int hem_world_fail(HemWorld *w, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);
+
+#endif

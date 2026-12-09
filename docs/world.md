@@ -78,3 +78,30 @@ store of energy, and a linear two-variable system) and checks:
 
 `tests/gpu/test_gpu_numerics.c` checks the GPU transfers against the CPU ones, including a pair of
 regions a kilometre from the origin.
+
+## Checkpoints
+
+`hem_world_save` / `hem_world_load` (and the `_memory` variants) store the whole state of a
+set-up world: its time, every module's checkpoint blob, every field, and each coupling's running
+average and statistics. A world loaded from a checkpoint continues bit for bit like the original
+(the tests compare the serialised state after the same windows). Uses: stop and resume long
+multiphysics runs, and branch one state into several what-if runs.
+
+File layout (little-endian):
+
+| Part | Contents |
+|---|---|
+| Header (24 bytes) | `HEMWORLD`, version (1), chunk count, flags (0), CRC-32 of the 20 bytes before it |
+| Chunk | tag, reserved (0), payload length (u64), payload, CRC-32 of the whole chunk before it |
+| `TIME` | world time (f64) |
+| `MODL` | module name, then its checkpoint blob |
+| `FELD` | field name, value count, values (f32) |
+| `CPLG` | coupling index, energy sent / received, exchanges, Picard iterations and last change, averaging time and accumulator |
+| `END ` | empty; nothing may follow |
+
+Loading reads the whole file and checks every size, checksum, name and count against the world
+before changing anything, so a truncated, damaged or mismatched file is refused and the world is
+left as it was (the tests truncate the file at thousands of lengths, change bytes everywhere and
+apply random mutations). Files are limited to 64 GiB. Compression is not done yet: the flags
+word is reserved for it. Every module that advances must implement `checkpoint` and `restore`;
+a restore blob may sit at any alignment, so modules copy from it rather than casting it.

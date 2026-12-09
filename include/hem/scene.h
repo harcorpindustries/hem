@@ -151,7 +151,8 @@ typedef struct HemPlaneWave {
     double reserved[8]; /* zero; room for new fields within 1.x */
 } HemPlaneWave;
 
-#define HEM_MAX_DFT_FREQS 8
+#define HEM_MAX_DFT_FREQS      8
+#define HEM_MAX_DFT_DECIMATION 1024 /* largest explicit time.dft_decimation */
 
 typedef enum HemMonitorType {
     HEM_MONITOR_DFT_PLANE = 0,
@@ -335,7 +336,11 @@ typedef struct HemScene {
     int n_ports, cap_ports;
     HemSParamSweep sparams;
     HemParticles *particles; /* charged particles, or NULL (takes one of the reserved slots) */
-    double reserved[15];     /* zero; room for new fields within 1.x */
+    /* DFT monitors accumulate every N steps: 0 = auto (from the spectrum of the sources),
+     * 1 = every step (takes one of the reserved slots; since 1.5) */
+    int dft_decimation;
+    int pad_dft;
+    double reserved[14]; /* zero; room for new fields within 1.x */
 } HemScene;
 
 /** Initialise an empty scene with built-in materials "vacuum" (0) and "pec" (1). */

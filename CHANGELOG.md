@@ -33,6 +33,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   couplings between regions (trilinear or integral-keeping conservative transfers, on the CPU and
   the GPU), a multi-rate scheduler with sub-cycling, direct, time-averaged and Picard-iterated
   couplings, and energy bookkeeping per coupling and per module.
+- World checkpoints (`hem_world_save` / `hem_world_load`): one versioned file with a CRC-32 on
+  the header and every chunk; a restored world continues bit for bit, and damaged, truncated or
+  mismatched files are refused without touching the world.
+
+- App: every option of the scene format can now be edited in the app. New editors for the
+  plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
+  box, the boundaries of each face and the PML settings, a material's dispersion terms
+  (Lorentz, Drude, Debye), a waveform's delay, the run length as steps or as a time, and
+  names. All of them can be inserted from Insert (and deleted or duplicated where that
+  makes sense), and the scene tree lists them under Sources and Measurement.
+- Option schema (`src/schema/options.h`): one description of every editable option (JSON
+  key, label, help, type, unit, range). The app's editors are drawn from it, its help lines
+  are the editors' tooltips, `hem_option_set_json_schema()` gives the same description as
+  JSON schema for agents, and `unit.options` checks that every option reaches the scene
+  file.
+- App: **Settings** (File > Settings..., Cmd/Ctrl+,) gathers the app's settings by category:
+  General, Navigation, Simulation, Display and Device.
+- App: keyboard focus. Tab and Shift+Tab move a focus ring over buttons, switches, segmented
+  controls and scene tree rows; Space or Enter activates it, Esc drops it.
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
@@ -63,6 +82,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accumulated by a single dispatch (a far-field box alone had six), and probes and lumped-port
   voltages are recorded together. A plane wave with a far-field box and a monitor goes from 14
   dispatches per step to 7, a dipole in a CPML box from 4 to 3.
+- DFT monitors, far-field faces and photon detectors accumulate every N steps instead of
+  every step, on both solvers. N is chosen from the measured spectrum of the sources and
+  the plane wave (everything within 120 dB of the peak) and the monitor frequencies, with
+  the sampling rate at least twice the Nyquist rate of the DFT summand, and the sum hands
+  over smoothly to every step near the end of the run, so fields that have not died away
+  (static charge, ringing) are summed exactly too; particles and short runs keep N = 1. New scene key `time.dft_decimation` (`"auto"` or a number; 1 restores the old
+  behaviour), `hem-cli run --dft-decimation`, `HemScene.dft_decimation` and
+  `HemSolverInfo.dft_decimation` (both take reserved space; the ABI is unchanged).
+- GPU solver: optional tiled field updates through workgroup memory (`HEM_GPU_TILING=1`,
+  `HemSolverOptions.gpu_tiling`, `hem-cli run --gpu-tiling on`), bit-identical to the plain
+  kernels. Off by default.
 - GPU benchmark: prints a digest of all results; the bench workflow reports whether a change
   left them bit-identical.
 - App: one name per thing across menus, panels and tooltips: Scene panel and Simulation
