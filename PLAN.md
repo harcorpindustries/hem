@@ -12,7 +12,8 @@ is recorded in [CHANGELOG.md](CHANGELOG.md).
 ## What "world engine" means here
 1. **A multiphysics core**: one world, many physics modules (EM, heat, fluids, acoustics, structures, particles, chemistry…) on GPU grids, coupled to each other.
 2. **An environment layer**: real terrain, buildings, atmosphere, weather, sun, oceans — so the engine can simulate a piece of the real world (weather changes the air's refractive index, which bends and ducts radio waves, so the environment matters for EM propagation).
-3. **Two speeds of use**: *accurate* (validated engineering results) and *interactive* (coarser, real-time preview of the same scene). Same scene, same code, different resolution and tolerances.
+3. **Any environment, any scale**: nothing about Earth is hard-coded. Gravity, atmosphere, surface, radiation, magnetic field, day length and terrain all come from an environment description, so a scene can be on Earth, Mars, the Moon, Titan, in orbit, in deep space, inside a vacuum chamber, or on a fully custom world. Scale runs from quantum states and atoms up to planets and orbits, through a set of solvers each valid in its own range, coupled across scales (Phase 8e and the multiscale framework in Phase 1).
+4. **Two speeds of use**: *accurate* (validated engineering results) and *interactive* (coarser, real-time preview of the same scene). Same scene, same code, different resolution and tolerances.
 
 Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits, squash merges, SemVer; DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
 
@@ -40,6 +41,12 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 - **World**: time, global units (SI), coordinate frame, list of regions, modules, couplings, outputs.
 - **Region**: a box (later: any shape) with its own grid. Each module runs on its own region/grid because physics need different resolution (EM: λ/20; heat: millimetres to metres; fluid: boundary-layer driven).
 - **Grid kinds** (added over time, one interface): uniform Cartesian (today) → graded/non-uniform Cartesian → block-structured AMR (Phase 9) → sparse bricks for huge mostly-empty worlds (Phase 9). Staggering (cell centre, faces, edges, nodes) is declared per field.
+
+### 1.1b Scales, units and reference frames
+- **Reference frames as a tree**: inertial/celestial frame → body-fixed frame (a planet or moon, rotating) → local surface frame (East-North-Up) → region → object. Every region and object lives in one frame; transforms are exact and time-dependent (orbits, rotation).
+- **Positions in double precision on the CPU and relative to a local origin on the GPU** (floating origin), so a millimetre-scale part on a planet or a spacecraft in orbit keeps full f32 accuracy where the physics runs.
+- **Per-module non-dimensionalisation**: each module chooses its own length/time/energy scales (Ångström and femtoseconds for atoms, metres and seconds for rooms, kilometres and hours for weather, astronomical units and days for orbits) so values stay well inside f32 range; conversion happens only at coupling and output.
+- **Scale handoff (multiscale coupling)**: a finer-scale module produces parameters or fields for a coarser one and vice versa: quantum/atomistic → material properties (permittivity, conductivity, elastic constants, reaction rates) → continuum solvers → environment. Handoffs are explicit couplings with recorded provenance and validity ranges, never silent.
 
 ### 1.2 Field registry
 - Every quantity is a named, typed field: `name`, unit, location (centre/face/edge/node), component count, owner module, GPU buffer, optional CPU mirror.
@@ -160,7 +167,22 @@ Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past
 
 ---
 
-## Phase 7 — The world/environment layer
+## Phase 7 — The world/environment layer (any body, any environment)
+### 7.0 Environment descriptions and celestial bodies
+- An **environment** is data, editable in the app and via MCP like everything else, and saved in the scene or as a reusable preset file:
+  - **Body**: mass (GM), radius/ellipsoid, rotation period and axis, gravity model (point mass, J2 oblateness, spherical-harmonic field from public models), surface gravity.
+  - **Atmosphere**: none (vacuum) or composition by gas, temperature/pressure/density profiles vs altitude (tables or layered models), scale height, winds, dust/aerosols, clouds; refractive index and absorption derived from composition.
+  - **Ionosphere/plasma environment**: electron density profiles (they bend and absorb radio waves), solar wind.
+  - **Magnetic field**: none, dipole, or a spherical-harmonic model; crustal anomalies.
+  - **Radiation and light**: host star spectrum and distance (solar flux), albedo, day/night cycle, eclipse, cosmic/particle radiation levels.
+  - **Surface**: terrain from elevation models, regolith/soil/rock/ice/ocean materials with EM, thermal, mechanical and optical properties.
+  - **Temperature and climate**: surface and subsurface temperature models, seasons.
+- **Built-in presets** from public-domain data (NASA/USGS/ESA fact sheets and models, each value's source recorded): Earth, Moon, Mars, Venus, Mercury, Titan, Europa, Jupiter (atmosphere layers), the Sun (as a light and particle source), low Earth orbit, geostationary orbit, deep space, laboratory vacuum chamber, underwater. Users clone a preset and change anything, or build a world from scratch.
+- Terrain data for other bodies (e.g. Mars and Moon laser-altimeter elevation models, which are public) loads through the same terrain path as Earth's.
+- Every module reads gravity, ambient pressure/temperature/composition, radiation and fields from the environment instead of constants, so moving a scene from Earth to Mars changes buoyancy, heat transfer, radio propagation, dust transport and everything else consistently.
+- Validation: preset values against their sources; hydrostatic atmospheres vs the profile tables; Mars/Moon surface temperature cycles vs published measurements; radio propagation through the Martian/Earth ionosphere vs published cases.
+
+
 ### 7.1 Geography
 - Coordinate systems: WGS84 lat/lon/height ↔ local East-North-Up metres; map projections for display.
 - **Terrain** from digital elevation models (GeoTIFF, SRTM/Copernicus DEM); **buildings** from footprints + heights (OpenStreetMap-derived or user files); land cover/ground materials (soil, water, vegetation, urban) with EM, thermal and acoustic properties.
@@ -195,7 +217,7 @@ ITU reference cases for each implemented recommendation, PE vs analytic flat-ear
 - Semiconductors: drift–diffusion (devices, solar cells), coupled to heat and EM.
 - Bio-heat (Pennes equation) for medical RF/microwave.
 - Molecular dynamics (simple pair potentials) as a particle pack — only if needed.
-- Out of scope (stated honestly): quantum chemistry, nuclear/neutronics, general relativity, full climate models.
+- Out of scope (stated honestly): production-scale quantum chemistry, reactor physics/neutronics, quark-level physics (lattice QCD), general relativity, full global climate models.
 
 ## Phase 8c — Gravity
 - **World gravity setting** used by every module automatically: a constant vector by default; in the environment layer, real Earth gravity varying with latitude and height (normal gravity formula), optionally a geoid/gravity-anomaly grid.
@@ -217,6 +239,18 @@ HEM already does wave optics through FDTD (double slit, nanoscale gold sphere, p
 - **Couplings**: optics → heat (laser heating, absorbed light as a source), heat → optics (thermo-optic index change, thermal lensing), optics → structures (radiation pressure), environment → optics (atmospheric refraction, sky/sun illumination).
 - Options in the option schema, editable in the app and via MCP.
 - Validation: thin-lens and thick-lens formulas, Snell/Fresnel, Airy disk and Gaussian beam waist vs analytic, grating orders, thin-film reflectance vs transfer-matrix references, step-index fibre modes vs analytic LP modes, Monte Carlo transport vs diffusion theory and published tissue benchmarks.
+
+## Phase 8e — Quantum, atomic and subatomic scales
+Each item is a module on the same core, coupled upward to continuum physics. Some are research-grade and will be labelled as such until validated.
+- **Quantum states (wave mechanics)**: time-dependent and stationary Schrödinger equation on grids (split-operator FFT, Crank–Nicolson; eigenstates by Lanczos/LOBPCG on GPU) for wells, barriers, tunnelling, atoms in fields, quantum dots; spin; density matrices for open systems (Lindblad).
+- **Light–matter at the quantum level**: two-level and multi-level atoms coupled to FDTD (Maxwell–Bloch), lasers and gain media, saturable absorbers; this extends today's EM directly.
+- **Quantum information**: state-vector and density-matrix simulator for qubits on GPU (gates, noise channels, measurement), with pulses designed from EM simulations of the control hardware.
+- **Electronic structure**: tight-binding first; then real-space Kohn–Sham density functional theory for small systems (molecules, unit cells) to compute band structures, permittivity and conductivity that feed EM and heat. Large-scale production quantum chemistry stays out of scope (it is a field of its own).
+- **Atomistic**: classical molecular dynamics on GPU (Lennard-Jones, Coulomb with particle-mesh Ewald, embedded-atom metals, simple bonded force fields); thermostats/barostats; outputs thermal conductivity, viscosity, diffusion, elastic constants for the continuum modules.
+- **Subatomic and high-energy particles**: relativistic charged-particle tracking (today's PIC pusher is relativistic) through fields over any distance; particle–matter interaction by Monte Carlo (stopping power from Bethe–Bloch, multiple scattering, ionisation, simple electromagnetic showers, radiation dose); radiation environments from Phase 7.0 (solar particles, cosmic rays, radiation belts) hitting spacecraft and surfaces.
+- **Nuclear decay and activation** (simple): decay chains and heat from radioactive sources (e.g. radioisotope power sources), not reactor physics.
+- Below that (quarks, lattice QCD) is out of reach on this design and is stated as such.
+- Validation: particle in a box, harmonic oscillator and hydrogen levels (analytic), tunnelling coefficients, Rabi oscillations, standard quantum gates and circuits, tight-binding graphene bands, DFT total energies vs reference codes for small molecules, MD argon (Lennard-Jones) properties vs published data, stopping powers vs NIST tables.
 
 ---
 
@@ -282,7 +316,7 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | 1.11 | Phase 5 structures |
 | 1.12 | Phase 6 particle methods |
 | 1.13–1.14 | Phase 7 world layer + world-scale propagation |
-| next | Phase 8c gravity, Phase 8d optics |
+| next | Phase 7.0 environments and celestial bodies, Phase 8c gravity, Phase 8d optics, Phase 8e quantum/atomic/subatomic |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
