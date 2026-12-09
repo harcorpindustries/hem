@@ -182,6 +182,9 @@ struct McpServer {
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
     int log_level;            /* HemLogLevel forwarded to the client, or -1 for none */
+    McpLimits limits;         /* resolved */
+    char **subs;              /* subscribed resource URIs */
+    int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */
     int n_worlds, next_world;
     cJSON *library; /* the session material library: an array of material entries */
