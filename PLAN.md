@@ -16,6 +16,8 @@ is recorded in [CHANGELOG.md](CHANGELOG.md).
 
 Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits, squash merges, SemVer; DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
 
+**Rule: humans and agents edit everything.** Every option of every physics module, material, coupling, region, solver setting, output and view is editable both in the app (by people) and through the MCP server (by AI agents), in the same release. The MCP server is never a subset of the app or the C API. Each module describes its options once, in a declarative **option schema** (name, type, unit, range, default, description, which physics it belongs to); the app's editors, the MCP tools, the scene-format docs and validation are all generated from that one description, and a CI check fails if any scene key is missing from the app or from MCP.
+
 ---
 
 ## Phase 0 — GPU speed (in progress)
@@ -191,10 +193,30 @@ ITU reference cases for each implemented recommendation, PE vs analytic flat-ear
 ## Phase 8b — Further domains (packs, later; listed so nothing is forgotten)
 - Low-frequency EM: electrostatics, magnetostatics, eddy currents/induction heating (quasi-static solvers on multigrid) — also gives PIC proper initial fields.
 - Semiconductors: drift–diffusion (devices, solar cells), coupled to heat and EM.
-- Optics at large scale: geometric ray optics, beam propagation method, Monte Carlo light transport in scattering media (tissue, fog).
 - Bio-heat (Pennes equation) for medical RF/microwave.
 - Molecular dynamics (simple pair potentials) as a particle pack — only if needed.
-- Out of scope (stated honestly): quantum chemistry, nuclear/neutronics, relativity/astrophysics, full climate models.
+- Out of scope (stated honestly): quantum chemistry, nuclear/neutronics, general relativity, full climate models.
+
+## Phase 8c — Gravity
+- **World gravity setting** used by every module automatically: a constant vector by default; in the environment layer, real Earth gravity varying with latitude and height (normal gravity formula), optionally a geoid/gravity-anomaly grid.
+- Where it acts: fluid buoyancy and hydrostatic pressure, free surfaces, the atmosphere's pressure and density profile, rigid bodies, DEM/SPH/MPM, droplets and tracers, charged particles (where it matters), structural self-weight.
+- **Self-gravity** (Newtonian): mass density → gravitational potential with the GPU multigrid/FFT Poisson solver; used by fluids and particles for self-gravitating gas, dust and debris clouds.
+- **Many-body orbital mechanics**: N-body with symplectic integrators (leapfrog/Yoshida), Barnes–Hut tree or particle-mesh on GPU for large N; orbits, tides, satellite paths that the environment layer can use (e.g. a satellite link moving overhead).
+- Options in the option schema, editable in the app and via MCP like everything else.
+- Validation: hydrostatic column (exact), Kepler orbits and energy/angular-momentum conservation over many orbits, two-body vs analytic, Plummer sphere equilibrium, projectile motion, buoyant plume vs similarity solutions.
+- Out of scope: general relativity.
+
+## Phase 8d — Optics
+HEM already does wave optics through FDTD (double slit, nanoscale gold sphere, photon detectors). This phase adds the methods that scale to real optical systems:
+- **Ray optics**: sequential and non-sequential GPU ray tracing through lenses, mirrors, prisms and arbitrary meshes; dispersion (Sellmeier/Cauchy, glass catalogues from public data), polarisation (Jones/Mueller), Fresnel losses, aberrations, spot diagrams, MTF, ray fans.
+- **Physical optics**: Gaussian beam propagation, Fresnel/Fraunhofer diffraction and the angular-spectrum method (GPU FFT), beam propagation method (BPM) for waveguides, thin-film stacks (transfer-matrix coatings, filters, mirrors).
+- **Guided optics**: fibre and waveguide mode solvers (finite-difference eigenmodes), coupling efficiency, dispersion.
+- **Scattering and transport**: Monte Carlo light transport in scattering media (tissue, fog, clouds, paint), Mie scattering tables, volumetric absorption.
+- **Imaging**: cameras and sensors (pixel size, quantum efficiency, noise) that turn the light at a detector into images; photometric/radiometric units.
+- **Hybrid**: FDTD for wavelength-scale structures (gratings, metasurfaces, nanoparticles) handing off to rays or angular spectrum for the large-scale system.
+- **Couplings**: optics → heat (laser heating, absorbed light as a source), heat → optics (thermo-optic index change, thermal lensing), optics → structures (radiation pressure), environment → optics (atmospheric refraction, sky/sun illumination).
+- Options in the option schema, editable in the app and via MCP.
+- Validation: thin-lens and thick-lens formulas, Snell/Fresnel, Airy disk and Gaussian beam waist vs analytic, grating orders, thin-film reflectance vs transfer-matrix references, step-index fibre modes vs analytic LP modes, Monte Carlo transport vs diffusion theory and published tissue benchmarks.
 
 ---
 
@@ -232,7 +254,7 @@ ITU reference cases for each implemented recommendation, PE vs analytic flat-ear
 
 ## Phase 13 — Automation, scripting, optimisation
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
-- MCP: tools per module (set up physics, add coupling, read fields, energy budget, results), resources for the material library and schemas; same caps/locking/limits discipline as today.
+- **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. Same caps/locking/limits discipline as today; a CI check that nothing in the app or C API is missing from MCP.
 - In-app agent link: same tools.
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny — recommended).
 - **Optimisation & inverse design**: parameter sweeps, gradient-free optimisers (Nelder–Mead, CMA-ES), then **adjoint methods** (adjoint FDTD for EM inverse design, adjoint heat/flow) for gradient-based shape/topology optimisation.
@@ -260,7 +282,8 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | 1.11 | Phase 5 structures |
 | 1.12 | Phase 6 particle methods |
 | 1.13–1.14 | Phase 7 world layer + world-scale propagation |
-| later | Phases 8–13 by priority; 2.0 only if a breaking change becomes unavoidable |
+| next | Phase 8c gravity, Phase 8d optics |
+| later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
 

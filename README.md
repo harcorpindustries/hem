@@ -22,7 +22,7 @@ world engine**, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/)
 - **App:** live slices, a 3D scene view with the field as a volume (cloud and isosurfaces),
   far-field and S-parameter plots, timeline replay, trackpad gestures, resizable panels.
 - **Automation:** headless CLI, a C API and SDK, and an MCP server for agents.
-- **Coming next:** heat transfer, acoustics, fluids, structures and a real-world environment
+- **Coming next:** heat transfer, acoustics, fluids, structures, gravity, optics and a real-world environment
   layer, coupled in one scene. See [PLAN.md](PLAN.md).
 
 ## Components
@@ -94,7 +94,7 @@ propagation, all coupled in one scene. The full plan, phase by phase, is in
 | 1.4 | Trackpad gestures, faster CPU and GPU solvers, idle power saving, stricter CI |
 | 1.5 (next) | GPU speed: fewer dispatches per step, DFT decimation, shared-memory tiling, multi-GPU |
 | 1.6 | Multiphysics core: world, regions, field registry, coupling, checkpoints, scene v2 |
-| 1.7 and later | Heat, acoustics, fluids, structures, particle methods, environment layer ([PLAN.md](PLAN.md)) |
+| 1.7 and later | Heat, acoustics, fluids, structures, particle methods, environment layer, gravity, optics ([PLAN.md](PLAN.md)) |
 
 ## Install
 
