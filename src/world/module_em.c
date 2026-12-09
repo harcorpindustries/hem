@@ -69,10 +69,10 @@ static const HemOptionSet k_sets[] = {
      "wave sources: the FDTD solver runs until the fields are periodic and publishes the cycle-"
      "averaged absorbed power density loss_density (W/m^3); with a temperature coupled in, "
      "materials take eps_r and sigma at their objects' temperatures.",
-     k_em, (int)(sizeof k_em / sizeof k_em[0]), 1},
+     k_em, (int)(sizeof k_em / sizeof k_em[0]), 1, 0},
     {"em.dependence", "Temperature dependence", "physics[].dependence[] (kind em)",
      "Permittivity and conductivity of one material against temperature.", k_dep,
-     (int)(sizeof k_dep / sizeof k_dep[0]), 1},
+     (int)(sizeof k_dep / sizeof k_dep[0]), 1, 0},
 };
 
 const HemOptionSet *hem_em_option_sets(int *count) {
