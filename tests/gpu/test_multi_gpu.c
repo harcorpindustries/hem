@@ -194,9 +194,9 @@ static void test_scenes(void) {
 
 static void test_plane_wave_reversed(void) {
     HemScene s;
-    if (load("fresnel_halfspace.json", 200, &s) == 0) {
+    if (load("plane_wave_sphere.json", 120, &s) == 0) {
         s.plane_wave.direction = -s.plane_wave.direction;
-        compare("fresnel_halfspace.json (reversed)", &s, 3, 3);
+        compare("plane_wave_sphere.json (reversed)", &s, 3, 3);
         hem_scene_free(&s);
     }
 }

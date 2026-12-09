@@ -148,9 +148,10 @@ int hem_fdtd_multi_init(HemFdtdMulti *m, const HemFdtdSetup *s, const HemGpuOpti
             return -1;
         }
     }
+    const char an = (char)('x' + m->d.axis);
     HEM_INFO("multi-gpu: %d parts along %c, %u ghost layers, %u words per exchange, round "
              "trip %.2f ms",
-             n, "xyz"[m->d.axis], m->d.halo, m->d.part[0].send.count, lat * 1e3);
+             n, an, m->d.halo, m->d.part[0].send.count, lat * 1e3);
     for (int p = 0; p < n; ++p) {
         HEM_INFO("multi-gpu: part %d: %s, nodes [%u, %u) of %u", p, m->gpu[p].adapter_name,
                  m->d.part[p].own_lo, m->d.part[p].own_hi, m->d.part[n - 1].own_hi);

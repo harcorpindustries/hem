@@ -103,9 +103,10 @@ static int plan_cuts(const HemFdtdSetup *g, int parts, uint32_t halo, int axis, 
             }
         }
         if (!found) {
+            const char an = (char)('x' + axis);
             return fail(err, err_size,
                         "cannot cut the grid into %d parts along %c (%u nodes, %u ghost layers%s)",
-                        parts, "xyz"[axis], len, halo, g->nport ? ", lumped ports in the way" : "");
+                        parts, an, len, halo, g->nport ? ", lumped ports in the way" : "");
         }
     }
     return 0;

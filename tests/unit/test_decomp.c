@@ -78,7 +78,7 @@ static void check(const char *label, HemScene *scene, int parts, uint32_t halo) 
         return;
     }
     printf("%s: grid %ux%ux%u, %u steps, cut along %c into %d (halo %u):", label, g.nx, g.ny, g.nz,
-           g.steps, "xyz"[d.axis], parts, halo);
+           g.steps, (char)('x' + d.axis), parts, halo);
     for (int p = 0; p < parts; ++p) {
         printf(" [%u,%u)", d.part[p].own_lo, d.part[p].own_hi);
     }
@@ -203,10 +203,11 @@ static void test_periodic_plane_wave(void) {
     if (!g_dir) {
         return;
     }
+    /* a wave travelling down the cut axis (plane_wave_sphere is cut along x, its axis) */
     HemScene s;
-    if (load("fresnel_halfspace.json", 300, &s) == 0) {
+    if (load("plane_wave_sphere.json", 160, &s) == 0) {
         s.plane_wave.direction = -s.plane_wave.direction;
-        check("fresnel_halfspace.json (reversed)", &s, 2, 3);
+        check("plane_wave_sphere.json (reversed)", &s, 3, 3);
         hem_scene_free(&s);
     }
 }
