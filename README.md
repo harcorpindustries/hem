@@ -1,13 +1,8 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/harcorp_wordmark.png">
-    <img alt="Harcorp Industries" src="assets/brand/harcorp_wordmark_dark.png" width="360">
-  </picture>
+  <img src="assets/brand/hem_banner.png" alt="HEM: Holonomic Estimation Machine. Powered by Harcorp Industries." width="100%">
 </p>
 
-<p><img src="assets/brand/hem_icon.svg" alt="" width="64"></p>
-
-# HEM
+# HEM: Holonomic Estimation Machine
 
 *by [Harcorp Industries](https://harcorp.ai)*
 

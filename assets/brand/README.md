@@ -12,6 +12,12 @@ superstructure.
 | `hem_icon.svg` | The app icon: the mark in white on a flat near-black tile | anywhere the app is represented |
 | `hem_mark.svg` | The mark alone, white | dark backgrounds |
 | `hem_mark_dark.svg` | The mark alone, near-black `#111514` | light backgrounds, print |
+| `hem_banner.png` | README banner, 2560 × 800 (shown at 1280 × 400) | the top of README |
+| `hem_social.png` | GitHub social preview card, 1280 × 640 | repository Settings › Social preview |
+
+The full name is **HEM: Holonomic Estimation Machine**. The banner and the card are rendered
+by `packaging/make_brand.py` (Inter, the mark, "Powered by" with the Harcorp wordmark); CI
+renders them on every change and uploads them as the `brand-images` artifact.
 
 The packaged icons (`.icns`, `.ico`, PNG) are drawn from the same geometry by
 `packaging/make_icons.py`, and the app draws it with `hem_ui_draw_mark`. Keep it in one
