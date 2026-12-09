@@ -1,4 +1,13 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/harcorp_wordmark.png">
+    <img alt="Harcorp Industries" src="assets/brand/harcorp_wordmark_dark.png" width="360">
+  </picture>
+</p>
+
 # HEM
+
+*by [Harcorp Industries](https://harcorp.ai)*
 
 **GPU-accelerated 3D FDTD electromagnetic simulator**, growing into a **GPU multiphysics
 world engine**, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/)
