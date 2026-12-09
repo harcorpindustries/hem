@@ -31,6 +31,11 @@ int hem_doc_set(cJSON *doc, const char *path, const cJSON *value, char *err, siz
 int hem_doc_unset(cJSON *doc, const char *path, char *err, size_t err_size);
 /* The option describing a path of a scene document, or NULL (unknown or not described). */
 const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOptionSet **set);
+/* Keys of a scene document that the loader ignores because their option does not apply where
+ * they are (an output's "axis" when it is not a slice): an array of messages, one per key,
+ * "outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is ignored" (the
+ * same words property.set refuses it with). Empty when there are none; caller deletes. */
+cJSON *hem_doc_warnings(const cJSON *doc);
 
 /* ------------------------------------------------------------------ operators */
 

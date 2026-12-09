@@ -189,6 +189,14 @@ static cJSON *store(McpServer *srv, const char *id, cJSON *doc, const char *path
     if (resolve_meshes(srv, doc, r) != 0) {
         return NULL;
     }
+    /* keys the loader ignores where they are: kept permissive, but said */
+    cJSON *warnings = hem_doc_warnings(doc);
+    if (cJSON_GetArraySize(warnings) > 0 && r && r->data) {
+        cJSON_DeleteItemFromObjectCaseSensitive(r->data, "warnings");
+        cJSON_AddItemToObject(r->data, "warnings", warnings);
+    } else {
+        cJSON_Delete(warnings);
+    }
     char *text = cJSON_PrintUnformatted(doc);
     if (!text) {
         mcp_fail(r, "out of memory");

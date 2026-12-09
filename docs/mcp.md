@@ -221,6 +221,13 @@ as it was.
   picks one by id. `world_schema` reads the same registry.
 - Unknown keys are ignored by the loader. Replies show the item as it was stored, so a
   misspelt key is visible there.
+- Some options apply only in some contexts (`applies_when` in `options_schema`: an output's
+  `axis` and `position` only for slices, `at` only for series). `prop_set` refuses such an
+  option where it does not apply and says why. Whole entries and patches (`item_add`,
+  `item_update`, `scene_patch`, `scene_set`, `scene_open`, `op_call`, `batch`) still load, for
+  compatibility, and the reply carries `warnings`: one message per ignored key, with the same
+  reason (`outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is
+  ignored`).
 
 ### Jobs
 

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change properties (single values or temperature tables), and objects show their frame. Every
   change goes through the same document operators MCP uses, is checked by the scene loader
   (a refused change says why and changes nothing) and is one undo step.
+- Options that apply only in some contexts say so (`applies_when`: an output's axis and
+  position only for slices, its point only for series). The app hides them where they do not
+  apply; MCP `prop_set` refuses them with the reason; whole entries and patches still load and
+  their replies carry `warnings` naming each ignored key with the same reason.
 - CI: `unit.option_parity` checks that every registered option is reachable from the app and
   from MCP. For settings kept as JSON, the app's inspector and MCP `prop_set` must accept or
   refuse each value alike and give the same scene; struct-bound options are read back with

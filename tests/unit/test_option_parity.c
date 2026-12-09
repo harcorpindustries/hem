@@ -344,6 +344,44 @@ static void test_json_sets(McpServer *srv, Cap *c) {
     /* the rest are renames of entries others refer to, refused by both */
 }
 
+/* Loading stays permissive: a whole entry with a key that does not apply is stored without it,
+ * and the reply names the key with the reason property.set would refuse it with. */
+static void test_warnings(McpServer *srv, Cap *c) {
+    CHECK(mcp_open(srv, c, k_base, "w"));
+    cJSON *a = cJSON_Parse("{\"list\":\"outputs\",\"index\":0,\"patch\":{\"axis\":\"z\"}}");
+    int ok = 0;
+    cJSON *r = call(srv, c, "item_update", a, &ok);
+    CHECK(ok);
+    const cJSON *w = cJSON_GetObjectItemCaseSensitive(data(r), "warnings");
+    const cJSON *first = cJSON_GetArrayItem(w, 0);
+    CHECK(cJSON_GetArraySize(w) == 1 && cJSON_IsString(first) &&
+          strstr(first->valuestring, "outputs/0/axis") &&
+          strstr(first->valuestring, "applies only when kind is slice"));
+    cJSON_Delete(r);
+    cJSON_Delete(a);
+    cJSON *doc = mcp_doc(srv, c);
+    CHECK(hem_doc_get(doc, "outputs/0/axis") == NULL); /* ignored, as the warning says */
+    cJSON_Delete(doc);
+    /* the same words as the refusal of a single property */
+    a = cJSON_Parse("{\"path\":\"outputs/0/axis\",\"value\":\"z\"}");
+    r = call(srv, c, "prop_set", a, &ok);
+    CHECK(!ok);
+    char *t = cJSON_PrintUnformatted(r);
+    CHECK(t && strstr(t, "applies only when kind is slice, not volume"));
+    free(t);
+    cJSON_Delete(r);
+    cJSON_Delete(a);
+    /* nothing to say about a scene without such keys */
+    cJSON *base = cJSON_Parse(k_base);
+    cJSON *none = hem_doc_warnings(base);
+    CHECK(cJSON_GetArraySize(none) == 0);
+    cJSON_Delete(none);
+    cJSON_Delete(base);
+    a = cJSON_Parse("{\"scene\":\"w\"}");
+    cJSON_Delete(call(srv, c, "scene_close", a, &ok));
+    cJSON_Delete(a);
+}
+
 /* ------------------------------------------------------------------ the bound sets */
 
 static void set_value(const HemOption *o, void *owner) {
@@ -631,6 +669,9 @@ int main(int argc, char **argv) {
         before = hem_test_failures;
         test_json_sets(srv, &c);
         printf("[%s] test_json_sets\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_warnings(srv, &c);
+        printf("[%s] test_warnings\n", hem_test_failures == before ? " OK " : "FAIL");
         before = hem_test_failures;
         test_bound_sets(srv, &c);
         printf("[%s] test_bound_sets\n", hem_test_failures == before ? " OK " : "FAIL");
