@@ -69,6 +69,7 @@ adiabatic.
 | `radiation` | `A eps sigma (T_sink^4 - T^4)`: `emissivity` (default: the material's) to `radiation_temperature` |
 | `convection_radiation` | both |
 | `periodic` | the opposite face continues the body (both faces of an axis) |
+| `exchange` | gray diffuse radiation with every other `exchange` face it sees, and with the surroundings at `radiation_temperature` (below) |
 
 `ambient` defaults to the environment's ambient temperature (a scene on Mars convects to 210 K
 without saying so), else to the initial temperature; `radiation_temperature` defaults to the
@@ -104,6 +105,26 @@ temperature, and the fields are solved again when it has moved by `temperature_u
 (default 2 K) — a quasi-static loop, since the fields settle in nanoseconds and the
 temperature moves in seconds. With `"kind": "picard"` on the temperature coupling (and
 `direct` on the loss) the world repeats each window until the exchange settles.
+
+### Radiation between surfaces
+
+Faces with `"type": "exchange"` form an enclosure of gray, diffuse surfaces (emissivity: the
+boundary's, else the material's). At set-up the module casts `exchange_rays` (default 1000)
+cosine-weighted rays from random points of every exchange face through the region's cells,
+cell by cell: a ray that enters a conducting cell lands on that face, periodic axes wrap, and
+rays that leave the region or land on a face that does not take part go to the surroundings
+(at the face's `radiation_temperature`). The counts are the view factors; reciprocity
+`A_i F_ij = A_j F_ji` is enforced by averaging the two estimates. Rays use the counter-based
+Philox generator with `exchange_seed`, so the view factors, and the run, are deterministic.
+
+Before every step the radiosity of the enclosure, `J = eps sigma T^4 + (1 - eps) G` with
+`G_i = sum_j F_ij J_j`, is solved by Gauss-Seidel from the temperatures, and each face then
+radiates towards its irradiation `G` like a radiation boundary: net power in
+`eps A (G - sigma T^4)`, the emission implicit in the step and `G` held from its start (use
+`max_step` for fast radiative transients). A steady state alternates radiosity and conduction
+solves until the temperatures settle. Concave bodies see themselves; staircase surfaces of
+curved bodies exchange like the smooth surface as the cells get smaller, because the rays
+that a step's faces send to each other cancel.
 
 ### Phase change
 
@@ -190,8 +211,8 @@ checkpoint restores a run bit for bit on either device.
 - Conduction only: no fluid flow (Phase 4 adds conjugate heat transfer). Convection is a
   boundary coefficient.
 - Uniform Cartesian grids; curved bodies are staircased at the cell size.
-- Radiation is to a sink temperature per face; surface-to-surface exchange with view factors
-  and phase change follow in later changes of this phase.
+- Radiation is gray and diffuse; participating media (P1, discrete ordinates) and solar load
+  from the environment layer come later. View factors are computed on the CPU.
 - Boundary conditions are uniform over a face or over all body surfaces.
 - The region and its objects are taken in one frame.
 - The GPU path needs 14 floats per cell in one buffer (about 2.4 million cells with the default
@@ -215,4 +236,6 @@ error and are not loosened.
 | Microwave heating: a 2.45 GHz plane wave on a 2 cm slab (eps_r 10, sigma 0.5 S/m) | transfer-matrix absorbed power, and `P t / (rho cp V)` | see `tests/unit/test_heat_em.c` (within 3 %); every joule the EM module emits is stored by heat (1e-6) |
 | The loop: the slab's eps_r and sigma follow its temperature | the transfer-matrix power at the slab's temperature, window by window | within 3 % at every re-solve |
 | Stefan problem: wax at its melting point, the face raised 10 K, 1 h | front `s = 2 lambda sqrt(alpha t)` | see `tests/unit/test_heat.c` (explicit within 2 %, backward Euler within 3 %); latent heat in the energy budget (1e-6) |
+| Radiation between infinite gray parallel plates (eps 0.8 and 0.5), 1000 K and 500 K | `q = sigma (T1^4 - T2^4) / (1/eps1 + 1/eps2 - 1)` | see `tests/unit/test_heat.c` (0.2 %) |
+| A black sphere heated inside a gray spherical cavity (staircase surfaces, Monte Carlo view factors) | `P = sigma A1 (T1^4 - T2^4) / (1/eps1 + (A1/A2)(1/eps2 - 1))` | within 5 % |
 | A copper plate on Mars (environment ambient 210 K) | lumped `T = T_amb + P / (h A)` | within 1 % of the rise; follows the ambient when it is edited |

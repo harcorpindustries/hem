@@ -48,7 +48,8 @@ typedef enum HeatBcType {
     HEAT_BC_CONVECTION,
     HEAT_BC_RADIATION,
     HEAT_BC_CONVECTION_RADIATION,
-    HEAT_BC_PERIODIC
+    HEAT_BC_PERIODIC,
+    HEAT_BC_EXCHANGE /* surface-to-surface radiation in an enclosure */
 } HeatBcType;
 
 typedef enum HeatDevice { HEAT_DEVICE_AUTO = 0, HEAT_DEVICE_CPU, HEAT_DEVICE_GPU } HeatDevice;
@@ -96,6 +97,13 @@ typedef struct HeatSetup {
     double env_temperature, env_background, env_pressure;
 } HeatSetup;
 
+/* A gray, diffuse surface element of a radiation enclosure: the face of a cell. */
+typedef struct HeatPatch {
+    size_t cell;
+    int axis, dir, face; /* the face: axis, side (0: -, 1: +), and its boundary (0..6) */
+    double area, eps;
+} HeatPatch;
+
 /* Options and setup resolved: what the model and the steppers read. */
 typedef struct HeatConfig {
     HeatScheme scheme;
@@ -106,7 +114,9 @@ typedef struct HeatConfig {
     double newton_tolerance; /* K */
     double property_update;  /* K: re-evaluate properties when T moved this much (0: never) */
     int phase_change;        /* melting and solidification of materials with latent heat */
-    double mushy;            /* K: width of the mushy zone around the melting point */
+    int exchange_rays;       /* Monte Carlo rays per enclosure patch */
+    unsigned exchange_seed;
+    double mushy; /* K: width of the mushy zone around the melting point */
     HeatBoundary bc[HEAT_FACES];
     unsigned periodic; /* bit a: axis a periodic */
 } HeatConfig;
@@ -137,6 +147,14 @@ typedef struct HeatModel {
      * and the width of the mushy zone; NULL when no cell changes phase */
     double *lc, *tm;
     double mushy;
+    /* radiation exchange: patches, view factors (CSR rows; column npatch: the surroundings),
+     * the irradiation of each patch (W/m^2) and the radiating boundaries without exchange */
+    int npatch, rays;
+    HeatPatch *patch;
+    long *patch_of; /* 6 per cell: patch of each face, or -1 */
+    long *vf_row, *vf_col;
+    double *vf_val, *irr;
+    double *rc_bc, *rt4_bc;
 } HeatModel;
 
 /* ------------------------------------------------------------------ setup and model */
@@ -159,6 +177,14 @@ void heat_model_free(HeatModel *m);
 /* Evaluate the properties at T0 + theta (NULL: T0) and rebuild the weights, the boundary
  * terms and the capacities. */
 void heat_model_coefficients(HeatModel *m, const double *theta);
+/* Radiation exchange (heat_radiation.c): patches and Monte Carlo view factors; emissivities
+ * from the cells'; the radiosity solve that sets each patch's irradiation and so the cells'
+ * radiating terms; those terms from the current irradiation; release. */
+int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t err_size);
+void heat_exchange_emissivities(HeatModel *m, const double *eps_cell);
+void heat_exchange_update(HeatModel *m, const double *theta, int iterations);
+void heat_exchange_apply(HeatModel *m);
+void heat_exchange_free(HeatModel *m);
 /* Largest stable explicit step for temperatures up to t_max (K). */
 double heat_model_stable_dt(const HeatModel *m, double t_max);
 /* Phase change: liquid fraction of cell q at theta; its enthalpy relative to T0 (sensible

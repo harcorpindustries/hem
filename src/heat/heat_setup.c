@@ -87,6 +87,8 @@ int heat_config_parse(const HeatSetup *s, HeatConfig *cfg, char *err, size_t n) 
     const cJSON *pcv = cJSON_GetObjectItemCaseSensitive(c, "phase_change");
     cfg->phase_change = pcv ? cJSON_IsTrue(pcv) : 1;
     cfg->mushy = hem_option_number(set, c, "mushy_range");
+    cfg->exchange_rays = (int)hem_option_number(set, c, "exchange_rays");
+    cfg->exchange_seed = (unsigned)hem_option_number(set, c, "exchange_seed");
     const cJSON *units = cJSON_GetObjectItemCaseSensitive(c, "units");
     if (units) {
         const HemOptionSet *us = hem_option_set_find("units");
@@ -117,10 +119,11 @@ int heat_config_parse(const HeatSetup *s, HeatConfig *cfg, char *err, size_t n) 
         const int type = enum_index(
             hem_option_string(bset, b, "type"),
             "adiabatic|symmetry|temperature|flux|convection|radiation|convection_radiation|"
-            "periodic");
+            "periodic|exchange");
         static const HeatBcType k_types[] = {
             HEAT_BC_ADIABATIC,  HEAT_BC_ADIABATIC, HEAT_BC_TEMPERATURE,          HEAT_BC_FLUX,
-            HEAT_BC_CONVECTION, HEAT_BC_RADIATION, HEAT_BC_CONVECTION_RADIATION, HEAT_BC_PERIODIC};
+            HEAT_BC_CONVECTION, HEAT_BC_RADIATION, HEAT_BC_CONVECTION_RADIATION, HEAT_BC_PERIODIC,
+            HEAT_BC_EXCHANGE};
         bc.type = k_types[type < 0 ? 0 : type];
         if (bc.type == HEAT_BC_TEMPERATURE && !has_key(b, "temperature")) {
             cJSON_Delete(c);
@@ -548,6 +551,7 @@ void heat_model_free(HeatModel *m) {
     free(m->gb);
     free(m->contact);
     free(m->lc);
+    heat_exchange_free(m);
     memset(m, 0, sizeof *m);
 }
 
@@ -614,6 +618,10 @@ int heat_model_init(HeatModel *m, const HeatSetup *s, const HeatConfig *cfg, cha
         return herr(err, n,
                     "no cell of the region conducts heat: place objects with thermal materials "
                     "in it, or give a 'background' material");
+    }
+    if (heat_exchange_init(m, cfg->exchange_rays, cfg->exchange_seed, err, n) != 0) {
+        heat_model_free(m);
+        return -1;
     }
     heat_model_coefficients(m, NULL);
     if (cfg->scheme == HEAT_STEADY) {
@@ -771,6 +779,12 @@ void heat_model_coefficients(HeatModel *m, const double *theta) {
     }
     for (q = 0; q < nc; ++q) {
         m->tr[q] = m->rc[q] > 0.0 ? sqrt(sqrt(rt4[q] / m->rc[q])) : 0.0;
+    }
+    if (m->rc_bc) { /* radiation exchange on top of the radiating boundaries */
+        memcpy(m->rc_bc, m->rc, nc * sizeof(double));
+        memcpy(m->rt4_bc, rt4, nc * sizeof(double));
+        heat_exchange_emissivities(m, eps);
+        heat_exchange_apply(m);
     }
     free(keff);
     free(rt4);

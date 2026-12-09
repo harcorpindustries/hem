@@ -60,6 +60,12 @@ static const HemOption k_heat[] = {
     O("mushy_range", HEM_OPT_NUMBER, "K", 0.0, 1e3, 1, 0, 1.0, NULL, NULL,
       "Width of the mushy zone: the latent heat is taken up linearly over this range around "
       "the melting point.", HEM_OPTF_ADVANCED, NULL),
+    O("exchange_rays", HEM_OPT_INTEGER, "", 16.0, 1e6, 0, 0, 1000.0, NULL, NULL,
+      "Radiation exchange: Monte Carlo rays per surface element for the view factors (the "
+      "statistical error falls as one over the square root).", HEM_OPTF_ADVANCED, NULL),
+    O("exchange_seed", HEM_OPT_INTEGER, "", 0.0, 4294967295.0, 0, 0, 1.0, NULL, NULL,
+      "Radiation exchange: seed of the rays (the same seed gives the same view factors).",
+      HEM_OPTF_ADVANCED, NULL),
     O("boundaries", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
       "Boundary conditions on the faces of the region's box and on body surfaces (faces not "
       "listed are adiabatic).", 0, "heat.boundary"),
@@ -79,11 +85,14 @@ static const HemOption k_boundary[] = {
       "part), or 'all' (the six faces and the surfaces). Later entries override earlier ones.",
       0, NULL),
     O("type", HEM_OPT_ENUM, "", 0, 0, 0, 1, 0.0, NULL,
-      "adiabatic|symmetry|temperature|flux|convection|radiation|convection_radiation|periodic",
+      "adiabatic|symmetry|temperature|flux|convection|radiation|convection_radiation|periodic|"
+      "exchange",
       "adiabatic and symmetry: no heat crosses; temperature: fixed T; flux: a fixed heat flux "
       "in; convection: h (T - T_ambient) out; radiation: emissivity sigma (T^4 - T_sink^4) out; "
       "convection_radiation: both; periodic: the opposite face continues (both faces of an "
-      "axis).", 0, NULL),
+      "axis); exchange: gray diffuse radiation between all exchange faces that see each other "
+      "(view factors by ray casting), and with the surroundings at radiation_temperature.", 0,
+      NULL),
     O("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
       "temperature: the fixed surface temperature.", ANIM, NULL),
     O("flux", HEM_OPT_NUMBER, "W/m^2", -1e12, 1e12, 0, 0, 0.0, NULL, NULL,
