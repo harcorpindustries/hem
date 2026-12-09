@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "scene/checks.h"
+#include "schema/options.h"
 
 /* ------------------------------------------------------------------ store */
 
@@ -372,6 +373,53 @@ static int t_examples(McpCall *c, const cJSON *args, McpResult *r) {
     }
     if (cJSON_GetArraySize(arr) == 0) {
         cJSON_AddStringToObject(r->data, "note", "no example folder was found next to hem-mcp");
+    }
+    return 0;
+}
+
+/* One option set as {id, title, json, schema}. NULL on failure. */
+static cJSON *option_set_json(const HemOptionSet *set) {
+    char *text = hem_option_set_json_schema(set);
+    cJSON *schema = text ? cJSON_Parse(text) : NULL;
+    free(text);
+    if (!schema) {
+        return NULL;
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "id", set->id);
+    cJSON_AddStringToObject(o, "title", set->title);
+    cJSON_AddStringToObject(o, "json", set->json ? set->json : "");
+    cJSON_AddItemToObject(o, "schema", schema);
+    return o;
+}
+
+/* The option schema (src/schema/options.h): what each scene item and setting can hold, the
+ * same description the app's editors are drawn from. */
+static int t_options_schema(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)c;
+    const char *id = mcp_arg_str(args, "set");
+    cJSON *arr = cJSON_AddArrayToObject(r->data, "sets");
+    for (int i = 0; i < hem_option_set_count(); ++i) {
+        const HemOptionSet *set = hem_option_set_at(i);
+        if (!set || (id && strcmp(id, set->id) != 0)) {
+            continue;
+        }
+        cJSON *o = option_set_json(set);
+        if (!o) {
+            return mcp_fail(r, "the schema of '%s' could not be made", set->id);
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    if (id && cJSON_GetArraySize(arr) == 0) {
+        char known[1024] = "";
+        size_t n = 0;
+        for (int i = 0; i < hem_option_set_count() && n < sizeof known; ++i) {
+            const HemOptionSet *set = hem_option_set_at(i);
+            const int k =
+                snprintf(known + n, sizeof known - n, "%s%s", n ? ", " : "", set ? set->id : "");
+            n += k > 0 ? (size_t)k : 0;
+        }
+        return mcp_fail(r, "no option set '%.60s' (known: %s)", id, known);
     }
     return 0;
 }
@@ -1297,6 +1345,14 @@ const McpTool mcp_tools_scene[] = {
      "List the example scenes that ship with HEM, with a short description of each. Open one "
      "with scene_open {example: name}.",
      "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_examples},
+    {"options_schema", "Option schema",
+     "What every scene item and setting can hold, as JSON schema: for each option set its id, "
+     "title, where it sits in the scene file (json, e.g. plane_wave or ports[]) and a schema "
+     "with one property per JSON key (type, unit and range in the description, minimum / "
+     "maximum / enum where they apply). The app's editors are drawn from the same "
+     "description. set picks one by id; without it every set is listed.",
+     "{'type':'object','properties':{'set':{'type':'string'}}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_options_schema},
     {"scene_new", "New scene",
      "Create an empty scene: a box-shaped domain with absorbing (CPML) walls and no objects. "
      "Add materials, objects, sources and probes with item_add.",
