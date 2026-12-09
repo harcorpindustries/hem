@@ -182,6 +182,13 @@ set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
+hem_test_exe(test_multi_gpu gpu/test_multi_gpu.c)
+add_test(NAME gpu.multi COMMAND test_multi_gpu ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(gpu.multi PROPERTIES LABELS "gpu" TIMEOUT 1800)
+add_test(NAME gpu.cli_multi
+         COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/dipole_freespace.json --steps 60
+                 --gpus same:2 --halo 3 -o ${CMAKE_BINARY_DIR}/dipole_multi_probes.csv)
+set_tests_properties(gpu.cli_multi PROPERTIES LABELS "gpu" TIMEOUT 600)
 add_test(NAME gpu.cli_run
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --steps 400
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_probes.csv)

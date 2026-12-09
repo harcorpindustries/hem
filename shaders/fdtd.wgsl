@@ -97,6 +97,11 @@ const H_FLAG: u32 = 0x80000000u;
 @group(0) @binding(28) var<storage, read> phasor: array<vec4<f32>>;
 @group(0) @binding(29) var<storage, read_write> pack: array<f32>;
 @group(0) @binding(30) var<storage, read> pack_args: array<u32>; // component, plane index
+// Multi-GPU halo exchange (src/fdtd/decomp.h): (kind, word) of each state word to copy, the
+// packed words, and (count, first word in halo_buf).
+@group(0) @binding(31) var<storage, read> halo_idx: array<vec2<u32>>;
+@group(0) @binding(32) var<storage, read_write> halo_buf: array<f32>;
+@group(0) @binding(33) var<uniform> halo_arg: vec4<u32>;
 
 var<workgroup> port_red: array<f32, 64>;
 
@@ -842,6 +847,54 @@ fn dft_plane(@builtin(global_invocation_id) g: vec3<u32>,
             dft[base + cell] = dft[base + cell] + val * cs.x;
             dft[base + cells + cell] = dft[base + cells + cell] - val * cs.y;
         }
+    }
+}
+
+// ------------------------------------------------------------------ multi-GPU halo exchange
+// kind: 0 E, 1 H, 2 psi E, 3 psi H, 4 dispersive polarisation (HEM_HALO_* in decomp.h)
+
+@compute @workgroup_size(64)
+fn halo_pack(@builtin(global_invocation_id) g: vec3<u32>,
+             @builtin(num_workgroups) nw: vec3<u32>) {
+    let t = flat_index(g, nw);
+    if (t >= halo_arg.x) {
+        return;
+    }
+    let e = halo_idx[t];
+    var v = 0.0;
+    if (e.x == 0u) {
+        v = E[e.y];
+    } else if (e.x == 1u) {
+        v = H[e.y];
+    } else if (e.x == 2u) {
+        v = psi_e[e.y];
+    } else if (e.x == 3u) {
+        v = psi_h[e.y];
+    } else {
+        v = disp_p[e.y];
+    }
+    halo_buf[halo_arg.y + t] = v;
+}
+
+@compute @workgroup_size(64)
+fn halo_unpack(@builtin(global_invocation_id) g: vec3<u32>,
+               @builtin(num_workgroups) nw: vec3<u32>) {
+    let t = flat_index(g, nw);
+    if (t >= halo_arg.x) {
+        return;
+    }
+    let e = halo_idx[t];
+    let v = halo_buf[halo_arg.y + t];
+    if (e.x == 0u) {
+        E[e.y] = v;
+    } else if (e.x == 1u) {
+        H[e.y] = v;
+    } else if (e.x == 2u) {
+        psi_e[e.y] = v;
+    } else if (e.x == 3u) {
+        psi_h[e.y] = v;
+    } else {
+        disp_p[e.y] = v;
     }
 }
 

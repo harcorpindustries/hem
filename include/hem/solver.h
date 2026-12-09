@@ -49,6 +49,8 @@ typedef enum HemGpuApi {
     HEM_GPU_API_GL
 } HemGpuApi;
 
+#define HEM_GPUS_ALL 1000 /* HemSolverOptions.gpu_count: every hardware GPU */
+
 typedef struct HemSolverOptions {
     HemBackend backend;
     /* GPU selection. The HEM_FORCE_FALLBACK_ADAPTER, HEM_GPU_BACKEND and HEM_GPU_VALIDATION
@@ -59,7 +61,15 @@ typedef struct HemSolverOptions {
     int gpu_api;                /* HemGpuApi (since 1.1) */
     int gpu_tiling;             /* FDTD field updates through workgroup memory: 0 = HEM_GPU_TILING
                                  * (default off), 1 = on, 2 = off (since 1.5) */
-    double reserved[7];         /* zero; room for new fields within 1.x */
+    /* Several GPUs (since 1.5): 0 = HEM_GPUS (default one GPU), 1 = one, N >= 2 = the first N
+     * hardware GPUs, HEM_GPUS_ALL = every hardware GPU, -N = N devices on the adapter a
+     * single-GPU run would use (testing). The
+     * grid is cut into slabs, one per GPU, with gpu_halo ghost layers swapped every gpu_halo
+     * steps (0 = HEM_HALO, else chosen from the exchange latency). The results are the single
+     * GPU's; scenes with particles need one GPU. */
+    int gpu_count;
+    int gpu_halo;
+    double reserved[6]; /* zero; room for new fields within 1.x */
 } HemSolverOptions;
 
 /** Defaults: automatic backend, hardware adapter, no validation. */
@@ -85,7 +95,9 @@ typedef struct HemSolverInfo {
     unsigned subcell_faces; /* conformal / thin-wire face corrections */
     int n_detectors;        /* photon detectors, in scene order */
     int dft_decimation;     /* DFT monitors accumulate every this many steps (since 1.5) */
-    double reserved[7];     /* zero; room for new fields within 1.x */
+    int gpu_count;          /* GPUs the grid runs on (1 unless cut into slabs; since 1.5) */
+    int gpu_halo;           /* ghost layers between slabs (0 on one GPU) */
+    double reserved[6];     /* zero; room for new fields within 1.x */
 } HemSolverInfo;
 
 /** Discretise `scene` and allocate the solver. NULL on failure (message in err). */
