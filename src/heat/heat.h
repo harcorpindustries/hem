@@ -106,6 +106,7 @@ typedef struct HeatPatch {
     double area;         /* the true surface area the face stands for (cut-cell corrected) */
     double eps;
     double normal[3]; /* outward normal of the true surface there */
+    double shift[3];  /* from the face to the true surface (rays start there) */
 } HeatPatch;
 
 /* Options and setup resolved: what the model and the steppers read. */
