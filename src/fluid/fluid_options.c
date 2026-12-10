@@ -32,9 +32,22 @@ static const HemOption k_fluid[] = {
     O("units", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "units",
       "The module's own units; the fluid module works in SI, so only 1, 1, 1 is accepted.", ADV,
       NULL),
-    O("solver", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "lbm", "lbm",
+    O("solver", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "lbm", "lbm|projection",
       "The flow solver: lbm (the lattice Boltzmann method: weakly compressible, explicit and "
-      "local, the fastest on GPUs).", 0, NULL),
+      "local, the fastest on GPUs) or projection (incompressible Navier-Stokes on a staggered "
+      "grid, the pressure from a multigrid-preconditioned conjugate-gradient solve each step; "
+      "on the CPU; walls on cell faces; a cross-check of the lattice Boltzmann results).",
+      0, NULL),
+    OW("solver=projection", "cfl", HEM_OPT_NUMBER, "1", 0.01, 0.5, 1, 0, 0.25, NULL, NULL,
+       "Courant number of the velocity scale: the time step is the smaller of cfl dx / U and "
+       "the viscous limit dx^2 / (4 d nu) (d: the axes with more than one cell).", ADV, NULL),
+    OW("solver=projection", "pressure_tolerance", HEM_OPT_NUMBER, "1", 1e-14, 1e-3, 1, 0, 1e-9,
+       NULL, NULL,
+       "Relative residual the pressure solve reaches every step (the divergence left in the "
+       "velocity scales with it).", ADV, NULL),
+    OW("solver=projection", "pressure_iterations", HEM_OPT_INTEGER, "", 1, 100000, 0, 0, 500,
+       NULL, NULL, "Most preconditioned conjugate-gradient iterations of a pressure solve.", ADV,
+       NULL),
     O("background", HEM_OPT_STRING, "", 0, 47, 0, 0, 0.0, "environment", NULL,
       "What fills cells no object covers: 'environment' (the environment's ambient gas at its "
       "pressure, temperature and composition, so the air of Mars just works; dry air at 1 atm "

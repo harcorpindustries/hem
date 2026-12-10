@@ -572,6 +572,10 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
         return -1;
     }
     cfg->device = (FlDevice)enum_index(hem_option_string(set, c, "device"), "auto|cpu|gpu");
+    cfg->solver = (FlSolver)enum_index(hem_option_string(set, c, "solver"), "lbm|projection");
+    cfg->cfl = hem_option_number(set, c, "cfl");
+    cfg->p_tolerance = hem_option_number(set, c, "pressure_tolerance");
+    cfg->p_iterations = (int)hem_option_number(set, c, "pressure_iterations");
     cfg->lattice =
         enum_index(hem_option_string(set, c, "lattice"), "d3q19|d3q27") == 1 ? FL_D3Q27 : FL_D3Q19;
     cfg->collision =
@@ -1147,6 +1151,47 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
     u->l_scale = cfg->length_scale > 0.0 ? cfg->length_scale : (isfinite(ext) ? ext : dx);
     const double cs = sqrt(FL_CS2);
     double dt;
+    if (cfg->solver == FL_SOLVER_PROJECTION) {
+        if (cfg->thermal != FL_THERMAL_NONE || cfg->nscalar > 0) {
+            return ferr(err, n,
+                        "fluid: the projection solver carries no heat or scalars yet; use "
+                        "solver lbm for them");
+        }
+        if (cfg->turbulence != FL_LES_NONE) {
+            return ferr(err, n,
+                        "fluid: the projection solver has no turbulence model yet; use solver "
+                        "lbm or turbulence none");
+        }
+        int dims = 0;
+        for (int a = 0; a < 3; ++a) {
+            dims += g->n[a] > 1;
+        }
+        dims = dims ? dims : 1;
+        const double dt_visc = dx * dx / (4.0 * (double)dims * nu_max);
+        if (cfg->time_step > 0.0) {
+            dt = cfg->time_step;
+        } else {
+            if (!(U > 0.0)) {
+                return ferr(err, n,
+                            "fluid: no velocity scale: nothing moves the fluid at a known "
+                            "speed; set velocity_scale to the largest speed expected, in m/s");
+            }
+            dt = fmin(cfg->cfl * dx / U, 0.9 * dt_visc);
+        }
+        if (dt > dt_visc * (1.0 + 1e-9)) {
+            return ferr(err, n,
+                        "fluid: the time step %.4g s is above the projection solver's viscous "
+                        "limit dx^2 / (4 d nu) = %.4g s (explicit Adams-Bashforth); leave "
+                        "time_step 0",
+                        dt, dt_visc);
+        }
+        u->dt = dt;
+        u->u_lat = U * dt / dx;
+        u->tau0 = 0.5 + 3.0 * s->mat[ref].nu * dt / (dx * dx);
+        u->t0 = cfg->temperature;
+        u->rhocp0 = s->mat[ref].rho * s->mat[ref].cp;
+        return 0;
+    }
     if (cfg->time_step > 0.0) {
         dt = cfg->time_step;
     } else {

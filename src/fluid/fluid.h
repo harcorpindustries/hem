@@ -55,6 +55,9 @@ typedef enum FlLattice { FL_D3Q19 = 0, FL_D3Q27 } FlLattice;
 typedef enum FlCollision { FL_BGK = 0, FL_TRT, FL_REGULARIZED } FlCollision;
 typedef enum FlTurbulence { FL_LES_NONE = 0, FL_LES_SMAGORINSKY, FL_LES_WALE } FlTurbulence;
 typedef enum FlDevice { FL_DEVICE_AUTO = 0, FL_DEVICE_CPU, FL_DEVICE_GPU } FlDevice;
+/* The flow solver: lattice Boltzmann (weakly compressible) or incompressible projection on a
+ * staggered grid (fluid_proj.c). */
+typedef enum FlSolver { FL_SOLVER_LBM = 0, FL_SOLVER_PROJECTION } FlSolver;
 
 /* Conditions of the faces of the box, in order of precedence where faces meet (an edge between
  * a wall and an inlet is a wall). */
@@ -235,6 +238,10 @@ typedef struct FlInitDef {
 
 /* Options resolved: what the model and the steppers read. */
 typedef struct FlConfig {
+    FlSolver solver;
+    double cfl;         /* projection: Courant number of the velocity scale */
+    double p_tolerance; /* projection: relative residual of the pressure solve */
+    int p_iterations;   /* projection: most preconditioned CG iterations per step */
     FlDevice device;
     FlLattice lattice;
     FlCollision collision;
@@ -496,6 +503,9 @@ typedef struct FlReport {
     double mass, mass_initial;    /* kg in the region */
     double mass_inflow;           /* kg that came in through open faces so far (net) */
     double kinetic_energy;        /* J */
+    int pressure_iterations;      /* projection: of the last step's pressure solve */
+    double pressure_residual;     /* projection: its relative residual */
+    double divergence;            /* projection: largest |div u| dt over the cells */
     double compression_energy;    /* J: p'^2 / (2 rho0 c_s^2) over the fluid (acoustic) */
     double energy_in;             /* J: work of body forces and net energy flux in through faces */
     double dissipated;            /* J: viscous dissipation so far */
@@ -529,9 +539,34 @@ const FlModel *fl_module_model(void *state);
 const FlConfig *fl_module_config(void *state);
 /* The latest macroscopic values (FL_NMAC * ncell, lattice units). */
 int fl_module_mac(void *state, double **mac);
+/* The projection solver of a module (NULL: solver lbm). */
+struct FlProj *fl_module_proj(void *state);
 /* Index of the field of scalar `name` (-1: none), and temperature (K) at a point now. */
 int fl_module_scalar_find(void *state, const char *name);
 double fl_module_temperature_at(void *state, const double p[3]);
+/* ------------------------------------------------------------------ projection solver */
+
+typedef struct FlProj FlProj;
+/* The solver of a model (its faces, masks and multigrid levels); tol and max_iter for the
+ * pressure solve. NULL with a message. */
+FlProj *fl_proj_create(const FlModel *m, double tol, int max_iter, char *err, size_t err_size);
+void fl_proj_destroy(FlProj *p);
+/* Face velocities from the cell-centred ones of mac (lattice units). */
+void fl_proj_init(FlProj *p, const double *mac);
+/* One step; the macroscopic values (rho - 1 = p / c_s^2, velocity, dissipation) into mac. 0, 1
+ * when the pressure solve stopped short of its tolerance, -1 on failure. */
+int fl_proj_step(FlProj *p, double *mac);
+/* Solve the masked Poisson problem A x = rhs (A = -Laplacian on the fluid cells, Neumann at
+ * walls, Dirichlet at open faces) by MGPCG from x. 0 converged, 1 not, -1 failure. */
+int fl_proj_poisson(FlProj *p, const double *rhs, double *x);
+int fl_proj_iterations(const FlProj *p, double *residual);
+double fl_proj_divergence(const FlProj *p);
+/* Force on the walls of force definition k, lattice units (pressure and viscous shear). */
+void fl_proj_force(FlProj *p, int k, double out[3]);
+size_t fl_proj_state_size(const FlProj *p);
+void fl_proj_pack(const FlProj *p, double *dst);
+void fl_proj_unpack(FlProj *p, const double *src, double *mac);
+
 /* The state of module `module` of a world when it is a fluid module (its name in *name). */
 void *fl_world_module(HemWorld *w, int module, const char **name);
 

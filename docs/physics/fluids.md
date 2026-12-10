@@ -205,6 +205,61 @@ source of the flow; it is zero in uniform flow (tested).
 - **Checkpoints**: the distributions, the macroscopic values, the series and the budgets; a
   restored run continues bit for bit, on the CPU and on the GPU.
 
+## The projection solver
+
+`solver: projection` solves the incompressible Navier-Stokes equations on a staggered (MAC)
+grid (Harlow and Welch 1965) on the same cells, with the same boundaries, probes, planes,
+forces, fields and budgets, as a cross-check of the lattice Boltzmann results and for flows
+where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c`).
+
+- Unknowns: the normal velocity on each cell face, the pressure at cell centres.
+- A step: the advection (conservative, central) and viscous terms by second-order
+  Adams-Bashforth; then the pressure from `A p = -div u*`, where `A` is minus the Laplacian on
+  the fluid cells only (no flux through faces next to a wall or a body: homogeneous Neumann;
+  pressure and outflow faces hold their pressure half a cell away: Dirichlet); then
+  `u = u* - grad p`. The divergence left is the pressure solve's residual (`pressure_tolerance`,
+  1e-9 by default).
+- The pressure solve is conjugate gradients preconditioned by one multigrid V-cycle (MGPCG).
+  Coarse levels are Galerkin products `P^T A P` of 2 x 2 x 2 aggregates, so every level is
+  symmetric and masked exactly like the fine one whatever the bodies' shapes, and the smoother
+  (damped Jacobi, the same before and after) keeps the V-cycle a symmetric preconditioner. The
+  iterations hardly grow with the grid (11, 17, 25 on 16^2, 32^2, 64^2 to 1e-12 in the
+  prototype; `unit.fluid_proj` holds them to 60).
+- Time step: the smaller of `cfl dx / U` (`cfl` 0.25) and the explicit viscous limit
+  `dx^2 / (4 d nu)` (`d` the axes with more than one cell). A Courant number above 1 anywhere
+  stops the run with a message.
+- Walls lie on cell faces (bodies are staircases of cells); tangential velocity sees them
+  through the ghost value `2 u_wall - u`. One cell across an axis makes the run 2D along it.
+- Not yet: heat and scalars, turbulence models and the GPU (refused with a message).
+
+### Verification and validation
+
+Fluid validation follows ASME V&V 20-2009 (R2021), *Standard for Verification and Validation in
+Computational Fluid Dynamics and Heat Transfer* (with its 2024 supplement VVUQ 20.1). The terms,
+on first use:
+
+- **Code verification** (ASME V&V 20, section 1): showing the equations are solved as
+  designed, here by the **observed order of accuracy** against exact solutions on three grids,
+  `p = ln(e_coarse / e_medium) / ln r`, compared with the scheme's formal order.
+- **Solution verification** and the **numerical uncertainty** `u_num` (ASME V&V 20, section 2):
+  estimated with the **grid convergence index** (GCI) of three systematically refined grids,
+  `GCI_fine = F_s |(f_2 - f_1) / f_1| / (r^p - 1)` with the factor of safety `F_s = 1.25` and
+  the observed order `p` from the three solutions (Roache's GCI, in the procedure of Celik et
+  al. 2008, J. Fluids Eng. 130, 078001, which ASME V&V 20 follows).
+- **Validation** (ASME V&V 20, section 1): the comparison error `E = S - D` between the
+  simulation `S` and the reference data `D` (here Ghia, Ghia and Shin's 1982 cavity solution),
+  against the validation uncertainty that combines `u_num`, the input and the data
+  uncertainties.
+
+`unit.fluid_proj` checks: the masked Poisson solve against a manufactured solution (observed
+order 1.8-2.2 on 16, 32, 64 cells; residual 1e-12 within 60 iterations); plane Poiseuille flow
+(error below 1 % on 16 cells, observed order at least 1.8 on 8, 16, 32); the cavity at Re 100
+on 16, 32 and 64 cells (within 0.02 of the lid speed of Ghia on 64, observed order of u(0.5,
+0.4531) at least 1.5 and its fine-grid GCI below 5 %, `|div u| dt` below 1e-7, and within 0.02
+of the lattice Boltzmann centre line on the same grid); checkpoints bit for bit with a body and
+its force. The cases will also be registered with the validation report framework (PR #128)
+once it is in.
+
 ## In the app: the Flow view
 
 The **Flow** tab of the working area (also View ▸ Flow, `--view flow`, `app_control` view
