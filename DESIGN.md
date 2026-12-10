@@ -361,14 +361,14 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
+| File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
-| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
-| Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
+| Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
@@ -492,7 +492,7 @@ high and 104 px wide along the bottom right. Esc closes.
   can run now (others are dim), Enter or a click runs one and closes the card, Esc or
   Cmd/Ctrl+K again closes it. The list comes from the menus themselves, so a new menu item
   is in the palette with no extra work.
-- **Settings** (File > Settings..., Cmd/Ctrl+,): a 760 px card with the categories on the
+- **Settings** (File > Settings…, Cmd/Ctrl+,): a 760 px card with the categories on the
   left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
@@ -1109,7 +1109,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+S, +Shift | Save, Save as |
 | Cmd/Ctrl+D, Delete | Duplicate, delete the selection |
 | Cmd/Ctrl+Enter | Apply edits |
-| Cmd/Ctrl+Q | Quit (asks about unsaved changes) |
+| Cmd/Ctrl+Q; Alt+F4 on Windows | Quit, or Exit on Windows (asks about unsaved changes) |
 | Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
 | Cmd/Ctrl+K | Find a command |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
@@ -1125,6 +1125,43 @@ the GPU while the app builds the frame, and the app waits for them only before d
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
 shortcuts.
+
+### Platform conventions
+
+The menus, the shortcut list and the command palette follow each platform's guidelines:
+
+- the Apple Human Interface Guidelines;
+- Microsoft Fluent 2 and the Windows app guidance;
+- the GNOME Human Interface Guidelines.
+
+These are living documents with no editions. They were last checked on 2026-12-10. The
+labels per platform live in one place, `src/app/keys.h`.
+
+| | macOS | Windows | Linux (GNOME and others) |
+|---|---|---|---|
+| Command modifier | Cmd | Ctrl | Ctrl |
+| Redo shown as | Cmd+Shift+Z | Ctrl+Y | Ctrl+Shift+Z |
+| Leave the app | HEM ▸ Quit HEM, Cmd+Q | File ▸ Exit, Alt+F4 | File ▸ Quit, Ctrl+Q |
+| Full screen | Ctrl+Cmd+F | F11 | F11 |
+| Settings | HEM ▸ Settings…, Cmd+, | File ▸ Settings…, Ctrl+, | File ▸ Settings…, Ctrl+, |
+| Menus | The system menu bar, with the application menu (About, Settings, Hide, Quit) and a Window menu | In the window's top bar; Alt or F10 opens them, Alt+letter opens one | As on Windows |
+| File dialogs | NSOpenPanel / NSSavePanel | The common file dialog (`GetOpenFileNameW`, shown in the Explorer style) | zenity (GNOME) or kdialog (KDE); a path sheet when neither is installed |
+
+Every platform also accepts the other platforms' shortcuts: Ctrl+Y redoes everywhere,
+Ctrl+Q quits everywhere, and F11 toggles full screen everywhere.
+
+A menu item that asks for more before it acts ends in the ellipsis character `…`. Examples
+are Open…, Save as…, Settings…, Find a command… and Mesh (STL)…. The macOS system menu
+turns any `...` it is given into `…` as well.
+
+A greyed-out menu item says why while the pointer or the keyboard is on it. The reason
+replaces the shortcut, for example "Open a scene first" or "Not during a port sweep". This
+is a self-descriptiveness finding of the ISO 9241-110 review.
+
+On Linux the app does not use the XDG desktop portal (`org.freedesktop.portal.FileChooser`).
+The portal gives the desktop's own file chooser, also in a Flatpak sandbox, and is the most
+native choice there. It needs a D-Bus client and an asynchronous response, which HEM does
+not have yet, so it is left for when HEM ships as a Flatpak.
 
 ### Trackpad and mouse
 

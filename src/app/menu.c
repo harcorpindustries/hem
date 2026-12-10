@@ -9,6 +9,7 @@
  */
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/keys.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -25,11 +26,7 @@
 
 #define S(x) ((x) * app->w->scale)
 
-#ifdef __APPLE__
-#define MOD "Cmd+"
-#else
-#define MOD "Ctrl+"
-#endif
+/* MOD, KEY_*, LABEL_QUIT and ELLIPSIS per platform: app/keys.h */
 
 /* ------------------------------------------------------------------ system */
 
@@ -224,7 +221,7 @@ static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 
 static const char *const k_add_items[] = {
     "Box",           "Sphere",          "Cylinder",           "Thin wire",     "Sheet",
-    "Point source",  "Probe",           "Material",           "Mesh (STL)...", "Particle species",
+    "Point source",  "Probe",           "Material",           "Mesh (STL)" ELLIPSIS, "Particle species",
     "Particle beam", "Plasma",          "Cathode (emission)", "Plane wave",    "Port",
     "Field monitor", "Photon detector", "Far-field box"};
 static const int k_add_kind[] = {HEM_ADD_BOX,
@@ -390,7 +387,7 @@ static void add_layout_rows(App *app, MList *l) {
     add(l, MI_CHECK, M_PANEL_LOG, "Log", MOD "3", 1, app->w->layout->log != HEM_PANEL_HIDDEN);
     add(l, MI_CHECK, M_FOCUS, "Focus on the working area", MOD "Shift+F", 1, app->focus);
     add(l, MI_ACTION, M_RESET_LAYOUT, "Reset layout", "", 1, 0);
-    add(l, MI_CHECK, M_FULLSCREEN, "Full screen", "F11", 1, app->fullscreen);
+    add(l, MI_CHECK, M_FULLSCREEN, "Full screen", KEY_FULLSCREEN, 1, app->fullscreen);
 }
 
 /* The context menu of the place that was right-clicked (app->ctx_where): a few commands of
@@ -559,22 +556,22 @@ static void menu_items(App *app, int menu, MList *l) {
     switch (menu) {
     case MENU_FILE:
         add(l, MI_ACTION, M_NEW, "New scene", MOD "N", 1, 0);
-        add(l, MI_ACTION, M_OPEN, "Open...", MOD "O", 1, 0);
+        add(l, MI_ACTION, M_OPEN, "Open" ELLIPSIS, MOD "O", 1, 0);
         add(l, MI_SUB, SUB_RECENT, "Open recent", "", app->prefs.n_recent > 0, 0);
         add(l, MI_SUB, SUB_EXAMPLES, "Examples", "", 1, 0);
         add(l, MI_ACTION, M_RELOAD, "Reload from disk", "", scene, 0);
         sep(l);
         add(l, MI_ACTION, M_SAVE, "Save", MOD "S", scene, 0);
-        add(l, MI_ACTION, M_SAVE_AS, "Save as...", MOD "Shift+S", scene, 0);
+        add(l, MI_ACTION, M_SAVE_AS, "Save as" ELLIPSIS, MOD "Shift+S", scene, 0);
         add(l, MI_SUB, SUB_EXPORT, "Export", "", 1, 0);
         sep(l);
-        add(l, MI_ACTION, M_SETTINGS, "Settings...", MOD ",", 1, 0);
+        add(l, MI_ACTION, M_SETTINGS, "Settings" ELLIPSIS, MOD ",", 1, 0);
         sep(l);
-        add(l, MI_ACTION, M_QUIT, "Quit", MOD "Q", 1, 0);
+        add(l, MI_ACTION, M_QUIT, LABEL_QUIT, KEY_QUIT, 1, 0);
         break;
     case MENU_EDIT:
         add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
-        add(l, MI_ACTION, M_REDO, "Redo", MOD "Shift+Z",
+        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO,
             hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add_selection_rows(app, l);
@@ -663,7 +660,7 @@ static void menu_items(App *app, int menu, MList *l) {
         break;
     }
     case MENU_HELP:
-        add(l, MI_ACTION, M_PALETTE, "Find a command...", MOD "K", 1, 0);
+        add(l, MI_ACTION, M_PALETTE, "Find a command" ELLIPSIS, MOD "K", 1, 0);
         add(l, MI_ACTION, M_SHORTCUTS, "Keyboard shortcuts", "F1", 1, 0);
         add(l, MI_ACTION, M_DOCS, "Documentation", "", 1, 0);
         add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
@@ -1604,6 +1601,18 @@ static void scroll_list(App *app, const MList *l, struct nk_rect r, float conten
 
 /* ------------------------------------------------------------------ drawing */
 
+/* Why most items are greyed out, shown in place of the shortcut while the pointer or the
+ * keyboard is on a disabled item (ISO 9241-110: self-descriptiveness). NULL: no common reason. */
+static const char *disabled_reason(const App *app) {
+    if (!app->sim.has_scene) {
+        return "Open a scene first";
+    }
+    if (app->sim.sweep_active) {
+        return "Not during a port sweep";
+    }
+    return NULL;
+}
+
 static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, int hot,
                       int open_sub) {
     struct nk_context *ctx = app->w->nk;
@@ -1678,10 +1687,12 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
         const float lw = right - (r.x + g.text_x);
         char label[96];
         snprintf(label, sizeof label, "%s", it->label);
-        if (it->key[0]) {
-            const int kn = (int)strlen(it->key);
-            const float kw = f->width(f->userdata, f->height, it->key, kn);
-            nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), it->key,
+        const char *why = !it->enabled && i == hot ? disabled_reason(app) : NULL;
+        const char *key = why ? why : it->key;
+        if (key[0]) {
+            const int kn = (int)strlen(key);
+            const float kw = f->width(f->userdata, f->height, key, kn);
+            nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key,
                          kn, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
             hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
         } else {

@@ -201,7 +201,7 @@ static void start_header(App *app, float colw) {
         }
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
-    if (hem_ui_button(ctx, "Open scene...", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+    if (hem_ui_button(ctx, "Open scene\xe2\x80\xa6", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->request_open_dialog = 1;
     }

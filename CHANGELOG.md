@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- App: the menus follow each platform's conventions (Apple HIG, Microsoft Fluent 2, GNOME
+  HIG):
+  - items that ask for more end in the ellipsis character (Open…, Save as…, Settings…);
+  - on Windows the last File item is Exit (Alt+F4) and Redo shows Ctrl+Y;
+  - on macOS Full screen shows Ctrl+Cmd+F;
+  - the keyboard shortcuts list matches.
+
+  The labels per platform are in one place (`src/app/keys.h`). A greyed-out menu item says
+  why ("Open a scene first", "Not during a port sweep") while the pointer is on it.
+
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
