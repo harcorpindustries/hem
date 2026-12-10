@@ -563,6 +563,10 @@ int ac_config_parse(const AcSetup *s, AcConfig *cfg, char *err, size_t n) {
                     "acoustics: temperature_source is coupling, but no coupling feeds its "
                     "temperature");
     }
+    if (cfg->temp_source == AC_TEMP_COUPLING && s->has_env && s->env_temperature > 0.0 &&
+        !cJSON_GetObjectItemCaseSensitive(c, "temperature")) {
+        cfg->temperature = s->env_temperature; /* where the coupled field does not reach */
+    }
     if (cfg->temp_source == AC_TEMP_ENVIRONMENT) {
         if (!(s->has_env && s->env_temperature > 0.0)) {
             cJSON_Delete(c);
