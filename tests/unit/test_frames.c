@@ -142,13 +142,18 @@ typedef struct Probe {
     int g, b, p, t;
 } Probe;
 
-static void *probe_create(HemWorld *w, int self, const void *cfg, char *err, size_t n) {
+static void *probe_make(HemWorld *w, int self, const void *cfg, char *err, size_t n) {
     (void)w;
     (void)self;
     (void)cfg;
     (void)err;
     (void)n;
     return calloc(1, sizeof(Probe));
+}
+
+static int probe_create(HemWorld *w, int self, const void *cfg, void **state, char *err, size_t n) {
+    *state = probe_make(w, self, cfg, err, n);
+    return *state ? 0 : -1;
 }
 
 static int probe_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -166,9 +171,9 @@ static void probe_destroy(void *st) {
     free(st);
 }
 
-static const HemModuleClass k_probe = {"probe", NULL, probe_create, probe_declare, NULL,
-                                       NULL,    NULL, NULL,         NULL,          NULL,
-                                       NULL,    NULL, probe_destroy};
+static const HemModuleClass k_probe = {HEM_MODULE_CLASS_HEADER, .name = "probe",
+                                       .create = probe_create, .declare = probe_declare,
+                                       .destroy = probe_destroy};
 
 static void test_environment(void) {
     HemWorld *w = hem_world_create();

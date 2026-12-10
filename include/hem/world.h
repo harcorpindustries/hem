@@ -33,6 +33,7 @@
 #include "hem/scene.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -82,13 +83,32 @@ typedef struct HemModuleStats {
     double reserved[4];
 } HemModuleStats;
 
-/** One physics module. Every callback but create and destroy may be NULL.
- *  `state` is what create returned; `self` is the module's index in the world. */
+/* The module ABI: what a physics module (built in, or a plugin built against another HEM)
+ * hands the world. The major version changes only when a callback changes meaning; the minor
+ * version grows when callbacks are appended to HemModuleClass, which older modules simply do
+ * not have (the world reads them as NULL). */
+#define HEM_MODULE_ABI_MAJOR   1u
+#define HEM_MODULE_ABI_MINOR   0u
+#define HEM_MODULE_ABI_VERSION ((HEM_MODULE_ABI_MAJOR << 16) | HEM_MODULE_ABI_MINOR)
+/** The first fields of every module class, in a designated initializer:
+ *  static const HemModuleClass k_mine = {HEM_MODULE_CLASS_HEADER, .name = "mine", ...}; */
+#define HEM_MODULE_CLASS_HEADER                                                                    \
+    .abi_version = HEM_MODULE_ABI_VERSION, .struct_size = (uint32_t)sizeof(HemModuleClass)
+
+/** One physics module. Every callback but create and destroy may be NULL. `state` is what
+ *  create made (it may be NULL for a module without state); `self` is the module's index in
+ *  the world. The world copies the class when the module is added, so the class need not
+ *  outlive the world. */
 typedef struct HemModuleClass {
+    /* destroy is called for the state create made, when it made one (non-NULL) */
+    uint32_t abi_version; /* HEM_MODULE_ABI_VERSION the module was built with */
+    uint32_t struct_size; /* sizeof(HemModuleClass) the module was built with */
     const char *name;
     /* check a configuration before anything is made */
     int (*validate)(const void *config, char *err, size_t err_size);
-    void *(*create)(HemWorld *w, int self, const void *config, char *err, size_t err_size);
+    /* make the module's state in *state; 0, or -1 with a message in err */
+    int (*create)(HemWorld *w, int self, const void *config, void **state, char *err,
+                  size_t err_size);
     /* register provided and required fields (hem_world_provide / hem_world_require) */
     int (*declare)(void *state, HemWorld *w, int self, char *err, size_t err_size);
     /* after wiring and allocation: fields have their storage */
@@ -147,9 +167,12 @@ HEM_API const char *hem_world_error(const HemWorld *w);
 
 /** Index of the new region, or -1. */
 HEM_API int hem_world_add_region(HemWorld *w, const char *name, const HemGridSpec *grid);
-/** Index of the new module, or -1. The class must outlive the world. */
+/** Index of the new module, or -1 (hem_world_error says why: a class built for another major
+ *  module ABI, a missing create or destroy, a refused configuration...). */
 HEM_API int hem_world_add_module(HemWorld *w, const HemModuleClass *cls, const char *name,
                                  int region, const void *config);
+/** HEM_MODULE_ABI_VERSION of this build (for a plugin loader to check before it registers). */
+HEM_API uint32_t hem_world_module_abi(void);
 /** From a module's declare: publish a field. Index of the field, or -1. */
 HEM_API int hem_world_provide(HemWorld *w, int module, const char *name, const char *unit,
                               HemFieldLocation location, int components);

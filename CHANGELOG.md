@@ -57,6 +57,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stepping, and each boundary value to its boundary type. The app edits lists of entries (a
   heat module's boundaries, sources, contacts, anisotropy) with add and remove, and property
   paths reach into them (`physics/heat/boundaries/0/h`).
+- Thermodynamics (Phase 2.5, docs/physics/thermo.md): equations of state as functions every
+  module can call — ideal gas, Peng–Robinson real gas (with departure functions for
+  enthalpy, entropy, heat capacities and speed of sound), incompressible liquids, and water
+  and steam by IAPWS-IF97 (regions 1, 2 and 4, matching the release's verification tables
+  to their nine digits) — with presets for air, nitrogen, oxygen, argon, carbon dioxide,
+  methane, hydrogen, helium and water; ice sublimation (IAPWS 2011); and moist air:
+  humidity ratio, relative humidity, dew and frost point, thermodynamic wet bulb, enthalpy and
+  density (ASHRAE). MCP tools `thermo_state` and `psychrometrics`.
 - App: every setting of the world model is now editable in the app. The scene tree has a
   **World** group: World (run length, window, time axis), Environment (gravity, ambient medium,
   radiation, magnetic field), and the Frames, Regions, Physics, Couplings and Outputs lists
@@ -80,6 +88,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- World engine: the module interface is versioned for plugins. `HemModuleClass` starts with
+  `abi_version` and `struct_size` (`HEM_MODULE_CLASS_HEADER`); a class built for another major
+  version is refused with a message naming both versions, and `hem_world_module_abi()` reports
+  this build's version. Callbacks are appended within a major version: the world copies each
+  class as far as its `struct_size` goes and reads the rest as NULL, so the class need not
+  outlive the world. `create` returns 0 or -1 with a message and hands back the state, which
+  may now be NULL for a module without state.
+
 - One option schema: the scene item sets (`src/schema`) and the world model's sets
   (`src/world/options`) are one module, `src/schema/`, with one option type and one registry.
   Options carry a label and help for people, struct binding for the app's item editors, and
@@ -90,6 +106,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   schema that includes nested sets, and its options with labels, defaults and flags. The
   previous fields (`id`, `title`, `json`, `schema`) are still there. `world_schema` reads the
   same registry and so now also lists the scene item sets.
+
+### Fixed
+
+- No mutable statics left in the core and the MCP server: the CRC-32 table of world
+  checkpoints is a constant table instead of one filled on first use, the material library's
+  names come from a table generated at build time from `data/materials/library.json` instead of
+  a cache filled on first use, and the MCP server's send lock belongs to each server instead of
+  the process (two servers in one process no longer share it, and it is freed with the server).
 
 ## [1.5.0] - 2026-12-10
 
