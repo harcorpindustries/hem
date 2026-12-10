@@ -241,6 +241,9 @@ static inline int heat_checkpoint_case(const char *device) {
  * at s = 2 lambda sqrt(alpha t), lambda exp(lambda^2) erf(lambda) = St / sqrt(pi), St = cp (Ts -
  * Tm) / L. Returns the relative error of the front after an hour; checks the energy budget. */
 static inline double heat_stefan_case(const char *scheme, double window, const char *device) {
+    /* solver tolerances a float solve can reach (T - T0 is stored in float); the checks on the
+     * front are the same on both devices */
+    const int gpu = strcmp(device, "gpu") == 0;
     const double k = 0.2, rho = 800.0, cp = 2000.0, L = 2e5, tm = 300.0, ts = 310.0;
     const double mushy = 0.5, h = 0.00025, t = 3600.0;
     const int n = 80;
@@ -254,9 +257,10 @@ static inline double heat_stefan_case(const char *scheme, double window, const c
              "\"regions\":[{\"name\":\"r\",\"min\":[0,0,0],\"max\":[%g,%g,%g],\"cell\":%g}],"
              "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
              "\"background\":\"wax\",\"scheme\":\"%s\",\"device\":\"%s\",\"mushy_range\":%g,"
-             "\"initial_temperature\":%g,\"tolerance\":1e-12,\"newton_tolerance\":1e-7,"
+             "\"initial_temperature\":%g,\"tolerance\":%g,\"newton_tolerance\":%g,"
              "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"temperature\",\"temperature\":%g}]}]}",
-             rho, k, cp, tm, L, n * h, h, h, h, scheme, device, mushy, tm - 0.5 * mushy, ts);
+             rho, k, cp, tm, L, n * h, h, h, h, scheme, device, mushy, tm - 0.5 * mushy,
+             gpu ? 1e-6 : 1e-12, gpu ? 1e-4 : 1e-7, ts);
     HemWorld *w = heat_must_build(json);
     double rel = INFINITY;
     if (w && heat_steps(w, window, (int)(t / window + 0.5)) == 0) {
