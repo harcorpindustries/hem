@@ -69,6 +69,8 @@ typedef struct HeatMaterial {
     HemProperty k, rho, cp, eps;
     double kscale[3]; /* anisotropy: conductivity along x, y, z = k * kscale */
     int varies;       /* a property is a table against temperature */
+    double t_melt;    /* K: melting point (phase change), 0 for none */
+    double latent;    /* J/kg: latent heat of fusion, 0 for none */
 } HeatMaterial;
 
 /* A contact resistance between two sets of cells, each an object or a material. */
@@ -103,6 +105,8 @@ typedef struct HeatConfig {
     int max_iterations, newton_iterations;
     double newton_tolerance; /* K */
     double property_update;  /* K: re-evaluate properties when T moved this much (0: never) */
+    int phase_change;        /* melting and solidification of materials with latent heat */
+    double mushy;            /* K: width of the mushy zone around the melting point */
     HeatBoundary bc[HEAT_FACES];
     unsigned periodic; /* bit a: axis a periodic */
 } HeatConfig;
@@ -129,6 +133,10 @@ typedef struct HeatModel {
     HeatBoundary bc[HEAT_FACES];
     int active; /* number of active cells */
     int varies; /* some property depends on temperature */
+    /* phase change (enthalpy method): latent heat of each cell (J, 0: none), its melting point
+     * and the width of the mushy zone; NULL when no cell changes phase */
+    double *lc, *tm;
+    double mushy;
 } HeatModel;
 
 /* ------------------------------------------------------------------ setup and model */
@@ -153,6 +161,12 @@ void heat_model_free(HeatModel *m);
 void heat_model_coefficients(HeatModel *m, const double *theta);
 /* Largest stable explicit step for temperatures up to t_max (K). */
 double heat_model_stable_dt(const HeatModel *m, double t_max);
+/* Phase change: liquid fraction of cell q at theta; its enthalpy relative to T0 (sensible
+ * plus latent, J); theta from that enthalpy; the apparent capacity dH/dT (J/K). */
+double heat_liquid_fraction(const HeatModel *m, size_t q, double theta);
+double heat_enthalpy(const HeatModel *m, size_t q, double theta);
+double heat_theta_of(const HeatModel *m, size_t q, double enthalpy);
+double heat_capacity_apparent(const HeatModel *m, size_t q, double theta);
 
 /* ------------------------------------------------------------------ CPU stepper (heat_cpu.c) */
 
@@ -174,6 +188,11 @@ void heat_cpu_net(HeatModel *m, const double *theta, double s, double beta, doub
 int heat_cpu_step(HeatModel *m, const HeatConfig *cfg, double *theta, double dt, double *acc,
                   double *acc_c, double *energy_source, HeatStepStats *st, char *err,
                   size_t err_size);
+/* The same with phase change: the enthalpy H (J per cell, relative to T0) is the state, theta
+ * follows from it; implicit steps iterate Newton with enthalpy correction. */
+int heat_cpu_step_enthalpy(HeatModel *m, const HeatConfig *cfg, double *theta, double *enthalpy,
+                           double dt, double *acc, double *acc_c, double *energy_source,
+                           HeatStepStats *st, char *err, size_t err_size);
 
 /* ------------------------------------------------------------------ GPU stepper (heat_gpu.c) */
 
@@ -215,8 +234,9 @@ typedef struct HeatReport {
     long steps;                  /* module steps */
     HeatStepStats last;          /* the last step */
     int on_gpu;
-    int active;       /* cells taking part */
-    double stable_dt; /* explicit stability limit now */
+    int active;             /* cells taking part */
+    double stable_dt;       /* explicit stability limit now */
+    double liquid_fraction; /* phase change: mean over the cells that melt (NAN: none) */
 } HeatReport;
 
 int heat_module_report(void *state, HeatReport *out);
