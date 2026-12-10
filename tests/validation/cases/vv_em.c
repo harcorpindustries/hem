@@ -939,6 +939,7 @@ static int run_dispersive(const VvContext *ctx, VvResult *r) {
     mats[2].poles[0].delta_eps = 5.0;
     mats[2].poles[0].tau = 30.0e-12;
     static const double tol[3] = {0.02, 0.02, 0.03};
+    static const char *const short_name[3] = {"Drude", "Lorentz", "Debye"};
     static const char *const label[3] = {"Drude (fp 8 GHz, gamma 2 GHz)",
                                          "Lorentz (eps_inf 2, d_eps 2, f0 12 GHz)",
                                          "Debye (eps_inf 3, d_eps 5, tau 30 ps)"};
@@ -956,7 +957,7 @@ static int run_dispersive(const VvContext *ctx, VvResult *r) {
     }
     enum { NF = 49 };
     for (int mi = 0; mi < 3; ++mi) {
-        vv_progress(ctx, "dispersive half-space: %s", mats[mi].name);
+        vv_progress(ctx, "dispersive half-space: %s", short_name[mi]);
         HemScene st;
         disp_scene(&st, &mats[mi]);
         HemFdtdSetup gt;
@@ -982,7 +983,7 @@ static int run_dispersive(const VvContext *ctx, VvResult *r) {
             worst = fmax(worst, isfinite(R) ? fabs(R - fresnel_abs(er, ei)) : INFINITY);
         }
         char q[112], src[160];
-        snprintf(q, sizeof q, "largest |R - exact|, %s, 3..9 GHz (7 frequencies)", mats[mi].name);
+        snprintf(q, sizeof q, "largest |R - exact|, %s, 3..9 GHz (7 frequencies)", short_name[mi]);
         snprintf(src, sizeof src, "val_dispersive: %.2f absolute%s", tol[mi],
                  mi == 2 ? " (explicit exponential Debye update lags E by half a step)" : "");
         vv_check(r, q, "1", worst, 0.0, VV_ERR_ABS, tol[mi], src);
