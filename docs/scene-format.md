@@ -1,6 +1,6 @@
 # Scene file format (schema_version 1 and 2)
 
-A HEM scene is a single JSON object. This document describes every key the loader
+A HEM scene is a single JSON ([RFC 8259](standards.md#json)) object. This document describes every key the loader
 (`src/scene/scene_json.c`) accepts and every check that `hem_scene_validate`
 (`src/scene/scene.c`) applies after parsing.
 
@@ -41,16 +41,16 @@ The loader reads the top-level keys in this order, so errors are reported in thi
 | `domain` | object | required | Grid extent and cell size. See [domain](#domain). |
 | `time` | object | required | Run length and time step. See [time](#time). |
 | `boundaries` | string or object | all faces `pec` | See [boundaries](#boundaries). |
-| `pml` | object | defaults below | CPML settings. See [pml](#pml). |
+| `pml` | object | defaults below | CPML ([Roden and Gedney 2000](standards.md#cpml)) settings. See [pml](#pml). |
 | `materials` | array | none | User materials. See [materials](#materials). |
 | `objects` | array | none | Geometry. See [objects](#objects). |
 | `sources` | array | none | Current sources. See [sources](#sources). |
 | `plane_wave` | object | disabled | TF/SF plane wave. See [plane_wave](#plane_wave). |
 | `probes` | array | none | Point field probes. See [probes](#probes). |
 | `monitors` | array | none | DFT plane monitors. See [monitors](#monitors). |
-| `far_field` | object | disabled | Near-to-far-field box. See [far_field](#far_field). |
+| `far_field` | object | disabled | Near-to-far-field ([IEEE Std 145-2025](standards.md#far-field)) box. See [far_field](#far_field). |
 | `ports` | array | none | Lumped ports. See [ports](#ports). |
-| `sparams` | object | disabled | S-parameter sweep. See [sparams](#sparams). |
+| `sparams` | object | disabled | S-parameter ([Kurokawa 1965](standards.md#s-parameters)) sweep. See [sparams](#sparams). |
 | `species` | array | none | Charged particle species. See [species](#species). |
 | `particle_sources` | array | none | Particle beams and plasmas. See [particle_sources](#particle_sources). |
 | `particles` | object | defaults below | Particle settings. See [particles](#particles). |
@@ -166,7 +166,7 @@ A user material may not reuse the names `vacuum` or `pec`; that is a duplicate-n
 | Key | Type | Required / default | Meaning and units | Constraints |
 |---|---|---|---|---|
 | `name` | string | required | Unique, non-empty name. | No duplicates, including the built-ins. |
-| `eps_r` | number | `1` | Relative permittivity. For a dispersive material this is `eps_inf`. | `> 0` (unless `pec`). |
+| `eps_r` | number | `1` | Relative permittivity ([IEC 80000-6:2022](standards.md#em-quantities)). For a dispersive material this is `eps_inf`. | `> 0` (unless `pec`). |
 | `eps_inf` | number | none | Alias of `eps_r`, read only when `poles` is present. If both are given, `eps_inf` wins. | |
 | `mu_r` | number | `1` | Relative permeability. | `> 0` (unless `pec`). |
 | `sigma` | number | `0` | Electric conductivity, S/m. | `>= 0` (unless `pec`). |
@@ -387,7 +387,7 @@ A DFT plane records a running DFT of `Ex`, `Ey`, `Ez` on one grid plane.
 Light seen as particles. The detector records the energy flux of the wave through its plane
 at one frequency and draws `photons` detection events from it: each photon lands at a place
 with probability proportional to the local flux. Run a scene and the events build up the
-pattern the wave predicts, one photon at a time (the app's **Photons** view, the MCP
+pattern the wave predicts, one photon at a time (the app's **Photons** view, the MCP ([MCP 2025-11-25](standards.md#mcp))
 `photons` tool and `hem-cli`'s `photons_<name>.csv`).
 
 | Key | Type | Required / default | Meaning and units | Constraints |
@@ -438,7 +438,7 @@ cross section and needs a plane wave.
 | `box` | object | required | Box with `min` and `max` (vec3, m), both required. | `max > min` on every axis. Must enclose the plane-wave TF/SF box. |
 | `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0`. |
 
-Constraints: a `plane_wave` must be present, because the RCS is normalised to it. The box lies
+Constraints: a `plane_wave` must be present, because the RCS ([IEEE Std 686-2024](standards.md#rcs)) is normalised to it. The box lies
 in the scattered-field region, so it must enclose the TF/SF box; this is a usage rule and is
 not checked by validation.
 
@@ -474,7 +474,7 @@ When the sweep is enabled, at least one port is required and every port needs a 
 
 ## species
 
-Charged particles (particle-in-cell). A scene with at least one species runs the particle
+Charged particles (particle-in-cell, [Birdsall and Langdon](standards.md#pic)). A scene with at least one species runs the particle
 solver, on the GPU or on the CPU reference solver. At most 16 species.
 
 Particles are macro-particles: each stands for `weight` real particles. They move under the
@@ -536,7 +536,7 @@ opposite charge: the plasma starts neutral.
 | `temperature_ev` | number | `0` | Temperature, eV (0: cold). | `>= 0`. |
 | `drift` | vec3 | `0` | Mean velocity, m/s. | Below the speed of light. |
 
-**emission**: a space-charge-limited emitting surface (a thermionic or photo cathode with
+**emission**: a space-charge-limited ([Child 1911, Langmuir 1913](standards.md#child-langmuir)) emitting surface (a thermionic or photo cathode with
 ample supply). Each step, each cell of the plane releases as much charge as cancels the
 field normal to the cathode surface (between the cathode and the plane; Gauss's law), when
 that field pulls the species away; in a planar diode this gives the Child-Langmuir current. Particles start on the plane,
@@ -612,7 +612,7 @@ held constant beyond the ends). A `"source"` key beside a value is allowed and i
 Density is one value shared by all groups: it may be given in any of them, HEM writes it in
 every group present, and setting or removing it in one group (app, `prop_set`,
 `material_physics`) sets or removes it in all. Checks: density, conductivity, heat capacity,
-viscosity, Young's modulus, yield strength and sound speed > 0; emissivity 0–1; Poisson's ratio
+viscosity, Young's modulus, yield strength and sound speed > 0; emissivity ([ISO 80000-7:2019](standards.md#emissivity)) 0–1; Poisson's ratio
 between −1 and 0.5; attenuation and phase-change values ≥ 0; an ideal gas needs `molar_mass` > 0
 and `gamma` > 1.
 
