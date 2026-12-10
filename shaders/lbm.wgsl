@@ -52,6 +52,8 @@ const H_MAGIC: u32 = 19u;
 const H_FORCE: u32 = 20u; // 3 words
 const H_PERIODIC: u32 = 23u;
 const H_Q: u32 = 24u;
+const H_FSCR: u32 = 45u; // 3 per force link: the link's force this step
+const H_NFL: u32 = 46u;  // force links in all
 
 const PI: f32 = 3.14159265358979;
 const CS2: f32 = 0.3333333333;
@@ -65,8 +67,6 @@ var<private> CY: array<i32, 27> = array<i32, 27>(0, 0, 0, 1, -1, 0, 0, 1, -1, -1
     0, 1, -1, 1, -1, 1, -1, 1, -1, -1, 1, 1, -1);
 var<private> CZ: array<i32, 27> = array<i32, 27>(0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, -1, -1,
     1, 1, -1, -1, 1, 1, -1, -1, 1, 1, -1, 1, -1);
-
-var<workgroup> red: array<vec4<f32>, 256>;
 
 fn flat_id(wg: vec3<u32>, nw: vec3<u32>, li: u32) -> u32 {
     return (wg.x + wg.y * nw.x) * 256u + li;
@@ -644,42 +644,49 @@ fn lbm_probe(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     }
 }
 
-// The force on the links of report k (one workgroup each): momentum exchange of the step just
-// taken, from its input A, summed in a fixed order.
+// The force on each force link (momentum exchange of the step just taken, from its input A),
+// into the scratch area; no workgroup memory or barriers, so every shader compiler takes it.
+@compute @workgroup_size(256)
+fn lbm_force_links(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                   @builtin(local_invocation_index) li: u32) {
+    let e = flat_id(wg, nw, li);
+    if (e >= hdr(H_NFL)) {
+        return;
+    }
+    let lk = C[hdr(H_FLINK) + 2u * e];
+    let cd = C[hdr(H_FLINK) + 2u * e + 1u];
+    let q = cd >> 5u;
+    let i = cd & 31u;
+    let o = opp(i);
+    let x = coords(q);
+    let uw = link_wall_velocity(lk, i, x, surface_model(q).slip);
+    let f_out = load(o, q) + weight(o);
+    let f_in = link_value(q, x, i, lk, uw) + weight(i);
+    let fv = vec3<f32>(cvec(o)) * (f_out + f_in) - uw * (f_out - f_in);
+    let at = hdr(H_FSCR) + 3u * e;
+    C[at] = bitcast<u32>(fv.x);
+    C[at + 1u] = bitcast<u32>(fv.y);
+    C[at + 2u] = bitcast<u32>(fv.z);
+}
+
+// The force of report k: its links' forces summed in order (one thread each, deterministic).
 @compute @workgroup_size(256)
 fn lbm_force(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
              @builtin(local_invocation_index) li: u32) {
-    let k = wg.x + wg.y * nw.x;
+    let k = flat_id(wg, nw, li);
     if (k >= P.u1) {
         return;
     }
     let first = C[hdr(H_FDEF) + 2u * k];
     let count = C[hdr(H_FDEF) + 2u * k + 1u];
     var acc = vec3<f32>(0.0);
-    for (var e = li; e < count; e = e + 256u) {
-        let lk = C[hdr(H_FLINK) + 2u * (first + e)];
-        let cd = C[hdr(H_FLINK) + 2u * (first + e) + 1u];
-        let q = cd >> 5u;
-        let i = cd & 31u;
-        let o = opp(i);
-        let x = coords(q);
-        let uw = link_wall_velocity(lk, i, x, surface_model(q).slip);
-        let f_out = load(o, q) + weight(o);
-        let f_in = link_value(q, x, i, lk, uw) + weight(i);
-        acc = acc + vec3<f32>(cvec(o)) * (f_out + f_in) - uw * (f_out - f_in);
+    for (var e = 0u; e < count; e = e + 1u) {
+        let at = hdr(H_FSCR) + 3u * (first + e);
+        acc = acc + vec3<f32>(bitcast<f32>(C[at]), bitcast<f32>(C[at + 1u]),
+                              bitcast<f32>(C[at + 2u]));
     }
-    red[li] = vec4<f32>(acc, 0.0);
-    workgroupBarrier();
-    for (var s = 128u; s > 0u; s = s >> 1u) {
-        if (li < s) {
-            red[li] = red[li] + red[li + s];
-        }
-        workgroupBarrier();
-    }
-    if (li == 0u) {
-        let base = 4u * hdr(H_NPROBE) + 3u * k;
-        rec_put(base, red[0].x);
-        rec_put(base + 1u, red[0].y);
-        rec_put(base + 2u, red[0].z);
-    }
+    let base = 4u * hdr(H_NPROBE) + 3u * k;
+    rec_put(base, acc.x);
+    rec_put(base + 1u, acc.y);
+    rec_put(base + 2u, acc.z);
 }
