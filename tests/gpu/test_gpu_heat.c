@@ -196,6 +196,7 @@ static void test_auto(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0); /* progress survives a timeout */
     hem_log_set_level(HEM_LOG_WARN);
     RUN_TEST(test_stencil);
     RUN_TEST(test_board);
