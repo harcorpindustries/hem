@@ -73,7 +73,7 @@ symmetry).
 |---|---|---|---|
 | `wall` | yes | yes | bounce-back half way between cells; on surfaces with `interpolation: bouzidi` (the default) the wall sits where it really cuts each link (Bouzidi, Firdaouss and Lallemand 2001), so a cylinder is round and not a staircase. A `velocity` makes it slide (a lid, a belt); `angular_velocity` about `center` makes a body spin. |
 | `velocity` | yes | | an inlet: bounce-back of a wall moving at the inflow velocity, uniform or `parabolic` (fully developed laminar flow across the face's non-periodic axes), ramped up over `ramp_time` |
-| `pressure` | yes | | an outlet at a gauge pressure: the zero-gradient outflow's populations, then every population of the cell next to the face moved, all directions alike, to the face's density at the cell's velocity. Anti-bounce-back of the unknown populations, used before, reflected the outgoing non-equilibrium back into the box and made BGK and the regularised collision blow up near tau 1/2 as vortices left (the cylinder example at Re 117); a density correction of the unknown populations alone (non-equilibrium extrapolation) still did for the regularised collision, which spreads the one-sided stress it creates over the cell |
+| `pressure` | yes | | an outlet at a gauge pressure: the zero-gradient outflow's populations, then every population of the cell next to the face moved, all directions alike, to the face's density at the cell's velocity. Anti-bounce-back of the unknown populations, used before, reflected the outgoing non-equilibrium back into the box and made BGK blow up near tau 1/2 as vortices left (the cylinder example at Re 117). The regularised collision with a pressure outlet still goes unstable there (its odd modes, relaxed at TRT's slow rate while its even ghosts are removed, are the suspect); use TRT near tau 1/2 with a pressure outlet |
 | `outflow` | yes | | zero normal gradient: the fluid leaves freely |
 | `symmetry` | yes | | free slip: specular reflection |
 | `periodic` | yes | | the opposite face continues (both faces of an axis) |
@@ -191,7 +191,11 @@ source of the flow; it is zero in uniform flow (tested).
 - **Mass**: the mass in the region now and at the start, and the net mass that came in through
   the open faces (sampled at the windows). Half-way walls, at rest or sliding along themselves,
   and periodic faces keep the mass to round-off; Bouzidi's interpolation is not exactly
-  conservative (below 1e-3 over a run in the tests).
+  conservative (below 1e-3 over a run in the tests). In open runs the net inflow is counted
+  from the first layer of cells next to each open face, at their centres, not on the boundary
+  links the populations cross, so the books do not close exactly there: the cylinder example
+  shows a drift of 0.25 % of its mass over its 10 s start-up, the same with
+  windows of 0.02 s and of 1 s (so not the windows' trapezoids).
 - **Energy**: `energy_stored` is the kinetic energy plus the compression (acoustic) energy
   `p'^2 / (2 rho0 c_s^2)`, the partner of the `p' u` flux through the faces: the lattice
   Boltzmann fluid is weakly compressible, and in a start-up or any transient much of the work
@@ -311,8 +315,10 @@ Tolerances are fixed before the runs and are not loosened.
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
-  Re 117 (10 cells to the diameter, centred on a cell), with its drag, lift and Strouhal
-  number. `gpu.fluid` runs it to its end as the app does (90 s; device `auto` picks the CPU at
+  Re 117 and Mach 0.1 (10 cells to the diameter, centred on a cell, TRT collision), with its
+  drag, lift and Strouhal number. With the regularised collision and the pressure outlet this
+  run (tau 0.515) still goes unstable after about 30 D / U, as vortices reach the outlet; TRT
+  and BGK hold. Near tau 1/2 with a pressure outlet, use TRT. `gpu.fluid` runs it to its end as the app does (90 s; device `auto` picks the CPU at
   this size) and checks it stays stable and sheds at St 0.16-0.21.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
