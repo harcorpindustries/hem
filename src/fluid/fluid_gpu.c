@@ -7,6 +7,7 @@
 #include "fluid/fluid.h"
 
 #include "embed/lbm_wgsl.h"
+#include "hem/hem.h"
 #include "gpu/gpu_context.h"
 #include "numerics/gpu_num.h"
 
@@ -279,7 +280,21 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
         return NULL;
     }
     static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force", "lbm_wall_heat"};
-    g->kernel = hem_gpu_num_add_kernels(g->num, "lbm", hem_embed_lbm_wgsl, entries, K_N);
+    /* one shader module per kernel, each compiled on its own: a driver that fails on one names
+     * it in the log (kernel ids follow each other either way) */
+    g->kernel = -1;
+    for (int k = 0; k < K_N; ++k) {
+        HEM_INFO("fluid: compiling the GPU kernel %s", entries[k]);
+        const int id =
+            hem_gpu_num_add_kernels(g->num, entries[k], hem_embed_lbm_wgsl, entries + k, 1);
+        if (k == 0) {
+            g->kernel = id;
+        }
+        if (id < 0 || id != g->kernel + k) {
+            g->kernel = -1;
+            break;
+        }
+    }
     g->f[0] = hem_gpu_num_buffer(g->num, "lbm-f0", g->f_words * 4u);
     g->f[1] = hem_gpu_num_buffer(g->num, "lbm-f1", g->f_words * 4u);
     g->c = hem_gpu_num_buffer(g->num, "lbm-model", g->c_words * 4u);

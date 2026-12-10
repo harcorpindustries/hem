@@ -674,6 +674,7 @@ static void test_examples(void) {
 }
 
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0); /* the last line is there if a test crashes */
     g_examples = argc > 1 ? argv[1] : NULL;
     RUN_TEST(test_lattice);
     RUN_TEST(test_transport);
