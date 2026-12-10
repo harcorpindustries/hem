@@ -291,8 +291,6 @@ static const HemOption k_region[] = {
 
 static const HemOption k_physics[] = {PHYSICS_COMMON(NULL)};
 
-static const HemOption k_mod_em[] = {PHYSICS_COMMON("em")};
-
 static const HemOption k_mod_source[] = {
     PHYSICS_COMMON("source"),
     W("power_density", HEM_OPT_NUMBER, "W/m^3", -1e15, 1e15, 0, 0, 1e6, NULL, NULL,
@@ -387,10 +385,6 @@ static const HemOptionSet k_sets[] = {
       k_coupling, N(k_coupling), 0),
     S("output", "Output", "outputs[]", "A field written to a file while the world runs.", k_output,
       N(k_output), 0),
-    S("module.em", "Electromagnetics", "physics[] (kind em)",
-      "The FDTD solver on the scene's domain, materials, objects and sources. It joins the world "
-      "engine in a later release; until then run it with the run tool.",
-      k_mod_em, N(k_mod_em), 0),
     S("module.source", "Heat source", "physics[] (kind source)",
       "Publishes q (W/m^3): a uniform heat-source density, optionally modulated, on its region. "
       "A reference module for building and testing couplings.",

@@ -44,6 +44,12 @@ hem_test_exe(test_heat unit/test_heat.c)
 target_link_libraries(test_heat PRIVATE hem_cjson)
 add_test(NAME unit.heat COMMAND test_heat ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.heat PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+# electromagnetics -> heat -> electromagnetics: microwave heating of a lossy slab against the
+# transfer-matrix solution, and the quasi-static loop with temperature-dependent materials
+hem_test_exe(test_heat_em unit/test_heat_em.c)
+target_link_libraries(test_heat_em PRIVATE hem_cjson)
+add_test(NAME unit.heat_em COMMAND test_heat_em)
+set_tests_properties(unit.heat_em PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)

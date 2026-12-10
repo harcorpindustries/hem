@@ -477,9 +477,18 @@ static void test_json_round_trip(const char *examples_dir) {
     m.mu_r = 1.0;
     m.sigma = 0.002;
     m.npoles = 3;
-    m.poles[0] = (HemPole){.type = HEM_POLE_LORENTZ, .delta_eps = 1.5, .f0 = 6e9, .gamma = 1.0e9};
-    m.poles[1] = (HemPole){.type = HEM_POLE_DRUDE, .fp = 3.3e9, .gamma = 2.0e8};
-    m.poles[2] = (HemPole){.type = HEM_POLE_DEBYE, .delta_eps = 4.0, .tau = 1.0 / 3.0 * 1e-10};
+    /* field by field into the zeroed material: a compound literal leaves its padding bytes
+     * undefined, and the round trip compares materials byte for byte */
+    m.poles[0].type = HEM_POLE_LORENTZ;
+    m.poles[0].delta_eps = 1.5;
+    m.poles[0].f0 = 6e9;
+    m.poles[0].gamma = 1.0e9;
+    m.poles[1].type = HEM_POLE_DRUDE;
+    m.poles[1].fp = 3.3e9;
+    m.poles[1].gamma = 2.0e8;
+    m.poles[2].type = HEM_POLE_DEBYE;
+    m.poles[2].delta_eps = 4.0;
+    m.poles[2].tau = 1.0 / 3.0 * 1e-10;
     CHECK(hem_scene_add_material(&s, &m) >= 0);
     s.shapes[0].material = s.n_materials - 1;
     check_round_trip(&s, "dispersive");

@@ -135,7 +135,8 @@ static const char *k_base =
     "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":1,\"cell\":0.25},{\"name\":\"fine\","
     "\"min\":0.25,\"max\":0.75,\"cell\":0.125}],"
     "\"physics\":[{\"name\":\"a\",\"kind\":\"source\",\"region\":\"fine\"},{\"name\":\"b\","
-    "\"kind\":\"relaxation\",\"region\":\"r\"},{\"name\":\"e\",\"kind\":\"em\"},"
+    "\"kind\":\"relaxation\",\"region\":\"r\"},{\"name\":\"e\",\"kind\":\"em\",\"dependence\":[{"
+    "\"material\":\"m\"}]},"
     "{\"name\":\"h\",\"kind\":\"heat\",\"region\":\"r\",\"background\":\"m\","
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"convection\"}],\"sources\":[{\"power\":1}],"
     "\"contacts\":[{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}],"
@@ -160,6 +161,7 @@ static const struct {
     {"module.source", "physics/a"},
     {"module.relaxation", "physics/b"},
     {"module.em", "physics/e"},
+    {"em.dependence", "physics/e/dependence/0"},
     {"module.heat", "physics/h"},
     {"heat.boundary", "physics/h/boundaries/0"},
     {"heat.source", "physics/h/sources/0"},
