@@ -150,7 +150,7 @@ static void test_report(const char *dir) {
                                .platform = "test"};
     char err[256] = "";
     CHECK(vv_report_write(dir, cases, res, n, &info, err, sizeof err) == 0);
-    char path[1024];
+    char path[1100];
     snprintf(path, sizeof path, "%s/report.json", dir);
     FILE *f = fopen(path, "rb");
     CHECK(f != NULL);
@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_gci);
     RUN_TEST(test_checks);
     /* a nested folder that does not exist yet: the writer creates its parents */
-    char dir[1024];
+    char dir[1000];
     snprintf(dir, sizeof dir, "%s/vv-report/nested", argc > 1 ? argv[1] : ".");
     test_report(dir);
     printf("[ -- ] test_report\n");
