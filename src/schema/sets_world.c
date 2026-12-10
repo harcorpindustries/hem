@@ -79,7 +79,34 @@ static const HemOption k_acoustic[] = {
     W("sound_speed", HEM_OPT_PROPERTY, "m/s", 0.0, 1e5, 1, 0, 0.0, NULL, NULL,
       "Speed of sound (longitudinal waves).", OFF(sound_speed), 0, NULL),
     W("attenuation", HEM_OPT_PROPERTY, "Np/m", 0.0, 1e9, 0, 0, 0.0, NULL, NULL,
-      "Amplitude attenuation of sound.", OFF(attenuation), 0, NULL),
+      "Amplitude attenuation of sound, the same at every frequency (a frequency-dependent part "
+      "comes from the relaxation processes).",
+      OFF(attenuation), 0, NULL),
+    {.key = "relaxation_frequency",
+     .type = HEM_OPT_ARRAY,
+     .unit = "Hz",
+     .min = 0.0,
+     .max = 1e12,
+     .min_open = 1,
+     .help =
+         "Relaxation frequencies of up to four relaxation processes (in air: "
+         "oxygen and nitrogen); each absorbs most near its frequency and stiffens the medium above "
+         "it.",
+     .offset = OFF(relaxation_frequency),
+     .max_count = HEM_ACOUSTIC_POLES},
+    {.key = "relaxation_strength",
+     .type = HEM_OPT_ARRAY,
+     .unit = "1",
+     .min = 0.0,
+     .max = 10.0,
+     .help = "Strength of each relaxation process, in the order of relaxation_frequency: the "
+             "relative rise of the bulk modulus from below to above its frequency (delta K / K).",
+     .offset = OFF(relaxation_strength),
+     .max_count = HEM_ACOUSTIC_POLES},
+    W("absorption", HEM_OPT_NUMBER, "1", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Normal-incidence absorption coefficient of this material's surfaces where sound meets a "
+      "body acoustics treats as a wall (0: rigid, 1: fully absorbing).",
+      OFF(absorption), 0, NULL),
 };
 
 static const HemOption k_phase[] = {

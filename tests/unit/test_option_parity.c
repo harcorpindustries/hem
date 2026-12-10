@@ -139,7 +139,11 @@ static const char *k_base =
     "{\"name\":\"h\",\"kind\":\"heat\",\"region\":\"r\",\"background\":\"m\","
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"convection\"}],\"sources\":[{\"power\":1}],"
     "\"contacts\":[{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}],"
-    "\"anisotropy\":[{\"material\":\"m\",\"factors\":[1,2,3]}]}],"
+    "\"anisotropy\":[{\"material\":\"m\",\"factors\":[1,2,3]}]},"
+    "{\"name\":\"ac\",\"kind\":\"acoustics\",\"region\":\"r\","
+    "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"impedance\"}],"
+    "\"sources\":[{\"kind\":\"monopole\"}],\"probes\":[{\"name\":\"mic\"}],"
+    "\"monitors\":[{\"name\":\"map\",\"frequencies\":[100]}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -165,6 +169,11 @@ static const struct {
     {"heat.source", "physics/h/sources/0"},
     {"heat.contact", "physics/h/contacts/0"},
     {"heat.anisotropy", "physics/h/anisotropy/0"},
+    {"module.acoustics", "physics/ac"},
+    {"acoustics.boundary", "physics/ac/boundaries/0"},
+    {"acoustics.source", "physics/ac/sources/0"},
+    {"acoustics.probe", "physics/ac/probes/0"},
+    {"acoustics.monitor", "physics/ac/monitors/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},
