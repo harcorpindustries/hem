@@ -47,8 +47,7 @@ static int double_at(const char *s, const char **end, double lo, double hi, doub
     errno = 0;
     const double v = strtod(s, &e);
     /* ERANGE on underflow still gives a usable value (0 or a subnormal); overflow does not */
-    if (e == s || !isfinite(v) || (errno == ERANGE && fabs(v) > 1.0) || !(v >= lo) ||
-        !(v <= hi)) {
+    if (e == s || !isfinite(v) || (errno == ERANGE && fabs(v) > 1.0) || !(v >= lo) || !(v <= hi)) {
         return -1;
     }
     *end = skip_blanks(e);

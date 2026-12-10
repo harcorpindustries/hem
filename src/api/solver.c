@@ -111,12 +111,12 @@ static int gpu_list(const HemSolverOptions *opt, const HemGpuOptions *go, int *l
         if (strcmp(env, "all") == 0) {
             want = HEM_GPUS_ALL;
         } else if (strncmp(env, "same:", 5) == 0) {
-            int same = 0;
-            if (hem_parse_int(env + 5, 1, HEM_DECOMP_MAX_PARTS, &same) != 0) {
+            int devices = 0;
+            if (hem_parse_int(env + 5, 1, HEM_DECOMP_MAX_PARTS, &devices) != 0) {
                 set_err(err, err_size, "HEM_GPUS: expected same:N, got '%s'", env);
                 return -1;
             }
-            want = -same;
+            want = -devices;
         } else if (strchr(env, ',')) {
             int n = 0;
             for (const char *p = env; *p && n < HEM_DECOMP_MAX_PARTS;) {
