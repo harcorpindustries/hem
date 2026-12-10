@@ -105,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Phase change in heat conduction: materials with a melting point and a latent heat of
   fusion melt and solidify by the enthalpy method with a mushy zone (explicit, and Newton
   with enthalpy correction for the implicit schemes); validated against the Stefan problem,
-  with the latent heat in the energy budget. Options `phase_change` and `mushy_range`.
+  with the latent heat in the energy budget. Options `phase_change` and `mushy_range`. It runs
+  on the GPU as well as the CPU (explicit, backward Euler and Crank-Nicolson).
 - Shared numerics: variable-coefficient 7-point operators and their Jacobi-preconditioned
   conjugate-gradient solver on the CPU (`numerics/stencil.h`) and the GPU
   (`hem_gpu_stencil_*`), and physics modules' own kernels in the numerics command stream.
