@@ -983,13 +983,13 @@ static void compute_layout(App *app) {
      * commands "at the pointer" act where the menu was opened) */
     if (app->w->cursor_u >= 0 && app->w->view_mode == 0 && !app->w->menu_open && !app->sheet &&
         !app->confirm_open) {
-        app->point[app->w->view.axis] =
+        app->w->point[app->w->view.axis] =
             g->origin[app->w->view.axis] + app->w->view.index * d[app->w->view.axis];
-        app->point[ua] = g->origin[ua] + app->w->cursor_u * d[ua];
-        app->point[va] = g->origin[va] + app->w->cursor_v * d[va];
-        app->point_valid = 1;
-        app->point_value_valid = app->w->slice->cursor_valid;
-        app->point_value = app->w->slice->cursor_value;
+        app->w->point[ua] = g->origin[ua] + app->w->cursor_u * d[ua];
+        app->w->point[va] = g->origin[va] + app->w->cursor_v * d[va];
+        app->w->point_valid = 1;
+        app->w->point_value_valid = app->w->slice->cursor_valid;
+        app->w->point_value = app->w->slice->cursor_value;
     }
 }
 
@@ -3884,9 +3884,9 @@ int main(int argc, char **argv) {
                 const double d[3] = {g->dx, g->dy, g->dz};
                 const uint32_t n[3] = {g->nx, g->ny, g->nz};
                 for (int a = 0; a < 3; ++a) {
-                    app.point[a] = g->origin[a] + 0.5 * (double)n[a] * d[a];
+                    app.w->point[a] = g->origin[a] + 0.5 * (double)n[a] * d[a];
                 }
-                app.point_valid = 1;
+                app.w->point_valid = 1;
                 app.w->view_mode = 0;
             }
             const HemRect r = tree ? app.w->r_scene : app.w->r_view;
