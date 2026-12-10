@@ -1602,7 +1602,9 @@ static void scene_panel(App *app) {
                 if (m->pec) {
                     snprintf(buf, sizeof buf, "%s  \xc2\xb7  PEC", m->name);
                 } else {
-                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  \xce\xb5r %.3g", m->name, m->eps_r);
+                    char er[32];
+                    hem_format_number(m->eps_r, 3, er, sizeof er);
+                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  \xce\xb5r %s", m->name, er);
                 }
                 tree_row(app, 1, i, buf, 0);
             }
@@ -1670,8 +1672,10 @@ static void scene_panel(App *app) {
         if (pp && tree_group(app, 4, "Particles", pp->n_species + pp->n_sources)) {
             tree_row(app, HEM_SEL_PARTICLES, 0, "Particle settings", 0);
             for (int i = 0; i < pp->n_species; ++i) {
-                snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, weight %.3g", pp->species[i].name,
-                         species_kind(&pp->species[i]), pp->species[i].weight);
+                char wt[32];
+                hem_format_number(pp->species[i].weight, 3, wt, sizeof wt);
+                snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s, weight %s", pp->species[i].name,
+                         species_kind(&pp->species[i]), wt);
                 tree_row(app, HEM_SEL_SPECIES, i, buf, 0);
             }
             for (int i = 0; i < pp->n_sources; ++i) {
@@ -1683,9 +1687,8 @@ static void scene_panel(App *app) {
                     snprintf(buf, sizeof buf, "%s  \xc2\xb7  Beam, %s, %s", ps->name, a, b);
                 } else if (ps->type == HEM_PSRC_PLASMA) {
                     hem_format_si(ps->temperature_ev, "eV", 3, 1, a, sizeof a);
-                    snprintf(buf, sizeof buf,
-                             "%s  \xc2\xb7  Plasma, %.2g m\xe2\x81\xbb\xc2\xb3, %s", ps->name,
-                             ps->density, a);
+                    hem_format_sci(ps->density, 3, "m\xe2\x81\xbb\xc2\xb3", b, sizeof b);
+                    snprintf(buf, sizeof buf, "%s  \xc2\xb7  Plasma, %s, %s", ps->name, b, a);
                 } else {
                     snprintf(buf, sizeof buf, "%s  \xc2\xb7  Cathode, %s%c", ps->name,
                              ps->direction < 0 ? "\xe2\x88\x92" : "+", "XYZ"[ps->axis % 3]);
@@ -2098,8 +2101,8 @@ static void control_panel(App *app) {
         app->request_reset = 1;
     }
     if (sim->has_setup) {
-        snprintf(buf, sizeof buf, "%.0f%%",
-                 100.0 * (double)hem_sim_step_index(sim) / (double)sim->setup.steps);
+        hem_format_fixed(100.0 * (double)hem_sim_step_index(sim) / (double)sim->setup.steps, 0,
+                         "%", 0, buf, sizeof buf);
         hem_ui_mono(ctx, buf, HEM_COL_TEXT, NK_TEXT_RIGHT);
         nk_layout_row_dynamic(ctx, S(4), 1);
         nk_size cur = hem_sim_step_index(sim);
@@ -2190,8 +2193,12 @@ static void control_panel(App *app) {
         }
         app->w->view.auto_range = ar;
     }
-    snprintf(buf, sizeof buf, "\xc2\xb1%.3e %s", (double)app->w->slice->display_range,
-             unit_for(app->w->view.component));
+    {
+        char q[48];
+        hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 4, 0, q,
+                      sizeof q);
+        snprintf(buf, sizeof buf, "\xc2\xb1%s", q);
+    }
     hem_ui_mono(ctx, buf, HEM_COL_TITLE, NK_TEXT_RIGHT);
     if (!app->w->view.auto_range) {
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
@@ -2399,8 +2406,8 @@ static void probes_panel(App *app) {
                 sim->probe_upto
                     ? sim->probe_hist[(size_t)(sim->probe_upto - 1) * g->nprobe + (uint32_t)p]
                     : 0.0f;
-            snprintf(buf, sizeof buf, "%+.3e %s", (double)last,
-                     g->probe_comp[p] >= HEM_HX ? "A/m" : "V/m");
+            hem_format_si_signed(last, g->probe_comp[p] >= HEM_HX ? "A/m" : "V/m", 4, buf,
+                                 sizeof buf);
             hem_ui_mono(ctx, buf, k_trace_colors[p], NK_TEXT_RIGHT);
         }
         if (g->nprobe > HEM_MAX_PLOT_PROBES) {
@@ -2659,12 +2666,16 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
         snprintf(buf, sizeof buf, signed_map ? "\xc2\xb1%.0f dB" : "\xe2\x88\x92%.0f dB",
                  (double)app->w->view.log_db);
     } else if (signed_map) {
-        snprintf(buf, sizeof buf, "-%.1e", (double)range);
+        hem_format_si(-(double)range, unit_for(app->w->view.component), 3, 1, buf, sizeof buf);
     } else {
         snprintf(buf, sizeof buf, "0");
     }
     overlay_text(cv, f, cbx, cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
-    snprintf(buf, sizeof buf, "+%.1e %s", (double)range, unit_for(app->w->view.component));
+    {
+        char q[48];
+        hem_format_si(range, unit_for(app->w->view.component), 3, 1, q, sizeof q);
+        snprintf(buf, sizeof buf, "+%s", q);
+    }
     overlay_text(cv, f, cbx + cbw - f->width(f->userdata, f->height, buf, (int)strlen(buf)),
                  cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
 }
@@ -2782,15 +2793,15 @@ static void viewport_overlay(App *app) {
             }
 
             /* header line */
-            char pos[32];
+            char pos[32], rng[48];
             hem_format_length(g->origin[app->w->view.axis] +
                                   app->w->view.index * d[app->w->view.axis],
                               pos, sizeof pos);
-            snprintf(buf, sizeof buf,
-                     "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%.2e %s",
+            hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3, 0,
+                          rng, sizeof rng);
+            snprintf(buf, sizeof buf, "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%s",
                      app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
-                     "xyz"[app->w->view.axis], pos, k_comp_items[app->w->view.component],
-                     (double)app -> w -> slice -> display_range, unit_for(app->w->view.component));
+                     "xyz"[app->w->view.axis], pos, k_comp_items[app->w->view.component], rng);
             /* header at the top left: its first line centred on the view tabs' row while it
              * fits beside them, else under them; the dim hint line only when it fits too */
             const HemRect tabs = hem_results_tabs_rect(app);
@@ -2832,12 +2843,13 @@ static void viewport_overlay(App *app) {
                 char su[32], sv[32];
                 hem_format_length(pu, su, sizeof su);
                 hem_format_length(pv, sv, sizeof sv);
-                snprintf(buf, sizeof buf, "%c %s  %c %s  %s %+.3e %s", "XYZ"[ua], su, "XYZ"[va], sv,
-                         k_comp_items[app->w->view.component],
-                         app -> w -> slice -> cursor_valid
-                         ? (double)app -> w -> slice -> cursor_value
-                         : 0.0,
-                         unit_for(app->w->view.component));
+                char sval[48];
+                hem_format_si_signed(app->w->slice->cursor_valid
+                                         ? (double)app->w->slice->cursor_value
+                                         : 0.0,
+                                     unit_for(app->w->view.component), 4, sval, sizeof sval);
+                snprintf(buf, sizeof buf, "%c %s  %c %s  %s %s", "XYZ"[ua], su, "XYZ"[va], sv,
+                         k_comp_items[app->w->view.component], sval);
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 float bx = mx + S(14), by = my + S(14);
                 if (bx + bw > v.x + v.w) {

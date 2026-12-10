@@ -539,7 +539,7 @@ static void export_far_field(App *app) {
     for (int fi = 0; fi < sim->ff_nfreq; ++fi) {
         for (int c = 0; c < HEM_FF_CUTS; ++c) {
             for (int t = 0; t < HEM_FF_POINTS; ++t) {
-                fprintf(
+                fprintf(/* units-lint: ok: a CSV file */
                     f, "%.6e,%d,%.1f,%.3f\n", sim->ff_freq[fi], c * 90,
                     180.0 * t / (HEM_FF_POINTS - 1),
                     (double)sim->ff_dbsm[((size_t)fi * HEM_FF_CUTS + (size_t)c) * HEM_FF_POINTS +

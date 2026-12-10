@@ -180,7 +180,7 @@ static long time_plot(App *app, struct nk_rect b, const double *s, size_t n, dou
     for (int k = 0; k <= 4; ++k) {
         const float y = bt - (float)k / 4.0f * (bt - t);
         nk_stroke_line(cv, l, y, r, y, 1.0f, hem_nk(k == 2 && !db ? GRID_2 : GRID, 255));
-        snprintf(buf, sizeof buf, "%.3g", lo + (hi - lo) * k / 4.0);
+        hem_format_number(lo + (hi - lo) * k / 4.0, 3, buf, sizeof buf);
         text_at(cv, sf, l - S(6), y, buf, HEM_COL_TEXT_DIM, 2);
     }
     for (int k = 0; k <= 5; ++k) {
@@ -243,7 +243,7 @@ static int spectrum_plot(App *app, struct nk_rect b) {
     for (int k = 0; k <= 6; ++k) {
         const float y = bt - (float)k / 6.0f * (bt - t);
         nk_stroke_line(cv, l, y, r, y, 1.0f, hem_nk(GRID, 255));
-        snprintf(buf, sizeof buf, "%.0f", lo + 10.0 * k);
+        hem_format_fixed(lo + 10.0 * k, 0, "", 0, buf, sizeof buf);
         text_at(cv, sf, l - S(6), y, buf, HEM_COL_TEXT_DIM, 2);
     }
     for (double d = pow(10.0, floor(log10(f0))); d <= f1; d *= 10.0) {
@@ -281,10 +281,10 @@ static int spectrum_plot(App *app, struct nk_rect b) {
 }
 
 static void cell(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
-                 double v, const char *fmt, unsigned col) {
+                 double v, int decimals, unsigned col) {
     char buf[32];
     if (isfinite(v)) {
-        snprintf(buf, sizeof buf, fmt, v);
+        hem_format_fixed(v, decimals, "", 0, buf, sizeof buf);
     } else {
         snprintf(buf, sizeof buf, "\xe2\x80\x94"); /* an em dash: the decay is too short */
     }
@@ -325,10 +325,10 @@ static void room_table(App *app, struct nk_rect b) {
         const unsigned col = k < 0 ? HEM_COL_TITLE : HEM_COL_TEXT;
         text_at(cv, sf, b.x + S(10) + col_w - S(4), y, label, col, 2);
         const double t30 = isfinite(m->t30) ? m->t30 : m->t20;
-        cell(cv, sf, b.x + S(10) + col_w * 2 - S(4), y, m->edt, "%.3f", col);
-        cell(cv, sf, b.x + S(10) + col_w * 3 - S(4), y, t30, "%.3f", col);
-        cell(cv, sf, b.x + S(10) + col_w * 4 - S(4), y, m->c80, "%.1f", col);
-        cell(cv, sf, b.x + S(10) + col_w * 5 - S(4), y, m->d50, "%.2f", col);
+        cell(cv, sf, b.x + S(10) + col_w * 2 - S(4), y, m->edt, 3, col);
+        cell(cv, sf, b.x + S(10) + col_w * 3 - S(4), y, t30, 3, col);
+        cell(cv, sf, b.x + S(10) + col_w * 4 - S(4), y, m->c80, 1, col);
+        cell(cv, sf, b.x + S(10) + col_w * 5 - S(4), y, m->d50, 2, col);
     }
 }
 
@@ -413,16 +413,19 @@ void hem_sound_draw(App *app, struct nk_rect area) {
     const AcConfig *cfg = ac_module_config(module(app, &mname));
     const char *pname = cfg && app->sv.probe < cfg->nprobe ? cfg->probe[app->sv.probe].name : "";
     if (hover_t >= 0) {
-        char ta[32];
+        char ta[32], pa[32];
         hem_format_si((double)(hover_t + 1) * dt, "s", 4, 0, ta, sizeof ta);
-        snprintf(buf, sizeof buf, "%s.%s  t = %s  p = %.4g Pa", mname, pname, ta, s[hover_t]);
+        hem_format_si(s[hover_t], "Pa", 4, 0, pa, sizeof pa);
+        snprintf(buf, sizeof buf, "%s.%s  t = %s  p = %s", mname, pname, ta, pa);
     } else if (hover_f >= 0) {
-        char fa[32];
+        char fa[32], da[32];
         hem_format_si(app->sv.f[hover_f], "Hz", 4, 0, fa, sizeof fa);
-        snprintf(buf, sizeof buf, "%s.%s  f = %s  %.1f dB", mname, pname, fa, app->sv.db[hover_f]);
+        hem_format_fixed(app->sv.db[hover_f], 1, "dB", 0, da, sizeof da);
+        snprintf(buf, sizeof buf, "%s.%s  f = %s  %s", mname, pname, fa, da);
     } else {
-        snprintf(buf, sizeof buf, "%s.%s  \xc2\xb7  %zu samples at %.0f /s", mname, pname, n,
-                 1.0 / dt);
+        char ra[32];
+        hem_format_si(1.0 / dt, "Hz", 4, 1, ra, sizeof ra);
+        snprintf(buf, sizeof buf, "%s.%s  \xc2\xb7  %zu samples at %s", mname, pname, n, ra);
     }
     text_at(cv, mf, plots.x + plots.w - S(12), plots.y + S(9), buf, HEM_COL_TEXT, 2);
 }

@@ -389,10 +389,11 @@ static void side_bar(App *app, struct nk_rect box, long k) {
     rows[0].label = "Frequency";
     snprintf(rows[1].value, sizeof rows[1].value, "%ld / %ld", k, pv->n);
     rows[1].label = "Photons";
-    snprintf(rows[2].value, sizeof rows[2].value, "%.3e", pv->energy);
-    rows[2].label = "Energy, J/Hz";
-    snprintf(rows[3].value, sizeof rows[3].value, "%.3e", photon_j > 0 ? pv->energy / photon_j : 0);
-    rows[3].label = "Photons per Hz";
+    hem_format_sci(pv->energy, 4, "J/Hz", rows[2].value, sizeof rows[2].value);
+    rows[2].label = "Energy";
+    hem_format_sci(photon_j > 0 ? pv->energy / photon_j : 0, 4, "Hz\xe2\x81\xbb\xc2\xb9", rows[3].value,
+                   sizeof rows[3].value);
+    rows[3].label = "Photon density";
     hem_format_si(photon_j / 1.602176634e-19, "eV", 4, 0, rows[4].value, sizeof rows[4].value);
     rows[4].label = "Photon energy";
     for (int i = 0; i < 5 && y + S(12) < bottom_limit; ++i) {

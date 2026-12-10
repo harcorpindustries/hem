@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- App: numbers on screen follow ISO 80000-1:2022 and the SI Brochure (9th edition): the
+  minus sign instead of a hyphen, a space before `%`, powers of ten as `× 10⁻³` instead of
+  `e-3`, and field values with an SI prefix (`±1.200 mV/m`) in the field header, the colour
+  bar, the cursor readout and the probe legend. The photons, sound and results views, the
+  S-parameter readout and the scene tree use the same helpers (`hem_format_si_signed`,
+  `hem_format_fixed`, `hem_format_sci`, `hem_format_number` in `src/io/si_units.h`). A typed
+  value may start with the minus sign. CI checks the app's format strings
+  (`unit.units_on_screen`).
+
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.

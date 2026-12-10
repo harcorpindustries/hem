@@ -161,7 +161,23 @@ Writing rules:
   ticks `100 nm`). Lengths, times and frequencies are never shown in a fixed unit, so a
   2 µm scene with 10 nm cells reads like a 200 mm one with 1 mm cells. Fields are `V/m`,
   `A/m`; impedances `50 Ω`.
-- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.2e-3 V/m`.
+- **Numbers and units follow ISO 80000-1:2022 and the SI Brochure** (9th edition, text
+  version 4.01 of 2026). Every value on screen goes through `src/io/si_units.h`:
+  - a space between the number and the unit, also before `%` and `°C` (`42 %`, `20 °C`),
+    but none before the plane-angle signs (`45°`, `5′`): `hem_unit_space()`;
+  - the minus sign U+2212, never a hyphen (`−3.2 dB`); a signed readout shows `+` too
+    (`+1.234 mV/m`, `hem_format_si_signed()`);
+  - powers of ten as `× 10⁻³`, never `e-3`: a unit that takes a prefix gets one
+    (`1.234 mV/m`), and a value whose unit takes none (a count, a density per hertz, a
+    relative permittivity) is written `1.234 × 10¹²` (`hem_format_sci()`, `hem_format_number()`);
+  - columns of numbers line up in the mono font with `hem_text_pad_left()`, which counts the
+    minus sign as one character.
+
+  CI checks the app's sources for format strings that would bypass these helpers
+  (`unit.units_on_screen`: no `%e` or `%g`, no `%d%%`, no hyphen in front of a number, no
+  `%+`). Clipboard text, CSV files and the log keep machine-readable numbers and are marked
+  `units-lint: ok`.
+- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.200 mV/m`.
 - **Plain names in lists**: scene tree rows read `name · Box, copper`, not abbreviations.
 - **Short, plain state words**: No scene, Ready, Running, Paused, Complete, Unstable, Error.
 - **Status pairs**: a dim label followed by a bright mono value (`Step  1250 / 1500`).
