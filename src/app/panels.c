@@ -930,7 +930,7 @@ static cJSON *default_entry(const HemOptionSet *sub) {
  * its own editors and a remove button, then an add button. */
 static void edit_json_list(App *app, const HemOption *o, const char *lb, const cJSON *doc,
                            const cJSON *v, const char *kp, int depth) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const HemOptionSet *sub = o->ref ? hem_option_set_find(o->ref) : NULL;
     if (!sub || depth >= 4) {
         return;
