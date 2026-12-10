@@ -215,7 +215,7 @@ static int is_signed(const Plane *pl) {
 static unsigned viridis(double t) {
     static const unsigned k[9] = {0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C,
                                   0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725};
-    t = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
+    t = !(t > 0.0) ? 0.0 : t > 1.0 ? 1.0 : t; /* NaN too */
     const double x = t * 8.0;
     const int i = x >= 8.0 ? 7 : (int)x;
     const double f = x - i;
@@ -229,7 +229,7 @@ static unsigned viridis(double t) {
 
 /* blue - near-black - red, so the view's dark surface reads as zero */
 static unsigned diverging(double t) {
-    t = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
+    t = !(t > 0.0) ? 0.0 : t > 1.0 ? 1.0 : t; /* NaN too */
     const double s = 2.0 * t - 1.0, a = fabs(s);
     const double lo[3] = {0x16, 0x1C, 0x1A};
     const double hi[3] = {s < 0.0 ? 0x3D : 0xFF, s < 0.0 ? 0x8B : 0x6B, s < 0.0 ? 0xFF : 0x4A};
@@ -315,7 +315,7 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
             }
         }
     }
-    if (fv->range[1] > fv->range[0]) {
+    if (fv->range[1] > fv->range[0] && isfinite(fv->range[0]) && isfinite(fv->range[1])) {
         lo = fv->range[0];
         hi = fv->range[1];
     } else if (!(hi >= lo)) {
@@ -326,7 +326,8 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
         lo = -m;
         hi = m;
     }
-    if (!(hi > lo)) {
+    if (!(hi > lo) || !isfinite(hi - lo)) {
+        lo = isfinite(lo) ? lo : 0.0;
         hi = lo + (lo != 0.0 ? fabs(lo) * 1e-6 : 1.0);
     }
     fv->shown_lo = lo;
@@ -363,7 +364,8 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
                 if (!is_body(pl, q)) {
                     const double a = pl->u[(size_t)pl->a1 * pl->nc + q],
                                  c = pl->u[(size_t)pl->a2 * pl->nc + q];
-                    umax = fmax(umax, sqrt(a * a + c * c));
+                    const double m = sqrt(a * a + c * c);
+                    umax = isfinite(m) ? fmax(umax, m) : umax; /* an unstable run: NaN */
                 }
             }
         }
@@ -376,6 +378,9 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
                 }
                 const double a = pl->u[(size_t)pl->a1 * pl->nc + q],
                              c = pl->u[(size_t)pl->a2 * pl->nc + q];
+                if (!isfinite(a) || !isfinite(c)) {
+                    continue; /* NaN coordinates would spoil the whole frame's drawing */
+                }
                 const float cx = x0 + ((float)i + 0.5f) * cw, cy = y0 + ph - ((float)j + 0.5f) * ch;
                 arrow(cv, cx, cy, (float)(a / umax) * span, -(float)(c / umax) * span, S(1.1f),
                       hem_nk(ARROW, 200));
