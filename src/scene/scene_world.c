@@ -185,6 +185,24 @@ static int parse_group(const cJSON *g, const char *mat, const char *group, const
                 return ferr(err, n, "%s: '%s' must be a finite number", where, key);
             }
             memcpy((char *)p + o->offset, &v, sizeof v);
+        } else if (o->type == HEM_OPT_ARRAY && !o->ref && o->offset != HEM_NO_OFFSET) {
+            /* a short list of numbers kept in a double[max_count], zero after the last */
+            const int cnt = cJSON_GetArraySize(it);
+            if (!cJSON_IsArray(it) || cnt > o->max_count) {
+                return ferr(err, n, "%s: '%s' must be a list of at most %d numbers", where, key,
+                            o->max_count);
+            }
+            double vals[HEM_ACOUSTIC_POLES] = {0};
+            for (int i = 0; i < cnt && i < HEM_ACOUSTIC_POLES; ++i) {
+                const cJSON *e = cJSON_GetArrayItem(it, i);
+                if (!cJSON_IsNumber(e) || !isfinite(e->valuedouble) || e->valuedouble < o->min ||
+                    e->valuedouble > o->max || (o->min_open && e->valuedouble <= o->min)) {
+                    return ferr(err, n, "%s: '%s'[%d] must be a number %g .. %g", where, key, i,
+                                o->min, o->max);
+                }
+                vals[i] = e->valuedouble;
+            }
+            memcpy((char *)p + o->offset, vals, (size_t)o->max_count * sizeof(double));
         } else if (strcmp(key, "eos") == 0) {
             if (!cJSON_IsString(it)) {
                 return ferr(err, n, "%s: 'eos' must be a string", where);
@@ -961,6 +979,16 @@ static void put_group(cJSON *g, const HemMaterialPhysics *p, const HemOptionSet 
             memcpy(&v, (const char *)p + o->offset, sizeof v);
             if (v != 0.0) {
                 cJSON_AddNumberToObject(g, o->key, v);
+            }
+        } else if (o->type == HEM_OPT_ARRAY && !o->ref && o->offset != HEM_NO_OFFSET) {
+            double vals[HEM_ACOUSTIC_POLES] = {0};
+            memcpy(vals, (const char *)p + o->offset, (size_t)o->max_count * sizeof(double));
+            int cnt = o->max_count;
+            while (cnt > 0 && vals[cnt - 1] == 0.0) {
+                --cnt;
+            }
+            if (cnt > 0) {
+                cJSON_AddItemToObject(g, o->key, cJSON_CreateDoubleArray(vals, cnt));
             }
         } else if (strcmp(o->key, "eos") == 0 && p->eos != HEM_EOS_NONE) {
             cJSON_AddStringToObject(g, "eos",

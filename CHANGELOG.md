@@ -10,6 +10,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Heat from charged particles: the particle-in-cell solver sums the kinetic energy that particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat` (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the schema, so the inspector and MCP edit them like any module's.
+- Acoustics (Phase 3, docs/physics/acoustics.md): the `acoustics` module of the world engine
+  solves linear acoustics on a region's grid with the staggered pressure-velocity leapfrog of
+  the electromagnetic solver: each material's speed of sound, density and attenuation, and
+  frequency-dependent attenuation from relaxation processes (new `relaxation_frequency`,
+  `relaxation_strength` and `absorption` keys in the `acoustic` material group), with ISO 9613-1
+  air absorption on request. Gases follow the gas law at each cell's temperature, which comes
+  from a coupling (`heat.T`), the environment or a fixed value, and the ambient medium is the
+  environment's composition, pressure and temperature, so a Mars atmosphere needs nothing else.
+  Rigid, soft, impedance (mass-spring-damper), absorption-coefficient, CFS-CPML, symmetry and
+  periodic boundaries on the region's faces and on walls (per object or material); monopole,
+  dipole, piston, plane and pressure sources with gaussian, ricker, sine, tone-burst, chirp,
+  impulse, noise and WAV signals; probes, DFT and level maps, and `p`, `v`, `p_rms` and `spl`
+  fields. The CPU path runs in double precision and the GPU path in single precision, kernel for
+  kernel; both close the energy budget to round-off and checkpoint bit for bit. Every option is
+  in the option schema (`module.acoustics`, `acoustics.boundary`, `acoustics.source`,
+  `acoustics.probe`, `acoustics.monitor`). Validated in CI against a point source in free field,
+  rectangular room modes, plane-wave reflection from impedance walls, a Helmholtz resonator,
+  relaxation and ISO 9613-1 absorption, the speed of sound on Mars, the energy budget and the
+  GPU against the CPU; a heated region (a heat module coupled through `c(T)`) shifts a room
+  mode by the predicted amount. Examples: `examples/world/acoustics_room.json`,
+  `acoustics_mars.json`, `acoustics_heated_duct.json`.
 - App: every panel says why it is empty and what to do, with one look for empty, loading and
   error states (`hem_ui_state`): the probe plot (no scene, not built, no probes, recording, no
   signal yet), the 3D view and the Scene panel without a scene, and the log; the results views
