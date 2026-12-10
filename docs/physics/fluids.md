@@ -200,6 +200,23 @@ source of the flow; it is zero in uniform flow (tested).
 - **Checkpoints**: the distributions, the macroscopic values, the series and the budgets; a
   restored run continues bit for bit, on the CPU and on the GPU.
 
+## In the app: the Flow view
+
+The **Flow** tab of the working area (also View ▸ Flow, `--view flow`, `app_control` view
+mode `flow`, `window_open` mode `flow`) runs the scene's world and shows its first fluid module
+on a plane of cells: speed, a velocity component, pressure, vorticity, density, temperature,
+Lighthill's source, the heat into walls or any passive scalar, with the bodies in grey, arrows
+of the in-plane velocity and a colour bar (viridis for magnitudes, a diverging map centred on
+zero for signed quantities). The plane defaults to the middle of the thinnest axis, the plane of
+a 2D run. The side bar has the Reynolds number, the fastest cell's Mach number and speed, the
+pressure range, tau, the mass drift, temperatures and heat into bodies, and for each force its
+mean and present drag and lift coefficients and the Strouhal number, then the planes' flow
+rates. Hovering a cell reads its value and position. The context menu picks the quantity, the
+plane, the arrows and the automatic range, and exports the plane (`_flow.csv`). Agents set the
+same through `app_control` view: `flow_quantity`, `flow_axis` (x, y, z, auto), `flow_position`
+(m, null the middle), `flow_arrows` and `flow_range` (`[low, high]`, 0 automatic); the app's
+state lists them under `view.flow` with the module's quantities and the range shown.
+
 ## Validation (CI)
 
 Tolerances are fixed before the runs and are not loosened.

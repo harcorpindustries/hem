@@ -439,6 +439,18 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_sound gui.smoke_sound_narrow PROPERTIES LABELS "gui"
                        TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # flow: the cylinder's world runs in the app; speed on the plane with arrows, the forces
+  add_test(NAME gui.smoke_flow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --smoke-test 90 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_flow.png)
+  add_test(NAME gui.smoke_flow_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --smoke-test 90 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_flow_narrow.png)
+  set_tests_properties(gui.smoke_flow gui.smoke_flow_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20
                    --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_checks.png)

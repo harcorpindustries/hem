@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
+  module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
+  temperature, Lighthill's source, heat into walls or a scalar) with velocity arrows, bodies in
+  grey, a colour bar, a hover readout and a side bar with Reynolds and Mach numbers, Cd, Cl and
+  the Strouhal number of each force, flow rates and the mass drift; the context menu picks the
+  quantity and plane and exports it (.csv). Agents: `app_control` view mode `flow` with
+  `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows`, `flow_range`; `window_open`
+  mode `flow`. Window titles name the Sound and Flow views.
 - Fluid flow with heat and scalars (Phase 4, docs/physics/fluids.md): `thermal: boussinesq`
   carries and conducts the temperature on a D3Q7 lattice beside the flow's (a double
   distribution) and drives the flow by Boussinesq buoyancy with the environment's gravity at
