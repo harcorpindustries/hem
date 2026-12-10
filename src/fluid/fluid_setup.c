@@ -137,10 +137,228 @@ void fl_config_free(FlConfig *cfg) {
     free(cfg->force);
     free(cfg->probe);
     free(cfg->plane);
+    free(cfg->source);
+    free(cfg->init);
     cfg->force = NULL;
     cfg->probe = NULL;
     cfg->plane = NULL;
-    cfg->nforce = cfg->nprobe = cfg->nplane = 0;
+    cfg->source = NULL;
+    cfg->init = NULL;
+    cfg->nforce = cfg->nprobe = cfg->nplane = cfg->nsource = cfg->ninit = 0;
+}
+
+/* The index of scalar `name` (-1: none). */
+static int scalar_index(const FlConfig *cfg, const char *name) {
+    for (int k = 0; name && k < cfg->nscalar; ++k) {
+        if (strcmp(cfg->scalar[k].name, name) == 0) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+/* Scalar values by name from a map option into val[1 + k], flagging them in set[1 + k]. */
+static int scalar_map(const FlConfig *cfg, const cJSON *map, double *val, int *set,
+                      const char *where, int idx, char *err, size_t n) {
+    const cJSON *e;
+    cJSON_ArrayForEach(e, map) {
+        const int k = scalar_index(cfg, e->string);
+        if (k < 0 || !cJSON_IsNumber(e)) {
+            return ferr(err, n, "fluid: %s[%d]: no scalar '%s'", where, idx,
+                        e->string ? e->string : "");
+        }
+        val[1 + k] = e->valuedouble;
+        set[1 + k] = 1;
+    }
+    return 0;
+}
+
+/* The heat and scalar conditions of a boundary entry of this type (field 0 the temperature,
+ * 1 + k scalar k). A velocity inlet's temperature of 0 stands for the reference. */
+static int boundary_fields(const FlConfig *cfg, const HemOptionSet *bs, const cJSON *b,
+                           FlFaceType type, FlTBc *t_type, double *t_value, int idx, char *err,
+                           size_t n) {
+    double val[FL_MAX_FIELDS] = {0.0};
+    int set[FL_MAX_FIELDS] = {0};
+    for (int k = 0; k < FL_MAX_FIELDS; ++k) {
+        t_type[k] = FL_TBC_ZERO_FLUX;
+        t_value[k] = 0.0;
+    }
+    if (type == FL_FACE_WALL || type == FL_FACE_VELOCITY) {
+        if (scalar_map(cfg, cJSON_GetObjectItemCaseSensitive(b, "scalars"), val, set,
+                       "boundaries", idx, err, n) != 0) {
+            return -1;
+        }
+    }
+    switch (type) {
+    case FL_FACE_WALL: {
+        const int th = enum_index(hem_option_string(bs, b, "thermal"),
+                                  "insulated|temperature|heat_flux|coupled");
+        if (th == 1) {
+            t_type[0] = FL_TBC_VALUE;
+            t_value[0] = hem_option_number(bs, b, "temperature");
+        } else if (th == 2) {
+            t_type[0] = FL_TBC_FLUX;
+            t_value[0] = hem_option_number(bs, b, "heat_flux");
+        } else if (th == 3) {
+            t_type[0] = FL_TBC_COUPLED;
+        }
+        for (int k = 1; k < FL_MAX_FIELDS; ++k) {
+            if (set[k]) {
+                t_type[k] = FL_TBC_VALUE;
+                t_value[k] = val[k];
+            }
+        }
+        break;
+    }
+    case FL_FACE_VELOCITY:
+        for (int k = 0; k < FL_MAX_FIELDS; ++k) {
+            t_type[k] = FL_TBC_VALUE;
+            t_value[k] = k == 0 ? hem_option_number(bs, b, "inlet_temperature") : val[k];
+        }
+        break;
+    case FL_FACE_PRESSURE:
+    case FL_FACE_OUTFLOW:
+        for (int k = 0; k < FL_MAX_FIELDS; ++k) {
+            t_type[k] = FL_TBC_ZERO_GRADIENT;
+        }
+        break;
+    default:
+        break; /* symmetry: no flux; periodic: none */
+    }
+    return 0;
+}
+
+static int parse_scalars(const cJSON *c, FlConfig *cfg, char *err, size_t n) {
+    static const char *const reserved[] = {"u", "p", "rho", "vorticity", "lighthill", "T",
+                                           "wall_heat", "wall_temperature", "gravity",
+                                           "temperature"};
+    const HemOptionSet *ss = hem_option_set_find("fluid.scalar");
+    const cJSON *it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(c, "scalars")) {
+        if (hem_option_check(ss, it, "fluid scalar", err, n) != 0) {
+            return -1;
+        }
+        if (cfg->nscalar == FL_MAX_SCALARS) {
+            return ferr(err, n, "fluid: at most %d scalars", FL_MAX_SCALARS);
+        }
+        FlScalarDef *d = &cfg->scalar[cfg->nscalar];
+        snprintf(d->name, sizeof d->name, "%s", hem_option_string(ss, it, "name"));
+        const char *unit = hem_option_string(ss, it, "unit");
+        snprintf(d->unit, sizeof d->unit, "%s", unit && unit[0] ? unit : "1");
+        int dims[7];
+        if (hem_unit_parse(d->unit, dims) != 0) {
+            return ferr(err, n, "fluid: scalar '%s': '%s' is not an SI unit", d->name, d->unit);
+        }
+        d->diffusivity = hem_option_number(ss, it, "diffusivity");
+        d->initial = hem_option_number(ss, it, "initial");
+        d->schmidt_t = hem_option_number(ss, it, "turbulent_schmidt");
+        for (size_t r = 0; r < sizeof reserved / sizeof reserved[0]; ++r) {
+            if (strcmp(d->name, reserved[r]) == 0) {
+                return ferr(err, n, "fluid: a scalar cannot be called '%s' (a field of the module)",
+                            d->name);
+            }
+        }
+        if (scalar_index(cfg, d->name) >= 0) {
+            return ferr(err, n, "fluid: two scalars are called '%s'", d->name);
+        }
+        ++cfg->nscalar;
+    }
+    return 0;
+}
+
+/* Where a source or initial condition acts: an entity, a box (min and max) or a point. */
+static int parse_place(const FlSetup *s, const HemOptionSet *set, const cJSON *it, FlPlace *pl,
+                       const char *what, int idx, char *err, size_t n) {
+    memset(pl, 0, sizeof *pl);
+    pl->obj = -1;
+    const char *ent = hem_option_string(set, it, "entity");
+    if (ent && ent[0]) {
+        pl->obj = find_obj(s, ent);
+        if (pl->obj < 0) {
+            return ferr(err, n, "fluid: %s[%d]: no object '%s'", what, idx, ent);
+        }
+        return 0;
+    }
+    if (cJSON_GetObjectItemCaseSensitive(it, "min") && cJSON_GetObjectItemCaseSensitive(it, "max")) {
+        get_vec3(it, "min", pl->lo);
+        get_vec3(it, "max", pl->hi);
+        pl->box = 1;
+        return 0;
+    }
+    if (hem_option_find(set, "position") && cJSON_GetObjectItemCaseSensitive(it, "position")) {
+        get_vec3(it, "position", pl->lo);
+        pl->point = 1;
+        return 0;
+    }
+    return ferr(err, n, "fluid: %s[%d]: give an entity, a box (min and max)%s", what, idx,
+                hem_option_find(set, "position") ? " or a position" : "");
+}
+
+static int parse_sources(const FlSetup *s, const cJSON *c, FlConfig *cfg, char *err, size_t n) {
+    const HemOptionSet *ss = hem_option_set_find("fluid.source");
+    const HemOptionSet *is = hem_option_set_find("fluid.initial");
+    const cJSON *src = cJSON_GetObjectItemCaseSensitive(c, "sources");
+    const cJSON *ini = cJSON_GetObjectItemCaseSensitive(c, "initial");
+    const int ns = cJSON_GetArraySize(src), ni = cJSON_GetArraySize(ini);
+    cfg->source = (FlSourceDef *)calloc((size_t)(ns ? ns : 1), sizeof *cfg->source);
+    cfg->init = (FlInitDef *)calloc((size_t)(ni ? ni : 1), sizeof *cfg->init);
+    if (!cfg->source || !cfg->init) {
+        return ferr(err, n, "out of memory");
+    }
+    const cJSON *it;
+    cJSON_ArrayForEach(it, src) {
+        if (hem_option_check(ss, it, "fluid source", err, n) != 0) {
+            return -1;
+        }
+        FlSourceDef *d = &cfg->source[cfg->nsource];
+        const int idx = cfg->nsource;
+        const char *name = hem_option_string(ss, it, "name");
+        snprintf(d->name, sizeof d->name, "%s", name ? name : "");
+        const char *qty = hem_option_string(ss, it, "quantity");
+        if (qty && strcmp(qty, "temperature") == 0) {
+            if (cfg->thermal == FL_THERMAL_NONE) {
+                return ferr(err, n, "fluid: sources[%d]: a heat source needs thermal on", idx);
+            }
+            d->field = 0;
+        } else {
+            const int k = scalar_index(cfg, qty);
+            if (k < 0) {
+                return ferr(err, n, "fluid: sources[%d]: no scalar '%s'", idx, qty ? qty : "");
+            }
+            d->field = 1 + k;
+        }
+        d->rate = hem_option_number(ss, it, "rate");
+        if (parse_place(s, ss, it, &d->at, "sources", idx, err, n) != 0) {
+            return -1;
+        }
+        ++cfg->nsource;
+    }
+    cJSON_ArrayForEach(it, ini) {
+        if (hem_option_check(is, it, "fluid initial condition", err, n) != 0) {
+            return -1;
+        }
+        FlInitDef *d = &cfg->init[cfg->ninit];
+        const int idx = cfg->ninit;
+        if (parse_place(s, is, it, &d->at, "initial", idx, err, n) != 0) {
+            return -1;
+        }
+        d->temperature = hem_option_number(is, it, "temperature");
+        d->has_velocity = cJSON_GetObjectItemCaseSensitive(it, "velocity") != NULL;
+        get_vec3(it, "velocity", d->velocity);
+        double val[FL_MAX_FIELDS] = {0.0};
+        int set[FL_MAX_FIELDS] = {0};
+        if (scalar_map(cfg, cJSON_GetObjectItemCaseSensitive(it, "scalars"), val, set, "initial",
+                       idx, err, n) != 0) {
+            return -1;
+        }
+        for (int k = 0; k < cfg->nscalar; ++k) {
+            d->scalar[k] = val[1 + k];
+            d->scalar_set |= set[1 + k] ? 1u << k : 0u;
+        }
+        ++cfg->ninit;
+    }
+    return 0;
 }
 
 static int parse_boundaries(const FlSetup *s, const cJSON *c, FlConfig *cfg, char *err, size_t n) {
@@ -178,11 +396,23 @@ static int parse_boundaries(const FlSetup *s, const cJSON *c, FlConfig *cfg, cha
         fc.pressure = hem_option_number(bs, b, "pressure");
         fc.ramp = hem_option_number(bs, b, "ramp_time");
         fc.wall_function = enum_index(hem_option_string(bs, b, "wall_function"), "none|log") == 1;
+        if (boundary_fields(cfg, bs, b, fc.type, fc.t_type, fc.t_value, idx, err, n) != 0) {
+            return -1;
+        }
+        if (fc.t_type[0] == FL_TBC_COUPLED && where < 6) {
+            return ferr(err, n,
+                        "fluid: boundaries[%d]: a face of the box cannot be coupled (the "
+                        "surfaces of bodies can)",
+                        idx);
+        }
         if (where < 6) {
             cfg->face[where] = fc;
         } else if (where == 7) {
             for (int f = 0; f < 6; ++f) {
                 cfg->face[f] = fc;
+                if (fc.t_type[0] == FL_TBC_COUPLED) {
+                    cfg->face[f].t_type[0] = FL_TBC_ZERO_FLUX; /* faces: insulated */
+                }
             }
         }
         if (where >= 6) {
@@ -218,6 +448,8 @@ static int parse_boundaries(const FlSetup *s, const cJSON *c, FlConfig *cfg, cha
             memcpy(sl->velocity, fc.velocity, sizeof sl->velocity);
             get_vec3(b, "angular_velocity", sl->angular);
             sl->ramp = fc.ramp;
+            memcpy(sl->t_type, fc.t_type, sizeof sl->t_type);
+            memcpy(sl->t_value, fc.t_value, sizeof sl->t_value);
             if (cJSON_GetObjectItemCaseSensitive(b, "center")) {
                 get_vec3(b, "center", sl->centre);
             } else if (sl->obj >= 0) {
@@ -384,9 +616,33 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
             return ferr(err, n, "the fluid module works in SI units: leave 'units' out");
         }
     }
-    int rc = parse_boundaries(s, c, cfg, err, n);
+    cfg->thermal = (FlThermal)enum_index(hem_option_string(set, c, "thermal"),
+                                         "none|boussinesq|passive");
+    get_vec3(c, "temperature_gradient", cfg->t_gradient);
+    cfg->t_noise = hem_option_number(set, c, "temperature_noise");
+    cfg->seed = (uint32_t)hem_option_number(set, c, "seed");
+    cfg->expansion = hem_option_number(set, c, "expansion");
+    cfg->prandtl_t = hem_option_number(set, c, "turbulent_prandtl");
+    cfg->gravity =
+        (FlGravity)enum_index(hem_option_string(set, c, "gravity"), "environment|fixed|none");
+    get_vec3(c, "gravity_vector", cfg->gravity_vector);
+    if ((int)cfg->thermal < 0 || (int)cfg->gravity < 0) {
+        cJSON_Delete(c);
+        return ferr(err, n, "fluid: bad thermal or gravity");
+    }
+    if (cfg->thermal == FL_THERMAL_NONE) {
+        memset(cfg->t_gradient, 0, sizeof cfg->t_gradient);
+        cfg->t_noise = 0.0;
+    }
+    int rc = parse_scalars(c, cfg, err, n);
+    if (rc == 0) {
+        rc = parse_boundaries(s, c, cfg, err, n);
+    }
     if (rc == 0) {
         rc = parse_lists(s, c, cfg, err, n);
+    }
+    if (rc == 0) {
+        rc = parse_sources(s, c, cfg, err, n);
     }
     cJSON_Delete(c);
     if (rc != 0) {
@@ -495,6 +751,9 @@ static int ambient_material(FlSetup *s, double T, double p, char *err, size_t n)
                                                : p * gm.molar_mass / (HEM_R_UNIVERSAL * T);
     m.mu = gm.mu;
     m.nu = m.mu / m.rho;
+    m.k = gm.k;
+    m.cp = gm.cp;
+    m.gas = 1;
     const int i = add_material(s, &m);
     if (i < 0) {
         ferr(err, n, "fluid: too many fluid materials (at most %d)", FL_MAX_MATS);
@@ -543,6 +802,10 @@ static int material_code(FlSetup *s, const HemScene *sc, const char *name, doubl
         return FL_MAT_ERROR;
     }
     m.nu = m.mu / m.rho;
+    m.k = hem_property_eval(&ph->conductivity, T);
+    m.cp = hem_property_eval(&ph->heat_capacity, T);
+    m.gas = ph->eos == HEM_EOS_IDEAL_GAS;
+    m.beta = ph->expansion;
     const int i = add_material(s, &m);
     if (i < 0) {
         ferr(err, n, "fluid: too many fluid materials (at most %d)", FL_MAX_MATS);
@@ -564,9 +827,14 @@ static int background_code(FlSetup *s, const HemScene *sc, const cJSON *c, doubl
     return material_code(s, sc, bg, T, p, err, n);
 }
 
-static void environment_from(FlSetup *s, const HemScene *sc) {
+static void environment_from(FlSetup *s, const HemScene *sc, const char *name) {
     if (!sc || !sc->world) {
         return;
+    }
+    char want[HEM_FIELD_NAME_MAX];
+    snprintf(want, sizeof want, "%s.wall_temperature", name);
+    for (int i = 0; i < sc->world->n_couplings; ++i) {
+        s->coupled_wall_t |= strcmp(sc->world->couplings[i].to, want) == 0;
     }
     const HemEnvironmentSpec *e = &sc->world->environment;
     s->has_env = e->present;
@@ -765,7 +1033,7 @@ FlSetup *fl_prepare(const HemScene *sc, const HemPhysicsSpec *p, const HemGridSp
     FlSetup *s = setup_new(p->config, g, err, n);
     int rc = s ? 0 : -1;
     if (rc == 0) {
-        environment_from(s, sc);
+        environment_from(s, sc, p->name);
         rc = objects_from(s, sc) == 0 ? 0 : ferr(err, n, "out of memory");
     }
     if (rc == 0) {
@@ -842,10 +1110,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
     double nu_min = INFINITY, nu_max = 0.0;
     int ref = -1;
     const size_t cells = grid_cells(g);
-    char *used = (char *)calloc((size_t)(s->nmat ? s->nmat : 1), 1);
-    if (!used) {
-        return ferr(err, n, "out of memory");
-    }
+    char used[FL_MAX_MATS] = {0};
     for (size_t q = 0; q < cells; ++q) {
         if (s->cell_mat[q] >= 0) {
             used[s->cell_mat[q]] = 1;
@@ -863,7 +1128,6 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
             ref = is_bg || ref < 0 ? i : ref;
         }
     }
-    free(used);
     if (ref < 0) {
         return ferr(err, n,
                     "fluid: no cell of the region holds a fluid (give the background or an "
@@ -933,6 +1197,48 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
                     "mach_limit %.3g: the time step %.4g s is too long (leave time_step 0)",
                     ma, U, cfg->mach_limit, dt);
     }
+    /* heat and scalars: their relaxation times on the D3Q7 lattice, tau = 1/2 + 4 D dt / dx^2 */
+    u->t0 = cfg->temperature;
+    u->rhocp0 = s->mat[ref].rho * s->mat[ref].cp;
+    const double tlimit = cfg->turbulence == FL_LES_NONE ? cfg->min_tau : 0.5 + 1e-6;
+    for (int i = 0; i < s->nmat; ++i) {
+        if (!used[i] || cfg->thermal == FL_THERMAL_NONE) {
+            continue;
+        }
+        const FlMaterial *mt = &s->mat[i];
+        if (!(mt->k > 0.0) || !(mt->cp > 0.0)) {
+            return ferr(err, n,
+                        "fluid: heat needs the conductivity and heat capacity of '%s' (its "
+                        "thermal group)",
+                        mt->name);
+        }
+        const double alpha = mt->k / (mt->rho * mt->cp);
+        const double tg = 0.5 + 4.0 * alpha * dt / (dx * dx);
+        if (tg < tlimit) {
+            return ferr(err, n,
+                        "fluid: heat in '%s' is under-resolved: the cell Peclet number U dx / "
+                        "alpha = %.3g gives a relaxation time %.6f below %.4f; use finer cells "
+                        "or a turbulence model",
+                        mt->name, U * dx / alpha, tg, tlimit);
+        }
+    }
+    for (int k = 0; k < cfg->nscalar; ++k) {
+        const double tg = 0.5 + 4.0 * cfg->scalar[k].diffusivity * dt / (dx * dx);
+        if (tg < tlimit) {
+            return ferr(err, n,
+                        "fluid: scalar '%s' is under-resolved: the cell Peclet number U dx / D = "
+                        "%.3g gives a relaxation time %.6f below %.4f; use finer cells, a larger "
+                        "diffusivity or a turbulence model",
+                        cfg->scalar[k].name, U * dx / cfg->scalar[k].diffusivity, tg, tlimit);
+        }
+    }
+    if (cfg->thermal == FL_THERMAL_BOUSSINESQ && !(cfg->expansion > 0.0) && !s->mat[ref].gas &&
+        !(s->mat[ref].beta > 0.0)) {
+        return ferr(err, n,
+                    "fluid: buoyancy needs the thermal expansion of '%s': give its fluid group an "
+                    "expansion, or the module an expansion",
+                    s->mat[ref].name);
+    }
     return 0;
 }
 
@@ -952,7 +1258,174 @@ void fl_model_free(FlModel *m) {
     free(m->force_link);
     free(m->probe_cell);
     free(m->probe_w);
+    free(m->grav);
+    free(m->gsrc);
+    free(m->wall_theta);
+    free(m->wall_cell);
     memset(m, 0, sizeof *m);
+}
+
+int fl_place_has(const FlSetup *s, const FlPlace *pl, size_t q) {
+    const HemGridSpec *g = &s->grid;
+    const size_t nx = g->n[0], ny = g->n[1];
+    const size_t idx[3] = {q % nx, (q / nx) % ny, q / (nx * ny)};
+    if (pl->obj >= 0) {
+        return s->cell_obj[q] == pl->obj;
+    }
+    for (int a = 0; a < 3; ++a) {
+        const double c = g->origin[a] + ((double)idx[a] + 0.5) * g->cell[a];
+        if (pl->box && (c < fmin(pl->lo[a], pl->hi[a]) || c > fmax(pl->lo[a], pl->hi[a]))) {
+            return 0;
+        }
+        if (pl->point && floor((pl->lo[a] - g->origin[a]) / g->cell[a]) != (double)idx[a]) {
+            return 0;
+        }
+    }
+    return pl->box || pl->point;
+}
+
+/* A field condition in lattice terms: values as theta (temperature, K above t0; an inlet's 0
+ * is the reference) or the scalar's value; fluxes per link and step. */
+static double field_value(const FlModel *m, FlTBc type, double v, int ci) {
+    const FlUnits *U = &m->units;
+    if (type == FL_TBC_VALUE) {
+        return ci == 0 ? (v > 0.0 ? v - U->t0 : 0.0) : v;
+    }
+    if (type == FL_TBC_FLUX) {
+        return ci == 0 ? v * U->dt / (U->rhocp0 * U->dx) : v * U->dt / U->dx;
+    }
+    return 0.0;
+}
+
+/* Heat and scalars: relaxation rates, expansion, conditions, sources, the wall cells. */
+static int thermal_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char *err, size_t n) {
+    const FlUnits *U = &m->units;
+    const double dt = U->dt, dx = U->dx;
+    const size_t nc = m->ncell;
+    m->thermal = (int)cfg->thermal;
+    m->field0 = cfg->thermal != FL_THERMAL_NONE ? 1 : 0;
+    m->nd = m->field0 + cfg->nscalar;
+    for (int i = 0; i < s->nmat; ++i) {
+        const FlMaterial *mt = &s->mat[i];
+        m->rhocp[i] = mt->rho * mt->cp;
+        m->beta[i] = cfg->expansion > 0.0 ? cfg->expansion : mt->gas ? 1.0 / U->t0 : mt->beta;
+    }
+    for (int d = 0; d < m->nd; ++d) {
+        const int ci = d + 1 - m->field0; /* in the options: 0 temperature, 1 + k scalar k */
+        for (int i = 0; i < s->nmat; ++i) {
+            const FlMaterial *mt = &s->mat[i];
+            const double D = ci == 0 ? (mt->k > 0.0 && mt->cp > 0.0 ? mt->k / (mt->rho * mt->cp)
+                                                                    : 0.0)
+                                     : cfg->scalar[ci - 1].diffusivity;
+            m->omega_g[d][i] = 1.0 / (0.5 + 4.0 * D * dt / (dx * dx));
+        }
+        m->turb_g[d] =
+            cfg->turbulence == FL_LES_NONE
+                ? 0.0
+                : 4.0 / (ci == 0 ? cfg->prandtl_t : cfg->scalar[ci - 1].schmidt_t);
+        for (int f = 0; f < 6; ++f) {
+            const FlTBc t = cfg->face[f].t_type[ci];
+            m->tface[f].type[d] = t;
+            m->tface[f].value[d] = field_value(m, t, cfg->face[f].t_value[ci], ci);
+        }
+        for (int k = 0; k < cfg->nslot; ++k) {
+            const FlTBc t = cfg->slot[k].t_type[ci];
+            m->tslot[k].type[d] = t == FL_TBC_COUPLED && ci != 0 ? FL_TBC_ZERO_FLUX : t;
+            m->tslot[k].value[d] = field_value(m, t, cfg->slot[k].t_value[ci], ci);
+        }
+    }
+    /* sources: per field and cell, the amount each step adds */
+    if (cfg->nsource > 0 && m->nd > 0) {
+        m->gsrc = (double *)calloc((size_t)m->nd * nc, sizeof(double));
+        if (!m->gsrc) {
+            return ferr(err, n, "out of memory");
+        }
+        for (int k = 0; k < cfg->nsource; ++k) {
+            const FlSourceDef *sd = &cfg->source[k];
+            const int d = sd->field - 1 + m->field0;
+            size_t cnt = 0;
+            for (size_t q = 0; q < nc; ++q) {
+                cnt += s->cell_mat[q] >= 0 && fl_place_has(s, &sd->at, q);
+            }
+            if (cnt == 0) {
+                return ferr(err, n, "fluid: sources[%d] covers no fluid cell", k);
+            }
+            for (size_t q = 0; q < nc; ++q) {
+                if (s->cell_mat[q] >= 0 && fl_place_has(s, &sd->at, q)) {
+                    const double per = sd->rate * dt / ((double)cnt * dx * dx * dx);
+                    m->gsrc[(size_t)d * nc + q] +=
+                        sd->field == 0 ? per / m->rhocp[s->cell_mat[q]] : per;
+                }
+            }
+        }
+    }
+    /* gravity of the buoyancy (the environment's is filled by the module from its field) */
+    if (cfg->thermal == FL_THERMAL_BOUSSINESQ && cfg->gravity != FL_GRAVITY_NONE) {
+        m->grav = (double *)calloc(3 * nc, sizeof(double));
+        if (!m->grav) {
+            return ferr(err, n, "out of memory");
+        }
+        for (size_t q = 0; cfg->gravity == FL_GRAVITY_FIXED && q < nc; ++q) {
+            for (int a = 0; a < 3; ++a) {
+                m->grav[(size_t)a * nc + q] = cfg->gravity_vector[a] * dt * dt / dx;
+            }
+        }
+    }
+    if (cfg->thermal == FL_THERMAL_NONE) {
+        return 0;
+    }
+    /* the solid cells next to the fluid across a face, whose heat is reported */
+    int coupled = 0;
+    for (int k = 0; k < cfg->nslot; ++k) {
+        coupled |= cfg->slot[k].t_type[0] == FL_TBC_COUPLED;
+    }
+    if (coupled) {
+        m->wall_theta = (double *)calloc(nc ? nc : 1, sizeof(double));
+        if (!m->wall_theta) {
+            return ferr(err, n, "out of memory");
+        }
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        size_t cnt = 0;
+        for (size_t q = 0; q < nc; ++q) {
+            if (s->cell_mat[q] >= 0) {
+                continue;
+            }
+            const long x[3] = {(long)(q % m->n[0]), (long)((q / m->n[0]) % m->n[1]),
+                               (long)(q / ((size_t)m->n[0] * m->n[1]))};
+            int touch = 0;
+            for (int j = 1; j <= 6 && !touch; ++j) {
+                long y[3];
+                int in = 1;
+                for (int a = 0; a < 3; ++a) {
+                    y[a] = x[a] + m->lat.c[j][a];
+                    const long na = (long)m->n[a];
+                    if (y[a] < 0 || y[a] >= na) {
+                        if (m->periodic & (1u << a)) {
+                            y[a] = (y[a] + na) % na;
+                        } else {
+                            in = 0;
+                        }
+                    }
+                }
+                touch = in && s->cell_mat[(size_t)y[0] +
+                                         (size_t)m->n[0] *
+                                             ((size_t)y[1] + (size_t)m->n[1] * (size_t)y[2])] >= 0;
+            }
+            if (touch && pass == 1) {
+                m->wall_cell[cnt] = (uint32_t)q;
+            }
+            cnt += (size_t)touch;
+        }
+        if (pass == 0) {
+            m->wall_cell = (uint32_t *)calloc(cnt ? cnt : 1, sizeof(uint32_t));
+            if (!m->wall_cell) {
+                return ferr(err, n, "out of memory");
+            }
+        }
+        m->nwall = (int)cnt;
+    }
+    return 0;
 }
 
 /* The surface condition of a link to object o (-1: the background). */
@@ -1150,5 +1623,5 @@ int fl_model_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char *err, 
             m->probe_w[p][c] /= sw;
         }
     }
-    return 0;
+    return thermal_init(m, s, cfg, err, n);
 }

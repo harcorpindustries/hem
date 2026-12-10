@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { K_STEP = 0, K_PROBE, K_FORCE, K_N };
+enum { K_STEP = 0, K_PROBE, K_FORCE, K_WHEAT, K_N };
 
 /* header words of the model buffer (shaders/lbm.wgsl) */
 enum {
@@ -42,7 +42,27 @@ enum {
     H_FORCE,
     H_PERIODIC = 23,
     H_Q,
-    H_WORDS = 32
+    H_G,      /* word of A and B where the advection-diffusion distributions start */
+    H_ND,     /* their fields */
+    H_FIELD0, /* 1 when field 0 is the temperature */
+    H_NMAC,   /* macroscopic values per cell */
+    H_OMEGAG, /* FL_MAX_FIELDS x 256 relaxation rates */
+    H_TURBG,  /* FL_MAX_FIELDS: 4 / turbulent Prandtl or Schmidt */
+    H_BETA,   /* 256: expansion of each material */
+    H_RHOCP,  /* 256: rho cp of each material */
+    H_TFACE,  /* 6 x FL_MAX_FIELDS x (condition, value) */
+    H_TSLOT,  /* FL_MAX_SLOTS x FL_MAX_FIELDS x (condition, value) */
+    H_GRAV,   /* 3 n: gravity (lattice), when there is buoyancy */
+    H_GSRC,   /* nd n: sources per step, when there are sources */
+    H_WALLT,  /* n: coupled wall temperatures (theta) */
+    H_WALL,   /* nwall: the solid cells next to the fluid */
+    H_WHEAT,  /* nwall: heat into each (J), summed over steps */
+    H_NWALL,
+    H_DV, /* the cell's volume, m^3 */
+    H_HASGRAV,
+    H_HASGSRC,
+    H_HASWALLT,
+    H_WORDS = 64
 };
 
 #define BATCH 256u /* steps recorded per submit at most */
@@ -57,6 +77,7 @@ struct FlGpu {
     int half; /* half-float storage */
     uint32_t hdr[H_WORDS];
     uint64_t f_words, c_words;
+    uint64_t fw; /* words of the flow distributions at the start of each f buffer */
     uint32_t stride, nforce;
     uint32_t *host; /* staging */
     size_t host_len;
@@ -200,16 +221,35 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
     h[H_LBASE] = (uint32_t)(off += n);
     h[H_LINK] = (uint32_t)(off += n);
     h[H_MAC0] = (uint32_t)(off += 2u * (uint64_t)m->nlink);
-    h[H_MAC1] = (uint32_t)(off += FL_MAC * n);
-    h[H_OMEGA] = (uint32_t)(off += FL_MAC * n);
+    h[H_MAC1] = (uint32_t)(off += (uint64_t)FL_NMAC(m) * n);
+    h[H_OMEGA] = (uint32_t)(off += (uint64_t)FL_NMAC(m) * n);
     h[H_SLOT] = (uint32_t)(off += 256u);
     h[H_FACE] = (uint32_t)(off += 16u * FL_MAX_SLOTS);
     h[H_FLINK] = (uint32_t)(off += 16u * 6u);
     h[H_FDEF] = (uint32_t)(off += 2u * nfl);
     h[H_PROBE] = (uint32_t)(off += 2u * (uint64_t)m->nforce);
     h[H_REC] = (uint32_t)(off += 16u * (uint64_t)m->nprobe);
-    off += (uint64_t)BATCH * g->stride;
+    h[H_OMEGAG] = (uint32_t)(off += (uint64_t)BATCH * g->stride);
+    h[H_TURBG] = (uint32_t)(off += 256u * FL_MAX_FIELDS);
+    h[H_BETA] = (uint32_t)(off += 16u);
+    h[H_RHOCP] = (uint32_t)(off += 256u);
+    h[H_TFACE] = (uint32_t)(off += 256u);
+    h[H_TSLOT] = (uint32_t)(off += 2u * 6u * FL_MAX_FIELDS);
+    h[H_GRAV] = (uint32_t)(off += 2u * FL_MAX_SLOTS * FL_MAX_FIELDS);
+    h[H_GSRC] = (uint32_t)(off += m->grav ? 3u * n : 0u);
+    h[H_WALLT] = (uint32_t)(off += m->gsrc ? (uint64_t)m->nd * n : 0u);
+    h[H_WALL] = (uint32_t)(off += m->wall_theta ? n : 0u);
+    h[H_WHEAT] = (uint32_t)(off += (uint64_t)m->nwall);
+    off += (uint64_t)m->nwall;
     g->c_words = off;
+    h[H_ND] = (uint32_t)m->nd;
+    h[H_FIELD0] = (uint32_t)m->field0;
+    h[H_NMAC] = (uint32_t)FL_NMAC(m);
+    h[H_NWALL] = (uint32_t)m->nwall;
+    h[H_DV] = f2u((float)(m->units.dx * m->units.dx * m->units.dx));
+    h[H_HASGRAV] = m->grav ? 1u : 0u;
+    h[H_HASGSRC] = m->gsrc ? 1u : 0u;
+    h[H_HASWALLT] = m->wall_theta ? 1u : 0u;
     h[H_NFORCE] = (uint32_t)m->nforce;
     h[H_NPROBE] = (uint32_t)m->nprobe;
     h[H_STRIDE] = g->stride;
@@ -222,7 +262,9 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
     }
     h[H_PERIODIC] = m->periodic;
     h[H_Q] = (uint32_t)m->q;
-    g->f_words = (uint64_t)words_per_cell(g, m) * n;
+    g->fw = (uint64_t)words_per_cell(g, m) * n;
+    h[H_G] = (uint32_t)g->fw;
+    g->f_words = g->fw + (uint64_t)m->nd * FL_TQ * n;
     const uint64_t biggest = g->c_words > g->f_words ? g->c_words : g->f_words;
     if (off > 0xFFFFFFF0u || (g->gpu.limits.maxStorageBufferBindingSize &&
                               biggest * 4u > g->gpu.limits.maxStorageBufferBindingSize)) {
@@ -236,7 +278,8 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
         fl_gpu_destroy(g);
         return NULL;
     }
-    static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force"};
+    static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force",
+                                             "lbm_wall_heat"};
     g->kernel = hem_gpu_num_add_kernels(g->num, "lbm", hem_embed_lbm_wgsl, entries, K_N);
     g->f[0] = hem_gpu_num_buffer(g->num, "lbm-f0", g->f_words * 4u);
     g->f[1] = hem_gpu_num_buffer(g->num, "lbm-f1", g->f_words * 4u);
@@ -315,6 +358,55 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
     } else {
         rc = -1;
     }
+    /* heat and scalars: rates, materials, conditions, sources and the wall cells */
+    const uint64_t th = (uint64_t)h[H_GRAV] - h[H_OMEGAG];
+    s = rc == 0 ? staging(g, (size_t)th) : NULL;
+    if (s) {
+        memset(s, 0, (size_t)th * 4u);
+        const uint32_t b1 = h[H_OMEGAG];
+        for (int d = 0; d < m->nd; ++d) {
+            for (int i = 0; i < m->nmat; ++i) {
+                s[h[H_OMEGAG] - b1 + 256u * (uint32_t)d + (uint32_t)i] =
+                    f2u((float)m->omega_g[d][i]);
+            }
+            s[h[H_TURBG] - b1 + (uint32_t)d] = f2u((float)m->turb_g[d]);
+            for (int f = 0; f < 6; ++f) {
+                const uint32_t at = h[H_TFACE] - b1 + 2u * ((uint32_t)f * FL_MAX_FIELDS + (uint32_t)d);
+                s[at] = (uint32_t)m->tface[f].type[d];
+                s[at + 1u] = f2u((float)m->tface[f].value[d]);
+            }
+            for (int k = 0; k < m->nslot; ++k) {
+                const uint32_t at = h[H_TSLOT] - b1 + 2u * ((uint32_t)k * FL_MAX_FIELDS + (uint32_t)d);
+                s[at] = (uint32_t)m->tslot[k].type[d];
+                s[at + 1u] = f2u((float)m->tslot[k].value[d]);
+            }
+        }
+        for (int i = 0; i < m->nmat; ++i) {
+            s[h[H_BETA] - b1 + (uint32_t)i] = f2u((float)m->beta[i]);
+            s[h[H_RHOCP] - b1 + (uint32_t)i] = f2u((float)m->rhocp[i]);
+        }
+        rc = upload(g, g->c, h[H_OMEGAG], s, th);
+    } else {
+        rc = -1;
+    }
+    if (rc == 0 && m->gsrc) {
+        const size_t ns = (size_t)m->nd * n;
+        s = staging(g, ns);
+        for (size_t i = 0; s && i < ns; ++i) {
+            s[i] = f2u((float)m->gsrc[i]);
+        }
+        rc = s ? upload(g, g->c, h[H_GSRC], s, ns) : -1;
+    }
+    if (rc == 0 && m->nwall) {
+        s = staging(g, (size_t)m->nwall);
+        for (int i = 0; s && i < m->nwall; ++i) {
+            s[i] = m->wall_cell[i];
+        }
+        rc = s ? upload(g, g->c, h[H_WALL], s, (uint64_t)m->nwall) : -1;
+    }
+    if (rc == 0) {
+        rc = fl_gpu_upload_fields(g, m);
+    }
     if (rc != 0) {
         const char *e = hem_gpu_num_error(g->num);
         snprintf(err, err_size, "flow GPU upload failed: %s", e ? e : "out of memory");
@@ -327,7 +419,8 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
 int fl_gpu_set_state(FlGpu *g, const FlModel *m, const FlState *st) {
     const size_t n = m->ncell;
     const uint32_t wpc = words_per_cell(g, m);
-    uint32_t *s = staging(g, (size_t)(g->f_words > FL_MAC * n ? g->f_words : FL_MAC * n));
+    const uint64_t nm0 = (uint64_t)FL_NMAC(m) * n;
+    uint32_t *s = staging(g, (size_t)(g->f_words > nm0 ? g->f_words : nm0));
     if (!s) {
         return -1;
     }
@@ -345,21 +438,27 @@ int fl_gpu_set_state(FlGpu *g, const FlModel *m, const FlState *st) {
             }
         }
     }
+    const size_t ng = (size_t)m->nd * FL_TQ * n;
+    for (size_t i = 0; i < ng; ++i) {
+        s[g->fw + i] = f2u((float)st->g[st->cur][i]);
+    }
     g->cur = st->cur;
     if (upload(g, g->f[g->cur], 0, s, g->f_words) != 0) {
         return -1;
     }
     const double *mac = st->mac[st->cur];
-    for (size_t i = 0; i < FL_MAC * n; ++i) {
+    const size_t nm = (size_t)FL_NMAC(m) * n;
+    for (size_t i = 0; i < nm; ++i) {
         s[i] = f2u((float)mac[i]);
     }
-    return upload(g, g->c, g->hdr[g->cur ? H_MAC1 : H_MAC0], s, FL_MAC * n);
+    return upload(g, g->c, g->hdr[g->cur ? H_MAC1 : H_MAC0], s, nm);
 }
 
 int fl_gpu_get_state(FlGpu *g, const FlModel *m, FlState *st) {
     const size_t n = m->ncell;
     const uint32_t wpc = words_per_cell(g, m);
-    uint32_t *s = staging(g, (size_t)(g->f_words > FL_MAC * n ? g->f_words : FL_MAC * n));
+    const uint64_t nm0 = (uint64_t)FL_NMAC(m) * n;
+    uint32_t *s = staging(g, (size_t)(g->f_words > nm0 ? g->f_words : nm0));
     if (!s || hem_gpu_num_download(g->num, g->f[g->cur], 0, s, g->f_words * 4u) != 0) {
         return -1;
     }
@@ -378,19 +477,68 @@ int fl_gpu_get_state(FlGpu *g, const FlModel *m, FlState *st) {
             }
         }
     }
+    const size_t ng = (size_t)m->nd * FL_TQ * n;
+    for (size_t i = 0; i < ng; ++i) {
+        st->g[st->cur][i] = u2f(s[g->fw + i]);
+    }
     if (hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[g->cur ? H_MAC1 : H_MAC0] * 4u, s,
-                             FL_MAC * n * 4u) != 0) {
+                             nm0 * 4u) != 0) {
         return -1;
     }
-    for (size_t i = 0; i < FL_MAC * n; ++i) {
+    for (size_t i = 0; i < nm0; ++i) {
         st->mac[st->cur][i] = u2f(s[i]);
     }
     return 0;
 }
 
+int fl_gpu_upload_fields(FlGpu *g, const FlModel *m) {
+    const size_t n = m->ncell;
+    int rc = 0;
+    if (m->grav) {
+        uint32_t *s = staging(g, 3 * n);
+        for (size_t i = 0; s && i < 3 * n; ++i) {
+            s[i] = f2u((float)m->grav[i]);
+        }
+        rc |= s ? upload(g, g->c, g->hdr[H_GRAV], s, 3u * (uint64_t)n) : -1;
+    }
+    if (m->wall_theta) {
+        uint32_t *s = staging(g, n);
+        for (size_t i = 0; s && i < n; ++i) {
+            s[i] = f2u((float)m->wall_theta[i]);
+        }
+        rc |= s ? upload(g, g->c, g->hdr[H_WALLT], s, (uint64_t)n) : -1;
+    }
+    return rc;
+}
+
+int fl_gpu_take_wall_heat(FlGpu *g, const FlModel *m, double *acc) {
+    const size_t nw = (size_t)m->nwall;
+    if (nw == 0) {
+        return 0;
+    }
+    uint32_t *s = staging(g, nw);
+    if (!s || hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[H_WHEAT] * 4u, s, nw * 4u) != 0) {
+        return -1;
+    }
+    for (size_t i = 0; i < nw; ++i) {
+        acc[i] += u2f(s[i]);
+        s[i] = 0u;
+    }
+    return upload(g, g->c, g->hdr[H_WHEAT], s, nw);
+}
+
+int fl_gpu_set_wall_heat(FlGpu *g, const FlModel *m, const double *acc) {
+    const size_t nw = (size_t)m->nwall;
+    uint32_t *s = nw ? staging(g, nw) : NULL;
+    for (size_t i = 0; s && i < nw; ++i) {
+        s[i] = f2u((float)acc[i]);
+    }
+    return nw == 0 ? 0 : s ? upload(g, g->c, g->hdr[H_WHEAT], s, nw) : -1;
+}
+
 int fl_gpu_get_mac(FlGpu *g, const FlModel *m, float *mac) {
-    return hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[g->cur ? H_MAC1 : H_MAC0] * 4u, mac,
-                                FL_MAC * m->ncell * 4u);
+    return hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[g->cur ? H_MAC1 : H_MAC0] * 4u,
+                                mac, (uint64_t)FL_NMAC(m) * m->ncell * 4u);
 }
 
 uint32_t fl_gpu_batch_cap(const FlGpu *g) {
@@ -424,6 +572,10 @@ int fl_gpu_run(FlGpu *g, const FlModel *m, long first, int steps, const uint8_t 
         p.u1 = g->nforce;
         WGPUBuffer src = g->f[g->cur], dst = g->f[1 - g->cur];
         rc |= hem_gpu_num_run(g->num, g->kernel + K_STEP, src, dst, g->c, &p, m->ncell);
+        if (m->nwall > 0) {
+            rc |= hem_gpu_num_run(g->num, g->kernel + K_WHEAT, src, dst, g->c, &p,
+                                  (uint64_t)m->nwall);
+        }
         if (sample[s] && g->stride) {
             if (m->nprobe) {
                 rc |= hem_gpu_num_run(g->num, g->kernel + K_PROBE, src, dst, g->c, &p,

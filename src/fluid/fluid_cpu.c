@@ -23,11 +23,13 @@ static const double k_pi = 3.14159265358979323846;
 
 int fl_state_alloc(FlState *st, const FlModel *m) {
     memset(st, 0, sizeof *st);
-    const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_MAC * m->ncell;
+    const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_NMAC(m) * m->ncell;
+    const size_t ng = (size_t)m->nd * FL_TQ * m->ncell;
     for (int b = 0; b < 2; ++b) {
         st->f[b] = (double *)calloc(nf ? nf : 1, sizeof(double));
+        st->g[b] = (double *)calloc(ng ? ng : 1, sizeof(double));
         st->mac[b] = (double *)calloc(nm ? nm : 1, sizeof(double));
-        if (!st->f[b] || !st->mac[b]) {
+        if (!st->f[b] || !st->g[b] || !st->mac[b]) {
             fl_state_free(st);
             return -1;
         }
@@ -38,9 +40,47 @@ int fl_state_alloc(FlState *st, const FlModel *m) {
 void fl_state_free(FlState *st) {
     for (int b = 0; b < 2; ++b) {
         free(st->f[b]);
+        free(st->g[b]);
         free(st->mac[b]);
         st->f[b] = NULL;
+        st->g[b] = NULL;
         st->mac[b] = NULL;
+    }
+}
+
+/* D3Q7 weights (directions 0 .. 6 of the flow lattice: rest and the six faces) */
+static double wt(int i) {
+    return i == 0 ? 0.25 : 0.125;
+}
+
+/* Advection-diffusion equilibrium of direction i for value v at velocity u (cs^2 = 1/4). */
+static double geq(const FlLatticeDef *lat, int i, double v, const double u[3]) {
+    const double cu = lat->c[i][0] * u[0] + lat->c[i][1] * u[1] + lat->c[i][2] * u[2];
+    return wt(i) * v * (1.0 + 4.0 * cu);
+}
+
+void fl_state_set_cell(const FlModel *m, FlState *st, size_t q, const double u[3],
+                       const double *val) {
+    const size_t n = m->ncell;
+    const int fluid = (m->info[q] & 3u) == FL_KIND_FLUID;
+    for (int b = 0; b < 2; ++b) {
+        for (int i = 0; i < m->q; ++i) {
+            st->f[b][(size_t)i * n + q] = fluid ? fl_feq(&m->lat, i, 1.0, u) : 0.0;
+        }
+        for (int k = 0; k < m->nd; ++k) {
+            for (int i = 0; i < FL_TQ; ++i) {
+                st->g[b][((size_t)k * FL_TQ + (size_t)i) * n + q] =
+                    fluid && val ? geq(&m->lat, i, val[k], u) : 0.0;
+            }
+        }
+        st->mac[b][q] = 0.0;
+        for (int a = 0; a < 3; ++a) {
+            st->mac[b][(size_t)(1 + a) * n + q] = fluid ? u[a] : 0.0;
+        }
+        st->mac[b][4 * n + q] = 0.0;
+        for (int k = 0; k < m->nd; ++k) {
+            st->mac[b][(size_t)(FL_MAC + k) * n + q] = fluid && val ? val[k] : 0.0;
+        }
     }
 }
 
@@ -51,22 +91,9 @@ double fl_feq(const FlLatticeDef *lat, int i, double rho, const double u[3]) {
 }
 
 void fl_state_init(const FlModel *m, FlState *st, const double u[3]) {
-    const size_t n = m->ncell;
     st->cur = 0;
-    for (size_t q = 0; q < n; ++q) {
-        const int fluid = (m->info[q] & 3u) == FL_KIND_FLUID;
-        for (int i = 0; i < m->q; ++i) {
-            const double v = fluid ? fl_feq(&m->lat, i, 1.0, u) : 0.0;
-            st->f[0][(size_t)i * n + q] = v;
-            st->f[1][(size_t)i * n + q] = v;
-        }
-        for (int b = 0; b < 2; ++b) {
-            st->mac[b][q] = 0.0;
-            for (int a = 0; a < 3; ++a) {
-                st->mac[b][(size_t)(1 + a) * n + q] = fluid ? u[a] : 0.0;
-            }
-            st->mac[b][4 * n + q] = 0.0;
-        }
+    for (size_t q = 0; q < m->ncell; ++q) {
+        fl_state_set_cell(m, st, q, u, NULL);
     }
 }
 
@@ -101,8 +128,8 @@ double fl_wall_slip(double u, double y, double nu) {
 
 typedef struct Ctx {
     const FlModel *m;
-    const double *src, *macp;
-    double *dst, *macc;
+    const double *src, *macp, *gsrc;
+    double *dst, *macc, *gdst;
     double t; /* steps taken before this one */
 } Ctx;
 
@@ -316,6 +343,85 @@ static double profile(const FlModel *m, const long x[3], int f) {
     return p;
 }
 
+static double loadg(const Ctx *c, int k, int i, size_t q) {
+    return c->gsrc[((size_t)k * FL_TQ + (size_t)i) * c->m->ncell + q];
+}
+
+/* What returns along direction i into cell q of field k from a boundary of condition t and
+ * value v (theta, a value, or a flux per step); s: the cell a zero gradient copies from. */
+static double field_bc(const Ctx *c, int k, int i, size_t q, FlTBc t, double v, size_t s) {
+    const int o = c->m->lat.opp[i];
+    switch (t) {
+    case FL_TBC_VALUE:
+    case FL_TBC_COUPLED:
+        return -loadg(c, k, o, q) + 2.0 * wt(i) * v;
+    case FL_TBC_FLUX:
+        return loadg(c, k, o, q) + v;
+    case FL_TBC_ZERO_GRADIENT:
+        return s != (size_t)-1 ? loadg(c, k, i, s) : loadg(c, k, o, q);
+    case FL_TBC_ZERO_FLUX:
+    default:
+        return loadg(c, k, o, q);
+    }
+}
+
+/* The advection-diffusion distribution of field k arriving at fluid cell q (position x) along
+ * D3Q7 direction i (0 .. 6). */
+static double pull_g(const Ctx *c, size_t q, const long x[3], int k, int i) {
+    const FlModel *m = c->m;
+    if (i == 0) {
+        return loadg(c, k, 0, q);
+    }
+    const int *ci = m->lat.c[i];
+    if ((m->mask[q] >> i) & 1u) {
+        const int lk = (int)(m->lbase[q] + bits_below(m->mask[q], i));
+        const int sl = m->lslot[lk];
+        FlTBc t = m->tslot[sl].type[k];
+        double v = m->tslot[sl].value[k];
+        if (t == FL_TBC_COUPLED) {
+            long y[3];
+            v = m->wall_theta && shift(m, x, ci, -1, y) ? m->wall_theta[cell_index(m, y)] : 0.0;
+        }
+        return field_bc(c, k, i, q, t, v, (size_t)-1);
+    }
+    long u[3];
+    int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0}, any = 0;
+    for (int a = 0; a < 3; ++a) {
+        u[a] = x[a] - ci[a];
+        const long na = (long)m->n[a];
+        if (u[a] < 0 || u[a] >= na) {
+            if (m->periodic & (1u << a)) {
+                u[a] = (u[a] + na) % na;
+            } else {
+                lo[a] = u[a] < 0;
+                hi[a] = u[a] >= na;
+                any = 1;
+            }
+        }
+    }
+    if (!any) {
+        return loadg(c, k, i, cell_index(m, u));
+    }
+    int best = -1;
+    for (int a = 0; a < 3; ++a) {
+        const int f = lo[a] ? 2 * a : hi[a] ? 2 * a + 1 : -1;
+        if (f >= 0 && (best < 0 || (int)m->face[f].type < (int)m->face[best].type)) {
+            best = f;
+        }
+    }
+    if (best < 0) {
+        return loadg(c, k, m->lat.opp[i], q);
+    }
+    /* zero gradient copies from the cell one step back inside, if it is fluid */
+    long s[3];
+    for (int a = 0; a < 3; ++a) {
+        s[a] = lo[a] || hi[a] ? x[a] : u[a];
+    }
+    const size_t sq = cell_index(m, s);
+    return field_bc(c, k, i, q, m->tface[best].type[k], m->tface[best].value[k],
+                    solid(m, sq) ? (size_t)-1 : sq);
+}
+
 /* The distribution arriving at fluid cell q (position x) along direction i. */
 static double pull(const Ctx *c, size_t q, const long x[3], int i, const double sslip[3],
                    double fslip[6][3]) {
@@ -466,7 +572,10 @@ static void collide_cell(const Ctx *c, size_t q) {
         for (int i = 0; i < m->q; ++i) {
             c->dst[(size_t)i * n + q] = 0.0;
         }
-        for (int a = 0; a < FL_MAC; ++a) {
+        for (size_t i = 0; i < (size_t)m->nd * FL_TQ; ++i) {
+            c->gdst[i * n + q] = 0.0;
+        }
+        for (int a = 0; a < FL_NMAC(m); ++a) {
             c->macc[(size_t)a * n + q] = 0.0;
         }
         return;
@@ -503,9 +612,19 @@ static void collide_cell(const Ctx *c, size_t q) {
             j[a] += L->c[i][a] * f[i];
         }
     }
+    /* temperature first: its buoyancy -beta theta g drives the flow (Boussinesq) */
+    double gT[FL_TQ] = {0.0}, theta = 0.0;
+    if (m->field0) {
+        for (int i = 0; i < FL_TQ; ++i) {
+            gT[i] = pull_g(c, q, x, 0, i);
+            theta += gT[i];
+        }
+    }
+    const int mat = (int)((m->info[q] >> 8) & 0xFFu);
     double F[3], u[3];
     for (int a = 0; a < 3; ++a) {
-        F[a] = rho * (m->force[a] + wacc[a]);
+        const double b = m->grav ? -m->beta[mat] * theta * m->grav[(size_t)a * n + q] : 0.0;
+        F[a] = rho * (m->force[a] + wacc[a]) + b;
         u[a] = (j[a] + 0.5 * F[a]) / rho;
     }
     double feq[FL_QMAX], fneq[FL_QMAX];
@@ -577,6 +696,22 @@ static void collide_cell(const Ctx *c, size_t q) {
         c->macc[(size_t)(1 + a) * n + q] = u[a];
     }
     c->macc[4 * n + q] = diss;
+    /* heat and scalars on D3Q7, with the eddy diffusivity nu_t / Pr_t of the turbulence model */
+    const double nut = (1.0 / omega - tau0) * FL_CS2;
+    for (int kf = 0; kf < m->nd; ++kf) {
+        double g[FL_TQ], v = 0.0;
+        for (int i = 0; i < FL_TQ; ++i) {
+            g[i] = kf == 0 && m->field0 ? gT[i] : pull_g(c, q, x, kf, i);
+            v += g[i];
+        }
+        const double og = 1.0 / (1.0 / m->omega_g[kf][mat] + m->turb_g[kf] * nut);
+        const double src = m->gsrc ? m->gsrc[(size_t)kf * n + q] : 0.0;
+        for (int i = 0; i < FL_TQ; ++i) {
+            c->gdst[((size_t)kf * FL_TQ + (size_t)i) * n + q] =
+                g[i] - og * (g[i] - geq(L, i, v, u)) + wt(i) * src;
+        }
+        c->macc[(size_t)(FL_MAC + kf) * n + q] = v + src;
+    }
 }
 
 static void run_part(void *ctx, int part, int parts) {
@@ -593,6 +728,8 @@ void fl_cpu_step(const FlModel *m, FlState *st, long step, void *pool) {
     c.m = m;
     c.src = st->f[st->cur];
     c.dst = st->f[1 - st->cur];
+    c.gsrc = st->g[st->cur];
+    c.gdst = st->g[1 - st->cur];
     c.macp = st->mac[st->cur];
     c.macc = st->mac[1 - st->cur];
     c.t = (double)step;
@@ -605,6 +742,8 @@ void fl_cpu_force(const FlModel *m, const FlState *st, int k, long step, double 
     c.m = m;
     c.src = st->f[1 - st->cur]; /* the input of the step just taken */
     c.dst = NULL;
+    c.gsrc = st->g[1 - st->cur];
+    c.gdst = NULL;
     c.macp = st->mac[1 - st->cur];
     c.macc = NULL;
     c.t = (double)step;
@@ -626,6 +765,43 @@ void fl_cpu_force(const FlModel *m, const FlState *st, int k, long step, double 
         for (int a = 0; a < 3; ++a) {
             out[a] += m->lat.c[o][a] * (f_out + f_in) - uw[a] * (f_out - f_in);
         }
+    }
+}
+
+void fl_cpu_wall_heat(const FlModel *m, const FlState *st, long step, double *acc) {
+    if (!m->field0 || m->nwall == 0) {
+        return;
+    }
+    Ctx c;
+    memset(&c, 0, sizeof c);
+    c.m = m;
+    c.src = st->f[1 - st->cur];
+    c.gsrc = st->g[1 - st->cur];
+    c.macp = st->mac[1 - st->cur];
+    c.t = (double)step;
+    const double dv = m->units.dx * m->units.dx * m->units.dx;
+    for (int w = 0; w < m->nwall; ++w) {
+        const size_t s = m->wall_cell[w];
+        const long sx[3] = {(long)(s % m->n[0]), (long)((s / m->n[0]) % m->n[1]),
+                            (long)(s / ((size_t)m->n[0] * m->n[1]))};
+        double e = 0.0;
+        for (int j = 1; j <= 6; ++j) {
+            long x[3];
+            if (!shift(m, sx, m->lat.c[j], 1, x)) {
+                continue;
+            }
+            const size_t q = cell_index(m, x);
+            if (solid(m, q)) {
+                continue;
+            }
+            /* the fluid cell's link along j comes from this solid cell: what went out towards
+             * it, less what came back */
+            const int mat = (int)((m->info[q] >> 8) & 0xFFu);
+            const double out = loadg(&c, 0, m->lat.opp[j], q);
+            const double back = pull_g(&c, q, x, 0, j);
+            e += (out - back) * m->rhocp[mat] * dv;
+        }
+        acc[w] += e;
     }
 }
 

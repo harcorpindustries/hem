@@ -384,6 +384,8 @@ FlSetup *fl_setup_from_json(const char *json, const HemGridSpec *g, char *err, s
 int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err, size_t err_size);
 /* Build the model. */
 int fl_model_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char *err, size_t err_size);
+/* Is cell q in the place (an object's cells, a box of cell centres, a point's cell)? */
+int fl_place_has(const FlSetup *s, const FlPlace *pl, size_t q);
 void fl_model_free(FlModel *m);
 
 /* ------------------------------------------------------------------ steppers (fluid_cpu.c) */
@@ -449,8 +451,11 @@ int fl_gpu_run(FlGpu *g, const FlModel *m, long first, int steps, const uint8_t 
 int fl_gpu_get_mac(FlGpu *g, const FlModel *m, float *mac);
 /* The heat carried into the wall cells since the last call (J per wall cell, then zeroed). */
 int fl_gpu_take_wall_heat(FlGpu *g, const FlModel *m, double *acc);
-/* Upload the coupled wall temperatures (m->wall_theta). */
-int fl_gpu_upload_wall(FlGpu *g, const FlModel *m);
+/* Set the GPU's wall heat accumulators (a restore). */
+int fl_gpu_set_wall_heat(FlGpu *g, const FlModel *m, const double *acc);
+/* Upload what fields from other modules set in the model: the gravity of the buoyancy and the
+ * coupled wall temperatures. */
+int fl_gpu_upload_fields(FlGpu *g, const FlModel *m);
 
 /* ------------------------------------------------------------------ the module (fluid_module.c) */
 
