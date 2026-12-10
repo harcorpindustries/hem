@@ -1,0 +1,33 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-full:
+    name: GPU validation, full set (software adapter)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-nightly-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Nightly tests
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: ctest --test-dir build -L nightly --output-on-failure -V

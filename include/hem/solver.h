@@ -134,6 +134,15 @@ HEM_API int hem_solver_read_probes(HemSolver *sv, float *out, size_t count);
 
 /** Current values of one field component: nodes[0] * nodes[1] * nodes[2] floats. */
 HEM_API int hem_solver_read_field(HemSolver *sv, HemComponent comp, float *out, size_t count);
+/** Start summing E^2 at every E node after each step from now on, the sums starting from zero
+ *  (on = 1), or stop summing and keep the sums (on = 0). Time averages such as the
+ *  cycle-averaged absorbed power come from these sums: on one GPU they stay on the device and
+ *  come back once, in hem_solver_read_e2, instead of a whole-field read per step. 0 or -1. */
+HEM_API int hem_solver_accumulate_e2(HemSolver *sv, int on);
+/** The sums of E^2 since accumulation last started: out[comp * nodes + node] for comp 0..2
+ *  (Ex, Ey, Ez; 3 * nodes doubles, nodes = nodes[0] * nodes[1] * nodes[2]). Returns the number
+ *  of steps summed, or -1. */
+HEM_API long hem_solver_read_e2(HemSolver *sv, double *out, size_t count);
 /** Current values of one field component on the grid plane normal to `axis` (0 = x, 1 = y,
  *  2 = z) at node `index`: out[u + w * v], where u and v run along the two other axes in x, y,
  *  z order and w, h are their node counts (w * h floats). On the GPU this copies one plane
@@ -249,6 +258,12 @@ HEM_API int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out);
 /** Charge absorbed so far by scene object `object` (its index), C. -1 when the scene has no
  *  particles or no such object. */
 HEM_API int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge);
+/** Kinetic energy (J) that charged particles carried into metal (scene objects and PEC walls
+ *  of the domain) since the run started or the last reset, at the grid node nearest to where
+ *  each went in: out[node] for nodes[0] * nodes[1] * nodes[2] nodes (out may be NULL to reset
+ *  only). reset = 1 zeroes the sums after reading. On a GPU the sums are kept in float on the
+ *  device and come back only here. 0, or -1 when the scene has no particles. */
+HEM_API int hem_solver_read_wall_heat(HemSolver *sv, double *out, size_t count, int reset);
 /** Copy up to `max` particles: positions (m, 3 per particle), momenta gamma v (m/s, 3 per
  *  particle) and species indices; any output may be NULL. Returns the number copied, or -1. */
 HEM_API long hem_solver_read_particles(HemSolver *sv, float *pos, float *mom, int *species,

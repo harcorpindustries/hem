@@ -141,6 +141,7 @@ static const char *k_base =
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"convection\"}],\"sources\":[{\"power\":1}],"
     "\"contacts\":[{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}],"
     "\"anisotropy\":[{\"material\":\"m\",\"factors\":[1,2,3]}]},"
+    "{\"name\":\"p\",\"kind\":\"particles\"},"
     "{\"name\":\"ac\",\"kind\":\"acoustics\",\"region\":\"r\","
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"impedance\"}],"
     "\"sources\":[{\"kind\":\"monopole\"}],\"probes\":[{\"name\":\"mic\"}],"
@@ -176,6 +177,7 @@ static const struct {
     {"heat.source", "physics/h/sources/0"},
     {"heat.contact", "physics/h/contacts/0"},
     {"heat.anisotropy", "physics/h/anisotropy/0"},
+    {"module.particles", "physics/p"},
     {"module.acoustics", "physics/ac"},
     {"acoustics.boundary", "physics/ac/boundaries/0"},
     {"acoustics.source", "physics/ac/sources/0"},
