@@ -34,6 +34,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/fdtd.wgsl
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
+  shaders/heat.wgsl
   data/materials/library.json
 )
 # the material library's names as a constant table
@@ -94,6 +95,12 @@ set(HEM_CORE_SOURCES
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
+  src/numerics/stencil.c
+  src/heat/heat_options.c
+  src/heat/heat_setup.c
+  src/heat/heat_cpu.c
+  src/heat/heat_gpu.c
+  src/heat/heat_module.c
   src/thermo/if97.c
   src/thermo/thermo.c
   src/world/units.c

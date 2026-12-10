@@ -248,6 +248,18 @@ const HemOption *hem_doc_option(const cJSON *doc, const char *path, const HemOpt
     } else if (n == 4 && strcmp(segs[0], "physics") == 0 && strcmp(segs[2], "units") == 0) {
         s = hem_option_set_find("units");
         key = segs[3];
+    } else if (n == 5 && strcmp(segs[0], "physics") == 0) {
+        /* an entry of a module's list: physics/heat/boundaries/0/h */
+        char base[128];
+        snprintf(base, sizeof base, "physics/%s/kind", segs[1]);
+        const cJSON *kind = hem_doc_get(doc, base);
+        char id[96];
+        snprintf(id, sizeof id, "module.%s", cJSON_IsString(kind) ? kind->valuestring : "");
+        const HemOption *lo = hem_option_find(hem_option_set_find(id), segs[2]);
+        if (lo && lo->type == HEM_OPT_ARRAY && lo->ref) {
+            s = hem_option_set_find(lo->ref);
+            key = segs[4];
+        }
     } else if (n == 3 && strcmp(segs[0], "physics") == 0) {
         char base[128];
         snprintf(base, sizeof base, "physics/%s/kind", segs[1]);

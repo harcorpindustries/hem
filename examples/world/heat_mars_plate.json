@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "Radiator plate on Mars",
+  "domain": { "min": -0.1, "max": 0.3, "cell": 0.01 },
+  "time": { "steps": 1 },
+  "materials": [ { "name": "al", "library": "aluminium",
+                   "thermal": { "emissivity": 0.85 } } ],
+  "objects": [ { "name": "radiator", "type": "box", "material": "al",
+                 "min": [0, 0, 0], "max": [0.2, 0.2, 0.003] } ],
+  "environment": {
+    "gravity": { "model": "uniform", "vector": [0, 0, -3.72076] },
+    "ambient": { "pressure": 610, "temperature": 210, "density": 0.020,
+                 "composition": { "CO2": 0.951, "N2": 0.0259, "Ar": 0.0194 } },
+    "radiation": { "irradiance": 586, "direction": [0, 0, 1], "background_temperature": 150 }
+  },
+  "world": { "window": 60, "end_time": 7200 },
+  "regions": [ { "name": "radiator", "entity": "radiator", "cell": [0.01, 0.01, 0.001] } ],
+  "physics": [
+    { "name": "heat", "kind": "heat", "region": "radiator", "scheme": "backward_euler",
+      "initial_temperature": 280,
+      "sources": [ { "name": "electronics", "entity": "radiator", "power": 15 } ],
+      "boundaries": [ { "where": "all", "type": "convection_radiation", "h": 0.8 } ] }
+  ]
+}

@@ -7,6 +7,7 @@
  */
 #include "schema/options.h"
 
+#include "heat/heat_options.h"
 #include "hem/scene.h"
 #include "schema/sets.h"
 
@@ -20,24 +21,36 @@
 
 /* ------------------------------------------------------------------ the registry */
 
+/* The tables, in order: scene items, the world model, then the sets physics modules keep
+ * with their code (src/heat). */
+typedef const HemOptionSet *(*SetTable)(int *count);
+static const SetTable k_tables[] = {hem_schema_item_sets, hem_schema_world_sets,
+                                    hem_heat_option_sets};
+#define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
+
 int hem_option_set_count(void) {
-    int ni, nw;
-    hem_schema_item_sets(&ni);
-    hem_schema_world_sets(&nw);
-    return ni + nw;
+    int total = 0;
+    for (int t = 0; t < N_TABLES; ++t) {
+        int n = 0;
+        k_tables[t](&n);
+        total += n;
+    }
+    return total;
 }
 
 const HemOptionSet *hem_option_set_at(int index) {
-    int ni, nw;
-    const HemOptionSet *items = hem_schema_item_sets(&ni);
-    const HemOptionSet *world = hem_schema_world_sets(&nw);
     if (index < 0) {
         return NULL;
     }
-    if (index < ni) {
-        return &items[index];
+    for (int t = 0; t < N_TABLES; ++t) {
+        int n = 0;
+        const HemOptionSet *sets = k_tables[t](&n);
+        if (index < n) {
+            return &sets[index];
+        }
+        index -= n;
     }
-    return index - ni < nw ? &world[index - ni] : NULL;
+    return NULL;
 }
 
 const HemOptionSet *hem_option_set_find(const char *id) {

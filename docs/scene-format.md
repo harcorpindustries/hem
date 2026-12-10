@@ -674,6 +674,11 @@ each kind of module documents its own further keys.
 | `kind` | string | The module: `em`, `heat`, ... (letters, digits, `_`, `-`). |
 | `region` | string | A region name, or `domain` (the default). |
 
+Module kinds and their own keys: `source` and `relaxation` (reference modules, docs/world.md)
+and `heat` (heat conduction: `scheme`, `initial_temperature`, `background`, `boundaries`,
+`sources`, `contacts`, `anisotropy`, ...; docs/physics/heat.md). `world_schema` (MCP) lists
+every key of every kind with its unit, range and default.
+
 ### couplings
 
 How fields move between modules (docs/world.md). At most 128.

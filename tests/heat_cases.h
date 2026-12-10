@@ -1,0 +1,240 @@
+/*
+ * Heat conduction cases shared by the CPU tests (tests/unit/test_heat.c) and the GPU tests
+ * (tests/gpu/test_gpu_heat.c): scenes, runs through the world engine, and their checks. Each
+ * case takes the device ("cpu" or "gpu").
+ */
+#ifndef HEM_TEST_HEAT_CASES_H
+#define HEM_TEST_HEAT_CASES_H
+
+#include "hem_test.h"
+
+#include "heat/heat.h"
+#include "hem/hem.h"
+#include "hem/world.h"
+#include "world/modules.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static inline HemWorld *heat_build(const char *json, char *err, size_t n) {
+    HemScene s;
+    if (hem_scene_parse_json(json, &s, err, n) != 0) {
+        return NULL;
+    }
+    HemWorld *w = hem_world_from_scene(&s, err, n);
+    hem_scene_free(&s);
+    return w;
+}
+
+static inline HemWorld *heat_must_build(const char *json) {
+    char err[1024] = "";
+    HemWorld *w = heat_build(json, err, sizeof err);
+    if (!w) {
+        printf("  world refused: %s\n", err);
+    }
+    CHECK(w != NULL);
+    return w;
+}
+
+static inline int heat_steps(HemWorld *w, double dt, int n) {
+    for (int i = 0; i < n; ++i) {
+        if (hem_world_step(w, dt) != 0) {
+            printf("  step failed: %s\n", hem_world_error(w));
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static inline const float *heat_temperature(HemWorld *w, const char *field) {
+    return hem_world_field_data(w, hem_world_find_field(w, field));
+}
+
+static inline float *heat_snapshot(HemWorld *w, size_t *count) {
+    HemFieldInfo fi;
+    const int f = hem_world_find_field(w, "heat.T");
+    hem_world_field_info(w, f, &fi);
+    float *c = (float *)malloc(fi.values * sizeof(float));
+    if (c) {
+        memcpy(c, hem_world_field_data(w, f), fi.values * sizeof(float));
+    }
+    *count = fi.values;
+    return c;
+}
+
+/* ------------------------------------------------------------------ erfc slab */
+
+#define HEAT_SLAB_K   50.0
+#define HEAT_SLAB_RHO 7800.0
+#define HEAT_SLAB_CP  500.0
+
+/* Largest |T - erfc solution| (K) of a 0.1 m steel slab of n cells whose face x = 0 is held
+ * 100 K above the initial 300 K, after t seconds of windows dt. */
+static inline double heat_erfc_error(int n, const char *scheme, const char *device, double dt,
+                                     double t) {
+    char json[2048];
+    const double h = 0.1 / n;
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"slab\",\"domain\":{\"min\":0,\"max\":0.1,"
+             "\"cell\":0.01},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"steel\",\"eps_r\":1,\"thermal\":{\"density\":%g,"
+             "\"conductivity\":%g,\"heat_capacity\":%g}}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":[0,0,0],\"max\":[0.1,%.17g,%.17g],"
+             "\"cell\":%.17g}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"background\":\"steel\",\"scheme\":\"%s\",\"device\":\"%s\","
+             "\"initial_temperature\":300,\"tolerance\":%g,"
+             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"temperature\","
+             "\"temperature\":400}]}]}",
+             HEAT_SLAB_RHO, HEAT_SLAB_K, HEAT_SLAB_CP, h, h, h, scheme, device,
+             strcmp(device, "gpu") == 0 ? 1e-6 : 1e-12);
+    HemWorld *w = heat_must_build(json);
+    if (!w) {
+        return INFINITY;
+    }
+    const int windows = (int)floor(t / dt + 0.5);
+    double err = INFINITY;
+    if (heat_steps(w, dt, windows) == 0) {
+        const float *T = heat_temperature(w, "heat.T");
+        const double alpha = HEAT_SLAB_K / (HEAT_SLAB_RHO * HEAT_SLAB_CP);
+        err = 0.0;
+        for (int i = 0; i < n; ++i) {
+            const double x = (i + 0.5) * h;
+            const double ex = 400.0 + (300.0 - 400.0) * erf(x / (2.0 * sqrt(alpha * t)));
+            err = fmax(err, fabs(T[i] - ex));
+        }
+    }
+    hem_world_destroy(w);
+    return err;
+}
+
+/* ------------------------------------------------------------------ a small board */
+
+/* An aluminium chip on a circuit-board block: an own source in the chip, a coupled uniform
+ * source, a contact resistance, convection and radiation everywhere, a fixed temperature
+ * below and a heat flux out of one side. */
+static inline void heat_board_scene(char *buf, size_t size, const char *scheme, const char *device,
+                                    double cell) {
+    snprintf(buf, size,
+             "{\"schema_version\":2,\"name\":\"board\",\"domain\":{\"min\":0,\"max\":0.06,"
+             "\"cell\":0.01},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"al\",\"eps_r\":1,\"thermal\":{\"density\":2700,"
+             "\"conductivity\":200,\"heat_capacity\":900,\"emissivity\":0.3}},"
+             "{\"name\":\"pcb\",\"eps_r\":4,\"thermal\":{\"density\":1850,\"conductivity\":0.3,"
+             "\"heat_capacity\":1100,\"emissivity\":0.9}}],"
+             "\"objects\":[{\"name\":\"chip\",\"type\":\"box\",\"material\":\"al\","
+             "\"min\":[0.02,0.02,0.02],\"max\":[0.04,0.04,0.03]}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.06,0.05,0.04],\"cell\":%g}],"
+             "\"physics\":[{\"name\":\"q\",\"kind\":\"source\",\"region\":\"r\","
+             "\"power_density\":2e4},"
+             "{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\",\"background\":\"pcb\","
+             "\"scheme\":\"%s\",\"device\":\"%s\",\"initial_temperature\":300,"
+             "\"tolerance\":%g,"
+             "\"sources\":[{\"entity\":\"chip\",\"power\":5}],"
+             "\"contacts\":[{\"a\":\"chip\",\"b\":\"pcb\",\"resistance\":1e-4}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"convection_radiation\",\"h\":15,"
+             "\"ambient\":290,\"radiation_temperature\":250},{\"where\":\"zmin\","
+             "\"type\":\"temperature\",\"temperature\":310},{\"where\":\"xmax\","
+             "\"type\":\"flux\",\"flux\":-200}]}],"
+             "\"couplings\":[{\"from\":\"q.q\",\"to\":\"heat.source\","
+             "\"transfer\":\"conservative\"}]}",
+             cell, scheme, device, strcmp(device, "gpu") == 0 ? 1e-6 : 1e-13);
+}
+
+/* Run the board; the energy balance in - lost - stored (J) and its scale. */
+static inline double heat_board_balance(const char *scheme, const char *device, double dt,
+                                        int windows, double *scale) {
+    char json[8192];
+    heat_board_scene(json, sizeof json, scheme, device, 0.01);
+    HemWorld *w = heat_must_build(json);
+    double bal = INFINITY;
+    *scale = 1.0;
+    if (w && heat_steps(w, dt, windows) == 0) {
+        HemModuleStats st;
+        HemCouplingStats cs;
+        HeatReport rep;
+        hem_world_module_stats(w, 1, &st);
+        hem_world_coupling_stats(w, 0, &cs);
+        heat_module_report(hem_world_module_state(w, 1), &rep);
+        bal = st.energy_in - st.energy_lost - st.energy_stored;
+        *scale = fabs(st.energy_in) + fabs(st.energy_lost) + fabs(st.energy_stored);
+        const double own = 5.0 * dt * windows;
+        printf("  budget %s on the %s: in %.6f J (own %.3f, coupled %.6f), lost %.6f J, stored "
+               "%.6f J, balance %.2e J; T %.2f .. %.2f K\n",
+               scheme, device, st.energy_in, own, cs.energy_received, st.energy_lost,
+               st.energy_stored, bal, rep.t_min, rep.t_max);
+        CHECK_NEAR(st.energy_in, own + cs.energy_received, 1e-6 * st.energy_in);
+        CHECK(rep.on_gpu == (strcmp(device, "gpu") == 0));
+    }
+    hem_world_destroy(w);
+    return bal;
+}
+
+/* ------------------------------------------------------------------ checkpoints */
+
+/* Temperature-dependent conductivity and capacity, re-evaluated as T moves. */
+static const char *const k_heat_varying =
+    "{\"schema_version\":2,\"name\":\"cp\",\"domain\":{\"min\":0,\"max\":0.05,\"cell\":0.01},"
+    "\"time\":{\"steps\":1},"
+    "\"materials\":[{\"name\":\"m\",\"eps_r\":1,\"thermal\":{\"density\":2000,"
+    "\"conductivity\":{\"T\":[250,450],\"value\":[60,20]},\"heat_capacity\":{\"T\":[250,450],"
+    "\"value\":[700,1100]},\"emissivity\":0.7}}],"
+    "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.05,0.04,0.03],\"cell\":0.005}],"
+    "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\",\"background\":\"m\","
+    "\"scheme\":\"crank_nicolson\",\"device\":\"%s\",\"property_update\":0.25,"
+    "\"sources\":[{\"power\":40}],"
+    "\"boundaries\":[{\"where\":\"all\",\"type\":\"convection_radiation\",\"h\":8}]}]}";
+
+/* 0 when a restored run and a fresh run both match a first run bit for bit. */
+static inline int heat_checkpoint_case(const char *device) {
+    char json[4096];
+    snprintf(json, sizeof json, k_heat_varying, device);
+    HemWorld *a = heat_must_build(json), *b = heat_must_build(json), *c = NULL;
+    void *mid = NULL;
+    size_t n = 0, count = 0;
+    float *ta = NULL, *tb = NULL, *tc = NULL;
+    int ok = a && b && heat_steps(a, 5.0, 6) == 0 && hem_world_save_memory(a, &mid, &n) == 0 &&
+             heat_steps(a, 5.0, 6) == 0;
+    if (ok) {
+        ta = heat_snapshot(a, &count);
+        ok = ta && heat_steps(b, 5.0, 12) == 0;
+    }
+    if (ok) {
+        tb = heat_snapshot(b, &count);
+        c = heat_must_build(json);
+        ok = tb && c && hem_world_load_memory(c, mid, n) == 0 && heat_steps(c, 5.0, 6) == 0;
+    }
+    if (ok) {
+        tc = heat_snapshot(c, &count);
+    }
+    const int same_fresh = ok && tb && memcmp(ta, tb, count * sizeof(float)) == 0;
+    int same_restored = ok && tc && memcmp(ta, tc, count * sizeof(float)) == 0;
+    if (ok) {
+        HemModuleStats sa, sc;
+        hem_world_module_stats(a, 0, &sa);
+        hem_world_module_stats(c, 0, &sc);
+        same_restored &= sa.energy_lost == sc.energy_lost && sa.energy_in == sc.energy_in &&
+                         sa.energy_stored == sc.energy_stored;
+    }
+    double lo = 1e9, hi = 0.0;
+    for (size_t q = 0; ta && q < count; ++q) {
+        lo = fmin(lo, ta[q]);
+        hi = fmax(hi, ta[q]);
+    }
+    printf("  checkpoint on the %s: T %.3f .. %.3f K after 60 s; a fresh run is %s, a restored "
+           "run is %s\n",
+           device, lo, hi, same_fresh ? "identical" : "DIFFERENT",
+           same_restored ? "identical" : "DIFFERENT");
+    hem_world_free(mid);
+    free(ta);
+    free(tb);
+    free(tc);
+    hem_world_destroy(a);
+    hem_world_destroy(b);
+    hem_world_destroy(c);
+    return same_fresh && same_restored && hi > lo ? 0 : -1;
+}
+
+#endif

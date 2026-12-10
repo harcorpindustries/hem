@@ -7,6 +7,11 @@
  *   - Philox random words, identical to the CPU's (numerics/philox.h)
  *   - Poisson solves A u = f (numerics/poisson.h: A = -Laplacian, zero Dirichlet boundary) by
  *     damped Jacobi, conjugate gradients or multigrid V-cycles, all on the GPU
+ *   - variable-coefficient 7-point solves (numerics/stencil.h) by Jacobi-preconditioned
+ *     conjugate gradients, the implicit step of heat conduction and its kin
+ *   - kernels of other shader modules (a physics module's own) recorded into the same command
+ *     stream with the same parameter block and bindings, so a module's kernels and the solvers
+ *     interleave in one submit
  *
  * Work is recorded into one command encoder and submitted when a result is read back (or the
  * parameter ring fills), so a solve costs one submit per convergence check, not per kernel.
@@ -21,6 +26,19 @@
 #include <stdint.h>
 
 typedef struct HemGpuNum HemGpuNum;
+
+/* The parameter block of every kernel: struct Params in shaders/numerics/linalg.wgsl, which a
+ * module's own shader repeats word for word. The meaning of each word is the kernel's. */
+typedef struct HemGpuNumParams {
+    uint32_t nx, ny, nz, n;
+    uint32_t cx, cy, cz, color;
+    float ihx2, ihy2, ihz2, omega;
+    uint32_t u0, u1, u2, u3;
+    float ga[4], gb[4];
+} HemGpuNumParams;
+
+/* Kernels a module's own shader may add (beyond the built-in ones). */
+#define HEM_GPU_NUM_MAX_EXTRA 32
 
 /* u32_capacity: words of integer scratch (scans, compaction, random fills need about 3n + n/255
  * + 8 words for n items); 0 picks 1 << 22. */
@@ -64,6 +82,43 @@ int hem_gpu_num_rng_fill(HemGpuNum *num, WGPUBuffer out, uint32_t n, uint64_t se
 int hem_gpu_num_transfer(HemGpuNum *num, WGPUBuffer src, const uint32_t scount[3], WGPUBuffer dst,
                          const uint32_t dcount[3], const double first[3], const double step[3],
                          int conservative, double fill);
+
+/* ------------------------------------------------------------------ a module's own kernels
+ * The shader declares struct Params as linalg.wgsl does and the same bindings: 0 the
+ * parameters (uniform, one slot per dispatch), 1..3 the float vectors A, B, C, 4 the scalars S,
+ * 5 the integer scratch U. Every entry point is 256 threads wide over a flat index spread over a
+ * 2D grid of workgroups (use flat_id as linalg.wgsl does). Never bind one buffer twice. */
+
+/* Compile `wgsl` and add its entry points; the id of the first is returned (the others follow
+ * in order), or -1. */
+int hem_gpu_num_add_kernels(HemGpuNum *num, const char *label, const char *wgsl,
+                            const char *const *entries, int count);
+/* Record kernel `kernel` over `items` threads (rounded up to whole workgroups). */
+int hem_gpu_num_run(HemGpuNum *num, int kernel, WGPUBuffer a, WGPUBuffer b, WGPUBuffer c,
+                    const HemGpuNumParams *p, uint64_t items);
+/* Recorded: buf[0 .. n) = 0; dst[0 .. n) = src[0 .. n). */
+int hem_gpu_num_zero(HemGpuNum *num, WGPUBuffer buf, uint32_t n);
+int hem_gpu_num_copy(HemGpuNum *num, WGPUBuffer src, WGPUBuffer dst, uint32_t n);
+
+/* ------------------------------------------------------------------ variable-coefficient
+ * stencil (numerics/stencil.h): A x = b with the coefficients (4 floats per cell: diag, w+x,
+ * w+y, w+z) at the start of a buffer the caller owns and may rewrite between solves. */
+
+typedef struct HemGpuStencil HemGpuStencil;
+
+HemGpuStencil *hem_gpu_stencil_create(HemGpuNum *num, const uint32_t n[3], unsigned periodic,
+                                      WGPUBuffer coef, char *err, size_t err_size);
+void hem_gpu_stencil_destroy(HemGpuStencil *st);
+/* The solution x and right-hand side b (n floats each), for modules to fill and read. */
+WGPUBuffer hem_gpu_stencil_x(const HemGpuStencil *st);
+WGPUBuffer hem_gpu_stencil_b(const HemGpuStencil *st);
+/* Jacobi-preconditioned conjugate gradients on the GPU, from x (zeroed first when zero_x),
+ * the weights scaled by `offdiag`. 0 when ||b - A x|| <= rel_tol ||b||, 1 when not converged
+ * in max_iter iterations, -1 on error. One number is read back every ten iterations. */
+int hem_gpu_stencil_solve(HemGpuStencil *st, double offdiag, int zero_x, double rel_tol,
+                          int max_iter, HemSolveStats *stats);
+/* out = A x (recorded). */
+int hem_gpu_stencil_apply(HemGpuStencil *st, double offdiag, WGPUBuffer x, WGPUBuffer out);
 
 /* ------------------------------------------------------------------ Poisson */
 

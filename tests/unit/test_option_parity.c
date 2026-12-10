@@ -135,7 +135,11 @@ static const char *k_base =
     "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":1,\"cell\":0.25},{\"name\":\"fine\","
     "\"min\":0.25,\"max\":0.75,\"cell\":0.125}],"
     "\"physics\":[{\"name\":\"a\",\"kind\":\"source\",\"region\":\"fine\"},{\"name\":\"b\","
-    "\"kind\":\"relaxation\",\"region\":\"r\"},{\"name\":\"e\",\"kind\":\"em\"}],"
+    "\"kind\":\"relaxation\",\"region\":\"r\"},{\"name\":\"e\",\"kind\":\"em\"},"
+    "{\"name\":\"h\",\"kind\":\"heat\",\"region\":\"r\",\"background\":\"m\","
+    "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"convection\"}],\"sources\":[{\"power\":1}],"
+    "\"contacts\":[{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}],"
+    "\"anisotropy\":[{\"material\":\"m\",\"factors\":[1,2,3]}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -156,6 +160,11 @@ static const struct {
     {"module.source", "physics/a"},
     {"module.relaxation", "physics/b"},
     {"module.em", "physics/e"},
+    {"module.heat", "physics/h"},
+    {"heat.boundary", "physics/h/boundaries/0"},
+    {"heat.source", "physics/h/sources/0"},
+    {"heat.contact", "physics/h/contacts/0"},
+    {"heat.anisotropy", "physics/h/anisotropy/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},

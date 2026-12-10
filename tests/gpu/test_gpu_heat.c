@@ -1,0 +1,201 @@
+/*
+ * Heat conduction on the GPU against the CPU reference (tests/heat_cases.h has the cases):
+ *
+ *   - the variable-coefficient stencil solver (numerics/gpu_num.h) against numerics/stencil.c
+ *   - the same board (two materials, a contact resistance, own and coupled sources,
+ *     convection, radiation, fixed temperature, flux) on both devices: explicit, backward
+ *     Euler, Crank-Nicolson and steady
+ *   - the erfc slab, the energy budget, checkpoint / restore and repeated runs bit for bit
+ *   - device "auto" picks the GPU for a large region
+ */
+#include "heat_cases.h"
+
+#include "gpu/gpu_context.h"
+#include "numerics/gpu_num.h"
+#include "numerics/stencil.h"
+
+static void test_stencil(void) {
+    HemGpu gpu;
+    memset(&gpu, 0, sizeof gpu);
+    HemGpuOptions opt;
+    hem_gpu_options_from_env(&opt);
+    if (hem_gpu_create_instance(&gpu, &opt) != 0 || hem_gpu_create_device(&gpu, &opt, NULL) != 0) {
+        CHECK(0);
+        hem_gpu_destroy(&gpu);
+        return;
+    }
+    char err[256] = "";
+    HemGpuNum *num = hem_gpu_num_create(&gpu, 0, err, sizeof err);
+    CHECK(num != NULL);
+    HemStencil7 op;
+    op.n[0] = 17;
+    op.n[1] = 9;
+    op.n[2] = 6;
+    op.periodic = 1u | 4u; /* x and z wrap */
+    op.offdiag = 0.5;
+    const size_t n = hem_stencil7_count(&op);
+    double *coef = (double *)calloc(4 * n, sizeof(double));
+    double *x = (double *)calloc(n, sizeof(double)), *b = (double *)calloc(n, sizeof(double));
+    float *cf = (float *)calloc(4 * n, sizeof(float)), *bf = (float *)calloc(n, sizeof(float));
+    float *xf = (float *)calloc(n, sizeof(float));
+    if (!num || !coef || !x || !b || !cf || !bf || !xf) {
+        CHECK(0);
+    } else {
+        unsigned seed = 777u;
+        for (size_t q = 0; q < n; ++q) {
+            for (int a = 1; a < 4; ++a) {
+                seed = seed * 1103515245u + 12345u;
+                coef[4 * q + (size_t)a] = 0.2 + 2.0 * (double)(seed >> 16) / 65536.0;
+            }
+        }
+        /* diagonally dominant: the weights around each cell (scaled), plus a capacity term */
+        size_t q = 0;
+        for (uint32_t k = 0; k < op.n[2]; ++k) {
+            for (uint32_t j = 0; j < op.n[1]; ++j) {
+                for (uint32_t i = 0; i < op.n[0]; ++i, ++q) {
+                    double s = 0.3;
+                    for (int a = 0; a < 3; ++a) {
+                        const long up = hem_stencil7_neighbour(&op, i, j, k, a, 1);
+                        const long dn = hem_stencil7_neighbour(&op, i, j, k, a, -1);
+                        s += up >= 0 ? op.offdiag * coef[4 * q + 1 + (size_t)a] : 0.0;
+                        s += dn >= 0 ? op.offdiag * coef[4 * (size_t)dn + 1 + (size_t)a] : 0.0;
+                    }
+                    coef[4 * q] = s;
+                    b[q] = sin(0.1 * (double)i) * cos(0.3 * (double)j) + 0.01 * (double)k;
+                }
+            }
+        }
+        for (q = 0; q < 4 * n; ++q) {
+            cf[q] = (float)coef[q];
+        }
+        for (q = 0; q < n; ++q) {
+            bf[q] = (float)b[q];
+        }
+        op.coef = coef;
+        HemSolveStats cs, gs;
+        CHECK(hem_stencil7_pcg(&op, b, x, 1e-12, 2000, &cs) == 0);
+        WGPUBuffer gc = hem_gpu_num_buffer(num, "coef", (uint64_t)n * 16u);
+        const uint32_t dims[3] = {op.n[0], op.n[1], op.n[2]};
+        HemGpuStencil *st = hem_gpu_stencil_create(num, dims, op.periodic, gc, err, sizeof err);
+        CHECK(st != NULL);
+        if (st) {
+            CHECK(hem_gpu_num_upload(num, gc, 0, cf, (uint64_t)n * 16u) == 0);
+            CHECK(hem_gpu_num_upload(num, hem_gpu_stencil_b(st), 0, bf, (uint64_t)n * 4u) == 0);
+            CHECK(hem_gpu_stencil_solve(st, op.offdiag, 1, 1e-6, 2000, &gs) == 0);
+            CHECK(hem_gpu_num_download(num, hem_gpu_stencil_x(st), 0, xf, (uint64_t)n * 4u) == 0);
+            double err_max = 0.0, xmax = 0.0;
+            for (q = 0; q < n; ++q) {
+                err_max = fmax(err_max, fabs(xf[q] - x[q]));
+                xmax = fmax(xmax, fabs(x[q]));
+            }
+            printf("  stencil: CPU %d iterations, GPU %d (relative residual %.2e); largest "
+                   "difference %.2e of %.3g\n",
+                   cs.iterations, gs.iterations, gs.rel_residual, err_max, xmax);
+            CHECK(err_max < 1e-4 * xmax);
+            hem_gpu_stencil_destroy(st);
+        }
+        hem_gpu_num_forget(num, gc);
+        wgpuBufferRelease(gc);
+    }
+    free(coef);
+    free(x);
+    free(b);
+    free(cf);
+    free(bf);
+    free(xf);
+    hem_gpu_num_destroy(num);
+    hem_gpu_destroy(&gpu);
+}
+
+/* Largest |T_gpu - T_cpu| over the board as a fraction of the temperature range. */
+static double board_difference(const char *scheme, double dt, int windows) {
+    char json[8192];
+    float *t[2] = {NULL, NULL};
+    size_t count = 0;
+    static const char *const devs[2] = {"cpu", "gpu"};
+    for (int d = 0; d < 2; ++d) {
+        heat_board_scene(json, sizeof json, scheme, devs[d], 0.005);
+        HemWorld *w = heat_must_build(json);
+        if (w && heat_steps(w, dt, windows) == 0) {
+            t[d] = heat_snapshot(w, &count);
+        }
+        hem_world_destroy(w);
+    }
+    double diff = INFINITY, lo = 1e9, hi = -1e9;
+    if (t[0] && t[1]) {
+        diff = 0.0;
+        for (size_t q = 0; q < count; ++q) {
+            diff = fmax(diff, fabs((double)t[0][q] - t[1][q]));
+            lo = fmin(lo, t[0][q]);
+            hi = fmax(hi, t[0][q]);
+        }
+    }
+    const double rel = diff / (hi > lo ? hi - lo : 1.0);
+    printf("  board, %s: T %.3f .. %.3f K, GPU - CPU at most %.2e K (%.2e of the range)\n", scheme,
+           lo, hi, diff, rel);
+    free(t[0]);
+    free(t[1]);
+    return rel;
+}
+
+static void test_board(void) {
+    CHECK(board_difference("crank_nicolson", 2.0, 20) < 1e-3);
+    CHECK(board_difference("backward_euler", 2.0, 20) < 1e-3);
+    CHECK(board_difference("explicit", 2.0, 10) < 1e-3);
+    CHECK(board_difference("steady", 1.0, 1) < 1e-3);
+}
+
+static void test_erfc(void) {
+    const double cn = heat_erfc_error(200, "crank_nicolson", "gpu", 0.02, 20.0);
+    const double ex = heat_erfc_error(200, "explicit", "gpu", 0.05, 20.0);
+    printf("  erfc slab on the GPU, 20 s: max error CN %.2e K, explicit %.2e K\n", cn, ex);
+    CHECK(cn < 0.01);
+    CHECK(ex < 0.005);
+}
+
+static void test_energy(void) {
+    static const char *const schemes[] = {"crank_nicolson", "explicit"};
+    for (int s = 0; s < 2; ++s) {
+        double scale = 1.0;
+        const double bal = heat_board_balance(schemes[s], "gpu", 2.0, 30, &scale);
+        CHECK(fabs(bal) < 1e-4 * scale);
+    }
+}
+
+static void test_checkpoint(void) {
+    CHECK(heat_checkpoint_case("gpu") == 0);
+}
+
+static void test_auto(void) {
+    char json[2048];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"big\",\"domain\":{\"min\":0,\"max\":0.1,"
+             "\"cell\":0.01},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"al\",\"library\":\"aluminium\"}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.4,0.4,0.24],\"cell\":0.01}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"background\":\"al\",\"sources\":[{\"power\":100}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"convection\",\"h\":20}]}]}");
+    HemWorld *w = heat_must_build(json);
+    HeatReport rep;
+    memset(&rep, 0, sizeof rep);
+    if (w && heat_steps(w, 10.0, 3) == 0) {
+        heat_module_report(hem_world_module_state(w, 0), &rep);
+    }
+    printf("  device auto, %d cells: on the %s, T %.4f .. %.4f K\n", rep.active,
+           rep.on_gpu ? "GPU" : "CPU", rep.t_min, rep.t_max);
+    CHECK(rep.on_gpu);
+    CHECK(rep.t_max > rep.t_min);
+    hem_world_destroy(w);
+}
+
+int main(void) {
+    hem_log_set_level(HEM_LOG_WARN);
+    RUN_TEST(test_stencil);
+    RUN_TEST(test_board);
+    RUN_TEST(test_erfc);
+    RUN_TEST(test_energy);
+    RUN_TEST(test_checkpoint);
+    RUN_TEST(test_auto);
+    return TEST_EXIT();
+}

@@ -1,5 +1,6 @@
 #include "world/modules.h"
 
+#include "heat/heat.h"
 #include "schema/options.h"
 
 #include <cJSON.h>
@@ -331,9 +332,10 @@ static const HemModuleClass k_relax = {
 /* ------------------------------------------------------------------ registry */
 
 static const HemModuleKind k_kinds[] = {
-    {"em", NULL, "module.em"},
-    {"source", &k_source, "module.source"},
-    {"relaxation", &k_relax, "module.relaxation"},
+    {"em", NULL, "module.em", NULL, NULL},
+    {"source", &k_source, "module.source", NULL, NULL},
+    {"relaxation", &k_relax, "module.relaxation", NULL, NULL},
+    {"heat", &hem_heat_module, "module.heat", hem_heat_prepare_config, hem_heat_release_config},
 };
 
 int hem_module_kind_count(void) {
@@ -487,8 +489,20 @@ HemWorld *hem_world_from_scene(const HemScene *s, char *err, size_t n) {
                 }
             }
         }
-        const int mi =
-            region >= 0 ? hem_world_add_module(w, k->cls, p->name, region, p->config) : -1;
+        const void *config = p->config;
+        void *prepared = NULL;
+        if (region >= 0 && k->prepare) {
+            prepared = k->prepare(s, p, hem_world_region_grid(w, region), err, n);
+            if (!prepared) {
+                hem_world_destroy(w);
+                return NULL;
+            }
+            config = prepared;
+        }
+        const int mi = region >= 0 ? hem_world_add_module(w, k->cls, p->name, region, config) : -1;
+        if (prepared) {
+            k->release(prepared);
+        }
         ok = mi >= 0;
         cJSON *cfg = ok ? cJSON_Parse(p->config) : NULL;
         const cJSON *units = cJSON_GetObjectItemCaseSensitive(cfg, "units");

@@ -19,6 +19,12 @@ typedef struct HemModuleKind {
     const char *kind;
     const HemModuleClass *cls; /* NULL: known but not available yet (create fails clearly) */
     const char *option_set;    /* id in schema/options.h */
+    /* Optional: the configuration create() gets, built from the scene for the module's grid
+     * (materials and objects painted on its cells, ...) instead of the entry's JSON alone;
+     * release frees it once the module is created. */
+    void *(*prepare)(const HemScene *s, const HemPhysicsSpec *p, const HemGridSpec *grid, char *err,
+                     size_t err_size);
+    void (*release)(void *config);
 } HemModuleKind;
 
 int hem_module_kind_count(void);
