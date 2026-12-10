@@ -7,6 +7,7 @@
 #include "mcp/internal.h"
 
 #include "doc/doc.h"
+#include "thermo/thermo.h"
 #include "world/modules.h"
 #include "schema/options.h"
 #include "world/transfer.h"
@@ -1047,6 +1048,114 @@ static int t_world_close(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* ------------------------------------------------------------------ thermodynamics */
+
+static void state_into(cJSON *o, const HemThermoState *s) {
+    static const char *const phases[] = {"gas", "liquid", "supercritical", "saturated"};
+    cJSON_AddNumberToObject(o, "temperature", s->T);
+    cJSON_AddNumberToObject(o, "pressure", s->p);
+    cJSON_AddNumberToObject(o, "density", s->rho);
+    cJSON_AddNumberToObject(o, "specific_volume", s->v);
+    cJSON_AddNumberToObject(o, "enthalpy", s->h);
+    cJSON_AddNumberToObject(o, "internal_energy", s->u);
+    cJSON_AddNumberToObject(o, "entropy", s->s);
+    cJSON_AddNumberToObject(o, "cp", s->cp);
+    cJSON_AddNumberToObject(o, "cv", s->cv);
+    if (isfinite(s->w)) {
+        cJSON_AddNumberToObject(o, "speed_of_sound", s->w);
+    }
+    cJSON_AddNumberToObject(o, "compressibility", s->z);
+    cJSON_AddStringToObject(o, "phase", phases[s->phase & 3]);
+}
+
+static int t_thermo_state(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)c;
+    const char *name = mcp_arg_str(args, "fluid");
+    const char *eos = mcp_arg_str(args, "eos");
+    HemFluid f;
+    if (hem_fluid_preset(name ? name : "custom", eos ? eos : "", &f) != 0) {
+        if (name && strcmp(name, "custom") != 0) {
+            return mcp_fail(r,
+                            "no fluid '%s' with equation of state '%s' (fluids: air, nitrogen, "
+                            "oxygen, argon, carbon_dioxide, methane, hydrogen, helium, "
+                            "water_vapour (ideal_gas, peng_robinson), water (IAPWS-IF97), "
+                            "water_liquid (incompressible), or custom)",
+                            name, eos ? eos : "");
+        }
+        /* a custom fluid from its parameters */
+        memset(&f, 0, sizeof f);
+        f.t_ref = 298.15;
+        f.p_ref = 101325.0;
+        const char *k = eos ? eos : "ideal_gas";
+        f.kind = strcmp(k, "peng_robinson") == 0    ? HEM_EOS_KIND_PENG_ROBINSON
+                 : strcmp(k, "incompressible") == 0 ? HEM_EOS_KIND_INCOMPRESSIBLE
+                                                    : HEM_EOS_KIND_IDEAL_GAS;
+        if (mcp_arg_num(args, "molar_mass", &f.molar_mass, r) < 0 ||
+            mcp_arg_num(args, "gamma", &f.gamma, r) < 0 || mcp_arg_num(args, "tc", &f.tc, r) < 0 ||
+            mcp_arg_num(args, "pc", &f.pc, r) < 0 ||
+            mcp_arg_num(args, "acentric", &f.omega, r) < 0 ||
+            mcp_arg_num(args, "density", &f.density, r) < 0 ||
+            mcp_arg_num(args, "cp", &f.cp, r) < 0) {
+            return -1;
+        }
+    }
+    double T = 0.0, p = 101325.0;
+    if (mcp_arg_num(args, "temperature", &T, r) < 0 || mcp_arg_num(args, "pressure", &p, r) < 0) {
+        return -1;
+    }
+    HemThermoState s;
+    char err[512] = "";
+    if (hem_thermo_tp(&f, T, p, &s, err, sizeof err) != 0) {
+        return mcp_fail(r, "%s", err);
+    }
+    cJSON_AddStringToObject(r->data, "fluid", name ? name : "custom");
+    state_into(r->data, &s);
+    if (f.kind == HEM_EOS_KIND_WATER) {
+        const double ps = hem_water_psat(T), ts = hem_water_tsat(p);
+        if (isfinite(ps)) {
+            cJSON_AddNumberToObject(r->data, "saturation_pressure", ps);
+        }
+        if (isfinite(ts)) {
+            cJSON_AddNumberToObject(r->data, "saturation_temperature", ts);
+        }
+    }
+    cJSON_AddStringToObject(r->data, "units",
+                            "K, Pa, kg/m^3, m^3/kg, J/kg, J/(kg K), m/s; h and s are 0 at "
+                            "298.15 K and 1 atm (water: IAPWS-IF97's reference)");
+    return 0;
+}
+
+static int t_psychrometrics(McpCall *c, const cJSON *args, McpResult *r) {
+    (void)c;
+    double T = 0.0, p = 101325.0, rh = -1.0, w = -1.0, dew = -1.0;
+    if (mcp_arg_num(args, "temperature", &T, r) < 0 || mcp_arg_num(args, "pressure", &p, r) < 0 ||
+        mcp_arg_num(args, "relative_humidity", &rh, r) < 0 ||
+        mcp_arg_num(args, "humidity_ratio", &w, r) < 0 ||
+        mcp_arg_num(args, "dew_point", &dew, r) < 0) {
+        return -1;
+    }
+    HemMoistAir m;
+    char err[512] = "";
+    if (hem_moist_air(T, p, rh, w, dew, &m, err, sizeof err) != 0) {
+        return mcp_fail(r, "%s", err);
+    }
+    cJSON_AddNumberToObject(r->data, "temperature", m.T);
+    cJSON_AddNumberToObject(r->data, "pressure", m.p);
+    cJSON_AddNumberToObject(r->data, "relative_humidity", m.rh);
+    cJSON_AddNumberToObject(r->data, "humidity_ratio", m.humidity_ratio);
+    cJSON_AddNumberToObject(r->data, "vapour_pressure", m.pv);
+    cJSON_AddNumberToObject(r->data, "saturation_pressure", m.pws);
+    cJSON_AddNumberToObject(r->data, "dew_point", m.dew_point);
+    cJSON_AddNumberToObject(r->data, "wet_bulb", m.wet_bulb);
+    cJSON_AddNumberToObject(r->data, "enthalpy", m.enthalpy);
+    cJSON_AddNumberToObject(r->data, "density", m.density);
+    cJSON_AddNumberToObject(r->data, "specific_volume", m.specific_volume);
+    cJSON_AddStringToObject(r->data, "units",
+                            "K, Pa, kg water per kg dry air, J per kg dry air, kg/m^3, m^3 per "
+                            "kg dry air");
+    return 0;
+}
+
 /* ------------------------------------------------------------------ table */
 
 #define SCENE_P "'scene':{'type':'string','description':'Scene id (default: the most recent)'}"
@@ -1140,6 +1249,32 @@ const McpTool mcp_tools_world[] = {
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_environment},
     {"world_close", "Close world", "Forget a world (its state is lost unless saved).",
      "{'type':'object','properties':{" WORLD_P "}}", MCP_DESTRUCTIVE, t_world_close},
+    {"thermo_state", "Thermodynamic state",
+     "Properties of a fluid at a temperature and pressure: density, specific volume, enthalpy, "
+     "internal energy, entropy, cp, cv, speed of sound, compressibility and phase. fluid: air, "
+     "nitrogen, oxygen, argon, carbon_dioxide, methane, hydrogen, helium, water_vapour (eos "
+     "ideal_gas or peng_robinson), water (IAPWS-IF97 liquid and vapour, with saturation "
+     "values), water_liquid (incompressible), or custom (give molar_mass, gamma, and tc, pc, "
+     "acentric for peng_robinson, or density and cp for incompressible). SI units.",
+     "{'type':'object','properties':{'fluid':{'type':'string'},'eos':{'type':'string','enum':"
+     "['','ideal_gas','peng_robinson','incompressible','iapws_if97']},'temperature':{'type':"
+     "'number','description':'K'},'pressure':{'type':'number','description':'Pa (default 1 "
+     "atm)'},'molar_mass':{'type':'number','description':'kg/mol'},'gamma':{'type':'number'},"
+     "'tc':{'type':'number','description':'K'},'pc':{'type':'number','description':'Pa'},"
+     "'acentric':{'type':'number'},'density':{'type':'number','description':'kg/m^3'},'cp':{"
+     "'type':'number','description':'J/(kg K)'}},'required':['temperature']}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_thermo_state},
+    {"psychrometrics", "Moist air",
+     "Moist air from the dry-bulb temperature, total pressure and one of relative humidity "
+     "(0-1), humidity ratio (kg/kg dry air) or dew point (K): relative humidity, humidity "
+     "ratio, vapour and saturation pressures, dew (frost) point, thermodynamic wet bulb, "
+     "enthalpy, density and specific volume (ASHRAE; saturation over water from IAPWS-IF97, "
+     "over ice from IAPWS 2011).",
+     "{'type':'object','properties':{'temperature':{'type':'number','description':'K'},"
+     "'pressure':{'type':'number','description':'Pa (default 1 atm)'},'relative_humidity':{"
+     "'type':'number','minimum':0,'maximum':1},'humidity_ratio':{'type':'number','minimum':0},"
+     "'dew_point':{'type':'number','description':'K'}},'required':['temperature']}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_psychrometrics},
 };
 
 const int mcp_tools_world_count = (int)(sizeof mcp_tools_world / sizeof mcp_tools_world[0]);

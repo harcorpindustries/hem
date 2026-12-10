@@ -94,6 +94,8 @@ set(HEM_CORE_SOURCES
   src/io/text_safe.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
+  src/thermo/if97.c
+  src/thermo/thermo.c
   src/world/units.c
   src/world/transfer.c
   src/world/world.c

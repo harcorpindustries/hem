@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Thermodynamics (Phase 2.5, docs/physics/thermo.md): equations of state as functions every
+  module can call — ideal gas, Peng–Robinson real gas (with departure functions for
+  enthalpy, entropy, heat capacities and speed of sound), incompressible liquids, and water
+  and steam by IAPWS-IF97 (regions 1, 2 and 4, matching the release's verification tables
+  to their nine digits) — with presets for air, nitrogen, oxygen, argon, carbon dioxide,
+  methane, hydrogen, helium and water; ice sublimation (IAPWS 2011); and moist air:
+  humidity ratio, relative humidity, dew and frost point, thermodynamic wet bulb, enthalpy and
+  density (ASHRAE). MCP tools `thermo_state` and `psychrometrics`.
 - App: every setting of the world model is now editable in the app. The scene tree has a
   **World** group: World (run length, window, time axis), Environment (gravity, ambient medium,
   radiation, magnetic field), and the Frames, Regions, Physics, Couplings and Outputs lists
