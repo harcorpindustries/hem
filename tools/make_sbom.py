@@ -84,7 +84,7 @@ def components():
 
     # fonts (embedded into the app)
     tag = need(r'set\(HEM_FONT_TAG "([^"]+)"\)', deps, "JetBrains Mono").group(1)
-    h = need(r'JetBrainsMono-Regular\.ttf"\s+([0-9a-f]{64})\)', deps, "JetBrains Mono hash").group(1)
+    h = need(r'"\$\{HEM_FONT_FILE\}"\s+([0-9a-f]{64})\)', deps, "JetBrains Mono hash").group(1)
     add("jetbrains-mono", tag.lstrip("v"), "OFL-1.1",
         f"pkg:github/JetBrains/JetBrainsMono@{tag}",
         f"https://github.com/JetBrains/JetBrainsMono/tree/{tag}", [h])
