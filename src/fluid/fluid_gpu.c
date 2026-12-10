@@ -278,8 +278,7 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
         fl_gpu_destroy(g);
         return NULL;
     }
-    static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force",
-                                             "lbm_wall_heat"};
+    static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force", "lbm_wall_heat"};
     g->kernel = hem_gpu_num_add_kernels(g->num, "lbm", hem_embed_lbm_wgsl, entries, K_N);
     g->f[0] = hem_gpu_num_buffer(g->num, "lbm-f0", g->f_words * 4u);
     g->f[1] = hem_gpu_num_buffer(g->num, "lbm-f1", g->f_words * 4u);
@@ -371,12 +370,14 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
             }
             s[h[H_TURBG] - b1 + (uint32_t)d] = f2u((float)m->turb_g[d]);
             for (int f = 0; f < 6; ++f) {
-                const uint32_t at = h[H_TFACE] - b1 + 2u * ((uint32_t)f * FL_MAX_FIELDS + (uint32_t)d);
+                const uint32_t at =
+                    h[H_TFACE] - b1 + 2u * ((uint32_t)f * FL_MAX_FIELDS + (uint32_t)d);
                 s[at] = (uint32_t)m->tface[f].type[d];
                 s[at + 1u] = f2u((float)m->tface[f].value[d]);
             }
             for (int k = 0; k < m->nslot; ++k) {
-                const uint32_t at = h[H_TSLOT] - b1 + 2u * ((uint32_t)k * FL_MAX_FIELDS + (uint32_t)d);
+                const uint32_t at =
+                    h[H_TSLOT] - b1 + 2u * ((uint32_t)k * FL_MAX_FIELDS + (uint32_t)d);
                 s[at] = (uint32_t)m->tslot[k].type[d];
                 s[at + 1u] = f2u((float)m->tslot[k].value[d]);
             }
@@ -537,8 +538,8 @@ int fl_gpu_set_wall_heat(FlGpu *g, const FlModel *m, const double *acc) {
 }
 
 int fl_gpu_get_mac(FlGpu *g, const FlModel *m, float *mac) {
-    return hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[g->cur ? H_MAC1 : H_MAC0] * 4u,
-                                mac, (uint64_t)FL_NMAC(m) * m->ncell * 4u);
+    return hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[g->cur ? H_MAC1 : H_MAC0] * 4u, mac,
+                                (uint64_t)FL_NMAC(m) * m->ncell * 4u);
 }
 
 uint32_t fl_gpu_batch_cap(const FlGpu *g) {

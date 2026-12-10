@@ -42,14 +42,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FL_MAGIC     "FLUI" /* first bytes of an FlSetup (a JSON string starts with {) */
-#define FL_QMAX      27     /* directions of the largest lattice */
-#define FL_MAX_SLOTS 64     /* distinct surface conditions */
-#define FL_MAX_MATS  255    /* fluid materials in one region */
-#define FL_CS2       (1.0 / 3.0)
-#define FL_MAX_SCALARS 8  /* passive scalars of one module */
-#define FL_MAX_FIELDS  9  /* advection-diffusion fields: temperature and the scalars */
-#define FL_TQ          7  /* D3Q7: directions of the advection-diffusion lattice */
+#define FL_MAGIC       "FLUI" /* first bytes of an FlSetup (a JSON string starts with {) */
+#define FL_QMAX        27     /* directions of the largest lattice */
+#define FL_MAX_SLOTS   64     /* distinct surface conditions */
+#define FL_MAX_MATS    255    /* fluid materials in one region */
+#define FL_CS2         (1.0 / 3.0)
+#define FL_MAX_SCALARS 8 /* passive scalars of one module */
+#define FL_MAX_FIELDS  9 /* advection-diffusion fields: temperature and the scalars */
+#define FL_TQ          7 /* D3Q7: directions of the advection-diffusion lattice */
 
 typedef enum FlLattice { FL_D3Q19 = 0, FL_D3Q27 } FlLattice;
 typedef enum FlCollision { FL_BGK = 0, FL_TRT, FL_REGULARIZED } FlCollision;
@@ -105,11 +105,11 @@ void fl_lattice_get(FlLattice l, FlLatticeDef *out);
 /* A fluid material: its properties at the reference state. */
 typedef struct FlMaterial {
     char name[HEM_NAME_MAX];
-    double rho; /* kg/m^3 */
-    double mu;  /* Pa s */
-    double nu;  /* m^2/s */
-    double k;   /* W/(m K) (0: not given) */
-    double cp;  /* J/(kg K) (0: not given) */
+    double rho;  /* kg/m^3 */
+    double mu;   /* Pa s */
+    double nu;   /* m^2/s */
+    double k;    /* W/(m K) (0: not given) */
+    double cp;   /* J/(kg K) (0: not given) */
     double beta; /* 1/K: volumetric thermal expansion (0: not given) */
     int gas;     /* an ideal gas: beta = 1 / T */
     int ambient;
@@ -210,10 +210,10 @@ typedef struct FlScalarDef {
 
 /* Where a source or an initial condition acts: an object's cells, a box, or a point. */
 typedef struct FlPlace {
-    int obj;       /* >= 0: the object's cells */
-    int box;       /* lo .. hi */
+    int obj; /* >= 0: the object's cells */
+    int box; /* lo .. hi */
     double lo[3], hi[3];
-    int point;     /* the cell at lo */
+    int point; /* the cell at lo */
 } FlPlace;
 
 /* A source of heat (field 0, W) or of a scalar (field 1 + k, its unit times m^3/s). */
@@ -285,8 +285,8 @@ typedef struct FlUnits {
     double p0;     /* Pa: the reference pressure */
     double u_lat;  /* lattice velocity of the velocity scale */
     double u_scale, l_scale;
-    double tau0; /* relaxation time of the background fluid */
-    double t0;   /* K: the reference temperature (theta = T - t0) */
+    double tau0;   /* relaxation time of the background fluid */
+    double t0;     /* K: the reference temperature (theta = T - t0) */
     double rhocp0; /* J/(m^3 K) of the reference fluid */
 } FlUnits;
 
@@ -342,9 +342,9 @@ typedef struct FlModel {
     uint32_t (*probe_cell)[8];
     double (*probe_w)[8];
     /* advection-diffusion fields (D3Q7): temperature (when thermal) then the scalars */
-    int nd;      /* fields */
-    int thermal; /* FlThermal */
-    int field0;  /* scalar k is field field0 + k */
+    int nd;                                     /* fields */
+    int thermal;                                /* FlThermal */
+    int field0;                                 /* scalar k is field field0 + k */
     double omega_g[FL_MAX_FIELDS][FL_MAX_MATS]; /* 1 / tau of each field in each material */
     double turb_g[FL_MAX_FIELDS];               /* 4 / (turbulent Prandtl or Schmidt number) */
     double beta[FL_MAX_MATS];                   /* 1/K of each material */
@@ -363,7 +363,7 @@ typedef struct FlModel {
 /* Macroscopic values per cell kept by the steppers (component after component): rho - 1, ux,
  * uy, uz (lattice), the viscous dissipation 2 rho nu_eff S:S, then each advection-diffusion
  * field (theta for temperature). FL_MAC + nd of them. */
-#define FL_MAC 5
+#define FL_MAC     5
 #define FL_NMAC(m) (FL_MAC + (m)->nd)
 
 /* ------------------------------------------------------------------ set-up (fluid_setup.c) */

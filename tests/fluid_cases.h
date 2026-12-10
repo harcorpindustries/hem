@@ -240,4 +240,81 @@ static inline void fl_busy_scene(char *buf, size_t size, const char *device, con
              device, lattice, collision, turbulence, storage);
 }
 
+/* ------------------------------------------------------------------ heat */
+
+/* Natural convection in a square cavity of n cells (1 mm each): the wall at x = 0 at 305 K, the
+ * one at x = L at 295 K, insulated top and bottom, gravity -g along y from the environment. The
+ * fluid (Pr 0.71, beta 1e-3 / K) is chosen so the Rayleigh number is ra. *alpha gets its
+ * thermal diffusivity. */
+static inline void fl_heat_cavity_scene(char *buf, size_t size, const char *device, int n,
+                                        double ra, double g, double *alpha, const char *extra) {
+    const double L = n * 1e-3, beta = 1e-3, dT = 10.0, pr = 0.71;
+    const double nual = g * beta * dT * L * L * L / ra;
+    const double a = sqrt(nual / pr), nu = pr * a;
+    *alpha = a;
+    snprintf(buf, size,
+             "{\"schema_version\":2,\"name\":\"cavity\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.1},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"fl\",\"eps_r\":1,\"fluid\":{\"density\":1,"
+             "\"viscosity\":%.17g,\"expansion\":%.17g},\"thermal\":{\"conductivity\":%.17g,"
+             "\"heat_capacity\":1000}}],"
+             "\"environment\":{\"gravity\":{\"model\":\"uniform\",\"vector\":[0,%.17g,0]}},"
+             "\"regions\":[{\"name\":\"box\",\"min\":[0,0,0],\"max\":[%.17g,%.17g,0.001],"
+             "\"cell\":0.001}],"
+             "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"box\","
+             "\"background\":\"fl\",\"device\":\"%s\",\"thermal\":\"boussinesq\","
+             "\"temperature\":300,\"velocity_scale\":%.17g,"
+             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"wall\",\"thermal\":\"temperature\","
+             "\"temperature\":305},{\"where\":\"xmax\",\"type\":\"wall\",\"thermal\":"
+             "\"temperature\",\"temperature\":295},{\"where\":\"zmin\",\"type\":\"periodic\"},"
+             "{\"where\":\"zmax\",\"type\":\"periodic\"}]%s}]}",
+             nu, beta, 1000.0 * a, -g, L, L, device, sqrt(g * beta * dT * L), extra ? extra : "");
+}
+
+/* The cavity's mean Nusselt number from its fields: the heat flux u T - alpha dT/dx across each
+ * vertical line of cell faces inside the cavity, over alpha dT, averaged over the lines. */
+static inline double fl_cavity_nusselt(HemWorld *w, const char *name, int nx, int ny, double dx,
+                                       double alpha, double dT) {
+    char fu[96], ft[96];
+    snprintf(fu, sizeof fu, "%s.u", name);
+    snprintf(ft, sizeof ft, "%s.T", name);
+    const int iu = hem_world_find_field(w, fu), it = hem_world_find_field(w, ft);
+    if (iu < 0 || it < 0) {
+        return NAN;
+    }
+    const float *u = hem_world_field_data(w, iu), *T = hem_world_field_data(w, it);
+    double nu = 0.0;
+    for (int i = 0; i + 1 < nx; ++i) {
+        double q = 0.0;
+        for (int j = 0; j < ny; ++j) {
+            const size_t a = (size_t)i + (size_t)nx * (size_t)j, b = a + 1;
+            const double uf = 0.5 * ((double)u[a] + (double)u[b]);
+            const double tf = 0.5 * ((double)T[a] + (double)T[b]) - 300.0;
+            q += (uf * tf - alpha * ((double)T[b] - (double)T[a]) / dx) * dx;
+        }
+        nu += q / (alpha * dT);
+    }
+    return nu / (nx - 1);
+}
+
+/* Run the cavity at Rayleigh number ra and gravity g for `diff` of its diffusion times L^2 /
+ * alpha; its Nusselt number. */
+static inline double fl_heat_cavity(const char *device, int n, double ra, double g, double diff) {
+    static char json[8192];
+    double alpha = 0.0;
+    fl_heat_cavity_scene(json, sizeof json, device, n, ra, g, &alpha, NULL);
+    HemWorld *w = fl_must_build(json);
+    if (!w) {
+        return NAN;
+    }
+    const double L = n * 1e-3;
+    const double t = diff * L * L / alpha;
+    double nu = NAN;
+    if (fl_run(w, t, t / 40.0) == 0) {
+        nu = fl_cavity_nusselt(w, "fl", n, n, 1e-3, alpha, 10.0);
+    }
+    hem_world_destroy(w);
+    return nu;
+}
+
 #endif

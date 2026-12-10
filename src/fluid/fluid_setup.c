@@ -185,8 +185,8 @@ static int boundary_fields(const FlConfig *cfg, const HemOptionSet *bs, const cJ
         t_value[k] = 0.0;
     }
     if (type == FL_FACE_WALL || type == FL_FACE_VELOCITY) {
-        if (scalar_map(cfg, cJSON_GetObjectItemCaseSensitive(b, "scalars"), val, set,
-                       "boundaries", idx, err, n) != 0) {
+        if (scalar_map(cfg, cJSON_GetObjectItemCaseSensitive(b, "scalars"), val, set, "boundaries",
+                       idx, err, n) != 0) {
             return -1;
         }
     }
@@ -230,9 +230,10 @@ static int boundary_fields(const FlConfig *cfg, const HemOptionSet *bs, const cJ
 }
 
 static int parse_scalars(const cJSON *c, FlConfig *cfg, char *err, size_t n) {
-    static const char *const reserved[] = {"u", "p", "rho", "vorticity", "lighthill", "T",
-                                           "wall_heat", "wall_temperature", "gravity",
-                                           "temperature"};
+    static const char *const reserved[] = {
+        "u",         "p",          "rho",       "vorticity",
+        "lighthill", "T",          "wall_heat", "wall_temperature",
+        "gravity",   "temperature"};
     const HemOptionSet *ss = hem_option_set_find("fluid.scalar");
     const cJSON *it;
     cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(c, "scalars")) {
@@ -280,7 +281,8 @@ static int parse_place(const FlSetup *s, const HemOptionSet *set, const cJSON *i
         }
         return 0;
     }
-    if (cJSON_GetObjectItemCaseSensitive(it, "min") && cJSON_GetObjectItemCaseSensitive(it, "max")) {
+    if (cJSON_GetObjectItemCaseSensitive(it, "min") &&
+        cJSON_GetObjectItemCaseSensitive(it, "max")) {
         get_vec3(it, "min", pl->lo);
         get_vec3(it, "max", pl->hi);
         pl->box = 1;
@@ -616,8 +618,8 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
             return ferr(err, n, "the fluid module works in SI units: leave 'units' out");
         }
     }
-    cfg->thermal = (FlThermal)enum_index(hem_option_string(set, c, "thermal"),
-                                         "none|boussinesq|passive");
+    cfg->thermal =
+        (FlThermal)enum_index(hem_option_string(set, c, "thermal"), "none|boussinesq|passive");
     get_vec3(c, "temperature_gradient", cfg->t_gradient);
     cfg->t_noise = hem_option_number(set, c, "temperature_noise");
     cfg->seed = (uint32_t)hem_option_number(set, c, "seed");
@@ -1314,15 +1316,14 @@ static int thermal_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char 
         const int ci = d + 1 - m->field0; /* in the options: 0 temperature, 1 + k scalar k */
         for (int i = 0; i < s->nmat; ++i) {
             const FlMaterial *mt = &s->mat[i];
-            const double D = ci == 0 ? (mt->k > 0.0 && mt->cp > 0.0 ? mt->k / (mt->rho * mt->cp)
-                                                                    : 0.0)
-                                     : cfg->scalar[ci - 1].diffusivity;
+            const double D = ci == 0
+                                 ? (mt->k > 0.0 && mt->cp > 0.0 ? mt->k / (mt->rho * mt->cp) : 0.0)
+                                 : cfg->scalar[ci - 1].diffusivity;
             m->omega_g[d][i] = 1.0 / (0.5 + 4.0 * D * dt / (dx * dx));
         }
-        m->turb_g[d] =
-            cfg->turbulence == FL_LES_NONE
-                ? 0.0
-                : 4.0 / (ci == 0 ? cfg->prandtl_t : cfg->scalar[ci - 1].schmidt_t);
+        m->turb_g[d] = cfg->turbulence == FL_LES_NONE
+                           ? 0.0
+                           : 4.0 / (ci == 0 ? cfg->prandtl_t : cfg->scalar[ci - 1].schmidt_t);
         for (int f = 0; f < 6; ++f) {
             const FlTBc t = cfg->face[f].t_type[ci];
             m->tface[f].type[d] = t;
@@ -1409,8 +1410,8 @@ static int thermal_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char 
                     }
                 }
                 touch = in && s->cell_mat[(size_t)y[0] +
-                                         (size_t)m->n[0] *
-                                             ((size_t)y[1] + (size_t)m->n[1] * (size_t)y[2])] >= 0;
+                                          (size_t)m->n[0] *
+                                              ((size_t)y[1] + (size_t)m->n[1] * (size_t)y[2])] >= 0;
             }
             if (touch && pass == 1) {
                 m->wall_cell[cnt] = (uint32_t)q;

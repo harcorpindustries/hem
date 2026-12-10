@@ -273,7 +273,7 @@ static void initial_state(Fl *a) {
                 th += c->t_gradient[k] * x;
             }
             if (c->t_noise > 0.0) {
-                HemPhilox4 ctr = {{(uint32_t)q, 0x7EA7u, (uint32_t)(q >> 32), 0u}};
+                HemPhilox4 ctr = {{(uint32_t)q, 0x7EA7u, (uint32_t)((uint64_t)q >> 32), 0u}};
                 const HemPhilox4 r = hem_philox4x32_10(ctr, c->seed, 0x5EEDu);
                 th += c->t_noise * (2.0 * (double)hem_u01(r.v[0]) - 1.0);
             }
@@ -451,10 +451,10 @@ static int write_lighthill(Fl *a) {
     for (size_t q = 0; q < n; ++q) {
         const double rho = m->units.rho0 * (1.0 + a->mac[q]);
         for (int k = 0; k < 6; ++k) {
-            t[(size_t)k * n + q] = is_fluid(a, q) ? rho * a->mac[(size_t)(1 + pa[k]) * n + q] *
-                                                        a->mac[(size_t)(1 + pb[k]) * n + q] * vs *
-                                                        vs
-                                                  : 0.0;
+            t[(size_t)k * n + q] = is_fluid(a, q)
+                                       ? rho * a->mac[(size_t)(1 + pa[k]) * n + q] *
+                                             a->mac[(size_t)(1 + pb[k]) * n + q] * vs * vs
+                                       : 0.0;
         }
     }
     for (size_t q = 0; q < n; ++q) {
@@ -475,13 +475,17 @@ static int write_lighthill(Fl *a) {
                 s += (tk[neighbour(m, x, up)] - 2.0 * tk[q] + tk[neighbour(m, x, dn)]) / (dx * dx);
             } else {
                 int d1[3] = {0, 0, 0}, d2[3] = {0, 0, 0}, d3[3] = {0, 0, 0}, d4[3] = {0, 0, 0};
-                d1[ia] = 1, d1[ib] = 1;
-                d2[ia] = 1, d2[ib] = -1;
-                d3[ia] = -1, d3[ib] = 1;
-                d4[ia] = -1, d4[ib] = -1;
+                d1[ia] = 1;
+                d1[ib] = 1;
+                d2[ia] = 1;
+                d2[ib] = -1;
+                d3[ia] = -1;
+                d3[ib] = 1;
+                d4[ia] = -1;
+                d4[ib] = -1;
                 s += 2.0 *
-                     (tk[neighbour(m, x, d1)] - tk[neighbour(m, x, d2)] -
-                      tk[neighbour(m, x, d3)] + tk[neighbour(m, x, d4)]) /
+                     (tk[neighbour(m, x, d1)] - tk[neighbour(m, x, d2)] - tk[neighbour(m, x, d3)] +
+                      tk[neighbour(m, x, d4)]) /
                      (4.0 * dx * dx);
             }
         }
@@ -660,8 +664,8 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         const double e = floor(a->cfg.sample_interval / a->m.units.dt + 0.5);
         a->every = e < 1.0 ? 1 : e > 1e9 ? 1000000000L : (long)e;
     }
-    a->mac = (double *)calloc((size_t)FL_NMAC(&a->m) * (a->m.ncell ? a->m.ncell : 1),
-                              sizeof(double));
+    a->mac =
+        (double *)calloc((size_t)FL_NMAC(&a->m) * (a->m.ncell ? a->m.ncell : 1), sizeof(double));
     a->wheat = (double *)calloc((size_t)(a->m.nwall ? a->m.nwall : 1), sizeof(double));
     a->frep = (FlForceReport *)calloc((size_t)(a->cfg.nforce ? a->cfg.nforce : 1), sizeof *a->frep);
     a->prep = (FlPlaneReport *)calloc((size_t)(a->cfg.nplane ? a->cfg.nplane : 1), sizeof *a->prep);
@@ -1410,5 +1414,5 @@ const HemModuleClass hem_fluid_module = {HEM_MODULE_CLASS_HEADER, .name = "fluid
                                          .create = fl_create,     .declare = fl_declare,
                                          .setup = fl_setup_cb,    .stable_dt = fl_stable,
                                          .advance = fl_advance,   .checkpoint = fl_checkpoint,
-                                         .restore = fl_restore, .accept = fl_accept, .stats = fl_stats,
-                                         .destroy = fl_destroy};
+                                         .restore = fl_restore,   .accept = fl_accept,
+                                         .stats = fl_stats,       .destroy = fl_destroy};
