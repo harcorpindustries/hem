@@ -213,6 +213,24 @@ static const HemOption k_probe[] = {
       "Also record the particle velocity (3 components, m/s).", ADV, NULL),
 };
 
+static const HemOption k_op_setup[] = {
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "The object to fill with sound (a room, an enclosure): its region follows its bounds.", 0,
+      "object"),
+    O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "An existing region (or 'domain') instead of an object; with an object, the name of its "
+      "region (default: the object's name).", 0, "region"),
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "acoustics", NULL,
+      "The acoustics module (created, or updated when it exists).", 0, NULL),
+    O("cell", HEM_OPT_VEC3, "m", 0.0, 1e299, 1, 0, 0.0, NULL, NULL,
+      "Cell size of the region (needed when it is new; 10 cells per shortest wavelength).", 0,
+      NULL),
+    O("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Options of the module (module.acoustics), merged into it; null removes one.", 0, NULL),
+    O("temperature_from", HEM_OPT_FIELD, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "A temperature (K) of another module that sets the speed of sound, e.g. heat.T.", 0, NULL),
+};
+
 static const HemOption k_monitor[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Name of the monitor.", 0, NULL),
     O("kind", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "dft", "dft|spl",
@@ -251,6 +269,8 @@ static const HemOptionSet k_sets[] = {
      "A point where an acoustics module records the pressure.", k_probe, N(k_probe), 1, 0},
     {"acoustics.monitor", "Sound map", "physics[].monitors[] (kind acoustics)",
      "A frequency or level map of an acoustics module.", k_monitor, N(k_monitor), 1, 0},
+    {"op.acoustics.setup", "Acoustics", "operator", "Parameters of the acoustics.setup operator.",
+     k_op_setup, N(k_op_setup), 0, 0},
 };
 
 const HemOptionSet *hem_acoustics_option_sets(int *count) {
