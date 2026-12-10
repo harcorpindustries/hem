@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.5.0 DESCRIPTION "GPU 3D FDTD electromagnetic simulator" LANGUAGES C)
+project(hem VERSION 1.6.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -35,6 +35,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
   shaders/heat.wgsl
+  shaders/heat_rays.wgsl
   shaders/acoustics.wgsl
   shaders/lbm.wgsl
   data/materials/library.json
@@ -126,6 +127,7 @@ set(HEM_CORE_SOURCES
   src/world/checkpoint.c
   src/world/modules.c
   src/world/module_em.c
+  src/world/module_particles.c
   src/world/frames.c
   src/doc/doc.c
   src/doc/entity.c
