@@ -737,11 +737,11 @@ static int fluid_outputs(HemWorld *w, const char *series_csv) {
         ++nmods;
         const FlConfig *cfg = fl_module_config(st);
         printf("fluid %s: %s, %d fluid cells, %ld steps of %.4g s; tau %.4f, Re %.4g, Mach %.3f "
-               "(%.4g m/s); mass %.6g kg (%.3g kg in); kinetic energy %.4g J, put in %.4g J, "
-               "dissipated %.4g J\n",
+               "(%.4g m/s); mass %.6g kg (%.3g kg in); kinetic energy %.4g J, compression "
+               "%.4g J, put in %.4g J, dissipated %.4g J\n",
                name, rep.on_gpu ? "GPU" : "CPU", rep.active, rep.steps, rep.dt, rep.tau,
                rep.reynolds, rep.mach_max, rep.u_max, rep.mass, rep.mass_inflow, rep.kinetic_energy,
-               rep.energy_in, rep.dissipated);
+               rep.compression_energy, rep.energy_in, rep.dissipated);
         if (cfg && cfg->thermal != FL_THERMAL_NONE) {
             printf("  heat: %.3f to %.3f K (mean %.3f K); %.4g W into bodies, %.4g J so far\n",
                    rep.t_min, rep.t_max, rep.t_mean, rep.heat_to_walls, rep.heat_to_walls_total);

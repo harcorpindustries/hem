@@ -229,6 +229,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
+  transient flow too, not only in steady flow (`compression_energy` in the report, MCP
+  `fluid_report` and `hem-cli world`).
 - Fluid: the pressure outlet with the regularised collision no longer goes unstable near
   tau 1/2. Anti-bounce-back reversed the non-equilibrium of the populations it rebuilt, which
   the regularised collision spreads over the cell; the outlet now mirrors it. The cylinder
