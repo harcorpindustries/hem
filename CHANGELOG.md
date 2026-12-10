@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Heat from charged particles: the particle-in-cell solver sums the kinetic energy that particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat` (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the schema, so the inspector and MCP edit them like any module's.
 - Heat transfer (Phase 2.1, docs/physics/heat.md): the `heat` module of the world engine
   solves `rho cp dT/dt = div(k grad T) + Q` on a region's grid, built from the scene's objects
   and the `thermal` groups of their materials (library materials included, with properties
