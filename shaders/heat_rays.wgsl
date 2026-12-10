@@ -68,6 +68,16 @@ fn unit(w: u32) -> f32 {
     return (f32(w) + 0.5) * 2.3283064365386963e-10;
 }
 
+// Vector element writes through select: FXC (D3D) cannot write a vector element at a run-time
+// index.
+fn set_f(v: vec3<f32>, k: u32, x: f32) -> vec3<f32> {
+    return select(v, vec3<f32>(x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(k));
+}
+
+fn set_i(v: vec3<i32>, k: u32, x: i32) -> vec3<i32> {
+    return select(v, vec3<i32>(x), vec3<u32>(0u, 1u, 2u) == vec3<u32>(k));
+}
+
 // Signed distance to the surface of shape s (negative inside), as shape_sdf on the CPU.
 fn shape_sdf(s: u32, x: vec3<f32>) -> f32 {
     let o = P.cy + 16u * s;
@@ -103,9 +113,9 @@ fn shape_normal(s: u32, x: vec3<f32>, step: f32) -> vec3<f32> {
     for (var k = 0u; k < 3u; k = k + 1u) {
         var hi = x;
         var lo = x;
-        hi[k] = hi[k] + step;
-        lo[k] = lo[k] - step;
-        g[k] = shape_sdf(s, hi) - shape_sdf(s, lo);
+        hi = set_f(hi, k, hi[k] + step);
+        lo = set_f(lo, k, lo[k] - step);
+        g = set_f(g, k, shape_sdf(s, hi) - shape_sdf(s, lo));
     }
     let len = length(g);
     if (len > 0.0) {
@@ -127,7 +137,7 @@ fn true_hit(s: u32, sgn: f32, p: vec3<f32>, d: vec3<f32>, t0: f32, t1: f32) -> b
         var x = p + t * d;
         for (var b = 0u; b < 3u; b = b + 1u) {
             if (((P.u2 >> b) & 1u) != 0u) {
-                x[b] = x[b] - len[b] * floor(x[b] / len[b]);
+                x = set_f(x, b, x[b] - len[b] * floor(x[b] / len[b]));
             }
         }
         if (sgn * shape_sdf(s, x) <= 0.0) {
@@ -159,9 +169,9 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     let ijk = vec3<i32>(i32(cell % P.nx), i32((cell / P.nx) % P.ny), i32(cell / (P.nx * P.ny)));
     let w = philox(vec4<u32>(r, gi, 0x48454154u, 0u), vec2<u32>(P.u3, P.color));
     var p = vec3<f32>(0.0);
-    p[a] = f32(ijk[a] + i32(side)) * h[a];
-    p[a1] = (f32(ijk[a1]) + unit(w.x)) * h[a1];
-    p[a2] = (f32(ijk[a2]) + unit(w.y)) * h[a2];
+    p = set_f(p, a, f32(ijk[a] + i32(side)) * h[a]);
+    p = set_f(p, a1, (f32(ijk[a1]) + unit(w.x)) * h[a1]);
+    p = set_f(p, a2, (f32(ijk[a2]) + unit(w.y)) * h[a2]);
     // the frame of the true normal, as on the CPU
     var e = vec3<f32>(0.0);
     if (abs(nn.x) < 0.9) {
@@ -177,7 +187,7 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     var d = st * cos(ph) * t1 + st * sin(ph) * t2 + sqrt(1.0 - r1) * nn;
     let sgn = select(-1.0, 1.0, side == 1u);
     if (d[a] * sgn <= 0.0) {
-        d[a] = -d[a];
+        d = set_f(d, a, -d[a]);
     }
     // march cell by cell, from the true surface behind the face (this point of the face moved
     // onto it by one Newton step on the distance, so no ray starts inside its own body); first
@@ -190,24 +200,24 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     var c = vec3<i32>(floor(p / h));
     if (all(shift == vec3<f32>(0.0))) {
         c = ijk;
-        c[a] = c[a] + select(-1, 1, side == 1u);
+        c = set_i(c, a, c[a] + select(-1, 1, side == 1u));
     }
     var tmax = vec3<f32>(0.0);
     var tdelta = vec3<f32>(0.0);
     var stp = vec3<i32>(0);
     for (var k = 0u; k < 3u; k = k + 1u) {
         if (d[k] > 0.0) {
-            stp[k] = 1;
+            stp = set_i(stp, k, 1);
         } else if (d[k] < 0.0) {
-            stp[k] = -1;
+            stp = set_i(stp, k, -1);
         }
         if (stp[k] == 0) {
-            tmax[k] = 3.0e38;
-            tdelta[k] = 3.0e38;
+            tmax = set_f(tmax, k, 3.0e38);
+            tdelta = set_f(tdelta, k, 3.0e38);
         } else {
             let next = f32(c[k] + select(0, 1, stp[k] > 0)) * h[k];
-            tmax[k] = max((next - p[k]) / d[k], 0.0);
-            tdelta[k] = h[k] / abs(d[k]);
+            tmax = set_f(tmax, k, max((next - p[k]) / d[k], 0.0));
+            tdelta = set_f(tdelta, k, h[k] / abs(d[k]));
         }
     }
     var last = -1;
@@ -222,7 +232,7 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
                 if (((P.u2 >> k) & 1u) == 0u) {
                     gone = true;
                 } else {
-                    c[k] = (c[k] + dims(k)) % dims(k);
+                    c = set_i(c, k, (c[k] + dims(k)) % dims(k));
                 }
             }
         }
@@ -258,9 +268,9 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         if (tmax.z < tmax[m]) {
             m = 2u;
         }
-        c[m] = c[m] + stp[m];
+        c = set_i(c, m, c[m] + stp[m]);
         tcur = tmax[m];
-        tmax[m] = tmax[m] + tdelta[m];
+        tmax = set_f(tmax, m, tmax[m] + tdelta[m]);
         last = i32(m);
     }
     B[t] = hitp;
