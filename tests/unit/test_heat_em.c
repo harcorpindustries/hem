@@ -264,21 +264,24 @@ static void test_loop(void) {
 
 static void test_particle_wall_heat(void) {
     const double current = 0.01, volts = 2000.0, rho = 8960.0, cp = 385.0;
+    /* the anode stands on the grounded z+ PEC wall: a floating anode would charge up with the
+     * beam (tens of volts per nanosecond here) and slow the electrons it collects */
     char json[4096];
     snprintf(json, sizeof json,
              "{\"schema_version\":2,\"name\":\"anode\",\"domain\":{\"min\":0,\"max\":0.02,"
-             "\"cell\":0.001},\"time\":{\"steps\":1},\"boundaries\":\"cpml\","
+             "\"cell\":0.001},\"time\":{\"steps\":1},\"boundaries\":{\"x-\":\"cpml\",\"x+\":"
+             "\"cpml\",\"y-\":\"cpml\",\"y+\":\"cpml\",\"z-\":\"cpml\",\"z+\":\"pec\"},"
              "\"materials\":[{\"name\":\"cu\",\"pec\":true,\"thermal\":{\"density\":%g,"
              "\"conductivity\":400,\"heat_capacity\":%g}}],"
              "\"objects\":[{\"name\":\"anode\",\"type\":\"box\",\"material\":\"cu\","
-             "\"min\":[0.004,0.004,0.014],\"max\":[0.016,0.016,0.017]}],"
+             "\"min\":[0.004,0.004,0.014],\"max\":[0.016,0.016,0.02]}],"
              "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":1000}],"
              "\"particle_sources\":[{\"name\":\"gun\",\"type\":\"beam\",\"species\":\"e\","
              "\"center\":[0.01,0.01,0.004],\"radius\":0.002,\"direction\":\"+z\","
              "\"energy_ev\":%g,\"current\":%g}],\"particles\":{\"max\":200000,\"seed\":3},"
              "\"world\":{\"window\":1},"
              "\"regions\":[{\"name\":\"a\",\"min\":[0.004,0.004,0.014],\"max\":[0.016,0.016,"
-             "0.017],\"cell\":0.001}],"
+             "0.02],\"cell\":0.001}],"
              "\"physics\":[{\"name\":\"p\",\"kind\":\"particles\",\"device\":\"cpu\","
              "\"settle_time\":1e-9,\"average_time\":1e-9},"
              "{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"a\",\"device\":\"cpu\","
@@ -319,7 +322,7 @@ static void test_particle_wall_heat(void) {
     CHECK_NEAR(cs.energy_sent, pr.energy_out, 1e-6 * pr.energy_out);
     CHECK_NEAR(hs.energy_stored, cs.energy_received, 1e-6 * cs.energy_received);
     /* the anode as a whole: P t / (rho cp V) */
-    const double vol = 0.012 * 0.012 * 0.003;
+    const double vol = 0.012 * 0.012 * 0.006;
     const double rise_want = pr.power * windows / (rho * cp * vol);
     printf("  anode: mean rise %.6f K, P t / (rho cp V) %.6f K\n", hr.t_mean - 300.0, rise_want);
     CHECK(fabs(hr.t_mean - 300.0 - rise_want) < 1e-4 * rise_want);
