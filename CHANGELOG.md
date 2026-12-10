@@ -237,9 +237,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
   outlet now takes the stable zero-gradient outflow's populations and moves the whole cell,
   every direction alike, to the outlet's density, and pressure and outflow faces take a
-  `sponge`: an absorbing layer where the relaxation time rises towards 1 at the face. BGK holds
-  without it; near tau 1/2 the regularised collision and TRT need it. The example is back at
-  Re 117 and Mach 0.1 with a 3 D sponge.
+  `sponge`: an absorbing layer where the relaxation time rises towards 1 at the face. The
+  example is back at Re 117 and Mach 0.1, with BGK (stable to its 90 s end); at that tau the
+  regularised collision still goes unstable in the wake and TRT at the inlet (documented).
 - App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
   4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
 - App: an edit dragged or typed in a view window or a panel's own window becomes one undo
