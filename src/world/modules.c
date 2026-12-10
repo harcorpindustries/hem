@@ -1,5 +1,6 @@
 #include "world/modules.h"
 
+#include "acoustics/acoustics.h"
 #include "heat/heat.h"
 #include "schema/options.h"
 #include "world/module_em.h"
@@ -337,6 +338,8 @@ static const HemModuleKind k_kinds[] = {
     {"source", &k_source, "module.source", NULL, NULL},
     {"relaxation", &k_relax, "module.relaxation", NULL, NULL},
     {"heat", &hem_heat_module, "module.heat", hem_heat_prepare_config, hem_heat_release_config},
+    {"acoustics", &hem_acoustics_module, "module.acoustics", hem_acoustics_prepare_config,
+     hem_acoustics_release_config},
 };
 
 int hem_module_kind_count(void) {

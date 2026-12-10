@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "A pulse on Mars",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "environment": {
+    "gravity": { "model": "uniform", "vector": [0, 0, -3.72076] },
+    "ambient": { "pressure": 610, "temperature": 210,
+                 "composition": { "CO2": 0.951, "N2": 0.0259, "Ar": 0.0194 } }
+  },
+  "world": { "window": 0.002, "end_time": 0.02 },
+  "regions": [ { "name": "field", "min": [-1, -1, 0], "max": [1, 1, 1.5], "cell": 0.02 } ],
+  "physics": [
+    { "name": "sound", "kind": "acoustics", "region": "field",
+      "boundaries": [ { "where": "all", "type": "cpml", "cells": 12 },
+                      { "where": "zmin", "type": "absorption", "absorption": 0.2 } ],
+      "sources": [ { "name": "bang", "kind": "monopole", "position": [0, 0, 0.5],
+                     "flow": 0.01, "signal": "gaussian", "frequency": 1500 } ],
+      "probes": [ { "name": "near", "position": [0.3, 0, 0.5] },
+                  { "name": "far", "position": [0.7, 0, 0.5] } ] }
+  ]
+}
