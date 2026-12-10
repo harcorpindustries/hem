@@ -335,7 +335,9 @@ static void test_checkpoint(void) {
            r.nforce ? r.force[0].cd_now : 0.0);
     CHECK(same_b);
     CHECK(same_c);
-    CHECK(r.nforce == 1 && r.force[0].force[0] > 0.0); /* the lid drags the fluid past it */
+    /* the post sits in the lower half, where the cavity's vortex flows back, against the lid:
+     * it is pushed towards -x */
+    CHECK(r.nforce == 1 && r.force[0].force[0] < 0.0);
     hem_world_free(mid);
     hem_world_free(ea);
     hem_world_free(eb);
