@@ -33,7 +33,7 @@ typedef struct HemVolume {
     float vol_max;                 /* last measured max |value| in the volume */
     float display_range;           /* range the texture was built with (field units) */
     int is_signed;                 /* a field component (else a magnitude) */
-    int cmap;                      /* 0 night vision, 1 diverging, 2 viridis */
+    int cmap;                      /* 0 night vision, 1 diverging, 2 viridis, 3 cividis */
     float log_db;                  /* > 0: the texture holds a log scale over this many dB */
     uint64_t built_key;            /* what the texture holds (step, settings) */
     uint32_t frame;

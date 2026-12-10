@@ -29,9 +29,8 @@
 #endif
 
 static const char *const k_comp_items[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
-static const char *const k_cmap_items[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
-static const unsigned k_trace_colors[HEM_MAX_PLOT_PROBES] = {0x5BFF8F, 0xFFB000, 0x00D8FF,
-                                                             0xFF5E9C, 0xC9D9CE, 0x9C7BFF};
+static const char *const k_cmap_items[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis", "Cividis"};
+static const unsigned k_trace_colors[HEM_TRACE_COUNT] = HEM_TRACE_COLORS;
 
 static struct nk_rect nkr(HemRect r) {
     return nk_rect(r.x, r.y, r.w, r.h);
@@ -2175,7 +2174,7 @@ static void control_panel(App *app) {
                      nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 8 + S(12)));
     hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->w->view.colormap =
-        hem_ui_combo(ctx, k_cmap_items, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
+        hem_ui_combo(ctx, k_cmap_items, HEM_CMAP_COUNT, app->w->view.colormap, (int)S(HEM_UI_ROW),
                      nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
@@ -2628,7 +2627,7 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
     char buf[64];
     int cmap = app->w->view.colormap;
     if (cmap == HEM_CMAP_AUTO) {
-        cmap = app->w->view.component >= HEM_SLICE_ABS_E ? HEM_CMAP_NIGHT : HEM_CMAP_DIVERGING;
+        cmap = app->w->view.component >= HEM_SLICE_ABS_E ? HEM_CMAP_VIRIDIS : HEM_CMAP_DIVERGING;
     }
     const int signed_map = app->w->view.component < HEM_SLICE_ABS_E && cmap != HEM_CMAP_NIGHT;
     enum { RAMP = 48 };
@@ -2641,6 +2640,7 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
     memset(&st, 0, sizeof st);
     st.cmap = cmap == HEM_CMAP_NIGHT       ? HEM_IMAGE_CMAP_NIGHT
               : cmap == HEM_CMAP_DIVERGING ? HEM_IMAGE_CMAP_DIVERGING
+              : cmap == HEM_CMAP_CIVIDIS   ? HEM_IMAGE_CMAP_CIVIDIS
                                            : HEM_IMAGE_CMAP_VIRIDIS;
     st.is_signed = signed_map;
     st.range = 1.0f;

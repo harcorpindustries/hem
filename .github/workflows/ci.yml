@@ -114,6 +114,12 @@ jobs:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
+      - name: Colour-vision check of the screenshots
+        if: matrix.gui
+        run: |
+          python3 -m pip install --quiet "pillow==11.*" "numpy==2.*"
+          python3 tests/gui/cvd_screens.py build build/cvd src/app/theme.h
+
       - name: Upload smoke screenshot
         if: matrix.gui && always()
         uses: actions/upload-artifact@v4
@@ -122,6 +128,7 @@ jobs:
           path: |
             build/smoke*.png
             build/tour.mp4
+            build/cvd/*.png
           if-no-files-found: warn
 
   sanitize:

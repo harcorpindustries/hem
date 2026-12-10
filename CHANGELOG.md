@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- App and MCP: the **Cividis** colour map (Nuñez, Anderton and Renslow 2018). It reads the
+  same for every kind of colour vision. It is in Display ▸ Colour map, in the settings
+  sheet, and in the `colormap` argument of `app_control` and the MCP picture tools
+  (`"cividis"`).
+- CI: `unit.colormap_cvd` simulates protanopia, deuteranopia and tritanopia (Machado et al.
+  2009) and checks the colour maps and the trace and species colours with CIEDE2000
+  (CIE 015:2018). `tests/gui/cvd_screens.py` simulates the same on the gui-smoke screenshots,
+  adds the results to the screenshot artifact, and fails if two colours of the same meaning
+  come too close on screen.
+
 ### Changed
+
+- App and MCP: **Auto** now shows magnitudes in viridis, which is perceptually uniform and
+  keeps its order for colour-vision deficiency. It was the night-vision green ramp before;
+  signed components keep the cyan–amber diverging map. The photons view and the particle and
+  photon density pictures of the MCP tools also use viridis. Night vision is still a choice.
+- App: the third trace colour is sky blue `#7FC8FF` instead of cyan, which tritanopes could
+  not tell from the first trace. Particle species use the Okabe–Ito palette, whose colours
+  stay apart for every kind of colour vision.
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,

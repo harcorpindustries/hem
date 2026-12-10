@@ -2808,8 +2808,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
         }
         const char *cmap = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "colormap"));
-        static const char *const cmaps[] = {"auto", "night", "diverging", "viridis"};
-        for (int i = 0; cmap && i < 4; ++i) {
+        static const char *const cmaps[HEM_CMAP_COUNT] = {"auto", "night", "diverging", "viridis",
+                                                           "cividis"};
+        for (int i = 0; cmap && i < HEM_CMAP_COUNT; ++i) {
             if (strcmp(cmap, cmaps[i]) == 0) {
                 app->w->view.colormap = i;
             }

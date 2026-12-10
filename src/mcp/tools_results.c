@@ -247,7 +247,7 @@ static int style_arg(const cJSON *args, int is_signed, size_t w, size_t h, HemSl
     const char *cm = mcp_arg_str(args, "colormap");
     const int cmap = cm ? hem_image_cmap_from_name(cm) : 0;
     if (cmap < 0) {
-        return mcp_fail(r, "colormap must be auto, night, diverging or viridis");
+        return mcp_fail(r, "colormap must be auto, night, diverging, viridis or cividis");
     }
     st->cmap = (HemImageCmap)cmap;
     double range = 0.0, log_db = 0.0, scale = 0.0;
@@ -836,7 +836,7 @@ static int t_photons(McpCall *c, const cJSON *args, McpResult *r) {
             HemSliceStyle sty;
             if (style_arg(args, 0, (size_t)bins, (size_t)bv, &sty, r) == 0) {
                 if (sty.cmap == HEM_IMAGE_CMAP_AUTO) {
-                    sty.cmap = HEM_IMAGE_CMAP_NIGHT;
+                    sty.cmap = HEM_IMAGE_CMAP_VIRIDIS;
                 }
                 uint8_t *rgba = NULL;
                 if (hem_slice_to_rgba(grid, bins, bv, &sty, &rgba) >= 0.0f) {
@@ -1446,7 +1446,7 @@ static int t_export(McpCall *c, const cJSON *args, McpResult *r) {
     "'values':{'type':'boolean','description':'Return the numbers, thinned to max_points'},"       \
     "'max_points':{'type':'integer','description':'Most numbers to return (default 4096; 0 = "     \
     "all)'},"                                                                                      \
-    "'colormap':{'type':'string','enum':['auto','night','diverging','viridis']},"                  \
+    "'colormap':{'type':'string','enum':['auto','night','diverging','viridis','cividis']},"                  \
     "'log_db':{'type':'number','description':'Logarithmic scale with this dynamic range in dB'},"  \
     "'range':{'type':'number','description':'Full-scale value (default: the largest on the "       \
     "plane)'},"                                                                                    \
@@ -1514,7 +1514,7 @@ const McpTool mcp_tools_results[] = {
      "(default 1000, at most the page_size limit; follow hits_next_cursor; file "
      "writes all)'},'image':{'type':'boolean','description':'Return a PNG of the "
      "hits (default true)'},'colormap':{'type':'string','enum':['auto','night','diverging',"
-     "'viridis']},'scale':{'type':'integer','description':'Pixels per bin'},"
+     "'viridis','cividis']},'scale':{'type':'integer','description':'Pixels per bin'},"
      "'file':{'type':'string','description':'Write every event as CSV'}}}",
      MCP_READ_ONLY | MCP_FILES, t_photons},
     {"far_field", "Far field / RCS",

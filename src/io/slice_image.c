@@ -64,9 +64,70 @@ static void viridis(float t, float out[3]) {
     }
 }
 
+/* cividis (Nunez, Anderton and Renslow 2018), 33 samples of matplotlib's 256-entry table,
+ * linearly interpolated (within 0.021 of the table); shaders/slice.wgsl and volume.wgsl hold
+ * the same samples */
+static void cividis(float t, float out[3]) {
+    static const float c[33][3] = {
+        {0.0000f, 0.1351f, 0.3048f},
+        {0.0000f, 0.1579f, 0.3573f},
+        {0.0000f, 0.1786f, 0.4143f},
+        {0.0165f, 0.1983f, 0.4413f},
+        {0.1024f, 0.2201f, 0.4359f},
+        {0.1534f, 0.2420f, 0.4302f},
+        {0.1942f, 0.2639f, 0.4260f},
+        {0.2299f, 0.2855f, 0.4235f},
+        {0.2627f, 0.3072f, 0.4228f},
+        {0.2936f, 0.3288f, 0.4237f},
+        {0.3231f, 0.3504f, 0.4261f},
+        {0.3517f, 0.3722f, 0.4300f},
+        {0.3795f, 0.3941f, 0.4354f},
+        {0.4068f, 0.4162f, 0.4422f},
+        {0.4337f, 0.4385f, 0.4506f},
+        {0.4601f, 0.4611f, 0.4613f},
+        {0.4869f, 0.4839f, 0.4707f},
+        {0.5160f, 0.5069f, 0.4727f},
+        {0.5457f, 0.5302f, 0.4718f},
+        {0.5760f, 0.5539f, 0.4690f},
+        {0.6067f, 0.5779f, 0.4641f},
+        {0.6378f, 0.6023f, 0.4575f},
+        {0.6693f, 0.6272f, 0.4489f},
+        {0.7011f, 0.6524f, 0.4382f},
+        {0.7334f, 0.6782f, 0.4253f},
+        {0.7661f, 0.7044f, 0.4101f},
+        {0.7993f, 0.7312f, 0.3921f},
+        {0.8329f, 0.7586f, 0.3711f},
+        {0.8670f, 0.7865f, 0.3462f},
+        {0.9016f, 0.8150f, 0.3166f},
+        {0.9369f, 0.8441f, 0.2806f},
+        {0.9733f, 0.8737f, 0.2345f},
+        {0.9957f, 0.9093f, 0.2178f}};
+    const float x = clamp01(t) * 32.0f;
+    int i = (int)x;
+    i = i > 31 ? 31 : i;
+    mix(c[i], c[i + 1], x - (float)i, out);
+}
+
+void hem_image_cmap_eval(HemImageCmap cmap, float t, float out[3]) {
+    switch (cmap) {
+    case HEM_IMAGE_CMAP_NIGHT:
+        night_vision(clamp01(t), out);
+        break;
+    case HEM_IMAGE_CMAP_DIVERGING:
+        diverging(2.0f * clamp01(t) - 1.0f, out);
+        break;
+    case HEM_IMAGE_CMAP_CIVIDIS:
+        cividis(t, out);
+        break;
+    default:
+        viridis(t, out);
+        break;
+    }
+}
+
 int hem_image_cmap_from_name(const char *name) {
-    static const char *const names[] = {"auto", "night", "diverging", "viridis"};
-    for (int i = 0; name && i < 4; ++i) {
+    static const char *const names[] = {"auto", "night", "diverging", "viridis", "cividis"};
+    for (int i = 0; name && i < 5; ++i) {
         if (strcmp(name, names[i]) == 0) {
             return i;
         }
@@ -97,7 +158,7 @@ float hem_slice_to_rgba(const float *values, int w, int h, const HemSliceStyle *
     }
     HemImageCmap cmap = style->cmap;
     if (cmap == HEM_IMAGE_CMAP_AUTO) {
-        cmap = style->is_signed ? HEM_IMAGE_CMAP_DIVERGING : HEM_IMAGE_CMAP_NIGHT;
+        cmap = style->is_signed ? HEM_IMAGE_CMAP_DIVERGING : HEM_IMAGE_CMAP_VIRIDIS;
     }
     const size_t W = (size_t)w * scale, H = (size_t)h * scale;
     uint8_t *img = (uint8_t *)malloc(W * H * 4u);
@@ -113,9 +174,14 @@ float hem_slice_to_rgba(const float *values, int w, int h, const HemSliceStyle *
             } else if (cmap == HEM_IMAGE_CMAP_DIVERGING) {
                 const float m = shape(fabsf(x), style->log_db);
                 diverging(x < 0.0f ? -m : m, c);
-            } else if (cmap == HEM_IMAGE_CMAP_VIRIDIS) {
+            } else if (cmap == HEM_IMAGE_CMAP_VIRIDIS || cmap == HEM_IMAGE_CMAP_CIVIDIS) {
                 const float m = shape(fabsf(x), style->log_db);
-                viridis(style->is_signed ? 0.5f + 0.5f * (x < 0.0f ? -m : m) : m, c);
+                const float t = style->is_signed ? 0.5f + 0.5f * (x < 0.0f ? -m : m) : m;
+                if (cmap == HEM_IMAGE_CMAP_VIRIDIS) {
+                    viridis(t, c);
+                } else {
+                    cividis(t, c);
+                }
             } else {
                 night_vision(shape(fabsf(x), style->log_db), c);
             }

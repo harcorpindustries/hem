@@ -312,9 +312,12 @@ void hem_slice_update(HemSlice *s, HemSim *sim, const HemSliceSettings *st, int 
     p.comp = (uint32_t)st->component;
     int cmap = st->colormap;
     if (cmap == HEM_CMAP_AUTO) {
-        cmap = st->component >= HEM_SLICE_ABS_E ? HEM_CMAP_NIGHT : HEM_CMAP_DIVERGING;
+        cmap = st->component >= HEM_SLICE_ABS_E ? HEM_CMAP_VIRIDIS : HEM_CMAP_DIVERGING;
     }
-    p.cmap = cmap == HEM_CMAP_NIGHT ? 0u : (cmap == HEM_CMAP_DIVERGING ? 1u : 2u);
+    p.cmap = cmap == HEM_CMAP_NIGHT       ? 0u
+             : cmap == HEM_CMAP_DIVERGING ? 1u
+             : cmap == HEM_CMAP_CIVIDIS   ? 3u
+                                          : 2u;
     p.w = w;
     p.h = h;
     const int has_cursor =

@@ -24,7 +24,7 @@
 #define GRID     0x1C2420
 #define GRID_2   0x27312C
 #define TRACE    0x5BFF8F
-#define TRACE2   0x00D8FF
+#define TRACE2   0x7FC8FF /* the third trace colour of theme.h */
 #define SV_PI    3.14159265358979323846
 #define MAX_COLS 1200
 

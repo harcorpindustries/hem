@@ -20,7 +20,7 @@
 #define GRID   0x1C2420
 #define GRID_2 0x27312C
 
-static const unsigned k_colors[6] = {0x5BFF8F, 0xFFB000, 0x00D8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF};
+static const unsigned k_colors[HEM_TRACE_COUNT] = HEM_TRACE_COLORS;
 
 static struct nk_rect rr(HemRect r) {
     return nk_rect(r.x, r.y, r.w, r.h);
