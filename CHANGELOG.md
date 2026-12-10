@@ -25,8 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `_FORTIFY_SOURCE=3` in optimised builds, stack-clash and control-flow protection, full
   RELRO and no executable stack on Linux, `/guard:cf` on MSVC. `-DHEM_HARDEN=OFF` turns them
   off; sanitizer builds leave them out.
-- CI: every GitHub Action is pinned by commit SHA, and workflow tokens are read-only by
-  default; only the release job can write, sign and publish.
+- CI: every GitHub Action is on its latest release (Node.js 24 runtimes) and pinned by commit
+  SHA, and workflow tokens are read-only by default; only the release job can write, sign and
+  publish. `download-artifact` now fails on a digest mismatch.
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
