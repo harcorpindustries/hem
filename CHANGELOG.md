@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Particle-in-cell check: the growth rate of the cold two-stream instability against the
+  cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
+  Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
