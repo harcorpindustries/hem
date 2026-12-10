@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 (R7-97(2012))
   verification tables, ice sublimation (R14-08(2011)), Peng-Robinson and psychrometrics. The
   ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
+- Validation report, acoustics cases:
+  - ISO 3382-1 measures (EDT, T20, T30, C80, D50, centre time, and the Schroeder curve by FSV) on synthetic decays with known answers.
+  - IEC 61260-1:2014 base-ten band frequencies, with the octave and one-third-octave filter attenuation curves and effective bandwidth (reported).
+  - Sabine, Eyring and the ISO 354 absorption area.
+  - Room modes on three grids, with the observed order and GCI.
+  - A reverberant room against Eyring (ISO 3382-2:2008).
 
 ## [1.6.0] - 2026-12-10
 
