@@ -191,14 +191,20 @@ static int run_filters(const VvContext *ctx, VvResult *r) {
                 "%s: relative attenuation %.2f dB at the lower and %.2f dB at the upper band "
                 "edge; normalised effective bandwidth %.3f (%.2f dB).",
                 b == 1 ? "Octave" : "One-third octave", edge_lo, edge_hi, bw, 10.0 * log10(bw));
+        if (isfinite(bw) && fabs(10.0 * log10(bw)) > 1.0) {
+            vv_note(r,
+                    "FINDING: the %s filters pass %.2f times the energy of the nominal band: the "
+                    "second-order high- and low-pass pair at the band edges overlaps, so the band "
+                    "takes in its neighbours. A band-pass design (IEC 61260-1 design goal) is "
+                    "proposed.",
+                    b == 1 ? "octave" : "one-third-octave", bw);
+        }
     }
     free(x);
     vv_note(r, "IEC 61260-1:2014 class 1 acceptance limits (its Table 1 and Annex F) are not "
                "publicly available and are not reproduced here, so the attenuation curves are "
-               "reported for review rather than scored. FINDING: the filters are a second-order "
-               "Butterworth high- and low-pass run forwards and backwards; the squared response "
-               "puts about 6 dB of attenuation at the band edges, where a conventional "
-               "class 1 design has about 3 dB. A redesign with the edges at 3 dB is proposed.");
+               "reported for review rather than scored. An ideal band filter has a normalised "
+               "effective bandwidth of 1 (0 dB).");
     return 0;
 }
 
