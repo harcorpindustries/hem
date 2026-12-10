@@ -156,3 +156,130 @@ fn heat_explicit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
     A[q] = A[q] + h * B[q] / cv;
     kahan_add(q, h * C[10u * P.n + q]);
 }
+
+// ---------------------------------------------------------------- phase change (enthalpy)
+// More sections of C: 14n latent heat per cell (J, 0: none), 15n melting point (K), 16n
+// enthalpy H relative to T0 (J), 17n H at the start of the step, 18n net power at the start,
+// 19n boundary power at the start.
+// ga.w: width of the mushy zone (K); gb.x: the step (s).
+
+fn liquid(q: u32, th: f32) -> f32 {
+    let w = P.ga.w;
+    return clamp((P.ga.z + th - (C[15u * P.n + q] - 0.5 * w)) / w, 0.0, 1.0);
+}
+
+fn enthalpy_of(q: u32, th: f32) -> f32 {
+    let cv = C[8u * P.n + q];
+    let lc = C[14u * P.n + q];
+    if (lc <= 0.0) {
+        return cv * th;
+    }
+    return cv * th + lc * (liquid(q, th) - liquid(q, 0.0));
+}
+
+fn theta_of(q: u32, h: f32) -> f32 {
+    let cv = C[8u * P.n + q];
+    let lc = C[14u * P.n + q];
+    if (lc <= 0.0) {
+        return select(0.0, h / cv, cv > 0.0);
+    }
+    let w = P.ga.w;
+    let f0 = liquid(q, 0.0);
+    let ta = C[15u * P.n + q] - 0.5 * w - P.ga.z;
+    let tb = ta + w;
+    let ha = cv * ta - lc * f0;
+    let hb = cv * tb + lc * (1.0 - f0);
+    if (h <= ha) {
+        return (h + lc * f0) / cv;
+    }
+    if (h >= hb) {
+        return (h - lc * (1.0 - f0)) / cv;
+    }
+    return ta + (h - ha) / (cv + lc / w);
+}
+
+fn capacity(q: u32, th: f32) -> f32 {
+    let cv = C[8u * P.n + q];
+    let lc = C[14u * P.n + q];
+    let T = P.ga.z + th;
+    let lo = C[15u * P.n + q] - 0.5 * P.ga.w;
+    return cv + select(0.0, lc / P.ga.w, lc > 0.0 && T > lo && T < lo + P.ga.w);
+}
+
+// Explicit: H += h L (B), theta from H.
+@compute @workgroup_size(256)
+fn heat_pc_explicit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                    @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q >= P.n || C[8u * P.n + q] <= 0.0) {
+        return;
+    }
+    let h = P.ga.x;
+    let hn = C[16u * P.n + q] + h * B[q];
+    C[16u * P.n + q] = hn;
+    A[q] = theta_of(q, hn);
+    kahan_add(q, h * C[10u * P.n + q]);
+}
+
+// After heat_net at the start of an implicit step: keep L, fb and H.
+@compute @workgroup_size(256)
+fn heat_pc_save(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q >= P.n) {
+        return;
+    }
+    C[18u * P.n + q] = B[q];
+    C[19u * P.n + q] = C[10u * P.n + q];
+    C[17u * P.n + q] = C[16u * P.n + q];
+}
+
+// After heat_net at the iterate: the Newton right-hand side and the apparent capacity on the
+// diagonal (ga.x = 1/dt, ga.y = beta).
+@compute @workgroup_size(256)
+fn heat_pc_rhs(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+               @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    let n = P.n;
+    if (q >= n || C[8u * n + q] <= 0.0) {
+        return;
+    }
+    let s = P.ga.x;
+    let beta = P.ga.y;
+    C[4u * q] = C[4u * q] + (capacity(q, A[q]) - C[8u * n + q]) * s;
+    B[q] = beta * B[q] + (1.0 - beta) * C[18u * n + q] - (C[16u * n + q] - C[17u * n + q]) * s;
+}
+
+// The correction delta (B) goes to the enthalpy; theta follows; B gets its change squared.
+@compute @workgroup_size(256)
+fn heat_pc_update(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                  @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    let n = P.n;
+    if (q >= n) {
+        return;
+    }
+    if (C[8u * n + q] <= 0.0) {
+        B[q] = 0.0;
+        return;
+    }
+    let th = A[q];
+    let hn = C[16u * n + q] + capacity(q, th) * B[q];
+    C[16u * n + q] = hn;
+    let t1 = theta_of(q, hn);
+    B[q] = (t1 - th) * (t1 - th);
+    A[q] = t1;
+}
+
+// After heat_net at the converged state: the boundary energy of the step (gb.x = dt).
+@compute @workgroup_size(256)
+fn heat_pc_finish(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                  @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    let n = P.n;
+    if (q >= n || C[8u * n + q] <= 0.0) {
+        return;
+    }
+    let beta = P.ga.y;
+    kahan_add(q, P.gb.x * (beta * C[10u * n + q] + (1.0 - beta) * C[19u * n + q]));
+}
