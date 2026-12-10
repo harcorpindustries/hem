@@ -806,11 +806,12 @@ static void test_mass_open(void) {
     cyl_drift(1.0, &coarse);
     cyl_drift(0.02, &fine);
     CHECK(isfinite(coarse) && isfinite(fine));
-    /* the windows are not the cause: integrating the open faces' flow 50 times more often
-     * changes the drift by less than 10 % (it comes from where the flow is counted: at the
-     * centres of the first layer of cells, not on the boundary links the populations cross,
-     * and the outlet's density reset, which the layer's flow does not see) */
-    CHECK(fabs(fine - coarse) < 0.1 * fabs(coarse));
+    /* the books close to the bound the closed boxes with curved walls meet (1e-3 of the mass,
+     * test_mass) once the open faces' flow is integrated finely; the 1 s windows' trapezoids
+     * add a few 1e-4 in the start-up (the earlier -2 % came from the anti-bounce-back outlet
+     * and the regularised collision, not from the windows) */
+    printf("  windows of 1 s change the drift by %.2e of the mass\n", coarse - fine);
+    CHECK(fabs(fine) < 1e-3);
 }
 
 static void test_examples(void) {

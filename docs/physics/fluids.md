@@ -191,11 +191,10 @@ source of the flow; it is zero in uniform flow (tested).
 - **Mass**: the mass in the region now and at the start, and the net mass that came in through
   the open faces (sampled at the windows). Half-way walls, at rest or sliding along themselves,
   and periodic faces keep the mass to round-off; Bouzidi's interpolation is not exactly
-  conservative (below 1e-3 over a run in the tests). In open runs the net inflow is counted
-  from the first layer of cells next to each open face, at their centres, not on the boundary
-  links the populations cross, so the books do not close exactly there: the cylinder example
-  shows a drift of 0.25 % of its mass over its 10 s start-up, the same with
-  windows of 0.02 s and of 1 s (so not the windows' trapezoids).
+  conservative (below 1e-3 over a run in the tests). In open runs the net inflow is the
+  trapezoid sum of the open faces' flow over the windows, counted at the centres of the first
+  layer of cells: the cylinder example's books close to 4e-4 of its mass over its 10 s start-up
+  with windows of 0.02 s, and 1 s windows add about 2e-4 there.
 - **Energy**: `energy_stored` is the kinetic energy plus the compression (acoustic) energy
   `p'^2 / (2 rho0 c_s^2)`, the partner of the `p' u` flux through the faces: the lattice
   Boltzmann fluid is weakly compressible, and in a start-up or any transient much of the work
