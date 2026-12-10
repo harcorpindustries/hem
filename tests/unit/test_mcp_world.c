@@ -356,21 +356,26 @@ static void test_reachable(McpServer *srv, Cap *c) {
                 char rm[128];
                 snprintf(rm, sizeof rm, "{\"list\":\"%s\",\"index\":%d}", list, index);
                 call0(srv, c, "item_remove", rm, 1);
-            } else if (strncmp(set->id, "heat.", 5) == 0) {
-                /* an entry of one of a heat module's lists, with the key set */
-                static const char *const lists[4][3] = {
-                    {"heat.boundary", "boundaries", "{\"where\":\"xmin\",\"type\":\"convection\"}"},
-                    {"heat.source", "sources", "{\"power\":1}"},
-                    {"heat.contact", "contacts", "{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}"},
-                    {"heat.anisotropy", "anisotropy", "{\"material\":\"m\",\"factors\":[1,2,3]}"}};
+            } else if (strncmp(set->id, "heat.", 5) == 0 || strcmp(set->id, "em.dependence") == 0) {
+                /* an entry of one of a module's lists, with the key set */
+                static const char *const lists[5][4] = {
+                    {"heat.boundary", "boundaries", "{\"where\":\"xmin\",\"type\":\"convection\"}",
+                     "heat"},
+                    {"heat.source", "sources", "{\"power\":1}", "heat"},
+                    {"heat.contact", "contacts", "{\"a\":\"ob\",\"b\":\"m\",\"resistance\":1e-4}",
+                     "heat"},
+                    {"heat.anisotropy", "anisotropy", "{\"material\":\"m\",\"factors\":[1,2,3]}",
+                     "heat"},
+                    {"em.dependence", "dependence", "{\"material\":\"m\"}", "em"}};
                 int li = 0;
-                while (li < 3 && strcmp(lists[li][0], set->id) != 0) {
+                while (li < 4 && strcmp(lists[li][0], set->id) != 0) {
                     ++li;
                 }
                 cJSON *el = cJSON_Parse(lists[li][2]);
                 cJSON_DeleteItemFromObjectCaseSensitive(el, o->key);
                 cJSON_AddItemToObject(el, o->key, cJSON_Duplicate(v, 1));
-                cJSON *item = cJSON_Parse("{\"name\":\"ht\",\"kind\":\"heat\",\"region\":\"r\"}");
+                cJSON *item = cJSON_Parse("{\"name\":\"ht\",\"region\":\"r\"}");
+                cJSON_AddStringToObject(item, "kind", lists[li][3]);
                 cJSON_AddItemToArray(cJSON_AddArrayToObject(item, lists[li][1]), el);
                 cJSON *a = cJSON_CreateObject();
                 cJSON_AddStringToObject(a, "list", "physics");
@@ -727,14 +732,14 @@ static void test_worlds(McpServer *srv, Cap *c, const char *out) {
     call0(srv, c, "world_close", "{}", 1);
     call0(srv, c, "world_status", "{}", 0);
     call0(srv, c, "world_close", "{\"world\":99}", 0);
-    /* a world from a scene whose module does not run in the world engine yet */
+    /* electromagnetics in the world needs a continuous-wave source (or a frequency) */
     call0(
         srv, c, "scene_open",
         "{\"id\":\"emonly\",\"json\":{\"schema_version\":2,\"domain\":{\"min\":0,\"max\":1,"
         "\"cell\":0.25},\"time\":{\"steps\":10},\"physics\":[{\"name\":\"em\",\"kind\":\"em\"}]}}",
         1);
     call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"emonly\"}"), 0, &resp);
-    CHECK(strstr(error_text(resp), "does not run inside the world engine") != NULL);
+    CHECK(strstr(error_text(resp), "continuous-wave") != NULL);
     cJSON_Delete(resp);
     call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"base\"}"), 1, &resp);
     cJSON_Delete(resp);

@@ -30,6 +30,8 @@ add_test(NAME unit.click_queue COMMAND test_click_queue)
 hem_test_exe(test_options unit/test_options.c)
 target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
+hem_test_exe(test_contrast unit/test_contrast.c)
+add_test(NAME unit.contrast COMMAND test_contrast)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -53,6 +55,12 @@ hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
 add_test(NAME unit.acoustics_room COMMAND test_acoustics_room)
 set_tests_properties(unit.acoustics_room PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+# electromagnetics -> heat -> electromagnetics: microwave heating of a lossy slab against the
+# transfer-matrix solution, and the quasi-static loop with temperature-dependent materials
+hem_test_exe(test_heat_em unit/test_heat_em.c)
+target_link_libraries(test_heat_em PRIVATE hem_cjson)
+add_test(NAME unit.heat_em COMMAND test_heat_em)
+set_tests_properties(unit.heat_em PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)
@@ -155,7 +163,8 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp PROPERTIES LABELS "unit")
+                     unit.dft_decim unit.options unit.decomp unit.contrast
+                     PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint
 # and a resumed run; a bad option is refused
