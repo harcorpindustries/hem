@@ -87,7 +87,9 @@ the same joules leave one module and arrive in the other. The module publishes `
 
 The `em` module (docs/world.md) runs the scene's continuous-wave sources on the FDTD solver
 until the fields are periodic (`settle_periods`, default 30) and averages `E²` over whole
-periods (`average_periods`, default 4). Each E sample on a cell edge gives
+periods (`average_periods`, default 4). The solver sums `E²` at every edge after each step
+(`hem_solver_accumulate_e2`); on a GPU the sums stay on the device and come back once per
+solve, so the averaging window costs no field readback. Each E sample on a cell edge gives
 `(σ + ω ε0 ε'') <E²>` from its material (conductivity and dispersive poles at the frequency,
 `hem_material_eps`), and each cell takes the mean of its edges, so `em.loss_density` is the
 cycle-averaged absorbed power density `½ (σ + ω ε0 ε'') |E|²` on the domain's cells. Couple it
