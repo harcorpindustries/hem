@@ -309,21 +309,13 @@ jobs:
           run-clang-tidy-18 -p build -quiet -j "$(nproc)" -config-file=tools/clang-tidy-cert.yaml \
             -header-filter='.*/(src|include)/.*' \
             "$(pwd)/src/.*\.c$" > cert.log 2>&1 || true
-      - name: cppcheck (MISRA C add-on, guidance only)
-        # The open-source add-on checks MISRA C:2012 with amendments 1 and 2; it ships no
-        # rule texts, so findings carry guideline numbers only. Report only.
-        run: |
-          # first-party sources only: a compile database of src/*.c
-          python3 -c 'import json,sys; d=json.load(open("build/compile_commands.json")); json.dump([e for e in d if "/src/" in e["file"] and "/_deps/" not in e["file"]], open("build/src_commands.json","w"))'
-          cppcheck --project=build/src_commands.json --addon=misra \
-            --enable=warning,portability,style --inline-suppr --quiet -j "$(nproc)" \
-            -i "$(pwd)/build/_deps" --suppress='*:*/_deps/*' --suppress=missingIncludeSystem \
-            --xml 2> cppcheck-misra.xml || true
-      - name: Summary (CERT, MISRA, CWE Top 25)
+      - name: Summary and CERT gate (CERT, CWE Top 25)
+        # MISRA C runs in its own workflow (misra.yml): changed files on pull requests, all of
+        # src/ nightly, so this job stays fast.
         if: always()
         shell: bash
         run: |
-          python3 tools/analysis_summary.py --cppcheck cppcheck-misra.xml --tidy cert.log \
+          python3 tools/analysis_summary.py --tidy cert.log \
             --gate tools/cert_gate.txt --root "$(pwd)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload analysis reports
         if: always()
@@ -332,7 +324,6 @@ jobs:
           name: analysis-reports
           path: |
             cert.log
-            cppcheck-misra.xml
             clang-tidy.log
           if-no-files-found: warn
 

@@ -27,8 +27,10 @@ MSVC ships a stable `/std:c23` mode. The monthly standards review checks for it.
 
 ## How CI checks the code
 
-All checks run in the `analyze` job of `.github/workflows/ci.yml` on `ubuntu-24.04`, plus
-the compilers' own warnings on every build.
+The checks run in the `analyze` job of `.github/workflows/ci.yml` on `ubuntu-24.04`, plus
+the compilers' own warnings on every build. The MISRA C add-on is slow, so it runs in its own
+workflow, `.github/workflows/misra.yml` (45-minute limit): pull requests check the C files they
+change, and a nightly run checks all of `src/`.
 
 | Check | Tool | Gate |
 |---|---|---|
@@ -37,13 +39,13 @@ the compilers' own warnings on every build.
 | SEI CERT C | clang-tidy 18 `cert-*`, configured by `tools/clang-tidy-cert.yaml` | Fail on the checks matched by `tools/cert_gate.txt`; the rest are reported |
 | Bug-prone patterns | clang-tidy `clang-analyzer-*` and `bugprone-*` | Reported |
 | General defects | cppcheck `warning,portability` | Fail |
-| MISRA C | cppcheck MISRA add-on | Reported (guidance only) |
+| MISRA C | cppcheck MISRA add-on (`misra.yml`) | Reported (guidance only) |
 | CWE Top 25 | CWE ids from cppcheck findings, ranked by the 2025 list | Reported |
 | Microsoft code analysis | MSVC `/analyze` | Reported |
 
-`tools/analysis_summary.py` writes the job summary: findings per CERT check, per MISRA C
-guideline and per CWE id, with the CWE Top 25 entries marked. The raw reports are in the
-`analysis-reports` artifact. The script fails the job when a gated CERT check has a finding,
+`tools/analysis_summary.py` writes the job summaries: findings per CERT check (analyze job),
+and per MISRA C guideline and per CWE id with the CWE Top 25 entries marked (MISRA workflow).
+The raw reports are in the `analysis-reports` and `misra-report` artifacts. The script fails the job when a gated CERT check has a finding,
 or when an analyser's report is missing or unreadable, so an analyser that did not run never
 looks like a clean report.
 
