@@ -433,7 +433,7 @@ static void side_bar(App *app, struct nk_rect b, const Plane *pl) {
     if (fl_module_report(pl->st, &r) != 0) {
         return;
     }
-    char v[64], t[64];
+    char v[64], t[96];
     float y = b.y + S(14);
     text_at(cv, app->w->nk->style.font, b.x + S(10), y, pl->mname, HEM_COL_TITLE, 0);
     y += S(22);
