@@ -61,6 +61,8 @@ static void cpu_gpu_case(const char *lattice, const char *collision, const char 
         return;
     }
     FlReport rc, rg;
+    memset(&rc, 0, sizeof rc);
+    memset(&rg, 0, sizeof rg);
     CHECK(fl_module_report(fl_state(g, "fl"), &rg) == 0 && rg.on_gpu);
     CHECK(fl_run(c, 0.03, 0.01) == 0);
     CHECK(fl_run(g, 0.03, 0.01) == 0);

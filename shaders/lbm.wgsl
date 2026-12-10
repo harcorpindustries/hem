@@ -571,7 +571,7 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
         }
         let coll = hdr(H_COLLISION);
         var om_m = omega;
-        if (coll == 1u) {
+        if (coll != 0u) {
             om_m = 1.0 / (hf(H_MAGIC) / (1.0 / omega - 0.5) + 0.5);
         }
         let uF = dot(u, F);
@@ -586,7 +586,8 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             if (coll == 2u) {
                 let reg = 4.5 * w * (dot(c * c - vec3<f32>(CS2), Pd) +
                                      2.0 * dot(vec3<f32>(c.x * c.y, c.x * c.z, c.y * c.z), Po));
-                p = feq[i] + (1.0 - omega) * reg + Fi;
+                let fm = 0.5 * (fneq[i] - fneq[opp(i)]);
+                p = feq[i] + (1.0 - omega) * reg + (1.0 - om_m) * fm + Fi;
             } else if (coll == 1u) {
                 let o = opp(i);
                 let fp = 0.5 * (fneq[i] + fneq[o]);

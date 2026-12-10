@@ -539,8 +539,10 @@ static void collide_cell(const Ctx *c, size_t q) {
     } else if (m->turbulence == FL_LES_WALE) {
         omega = 1.0 / (tau0 + 3.0 * wale_nut(c, q, x));
     }
+    /* the odd (antisymmetric) part relaxes at the rate the magic parameter gives (TRT, and the
+     * regularised collision, whose walls are then half way as TRT's) */
     const double om_m =
-        m->collision == FL_TRT ? 1.0 / (m->magic / (1.0 / omega - 0.5) + 0.5) : omega;
+        m->collision != FL_BGK ? 1.0 / (m->magic / (1.0 / omega - 0.5) + 0.5) : omega;
     const double uF = u[0] * F[0] + u[1] * F[1] + u[2] * F[2];
     for (int i = 0; i < m->q; ++i) {
         const int *ci = L->c[i];
@@ -555,7 +557,8 @@ static void collide_cell(const Ctx *c, size_t q) {
                 ((ci[0] * ci[0] - FL_CS2) * P[0] + (ci[1] * ci[1] - FL_CS2) * P[1] +
                  (ci[2] * ci[2] - FL_CS2) * P[2] +
                  2.0 * (ci[0] * ci[1] * P[3] + ci[0] * ci[2] * P[4] + ci[1] * ci[2] * P[5]));
-            post = feq[i] + (1.0 - omega) * reg + Fi;
+            const double fm = 0.5 * (fneq[i] - fneq[L->opp[i]]);
+            post = feq[i] + (1.0 - omega) * reg + (1.0 - om_m) * fm + Fi;
         } else if (m->collision == FL_TRT) {
             const int o = L->opp[i];
             const double fp = 0.5 * (fneq[i] + fneq[o]), fm = 0.5 * (fneq[i] - fneq[o]);

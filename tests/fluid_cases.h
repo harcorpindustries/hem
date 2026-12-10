@@ -185,6 +185,7 @@ static inline int fl_cylinder(const char *device, double *st, double *cd, double
     }
     int rc = fl_run(w, t_end, 0.5);
     FlReport r;
+    memset(&r, 0, sizeof r);
     if (rc == 0 && fl_module_report(fl_state(w, "fl"), &r) == 0 && r.nforce == 1) {
         *st = r.force[0].strouhal;
         *cd = r.force[0].cd;

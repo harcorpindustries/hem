@@ -29,9 +29,13 @@ compressible fluid with sound speed `c_s = 1 / sqrt(3)` and kinematic viscosity
 - **Collisions** (`collision`): `bgk` (one relaxation time); `trt` (two: the symmetric part
   relaxes with `omega`, the antisymmetric part with a rate set by `trt_magic`; with the default
   3/16 bounce-back walls sit exactly half way between cells whatever the viscosity, so plane
-  Poiseuille flow is the scheme's exact steady state); `regularized` (the default: the
-  non-equilibrium part is projected on its second-order Hermite moment `Pi_neq` before it
-  relaxes, which removes the ghost modes that make BGK unstable at high Reynolds numbers).
+  Poiseuille flow is the scheme's exact steady state); `regularized` (the default: the even
+  part of the non-equilibrium is projected on its second-order Hermite moment `Pi_neq` before
+  it relaxes, which removes the ghost modes that make BGK unstable at high Reynolds numbers,
+  and the odd part relaxes at the TRT rate of `trt_magic`. A purely projected collision leaves
+  half-way walls off their place by a viscosity-dependent slip, 12 % of the centre velocity of a
+  16-cell channel at tau 0.8 and 41 % at tau 0.55; relaxing the odd part as TRT does brings it
+  to 0.2 %).
 - **Forces** enter by Guo's scheme (`F_i = w_i [(1 - omega/2)(9 (c.u)(c.F) - 3 u.F) +
   (1 - omega_-/2) 3 c.F]`): a `body_force` (an acceleration, a driving pressure gradient over
   the density) and the wall model's shear.
