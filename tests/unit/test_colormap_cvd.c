@@ -29,8 +29,7 @@
 #define PI 3.14159265358979323846
 
 enum { NORMAL = 0, PROTAN, DEUTAN, TRITAN, VISIONS };
-static const char *const k_vision[VISIONS] = {"normal", "protanopia", "deuteranopia",
-                                              "tritanopia"};
+static const char *const k_vision[VISIONS] = {"normal", "protanopia", "deuteranopia", "tritanopia"};
 
 /* Machado et al. 2009, severity 1.0 */
 static const double k_cvd[VISIONS][3][3] = {
@@ -104,16 +103,17 @@ static double de2000(const double a[3], const double b[3]) {
     const double lb = (a[0] + b[0]) / 2.0, cbp = (c1p + c2p) / 2.0;
     double hb = h1 + h2;
     if (c1p * c2p != 0.0) {
-        hb = fabs(h1 - h2) <= 180.0 ? (h1 + h2) / 2.0
-                                    : (h1 + h2 < 360.0 ? (h1 + h2 + 360.0) / 2.0
-                                                       : (h1 + h2 - 360.0) / 2.0);
+        hb = fabs(h1 - h2) <= 180.0
+                 ? (h1 + h2) / 2.0
+                 : (h1 + h2 < 360.0 ? (h1 + h2 + 360.0) / 2.0 : (h1 + h2 - 360.0) / 2.0);
     }
     const double t = 1.0 - 0.17 * cos(rad(hb - 30.0)) + 0.24 * cos(rad(2.0 * hb)) +
                      0.32 * cos(rad(3.0 * hb + 6.0)) - 0.20 * cos(rad(4.0 * hb - 63.0));
     const double dth = 30.0 * exp(-pow((hb - 275.0) / 25.0, 2.0));
     const double cbp7 = pow(cbp, 7.0);
     const double rc = 2.0 * sqrt(cbp7 / (cbp7 + pow(25.0, 7.0)));
-    const double sl = 1.0 + 0.015 * (lb - 50.0) * (lb - 50.0) / sqrt(20.0 + (lb - 50.0) * (lb - 50.0));
+    const double sl =
+        1.0 + 0.015 * (lb - 50.0) * (lb - 50.0) / sqrt(20.0 + (lb - 50.0) * (lb - 50.0));
     const double sc = 1.0 + 0.045 * cbp, sh = 1.0 + 0.015 * cbp * t;
     const double rt = -sin(rad(2.0 * dth)) * rc;
     const double x = dl / sl, y = dc / sc, z = dhh / sh;
@@ -219,15 +219,16 @@ static void check_palette(const char *name, const unsigned *pal, int n) {
                 }
             }
         }
-        printf("  %s %-13s closest pair #%06X / #%06X: %.1f\n", name, k_vision[v], pal[wi],
-               pal[wj], worst);
+        printf("  %s %-13s closest pair #%06X / #%06X: %.1f\n", name, k_vision[v], pal[wi], pal[wj],
+               worst);
         CHECK(worst >= 10.0);
     }
 }
 
 static double luminance(unsigned hex) {
     return 0.2126 * to_linear(((hex >> 16) & 0xFFu) / 255.0) +
-           0.7152 * to_linear(((hex >> 8) & 0xFFu) / 255.0) + 0.0722 * to_linear((hex & 0xFFu) / 255.0);
+           0.7152 * to_linear(((hex >> 8) & 0xFFu) / 255.0) +
+           0.0722 * to_linear((hex & 0xFFu) / 255.0);
 }
 
 static void test_categorical(void) {

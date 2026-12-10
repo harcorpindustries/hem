@@ -262,7 +262,8 @@ static const float k_vol_iso[5] = {6.0f, 12.0f, 20.0f, 30.0f, 40.0f};
 static const char *const k_vol_quality[3] = {"Fast", "Balanced", "Fine"};
 
 static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
-static const char *const k_cmap[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis", "Cividis"};
+static const char *const k_cmap[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis",
+                                                   "Cividis"};
 
 static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *key, int enabled,
                   int checked) {

@@ -29,7 +29,8 @@
 #endif
 
 static const char *const k_comp_items[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
-static const char *const k_cmap_items[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis", "Cividis"};
+static const char *const k_cmap_items[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging",
+                                                         "Viridis", "Cividis"};
 static const unsigned k_trace_colors[HEM_TRACE_COUNT] = HEM_TRACE_COLORS;
 
 static struct nk_rect nkr(HemRect r) {

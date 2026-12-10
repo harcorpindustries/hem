@@ -1446,7 +1446,7 @@ static int t_export(McpCall *c, const cJSON *args, McpResult *r) {
     "'values':{'type':'boolean','description':'Return the numbers, thinned to max_points'},"       \
     "'max_points':{'type':'integer','description':'Most numbers to return (default 4096; 0 = "     \
     "all)'},"                                                                                      \
-    "'colormap':{'type':'string','enum':['auto','night','diverging','viridis','cividis']},"                  \
+    "'colormap':{'type':'string','enum':['auto','night','diverging','viridis','cividis']},"        \
     "'log_db':{'type':'number','description':'Logarithmic scale with this dynamic range in dB'},"  \
     "'range':{'type':'number','description':'Full-scale value (default: the largest on the "       \
     "plane)'},"                                                                                    \
