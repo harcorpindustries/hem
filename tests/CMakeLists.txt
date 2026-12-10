@@ -272,7 +272,9 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
 add_test(NAME gpu.heat COMMAND test_gpu_heat)
-set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+# the GPU Stefan problems (21600 explicit sub-steps) take long on software GPUs; the
+# next change splits the suite into a fast pull-request run and a nightly full run
+set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 3600)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
