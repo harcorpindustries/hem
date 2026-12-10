@@ -175,13 +175,14 @@ static int heat_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     h->acc_c = h->acc + nc;
     h->enthalpy = h->acc_c + nc;
     set_power(h);
-    if (h->m.lc && h->cfg.device == HEAT_DEVICE_GPU) {
-        snprintf(err, n, "phase change runs on the CPU for now: use device cpu or auto");
+    if (h->m.lc && h->cfg.scheme == HEAT_STEADY && h->cfg.device == HEAT_DEVICE_GPU) {
+        snprintf(err, n,
+                 "a steady state with phase change runs on the CPU: use device cpu or auto");
         return -1;
     }
-    const int want_gpu =
-        !h->m.lc && (h->cfg.device == HEAT_DEVICE_GPU ||
-                     (h->cfg.device == HEAT_DEVICE_AUTO && h->m.ncell >= GPU_AUTO_CELLS));
+    const int want_gpu = !(h->m.lc && h->cfg.scheme == HEAT_STEADY) &&
+                         (h->cfg.device == HEAT_DEVICE_GPU ||
+                          (h->cfg.device == HEAT_DEVICE_AUTO && h->m.ncell >= GPU_AUTO_CELLS));
     if (want_gpu) {
         char e2[256] = "";
         h->gpu = heat_gpu_create(&h->m, e2, sizeof e2);
@@ -223,14 +224,8 @@ static int update_properties(Heat *h) {
     return h->gpu ? heat_gpu_upload_model(h->gpu, &h->m) : 0;
 }
 
-static int heat_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
-    Heat *h = (Heat *)st;
-    (void)w;
-    (void)t;
-    if (update_properties(h) != 0) {
-        snprintf(err, n, "GPU upload failed");
-        return -1;
-    }
+/* One step of the stepper on its device; theta follows. */
+static int one_step(Heat *h, double dt, char *err, size_t n) {
     int rc;
     if (h->gpu) {
         rc = heat_gpu_step(h->gpu, &h->m, &h->cfg, dt, &h->e_source, &h->last, err, n);
@@ -239,12 +234,76 @@ static int heat_advance(void *st, HemWorld *w, double t, double dt, char *err, s
             for (size_t q = 0; q < h->m.ncell; ++q) {
                 h->theta[q] = h->scratch[q];
             }
+            /* the enthalpy too, for the energy budget and checkpoints */
+            if (h->m.lc && heat_gpu_get_enthalpy(h->gpu, h->scratch) == 0) {
+                for (size_t q = 0; q < h->m.ncell; ++q) {
+                    h->enthalpy[q] = h->scratch[q];
+                }
+            }
         }
     } else {
         rc = h->m.lc ? heat_cpu_step_enthalpy(&h->m, &h->cfg, h->theta, h->enthalpy, dt, h->acc,
                                               h->acc_c, &h->e_source, &h->last, err, n)
                      : heat_cpu_step(&h->m, &h->cfg, h->theta, dt, h->acc, h->acc_c, &h->e_source,
                                      &h->last, err, n);
+    }
+    return rc;
+}
+
+/* Radiation exchange: the enclosure's irradiation from the temperatures now. */
+static int exchange(Heat *h, char *err, size_t n) {
+    heat_exchange_update(&h->m, h->theta, 1000);
+    if (h->gpu && heat_gpu_upload_model(h->gpu, &h->m) != 0) {
+        snprintf(err, n, "GPU upload failed");
+        return -1;
+    }
+    return 0;
+}
+
+static int heat_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
+    Heat *h = (Heat *)st;
+    (void)w;
+    (void)t;
+    if (update_properties(h) != 0) {
+        snprintf(err, n, "GPU upload failed");
+        return -1;
+    }
+    int rc = 0;
+    if (h->m.npatch && h->cfg.scheme == HEAT_STEADY) {
+        /* the steady state of an enclosure: solve, update the irradiation, again, until the
+         * temperatures settle */
+        double *prev = (double *)malloc((h->m.ncell ? h->m.ncell : 1) * sizeof(double));
+        if (!prev) {
+            snprintf(err, n, "out of memory");
+            return -1;
+        }
+        int settled = 0;
+        for (int it = 0; rc == 0 && it < h->cfg.newton_iterations; ++it) {
+            memcpy(prev, h->theta, h->m.ncell * sizeof(double));
+            rc = exchange(h, err, n);
+            if (rc == 0) {
+                rc = one_step(h, dt, err, n);
+            }
+            double change = 0.0;
+            for (size_t q = 0; q < h->m.ncell; ++q) {
+                change = fmax(change, fabs(h->theta[q] - prev[q]));
+            }
+            if (rc == 0 && change <= h->cfg.newton_tolerance) {
+                settled = 1;
+                break;
+            }
+        }
+        free(prev);
+        if (rc == 0 && !settled) {
+            h->last.converged = 0;
+        }
+    } else {
+        if (h->m.npatch) {
+            rc = exchange(h, err, n);
+        }
+        if (rc == 0) {
+            rc = one_step(h, dt, err, n);
+        }
     }
     if (rc != 0) {
         return -1;
@@ -352,10 +411,11 @@ static int heat_restore(void *st, const void *blob, size_t size) {
             f[nc + q] = (float)h->acc[q];
             f[2 * nc + q] = (float)h->acc_c[q];
         }
-        const int rc =
-            heat_gpu_upload_model(h->gpu, &h->m) != 0 || heat_gpu_set_state(h->gpu, f, f + nc) != 0
-                ? -1
-                : 0;
+        const int rc = heat_gpu_upload_model(h->gpu, &h->m) != 0 ||
+                               heat_gpu_set_state(h->gpu, f, f + nc) != 0 ||
+                               (h->m.lc && heat_gpu_set_enthalpy_d(h->gpu, h->enthalpy, nc) != 0)
+                           ? -1
+                           : 0;
         free(f);
         if (rc != 0) {
             return -1;
