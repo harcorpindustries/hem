@@ -351,8 +351,21 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
             }
             /* from the true surface behind the face */
             long start[3];
+            if (pt->shape >= 0) {
+                /* this point of the face, moved onto the true surface (one Newton step on the
+                 * distance), so no ray starts inside its own body */
+                const HemShape *sh = &m->shape[pt->shape];
+                double x[3], g[3];
+                for (int b = 0; b < 3; ++b) {
+                    x[b] = m->origin[b] + p[b];
+                }
+                const double sd = shape_sdf(sh, x);
+                shape_normal(sh, x, 1e-3 * m->h[a], g);
+                for (int b = 0; b < 3; ++b) {
+                    p[b] -= sd * g[b];
+                }
+            }
             for (int b = 0; b < 3; ++b) {
-                p[b] += pt->shift[b];
                 start[b] = (long)floor(p[b] / m->h[b]);
             }
             if (pt->shift[0] == 0.0 && pt->shift[1] == 0.0 && pt->shift[2] == 0.0) {
