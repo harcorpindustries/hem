@@ -748,6 +748,113 @@ static void test_worlds(McpServer *srv, Cap *c, const char *out) {
     CHECK(refused == 5);
 }
 
+/* ------------------------------------------------------------------ heat */
+
+/* Heat physics on an entity through heat_setup (one undo step), run, reported, probed, edited
+ * by its property path, and undone. */
+static void close_worlds(McpServer *srv, Cap *c) {
+    cJSON *resp = NULL;
+    const cJSON *d = call(srv, c, "world_list", NULL, 1, &resp);
+    const cJSON *it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(d, "worlds")) {
+        char args[64];
+        snprintf(args, sizeof args, "{\"world\":%d}", (int)num(it, "world"));
+        call0(srv, c, "world_close", args, 1);
+    }
+    cJSON_Delete(resp);
+}
+
+static void test_heat_tools(McpServer *srv, Cap *c) {
+    close_worlds(srv, c); /* the cap test before filled every slot */
+    static const char k_board[] =
+        "{\"schema_version\":2,\"name\":\"board\",\"domain\":{\"min\":0,\"max\":0.1,"
+        "\"cell\":0.01},\"time\":{\"steps\":1},"
+        "\"materials\":[{\"name\":\"cu\",\"library\":\"copper\"}],"
+        "\"objects\":[{\"name\":\"plate\",\"type\":\"box\",\"material\":\"cu\","
+        "\"min\":[0,0,0],\"max\":[0.04,0.02,0.004]}],"
+        "\"environment\":{\"ambient\":{\"temperature\":250}},\"world\":{\"window\":5}}";
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, "id", "heat");
+    cJSON_AddItemToObject(a, "json", cJSON_Parse(k_board));
+    cJSON *resp = NULL;
+    call(srv, c, "scene_open", a, 1, &resp);
+    cJSON_Delete(resp);
+    const cJSON *d = call(
+        srv, c, "heat_setup",
+        cJSON_Parse("{\"scene\":\"heat\",\"entity\":\"plate\",\"cell\":0.002,\"options\":{"
+                    "\"scheme\":\"steady\",\"device\":\"cpu\",\"sources\":[{\"entity\":\"plate\","
+                    "\"power\":1}],\"boundaries\":[{\"where\":\"all\",\"type\":\"convection\","
+                    "\"h\":10}]}}"),
+        1, &resp);
+    const cJSON *res = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "results"), 0);
+    const cJSON *mod = cJSON_GetObjectItemCaseSensitive(res, "module");
+    CHECK(cJSON_IsString(mod) && strcmp(mod->valuestring, "heat") == 0);
+    cJSON_Delete(resp);
+    /* refused edits change nothing */
+    call0(srv, c, "heat_setup", "{\"scene\":\"heat\",\"entity\":\"nothing\",\"cell\":0.01}", 0);
+    call0(srv, c, "heat_setup",
+          "{\"scene\":\"heat\",\"entity\":\"plate\",\"options\":{\"scheme\":\"sideways\"}}", 0);
+    d = call(srv, c, "world_open", cJSON_Parse("{\"scene\":\"heat\"}"), 1, &resp);
+    const int world = (int)num(d, "world");
+    cJSON_Delete(resp);
+    char args[256];
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_step", args, 1);
+    d = call(srv, c, "heat_report", cJSON_Parse(args), 1, &resp);
+    const cJSON *m0 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "modules"), 0);
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(m0, "temperature");
+    /* lumped: 250 K + 1 W / (10 W/(m^2 K) * area) */
+    const double area = 2.0 * (0.04 * 0.02 + 0.04 * 0.004 + 0.02 * 0.004);
+    const double want = 250.0 + 1.0 / (10.0 * area);
+    printf("  heat_report: mean %.3f K (lumped %.3f K), %g cells on the %s\n", num(t, "mean"), want,
+           num(m0, "cells"),
+           cJSON_GetObjectItemCaseSensitive(m0, "device")
+               ? cJSON_GetObjectItemCaseSensitive(m0, "device")->valuestring
+               : "?");
+    CHECK(fabs(num(t, "mean") - want) < 0.01 * (want - 250.0));
+    CHECK(num(m0, "cells") == 20.0 * 10.0 * 2.0);
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args,
+             "{\"world\":%d,\"points\":[[0.01,0.01,0.001],[0.03,0.01,0.003],[1,1,1]],"
+             "\"limit\":2}",
+             world);
+    d = call(srv, c, "heat_probe", cJSON_Parse(args), 1, &resp);
+    const cJSON *vals = cJSON_GetObjectItemCaseSensitive(d, "values");
+    CHECK(cJSON_GetArraySize(vals) == 2);
+    CHECK(fabs(cJSON_GetArrayItem(vals, 0)->valuedouble - want) < 0.02 * (want - 250.0));
+    const cJSON *next = cJSON_GetObjectItemCaseSensitive(d, "next_cursor");
+    CHECK(cJSON_IsString(next));
+    char more[256];
+    snprintf(more, sizeof more,
+             "{\"world\":%d,\"points\":[[0.01,0.01,0.001],[0.03,0.01,0.003],[1,1,1]],"
+             "\"cursor\":\"%s\"}",
+             world, cJSON_IsString(next) ? next->valuestring : "");
+    cJSON_Delete(resp);
+    d = call(srv, c, "heat_probe", cJSON_Parse(more), 1, &resp);
+    vals = cJSON_GetObjectItemCaseSensitive(d, "values");
+    CHECK(cJSON_GetArraySize(vals) == 1 && cJSON_IsNull(cJSON_GetArrayItem(vals, 0)));
+    cJSON_Delete(resp);
+    snprintf(args, sizeof args, "{\"world\":%d}", world);
+    call0(srv, c, "world_close", args, 1);
+    /* every option stays editable by its path */
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"heat\",\"path\":\"physics/heat/boundaries/0/h\",\"value\":25}", 1);
+    call0(srv, c, "prop_set",
+          "{\"scene\":\"heat\",\"path\":\"physics/heat/boundaries/0/h\",\"value\":-1}", 0);
+    /* undo the edit, then the set-up: the scene has no heat physics again */
+    call0(srv, c, "undo", "{\"scene\":\"heat\",\"steps\":2}", 1);
+    cJSON *doc = NULL;
+    {
+        cJSON *r2 = NULL;
+        const cJSON *g = call(srv, c, "scene_get", cJSON_Parse("{\"scene\":\"heat\"}"), 1, &r2);
+        const cJSON *j = cJSON_GetObjectItemCaseSensitive(g, "json");
+        doc = cJSON_IsString(j) ? cJSON_Parse(j->valuestring) : cJSON_Duplicate(j, 1);
+        cJSON_Delete(r2);
+    }
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(doc, "physics")) == 0);
+    cJSON_Delete(doc);
+}
+
 /* ------------------------------------------------------------------ thermodynamics */
 
 static void test_thermo_tools(McpServer *srv, Cap *c) {
@@ -824,6 +931,9 @@ int main(int argc, char **argv) {
         before = hem_test_failures;
         test_worlds(srv, &c, argv[1]);
         printf("[%s] test_worlds\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_heat_tools(srv, &c);
+        printf("[%s] test_heat_tools\n", hem_test_failures == before ? " OK " : "FAIL");
         before = hem_test_failures;
         test_thermo_tools(srv, &c);
         printf("[%s] test_thermo_tools\n", hem_test_failures == before ? " OK " : "FAIL");

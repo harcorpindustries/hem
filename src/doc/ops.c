@@ -5,6 +5,8 @@
  */
 #include "doc/doc.h"
 
+#include "heat/heat_ops.h"
+
 #include "schema/options.h"
 
 #include <math.h>
@@ -378,25 +380,40 @@ static const HemOperator k_ops[] = {
      NULL, exec_physics},
 };
 
-/* The registry: the generic operators above, then each domain's table (entities, ...). */
+/* The registry: the generic operators above, then each domain's table (entities, heat, ...). */
 #define N_GENERIC ((int)(sizeof k_ops / sizeof k_ops[0]))
 
+typedef const HemOperator *(*OpTable)(int *count);
+static const OpTable k_tables[] = {hem_entity_operators, hem_heat_operators};
+#define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
+
 int hem_operator_count(void) {
-    int ne;
-    hem_entity_operators(&ne);
-    return N_GENERIC + ne;
+    int total = N_GENERIC;
+    for (int t = 0; t < N_TABLES; ++t) {
+        int n = 0;
+        k_tables[t](&n);
+        total += n;
+    }
+    return total;
 }
 
 const HemOperator *hem_operator_at(int index) {
-    int ne;
-    const HemOperator *ent = hem_entity_operators(&ne);
     if (index < 0) {
         return NULL;
     }
     if (index < N_GENERIC) {
         return &k_ops[index];
     }
-    return index - N_GENERIC < ne ? &ent[index - N_GENERIC] : NULL;
+    index -= N_GENERIC;
+    for (int t = 0; t < N_TABLES; ++t) {
+        int n = 0;
+        const HemOperator *ops = k_tables[t](&n);
+        if (index < n) {
+            return &ops[index];
+        }
+        index -= n;
+    }
+    return NULL;
 }
 
 const HemOperator *hem_operator_find(const char *name) {
