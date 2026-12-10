@@ -476,6 +476,22 @@ static void world_release(McpServer *srv, McpWorld *mw) {
     }
 }
 
+HemWorld *mcp_world_lock(McpCall *c, const cJSON *args, McpResult *r, void **handle) {
+    McpWorld *mw = world_acquire(c, args, r);
+    *handle = mw;
+    return mw ? mw->w : NULL;
+}
+
+void mcp_world_unlock(McpServer *srv, void *handle) {
+    if (handle) {
+        world_release(srv, (McpWorld *)handle);
+    }
+}
+
+int mcp_world_id(const void *handle) {
+    return handle ? ((const McpWorld *)handle)->id : 0;
+}
+
 static double total_stored(HemWorld *w) {
     double s = 0.0;
     for (int m = 0; m < HEM_WORLD_MAX_MODULES; ++m) {
@@ -531,6 +547,11 @@ static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
     HemScene s;
     char sid[64];
     if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &s, sid, r) != 0) {
+        return -1;
+    }
+    /* files a module reads (recordings) are taken from the server's folder, like every path */
+    if (mcp_acoustics_files(srv, &s, r) != 0) {
+        hem_scene_free(&s);
         return -1;
     }
     char err[1024] = "";

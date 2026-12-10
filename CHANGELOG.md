@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Heat from charged particles: the particle-in-cell solver sums the kinetic energy that particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat` (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the schema, so the inspector and MCP edit them like any module's.
+- Acoustics tools (Phase 3): room acoustics from impulse responses (ISO 3382-1: octave and
+  third-octave bands, Schroeder decay, EDT, T20, T30, C50, C80, D50, centre time; Sabine and
+  Eyring with Paris' random-incidence absorption) and auralisation (band-limited resampling,
+  convolution with a dry recording, WAV out). The `acoustics.setup` operator gives an object or
+  region acoustics in one undo step and couples a temperature (`heat.T`) into it. MCP tools
+  `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
+  `acoustics_map` (paged), `acoustics_room` and `acoustics_auralise`; recordings a source plays
+  are read through the MCP path rules. `hem-cli world` takes `--acoustics KEY=VALUE`,
+  `--ac-device`, `--ac-probes`, `--ac-room`, `--ac-fraction`, `--ac-wav`, `--ac-dry` and
+  `--ac-rate`. Validated in CI: a reverberant room against Eyring's formula, the metrics against
+  closed forms, auralisation against known signals.
 - Acoustics (Phase 3, docs/physics/acoustics.md): the `acoustics` module of the world engine
   solves linear acoustics on a region's grid with the staggered pressure-velocity leapfrog of
   the electromagnetic solver: each material's speed of sound, density and attenuation, and
