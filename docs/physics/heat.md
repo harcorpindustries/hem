@@ -82,6 +82,29 @@ total `power` (W, spread by volume) or a `power_density` (W/m³). A coupling int
 electromagnetic loss; use `"transfer": "conservative"` so the world's energy bookkeeping sees
 the same joules leave one module and arrive in the other. The module publishes `<name>.T` (K).
 
+### Heating by electromagnetic waves
+
+The `em` module (docs/world.md) runs the scene's continuous-wave sources on the FDTD solver
+until the fields are periodic (`settle_periods`, default 30) and averages `E²` over whole
+periods (`average_periods`, default 4). Each E sample on a cell edge gives
+`(σ + ω ε0 ε'') <E²>` from its material (conductivity and dispersive poles at the frequency,
+`hem_material_eps`), and each cell takes the mean of its edges, so `em.loss_density` is the
+cycle-averaged absorbed power density `½ (σ + ω ε0 ε'') |E|²` on the domain's cells. Couple it
+into heat with a conservative transfer:
+
+```json
+"couplings": [ { "from": "em.loss_density", "to": "heat.source",
+                 "kind": "time_averaged", "transfer": "conservative" },
+               { "from": "heat.T", "to": "em.temperature" } ]
+```
+
+The second coupling closes the loop: materials listed in the em module's `dependence` (tables
+of `eps_r` and `sigma` against temperature) take their values at each object's mean
+temperature, and the fields are solved again when it has moved by `temperature_update`
+(default 2 K) — a quasi-static loop, since the fields settle in nanoseconds and the
+temperature moves in seconds. With `"kind": "picard"` on the temperature coupling (and
+`direct` on the loss) the world repeats each window until the exchange settles.
+
 ### Contacts
 
 `contacts` add a resistance per area (m² K/W) on every face between two objects or materials
@@ -175,4 +198,6 @@ error and are not loosened.
 | Energy budget: own and coupled sources, contact, convection, radiation, fixed T, flux | `stored − stored0 = in − lost` | closes to 1e-10 (CPU, every scheme), 1e-4 (GPU, float) |
 | Checkpoint, temperature-dependent properties | the uninterrupted run | bit for bit (CPU and GPU) |
 | GPU against CPU, four schemes | the CPU run | within 1e-3 of the temperature range |
+| Microwave heating: a 2.45 GHz plane wave on a 2 cm slab (eps_r 10, sigma 0.5 S/m) | transfer-matrix absorbed power, and `P t / (rho cp V)` | see `tests/unit/test_heat_em.c` (within 3 %); every joule the EM module emits is stored by heat (1e-6) |
+| The loop: the slab's eps_r and sigma follow its temperature | the transfer-matrix power at the slab's temperature, window by window | within 3 % at every re-solve |
 | A copper plate on Mars (environment ambient 210 K) | lumped `T = T_amb + P / (h A)` | within 1 % of the rise; follows the ambient when it is edited |

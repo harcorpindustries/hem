@@ -1,0 +1,264 @@
+/*
+ * Electromagnetics -> heat -> electromagnetics through the world engine (CPU):
+ *
+ *   - microwave heating of a lossy slab: a 2.45 GHz plane wave on a 2 cm slab (eps_r 10,
+ *     sigma 0.5 S/m). The absorbed power from the time-harmonic FDTD module against the
+ *     transfer-matrix solution, and the slab's temperature rise against P t / (rho cp V);
+ *     every joule the EM module emits arrives in the heat module.
+ *   - one tool: the slab is an entity whose material drives the EM loss; heat physics is
+ *     attached to it with the heat.setup operator; the loss heats it, and its temperature
+ *     changes the material's permittivity and conductivity, so the fields are solved again
+ *     (a quasi-static loop), each time matching the transfer-matrix solution at the slab's
+ *     temperature.
+ */
+#include "heat_cases.h"
+
+#include "doc/doc.h"
+#include "world/module_em.h"
+
+#include <cJSON.h>
+
+#define F0    2.45e9
+#define EPS_R 10.0
+#define SIGMA 0.5
+#define THICK 0.02
+#define RHO   1000.0
+#define CP    3600.0
+
+static const double k_c0 = 299792458.0;
+static const double k_mu0 = 1.25663706212e-6;
+static const double k_pi = 3.14159265358979323846;
+
+/* ------------------------------------------------------------------ complex numbers */
+
+typedef struct Cx {
+    double re, im;
+} Cx;
+
+static Cx cx(double re, double im) {
+    Cx z = {re, im};
+    return z;
+}
+static Cx cadd(Cx a, Cx b) {
+    return cx(a.re + b.re, a.im + b.im);
+}
+static Cx csub(Cx a, Cx b) {
+    return cx(a.re - b.re, a.im - b.im);
+}
+static Cx cmul(Cx a, Cx b) {
+    return cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+}
+static Cx cdiv(Cx a, Cx b) {
+    const double d = b.re * b.re + b.im * b.im;
+    return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d);
+}
+static Cx csqrt_(Cx a) {
+    const double r = sqrt(sqrt(a.re * a.re + a.im * a.im));
+    const double t = 0.5 * atan2(a.im, a.re);
+    return cx(r * cos(t), r * sin(t));
+}
+static Cx cexp_(Cx a) {
+    const double m = exp(a.re);
+    return cx(m * cos(a.im), m * sin(a.im));
+}
+static double cabs2(Cx a) {
+    return a.re * a.re + a.im * a.im;
+}
+
+/* Fraction of a normally incident plane wave a slab absorbs (exp(+j w t), vacuum both sides). */
+static double absorbed_fraction(double f, double eps_r, double sigma, double d) {
+    const double eps0 = 1.0 / (k_mu0 * k_c0 * k_c0);
+    const double w = 2.0 * k_pi * f;
+    const Cx n = csqrt_(cx(eps_r, -sigma / (w * eps0)));
+    const Cx one = cx(1.0, 0.0);
+    const Cx r12 = cdiv(csub(one, n), cadd(one, n));
+    const Cx r23 = cdiv(csub(n, one), cadd(n, one));
+    const Cx t12 = cdiv(cx(2.0, 0.0), cadd(one, n));
+    const Cx t23 = cdiv(cmul(cx(2.0, 0.0), n), cadd(n, one));
+    const Cx kd = cmul(n, cx(0.0, -w / k_c0 * d)); /* -j n k0 d */
+    const Cx ph = cexp_(kd), ph2 = cmul(ph, ph);
+    const Cx den = cadd(one, cmul(cmul(r12, r23), ph2));
+    const Cx r = cdiv(cadd(r12, cmul(r23, ph2)), den);
+    const Cx t = cdiv(cmul(cmul(t12, t23), ph), den);
+    return 1.0 - cabs2(r) - cabs2(t);
+}
+
+/* The slab scene: x, y periodic (an infinite plane wave), z in CPML; the slab spans x and y. */
+static void slab_doc(char *buf, size_t size, double e0, int with_heat) {
+    snprintf(buf, size,
+             "{\"schema_version\":2,\"name\":\"microwave slab\","
+             "\"domain\":{\"min\":[0,0,0],\"max\":[0.004,0.004,0.15],\"cell\":0.001},"
+             "\"time\":{\"steps\":1,\"courant\":0.99},"
+             "\"boundaries\":{\"x-\":\"periodic\",\"x+\":\"periodic\",\"y-\":\"periodic\","
+             "\"y+\":\"periodic\",\"z-\":\"cpml\",\"z+\":\"cpml\"},\"pml\":{\"cells\":12},"
+             "\"materials\":[{\"name\":\"food\",\"eps_r\":%g,\"sigma\":%g,"
+             "\"thermal\":{\"density\":%g,\"conductivity\":0.5,\"heat_capacity\":%g}}],"
+             "\"objects\":[{\"name\":\"slab\",\"type\":\"box\",\"material\":\"food\","
+             "\"min\":[0,0,0.06],\"max\":[0.004,0.004,%g]}],"
+             "\"plane_wave\":{\"direction\":\"+z\",\"polarization\":\"x\","
+             "\"box\":{\"min\":[0,0,0.03],\"max\":[0.004,0.004,10]},"
+             "\"waveform\":{\"type\":\"sine\",\"f0\":%g,\"amplitude\":%g}},"
+             "\"world\":{\"window\":10},"
+             "\"physics\":[{\"name\":\"em\",\"kind\":\"em\",\"device\":\"cpu\"}%s}",
+             EPS_R, SIGMA, RHO, CP, 0.06 + THICK, F0, e0,
+             with_heat
+                 ? ",{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"slab\",\"device\":\"cpu\","
+                   "\"background\":\"food\",\"scheme\":\"crank_nicolson\","
+                   "\"initial_temperature\":300,\"tolerance\":1e-12}],"
+                   "\"regions\":[{\"name\":\"slab\",\"min\":[0,0,0.06],\"max\":[0.004,0.004,"
+                   "0.08],\"cell\":0.001}],"
+                   "\"couplings\":[{\"from\":\"em.loss_density\",\"to\":\"heat.source\","
+                   "\"kind\":\"time_averaged\",\"transfer\":\"conservative\"}]"
+                 : "]");
+}
+
+static int find_module(HemWorld *w, const char *name) {
+    for (int m = 0; m < hem_world_module_count(w); ++m) {
+        if (strcmp(hem_world_module_name(w, m), name) == 0) {
+            return m;
+        }
+    }
+    return -1;
+}
+
+static void test_microwave_slab(void) {
+    const double e0 = 1000.0;
+    char json[8192];
+    slab_doc(json, sizeof json, e0, 1);
+    HemWorld *w = heat_must_build(json);
+    if (!w) {
+        return;
+    }
+    const int em = find_module(w, "em"), heat = find_module(w, "heat");
+    const double eta0 = k_mu0 * k_c0;
+    const double area = 0.004 * 0.004;
+    const double s_inc = e0 * e0 / (2.0 * eta0);
+    const double want = absorbed_fraction(F0, EPS_R, SIGMA, THICK) * s_inc * area;
+    const int windows = 6;
+    CHECK(heat_steps(w, 10.0, windows) == 0);
+    HemEmReport er;
+    HeatReport hr;
+    HemModuleStats hs;
+    HemCouplingStats cs;
+    CHECK(hem_em_module_report(w, em, &er) == 0);
+    CHECK(heat_module_report(hem_world_module_state(w, heat), &hr) == 0);
+    hem_world_module_stats(w, heat, &hs);
+    hem_world_coupling_stats(w, 0, &cs);
+    const double rel = (er.power - want) / want;
+    printf("  slab: absorbed %.6g W/m^2 (FDTD, %ld steps), %.6g W/m^2 (transfer matrix, %.4f of "
+           "the incident), relative difference %.2e\n",
+           er.power / area, er.fdtd_steps, want / area, want / (s_inc * area), rel);
+    CHECK(fabs(rel) < 0.03);
+    CHECK(er.solves == 1);
+    /* every joule: emitted by EM, sent, received by heat, stored */
+    const double t = 10.0 * windows;
+    printf("  slab: EM emitted %.6g J, coupling sent %.6g J and received %.6g J, heat stored "
+           "%.6g J\n",
+           er.energy_out, cs.energy_sent, cs.energy_received, hs.energy_stored);
+    CHECK_NEAR(cs.energy_received, cs.energy_sent, 1e-6 * cs.energy_sent);
+    CHECK_NEAR(hs.energy_stored, cs.energy_received, 1e-6 * cs.energy_received);
+    CHECK_NEAR(er.energy_out, er.power * t, 1e-9 * er.energy_out);
+    CHECK_NEAR(cs.energy_sent, er.power * t, 1e-6 * er.energy_out);
+    /* the slab's temperature rise against the analytic absorbed power */
+    const double rise = hr.t_mean - 300.0;
+    const double rise_want = want * t / (RHO * CP * area * THICK);
+    printf("  slab: mean temperature rise %.6f K after %g s, analytic %.6f K (%.2e)\n", rise, t,
+           rise_want, (rise - rise_want) / rise_want);
+    CHECK(fabs(rise - rise_want) < 0.03 * rise_want);
+    hem_world_destroy(w);
+}
+
+/* ------------------------------------------------------------------ one tool */
+
+static int op(cJSON *doc, const char *name, const char *params) {
+    cJSON *p = cJSON_Parse(params), *res = cJSON_CreateObject();
+    char err[512] = "";
+    const int rc = hem_operator_run(hem_operator_find(name), doc, p, res, err, sizeof err);
+    if (rc != 0) {
+        printf("  %s: %s\n", name, err);
+    }
+    cJSON_Delete(p);
+    cJSON_Delete(res);
+    return rc;
+}
+
+static void test_loop(void) {
+    const double e0 = 3000.0;
+    char json[8192];
+    slab_doc(json, sizeof json, e0, 0);
+    cJSON *doc = cJSON_Parse(json);
+    /* the material's permittivity and conductivity against temperature */
+    CHECK(op(doc, "property.set",
+             "{\"path\":\"physics/em/dependence\",\"value\":[{\"material\":\"food\","
+             "\"eps_r\":{\"T\":[300,320],\"value\":[10,8]},"
+             "\"sigma\":{\"T\":[300,320],\"value\":[0.5,1.1]}}]}") == 0);
+    CHECK(op(doc, "property.set", "{\"path\":\"physics/em/temperature_update\",\"value\":1}") == 0);
+    /* heat physics on the entity, heated by the EM loss */
+    CHECK(op(doc, "heat.setup",
+             "{\"entity\":\"slab\",\"cell\":0.001,\"source_from\":\"em.loss_density\","
+             "\"coupling\":\"direct\",\"options\":{\"background\":\"food\",\"device\":\"cpu\","
+             "\"scheme\":\"crank_nicolson\",\"initial_temperature\":300}}") == 0);
+    /* and its temperature back into the EM module */
+    CHECK(op(doc, "item.add",
+             "{\"list\":\"couplings\",\"item\":{\"from\":\"heat.T\",\"to\":\"em.temperature\"}}") ==
+          0);
+    char *text = cJSON_PrintUnformatted(doc);
+    HemWorld *w = text ? heat_must_build(text) : NULL;
+    free(text);
+    cJSON_Delete(doc);
+    if (!w) {
+        return;
+    }
+    const int em = find_module(w, "em"), heat = find_module(w, "heat");
+    const double eta0 = k_mu0 * k_c0, area = 0.004 * 0.004;
+    const double s_inc = e0 * e0 / (2.0 * eta0);
+    double p_first = 0.0;
+    int checked = 0;
+    for (int k = 0; k < 8; ++k) {
+        if (heat_steps(w, 20.0, 1) != 0) {
+            CHECK(0);
+            break;
+        }
+        HemEmReport er;
+        hem_em_module_report(w, em, &er);
+        if (k == 0) {
+            p_first = er.power;
+        }
+        if (isfinite(er.temperature)) {
+            /* the properties at the slab's temperature, as the material table gives them */
+            const double u = fmin(fmax((er.temperature - 300.0) / 20.0, 0.0), 1.0);
+            const double eps = 10.0 + u * (8.0 - 10.0), sig = 0.5 + u * (1.1 - 0.5);
+            const double want = absorbed_fraction(F0, eps, sig, THICK) * s_inc * area;
+            const double rel = (er.power - want) / want;
+            if (k == 7) {
+                printf("  loop: %d EM solves; at %.3f K (eps_r %.3f, sigma %.3f S/m) absorbed "
+                       "%.6g W/m^2, transfer matrix %.6g W/m^2 (%.2e); first window %.6g W/m^2\n",
+                       er.solves, er.temperature, eps, sig, er.power / area, want / area, rel,
+                       p_first / area);
+                CHECK(er.solves >= 3);
+            }
+            CHECK(fabs(rel) < 0.03);
+            ++checked;
+        }
+    }
+    CHECK(checked >= 6);
+    HemModuleStats hs;
+    HemCouplingStats cs[2];
+    hem_world_module_stats(w, heat, &hs);
+    hem_world_coupling_stats(w, 0, &cs[0]);
+    hem_world_coupling_stats(w, 1, &cs[1]);
+    const double recv = cs[0].energy_received + cs[1].energy_received; /* only the loss is power */
+    CHECK_NEAR(hs.energy_stored, recv, 1e-6 * recv);
+    HeatReport hr;
+    heat_module_report(hem_world_module_state(w, heat), &hr);
+    printf("  loop: slab at %.3f K after 160 s, %.6g J received and stored\n", hr.t_mean, recv);
+    CHECK(hr.t_mean > 305.0);
+    hem_world_destroy(w);
+}
+
+int main(void) {
+    hem_log_set_level(HEM_LOG_WARN);
+    RUN_TEST(test_microwave_slab);
+    RUN_TEST(test_loop);
+    return TEST_EXIT();
+}

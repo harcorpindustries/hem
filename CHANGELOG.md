@@ -49,6 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GPU against the CPU; a heated region (a heat module coupled through `c(T)`) shifts a room
   mode by the predicted amount. Examples: `examples/world/acoustics_room.json`,
   `acoustics_mars.json`, `acoustics_heated_duct.json`.
+- App: every panel says why it is empty and what to do, with one look for empty, loading and
+  error states (`hem_ui_state`): the probe plot (no scene, not built, no probes, recording, no
+  signal yet), the 3D view and the Scene panel without a scene, and the log; the results views
+  use it too, the far field and the S-parameter sweep showing that they are working.
+- App: number and text fields and every choice are in the keyboard focus order: Tab reaches
+  them, Space or Enter puts the cursor in a field or moves a choice to its next item. Each
+  window has its own focus ring, so Tab in one window never moves another's.
+- CI: `unit.contrast` checks that every text colour of the theme is at least WCAG AA (4.5:1)
+  on every surface.
 - Heat transfer (Phase 2.1, docs/physics/heat.md): the `heat` module of the world engine
   solves `rho cp dT/dt = div(k grad T) + Q` on a region's grid, built from the scene's objects
   and the `thermal` groups of their materials (library materials included, with properties
@@ -76,6 +85,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--save-checkpoint` / `--load-checkpoint` to stop and resume. New public calls:
   `hem_world_build`, `hem_world_module_count`, `hem_world_module_name`, `hem_world_field_at`
   and `hem_scene_json_set`.
+- Electromagnetics in the world engine: the `em` module runs the scene's continuous-wave
+  sources on the FDTD solver to a periodic state and publishes the cycle-averaged absorbed
+  power density `em.loss_density` (`½ (σ + ω ε0 ε'') |E|²`, conductivity and dispersive
+  losses) on the domain's cells. Coupled into `heat.source` it heats bodies; with `heat.T`
+  coupled back, materials listed in its `dependence` take eps_r and sigma at their objects'
+  temperature and the fields are solved again as it moves (a quasi-static loop; Picard
+  coupling also works). Validated against the transfer-matrix absorption of a lossy slab and
+  the resulting temperature rise; a cross-domain test drives it all through entity
+  operators: the entity's material sets the EM loss, the loss heats it, and its temperature
+  changes its permittivity and conductivity. Options in the schema (`module.em`,
+  `em.dependence`).
 - Shared numerics: variable-coefficient 7-point operators and their Jacobi-preconditioned
   conjugate-gradient solver on the CPU (`numerics/stencil.h`) and the GPU
   (`hem_gpu_stencil_*`), and physics modules' own kernels in the numerics command stream.
@@ -148,6 +168,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
+  4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
+- App: an edit dragged or typed in a view window or a panel's own window becomes one undo
+  step, as in the main window (the undo step was taken from the main window's state only).
 - No mutable statics left in the core and the MCP server: the CRC-32 table of world
   checkpoints is a constant table instead of one filled on first use, the material library's
   names come from a table generated at build time from `data/materials/library.json` instead of
