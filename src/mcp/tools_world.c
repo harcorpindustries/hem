@@ -7,6 +7,7 @@
 #include "mcp/internal.h"
 
 #include "doc/doc.h"
+#include "heat/heat.h"
 #include "thermo/thermo.h"
 #include "world/modules.h"
 #include "schema/options.h"
@@ -1048,6 +1049,151 @@ static int t_world_close(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* ------------------------------------------------------------------ heat */
+
+static int t_heat_setup(McpCall *c, const cJSON *args, McpResult *r) {
+    cJSON *params = cJSON_Duplicate(args, 1);
+    cJSON_DeleteItemFromObjectCaseSensitive(params, "scene");
+    cJSON *calls = cJSON_CreateArray();
+    cJSON *one = cJSON_CreateObject();
+    cJSON_AddStringToObject(one, "op", "heat.setup");
+    cJSON_AddItemToObject(one, "params", params);
+    cJSON_AddItemToArray(calls, one);
+    const int rc = mcp_run_ops(c, mcp_arg_str(args, "scene"), calls, "heat physics", r);
+    cJSON_Delete(calls);
+    return rc;
+}
+
+/* The heat modules of a world, or the one named by args.module. */
+static int heat_modules(HemWorld *w, const cJSON *args, int *idx, int max, McpResult *r) {
+    const char *want = mcp_arg_str(args, "module");
+    int n = 0;
+    for (int m = 0; m < HEM_WORLD_MAX_MODULES && n < max; ++m) {
+        const char *name = NULL;
+        if (heat_world_module(w, m, &name) && (!want || strcmp(want, name) == 0)) {
+            idx[n++] = m;
+        }
+    }
+    if (n == 0) {
+        return want ? mcp_fail(r, "no heat module '%s' in this world", want)
+                    : mcp_fail(r, "this world has no heat module (heat_setup adds one)");
+    }
+    return n;
+}
+
+static int t_heat_report(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    int idx[HEM_WORLD_MAX_MODULES];
+    const int n = heat_modules(mw->w, args, idx, HEM_WORLD_MAX_MODULES, r);
+    cJSON_AddNumberToObject(r->data, "world", mw->id);
+    cJSON_AddNumberToObject(r->data, "time", hem_world_time(mw->w));
+    cJSON *arr = n > 0 ? cJSON_AddArrayToObject(r->data, "modules") : NULL;
+    for (int i = 0; i < n; ++i) {
+        const char *name = NULL;
+        void *st = heat_world_module(mw->w, idx[i], &name);
+        HeatReport rep;
+        if (heat_module_report(st, &rep) != 0) {
+            continue;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", name);
+        cJSON_AddStringToObject(o, "device", rep.on_gpu ? "gpu" : "cpu");
+        cJSON_AddNumberToObject(o, "cells", rep.active);
+        cJSON_AddNumberToObject(o, "steps", (double)rep.steps);
+        cJSON *t = cJSON_AddObjectToObject(o, "temperature");
+        cJSON_AddNumberToObject(t, "min", rep.t_min);
+        cJSON_AddNumberToObject(t, "max", rep.t_max);
+        cJSON_AddNumberToObject(t, "mean", rep.t_mean);
+        cJSON *p = cJSON_AddObjectToObject(o, "power");
+        cJSON_AddNumberToObject(p, "sources", rep.power_source);
+        cJSON_AddNumberToObject(p, "boundary_in", rep.power_boundary);
+        cJSON_AddNumberToObject(p, "net", rep.power_source + rep.power_boundary);
+        cJSON *e = cJSON_AddObjectToObject(o, "energy");
+        cJSON_AddNumberToObject(e, "stored", rep.energy_stored);
+        cJSON_AddNumberToObject(e, "sources", rep.energy_source);
+        cJSON_AddNumberToObject(e, "boundary_in", rep.energy_boundary);
+        cJSON_AddNumberToObject(e, "balance",
+                                rep.energy_source + rep.energy_boundary - rep.energy_stored);
+        cJSON *s = cJSON_AddObjectToObject(o, "last_step");
+        cJSON_AddNumberToObject(s, "solver_iterations", rep.last.iterations);
+        cJSON_AddNumberToObject(s, "relative_residual", rep.last.rel_residual);
+        cJSON_AddNumberToObject(s, "newton_iterations", rep.last.newton);
+        cJSON_AddNumberToObject(s, "explicit_substeps", rep.last.substeps);
+        cJSON_AddBoolToObject(s, "converged", rep.last.converged);
+        if (isfinite(rep.stable_dt)) {
+            cJSON_AddNumberToObject(o, "explicit_stable_dt", rep.stable_dt);
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    world_release(c->srv, mw);
+    return n > 0 ? 0 : -1;
+}
+
+static int t_heat_probe(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    int idx[1];
+    int rc = heat_modules(mw->w, args, idx, 1, r) > 0 ? 0 : -1;
+    const cJSON *pts = cJSON_GetObjectItemCaseSensitive(args, "points");
+    double at[3];
+    const int has_at = rc == 0 ? mcp_arg_vec3(args, "at", at, r) : 0;
+    long long cursor = 0;
+    double limit = (double)c->srv->limits.page_size;
+    if (rc == 0 && (has_at < 0 || mcp_cursor(args, "cursor", &cursor, r) != 0 ||
+                    mcp_arg_num(args, "limit", &limit, r) < 0)) {
+        rc = -1;
+    }
+    if (rc == 0 && !has_at && !cJSON_IsArray(pts)) {
+        rc = mcp_fail(r, "give 'at' [x, y, z] or 'points' [[x, y, z], ...] in m");
+    }
+    if (rc == 0) {
+        const char *name = NULL;
+        void *st = heat_world_module(mw->w, idx[0], &name);
+        cJSON_AddStringToObject(r->data, "module", name);
+        cJSON_AddNumberToObject(r->data, "time", hem_world_time(mw->w));
+        cJSON_AddStringToObject(r->data, "unit", "K");
+        cJSON *vals = cJSON_AddArrayToObject(r->data, "values");
+        if (has_at) {
+            const double t = heat_module_probe(st, at);
+            cJSON_AddItemToArray(vals, isfinite(t) ? cJSON_CreateNumber(t) : cJSON_CreateNull());
+        } else {
+            const double page = (double)c->srv->limits.page_size;
+            limit = limit < 1.0 ? 1.0 : (limit > page ? page : limit);
+            const long long total = cJSON_GetArraySize(pts);
+            const long long from = cursor < total ? cursor : total;
+            long long to = from + (long long)limit;
+            to = to < total ? to : total;
+            for (long long i = from; i < to && rc == 0; ++i) {
+                const cJSON *pt = cJSON_GetArrayItem(pts, (int)i);
+                double p[3] = {0.0, 0.0, 0.0};
+                for (int a = 0; a < 3; ++a) {
+                    const cJSON *v = cJSON_GetArrayItem(pt, a);
+                    if (!cJSON_IsNumber(v) || cJSON_GetArraySize(pt) != 3) {
+                        rc = mcp_fail(r, "points[%lld] must be [x, y, z] numbers", i);
+                        break;
+                    }
+                    p[a] = v->valuedouble;
+                }
+                if (rc == 0) {
+                    const double t = heat_module_probe(st, p);
+                    cJSON_AddItemToArray(vals,
+                                         isfinite(t) ? cJSON_CreateNumber(t) : cJSON_CreateNull());
+                }
+            }
+            cJSON_AddNumberToObject(r->data, "offset", (double)from);
+            cJSON_AddNumberToObject(r->data, "total", (double)total);
+            mcp_next_cursor(r->data, "next_cursor", to, total);
+        }
+    }
+    world_release(c->srv, mw);
+    return rc;
+}
+
 /* ------------------------------------------------------------------ thermodynamics */
 
 static void state_into(cJSON *o, const HemThermoState *s) {
@@ -1171,7 +1317,8 @@ const McpTool mcp_tools_world[] = {
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_schema},
     {"material_physics", "Material physics",
      "Read or change a scene material's non-electromagnetic properties. set: {group: {key: "
-     "value}} merges values (a number, {value}, or a table {T:[K...], value:[...]}; null removes "
+     "value}} merges values (a number, {value}, or a table {T:[K...], value:[...]}; null "
+     "removes "
      "a key), checked against the option schema; remove_group drops a group; temperature "
      "returns every property evaluated there.",
      "{'type':'object','properties':{" SCENE_P ",'material':{'type':'string'},"
@@ -1189,13 +1336,15 @@ const McpTool mcp_tools_world[] = {
      "'material':{'type':'object'},'path':{'type':'string'}},'required':['action']}",
      MCP_FILES, t_material_library},
     {"world_open", "Open world",
-     "Build a world from a scene's version 2 world block (regions, physics, couplings) and set it "
+     "Build a world from a scene's version 2 world block (regions, physics, couplings) and set "
+     "it "
      "up. Returns the world id and its field registry.",
      "{'type':'object','properties':{" SCENE_P "}}", 0, t_world_open},
     {"world_list", "List worlds", "The open worlds and the scenes they were built from.",
      "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_list},
     {"world_step", "Step world",
-     "Advance a world by a number of synchronisation windows of dt seconds (default: the scene's "
+     "Advance a world by a number of synchronisation windows of dt seconds (default: the "
+     "scene's "
      "world.window). Returns the status with the energy budget.",
      "{'type':'object','properties':{" WORLD_P ",'windows':{'type':'integer','minimum':1},"
      "'dt':{'type':'number','description':'Window length, s'}}}",
@@ -1207,7 +1356,8 @@ const McpTool mcp_tools_world[] = {
      "'dt':{'type':'number','description':'Window length, s'}}}",
      0, t_world_run},
     {"world_status", "World status",
-     "Time, every module's energy (stored, received, emitted, lost) and steps, every coupling's "
+     "Time, every module's energy (stored, received, emitted, lost) and steps, every "
+     "coupling's "
      "energy sent and received and Picard iterations, and the energy balance.",
      "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
      t_world_status},
@@ -1222,7 +1372,8 @@ const McpTool mcp_tools_world[] = {
      "(max_values). x fastest.",
      "{'type':'object','properties':{" WORLD_P ",'field':{'type':'string','description':"
      "'module.field'},'component':{'type':'integer','minimum':0},'at':{'description':"
-     "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1,'description':'An overview: every "
+     "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1,'description':'An overview: "
+     "every "
      "n-th "
      "value'},'cursor':{'type':'string','description':'next_cursor of the last page'},"
      "'limit':{'type':'integer','minimum':1,'description':'Values per page (default and most: "
@@ -1249,6 +1400,40 @@ const McpTool mcp_tools_world[] = {
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_environment},
     {"world_close", "Close world", "Forget a world (its state is lost unless saved).",
      "{'type':'object','properties':{" WORLD_P "}}", MCP_DESTRUCTIVE, t_world_close},
+    {"heat_setup", "Set up heat physics",
+     "Give an object (its region follows its bounds; 'cell' when new) or an existing region "
+     "a heat module in one undoable step: options (module.heat: scheme, initial_temperature, "
+     "background, boundaries [{where, type, temperature, flux, h, ambient, emissivity, "
+     "radiation_temperature}], sources [{entity|material, power|power_density}], contacts "
+     "[{a, b, resistance}], anisotropy [{material, factors}], device, tolerances; null removes "
+     "one), and with source_from a coupling of another module's power density (e.g. "
+     "em.loss_density) into it. world_schema id module.heat has every key with units and "
+     "ranges; world_open then runs it.",
+     "{'type':'object','properties':{" SCENE_P ",'entity':{'type':'string','description':"
+     "'Object to heat'},'region':{'type':'string','description':'Existing region (or the "
+     "object region name)'},'name':{'type':'string','description':'Module name (default "
+     "heat)'},'cell':{'description':'Cell size, m (number or [x,y,z])'},'options':{'type':"
+     "'object','description':'module.heat options'},'source_from':{'type':'string',"
+     "'description':'module.field (W/m^3)'},'coupling':{'type':'string','enum':['direct',"
+     "'time_averaged','picard']}}}",
+     MCP_DESTRUCTIVE, t_heat_setup},
+    {"heat_report", "Heat report",
+     "For each heat module of a world (or the one named): device, cells, temperature min / "
+     "max / mean, source and boundary power now, the energy budget (stored relative to the "
+     "initial temperature, from sources, in through the boundaries, and the balance), the "
+     "last step's solver iterations, residual, Newton iterations and explicit sub-steps, and "
+     "the explicit stability limit.",
+     "{'type':'object','properties':{" WORLD_P ",'module':{'type':'string'}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_heat_report},
+    {"heat_probe", "Heat probes",
+     "Temperatures (K) of a heat module at points of its region: one point (at), or any number "
+     "of points a page at a time (points, follow next_cursor). Points outside the region or in "
+     "cells that take no part give null.",
+     "{'type':'object','properties':{" WORLD_P ",'module':{'type':'string'},'at':{"
+     "'description':'[x,y,z] m'},'points':{'type':'array','items':{'type':'array'},"
+     "'description':'[[x,y,z], ...] m'},'cursor':{'type':'string'},'limit':{'type':"
+     "'integer','minimum':1}}}",
+     MCP_READ_ONLY | MCP_IDEMPOTENT, t_heat_probe},
     {"thermo_state", "Thermodynamic state",
      "Properties of a fluid at a temperature and pressure: density, specific volume, enthalpy, "
      "internal energy, entropy, cp, cv, speed of sound, compressibility and phase. fluid: air, "

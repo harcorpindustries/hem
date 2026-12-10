@@ -25,6 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   solution with anisotropy, a composite wall with contact resistance, radiation to a sink,
   the energy budget, checkpoints and the GPU against the CPU. Examples:
   `examples/world/heat_board.json`, `examples/world/heat_mars_plate.json`.
+- Heat tools for people, agents and scripts: the document operator `heat.setup` gives an
+  object (a region that follows its bounds) or a region a heat module with its options and
+  couples another module's power density into it, as one undo step; MCP tools `heat_setup`,
+  `heat_report` (temperatures, source and boundary power, the energy budget and the last solve
+  of each heat module) and `heat_probe` (temperatures at any number of points, paged).
+  `hem-cli world scene.json` runs any world from the command line: `--until`, `--window`,
+  `--set PATH=VALUE` for any scene property (checked against its option), `--heat KEY=VALUE`,
+  `--heat-scheme`, `--heat-device`, `--ambient`, `--probe FIELD@X,Y,Z` series to CSV, and
+  `--save-checkpoint` / `--load-checkpoint` to stop and resume. New public calls:
+  `hem_world_build`, `hem_world_module_count`, `hem_world_module_name`, `hem_world_field_at`
+  and `hem_scene_json_set`.
 - Shared numerics: variable-coefficient 7-point operators and their Jacobi-preconditioned
   conjugate-gradient solver on the CPU (`numerics/stencil.h`) and the GPU
   (`hem_gpu_stencil_*`), and physics modules' own kernels in the numerics command stream.

@@ -3,6 +3,8 @@
  */
 #include "doc/doc.h"
 
+#include "hem/world.h"
+
 #include "schema/options.h"
 
 #include <stdarg.h>
@@ -457,4 +459,35 @@ cJSON *hem_doc_history_json(const HemDocHistory *h) {
 
 int hem_doc_history_position(const HemDocHistory *h) {
     return h ? h->pos : 0;
+}
+
+/* ------------------------------------------------------------------ public: one property */
+
+char *hem_scene_json_set(const char *json, const char *path, const char *value, char *err,
+                         size_t n) {
+    cJSON *doc = cJSON_Parse(json ? json : "");
+    if (!cJSON_IsObject(doc)) {
+        cJSON_Delete(doc);
+        snprintf(err, n, "the scene is not a JSON object");
+        return NULL;
+    }
+    cJSON *v = cJSON_Parse(value ? value : "");
+    if (!v) {
+        v = cJSON_CreateString(value ? value : ""); /* bare text: a string */
+    }
+    const HemOptionSet *set = NULL;
+    const HemOption *o = hem_doc_option(doc, path, &set);
+    char where[256];
+    snprintf(where, sizeof where, "%s", path ? path : "");
+    char *out = NULL;
+    if ((!o || hem_option_check_value(o, v, where, err, n) == 0) &&
+        hem_doc_set(doc, path, v, err, n) == 0) {
+        out = cJSON_PrintUnformatted(doc);
+        if (!out) {
+            snprintf(err, n, "out of memory");
+        }
+    }
+    cJSON_Delete(v);
+    cJSON_Delete(doc);
+    return out;
 }

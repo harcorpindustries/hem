@@ -5,6 +5,7 @@
 #include "heat/heat.h"
 
 #include "hem/hem.h"
+#include "world/world_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -413,6 +414,16 @@ int heat_module_report(void *state, HeatReport *out) {
     out->on_gpu = h->gpu != NULL;
     out->stable_dt = heat_model_stable_dt(&h->m, fmax(out->t_max, h->m.t0));
     return 0;
+}
+
+void *heat_world_module(HemWorld *w, int module, const char **name) {
+    if (!w || module < 0 || module >= w->nmodules || w->module[module].cls.create != heat_create) {
+        return NULL;
+    }
+    if (name) {
+        *name = w->module[module].name;
+    }
+    return w->module[module].state;
 }
 
 double heat_module_probe(void *state, const double p[3]) {

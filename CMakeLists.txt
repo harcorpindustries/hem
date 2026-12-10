@@ -101,6 +101,7 @@ set(HEM_CORE_SOURCES
   src/heat/heat_cpu.c
   src/heat/heat_gpu.c
   src/heat/heat_module.c
+  src/heat/heat_ops.c
   src/thermo/if97.c
   src/thermo/thermo.c
   src/world/units.c
