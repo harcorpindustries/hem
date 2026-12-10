@@ -21,7 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define S(x)        ((x) * app->scale)
+#define S(x)        ((x) * app->w->scale)
 #define NO_BG       nk_rgba(0, 0, 0, 0)
 #define WELL        0x0C0F0E
 #define GRID        0x1C2420
@@ -201,12 +201,12 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
 }
 
 static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : app->nk->style.font;
+        hem_theme_font_title() ? hem_theme_font_title() : app->w->nk->style.font;
     const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
     text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
-    text_at(cv, app->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+    text_at(cv, app->w->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
 }
 
 /* Fill a grid of gu x gv values over rectangle r with the night-vision colour map (v up). */
@@ -242,7 +242,7 @@ static void draw_grid(struct nk_command_buffer *cv, struct nk_rect r, const floa
 
 /* The detector plane: photons (density + newest dots) or the flux. */
 static void plane_panel(App *app, struct nk_rect box, long k) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     nk_fill_rect(cv, box, S(6), hem_nk(WELL, 255));
@@ -320,7 +320,7 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
 
 /* Photons per bin along u, against the counts the flux predicts for the same number. */
 static void histogram_panel(App *app, struct nk_rect box, long k) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     const struct nk_user_font *sf = small_font(ctx);
@@ -371,7 +371,7 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
 }
 
 static void side_bar(App *app, struct nk_rect box, long k) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     const struct nk_user_font *f = ctx->style.font;
@@ -426,7 +426,7 @@ static void side_bar(App *app, struct nk_rect box, long k) {
 /* ------------------------------------------------------------------ entry */
 
 void hem_photons_draw(App *app, struct nk_rect area) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     HemPhotonView *pv = &app->pv;
     int nd_scene = 0;
@@ -467,18 +467,18 @@ void hem_photons_draw(App *app, struct nk_rect area) {
     nk_layout_row_template_push_static(ctx, S(96));
     nk_layout_row_template_push_static(ctx, S(112));
     nk_layout_row_template_end(ctx);
-    pv->show_flux = hem_ui_segmented(ctx, modes, 2, pv->show_flux, app->scale);
+    pv->show_flux = hem_ui_segmented(ctx, modes, 2, pv->show_flux, app->w->scale);
     if (nd > 1) {
         nk_spacing(ctx, 1);
-        pv->detector = hem_ui_segmented(ctx, names, shown_det, pv->detector, app->scale);
+        pv->detector = hem_ui_segmented(ctx, names, shown_det, pv->detector, app->w->scale);
     }
     nk_spacing(ctx, 1);
     if (hem_ui_button(ctx, "Replay", HEM_ICON_PLAY, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         pv->t_anim0 = hem_clock_seconds();
     }
     if (hem_ui_button(ctx, "Export .csv", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         app->request_export_photons = 1;
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
