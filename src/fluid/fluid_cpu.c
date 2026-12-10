@@ -486,23 +486,7 @@ static double pull(const Ctx *c, size_t q, const long x[3], int i, const double 
         const double *v = m->face[best].v;
         return load(c, o, q) + 6.0 * w * s * (ci[0] * v[0] + ci[1] * v[1] + ci[2] * v[2]);
     }
-    case FL_FACE_PRESSURE: {
-        double ub[3];
-        mac_u(c, q, ub);
-        const double cu = ci[0] * ub[0] + ci[1] * ub[1] + ci[2] * ub[2];
-        const double uu = ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2];
-        const double a2 = 4.5 * cu * cu - 1.5 * uu;
-        if (m->collision == FL_REGULARIZED) {
-            /* the equilibrium at the outlet's density plus the outgoing population's
-             * non-equilibrium, mirrored (Latt et al. 2008): anti-bounce-back would reverse
-             * that non-equilibrium, and the regularised collision spreads the wrong stress
-             * it gives to every direction of the cell (unstable near tau 1/2) */
-            const double rb = 1.0 + c->macp[q];
-            return load(c, o, q) +
-                   w * (m->face[best].rho * (1.0 + 3.0 * cu + a2) - rb * (1.0 - 3.0 * cu + a2));
-        }
-        return -load(c, o, q) + 2.0 * w * (m->face[best].rho * (1.0 + a2) - 1.0);
-    }
+    case FL_FACE_PRESSURE:
     case FL_FACE_OUTFLOW:
     case FL_FACE_SYMMETRY:
     default: {
@@ -518,6 +502,20 @@ static double pull(const Ctx *c, size_t q, const long x[3], int i, const double 
         const size_t sq = cell_index(m, s);
         if (solid(m, sq)) {
             return load(c, o, q);
+        }
+        if (m->face[best].type == FL_FACE_PRESSURE) {
+            /* the outflow's population with its equilibrium moved to the outlet's density:
+             * Guo, Zheng and Shi's (2002) non-equilibrium extrapolation. Anti-bounce-back
+             * reflected the outgoing non-equilibrium back in, and vortices leaving the box
+             * blew up BGK and the regularised collision near tau 1/2 (only TRT's damping of
+             * the odd modes held) */
+            double us[3];
+            mac_u(c, sq, us);
+            const double cu = ci[0] * us[0] + ci[1] * us[1] + ci[2] * us[2];
+            const double uu = us[0] * us[0] + us[1] * us[1] + us[2] * us[2];
+            const double rs = 1.0 + c->macp[sq];
+            return load(c, i, sq) +
+                   w * (m->face[best].rho - rs) * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * uu);
         }
         return load(c, j, sq);
     }

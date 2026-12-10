@@ -692,70 +692,25 @@ static int cyl_variant(const char *label, const char *const *edits, double until
     return rc;
 }
 
-/* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515) with the regularised
- * collision blew up at the pressure outlet after about 22 D / U: anti-bounce-back reversed the
- * non-equilibrium of the populations it rebuilt, and the regularised collision spread that wrong
- * stress over the cell. The same run with the outlet's non-equilibrium mirrored runs to 40 D / U,
- * as TRT and a zero-gradient outlet already did. */
+/* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515) blew up after about
+ * 22 D / U with the regularised collision, and after 38 D / U with BGK (a cylinder 0.2 cells
+ * off centre), while TRT and a zero-gradient outlet held: the pressure outlet's anti-bounce-back
+ * reflected the outgoing non-equilibrium of the vortices back into the box. With the outlet's
+ * non-equilibrium extrapolated, the same runs hold to 40 D / U. */
 static void test_outlet_regularized(void) {
     if (!g_examples) {
         return;
     }
-    static const char *const re117[] = {"physics/flow/device",
-                                        "\"cpu\"",
-                                        "physics/flow/mach",
-                                        "0.1",
-                                        "physics/flow/boundaries/0/velocity",
-                                        "[0.01,0,0]",
-                                        "objects/cylinder/center",
-                                        "[0.05,0.0502,-1]",
-                                        NULL};
-    static const char *const re117_trt[] = {"physics/flow/device",
-                                            "\"cpu\"",
-                                            "physics/flow/mach",
-                                            "0.1",
-                                            "physics/flow/boundaries/0/velocity",
-                                            "[0.01,0,0]",
-                                            "physics/flow/collision",
-                                            "\"trt\"",
-                                            NULL};
-    /* diagnostic matrix */
-    static const char *const off_out[] = {"physics/flow/device",
-                                          "\"cpu\"",
-                                          "objects/cylinder/center",
-                                          "[0.05,0.0502,-1]",
-                                          "physics/flow/boundaries/1/type",
-                                          "\"outflow\"",
-                                          NULL};
-    static const char *const off_l4[] = {"physics/flow/device",
-                                         "\"cpu\"",
-                                         "objects/cylinder/center",
-                                         "[0.05,0.0502,-1]",
-                                         "physics/flow/trt_magic",
-                                         "0.25",
-                                         NULL};
-    static const char *const off_trt[] = {"physics/flow/device",
-                                          "\"cpu\"",
-                                          "objects/cylinder/center",
-                                          "[0.05,0.0502,-1]",
-                                          "physics/flow/collision",
-                                          "\"trt\"",
-                                          NULL};
-    static const char *const off_bgk[] = {"physics/flow/device",
-                                          "\"cpu\"",
-                                          "objects/cylinder/center",
-                                          "[0.05,0.0502,-1]",
-                                          "physics/flow/collision",
-                                          "\"bgk\"",
-                                          NULL};
-    static const char *const cen_reg[] = {"physics/flow/device", "\"cpu\"", NULL};
-    cyl_variant("diag: centred, regularised, pressure", cen_reg, 40.0);
-    cyl_variant("diag: off, regularised, outflow", off_out, 40.0);
-    cyl_variant("diag: off, regularised, magic 1/4", off_l4, 40.0);
-    cyl_variant("diag: off, trt", off_trt, 40.0);
-    cyl_variant("diag: off, bgk", off_bgk, 40.0);
-    (void)re117;
-    (void)re117_trt;
+    static const char *const reg[] = {"physics/flow/device", "\"cpu\"", NULL};
+    static const char *const bgk[] = {"physics/flow/device",
+                                      "\"cpu\"",
+                                      "objects/cylinder/center",
+                                      "[0.05,0.0502,-1]",
+                                      "physics/flow/collision",
+                                      "\"bgk\"",
+                                      NULL};
+    CHECK(cyl_variant("Re 117, Mach 0.1, regularised, pressure outlet", reg, 40.0) == 0);
+    CHECK(cyl_variant("Re 117, Mach 0.1, BGK, pressure outlet, 0.2 cells off", bgk, 40.0) == 0);
 }
 
 static void test_examples(void) {
