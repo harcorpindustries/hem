@@ -152,6 +152,16 @@ enum {
     M_WIN_SIM,
     M_WIN_LOG,
     M_WIN_DOCK,
+    M_VIEW_SOUND,
+    M_WORLD_RUN,
+    M_WORLD_BUILD,
+    M_EXP_SOUND_CSV,
+    M_EXP_SOUND_WAV,
+    M_EXP_SOUND_ROOM,
+    M_SOUND_SHOW0, /* + 0 both, 1 the pressure over time, 2 the spectrum */
+    M_SOUND_SHOW1,
+    M_SOUND_SHOW2,
+    M_SOUND_DB,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -161,13 +171,14 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900,      /* particles: 900 show, 901 / 902 colour, 910 + k slab */
-    M_VOL0 = 1000,      /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                         * level, 50 + quality */
-    M_WINVIEW0 = 1100,  /* a new view window showing view mode + k */
-    M_WINFOCUS0 = 1200, /* bring view window k to the front */
-    M_WINMAIN = 1300,   /* bring the main window to the front */
-    M_DOCK = 1301       /* a panel window: put the panel back in the main window */
+    M_PART0 = 900,        /* particles: 900 show, 901 / 902 colour, 910 + k slab */
+    M_VOL0 = 1000,        /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                           * level, 50 + quality */
+    M_WINVIEW0 = 1100,    /* a new view window showing view mode + k */
+    M_WINFOCUS0 = 1200,   /* bring view window k to the front */
+    M_WINMAIN = 1300,     /* bring the main window to the front */
+    M_DOCK = 1301,        /* a panel window: put the panel back in the main window */
+    M_SOUND_PROBE0 = 1400 /* the Sound view shows probe k */
 };
 
 enum {
@@ -463,6 +474,29 @@ static void context_items(App *app, MList *l) {
         if (mode == 4) {
             add(l, MI_ACTION, M_EXP_PHOTONS, "Photons (.csv)", "", app->pv.n > 0, 0);
         }
+        if (mode == 5) {
+            const char *names[16];
+            const int np = hem_sound_probes(app, names, 16);
+            add(l, MI_ACTION, M_EXP_SOUND_CSV, "Sound at the probe (.csv)", "", np > 0, 0);
+            add(l, MI_ACTION, M_EXP_SOUND_WAV, "What the probe hears (.wav)", "", np > 0, 0);
+            add(l, MI_ACTION, M_EXP_SOUND_ROOM, "Room acoustics (.csv)", "", np > 0, 0);
+            if (np > 0) {
+                add(l, MI_HEAD, 0, "Probe", "", 0, 0);
+                for (int k = 0; k < np && k < 16; ++k) {
+                    add(l, MI_RADIO, M_SOUND_PROBE0 + k, names[k], "", 1, app->sv.probe == k);
+                }
+            }
+            add(l, MI_HEAD, 0, "Show", "", 0, 0);
+            add(l, MI_RADIO, M_SOUND_SHOW0, "Pressure and spectrum", "", 1, app->sv.show == 0);
+            add(l, MI_RADIO, M_SOUND_SHOW1, "Pressure over time", "", 1, app->sv.show == 1);
+            add(l, MI_RADIO, M_SOUND_SHOW2, "Spectrum", "", 1, app->sv.show == 2);
+            add(l, MI_CHECK, M_SOUND_DB, "Pressure in dB", "", 1, app->sv.log_time);
+            add(l, MI_HEAD, 0, "World", "", 0, 0);
+            add(l, MI_ACTION, M_WORLD_RUN,
+                app->world.state == HEM_WR_RUNNING ? "Pause world" : "Run world", "",
+                app->sim.has_scene, 0);
+            add(l, MI_ACTION, M_WORLD_BUILD, "Rebuild world", "", app->sim.has_scene, 0);
+        }
         if (mode >= 0) {
             add(l, MI_HEAD, 0, "Working area", "", 0, 0);
             add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, mode == 0);
@@ -470,6 +504,7 @@ static void context_items(App *app, MList *l) {
             add(l, MI_RADIO, M_VIEW_FF, "Far field", "", 1, mode == 1);
             add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, mode == 2);
             add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, mode == 4);
+            add(l, MI_RADIO, M_VIEW_SOUND, "Sound", "", 1, mode == 5);
         }
         break;
     }
@@ -565,6 +600,10 @@ static void menu_items(App *app, int menu, MList *l) {
         sep(l);
         add(l, MI_ACTION, M_SWEEP, locked ? "Cancel S-parameter sweep" : "Run S-parameter sweep",
             "", scene && sim->scene.n_ports > 0, 0);
+        add(l, MI_ACTION, M_WORLD_RUN,
+            app->world.state == HEM_WR_RUNNING ? "Pause world" : "Run world (acoustics, heat)", "",
+            scene, 0);
+        add(l, MI_ACTION, M_WORLD_BUILD, "Rebuild world", "", scene, 0);
         sep(l);
         add(l, MI_CHECK, M_AUTO_SPEED, "Auto speed", "", 1, sim->auto_speed);
         add(l, MI_SUB, SUB_SPEED, "Steps per frame", "", 1, 0);
@@ -577,6 +616,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_RADIO, M_VIEW_FF, "Far field", "", 1, app->w->view_mode == 1);
         add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, app->w->view_mode == 2);
         add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, app->w->view_mode == 4);
+        add(l, MI_RADIO, M_VIEW_SOUND, "Sound", "", 1, app->w->view_mode == 5);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
         add(l, MI_HEAD, 0, "Objects", "", 0, 0);
         add_visibility_rows(app, l);
@@ -663,6 +703,12 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
         add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);
         add(l, MI_ACTION, M_EXP_PHOTONS, "Photons (.csv)", "", app->pv.n > 0, 0);
+        add(l, MI_ACTION, M_EXP_SOUND_CSV, "Sound at a probe (.csv)", "",
+            app->world.state != HEM_WR_NONE, 0);
+        add(l, MI_ACTION, M_EXP_SOUND_WAV, "What a probe hears (.wav)", "",
+            app->world.state != HEM_WR_NONE, 0);
+        add(l, MI_ACTION, M_EXP_SOUND_ROOM, "Room acoustics (.csv)", "",
+            app->world.state != HEM_WR_NONE, 0);
         sep(l);
         add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
         break;
@@ -678,10 +724,10 @@ static void sub_items(App *app, int sub, MList *l) {
         add_log_rows(app, l);
         break;
     case SUB_NEWVIEW: {
-        static const int modes[5] = {0, 3, 1, 2, 4};
-        static const char *const labels[5] = {"Slice", "3D", "Far field", "S-parameters",
-                                              "Photons"};
-        for (int k = 0; k < 5; ++k) {
+        static const int modes[6] = {0, 3, 1, 2, 4, 5};
+        static const char *const labels[6] = {"Slice",        "3D",      "Far field",
+                                              "S-parameters", "Photons", "Sound"};
+        for (int k = 0; k < 6; ++k) {
             add(l, MI_ACTION, M_WINVIEW0 + modes[k], labels[k], "", 1, 0);
         }
         break;
@@ -690,12 +736,12 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_WINMAIN, "Main window", "", 1, 0);
         for (int i = 0; i < app->n_wins; ++i) {
             const HemWin *w = app->wins[i];
-            static const char *const modes[5] = {"Slice", "Far field", "S-parameters", "3D",
-                                                 "Photons"};
+            static const char *const modes[6] = {"Slice", "Far field", "S-parameters",
+                                                 "3D",    "Photons",   "Sound"};
             char label[64];
             if (w->kind == HEM_WIN_VIEW) {
                 snprintf(label, sizeof label, "View %d  \xc2\xb7  %s", i + 1,
-                         w->st.view_mode >= 0 && w->st.view_mode < 5 ? modes[w->st.view_mode] : "");
+                         w->st.view_mode >= 0 && w->st.view_mode < 6 ? modes[w->st.view_mode] : "");
             } else {
                 snprintf(label, sizeof label, "%s", hem_win_kind_title(w->kind));
             }
@@ -817,6 +863,10 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_SOUND_PROBE0) {
+        app->sv.probe = id - M_SOUND_PROBE0;
+        return;
+    }
     if (id == M_WINMAIN) {
         app->request_window_focus = -1;
         return;
@@ -1024,6 +1074,28 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_VIEW_PHOTONS:
         app->w->view_mode = 4;
+        break;
+    case M_VIEW_SOUND:
+        app->w->view_mode = 5;
+        break;
+    case M_WORLD_RUN:
+        app->request_world_run = 1;
+        break;
+    case M_WORLD_BUILD:
+        app->request_world_build = 1;
+        break;
+    case M_EXP_SOUND_CSV:
+    case M_EXP_SOUND_WAV:
+    case M_EXP_SOUND_ROOM:
+        app->request_export_sound = id - M_EXP_SOUND_CSV + 1;
+        break;
+    case M_SOUND_SHOW0:
+    case M_SOUND_SHOW1:
+    case M_SOUND_SHOW2:
+        app->sv.show = id - M_SOUND_SHOW0;
+        break;
+    case M_SOUND_DB:
+        app->sv.log_time = !app->sv.log_time;
         break;
     case M_EXP_PHOTONS:
         app->request_export_photons = 1;
@@ -1883,7 +1955,7 @@ static int context_at(const App *app, float x, float y, int tree) {
     }
     if (inside(app->w->r_view, x, y)) {
         const int mode = app->w->view_mode;
-        return mode == 1 || mode == 2 || mode == 4 ? HEM_CTX_PLOT : HEM_CTX_VIEW;
+        return mode == 1 || mode == 2 || mode == 4 || mode == 5 ? HEM_CTX_PLOT : HEM_CTX_VIEW;
     }
     if (inside(app->w->r_scene, x, y) && tree) {
         return HEM_CTX_TREE;
