@@ -183,6 +183,8 @@ prop_get, prop_set                       any property by its path, with its opti
 entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
+heat_setup                               heat physics on an object or region, in one undo step
+heat_report, heat_probe                  temperatures, power and energy budget; T at points
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
@@ -332,9 +334,19 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   `entity.physics.detach`, `entity.rename` and `entity.remove` keep every reference whole: a
   rename updates the regions that name the object, a removal takes its regions, modules,
   couplings and outputs with it. Call them with `op_call` or in a `batch`; each is one undo step.
-- Module kinds available in the world now: `source` and `relaxation`, small reference modules
-  with exact solutions for building and testing couplings. `em` is known but still runs with
-  `run`; `world_open` says so.
+- Module kinds available in the world now: `heat` (heat conduction, docs/physics/heat.md) and
+  `source` and `relaxation`, small reference modules with exact solutions for building and
+  testing couplings. `em` is known but still runs with `run`; `world_open` says so.
+- Heat: `heat_setup` gives an object (a region that follows its bounds) or a region a heat
+  module with its options (scheme, boundaries, sources, contacts, anisotropy, device,
+  tolerances; `world_schema` id `module.heat` lists every key) and couples another module's
+  power density into it (`source_from`), as one undo step: the operator `heat.setup`, also
+  callable with `op_call` and in a `batch`. Every option stays editable afterwards with
+  `prop_set` (`physics/heat/boundaries/0/h`) like any other property. After `world_open`,
+  `heat_report` gives each heat module's temperatures, source and boundary power, energy budget
+  and last solve, and `heat_probe` the temperature at one point or at any number of points a
+  page at a time. The ambient and sky temperatures of convection and radiation come from the
+  scene's `environment` unless a boundary gives its own.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
   one world take turns; closing a world another call is using frees it when that call ends.

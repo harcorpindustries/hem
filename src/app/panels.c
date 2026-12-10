@@ -898,6 +898,74 @@ static void shared_hint(App *app, const HemOption *o, const cJSON *doc, const ch
     }
 }
 
+/* A new entry of a list of objects: each required key at its default (or the first choice). */
+static cJSON *default_entry(const HemOptionSet *sub) {
+    cJSON *e = cJSON_CreateObject();
+    for (int i = 0; i < sub->count; ++i) {
+        const HemOption *o = &sub->options[i];
+        if (!o->required) {
+            continue;
+        }
+        char buf[64];
+        switch (o->type) {
+        case HEM_OPT_ENUM:
+            cJSON_AddStringToObject(
+                e, o->key, o->def_str ? o->def_str : hem_option_choice(o, 0, buf, sizeof buf));
+            break;
+        case HEM_OPT_NUMBER:
+        case HEM_OPT_INTEGER:
+            cJSON_AddNumberToObject(e, o->key, o->def > o->min || !o->min_open ? o->def : o->max);
+            break;
+        case HEM_OPT_VEC3: {
+            const double one[3] = {1.0, 1.0, 1.0};
+            cJSON_AddItemToObject(e, o->key, cJSON_CreateDoubleArray(one, 3));
+            break;
+        }
+        default:
+            cJSON_AddStringToObject(e, o->key, o->def_str ? o->def_str : "a");
+            break;
+        }
+    }
+    return e;
+}
+
+/* A list of objects of another set (a heat module's boundaries, sources, ...): each entry with
+ * its own editors and a remove button, then an add button. */
+static void edit_json_list(App *app, const HemOption *o, const char *lb, const cJSON *doc,
+                           const cJSON *v, const char *kp, int depth) {
+    struct nk_context *ctx = app->w->nk;
+    const HemOptionSet *sub = o->ref ? hem_option_set_find(o->ref) : NULL;
+    if (!sub || depth >= 4) {
+        return;
+    }
+    const int n = cJSON_GetArraySize(v);
+    subsection(app, lb);
+    for (int i = 0; i < n; ++i) {
+        char title[96], path[300];
+        snprintf(title, sizeof title, "%s %d", sub->title, i + 1);
+        snprintf(path, sizeof path, "%s/%d", kp, i);
+        subsection(app, title);
+        edit_json_options(app, sub, doc, cJSON_GetArrayItem(v, i), path, depth + 1);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        char rm[128];
+        snprintf(rm, sizeof rm, "Remove %s %d", sub->title, i + 1);
+        if (json_button(app, rm)) {
+            cJSON *nv = cJSON_Duplicate(v, 1);
+            cJSON_DeleteItemFromArray(nv, i);
+            json_commit(app, kp, nv);
+            return;
+        }
+    }
+    nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+    char add[96];
+    snprintf(add, sizeof add, "Add %s", sub->title);
+    if (json_button(app, add)) {
+        cJSON *nv = cJSON_IsArray(v) ? cJSON_Duplicate(v, 1) : cJSON_CreateArray();
+        cJSON_AddItemToArray(nv, default_entry(sub));
+        json_commit(app, kp, nv);
+    }
+}
+
 /* One option of a JSON-kept set: the value at `path`/key in `obj`. */
 static void edit_json_option(App *app, const HemOption *o, const cJSON *doc, const cJSON *obj,
                              const char *path, int depth) {
@@ -1026,6 +1094,8 @@ static void edit_json_option(App *app, const HemOption *o, const cJSON *doc, con
     case HEM_OPT_ARRAY:
         if (!o->ref) {
             edit_json_numbers(app, o, label, v, kp, unit);
+        } else {
+            edit_json_list(app, o, label, doc, v, kp, depth);
         }
         break;
     default:

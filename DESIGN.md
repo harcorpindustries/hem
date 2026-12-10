@@ -637,7 +637,10 @@ or the unit in the label when it is not a plain SI unit; three-field vectors; co
 choices and for references to frames, regions and objects, with "(default)" first; toggles;
 text for names, fields and paths; a property as one value with "Vary with temperature", or
 as (At, Value) rows with "Add point" / "Remove last point" / "One value"; a composition as
-name and value rows with a field and "Add"; a nested set under its caption). Every change is a
+name and value rows with a field and "Add"; a nested set under its caption; a list of
+entries of another set, such as a heat module's boundaries, sources and contacts, as one
+caption per entry ("Heat boundary 1") with that set's editors and "Remove Heat boundary 1",
+then "Add Heat boundary", which adds an entry with its required keys at their defaults). Every change is a
 `property.set` operator; a refused change leaves the scene as it was and the reason shows as
 an alert note under the editors. The scene tree's **World** group lists World, Environment,
 and the Frames, Regions, Physics, Couplings and Outputs lists with their entries; a list's

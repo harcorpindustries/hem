@@ -150,9 +150,15 @@ electromagnetic domain), physics entries and couplings. Available now:
 |---|---|---|
 | `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
+| `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
 
-They are small reference modules with exact solutions, for building and testing couplings,
-checkpoints and the energy budget end to end. `em` is a known kind that still runs outside the
+`source` and `relaxation` are small reference modules with exact solutions, for building and
+testing couplings, checkpoints and the energy budget end to end. A module kind may also
+*prepare* its configuration from the scene for its region's grid (`HemModuleKind.prepare`):
+`heat` paints the objects' materials on its cells, resolves sources and contacts to cells, and
+takes the environment, so the world itself never holds a pointer into the scene. Module kinds
+may keep their option sets with their code (`src/heat/heat_options.c`); the registry joins
+them. `em` is a known kind that still runs outside the
 world (the `run` tool) until the electromagnetic module is wrapped.
 
 ## Anywhere, at any scale: frames, units and the environment
@@ -227,6 +233,21 @@ serves the CAD, electronics and content parts of the document as they arrive:
 Flags: `animatable` (may change over time: keyframes and drivers will use it), `readonly`
 (computed, shown but not edited), `advanced` (tucked away in editors). `world_schema` publishes
 all of it, with a JSON Schema per set.
+
+## From the command line and the API
+
+`hem_world_build` builds a set-up world from a loaded scene, exactly as the app and the MCP
+server do; `hem_scene_json_set` sets one property of a scene document by its path, checked
+against its option. `hem-cli world scene.json` puts them together:
+
+```
+hem-cli world examples/world/heat_board.json --until 600 --heat-scheme crank_nicolson \
+    --set physics/heat/sources/0/power=5 --ambient 308 \
+    --probe heat.T@0.03,0.03,0.0046 -o chip.csv --save-checkpoint board.ckpt
+```
+
+It prints every published field's minimum, maximum and mean and each module's energy budget
+at the end; `--load-checkpoint` resumes a saved run.
 
 ## Operators and undo
 

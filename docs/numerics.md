@@ -13,6 +13,8 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
+| Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
+| A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`) | — | the shared parameter block and bindings |
 
 ## Poisson solves
 
@@ -41,3 +43,13 @@ keeps improving the solution below that floor, so fine grids should be solved wi
 of V-cycles rather than a tolerance below the floor. Modules that need more (long transient heat,
 for example) store deviations from a reference value so the increments stay well inside float
 precision.
+
+## Variable-coefficient solves
+
+`numerics/stencil.h` describes `A x = b` on a grid of cells by four numbers per cell: the
+diagonal and the weights to the +1 neighbour along x, y and z (so the matrix is symmetric by
+construction), with optional periodic axes and a factor on every weight. Implicit heat
+conduction builds it from face conductances and capacities (docs/physics/heat.md); variable-
+density pressure projection and electrostatics with a permittivity map take the same form.
+The GPU solver reads the coefficients from a buffer the module owns and may rewrite between
+solves, and solves into buffers the module fills and reads with its own kernels.

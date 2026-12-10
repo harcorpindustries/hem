@@ -510,3 +510,96 @@ fn transfer_cons(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) 
     let vol = P.gb.x * P.gb.y * P.gb.z;
     B[q] = (sum + max(vol - covered, 0.0) * P.ga.w) / vol;
 }
+
+// ---------------------------------------------------------------- variable-coefficient stencil
+// src/numerics/stencil.c is the CPU reference. C holds 4 floats per cell from float offset u3:
+// diag, then the weights to the +1 neighbour along x, y and z. Axis a wraps when bit a of u2
+// is set. omega multiplies every weight.
+
+fn st_index(i: u32, j: u32, k: u32) -> u32 {
+    return i + P.nx * (j + P.ny * k);
+}
+
+fn st_dims(a: u32) -> u32 {
+    return select(select(P.nz, P.ny, a == 1u), P.nx, a == 0u);
+}
+
+// Neighbour of cell p along axis a, direction d (+1 / -1); 0xffffffff when there is none.
+fn st_neighbour(p: vec3<u32>, a: u32, up: bool) -> u32 {
+    let m = st_dims(a);
+    if (m < 2u) {
+        return 0xffffffffu;
+    }
+    var c = p;
+    let periodic = ((P.u2 >> a) & 1u) == 1u;
+    if (up) {
+        if (c[a] + 1u < m) {
+            c[a] = c[a] + 1u;
+        } else if (periodic) {
+            c[a] = 0u;
+        } else {
+            return 0xffffffffu;
+        }
+    } else {
+        if (c[a] > 0u) {
+            c[a] = c[a] - 1u;
+        } else if (periodic) {
+            c[a] = m - 1u;
+        } else {
+            return 0xffffffffu;
+        }
+    }
+    return st_index(c.x, c.y, c.z);
+}
+
+fn st_cell(q: u32) -> vec3<u32> {
+    return vec3<u32>(q % P.nx, (q / P.nx) % P.ny, q / (P.nx * P.ny));
+}
+
+// sum over the six neighbours of weight * A
+fn st_neigh_sum(q: u32) -> f32 {
+    let p = st_cell(q);
+    var s = 0.0;
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        let up = st_neighbour(p, a, true);
+        if (up != 0xffffffffu) {
+            s = s + C[P.u3 + 4u * q + 1u + a] * A[up];
+        }
+        let dn = st_neighbour(p, a, false);
+        if (dn != 0xffffffffu) {
+            s = s + C[P.u3 + 4u * dn + 1u + a] * A[dn];
+        }
+    }
+    return s;
+}
+
+// B = (diag - omega * W) A
+@compute @workgroup_size(256)
+fn st7_apply(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+             @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        B[q] = C[P.u3 + 4u * q] * A[q] - P.omega * st_neigh_sum(q);
+    }
+}
+
+// B = A / diag (the Jacobi preconditioner; cells with diag 0 give 0)
+@compute @workgroup_size(256)
+fn st7_precond(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+               @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        let d = C[P.u3 + 4u * q];
+        B[q] = select(A[q] / d, 0.0, d == 0.0);
+    }
+}
+
+// A = B - C (a residual from b and A x)
+@compute @workgroup_size(256)
+fn vsub(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+        @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        A[q] = B[q] - C[q];
+    }
+}

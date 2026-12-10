@@ -36,7 +36,7 @@ static const char *k_v2 =
     "\"regions\":[{\"name\":\"cavity\",\"min\":0,\"max\":0.3,\"cell\":0.005}],"
     "\"physics\":[{\"name\":\"em\",\"kind\":\"em\"},"
     " {\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"cavity\",\"initial_temperature\":293,"
-    "  \"implicit\":true}],"
+    "  \"scheme\":\"backward_euler\"}],"
     "\"couplings\":[{\"from\":\"em.loss_density\",\"to\":\"heat.source\","
     " \"kind\":\"time_averaged\",\"transfer\":\"conservative\"},"
     " {\"from\":\"heat.T\",\"to\":\"em.temperature\",\"kind\":\"picard\",\"tolerance\":1e-4,"

@@ -18,6 +18,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   window has its own focus ring, so Tab in one window never moves another's.
 - CI: `unit.contrast` checks that every text colour of the theme is at least WCAG AA (4.5:1)
   on every surface.
+- Heat transfer (Phase 2.1, docs/physics/heat.md): the `heat` module of the world engine
+  solves `rho cp dT/dt = div(k grad T) + Q` on a region's grid, built from the scene's objects
+  and the `thermal` groups of their materials (library materials included, with properties
+  against temperature). Explicit, backward Euler, Crank–Nicolson and steady-state schemes;
+  anisotropic conductivity, harmonic-mean interfaces and contact resistances between objects
+  or materials; fixed temperature, heat flux, convection, radiation, combined, symmetry and
+  periodic boundaries on the faces of the region and on body surfaces; volumetric sources on
+  objects, materials or the region, and a coupled `source` field. Ambient and sky
+  temperatures come from the scene's environment. The CPU path runs in double precision, the
+  GPU path in single precision on `T - T0`; both keep the energy budget with compensated sums
+  and checkpoint bit for bit. Every option is in the option schema (`module.heat`,
+  `heat.boundary`, `heat.source`, `heat.contact`, `heat.anisotropy`), so MCP and the scene
+  loader check and edit them. Validated in CI against the erfc slab, a steady 3D series
+  solution with anisotropy, a composite wall with contact resistance, radiation to a sink,
+  the energy budget, checkpoints and the GPU against the CPU. Examples:
+  `examples/world/heat_board.json`, `examples/world/heat_mars_plate.json`.
+- Heat tools for people, agents and scripts: the document operator `heat.setup` gives an
+  object (a region that follows its bounds) or a region a heat module with its options and
+  couples another module's power density into it, as one undo step; MCP tools `heat_setup`,
+  `heat_report` (temperatures, source and boundary power, the energy budget and the last solve
+  of each heat module) and `heat_probe` (temperatures at any number of points, paged).
+  `hem-cli world scene.json` runs any world from the command line: `--until`, `--window`,
+  `--set PATH=VALUE` for any scene property (checked against its option), `--heat KEY=VALUE`,
+  `--heat-scheme`, `--heat-device`, `--ambient`, `--probe FIELD@X,Y,Z` series to CSV, and
+  `--save-checkpoint` / `--load-checkpoint` to stop and resume. New public calls:
+  `hem_world_build`, `hem_world_module_count`, `hem_world_module_name`, `hem_world_field_at`
+  and `hem_scene_json_set`.
+- Shared numerics: variable-coefficient 7-point operators and their Jacobi-preconditioned
+  conjugate-gradient solver on the CPU (`numerics/stencil.h`) and the GPU
+  (`hem_gpu_stencil_*`), and physics modules' own kernels in the numerics command stream.
+- World: a module kind can prepare its configuration from the scene for its region's grid;
+  module kinds can keep their option sets with their code (joined into the one registry of
+  `src/schema/`). Heat options apply only where they mean something: the solver tolerances to
+  the implicit schemes, Newton's to the steady state, the explicit safety factor to explicit
+  stepping, and each boundary value to its boundary type. The app edits lists of entries (a
+  heat module's boundaries, sources, contacts, anisotropy) with add and remove, and property
+  paths reach into them (`physics/heat/boundaries/0/h`).
 - App: context menus in every window: a view window's slice, 3D view and result plots (far
   field, S-parameters and photons: their exports and the working area's views), and a panel's
   own window (with Put back in the main window). The rows are the same commands as the menus,

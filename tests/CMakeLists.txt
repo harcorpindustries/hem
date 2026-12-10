@@ -38,6 +38,12 @@ hem_test_exe(test_decomp unit/test_decomp.c)
 add_test(NAME unit.decomp COMMAND test_decomp ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_numerics unit/test_numerics.c)
 add_test(NAME unit.numerics COMMAND test_numerics)
+# heat conduction on the CPU reference: erfc slab, steady 3D, contact resistance, radiation,
+# energy budget, checkpoints, the environment and entities (validation, label unit)
+hem_test_exe(test_heat unit/test_heat.c)
+target_link_libraries(test_heat PRIVATE hem_cjson)
+add_test(NAME unit.heat COMMAND test_heat ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.heat PROPERTIES LABELS "unit;validation" TIMEOUT 900)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)
@@ -137,6 +143,23 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
                      unit.dft_decim unit.options unit.decomp unit.contrast
                      PROPERTIES LABELS "unit")
+
+# hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint
+# and a resumed run; a bad option is refused
+set(HEM_CLI_WORLD_ARGS ${CMAKE_SOURCE_DIR}/examples/world/heat_mars_plate.json
+    --heat-scheme crank_nicolson --heat-device cpu --set physics/heat/boundaries/0/h=1.2
+    --ambient 200 --probe heat.T@0.1,0.1,0.0015 --probe heat.T@0.005,0.005,0.0005)
+add_test(NAME unit.cli_world COMMAND hem-cli world ${HEM_CLI_WORLD_ARGS} --until 600
+         -o ${CMAKE_BINARY_DIR}/cli_world.csv --save-checkpoint ${CMAKE_BINARY_DIR}/cli_world.ckpt)
+add_test(NAME unit.cli_world_resume COMMAND hem-cli world ${HEM_CLI_WORLD_ARGS} --until 1200
+         --load-checkpoint ${CMAKE_BINARY_DIR}/cli_world.ckpt -o ${CMAKE_BINARY_DIR}/cli_world2.csv)
+add_test(NAME unit.cli_world_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/heat_mars_plate.json --heat-scheme sideways)
+set_tests_properties(unit.cli_world PROPERTIES LABELS "unit" TIMEOUT 300
+                     FIXTURES_SETUP cli_world_ckpt)
+set_tests_properties(unit.cli_world_resume PROPERTIES LABELS "unit" TIMEOUT 300
+                     FIXTURES_REQUIRED cli_world_ckpt)
+set_tests_properties(unit.cli_world_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -242,6 +265,11 @@ set_tests_properties(gpu.reduce PROPERTIES LABELS "gpu" TIMEOUT 900)
 hem_test_exe(test_gpu_numerics gpu/test_gpu_numerics.c)
 add_test(NAME gpu.numerics COMMAND test_gpu_numerics)
 set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
+# heat conduction on the GPU against the CPU reference
+hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
+target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
+add_test(NAME gpu.heat COMMAND test_gpu_heat)
+set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
