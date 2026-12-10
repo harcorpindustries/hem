@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `docs/conformance.md`: an audit of file formats, quantities and physics models against the
+  current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
+  CODATA 2022, ISO 80000, VTK, RIFF/WAVE, RFC 4180, PNG, IAPWS, ASHRAE), with the status and
+  fix of each gap.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
