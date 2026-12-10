@@ -198,6 +198,24 @@ static int heat_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
             return -1;
         }
     }
+    if (h->m.npatch > 0) {
+        /* radiation exchange: the view factors, from rays cast where the module runs */
+        const size_t total = (size_t)h->m.npatch * (size_t)h->m.rays;
+        int32_t *hits = (int32_t *)malloc((total ? total : 1) * sizeof(int32_t));
+        if (!hits) {
+            snprintf(err, n, "out of memory for %zu rays", total);
+            return -1;
+        }
+        int rc = h->gpu ? heat_gpu_cast_rays(h->gpu, &h->m, hits, err, n)
+                        : heat_exchange_cast_cpu(&h->m, hits);
+        if (rc == 0) {
+            rc = heat_exchange_view_factors(&h->m, hits, err, n);
+        }
+        free(hits);
+        if (rc != 0) {
+            return -1;
+        }
+    }
     write_field(h);
     return 0;
 }
