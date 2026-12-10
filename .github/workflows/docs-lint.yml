@@ -1,0 +1,157 @@
+name: Docs lint
+
+# Markdown style (markdownlint), prose style (Vale), links (lychee) and the PR title
+# (Conventional Commits). Pull requests check the Markdown files they change; a change to a
+# linter's settings, a push to main and the weekly run check every file.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MARKDOWNLINT_CLI2: "0.24.2"
+  VALE_VERSION: "3.30.0"
+  VALE_SHA256: "7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819"
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+
+jobs:
+  pr-title:
+    name: PR title (Conventional Commits)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check the title
+        env:
+          # passed through the environment, never pasted into the script
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 tools/check_pr_title.py --self-test
+          python3 tools/check_pr_title.py
+
+  files:
+    name: Markdown files to check
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+      any: ${{ steps.pick.outputs.any }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Pick files
+        id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          all=$(git ls-files '*.md')
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            changed=$(git diff --name-only --diff-filter=ACMR "$BASE"...HEAD)
+            if echo "$changed" | grep -qE '^(\.markdownlint-cli2\.yaml|\.vale\.ini|\.github/vale/|lychee\.toml|\.github/workflows/docs-lint\.yml)'; then
+              list="$all"
+            else
+              list=$(echo "$changed" | grep -E '\.md$' || true)
+            fi
+          else
+            list="$all"
+          fi
+          list=$(echo "$list" | sed '/^$/d' | tr '\n' ' ')
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          if [ -n "$list" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "any=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Markdown files to check: ${list:-none}"
+
+  markdownlint:
+    name: markdownlint (CommonMark, GFM)
+    needs: files
+    if: needs.files.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: markdownlint
+        env:
+          FILES: ${{ needs.files.outputs.list }}
+        run: |
+          # shellcheck disable=SC2086
+          npx --yes "markdownlint-cli2@${MARKDOWNLINT_CLI2}" $FILES
+
+  vale:
+    name: Vale (prose style, report only)
+    needs: files
+    if: needs.files.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Vale
+        run: |
+          f="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "$f" "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/$f"
+          echo "${VALE_SHA256}  $f" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin" && tar -xzf "$f" -C "$HOME/.local/bin" vale
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Vale
+        env:
+          FILES: ${{ needs.files.outputs.list }}
+        # Report only until the docs restructure lands; findings show as annotations and in
+        # the job summary.
+        run: |
+          vale sync
+          # shellcheck disable=SC2086
+          vale --output=line --no-exit $FILES > vale.txt || true
+          n=$(wc -l < vale.txt)
+          {
+            echo "### Vale: $n finding(s) (Google developer documentation style)"
+            echo
+            echo '| Level | Count |'
+            echo '|---|---|'
+            for l in error warning suggestion; do
+              echo "| $l | $(grep -c ":$l:" vale.txt || true) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          head -n 200 vale.txt | while IFS=: read -r file line col rule level msg; do
+            [ -z "$file" ] && continue
+            kind=notice; [ "$level" = "error" ] && kind=warning
+            echo "::$kind file=$file,line=$line,col=$col,title=$rule::$msg"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: vale
+          path: vale.txt
+          if-no-files-found: ignore
+
+  links:
+    name: links (lychee)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install lychee
+        run: |
+          f="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o "$f" "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$f"
+          echo "${LYCHEE_SHA256}  $f" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin" && tar -xzf "$f" -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Links inside the repository (files and anchors)
+        run: lychee --config lychee.toml --offline --no-progress $(git ls-files '*.md')
+      - name: External links (weekly, report only)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          lychee --config lychee.toml --no-progress --format markdown --output links.md \
+            $(git ls-files '*.md') || true
+          cat links.md >> "$GITHUB_STEP_SUMMARY"

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
+  (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
+  documentation style guide, lychee checks links inside the repository on every pull request
+  and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
+  Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
+
 ### Changed
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
