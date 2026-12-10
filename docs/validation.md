@@ -200,12 +200,11 @@ RCS benchmarks of IEEE 1597.2, and the full head models of 62704-1.
   Larger studies (finer grids, 3-D antenna benchmarks) would need larger machines.
 - IEEE 1597.2-2010 is inactive-reserved; its canonical problems are used as a catalogue.
 - No NASA-STD-7009B credibility assessment has been made yet.
-- IEC 61260-1:2014 class 1 acceptance limits (its Table 1 and Annex F) are not publicly
-  available. The filters' attenuation curves are reported, not scored against them. The report
-  records a measured finding: the octave filters are 2.67 dB down at the band edges with an
-  effective bandwidth of 1.18 times nominal, but the one-third-octave filters are only
-  0.44 dB down at the edges and pass 3.06 times the energy of the nominal band. A band-pass
-  redesign is proposed.
+- The band filters are scored against the IEC 61260-1:2014 class 1 acceptance limits. The
+  standard's tables are paywalled; the mask values are those reproduced in the open-source pyfar
+  library (`fractional_octave_filter_tolerance`, MIT licence), cited with each check. The
+  filters before v1.7 failed this mask (the one-third-octave filters passed 3.06 times their
+  band's energy); the sixth-order band-pass design of v1.7 passes it.
 - Studies that need finer grids than a standard runner can hold in a nightly job are left out.
   They would need larger (paid) machines and are listed in the pull requests instead of being
   run.
