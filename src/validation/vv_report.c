@@ -226,6 +226,9 @@ typedef struct Axis {
 } Axis;
 
 static double ax_map(const Axis *a, double v, double p0, double p1) {
+    if (a->log && !(v > 0.0)) {
+        return p0; /* not on a log axis: callers skip such points */
+    }
     const double t = a->log ? (log10(v) - log10(a->lo)) / (log10(a->hi) - log10(a->lo))
                             : (v - a->lo) / (a->hi - a->lo);
     return p0 + t * (p1 - p0);
