@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+  Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
+  `cbSize` and a `fact` chunk, and files with more than two channels use
+  WAVE_FORMAT_EXTENSIBLE.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
