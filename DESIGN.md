@@ -407,12 +407,20 @@ Taps go through the click queue like every other click.
 | Working area | *(the selection)* Duplicate, Delete, Rename, Hide, Isolate, Show all · *(on the slice)* Probe at the pointer, Cut across here, Copy value at the pointer · *(3D)* Slice through the selection · Insert ▸, Fit view *Working area:* Slice, 3D, then *Field:* Plane ▸, Component ▸, Colour map ▸, Auto range, Log scale (slice) or *Display:* Volume (3D) ▸, Particles ▸ (3D) |
 | Scene tree row | Duplicate, Delete, Rename, Hide, Isolate, Show all · Slice through the selection, Insert ▸, Fit view |
 | Probe plot | Copy probe values *Export:* Probe signals (.csv), S-parameters (.csv), Far field (.csv) |
+| Far field, S-parameters, Photons (the working area showing results) | *Export:* what it shows (Far field (.csv); S-parameters (.csv), S-parameters (Touchstone); Photons (.csv)) *Working area:* Slice, 3D, Far field, S-parameters, Photons |
 | Timeline | Run / Pause, Step once, Reset fields · Replay from the start, Back to live |
 | The log | Copy line (the line clicked), Copy all, Clear *Collapse:* Log *Panels:* the layout |
 | Side panels | *Collapse:* the panel clicked *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen |
 
 In 3D a right click first selects the object under the pointer (or nothing); on a scene tree
-row it selects the row. Every row is a command of the menus (and so of the palette), and the
+row it selects the row.
+
+Context menus work the same in **every window**: a view window's slice, 3D view and result
+plots, and a panel's own window (its tree, plot or log), with the same rows; the menu opens in
+the window clicked. A panel in its own window has **Put back in the main window** where the
+main window has the Collapse and Panels rows. The point "at the pointer" is each window's own,
+so Probe at the pointer in a view window acts where that window was clicked; dialogs and
+sheets a command opens are shown by the main window. Every row is a command of the menus (and so of the palette), and the
 agent link has the same commands as tools (docs/mcp.md).
 
 - **At the pointer:** the slice position last under the pointer is kept while a menu is open,
