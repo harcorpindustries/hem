@@ -204,8 +204,8 @@ typedef struct Conn {
     int modern;    /* a request of revision 2026-07-28 or later */
     int listening; /* a subscriptions/listen stream */
     int sse;       /* answer as an event stream */
-    int quiet;   /* answered 202 already: drop messages */
-    int pending; /* messages not yet finished */
+    int quiet;     /* answered 202 already: drop messages */
+    int pending;   /* messages not yet finished */
     cJSON *collected;
     HemMutex lock;
     HemCond cond;
@@ -324,8 +324,9 @@ static int header_text(const char *v, char *out, size_t size) {
 static int modern_headers(const char *head, const cJSON *msg, char *why, size_t n) {
     const cJSON *method = cJSON_GetObjectItemCaseSensitive(msg, "method");
     const cJSON *params = cJSON_GetObjectItemCaseSensitive(msg, "params");
-    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(
-        cJSON_GetObjectItemCaseSensitive(params, "_meta"), "io.modelcontextprotocol/protocolVersion");
+    const cJSON *ver =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(params, "_meta"),
+                                         "io.modelcontextprotocol/protocolVersion");
     char value[2048], text[2048];
     if (!header(head, "MCP-Protocol-Version", value, sizeof value)) {
         snprintf(why, n, "Header mismatch: MCP-Protocol-Version header missing");
@@ -333,8 +334,10 @@ static int modern_headers(const char *head, const cJSON *msg, char *why, size_t 
     }
     trim_end(value);
     if (!cJSON_IsString(ver) || strcmp(value, ver->valuestring) != 0) {
-        snprintf(why, n, "Header mismatch: MCP-Protocol-Version header value '%.64s' does not "
-                 "match the body", value);
+        snprintf(why, n,
+                 "Header mismatch: MCP-Protocol-Version header value '%.64s' does not "
+                 "match the body",
+                 value);
         return -1;
     }
     if (!header(head, "Mcp-Method", value, sizeof value)) {
@@ -343,14 +346,16 @@ static int modern_headers(const char *head, const cJSON *msg, char *why, size_t 
     }
     trim_end(value);
     if (!header_safe(value) || strcmp(value, method->valuestring) != 0) {
-        snprintf(why, n, "Header mismatch: Mcp-Method header value '%.64s' does not match body "
-                 "value '%.64s'", value, method->valuestring);
+        snprintf(why, n,
+                 "Header mismatch: Mcp-Method header value '%.64s' does not match body "
+                 "value '%.64s'",
+                 value, method->valuestring);
         return -1;
     }
     const char *m = method->valuestring;
-    const char *key = strcmp(m, "resources/read") == 0 ? "uri"
+    const char *key = strcmp(m, "resources/read") == 0                                ? "uri"
                       : strcmp(m, "tools/call") == 0 || strcmp(m, "prompts/get") == 0 ? "name"
-                                                                                       : NULL;
+                                                                                      : NULL;
     if (key) {
         const cJSON *want = cJSON_GetObjectItemCaseSensitive(params, key);
         if (!header(head, "Mcp-Name", value, sizeof value)) {
@@ -360,8 +365,10 @@ static int modern_headers(const char *head, const cJSON *msg, char *why, size_t 
         trim_end(value);
         if (!header_safe(value) || header_text(value, text, sizeof text) != 0 ||
             !cJSON_IsString(want) || strcmp(text, want->valuestring) != 0) {
-            snprintf(why, n, "Header mismatch: Mcp-Name header value '%.64s' does not match the "
-                     "body", value);
+            snprintf(why, n,
+                     "Header mismatch: Mcp-Name header value '%.64s' does not match the "
+                     "body",
+                     value);
             return -1;
         }
     }

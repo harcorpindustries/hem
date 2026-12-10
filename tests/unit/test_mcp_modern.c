@@ -140,7 +140,7 @@ static int updates(Cap *c, const char *uri, int sub) {
 
 /* ------------------------------------------------------------------ JSON Schema 2020-12 */
 
-static const char *const k_types[] = {"null",   "boolean", "object", "array",
+static const char *const k_types[] = {"null",   "boolean", "object",  "array",
                                       "number", "string",  "integer", NULL};
 
 static int in(const char *const *list, const char *s) {
@@ -224,19 +224,29 @@ static void check_schema_list(const cJSON *a, const char *path, const char *key,
 /* `strict`: keywords outside the 2020-12 vocabularies (other than x-...) are errors. Without
  * it they are annotations, which the dialect allows. */
 static void check_schema(const cJSON *s, const char *path, int strict, int depth) {
-    static const char *const k_strings[] = {"title", "description", "$comment", "$id", "$anchor",
-                                            "$dynamicAnchor", "$ref", "$dynamicRef", "pattern",
-                                            "format", "contentEncoding", "contentMediaType", NULL};
-    static const char *const k_counts[] = {"maxLength", "minLength", "maxItems", "minItems",
-                                           "maxContains", "minContains", "maxProperties",
-                                           "minProperties", NULL};
+    static const char *const k_strings[] = {
+        "title", "description", "$comment", "$id",    "$anchor",         "$dynamicAnchor",
+        "$ref",  "$dynamicRef", "pattern",  "format", "contentEncoding", "contentMediaType",
+        NULL};
+    static const char *const k_counts[] = {"maxLength",     "minLength",     "maxItems",
+                                           "minItems",      "maxContains",   "minContains",
+                                           "maxProperties", "minProperties", NULL};
     static const char *const k_bounds[] = {"maximum", "exclusiveMaximum", "minimum",
                                            "exclusiveMinimum", NULL};
     static const char *const k_flags[] = {"uniqueItems", "deprecated", "readOnly", "writeOnly",
                                           NULL};
-    static const char *const k_one[] = {"additionalProperties", "propertyNames", "items",
-                                        "contains", "unevaluatedItems", "unevaluatedProperties",
-                                        "not", "if", "then", "else", "contentSchema", NULL};
+    static const char *const k_one[] = {"additionalProperties",
+                                        "propertyNames",
+                                        "items",
+                                        "contains",
+                                        "unevaluatedItems",
+                                        "unevaluatedProperties",
+                                        "not",
+                                        "if",
+                                        "then",
+                                        "else",
+                                        "contentSchema",
+                                        NULL};
     static const char *const k_lists[] = {"prefixItems", "allOf", "anyOf", "oneOf", NULL};
     static const char *const k_maps[] = {"properties", "patternProperties", "$defs",
                                          "dependentSchemas", NULL};
@@ -364,12 +374,10 @@ static void check_schema(const cJSON *s, const char *path, int strict, int depth
 static void test_schema_checker(void) {
     /* the checker itself tells good from bad */
     static const char *const good[] = {
-        "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"integer\",\"minimum\":0}},"
-        "\"required\":[\"a\"]}",
+        "{\"properties\":{\"a\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"a\"]}",
         "{\"type\":[\"string\",\"null\"],\"enum\":[\"x\",null]}",
         "{\"prefixItems\":[{\"type\":\"number\"}],\"items\":false}",
-        "{\"$defs\":{\"v\":{\"type\":\"number\"}},\"$ref\":\"#/$defs/v\"}",
-        "true"};
+        "{\"$defs\":{\"v\":{\"type\":\"number\"}},\"$ref\":\"#/$defs/v\"}", "true"};
     static const char *const nope[] = {
         "{\"type\":\"object\",\"properties\":{},\"required\":[\"a\"]}",
         "{\"type\":\"float\"}",
@@ -647,10 +655,10 @@ static void test_listen(McpServer *srv, Cap *c) {
     for (cJSON *m = c->msgs->child; m; m = m->next) {
         if (strcmp(str(m, "method"), "notifications/subscriptions/acknowledged") == 0) {
             const cJSON *p = get(m, "params");
-            acks += num(get(p, "_meta"), "io.modelcontextprotocol/subscriptionId") == sub &&
-                    cJSON_GetArraySize(get(get(p, "notifications"), "resourceSubscriptions")) ==
-                        1 &&
-                    get(get(p, "notifications"), "toolsListChanged") == NULL; /* not offered */
+            acks +=
+                num(get(p, "_meta"), "io.modelcontextprotocol/subscriptionId") == sub &&
+                cJSON_GetArraySize(get(get(p, "notifications"), "resourceSubscriptions")) == 1 &&
+                get(get(p, "notifications"), "toolsListChanged") == NULL; /* not offered */
         }
     }
     hem_mutex_unlock(&c->lock);

@@ -568,10 +568,10 @@ static int listen_start(McpServer *srv, const cJSON *id, const cJSON *params, Mc
     for (int i = 0; i < srv->n_listeners; ++i) {
         total += srv->listeners[i]->n_uris;
     }
-    McpListener **a = total <= srv->limits.max_subscriptions
-                          ? (McpListener **)realloc(srv->listeners,
-                                                    (size_t)(srv->n_listeners + 1) * sizeof *a)
-                          : NULL;
+    McpListener **a =
+        total <= srv->limits.max_subscriptions
+            ? (McpListener **)realloc(srv->listeners, (size_t)(srv->n_listeners + 1) * sizeof *a)
+            : NULL;
     if (a) {
         srv->listeners = a;
     }
@@ -595,8 +595,8 @@ static int listen_start(McpServer *srv, const cJSON *id, const cJSON *params, Mc
     notify(srv, ch, "notifications/subscriptions/acknowledged", p);
     hem_mutex_lock(&srv->lock);
     /* grown above for this stream; another listen may have taken the slot meanwhile */
-    McpListener **b = (McpListener **)realloc(srv->listeners,
-                                              (size_t)(srv->n_listeners + 1) * sizeof *b);
+    McpListener **b =
+        (McpListener **)realloc(srv->listeners, (size_t)(srv->n_listeners + 1) * sizeof *b);
     if (b) {
         srv->listeners = b;
         srv->listeners[srv->n_listeners++] = l;
