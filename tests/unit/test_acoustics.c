@@ -754,8 +754,34 @@ static void test_examples(const char *dir) {
     for (size_t i = 0; dir && i < sizeof files / sizeof files[0]; ++i) {
         char path[1024], err[1024] = "";
         snprintf(path, sizeof path, "%s/%s", dir, files[i]);
+        /* on the CPU: unit tests keep the GPU driver out of their leak checks */
+        char *text = NULL;
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            const long len = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            text = (char *)calloc((size_t)(len > 0 ? len : 0) + 1, 1);
+            if (text && len > 0 && fread(text, 1, (size_t)len, f) != (size_t)len) {
+                text[0] = '\0';
+            }
+            fclose(f);
+        }
+        cJSON *doc = text ? cJSON_Parse(text) : NULL;
+        free(text);
+        cJSON *ph;
+        cJSON_ArrayForEach(ph, cJSON_GetObjectItemCaseSensitive(doc, "physics")) {
+            const cJSON *kind = cJSON_GetObjectItemCaseSensitive(ph, "kind");
+            if (cJSON_IsString(kind) && strcmp(kind->valuestring, "acoustics") == 0) {
+                cJSON_DeleteItemFromObjectCaseSensitive(ph, "device");
+                cJSON_AddStringToObject(ph, "device", "cpu");
+            }
+        }
+        char *json = doc ? cJSON_PrintUnformatted(doc) : NULL;
+        cJSON_Delete(doc);
         HemScene s;
-        const int loaded = hem_scene_load_json(path, &s, err, sizeof err) == 0;
+        const int loaded = json && hem_scene_parse_json(json, &s, err, sizeof err) == 0;
+        free(json);
         if (!loaded) {
             printf("  %s: %s\n", files[i], err);
         }
