@@ -118,7 +118,6 @@ fn dims(a: u32) -> i32 {
     return i32(select(select(P.nz, P.ny, a == 1u), P.nx, a == 0u));
 }
 
-@compute @workgroup_size(256)
 // Does the ray p + t d, in the cell entered at t0 and left at t1, reach the true body of
 // shape s (on side sgn of its surface)? Samples the distance along the segment, as true_hit.
 fn true_hit(s: u32, sgn: f32, p: vec3<f32>, d: vec3<f32>, t0: f32, t1: f32) -> bool {
@@ -138,6 +137,7 @@ fn true_hit(s: u32, sgn: f32, p: vec3<f32>, d: vec3<f32>, t0: f32, t1: f32) -> b
     return false;
 }
 
+@compute @workgroup_size(256)
 fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
              @builtin(local_invocation_index) li: u32) {
     let t = flat_id(wg, nw, li);
