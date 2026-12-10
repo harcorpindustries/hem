@@ -83,6 +83,12 @@ fn hstep(a: u32) -> f32 {
     return select(select(P.ga.w, P.ga.z, a == 1u), P.ga.y, a == 0u);
 }
 
+// c with component a replaced by v. (D3D's shader compiler cannot write a vector component
+// chosen at run time, so the copy is built with selects.)
+fn with_axis(c: vec3<u32>, a: u32, v: u32) -> vec3<u32> {
+    return vec3<u32>(select(c.x, v, a == 0u), select(c.y, v, a == 1u), select(c.z, v, a == 2u));
+}
+
 fn cell_index(c: vec3<u32>) -> u32 {
     return c.x + P.nx * (c.y + P.ny * c.z);
 }
@@ -123,13 +129,11 @@ fn ac_velocity(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     var lo = -1;
     var up = -1;
     if (c[a] > 0u || wrap) {
-        var cl = c;
-        cl[a] = select(na - 1u, c[a] - 1u, c[a] > 0u);
+        let cl = with_axis(c, a, select(na - 1u, c[a] - 1u, c[a] > 0u));
         lo = i32(cell_index(cl));
     }
     if (c[a] < na || wrap) {
-        var cu2 = c;
-        cu2[a] = select(0u, c[a], c[a] < na);
+        let cu2 = with_axis(c, a, select(0u, c[a], c[a] < na));
         up = i32(cell_index(cu2));
     }
     let mlo = lo >= 0 && medium(u32(lo)) >= 0;
@@ -225,8 +229,7 @@ fn ac_vsource(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
     var rho_sum = 0.0;
     var rho_n = 0.0;
     if (c[a] > 0u || wrap) {
-        var cl = c;
-        cl[a] = select(na - 1u, c[a] - 1u, c[a] > 0u);
+        let cl = with_axis(c, a, select(na - 1u, c[a] - 1u, c[a] > 0u));
         let q = cell_index(cl);
         if (medium(q) >= 0) {
             rho_sum = rho_sum + C[hdr(H_RHO) + q];
@@ -234,8 +237,7 @@ fn ac_vsource(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
         }
     }
     if (c[a] < na || wrap) {
-        var cu2 = c;
-        cu2[a] = select(0u, c[a], c[a] < na);
+        let cu2 = with_axis(c, a, select(0u, c[a], c[a] < na));
         let q = cell_index(cu2);
         if (medium(q) >= 0) {
             rho_sum = rho_sum + C[hdr(H_RHO) + q];
@@ -274,8 +276,7 @@ fn ac_pressure(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     var div = 0.0;
     for (var a = 0u; a < 3u; a = a + 1u) {
         let flo = face_index(a, c);
-        var cu2 = c;
-        cu2[a] = c[a] + 1u;
+        let cu2 = with_axis(c, a, c[a] + 1u);
         let fup = face_index(a, cu2);
         var d = (B[fup] - B[flo]) / hstep(a);
         if ((P.u1 & 1u) == 1u) {
@@ -347,8 +348,7 @@ fn ac_record(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         let q = cu(pb + 16u);
         var cc = vec3<u32>(q % P.nx, (q / P.nx) % P.ny, q / (P.nx * P.ny));
         for (var a = 0u; a < 3u; a = a + 1u) {
-            var cu2 = cc;
-            cu2[a] = cc[a] + 1u;
+            let cu2 = with_axis(cc, a, cc[a] + 1u);
             C[rec + P.cz + 3u * i + a] = 0.5 * (B[face_index(a, cc)] + B[face_index(a, cu2)]);
         }
         return;
