@@ -152,11 +152,12 @@ electromagnetic domain), physics entries and couplings. Available now:
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
 | `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') |E|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
 | `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
+| `particles` | publishes `wall_heat` (W/m³) | the scene's charged particles (beams, plasmas, emitters) and fields on the FDTD solver (particle-in-cell): it runs for `settle_time`, then sums the kinetic energy the particles carry into metal (objects and PEC walls) over `average_time` and publishes that rate, held steady, on the cells next to where they went in (cells inside objects first), so every joule lands in the metal hit |
 | `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption, impedance and CPML boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |
 
 Electromagnetics in a world is the time-harmonic form: it answers "how much power does this
 continuous wave deposit", which is what slow physics needs. Transient electromagnetics
-(pulses, S-parameters, far fields, particles) still runs with `run` / `hem-cli run`.
+(pulses, S-parameters, far fields) still runs with `run` / `hem-cli run`; the `particles` module samples a particle-in-cell run for the heat its particles leave in metal.
 
 `source` and `relaxation` are small reference modules with exact solutions, for building and
 testing couplings, checkpoints and the energy budget end to end. A module kind may also

@@ -169,8 +169,26 @@ static int run_filters(const VvContext *ctx, VvResult *r) {
         if (s) {
             s->log_x = 1;
         }
-        const double edge_lo = -20.0 * log10(band_gain(y, n, fs, fm / half) / g0);
-        const double edge_hi = -20.0 * log10(band_gain(y, n, fs, fm * half) / g0);
+        /* the class 1 acceptance limits at each limit frequency, both sides */
+        static const double rel[9] = {0.0, 0.125, 0.25, 0.375, 0.5, 1.0, 2.0, 3.0, 4.0};
+        static const double lower[9] = {-0.4, -0.5, -0.7, -1.4, -5.3, -1e9, -1e9, -1e9, -1e9};
+        static const double upper[9] = {0.4, 0.4, 0.4, 0.4, -1.2, -16.6, -40.5, -60.0, -70.0};
+        const char *mask = "IEC 61260-1:2014 class 1 (Table 1; values as reproduced in pyfar's "
+                           "fractional_octave_filter_tolerance)";
+        for (int i = 0; i < 9; ++i) {
+            for (int sgn = -1; sgn <= 1; sgn += 2) {
+                if (i == 0 && sgn < 0) {
+                    continue;
+                }
+                const double f = fm * pow(G, sgn * rel[i] / b);
+                const double gdb = 20.0 * log10(band_gain(y, n, fs, f) / g0 + 1e-300);
+                char q[112];
+                snprintf(q, sizeof q, "%s, gain at Omega = G^(%+.3f/%d)",
+                         b == 1 ? "octave" : "one-third octave", sgn * rel[i], b);
+                vv_check_range(r, q, "dB", gdb, 0.0, lower[i] < -1e8 ? -INFINITY : lower[i],
+                               upper[i], mask);
+            }
+        }
         /* the normalised effective bandwidth: integral of |H|^2 df over the nominal width */
         double *re = (double *)malloc(2 * n * sizeof(double));
         double bw = NAN;
@@ -187,24 +205,17 @@ static int run_filters(const VvContext *ctx, VvResult *r) {
             }
             free(re);
         }
-        vv_note(r,
-                "%s: relative attenuation %.2f dB at the lower and %.2f dB at the upper band "
-                "edge; normalised effective bandwidth %.3f (%.2f dB).",
-                b == 1 ? "Octave" : "One-third octave", edge_lo, edge_hi, bw, 10.0 * log10(bw));
-        if (isfinite(bw) && fabs(10.0 * log10(bw)) > 1.0) {
-            vv_note(r,
-                    "FINDING: the %s filters pass %.2f times the energy of the nominal band: the "
-                    "second-order high- and low-pass pair at the band edges overlaps, so the band "
-                    "takes in its neighbours. A band-pass design (IEC 61260-1 design goal) is "
-                    "proposed.",
-                    b == 1 ? "octave" : "one-third-octave", bw);
-        }
+        char q[112];
+        snprintf(q, sizeof q, "%s, normalised effective bandwidth",
+                 b == 1 ? "octave" : "one-third octave");
+        vv_check(r, q, "dB", 10.0 * log10(bw), 0.0, VV_ERR_ABS, 0.2,
+                 "unit.acoustics_room (the design gives about 0.05 dB)");
     }
     free(x);
-    vv_note(r, "IEC 61260-1:2014 class 1 acceptance limits (its Table 1 and Annex F) are not "
-               "publicly available and are not reproduced here, so the attenuation curves are "
-               "reported for review rather than scored. An ideal band filter has a normalised "
-               "effective bandwidth of 1 (0 dB).");
+    vv_note(r, "Sixth-order Butterworth band-pass run forwards and backwards, 3 dB down at the "
+               "band edges. Before v1.7 the filters failed class 1: at 1 kHz the octave filter "
+               "was 10.3 dB down one octave away and the one-third-octave filter 1.7 dB down one "
+               "band away, with 3.06 times the nominal band energy.");
     return 0;
 }
 
@@ -351,9 +362,10 @@ const VvCase vv_cases_acoustics[] = {
      .standard = "IEC 61260-1",
      .clause = "base-ten mid-band frequencies and band edges; relative attenuation vs Omega",
      .reference = "IEC 61260-1:2014 definitions (G = 10^(3/10)); ISO 266 nominal frequencies",
-     .quantity = "mid-band frequencies; attenuation curves and effective bandwidth (reported)",
-     .tolerance = "frequencies to double rounding; class 1 attenuation limits not public, so "
-                  "reported, not scored",
+     .quantity = "mid-band frequencies; gain at every class 1 limit frequency; effective "
+                 "bandwidth",
+     .tolerance = "frequencies to double rounding; the class 1 acceptance limits (values as "
+                  "reproduced in pyfar); effective bandwidth within 0.2 dB",
      .grids = "none (impulse response at 48 kHz, 65536 samples)",
      .ctest = "unit.acoustics_room",
      .quick = 1,
