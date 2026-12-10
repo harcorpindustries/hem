@@ -48,11 +48,16 @@ static const HemOption k_fluid[] = {
     OW("solver=lbm", "collision", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "regularized",
        "bgk|trt|regularized",
        "Collision: bgk (one relaxation time), trt (two relaxation times: walls exactly half way "
-       "between cells whatever the viscosity) or regularized (the non-equilibrium part "
-       "projected on its second moment: stable at high Reynolds numbers).", 0, NULL),
-    OW("collision=trt", "trt_magic", HEM_OPT_NUMBER, "1", 0.0, 10.0, 1, 0, 0.1875, NULL, NULL,
-       "The TRT 'magic' parameter (1/omega+ - 1/2)(1/omega- - 1/2); 3/16 puts bounce-back "
-       "walls exactly half way.", ADV, NULL),
+       "between cells whatever the viscosity) or regularized (the even non-equilibrium part "
+       "projected on its second moment, which removes the ghost modes that make BGK unstable "
+       "at high Reynolds numbers; the odd part relaxed as in TRT, which keeps walls half "
+       "way).", 0, NULL),
+    OW("collision=trt|regularized", "trt_magic", HEM_OPT_NUMBER, "1", 0.0, 10.0, 1, 0, 0.1875,
+       NULL, NULL,
+       "The 'magic' parameter (1/omega+ - 1/2)(1/omega- - 1/2) of the odd moments' relaxation "
+       "(TRT, and the regularised collision's odd part); 3/16 puts bounce-back walls exactly "
+       "half way.",
+       ADV, NULL),
     O("turbulence", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "none", "none|smagorinsky|wale",
       "Large-eddy simulation: none (laminar, or a direct simulation when the grid resolves "
       "every eddy), smagorinsky (eddy viscosity from the local strain rate) or wale (wall-"

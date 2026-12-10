@@ -199,6 +199,7 @@ static void test_refusals(void) {
     HemWorld *w = fl_must_build(json);
     if (w) {
         FlReport r;
+        memset(&r, 0, sizeof r);
         CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
         /* the time step from the inlet's speed at the target Mach number 0.1 */
         CHECK_NEAR(r.dt, 0.1 * sqrt(1.0 / 3.0) * 1e-3 / 1.0, 1e-15);
@@ -212,6 +213,7 @@ static void test_refusals(void) {
     w = fl_must_build(json);
     if (w) {
         FlReport r;
+        memset(&r, 0, sizeof r);
         CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
         CHECK_NEAR(r.tau, 1.5, 1e-12);
         CHECK_NEAR(r.nu, 1e-4, 1e-16);
@@ -243,6 +245,7 @@ static void test_mars(void) {
     CHECK(hem_gas_mixture(3, sp, x, 210.0, &gm, err, sizeof err) == 0);
     const double rho = 610.0 * gm.molar_mass / (HEM_R_UNIVERSAL * 210.0);
     FlReport r;
+    memset(&r, 0, sizeof r);
     CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
     printf("  Mars: rho %.5f kg/m^3, nu %.4e m^2/s, Re %.0f at 5 m/s over 0.8 m\n", r.rho0, r.nu,
            r.reynolds);
@@ -354,6 +357,7 @@ static double bouzidi_error(const char *interp, double *force_x, double *mass, d
             e = fmax(e, fabs(fl_u(w, "fl", 0, 0, (unsigned)j, 0) - ue) / umax);
         }
         FlReport r;
+        memset(&r, 0, sizeof r);
         CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0 && r.nforce == 1);
         *force_x = r.force[0].force[0];
         *mass = r.mass;
@@ -408,6 +412,7 @@ static void test_inlet_outlet(void) {
     }
     CHECK(fl_run(w, 6.0, 0.5) == 0);
     FlReport r;
+    memset(&r, 0, sizeof r);
     CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0 && r.nplane == 2);
     if (r.nplane == 2) {
         const FlPlaneReport *a = &r.plane[0], *b = &r.plane[1];
@@ -440,6 +445,7 @@ static void test_energy_budget(void) {
     }
     CHECK(fl_run(w, 12.0 * H * H / (FL_PI * FL_PI * nu), 0.25) == 0);
     FlReport r;
+    memset(&r, 0, sizeof r);
     CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
     printf("  Poiseuille: power in %.6e W, dissipated %.6e W; kinetic energy %.4e J\n", r.power_in,
            r.dissipation, r.kinetic_energy);
@@ -480,6 +486,7 @@ static void test_mass(void) {
         }
         CHECK(fl_run(w, 1.0, 0.25) == 0);
         FlReport r;
+        memset(&r, 0, sizeof r);
         CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
         const double drift = fabs(r.mass / r.mass_initial - 1.0);
         printf("  closed and periodic box with a %s ball: mass changed by %.2e\n",
@@ -556,6 +563,7 @@ static void test_cavity(void) {
         ev = fmax(ev, fabs(line_at(v, n, k_ghia_x[i], 0.0, 0.0) - k_ghia_v[i]));
     }
     FlReport r;
+    memset(&r, 0, sizeof r);
     CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
     printf("  lid-driven cavity, Re %.1f on 64 x 64 cells: largest difference from Ghia et al. "
            "%.4f (u) and %.4f (v) of the lid speed; u_min %.4f (Ghia -0.2109)\n",
@@ -598,6 +606,7 @@ static void test_checkpoint(void) {
     CHECK(na == nb && ea && eb && memcmp(ea, eb, na) == 0); /* restored = continued */
     CHECK(na == nc && ea && ec && memcmp(ea, ec, na) == 0); /* repeated runs alike */
     FlReport r;
+    memset(&r, 0, sizeof r);
     CHECK(fl_module_report(fl_state(a, "fl"), &r) == 0);
     printf("  busy scene: %ld steps, %zu samples, forces %.3e / %.3e N, flow in %.4e kg/s, "
            "Mach %.3f\n",
@@ -653,6 +662,7 @@ static void test_examples(void) {
             st = fl_world_module(w, m, &name);
         }
         FlReport r;
+        memset(&r, 0, sizeof r);
         CHECK(st && fl_module_report(st, &r) == 0);
         if (st) {
             printf("  %s: Re %.0f, tau %.4f, dt %.3e s, %ld steps on the %s, Mach %.3f\n", files[i],
