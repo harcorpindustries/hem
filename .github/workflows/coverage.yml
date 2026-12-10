@@ -74,7 +74,7 @@ jobs:
           mkdir -p coverage
           gcovr --root . --object-directory build --filter 'src/' \
             --exclude-unreachable-branches --exclude-throw-branches \
-            --gcov-ignore-errors=no_working_dir_found --gcov-ignore-parse-errors=negative_hits.warn \
+            --gcov-ignore-errors=no_working_dir_found --gcov-ignore-parse-errors=negative_hits.warn --gcov-ignore-parse-errors=suspicious_hits.warn \
             --txt coverage/summary.txt --html-details coverage/index.html \
             --cobertura coverage/cobertura.xml --json-summary coverage/summary.json \
             --print-summary | tee coverage/totals.txt
