@@ -701,9 +701,6 @@ double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const 
     return count;
 }
 
-/* A particle that left through a PEC wall: carry its charge the rest of the way onto the wall
- * (at most half a cell), so the wall holds it as surface charge instead of the grid keeping
- * the field of a charge that vanished in front of the wall. */
 uint64_t hem_pic_heat_node(const HemPicSetup *ps, const double x[3]) {
     uint64_t idx[3];
     for (int a = 0; a < 3; ++a) {
@@ -732,6 +729,9 @@ static void heat_hit(HemPic *p, int s, const double u[3], const double xn[3]) {
         ps->w[s] * ps->m[s] * c2 * (b2 / (sqrt(1.0 + b2) + 1.0));
 }
 
+/* A particle that left through a PEC wall: carry its charge the rest of the way onto the wall
+ * (at most half a cell), so the wall holds it as surface charge instead of the grid keeping
+ * the field of a charge that vanished in front of the wall. */
 static void to_wall(const HemPicSetup *ps, float *J, const double xn[3], double qw) {
     double xw[3];
     int moved = 0;

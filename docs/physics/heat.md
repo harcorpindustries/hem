@@ -247,7 +247,7 @@ error and are not loosened.
 | Composite wall with a contact resistance | piecewise-linear exact solution | exact to the float storage of T |
 | Flux in, radiation out to a 300 K sink | `q = eps sigma (T⁴ − T_sink⁴)` and a linear profile | exact; Newton converges in a few iterations |
 | Energy budget: own and coupled sources, contact, convection, radiation, fixed T, flux | `stored − stored0 = in − lost` | closes to 1e-10 (CPU, every scheme), 1e-4 (GPU, float) |
-| Electron beam (2 keV, 10 mA) on a copper anode, through the `particles` module | beam power `I V` | see `tests/unit/test_heat_em.c` (within 3 %); every joule published is stored in the anode (1e-6) |
+| Electron beam (2 keV, 1 mA) on a copper anode, through the `particles` module | beam power `I V` | see `tests/unit/test_heat_em.c` (within 3 %); every joule published is stored in the anode (1e-6) |
 | Wall heat in the solver: electrons fired into an anode and a PEC wall | the kinetic energy fired | every joule (CPU 1e-6, GPU 1e-5), only on the two surfaces hit |
 | Checkpoint, temperature-dependent properties | the uninterrupted run | bit for bit (CPU and GPU) |
 | GPU against CPU, four schemes | the CPU run | within 1e-3 of the temperature range |

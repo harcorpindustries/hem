@@ -10,7 +10,7 @@
  *     changes the material's permittivity and conductivity, so the fields are solved again
  *     (a quasi-static loop), each time matching the transfer-matrix solution at the slab's
  *     temperature.
- *   - particles -> heat: a 2 keV, 10 mA electron beam on a copper anode. The particle module's
+ *   - particles -> heat: a 2 keV, 1 mA electron beam on a copper anode. The particle module's
  *     wall heat against the beam power I V; every joule it publishes is stored by heat in the
  *     anode.
  */
@@ -263,9 +263,11 @@ static void test_loop(void) {
 /* ------------------------------------------------------------------ particles */
 
 static void test_particle_wall_heat(void) {
-    const double current = 0.01, volts = 2000.0, rho = 8960.0, cp = 385.0;
-    /* the anode stands on the grounded z+ PEC wall: a floating anode would charge up with the
-     * beam (tens of volts per nanosecond here) and slow the electrons it collects */
+    const double current = 0.001, volts = 2000.0, rho = 8960.0, cp = 385.0;
+    /* the anode stands on the grounded z+ PEC wall, so it does not charge up with the beam.
+     * A beam source makes its particles without a cathode: the grid sees the opposite charge
+     * stay at the gun, a potential that grows with the charge injected and slows the beam
+     * (about 4 % of 2 kV after 2 ns at 10 mA). At 1 mA it stays below 0.5 %. */
     char json[4096];
     snprintf(json, sizeof json,
              "{\"schema_version\":2,\"name\":\"anode\",\"domain\":{\"min\":0,\"max\":0.02,"
