@@ -221,7 +221,7 @@ static const int k_spf[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
 
 static const char *const k_add_items[] = {
     "Box",           "Sphere",          "Cylinder",           "Thin wire",     "Sheet",
-    "Point source",  "Probe",           "Material",           "Mesh (STL)" ELLIPSIS, "Particle species",
+    "Point source",  "Probe",           "Material",           "Mesh (STL)\xe2\x80\xa6", "Particle species",
     "Particle beam", "Plasma",          "Cathode (emission)", "Plane wave",    "Port",
     "Field monitor", "Photon detector", "Far-field box"};
 static const int k_add_kind[] = {HEM_ADD_BOX,
@@ -571,8 +571,7 @@ static void menu_items(App *app, int menu, MList *l) {
         break;
     case MENU_EDIT:
         add(l, MI_ACTION, M_UNDO, "Undo", MOD "Z", hem_history_can_undo(&app->hist) && !locked, 0);
-        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO,
-            hem_history_can_redo(&app->hist) && !locked, 0);
+        add(l, MI_ACTION, M_REDO, "Redo", KEY_REDO, hem_history_can_redo(&app->hist) && !locked, 0);
         sep(l);
         add_selection_rows(app, l);
         sep(l);
@@ -1692,8 +1691,8 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
         if (key[0]) {
             const int kn = (int)strlen(key);
             const float kw = f->width(f->userdata, f->height, key, kn);
-            nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key,
-                         kn, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+            nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key, kn,
+                         f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
             hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
         } else {
             hem_ui_fit_text(f, label, sizeof label, lw);
