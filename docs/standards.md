@@ -1224,13 +1224,13 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 ### Presentation of information
 
 - **Standard:** ISO 9241-112, *Ergonomics of human-system interaction — Part 112: Principles for the presentation of information*
-- **Edition:** 2017
+- **Edition:** 2025 (2nd edition; replaced the 2017 edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
 - **Clause:** —
 - **Definition:** Principles for presenting information: detectability, freedom from distraction, discriminability, interpretability, conciseness, consistency.
 - **Terms:** 9241-112
-- **Cite as:** ISO 9241-112:2017
+- **Cite as:** ISO 9241-112:2025
 
 <a id="iso-9241-125"></a>
 ### Visual presentation
