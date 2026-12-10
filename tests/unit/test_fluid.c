@@ -692,50 +692,30 @@ static int cyl_variant(const char *label, const char *const *edits, double until
     return rc;
 }
 
-/* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515) blew up after 22 to 38
- * D / U with BGK and the regularised collision while a zero-gradient outlet held: the pressure
- * outlet reflected what the vortices carried out back into the box. With the outlet taking the
- * zero-gradient populations and moving the cell to its density, BGK holds to 40 D / U; the
- * regularised collision, and TRT after about 49 D / U, need the outlet's absorbing layer
- * (sponge, which the example has). Without it the regularised run is printed, not checked. */
+/* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515). It blew up after 22 to
+ * 38 D / U: with BGK because the pressure outlet's anti-bounce-back reflected the outgoing
+ * non-equilibrium of the vortices back into the box. With the outlet taking the zero-gradient
+ * populations and moving the cell to its density, BGK holds to the example's 90 s (gpu.fluid
+ * runs that); here 40 D / U with and without the absorbing layer. At this tau the regularised
+ * collision still goes unstable in the wake (about 24 to 30 D / U, outlet or not) and TRT at
+ * the velocity inlet (about 48 D / U): printed, not checked; docs/physics/fluids.md says so. */
 static void test_outlet_regularized(void) {
     if (!g_examples) {
         return;
     }
-    /* diagnostic matrix to 90 s (the example's end) */
-    static const char *const a1[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
-                                     "\"bgk\"", NULL};
-    static const char *const a2[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
-                                     "\"trt\"", NULL};
-    static const char *const a3[] = {"physics/flow/device",
-                                     "\"cpu\"",
-                                     "physics/flow/collision",
-                                     "\"trt\"",
-                                     "physics/flow/boundaries/1/sponge",
-                                     "0",
-                                     NULL};
-    static const char *const a4[] = {"physics/flow/device",
-                                     "\"cpu\"",
-                                     "physics/flow/collision",
-                                     "\"bgk\"",
-                                     "physics/flow/boundaries/1/sponge",
-                                     "0",
-                                     NULL};
-    static const char *const a5[] = {"physics/flow/device",
-                                     "\"cpu\"",
-                                     "physics/flow/mach",
-                                     "0.05",
-                                     "physics/flow/boundaries/0/velocity",
-                                     "[0.0086,0,0]",
-                                     NULL};
-    static const char *const a6[] = {"physics/flow/device", "\"cpu\"", "physics/flow/mach", "0.05",
-                                     NULL};
-    (void)cyl_variant("diag90: bgk, sponge", a1, 90.0);
-    (void)cyl_variant("diag90: trt, sponge", a2, 90.0);
-    (void)cyl_variant("diag90: trt, no sponge", a3, 90.0);
-    (void)cyl_variant("diag90: bgk, no sponge", a4, 90.0);
-    (void)cyl_variant("diag90: regularised, Re 100, Mach 0.05, sponge", a5, 90.0);
-    (void)cyl_variant("diag90: regularised, Re 117, Mach 0.05, sponge", a6, 90.0);
+    static const char *const ex[] = {"physics/flow/device", "\"cpu\"", NULL};
+    static const char *const bare[] = {"physics/flow/device",
+                                       "\"cpu\"",
+                                       "physics/flow/boundaries/1/sponge",
+                                       "0",
+                                       "objects/cylinder/center",
+                                       "[0.05,0.0502,-1]",
+                                       NULL};
+    static const char *const reg[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
+                                      "\"regularized\"", NULL};
+    CHECK(cyl_variant("Re 117, Mach 0.1, the example (BGK, outlet sponge)", ex, 40.0) == 0);
+    CHECK(cyl_variant("Re 117, Mach 0.1, BGK, no sponge, 0.2 cells off", bare, 40.0) == 0);
+    (void)cyl_variant("Re 117, Mach 0.1, regularised (known limit at this tau)", reg, 40.0);
 }
 
 static void test_examples(void) {
