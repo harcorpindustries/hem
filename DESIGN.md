@@ -142,11 +142,11 @@ request named, or left open with a reason.
 
 | # | Principle | Finding | Status |
 |---|---|---|---|
-| 1 | Self-descriptiveness | Greyed-out menu items gave no reason. | Fixed: the reason replaces the shortcut while the item is highlighted (platform-conventions PR) |
+| 1 | Self-descriptiveness | Greyed-out menu items gave no reason. | Fixed: the reason replaces the shortcut while the item is highlighted (#151) |
 | 2 | Self-descriptiveness | Field values used computer notation (`±1.200e-03 V/m`, a hyphen for minus). The photons view put the unit in the label ("Energy, J/Hz") instead of on the value. | Fixed in #143: SI prefixes, the minus sign, `× 10ⁿ`, units on values |
 | 3 | Conformity with user expectations | Percentages had no space before `%`, unlike the SI Brochure. | Fixed in #143 |
-| 4 | Conformity with user expectations | Menus showed `...` instead of `…`. Windows showed Quit and Ctrl+Shift+Z where Windows apps show Exit (Alt+F4) and Ctrl+Y. macOS showed F11 for full screen instead of Ctrl+Cmd+F. | Fixed in the platform-conventions PR |
-| 5 | Learnability | The keyboard shortcuts list showed the same keys on every platform. | Fixed in the platform-conventions PR |
+| 4 | Conformity with user expectations | Menus showed `...` instead of `…`. Windows showed Quit and Ctrl+Shift+Z where Windows apps show Exit (Alt+F4) and Ctrl+Y. macOS showed F11 for full screen instead of Ctrl+Cmd+F. | Fixed in #151 |
+| 5 | Learnability | The keyboard shortcuts list showed the same keys on every platform. | Fixed in #151 |
 | 6 | User engagement | The default colour map for magnitudes (night vision) was not perceptually uniform: its CIEDE2000 steps vary 8.4-fold. | Fixed in #147: viridis by default, plus cividis |
 | 7 | User engagement, accessibility | The third trace colour merged with the first for tritanopes (7.9 apart). The species colours merged for deuteranopes (0.8 apart). | Fixed in #147: a new third trace colour and the Okabe–Ito set for species |
 | 8 | Conformity (consistency) | Panel code held hex colours and font sizes as numbers, against the token rule. Two unused helpers from the first, tactical style were still there. | Fixed in #149: tokens and a CI check |
