@@ -7,6 +7,9 @@
  *     Euler, Crank-Nicolson and steady
  *   - the erfc slab, the energy budget, checkpoint / restore and repeated runs bit for bit
  *   - device "auto" picks the GPU for a large region
+ *
+ * usage: test_gpu_heat [--fast]   (--fast: one case of each kind, for every pull request; the
+ * full set is the nightly gpu.heat_full)
  */
 #include "heat_cases.h"
 
@@ -138,14 +141,22 @@ static double board_difference(const char *scheme, double dt, int windows) {
     return rel;
 }
 
+/* --fast (every pull request): one case of each kind; the full set runs nightly. */
+static int g_fast;
+
 static void test_board(void) {
     CHECK(board_difference("crank_nicolson", 2.0, 20) < 1e-3);
-    CHECK(board_difference("backward_euler", 2.0, 20) < 1e-3);
-    CHECK(board_difference("explicit", 2.0, 10) < 1e-3);
     CHECK(board_difference("steady", 1.0, 1) < 1e-3);
+    if (!g_fast) {
+        CHECK(board_difference("backward_euler", 2.0, 20) < 1e-3);
+        CHECK(board_difference("explicit", 2.0, 10) < 1e-3);
+    }
 }
 
 static void test_erfc(void) {
+    if (g_fast) {
+        return; /* nightly: 1000 implicit steps and 3000 explicit sub-steps */
+    }
     const double cn = heat_erfc_error(200, "crank_nicolson", "gpu", 0.02, 20.0);
     const double ex = heat_erfc_error(200, "explicit", "gpu", 0.05, 20.0);
     printf("  erfc slab on the GPU, 20 s: max error CN %.2e K, explicit %.2e K\n", cn, ex);
@@ -155,7 +166,7 @@ static void test_erfc(void) {
 
 static void test_energy(void) {
     static const char *const schemes[] = {"crank_nicolson", "explicit"};
-    for (int s = 0; s < 2; ++s) {
+    for (int s = 0; s < (g_fast ? 1 : 2); ++s) {
         double scale = 1.0;
         const double bal = heat_board_balance(schemes[s], "gpu", 2.0, 30, &scale);
         CHECK(fabs(bal) < 1e-4 * scale);
@@ -164,13 +175,18 @@ static void test_energy(void) {
 
 static void test_stefan(void) {
     /* phase change on the GPU: the same Stefan problem and tolerances as on the CPU */
-    CHECK(fabs(heat_stefan_case("explicit", 60.0, "gpu")) < 0.02);
     CHECK(fabs(heat_stefan_case("backward_euler", 10.0, "gpu")) < 0.03);
+    if (!g_fast) {
+        CHECK(fabs(heat_stefan_case("explicit", 60.0, "gpu")) < 0.02); /* 21600 sub-steps */
+    }
 }
 
 static void test_radiation_exchange(void) {
     /* the view factors' rays cast on the GPU: the CPU's checks and tolerances */
     heat_plates_case("gpu");
+    if (g_fast) {
+        return;
+    }
     const double gpu = heat_sphere_case(0.005, "gpu"), cpu = heat_sphere_case(0.005, "cpu");
     CHECK(fabs(gpu) < 0.05);
     CHECK(fabs(gpu - cpu) < 0.01); /* the same rays; float marching may split a few */
@@ -203,9 +219,10 @@ static void test_auto(void) {
     hem_world_destroy(w);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); /* progress survives a timeout */
     hem_log_set_level(HEM_LOG_WARN);
+    g_fast = argc > 1 && strcmp(argv[1], "--fast") == 0;
     RUN_TEST(test_stencil);
     RUN_TEST(test_board);
     RUN_TEST(test_erfc);
