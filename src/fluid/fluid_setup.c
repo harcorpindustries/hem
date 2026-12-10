@@ -397,6 +397,7 @@ static int parse_boundaries(const FlSetup *s, const cJSON *c, FlConfig *cfg, cha
                          : FL_PROFILE_UNIFORM;
         fc.pressure = hem_option_number(bs, b, "pressure");
         fc.ramp = hem_option_number(bs, b, "ramp_time");
+        fc.sponge = hem_option_number(bs, b, "sponge");
         fc.wall_function = enum_index(hem_option_string(bs, b, "wall_function"), "none|log") == 1;
         if (boundary_fields(cfg, bs, b, fc.type, fc.t_type, fc.t_value, idx, err, n) != 0) {
             return -1;
@@ -1304,6 +1305,7 @@ void fl_model_free(FlModel *m) {
     free(m->probe_cell);
     free(m->probe_w);
     free(m->grav);
+    free(m->sponge);
     free(m->gsrc);
     free(m->wall_theta);
     free(m->wall_cell);
@@ -1468,6 +1470,44 @@ static int thermal_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char 
             }
         }
         m->nwall = (int)cnt;
+    }
+    /* absorbing layers of the open faces: tau rises towards 1 as the face nears, quadratically */
+    int any_sponge = 0;
+    for (int f = 0; f < 6; ++f) {
+        const FlFaceType t = cfg->face[f].type;
+        any_sponge |= (t == FL_FACE_PRESSURE || t == FL_FACE_OUTFLOW) &&
+                      cfg->face[f].sponge > 0.0 && !((m->periodic >> (f / 2)) & 1u);
+    }
+    if (any_sponge) {
+        m->sponge = (double *)calloc(m->ncell ? m->ncell : 1, sizeof(double));
+        if (!m->sponge) {
+            return ferr(err, n, "out of memory");
+        }
+        for (size_t q = 0; q < m->ncell; ++q) {
+            if ((m->info[q] & 3u) != FL_KIND_FLUID) {
+                continue;
+            }
+            const long x[3] = {(long)(q % m->n[0]), (long)((q / m->n[0]) % m->n[1]),
+                               (long)(q / ((size_t)m->n[0] * m->n[1]))};
+            const double tau0 = 1.0 / m->omega[(m->info[q] >> 8) & 0xFFu];
+            double add = 0.0;
+            for (int f = 0; f < 6; ++f) {
+                const FlFaceType t = cfg->face[f].type;
+                const double L = cfg->face[f].sponge / m->units.dx;
+                if ((t != FL_FACE_PRESSURE && t != FL_FACE_OUTFLOW) || !(L > 0.0) ||
+                    ((m->periodic >> (f / 2)) & 1u)) {
+                    continue;
+                }
+                const int a = f / 2;
+                const double d =
+                    (f & 1) ? (double)m->n[a] - 0.5 - (double)x[a] : (double)x[a] + 0.5;
+                if (d < L) {
+                    const double r = 1.0 - d / L;
+                    add = fmax(add, r * r * fmax(0.0, 1.0 - tau0));
+                }
+            }
+            m->sponge[q] = add;
+        }
     }
     return 0;
 }

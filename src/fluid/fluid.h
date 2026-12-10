@@ -159,7 +159,8 @@ typedef struct FlFace {
     FlProfile profile;
     double velocity[3];
     double pressure;
-    double ramp; /* s */
+    double ramp;   /* s */
+    double sponge; /* m: thickness of the absorbing layer of an open face */
     int wall_function;
     /* advection-diffusion fields (temperature first, then the scalars): condition and value
      * (K or W/m^2 for temperature; the scalar's unit, or its unit times m/s for a flux) */
@@ -313,6 +314,7 @@ typedef struct FlModel {
     FlTurbulence turbulence;
     double c_les;    /* Smagorinsky or WALE constant */
     double force[3]; /* body acceleration, lattice units */
+    double *sponge;  /* per cell: what the absorbing layers add to tau, or NULL */
     uint32_t *info;
     uint32_t *mask;  /* per cell: bit i set when the upstream cell along i is a wall link */
     uint32_t *lbase; /* per cell: its first link (links of the set mask bits, in order) */
