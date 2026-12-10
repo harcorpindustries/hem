@@ -10,6 +10,8 @@
 #include "app/nk.h"
 #include "app/particles_view.h"
 #include "app/photons_view.h"
+#include "app/sound_view.h"
+#include "app/world_run.h"
 #include "app/prefs.h"
 #include "app/sim.h"
 #include "app/slice.h"
@@ -121,6 +123,11 @@ typedef struct App {
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
     int request_export_photons;
     HemPhotonView pv;     /* Photons view (photons_view.c) */
+    HemWorldRun world;    /* the scene's world: acoustics, heat, ... (world_run.c) */
+    HemSoundView sv;      /* Sound view (sound_view.c) */
+    int request_world_run;   /* Run / Pause the world (builds it first when needed) */
+    int request_world_build; /* build the world again from the scene */
+    int request_export_sound; /* 1 the probe's series (CSV), 2 WAV, 3 room acoustics */
     HemParticleView part; /* charged particles read back from the solver */
     int show_particles;   /* draw them on the slice and in 3D */
     int particle_color;   /* HemParticleColor */
