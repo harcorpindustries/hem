@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.5.0 DESCRIPTION "GPU 3D FDTD electromagnetic simulator" LANGUAGES C)
+project(hem VERSION 1.6.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

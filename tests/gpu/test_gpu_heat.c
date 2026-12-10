@@ -192,6 +192,14 @@ static void test_radiation_exchange(void) {
     CHECK(fabs(gpu - cpu) < 0.01); /* the same rays; float marching may split a few */
 }
 
+static void test_radiation_exchange(void) {
+    /* the view factors' rays cast on the GPU: the CPU's checks and tolerances */
+    heat_plates_case("gpu");
+    const double gpu = heat_sphere_case(0.005, "gpu"), cpu = heat_sphere_case(0.005, "cpu");
+    CHECK(fabs(gpu) < 0.05);
+    CHECK(fabs(gpu - cpu) < 0.01); /* the same rays; float marching may split a few */
+}
+
 static void test_checkpoint(void) {
     CHECK(heat_checkpoint_case("gpu") == 0);
 }

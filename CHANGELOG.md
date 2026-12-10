@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-10
+
 ### Added
 
 - App: the scene's world (acoustics, heat and other world modules) runs in the app (Simulation
@@ -996,7 +998,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/harcorpindustries/hem/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/harcorpindustries/hem/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/harcorpindustries/hem/compare/v1.3.0...v1.4.0
