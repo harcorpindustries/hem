@@ -5,10 +5,11 @@
  * Simulation panel or the log; closing the window puts the panel back).
  *
  * Every window has its own GLFW window, surface, UI context, fonts (baked at its display
- * scale), backdrop, slice and 3D view on the one GPU device. The app's code draws one window
- * at a time from the App fields, so a window's state is swapped into App while it is built
- * and drawn (hem_win_swap) and back out after. Its input arrives through its own callbacks
- * into a queue, replayed when its frame runs.
+ * scale), backdrop, slice and 3D view on the one GPU device, in its own HemWindow (app.h).
+ * The app's code reaches the window it is building through App.w, which the frame loop points
+ * at each window in turn; the document, selection, undo history and simulation are shared, so
+ * an edit or an undo in one window shows in all of them at once. Its input arrives through its
+ * own callbacks into a queue, replayed when its frame runs.
  *
  * A future module opens its own kind of window by adding a HemWinKind and its build case.
  */
@@ -49,47 +50,10 @@ typedef struct HemWinEvent {
     int momentum;
 } HemWinEvent;
 
-/** The per-window fields of App (see app.h), kept here while another window is drawn. */
-typedef struct HemWinState {
-    GLFWwindow *window;
-    WGPUSurface surface;
-    WGPUTextureFormat format;
-    int fb_w, fb_h, win_w, win_h;
-    int configured;
-    float scale;
-    struct nk_context *nk;
-    HemUiRenderer ui;
-    HemBackdrop backdrop;
-    HemSlice *slice;
-    HemView3D v3d;
-    HemSliceSettings view;
-    int view_mode;
-    float zoom, pan_x, pan_y;
-    int panning;
-    double pan_last_x, pan_last_y;
-    int orbiting;
-    HemScrollClassifier scroll_cls;
-    double scroll_px_y, scrub_carry, nav_until;
-    int pinch;
-    double press_x, press_y, orbit_travel;
-    double mouse_x, mouse_y;
-    HemClickQueue clicks[3];
-    int cursor_u, cursor_v;
-    HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
-    HemRect r_scene, r_props, r_sim, r_probes, r_agent;
-    int narrow_head, narrow_bottom;
-    int menu_open, menu_hot, menu_sub_hot, menu_sub, menu_keyboard, menu_alt_armed;
-    HemRect menu_title[10];
-    int menu_count;
-    HemRect menu_drop, menu_subr;
-    int split_drag, split_hover;
-    HemLayout layout; /* App.prefs.layout */
-    int ff_freq;
-} HemWinState;
-
 typedef struct HemWin {
     HemWinKind kind;
-    HemWinState st;        /* its fields while it is not the one in App */
+    HemWindow st;          /* its state (App.w points here while it is built and drawn) */
+    HemLayout layout;      /* its layout (st.layout points here) */
     struct nk_context ctx; /* its UI context (st.nk points here) */
     HemSlice slice;        /* its slice (st.slice points here) */
     int nk_ready, ui_ready, slice_ready, v3d_ready, backdrop_ready;
@@ -99,9 +63,6 @@ typedef struct HemWin {
     int title_mode; /* the view its title names */
     App *app;
 } HemWin;
-
-/** Swap the per-window fields of App with `st` (twice puts everything back). */
-void hem_win_swap(App *app, HemWinState *st);
 
 /** Queue an input event for a window (from its GLFW callbacks). */
 void hem_win_push(HemWin *w, const HemWinEvent *e);

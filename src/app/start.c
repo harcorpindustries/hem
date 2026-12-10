@@ -15,7 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define S(x) ((x) * app->scale)
+#define S(x) ((x) * app->w->scale)
 
 typedef struct StartExample {
     const char *file; /* in the examples folder; NULL for the built-in demo */
@@ -168,8 +168,8 @@ void hem_start_open_example(App *app, int i) {
 
 /* Header: the mark, name and a short line on the left, the two actions on the right. */
 static void start_header(App *app, float colw) {
-    struct nk_context *ctx = app->nk;
-    const struct nk_user_font *display = &app->ui.font_display->handle;
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_user_font *display = &app->w->ui.font_display->handle;
     const struct nk_user_font *f = ctx->style.font;
     const float h = S(48), bh = S(32), by = (h - bh) * 0.5f;
     const float w_open = S(152), w_cont = S(168), gap = S(HEM_UI_GAP);
@@ -180,7 +180,7 @@ static void start_header(App *app, float colw) {
     if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
         const float mark = S(32);
-        hem_ui_draw_mark(cv, b.x, b.y + (b.h - mark) * 0.5f, mark, app->scale);
+        hem_ui_draw_mark(cv, b.x, b.y + (b.h - mark) * 0.5f, mark, app->w->scale);
         const float x = b.x + mark + S(12);
         const float bottom = b.y + (b.h + display->height) * 0.5f;
         const float nw = hem_ui_text_bottom(cv, display, x, bottom, "HEM", HEM_COL_TITLE);
@@ -202,12 +202,12 @@ static void start_header(App *app, float colw) {
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
     if (hem_ui_button(ctx, "Open scene...", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         app->request_open_dialog = 1;
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_cont, by, w_cont, bh));
     if (hem_ui_button(ctx, "Continue to editor", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         app->start_open = 0;
     }
     nk_layout_space_end(ctx);
@@ -215,7 +215,7 @@ static void start_header(App *app, float colw) {
 
 /* Footer: version and GPU on the left; settings, help links and the copyright on the right. */
 static void start_footer(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const struct nk_user_font *f = ctx->style.font;
     char info[256];
     snprintf(info, sizeof info, "HEM %s (%s)  \xc2\xb7  %.96s  \xc2\xb7  %s", hem_version_string(),
@@ -232,8 +232,8 @@ static void start_footer(App *app) {
     nk_layout_row_template_push_static(ctx, w_docs + S(2));
     nk_layout_row_template_push_static(ctx, w_copy + S(2));
     nk_layout_row_template_end(ctx);
-    hem_ui_label_fit(ctx, info, HEM_COL_TEXT_DIM, app->scale);
-    if (hem_ui_toggle(ctx, "Show at startup", &app->prefs.show_start, app->scale)) {
+    hem_ui_label_fit(ctx, info, HEM_COL_TEXT_DIM, app->w->scale);
+    if (hem_ui_toggle(ctx, "Show at startup", &app->prefs.show_start, app->w->scale)) {
         hem_prefs_save(&app->prefs);
     }
     if (hem_ui_link(ctx, "Keyboard shortcuts", HEM_COL_TEXT, NK_TEXT_LEFT)) {
@@ -252,10 +252,10 @@ static void start_footer(App *app) {
 }
 
 void hem_start_screen(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const struct nk_rect R =
-        nk_rect(app->r_left.x, app->r_left.y, app->r_right.x + app->r_right.w - app->r_left.x,
-                app->r_left.h);
+        nk_rect(app->w->r_left.x, app->w->r_left.y,
+                app->w->r_right.x + app->w->r_right.w - app->w->r_left.x, app->w->r_left.h);
     const float colw = fminf(R.w - S(64), S(1180));
     const float padx = fmaxf(S(32), (R.w - colw) * 0.5f);
     const float pady = S(24);
@@ -265,7 +265,7 @@ void hem_start_screen(App *app) {
         nk_style_pop_vec2(ctx);
         return;
     }
-    const struct nk_user_font *lead = &app->ui.font_lead->handle;
+    const struct nk_user_font *lead = &app->w->ui.font_lead->handle;
     const float gap = ctx->style.window.spacing.y;
     const float header_h = S(48), footer_h = S(HEM_UI_ROW);
 
@@ -309,7 +309,7 @@ void hem_start_screen(App *app) {
     nk_layout_row_template_end(ctx);
 
     if (nk_group_begin(ctx, "start_examples", NK_WINDOW_NO_SCROLLBAR)) {
-        hem_ui_section(ctx, "Examples", app->scale);
+        hem_ui_section(ctx, "Examples", app->w->scale);
         nk_layout_row_dynamic(ctx, card_h, cols);
         for (int i = 0; i < n_ex; ++i) {
             const StartExample *e = &k_examples[i];
@@ -317,7 +317,7 @@ void hem_start_screen(App *app) {
                 continue;
             }
             if (hem_ui_card(ctx, e->kicker, e->file ? HEM_COL_TEXT : HEM_COL_ACCENT, e->title,
-                            e->body, app->scale)) {
+                            e->body, app->w->scale)) {
                 open_example(app, e);
             }
         }
@@ -329,7 +329,7 @@ void hem_start_screen(App *app) {
         nk_group_end(ctx);
     }
     if (nk_group_begin(ctx, "start_side", NK_WINDOW_NO_SCROLLBAR)) {
-        hem_ui_section(ctx, "Recent", app->scale);
+        hem_ui_section(ctx, "Recent", app->w->scale);
         int shown = 0;
         for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
             if (!app->recent_ok[i]) {
@@ -340,7 +340,7 @@ void hem_start_screen(App *app) {
             char folder[1024];
             snprintf(folder, sizeof folder, "%.*s", (int)(name - path), path);
             nk_layout_row_dynamic(ctx, S(60), 1);
-            if (hem_ui_card(ctx, NULL, 0, name, folder, app->scale)) {
+            if (hem_ui_card(ctx, NULL, 0, name, folder, app->w->scale)) {
                 request_load(app, path);
             }
             ++shown;
@@ -350,10 +350,10 @@ void hem_start_screen(App *app) {
             hem_ui_label(ctx, "Scenes you open will appear here.", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         }
         spacer(ctx, S(8));
-        hem_ui_section(ctx, "Tips", app->scale);
+        hem_ui_section(ctx, "Tips", app->w->scale);
         for (int i = 0; i < n_tips; ++i) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
-            hem_ui_label_fit(ctx, k_tips[i], HEM_COL_TEXT_DIM, app->scale);
+            hem_ui_label_fit(ctx, k_tips[i], HEM_COL_TEXT_DIM, app->w->scale);
         }
         nk_group_end(ctx);
     }

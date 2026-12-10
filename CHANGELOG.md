@@ -92,6 +92,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- App: each window has its own state (`HemWindow`: surface, UI, fonts, views, camera, layout,
+  input) instead of having its state swapped in and out of the app's while it is drawn; every
+  window shares one document, selection, undo history and run, so an edit or an undo in any
+  window shows in all of them at once. **Open windows ▸** starts with **Main window**.
+
 - World engine: the module interface is versioned for plugins. `HemModuleClass` starts with
   `abi_version` and `struct_size` (`HEM_MODULE_CLASS_HEADER`); a class built for another major
   version is refused with a message naming both versions, and `hem_world_module_abi()` reports
