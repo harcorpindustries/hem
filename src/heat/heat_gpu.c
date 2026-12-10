@@ -13,10 +13,39 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { K_NET = 0, K_COMMIT, K_EXPLICIT, K_N };
+enum {
+    K_NET = 0,
+    K_COMMIT,
+    K_EXPLICIT,
+    K_PC_EXPLICIT,
+    K_PC_SAVE,
+    K_PC_RHS,
+    K_PC_UPDATE,
+    K_PC_FINISH,
+    K_N
+};
 
 /* sections of the model buffer, in units of n floats (heat.wgsl) */
-enum { M_COEF = 0, M_GB = 4, M_SB, M_RC, M_TR, M_CV, M_P, M_FB, M_HR, M_ACC, M_ACCC, M_TOTAL };
+enum {
+    M_COEF = 0,
+    M_GB = 4,
+    M_SB,
+    M_RC,
+    M_TR,
+    M_CV,
+    M_P,
+    M_FB,
+    M_HR,
+    M_ACC,
+    M_ACCC,
+    M_LC, /* phase change: latent heat per cell, melting point, enthalpy and the step's start */
+    M_TM,
+    M_H,
+    M_H0,
+    M_L0,
+    M_FB0,
+    M_TOTAL
+};
 
 struct HeatGpu {
     HemGpu gpu;
@@ -26,7 +55,7 @@ struct HeatGpu {
     int kernel; /* id of heat_net; the others follow */
     uint32_t n, dims[3];
     unsigned periodic;
-    double t0;
+    double t0, mushy;
     WGPUBuffer theta, model;
     float *host;       /* staging for uploads (10 n floats) */
     float *theta_host; /* theta after the last step */
@@ -99,11 +128,13 @@ HeatGpu *heat_gpu_create(const HeatModel *m, char *err, size_t err_size) {
         heat_gpu_destroy(g);
         return NULL;
     }
-    static const char *const entries[K_N] = {"heat_net", "heat_commit", "heat_explicit"};
+    static const char *const entries[K_N] = {"heat_net",         "heat_commit",   "heat_explicit",
+                                             "heat_pc_explicit", "heat_pc_save",  "heat_pc_rhs",
+                                             "heat_pc_update",   "heat_pc_finish"};
     g->kernel = hem_gpu_num_add_kernels(g->num, "heat", hem_embed_heat_wgsl, entries, K_N);
     g->theta = hem_gpu_num_buffer(g->num, "heat-theta", (uint64_t)g->n * 4u);
     g->model = hem_gpu_num_buffer(g->num, "heat-model", model_bytes);
-    g->host = (float *)calloc((size_t)g->n * (M_P + 1), sizeof(float));
+    g->host = (float *)calloc((size_t)g->n * (M_TM + 1), sizeof(float));
     g->theta_host = (float *)calloc(g->n ? g->n : 1, sizeof(float));
     if (g->kernel < 0 || !g->theta || !g->model || !g->host || !g->theta_host) {
         const char *e = hem_gpu_num_error(g->num);
@@ -139,7 +170,15 @@ int heat_gpu_upload_model(HeatGpu *g, const HeatModel *m) {
         h[M_CV * n + q] = (float)m->cv[q];
         h[M_P * n + q] = (float)m->p[q];
     }
-    return upload_sections(g, 0, M_P + 1);
+    if (upload_sections(g, 0, M_P + 1) != 0) {
+        return -1;
+    }
+    g->mushy = m->mushy > 0.0 ? m->mushy : 1.0;
+    for (size_t q = 0; q < n; ++q) {
+        h[M_LC * n + q] = m->lc ? (float)m->lc[q] : 0.0f;
+        h[M_TM * n + q] = m->tm ? (float)m->tm[q] : 0.0f;
+    }
+    return upload_sections(g, M_LC, 2);
 }
 
 int heat_gpu_upload_power(HeatGpu *g, const HeatModel *m) {
@@ -163,6 +202,28 @@ int heat_gpu_get_theta(HeatGpu *g, float *theta) {
     return 0;
 }
 
+int heat_gpu_set_enthalpy(HeatGpu *g, const float *h) {
+    return hem_gpu_num_upload(g->num, g->model, (uint64_t)M_H * g->n * 4u, h, (uint64_t)g->n * 4u);
+}
+
+int heat_gpu_set_enthalpy_d(HeatGpu *g, const double *h, size_t n) {
+    float *f = (float *)malloc((n ? n : 1) * sizeof(float));
+    if (!f) {
+        return -1;
+    }
+    for (size_t q = 0; q < n; ++q) {
+        f[q] = (float)h[q];
+    }
+    const int rc = heat_gpu_set_enthalpy(g, f);
+    free(f);
+    return rc;
+}
+
+int heat_gpu_get_enthalpy(HeatGpu *g, float *h) {
+    return hem_gpu_num_download(g->num, g->model, (uint64_t)M_H * g->n * 4u, h,
+                                (uint64_t)g->n * 4u);
+}
+
 int heat_gpu_get_acc(HeatGpu *g, float *acc2) {
     const uint64_t bytes = (uint64_t)g->n * 4u;
     return hem_gpu_num_download(g->num, g->model, (uint64_t)M_ACC * bytes, acc2, 2 * bytes);
@@ -179,6 +240,7 @@ static HemGpuNumParams params(const HeatGpu *g, double x, double beta) {
     p.ga[0] = (float)x;
     p.ga[1] = (float)beta;
     p.ga[2] = (float)g->t0;
+    p.ga[3] = (float)g->mushy;
     return p;
 }
 
@@ -216,11 +278,50 @@ int heat_gpu_step(HeatGpu *g, const HeatModel *m, const HeatConfig *cfg, double 
         const long ns = (long)nsub;
         const double h = dt / (double)ns;
         const HemGpuNumParams pn = params(g, 0.0, 0.0), pe = params(g, h, 0.0);
+        const int ke = m->lc ? K_PC_EXPLICIT : K_EXPLICIT;
         for (long s = 0; rc == 0 && s < ns; ++s) {
-            rc = run(g, K_NET, net, &pn) != 0 || run(g, K_EXPLICIT, net, &pe) != 0 ? -1 : 0;
+            rc = run(g, K_NET, net, &pn) != 0 || run(g, ke, net, &pe) != 0 ? -1 : 0;
             *energy_source += h * psum;
         }
         st->substeps = (int)ns;
+    } else if (m->lc && cfg->scheme == HEAT_STEADY) {
+        snprintf(err, err_size, "a steady state with phase change runs on the CPU");
+        return -1;
+    } else if (m->lc) {
+        /* Newton with enthalpy correction (heat_cpu_step_enthalpy) */
+        const double beta = cfg->scheme == HEAT_CRANK_NICOLSON ? 0.5 : 1.0;
+        HemGpuNumParams pn = params(g, 1.0 / dt, beta), pf = params(g, 1.0 / dt, beta);
+        pf.gb[0] = (float)dt;
+        rc = run(g, K_NET, net, &pn) != 0 || run(g, K_PC_SAVE, net, &pn) != 0 ? -1 : 0;
+        st->converged = 0;
+        for (int it = 0; rc == 0 && it < cfg->newton_iterations; ++it) {
+            HemSolveStats ss;
+            memset(&ss, 0, sizeof ss);
+            int r = run(g, K_NET, net, &pn) != 0 || run(g, K_PC_RHS, net, &pn) != 0 ? -1 : 0;
+            r = r == 0 ? hem_gpu_stencil_solve(g->st, beta, 1, cfg->tolerance, cfg->max_iterations,
+                                               &ss)
+                       : -1;
+            if (r < 0 || run(g, K_PC_UPDATE, delta, &pn) != 0) {
+                rc = -1;
+                break;
+            }
+            st->iterations += ss.iterations;
+            st->rel_residual = ss.rel_residual;
+            st->newton = it + 1;
+            double dd = 0.0;
+            if (hem_gpu_num_sumsq(g->num, delta, g->n, &dd) != 0) {
+                rc = -1;
+                break;
+            }
+            if (sqrt(dd) <= cfg->newton_tolerance) {
+                st->converged = 1;
+                break;
+            }
+        }
+        if (rc == 0 && (run(g, K_NET, net, &pn) != 0 || run(g, K_PC_FINISH, net, &pf) != 0)) {
+            rc = -1;
+        }
+        *energy_source += dt * psum;
     } else if (cfg->scheme == HEAT_STEADY) {
         const HemGpuNumParams pn = params(g, 0.0, 1.0), pc = params(g, 0.0, 1.0);
         for (int it = 0; rc == 0 && it < cfg->newton_iterations; ++it) {

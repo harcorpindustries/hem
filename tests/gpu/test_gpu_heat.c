@@ -162,6 +162,12 @@ static void test_energy(void) {
     }
 }
 
+static void test_stefan(void) {
+    /* phase change on the GPU: the same Stefan problem and tolerances as on the CPU */
+    CHECK(fabs(heat_stefan_case("explicit", 60.0, "gpu")) < 0.02);
+    CHECK(fabs(heat_stefan_case("backward_euler", 10.0, "gpu")) < 0.03);
+}
+
 static void test_checkpoint(void) {
     CHECK(heat_checkpoint_case("gpu") == 0);
 }
@@ -195,6 +201,7 @@ int main(void) {
     RUN_TEST(test_board);
     RUN_TEST(test_erfc);
     RUN_TEST(test_energy);
+    RUN_TEST(test_stefan);
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_auto);
     return TEST_EXIT();

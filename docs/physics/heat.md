@@ -146,7 +146,8 @@ apparent capacity `dH/dT` on the diagonal and the corrections applied to the ent
 and Swaminathan's scheme), so a cell can cross the whole mushy zone in one step without losing
 latent heat. The stored energy then includes the latent heat, and the budget still closes.
 `heat_report` gives the mean liquid fraction of the cells that melt. Phase change runs on the
-CPU for now (`device auto` picks it).
+GPU too (the same Newton iteration in `shaders/heat.wgsl`, the enthalpy in single precision
+relative to T0); only a steady state with phase change stays on the CPU.
 
 ### Contacts
 

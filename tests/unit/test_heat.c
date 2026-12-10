@@ -394,61 +394,9 @@ static void test_errors(void) {
 
 /* ------------------------------------------------------------------ phase change */
 
-/* Melting of a solid at its melting point by a hotter face (the Stefan problem): the front is
- * at s = 2 lambda sqrt(alpha t), lambda exp(lambda^2) erf(lambda) = St / sqrt(pi), St = cp (Ts -
- * Tm) / L. Returns the relative error of the front after an hour; checks the energy budget. */
-static double stefan(const char *scheme, double window) {
-    const double k = 0.2, rho = 800.0, cp = 2000.0, L = 2e5, tm = 300.0, ts = 310.0;
-    const double mushy = 0.5, h = 0.00025, t = 3600.0;
-    const int n = 80;
-    char json[4096];
-    snprintf(json, sizeof json,
-             "{\"schema_version\":2,\"name\":\"stefan\",\"domain\":{\"min\":0,\"max\":0.02,"
-             "\"cell\":0.01},\"time\":{\"steps\":1},"
-             "\"materials\":[{\"name\":\"wax\",\"eps_r\":2,\"thermal\":{\"density\":%g,"
-             "\"conductivity\":%g,\"heat_capacity\":%g},\"phase_change\":{\"melting_point\":%g,"
-             "\"latent_fusion\":%g}}],"
-             "\"regions\":[{\"name\":\"r\",\"min\":[0,0,0],\"max\":[%g,%g,%g],\"cell\":%g}],"
-             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
-             "\"background\":\"wax\",\"scheme\":\"%s\",\"device\":\"cpu\",\"mushy_range\":%g,"
-             "\"initial_temperature\":%g,\"tolerance\":1e-12,\"newton_tolerance\":1e-7,"
-             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"temperature\",\"temperature\":%g}]}]}",
-             rho, k, cp, tm, L, n * h, h, h, h, scheme, mushy, tm - 0.5 * mushy, ts);
-    HemWorld *w = heat_must_build(json);
-    double rel = INFINITY;
-    if (w && heat_steps(w, window, (int)(t / window + 0.5)) == 0) {
-        HeatReport rep;
-        HemModuleStats st;
-        heat_module_report(hem_world_module_state(w, 0), &rep);
-        hem_world_module_stats(w, 0, &st);
-        const double front = rep.liquid_fraction * n * h;
-        const double st_n = cp * (ts - tm) / L;
-        double lo = 1e-6, hi = 3.0;
-        for (int i = 0; i < 200; ++i) {
-            const double mid = 0.5 * (lo + hi);
-            if (mid * exp(mid * mid) * erf(mid) < st_n / sqrt(k_pi)) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        const double exact = 2.0 * lo * sqrt(k / (rho * cp) * t);
-        rel = (front - exact) / exact;
-        printf("  Stefan problem, %s: front %.4f mm after 1 h, exact %.4f mm (lambda %.5f), "
-               "relative error %.2e; %d Newton iterations in the last step; stored %.4f J, "
-               "lost %.4f J\n",
-               scheme, front * 1e3, exact * 1e3, lo, rel, rep.last.newton, st.energy_stored,
-               st.energy_lost);
-        /* the latent heat is in the budget: what came in through the face is stored */
-        CHECK(fabs(st.energy_stored + st.energy_lost) < 1e-6 * st.energy_stored);
-    }
-    hem_world_destroy(w);
-    return rel;
-}
-
 static void test_stefan(void) {
-    CHECK(fabs(stefan("explicit", 60.0)) < 0.02);
-    CHECK(fabs(stefan("backward_euler", 10.0)) < 0.03);
+    CHECK(fabs(heat_stefan_case("explicit", 60.0, "cpu")) < 0.02);
+    CHECK(fabs(heat_stefan_case("backward_euler", 10.0, "cpu")) < 0.03);
 }
 
 /* ------------------------------------------------------------------ radiation exchange */
