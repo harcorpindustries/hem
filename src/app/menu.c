@@ -384,6 +384,8 @@ static void add_layout_rows(App *app, MList *l) {
 
 /* The context menu of the place that was right-clicked (app->ctx_where): a few commands of
  * the menus, with the same ids, names and shortcuts. */
+static int inside(HemRect r, float x, float y);
+
 static void context_items(App *app, MList *l) {
     const HemSim *sim = &app->sim;
     const int scene = sim->has_scene, locked = sim->sweep_active;
@@ -407,8 +409,8 @@ static void context_items(App *app, MList *l) {
         if (!tree && point_ok(app)) { /* at the point that was clicked on the slice */
             add(l, MI_ACTION, M_PROBE_AT, "Probe at the pointer", "", scene && !locked, 0);
             add(l, MI_ACTION, M_SLICE_CROSS, "Cut across here", "", 1, 0);
-            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "", app->w->point_value_valid,
-                0);
+            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "",
+                app->w->point_value_valid, 0);
         }
         double c[3];
         if ((tree || app->w->view_mode == 3) && sim->has_setup &&
@@ -453,8 +455,7 @@ static void context_items(App *app, MList *l) {
             add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
         }
         if (mode == 2) {
-            add(l, MI_ACTION, M_EXP_TOUCHSTONE, "S-parameters (Touchstone)", "", sim->sp_ready,
-                0);
+            add(l, MI_ACTION, M_EXP_TOUCHSTONE, "S-parameters (Touchstone)", "", sim->sp_ready, 0);
         }
         if (mode < 0 || mode == 1) {
             add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);

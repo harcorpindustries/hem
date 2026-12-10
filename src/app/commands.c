@@ -312,7 +312,8 @@ void hem_app_copy_value(App *app) {
     char text[256];
     const int c = app->w->view.component & 7;
     snprintf(text, sizeof text, "%s = %.6e %s at x = %.6e m, y = %.6e m, z = %.6e m", comps[c],
-             (double)app->w->point_value, unit_of(c), app->w->point[0], app->w->point[1], app->w->point[2]);
+             (double)app->w->point_value, unit_of(c), app->w->point[0], app->w->point[1],
+             app->w->point[2]);
     glfwSetClipboardString(app->w->window, text);
     hem_app_notice(app, HEM_COL_ACCENT, "Field value copied");
 }
