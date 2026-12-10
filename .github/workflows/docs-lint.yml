@@ -33,7 +33,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check the title
         env:
           # passed through the environment, never pasted into the script
@@ -49,7 +49,7 @@ jobs:
       list: ${{ steps.pick.outputs.list }}
       any: ${{ steps.pick.outputs.any }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Pick files
@@ -79,7 +79,7 @@ jobs:
     if: needs.files.outputs.any == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: markdownlint
         env:
           FILES: ${{ needs.files.outputs.list }}
@@ -93,7 +93,7 @@ jobs:
     if: needs.files.outputs.any == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Vale
         run: |
           f="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
@@ -125,7 +125,7 @@ jobs:
             kind=notice; [ "$level" = "error" ] && kind=warning
             echo "::$kind file=$file,line=$line,col=$col,title=$rule::$msg"
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: vale
@@ -136,13 +136,14 @@ jobs:
     name: links (lychee)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install lychee
         run: |
           f="lychee-x86_64-unknown-linux-gnu.tar.gz"
           curl -fsSL -o "$f" "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$f"
           echo "${LYCHEE_SHA256}  $f" | sha256sum -c -
-          mkdir -p "$HOME/.local/bin" && tar -xzf "$f" -C "$HOME/.local/bin"
+          mkdir -p lychee-bin "$HOME/.local/bin" && tar -xzf "$f" -C lychee-bin
+          install -m 0755 "$(find lychee-bin -type f -name lychee | head -n 1)" "$HOME/.local/bin/lychee"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Links inside the repository (files and anchors)
         run: lychee --config lychee.toml --offline --no-progress $(git ls-files '*.md')

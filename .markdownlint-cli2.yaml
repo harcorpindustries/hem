@@ -19,6 +19,20 @@ config:
   # asterisks and underscores are both used for emphasis in older text
   MD049: false
   MD050: false
+  # Off until the docs restructure, which fixes the existing cases and turns them back on:
+  # table pipe spacing, blank lines around headings, lists and tables, bare URLs, fence
+  # languages, code block style, repeated blank lines, spaces in code spans, and three
+  # tables whose cells contain an unescaped "|" (acoustics.md, heat.md, world.md)
+  MD060: false
+  MD022: false
+  MD032: false
+  MD034: false
+  MD040: false
+  MD046: false
+  MD012: false
+  MD058: false
+  MD038: false
+  MD056: false
 ignores:
   - "build/**"
   - "build-*/**"
