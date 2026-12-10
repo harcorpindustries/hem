@@ -8,7 +8,7 @@
  *   - sources of heat and of a scalar against the amounts they put in
  *   - natural convection in a square cavity against de Vahl Davis (1983), with gravity from the
  *     environment (Earth at Ra 1e3, Mars at Ra 1e4)
- *   - the onset of Rayleigh-Benard convection near Ra 1708 from the growth and decay rates
+ *   - the onset of Rayleigh-Benard convection near Ra 1708 from growth rates above it
  *   - one tool: a copper wall heated by a heat module drives the cavity's convection through
  *     the coupled wall temperature and heat (conjugate heat transfer), and its Nusselt number
  *     and heat flow match de Vahl Davis's
@@ -252,9 +252,11 @@ static double rb_rate(double ra) {
 }
 
 static void test_rayleigh_benard(void) {
-    const double ra1 = 1500.0, ra2 = 2000.0;
+    /* two growing cases: a decaying disturbance soon sinks below the steady state's own round-off
+     * currents, so the rate is measured where disturbances grow and extrapolated to zero */
+    const double ra1 = 1900.0, ra2 = 2300.0;
     const double s1 = rb_rate(ra1), s2 = rb_rate(ra2);
-    CHECK(s1 < 0.0 && s2 > 0.0);
+    CHECK(s1 > 0.0 && s2 > s1);
     const double rac = ra1 - s1 * (ra2 - ra1) / (s2 - s1);
     printf("  onset of convection at Ra %.1f (linear theory 1707.8)\n", rac);
     /* 16 cells across the layer: the critical Rayleigh number to 5 % */
