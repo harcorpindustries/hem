@@ -949,8 +949,7 @@ double ac_module_probe_at(void *state, const double p[3]) {
 }
 
 void *ac_world_module(HemWorld *w, int module, const char **name) {
-    if (!w || module < 0 || module >= w->nmodules ||
-        w->module[module].cls.create != ac_create) {
+    if (!w || module < 0 || module >= w->nmodules || w->module[module].cls.create != ac_create) {
         return NULL;
     }
     if (name) {
