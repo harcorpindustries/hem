@@ -195,6 +195,19 @@ int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, 
     return hem_ui_focus_target(ctx, b, b, radius, scale);
 }
 
+int hem_ui_text_editing(const struct nk_context *ctx) {
+    for (const struct nk_window *w = ctx->begin; w; w = w->next) {
+        if (w->edit.active || w->property.active) {
+            return 1;
+        }
+        const struct nk_window *p = w->popup.win;
+        if (p && (p->edit.active || p->property.active)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int hem_ui_focus_next(struct nk_context *ctx) {
     const struct nk_rect b = nk_widget_bounds(ctx);
     const float s = g_fs->scale;

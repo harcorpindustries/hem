@@ -84,6 +84,9 @@ int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, 
  *  `ring` (a toggle: the ring goes round the switch, the whole row takes the click). */
 int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_rect hit,
                         float radius, float scale);
+/** 1 while a text or number field has the cursor (it keeps Tab, Space and Enter for itself).
+ *  Unlike nk_item_is_any_active(), where the pointer is does not count. */
+int hem_ui_text_editing(const struct nk_context *ctx);
 /** The next widget of the layout is focusable (a text or number field): with the ring on it,
  *  Space or Enter puts the cursor in it. */
 void hem_ui_focus_edit(struct nk_context *ctx);
@@ -203,8 +206,8 @@ typedef struct HemUiAudit {
     int n, n_overlays;
     HemUiAuditItem items[HEM_UI_AUDIT_MAX];
     HemUiAuditOverlay overlays[HEM_UI_AUDIT_OVERLAYS_MAX];
-    int n_clipped;     /* labels wider than their control */
-    int n_colour_only; /* alert-coloured status without the word "Error" */
+    int n_clipped;                          /* labels wider than their control */
+    int n_colour_only;                      /* alert-coloured status without the word "Error" */
     char notes[HEM_UI_AUDIT_NOTES_MAX][96]; /* the first problems, for the test's report */
     int n_notes;
 } HemUiAudit;

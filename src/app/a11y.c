@@ -92,9 +92,7 @@ int hem_a11y_collide(HemA11yRect a, HemA11yRect b) {
     if (x1 - x0 <= 1.0f || y1 - y0 <= 1.0f) {
         return 0;
     }
-    const int a_in_b =
-        a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
-    const int b_in_a =
-        b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
+    const int a_in_b = a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    const int b_in_a = b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
     return !a_in_b && !b_in_a;
 }

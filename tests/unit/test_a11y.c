@@ -34,8 +34,7 @@ static void at_least(const char *what, unsigned fg, double min) {
     for (int s = 0; s < N_SURFACES; ++s) {
         const double r = hem_a11y_contrast(fg, k_surfaces[s].hex);
         if (r < min) {
-            fprintf(stderr, "  %s on %s: %.2f:1, below %.1f:1\n", what, k_surfaces[s].name, r,
-                    min);
+            fprintf(stderr, "  %s on %s: %.2f:1, below %.1f:1\n", what, k_surfaces[s].name, r, min);
         }
         CHECK(r >= min);
     }
@@ -96,8 +95,8 @@ static void test_order(void) {
     const HemA11yRect top = {0, 0, 100, 24}, below = {0, 32, 100, 24};
     const HemA11yRect right = {120, 0, 50, 24};
     CHECK(hem_a11y_order_ok(top, below, 4.0f));
-    CHECK(!hem_a11y_order_ok(below, top, 4.0f)); /* up within a column */
-    CHECK(hem_a11y_order_ok(top, right, 4.0f));  /* across a row */
+    CHECK(!hem_a11y_order_ok(below, top, 4.0f));  /* up within a column */
+    CHECK(hem_a11y_order_ok(top, right, 4.0f));   /* across a row */
     CHECK(hem_a11y_order_ok(below, right, 4.0f)); /* to the next column */
 }
 

@@ -556,8 +556,8 @@ static void settings_page(App *app, int tab) {
             if (next != cur) {
                 hem_app_set_ui_size(app, HEM_UI_SIZE_MIN + next * HEM_UI_SIZE_STEP);
             }
-            settings_note(app, "Text and controls together, up to twice the size. "
-                               MOD "= and " MOD "- change it anywhere, " MOD "0 goes back.");
+            settings_note(app, "Text and controls together, up to twice the size. " MOD "= and " MOD
+                               "- change it anywhere, " MOD "0 goes back.");
         }
         break;
     case 1:

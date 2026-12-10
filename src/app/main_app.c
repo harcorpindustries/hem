@@ -1666,11 +1666,11 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
                    (key == GLFW_KEY_UP || key == GLFW_KEY_DOWN || key == GLFW_KEY_PAGE_UP ||
                     key == GLFW_KEY_PAGE_DOWN)) {
             /* the list scrolls from the keyboard too */
-            app->sheet_scroll += key == GLFW_KEY_UP     ? -1
-                                 : key == GLFW_KEY_DOWN ? 1
+            app->sheet_scroll += key == GLFW_KEY_UP        ? -1
+                                 : key == GLFW_KEY_DOWN    ? 1
                                  : key == GLFW_KEY_PAGE_UP ? -10
                                                            : 10;
-        } else if (app->sheet != HEM_SHEET_PALETTE && !nk_item_is_any_active(ctx)) {
+        } else if (app->sheet != HEM_SHEET_PALETTE && !hem_ui_text_editing(ctx)) {
             modal_focus_key(app, key, mods); /* Tab and Space / Enter in the sheet */
         }
         return;
@@ -1690,6 +1690,24 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
             hem_menu_key(app, HEM_MENU_KEY_ESCAPE);
         }
         return;
+    }
+    /* keyboard focus: Tab / Shift+Tab move the ring over the controls, Space or Enter
+     * activates the one with the ring, Esc drops it. Wherever the pointer is: only a text
+     * field with the cursor keeps these keys (WCAG 2.2 SC 2.1.1). */
+    if (action != GLFW_RELEASE && !ctrl && !hem_ui_text_editing(ctx)) {
+        if (key == GLFW_KEY_TAB) {
+            hem_ui_focus_move((mods & GLFW_MOD_SHIFT) ? -1 : 1);
+            return;
+        }
+        if (hem_ui_focus_active() &&
+            (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+            hem_ui_focus_activate();
+            return;
+        }
+        if (hem_ui_focus_active() && key == GLFW_KEY_ESCAPE) {
+            hem_ui_focus_clear();
+            return;
+        }
     }
     if (action != GLFW_PRESS || nk_item_is_any_active(ctx)) {
         return;
@@ -1767,38 +1785,15 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         app->request_quit = 1;
         return;
     }
-    if (app->start_open) { /* otherwise only Esc and the focus keys act on the start screen */
-        if (key == GLFW_KEY_ESCAPE && !hem_ui_focus_active()) {
+    if (app->start_open) { /* otherwise only Esc (and the focus keys above) act on it */
+        if (key == GLFW_KEY_ESCAPE) {
             app->start_open = 0;
-        } else if (key == GLFW_KEY_ESCAPE) {
-            hem_ui_focus_clear();
-        } else if (key == GLFW_KEY_TAB && !ctrl) {
-            hem_ui_focus_move((mods & GLFW_MOD_SHIFT) ? -1 : 1);
-        } else if (hem_ui_focus_active() && !ctrl &&
-                   (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER ||
-                    key == GLFW_KEY_KP_ENTER)) {
-            hem_ui_focus_activate();
         }
         return;
     }
     /* global shortcuts when no text field has focus */
     HemSim *sim = &app->sim;
     const int shift = (mods & GLFW_MOD_SHIFT) != 0;
-    /* keyboard focus: Tab / Shift+Tab move the ring over buttons, switches and tree rows;
-     * Space or Enter activates the control with the ring, Esc drops it */
-    if (key == GLFW_KEY_TAB && !ctrl) {
-        hem_ui_focus_move(shift ? -1 : 1);
-        return;
-    }
-    if (hem_ui_focus_active() && !ctrl &&
-        (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
-        hem_ui_focus_activate();
-        return;
-    }
-    if (hem_ui_focus_active() && key == GLFW_KEY_ESCAPE) {
-        hem_ui_focus_clear();
-        return;
-    }
     if (ctrl && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
         if (app->scene_dirty) {
             app->request_apply = 1;
@@ -3230,7 +3225,11 @@ static void notice_from_log(App *app) {
     for (unsigned i = lb->count - fresh; i < lb->count; ++i) {
         const HemLogLine *l = &lb->lines[i];
         if (l->level == HEM_LOG_WARN || l->level == HEM_LOG_FAIL) {
-            snprintf(app->notice, sizeof app->notice, "%s", l->text);
+            /* the level in words as well as in colour (WCAG 2.2 SC 1.4.1) */
+            const char *word = l->level == HEM_LOG_FAIL ? "Error" : "Warning";
+            snprintf(app->notice, sizeof app->notice, "%s%s%s",
+                     strncmp(l->text, word, strlen(word)) == 0 ? "" : word,
+                     strncmp(l->text, word, strlen(word)) == 0 ? "" : ": ", l->text);
             app->notice_color = l->level == HEM_LOG_FAIL ? HEM_COL_ALERT : HEM_COL_WARN;
             app->notice_until = glfwGetTime() + 8.0;
         }
@@ -3644,8 +3643,8 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     }
     const HemA11yRect r = a11y_rect(app, it->hit);
     if (!it->drawn) {
-        a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn",
-                  it->index, (double)r.x, (double)r.y);
+        a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn", it->index,
+                  (double)r.x, (double)r.y);
     }
     if (!a11y_in_view(app, it)) {
         a11y_fail("2.4.11 focus not obscured: control %d at (%.0f, %.0f) %.0f x %.0f is not "
