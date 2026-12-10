@@ -445,12 +445,11 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
     hem_solver_get_info(sv, &info);
     const size_t nn = (size_t)info.nodes[0] * info.nodes[1] * info.nodes[2];
     double *acc = (double *)calloc(3 * nn, sizeof(double));
-    float *buf = (float *)malloc(nn * sizeof(float));
     int *mat = (int *)malloc((size_t)info.nodes[0] * info.nodes[1] * sizeof(int));
     double *loss = (double *)calloc(e->ncell ? e->ncell : 1, sizeof(double));
     unsigned char *lossy = (unsigned char *)calloc(e->ncell ? e->ncell : 1, 1);
     double *sig_eff = (double *)calloc((size_t)s.n_materials, sizeof(double));
-    int rc = acc && buf && mat && loss && lossy && sig_eff ? 0 : -1;
+    int rc = acc && mat && loss && lossy && sig_eff ? 0 : -1;
     if (rc != 0) {
         snprintf(err, n, "out of memory");
     }
@@ -458,22 +457,22 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
         snprintf(err, n, "electromagnetics: %s", hem_solver_error(sv));
         rc = -1;
     }
-    for (long it = 0; rc == 0 && it < navg; ++it) {
-        if (hem_solver_step(sv, 1) < 0) {
-            snprintf(err, n, "electromagnetics: %s", hem_solver_error(sv));
+    /* the E^2 time sums over the averaging window: on a GPU they stay on the device and come
+     * back once */
+    if (rc == 0 && hem_solver_accumulate_e2(sv, 1) != 0) {
+        snprintf(err, n, "electromagnetics: %s", hem_solver_error(sv));
+        rc = -1;
+    }
+    if (rc == 0 && hem_solver_step(sv, navg) < 0) {
+        snprintf(err, n, "electromagnetics: %s", hem_solver_error(sv));
+        rc = -1;
+    }
+    if (rc == 0) {
+        const long summed = hem_solver_read_e2(sv, acc, 3 * nn);
+        if (summed != navg) {
+            snprintf(err, n, "electromagnetics: %s",
+                     summed < 0 ? hem_solver_error(sv) : "the E^2 sums missed steps");
             rc = -1;
-            break;
-        }
-        for (int c = 0; rc == 0 && c < 3; ++c) {
-            if (hem_solver_read_field(sv, (HemComponent)(HEM_EX + c), buf, nn) != 0) {
-                rc = -1;
-                snprintf(err, n, "electromagnetics: cannot read the fields");
-                break;
-            }
-            double *a = acc + (size_t)c * nn;
-            for (size_t q = 0; q < nn; ++q) {
-                a[q] += (double)buf[q] * buf[q];
-            }
         }
     }
     const double w = 2.0 * EM_PI * e->freq;
@@ -585,7 +584,6 @@ static int solve(Em *e, const double *t_obj, char *err, size_t n) {
         }
     }
     free(acc);
-    free(buf);
     free(mat);
     free(loss);
     free(lossy);

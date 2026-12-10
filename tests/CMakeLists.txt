@@ -48,6 +48,10 @@ hem_test_exe(test_heat_em unit/test_heat_em.c)
 target_link_libraries(test_heat_em PRIVATE hem_cjson)
 add_test(NAME unit.heat_em COMMAND test_heat_em)
 set_tests_properties(unit.heat_em PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
+# E^2 time sums (the cycle-averaged loss of the electromagnetics module) on the CPU
+hem_test_exe(test_e2_sums unit/test_e2_sums.c)
+add_test(NAME unit.e2_sums COMMAND test_e2_sums)
+set_tests_properties(unit.e2_sums PROPERTIES LABELS "unit" TIMEOUT 300)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)

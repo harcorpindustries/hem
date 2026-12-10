@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 - Heat transfer (Phase 2.1, docs/physics/heat.md): the `heat` module of the world engine
   solves `rho cp dT/dt = div(k grad T) + Q` on a region's grid, built from the scene's objects
   and the `thermal` groups of their materials (library materials included, with properties
