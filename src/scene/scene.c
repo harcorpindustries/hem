@@ -90,7 +90,9 @@ int hem_scene_add_material(HemScene *s, const HemMaterial *m) {
         grow((void **)&s->materials, &s->cap_materials, s->n_materials, sizeof *m) != 0) {
         return -1;
     }
-    s->materials[s->n_materials] = *m;
+    /* memcpy, not assignment: padding bytes are copied too, so equal materials compare equal
+     * byte for byte (struct assignment may leave the padding of the destination as it was) */
+    memcpy(&s->materials[s->n_materials], m, sizeof *m);
     return s->n_materials++;
 }
 
