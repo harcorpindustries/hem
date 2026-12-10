@@ -335,7 +335,7 @@ static void room_table(App *app, struct nk_rect b) {
 void hem_sound_draw(App *app, struct nk_rect area) {
     struct nk_context *ctx = app->w->nk;
     HemWorldRun *wr = &app->world;
-    char buf[192];
+    char buf[768];
     /* the run bar: run / pause the world, its state and time */
     nk_layout_row_template_begin(ctx, S(26));
     nk_layout_row_template_push_static(ctx, S(120));
@@ -354,7 +354,7 @@ void hem_sound_draw(App *app, struct nk_rect area) {
     char tbuf[32];
     hem_format_si(hem_world_run_time(wr), "s", 4, 0, tbuf, sizeof tbuf);
     if (wr->state == HEM_WR_ERROR) {
-        snprintf(buf, sizeof buf, "%s", wr->error);
+        snprintf(buf, sizeof buf, "%.500s", wr->error);
     } else {
         snprintf(buf, sizeof buf, "%s  \xc2\xb7  t = %s", hem_world_run_state_name(wr->state),
                  tbuf);
