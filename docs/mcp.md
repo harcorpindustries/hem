@@ -185,6 +185,7 @@ undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
 heat_setup                               heat physics on an object or region, in one undo step
 heat_report, heat_probe                  temperatures, power and energy budget; T at points
+thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
 panel_set

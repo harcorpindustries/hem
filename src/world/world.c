@@ -55,8 +55,8 @@ void hem_world_destroy(HemWorld *w) {
         return;
     }
     for (int m = 0; m < w->nmodules; ++m) {
-        if (w->module[m].state && w->module[m].cls->destroy) {
-            w->module[m].cls->destroy(w->module[m].state);
+        if (w->module[m].state && w->module[m].cls.destroy) {
+            w->module[m].cls.destroy(w->module[m].state);
         }
     }
     for (int f = 0; f < w->nfields; ++f) {
@@ -115,13 +115,38 @@ int hem_world_add_region(HemWorld *w, const char *name, const HemGridSpec *grid)
     return w->nregions++;
 }
 
+uint32_t hem_world_module_abi(void) {
+    return HEM_MODULE_ABI_VERSION;
+}
+
 int hem_world_add_module(HemWorld *w, const HemModuleClass *cls, const char *name, int region,
                          const void *config) {
     if (!w || w->ready) {
         return w ? set_error(w, "modules must be added before setup") : -1;
     }
-    if (!cls || !cls->create || !cls->destroy) {
-        return set_error(w, "module class needs create and destroy");
+    if (!cls) {
+        return set_error(w, "no module class");
+    }
+    if ((cls->abi_version >> 16) != HEM_MODULE_ABI_MAJOR) {
+        return set_error(w,
+                         "module class '%s' is built for module ABI %u.%u; this HEM has %u.%u "
+                         "(rebuild it against this version)",
+                         cls->name ? cls->name : "?", (unsigned)(cls->abi_version >> 16),
+                         (unsigned)(cls->abi_version & 0xffffu), HEM_MODULE_ABI_MAJOR,
+                         HEM_MODULE_ABI_MINOR);
+    }
+    /* every major-1 class has at least the callbacks up to destroy */
+    const size_t v1 = offsetof(HemModuleClass, destroy) + sizeof cls->destroy;
+    if (cls->struct_size < v1 || cls->struct_size > 65536u) {
+        return set_error(w, "module class '%s': struct_size %u is not a module class",
+                         cls->name ? cls->name : "?", (unsigned)cls->struct_size);
+    }
+    HemModuleClass copy;
+    memset(&copy, 0, sizeof copy); /* callbacks an older module does not have stay NULL */
+    memcpy(&copy, cls, cls->struct_size < sizeof copy ? cls->struct_size : sizeof copy);
+    if (!copy.create || !copy.destroy) {
+        return set_error(w, "module class '%s' needs create and destroy",
+                         copy.name ? copy.name : "?");
     }
     if (!valid_name(name)) {
         return set_error(w, "module name '%s' is not valid", name ? name : "");
@@ -138,20 +163,25 @@ int hem_world_add_module(HemWorld *w, const HemModuleClass *cls, const char *nam
         }
     }
     char err[256] = "";
-    if (cls->validate && cls->validate(config, err, sizeof err) != 0) {
+    if (copy.validate && copy.validate(config, err, sizeof err) != 0) {
         return set_error(w, "module '%s': %s", name, err[0] ? err : "invalid configuration");
     }
     const int idx = w->nmodules;
     Module *m = &w->module[idx];
     memset(m, 0, sizeof *m);
     snprintf(m->name, sizeof m->name, "%s", name);
-    m->cls = cls;
+    m->cls = copy;
     m->region = region;
     m->scale[0] = m->scale[1] = m->scale[2] = 1.0;
-    m->state = cls->create(w, idx, config, err, sizeof err);
-    if (!m->state) {
+    void *state = NULL;
+    if (copy.create(w, idx, config, &state, err, sizeof err) != 0) {
+        if (state) {
+            copy.destroy(state);
+        }
+        memset(m, 0, sizeof *m);
         return set_error(w, "module '%s': %s", name, err[0] ? err : "could not be created");
     }
+    m->state = state;
     ++w->nmodules;
     return idx;
 }
@@ -359,7 +389,7 @@ static int wire(HemWorld *w) {
         fd->coupling = w->ncouples++;
     }
     for (int m = 0; m < w->nmodules; ++m) {
-        if (w->module[m].picard && (!w->module[m].cls->checkpoint || !w->module[m].cls->restore)) {
+        if (w->module[m].picard && (!w->module[m].cls.checkpoint || !w->module[m].cls.restore)) {
             return set_error(w,
                              "module '%s' is in a Picard coupling but cannot checkpoint and "
                              "restore",
@@ -391,10 +421,10 @@ int hem_world_setup(HemWorld *w) {
     }
     char err[256];
     for (int m = 0; m < w->nmodules; ++m) {
-        if (w->module[m].cls->declare) {
+        if (w->module[m].cls.declare) {
             err[0] = 0;
             w->declaring = m;
-            const int rc = w->module[m].cls->declare(w->module[m].state, w, m, err, sizeof err);
+            const int rc = w->module[m].cls.declare(w->module[m].state, w, m, err, sizeof err);
             w->declaring = -1;
             if (rc != 0) {
                 if (err[0]) {
@@ -442,9 +472,9 @@ int hem_world_setup(HemWorld *w) {
         }
     }
     for (int m = 0; m < w->nmodules; ++m) {
-        if (w->module[m].cls->setup) {
+        if (w->module[m].cls.setup) {
             err[0] = 0;
-            if (w->module[m].cls->setup(w->module[m].state, w, err, sizeof err) != 0) {
+            if (w->module[m].cls.setup(w->module[m].state, w, err, sizeof err) != 0) {
                 return set_error(w, "module '%s': %s", w->module[m].name,
                                  err[0] ? err : "setup failed");
             }
@@ -494,7 +524,7 @@ static double power_of(HemWorld *w, int field, const float *values) {
 static int refresh(HemWorld *w, int field) {
     const Field *f = &w->field[field];
     const Module *m = &w->module[f->info.module];
-    if (m->cls->provide && m->cls->provide(m->state, w, field) != 0) {
+    if (m->cls.provide && m->cls.provide(m->state, w, field) != 0) {
         return set_error(w, "module '%s' could not provide '%s'", m->name, f->info.name);
     }
     return 0;
@@ -507,7 +537,7 @@ static int deliver(HemWorld *w, int ci, const float *values, double dt) {
     }
     const Field *fd = &w->field[c->dst];
     const Module *m = &w->module[fd->info.module];
-    if (m->cls->accept && m->cls->accept(m->state, w, c->dst) != 0) {
+    if (m->cls.accept && m->cls.accept(m->state, w, c->dst) != 0) {
         return set_error(w, "module '%s' did not accept '%s'", m->name, fd->info.name);
     }
     if (c->power) {
@@ -521,12 +551,12 @@ static int deliver(HemWorld *w, int ci, const float *values, double dt) {
 /* Advance one module over [t, t + dt] in sub-steps; time averages of its fields accumulate. */
 static int advance_module(HemWorld *w, int mi, double t, double dt) {
     Module *m = &w->module[mi];
-    if (!m->cls->advance) {
+    if (!m->cls.advance) {
         return 0;
     }
     /* the module counts time in its own unit */
     const double T = m->scale[1];
-    double sdt = m->cls->stable_dt ? m->cls->stable_dt(m->state) * T : 0.0;
+    double sdt = m->cls.stable_dt ? m->cls.stable_dt(m->state) * T : 0.0;
     double nsub = 1.0;
     if (sdt > 0.0 && isfinite(sdt)) {
         nsub = ceil(dt / sdt * (1.0 - 1e-12));
@@ -543,7 +573,7 @@ static int advance_module(HemWorld *w, int mi, double t, double dt) {
     char err[256];
     for (long s = 0; s < n; ++s) {
         err[0] = 0;
-        if (m->cls->advance(m->state, w, (t + (double)s * h) / T, h / T, err, sizeof err) != 0) {
+        if (m->cls.advance(m->state, w, (t + (double)s * h) / T, h / T, err, sizeof err) != 0) {
             return set_error(w, "module '%s': %s", m->name, err[0] ? err : "advance failed");
         }
         for (int ci = 0; ci < w->ncouples; ++ci) {
@@ -590,7 +620,7 @@ static int picard_window(HemWorld *w, double dt) {
     }
     for (int m = 0; m < w->nmodules && rc == 0; ++m) {
         if (w->module[m].picard &&
-            w->module[m].cls->checkpoint(w->module[m].state, &blob[m], &size[m]) != 0) {
+            w->module[m].cls.checkpoint(w->module[m].state, &blob[m], &size[m]) != 0) {
             rc = set_error(w, "module '%s' could not checkpoint", w->module[m].name);
         }
     }
@@ -604,7 +634,7 @@ static int picard_window(HemWorld *w, double dt) {
         if (it > 0) {
             for (int m = 0; m < w->nmodules && rc == 0; ++m) {
                 if (w->module[m].picard &&
-                    w->module[m].cls->restore(w->module[m].state, blob[m], size[m]) != 0) {
+                    w->module[m].cls.restore(w->module[m].state, blob[m], size[m]) != 0) {
                     rc = set_error(w, "module '%s' could not restore", w->module[m].name);
                 }
             }
@@ -697,7 +727,7 @@ int hem_world_step(HemWorld *w, double dt) {
             if (hem_world_fill_environment(w, c->dst, c->env) != 0) {
                 return -1;
             }
-            if (me->cls->accept && me->cls->accept(me->state, w, c->dst) != 0) {
+            if (me->cls.accept && me->cls.accept(me->state, w, c->dst) != 0) {
                 return set_error(w, "module '%s' did not accept '%s'", me->name, fe->info.name);
             }
             ++c->st.exchanges;
@@ -784,8 +814,8 @@ int hem_world_module_stats(HemWorld *w, int module, HemModuleStats *out) {
         return -1;
     }
     memset(out, 0, sizeof *out);
-    if (w->module[module].cls->stats) {
-        w->module[module].cls->stats(w->module[module].state, out);
+    if (w->module[module].cls.stats) {
+        w->module[module].cls.stats(w->module[module].state, out);
     }
     return 0;
 }
