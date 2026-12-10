@@ -42,10 +42,13 @@ under "Derived tones" below).
 |---|---|---|
 | `HEM_COL_TITLE` | `#E7EEEA` | Section titles, values, hovered or selected text |
 | `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
-| `HEM_COL_TEXT_DIM` | `#7F8C85` | Secondary labels, units, hints, idle tree headers |
+| `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
 
-Text contrast follows WCAG AA: dim text is at least 4.5:1 on `PANEL` (5.2:1) and `HEADER`
-(5.0:1). Don't put dim text on `PRESSED`.
+Text contrast follows WCAG AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
+`WARN` and `ALERT` used as text) is at least 4.5:1 on every surface (`BG`, `PANEL`, `HEADER`,
+`HOVER`, `PRESSED`): the lowest pair, dim text or alert red on a selected row, is 4.6:1. CI
+checks every pair (`unit.contrast`), so a palette change that breaks one fails the build.
+Hairlines (`BORDER`) are decorative and never the only thing that tells controls apart.
 
 ### Semantic
 
@@ -53,7 +56,7 @@ Text contrast follows WCAG AA: dim text is at least 4.5:1 on `PANEL` (5.2:1) and
 |---|---|---|
 | `HEM_COL_ACCENT` | `#5BFF8F` | Primary action, active toggle, ready / complete, INFO log tag |
 | `HEM_COL_WARN` | `#FFB000` | Running, sources, TF/SF box, WARN log tag |
-| `HEM_COL_ALERT` | `#FF3B30` | Error, numerical instability, FAIL log tag |
+| `HEM_COL_ALERT` | `#FF5D54` | Error, numerical instability, FAIL log tag |
 
 Colour never carries meaning alone: notes say "Error:" or "Warning:", and states have a
 word next to their dot.
@@ -500,12 +503,39 @@ high and 104 px wide along the bottom right. Esc closes.
 
 ### Keyboard focus
 
-Buttons, icon buttons, toggles, segmented controls, tree rows and the Settings categories
-take the keyboard focus (`hem_ui_focus_widget()`): Tab moves a **2 px accent ring**, 2 px
+Every control takes the keyboard focus (`hem_ui_focus_widget()`): buttons, icon buttons,
+toggles, segmented controls, tree rows, the Settings categories, number and text fields
+(`hem_ui_focus_edit()`) and choices (`hem_ui_combo()`). Tab moves a **2 px accent ring**, 2 px
 outside the control and following its radius, to the next one in drawing order (Shift+Tab
-back), Space or Enter activates it. The ring only appears after Tab, so pointer use looks
-the same as before; a click anywhere or Esc removes it. Text fields keep Tab for
-themselves while they are being edited.
+back); Space or Enter activates it: a button acts, a field takes the cursor (Enter again
+commits and leaves the ring on it), a choice moves to its next item. The ring only appears
+after Tab, so pointer use looks the same as before; a click anywhere or Esc removes it. Text
+fields keep Tab for themselves while they are being edited.
+
+Each window has its own ring (`HemUiFocus` in its `HemWindow`): Tab in a view window or a
+panel's window moves through that window's controls only. Every command is also reachable
+without the pointer: the menus (F10, or Alt and a letter), the command palette (Cmd/Ctrl+K)
+and the context menu of the place under the pointer (Shift+F10 or the Menu key).
+
+### Empty, loading and error states (`hem_ui_state()`)
+
+A panel or view with nothing to show says why and what to do, centred in its area: a title
+in the title colour and one dim hint line (the hint is left out when the area is too low).
+**Empty** says what is missing and how to add it ("No probes": "Insert > Probe, or Probe at
+the pointer on the slice"); **loading** is a title whose dots move ("Computing the far
+field", with its progress as the hint; "Recording"; "Sweep running"); an **error** has the
+title in the alert colour after "Error:", so the colour is never the only sign.
+
+| Place | States |
+|---|---|
+| Slice, 3D view | No scene loaded |
+| Far field | No far-field box · Computing the far field (progress) · Not computed yet |
+| S-parameters | No ports · Sweep running · No S-parameters yet |
+| Photons | No photon detector · Not ready · No light at the detector yet |
+| Probe plot | No scene · Not built yet · No probes · Recording · No signal yet |
+| Scene panel | No scene open (with the ways to open one); a load error as an alert note |
+| Properties | Select an item above to edit it |
+| Log | No messages yet |
 
 ### Buttons (`hem_ui_button`, `hem_ui_icon_button`)
 
@@ -704,7 +734,14 @@ log stay, so load errors remain visible.
 ### Undo, redo and unsaved changes
 
 `src/app/history.c` keeps up to 100 scene states as JSON text. An edit becomes a step once
-the pointer and the text fields are let go, so dragging a value is one step.
+the pointer and the text fields are let go in every window, so dragging a value is one step
+wherever it is dragged.
+
+Undo covers every change to the scene, whatever made it: the panels and inspectors of any
+window, the menus, context menus and command palette, the world settings (each a document
+operator), and the agent link, since each step is the scene as it then was. What is not part
+of the scene changes at once and is not undone: the view (plane, camera, colour map), the
+layout, preferences and which objects are hidden in the 3D view.
 
 - **Where:** Edit > Undo and Redo, and their shortcuts.
 - **Revert** goes back to the last applied state (one undoable step) instead of reloading
