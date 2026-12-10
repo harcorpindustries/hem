@@ -30,19 +30,18 @@ static const char k_instructions[] =
 
 /* ------------------------------------------------------------------ sending */
 
-static HemMutex g_send_lock;
-static int g_send_lock_ready;
-
-void mcp_send_json(McpChannel *ch, cJSON *msg) {
+/* One message at a time per server: requests, jobs and notifications send from their own
+ * threads (srv->send_lock, made and freed with the server). */
+void mcp_send_json(McpServer *srv, McpChannel *ch, cJSON *msg) {
     char *text = cJSON_PrintUnformatted(msg);
     cJSON_Delete(msg);
     if (!text || !ch) {
         free(text);
         return;
     }
-    hem_mutex_lock(&g_send_lock);
+    hem_mutex_lock(&srv->send_lock);
     ch->send(ch, text);
-    hem_mutex_unlock(&g_send_lock);
+    hem_mutex_unlock(&srv->send_lock);
     free(text);
 }
 
@@ -52,27 +51,28 @@ static cJSON *message(void) {
     return m;
 }
 
-static void respond(McpChannel *ch, const cJSON *id, cJSON *result) {
+static void respond(McpServer *srv, McpChannel *ch, const cJSON *id, cJSON *result) {
     cJSON *m = message();
     cJSON_AddItemToObject(m, "id", id ? cJSON_Duplicate(id, 1) : cJSON_CreateNull());
     cJSON_AddItemToObject(m, "result", result);
-    mcp_send_json(ch, m);
+    mcp_send_json(srv, ch, m);
 }
 
-static void respond_error(McpChannel *ch, const cJSON *id, int code, const char *text) {
+static void respond_error(McpServer *srv, McpChannel *ch, const cJSON *id, int code,
+                          const char *text) {
     cJSON *m = message();
     cJSON_AddItemToObject(m, "id", id ? cJSON_Duplicate(id, 1) : cJSON_CreateNull());
     cJSON *e = cJSON_AddObjectToObject(m, "error");
     cJSON_AddNumberToObject(e, "code", code);
     cJSON_AddStringToObject(e, "message", text);
-    mcp_send_json(ch, m);
+    mcp_send_json(srv, ch, m);
 }
 
-static void notify(McpChannel *ch, const char *method, cJSON *params) {
+static void notify(McpServer *srv, McpChannel *ch, const char *method, cJSON *params) {
     cJSON *m = message();
     cJSON_AddStringToObject(m, "method", method);
     cJSON_AddItemToObject(m, "params", params);
-    mcp_send_json(ch, m);
+    mcp_send_json(srv, ch, m);
 }
 
 void mcp_progress(McpCall *c, double progress, double total, const char *text) {
@@ -88,7 +88,7 @@ void mcp_progress(McpCall *c, double progress, double total, const char *text) {
     if (text) {
         cJSON_AddStringToObject(p, "message", text);
     }
-    notify(c->ch, "notifications/progress", p);
+    notify(c->srv, c->ch, "notifications/progress", p);
 }
 
 /* ------------------------------------------------------------------ logging */
@@ -119,7 +119,7 @@ void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *text) {
     cJSON_AddStringToObject(p, "level", k_levels[level_rank(level)]);
     cJSON_AddStringToObject(p, "logger", "hem");
     cJSON_AddStringToObject(p, "data", text);
-    notify(srv->def, "notifications/message", p);
+    notify(srv, srv->def, "notifications/message", p);
 }
 
 static void log_sink(HemLogLevel level, double t, const char *text, void *user) {
@@ -273,7 +273,7 @@ static void call_thread(void *arg) {
             }
             cJSON_Delete(r.content);
         }
-        respond(c->ch, c->id, res);
+        respond(c->srv, c->ch, c->id, res);
     }
     if (c->ch->done) {
         c->ch->done(c->ch);
@@ -289,23 +289,23 @@ static void call_thread(void *arg) {
 static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpChannel *ch) {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
     if (!cJSON_IsString(name)) {
-        respond_error(ch, id, RPC_INVALID_PARAMS, "tools/call needs a tool name");
+        respond_error(srv, ch, id, RPC_INVALID_PARAMS, "tools/call needs a tool name");
         return 0;
     }
     if (!find_tool(srv, name->valuestring)) {
         char msg[160];
         snprintf(msg, sizeof msg, "unknown tool '%.100s'", name->valuestring);
-        respond_error(ch, id, RPC_INVALID_PARAMS, msg);
+        respond_error(srv, ch, id, RPC_INVALID_PARAMS, msg);
         return 0;
     }
     const cJSON *args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
     if (args && !cJSON_IsObject(args) && !cJSON_IsNull(args)) {
-        respond_error(ch, id, RPC_INVALID_PARAMS, "tool arguments must be an object");
+        respond_error(srv, ch, id, RPC_INVALID_PARAMS, "tool arguments must be an object");
         return 0;
     }
     McpCall *c = (McpCall *)calloc(1, sizeof *c);
     if (!c) {
-        respond_error(ch, id, RPC_INTERNAL_ERROR, "out of memory");
+        respond_error(srv, ch, id, RPC_INTERNAL_ERROR, "out of memory");
         return 0;
     }
     c->srv = srv;
@@ -321,7 +321,7 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
     hem_mutex_lock(&srv->lock);
     if (srv->n_calls >= srv->limits.max_calls) {
         hem_mutex_unlock(&srv->lock);
-        respond_error(ch, id, RPC_INTERNAL_ERROR,
+        respond_error(srv, ch, id, RPC_INTERNAL_ERROR,
                       "too many tool calls in progress; wait for some to finish");
         cJSON_Delete(c->id);
         cJSON_Delete(c->progress_token);
@@ -336,7 +336,7 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
     hem_mutex_unlock(&srv->lock);
     if (hem_thread_start_detached(call_thread, c) != 0) {
         call_unlink(srv, c);
-        respond_error(ch, id, RPC_INTERNAL_ERROR, "cannot start a thread");
+        respond_error(srv, ch, id, RPC_INTERNAL_ERROR, "cannot start a thread");
         cJSON_Delete(c->id);
         cJSON_Delete(c->progress_token);
         cJSON_Delete(c->args);
@@ -419,7 +419,7 @@ static int set_level(McpServer *srv, const cJSON *params) {
 /* One message (not a batch). */
 static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
     if (!cJSON_IsObject(msg)) {
-        respond_error(ch, NULL, RPC_INVALID_REQUEST, "a message must be a JSON object");
+        respond_error(srv, ch, NULL, RPC_INVALID_REQUEST, "a message must be a JSON object");
         if (ch->done) {
             ch->done(ch);
         }
@@ -432,7 +432,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
     if (!cJSON_IsString(method)) {
         /* responses to server requests (none are sent) or junk */
         if (is_request) {
-            respond_error(ch, id, RPC_INVALID_REQUEST, "missing method");
+            respond_error(srv, ch, id, RPC_INVALID_REQUEST, "missing method");
         }
         if (ch->done) {
             ch->done(ch);
@@ -452,23 +452,23 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         return;
     }
     if (!cJSON_IsString(id) && !cJSON_IsNumber(id)) {
-        respond_error(ch, NULL, RPC_INVALID_REQUEST, "id must be a string or a number");
+        respond_error(srv, ch, NULL, RPC_INVALID_REQUEST, "id must be a string or a number");
     } else if (strcmp(m, "initialize") == 0) {
-        respond(ch, id, initialize(srv, params));
+        respond(srv, ch, id, initialize(srv, params));
     } else if (strcmp(m, "ping") == 0) {
-        respond(ch, id, cJSON_CreateObject());
+        respond(srv, ch, id, cJSON_CreateObject());
     } else if (strcmp(m, "tools/list") == 0) {
-        respond(ch, id, tools_list(srv, params));
+        respond(srv, ch, id, tools_list(srv, params));
     } else if (strcmp(m, "tools/call") == 0) {
         if (tools_call(srv, id, params, ch)) {
             return; /* the call thread answers and calls done */
         }
     } else if (strcmp(m, "resources/list") == 0) {
-        respond(ch, id, mcp_resources_list(srv));
+        respond(srv, ch, id, mcp_resources_list(srv));
     } else if (strcmp(m, "resources/templates/list") == 0) {
         cJSON *res = cJSON_CreateObject();
         cJSON_AddItemToObject(res, "resourceTemplates", mcp_resource_templates());
-        respond(ch, id, res);
+        respond(srv, ch, id, res);
     } else if (strcmp(m, "resources/subscribe") == 0 || strcmp(m, "resources/unsubscribe") == 0) {
         const cJSON *uri = cJSON_GetObjectItemCaseSensitive(params, "uri");
         const int on = strcmp(m, "resources/subscribe") == 0;
@@ -500,9 +500,9 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         }
         hem_mutex_unlock(&srv->lock);
         if (rc == 0) {
-            respond(ch, id, cJSON_CreateObject());
+            respond(srv, ch, id, cJSON_CreateObject());
         } else {
-            respond_error(ch, id, RPC_INVALID_PARAMS,
+            respond_error(srv, ch, id, RPC_INVALID_PARAMS,
                           rc == -1 ? "uri must be a resource URI"
                                    : "too many subscriptions (the max_subscriptions limit)");
         }
@@ -514,14 +514,14 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         if (contents) {
             cJSON *res = cJSON_CreateObject();
             cJSON_AddItemToObject(res, "contents", contents);
-            respond(ch, id, res);
+            respond(srv, ch, id, res);
         } else {
-            respond_error(ch, id, -32002, err[0] ? err : "resource not found");
+            respond_error(srv, ch, id, -32002, err[0] ? err : "resource not found");
         }
     } else if (strcmp(m, "prompts/list") == 0) {
         cJSON *res = cJSON_CreateObject();
         cJSON_AddItemToObject(res, "prompts", mcp_prompts_list());
-        respond(ch, id, res);
+        respond(srv, ch, id, res);
     } else if (strcmp(m, "prompts/get") == 0) {
         const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
         char err[256] = "";
@@ -531,25 +531,25 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
                                           err, sizeof err)
                          : NULL;
         if (res) {
-            respond(ch, id, res);
+            respond(srv, ch, id, res);
         } else {
-            respond_error(ch, id, RPC_INVALID_PARAMS, err[0] ? err : "prompt name needed");
+            respond_error(srv, ch, id, RPC_INVALID_PARAMS, err[0] ? err : "prompt name needed");
         }
     } else if (strcmp(m, "logging/setLevel") == 0) {
         if (set_level(srv, params) == 0) {
-            respond(ch, id, cJSON_CreateObject());
+            respond(srv, ch, id, cJSON_CreateObject());
         } else {
-            respond_error(ch, id, RPC_INVALID_PARAMS, "unknown log level");
+            respond_error(srv, ch, id, RPC_INVALID_PARAMS, "unknown log level");
         }
     } else if (strcmp(m, "completion/complete") == 0) {
         cJSON *res = cJSON_CreateObject();
         cJSON *c = cJSON_AddObjectToObject(res, "completion");
         cJSON_AddArrayToObject(c, "values");
-        respond(ch, id, res);
+        respond(srv, ch, id, res);
     } else {
         char text[160];
         snprintf(text, sizeof text, "method not found: %.100s", m);
-        respond_error(ch, id, RPC_METHOD_NOT_FOUND, text);
+        respond_error(srv, ch, id, RPC_METHOD_NOT_FOUND, text);
     }
     if (ch->done) {
         ch->done(ch);
@@ -559,7 +559,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
 void mcp_server_handle(McpServer *srv, const char *text, McpChannel *ch) {
     cJSON *msg = cJSON_Parse(text);
     if (!msg) {
-        respond_error(ch, NULL, RPC_PARSE_ERROR, "invalid JSON");
+        respond_error(srv, ch, NULL, RPC_PARSE_ERROR, "invalid JSON");
         if (ch->done) {
             ch->done(ch);
         }
@@ -568,7 +568,7 @@ void mcp_server_handle(McpServer *srv, const char *text, McpChannel *ch) {
     if (cJSON_IsArray(msg)) {
         /* batches (2025-03-26): each element answered on its own */
         if (cJSON_GetArraySize(msg) == 0) {
-            respond_error(ch, NULL, RPC_INVALID_REQUEST, "empty batch");
+            respond_error(srv, ch, NULL, RPC_INVALID_REQUEST, "empty batch");
             if (ch->done) {
                 ch->done(ch);
             }
@@ -585,14 +585,11 @@ void mcp_server_handle(McpServer *srv, const char *text, McpChannel *ch) {
 /* ------------------------------------------------------------------ create / destroy */
 
 McpServer *mcp_server_create(const McpConfig *cfg, McpChannel *def) {
-    if (!g_send_lock_ready) {
-        hem_mutex_init(&g_send_lock);
-        g_send_lock_ready = 1;
-    }
     McpServer *srv = (McpServer *)calloc(1, sizeof *srv);
     if (!srv) {
         return NULL;
     }
+    hem_mutex_init(&srv->send_lock);
     hem_mutex_init(&srv->lock);
     hem_cond_init(&srv->cond);
     srv->def = def;
@@ -652,7 +649,7 @@ void mcp_send_updated(McpServer *srv, const char *uri) {
     cJSON_AddStringToObject(msg, "jsonrpc", "2.0");
     cJSON_AddStringToObject(msg, "method", "notifications/resources/updated");
     cJSON_AddStringToObject(cJSON_AddObjectToObject(msg, "params"), "uri", uri);
-    mcp_send_json(ch, msg);
+    mcp_send_json(srv, ch, msg);
 }
 
 void mcp_server_cancel_all(McpServer *srv) {
@@ -694,5 +691,6 @@ void mcp_server_destroy(McpServer *srv) {
     free(srv->scenes);
     hem_cond_destroy(&srv->cond);
     hem_mutex_destroy(&srv->lock);
+    hem_mutex_destroy(&srv->send_lock);
     free(srv);
 }

@@ -219,17 +219,17 @@ static void em_destroy(void *st) {
     free(e);
 }
 
-static void *em_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static int em_create(HemWorld *w, int self, const void *config, void **state, char *err, size_t n) {
     const char *c0 = (const char *)config;
     if (!c0 || !(c0[0] == 'E' && c0[1] == 'M' && c0[2] == 'W' && c0[3] == 'S')) {
         snprintf(err, n, "electromagnetics needs its scene: build the world from a scene");
-        return NULL;
+        return -1;
     }
     const EmSetup *setup = (const EmSetup *)config;
     Em *e = (Em *)calloc(1, sizeof *e);
     if (!e) {
         snprintf(err, n, "out of memory");
-        return NULL;
+        return -1;
     }
     e->w = w;
     e->self = self;
@@ -307,9 +307,10 @@ static void *em_create(HemWorld *w, int self, const void *config, char *err, siz
     cJSON_Delete(c);
     if (rc != 0) {
         em_destroy(e);
-        return NULL;
+        return -1;
     }
-    return e;
+    *state = e;
+    return 0;
 }
 
 static int em_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -715,13 +716,16 @@ static void em_stats(void *st, HemModuleStats *o) {
     o->bytes = (double)e->ncell * sizeof(double);
 }
 
-const HemModuleClass hem_em_module = {"em",       NULL,       em_create,  em_declare, em_setup,
-                                      NULL,       em_advance, em_provide, NULL,       em_checkpoint,
-                                      em_restore, em_stats,   em_destroy};
+const HemModuleClass hem_em_module = {HEM_MODULE_CLASS_HEADER, .name = "em",
+                                      .create = em_create,     .declare = em_declare,
+                                      .setup = em_setup,       .advance = em_advance,
+                                      .provide = em_provide,   .checkpoint = em_checkpoint,
+                                      .restore = em_restore,   .stats = em_stats,
+                                      .destroy = em_destroy};
 
 int hem_em_module_report(HemWorld *w, int module, HemEmReport *out) {
     memset(out, 0, sizeof *out);
-    if (!w || module < 0 || module >= w->nmodules || w->module[module].cls != &hem_em_module) {
+    if (!w || module < 0 || module >= w->nmodules || w->module[module].cls.create != em_create) {
         return -1;
     }
     const Em *e = (const Em *)w->module[module].state;

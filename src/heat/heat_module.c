@@ -59,15 +59,16 @@ static void heat_destroy(void *st) {
     free(h);
 }
 
-static void *heat_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static int heat_create(HemWorld *w, int self, const void *config, void **state, char *err,
+                       size_t n) {
     if (!config) {
         snprintf(err, n, "no configuration");
-        return NULL;
+        return -1;
     }
     Heat *h = (Heat *)calloc(1, sizeof *h);
     if (!h) {
         snprintf(err, n, "out of memory");
-        return NULL;
+        return -1;
     }
     h->w = w;
     h->self = self;
@@ -92,13 +93,14 @@ static void *heat_create(HemWorld *w, int self, const void *config, char *err, s
     if (!h->setup) {
         snprintf(err, n, "out of memory");
         heat_destroy(h);
-        return NULL;
+        return -1;
     }
     if (heat_config_parse(h->setup, &h->cfg, err, n) != 0) {
         heat_destroy(h);
-        return NULL;
+        return -1;
     }
-    return h;
+    *state = h;
+    return 0;
 }
 
 static int heat_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -488,7 +490,7 @@ int heat_module_report(void *state, HeatReport *out) {
 }
 
 void *heat_world_module(HemWorld *w, int module, const char **name) {
-    if (!w || module < 0 || module >= w->nmodules || w->module[module].cls != &hem_heat_module) {
+    if (!w || module < 0 || module >= w->nmodules || w->module[module].cls.create != heat_create) {
         return NULL;
     }
     if (name) {
@@ -516,5 +518,7 @@ double heat_module_probe(void *state, const double p[3]) {
 }
 
 const HemModuleClass hem_heat_module = {
-    "heat", NULL,        heat_create,     heat_declare, heat_setup_cb, heat_stable, heat_advance,
-    NULL,   heat_accept, heat_checkpoint, heat_restore, heat_stats,    heat_destroy};
+    HEM_MODULE_CLASS_HEADER, .name = "heat",         .create = heat_create,
+    .declare = heat_declare, .setup = heat_setup_cb, .stable_dt = heat_stable,
+    .advance = heat_advance, .accept = heat_accept,  .checkpoint = heat_checkpoint,
+    .restore = heat_restore, .stats = heat_stats,    .destroy = heat_destroy};

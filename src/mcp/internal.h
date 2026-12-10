@@ -168,6 +168,7 @@ int mcp_subscribed_locked(const McpServer *srv, const char *uri);
 void mcp_send_updated(McpServer *srv, const char *uri);
 
 struct McpServer {
+    HemMutex send_lock; /* one message at a time to the clients */
     char root[MCP_PATH_MAX];
     char out_dir[MCP_PATH_MAX];
     char examples_dir[MCP_PATH_MAX];
@@ -284,7 +285,7 @@ size_t mcp_add_series(cJSON *obj, const char *key, const float *v, size_t n, siz
                       size_t max_points);
 
 /* protocol (server.c) */
-void mcp_send_json(McpChannel *ch, cJSON *msg); /* takes ownership */
+void mcp_send_json(McpServer *srv, McpChannel *ch, cJSON *msg); /* takes ownership */
 void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *message);
 
 /* resources (resources.c) */
