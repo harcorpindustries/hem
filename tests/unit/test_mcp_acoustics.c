@@ -148,7 +148,8 @@ static void test_tools(McpServer *srv, Cap *c, const char *out) {
     const cJSON *pr = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(m0, "probes"), 0);
     const double samples = num(pr, "samples"), dt = num(m0, "time_step");
     printf("  acoustics_report: %g cells on the %s, %g samples of %.3g s, sound %.2f m/s\n",
-           num(m0, "cells"), cJSON_IsString(cJSON_GetObjectItemCaseSensitive(m0, "device"))
+           num(m0, "cells"),
+           cJSON_IsString(cJSON_GetObjectItemCaseSensitive(m0, "device"))
                ? cJSON_GetObjectItemCaseSensitive(m0, "device")->valuestring
                : "?",
            samples, dt, num(cJSON_GetObjectItemCaseSensitive(m0, "sound_speed"), "max"));
