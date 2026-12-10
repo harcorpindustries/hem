@@ -108,7 +108,7 @@ int hem_ui_focus_next(struct nk_context *ctx) {
     return hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * s, s);
 }
 
-int hem_ui_combo(struct nk_context *ctx, const char **items, int count, int selected,
+int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, int selected,
                  int item_height, struct nk_vec2 size) {
     const int keyed = hem_ui_focus_next(ctx);
     const int v = nk_combo(ctx, items, count, selected, item_height, size);

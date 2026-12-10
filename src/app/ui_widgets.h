@@ -84,7 +84,7 @@ void hem_ui_focus_edit(struct nk_context *ctx);
  *  (the caller moves to the next choice). */
 int hem_ui_focus_next(struct nk_context *ctx);
 /** nk_combo in the Tab order: with the ring on it, Space or Enter picks the next choice. */
-int hem_ui_combo(struct nk_context *ctx, const char **items, int count, int selected,
+int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, int selected,
                  int item_height, struct nk_vec2 size);
 /** 1 when the left button was released over `r` this frame after being pressed inside it. */
 int hem_ui_clicked(const struct nk_context *ctx, struct nk_rect r);

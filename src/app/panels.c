@@ -500,8 +500,9 @@ static int edit_combo(App *app, const char *k, int value, const char **items, in
     nk_layout_row_template_end(ctx);
     label_cell(app, k, 1);
     const float w = nk_widget_width(ctx);
-    const int nv = hem_ui_combo(ctx, items, count, value, (int)S(HEM_UI_ROW),
-                            nk_vec2(w, S(HEM_UI_ROW + 4) * (float)(count < 8 ? count : 8) + S(12)));
+    const int nv =
+        hem_ui_combo(ctx, items, count, value, (int)S(HEM_UI_ROW),
+                     nk_vec2(w, S(HEM_UI_ROW + 4) * (float)(count < 8 ? count : 8) + S(12)));
     if (nv != value) {
         app->scene_dirty = 1;
     }
@@ -2101,11 +2102,11 @@ static void control_panel(App *app) {
     hem_ui_label(ctx, "Field", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->w->view.component =
         hem_ui_combo(ctx, k_comp_items, 8, app->w->view.component, (int)S(HEM_UI_ROW),
-                 nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 8 + S(12)));
+                     nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 8 + S(12)));
     hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->w->view.colormap =
         hem_ui_combo(ctx, k_cmap_items, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
-                 nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
+                     nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
     nk_layout_row_template_push_dynamic(ctx);

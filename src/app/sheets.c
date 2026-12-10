@@ -558,7 +558,7 @@ static void settings_page(App *app, int tab) {
             hem_ui_label(ctx, "Steps per frame", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             const float w = nk_widget_width(ctx);
             cur = hem_ui_combo(ctx, (const char **)labels, 10, cur, (int)S(HEM_UI_ROW),
-                           nk_vec2(w, S(HEM_UI_ROW + 4) * 8 + S(12)));
+                               nk_vec2(w, S(HEM_UI_ROW + 4) * 8 + S(12)));
             sim->steps_per_frame = spf[cur];
         }
         break;
@@ -578,7 +578,7 @@ static void settings_page(App *app, int tab) {
         const float w = nk_widget_width(ctx);
         app->w->view.colormap =
             hem_ui_combo(ctx, (const char **)cmaps, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
-                     nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
+                         nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
         settings_note(app, "The Display menu and the Simulation panel's Display section have "
                            "these too.");
         break;
