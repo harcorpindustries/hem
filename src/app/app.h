@@ -66,6 +66,12 @@ typedef struct HemWindow {
     int menu_count;
     HemRect menu_drop, menu_subr;
     int split_drag, split_hover;
+    /* the slice position last under the pointer in this window (metres) and the field there:
+     * Probe at the pointer, Cut across here, Copy value at the pointer */
+    int point_valid;
+    double point[3];
+    int point_value_valid;
+    float point_value;
     HemLayout *layout; /* main: &App.prefs.layout (saved); a view window: its own */
     int ff_freq;
 } HemWindow;
@@ -169,12 +175,6 @@ typedef struct App {
     int ctx_panel;
     int ctx_log_line;
     int log_line_hit;
-    /* the slice position last under the pointer (metres) and the field there: Probe at the
-     * pointer, Cut across here, Copy value at the pointer */
-    int point_valid;
-    double point[3];
-    int point_value_valid;
-    float point_value;
     /* the item being renamed (its selection kind; 0 none) and the name typed so far */
     int rename_kind;
     int rename_index;
