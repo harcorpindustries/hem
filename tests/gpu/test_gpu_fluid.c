@@ -279,6 +279,7 @@ static void test_heat_checkpoint(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0); /* the last line is there if a test crashes */
     RUN_TEST(test_cpu_gpu);
     RUN_TEST(test_poiseuille);
     RUN_TEST(test_checkpoint);
