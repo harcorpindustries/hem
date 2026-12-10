@@ -661,7 +661,12 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
         let field0 = hdr(H_FIELD0) == 1u;
         if (field0) {
             for (var i = 0u; i < 7u; i = i + 1u) {
-                let v = pull_g(q, x, 0u, i);
+                var v: f32;
+                if (interior) {
+                    v = loadg(0u, i, u32(i32(q) - dot(cvec(i), stride)));
+                } else {
+                    v = pull_g(q, x, 0u, i);
+                }
                 gT[i] = v;
                 theta = theta + v;
             }
@@ -753,7 +758,11 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
                 if (k == 0u && field0) {
                     gi = gT[i];
                 } else {
-                    gi = pull_g(q, x, k, i);
+                    if (interior) {
+                        gi = loadg(k, i, u32(i32(q) - dot(cvec(i), stride)));
+                    } else {
+                        gi = pull_g(q, x, k, i);
+                    }
                 }
                 g[i] = gi;
                 v = v + gi;

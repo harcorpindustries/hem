@@ -20,7 +20,7 @@
 #include <string.h>
 
 #define GPU_AUTO_CELLS 32768u /* device "auto": the GPU from this many cells on */
-#define POOL_MIN_CELLS 4096u  /* threads on the CPU from this many cells on */
+#define POOL_MIN_CELLS 1024u  /* threads on the CPU from this many cells on */
 #define BLOB_VERSION   1.0
 #define BLOB_HEAD      24
 

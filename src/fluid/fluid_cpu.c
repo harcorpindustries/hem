@@ -564,6 +564,11 @@ static double wale_nut(const Ctx *c, size_t q, const long x[3]) {
     return cw * cw * sdsd * rs / den;
 }
 
+/* The offset of direction i's upstream cell away from walls and faces. */
+static long goff(const FlLatticeDef *L, const long stride[3], int i) {
+    return L->c[i][0] * stride[0] + L->c[i][1] * stride[1] + L->c[i][2] * stride[2];
+}
+
 static void collide_cell(const Ctx *c, size_t q) {
     const FlModel *m = c->m;
     const size_t n = m->ncell;
@@ -616,7 +621,8 @@ static void collide_cell(const Ctx *c, size_t q) {
     double gT[FL_TQ] = {0.0}, theta = 0.0;
     if (m->field0) {
         for (int i = 0; i < FL_TQ; ++i) {
-            gT[i] = pull_g(c, q, x, 0, i);
+            gT[i] = interior ? loadg(c, 0, i, (size_t)((long)q - goff(L, stride, i)))
+                             : pull_g(c, q, x, 0, i);
             theta += gT[i];
         }
     }
@@ -701,7 +707,9 @@ static void collide_cell(const Ctx *c, size_t q) {
     for (int kf = 0; kf < m->nd; ++kf) {
         double g[FL_TQ], v = 0.0;
         for (int i = 0; i < FL_TQ; ++i) {
-            g[i] = kf == 0 && m->field0 ? gT[i] : pull_g(c, q, x, kf, i);
+            g[i] = kf == 0 && m->field0 ? gT[i]
+                   : interior           ? loadg(c, kf, i, (size_t)((long)q - goff(L, stride, i)))
+                                        : pull_g(c, q, x, kf, i);
             v += g[i];
         }
         const double og = 1.0 / (1.0 / m->omega_g[kf][mat] + m->turb_g[kf] * nut);
