@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { K_STEP = 0, K_PROBE, K_FORCE, K_WHEAT, K_N };
+enum { K_STEP = 0, K_PROBE, K_FLINK, K_FORCE, K_WHEAT, K_N };
 
 /* header words of the model buffer (shaders/lbm.wgsl) */
 enum {
@@ -63,6 +63,8 @@ enum {
     H_HASGRAV,
     H_HASGSRC,
     H_HASWALLT,
+    H_FSCR = 45, /* 3 per force link: its force this step */
+    H_NFL,       /* force links in all */
     H_WORDS = 64
 };
 
@@ -230,7 +232,9 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
     h[H_FDEF] = (uint32_t)(off += 2u * nfl);
     h[H_PROBE] = (uint32_t)(off += 2u * (uint64_t)m->nforce);
     h[H_REC] = (uint32_t)(off += 16u * (uint64_t)m->nprobe);
-    h[H_OMEGAG] = (uint32_t)(off += (uint64_t)BATCH * g->stride);
+    h[H_FSCR] = (uint32_t)(off += (uint64_t)BATCH * g->stride);
+    h[H_OMEGAG] = (uint32_t)(off += 3u * nfl);
+    h[H_NFL] = (uint32_t)nfl;
     h[H_TURBG] = (uint32_t)(off += 256u * FL_MAX_FIELDS);
     h[H_BETA] = (uint32_t)(off += 16u);
     h[H_RHOCP] = (uint32_t)(off += 256u);
@@ -279,7 +283,8 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
         fl_gpu_destroy(g);
         return NULL;
     }
-    static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force", "lbm_wall_heat"};
+    static const char *const entries[K_N] = {"lbm_step", "lbm_probe", "lbm_force_links",
+                                             "lbm_force", "lbm_wall_heat"};
     /* one shader module per kernel, each compiled on its own: a driver that fails on one names
      * it in the log (kernel ids follow each other either way) */
     g->kernel = -1;
@@ -598,8 +603,10 @@ int fl_gpu_run(FlGpu *g, const FlModel *m, long first, int steps, const uint8_t 
                                       (uint64_t)m->nprobe);
             }
             if (m->nforce) {
+                rc |= hem_gpu_num_run(g->num, g->kernel + K_FLINK, src, dst, g->c, &p,
+                                      (uint64_t)g->hdr[H_NFL]);
                 rc |= hem_gpu_num_run(g->num, g->kernel + K_FORCE, src, dst, g->c, &p,
-                                      256u * (uint64_t)m->nforce);
+                                      (uint64_t)m->nforce);
             }
         }
         row += sample[s] ? 1 : 0;
