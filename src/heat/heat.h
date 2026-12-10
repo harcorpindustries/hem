@@ -243,6 +243,10 @@ int heat_gpu_upload_power(HeatGpu *g, const HeatModel *m);
 int heat_gpu_set_state(HeatGpu *g, const float *theta, const float *acc2);
 int heat_gpu_get_theta(HeatGpu *g, float *theta);
 int heat_gpu_get_acc(HeatGpu *g, float *acc2);
+/* Phase change: the enthalpy per cell (J relative to T0). */
+int heat_gpu_set_enthalpy(HeatGpu *g, const float *h);
+int heat_gpu_set_enthalpy_d(HeatGpu *g, const double *h, size_t n);
+int heat_gpu_get_enthalpy(HeatGpu *g, float *h);
 int heat_gpu_step(HeatGpu *g, const HeatModel *m, const HeatConfig *cfg, double dt,
                   double *energy_source, HeatStepStats *st, char *err, size_t err_size);
 const char *heat_gpu_adapter(const HeatGpu *g);
