@@ -143,7 +143,13 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
 
 - **Bands**: octaves or third octaves, each a zero-phase band-pass (second-order Butterworth
   high- and low-pass at the band edges, run forwards and backwards: fourth order at each edge),
-  up to the time step's Nyquist frequency.
+  up to the time step's Nyquist frequency. The bands are base-ten bands as IEC 61260-1:2014
+  defines them: G = 10^(3/10), exact mid-band frequencies 1000 G^(x/b) Hz (b = 1 for octaves,
+  3 for third octaves) named by their nominal frequencies (ISO 266: 125, 1000, 1250 Hz), and
+  edges at G^(-+1/(2b)) times the mid-band frequency. A nominal frequency asked for is mapped to
+  its exact mid-band frequency (reported as `midband`); a frequency that is not a nominal one is
+  used as given. The filters' attenuation at the edges (about 6 dB, from the forward-backward
+  pass) is reported by the validation report against IEC 61260-1 (docs/validation.md).
 - **Onset** of the direct sound where the squared response first comes within 20 dB of its
   peak; **Schroeder**'s backward integration gives the decay curve from there.
 - **EDT** (0 to -10 dB), **T20** (-5 to -25 dB) and **T30** (-5 to -35 dB), each the

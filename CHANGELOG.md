@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
+  mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
+  their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
+  frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
+  the exact `midband` beside the nominal centre.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
