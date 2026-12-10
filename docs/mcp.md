@@ -185,6 +185,10 @@ undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
 heat_setup                               heat physics on an object or region, in one undo step
 heat_report, heat_probe                  temperatures, power and energy budget; T at points
+acoustics_setup                          acoustics on an object or region (c(T) from heat.T)
+acoustics_report, acoustics_probe        sound speed, energy; probe series and spectra, paged
+acoustics_map, acoustics_room            DFT and Leq maps, paged; RT60, EDT, C80, D50 per band
+acoustics_auralise                       a listener's WAV (optionally a dry recording convolved)
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
@@ -347,6 +351,21 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   and last solve, and `heat_probe` the temperature at one point or at any number of points a
   page at a time. The ambient and sky temperatures of convection and radiation come from the
   scene's `environment` unless a boundary gives its own.
+- Acoustics (docs/physics/acoustics.md): `acoustics_setup` gives an object (a room, an
+  enclosure) or a region an acoustics module with its options (background medium, boundaries,
+  sources, probes, monitors, air absorption, device; `world_schema` id `module.acoustics`) and
+  couples another module's temperature into it (`temperature_from`, e.g. `heat.T`) so the speed
+  of sound follows `c(T)`, as one undo step: the operator `acoustics.setup`. Options stay
+  editable with `prop_set` (`physics/acoustics/sources/0/frequency`). After `world_open` and
+  `world_run`: `acoustics_report` (time step, sound speeds, temperatures, energy, probes,
+  monitors, the grid's resolved frequency), `acoustics_probe` (a probe's pressure or velocity
+  every step, or its spectrum, a page at a time), `acoustics_map` (a monitor's Leq or DFT map,
+  a page at a time), `acoustics_room` (ISO 3382-1: EDT, T20, T30, C50, C80, D50 and centre time,
+  broadband and per octave or third octave, with Sabine's and Eyring's predictions when given
+  the room's volume, surface and absorption) and `acoustics_auralise` (the listener's sound as a
+  WAV file in the output folder, or a dry recording convolved with the probe's response). A
+  recording a source plays (`signal: wav`) is read through the same path rules as every file:
+  relative to the output folder, inside the server's root.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
   one world take turns; closing a world another call is using frees it when that call ends.

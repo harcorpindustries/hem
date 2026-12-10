@@ -179,6 +179,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
+  src/mcp/tools_acoustics.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
   src/mcp/resources.c

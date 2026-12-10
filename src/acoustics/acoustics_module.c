@@ -10,6 +10,7 @@
 #include "acoustics/acoustics.h"
 
 #include "hem/hem.h"
+#include "world/world_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -945,6 +946,17 @@ double ac_module_probe_at(void *state, const double p[3]) {
     }
     const size_t q = idx[0] + (size_t)g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
     return a->m.cell_medium[q] >= 0 ? a->st.p[q] : NAN;
+}
+
+void *ac_world_module(HemWorld *w, int module, const char **name) {
+    if (!w || module < 0 || module >= w->nmodules ||
+        w->module[module].cls.create != ac_create) {
+        return NULL;
+    }
+    if (name) {
+        *name = w->module[module].name;
+    }
+    return w->module[module].state;
 }
 
 const AcModel *ac_module_model(void *state) {
