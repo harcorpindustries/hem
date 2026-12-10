@@ -50,9 +50,9 @@ compressible fluid with sound speed `c_s = 1 / sqrt(3)` and kinematic viscosity
 
 Distributions are stored as deviations from the rest equilibrium, `f_i - w_i`, so a fluid at
 rest is all zeros and the increments of a step stay well inside float precision. The CPU runs
-in double precision (the reference); the GPU in single precision, or with `storage: f16` in half
-floats, two directions to a 32-bit word (half the memory and bandwidth). Half-float storage is
-validated on laminar flow to 1 % in CI and is kept only while it passes.
+in double precision (the reference); the GPU in single precision. (Half-float storage was tried:
+IEEE binary16 deviations missed plane Poiseuille flow by 3.3 %, outside the 1 % it had to meet,
+so it is not offered.)
 
 Each step is one fused kernel: every cell pulls the post-collision values of the step before
 from its upstream neighbours, applies the boundary conditions where the upstream cell is a wall
@@ -180,7 +180,8 @@ source of the flow; it is zero in uniform flow (tested).
   now and its mean since `average_start`, the drag and lift coefficients
   `C = F / (0.5 rho0 U^2 A)` (the reference area defaults to the body's frontal area within the
   region, so a 2D run gets the area per depth of its one cell) and the **Strouhal number**
-  `St = f L / U` from the period of the lift's upward crossings through its mean.
+  `St = f L / U` from the period of the lift's upward crossings through its mean; once the
+  lift is periodic the mean force is taken over whole periods.
 - `probes`: velocity and pressure at points (trilinear between cell centres), recorded with the
   forces.
 - `planes`: volume and mass flow, mean velocity and mean pressure across a layer of cells.
@@ -194,7 +195,7 @@ source of the flow; it is zero in uniform flow (tested).
   matches the scheme), both integrated over the windows. In steady flow the power in equals the
   dissipation (tested to 2 % in plane Poiseuille flow). The work of moving walls is not counted.
 - **Checkpoints**: the distributions, the macroscopic values, the series and the budgets; a
-  restored run continues bit for bit, on the CPU and on the GPU (in half floats too).
+  restored run continues bit for bit, on the CPU and on the GPU.
 
 ## Validation (CI)
 
@@ -213,8 +214,8 @@ Tolerances are fixed before the runs and are not loosened.
 | lid-driven cavity, Re 100, 64 x 64 | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed on both centre lines |
 | flow past a cylinder, Re 100, D = 10 cells (`gpu.fluid`) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35 |
 | GPU against CPU (D3Q19 and D3Q27, BGK, TRT, regularised, LES, every boundary) | the CPU reference | velocities 1e-4, forces 1e-3 |
-| Poiseuille on the GPU | analytic | f32 1e-3 (TRT); f16 storage 1 % |
-| checkpoints and repeated runs | the uninterrupted run | bit for bit (CPU, GPU f32 and f16) |
+| Poiseuille on the GPU | analytic | 1e-3 (TRT, regularised) |
+| checkpoints and repeated runs | the uninterrupted run | bit for bit (CPU and GPU) |
 | air on Mars | ideal-gas mixture, Sutherland and Wilke | 1e-12 (density), 1e-6 (viscosity) |
 | conduction between two temperatures, and from a heat flux (`unit.fluid_thermal`) | exact lines | 1e-4 of the span |
 | a puff of a scalar in uniform flow | its moments | amount 1e-12; speed 1e-6; spread 0.5 % of the scheme's diffusivity |

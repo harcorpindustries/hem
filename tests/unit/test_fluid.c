@@ -579,7 +579,7 @@ static void test_cavity(void) {
 
 static void test_checkpoint(void) {
     static char json[8192];
-    fl_busy_scene(json, sizeof json, "cpu", "d3q19", "regularized", "wale", "f32");
+    fl_busy_scene(json, sizeof json, "cpu", "d3q19", "regularized", "wale");
     HemWorld *a = fl_must_build(json);
     HemWorld *b = fl_must_build(json);
     HemWorld *c = fl_must_build(json);
@@ -640,12 +640,13 @@ static const char *g_examples = NULL;
 static void test_examples(void) {
     static const char *const files[] = {"world/fluid_cylinder.json", "world/fluid_cavity.json",
                                         "world/fluid_mars_wind.json"};
+    static const char *const modules[] = {"flow", "flow", "wind"};
     static const double run_for[] = {1.0, 1.0, 0.1};
     for (size_t i = 0; g_examples && i < sizeof files / sizeof files[0]; ++i) {
         char path[1024], err[1024] = "";
         snprintf(path, sizeof path, "%s/%s", g_examples, files[i]);
         HemScene s;
-        CHECK(hem_scene_load_json(path, &s, err, sizeof err) == 0);
+        CHECK(fl_load_example_cpu(path, modules[i], &s) == 0);
         HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
         if (!w) {
             printf("  %s: %s\n", files[i], err);

@@ -581,8 +581,6 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
         (FlTurbulence)enum_index(hem_option_string(set, c, "turbulence"), "none|smagorinsky|wale");
     cfg->c_smag = hem_option_number(set, c, "smagorinsky_constant");
     cfg->c_wale = hem_option_number(set, c, "wale_constant");
-    cfg->storage = enum_index(hem_option_string(set, c, "storage"), "f32|f16") == 1 ? FL_STORE_F16
-                                                                                    : FL_STORE_F32;
     cfg->velocity_scale = hem_option_number(set, c, "velocity_scale");
     cfg->length_scale = hem_option_number(set, c, "length_scale");
     cfg->mach = hem_option_number(set, c, "mach");
