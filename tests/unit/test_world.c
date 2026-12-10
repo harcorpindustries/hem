@@ -14,6 +14,8 @@
 #include "world_modules.h"
 
 #include <math.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -327,8 +329,83 @@ static void test_picard_order(void) {
     CHECK(it1 > 10 && it1 < 10 * 20); /* more than one iteration per window, converging */
 }
 
+/* The versioned module ABI (HemModuleClass): the header every class starts with, a class built
+ * for another major version refused with a reason, an older class (fewer callbacks) or a newer
+ * one (more) taken as far as both know, a module without state, and create reporting errors in
+ * its return value. */
+static int g_null_destroyed;
+
+static int null_create(HemWorld *w, int self, const void *cfg, void **state, char *err, size_t n) {
+    (void)w;
+    (void)self;
+    (void)cfg;
+    (void)err;
+    (void)n;
+    *state = NULL; /* nothing to keep */
+    return 0;
+}
+
+static int failing_create(HemWorld *w, int self, const void *cfg, void **state, char *err,
+                          size_t n) {
+    (void)w;
+    (void)self;
+    (void)cfg;
+    *state = NULL;
+    snprintf(err, n, "no licence for this module");
+    return -1;
+}
+
+static void null_destroy(void *st) {
+    (void)st;
+    ++g_null_destroyed;
+}
+
+static void test_module_abi(void) {
+    CHECK(offsetof(HemModuleClass, abi_version) == 0);
+    CHECK(offsetof(HemModuleClass, struct_size) == 4);
+    CHECK(k_lin.abi_version == HEM_MODULE_ABI_VERSION &&
+          hem_world_module_abi() == k_lin.abi_version);
+    CHECK(k_lin.struct_size == sizeof(HemModuleClass));
+    const HemGridSpec g = {{0, 0, 0}, {1, 1, 1}, {2, 2, 2}};
+    LinCfg lc = {1.0, 0.0, 0.0};
+    HemWorld *w = hem_world_create();
+    CHECK(hem_world_add_region(w, "r", &g) == 0);
+    /* another major version: refused, and the message says which */
+    HemModuleClass other = k_lin;
+    other.abi_version = (2u << 16) | 3u;
+    CHECK(hem_world_add_module(w, &other, "a", 0, &lc) == -1);
+    CHECK(strstr(hem_world_error(w), "module ABI 2.3") != NULL);
+    /* not a class at all */
+    other = k_lin;
+    other.struct_size = 8;
+    CHECK(hem_world_add_module(w, &other, "b", 0, &lc) == -1);
+    /* a newer minor version (callbacks this HEM does not know follow): taken */
+    union {
+        HemModuleClass cls;
+        unsigned char bytes[sizeof(HemModuleClass) + 64];
+    } newer;
+    memset(&newer, 0xab, sizeof newer);
+    newer.cls = k_lin;
+    newer.cls.abi_version = HEM_MODULE_ABI_VERSION + 1u;
+    newer.cls.struct_size = (uint32_t)sizeof newer;
+    CHECK(hem_world_add_module(w, &newer.cls, "c", 0, &lc) == 0);
+    /* (an older minor version, with fewer callbacks, appears with minor 1: its missing callbacks
+     * read as NULL, since the world zero-fills its copy past struct_size) */
+    /* a module without state, and a create that fails with its reason */
+    const HemModuleClass stateless = {HEM_MODULE_CLASS_HEADER, .name = "stateless",
+                                      .create = null_create, .destroy = null_destroy};
+    CHECK(hem_world_add_module(w, &stateless, "e", 0, NULL) == 1);
+    const HemModuleClass failing = {HEM_MODULE_CLASS_HEADER, .name = "failing",
+                                    .create = failing_create, .destroy = null_destroy};
+    CHECK(hem_world_add_module(w, &failing, "f", 0, NULL) == -1);
+    CHECK(strstr(hem_world_error(w), "no licence for this module") != NULL);
+    hem_world_destroy(w);
+    CHECK(g_null_destroyed == 0); /* nothing to destroy: no state was made */
+}
+
 int main(void) {
     RUN_TEST(test_units);
+    RUN_TEST(test_module_abi);
     RUN_TEST(test_transfer);
     RUN_TEST(test_wiring_errors);
     RUN_TEST(test_subcycling_exact);

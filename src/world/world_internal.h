@@ -18,7 +18,7 @@ typedef struct Region {
 
 typedef struct Module {
     char name[HEM_WORLD_NAME_MAX];
-    const HemModuleClass *cls;
+    HemModuleClass cls; /* the world's copy (newer fields NULL for an older module) */
     void *state;
     int region;
     int picard;      /* part of a Picard group */

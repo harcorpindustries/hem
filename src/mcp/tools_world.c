@@ -8,6 +8,7 @@
 
 #include "doc/doc.h"
 #include "heat/heat.h"
+#include "thermo/thermo.h"
 #include "world/modules.h"
 #include "schema/options.h"
 #include "world/transfer.h"
@@ -1191,135 +1192,275 @@ static int t_heat_probe(McpCall *c, const cJSON *args, McpResult *r) {
     }
     world_release(c->srv, mw);
     return rc;
-}
+    /* ------------------------------------------------------------------ thermodynamics */
 
-/* ------------------------------------------------------------------ table */
+    static void state_into(cJSON * o, const HemThermoState *s) {
+        static const char *const phases[] = {"gas", "liquid", "supercritical", "saturated"};
+        cJSON_AddNumberToObject(o, "temperature", s->T);
+        cJSON_AddNumberToObject(o, "pressure", s->p);
+        cJSON_AddNumberToObject(o, "density", s->rho);
+        cJSON_AddNumberToObject(o, "specific_volume", s->v);
+        cJSON_AddNumberToObject(o, "enthalpy", s->h);
+        cJSON_AddNumberToObject(o, "internal_energy", s->u);
+        cJSON_AddNumberToObject(o, "entropy", s->s);
+        cJSON_AddNumberToObject(o, "cp", s->cp);
+        cJSON_AddNumberToObject(o, "cv", s->cv);
+        if (isfinite(s->w)) {
+            cJSON_AddNumberToObject(o, "speed_of_sound", s->w);
+        }
+        cJSON_AddNumberToObject(o, "compressibility", s->z);
+        cJSON_AddStringToObject(o, "phase", phases[s->phase & 3]);
+    }
+
+    static int t_thermo_state(McpCall * c, const cJSON *args, McpResult *r) {
+        (void)c;
+        const char *name = mcp_arg_str(args, "fluid");
+        const char *eos = mcp_arg_str(args, "eos");
+        HemFluid f;
+        if (hem_fluid_preset(name ? name : "custom", eos ? eos : "", &f) != 0) {
+            if (name && strcmp(name, "custom") != 0) {
+                return mcp_fail(r,
+                                "no fluid '%s' with equation of state '%s' (fluids: air, nitrogen, "
+                                "oxygen, argon, carbon_dioxide, methane, hydrogen, helium, "
+                                "water_vapour (ideal_gas, peng_robinson), water (IAPWS-IF97), "
+                                "water_liquid (incompressible), or custom)",
+                                name, eos ? eos : "");
+            }
+            /* a custom fluid from its parameters */
+            memset(&f, 0, sizeof f);
+            f.t_ref = 298.15;
+            f.p_ref = 101325.0;
+            const char *k = eos ? eos : "ideal_gas";
+            f.kind = strcmp(k, "peng_robinson") == 0    ? HEM_EOS_KIND_PENG_ROBINSON
+                     : strcmp(k, "incompressible") == 0 ? HEM_EOS_KIND_INCOMPRESSIBLE
+                                                        : HEM_EOS_KIND_IDEAL_GAS;
+            if (mcp_arg_num(args, "molar_mass", &f.molar_mass, r) < 0 ||
+                mcp_arg_num(args, "gamma", &f.gamma, r) < 0 ||
+                mcp_arg_num(args, "tc", &f.tc, r) < 0 || mcp_arg_num(args, "pc", &f.pc, r) < 0 ||
+                mcp_arg_num(args, "acentric", &f.omega, r) < 0 ||
+                mcp_arg_num(args, "density", &f.density, r) < 0 ||
+                mcp_arg_num(args, "cp", &f.cp, r) < 0) {
+                return -1;
+            }
+        }
+        double T = 0.0, p = 101325.0;
+        if (mcp_arg_num(args, "temperature", &T, r) < 0 ||
+            mcp_arg_num(args, "pressure", &p, r) < 0) {
+            return -1;
+        }
+        HemThermoState s;
+        char err[512] = "";
+        if (hem_thermo_tp(&f, T, p, &s, err, sizeof err) != 0) {
+            return mcp_fail(r, "%s", err);
+        }
+        cJSON_AddStringToObject(r->data, "fluid", name ? name : "custom");
+        state_into(r->data, &s);
+        if (f.kind == HEM_EOS_KIND_WATER) {
+            const double ps = hem_water_psat(T), ts = hem_water_tsat(p);
+            if (isfinite(ps)) {
+                cJSON_AddNumberToObject(r->data, "saturation_pressure", ps);
+            }
+            if (isfinite(ts)) {
+                cJSON_AddNumberToObject(r->data, "saturation_temperature", ts);
+            }
+        }
+        cJSON_AddStringToObject(r->data, "units",
+                                "K, Pa, kg/m^3, m^3/kg, J/kg, J/(kg K), m/s; h and s are 0 at "
+                                "298.15 K and 1 atm (water: IAPWS-IF97's reference)");
+        return 0;
+    }
+
+    static int t_psychrometrics(McpCall * c, const cJSON *args, McpResult *r) {
+        (void)c;
+        double T = 0.0, p = 101325.0, rh = -1.0, w = -1.0, dew = -1.0;
+        if (mcp_arg_num(args, "temperature", &T, r) < 0 ||
+            mcp_arg_num(args, "pressure", &p, r) < 0 ||
+            mcp_arg_num(args, "relative_humidity", &rh, r) < 0 ||
+            mcp_arg_num(args, "humidity_ratio", &w, r) < 0 ||
+            mcp_arg_num(args, "dew_point", &dew, r) < 0) {
+            return -1;
+        }
+        HemMoistAir m;
+        char err[512] = "";
+        if (hem_moist_air(T, p, rh, w, dew, &m, err, sizeof err) != 0) {
+            return mcp_fail(r, "%s", err);
+        }
+        cJSON_AddNumberToObject(r->data, "temperature", m.T);
+        cJSON_AddNumberToObject(r->data, "pressure", m.p);
+        cJSON_AddNumberToObject(r->data, "relative_humidity", m.rh);
+        cJSON_AddNumberToObject(r->data, "humidity_ratio", m.humidity_ratio);
+        cJSON_AddNumberToObject(r->data, "vapour_pressure", m.pv);
+        cJSON_AddNumberToObject(r->data, "saturation_pressure", m.pws);
+        cJSON_AddNumberToObject(r->data, "dew_point", m.dew_point);
+        cJSON_AddNumberToObject(r->data, "wet_bulb", m.wet_bulb);
+        cJSON_AddNumberToObject(r->data, "enthalpy", m.enthalpy);
+        cJSON_AddNumberToObject(r->data, "density", m.density);
+        cJSON_AddNumberToObject(r->data, "specific_volume", m.specific_volume);
+        cJSON_AddStringToObject(r->data, "units",
+                                "K, Pa, kg water per kg dry air, J per kg dry air, kg/m^3, m^3 per "
+                                "kg dry air");
+        return 0;
+    }
+
+    /* ------------------------------------------------------------------ table */
 
 #define SCENE_P "'scene':{'type':'string','description':'Scene id (default: the most recent)'}"
 #define WORLD_P "'world':{'type':'integer','description':'World id (default: the most recent)'}"
 
-const McpTool mcp_tools_world[] = {
-    {"world_schema", "World option schemas",
-     "The declarative schema of every setting of the world model: material physics groups "
-     "(material.thermal, .fluid, .mechanical, .acoustic, .phase_change), world, region, "
-     "physics, coupling, output, and each module kind's options (module.<kind>): key, type, "
-     "unit, range, default and meaning. Without id: the list of sets and module kinds.",
-     "{'type':'object','properties':{'id':{'type':'string','description':'Option set id'}}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_schema},
-    {"material_physics", "Material physics",
-     "Read or change a scene material's non-electromagnetic properties. set: {group: {key: "
-     "value}} merges values (a number, {value}, or a table {T:[K...], value:[...]}; null removes "
-     "a key), checked against the option schema; remove_group drops a group; temperature "
-     "returns every property evaluated there.",
-     "{'type':'object','properties':{" SCENE_P ",'material':{'type':'string'},"
-     "'set':{'type':'object'},'remove_group':{'type':'string','enum':['thermal','fluid',"
-     "'mechanical','acoustic','phase_change']},'temperature':{'type':'number','description':"
-     "'K'}},'required':['material']}",
-     MCP_DESTRUCTIVE, t_material_physics},
-    {"material_library", "Material library",
-     "The built-in material library (every value with its source; read only) and a session "
-     "library of your own. action list | get {name} | put {material} (add or replace a session "
-     "material, in the scene format) | remove {name} | use {name, as} (copy into a scene's "
-     "materials) | save {path} | load {path}.",
-     "{'type':'object','properties':{" SCENE_P ",'action':{'type':'string','enum':['list','get',"
-     "'put','remove','use','save','load']},'name':{'type':'string'},'as':{'type':'string'},"
-     "'material':{'type':'object'},'path':{'type':'string'}},'required':['action']}",
-     MCP_FILES, t_material_library},
-    {"world_open", "Open world",
-     "Build a world from a scene's version 2 world block (regions, physics, couplings) and set it "
-     "up. Returns the world id and its field registry.",
-     "{'type':'object','properties':{" SCENE_P "}}", 0, t_world_open},
-    {"world_list", "List worlds", "The open worlds and the scenes they were built from.",
-     "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_list},
-    {"world_step", "Step world",
-     "Advance a world by a number of synchronisation windows of dt seconds (default: the scene's "
-     "world.window). Returns the status with the energy budget.",
-     "{'type':'object','properties':{" WORLD_P ",'windows':{'type':'integer','minimum':1},"
-     "'dt':{'type':'number','description':'Window length, s'}}}",
-     0, t_world_step},
-    {"world_run", "Run world",
-     "Advance a world until a time (default: the scene's world.end_time), with progress and "
-     "cancellation.",
-     "{'type':'object','properties':{" WORLD_P ",'until':{'type':'number','description':'s'},"
-     "'dt':{'type':'number','description':'Window length, s'}}}",
-     0, t_world_run},
-    {"world_status", "World status",
-     "Time, every module's energy (stored, received, emitted, lost) and steps, every coupling's "
-     "energy sent and received and Picard iterations, and the energy balance.",
-     "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
-     t_world_status},
-    {"world_fields", "World fields",
-     "The field registry: every field's name, unit, location, components, region and grid, "
-     "whether a module publishes or needs it, and its minimum, maximum and mean.",
-     "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
-     t_world_fields},
-    {"world_field_read", "Read world field",
-     "Values of one component of a field in SI: the value at the sample nearest a point (at), "
-     "every value a page at a time (follow next_cursor), or an overview of every n-th value "
-     "(max_values). x fastest.",
-     "{'type':'object','properties':{" WORLD_P ",'field':{'type':'string','description':"
-     "'module.field'},'component':{'type':'integer','minimum':0},'at':{'description':"
-     "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1,'description':'An overview: every "
-     "n-th "
-     "value'},'cursor':{'type':'string','description':'next_cursor of the last page'},"
-     "'limit':{'type':'integer','minimum':1,'description':'Values per page (default and most: "
-     "the page_size limit)'}},'required':['field']}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_field_read},
-    {"world_checkpoint", "World checkpoint",
-     "Save the whole state of a world to a file, or load one saved from a world built the same "
-     "way (refused, and nothing changed, if it does not match).",
-     "{'type':'object','properties':{" WORLD_P ",'action':{'type':'string','enum':['save',"
-     "'load']},'path':{'type':'string'}},'required':['action']}",
-     MCP_FILES | MCP_DESTRUCTIVE, t_world_checkpoint},
-    {"world_frames", "World frames",
-     "The world's reference frames (name, parent, kind), and a point and / or vector carried "
-     "from one frame to another at a time (default: the world's time).",
-     "{'type':'object','properties':{" WORLD_P ",'from':{'type':'string','description':"
-     "'Frame name (default: root)'},'to':{'type':'string'},'point':{'description':'[x,y,z] m'},"
-     "'vector':{'description':'[x,y,z]'},'time':{'type':'number','description':'s'}}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_frames},
-    {"world_environment", "World environment",
-     "Gravity, magnetic field, pressure, temperature, density and irradiance of the world's "
-     "environment at a point of a frame and a time, as the modules see them.",
-     "{'type':'object','properties':{" WORLD_P ",'at':{'description':'[x,y,z] m'},'frame':{"
-     "'type':'string'},'time':{'type':'number','description':'s'}}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_environment},
-    {"world_close", "Close world", "Forget a world (its state is lost unless saved).",
-     "{'type':'object','properties':{" WORLD_P "}}", MCP_DESTRUCTIVE, t_world_close},
-    {"heat_setup", "Set up heat physics",
-     "Give an object (its region follows its bounds; 'cell' when new) or an existing region "
-     "a heat module in one undoable step: options (module.heat: scheme, initial_temperature, "
-     "background, boundaries [{where, type, temperature, flux, h, ambient, emissivity, "
-     "radiation_temperature}], sources [{entity|material, power|power_density}], contacts "
-     "[{a, b, resistance}], anisotropy [{material, factors}], device, tolerances; null removes "
-     "one), and with source_from a coupling of another module's power density (e.g. "
-     "em.loss_density) into it. world_schema id module.heat has every key with units and "
-     "ranges; world_open then runs it.",
-     "{'type':'object','properties':{" SCENE_P ",'entity':{'type':'string','description':"
-     "'Object to heat'},'region':{'type':'string','description':'Existing region (or the "
-     "object region name)'},'name':{'type':'string','description':'Module name (default "
-     "heat)'},'cell':{'description':'Cell size, m (number or [x,y,z])'},'options':{'type':"
-     "'object','description':'module.heat options'},'source_from':{'type':'string',"
-     "'description':'module.field (W/m^3)'},'coupling':{'type':'string','enum':['direct',"
-     "'time_averaged','picard']}}}",
-     MCP_DESTRUCTIVE, t_heat_setup},
-    {"heat_report", "Heat report",
-     "For each heat module of a world (or the one named): device, cells, temperature min / "
-     "max / mean, source and boundary power now, the energy budget (stored relative to the "
-     "initial temperature, from sources, in through the boundaries, and the balance), the "
-     "last step's solver iterations, residual, Newton iterations and explicit sub-steps, and "
-     "the explicit stability limit.",
-     "{'type':'object','properties':{" WORLD_P ",'module':{'type':'string'}}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_heat_report},
-    {"heat_probe", "Heat probes",
-     "Temperatures (K) of a heat module at points of its region: one point (at), or any number "
-     "of points a page at a time (points, follow next_cursor). Points outside the region or in "
-     "cells that take no part give null.",
-     "{'type':'object','properties':{" WORLD_P ",'module':{'type':'string'},'at':{"
-     "'description':'[x,y,z] m'},'points':{'type':'array','items':{'type':'array'},"
-     "'description':'[[x,y,z], ...] m'},'cursor':{'type':'string'},'limit':{'type':"
-     "'integer','minimum':1}}}",
-     MCP_READ_ONLY | MCP_IDEMPOTENT, t_heat_probe},
-};
+    const McpTool mcp_tools_world[] = {
+        {"world_schema", "World option schemas",
+         "The declarative schema of every setting of the world model: material physics groups "
+         "(material.thermal, .fluid, .mechanical, .acoustic, .phase_change), world, region, "
+         "physics, coupling, output, and each module kind's options (module.<kind>): key, type, "
+         "unit, range, default and meaning. Without id: the list of sets and module kinds.",
+         "{'type':'object','properties':{'id':{'type':'string','description':'Option set id'}}}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_schema},
+        {"material_physics", "Material physics",
+         "Read or change a scene material's non-electromagnetic properties. set: {group: {key: "
+         "value}} merges values (a number, {value}, or a table {T:[K...], value:[...]}; null "
+         "removes "
+         "a key), checked against the option schema; remove_group drops a group; temperature "
+         "returns every property evaluated there.",
+         "{'type':'object','properties':{" SCENE_P ",'material':{'type':'string'},"
+         "'set':{'type':'object'},'remove_group':{'type':'string','enum':['thermal','fluid',"
+         "'mechanical','acoustic','phase_change']},'temperature':{'type':'number','description':"
+         "'K'}},'required':['material']}",
+         MCP_DESTRUCTIVE, t_material_physics},
+        {"material_library", "Material library",
+         "The built-in material library (every value with its source; read only) and a session "
+         "library of your own. action list | get {name} | put {material} (add or replace a session "
+         "material, in the scene format) | remove {name} | use {name, as} (copy into a scene's "
+         "materials) | save {path} | load {path}.",
+         "{'type':'object','properties':{" SCENE_P
+         ",'action':{'type':'string','enum':['list','get',"
+         "'put','remove','use','save','load']},'name':{'type':'string'},'as':{'type':'string'},"
+         "'material':{'type':'object'},'path':{'type':'string'}},'required':['action']}",
+         MCP_FILES, t_material_library},
+        {"world_open", "Open world",
+         "Build a world from a scene's version 2 world block (regions, physics, couplings) and set "
+         "it "
+         "up. Returns the world id and its field registry.",
+         "{'type':'object','properties':{" SCENE_P "}}", 0, t_world_open},
+        {"world_list", "List worlds", "The open worlds and the scenes they were built from.",
+         "{'type':'object','properties':{}}", MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_list},
+        {"world_step", "Step world",
+         "Advance a world by a number of synchronisation windows of dt seconds (default: the "
+         "scene's "
+         "world.window). Returns the status with the energy budget.",
+         "{'type':'object','properties':{" WORLD_P ",'windows':{'type':'integer','minimum':1},"
+         "'dt':{'type':'number','description':'Window length, s'}}}",
+         0, t_world_step},
+        {"world_run", "Run world",
+         "Advance a world until a time (default: the scene's world.end_time), with progress and "
+         "cancellation.",
+         "{'type':'object','properties':{" WORLD_P ",'until':{'type':'number','description':'s'},"
+         "'dt':{'type':'number','description':'Window length, s'}}}",
+         0, t_world_run},
+        {"world_status", "World status",
+         "Time, every module's energy (stored, received, emitted, lost) and steps, every "
+         "coupling's "
+         "energy sent and received and Picard iterations, and the energy balance.",
+         "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+         t_world_status},
+        {"world_fields", "World fields",
+         "The field registry: every field's name, unit, location, components, region and grid, "
+         "whether a module publishes or needs it, and its minimum, maximum and mean.",
+         "{'type':'object','properties':{" WORLD_P "}}", MCP_READ_ONLY | MCP_IDEMPOTENT,
+         t_world_fields},
+        {"world_field_read", "Read world field",
+         "Values of one component of a field in SI: the value at the sample nearest a point (at), "
+         "every value a page at a time (follow next_cursor), or an overview of every n-th value "
+         "(max_values). x fastest.",
+         "{'type':'object','properties':{" WORLD_P ",'field':{'type':'string','description':"
+         "'module.field'},'component':{'type':'integer','minimum':0},'at':{'description':"
+         "'[x,y,z] in m'},'max_values':{'type':'integer','minimum':1,'description':'An overview: "
+         "every "
+         "n-th "
+         "value'},'cursor':{'type':'string','description':'next_cursor of the last page'},"
+         "'limit':{'type':'integer','minimum':1,'description':'Values per page (default and most: "
+         "the page_size limit)'}},'required':['field']}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_field_read},
+        {"world_checkpoint", "World checkpoint",
+         "Save the whole state of a world to a file, or load one saved from a world built the same "
+         "way (refused, and nothing changed, if it does not match).",
+         "{'type':'object','properties':{" WORLD_P ",'action':{'type':'string','enum':['save',"
+         "'load']},'path':{'type':'string'}},'required':['action']}",
+         MCP_FILES | MCP_DESTRUCTIVE, t_world_checkpoint},
+        {"world_frames", "World frames",
+         "The world's reference frames (name, parent, kind), and a point and / or vector carried "
+         "from one frame to another at a time (default: the world's time).",
+         "{'type':'object','properties':{" WORLD_P ",'from':{'type':'string','description':"
+         "'Frame name (default: root)'},'to':{'type':'string'},'point':{'description':'[x,y,z] m'},"
+         "'vector':{'description':'[x,y,z]'},'time':{'type':'number','description':'s'}}}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_frames},
+        {"world_environment", "World environment",
+         "Gravity, magnetic field, pressure, temperature, density and irradiance of the world's "
+         "environment at a point of a frame and a time, as the modules see them.",
+         "{'type':'object','properties':{" WORLD_P ",'at':{'description':'[x,y,z] m'},'frame':{"
+         "'type':'string'},'time':{'type':'number','description':'s'}}}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_world_environment},
+        {"world_close", "Close world", "Forget a world (its state is lost unless saved).",
+         "{'type':'object','properties':{" WORLD_P "}}", MCP_DESTRUCTIVE, t_world_close},
+        {"heat_setup", "Set up heat physics",
+         "Give an object (its region follows its bounds; 'cell' when new) or an existing region "
+         "a heat module in one undoable step: options (module.heat: scheme, initial_temperature, "
+         "background, boundaries [{where, type, temperature, flux, h, ambient, emissivity, "
+         "radiation_temperature}], sources [{entity|material, power|power_density}], contacts "
+         "[{a, b, resistance}], anisotropy [{material, factors}], device, tolerances; null removes "
+         "one), and with source_from a coupling of another module's power density (e.g. "
+         "em.loss_density) into it. world_schema id module.heat has every key with units and "
+         "ranges; world_open then runs it.",
+         "{'type':'object','properties':{" SCENE_P ",'entity':{'type':'string','description':"
+         "'Object to heat'},'region':{'type':'string','description':'Existing region (or the "
+         "object region name)'},'name':{'type':'string','description':'Module name (default "
+         "heat)'},'cell':{'description':'Cell size, m (number or [x,y,z])'},'options':{'type':"
+         "'object','description':'module.heat options'},'source_from':{'type':'string',"
+         "'description':'module.field (W/m^3)'},'coupling':{'type':'string','enum':['direct',"
+         "'time_averaged','picard']}}}",
+         MCP_DESTRUCTIVE, t_heat_setup},
+        {"heat_report", "Heat report",
+         "For each heat module of a world (or the one named): device, cells, temperature min / "
+         "max / mean, source and boundary power now, the energy budget (stored relative to the "
+         "initial temperature, from sources, in through the boundaries, and the balance), the "
+         "last step's solver iterations, residual, Newton iterations and explicit sub-steps, and "
+         "the explicit stability limit.",
+         "{'type':'object','properties':{" WORLD_P ",'module':{'type':'string'}}}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_heat_report},
+        {"heat_probe", "Heat probes",
+         "Temperatures (K) of a heat module at points of its region: one point (at), or any number "
+         "of points a page at a time (points, follow next_cursor). Points outside the region or in "
+         "cells that take no part give null.",
+         "{'type':'object','properties':{" WORLD_P ",'module':{'type':'string'},'at':{"
+         "'description':'[x,y,z] m'},'points':{'type':'array','items':{'type':'array'},"
+         "'description':'[[x,y,z], ...] m'},'cursor':{'type':'string'},'limit':{'type':"
+         "'integer','minimum':1}}}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_heat_probe},
+        {"thermo_state", "Thermodynamic state",
+         "Properties of a fluid at a temperature and pressure: density, specific volume, enthalpy, "
+         "internal energy, entropy, cp, cv, speed of sound, compressibility and phase. fluid: air, "
+         "nitrogen, oxygen, argon, carbon_dioxide, methane, hydrogen, helium, water_vapour (eos "
+         "ideal_gas or peng_robinson), water (IAPWS-IF97 liquid and vapour, with saturation "
+         "values), water_liquid (incompressible), or custom (give molar_mass, gamma, and tc, pc, "
+         "acentric for peng_robinson, or density and cp for incompressible). SI units.",
+         "{'type':'object','properties':{'fluid':{'type':'string'},'eos':{'type':'string','enum':"
+         "['','ideal_gas','peng_robinson','incompressible','iapws_if97']},'temperature':{'type':"
+         "'number','description':'K'},'pressure':{'type':'number','description':'Pa (default 1 "
+         "atm)'},'molar_mass':{'type':'number','description':'kg/mol'},'gamma':{'type':'number'},"
+         "'tc':{'type':'number','description':'K'},'pc':{'type':'number','description':'Pa'},"
+         "'acentric':{'type':'number'},'density':{'type':'number','description':'kg/m^3'},'cp':{"
+         "'type':'number','description':'J/(kg K)'}},'required':['temperature']}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_thermo_state},
+        {"psychrometrics", "Moist air",
+         "Moist air from the dry-bulb temperature, total pressure and one of relative humidity "
+         "(0-1), humidity ratio (kg/kg dry air) or dew point (K): relative humidity, humidity "
+         "ratio, vapour and saturation pressures, dew (frost) point, thermodynamic wet bulb, "
+         "enthalpy, density and specific volume (ASHRAE; saturation over water from IAPWS-IF97, "
+         "over ice from IAPWS 2011).",
+         "{'type':'object','properties':{'temperature':{'type':'number','description':'K'},"
+         "'pressure':{'type':'number','description':'Pa (default 1 atm)'},'relative_humidity':{"
+         "'type':'number','minimum':0,'maximum':1},'humidity_ratio':{'type':'number','minimum':0},"
+         "'dew_point':{'type':'number','description':'K'}},'required':['temperature']}",
+         MCP_READ_ONLY | MCP_IDEMPOTENT, t_psychrometrics},
+    };
 
-const int mcp_tools_world_count = (int)(sizeof mcp_tools_world / sizeof mcp_tools_world[0]);
+    const int mcp_tools_world_count = (int)(sizeof mcp_tools_world / sizeof mcp_tools_world[0]);
