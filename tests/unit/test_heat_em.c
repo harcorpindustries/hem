@@ -10,11 +10,15 @@
  *     changes the material's permittivity and conductivity, so the fields are solved again
  *     (a quasi-static loop), each time matching the transfer-matrix solution at the slab's
  *     temperature.
+ *   - particles -> heat: a 2 keV, 1 mA electron beam on a copper anode. The particle module's
+ *     wall heat against the beam power I V; every joule it publishes is stored by heat in the
+ *     anode.
  */
 #include "heat_cases.h"
 
 #include "doc/doc.h"
 #include "world/module_em.h"
+#include "world/module_particles.h"
 
 #include <cJSON.h>
 
@@ -256,9 +260,81 @@ static void test_loop(void) {
     hem_world_destroy(w);
 }
 
+/* ------------------------------------------------------------------ particles */
+
+static void test_particle_wall_heat(void) {
+    const double current = 0.001, volts = 2000.0, rho = 8960.0, cp = 385.0;
+    /* the anode stands on the grounded z+ PEC wall, so it does not charge up with the beam.
+     * A beam source makes its particles without a cathode: the grid sees the opposite charge
+     * stay at the gun, a potential that grows with the charge injected and slows the beam
+     * (about 4 % of 2 kV after 2 ns at 10 mA). At 1 mA it stays below 0.5 %. */
+    char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"anode\",\"domain\":{\"min\":0,\"max\":0.02,"
+             "\"cell\":0.001},\"time\":{\"steps\":1},\"boundaries\":{\"x-\":\"cpml\",\"x+\":"
+             "\"cpml\",\"y-\":\"cpml\",\"y+\":\"cpml\",\"z-\":\"cpml\",\"z+\":\"pec\"},"
+             "\"materials\":[{\"name\":\"cu\",\"pec\":true,\"thermal\":{\"density\":%g,"
+             "\"conductivity\":400,\"heat_capacity\":%g}}],"
+             "\"objects\":[{\"name\":\"anode\",\"type\":\"box\",\"material\":\"cu\","
+             "\"min\":[0.004,0.004,0.014],\"max\":[0.016,0.016,0.02]}],"
+             "\"species\":[{\"name\":\"e\",\"preset\":\"electron\",\"weight\":1000}],"
+             "\"particle_sources\":[{\"name\":\"gun\",\"type\":\"beam\",\"species\":\"e\","
+             "\"center\":[0.01,0.01,0.004],\"radius\":0.002,\"direction\":\"+z\","
+             "\"energy_ev\":%g,\"current\":%g}],\"particles\":{\"max\":200000,\"seed\":3},"
+             "\"world\":{\"window\":1},"
+             "\"regions\":[{\"name\":\"a\",\"min\":[0.004,0.004,0.014],\"max\":[0.016,0.016,"
+             "0.02],\"cell\":0.001}],"
+             "\"physics\":[{\"name\":\"p\",\"kind\":\"particles\",\"device\":\"cpu\","
+             "\"settle_time\":1e-9,\"average_time\":1e-9},"
+             "{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"a\",\"device\":\"cpu\","
+             "\"background\":\"cu\",\"scheme\":\"backward_euler\",\"initial_temperature\":300,"
+             "\"tolerance\":1e-12}],"
+             "\"couplings\":[{\"from\":\"p.wall_heat\",\"to\":\"heat.source\","
+             "\"kind\":\"time_averaged\",\"transfer\":\"conservative\"}]}",
+             rho, cp, volts, current);
+    HemWorld *w = heat_must_build(json);
+    if (!w) {
+        return;
+    }
+    const int pm = find_module(w, "p"), heat = find_module(w, "heat");
+    const int windows = 3;
+    CHECK(heat_steps(w, 1.0, windows) == 0);
+    HemParticlesReport pr;
+    HeatReport hr;
+    HemModuleStats hs;
+    HemCouplingStats cs;
+    CHECK(hem_particles_module_report(w, pm, &pr) == 0);
+    CHECK(heat_module_report(hem_world_module_state(w, heat), &hr) == 0);
+    hem_world_module_stats(w, heat, &hs);
+    hem_world_coupling_stats(w, 0, &cs);
+    const double want = current * volts;
+    printf("  anode: wall heat %.6g W (%.4g J over %.3g s, %ld FDTD steps), beam I V %.6g W "
+           "(%.2e)\n",
+           pr.power, pr.sampled, pr.window, pr.fdtd_steps, want, (pr.power - want) / want);
+    /* the beam's power reaches the anode (space charge slows the electrons on the way and
+     * gives the energy back before the anode) */
+    CHECK(fabs(pr.power - want) < 0.03 * want);
+    CHECK(pr.runs == 1);
+    /* every joule: published by the particles, sent, received by heat, stored in the anode */
+    printf("  anode: published %.6g J, coupling sent %.6g J and received %.6g J, heat stored "
+           "%.6g J; anode %.4f .. %.4f K\n",
+           pr.energy_out, cs.energy_sent, cs.energy_received, hs.energy_stored, hr.t_min, hr.t_max);
+    CHECK_NEAR(pr.energy_out, pr.power * windows, 1e-9 * pr.energy_out);
+    CHECK_NEAR(cs.energy_received, cs.energy_sent, 1e-6 * cs.energy_sent);
+    CHECK_NEAR(cs.energy_sent, pr.energy_out, 1e-6 * pr.energy_out);
+    CHECK_NEAR(hs.energy_stored, cs.energy_received, 1e-6 * cs.energy_received);
+    /* the anode as a whole: P t / (rho cp V) */
+    const double vol = 0.012 * 0.012 * 0.006;
+    const double rise_want = pr.power * windows / (rho * cp * vol);
+    printf("  anode: mean rise %.6f K, P t / (rho cp V) %.6f K\n", hr.t_mean - 300.0, rise_want);
+    CHECK(fabs(hr.t_mean - 300.0 - rise_want) < 1e-4 * rise_want);
+    hem_world_destroy(w);
+}
+
 int main(void) {
     hem_log_set_level(HEM_LOG_WARN);
     RUN_TEST(test_microwave_slab);
     RUN_TEST(test_loop);
+    RUN_TEST(test_particle_wall_heat);
     return TEST_EXIT();
 }
