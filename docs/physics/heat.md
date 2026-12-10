@@ -78,7 +78,15 @@ environment's background (sky or space) temperature, else to the ambient.
 ### Sources and couplings
 
 `sources` heat an object (`entity`), every cell of a `material`, or the whole region, with a
-total `power` (W, spread by volume) or a `power_density` (W/m³). A coupling into
+total `power` (W, spread by volume) or a `power_density` (W/m³). With
+`"distribution": "surface"` the power goes into the surface instead, spread by area: a
+heating film, absorbed sunlight, a laser spot or friction on an object. The surface is
+every face between the selected cells and the cells around them: other objects, other
+materials, cells that take no part, and the region's box (periodic axes wrap, so they are no
+surface). Each face's power heats the cell behind it. A face of a curved body (sphere or
+cylinder) stands for its true area, `face area / (|nx| + |ny| + |nz|)` with `n` the body's
+normal, so a `flux` (W/m²) puts the true `q A` into the body and not the staircase's 1.5
+times that. A coupling into
 `<name>.source` (W/m³) adds another module's power density, for example time-averaged
 electromagnetic loss; use `"transfer": "conservative"` so the world's energy bookkeeping sees
 the same joules leave one module and arrive in the other. The module publishes `<name>.T` (K).
@@ -241,6 +249,8 @@ error and are not loosened.
 | Composite wall with a contact resistance | piecewise-linear exact solution | exact to the float storage of T |
 | Flux in, radiation out to a 300 K sink | `q = eps sigma (T⁴ − T_sink⁴)` and a linear profile | exact; Newton converges in a few iterations |
 | Energy budget: own and coupled sources, contact, convection, radiation, fixed T, flux | `stored − stored0 = in − lost` | closes to 1e-10 (CPU, every scheme), 1e-4 (GPU, float) |
+| Surface source: a heater block heated on its two faces in a 1D bar, ends at 300 K | `T = T0 + q x / k`, q = P / 2A | the discrete solution (source half a cell inside the face) to 1e-5; the continuum within `h / 2x` (2.5 %) |
+| Surface flux on a sphere, 10 cells per radius | `P = 4 pi r^2 q` | see `tests/unit/test_heat.c` (within 2 %); every joule stored (1e-4) |
 | Checkpoint, temperature-dependent properties | the uninterrupted run | bit for bit (CPU and GPU) |
 | GPU against CPU, four schemes | the CPU run | within 1e-3 of the temperature range |
 | Microwave heating: a 2.45 GHz plane wave on a 2 cm slab (eps_r 10, sigma 0.5 S/m) | transfer-matrix absorbed power, and `P t / (rho cp V)` | see `tests/unit/test_heat_em.c` (within 3 %); every joule the EM module emits is stored by heat (1e-6) |

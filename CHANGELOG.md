@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
+  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
+  It covers the faces to other objects and materials too, so it can also model a heating
+  film between two bodies. Curved surfaces count their true area. Editable in the inspector
+  and through MCP like every heat option.
 - Heat transfer (Phase 2.1, docs/physics/heat.md): the `heat` module of the world engine
   solves `rho cp dT/dt = div(k grad T) + Q` on a region's grid, built from the scene's objects
   and the `thermal` groups of their materials (library materials included, with properties
