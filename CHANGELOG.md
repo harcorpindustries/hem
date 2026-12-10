@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
   Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
 
+### Changed
+
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
