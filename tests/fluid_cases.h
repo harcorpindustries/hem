@@ -200,7 +200,9 @@ static inline void fl_cylinder_scene(char *buf, size_t size, const char *device,
 /* St and the mean Cd of the cylinder after `t_end` (s); D / U = 0.1 s. 0 on success. */
 static inline int fl_cylinder(const char *device, double *st, double *cd, double *cl) {
     static char json[8192];
-    const double t_avg = 5.0, t_end = 9.0; /* 50 and 90 D / U */
+    /* the 2 % offset starts the shedding slowly: by 100 D / U the street is periodic, and the
+     * means are taken over whole periods from there to 160 D / U */
+    const double t_avg = 10.0, t_end = 16.0;
     fl_cylinder_scene(json, sizeof json, device, t_avg);
     HemWorld *w = fl_must_build(json);
     if (!w) {
