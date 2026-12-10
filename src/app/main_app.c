@@ -2300,7 +2300,8 @@ static int record_frame(App *app, Recorder *r, const char *path) {
                  "-vf \"scale=1920:-2:flags=lanczos\" -c:v libx264 -preset slow -crf 16 "
                  "-pix_fmt yuv420p -movflags +faststart -an %s",
                  r->w, r->h, qpath);
-        r->pipe = hem_popen(cmd, HEM_PIPE_W);
+        /* D3 (docs/coding-standard.md): the only argument is quoted by hem_shell_quote() */
+        r->pipe = hem_popen(cmd, HEM_PIPE_W); // NOLINT(cert-env33-c)
         if (!r->pipe) {
             HEM_FAIL("record: could not start ffmpeg");
             return -1;
@@ -2906,7 +2907,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             if (cJSON_IsBool(xr)) {
                 app->w->v3d.xray = cJSON_IsTrue(xr);
             }
-            if (memcmp(&before, vs, sizeof before) != 0) {
+            if (!hem_volume_settings_equal(&before, vs)) {
                 hem_prefs_save(&app->prefs);
             }
         }

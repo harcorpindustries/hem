@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard (clang-tidy
+  `cert-*`; the checks in `tools/cert_gate.txt` fail the job) and reports MISRA C:2012
+  findings from the cppcheck add-on as guidance, with CWE ids ranked by the 2025 CWE Top 25,
+  in the job summary and the `analysis-reports` artifact. `docs/coding-standard.md` gives the
+  editions, why HEM stays on C11, and each deviation with its reason.
+- Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
+  outline, S-parameter grid lines, the Sound view's frequency decades, which never ended for a
+  spectrum starting at 0 Hz, and the CLI's room-acoustics bands); value comparisons instead of
+  `memcmp` for the volume settings and the 3D view's framed box.
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.

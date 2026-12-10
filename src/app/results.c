@@ -313,7 +313,10 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
     }
     nk_fill_rect(cv, nk_rect(l, t, r - l, bt - t), 0, hem_nk(0x0C0F0E, 255));
     char buf[32];
-    for (double y = ymin; y <= ymax + 1e-9; y += ystep) {
+    /* an integer counter: a float loop counter can stall or skip (FLP30-C) */
+    const int ny = ystep > 0.0 && ymax >= ymin ? (int)floor((ymax + 1e-9 - ymin) / ystep) : -1;
+    for (int k = 0; k <= ny; ++k) {
+        const double y = ymin + k * ystep;
         const float py = bt - (float)((y - ymin) / (ymax - ymin)) * (bt - t);
         nk_stroke_line(cv, l, py, r, py, 1.0f, hem_nk(GRID, 255));
         snprintf(buf, sizeof buf, "%.0f", y);

@@ -24,6 +24,14 @@ void hem_volume_settings_default(HemVolumeSettings *v) {
     v->quality = HEM_VOLUME_MEDIUM;
 }
 
+int hem_volume_settings_equal(const HemVolumeSettings *a, const HemVolumeSettings *b) {
+    /* member by member: comparing the bytes would tell -0 from 0 and miss nothing else
+     * (EXP42-C, FLP37-C) */
+    return a->mode == b->mode && a->threshold == b->threshold && a->opacity == b->opacity &&
+           a->iso_db == b->iso_db && a->iso2_db == b->iso2_db && a->two_levels == b->two_levels &&
+           a->quality == b->quality;
+}
+
 static float clampf(float x, float lo, float hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }

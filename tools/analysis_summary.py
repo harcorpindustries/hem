@@ -5,8 +5,9 @@ Reads the cppcheck XML report (its own checks plus the MISRA add-on) and the cla
 log of the SEI CERT C checks, then writes a Markdown summary: findings per CERT check,
 per MISRA C guideline and per CWE, with the CWE entries that are on the CWE Top 25 marked.
 
-With --gate FILE, the CERT checks listed in FILE (one per line, '#' comments) must have no
-findings: the script exits 1 if any of them has one. The other CERT checks and the MISRA
+With --gate FILE, the CERT checks matched by FILE must have no findings: the script exits 1
+if any of them has one. FILE holds one pattern per line ('cert-*'), a leading '!' excludes
+('!cert-err33-c'), the last matching line wins, and '#' starts a comment. The other CERT checks and the MISRA
 add-on are report-only; docs/coding-standard.md records why.
 
 Dependency-free Python 3. No MISRA or CERT rule text is used or printed: only identifiers.
@@ -14,9 +15,12 @@ Dependency-free Python 3. No MISRA or CERT rule text is used or printed: only id
 
 import argparse
 import collections
+import fnmatch
 import re
 import sys
 import xml.etree.ElementTree as ET
+
+READ_ERRORS = []
 
 # 2025 CWE Top 25 Most Dangerous Software Weaknesses (MITRE and CISA, December 2025).
 CWE_TOP25_YEAR = 2025
@@ -39,7 +43,7 @@ def read_cppcheck(path):
     try:
         root = ET.parse(path).getroot()
     except (OSError, ET.ParseError) as e:
-        print(f"::warning::cannot read {path}: {e}", file=sys.stderr)
+        READ_ERRORS.append(f"cannot read {path}: {e}")
         return misra, other
     for err in root.iter("error"):
         rid = err.get("id", "")
@@ -72,7 +76,7 @@ def read_tidy(path):
                             seen.add(key)
                             out.append(key)
     except OSError as e:
-        print(f"::warning::cannot read {path}: {e}", file=sys.stderr)
+        READ_ERRORS.append(f"cannot read {path}: {e}")
     return out
 
 
@@ -81,6 +85,15 @@ def read_gate(path):
         return []
     with open(path, encoding="utf-8") as f:
         return [ln.split("#", 1)[0].strip() for ln in f if ln.split("#", 1)[0].strip()]
+
+
+def gated(check, patterns):
+    hit = False
+    for pat in patterns:
+        neg = pat.startswith("!")
+        if fnmatch.fnmatchcase(check, pat.lstrip("!")):
+            hit = not neg
+    return hit
 
 
 def misra_key(rid):
@@ -111,10 +124,12 @@ def main():
     # CERT
     per_check = collections.Counter(c for c, _, _ in tidy)
     w(f"#### SEI CERT C (clang-tidy `cert-*`): {len(tidy)} findings\n\n")
-    if per_check or gate:
+    if gate:
+        w("Gated (must stay clean): " + ", ".join(f"`{g}`" for g in gate) + "\n\n")
+    if per_check:
         w("| Check | Findings | Gated |\n|---|---:|:---:|\n")
-        for check in sorted(set(per_check) | set(gate)):
-            w(f"| `{check}` | {per_check.get(check, 0)} | {'yes' if check in gate else ''} |\n")
+        for check in sorted(per_check):
+            w(f"| `{check}` | {per_check[check]} | {'yes' if gated(check, gate) else ''} |\n")
         w("\n")
 
     # MISRA
@@ -138,15 +153,22 @@ def main():
     else:
         w("None.\n\n")
 
+    status = 0
+    for msg in READ_ERRORS:
+        # an analyser that did not run must not look like a clean report
+        w(f"**Error:** {msg}\n\n")
+        print(f"::error::{msg}", file=sys.stderr)
+        status = 1
+
     # gate
-    failed = [(c, f, l) for c, f, l in tidy if c in gate]
+    failed = [(c, f, l) for c, f, l in tidy if gated(c, gate)]
     if failed:
         w(f"#### Gated CERT checks with findings: {len(failed)}\n\n")
         for c, f, l in failed[:200]:
             w(f"- `{rel(f)}:{l}` `{c}`\n")
             print(f"::error file={rel(f)},line={l}::{c}", file=sys.stderr)
         return 1
-    return 0
+    return status
 
 
 if __name__ == "__main__":

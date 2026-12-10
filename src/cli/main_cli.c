@@ -766,8 +766,11 @@ static int acoustics_outputs(HemWorld *w, const CliAcoustics *ac) {
             if (ac_room_metrics(s, n, dt, 0.0, 1, &mt) == 0) {
                 print_room("broadband", &mt);
             }
-            for (double fc = ac->fraction == 3 ? 50.0 : 63.0; fc < 10000.0;
-                 fc *= ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0) {
+            /* bands by an integer index (FLP30-C) */
+            const double fc0 = ac->fraction == 3 ? 50.0 : 63.0;
+            const double ratio = ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0;
+            for (int band = 0; fc0 * pow(ratio, band) < 10000.0; ++band) {
+                const double fc = fc0 * pow(ratio, band);
                 char label[32];
                 snprintf(label, sizeof label, "%.0f Hz", fc);
                 if (ac_room_metrics(s, n, dt, fc, ac->fraction, &mt) == 0) {
