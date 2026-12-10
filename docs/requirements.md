@@ -1,0 +1,110 @@
+# Requirements and traceability
+
+This page states HEM's requirements for what is built today, each with an ID, and traces each
+one to its source in [PLAN.md](../PLAN.md) and to the tests that verify it. It follows the
+procedure of ISO/IEC/IEEE 29148:2018 (requirements engineering): each requirement is a single
+"shall" statement that can be verified, and says how it is verified. The draft third edition
+(ISO/IEC/IEEE DIS 29148, 2026) is tracked, not adopted. Nobody certifies against the
+standard, and HEM claims no certification.
+
+`tools/check_traceability.py` runs in CI. It fails when a requirement has no verification,
+when a test named here doesn't exist in `tests/CMakeLists.txt`, or when an ID is repeated.
+The test approach is in [testing.md](testing.md).
+
+## How to read the tables
+
+- **ID**: `REQ-<area>-<number>`. IDs are never reused; a dropped requirement is struck
+  through and kept.
+- **Verification**: T (test), A (analysis), I (inspection), D (demonstration).
+- **Tests**: CTest names (`*` matches any test with that prefix). A CI job is written as
+  `ci:<job>`.
+- **Source**: the PLAN.md phase or section the requirement comes from.
+
+## Electromagnetics
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-EM-001 | The FDTD solver shall reproduce the resonant frequencies of a closed cavity within the tolerance stated in its test. | Shipped (v1.0) | T | `validation.cavity.cpu`, `validation.cavity.gpu` |
+| REQ-EM-002 | The CPML absorbing boundary shall reflect less than the level stated in its test at normal incidence. | Shipped (v1.0) | T | `validation.cpml.cpu`, `validation.absorber.cpu`, `validation.absorber.gpu` |
+| REQ-EM-003 | Plane-wave reflection and transmission at a dielectric interface shall match the Fresnel equations. | Shipped | T | `validation.fresnel.cpu`, `validation.fresnel.gpu`, `unit.cli_run_fresnel_cpu` |
+| REQ-EM-004 | Dispersive materials (Drude, Lorentz, Debye) shall match their analytic frequency response. | Shipped | T | `validation.dispersive.cpu`, `validation.dispersive.gpu` |
+| REQ-EM-005 | Curved PEC surfaces shall use conformal cells so a sphere's resonances converge at first order or better. | Shipped | T | `validation.conformal.cpu`, `validation.conformal.gpu` |
+| REQ-EM-006 | Thin wires and thin sheets shall be modelled without resolving their thickness. | Shipped | T | `validation.thinwire.cpu`, `validation.thinwire.gpu`, `validation.sheet.cpu`, `validation.sheet.gpu` |
+| REQ-EM-007 | The near-to-far-field transform shall give the radiation pattern of a dipole and the radar cross-section of a sphere within the tolerances stated in their tests. | Shipped | T | `validation.dipole.cpu`, `validation.dipole.gpu`, `validation.rcs.cpu`, `validation.rcs.gpu` |
+| REQ-EM-008 | Lumped ports shall give S-parameters and write them as Touchstone files. | Shipped | T | `validation.ports.cpu`, `validation.ports.gpu`, `unit.cli_sparams_cpu` |
+| REQ-EM-009 | Decimated frequency-domain monitors shall equal full-rate monitors within round-off. | Phase 0 | T | `unit.dft_decim`, `validation.dft_decim.cpu`, `validation.dft_decim.gpu` |
+| REQ-EM-010 | A grid split across several GPUs shall give the same fields as one device. | Phase 0 | T | `unit.decomp`, `gpu.multi`, `gpu.cli_multi` |
+
+## Charged particles and photons
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-PIC-001 | Particle-in-cell shall push charged particles in the fields and deposit their current back into the fields. | Shipped | T | `unit.pic`, `gpu.pic` |
+| REQ-PIC-002 | The CPU (threaded) and GPU particle backends shall give the same totals for the same scene. | Phase 6 | T | `unit.pic_backends`, `unit.pic_threads` |
+| REQ-PIC-003 | Photon detectors shall convert the field energy flux through them into photon counts. | Shipped | T | `unit.photons`, `gui.smoke_photons` |
+
+## Heat, acoustics and thermodynamics
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-HEAT-001 | Heat conduction shall match the analytic erfc slab and steady 3D solutions. | Phase 2.1, 2.6 | T | `unit.heat`, `gpu.heat` |
+| REQ-HEAT-002 | The heat module's energy budget shall close within the tolerance stated in its test. | Phase 2.6 | T | `unit.heat` |
+| REQ-HEAT-003 | Radiation exchange and phase change shall run on the GPU and agree with the CPU reference. | Phase 2.3, 2.4 | T | `gpu.heat`, `gpu.heat_full` |
+| REQ-HEAT-004 | Electromagnetic losses shall heat materials, and temperature-dependent materials shall feed back into the field solution. | Phase 2.2 | T | `unit.heat_em` |
+| REQ-AC-001 | Linear acoustics shall reproduce the modes of a rigid room and a Helmholtz resonator. | Phase 3 | T | `unit.acoustics`, `gpu.acoustics` |
+| REQ-AC-002 | Room-acoustic parameters shall be computed from impulse responses following the procedure of ISO 3382-1. | Phase 3 | T | `unit.acoustics_room` |
+| REQ-TH-001 | Water and steam properties shall match the IAPWS verification values for the regions implemented. | Phase 2.5 | T | `unit.thermo` |
+
+## World runtime and document
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-WLD-001 | The world runtime shall couple modules only through named fields with units, and refuse a coupling whose units do not match. | Phase 1.2, 1.4 | T | `unit.world`, `unit.world_options` |
+| REQ-WLD-002 | A run restarted from a checkpoint shall continue exactly as the uninterrupted run. | Phase 1.8 | T | `unit.checkpoint`, `unit.cli_world_resume` |
+| REQ-WLD-003 | Reference frames shall place objects consistently for every module. | Phase 1.1b | T | `unit.frames` |
+| REQ-WLD-004 | A scene scaled from millimetre to 10 nm cells, with frequencies scaled to match, shall give the same probe signals step for step. | Phase 1.1b | T | `unit.scale`, `gui.smoke_nano` |
+| REQ-DOC-001 | Every edit shall be an operator that either succeeds completely or changes nothing. | Phase C0 | T | `unit.doc`, `unit.entity` |
+| REQ-DOC-002 | Undo shall restore the document exactly as it was before the edit, and a batch shall undo as one step. | Phase C0 | T | `unit.history`, `unit.doc` |
+| REQ-DOC-003 | Removing or renaming an entity shall update or remove everything that refers to it. | Phase C0 | T | `unit.entity` |
+
+## Scene format and option schema
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-SCN-001 | The loader shall accept every shipped example and refuse a document with a dangling reference, with a message naming it. | Phase 1.6 | T | `unit.scene`, `unit.scene_v2`, `unit.robust` |
+| REQ-SCN-002 | Scene schema version 1 shall only grow within 1.x: a scene valid in an earlier 1.x release shall load. | Shipped | T | `unit.scene` |
+| REQ-SCN-003 | Pre-run checks shall report problems in a scene before it runs. | Shipped | T | `unit.checks`, `gui.smoke_checks` |
+| REQ-OPT-001 | Every option shall be editable in the app and through MCP, and both shall change the scene in the same way. | UI/MCP parity rule | T | `unit.option_parity` |
+| REQ-OPT-002 | Every option shall state its type, SI unit, range and default. | Phase 1.5 | T | `unit.options` |
+
+## Interfaces
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-API-001 | The shared library shall export exactly the functions declared `HEM_API`. | Phase 1.7 | T | `unit.api`, `ci:build` |
+| REQ-API-002 | Public struct layouts shall not change within 1.x. | Phase 1.7 | T | `unit.abi` |
+| REQ-CLI-001 | `hem-cli` shall run a scene headless and write the requested outputs, with a non-zero exit code on failure. | Shipped | T | `unit.cli_run_cpu`, `gpu.cli_run*`, `unit.cli_particles` |
+| REQ-CLI-002 | `hem-cli` shall refuse a run it cannot do with a message, not a crash. | Shipped | T | `unit.cli_world_refused`, `unit.cli_acoustics_refused` |
+| REQ-MCP-001 | The MCP server shall expose every scene, run and result operation the app offers. | UI/MCP parity rule | T | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_doc`, `unit.option_parity` |
+| REQ-MCP-002 | Safety limits on the MCP server shall be configurable, and paging shall return every item. | Phase 13 | T | `unit.mcp_limits` |
+| REQ-MCP-003 | The MCP server shall run as a separate process over stdio and over HTTP bound to 127.0.0.1. | Shipped | T | `unit.mcp_smoke` |
+
+## App
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-UI-001 | Text shall meet a contrast ratio of at least 4.60:1 against its background in every theme. | Phase 12, DESIGN.md | T | `unit.contrast` |
+| REQ-UI-002 | Every command shall be reachable from the menus, the command palette and, where listed in DESIGN.md, a keyboard shortcut. | Phase 12 | T | `gui.smoke_menu*`, `gui.smoke_palette*`, `gui.smoke_shortcuts`, `unit.menubar` |
+| REQ-UI-003 | Keyboard focus shall move between a window's controls in order and be visible. | Phase 12 | T | `gui.smoke_focus` |
+| REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow` |
+| REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
+
+## Platform, quality and security
+
+| ID | Requirement | Source | Verification | Tests |
+|---|---|---|---|---|
+| REQ-PLT-001 | HEM shall build with warnings as errors on gcc, clang and MSVC, and run on Linux, Windows and macOS. | Shipped | T | `ci:build` |
+| REQ-PLT-002 | Every GPU solver shall have a CPU reference, and the two shall agree. | Phase 0 | T | `gpu.vs_cpu`, `gpu.selftest` |
+| REQ-QA-001 | The unit and GPU tests shall pass under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer. | Phase 14 | T | `ci:sanitize`, `ci:sanitize-app`, `ci:tsan` |
+| REQ-SEC-001 | Third-party components shall be pinned by version and SHA-256, and the configure step shall fail on a hash mismatch. | Phase 14 | I | Review of cmake/HemDeps.cmake and cmake/WgpuNative.cmake |
+| REQ-SEC-002 | The MCP HTTP transport shall refuse requests whose Origin is another site. | Phase 13 | T | `unit.mcp_smoke` |

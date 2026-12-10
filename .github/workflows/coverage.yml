@@ -1,0 +1,98 @@
+name: Coverage
+
+# Statement, branch and function coverage of the first-party C code (src/) by the unit, GPU
+# (software adapter) and GUI tests, measured with gcc's gcov and summarised with gcovr.
+# Report only: the summary goes to the job summary and the full HTML report is an artifact.
+# docs/testing.md explains how coverage is used (ISO/IEC/IEEE 29119-4 structural measures).
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "shaders/**"
+      - "tests/**"
+      - "include/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - ".github/workflows/coverage.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: coverage (gcc, gcov)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GCOVR: "8.8"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+            libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols \
+            mesa-vulkan-drivers libvulkan1 xvfb
+          python3 -m pip install --quiet "gcovr==${GCOVR}"
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/_deps
+          key: deps-coverage-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure (instrumented, -Og)
+        env:
+          CC: gcc
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DHEM_BUILD_SHARED=OFF
+          -DCMAKE_C_FLAGS_DEBUG="-Og -g" -DCMAKE_C_FLAGS="--coverage"
+          -DCMAKE_EXE_LINKER_FLAGS="--coverage"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Unit tests
+        run: ctest --test-dir build -L unit --output-on-failure -j 2
+      - name: GPU tests (software adapter)
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: ctest --test-dir build -L gpu --output-on-failure
+      - name: GUI tests (xvfb, software adapter)
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: >-
+          xvfb-run -a -s "-screen 0 1920x1080x24"
+          ctest --test-dir build -L gui --output-on-failure -E "^gui\.(tour_record|perf_beam|perf_plasma)$"
+      - name: Report
+        if: always()
+        run: |
+          mkdir -p coverage
+          gcovr --root . --object-directory build --filter 'src/' \
+            --exclude-unreachable-branches --exclude-throw-branches \
+            --gcov-ignore-errors=no_working_dir_found --gcov-ignore-parse-errors=negative_hits.warn \
+            --txt coverage/summary.txt --html-details coverage/index.html \
+            --cobertura coverage/cobertura.xml --json-summary coverage/summary.json \
+            --print-summary | tee coverage/totals.txt
+          {
+            echo "### Coverage of src/ (unit, GPU and GUI tests)"
+            echo '```'
+            cat coverage/totals.txt
+            echo '```'
+            echo
+            echo "<details><summary>Per file</summary>"
+            echo
+            echo '```'
+            cat coverage/summary.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage
+          path: coverage/

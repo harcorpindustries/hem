@@ -144,3 +144,155 @@ An aspect is added the same way every time:
   material library's names (generated from `data/materials/library.json` at build time) and
   the CRC-32 table. Nothing in these paths is filled lazily or shared between instances: state
   that needs a lock lives in the object that owns it (an MCP server's send lock is the server's).
+
+## Architecture description (ISO/IEC/IEEE 42010:2022)
+
+The sections above explain the design for contributors. This section is the architecture
+description: who has a stake in HEM, what concerns them, and the viewpoints and views that
+answer those concerns. It follows the structure of ISO/IEC/IEEE 42010:2022 (stakeholders,
+concerns, viewpoints, views, correspondences and decisions). Nobody certifies against it;
+HEM claims no certification.
+
+### Stakeholders and concerns
+
+| Stakeholder | Main concerns |
+|---|---|
+| Engineers and scientists using the app | Correct physics; speed on their GPU; a UI they can learn and operate by keyboard; results they can export |
+| AI agents and their operators (MCP) | Every feature reachable through tools; stable, self-describing schemas; safety limits; the same result as the app |
+| Integrators using the C SDK | A stable ABI within 1.x; thread safety; no hidden global state |
+| Automation users (`hem-cli`) | Scriptable runs; deterministic outputs; exit codes |
+| Maintainers and contributors | Modularity; testability without a GPU; CI on three operating systems; clear ownership of data |
+| Release and security reviewers | Supply chain (pinned dependencies, SBOM, provenance); memory safety; secure defaults for the MCP HTTP transport |
+| Validation reviewers | Traceability from requirements to tests; documented references for every validation case |
+
+### Viewpoints
+
+| Viewpoint | Concerns it frames | Model kinds | View |
+|---|---|---|---|
+| Module | Modularity, dependencies, ownership | Component diagram, dependency rules | [Module view](#module-view) |
+| Runtime and coupling | Correctness of coupled physics, time stepping, energy bookkeeping | Sequence diagram, data-flow rules | [Runtime view](#runtime-and-coupling-view) |
+| GPU and deployment | Speed, portability, fall-back when there is no GPU | Deployment diagram | [GPU and deployment view](#gpu-and-deployment-view) |
+| Interfaces | Parity between app, CLI, MCP and SDK; stability | Interface table | [Interface view](#interface-view) |
+| Data | One home for each fact; validation | Entity-aspect table (above) | [Entities and aspects](#entities-and-aspects) |
+
+### Module view
+
+Arrows point from a module to what it uses. Nothing below `hem_core` knows about the app,
+the CLI or MCP.
+
+```mermaid
+flowchart TB
+  subgraph frontends["Front ends"]
+    app["hem (app)<br/>src/app, src/platform"]
+    cli["hem-cli<br/>src/cli"]
+    mcp["hem-mcp<br/>src/mcp"]
+    sdk["C SDK users<br/>include/hem"]
+  end
+  subgraph core["hem_core"]
+    doc["document and operators<br/>src/doc"]
+    schema["option schema<br/>src/schema"]
+    scene["scene loader and checks<br/>src/scene"]
+    world["world runtime<br/>src/world"]
+    em["electromagnetics, PIC<br/>src/fdtd"]
+    heat["heat<br/>src/heat"]
+    ac["acoustics<br/>src/acoustics"]
+    thermo["thermodynamic properties<br/>src/thermo"]
+    num["GPU numerics<br/>src/numerics"]
+    gpu["GPU context<br/>src/gpu"]
+    io["I/O and units<br/>src/io"]
+  end
+  app --> doc
+  mcp --> doc
+  cli --> scene
+  sdk --> scene
+  app --> world
+  mcp --> world
+  cli --> world
+  doc --> schema
+  doc --> scene
+  scene --> schema
+  world --> scene
+  world --> em
+  world --> heat
+  world --> ac
+  heat --> thermo
+  em --> num
+  heat --> num
+  ac --> num
+  num --> gpu
+  em --> gpu
+  world --> io
+```
+
+Rules: a physics module depends on the world runtime's interfaces and the GPU numerics
+library, never on another physics module (couplings go through the world's fields). Front
+ends depend on `hem_core` only through its headers.
+
+### Runtime and coupling view
+
+One world step, with modules on different time steps (sub-cycling). Every exchange goes
+through named fields with units, so the world can check them and keep the energy budget.
+
+```mermaid
+sequenceDiagram
+  participant FE as Front end (app, CLI, MCP)
+  participant W as World runtime
+  participant EM as EM module
+  participant H as Heat module
+  FE->>W: hem_world_step(dt_world)
+  loop each EM sub-step
+    W->>EM: step(dt_em)
+    EM-->>W: loss density field (W/m³)
+  end
+  W->>W: coupling: average loss over the window
+  W->>H: step(dt_heat) with the loss as a source
+  H-->>W: temperature field (K)
+  W->>EM: material update from temperature
+  W-->>FE: time, energy budget, outputs
+```
+
+### GPU and deployment view
+
+```mermaid
+flowchart LR
+  subgraph host["User's machine"]
+    proc["hem, hem-cli or hem-mcp process"]
+    wgpu["wgpu-native (WebGPU)"]
+    proc --> wgpu
+    wgpu --> metal["Metal (macOS)"]
+    wgpu --> d3d["D3D12 (Windows)"]
+    wgpu --> vk["Vulkan (Linux, Windows)"]
+    proc --> cpu["CPU reference solvers<br/>(threads)"]
+  end
+  agent["MCP client"] -- "stdio or HTTP on 127.0.0.1" --> proc
+```
+
+Shaders are WGSL, compiled by wgpu-native for each backend; they must also compile through
+D3D's FXC, so they never write a vector component at a run-time index. Every GPU solver has
+a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
+runner has no GPU.
+
+### Interface view
+
+| Interface | Audience | Stability | Defined in | Parity check |
+|---|---|---|---|---|
+| C API and ABI | SDK integrators | Additive within 1.x; ABI checked | `include/hem/*.h` | `unit.api`, `unit.abi` |
+| Scene format | Everyone | Schema version 1 only grows | [docs/scene-format.md](scene-format.md) | `unit.scene`, `unit.scene_v2` |
+| MCP tools | Agents | Tools and fields only added | [docs/mcp.md](mcp.md) | `unit.option_parity`, `unit.mcp*` |
+| App UI | People | Follows [DESIGN.md](../DESIGN.md) | `src/app/` | `unit.option_parity`, `gui.*` |
+| CLI | Scripts | Flags only added | `hem-cli --help` | `unit.cli_*`, `gpu.cli_*` |
+
+### Correspondences and decisions
+
+- The option schema is the single description behind the loader, the MCP tool schemas and the
+  app's inspector; `unit.option_parity` is the correspondence check between the interface
+  view and the data view.
+- Requirements and their tests are traced in [docs/requirements.md](requirements.md); the
+  test approach is in [docs/testing.md](testing.md).
+
+| Decision | Reason | Alternatives considered |
+|---|---|---|
+| C11 (not C23) | MSVC, gcc and clang all compile it with warnings as errors; C23 support in MSVC is incomplete | C23, C++ |
+| WebGPU through wgpu-native | One shader language and API for Metal, D3D12 and Vulkan | Vulkan only, CUDA |
+| Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |
+| Document as JSON with operators and merge-patch history | One undo for app, MCP and scripts; diffable | Custom binary model |
