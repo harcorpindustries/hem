@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define S(x) ((x) * app->scale)
+#define S(x) ((x) * app->w->scale)
 
 #define READ_EVERY_S 0.2 /* seconds between reads while the run moves */
 
@@ -336,12 +336,12 @@ void hem_particles_draw_slice(App *app, struct nk_command_buffer *cv) {
         return;
     }
     const HemFdtdSetup *g = &sim->setup;
-    const int a = app->view.axis, ua = a == 0 ? 1 : 0, va = a == 2 ? 1 : 2;
+    const int a = app->w->view.axis, ua = a == 0 ? 1 : 0, va = a == 2 ? 1 : 2;
     const double d[3] = {g->dx, g->dy, g->dz};
     uint32_t w, h;
     hem_slice_dims(g, a, &w, &h);
-    const HemRect r = app->r_slice;
-    const double plane = g->origin[a] + (double)app->view.index * d[a];
+    const HemRect r = app->w->r_slice;
+    const double plane = g->origin[a] + (double)app->w->view.index * d[a];
     const double half = app->particle_slab > 0 ? 0.5 * app->particle_slab * d[a] : 1e300;
     const float q = S(1.5f);
     /* at most 30000 points on the slice: a larger sample is thinned evenly */
@@ -377,7 +377,7 @@ float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
     }
     char lo[32], hi[32], buf[96];
     const float lw = S(180), bh = S(8), line = f->height + S(4);
-    const float lx = app->r_view.x + app->r_view.w - lw - S(HEM_UI_INSET);
+    const float lx = app->w->r_view.x + app->w->r_view.w - lw - S(HEM_UI_INSET);
     if (app->particle_color == HEM_PART_COLOR_SPECIES && sim->scene.particles) {
         const HemParticles *pp = sim->scene.particles;
         float y = bottom - f->height;
@@ -429,7 +429,7 @@ void hem_particles_to_3d(App *app) {
     last_mode = mode;
     last_gen = v->gen;
     if (!app->show_particles || !app->sim.has_setup || v->n == 0) {
-        hem_view3d_set_particles(&app->v3d, NULL, NULL, 0, 0.0);
+        hem_view3d_set_particles(&app->w->v3d, NULL, NULL, 0, 0.0);
         return;
     }
     /* at most 40000 crosses: a larger sample is thinned evenly */
@@ -445,5 +445,5 @@ void hem_particles_to_3d(App *app) {
     }
     const HemFdtdSetup *g = &app->sim.setup;
     const double cell = fmin(g->dx, fmin(g->dy, g->dz));
-    hem_view3d_set_particles(&app->v3d, pos, rgb, m, 0.6 * cell);
+    hem_view3d_set_particles(&app->w->v3d, pos, rgb, m, 0.6 * cell);
 }
