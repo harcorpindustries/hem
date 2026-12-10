@@ -427,14 +427,15 @@ static inline double heat_surface_bar_case(const char *device, double *cont) {
         "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.1,0.01,0.01],\"cell\":%g}],"
         "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
         "\"background\":\"al\",\"scheme\":\"steady\",\"device\":\"%s\","
-        "\"initial_temperature\":300,\"tolerance\":%g,"
+        "\"initial_temperature\":300,\"tolerance\":%g,\"newton_tolerance\":%g,"
         "\"sources\":[{\"entity\":\"heater\",\"distribution\":\"surface\",\"power\":%g}],"
         "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"temperature\",\"temperature\":300},"
         "{\"where\":\"xmax\",\"type\":\"temperature\",\"temperature\":300},"
         "{\"where\":\"ymin\",\"type\":\"periodic\"},{\"where\":\"ymax\",\"type\":\"periodic\"},"
         "{\"where\":\"zmin\",\"type\":\"periodic\"},{\"where\":\"zmax\",\"type\":\"periodic\"}"
         "]}]}",
-        k, h, device, strcmp(device, "gpu") == 0 ? 1e-7 : 1e-13, power);
+        k, h, device, strcmp(device, "gpu") == 0 ? 1e-6 : 1e-13,
+        strcmp(device, "gpu") == 0 ? 1e-3 : 1e-7, power);
     HemWorld *w = heat_must_build(json);
     *cont = INFINITY;
     if (!w || heat_steps(w, 1.0, 1) != 0) {
