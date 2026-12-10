@@ -449,21 +449,21 @@ fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 
         let s = ramp_factor(t, bitcast<f32>(face_word(best, 7u))) * profile(x, best);
         return load(o, q) + 6.0 * w * s * dot(cf, face_vec(best));
     }
-    if (btype == 2u) { // pressure outlet
-        let ub = mac_u(q);
-        let cu = dot(cf, ub);
-        let rho = bitcast<f32>(face_word(best, 6u));
-        let a2 = 4.5 * cu * cu - 1.5 * dot(ub, ub);
-        if (hdr(H_COLLISION) == 2u) {
-            // regularised: the outgoing non-equilibrium mirrored, not reversed (fluid_cpu.c)
-            let rb = 1.0 + bitcast<f32>(C[macp_base() + q]);
-            return load(o, q) + w * (rho * (1.0 + 3.0 * cu + a2) - rb * (1.0 - 3.0 * cu + a2));
-        }
-        return -load(o, q) + 2.0 * w * (rho * (1.0 + a2) - 1.0);
-    }
-    // outflow (zero gradient) and symmetry (specular reflection)
+    // outflow (zero gradient), pressure (the same, its density moved to the outlet's) and
+    // symmetry (specular reflection)
     let crossed = lo | hi;
     let s = select(u, x, crossed);
+    if (btype == 2u) { // pressure outlet: non-equilibrium extrapolation (fluid_cpu.c)
+        let sq = cidx(s);
+        if (is_solid(sq)) {
+            return load(o, q);
+        }
+        let us = mac_u(sq);
+        let cu = dot(cf, us);
+        let rs = 1.0 + bitcast<f32>(C[macp_base() + sq]);
+        let rho = bitcast<f32>(face_word(best, 6u));
+        return load(i, sq) + w * (rho - rs) * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * dot(us, us));
+    }
     var j = i;
     if (btype == 4u) {
         j = dir_of(select(ci, -ci, crossed));

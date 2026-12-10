@@ -241,10 +241,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
   transient flow too, not only in steady flow (`compression_energy` in the report, MCP
   `fluid_report` and `hem-cli world`).
-- Fluid: the pressure outlet with the regularised collision no longer goes unstable near
-  tau 1/2. Anti-bounce-back reversed the non-equilibrium of the populations it rebuilt, which
-  the regularised collision spreads over the cell; the outlet now mirrors it. The cylinder
-  example is back at Re 117 and Mach 0.1.
+- Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
+  (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
+  and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
+  outlet now extrapolates it (Guo, Zheng and Shi 2002), as the stable zero-gradient outflow
+  does, with the equilibrium at the outlet's pressure. The example is back at Re 117, Mach 0.1.
 - App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
   4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
 - App: an edit dragged or typed in a view window or a panel's own window becomes one undo
