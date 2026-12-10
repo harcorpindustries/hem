@@ -3,7 +3,8 @@
 // counters, so both cast the same rays. One thread per (patch, ray).
 //
 // Indices travel as exact float values (cells and patches below 2^24).
-// A: the patches, 8 floats each: cell, axis, side, true normal x, y, z.
+// A: the patches, 12 floats each: cell, axis, side, true normal x, y, z, shift from the face
+//    to the true surface x, y, z (rays start there).
 // B: out, the patch each ray lands on (npatch: the surroundings).
 // C: per cell 7 floats: 1 when the cell conducts, then the patch of each of its six faces
 //    (-x, +x, -y, +y, -z, +z; -1: none).
@@ -78,10 +79,11 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     let i = t / P.u0;        // in this batch
     let gi = P.cx + i;       // overall: the Philox counter
     let r = t % P.u0;
-    let cell = u32(A[8u * i]);
-    let a = u32(A[8u * i + 1u]);
-    let side = u32(A[8u * i + 2u]);
-    let nn = vec3<f32>(A[8u * i + 3u], A[8u * i + 4u], A[8u * i + 5u]);
+    let cell = u32(A[12u * i]);
+    let a = u32(A[12u * i + 1u]);
+    let side = u32(A[12u * i + 2u]);
+    let nn = vec3<f32>(A[12u * i + 3u], A[12u * i + 4u], A[12u * i + 5u]);
+    let shift = vec3<f32>(A[12u * i + 6u], A[12u * i + 7u], A[12u * i + 8u]);
     let h = P.ga.xyz;
     let a1 = (a + 1u) % 3u;
     let a2 = (a + 2u) % 3u;
@@ -108,9 +110,15 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     if (d[a] * sgn <= 0.0) {
         d[a] = -d[a];
     }
-    // march cell by cell
+    // march cell by cell, from the true surface behind the face; first out of the conducting
+    // cells the ray starts in
     var c = ijk;
-    c[a] = c[a] + select(-1, 1, side == 1u);
+    if (all(shift == vec3<f32>(0.0))) {
+        c[a] = c[a] + select(-1, 1, side == 1u);
+    } else {
+        p = p + shift;
+        c = vec3<i32>(floor(p / h));
+    }
     var tmax = vec3<f32>(0.0);
     var tdelta = vec3<f32>(0.0);
     var stp = vec3<i32>(0);
@@ -130,6 +138,7 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         }
     }
     var last = -1;
+    var left = false;
     var hitp = f32(np);
     let limit = 64 * (i32(P.nx) + i32(P.ny) + i32(P.nz));
     for (var it = 0; it < limit; it = it + 1) {
@@ -147,7 +156,9 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
             break;
         }
         let q = u32(c.x) + P.nx * (u32(c.y) + P.ny * u32(c.z));
-        if (C[7u * q] > 0.5) {
+        if (C[7u * q] <= 0.5) {
+            left = true;
+        } else if (left) {
             if (last >= 0) {
                 let face = 2u * u32(last) + select(1u, 0u, stp[last] > 0);
                 let hit = C[7u * q + 1u + face];

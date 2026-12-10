@@ -399,7 +399,7 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
         return -1;
     }
     float *cells = (float *)malloc(7 * (nc ? nc : 1) * sizeof(float));
-    float *pts = (float *)calloc(8 * (np ? np : 1), sizeof(float));
+    float *pts = (float *)calloc(12 * (np ? np : 1), sizeof(float));
     /* patches per batch: at most about 4 million rays at once */
     size_t batch = (size_t)(4u << 20) / (size_t)(rays > 0 ? rays : 1);
     batch = batch < 1 ? 1 : (batch > np ? np : batch);
@@ -419,15 +419,16 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
     }
     for (size_t i = 0; i < np; ++i) {
         const HeatPatch *pt = &m->patch[i];
-        pts[8 * i] = (float)pt->cell;
-        pts[8 * i + 1] = (float)pt->axis;
-        pts[8 * i + 2] = (float)pt->dir;
+        pts[12 * i] = (float)pt->cell;
+        pts[12 * i + 1] = (float)pt->axis;
+        pts[12 * i + 2] = (float)pt->dir;
         for (int b = 0; b < 3; ++b) {
-            pts[8 * i + 3 + (size_t)b] = (float)pt->normal[b];
+            pts[12 * i + 3 + (size_t)b] = (float)pt->normal[b];
+            pts[12 * i + 6 + (size_t)b] = (float)pt->shift[b];
         }
     }
     WGPUBuffer bc = hem_gpu_num_buffer(g->num, "rays-cells", (uint64_t)nc * 28u);
-    WGPUBuffer bp = hem_gpu_num_buffer(g->num, "rays-patches", (uint64_t)batch * 32u);
+    WGPUBuffer bp = hem_gpu_num_buffer(g->num, "rays-patches", (uint64_t)batch * 48u);
     WGPUBuffer bo = hem_gpu_num_buffer(g->num, "rays-hits", (uint64_t)batch * (uint64_t)rays * 4u);
     int rc = bc && bp && bo ? 0 : -1;
     if (rc == 0) {
@@ -452,7 +453,7 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
         for (int b = 0; b < 3; ++b) {
             p.ga[b] = (float)m->h[b];
         }
-        rc = hem_gpu_num_upload(g->num, bp, 0, pts + 8 * first, (uint64_t)cnt * 32u);
+        rc = hem_gpu_num_upload(g->num, bp, 0, pts + 12 * first, (uint64_t)cnt * 48u);
         if (rc == 0) {
             rc = hem_gpu_num_run(g->num, g->rays_kernel, bp, bo, bc, &p, p.n);
         }
