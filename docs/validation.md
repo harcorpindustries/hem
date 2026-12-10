@@ -70,7 +70,8 @@ EMC* 48(3) 449-459 (2006), Orlandi et al., ibid. 460-467 (2006), and the equatio
 out by Bongiorno and Mariscotti, *Electronics* 11(16) 2532 (2022):
 
 1. Each data set is Fourier-transformed. Bins 0 to 4 are the DC part. The break point is the
-   bin at which the running sum of |X| reaches 40 % of its total; below it lies the low
+   bin at which the running sum of |X| above the DC bins reaches 40 % of that sum (the DC
+   part is set aside first, as in Duffy et al.); below it lies the low
    ("trend") part, above it the high ("feature") part. HEM takes the break point from the sum
    of both spectra, so the measure is symmetric in the two data sets.
 2. The **amplitude difference measure** ADM compares the trends and offsets point by point:
