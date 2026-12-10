@@ -4,10 +4,14 @@
 //
 // Indices travel as exact float values (cells and patches below 2^24).
 // A: the patches, 12 floats each: cell, axis, side, true normal x, y, z, shift from the face
-//    to the true surface x, y, z (rays start there).
+//    to the true surface x, y, z, the shape behind it (-1: none), the side of that shape's
+//    surface the body is on (1: inside, -1: outside).
 // B: out, the patch each ray lands on (npatch: the surroundings).
 // C: per cell 7 floats: 1 when the cell conducts, then the patch of each of its six faces
-//    (-x, +x, -y, +y, -z, +z; -1: none).
+//    (-x, +x, -y, +y, -z, +z; -1: none); from cy on, the shapes, 16 floats each, in region
+//    coordinates: type (0 box, 1 sphere, 2 cylinder), axis, radius, height, centre x, y, z,
+//    min x, y, z, max x, y, z.
+//    From cz on, every patch's shape (-1: none) and body side, 2 floats each.
 // nx, ny, nz: the grid; n: threads; u0: rays per patch; u1: patches; u2: periodic axes;
 // u3, color: the seed (low, high words); cx: index of the first patch of this batch (the
 // patches in A start there); ga.xyz: the cell size.
@@ -64,11 +68,76 @@ fn unit(w: u32) -> f32 {
     return (f32(w) + 0.5) * 2.3283064365386963e-10;
 }
 
+// Signed distance to the surface of shape s (negative inside), as shape_sdf on the CPU.
+fn shape_sdf(s: u32, x: vec3<f32>) -> f32 {
+    let o = P.cy + 16u * s;
+    let ty = u32(C[o]);
+    let c = vec3<f32>(C[o + 4u], C[o + 5u], C[o + 6u]);
+    if (ty == 1u) {
+        return length(x - c) - C[o + 2u];
+    }
+    if (ty == 0u) {
+        let lo = vec3<f32>(C[o + 7u], C[o + 8u], C[o + 9u]);
+        let hi = vec3<f32>(C[o + 10u], C[o + 11u], C[o + 12u]);
+        let d = abs(x - 0.5 * (lo + hi)) - 0.5 * (hi - lo);
+        if (any(d > vec3<f32>(0.0))) {
+            return length(max(d, vec3<f32>(0.0)));
+        }
+        return max(d.x, max(d.y, d.z));
+    }
+    let a = u32(C[o + 1u]);
+    let u = (a + 1u) % 3u;
+    let v = (a + 2u) % 3u;
+    let r = C[o + 2u];
+    let hgt = C[o + 3u];
+    let du = x[u] - c[u];
+    let dv = x[v] - c[v];
+    let dr = sqrt(du * du + dv * dv) - r;
+    let dh = abs(x[a] - (c[a] + 0.5 * hgt)) - 0.5 * hgt;
+    return length(vec2<f32>(max(dr, 0.0), max(dh, 0.0))) + min(max(dr, dh), 0.0);
+}
+
+// The outward unit normal of shape s nearest to x (central differences, as on the CPU).
+fn shape_normal(s: u32, x: vec3<f32>, step: f32) -> vec3<f32> {
+    var g = vec3<f32>(0.0);
+    for (var k = 0u; k < 3u; k = k + 1u) {
+        var hi = x;
+        var lo = x;
+        hi[k] = hi[k] + step;
+        lo[k] = lo[k] - step;
+        g[k] = shape_sdf(s, hi) - shape_sdf(s, lo);
+    }
+    let len = length(g);
+    if (len > 0.0) {
+        return g / len;
+    }
+    return vec3<f32>(0.0);
+}
+
 fn dims(a: u32) -> i32 {
     return i32(select(select(P.nz, P.ny, a == 1u), P.nx, a == 0u));
 }
 
 @compute @workgroup_size(256)
+// Does the ray p + t d, in the cell entered at t0 and left at t1, reach the true body of
+// shape s (on side sgn of its surface)? Samples the distance along the segment, as true_hit.
+fn true_hit(s: u32, sgn: f32, p: vec3<f32>, d: vec3<f32>, t0: f32, t1: f32) -> bool {
+    let len = vec3<f32>(f32(P.nx), f32(P.ny), f32(P.nz)) * P.ga.xyz;
+    for (var k = 0u; k <= 8u; k = k + 1u) {
+        let t = t0 + (t1 - t0) * f32(k) / 8.0;
+        var x = p + t * d;
+        for (var b = 0u; b < 3u; b = b + 1u) {
+            if (((P.u2 >> b) & 1u) != 0u) {
+                x[b] = x[b] - len[b] * floor(x[b] / len[b]);
+            }
+        }
+        if (sgn * shape_sdf(s, x) <= 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
              @builtin(local_invocation_index) li: u32) {
     let t = flat_id(wg, nw, li);
@@ -110,14 +179,18 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     if (d[a] * sgn <= 0.0) {
         d[a] = -d[a];
     }
-    // march cell by cell, from the true surface behind the face; first out of the conducting
-    // cells the ray starts in
-    var c = ijk;
+    // march cell by cell, from the true surface behind the face (this point of the face moved
+    // onto it by one Newton step on the distance, so no ray starts inside its own body); first
+    // out of the conducting cells the ray starts in
+    let own = A[12u * i + 9u];
+    if (own >= 0.0) {
+        let sd = shape_sdf(u32(own), p);
+        p = p - sd * shape_normal(u32(own), p, 1.0e-3 * h[a]);
+    }
+    var c = vec3<i32>(floor(p / h));
     if (all(shift == vec3<f32>(0.0))) {
+        c = ijk;
         c[a] = c[a] + select(-1, 1, side == 1u);
-    } else {
-        p = p + shift;
-        c = vec3<i32>(floor(p / h));
     }
     var tmax = vec3<f32>(0.0);
     var tdelta = vec3<f32>(0.0);
@@ -139,6 +212,7 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     }
     var last = -1;
     var left = false;
+    var tcur = 0.0;
     var hitp = f32(np);
     let limit = 64 * (i32(P.nx) + i32(P.ny) + i32(P.nz));
     for (var it = 0; it < limit; it = it + 1) {
@@ -159,12 +233,23 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         if (C[7u * q] <= 0.5) {
             left = true;
         } else if (left) {
-            if (last >= 0) {
-                let face = 2u * u32(last) + select(1u, 0u, stp[last] > 0);
-                let hit = C[7u * q + 1u + face];
-                hitp = select(f32(np), hit, hit >= 0.0);
+            if (last < 0) {
+                break;
             }
-            break;
+            let face = 2u * u32(last) + select(1u, 0u, stp[last] > 0);
+            let hit = C[7u * q + 1u + face];
+            if (hit < 0.0) {
+                break;
+            }
+            // only where the ray reaches the true body behind that patch
+            let hs = C[P.cz + 2u * u32(hit)];
+            if (hs < 0.0 ||
+                true_hit(u32(hs), C[P.cz + 2u * u32(hit) + 1u], p, d, tcur,
+                         min(tmax.x, min(tmax.y, tmax.z)))) {
+                hitp = hit;
+                break;
+            }
+            // the ray only clips a cell standing out of a curved body: it goes on
         }
         var m = 0u;
         if (tmax.y < tmax[m]) {
@@ -174,6 +259,7 @@ fn heat_rays(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
             m = 2u;
         }
         c[m] = c[m] + stp[m];
+        tcur = tmax[m];
         tmax[m] = tmax[m] + tdelta[m];
         last = i32(m);
     }
