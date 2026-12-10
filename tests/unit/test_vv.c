@@ -187,7 +187,10 @@ int main(int argc, char **argv) {
     RUN_TEST(test_fsv);
     RUN_TEST(test_gci);
     RUN_TEST(test_checks);
-    test_report(argc > 1 ? argv[1] : ".");
+    /* a nested folder that does not exist yet: the writer creates its parents */
+    char dir[1024];
+    snprintf(dir, sizeof dir, "%s/vv-report/nested", argc > 1 ? argv[1] : ".");
+    test_report(dir);
     printf("[ -- ] test_report\n");
     return TEST_EXIT();
 }
