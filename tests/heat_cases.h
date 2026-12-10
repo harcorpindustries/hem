@@ -295,4 +295,208 @@ static inline double heat_stefan_case(const char *scheme, double window, const c
     return rel;
 }
 
+/* ------------------------------------------------------------------ radiation exchange */
+
+/* Two infinite gray plates (x and y periodic), the outer faces held at 1000 K and 500 K:
+ * q = sigma (T1^4 - T2^4) / (1/eps1 + 1/eps2 - 1) between the facing surfaces. */
+static inline void heat_plates_case(const char *device) {
+    /* solver tolerances a float solve can reach; the checks are the same on both devices */
+    const int gpu = strcmp(device, "gpu") == 0;
+    const double k = 50.0, h = 0.001, e1 = 0.8, e2 = 0.5;
+    char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"plates\",\"domain\":{\"min\":0,\"max\":0.01,"
+             "\"cell\":0.001},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"a\",\"eps_r\":1,\"thermal\":{\"density\":3000,"
+             "\"conductivity\":%g,\"heat_capacity\":500,\"emissivity\":%g}},{\"name\":\"b\","
+             "\"eps_r\":1,\"thermal\":{\"density\":3000,\"conductivity\":%g,\"heat_capacity\":500,"
+             "\"emissivity\":%g}}],"
+             "\"objects\":[{\"name\":\"A\",\"type\":\"box\",\"material\":\"a\",\"min\":[0,0,0],"
+             "\"max\":[0.004,0.004,0.002]},{\"name\":\"B\",\"type\":\"box\",\"material\":\"b\","
+             "\"min\":[0,0,0.008],\"max\":[0.004,0.004,0.01]}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.004,0.004,0.01],\"cell\":0.001}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"scheme\":\"steady\",\"device\":\"%s\",\"initial_temperature\":750,"
+             "\"tolerance\":%g,\"newton_tolerance\":%g,\"newton_iterations\":200,"
+             "\"exchange_rays\":4096,"
+             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"periodic\"},{\"where\":\"xmax\","
+             "\"type\":\"periodic\"},{\"where\":\"ymin\",\"type\":\"periodic\"},{\"where\":"
+             "\"ymax\",\"type\":\"periodic\"},{\"where\":\"zmin\",\"type\":\"temperature\","
+             "\"temperature\":1000},{\"where\":\"zmax\",\"type\":\"temperature\","
+             "\"temperature\":500},{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
+             k, e1, k, e2, device, gpu ? 1e-6 : 1e-13, gpu ? 1e-3 : 1e-7);
+    HemWorld *w = heat_must_build(json);
+    if (!w || heat_steps(w, 1.0, 1) != 0) {
+        hem_world_destroy(w);
+        CHECK(0);
+        return;
+    }
+    const float *T = heat_temperature(w, "heat.T");
+    /* averages over the 16 columns: cells 0, 1 (plate A) and 8, 9 (plate B) along z */
+    const size_t layer = 16;
+    double t1 = 0.0, t2 = 0.0, q_in = 0.0, q_out = 0.0;
+    for (size_t c = 0; c < layer; ++c) {
+        t1 += pow(T[1 * layer + c], 4.0) / layer;
+        t2 += pow(T[8 * layer + c], 4.0) / layer;
+        q_in += k * (1000.0 - T[c]) / (0.5 * h) / layer;
+        q_out += k * (T[9 * layer + c] - 500.0) / (0.5 * h) / layer;
+    }
+    t1 = pow(t1, 0.25);
+    t2 = pow(t2, 0.25);
+    const double q_rad = HEAT_SIGMA * (pow(t1, 4.0) - pow(t2, 4.0)) / (1.0 / e1 + 1.0 / e2 - 1.0);
+    printf("  parallel plates on the %s: surfaces %.3f K and %.3f K; conducted in %.1f W/m^2, out "
+           "%.1f W/m^2, "
+           "radiated (analytic at those temperatures) %.1f W/m^2\n",
+           device, t1, t2, q_in, q_out, q_rad);
+    CHECK(fabs(q_in - q_rad) < 2e-3 * q_rad);
+    CHECK(fabs(q_out - q_rad) < 2e-3 * q_rad);
+    hem_world_destroy(w);
+}
+
+/* A black sphere heated inside a gray spherical cavity in a cooled block:
+ * P = sigma A1 (T1^4 - T2^4) / (1/eps1 + (A1/A2)(1/eps2 - 1)). The relative difference of
+ * that exchange at the temperatures reached from the power, on cells of `cell`. */
+static inline double heat_sphere_case(double cell, const char *device) {
+    /* solver tolerances a float solve can reach; the checks are the same on both devices */
+    const int gpu = strcmp(device, "gpu") == 0;
+    const double r1 = 0.03, r2 = 0.08, e2 = 0.5, power = 50.0;
+    char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"spheres\",\"domain\":{\"min\":-0.1,\"max\":0.1,"
+             "\"cell\":0.01},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"shell\",\"eps_r\":1,\"thermal\":{\"density\":2700,"
+             "\"conductivity\":200,\"heat_capacity\":900,\"emissivity\":%g}},{\"name\":\"core\","
+             "\"eps_r\":1,\"thermal\":{\"density\":8900,\"conductivity\":400,\"heat_capacity\":385,"
+             "\"emissivity\":1}},{\"name\":\"void\",\"eps_r\":1}],"
+             "\"objects\":[{\"name\":\"cavity\",\"type\":\"sphere\",\"material\":\"void\","
+             "\"center\":[0,0,0],\"radius\":%g},{\"name\":\"core\",\"type\":\"sphere\","
+             "\"material\":\"core\",\"center\":[0,0,0],\"radius\":%g}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":-0.1,\"max\":0.1,\"cell\":%g}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"background\":\"shell\",\"scheme\":\"steady\",\"device\":\"%s\","
+             "\"initial_temperature\":400,\"tolerance\":%g,\"newton_tolerance\":%g,"
+             "\"newton_iterations\":200,\"exchange_rays\":2000,"
+             "\"sources\":[{\"entity\":\"core\",\"power\":%g}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"temperature\",\"temperature\":300},"
+             "{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
+             e2, r2, r1, cell, device, gpu ? 1e-6 : 1e-10, gpu ? 1e-3 : 1e-5, power);
+    HemWorld *w = heat_must_build(json);
+    if (!w || heat_steps(w, 1.0, 1) != 0) {
+        hem_world_destroy(w);
+        CHECK(0);
+        return INFINITY;
+    }
+    void *st = hem_world_module_state(w, 0);
+    const double hc = 0.5 * cell;
+    const double c[3] = {hc, hc, hc}, wall[3] = {r2 + 1.2 * cell, hc, hc};
+    const double t1 = heat_module_probe(st, c), t2 = heat_module_probe(st, wall);
+    const double a1 = 4.0 * 3.14159265358979323846 * r1 * r1,
+                 a2 = 4.0 * 3.14159265358979323846 * r2 * r2;
+    const double want =
+        HEAT_SIGMA * a1 * (pow(t1, 4.0) - pow(t2, 4.0)) / (1.0 + (a1 / a2) * (1.0 / e2 - 1.0));
+    HeatReport rep;
+    heat_module_report(st, &rep);
+    printf("  concentric spheres on the %s, %g mm cells: core %.3f K, cavity wall %.3f K; %g W "
+           "heats the "
+           "core, the analytic exchange at those temperatures carries %.3f W (%.2e); %d cells\n",
+           device, cell * 1e3, t1, t2, power, want, (want - power) / power, rep.active);
+    hem_world_destroy(w);
+    return (want - power) / power;
+}
+
+/* ------------------------------------------------------------------ surface sources */
+
+/* A bar along x (periodic in y and z: one-dimensional), its ends held at 300 K. A heater block
+ * in the middle, of the same metal, takes `power` W on its surface: its two faces to the rest
+ * of the bar (the periodic sides are no surface). Steady state: each face sends power / 2
+ * through the bar to its end, so the heater stands at 300 + q x / k with q = power / (2 A).
+ * Returns the heater's temperature rise over the discrete exact one (the source sits in the
+ * heater's face cells, half a cell in from the face: x = 0.04 + h / 2) minus one; *cont gets
+ * the same against the continuum answer (the source on the face itself, x = 0.04). */
+static inline double heat_surface_bar_case(const char *device, double *cont) {
+    const double k = 200.0, h = 0.002, area = 0.01 * 0.01, power = 4.0;
+    char json[4096];
+    snprintf(
+        json, sizeof json,
+        "{\"schema_version\":2,\"name\":\"bar\",\"domain\":{\"min\":0,\"max\":[0.1,0.01,0.01],"
+        "\"cell\":0.002},\"time\":{\"steps\":1},"
+        "\"materials\":[{\"name\":\"al\",\"eps_r\":1,\"thermal\":{\"density\":2700,"
+        "\"conductivity\":%g,\"heat_capacity\":900}}],"
+        "\"objects\":[{\"name\":\"heater\",\"type\":\"box\",\"material\":\"al\","
+        "\"min\":[0.04,0,0],\"max\":[0.06,0.01,0.01]}],"
+        "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.1,0.01,0.01],\"cell\":%g}],"
+        "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+        "\"background\":\"al\",\"scheme\":\"steady\",\"device\":\"%s\","
+        "\"initial_temperature\":300,\"tolerance\":%g,\"newton_tolerance\":%g,"
+        "\"sources\":[{\"entity\":\"heater\",\"distribution\":\"surface\",\"power\":%g}],"
+        "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"temperature\",\"temperature\":300},"
+        "{\"where\":\"xmax\",\"type\":\"temperature\",\"temperature\":300},"
+        "{\"where\":\"ymin\",\"type\":\"periodic\"},{\"where\":\"ymax\",\"type\":\"periodic\"},"
+        "{\"where\":\"zmin\",\"type\":\"periodic\"},{\"where\":\"zmax\",\"type\":\"periodic\"}"
+        "]}]}",
+        k, h, device, strcmp(device, "gpu") == 0 ? 1e-6 : 1e-13,
+        strcmp(device, "gpu") == 0 ? 1e-3 : 1e-7, power);
+    HemWorld *w = heat_must_build(json);
+    *cont = INFINITY;
+    if (!w || heat_steps(w, 1.0, 1) != 0) {
+        hem_world_destroy(w);
+        CHECK(0);
+        return INFINITY;
+    }
+    void *st = hem_world_module_state(w, 0);
+    const double mid[3] = {0.05, 0.005, 0.005};
+    const double rise = heat_module_probe(st, mid) - 300.0;
+    const double q = power / (2.0 * area);
+    const double discrete = q * (0.04 + 0.5 * h) / k, continuum = q * 0.04 / k;
+    HeatReport rep;
+    heat_module_report(st, &rep);
+    CHECK_NEAR(rep.power_source, power, 1e-12 * power);
+    printf("  surface source on the %s: heater +%.6f K; discrete exact +%.6f K, continuum "
+           "+%.6f K; %.6f W in\n",
+           device, rise, discrete, continuum, rep.power_source);
+    hem_world_destroy(w);
+    *cont = rise / continuum - 1.0;
+    return rise / discrete - 1.0;
+}
+
+/* A sphere of radius 2 cm on 2 mm cells with a surface flux of 1000 W/m^2: the power that goes
+ * in over the true area 4 pi r^2 q (the staircase alone has about 1.5 times that area).
+ * Returns the relative error. */
+static inline double heat_surface_sphere_case(const char *device) {
+    const double r = 0.02, flux = 1000.0;
+    char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"ball\",\"domain\":{\"min\":-0.03,\"max\":0.03,"
+             "\"cell\":0.002},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"al\",\"eps_r\":1,\"thermal\":{\"density\":2700,"
+             "\"conductivity\":200,\"heat_capacity\":900}}],"
+             "\"objects\":[{\"name\":\"ball\",\"type\":\"sphere\",\"material\":\"al\","
+             "\"center\":[0.0005,0.0003,0.0002],\"radius\":%g}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":-0.03,\"max\":0.03,\"cell\":0.002}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"scheme\":\"explicit\",\"device\":\"%s\",\"initial_temperature\":300,"
+             "\"sources\":[{\"entity\":\"ball\",\"distribution\":\"surface\",\"flux\":%g}]}]}",
+             r, device, flux);
+    HemWorld *w = heat_must_build(json);
+    if (!w || heat_steps(w, 1.0, 2) != 0) {
+        hem_world_destroy(w);
+        CHECK(0);
+        return INFINITY;
+    }
+    HeatReport rep;
+    HemModuleStats ms;
+    heat_module_report(hem_world_module_state(w, 0), &rep);
+    hem_world_module_stats(w, 0, &ms);
+    const double want = 4.0 * 3.14159265358979323846 * r * r * flux;
+    printf("  surface flux on a sphere (%s): %.5f W in, 4 pi r^2 q = %.5f W (%.2e); stored "
+           "%.5f J of %.5f J\n",
+           device, rep.power_source, want, rep.power_source / want - 1.0, ms.energy_stored,
+           ms.energy_in);
+    /* adiabatic: every joule that goes in is stored */
+    CHECK_NEAR(ms.energy_stored, ms.energy_in, 1e-4 * ms.energy_in);
+    CHECK_NEAR(ms.energy_in, 2.0 * rep.power_source, 1e-9 * ms.energy_in);
+    hem_world_destroy(w);
+    return rep.power_source / want - 1.0;
+}
+
 #endif

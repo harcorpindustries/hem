@@ -59,6 +59,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thermodynamics: viscosity and thermal conductivity of gases by Sutherland's law
   (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
   heat capacities (`hem_gas_mixture`).
+- Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
+  particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on
+  the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
+  scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat`
+  (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the
+  schema, so the inspector and MCP edit them like any module's.
+- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
+  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
+  It covers the faces to other objects and materials too, so it can also model a heating
+  film between two bodies. Curved surfaces count their true area. Editable in the inspector
+  and through MCP like every heat option.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
+
+### Changed
+
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
+
+## [1.6.0] - 2026-12-10
+
+### Added
+
 - App: the scene's world (acoustics, heat and other world modules) runs in the app (Simulation
   ▸ Run world, Rebuild world; a few windows per frame within a time budget), and a **Sound**
   view shows an acoustics probe's pressure over time and its spectrum with the room acoustics
@@ -152,6 +179,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normals on curved bodies) and a radiosity solve before
   every step; validated with infinite parallel plates and concentric spheres. Options
   `exchange_rays` and `exchange_seed`.
+- Radiation exchange: the view factors' rays are cast on the GPU when the heat module runs
+  there (the same counter-based rays as the CPU), and the radiosity follows on the CPU.
 - Phase change in heat conduction: materials with a melting point and a latent heat of
   fusion melt and solidify by the enthalpy method with a mushy zone (explicit, and Newton
   with enthalpy correction for the implicit schemes); validated against the Stefan problem,
@@ -1049,7 +1078,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/harcorpindustries/hem/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/harcorpindustries/hem/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/harcorpindustries/hem/compare/v1.3.0...v1.4.0
