@@ -103,7 +103,7 @@ int hem_tour_update(App *app, double dt) {
     }
     t->t_caption += dt;
     if (t->orbit != 0.0) {
-        app->v3d.yaw -= t->orbit * dt;
+        app->w->v3d.yaw -= t->orbit * dt;
     }
     /* run as many instantaneous entries as possible; stop at the first timed one */
     for (int guard = 0; guard < 64; ++guard) {
@@ -117,7 +117,7 @@ int hem_tour_update(App *app, double dt) {
             break;
         }
         case OP_VIEW:
-            app->view_mode = e->n;
+            app->w->view_mode = e->n;
             break;
         case OP_RUN:
             app->sim.auto_speed = 0;

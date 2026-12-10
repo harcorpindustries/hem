@@ -28,53 +28,65 @@ typedef struct HemRect {
 
 #define HEM_MAX_PLOT_PROBES 6
 
-typedef struct App {
+/** One OS window's state: its surface, UI context, fonts and renderer, views, input and
+ *  layout. The main window's is App.main_w; each view window has its own (windows.h). The
+ *  app's code reaches the window it is building through App.w, which the frame loop points at
+ *  each window in turn; everything else in App (the document, selection, history, simulation,
+ *  prefs) is shared by all windows, so every window shows every edit and undo at once. */
+typedef struct HemWindow {
     GLFWwindow *window;
-    HemGpu gpu;
     WGPUSurface surface;
     WGPUTextureFormat format;
     int fb_w, fb_h, win_w, win_h;
     int configured;
-    float scale; /* framebuffer pixels per logical pixel */
-
-    /* Fields from `window` to the layout rectangles belong to one OS window: while a view
-     * window (src/app/windows.c) is built and drawn they hold its state, and the main
-     * window's wait in its HemWinState. The UI context and the slice are pointers because
-     * they hold pointers to themselves (or a pending GPU readback does). */
-    struct nk_context *nk; /* the window being built (main: &nk_main) */
-    struct nk_context nk_main;
+    float scale;
+    struct nk_context *nk;
     HemUiRenderer ui;
-    HemBrand brand; /* the company mark and wordmark, as images in `ui` */
     HemBackdrop backdrop;
-    HemSlice *slice; /* main: &slice_main */
-    HemSlice slice_main;
-    int win_index; /* 0: the main window is in these fields; i + 1: view window i */
-    HemTimeline tl;
+    HemSlice *slice;
     HemView3D v3d;
+    HemSliceSettings view;
+    int view_mode;
+    float zoom, pan_x, pan_y;
+    int panning;
+    double pan_last_x, pan_last_y;
+    int orbiting;
+    HemScrollClassifier scroll_cls;
+    double scroll_px_y, scrub_carry, nav_until;
+    int pinch;
+    double press_x, press_y, orbit_travel;
+    double mouse_x, mouse_y;
+    HemClickQueue clicks[3];
+    int cursor_u, cursor_v;
+    HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
+    HemRect r_scene, r_props, r_sim, r_probes, r_agent;
+    int narrow_head, narrow_bottom;
+    int menu_open, menu_hot, menu_sub_hot, menu_sub, menu_keyboard, menu_alt_armed;
+    HemRect menu_title[10];
+    int menu_count;
+    HemRect menu_drop, menu_subr;
+    int split_drag, split_hover;
+    HemLayout *layout; /* main: &App.prefs.layout (saved); a view window: its own */
+    int ff_freq;
+} HemWindow;
+
+typedef struct App {
+    HemWindow *w;     /* the window being built and drawn: &main_w, or a view window's */
+    HemWindow main_w; /* the main window */
+    HemGpu gpu;
+
+    /* The main window's UI context and slice: its HemWindow points at them (they hold
+     * pointers to themselves, or a pending GPU readback does, so they never move). */
+    struct nk_context nk_main;
+    HemBrand brand; /* the company mark and wordmark, as images in `ui` */
+    HemSlice slice_main;
+    int win_index; /* the window App.w is: 0 the main window, i + 1 view window i */
+    HemTimeline tl;
     HemVolume volume; /* the field as a volume in the 3D view */
     HemTour tour;
     HemSim sim;
     HemLogBuf log;
     HemLogView log_view; /* the log's lines this frame (a snapshot: the UI reads only this) */
-
-    HemSliceSettings view;
-    float zoom, pan_x, pan_y;
-    int panning; /* 1: right or middle button, 2: left button (slice, or Shift/Alt in 3D) */
-    double pan_last_x, pan_last_y;
-    int orbiting;                   /* 3D view: left button held in the viewport */
-    HemScrollClassifier scroll_cls; /* wheel or trackpad, per scroll event */
-    double scroll_px_y;             /* scroll this frame in pixels, for the menus */
-    double scrub_carry;             /* part of a timeline frame scrolled but not yet moved */
-    double nav_until;               /* a gesture is moving the view until this time (s) */
-    int pinch;                      /* the system delivers pinch gestures (macOS) */
-    double press_x, press_y;        /* where it went down (click vs. drag) */
-    double orbit_travel;            /* pixels moved since the press */
-    double mouse_x, mouse_y;        /* framebuffer pixels */
-    HemClickQueue clicks[3];        /* left, right, middle: one transition per frame for the UI */
-    int cursor_u, cursor_v;         /* slice texel under the mouse, -1 if none */
-
-    HemRect r_status, r_left, r_right, r_log, r_view, r_slice;
-    HemRect r_timeline; /* the timeline bar this frame (w = 0: not drawn) */
 
     char path_edit[512];
     int sel_kind; /* HemSel: what the scene tree and Properties show */
@@ -98,8 +110,6 @@ typedef struct App {
     int request_add; /* HemAddKind + 1, 0 = none */
     int request_add_mesh;
     int request_duplicate, request_delete;
-    int view_mode;      /* 0 field, 1 far field, 2 S-parameters, 3 3D, 4 photons */
-    int ff_freq;        /* far-field frequency shown */
     unsigned sp_hidden; /* bit i*nports+j: S_ij trace hidden */
     int request_sweep, request_sweep_cancel;
     int request_export_ff, request_export_sp; /* sp: 1 Touchstone, 2 CSV */
@@ -133,7 +143,6 @@ typedef struct App {
 
     int agent_card;    /* the agent link card is open */
     int request_agent; /* 1 start the link, 2 stop it */
-    HemRect r_agent;   /* where the card is (input over it does not reach the view) */
 
     int confirm_kind;   /* HemConfirmKind of the open dialog */
     int request_run;    /* Run / Pause (Space): applies pending edits before running */
@@ -147,20 +156,12 @@ typedef struct App {
     unsigned notice_serial; /* log lines already looked at for warnings */
 
     /* menu bar (src/app/menu.c) */
-    int menu_open;                /* open menu + 1; 0 = none */
-    int menu_hot, menu_sub_hot;   /* highlighted item of the menu and of its submenu; -1 none */
-    int menu_sub;                 /* item of the open menu whose submenu is open + 1; 0 none */
-    int menu_keyboard;            /* opened or driven from the keyboard */
-    int menu_alt_armed;           /* Alt went down with no other key since */
-    HemRect menu_title[10];       /* menu titles in the top bar, this frame */
-    int menu_count;               /* titles drawn */
-    HemRect menu_drop, menu_subr; /* where the open menu and submenu are */
-    int ctx_where;                /* the context menu's place (HemContext) */
-    float ctx_x, ctx_y;           /* where it opens (the pointer) */
-    float ctx_px, ctx_py;         /* where the right button went down */
-    int ctx_tree_hit;             /* a scene tree row took the right click this frame */
-    int ctrl_click;               /* macOS: a Control + click, handled as a right click */
-    int native_menu;              /* macOS: the menus are in the system menu bar, not the window */
+    int ctx_where;        /* the context menu's place (HemContext) */
+    float ctx_x, ctx_y;   /* where it opens (the pointer) */
+    float ctx_px, ctx_py; /* where the right button went down */
+    int ctx_tree_hit;     /* a scene tree row took the right click this frame */
+    int ctrl_click;       /* macOS: a Control + click, handled as a right click */
+    int native_menu;      /* macOS: the menus are in the system menu bar, not the window */
 
     /* commands at a place (src/app/commands.c) */
     /* the panel a context menu opened on (0 Scene, 1 Simulation, 2 the log), the log line it
@@ -188,15 +189,12 @@ typedef struct App {
     char sheet_path[512]; /* path prompt text */
     int sheet_focus;      /* focus the prompt's field on its first frame */
 
-    /* layout: sizes and panel states live in prefs.layout; these are this frame's rectangles
-     * of the stacked panels (Scene tree over Properties, Simulation over Probes) */
-    HemRect r_scene, r_props, r_sim, r_probes;
-    int split_drag;                   /* HemSplit being dragged, 0 none */
+    /* layout: each window's sizes and panel states are its HemWindow.layout (the main
+     * window's is prefs.layout, saved); a splitter being dragged: */
     double split_x0, split_y0;        /* where the drag started (framebuffer px) */
     HemLayout split_start;            /* the layout when it started */
     int split_last;                   /* splitter of the last press, for double-click */
     double split_last_t;              /* when */
-    int split_hover;                  /* splitter under the pointer (cursor shape) */
     int focus;                        /* working area maximised */
     HemLayout focus_saved;            /* layout to restore when leaving focus */
     int fullscreen;                   /* window covers its monitor */
@@ -204,8 +202,6 @@ typedef struct App {
     unsigned tree_closed;             /* scene tree groups folded: bit per group */
 
     /* viewport layout of this frame: overlays share these (compute_layout) */
-    int narrow_head;   /* field header under the view tabs */
-    int narrow_bottom; /* timeline above the colour bar */
 
     int request_new;         /* File > New scene */
     int request_quit;        /* File > Quit */
@@ -228,7 +224,7 @@ typedef struct App {
     int request_window;       /* open a window: HemWinKind + 1 */
     int request_window_view;  /* its view mode (HEM_WIN_VIEW) */
     int request_windows_dock; /* close every view window (panels go back) */
-    int request_window_focus; /* bring view window i + 1 to the front */
+    int request_window_focus; /* bring view window i + 1 to the front; -1 the main window */
     int request_window_close; /* close view window i + 1 (a panel goes back) */
     int request_dock_current; /* the view window being drawn asked to be put back */
 
