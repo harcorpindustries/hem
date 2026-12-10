@@ -34,8 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The selected scene-tree row has an accent bar at its left edge; the row tones alone were
   less than 3:1 apart.
 - The Keyboard shortcuts list scrolls with the arrow and page keys.
-- Errors in the Scene panel and the world's error notice start with "Error:", so red is not
-  the only sign.
+- Keyboard: Tab, Space, Enter and Esc for the focus ring were ignored while the pointer was
+  over a panel; now only a text field with the cursor keeps them.
+- Errors in the Scene panel, the world's error notice and the warnings and errors shown as
+  notices from the log start with "Error:" or "Warning:", so colour is not the only sign.
 
 ### Changed
 
