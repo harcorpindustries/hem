@@ -300,10 +300,11 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
-add_test(NAME gpu.heat COMMAND test_gpu_heat)
-# the GPU Stefan problems (21600 explicit sub-steps) take long on software GPUs; the
-# next change splits the suite into a fast pull-request run and a nightly full run
-set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 3600)
+# every pull request: one case of each kind; nightly (.github/workflows/nightly.yml): all of them
+add_test(NAME gpu.heat COMMAND test_gpu_heat --fast)
+set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+add_test(NAME gpu.heat_full COMMAND test_gpu_heat)
+set_tests_properties(gpu.heat_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 # linear acoustics on the GPU against the CPU reference and the analytic cases
 hem_test_exe(test_gpu_acoustics gpu/test_gpu_acoustics.c)
 target_link_libraries(test_gpu_acoustics PRIVATE hem_cjson)
@@ -591,13 +592,14 @@ if(HEM_BUILD_APP)
 endif()
 
 # ---------------------------------------------------------------- label check
-# CI selects tests by label (ctest -L unit / gpu / gui, and the bench job runs "bench"): a
-# test without one of those labels would be built but never run, so configuring fails instead.
+# CI selects tests by label (ctest -L unit / gpu / gui, the bench job runs "bench" and the
+# nightly workflow "nightly"): a test without one of those labels would be built but never
+# run, so configuring fails instead.
 get_property(_hem_tests DIRECTORY PROPERTY TESTS)
 foreach(_t IN LISTS _hem_tests)
   get_test_property(${_t} LABELS _labels)
-  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench)(;|$)")
-    message(FATAL_ERROR
-            "test '${_t}' has no 'unit', 'gpu', 'gui' or 'bench' label: CI would never run it")
+  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench|nightly)(;|$)")
+    message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
+                        "CI would never run it")
   endif()
 endforeach()
