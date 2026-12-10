@@ -79,7 +79,6 @@ def mask(line):
     """Blank out the parts of a line that are not prose, keeping column positions."""
     def blank(m):
         return " " * len(m.group(0))
-    line = re.sub(r"<!--.*?-->", blank, line)
     # citations themselves ([ASME V&V 20-2009](docs/standards.md#vv-20)) are not uses
     line = re.sub(r"\[[^\]]*\]\([^)]*standards\.md#[^)]*\)", blank, line)
     line = re.sub(r"`[^`]*`", blank, line)
@@ -189,8 +188,12 @@ def insertion_point(line, end):
 
 def check_file(path, entries, regexes, fix):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-        lines = f.readlines()
-    found = first_uses(lines, entries, regexes)
+        text = f.read()
+    lines = text.splitlines(True)
+    # HTML comments, possibly over several lines, are not prose
+    masked = re.sub(r"<!--.*?(-->|\Z)", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text,
+                    flags=re.S).splitlines(True)
+    found = first_uses(masked, entries, regexes)
     by_anchor = {e.anchor: e for e in entries}
     problems = []
     rel = os.path.relpath(os.path.join(ROOT, REGISTRY), os.path.dirname(os.path.join(ROOT, path)))
