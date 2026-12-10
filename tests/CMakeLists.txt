@@ -426,6 +426,19 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_photons gui.smoke_photons_narrow PROPERTIES LABELS "gui"
                        TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # sound: the heated duct's world runs in the app; its probe's pressure, spectrum and room
+  # acoustics in the Sound view
+  add_test(NAME gui.smoke_sound
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --view sound
+                   --smoke-test 90 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_sound.png)
+  add_test(NAME gui.smoke_sound_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --view sound
+                   --smoke-test 90 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_sound_narrow.png)
+  set_tests_properties(gui.smoke_sound gui.smoke_sound_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20
                    --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_checks.png)
