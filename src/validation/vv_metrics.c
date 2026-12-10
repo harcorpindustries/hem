@@ -20,7 +20,7 @@ static const double k_pi = 3.14159265358979323846;
 /* ------------------------------------------------------------------ FSV */
 
 /* The DC part is the first five bins of the transform (bins 0..4); the low/high break point
- * is where the running sum of |X| reaches 40 % of its total. */
+ * is where the running sum of |X| above the DC bins reaches 40 % of its total. */
 #define FSV_DC_BINS 5
 #define FSV_BREAK   0.4
 
@@ -92,17 +92,18 @@ static void fsv_split(const double *x, int n, int brk, double *dc, double *lo, d
     }
 }
 
-/* One-sided magnitude spectrum's break point: the first bin at which the running sum of |X|
- * over bins 0..n/2 reaches 40 % of the total; at least FSV_DC_BINS. */
+/* One-sided magnitude spectrum's break point: excluding the DC bins (Duffy et al. 2006 remove
+ * the DC part before locating it), the first bin at which the running sum of |X| over bins
+ * FSV_DC_BINS..n/2 reaches 40 % of that sum; at least FSV_DC_BINS. */
 static int fsv_breakpoint(const double *ra, const double *ia, const double *rb, const double *ib,
                           int n) {
     double total = 0.0;
-    for (int k = 0; k <= n / 2; ++k) {
+    for (int k = FSV_DC_BINS; k <= n / 2; ++k) {
         total += hypot(ra[k], ia[k]) + hypot(rb[k], ib[k]);
     }
     double run = 0.0;
     int brk = n / 2;
-    for (int k = 0; k <= n / 2; ++k) {
+    for (int k = FSV_DC_BINS; k <= n / 2; ++k) {
         run += hypot(ra[k], ia[k]) + hypot(rb[k], ib[k]);
         if (run >= FSV_BREAK * total) {
             brk = k;
