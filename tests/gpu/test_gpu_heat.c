@@ -168,6 +168,14 @@ static void test_stefan(void) {
     CHECK(fabs(heat_stefan_case("backward_euler", 10.0, "gpu")) < 0.03);
 }
 
+static void test_radiation_exchange(void) {
+    /* the view factors' rays cast on the GPU: the CPU's checks and tolerances */
+    heat_plates_case("gpu");
+    const double gpu = heat_sphere_case(0.005, "gpu"), cpu = heat_sphere_case(0.005, "cpu");
+    CHECK(fabs(gpu) < 0.05);
+    CHECK(fabs(gpu - cpu) < 0.01); /* the same rays; float marching may split a few */
+}
+
 static void test_checkpoint(void) {
     CHECK(heat_checkpoint_case("gpu") == 0);
 }
@@ -202,6 +210,7 @@ int main(void) {
     RUN_TEST(test_erfc);
     RUN_TEST(test_energy);
     RUN_TEST(test_stefan);
+    RUN_TEST(test_radiation_exchange);
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_auto);
     return TEST_EXIT();

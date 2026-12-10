@@ -4,6 +4,7 @@
  */
 #include "heat/heat.h"
 
+#include "embed/heat_rays_wgsl.h"
 #include "embed/heat_wgsl.h"
 #include "gpu/gpu_context.h"
 #include "numerics/gpu_num.h"
@@ -52,7 +53,8 @@ struct HeatGpu {
     int have_gpu;
     HemGpuNum *num;
     HemGpuStencil *st;
-    int kernel; /* id of heat_net; the others follow */
+    int kernel;      /* id of heat_net; the others follow */
+    int rays_kernel; /* heat_rays (radiation exchange) */
     uint32_t n, dims[3];
     unsigned periodic;
     double t0, mushy;
@@ -132,11 +134,16 @@ HeatGpu *heat_gpu_create(const HeatModel *m, char *err, size_t err_size) {
                                              "heat_pc_explicit", "heat_pc_save",  "heat_pc_rhs",
                                              "heat_pc_update",   "heat_pc_finish"};
     g->kernel = hem_gpu_num_add_kernels(g->num, "heat", hem_embed_heat_wgsl, entries, K_N);
+    static const char *const rays[1] = {"heat_rays"};
+    g->rays_kernel = g->kernel >= 0 ? hem_gpu_num_add_kernels(g->num, "heat_rays",
+                                                              hem_embed_heat_rays_wgsl, rays, 1)
+                                    : -1;
     g->theta = hem_gpu_num_buffer(g->num, "heat-theta", (uint64_t)g->n * 4u);
     g->model = hem_gpu_num_buffer(g->num, "heat-model", model_bytes);
     g->host = (float *)calloc((size_t)g->n * (M_TM + 1), sizeof(float));
     g->theta_host = (float *)calloc(g->n ? g->n : 1, sizeof(float));
-    if (g->kernel < 0 || !g->theta || !g->model || !g->host || !g->theta_host) {
+    if (g->kernel < 0 || g->rays_kernel < 0 || !g->theta || !g->model || !g->host ||
+        !g->theta_host) {
         const char *e = hem_gpu_num_error(g->num);
         snprintf(err, err_size, "heat GPU set-up failed: %s", e ? e : "out of memory");
         heat_gpu_destroy(g);
@@ -371,6 +378,100 @@ int heat_gpu_step(HeatGpu *g, const HeatModel *m, const HeatConfig *cfg, double 
     if (rc != 0) {
         const char *e = hem_gpu_num_error(g->num);
         snprintf(err, err_size, "GPU heat step failed: %s", e ? e : "unknown error");
+    }
+    return rc;
+}
+
+/* ------------------------------------------------------------------ radiation exchange rays */
+
+static void release(HemGpuNum *num, WGPUBuffer b) {
+    if (b) {
+        hem_gpu_num_forget(num, b);
+        wgpuBufferRelease(b);
+    }
+}
+
+int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err, size_t err_size) {
+    const size_t np = (size_t)m->npatch, nc = m->ncell;
+    const int rays = m->rays;
+    if (nc >= (1u << 24) || np >= (1u << 24)) {
+        snprintf(err, err_size, "too many cells for the GPU rays");
+        return -1;
+    }
+    float *cells = (float *)malloc(7 * (nc ? nc : 1) * sizeof(float));
+    float *pts = (float *)calloc(8 * (np ? np : 1), sizeof(float));
+    /* patches per batch: at most about 4 million rays at once */
+    size_t batch = (size_t)(4u << 20) / (size_t)(rays > 0 ? rays : 1);
+    batch = batch < 1 ? 1 : (batch > np ? np : batch);
+    float *out = (float *)malloc(batch * (size_t)rays * sizeof(float));
+    if (!cells || !pts || !out) {
+        free(cells);
+        free(pts);
+        free(out);
+        snprintf(err, err_size, "out of memory");
+        return -1;
+    }
+    for (size_t q = 0; q < nc; ++q) {
+        cells[7 * q] = m->cell_mat[q] >= 0 ? 1.0f : 0.0f;
+        for (int f = 0; f < 6; ++f) {
+            cells[7 * q + 1 + (size_t)f] = (float)m->patch_of[6 * q + (size_t)f];
+        }
+    }
+    for (size_t i = 0; i < np; ++i) {
+        const HeatPatch *pt = &m->patch[i];
+        pts[8 * i] = (float)pt->cell;
+        pts[8 * i + 1] = (float)pt->axis;
+        pts[8 * i + 2] = (float)pt->dir;
+        for (int b = 0; b < 3; ++b) {
+            pts[8 * i + 3 + (size_t)b] = (float)pt->normal[b];
+        }
+    }
+    WGPUBuffer bc = hem_gpu_num_buffer(g->num, "rays-cells", (uint64_t)nc * 28u);
+    WGPUBuffer bp = hem_gpu_num_buffer(g->num, "rays-patches", (uint64_t)batch * 32u);
+    WGPUBuffer bo = hem_gpu_num_buffer(g->num, "rays-hits", (uint64_t)batch * (uint64_t)rays * 4u);
+    int rc = bc && bp && bo ? 0 : -1;
+    if (rc == 0) {
+        rc = hem_gpu_num_upload(g->num, bc, 0, cells, (uint64_t)nc * 28u);
+    }
+    for (size_t first = 0; rc == 0 && first < np; first += batch) {
+        const size_t cnt = np - first < batch ? np - first : batch;
+        /* the patches of this batch, numbered from `first` for the counters: shift by
+         * offsetting the Philox counter's patch word through u1 / gb */
+        HemGpuNumParams p;
+        memset(&p, 0, sizeof p);
+        p.nx = m->n[0];
+        p.ny = m->n[1];
+        p.nz = m->n[2];
+        p.n = (uint32_t)(cnt * (size_t)rays);
+        p.u0 = (uint32_t)rays;
+        p.u1 = (uint32_t)np;
+        p.u2 = m->periodic;
+        p.u3 = (uint32_t)m->seed;
+        p.color = (uint32_t)(m->seed >> 32);
+        p.cx = (uint32_t)first; /* index of the batch's first patch */
+        for (int b = 0; b < 3; ++b) {
+            p.ga[b] = (float)m->h[b];
+        }
+        rc = hem_gpu_num_upload(g->num, bp, 0, pts + 8 * first, (uint64_t)cnt * 32u);
+        if (rc == 0) {
+            rc = hem_gpu_num_run(g->num, g->rays_kernel, bp, bo, bc, &p, p.n);
+        }
+        if (rc == 0) {
+            rc = hem_gpu_num_download(g->num, bo, 0, out, (uint64_t)p.n * 4u);
+        }
+        for (size_t t = 0; rc == 0 && t < (size_t)p.n; ++t) {
+            hits[first * (size_t)rays + t] = (int32_t)out[t];
+        }
+    }
+    release(g->num, bc);
+    release(g->num, bp);
+    release(g->num, bo);
+    free(cells);
+    free(pts);
+    free(out);
+    if (rc != 0) {
+        const char *e = hem_gpu_num_error(g->num);
+        snprintf(err, err_size, "GPU rays failed: %s", e ? e : "out of memory");
     }
     return rc;
 }

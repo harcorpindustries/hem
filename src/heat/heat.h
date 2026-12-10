@@ -157,6 +157,7 @@ typedef struct HeatModel {
     /* radiation exchange: patches, view factors (CSR rows; column npatch: the surroundings),
      * the irradiation of each patch (W/m^2) and the radiating boundaries without exchange */
     int npatch, rays;
+    uint64_t seed;
     HeatPatch *patch;
     long *patch_of; /* 6 per cell: patch of each face, or -1 */
     long *vf_row, *vf_col;
@@ -188,6 +189,11 @@ void heat_model_coefficients(HeatModel *m, const double *theta);
  * from the cells'; the radiosity solve that sets each patch's irradiation and so the cells'
  * radiating terms; those terms from the current irradiation; release. */
 int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t err_size);
+/* The rays of every patch (rays per patch, patch after patch): the patch each lands on, or
+ * npatch for the surroundings; on the CPU, or on the GPU (heat_gpu_cast_rays). Then the view
+ * factors from them (hits is sorted in place). */
+int heat_exchange_cast_cpu(const HeatModel *m, int32_t *hits);
+int heat_exchange_view_factors(HeatModel *m, int32_t *hits, char *err, size_t err_size);
 void heat_exchange_emissivities(HeatModel *m, const double *eps_cell);
 void heat_exchange_update(HeatModel *m, const double *theta, int iterations);
 void heat_exchange_apply(HeatModel *m);
@@ -247,6 +253,8 @@ int heat_gpu_get_enthalpy(HeatGpu *g, float *h);
 int heat_gpu_step(HeatGpu *g, const HeatModel *m, const HeatConfig *cfg, double dt,
                   double *energy_source, HeatStepStats *st, char *err, size_t err_size);
 const char *heat_gpu_adapter(const HeatGpu *g);
+/* Radiation exchange: the same rays as heat_exchange_cast_cpu, on the GPU. */
+int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err, size_t err_size);
 
 /* ------------------------------------------------------------------ the module (heat_module.c) */
 

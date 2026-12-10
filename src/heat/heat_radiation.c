@@ -73,11 +73,6 @@ static size_t cell_of(const HeatModel *m, const long ijk[3]) {
     return (size_t)ijk[0] + (size_t)m->n[0] * ((size_t)ijk[1] + (size_t)m->n[1] * (size_t)ijk[2]);
 }
 
-static int cmp_long(const void *a, const void *b) {
-    const long x = *(const long *)a, y = *(const long *)b;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
-
 void heat_exchange_free(HeatModel *m) {
     free(m->patch);
     free(m->patch_of);
@@ -255,18 +250,21 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
     m->vf_row = (long *)calloc(np + 1, sizeof(long));
     m->irr = (double *)calloc(np, sizeof(double));
     m->rc_bc = (double *)calloc(2 * nc, sizeof(double));
-    long *hits = (long *)malloc((size_t)rays * sizeof(long));
-    if (!m->vf_row || !m->irr || !m->rc_bc || !hits) {
-        free(hits);
+    if (!m->vf_row || !m->irr || !m->rc_bc) {
         snprintf(err, n, "out of memory");
         return -1;
     }
     m->rt4_bc = m->rc_bc + nc;
-    /* rays: CSR rows of (patch hit, count); column np is the surroundings */
-    size_t vcap = np * 8, nnz = 0;
-    m->vf_col = (long *)malloc(vcap * sizeof(long));
-    m->vf_val = (double *)malloc(vcap * sizeof(double));
-    for (size_t i = 0; i < np && m->vf_col && m->vf_val; ++i) {
+    m->rays = rays;
+    m->seed = seed;
+    return 0;
+}
+
+int heat_exchange_cast_cpu(const HeatModel *m, int32_t *hits) {
+    const size_t np = (size_t)m->npatch;
+    const int rays = m->rays;
+    const uint64_t seed = m->seed;
+    for (size_t i = 0; i < np; ++i) {
         const HeatPatch *pt = &m->patch[i];
         const int a = pt->axis, a1 = (a + 1) % 3, a2 = (a + 2) % 3;
         const double sgn = pt->dir ? 1.0 : -1.0;
@@ -274,6 +272,22 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
         ijk[0] = (long)(pt->cell % m->n[0]);
         ijk[1] = (long)((pt->cell / m->n[0]) % m->n[1]);
         ijk[2] = (long)(pt->cell / ((size_t)m->n[0] * m->n[1]));
+        /* the frame of the true normal */
+        const double *nn = pt->normal;
+        double t1[3], t2[3];
+        const int k0 = fabs(nn[0]) < 0.9 ? 0 : 1;
+        double e[3] = {0.0, 0.0, 0.0};
+        e[k0] = 1.0;
+        t1[0] = nn[1] * e[2] - nn[2] * e[1];
+        t1[1] = nn[2] * e[0] - nn[0] * e[2];
+        t1[2] = nn[0] * e[1] - nn[1] * e[0];
+        const double tl = sqrt(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]);
+        for (int b = 0; b < 3; ++b) {
+            t1[b] /= tl;
+        }
+        t2[0] = nn[1] * t1[2] - nn[2] * t1[1];
+        t2[1] = nn[2] * t1[0] - nn[0] * t1[2];
+        t2[2] = nn[0] * t1[1] - nn[1] * t1[0];
         for (int r = 0; r < rays; ++r) {
             HemPhilox4 ctr = {{(uint32_t)r, (uint32_t)i, 0x48454154u, 0u}};
             const HemPhilox4 w = hem_philox4x32_10(ctr, (uint32_t)seed, (uint32_t)(seed >> 32));
@@ -283,25 +297,9 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
             p[a] = (double)(ijk[a] + pt->dir) * m->h[a];
             p[a1] = ((double)ijk[a1] + u) * m->h[a1];
             p[a2] = ((double)ijk[a2] + v) * m->h[a2];
-            const double st = sqrt(r1), ph = TWO_PI * r2;
             /* cosine-weighted about the true normal; a ray that would go back into the cell
              * is mirrored in the face */
-            const double *nn = pt->normal;
-            double t1[3], t2[3];
-            const int k0 = fabs(nn[0]) < 0.9 ? 0 : 1;
-            double e[3] = {0.0, 0.0, 0.0};
-            e[k0] = 1.0;
-            t1[0] = nn[1] * e[2] - nn[2] * e[1];
-            t1[1] = nn[2] * e[0] - nn[0] * e[2];
-            t1[2] = nn[0] * e[1] - nn[1] * e[0];
-            const double tl = sqrt(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]);
-            for (int b = 0; b < 3; ++b) {
-                t1[b] /= tl;
-            }
-            t2[0] = nn[1] * t1[2] - nn[2] * t1[1];
-            t2[1] = nn[2] * t1[0] - nn[0] * t1[2];
-            t2[2] = nn[0] * t1[1] - nn[1] * t1[0];
-            const double cn = sqrt(1.0 - r1);
+            const double st = sqrt(r1), ph = TWO_PI * r2, cn = sqrt(1.0 - r1);
             for (int b = 0; b < 3; ++b) {
                 d[b] = st * cos(ph) * t1[b] + st * sin(ph) * t2[b] + cn * nn[b];
             }
@@ -311,43 +309,58 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
             long start[3] = {ijk[0], ijk[1], ijk[2]};
             start[a] += pt->dir ? 1 : -1;
             const long hit = march(m, start, p, d);
-            hits[r] = hit < 0 ? (long)np : hit; /* the surroundings last */
+            hits[i * (size_t)rays + (size_t)r] = hit < 0 ? (int32_t)np : (int32_t)hit;
         }
-        /* count hits per target */
-        qsort(hits, (size_t)rays, sizeof *hits, cmp_long);
+    }
+    return 0;
+}
+
+static int cmp_i32(const void *x, const void *y) {
+    const int32_t a = *(const int32_t *)x, b = *(const int32_t *)y;
+    return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+int heat_exchange_view_factors(HeatModel *m, int32_t *hits, char *err, size_t n) {
+    const size_t np = (size_t)m->npatch;
+    const int rays = m->rays;
+    size_t vcap = np * 8 + 8, nnz = 0;
+    free(m->vf_col);
+    free(m->vf_val);
+    m->vf_col = (long *)malloc(vcap * sizeof(long));
+    m->vf_val = (double *)malloc(vcap * sizeof(double));
+    if (!m->vf_col || !m->vf_val) {
+        snprintf(err, n, "out of memory for the view factors");
+        return -1;
+    }
+    for (size_t i = 0; i < np; ++i) {
+        /* count the rays of patch i per target, column np (the surroundings) last */
+        int32_t *h = hits + i * (size_t)rays;
+        qsort(h, (size_t)rays, sizeof *h, cmp_i32);
         for (int x = 0; x < rays;) {
             int y = x;
-            while (y < rays && hits[y] == hits[x]) {
+            while (y < rays && h[y] == h[x]) {
                 ++y;
             }
             if (nnz == vcap) {
                 vcap *= 2;
                 long *nc2 = (long *)realloc(m->vf_col, vcap * sizeof(long));
+                if (nc2) {
+                    m->vf_col = nc2;
+                }
                 double *nv2 = nc2 ? (double *)realloc(m->vf_val, vcap * sizeof(double)) : NULL;
                 if (!nc2 || !nv2) {
-                    if (nc2) {
-                        m->vf_col = nc2;
-                    }
-                    free(hits);
                     snprintf(err, n, "out of memory for the view factors");
                     return -1;
                 }
-                m->vf_col = nc2;
                 m->vf_val = nv2;
             }
-            m->vf_col[nnz] = hits[x];
+            m->vf_col[nnz] = h[x];
             m->vf_val[nnz] = (double)(y - x) / (double)rays;
             ++nnz;
             x = y;
         }
         m->vf_row[i + 1] = (long)nnz;
     }
-    free(hits);
-    if (!m->vf_col || !m->vf_val) {
-        snprintf(err, n, "out of memory for the view factors");
-        return -1;
-    }
-    m->rays = rays;
     return 0;
 }
 
