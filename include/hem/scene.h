@@ -321,6 +321,7 @@ typedef struct HemParticles {
 #define HEM_MAX_OUTPUTS      64
 #define HEM_MAX_FRAMES       63
 #define HEM_FIELD_NAME_MAX   (2 * HEM_NAME_MAX) /* "module.field" */
+#define HEM_ACOUSTIC_POLES   4                  /* relaxation processes of an acoustic material */
 
 /** A material property: unset (n = 0), a constant (n = 1, v[0]), or a table against
  *  temperature (n >= 2, T ascending in kelvin, linear between points, constant beyond). */
@@ -360,7 +361,13 @@ typedef struct HemMaterialPhysics {
     double latent_fusion;          /* J/kg */
     double boiling_point;          /* K (at 1 atm) */
     double latent_vaporization;    /* J/kg */
-    double reserved[16];
+    /* acoustic relaxation processes (frequency-dependent attenuation and dispersion): each
+     * relaxation frequency (Hz, 0: unused) with its strength, the relative stiffening of the
+     * bulk modulus above it (delta K / K, dimensionless) */
+    double relaxation_frequency[HEM_ACOUSTIC_POLES];
+    double relaxation_strength[HEM_ACOUSTIC_POLES];
+    double absorption; /* acoustic: normal-incidence absorption coefficient of its surfaces */
+    double reserved[7];
 } HemMaterialPhysics;
 
 /** A region of the world: a box with its own grid. "domain" names the electromagnetic domain. */
