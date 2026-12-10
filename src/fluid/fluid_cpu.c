@@ -491,8 +491,17 @@ static double pull(const Ctx *c, size_t q, const long x[3], int i, const double 
         mac_u(c, q, ub);
         const double cu = ci[0] * ub[0] + ci[1] * ub[1] + ci[2] * ub[2];
         const double uu = ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2];
-        return -load(c, o, q) +
-               2.0 * w * (m->face[best].rho * (1.0 + 4.5 * cu * cu - 1.5 * uu) - 1.0);
+        const double a2 = 4.5 * cu * cu - 1.5 * uu;
+        if (m->collision == FL_REGULARIZED) {
+            /* the equilibrium at the outlet's density plus the outgoing population's
+             * non-equilibrium, mirrored (Latt et al. 2008): anti-bounce-back would reverse
+             * that non-equilibrium, and the regularised collision spreads the wrong stress
+             * it gives to every direction of the cell (unstable near tau 1/2) */
+            const double rb = 1.0 + c->macp[q];
+            return load(c, o, q) +
+                   w * (m->face[best].rho * (1.0 + 3.0 * cu + a2) - rb * (1.0 - 3.0 * cu + a2));
+        }
+        return -load(c, o, q) + 2.0 * w * (m->face[best].rho * (1.0 + a2) - 1.0);
     }
     case FL_FACE_OUTFLOW:
     case FL_FACE_SYMMETRY:

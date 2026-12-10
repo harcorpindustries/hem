@@ -73,7 +73,7 @@ symmetry).
 |---|---|---|---|
 | `wall` | yes | yes | bounce-back half way between cells; on surfaces with `interpolation: bouzidi` (the default) the wall sits where it really cuts each link (Bouzidi, Firdaouss and Lallemand 2001), so a cylinder is round and not a staircase. A `velocity` makes it slide (a lid, a belt); `angular_velocity` about `center` makes a body spin. |
 | `velocity` | yes | | an inlet: bounce-back of a wall moving at the inflow velocity, uniform or `parabolic` (fully developed laminar flow across the face's non-periodic axes), ramped up over `ramp_time` |
-| `pressure` | yes | | an outlet at a gauge pressure: anti-bounce-back with the cell's velocity |
+| `pressure` | yes | | an outlet at a gauge pressure: anti-bounce-back with the cell's velocity (BGK, TRT); with the regularised collision, the outlet's equilibrium plus the outgoing population's non-equilibrium mirrored (Latt et al. 2008), because anti-bounce-back reverses that non-equilibrium and the regularised collision would spread the wrong stress over the cell (it made the cylinder example blow up near tau 1/2) |
 | `outflow` | yes | | zero normal gradient: the fluid leaves freely |
 | `symmetry` | yes | | free slip: specular reflection |
 | `periodic` | yes | | the opposite face continues (both faces of an axis) |
@@ -251,10 +251,9 @@ Tolerances are fixed before the runs and are not loosened.
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
-  Re 100 (10 cells to the diameter, centred on a cell, `mach` 0.05), with its drag, lift and
-  Strouhal number. `gpu.fluid` runs it to its end as the app does (90 s, about 78 D / U; device
-  `auto` picks the CPU at this size) and checks it stays stable and sheds at St 0.16-0.21. An
-  earlier version at Re 117 and Mach 0.1 (tau 0.515) became unstable after about 22 D / U.
+  Re 117 (10 cells to the diameter, centred on a cell), with its drag, lift and Strouhal
+  number. `gpu.fluid` runs it to its end as the app does (90 s; device `auto` picks the CPU at
+  this size) and checks it stays stable and sheds at St 0.16-0.21.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
   turbulence and a log-law wall function on the ground.

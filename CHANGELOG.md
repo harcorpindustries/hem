@@ -229,6 +229,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the pressure outlet with the regularised collision no longer goes unstable near
+  tau 1/2. Anti-bounce-back reversed the non-equilibrium of the populations it rebuilt, which
+  the regularised collision spreads over the cell; the outlet now mirrors it. The cylinder
+  example is back at Re 117 and Mach 0.1.
 - App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
   4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
 - App: an edit dragged or typed in a view window or a panel's own window becomes one undo

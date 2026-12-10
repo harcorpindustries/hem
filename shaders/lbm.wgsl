@@ -453,7 +453,13 @@ fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 
         let ub = mac_u(q);
         let cu = dot(cf, ub);
         let rho = bitcast<f32>(face_word(best, 6u));
-        return -load(o, q) + 2.0 * w * (rho * (1.0 + 4.5 * cu * cu - 1.5 * dot(ub, ub)) - 1.0);
+        let a2 = 4.5 * cu * cu - 1.5 * dot(ub, ub);
+        if (hdr(H_COLLISION) == 2u) {
+            // regularised: the outgoing non-equilibrium mirrored, not reversed (fluid_cpu.c)
+            let rb = 1.0 + bitcast<f32>(C[macp_base() + q]);
+            return load(o, q) + w * (rho * (1.0 + 3.0 * cu + a2) - rb * (1.0 - 3.0 * cu + a2));
+        }
+        return -load(o, q) + 2.0 * w * (rho * (1.0 + a2) - 1.0);
     }
     // outflow (zero gradient) and symmetry (specular reflection)
     let crossed = lo | hi;

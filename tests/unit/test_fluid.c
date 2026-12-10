@@ -637,20 +637,20 @@ static void test_checkpoint(void) {
 
 static const char *g_examples = NULL;
 
-/* Diagnostic: the cylinder example at Re 117 and Mach 0.1 with each kind of outlet; where and
- * when the fastest cell runs away. */
-static void cyl_variant(const char *label, const char *const *edits, double until) {
+/* The cylinder example with edits, run on the CPU in 1 s windows to `until`: whether it stays
+ * stable, and where the fastest cell is. 0 when stable. */
+static int cyl_variant(const char *label, const char *const *edits, double until) {
     char path[1024], err[1024] = "";
     snprintf(path, sizeof path, "%s/world/fluid_cylinder.json", g_examples);
     HemScene s;
     if (fl_load_example_edits(path, edits, &s) != 0) {
-        return;
+        return -1;
     }
     HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
     hem_scene_free(&s);
     if (!w) {
         printf("  %s: %s\n", label, err);
-        return;
+        return -1;
     }
     double t = 0.0;
     int rc = 0;
@@ -676,7 +676,7 @@ static void cyl_variant(const char *label, const char *const *edits, double unti
                 }
             }
         }
-        if (rc != 0 || ((long)t % 5) == 0 || best > 0.02) {
+        if (rc != 0 || ((long)t % 10) == 0) {
             printf("  %s t=%.0f: fastest %.4g m/s at cell (%zu, %zu)%s%s\n", label, t, best,
                    bq % nx, (bq / nx) % ny, rc ? ": " : "", rc ? hem_world_error(w) : "");
         }
@@ -689,20 +689,19 @@ static void cyl_variant(const char *label, const char *const *edits, double unti
                (r.mass - r.mass_initial - r.mass_inflow) / r.mass_initial);
     }
     hem_world_destroy(w);
+    return rc;
 }
 
-static void test_outlet_diag(void) {
+/* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515) with the regularised
+ * collision blew up at the pressure outlet after about 22 D / U: anti-bounce-back reversed the
+ * non-equilibrium of the populations it rebuilt, and the regularised collision spread that wrong
+ * stress over the cell. The same run with the outlet's non-equilibrium mirrored runs to 40 D / U,
+ * as TRT and a zero-gradient outlet already did. */
+static void test_outlet_regularized(void) {
     if (!g_examples) {
         return;
     }
-    static const char *const old_p[] = {"physics/flow/device",
-                                        "\"cpu\"",
-                                        "physics/flow/mach",
-                                        "0.1",
-                                        "physics/flow/boundaries/0/velocity",
-                                        "[0.01,0,0]",
-                                        NULL};
-    static const char *const old_c[] = {"physics/flow/device",
+    static const char *const re117[] = {"physics/flow/device",
                                         "\"cpu\"",
                                         "physics/flow/mach",
                                         "0.1",
@@ -711,28 +710,17 @@ static void test_outlet_diag(void) {
                                         "objects/cylinder/center",
                                         "[0.05,0.0502,-1]",
                                         NULL};
-    static const char *const old_o[] = {"physics/flow/device",
-                                        "\"cpu\"",
-                                        "physics/flow/mach",
-                                        "0.1",
-                                        "physics/flow/boundaries/0/velocity",
-                                        "[0.01,0,0]",
-                                        "physics/flow/boundaries/1/type",
-                                        "\"outflow\"",
-                                        NULL};
-    static const char *const old_t[] = {"physics/flow/device",
-                                        "\"cpu\"",
-                                        "physics/flow/mach",
-                                        "0.1",
-                                        "physics/flow/boundaries/0/velocity",
-                                        "[0.01,0,0]",
-                                        "physics/flow/collision",
-                                        "\"trt\"",
-                                        NULL};
-    cyl_variant("pressure outlet", old_p, 40.0);
-    cyl_variant("outflow outlet", old_o, 40.0);
-    cyl_variant("pressure outlet, trt", old_t, 40.0);
-    cyl_variant("pressure outlet, cylinder 0.2 cells off", old_c, 40.0);
+    static const char *const re117_trt[] = {"physics/flow/device",
+                                            "\"cpu\"",
+                                            "physics/flow/mach",
+                                            "0.1",
+                                            "physics/flow/boundaries/0/velocity",
+                                            "[0.01,0,0]",
+                                            "physics/flow/collision",
+                                            "\"trt\"",
+                                            NULL};
+    CHECK(cyl_variant("Re 117, Mach 0.1, regularised, pressure outlet", re117, 40.0) == 0);
+    CHECK(cyl_variant("Re 117, Mach 0.1, TRT, pressure outlet", re117_trt, 40.0) == 0);
 }
 
 static void test_examples(void) {
@@ -789,6 +777,6 @@ int main(int argc, char **argv) {
     RUN_TEST(test_cavity);
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_examples);
-    RUN_TEST(test_outlet_diag);
+    RUN_TEST(test_outlet_regularized);
     return TEST_EXIT();
 }
