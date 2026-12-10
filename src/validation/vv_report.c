@@ -112,13 +112,34 @@ static int write_file(const char *dir, const char *name, const Buf *b, char *err
     return 0;
 }
 
-static int make_dir(const char *dir) {
+static int make_one_dir(const char *dir) {
 #ifdef _WIN32
     const int rc = _mkdir(dir);
 #else
     const int rc = mkdir(dir, 0755);
 #endif
     return rc == 0 || errno == EEXIST ? 0 : -1;
+}
+
+/* Creates dir and its missing parents. */
+static int make_dir(const char *dir) {
+    char path[1024];
+    const int len = snprintf(path, sizeof path, "%s", dir);
+    if (len <= 0 || (size_t)len >= sizeof path) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    for (char *p = path + 1; *p; ++p) {
+        if ((*p == '/' || *p == '\\') && p[-1] != ':') {
+            const char keep = *p;
+            *p = '\0';
+            if (make_one_dir(path) != 0) {
+                return -1;
+            }
+            *p = keep;
+        }
+    }
+    return make_one_dir(path);
 }
 
 /* ------------------------------------------------------------------ names */
