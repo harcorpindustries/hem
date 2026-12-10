@@ -16,6 +16,7 @@
 #include "app/timeline.h"
 #include "app/tour.h"
 #include "app/ui_render.h"
+#include "app/ui_widgets.h"
 #include "app/view3d.h"
 #include "app/volume.h"
 #include "io/click_queue.h"
@@ -66,6 +67,7 @@ typedef struct HemWindow {
     int menu_count;
     HemRect menu_drop, menu_subr;
     int split_drag, split_hover;
+    HemUiFocus focus; /* its keyboard focus ring (Tab) */
     /* the slice position last under the pointer in this window (metres) and the field there:
      * Probe at the pointer, Cut across here, Copy value at the pointer */
     int point_valid;
