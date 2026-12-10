@@ -128,6 +128,7 @@ enum {
     M_AGENT_COPY,
     M_SHORTCUTS,
     M_DOCS,
+    M_VALIDATION,
     M_ABOUT,
     M_PALETTE,
     M_RENAME,
@@ -666,6 +667,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_PALETTE, "Find a command...", MOD "K", 1, 0);
         add(l, MI_ACTION, M_SHORTCUTS, "Keyboard shortcuts", "F1", 1, 0);
         add(l, MI_ACTION, M_DOCS, "Documentation", "", 1, 0);
+        add(l, MI_ACTION, M_VALIDATION, "Validation report", "", 1, 0);
         add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
         sep(l);
         add(l, MI_ACTION, M_ABOUT, "About HEM", "", 1, 0);
@@ -1185,6 +1187,9 @@ static void menu_do(App *app, int menu, int id) {
         if (hem_open_url(HEM_DOCS_URL) != 0) {
             HEM_WARN("cannot open a browser; the documentation is at %s", HEM_DOCS_URL);
         }
+        break;
+    case M_VALIDATION:
+        hem_sheet_open(app, HEM_SHEET_VALIDATION);
         break;
     case M_ABOUT:
         hem_sheet_open(app, HEM_SHEET_ABOUT);

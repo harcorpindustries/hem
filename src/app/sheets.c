@@ -665,6 +665,9 @@ void hem_sheet_frame(App *app) {
         case HEM_SHEET_SETTINGS:
             settings_sheet(app);
             break;
+        case HEM_SHEET_VALIDATION:
+            hem_validation_sheet(app);
+            break;
         case HEM_SHEET_NONE:
             break;
         }

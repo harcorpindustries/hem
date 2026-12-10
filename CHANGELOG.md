@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
   - Contact resistance, with the profile compared by FSV.
   - Gray parallel plates, and the energy budget for all three time schemes.
+- Validation report everywhere:
+  - The app has Help ▸ Validation report. It shows each case with its standard and latest result. "Run quick checks" runs the quick level in the background and writes the report to the settings folder.
+  - Two new MCP tools: `validation_list` lists the cases, standards and editions; `validation_run` runs cases and returns the results as JSON, and can also write the report.
+  - `hem-cli validate --gpu` runs the cases that have a GPU path.
+  - A nightly workflow, `.github/workflows/validation.yml`, also runs on demand on standard GitHub-hosted runners. It runs the authoritative validation ctests and the full report on the CPU and on lavapipe on Linux, and the quick level on Windows and macOS. It uploads the reports as artifacts and posts a pass/fail table to the job summary.
+  - `docs/validation.md` gains an IEEE Std 1012-2024 traceability table (integrity level 2).
 
 ## [1.6.0] - 2026-12-10
 

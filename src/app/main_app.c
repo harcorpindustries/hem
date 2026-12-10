@@ -3649,6 +3649,8 @@ int main(int argc, char **argv) {
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
             }
+        } else if (strcmp(args.sheet, "validation") == 0) {
+            hem_sheet_open(&app, HEM_SHEET_VALIDATION);
         } else {
             hem_sheet_open(&app, strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT
                                                                   : HEM_SHEET_SHORTCUTS);
@@ -4115,6 +4117,7 @@ done:
     hem_view3d_destroy(&app.w->v3d);
     hem_photons_free(&app.pv);
     hem_world_run_free(&app.world);
+    hem_validation_sheet_shutdown();
     hem_particles_free(&app.part);
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(app.w->slice);

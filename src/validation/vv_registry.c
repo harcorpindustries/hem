@@ -382,6 +382,11 @@ void vv_result_free(VvResult *r) {
 int vv_run_case(const VvCase *c, const VvContext *ctx, VvResult *r) {
     memset(r, 0, sizeof *r);
     snprintf(r->device, sizeof r->device, "%s", ctx->use_gpu && c->gpu ? "gpu" : "cpu");
+    if (ctx->use_gpu && !c->gpu) {
+        r->status = VV_SKIPPED;
+        snprintf(r->message, sizeof r->message, "no GPU path (run without --gpu)");
+        return 0;
+    }
     if (ctx->level == VV_QUICK && !c->quick) {
         r->status = VV_SKIPPED;
         snprintf(r->message, sizeof r->message, "full level only");

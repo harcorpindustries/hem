@@ -27,6 +27,32 @@ hem-cli validate --case heat.erfc_slab --gpu     # on the GPU solver where the c
 The report is written as `report.md`, `report.html` (self-contained: SVG plots, no scripts, no
 external files) and `report.json`. The exit status is 1 when a case fails or cannot run.
 
+### From the app and from agents
+
+The same cases run everywhere:
+
+- **App:** Help ▸ Validation report lists every case with its standard and latest result.
+  "Run quick checks" runs the quick level on a worker thread and writes the report to the
+  settings folder (`validation/`). "Nightly reports" opens the nightly workflow, where the full
+  report is an artifact.
+- **MCP:** `validation_list` returns the cases, the standards and editions as JSON.
+  `validation_run` runs a case, a group or all of them (`level` quick or full, `gpu`,
+  `report_dir`) and returns the results as JSON (docs/mcp.md).
+
+### Nightly
+
+`.github/workflows/validation.yml` runs every night and on demand, on standard GitHub-hosted
+runners only. On ubuntu-24.04 it runs:
+
+- the authoritative `ctest -L validation` (CPU, plus the GPU path on Mesa lavapipe);
+- the full report on the CPU reference solvers;
+- the cases that have a GPU path, on lavapipe.
+
+On windows-latest and macos-latest it runs the quick level. The reports are uploaded as the
+`validation-report` artifacts, and a pass/fail table per case goes to the job summary.
+Pull-request CI stays fast: it runs only the quick level (`unit.cli_validate_quick`) beside
+the existing small ctest cases.
+
 ## Standards and editions
 
 The editions were checked against the publishers' catalogues in December 2026. The latest
@@ -122,3 +148,44 @@ is an exact solution, u_D and u_input are zero; E is then the discretisation err
   Larger studies (finer grids, 3-D antenna benchmarks) would need larger machines.
 - IEEE 1597.2-2010 is inactive-reserved; its canonical problems are used as a catalogue.
 - No NASA-STD-7009B credibility assessment has been made yet.
+- IEC 61260-1:2014 class 1 acceptance limits (its Table 1 and Annex F) are not publicly
+  available. The filters' attenuation curves are reported, not scored against them. The report
+  records a finding: the zero-phase band filters attenuate about 6 dB at the band edges, against
+  about 3 dB for a conventional design.
+- Studies that need finer grids than a standard runner can hold in a nightly job are left out.
+  They would need larger (paid) machines and are listed in the pull requests instead of being
+  run.
+
+## Keeping it current
+
+HEM follows the latest and best-recognised standard everywhere, and every document is kept up
+to date:
+
+- The registry of standards (`docs/standards.md`) records each edition, its status and when it
+  was last checked. A monthly workflow opens a "Standards review" issue for entries that are
+  due or have a revision in progress.
+- When an edition changes, one pull request updates the registry, this report's standards
+  table (`src/validation/vv_registry.c`), the cases and tests that depend on it, and the docs.
+- A change to a module's code changes its doc and the CHANGELOG (see CONTRIBUTING.md).
+
+## Software V&V process (IEEE Std 1012-2024)
+
+IEEE 1012 scales the V&V effort by an integrity level, from 1 (lowest) to 4 (highest), set by
+the consequence and likelihood of a software error. HEM is an engineering simulation tool. Its
+results inform design decisions; it does not control equipment or protect life. HEM therefore
+works to **integrity level 2**. A user who relies on HEM for a safety-relevant decision should
+run their own V&V at the level their application requires, for example a credibility assessment
+under ASME V&V 40-2018 or NASA-STD-7009B.
+
+| IEEE 1012 V&V activity | What HEM does | Evidence |
+|---|---|---|
+| Traceability analysis | Each validation case names the standard and procedure it follows, its reference, quantity and tolerance source, and the ctest it mirrors | `src/validation/vv_registry.c`, `tests/validation/cases/*.c`, `hem-cli validate --list` |
+| Code verification (component and integration test) | Exact-solution tests with observed order of accuracy; GPU kernels against the CPU reference on small grids | `ctest -L unit`, `ctest -L gpu`, report studies |
+| Solution verification | Grid convergence index (Celik 2008) with observed order and extrapolated value | report studies, nightly |
+| Validation (comparison with references) | FSV (IEEE 1597.1-2022), errors against tolerances, E and u_val (ASME V&V 20) | report checks and series |
+| Regression test | Every pull request runs the unit, GPU and GUI suites on five platform builds | `.github/workflows/ci.yml` |
+| Static analysis and robustness | -Werror on three compilers, ASan/UBSan, TSan, cppcheck, clang-tidy, MSVC /analyze | `ci.yml` jobs |
+| Configuration management | GitHub Flow, reviewed pull requests, Conventional Commits, versioned releases | `CHANGELOG.md`, `release.yml` |
+| Anomaly reporting | Failing cases are reported, never hidden; tolerances are not loosened | nightly job summary, issues |
+| V&V reporting | Markdown, HTML and JSON report per run | `validation-report` artifact |
+| Independence | Partial: references are independent (exact solutions, published tables, standards), and the V&V is done by the development team | (no independent V&V organisation) |

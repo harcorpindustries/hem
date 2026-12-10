@@ -124,6 +124,11 @@ hem_test_exe(test_mcp_world unit/test_mcp_world.c)
 target_link_libraries(test_mcp_world PRIVATE hem_mcp)
 add_test(NAME unit.mcp_world COMMAND test_mcp_world ${CMAKE_BINARY_DIR}/mcp-world-out)
 set_tests_properties(unit.mcp_world PROPERTIES LABELS "unit" TIMEOUT 1200)
+# MCP validation tools: the cases and standards listed, the thermodynamic cases run, a report
+hem_test_exe(test_mcp_validation unit/test_mcp_validation.c)
+target_link_libraries(test_mcp_validation PRIVATE hem_mcp)
+add_test(NAME unit.mcp_validation COMMAND test_mcp_validation ${CMAKE_BINARY_DIR}/mcp-validation-out)
+set_tests_properties(unit.mcp_validation PROPERTIES LABELS "unit" TIMEOUT 300)
 # MCP acoustics tools: set-up, report, paged probes and spectra, maps, room acoustics, WAV
 hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
 target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
@@ -504,6 +509,11 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_validation
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet validation
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_validation.png)
+  set_tests_properties(gui.smoke_validation PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_about
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
