@@ -68,9 +68,11 @@ cases, the test oracle (how a result is judged right) and the tests.
 unit, GPU and GUI tests. gcovr reports line, branch and function coverage of `src/`. The
 totals appear in the job summary and the full HTML report is the `coverage` artifact.
 Coverage is a structural measure of how much of the code the tests reach (29119-4
-statement, branch and decision coverage); it is not a target in itself. It is report only
-for now. Once a baseline is recorded here, a pull request that lowers coverage of the files
-it changes says why.
+statement, branch and decision coverage); it is not a target in itself. It is report only.
+
+Baseline (2026-12-10, gcc 13, unit + GPU + GUI tests): lines 77.0 % (31 079 of 40 362),
+functions 87.2 % (1 935 of 2 220), branches 59.9 % (17 095 of 28 542). A pull request that
+lowers the coverage of the files it changes says why.
 
 ## Test documentation
 
