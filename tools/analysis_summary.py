@@ -123,7 +123,8 @@ def main():
 
     # CERT
     per_check = collections.Counter(c for c, _, _ in tidy)
-    w(f"#### SEI CERT C (clang-tidy `cert-*`): {len(tidy)} findings\n\n")
+    if args.tidy:
+        w(f"#### SEI CERT C (clang-tidy `cert-*`): {len(tidy)} findings\n\n")
     if gate:
         w("Gated (must stay clean): " + ", ".join(f"`{g}`" for g in gate) + "\n\n")
     if per_check:
@@ -132,6 +133,14 @@ def main():
             w(f"| `{check}` | {per_check[check]} | {'yes' if gated(check, gate) else ''} |\n")
         w("\n")
 
+    if not args.cppcheck:
+        w("MISRA C guidelines and cppcheck's CWE ids: see the MISRA workflow (`misra.yml`).\n\n")
+    else:
+        report_cppcheck(w, misra, other)
+    return finish(w, tidy, gate, rel)
+
+
+def report_cppcheck(w, misra, other):
     # MISRA
     per_rule = collections.Counter(r for r, _, _, _ in misra)
     w(f"#### MISRA C:2012 guidelines (cppcheck add-on, guidance only): {len(misra)} findings\n\n")
@@ -153,6 +162,8 @@ def main():
     else:
         w("None.\n\n")
 
+
+def finish(w, tidy, gate, rel):
     status = 0
     for msg in READ_ERRORS:
         # an analyser that did not run must not look like a clean report
