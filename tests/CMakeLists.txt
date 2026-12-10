@@ -549,13 +549,14 @@ if(HEM_BUILD_APP)
 endif()
 
 # ---------------------------------------------------------------- label check
-# CI selects tests by label (ctest -L unit / gpu / gui, and the bench job runs "bench"): a
-# test without one of those labels would be built but never run, so configuring fails instead.
+# CI selects tests by label (ctest -L unit / gpu / gui, the bench job runs "bench" and the
+# nightly workflow "nightly"): a test without one of those labels would be built but never
+# run, so configuring fails instead.
 get_property(_hem_tests DIRECTORY PROPERTY TESTS)
 foreach(_t IN LISTS _hem_tests)
   get_test_property(${_t} LABELS _labels)
-  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench)(;|$)")
-    message(FATAL_ERROR
-            "test '${_t}' has no 'unit', 'gpu', 'gui' or 'bench' label: CI would never run it")
+  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench|nightly)(;|$)")
+    message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
+                        "CI would never run it")
   endif()
 endforeach()
