@@ -701,8 +701,9 @@ static int em_restore(void *st, const void *blob, size_t size) {
     e->fdtd_steps = (long)head[5];
     e->energy_out = head[6];
     e->steps = (long)head[7];
-    memcpy(e->loss, p + sizeof head, e->ncell * sizeof(double));
-    memcpy(e->t_solved, p + sizeof head + e->ncell * sizeof(double), nobj * sizeof(double));
+    const size_t loss_at = sizeof head, tobj_at = loss_at + e->ncell * sizeof(double); /* bytes */
+    memcpy(e->loss, p + loss_at, e->ncell * sizeof(double));
+    memcpy(e->t_solved, p + tobj_at, nobj * sizeof(double));
     write_field(e);
     return 0;
 }
