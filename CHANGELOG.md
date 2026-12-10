@@ -20,6 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 (R7-97(2012))
   verification tables, ice sublimation (R14-08(2011)), Peng-Robinson and psychrometrics. The
   ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
+
+### Changed
+
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
 
 ## [1.6.0] - 2026-12-10
 
