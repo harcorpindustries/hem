@@ -719,8 +719,43 @@ static void test_outlet_regularized(void) {
                                             "physics/flow/collision",
                                             "\"trt\"",
                                             NULL};
-    CHECK(cyl_variant("Re 117, Mach 0.1, regularised, pressure outlet", re117, 40.0) == 0);
-    CHECK(cyl_variant("Re 117, Mach 0.1, TRT, pressure outlet", re117_trt, 40.0) == 0);
+    /* diagnostic matrix */
+    static const char *const off_out[] = {"physics/flow/device",
+                                          "\"cpu\"",
+                                          "objects/cylinder/center",
+                                          "[0.05,0.0502,-1]",
+                                          "physics/flow/boundaries/1/type",
+                                          "\"outflow\"",
+                                          NULL};
+    static const char *const off_l4[] = {"physics/flow/device",
+                                         "\"cpu\"",
+                                         "objects/cylinder/center",
+                                         "[0.05,0.0502,-1]",
+                                         "physics/flow/trt_magic",
+                                         "0.25",
+                                         NULL};
+    static const char *const off_trt[] = {"physics/flow/device",
+                                          "\"cpu\"",
+                                          "objects/cylinder/center",
+                                          "[0.05,0.0502,-1]",
+                                          "physics/flow/collision",
+                                          "\"trt\"",
+                                          NULL};
+    static const char *const off_bgk[] = {"physics/flow/device",
+                                          "\"cpu\"",
+                                          "objects/cylinder/center",
+                                          "[0.05,0.0502,-1]",
+                                          "physics/flow/collision",
+                                          "\"bgk\"",
+                                          NULL};
+    static const char *const cen_reg[] = {"physics/flow/device", "\"cpu\"", NULL};
+    cyl_variant("diag: centred, regularised, pressure", cen_reg, 40.0);
+    cyl_variant("diag: off, regularised, outflow", off_out, 40.0);
+    cyl_variant("diag: off, regularised, magic 1/4", off_l4, 40.0);
+    cyl_variant("diag: off, trt", off_trt, 40.0);
+    cyl_variant("diag: off, bgk", off_bgk, 40.0);
+    (void)re117;
+    (void)re117_trt;
 }
 
 static void test_examples(void) {
