@@ -1,0 +1,19 @@
+{
+  "hex": {
+    "panels.c": 6,
+    "particles_view.c": 11,
+    "results.c": 10,
+    "sound_view.c": 5,
+    "view3d.c": 13
+  },
+  "spacing": {
+    "menu.c": 53,
+    "panels.c": 149,
+    "particles_view.c": 9,
+    "photons_view.c": 56,
+    "results.c": 75,
+    "sheets.c": 121,
+    "sound_view.c": 44,
+    "start.c": 39
+  }
+}

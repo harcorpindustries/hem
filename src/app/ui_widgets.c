@@ -401,13 +401,13 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
     const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
     struct nk_color fill, text;
     if (kind == HEM_BTN_PRIMARY) {
-        fill = mix(hem_nk(accent, 255), hem_nk(0xFFFFFF, 255), 0.14f * an->hover);
-        fill = mix(fill, hem_nk(0x000000, 255), 0.18f * an->press);
+        fill = mix(hem_nk(accent, 255), hem_nk(HEM_COL_WHITE, 255), 0.14f * an->hover);
+        fill = mix(fill, hem_nk(HEM_COL_BLACK, 255), 0.18f * an->press);
         text = hem_nk(HEM_COL_BG, 255);
     } else if (kind == HEM_BTN_DANGER) {
-        fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(0x3A1A18, 255), an->hover);
-        fill = mix(fill, hem_nk(0x4A1F1C, 255), an->press);
-        text = mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(0xFF7A70, 255), an->hover);
+        fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(HEM_COL_DANGER_HOVER, 255), an->hover);
+        fill = mix(fill, hem_nk(HEM_COL_DANGER_PRESS, 255), an->press);
+        text = mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(HEM_COL_DANGER_TEXT, 255), an->hover);
     } else {
         fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(HEM_COL_HOVER, 255), an->hover);
         fill = mix(fill, hem_nk(HEM_COL_PRESSED, 255), an->press);
@@ -580,7 +580,7 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         an->on = (float)selected;
         an->init = 1;
     }
-    nk_fill_rect(cv, b, r, hem_nk(0x0C0F0E, 255));
+    nk_fill_rect(cv, b, r, hem_nk(HEM_COL_WELL, 255));
     const float sw = b.w / (float)count;
     int hovered = -1;
     for (int i = 0; i < count; ++i) {
@@ -639,12 +639,12 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const float tw = 28.0f * scale, th = 16.0f * scale;
     const struct nk_rect track = nk_rect(b.x, b.y + (b.h - th) * 0.5f, tw, th);
-    const struct nk_color off = mix(hem_nk(0x5C6862, 255), hem_nk(0x6A7770, 255), an->hover);
+    const struct nk_color off = mix(hem_nk(HEM_COL_TOGGLE_OFF, 255), hem_nk(HEM_COL_TOGGLE_OFF_H, 255), an->hover);
     nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_ACCENT, 255), an->on));
     const float k = th - 4.0f * scale;
     const float kx = track.x + 2.0f * scale + (tw - k - 4.0f * scale) * an->on;
     nk_fill_rect(cv, nk_rect(kx, track.y + 2.0f * scale, k, k), k * 0.5f,
-                 mix(hem_nk(0xC9D2CD, 255), hem_nk(HEM_COL_BG, 255), an->on));
+                 mix(hem_nk(HEM_COL_KNOB_OFF, 255), hem_nk(HEM_COL_BG, 255), an->on));
 
     const struct nk_user_font *f = ctx->style.font;
     const int n = (int)strlen(label);
@@ -839,7 +839,7 @@ void hem_ui_kv(struct nk_context *ctx, const char *key, const char *value, unsig
     const float kw = hem_ui_text_bottom(cv, f, b.x, bottom, key, HEM_COL_TEXT_DIM);
     char v[256];
     snprintf(v, sizeof v, "%s", value);
-    const int cut = hem_ui_fit_text(m, v, sizeof v, b.w - kw - 8.0f * (f->height / 14.0f));
+    const int cut = hem_ui_fit_text(m, v, sizeof v, b.w - kw - HEM_UI_GAP * (f->height / HEM_TYPE_BASE));
     const float vw = m->width(m->userdata, m->height, v, (int)strlen(v));
     hem_ui_text_bottom(cv, m, b.x + b.w - vw, bottom, v, value_color);
     if (cut && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {

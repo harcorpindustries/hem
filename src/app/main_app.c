@@ -3108,7 +3108,7 @@ static void follow_display_scale(App *app) {
     if (fabsf(s - app->w->scale) < 0.01f) {
         return;
     }
-    if (hem_ui_renderer_set_font_size(&app->w->ui, 14.0f * s) != 0) {
+    if (hem_ui_renderer_set_font_size(&app->w->ui, HEM_TYPE_BASE * s) != 0) {
         return;
     }
     HEM_INFO("display scale %.2f", (double)s);
@@ -3319,7 +3319,7 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
         configure_surface(app);
         app->w->scale = display_scale(app);
         set_size_limits(app);
-        ok = hem_ui_renderer_init(&app->w->ui, &app->gpu, app->w->format, 14.0f * app->w->scale) ==
+        ok = hem_ui_renderer_init(&app->w->ui, &app->gpu, app->w->format, HEM_TYPE_BASE * app->w->scale) ==
              0;
         w->ui_ready = ok;
     }
@@ -3520,7 +3520,7 @@ int main(int argc, char **argv) {
     app.w->scale = display_scale(&app);
     set_size_limits(&app);
 
-    if (hem_ui_renderer_init(&app.w->ui, &app.gpu, app.w->format, 14.0f * app.w->scale) != 0) {
+    if (hem_ui_renderer_init(&app.w->ui, &app.gpu, app.w->format, HEM_TYPE_BASE * app.w->scale) != 0) {
         goto done;
     }
     hem_brand_load(&app.brand, &app.w->ui, app.w->scale);

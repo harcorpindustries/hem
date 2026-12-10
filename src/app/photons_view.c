@@ -23,10 +23,10 @@
 
 #define S(x)        ((x) * app->w->scale)
 #define NO_BG       nk_rgba(0, 0, 0, 0)
-#define WELL        0x0C0F0E
-#define GRID        0x1C2420
-#define GRID_2      0x27312C
-#define DOT         0xEBFFF0
+#define WELL        HEM_COL_WELL
+#define GRID        HEM_COL_GRID
+#define GRID_2      HEM_COL_GRID_2
+#define DOT         HEM_COL_PHOTON
 #define RECENT_DOTS 400  /* newest photons drawn as dots */
 #define GRID_CELLS  2400 /* most density cells drawn */
 

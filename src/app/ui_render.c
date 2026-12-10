@@ -1,5 +1,7 @@
 #include "app/ui_render.h"
 
+#include "app/theme.h"
+
 #include "hem/hem.h"
 
 #include <stddef.h>
@@ -37,15 +39,15 @@ static int create_font(HemUiRenderer *r, float px) {
     nk_font_atlas_begin(&r->atlas);
     r->font = add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px);
     r->font_title =
-        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * 1.05f);
+        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * HEM_TYPE_TITLE);
     r->font_small =
-        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 0.86f);
+        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * HEM_TYPE_SMALL);
     r->font_mono = add_font(r, hem_embed_JetBrainsMono_Regular_ttf,
-                            hem_embed_JetBrainsMono_Regular_ttf_size, px * 0.92f);
+                            hem_embed_JetBrainsMono_Regular_ttf_size, px * HEM_TYPE_MONO);
     r->font_display =
-        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * 1.75f);
+        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * HEM_TYPE_DISPLAY);
     r->font_lead =
-        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 1.22f);
+        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * HEM_TYPE_LEAD);
     int w = 0, h = 0;
     const void *pixels = nk_font_atlas_bake(&r->atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
     if (!pixels || !r->font || !r->font_title || !r->font_small || !r->font_mono ||

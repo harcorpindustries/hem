@@ -1621,7 +1621,7 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
         const float th = fmaxf(S(24), r.h * r.h / content);
         const float ty = r.y + (r.h - th) * (scroll / (content - r.h));
         nk_fill_rect(cv, nk_rect(r.x + r.w - S(5), ty + S(2), S(3), th - S(4)), S(1.5f),
-                     hem_nk(0x45514B, 255));
+                     hem_nk(HEM_COL_SCROLL_DRAG, 255));
     }
     float y = r.y + g.pad - scroll;
     for (int i = 0; i < l->n; ++i) {

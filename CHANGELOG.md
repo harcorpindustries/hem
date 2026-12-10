@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- App: type sizes and the derived tones are design tokens in `src/app/theme.h`
+  (`HEM_TYPE_*`; `HEM_COL_WELL`, `HEM_COL_GRID` and the others), following ISO 9241-112:2025
+  and ISO 9241-125:2017. CI checks that the app's drawing code uses them (`unit.ui_tokens`):
+  no font size as a number, and no new hex colour outside `theme.h`. Literal sizes are
+  reported. The unused chamfered button and corner-bracket helpers of the first, tactical
+  style are removed.
+
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
