@@ -163,7 +163,7 @@ Tolerances are fixed before the runs and are not loosened.
 | energy budget, Poiseuille | power in = dissipation | 2 % |
 | mass in closed and periodic boxes | conservation | 1e-12 (half-way walls), 1e-3 (Bouzidi) |
 | lid-driven cavity, Re 100, 64 x 64 | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed on both centre lines |
-| flow past a cylinder, Re 100, D = 10 cells (`gpu.fluid`) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean |Cl| below 0.1 |
+| flow past a cylinder, Re 100, D = 10 cells (`gpu.fluid`) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
 | GPU against CPU (D3Q19 and D3Q27, BGK, TRT, regularised, LES, every boundary) | the CPU reference | velocities 1e-4, forces 1e-3 |
 | Poiseuille on the GPU | analytic | 1e-3 (TRT, regularised) |
 | checkpoints and repeated runs | the uninterrupted run | bit for bit (CPU and GPU) |
