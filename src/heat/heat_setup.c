@@ -297,6 +297,96 @@ static int find_object(const HemScene *sc, const char *name) {
 }
 
 /* Sources, contacts and anisotropy: the parts of the options that need the geometry. */
+/* Is the shape curved (its staircase faces stand for less true area)? */
+static int curved(const HemScene *sc, int obj) {
+    return sc && obj >= 0 && obj < sc->n_shapes &&
+           (sc->shapes[obj].type == HEM_SHAPE_SPHERE || sc->shapes[obj].type == HEM_SHAPE_CYLINDER);
+}
+
+/* Is axis a periodic (a periodic boundary on either of its faces)? */
+static int periodic_axis(const cJSON *c, int a) {
+    static const char *const faces[6] = {"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
+    const cJSON *b;
+    cJSON_ArrayForEach(b, cJSON_GetObjectItemCaseSensitive(c, "boundaries")) {
+        const cJSON *wh = cJSON_GetObjectItemCaseSensitive(b, "where");
+        const cJSON *ty = cJSON_GetObjectItemCaseSensitive(b, "type");
+        if (cJSON_IsString(wh) && cJSON_IsString(ty) && strcmp(ty->valuestring, "periodic") == 0 &&
+            (strcmp(wh->valuestring, faces[2 * a]) == 0 ||
+             strcmp(wh->valuestring, faces[2 * a + 1]) == 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The true surface area (m^2) each selected cell holds: its faces to cells that are not
+ * selected and to the region's box (periodic axes wrap). A face of a curved body stands for
+ * area / (|nx| + |ny| + |nz|) with n the body's true normal there, so the staircase adds up to
+ * the true area. Returns the total. */
+static double surface_areas(const HeatSetup *s, const HemScene *sc, const cJSON *c,
+                            const unsigned char *sel, double *area) {
+    const HemGridSpec *g = &s->grid;
+    int per[3];
+    for (int a = 0; a < 3; ++a) {
+        per[a] = periodic_axis(c, a);
+    }
+    double total = 0.0;
+    size_t q = 0;
+    for (unsigned k = 0; k < g->n[2]; ++k) {
+        for (unsigned j = 0; j < g->n[1]; ++j) {
+            for (unsigned i = 0; i < g->n[0]; ++i, ++q) {
+                area[q] = 0.0;
+                if (!sel[q]) {
+                    continue;
+                }
+                const long ijk[3] = {(long)i, (long)j, (long)k};
+                for (int a = 0; a < 3; ++a) {
+                    const int a1 = (a + 1) % 3, a2 = (a + 2) % 3;
+                    for (int d = 0; d < 2; ++d) {
+                        long nb[3] = {ijk[0], ijk[1], ijk[2]};
+                        nb[a] += d ? 1 : -1;
+                        int outside = 0;
+                        if (nb[a] < 0 || nb[a] >= (long)g->n[a]) {
+                            if (per[a]) {
+                                nb[a] = (nb[a] + (long)g->n[a]) % (long)g->n[a];
+                            } else {
+                                outside = 1;
+                            }
+                        }
+                        size_t q2 = 0;
+                        if (!outside) {
+                            q2 =
+                                (size_t)nb[0] +
+                                (size_t)g->n[0] * ((size_t)nb[1] + (size_t)g->n[1] * (size_t)nb[2]);
+                            if (sel[q2]) {
+                                continue; /* inside the selection */
+                            }
+                        }
+                        double fa = g->cell[a1] * g->cell[a2];
+                        int o = s->cell_obj[q];
+                        if (!curved(sc, o) && !outside) {
+                            o = s->cell_obj[q2];
+                        }
+                        if (curved(sc, o)) {
+                            double fc[3], nn[3];
+                            for (int b = 0; b < 3; ++b) {
+                                fc[b] = g->origin[b] + ((double)ijk[b] + 0.5) * g->cell[b];
+                            }
+                            fc[a] = g->origin[a] + (double)(ijk[a] + d) * g->cell[a];
+                            heat_shape_normal(&sc->shapes[o], fc, 1e-3 * g->cell[a], nn);
+                            const double l1 = fabs(nn[0]) + fabs(nn[1]) + fabs(nn[2]);
+                            fa = l1 > 0.0 ? fa / l1 : fa;
+                        }
+                        area[q] += fa;
+                    }
+                }
+                total += area[q];
+            }
+        }
+    }
+    return total;
+}
+
 static int setup_lists(HeatSetup *s, const HemScene *sc, const cJSON *c, char *err, size_t n) {
     const size_t cells = grid_cells(&s->grid);
     const double vol = s->grid.cell[0] * s->grid.cell[1] * s->grid.cell[2];
@@ -331,6 +421,9 @@ static int setup_lists(HeatSetup *s, const HemScene *sc, const cJSON *c, char *e
         const char *mn = hem_option_string(ss, it, "material");
         const double power = hem_option_number(ss, it, "power");
         const double dens = hem_option_number(ss, it, "power_density");
+        const double flux = hem_option_number(ss, it, "flux");
+        const char *dist = hem_option_string(ss, it, "distribution");
+        const int surface = dist && strcmp(dist, "surface") == 0;
         int obj = -1, mi = -1;
         if (ent && ent[0]) {
             obj = find_object(sc, ent);
@@ -360,6 +453,30 @@ static int setup_lists(HeatSetup *s, const HemScene *sc, const cJSON *c, char *e
             if (!s->cell_power) {
                 return herr(err, n, "out of memory");
             }
+        }
+        if (surface) {
+            unsigned char *sel = (unsigned char *)malloc(cells);
+            double *area = (double *)malloc(cells * sizeof(double));
+            if (!sel || !area) {
+                free(sel);
+                free(area);
+                return herr(err, n, "out of memory");
+            }
+            for (size_t q = 0; q < cells; ++q) {
+                sel[q] = s->cell_mat[q] >= 0 && (obj < 0 || s->cell_obj[q] == obj) &&
+                         (mi < 0 || s->cell_mat[q] == mi);
+            }
+            const double total = surface_areas(s, sc, c, sel, area);
+            for (size_t q = 0; total > 0.0 && q < cells; ++q) {
+                s->cell_power[q] += power != 0.0 ? power * area[q] / total : flux * area[q];
+            }
+            free(sel);
+            free(area);
+            if (!(total > 0.0)) {
+                return herr(err, n, "heat: sources[%d] has no surface in the region", idx);
+            }
+            ++idx;
+            continue;
         }
         const double per = power != 0.0 ? power / (double)count : dens * vol;
         for (size_t q = 0; q < cells; ++q) {
