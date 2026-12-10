@@ -38,6 +38,8 @@ static void test_cpu_gpu(void) {
         return;
     }
     AcReport rc, rg;
+    memset(&rc, 0, sizeof rc);
+    memset(&rg, 0, sizeof rg);
     CHECK(ac_module_report(ac_state(g, "ac"), &rg) == 0 && rg.on_gpu);
     CHECK(ac_run(c, 8e-3, 1e-3) == 0);
     CHECK(ac_run(g, 8e-3, 1e-3) == 0);
@@ -158,6 +160,7 @@ static void test_auto(void) {
     ac_room_scene(json, sizeof json, L, 0.02, "auto", NULL); /* 64000 cells */
     HemWorld *w = ac_must_build(json);
     AcReport r;
+    memset(&r, 0, sizeof r);
     CHECK(w && ac_module_report(ac_state(w, "ac"), &r) == 0 && r.on_gpu);
     hem_world_destroy(w);
 }

@@ -125,7 +125,7 @@ static uint16_t rd16(const unsigned char *p) {
     return (uint16_t)(p[0] | p[1] << 8);
 }
 
-#define WAV_MAX_BYTES ((size_t)1 << 32) /* 4 GiB: the format's own limit */
+#define WAV_MAX_BYTES ((uint64_t)1 << 32) /* 4 GiB: the format's own limit */
 
 int ac_wav_read(const char *path, int channel, float **samples, size_t *count, double *rate,
                 char *err, size_t n) {
@@ -173,10 +173,7 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
                 fseek(f, 1, SEEK_CUR);
             }
         } else if (memcmp(ch, "data", 4) == 0) {
-            if ((size_t)len >= WAV_MAX_BYTES) {
-                break;
-            }
-            data = (unsigned char *)malloc(len ? len : 1);
+            data = (unsigned char *)malloc(len ? (size_t)len : 1u);
             if (!data) {
                 fclose(f);
                 snprintf(err, n, "out of memory reading '%s'", path);

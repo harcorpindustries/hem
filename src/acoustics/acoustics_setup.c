@@ -616,13 +616,13 @@ AcSetup *ac_setup_copy(const AcSetup *s) {
     d->json = dup_str(s->json);
     d->mat = (AcMaterial *)dup_mem(s->mat, (size_t)s->nmat * sizeof *s->mat);
     d->wall_name =
-        (char (*)[HEM_NAME_MAX])dup_mem(s->wall_name, (size_t)s->nwall * sizeof *s->wall_name);
+        (char(*)[HEM_NAME_MAX])dup_mem(s->wall_name, (size_t)s->nwall * sizeof *s->wall_name);
     d->wall_absorption = (double *)dup_mem(s->wall_absorption, (size_t)s->nwall * sizeof(double));
     d->cell_mat = (int *)dup_mem(s->cell_mat, cells * sizeof(int));
     d->cell_obj = (int *)dup_mem(s->cell_obj, cells * sizeof(int));
     d->obj_name =
-        (char (*)[HEM_NAME_MAX])dup_mem(s->obj_name, (size_t)s->nobj * sizeof *s->obj_name);
-    d->obj_centre = (double (*)[3])dup_mem(s->obj_centre, (size_t)s->nobj * sizeof *s->obj_centre);
+        (char(*)[HEM_NAME_MAX])dup_mem(s->obj_name, (size_t)s->nobj * sizeof *s->obj_name);
+    d->obj_centre = (double(*)[3])dup_mem(s->obj_centre, (size_t)s->nobj * sizeof *s->obj_centre);
     if (!d->json || (s->mat && !d->mat) || (s->wall_name && !d->wall_name) ||
         (s->wall_absorption && !d->wall_absorption) || (s->cell_mat && !d->cell_mat) ||
         (s->cell_obj && !d->cell_obj) || (s->obj_name && !d->obj_name) ||
@@ -668,8 +668,8 @@ static int wall_index(AcSetup *s, const char *name, double absorption) {
             return i;
         }
     }
-    char (*wn)[HEM_NAME_MAX] =
-        (char (*)[HEM_NAME_MAX])realloc(s->wall_name, (size_t)(s->nwall + 1) * sizeof *wn);
+    char(*wn)[HEM_NAME_MAX] =
+        (char(*)[HEM_NAME_MAX])realloc(s->wall_name, (size_t)(s->nwall + 1) * sizeof *wn);
     if (wn) {
         s->wall_name = wn;
     }
@@ -698,7 +698,7 @@ static int ambient_material(AcSetup *s, char *err, size_t n) {
     m.gas = 1;
     m.ambient = 1;
     if (s->env_nspecies > 0) {
-        if (gas_mixture(s->env_nspecies, (const char (*)[16])s->env_species, s->env_fraction,
+        if (gas_mixture(s->env_nspecies, (const char(*)[16])s->env_species, s->env_fraction,
                         &m.molar_mass, &m.gamma, err, n) != 0) {
             return -2;
         }
@@ -830,8 +830,8 @@ static int objects_from(AcSetup *s, const HemScene *sc) {
     if (!sc || sc->n_shapes == 0) {
         return 0;
     }
-    s->obj_name = (char (*)[HEM_NAME_MAX])calloc((size_t)sc->n_shapes, sizeof *s->obj_name);
-    s->obj_centre = (double (*)[3])calloc((size_t)sc->n_shapes, sizeof *s->obj_centre);
+    s->obj_name = (char(*)[HEM_NAME_MAX])calloc((size_t)sc->n_shapes, sizeof *s->obj_name);
+    s->obj_centre = (double(*)[3])calloc((size_t)sc->n_shapes, sizeof *s->obj_centre);
     if (!s->obj_name || !s->obj_centre) {
         return -1;
     }
@@ -1156,7 +1156,7 @@ static int build_sources(AcModel *m, const AcSetup *s, const AcConfig *cfg, char
             /* faces normal to the axis, on the layer of faces nearest the position */
             const int a = d->axis;
             double fa = floor((d->pos[a] - g->origin[a]) / g->cell[a] + 0.5);
-            fa = fa<0.0 ? 0.0 : fa>(double) m->n[a] ? (double)m->n[a] : fa;
+            fa = fa < 0.0 ? 0.0 : fa > (double)m->n[a] ? (double)m->n[a] : fa;
             uint32_t ijk[3] = {c[0], c[1], c[2]};
             ijk[a] = (uint32_t)fa;
             if (d->kind == AC_SRC_DIPOLE) {

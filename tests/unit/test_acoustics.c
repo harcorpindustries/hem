@@ -220,7 +220,8 @@ static void test_helmholtz(void) {
     static const char *json =
         "{\"schema_version\":2,\"name\":\"helmholtz\",\"domain\":{\"min\":0,\"max\":1,"
         "\"cell\":0.1},\"time\":{\"steps\":1},"
-        "\"materials\":[{\"name\":\"rigid\",\"eps_r\":1}],"
+        "\"materials\":[{\"name\":\"rigid\",\"eps_r\":1},{\"name\":\"air\","
+        "\"library\":\"air\"}],"
         "\"objects\":[{\"name\":\"shell\",\"type\":\"box\",\"material\":\"rigid\","
         "\"min\":[-0.06,-0.06,-0.11],\"max\":[0.06,0.06,0.04]},"
         "{\"name\":\"cavity\",\"type\":\"box\",\"material\":\"air\","
@@ -389,6 +390,7 @@ static void test_mars(void) {
     }
     void *st = ac_state(w, "ac");
     AcReport rep;
+    memset(&rep, 0, sizeof rep);
     CHECK(st && ac_module_report(st, &rep) == 0);
     printf("  Mars (CO2 95 %%, 610 Pa, 210 K): sound at %.2f m/s (gas law %.2f m/s); the module "
            "holds %.2f m/s\n",
@@ -406,6 +408,7 @@ static void test_mars(void) {
 static double module_energy(HemWorld *w, double *in) {
     void *st = ac_state(w, "ac");
     AcReport r;
+    memset(&r, 0, sizeof r);
     if (!st || ac_module_report(st, &r) != 0) {
         return NAN;
     }
@@ -665,6 +668,7 @@ static double heated_mode(double T_hot, double *dt_out) {
         *dt_out = dt;
         void *st = ac_state(w, "ac");
         AcReport r;
+        memset(&r, 0, sizeof r);
         if (st && ac_module_report(st, &r) == 0) {
             CHECK(fabs(r.temperature_max - fmax(T_hot, 293.15)) < 1e-3);
         }
