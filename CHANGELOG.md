@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
+  particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on
+  the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
+  scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat`
+  (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the
+  schema, so the inspector and MCP edit them like any module's.
 - Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
   an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
   It covers the faces to other objects and materials too, so it can also model a heating

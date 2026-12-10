@@ -91,6 +91,12 @@ times that. A coupling into
 electromagnetic loss; use `"transfer": "conservative"` so the world's energy bookkeeping sees
 the same joules leave one module and arrive in the other. The module publishes `<name>.T` (K).
 
+### Heating by charged particles
+
+The `particles` module (docs/world.md) runs the scene's beams, plasmas and emitters on the particle-in-cell solver and publishes `wall_heat` (W/m³): the kinetic energy
+`w m c² (γ − 1)` that particles carry into metal objects and PEC walls, summed over `average_time` after `settle_time` and held as a steady rate. Give the metal a thermal material (for example `"pec": true` with a `thermal` group) and couple
+`<particles>.wall_heat` into `<heat>.source` with `"transfer": "conservative"`. The solver keeps the sums per grid node (`hem_solver_read_wall_heat`; on a GPU in float on the device).
+
 ### Heating by electromagnetic waves
 
 The `em` module (docs/world.md) runs the scene's continuous-wave sources on the FDTD solver
@@ -251,6 +257,8 @@ error and are not loosened.
 | Composite wall with a contact resistance | piecewise-linear exact solution | exact to the float storage of T |
 | Flux in, radiation out to a 300 K sink | `q = eps sigma (T⁴ − T_sink⁴)` and a linear profile | exact; Newton converges in a few iterations |
 | Energy budget: own and coupled sources, contact, convection, radiation, fixed T, flux | `stored − stored0 = in − lost` | closes to 1e-10 (CPU, every scheme), 1e-4 (GPU, float) |
+| Electron beam (2 keV, 1 mA) on a copper anode, through the `particles` module | beam power `I V` | see `tests/unit/test_heat_em.c` (within 3 %); every joule published is stored in the anode (1e-6) |
+| Wall heat in the solver: electrons fired into an anode and a PEC wall | the kinetic energy fired | every joule (CPU 1e-6, GPU 1e-5), only on the two surfaces hit |
 | Surface source: a heater block heated on its two faces in a 1D bar, ends at 300 K | `T = T0 + q x / k`, q = P / 2A | the discrete solution (source half a cell inside the face) to 1e-5; the continuum within `h / 2x` (2.5 %) |
 | Surface flux on a sphere, 10 cells per radius | `P = 4 pi r^2 q` | see `tests/unit/test_heat.c` (within 2 %); every joule stored (1e-4) |
 | Checkpoint, temperature-dependent properties | the uninterrupted run | bit for bit (CPU and GPU) |
