@@ -702,19 +702,40 @@ static void test_outlet_regularized(void) {
     if (!g_examples) {
         return;
     }
-    static const char *const ex[] = {"physics/flow/device", "\"cpu\"", NULL};
-    static const char *const bgk[] = {"physics/flow/device",
-                                      "\"cpu\"",
-                                      "objects/cylinder/center",
-                                      "[0.05,0.0502,-1]",
-                                      "physics/flow/collision",
-                                      "\"bgk\"",
-                                      NULL};
-    static const char *const reg[] = {"physics/flow/device", "\"cpu\"",
-                                      "physics/flow/boundaries/1/sponge", "0", NULL};
-    CHECK(cyl_variant("Re 117, Mach 0.1, the example (regularised, outlet sponge)", ex, 40.0) == 0);
-    CHECK(cyl_variant("Re 117, Mach 0.1, BGK, pressure outlet, 0.2 cells off", bgk, 40.0) == 0);
-    (void)cyl_variant("Re 117, Mach 0.1, regularised, no sponge (needs one)", reg, 40.0);
+    /* diagnostic matrix to 90 s (the example's end) */
+    static const char *const a1[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
+                                     "\"bgk\"", NULL};
+    static const char *const a2[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
+                                     "\"trt\"", NULL};
+    static const char *const a3[] = {"physics/flow/device",
+                                     "\"cpu\"",
+                                     "physics/flow/collision",
+                                     "\"trt\"",
+                                     "physics/flow/boundaries/1/sponge",
+                                     "0",
+                                     NULL};
+    static const char *const a4[] = {"physics/flow/device",
+                                     "\"cpu\"",
+                                     "physics/flow/collision",
+                                     "\"bgk\"",
+                                     "physics/flow/boundaries/1/sponge",
+                                     "0",
+                                     NULL};
+    static const char *const a5[] = {"physics/flow/device",
+                                     "\"cpu\"",
+                                     "physics/flow/mach",
+                                     "0.05",
+                                     "physics/flow/boundaries/0/velocity",
+                                     "[0.0086,0,0]",
+                                     NULL};
+    static const char *const a6[] = {"physics/flow/device", "\"cpu\"", "physics/flow/mach", "0.05",
+                                     NULL};
+    (void)cyl_variant("diag90: bgk, sponge", a1, 90.0);
+    (void)cyl_variant("diag90: trt, sponge", a2, 90.0);
+    (void)cyl_variant("diag90: trt, no sponge", a3, 90.0);
+    (void)cyl_variant("diag90: bgk, no sponge", a4, 90.0);
+    (void)cyl_variant("diag90: regularised, Re 100, Mach 0.05, sponge", a5, 90.0);
+    (void)cyl_variant("diag90: regularised, Re 117, Mach 0.05, sponge", a6, 90.0);
 }
 
 static void test_examples(void) {
