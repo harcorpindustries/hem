@@ -305,14 +305,15 @@ static const char *unit_of(int component) {
 
 void hem_app_copy_value(App *app) {
     static const char *const comps[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
-    if (!app->point_valid || !app->point_value_valid) {
+    if (!app->w->point_valid || !app->w->point_value_valid) {
         hem_app_notice(app, HEM_COL_WARN, "No field value under the pointer");
         return;
     }
     char text[256];
     const int c = app->w->view.component & 7;
     snprintf(text, sizeof text, "%s = %.6e %s at x = %.6e m, y = %.6e m, z = %.6e m", comps[c],
-             (double)app->point_value, unit_of(c), app->point[0], app->point[1], app->point[2]);
+             (double)app->w->point_value, unit_of(c), app->w->point[0], app->w->point[1],
+             app->w->point[2]);
     glfwSetClipboardString(app->w->window, text);
     hem_app_notice(app, HEM_COL_ACCENT, "Field value copied");
 }
