@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
   - Contact resistance, with the profile compared by FSV.
   - Gray parallel plates, and the energy budget for all three time schemes.
+- Validation report, electromagnetics cases following IEEE Std 1597.1-2022 (FSV on every curve), the canonical problems of IEEE Std 1597.2-2010 and the FDTD code verification of IEC/IEEE 62704-1:2026:
+  - Every EM validation ctest as a report case: the PEC cavity, dielectric sphere RCS against Mie, Fresnel, the Hertzian dipole, CPML, Drude/Lorentz/Debye media, the Dallenbach absorber, resistive and PEC sheets, lumped-port S-parameters (magnitude and phase), the thin wire, conformal PEC and DFT decimation, each with the ctest's scene and tolerance.
+  - New: PEC sphere RCS (conformal) against the PEC Mie series, and a 900 MHz plane wave into a lossy tissue half-space comparing |E(z)| and local SAR(z) with a tolerance derived from the Yee scheme's exact discrete dispersion.
+  - Grid convergence (GCI, observed order, E ± u_val) for the cavity, Fresnel, the spheres, the tissue half-space and conformal PEC.
+  - `hem-cli validate --verbose` prints every check, FSV result and study.
 
 ## [1.6.0] - 2026-12-10
 

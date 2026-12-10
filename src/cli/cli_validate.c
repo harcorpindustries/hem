@@ -29,9 +29,47 @@ static void progress(void *user, const char *text) {
     fflush(stdout);
 }
 
+/* --verbose: every check, curve comparison and study of a case, for CI logs */
+static void print_details(const VvResult *r) {
+    static const char *const kinds[6] = {"rel", "abs", "dB", "upper", "lower", "range"};
+    for (int k = 0; k < r->n_checks; ++k) {
+        const VvCheck *c = &r->checks[k];
+        printf("      check %s: %s = %.6g %s (reference %.6g), error %.4g, %s tol %.4g [%s]\n",
+               c->pass ? "pass" : "FAIL", c->quantity, c->computed, c->unit, c->reference, c->error,
+               kinds[c->kind], c->tol, c->tol_source);
+    }
+    for (int k = 0; k < r->n_series; ++k) {
+        const VvSeries *s = &r->series[k];
+        if (s->fsv && s->fsv_result.ok) {
+            const VvFsv *f = &s->fsv_result;
+            printf("      FSV %s: ADM %.3f FDM %.3f GDM %.3f (%s), GDM grade %d spread %d\n",
+                   s->name, f->adm, f->fdm, f->gdm, vv_fsv_category_name(vv_fsv_category(f->gdm)),
+                   f->grade[2], f->spread[2]);
+        }
+    }
+    for (int k = 0; k < r->n_studies; ++k) {
+        const VvStudy *st = &r->studies[k];
+        const VvGci *g = &st->gci;
+        printf("      study %s: phi =", st->quantity);
+        for (int i = 0; i < st->n; ++i) {
+            printf(" %.8g (h %.4g)", st->phi[i], st->h[i] * st->h_scale);
+        }
+        printf("; p %.3f, p_exact %.3f, GCI21 %.3e, convergence %d, phi_ext %.8g\n", g->p,
+               g->p_exact, g->gci21, g->convergence, g->phi_ext);
+    }
+    for (int k = 0; k < r->n_vals; ++k) {
+        const VvValidation *v = &r->vals[k];
+        printf("      validation %s: E = %.4g %s, u_val = %.4g\n", v->quantity, v->E, v->unit,
+               v->u_val);
+    }
+    if (r->notes[0]) {
+        printf("      notes: %s\n", r->notes);
+    }
+}
+
 static void validate_usage(void) {
     printf("usage: hem-cli validate [--case ID]... [--report DIR] [--quick | --full] [--gpu]\n"
-           "                        [--list]\n\n"
+           "                        [--list] [--verbose]\n\n"
            "  --case ID     a case id (em.cavity), a group (em. or em*) or all (default all;\n"
            "                repeatable)\n"
            "  --report DIR  write report.md, report.html and report.json there\n"
@@ -39,13 +77,14 @@ static void validate_usage(void) {
            "  --quick       the small grids only: cases that take seconds\n"
            "  --full        every grid of the convergence studies (default)\n"
            "  --gpu         cases with a GPU path run on the GPU solver\n"
-           "  --list        list the cases and the standards they follow, then exit\n\n"
+           "  --list        list the cases and the standards they follow, then exit\n"
+           "  --verbose     print every check, FSV result and convergence study\n\n"
            "Exit status 0 when every case run passes, 1 when one fails or cannot run.\n");
 }
 
 int cli_validate(int argc, char **argv) {
     const char *patterns[64];
-    int n_pat = 0, list = 0;
+    int n_pat = 0, list = 0, verbose = 0;
     const char *dir = "validation-report";
     VvContext ctx = {.level = VV_FULL, .use_gpu = 0, .progress = progress, .user = NULL};
     for (int i = 0; i < argc; ++i) {
@@ -64,6 +103,8 @@ int cli_validate(int argc, char **argv) {
             ctx.use_gpu = 1;
         } else if (strcmp(a, "--list") == 0) {
             list = 1;
+        } else if (strcmp(a, "--verbose") == 0 || strcmp(a, "-v") == 0) {
+            verbose = 1;
         } else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
             validate_usage();
             return 0;
@@ -118,7 +159,10 @@ int cli_validate(int argc, char **argv) {
         const VvResult *r = &res[i];
         static const char *const names[4] = {"PASS", "FAIL", "ERROR", "SKIPPED"};
         printf("    %s (%.2f s): %s\n", names[r->status], r->elapsed, r->message);
-        for (int k = 0; k < r->n_checks; ++k) {
+        if (verbose) {
+            print_details(r);
+        }
+        for (int k = 0; k < r->n_checks && !verbose; ++k) {
             if (!r->checks[k].pass) {
                 printf("    failed: %s = %.8g (reference %.8g)\n", r->checks[k].quantity,
                        r->checks[k].computed, r->checks[k].reference);

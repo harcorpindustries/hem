@@ -68,7 +68,7 @@ target_link_libraries(test_vv PRIVATE hem_validation hem_cjson)
 add_test(NAME unit.vv COMMAND test_vv ${CMAKE_BINARY_DIR})
 set_tests_properties(unit.vv PROPERTIES LABELS "unit" TIMEOUT 300)
 # hem-cli validate at the quick level: the cases that take seconds, and the report
-add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick
+add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick --verbose
          --report ${CMAKE_BINARY_DIR}/validation-quick)
 set_tests_properties(unit.cli_validate_quick PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_thermo unit/test_thermo.c)
