@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
   CODATA 2022, ISO 80000, VTK, RIFF/WAVE, RFC 4180, PNG, IAPWS, ASHRAE), with the status and
   fix of each gap.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 
 ### Changed
 

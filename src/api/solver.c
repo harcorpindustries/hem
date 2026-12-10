@@ -40,6 +40,11 @@ struct HemSolver {
     size_t scratch_size;
     float *dft; /* GPU: DFT buffer, valid while dft_step == g.step */
     long dft_step;
+    /* E^2 time sums on the host (CPU and several GPUs; one GPU sums on the device): the sums
+     * and their Kahan compensations, 3n each */
+    int e2;
+    long e2_steps;
+    double *e2_sum, *e2_comp;
     char error[256];
 };
 
@@ -279,6 +284,8 @@ void hem_solver_destroy(HemSolver *sv) {
     hem_fdtd_setup_free(&sv->setup);
     free(sv->scratch);
     free(sv->dft);
+    free(sv->e2_sum);
+    free(sv->e2_comp);
     free(sv);
 }
 
@@ -358,6 +365,42 @@ long hem_solver_steps_done(const HemSolver *sv) {
     return (long)(sv->backend == HEM_BACKEND_GPU ? sv->g.step : sv->cpu.step);
 }
 
+static int fields(HemSolver *sv, const float **E, const float **H);
+
+/* Add E^2 of the current step to the host sums (Kahan). */
+static int e2_add(HemSolver *sv) {
+    const float *E, *H;
+    if (fields(sv, &E, &H) != 0) {
+        return -1;
+    }
+    const size_t n3 = 3u * (size_t)sv->setup.n;
+    for (size_t i = 0; i < n3; ++i) {
+        const double y = (double)E[i] * E[i] - sv->e2_comp[i];
+        const double t = sv->e2_sum[i] + y;
+        sv->e2_comp[i] = (t - sv->e2_sum[i]) - y;
+        sv->e2_sum[i] = t;
+    }
+    ++sv->e2_steps;
+    return 0;
+}
+
+/* One step at a time with the E^2 sums on the host. */
+static int host_steps(HemSolver *sv, long n) {
+    for (long i = 0; i < n; ++i) {
+        if (sv->multi) {
+            if (hem_fdtd_multi_run(sv->multi, 1u) != 0) {
+                return FAIL(sv, "GPU run failed: %s", sv->multi->error);
+            }
+        } else {
+            hem_fdtd_cpu_run(&sv->cpu, 1u);
+        }
+        if (e2_add(sv) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 long hem_solver_step(HemSolver *sv, long n) {
     if (!sv) {
         return -1;
@@ -369,12 +412,17 @@ long hem_solver_step(HemSolver *sv, long n) {
     if (n > left) {
         n = left;
     }
-    if (n > 0) {
+    if (n > 0 && sv->e2 && (sv->multi || sv->backend != HEM_BACKEND_GPU)) {
+        if (host_steps(sv, n) != 0) {
+            return -1;
+        }
+    } else if (n > 0) {
         if (sv->multi) {
             if (hem_fdtd_multi_run(sv->multi, (uint32_t)n) != 0) {
                 return FAIL(sv, "GPU run failed: %s", sv->multi->error);
             }
         } else if (sv->backend == HEM_BACKEND_GPU) {
+            /* with E^2 sums on, the GPU adds them after each step itself */
             if (hem_fdtd_gpu_run(&sv->g, (uint32_t)n) != 0) {
                 return FAIL(sv, "GPU run failed: %s", sv->g.error);
             }
@@ -408,6 +456,65 @@ int hem_solver_run(HemSolver *sv, HemProgressFn progress, void *user) {
         }
     }
     return 0;
+}
+
+int hem_solver_accumulate_e2(HemSolver *sv, int on) {
+    if (!sv) {
+        return -1;
+    }
+    const int device = !sv->multi && sv->backend == HEM_BACKEND_GPU;
+    if (!on) {
+        sv->e2 = 0;
+        if (device) {
+            sv->g.e2 = 0;
+        }
+        return 0;
+    }
+    if (device) {
+        if (hem_fdtd_gpu_e2_start(&sv->g) != 0) {
+            return FAIL(sv, "E^2 sums: %s", sv->g.error);
+        }
+        sv->e2 = 1;
+        return 0;
+    }
+    const size_t n3 = 3u * (size_t)sv->setup.n;
+    if (!sv->e2_sum) {
+        sv->e2_sum = (double *)malloc(n3 * sizeof(double));
+        sv->e2_comp = (double *)malloc(n3 * sizeof(double));
+        if (!sv->e2_sum || !sv->e2_comp) {
+            free(sv->e2_sum);
+            free(sv->e2_comp);
+            sv->e2_sum = sv->e2_comp = NULL;
+            return FAIL(sv, "out of memory (E^2 sums)");
+        }
+    }
+    memset(sv->e2_sum, 0, n3 * sizeof(double));
+    memset(sv->e2_comp, 0, n3 * sizeof(double));
+    sv->e2_steps = 0;
+    sv->e2 = 1;
+    return 0;
+}
+
+long hem_solver_read_e2(HemSolver *sv, double *out, size_t count) {
+    if (!sv) {
+        return -1;
+    }
+    const size_t n3 = 3u * (size_t)sv->setup.n;
+    if (!out || count < n3) {
+        return FAIL(sv, "E^2 buffer too small (%zu doubles, need %zu)", count, n3);
+    }
+    if (!sv->multi && sv->backend == HEM_BACKEND_GPU) {
+        if (hem_fdtd_gpu_e2_read(&sv->g, out) != 0) {
+            return FAIL(sv, "E^2 readback failed: %s", sv->g.error);
+        }
+        return (long)sv->g.e2_steps;
+    }
+    if (!sv->e2_sum) {
+        memset(out, 0, n3 * sizeof(double));
+        return 0;
+    }
+    memcpy(out, sv->e2_sum, n3 * sizeof(double));
+    return sv->e2_steps;
 }
 
 /* ------------------------------------------------------------------ probes */
