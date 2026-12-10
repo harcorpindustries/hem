@@ -1910,7 +1910,8 @@ static void oscilloscope(App *app, float height) {
     }
     for (int i = 1; i < 8; ++i) {
         float y = b.y + b.h * (float)i / 8.0f;
-        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(i == 4 ? HEM_COL_GRID_2 : HEM_COL_GRID, 255));
+        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f,
+                       hem_nk(i == 4 ? HEM_COL_GRID_2 : HEM_COL_GRID, 255));
     }
     if (!sim->has_setup || !sim->setup.nprobe || sim->probe_upto < 2) {
         if (!sim->has_scene) {

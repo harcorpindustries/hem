@@ -639,7 +639,8 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const float tw = 28.0f * scale, th = 16.0f * scale;
     const struct nk_rect track = nk_rect(b.x, b.y + (b.h - th) * 0.5f, tw, th);
-    const struct nk_color off = mix(hem_nk(HEM_COL_TOGGLE_OFF, 255), hem_nk(HEM_COL_TOGGLE_OFF_H, 255), an->hover);
+    const struct nk_color off =
+        mix(hem_nk(HEM_COL_TOGGLE_OFF, 255), hem_nk(HEM_COL_TOGGLE_OFF_H, 255), an->hover);
     nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_ACCENT, 255), an->on));
     const float k = th - 4.0f * scale;
     const float kx = track.x + 2.0f * scale + (tw - k - 4.0f * scale) * an->on;
@@ -839,7 +840,8 @@ void hem_ui_kv(struct nk_context *ctx, const char *key, const char *value, unsig
     const float kw = hem_ui_text_bottom(cv, f, b.x, bottom, key, HEM_COL_TEXT_DIM);
     char v[256];
     snprintf(v, sizeof v, "%s", value);
-    const int cut = hem_ui_fit_text(m, v, sizeof v, b.w - kw - HEM_UI_GAP * (f->height / HEM_TYPE_BASE));
+    const int cut =
+        hem_ui_fit_text(m, v, sizeof v, b.w - kw - HEM_UI_GAP * (f->height / HEM_TYPE_BASE));
     const float vw = m->width(m->userdata, m->height, v, (int)strlen(v));
     hem_ui_text_bottom(cv, m, b.x + b.w - vw, bottom, v, value_color);
     if (cut && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {

@@ -3319,8 +3319,8 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
         configure_surface(app);
         app->w->scale = display_scale(app);
         set_size_limits(app);
-        ok = hem_ui_renderer_init(&app->w->ui, &app->gpu, app->w->format, HEM_TYPE_BASE * app->w->scale) ==
-             0;
+        ok = hem_ui_renderer_init(&app->w->ui, &app->gpu, app->w->format,
+                                  HEM_TYPE_BASE * app->w->scale) == 0;
         w->ui_ready = ok;
     }
     if (ok) {
@@ -3520,7 +3520,8 @@ int main(int argc, char **argv) {
     app.w->scale = display_scale(&app);
     set_size_limits(&app);
 
-    if (hem_ui_renderer_init(&app.w->ui, &app.gpu, app.w->format, HEM_TYPE_BASE * app.w->scale) != 0) {
+    if (hem_ui_renderer_init(&app.w->ui, &app.gpu, app.w->format, HEM_TYPE_BASE * app.w->scale) !=
+        0) {
         goto done;
     }
     hem_brand_load(&app.brand, &app.w->ui, app.w->scale);
