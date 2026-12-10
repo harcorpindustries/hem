@@ -220,6 +220,7 @@ static void test_auto(void) {
 }
 
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0); /* progress survives a timeout */
     hem_log_set_level(HEM_LOG_WARN);
     g_fast = argc > 1 && strcmp(argv[1], "--fast") == 0;
     RUN_TEST(test_stencil);
