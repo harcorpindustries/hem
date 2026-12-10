@@ -22,9 +22,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   for refactors. A monthly workflow, `standards-review.yml`, opens or updates a "Standards
   review" issue listing registry entries due for a check. The pull request template gains the
   docs, standards and changelog checklist.
+- Standards registry: 41 entries for the software-engineering, security, documentation and
+  user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
+  HEM does not follow the newest edition, the entry says why (for example, the C language
+  entry explains staying on C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language))).
+- `CONTRIBUTING.md` maps the process onto
+  [ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207) and lists the product-quality
+  checklist of [ISO/IEC 25010:2023](docs/standards.md#iso-25010); the pull request template
+  asks for it. `docs/doc-plan.md` is the documentation plan: audiences, structure, writing
+  rules and the review checklist
+  ([ISO/IEC/IEEE 26511:2018](docs/standards.md#iso-26511),
+  [ISO/IEC/IEEE 26513:2017](docs/standards.md#iso-26513),
+  [ISO/IEC/IEEE 26514:2022](docs/standards.md#iso-26514)).
 
 ### Changed
 
+- The citation check reads only the `[Unreleased]` section of `CHANGELOG.md`: released
+  sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
 

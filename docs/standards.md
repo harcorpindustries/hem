@@ -779,3 +779,503 @@ Rules:
 - **Definition:** A human-written changelog, newest version first, with an Unreleased section and Added / Changed / Deprecated / Removed / Fixed / Security groups.
 - **Terms:** Keep a Changelog
 - **Cite as:** Keep a Changelog 1.1.0
+
+## Software engineering, quality and security
+
+These entries cover how HEM is built, tested and released. Where HEM does not follow the newest edition, the **Status** line says why.
+
+<a id="iso-12207"></a>
+### Software life cycle processes
+
+- **Standard:** ISO/IEC/IEEE 12207, *Systems and software engineering — Software life cycle processes*
+- **Edition:** 2017
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 6 (life cycle processes)
+- **Definition:** The agreement, organisational, technical-management and technical processes of a software life cycle; CONTRIBUTING.md maps HEM's GitHub Flow and CI onto them.
+- **Terms:** 12207
+- **Cite as:** ISO/IEC/IEEE 12207:2017
+
+<a id="iso-25010"></a>
+### Product quality model
+
+- **Standard:** ISO/IEC 25010, *Systems and software Quality Requirements and Evaluation (SQuaRE) — Product quality model*
+- **Edition:** 2023 (2nd edition)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 3 (product quality model)
+- **Definition:** Nine product quality characteristics (functional suitability, performance efficiency, compatibility, interaction capability, reliability, security, maintainability, flexibility, safety); HEM's pull-request checklist uses them.
+- **Terms:** 25010
+- **Cite as:** ISO/IEC 25010:2023
+
+<a id="iso-29119"></a>
+### Software testing
+
+- **Standard:** ISO/IEC/IEEE 29119 series, *Software and systems engineering — Software testing*
+- **Edition:** Part 1:2022 (concepts), Part 2:2021 (processes), Part 3:2021 (documentation), Part 4:2021 (techniques)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Part 4 (test design techniques)
+- **Definition:** Test processes, documentation and design techniques; HEM's test plan and per-module test design are in docs/testing.md.
+- **Terms:** 29119
+- **Cite as:** ISO/IEC/IEEE 29119
+
+<a id="iso-29148"></a>
+### Requirements engineering
+
+- **Standard:** ISO/IEC/IEEE 29148, *Systems and software engineering — Life cycle processes — Requirements engineering*
+- **Edition:** 2018 (2nd edition)
+- **Status:** revision in progress (ISO/IEC/IEEE DIS 29148, 2026; the 2018 edition applies until the new one is published)
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 5.2 (characteristics of requirements)
+- **Definition:** Requirements written as single, verifiable "shall" statements with IDs and traced to their verification (docs/requirements.md).
+- **Terms:** 29148
+- **Cite as:** ISO/IEC/IEEE 29148:2018
+
+<a id="iso-42010"></a>
+### Architecture description
+
+- **Standard:** ISO/IEC/IEEE 42010, *Software, systems and enterprise — Architecture description*
+- **Edition:** 2022 (2nd edition)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 6 (architecture descriptions)
+- **Definition:** An architecture description names stakeholders and their concerns and answers them with views governed by viewpoints (docs/architecture.md).
+- **Terms:** 42010
+- **Cite as:** ISO/IEC/IEEE 42010:2022
+
+<a id="c-language"></a>
+### C programming language
+
+- **Standard:** ISO/IEC 9899, *Programming languages — C*
+- **Edition:** 9899:2024 (C23) is the latest; HEM is written in C11 (9899:2011)
+- **Status:** current (C23). Latest is not best here: HEM builds with warnings as errors on MSVC, gcc and clang, and MSVC supports C11 and C17 but not all of C23. Move when MSVC supports the C23 features HEM would use.
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** The C language standard; C11 added threads, atomics, static assertions and anonymous structs, which HEM uses.
+- **Terms:** C11, C17, C23
+- **Cite as:** ISO/IEC 9899:2011 (C11)
+
+<a id="sei-cert-c"></a>
+### SEI CERT C Coding Standard
+
+- **Standard:** no formal standard. Carnegie Mellon University Software Engineering Institute, *SEI CERT C Coding Standard: Rules for Developing Safe, Reliable, and Secure Systems*
+- **Edition:** 2016 edition (book), with rules maintained on the SEI wiki
+- **Status:** no formal standard (published coding standard)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Secure-coding rules and recommendations for C, each with an ID such as MEM30-C; clang-tidy's cert-* checks cover a subset (docs/coding-standard.md).
+- **Terms:** SEI CERT C, CERT C
+- **Cite as:** SEI CERT C (2016)
+
+<a id="misra-c"></a>
+### MISRA C
+
+- **Standard:** no formal standard. MISRA, *MISRA C:2025 — Guidelines for the use of the C language in critical systems*
+- **Edition:** MISRA C:2025 (March 2025)
+- **Status:** no formal standard (industry guideline); HEM uses it as guidance only. cppcheck's MISRA add-on checks the MISRA C:2012 rules and amendments, not every 2025 change.
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Guidelines restricting C to a safer subset for critical systems; HEM records deliberate deviations in docs/coding-standard.md.
+- **Terms:** MISRA C
+- **Cite as:** MISRA C:2025
+
+<a id="cwe-top-25"></a>
+### CWE Top 25
+
+- **Standard:** no formal standard. MITRE and CISA, *CWE Top 25 Most Dangerous Software Weaknesses*
+- **Edition:** 2025 list (December 2025)
+- **Status:** no formal standard (annual list)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** The 25 weakness types behind the most severe published vulnerabilities of the past year; HEM's static analysis reports findings against them.
+- **Terms:** CWE Top 25
+- **Cite as:** 2025 CWE Top 25
+
+<a id="ssdf"></a>
+### Secure Software Development Framework (SSDF)
+
+- **Standard:** NIST SP 800-218, *Secure Software Development Framework (SSDF) Version 1.1*
+- **Edition:** Version 1.1 (February 2022)
+- **Status:** revision in progress (SP 800-218 Rev. 1, SSDF 1.2, initial public draft December 2025; version 1.1 applies until the revision is final)
+- **Last checked:** 2026-12-10
+- **Clause:** Section 3 (practice groups PO, PS, PW, RV)
+- **Definition:** Practices for preparing the organisation, protecting the software, producing well-secured software and responding to vulnerabilities (docs/secure-development.md).
+- **Terms:** SSDF
+- **Cite as:** NIST SP 800-218 (SSDF 1.1)
+
+<a id="slsa"></a>
+### SLSA
+
+- **Standard:** no formal standard. OpenSSF, *Supply-chain Levels for Software Artifacts (SLSA)*
+- **Edition:** v1.2 (November 2025)
+- **Status:** no formal standard (open specification)
+- **Last checked:** 2026-12-10
+- **Clause:** Build track
+- **Definition:** Levels and a provenance format that let a user check how, and from which source, a release file was built.
+- **Terms:** SLSA
+- **Cite as:** SLSA v1.2
+
+<a id="openssf-scorecard"></a>
+### OpenSSF Scorecard
+
+- **Standard:** no formal standard. OpenSSF, *Scorecard*
+- **Edition:** scorecard-action v2.6.0 (November 2025)
+- **Status:** no formal standard (open-source tool)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Automated checks of a repository's security practices (pinned dependencies, token permissions, branch protection and others), each scored 0 to 10.
+- **Terms:** OpenSSF Scorecard
+- **Cite as:** OpenSSF Scorecard
+
+<a id="compiler-hardening"></a>
+### Compiler options hardening
+
+- **Standard:** no formal standard. OpenSSF, *Compiler Options Hardening Guide for C and C++*
+- **Edition:** living document
+- **Status:** no formal standard (guide)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Recommended gcc, clang and MSVC flags that make memory errors harder to exploit: stack protector, fortified calls, control-flow protection, read-only relocations.
+- **Terms:** Compiler Options Hardening Guide
+- **Cite as:** OpenSSF Compiler Options Hardening Guide
+
+<a id="cyclonedx"></a>
+### CycloneDX software bill of materials
+
+- **Standard:** Ecma International, ECMA-424, *CycloneDX Bill of Materials Specification*
+- **Edition:** 2nd edition (December 2025), CycloneDX 1.7
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** A machine-readable list of a product's components with versions, licences, hashes and dependencies; each HEM release carries one.
+- **Terms:** CycloneDX, SBOM
+- **Cite as:** ECMA-424 2nd ed. (CycloneDX 1.7)
+
+<a id="spdx"></a>
+### SPDX
+
+- **Standard:** ISO/IEC 5962, *Information technology — SPDX Specification V2.2.1*
+- **Edition:** 5962:2021 (SPDX 2.2.1)
+- **Status:** revision in progress (ISO/IEC DIS 5962 for SPDX 3.0). HEM writes its SBOM in CycloneDX; docs/secure-development.md says why.
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Another SBOM format; HEM uses its licence identifiers (for example MIT, OFL-1.1) inside the CycloneDX SBOM.
+- **Terms:** SPDX
+- **Cite as:** ISO/IEC 5962:2021
+
+<a id="cvss"></a>
+### CVSS
+
+- **Standard:** no formal standard. FIRST, *Common Vulnerability Scoring System*
+- **Edition:** v4.0 (November 2023)
+- **Status:** no formal standard (industry specification)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** A 0 to 10 severity score for a vulnerability; HEM rates reported vulnerabilities with it (SECURITY.md).
+- **Terms:** CVSS
+- **Cite as:** CVSS v4.0
+
+<a id="conventional-commits"></a>
+### Conventional Commits
+
+- **Standard:** no formal standard. *Conventional Commits* (conventionalcommits.org)
+- **Edition:** 1.0.0
+- **Status:** no formal standard (open convention)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Commit subjects of the form type(scope): description; HEM's PR titles follow it because they become the squash-merge commit.
+- **Terms:** Conventional Commits
+- **Cite as:** Conventional Commits 1.0.0
+
+<a id="json-schema"></a>
+### JSON Schema
+
+- **Standard:** no formal standard. *JSON Schema* (json-schema.org; IETF Internet-Draft)
+- **Edition:** 2020-12
+- **Status:** no formal standard (published specification)
+- **Last checked:** 2026-12-10
+- **Clause:** Core and Validation vocabularies
+- **Definition:** A vocabulary for describing and validating JSON documents; MCP tool input schemas use the 2020-12 dialect.
+- **Terms:** JSON Schema
+- **Cite as:** JSON Schema 2020-12
+
+<a id="json-rpc"></a>
+### JSON-RPC
+
+- **Standard:** no formal standard. *JSON-RPC 2.0 Specification* (jsonrpc.org)
+- **Edition:** 2.0
+- **Status:** no formal standard (open specification)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** A remote-procedure-call protocol in JSON with request, response and notification messages; MCP is built on it.
+- **Terms:** JSON-RPC
+- **Cite as:** JSON-RPC 2.0
+
+<a id="iso-8601"></a>
+### Dates and times
+
+- **Standard:** ISO 8601-1, *Date and time — Representations for information interchange — Part 1: Basic rules*
+- **Edition:** 2019, with Amendment 1:2022
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 5 (date and time representations)
+- **Definition:** Calendar dates as YYYY-MM-DD and times as hh:mm:ss; HEM writes every date this way.
+- **Terms:** ISO 8601
+- **Cite as:** ISO 8601-1:2019
+
+## Documentation
+
+<a id="iso-26514"></a>
+### Design and development of information for users
+
+- **Standard:** ISO/IEC/IEEE 26514, *Systems and software engineering — Design and development of information for users*
+- **Edition:** 2022 (2nd edition)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** How to plan, structure and write information for users of software: audiences, topics, navigation.
+- **Terms:** 26514
+- **Cite as:** ISO/IEC/IEEE 26514:2022
+
+<a id="iso-26513"></a>
+### Testing and reviewing information for users
+
+- **Standard:** ISO/IEC/IEEE 26513, *Systems and software engineering — Requirements for testers and reviewers of information for users*
+- **Edition:** 2017 (1st edition)
+- **Status:** revision in progress (2nd edition at final draft; the 2017 edition applies until it is published)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** How documentation is reviewed and tested before release; HEM's documentation review checklist follows it.
+- **Terms:** 26513
+- **Cite as:** ISO/IEC/IEEE 26513:2017
+
+<a id="iso-26511"></a>
+### Managing information for users
+
+- **Standard:** ISO/IEC/IEEE 26511, *Systems and software engineering — Requirements for managers of information for users of systems, software, and services*
+- **Edition:** 2018 (2nd edition), confirmed 2024
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Planning and managing documentation: audiences, plans, reviews and upkeep.
+- **Terms:** 26511
+- **Cite as:** ISO/IEC/IEEE 26511:2018
+
+<a id="diataxis"></a>
+### Diátaxis
+
+- **Standard:** no formal standard. Daniele Procida, *Diátaxis* (diataxis.fr)
+- **Edition:** living framework
+- **Status:** no formal standard (published framework)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Documentation split by the reader's need into tutorials, how-to guides, reference and explanation.
+- **Terms:** Diátaxis, Diataxis
+- **Cite as:** Diátaxis
+
+<a id="iso-24495-1"></a>
+### Plain language
+
+- **Standard:** ISO 24495-1, *Plain language — Part 1: Governing principles and guidelines*
+- **Edition:** 2023 (1st edition)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 5 (principles: relevant, findable, understandable, usable)
+- **Definition:** Writing that lets readers find what they need, understand it and use it.
+- **Terms:** 24495-1
+- **Cite as:** ISO 24495-1:2023
+
+<a id="google-style"></a>
+### Google developer documentation style guide
+
+- **Standard:** no formal standard. Google, *Google developer documentation style guide* (developers.google.com/style)
+- **Edition:** living document
+- **Status:** no formal standard (style guide). Chosen over the Microsoft Writing Style Guide because HEM's docs are mostly developer docs (C SDK, CLI, MCP tools, scene format), which is this guide's scope, and its Vale package is maintained.
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Word choice, tone, formatting and code-in-text rules for developer documentation; Vale checks HEM's docs against it.
+- **Terms:** Google developer documentation style guide
+- **Cite as:** Google developer documentation style guide
+
+<a id="asd-ste100"></a>
+### Simplified Technical English
+
+- **Standard:** ASD-STE100, *Simplified Technical English* (ASD, the Aerospace, Security and Defence Industries Association of Europe)
+- **Edition:** Issue 9 (January 2025)
+- **Status:** current; HEM uses it as guidance for procedures
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** A controlled vocabulary and writing rules for procedures: one meaning per word, short sentences, active voice, one instruction per step.
+- **Terms:** ASD-STE100, Simplified Technical English
+- **Cite as:** ASD-STE100 Issue 9
+
+<a id="nist-sp-811"></a>
+### NIST guide to the SI
+
+- **Standard:** NIST Special Publication 811, *Guide for the Use of the International System of Units (SI)*
+- **Edition:** 2008 edition
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Chapter 7 (rules for writing quantities)
+- **Definition:** Practical rules for writing numbers with units: a space before the unit symbol, upright symbols, no plural symbols.
+- **Terms:** SP 811
+- **Cite as:** NIST SP 811 (2008)
+
+<a id="iso-690"></a>
+### Bibliographic references
+
+- **Standard:** ISO 690, *Information and documentation — Guidelines for bibliographic references and citations to information resources*
+- **Edition:** 2021 (4th edition)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** The elements and order of a reference (creator, title, edition, publisher, date, identifier); HEM's references use one format based on it.
+- **Terms:** ISO 690
+- **Cite as:** ISO 690:2021
+
+<a id="commonmark"></a>
+### CommonMark and GitHub Flavored Markdown
+
+- **Standard:** no formal standard. *CommonMark Spec* (commonmark.org); GitHub, *GitHub Flavored Markdown Spec*
+- **Edition:** CommonMark 0.31.2 (January 2024); GFM 0.29-gfm
+- **Status:** no formal standard (open specifications)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** The Markdown syntax HEM's docs are written in; markdownlint checks it.
+- **Terms:** CommonMark, GitHub Flavored Markdown
+- **Cite as:** CommonMark 0.31.2
+
+## User interface and accessibility
+
+<a id="wcag"></a>
+### Web Content Accessibility Guidelines (WCAG)
+
+- **Standard:** W3C, *Web Content Accessibility Guidelines (WCAG) 2.2* (W3C Recommendation)
+- **Edition:** 2.2 (October 2023, updated December 2024)
+- **Status:** current. WCAG 3.0 is a W3C Working Draft: tracked, not adopted.
+- **Last checked:** 2026-12-10
+- **Clause:** Success criteria by number (for example 1.4.3, 2.4.11, 2.5.8)
+- **Definition:** Testable success criteria at levels A, AA and AAA for perceivable, operable, understandable and robust interfaces; HEM's app follows the level AA criteria its tests cover.
+- **Terms:** WCAG
+- **Cite as:** WCAG 2.2
+
+<a id="en-301-549"></a>
+### EN 301 549
+
+- **Standard:** ETSI, CEN and CENELEC, EN 301 549, *Accessibility requirements for ICT products and services*
+- **Edition:** V4.1.1 (2026)
+- **Status:** current (V3.2.1 stays the version cited in the EU Official Journal until V4.1.1 is cited)
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 11 (software)
+- **Definition:** The European accessibility requirements for ICT under the European Accessibility Act; its software clause includes the WCAG 2.2 level AA criteria.
+- **Terms:** EN 301 549
+- **Cite as:** EN 301 549 V4.1.1
+
+<a id="iso-9241-171"></a>
+### Software accessibility
+
+- **Standard:** ISO 9241-171, *Ergonomics of human-system interaction — Part 171: Software accessibility*
+- **Edition:** 2025 (2nd edition)
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Accessibility requirements for software: keyboard access, focus, user preferences and interfaces to assistive technology.
+- **Terms:** 9241-171
+- **Cite as:** ISO 9241-171:2025
+
+<a id="iso-9241-110"></a>
+### Interaction principles
+
+- **Standard:** ISO 9241-110, *Ergonomics of human-system interaction — Part 110: Interaction principles*
+- **Edition:** 2020
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** Clause 5 (the seven interaction principles)
+- **Definition:** Suitability for the user's tasks, self-descriptiveness, conformity with user expectations, learnability, controllability, use error robustness, user engagement.
+- **Terms:** 9241-110
+- **Cite as:** ISO 9241-110:2020
+
+<a id="iso-9241-210"></a>
+### Human-centred design
+
+- **Standard:** ISO 9241-210, *Ergonomics of human-system interaction — Part 210: Human-centred design for interactive systems*
+- **Edition:** 2019
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Design based on an understanding of users, tasks and environments, refined by evaluation with users.
+- **Terms:** 9241-210
+- **Cite as:** ISO 9241-210:2019
+
+<a id="iso-9241-11"></a>
+### Usability
+
+- **Standard:** ISO 9241-11, *Ergonomics of human-system interaction — Part 11: Usability: Definitions and concepts*
+- **Edition:** 2018
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Usability as effectiveness, efficiency and satisfaction for specified users, goals and contexts of use; DESIGN.md states HEM's usability goals this way.
+- **Terms:** 9241-11
+- **Cite as:** ISO 9241-11:2018
+
+<a id="iso-9241-112"></a>
+### Presentation of information
+
+- **Standard:** ISO 9241-112, *Ergonomics of human-system interaction — Part 112: Principles for the presentation of information*
+- **Edition:** 2017
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Principles for presenting information: detectability, freedom from distraction, discriminability, interpretability, conciseness, consistency.
+- **Terms:** 9241-112
+- **Cite as:** ISO 9241-112:2017
+
+<a id="iso-9241-125"></a>
+### Visual presentation
+
+- **Standard:** ISO 9241-125, *Ergonomics of human-system interaction — Part 125: Guidance on visual presentation of information*
+- **Edition:** 2017
+- **Status:** current
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Guidance on text size, spacing, alignment, colour and grouping on screens; HEM encodes it as design tokens.
+- **Terms:** 9241-125
+- **Cite as:** ISO 9241-125:2017
+
+<a id="platform-hig"></a>
+### Platform interface guidelines
+
+- **Standard:** no formal standard. Apple, *Human Interface Guidelines*; Microsoft, *Fluent 2 Design System*; GNOME, *GNOME Human Interface Guidelines*
+- **Edition:** living documents
+- **Status:** no formal standard (vendor guidelines)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Each desktop platform's conventions for menus, shortcuts (Cmd on macOS, Ctrl elsewhere), dialogs and file pickers.
+- **Terms:** Human Interface Guidelines, Fluent 2, GNOME HIG
+- **Cite as:** Apple HIG, Fluent 2, GNOME HIG
+
+<a id="colormaps"></a>
+### Perceptually uniform colour maps
+
+- **Standard:** no formal standard. S. van der Walt and N. Smith, *mpl colormaps* (viridis, 2015); J. R. Nuñez, C. R. Anderton and R. S. Renslow, "Optimizing colormaps with consideration for color vision deficiency to enable accurate interpretation of scientific data", PLOS ONE 13(7), 2018 (cividis)
+- **Edition:** —
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Colour maps whose lightness rises evenly and that stay readable with colour-vision deficiency; HEM's field views default to them.
+- **Terms:** viridis, cividis
+- **Cite as:** viridis (2015), cividis (Nuñez et al. 2018)
+
+<a id="cvd-simulation"></a>
+### Colour-vision deficiency simulation
+
+- **Standard:** no formal standard. G. M. Machado, M. M. Oliveira and L. A. F. Fernandes, "A physiologically-based model for simulation of color vision deficiency", IEEE TVCG 15(6), 2009
+- **Edition:** —
+- **Status:** no formal standard (published work)
+- **Last checked:** 2026-12-10
+- **Clause:** —
+- **Definition:** Matrices that show how an image looks with protan, deutan or tritan colour-vision deficiency; HEM's CI applies them to screenshots and colour maps.
+- **Terms:** colour-vision deficiency, color vision deficiency
+- **Cite as:** Machado et al. 2009
