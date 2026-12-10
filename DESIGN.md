@@ -709,7 +709,7 @@ log stay, so load errors remain visible.
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene...**
+    and the version in dim text on the same baseline; on the right **Open scene…**
     (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
     centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
