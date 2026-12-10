@@ -327,7 +327,7 @@ set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 12
 # a cylinder (Strouhal number and drag); checkpoints bit for bit
 hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)
 target_link_libraries(test_gpu_fluid PRIVATE hem_cjson)
-add_test(NAME gpu.fluid COMMAND test_gpu_fluid)
+add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
