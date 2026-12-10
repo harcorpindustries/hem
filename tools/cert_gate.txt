@@ -1,0 +1,2 @@
+# SEI CERT C checks (clang-tidy names) that must report nothing on src/.
+# The analyze job fails if one of them has a finding. See docs/coding-standard.md.

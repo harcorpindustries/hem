@@ -302,6 +302,37 @@ jobs:
           cppcheck --project=build/compile_commands.json --enable=warning,portability \
             --inline-suppr --error-exitcode=1 --quiet \
             -i "$(pwd)/build/_deps" --suppress='*:*/_deps/*' --suppress=missingIncludeSystem
+      - name: clang-tidy (SEI CERT C checks)
+        # The checks listed in tools/cert_gate.txt must stay clean; the rest are reported.
+        # Deliberate exceptions are recorded in docs/coding-standard.md.
+        run: |
+          run-clang-tidy-18 -p build -quiet -j "$(nproc)" -checks='-*,cert-*' \
+            -header-filter='.*/(src|include)/.*' \
+            "$(pwd)/src/.*\.c$" > cert.log 2>&1 || true
+      - name: cppcheck (MISRA C add-on, guidance only)
+        # The open-source add-on checks MISRA C:2012 with amendments 1 and 2; it ships no
+        # rule texts, so findings carry guideline numbers only. Report only.
+        run: |
+          cppcheck --project=build/compile_commands.json --addon=misra \
+            --enable=warning,portability,style --inline-suppr --quiet -j "$(nproc)" \
+            --file-filter="$(pwd)/src/*" -i "$(pwd)/build/_deps" \
+            --suppress='*:*/_deps/*' --suppress=missingIncludeSystem \
+            --xml 2> cppcheck-misra.xml || true
+      - name: Summary (CERT, MISRA, CWE Top 25)
+        if: always()
+        run: |
+          python3 tools/analysis_summary.py --cppcheck cppcheck-misra.xml --tidy cert.log \
+            --gate tools/cert_gate.txt --root "$(pwd)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis-reports
+          path: |
+            cert.log
+            cppcheck-misra.xml
+            clang-tidy.log
+          if-no-files-found: warn
 
   analyze-msvc:
     name: analyze (msvc)
