@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
@@ -104,9 +110,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normals on curved bodies) and a radiosity solve before
   every step; validated with infinite parallel plates and concentric spheres. Options
   `exchange_rays` and `exchange_seed`.
-- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
-  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
-  run nightly by `.github/workflows/nightly.yml`.
 - Radiation exchange: the view factors' rays are cast on the GPU when the heat module runs
   there (the same counter-based rays as the CPU), and the radiosity follows on the CPU.
 - Phase change in heat conduction: materials with a melting point and a latent heat of
