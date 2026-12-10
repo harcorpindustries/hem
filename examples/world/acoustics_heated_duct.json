@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "name": "Heated duct",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "world": { "window": 0.01, "end_time": 0.5 },
+  "regions": [ { "name": "duct", "min": [0, 0, 0], "max": [0.5, 0.2, 0.02], "cell": 0.02 },
+               { "name": "hot", "min": [0, 0, 0], "max": [0.5, 0.1, 0.02], "cell": 0.02 } ],
+  "physics": [
+    { "name": "heat", "kind": "heat", "region": "hot", "background": "air",
+      "initial_temperature": 330 },
+    { "name": "ac", "kind": "acoustics", "region": "duct", "speed_margin": 1.2,
+      "sources": [ { "kind": "plane", "axis": "x", "position": [0.05, 0.1, 0.01],
+                     "velocity": 1e-4, "signal": "gaussian", "frequency": 1200 } ],
+      "probes": [ { "name": "mic", "position": [0.01, 0.05, 0.01] } ] }
+  ],
+  "couplings": [ { "from": "heat.T", "to": "ac.temperature", "fill": 293.15 } ]
+}

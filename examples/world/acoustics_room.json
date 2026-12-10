@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "name": "Listening room",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "materials": [
+    { "name": "carpet", "eps_r": 2, "acoustic": { "absorption": 0.35 } },
+    { "name": "sofa_foam", "eps_r": 1.5,
+      "acoustic": { "density": 30, "sound_speed": 150, "attenuation": 3,
+                    "relaxation_frequency": [600], "relaxation_strength": [0.3] } },
+    { "name": "cabinet", "eps_r": 3 }
+  ],
+  "objects": [
+    { "name": "floor", "type": "box", "material": "carpet",
+      "min": [0, 0, -0.1], "max": [3.2, 2.6, 0] },
+    { "name": "sofa", "type": "box", "material": "sofa_foam",
+      "min": [0.6, 2.0, 0], "max": [2.6, 2.5, 0.8] },
+    { "name": "speaker", "type": "box", "material": "cabinet",
+      "min": [1.4, 0.05, 0.6], "max": [1.8, 0.35, 1.2] }
+  ],
+  "world": { "window": 0.005, "end_time": 0.4 },
+  "regions": [ { "name": "room", "min": [0, 0, -0.1], "max": [3.2, 2.6, 2.4], "cell": 0.05 } ],
+  "physics": [
+    { "name": "room_ac", "kind": "acoustics", "region": "room", "spl_start": 0.02,
+      "air_absorption": "iso9613", "humidity": 0.45,
+      "boundaries": [ { "where": "all", "type": "absorption", "absorption": 0.05 },
+                      { "where": "surface", "material": "carpet", "type": "absorption",
+                        "absorption": 0.35 } ],
+      "sources": [ { "name": "woofer", "kind": "piston", "entity": "speaker", "axis": "y",
+                     "position": [0, 0.15, 0], "radius": 0.1, "velocity": 0.02,
+                     "signal": "ricker", "frequency": 300 } ],
+      "probes": [ { "name": "listener", "position": [1.6, 1.8, 1.1] },
+                  { "name": "corner", "position": [0.2, 0.2, 2.1], "velocity": true } ],
+      "monitors": [ { "name": "ear_height", "kind": "dft", "axis": "z", "position": 1.1,
+                      "frequencies": [63, 125, 250, 500] },
+                    { "name": "level", "kind": "spl", "extent": "volume", "start": 0.02 } ] }
+  ],
+  "outputs": [ { "field": "room_ac.spl", "kind": "slice", "axis": "z", "position": 1.1,
+                 "every": 0.05, "file": "room_spl.vti" } ]
+}
