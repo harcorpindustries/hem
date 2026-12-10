@@ -1,7 +1,7 @@
 # Validation and verification report
 
 HEM's validation report collects evidence that the solvers compute what they claim. Each case
-follows the procedure of a recognised verification and validation (V&V) standard and compares
+follows the procedure of a recognised verification and validation (V&V; terms as in [ASME VVUQ 1-2022](standards.md#vv-terminology)) standard and compares
 HEM with an exact solution, published tables or a published benchmark.
 
 **What this report is not.** It is not a certification. No body certifies simulation software
@@ -11,7 +11,7 @@ their procedures from public descriptions and the open literature cited below an
 standard text.
 
 **The ctest suite stays authoritative.** Every case names the ctest it mirrors. The report adds
-evidence (errors against tolerances, Feature Selective Validation, grid convergence) and never
+evidence (errors against tolerances, Feature Selective Validation ([IEEE Std 1597.1-2022](standards.md#cem-validation)), grid convergence) and never
 replaces a check. No tolerance is loosened to make a case pass: a failing case is reported as
 a finding.
 
@@ -38,14 +38,14 @@ edition is followed in each case; the reason is given per standard.
 | Electromagnetics | IEEE Std 1597.1-2022, *Validation of Computational Electromagnetics Computer Modeling and Simulations* | Active edition (approved 2022, published 2023), superseding 1597.1-2008; no revision project open. Defines FSV. |
 | Electromagnetics | IEEE Std 1597.2-2010, *Recommended Practice for Validation of CEM Computer Modeling and Simulations* | Inactive-reserved since 2021 with no successor. Still the published catalogue of canonical EM problems, so it is used for that role only. |
 | EM, SAR-style checks | IEC/IEEE 62704-1:2026 (Edition 2.0) | Published October 2026, replacing the 2017 edition. Its FDTD code-verification tests are applied where they fit. |
-| Heat transfer, fluids | ASME V&V 20-2009 (R2021), with ASME VVUQ 20.1-2024 | Current and reaffirmed in 2021. Code verification by order of accuracy, solution verification by the GCI, validation by E and u_val. |
+| Heat transfer, fluids | ASME V&V 20-2009 (R2021), with ASME VVUQ 20.1-2024 | Current and reaffirmed in 2021. Code verification by order of accuracy, solution verification by the GCI ([Celik et al. 2008](standards.md#gci)), validation by E and u_val. |
 | Discretisation uncertainty | Celik, Ghia, Roache, Freitas, *J. Fluids Eng.* 130(7) 078001 (2008); Roache (1994, 1998) | The ASME journal's required procedure: three grids, observed order, extrapolated value, GCI with factor of safety 1.25. |
 | Water and steam | IAPWS R7-97(2012) (IF97); IAPWS R14-08(2011) (sublimation) | Latest revisions. The supplementary releases SR2-01(2014), SR3-03(2014), SR4-04(2014) and SR5-05(2016) define backward equations HEM does not implement yet. |
 | Moist air | ASHRAE Handbook - Fundamentals (2025), Ch. 1 | Latest edition. Its formulation rests on Hyland and Wexler (1983), which HEM implements from the primary papers. |
 | Real gas | Peng and Robinson, *Ind. Eng. Chem. Fundam.* 15(1) 59-64 (1976) | No formal standard governs the equation; the defining paper is cited. |
 | Room acoustics | ISO 3382-1:2009; ISO 3382-2:2008 (confirmed 2022) | Current editions. A revision of Part 1 is at DIS stage (enquiry from November 2026); it will be followed when published. |
 | Band filters | IEC 61260-1:2014 (identical to ANSI/ASA S1.11-2014 Part 1) | Current edition: base-ten band frequencies, class 1 acceptance limits. |
-| Absorption | ISO 354:2003 | Current edition (Sabine's formula as used there). |
+| Absorption | ISO 354:2003 | Current edition (Sabine's formula as used there; [Sabine 1922, Eyring 1930](standards.md#sabine-eyring)). |
 | Software process | IEEE Std 1012-2024 | Active edition (approved 2024, published 2025), superseding 1012-2016. |
 
 Also considered: NASA-STD-7009B (2024) is a domain-neutral credibility framework that suits a
@@ -71,7 +71,8 @@ EMC* 48(3) 449-459 (2006), Orlandi et al., ibid. 460-467 (2006), and the equatio
 out by Bongiorno and Mariscotti, *Electronics* 11(16) 2532 (2022):
 
 1. Each data set is Fourier-transformed. Bins 0 to 4 are the DC part. The break point is the
-   bin at which the running sum of |X| reaches 40 % of its total; below it lies the low
+   bin at which the running sum of |X| above the DC bins reaches 40 % of that sum (the DC
+   part is set aside first, as in Duffy et al.); below it lies the low
    ("trend") part, above it the high ("feature") part. HEM takes the break point from the sum
    of both spectra, so the measure is symmetric in the two data sets.
 2. The **amplitude difference measure** ADM compares the trends and offsets point by point:
