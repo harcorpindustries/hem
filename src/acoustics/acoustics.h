@@ -412,6 +412,9 @@ const double *ac_module_probe_velocity(void *state, int probe, size_t *count);
 int ac_module_monitor(void *state, int monitor, double **values, size_t *count, uint32_t dims[3]);
 /* Pressure (Pa) at a point now (interpolated; NAN outside the medium). */
 double ac_module_probe_at(void *state, const double p[3]);
+/* The state of module `module` of a world when it is an acoustics module (its name in
+ * *name), else NULL. */
+void *ac_world_module(HemWorld *w, int module, const char **name);
 /* The module's model and configuration (read-only, for tools and tests). */
 const AcModel *ac_module_model(void *state);
 const AcConfig *ac_module_config(void *state);

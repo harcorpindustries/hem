@@ -5,6 +5,8 @@
 #include "hem/scene.h"
 #include "hem/solver.h"
 #include "hem/world.h"
+#include "acoustics/acoustics.h"
+#include "acoustics/acoustics_room.h"
 #include "io/text_safe.h"
 
 #include <math.h>
@@ -37,6 +39,9 @@ static void usage(void) {
            "       hem-cli world <scene.json> [--until S] [--window S] [--every S]\n"
            "                   [--set PATH=VALUE]... [--heat KEY=VALUE]...\n"
            "                   [--heat-scheme S] [--heat-device D] [--ambient K]\n"
+           "                   [--acoustics KEY=VALUE]... [--ac-device D]\n"
+           "                   [--ac-probes FILE.csv] [--ac-room PROBE] [--ac-fraction 1|3]\n"
+           "                   [--ac-wav PROBE=FILE.wav]... [--ac-dry FILE.wav] [--ac-rate HZ]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
            "                   [--load-checkpoint F] [--save-checkpoint F]\n\n"
            "options:\n"
@@ -72,6 +77,17 @@ static void usage(void) {
            "  --heat-scheme S  explicit | backward_euler | crank_nicolson | steady\n"
            "  --heat-device D  auto | cpu | gpu\n"
            "  --ambient K      the environment's ambient temperature\n"
+           "  --acoustics KEY=VALUE  set an option on every acoustics module (module.acoustics\n"
+           "                   keys), e.g. --acoustics air_absorption=\"iso9613\"\n"
+           "  --ac-device D    auto | cpu | gpu for every acoustics module\n"
+           "  --ac-probes F    write every acoustics probe's pressure, every step, to F (CSV)\n"
+           "  --ac-room P      print the room acoustics of probe P (ISO 3382-1: EDT, T20, T30,\n"
+           "                   C50, C80, D50, centre time) broadband and per band\n"
+           "  --ac-fraction N  bands for --ac-room: 1 octaves (default), 3 third octaves\n"
+           "  --ac-wav P=F     write what probe P hears as a WAV file F (32-bit float); with\n"
+           "                   --ac-dry, a recording convolved with P's response\n"
+           "  --ac-dry F       a dry WAV recording to auralise with --ac-wav\n"
+           "  --ac-rate HZ     sample rate of --ac-wav files (default 48000)\n"
            "  --probe F@X,Y,Z  write field F at a point every --every seconds (default: every\n"
            "                   window) to -o FILE (default world_probes.csv)\n"
            "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n\n"
@@ -634,6 +650,189 @@ static int set_heat(char **json, const char *kv) {
     return rc;
 }
 
+/* key=value on every acoustics module of the scene. */
+static int set_acoustics(char **json, const char *kv) {
+    const char *eq = strchr(kv, '=');
+    if (!eq || eq == kv) {
+        fprintf(stderr, "world: --acoustics needs KEY=VALUE\n");
+        return -1;
+    }
+    char key[128];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - kv), kv);
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(*json, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "world: %s\n", err);
+        return -1;
+    }
+    int n = 0, rc = 0;
+    for (int i = 0; s.world && rc == 0 && i < s.world->n_physics; ++i) {
+        if (strcmp(s.world->physics[i].kind, "acoustics") == 0) {
+            char path[256];
+            snprintf(path, sizeof path, "physics/%s/%s", s.world->physics[i].name, key);
+            rc = set_path(json, path, eq + 1);
+            ++n;
+        }
+    }
+    hem_scene_free(&s);
+    if (rc == 0 && n == 0) {
+        fprintf(stderr, "world: --acoustics: the scene has no acoustics module\n");
+        rc = -1;
+    }
+    return rc;
+}
+
+/* What hem-cli world writes and prints for acoustics modules after the run. */
+#define CLI_MAX_WAVS 16
+typedef struct CliAcoustics {
+    const char *probes_csv, *room, *dry;
+    int fraction;
+    double rate;
+    const char *wav[CLI_MAX_WAVS][2]; /* probe, file */
+    char wav_probe[CLI_MAX_WAVS][64];
+    int nwav;
+} CliAcoustics;
+
+static void print_room(const char *label, const AcRoomMetrics *m) {
+    printf("  %-9s EDT %7.3f s  T20 %7.3f s  T30 %7.3f s  C50 %6.2f dB  C80 %6.2f dB  D50 %5.3f  "
+           "Ts %6.1f ms\n",
+           label, m->edt, m->t20, m->t30, m->c50, m->c80, m->d50, 1e3 * m->ts);
+}
+
+static int acoustics_outputs(HemWorld *w, const CliAcoustics *ac) {
+    int rc = 0, found_room = !ac->room, nmods = 0;
+    int found_wav[CLI_MAX_WAVS] = {0};
+    for (int m = 0; rc == 0 && m < hem_world_module_count(w); ++m) {
+        const char *name = NULL;
+        void *st = ac_world_module(w, m, &name);
+        AcReport rep;
+        memset(&rep, 0, sizeof rep);
+        if (!st || ac_module_report(st, &rep) != 0) {
+            continue;
+        }
+        ++nmods;
+        const AcConfig *cfg = ac_module_config(st);
+        printf("acoustics %s: %s, %d cells, %ld steps of %.4g s (%.0f samples/s); sound %.2f to "
+               "%.2f m/s; energy stored %.4g J, put in %.4g J, lost %.4g J\n",
+               name, rep.on_gpu ? "GPU" : "CPU", rep.active, rep.steps, rep.dt, 1.0 / rep.dt,
+               rep.c_min, rep.c_max, rep.energy_stored, rep.energy_in, rep.energy_lost);
+        if (ac->probes_csv && cfg->nprobe > 0) {
+            char path[1024];
+            if (nmods == 1) {
+                snprintf(path, sizeof path, "%s", ac->probes_csv);
+            } else {
+                snprintf(path, sizeof path, "%s_%s", name, ac->probes_csv);
+            }
+            FILE *f = fopen(path, "w");
+            if (!f) {
+                HEM_FAIL("world: cannot write %s", path);
+                rc = -1;
+                break;
+            }
+            fprintf(f, "time_s");
+            size_t len = 0;
+            double dt = 0.0;
+            for (int i = 0; i < cfg->nprobe; ++i) {
+                size_t n = 0;
+                ac_module_probe_series(st, i, &n, &dt);
+                len = n > len ? n : len;
+                fprintf(f, ",%s.%s_Pa", name, cfg->probe[i].name);
+            }
+            fprintf(f, "\n");
+            for (size_t k = 0; k < len; ++k) {
+                fprintf(f, "%.9g", (double)(k + 1) * dt);
+                for (int i = 0; i < cfg->nprobe; ++i) {
+                    size_t n = 0;
+                    const double *s = ac_module_probe_series(st, i, &n, NULL);
+                    if (k < n) {
+                        fprintf(f, ",%.9g", s[k]);
+                    } else {
+                        fprintf(f, ",");
+                    }
+                }
+                fprintf(f, "\n");
+            }
+            fclose(f);
+            HEM_INFO("world: wrote %s", path);
+        }
+        const int room = ac->room ? ac_module_probe_find(st, ac->room) : -1;
+        if (room >= 0) {
+            found_room = 1;
+            size_t n = 0;
+            double dt = 0.0;
+            const double *s = ac_module_probe_series(st, room, &n, &dt);
+            AcRoomMetrics mt;
+            printf("room acoustics at %s.%s (ISO 3382-1):\n", name, ac->room);
+            if (ac_room_metrics(s, n, dt, 0.0, 1, &mt) == 0) {
+                print_room("broadband", &mt);
+            }
+            for (double fc = ac->fraction == 3 ? 50.0 : 63.0; fc < 10000.0;
+                 fc *= ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0) {
+                char label[32];
+                snprintf(label, sizeof label, "%.0f Hz", fc);
+                if (ac_room_metrics(s, n, dt, fc, ac->fraction, &mt) == 0) {
+                    print_room(label, &mt);
+                }
+            }
+        }
+        for (int k = 0; rc == 0 && k < ac->nwav; ++k) {
+            const int pi = ac_module_probe_find(st, ac->wav[k][0]);
+            if (pi < 0) {
+                continue;
+            }
+            found_wav[k] = 1;
+            float *dry = NULL;
+            size_t dry_n = 0;
+            double dry_rate = 0.0;
+            char err[512] = "";
+            if (ac->dry && ac_wav_read(ac->dry, 0, &dry, &dry_n, &dry_rate, err, sizeof err) != 0) {
+                HEM_FAIL("world: %s", err);
+                rc = -1;
+                break;
+            }
+            size_t n = 0, ny = 0;
+            double dt = 0.0, *y = NULL;
+            const double *s = ac_module_probe_series(st, pi, &n, &dt);
+            if (n == 0 || ac_auralise(s, n, dt, ac->rate, dry, dry_n, dry_rate, &y, &ny, err,
+                                      sizeof err) != 0) {
+                HEM_FAIL("world: --ac-wav %s: %s", ac->wav[k][0], n ? err : "no samples");
+                rc = -1;
+            } else {
+                double peak = 0.0;
+                for (size_t i = 0; i < ny; ++i) {
+                    peak = fmax(peak, fabs(y[i]));
+                }
+                float *out = (float *)malloc((ny ? ny : 1) * sizeof(float));
+                for (size_t i = 0; out && i < ny; ++i) {
+                    out[i] = (float)(peak > 0.0 ? 0.891 * y[i] / peak : 0.0);
+                }
+                if (!out ||
+                    ac_wav_write(ac->wav[k][1], out, ny, 1, ac->rate, 0, err, sizeof err) != 0) {
+                    HEM_FAIL("world: %s", out ? err : "out of memory");
+                    rc = -1;
+                } else {
+                    HEM_INFO("world: wrote %s (%.2f s at %.0f Hz, peak %.4g Pa at -1 dBFS)",
+                             ac->wav[k][1], (double)ny / ac->rate, ac->rate, peak);
+                }
+                free(out);
+            }
+            free(y);
+            free(dry);
+        }
+    }
+    if (rc == 0 && !found_room) {
+        HEM_FAIL("world: --ac-room: no acoustics probe '%s'", ac->room);
+        rc = -1;
+    }
+    for (int k = 0; rc == 0 && k < ac->nwav; ++k) {
+        if (!found_wav[k]) {
+            HEM_FAIL("world: --ac-wav: no acoustics probe '%s'", ac->wav[k][0]);
+            rc = -1;
+        }
+    }
+    return rc;
+}
+
 static int parse_probe(const char *arg, CliProbe *p) {
     const char *at = strchr(arg, '@');
     if (!at || at == arg || (size_t)(at - arg) >= sizeof p->field) {
@@ -687,6 +886,10 @@ static int cmd_world(int argc, char **argv) {
     /* edits are applied in order after the scene is read */
     const char *edits[256][2];
     int nedits = 0;
+    CliAcoustics ac;
+    memset(&ac, 0, sizeof ac);
+    ac.fraction = 1;
+    ac.rate = 48000.0;
     for (int i = 0; i < argc; ++i) {
         const char *a = argv[i];
         const int more = i + 1 < argc;
@@ -708,9 +911,34 @@ static int cmd_world(int argc, char **argv) {
                 return 2;
             }
             ++nprobes;
+        } else if (strcmp(a, "--ac-probes") == 0 && more) {
+            ac.probes_csv = argv[++i];
+        } else if (strcmp(a, "--ac-room") == 0 && more) {
+            ac.room = argv[++i];
+        } else if (strcmp(a, "--ac-fraction") == 0 && more) {
+            ac.fraction = atoi(argv[++i]) == 3 ? 3 : 1;
+        } else if (strcmp(a, "--ac-dry") == 0 && more) {
+            ac.dry = argv[++i];
+        } else if (strcmp(a, "--ac-rate") == 0 && more) {
+            ac.rate = atof(argv[++i]);
+            if (!(ac.rate >= 8000.0) || ac.rate > 384000.0) {
+                fprintf(stderr, "world: --ac-rate must be 8000 .. 384000 Hz\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--ac-wav") == 0 && more) {
+            const char *arg = argv[++i], *eq = strchr(arg, '=');
+            if (!eq || eq == arg || !eq[1] || ac.nwav == CLI_MAX_WAVS) {
+                fprintf(stderr, "world: --ac-wav PROBE=FILE.wav (at most %d)\n", CLI_MAX_WAVS);
+                return 2;
+            }
+            snprintf(ac.wav_probe[ac.nwav], sizeof ac.wav_probe[0], "%.*s", (int)(eq - arg), arg);
+            ac.wav[ac.nwav][0] = ac.wav_probe[ac.nwav];
+            ac.wav[ac.nwav][1] = eq + 1;
+            ++ac.nwav;
         } else if ((strcmp(a, "--set") == 0 || strcmp(a, "--heat") == 0 ||
                     strcmp(a, "--heat-scheme") == 0 || strcmp(a, "--heat-device") == 0 ||
-                    strcmp(a, "--ambient") == 0) &&
+                    strcmp(a, "--ambient") == 0 || strcmp(a, "--acoustics") == 0 ||
+                    strcmp(a, "--ac-device") == 0) &&
                    more && nedits < 256) {
             edits[nedits][0] = a;
             edits[nedits][1] = argv[++i];
@@ -746,6 +974,11 @@ static int cmd_world(int argc, char **argv) {
             rc = set_path(&json, buf, eq + 1);
         } else if (strcmp(flag, "--heat") == 0) {
             rc = set_heat(&json, arg);
+        } else if (strcmp(flag, "--acoustics") == 0) {
+            rc = set_acoustics(&json, arg);
+        } else if (strcmp(flag, "--ac-device") == 0) {
+            snprintf(buf, sizeof buf, "device=\"%s\"", arg);
+            rc = set_acoustics(&json, buf);
         } else if (strcmp(flag, "--heat-scheme") == 0 || strcmp(flag, "--heat-device") == 0) {
             snprintf(buf, sizeof buf, "%s=\"%s\"",
                      strcmp(flag, "--heat-scheme") == 0 ? "scheme" : "device", arg);
@@ -850,6 +1083,7 @@ static int cmd_world(int argc, char **argv) {
         if (nprobes) {
             HEM_INFO("world: wrote %s", csv);
         }
+        rc = acoustics_outputs(w, &ac);
     }
     if (rc == 0 && save && hem_world_save(w, save) != 0) {
         HEM_FAIL("world: %s", hem_world_error(w));
