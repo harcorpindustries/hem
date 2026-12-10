@@ -90,8 +90,10 @@ void heat_exchange_free(HeatModel *m) {
     m->npatch = 0;
 }
 
-/* March a ray from point p (region coordinates, on the boundary of `start` cell) in direction
- * d. The patch it lands on, or -1 for the surroundings. */
+/* March a ray from point p (region coordinates, in cell `start`) in direction d. It first
+ * leaves the conducting cells it starts in (a ray from the true surface may start inside a cell
+ * that stands out of it), then lands on the first conducting cell's face. The patch, or -1 for
+ * the surroundings. */
 static long march(const HeatModel *m, const long start[3], const double p[3], const double d[3]) {
     long c[3] = {start[0], start[1], start[2]};
     double tmax[3], tdelta[3];
@@ -109,7 +111,7 @@ static long march(const HeatModel *m, const long start[3], const double p[3], co
         }
         tdelta[a] = m->h[a] / fabs(d[a]);
     }
-    int last = -1;
+    int last = -1, out = 0;
     const long limit = 64L * ((long)m->n[0] + (long)m->n[1] + (long)m->n[2]);
     for (long it = 0; it < limit; ++it) {
         for (int a = 0; a < 3; ++a) {
@@ -121,7 +123,9 @@ static long march(const HeatModel *m, const long start[3], const double p[3], co
             }
         }
         const size_t q = cell_of(m, c);
-        if (m->cell_mat[q] >= 0) {
+        if (m->cell_mat[q] < 0) {
+            out = 1;
+        } else if (out) {
             if (last < 0) {
                 return -1;
             }
@@ -220,6 +224,7 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                         }
                         for (int b = 0; b < 3; ++b) {
                             pt->normal[b] = b == a ? (d ? 1.0 : -1.0) : 0.0;
+                            pt->shift[b] = 0.0;
                         }
                         if (best >= 0 && bd < 2.0 * (m->h[0] + m->h[1] + m->h[2])) {
                             double nn[3];
@@ -227,8 +232,10 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                             const double sg = nn[a] * (d ? 1.0 : -1.0) < 0.0 ? -1.0 : 1.0;
                             const double l1 = fabs(nn[0]) + fabs(nn[1]) + fabs(nn[2]);
                             if (l1 > 0.5) {
+                                const double sdv = shape_sdf(&m->shape[best], fc);
                                 for (int b = 0; b < 3; ++b) {
                                     pt->normal[b] = sg * nn[b];
+                                    pt->shift[b] = -sdv * nn[b];
                                 }
                                 pt->area = area[a] / l1;
                             }
@@ -306,8 +313,19 @@ int heat_exchange_cast_cpu(const HeatModel *m, int32_t *hits) {
             if (d[a] * sgn <= 0.0) {
                 d[a] = -d[a];
             }
-            long start[3] = {ijk[0], ijk[1], ijk[2]};
-            start[a] += pt->dir ? 1 : -1;
+            /* from the true surface behind the face */
+            long start[3];
+            for (int b = 0; b < 3; ++b) {
+                p[b] += pt->shift[b];
+                start[b] = (long)floor(p[b] / m->h[b]);
+            }
+            if (pt->shift[0] == 0.0 && pt->shift[1] == 0.0 && pt->shift[2] == 0.0) {
+                /* on the face itself: start in the cell beyond it */
+                for (int b = 0; b < 3; ++b) {
+                    start[b] = ijk[b];
+                }
+                start[a] += pt->dir ? 1 : -1;
+            }
             const long hit = march(m, start, p, d);
             hits[i * (size_t)rays + (size_t)r] = hit < 0 ? (int32_t)np : (int32_t)hit;
         }
