@@ -23,11 +23,17 @@
 #define WELL      0x0C0F0E
 #define BODY      0x3A4440
 #define ARROW     0xE7EEEA
-#define MAX_RECTS 40000
-#define MAX_ARROW 40 /* arrows across the longer side */
+#define MAX_ARROW 32 /* arrows across the longer side */
 
 void hem_flow_init(HemFlowView *fv) {
+    /* the pictures stay with their windows' renderers (their slots are reused, not added) */
+    const void *owner[HEM_FV_WINDOWS];
+    int id[HEM_FV_WINDOWS];
+    memcpy(owner, fv->img_owner, sizeof owner);
+    memcpy(id, fv->img_id, sizeof id);
     memset(fv, 0, sizeof *fv);
+    memcpy(fv->img_owner, owner, sizeof owner);
+    memcpy(fv->img_id, id, sizeof id);
     snprintf(fv->quantity, sizeof fv->quantity, "speed");
     fv->axis = -1;
     fv->position = NAN;
@@ -332,28 +338,51 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
     }
     fv->shown_lo = lo;
     fv->shown_hi = hi;
-    /* cells, in blocks on large planes */
+    /* the cells as one picture (a pixel per cell, a block of cells per pixel past 4096): the
+     * UI's 16-bit indices hold about 8000 rectangles, not a plane of cells */
     long blk = 1;
-    while ((n1 / blk) * (n2 / blk) > MAX_RECTS || (double)pw / ((double)n1 / blk) < 1.0) {
+    while (n1 / blk > 4096 || n2 / blk > 4096) {
         ++blk;
     }
-    const float cw = pw / (float)n1, ch = ph / (float)n2;
-    for (long j = 0; j < n2; j += blk) {
-        for (long i = 0; i < n1; i += blk) {
-            const long ic = i + blk / 2 < n1 ? i + blk / 2 : n1 - 1;
-            const long jc = j + blk / 2 < n2 ? j + blk / 2 : n2 - 1;
+    const int iw = (int)((n1 + blk - 1) / blk), ih = (int)((n2 + blk - 1) / blk);
+    unsigned char *px = (unsigned char *)malloc((size_t)iw * (size_t)ih * 4u);
+    for (int y = 0; px && y < ih; ++y) {
+        for (int x = 0; x < iw; ++x) {
+            long ic = (long)x * blk + blk / 2, jc = (long)(ih - 1 - y) * blk + blk / 2;
+            ic = ic < n1 ? ic : n1 - 1;
+            jc = jc < n2 ? jc : n2 - 1; /* rows go up: j = 0 at the bottom */
             const size_t q = cell_at(pl, ic, jc);
             const double v = value(pl, q);
             const unsigned col = is_body(pl, q) ? BODY
                                  : isfinite(v)  ? colour(sgn, v, lo, hi)
                                                 : WELL;
-            const long bi = i + blk < n1 ? blk : n1 - i, bj = j + blk < n2 ? blk : n2 - j;
-            /* rows go up: j = 0 at the bottom */
-            const float rx = x0 + (float)i * cw, ry = y0 + ph - (float)(j + bj) * ch;
-            nk_fill_rect(cv, nk_rect(rx, ry, (float)bi * cw + 0.5f, (float)bj * ch + 0.5f), 0,
-                         hem_nk(col, 255));
+            unsigned char *o = px + 4u * ((size_t)y * (size_t)iw + (size_t)x);
+            o[0] = (unsigned char)(col >> 16);
+            o[1] = (unsigned char)(col >> 8);
+            o[2] = (unsigned char)col;
+            o[3] = 255;
         }
     }
+    HemUiRenderer *ui = &app->w->ui;
+    int slot = -1;
+    for (int k = 0; k < HEM_FV_WINDOWS && slot < 0; ++k) {
+        slot = fv->img_owner[k] == ui ? k : slot;
+    }
+    for (int k = 0; k < HEM_FV_WINDOWS && slot < 0; ++k) {
+        slot = fv->img_owner[k] == NULL ? k : slot;
+    }
+    slot = slot < 0 ? 0 : slot;
+    const struct nk_image img =
+        px ? hem_ui_renderer_set_image(ui, fv->img_owner[slot] == ui ? fv->img_id[slot] : 0, px, iw,
+                                       ih)
+           : nk_image_id(0);
+    free(px);
+    if (img.handle.id > 0) {
+        fv->img_owner[slot] = ui;
+        fv->img_id[slot] = img.handle.id;
+        nk_draw_image(cv, nk_rect(x0, y0, pw, ph), &img, nk_rgba(255, 255, 255, 255));
+    }
+    const float cw = pw / (float)n1, ch = ph / (float)n2;
     /* arrows: the in-plane velocity, scaled to the fastest cell of the plane */
     if (fv->arrows && pl->u) {
         const long step = (n1 > n2 ? n1 : n2) / MAX_ARROW > 1 ? (n1 > n2 ? n1 : n2) / MAX_ARROW : 1;

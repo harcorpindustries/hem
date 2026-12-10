@@ -10,6 +10,7 @@
 #define HEM_APP_FLOW_VIEW_H
 
 #define HEM_FV_QTY_MAX 24
+#define HEM_FV_WINDOWS 4 /* windows that can show the view at once */
 
 typedef struct HemFlowView {
     char quantity[48]; /* speed, ux, uy, uz, p, vorticity, rho, T, lighthill, wall_heat or a
@@ -23,11 +24,15 @@ typedef struct HemFlowView {
     char shown_unit[32];
     double shown_position;
     int shown_axis;
+    /* the plane's picture in each window's renderer that showed it */
+    const void *img_owner[HEM_FV_WINDOWS];
+    int img_id[HEM_FV_WINDOWS];
 } HemFlowView;
 
 struct App;
 struct nk_rect;
 
+/** Default settings; fv must be zeroed (or initialised) before the first call. */
 void hem_flow_init(HemFlowView *fv);
 /** Draw the view in `area` of the results window. */
 void hem_flow_draw(struct App *app, struct nk_rect area);
