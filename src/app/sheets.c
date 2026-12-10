@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define S(x) ((x) * app->scale)
+#define S(x) ((x) * app->w->scale)
 
 #ifdef __APPLE__
 #define MOD "Cmd+"
@@ -91,18 +91,18 @@ static const Shortcut k_view[] = {
 
 /* Dim the window and draw a card of w x h; returns the card. */
 static struct nk_rect card(App *app, float w, float h) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
-    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
+    const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
     nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
     w = w > full.w - S(32) ? full.w - S(32) : w;
     h = h > full.h - S(32) ? full.h - S(32) : h;
     const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
-    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->scale, hem_nk(HEM_COL_PANEL, 255));
+    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_PANEL, 255));
     return c;
 }
 
 static float title_at(App *app, struct nk_rect c, const char *title) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const struct nk_user_font *tf =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     nk_draw_text(nk_window_get_canvas(ctx),
@@ -113,7 +113,7 @@ static float title_at(App *app, struct nk_rect c, const char *title) {
 
 /* Key chips and descriptions, `n` rows from (x, y) in a column `w` wide; returns the bottom. */
 static float shortcut_column(App *app, float x, float y, float w, const Shortcut *k, int n) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
@@ -123,7 +123,7 @@ static float shortcut_column(App *app, float x, float y, float w, const Shortcut
         const int kn = (int)strlen(k[i].keys);
         const float kw = m->width(m->userdata, m->height, k[i].keys, kn);
         const struct nk_rect chip = nk_rect(x, cy - S(10), kw + S(16), S(20));
-        nk_fill_rect(cv, chip, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+        nk_fill_rect(cv, chip, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      hem_nk(HEM_COL_HEADER, 255));
         nk_draw_text(cv, nk_rect(chip.x + S(8), cy - m->height * 0.5f, kw + 2, m->height),
                      k[i].keys, kn, m, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
@@ -140,8 +140,8 @@ static float shortcut_column(App *app, float x, float y, float w, const Shortcut
 /* A right-aligned row of buttons along the bottom of the card. Returns the button clicked
  * (0-based) or -1. kinds[i] is a HemButtonKind. */
 static int buttons(App *app, struct nk_rect c, const char *const *labels, const int *kinds, int n) {
-    struct nk_context *ctx = app->nk;
-    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
     float bx = c.x + c.w - S(24);
     int hit = -1;
@@ -150,7 +150,7 @@ static int buttons(App *app, struct nk_rect c, const char *const *labels, const 
         bx -= bw;
         nk_layout_space_push(ctx, nk_rect(bx, by, bw, bh));
         if (hem_ui_button(ctx, labels[i], HEM_ICON_NONE, (HemButtonKind)kinds[i], HEM_COL_ACCENT,
-                          app->scale)) {
+                          app->w->scale)) {
             hit = i;
         }
         bx -= S(8);
@@ -160,7 +160,7 @@ static int buttons(App *app, struct nk_rect c, const char *const *labels, const 
 }
 
 static void shortcuts_sheet(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const int ng = (int)(sizeof k_general / sizeof k_general[0]);
     const int nv = (int)(sizeof k_view / sizeof k_view[0]);
     const int rows = ng > nv ? ng : nv;
@@ -170,7 +170,7 @@ static void shortcuts_sheet(App *app) {
     /* the list scrolls when the window is too short for it */
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
     const struct nk_rect list = nk_rect(c.x + S(24), top, c.w - S(48), by - S(16) - top);
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 2);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
     nk_layout_space_push(ctx, list);
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
     if (nk_group_begin(ctx, "shortcut_list", 0)) {
@@ -193,20 +193,21 @@ static void shortcuts_sheet(App *app) {
     }
     nk_style_pop_vec2(ctx);
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
-    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
     nk_layout_space_end(ctx);
 }
 
 static void about_sheet(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const struct nk_rect c = card(app, S(480), S(388));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
-    const struct nk_user_font *display = &app->ui.font_display->handle;
+    const struct nk_user_font *display = &app->w->ui.font_display->handle;
     const float mark = S(40);
-    hem_ui_draw_mark(cv, c.x + S(24), c.y + S(24), mark, app->scale);
+    hem_ui_draw_mark(cv, c.x + S(24), c.y + S(24), mark, app->w->scale);
     const float tx = c.x + S(24) + mark + S(16);
     nk_draw_text(
         cv, nk_rect(tx, c.y + S(24) + (mark - display->height) * 0.5f, S(200), display->height),
@@ -241,7 +242,7 @@ static void about_sheet(App *app) {
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,
                        "\xc2\xa9 2026 Harcorp Industries. All rights reserved.", HEM_COL_TEXT_DIM);
     y += lh;
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 1);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 1);
     nk_layout_space_push(ctx, nk_rect(c.x + S(24), y, S(160), f->height + S(4)));
     if (hem_ui_link(ctx, "harcorp.ai", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
         if (hem_open_url(HEM_BRAND_URL) != 0) {
@@ -257,7 +258,7 @@ static void about_sheet(App *app) {
 }
 
 static void path_sheet(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const int open = app->sheet == HEM_SHEET_OPEN_PATH;
     const struct nk_rect c = card(app, S(560), S(216));
     const float top = title_at(app, c, open ? "Open scene" : "Save scene as");
@@ -269,7 +270,7 @@ static void path_sheet(App *app) {
                               "to.",
                        HEM_COL_TEXT_DIM);
     /* one layout space for the field and the buttons (a second one would start below it) */
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 3);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 3);
     nk_layout_space_push(
         ctx, nk_rect(c.x + S(24), top + S(12) + f->height + S(16), c.w - S(48), S(HEM_UI_ROW + 4)));
     if (app->sheet_focus) {
@@ -283,12 +284,12 @@ static void path_sheet(App *app) {
     int hit = -1;
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
     if (hem_ui_button(ctx, open ? "Open" : "Save", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         hit = 0;
     }
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - 2 * bw - S(8), by, bw, bh));
     if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         hit = 1;
     }
     nk_layout_space_end(ctx);
@@ -355,7 +356,7 @@ static const char *last_part(const char *path) {
 }
 
 static void palette_sheet(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     static HemCommand all[PALETTE_MAX];
     static int shown[PALETTE_MAX];
     static char last_query[96] = "\x01";
@@ -397,7 +398,7 @@ static void palette_sheet(App *app) {
     const float row = S(32), field_h = S(HEM_UI_ROW + 4), hint_h = f->height + S(20);
     const struct nk_rect c = card(app, S(640), S(24) + field_h + S(16) + row * 10 + hint_h + S(16));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 1);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 1);
     /* the search field: everything typed goes to it */
     nk_layout_space_push(ctx, nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), field_h));
     nk_edit_focus(ctx, 0);
@@ -417,8 +418,8 @@ static void palette_sheet(App *app) {
     const float max_scroll = content > list.h ? content - list.h : 0.0f;
     const struct nk_input *in = &ctx->input;
     const int over = nk_input_is_mouse_hovering_rect(in, list);
-    if (over && app->scroll_px_y != 0.0) {
-        app->palette_scroll -= (float)app->scroll_px_y;
+    if (over && app->w->scroll_px_y != 0.0) {
+        app->palette_scroll -= (float)app->w->scroll_px_y;
     }
     if (app->palette_hot >= 0 && app->palette_run != 0) { /* moved or run by the keys */
         const float hy = row * (float)app->palette_hot;
@@ -451,7 +452,7 @@ static void palette_sheet(App *app) {
             app->palette_hot = i;
         }
         if (i == app->palette_hot && cmd->enabled) {
-            nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+            nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(HEM_COL_PRESSED, 255));
         }
         if (hover && cmd->enabled && hem_ui_clicked(ctx, r)) {
@@ -490,7 +491,7 @@ static void palette_sheet(App *app) {
             hem_ui_text_bottom(cv, f, tx, by, text, name_col);
         }
     }
-    nk_push_scissor(cv, nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h));
+    nk_push_scissor(cv, nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h));
     hem_ui_text_bottom(cv, f, c.x + S(24), c.y + c.h - S(16),
                        "\xe2\x86\x91 \xe2\x86\x93 to choose, Enter to run, Esc to close",
                        HEM_COL_TEXT_DIM);
@@ -509,22 +510,22 @@ static const char *const k_settings_tabs[] = {"General", "Navigation", "Simulati
 #define N_SETTINGS_TABS ((int)(sizeof k_settings_tabs / sizeof k_settings_tabs[0]))
 
 static void settings_note(App *app, const char *text) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const float w = nk_window_get_content_region(ctx).w;
-    nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, text, w, app->scale), 1);
-    hem_ui_note(ctx, text, HEM_COL_TEXT_DIM, app->scale);
+    nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, text, w, app->w->scale), 1);
+    hem_ui_note(ctx, text, HEM_COL_TEXT_DIM, app->w->scale);
 }
 
 static void settings_toggle(App *app, const char *label, int *value, int save) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
-    if (hem_ui_toggle(ctx, label, value, app->scale) && save) {
+    if (hem_ui_toggle(ctx, label, value, app->w->scale) && save) {
         hem_prefs_save(&app->prefs);
     }
 }
 
 static void settings_page(App *app, int tab) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     switch (tab) {
     case 0:
@@ -563,11 +564,11 @@ static void settings_page(App *app, int tab) {
         break;
     }
     case 3: {
-        settings_toggle(app, "Smooth field", &app->view.smooth, 0);
-        settings_toggle(app, "Show materials", &app->view.show_materials, 0);
-        settings_toggle(app, "Show the absorbing boundary (PML)", &app->view.show_pml, 0);
-        settings_toggle(app, "Scanlines and vignette", &app->view.effects, 0);
-        settings_toggle(app, "Log scale", &app->view.log_scale, 0);
+        settings_toggle(app, "Smooth field", &app->w->view.smooth, 0);
+        settings_toggle(app, "Show materials", &app->w->view.show_materials, 0);
+        settings_toggle(app, "Show the absorbing boundary (PML)", &app->w->view.show_pml, 0);
+        settings_toggle(app, "Scanlines and vignette", &app->w->view.effects, 0);
+        settings_toggle(app, "Log scale", &app->w->view.log_scale, 0);
         static const char *const cmaps[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
         nk_layout_row_template_push_static(ctx, S(160));
@@ -575,8 +576,8 @@ static void settings_page(App *app, int tab) {
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         const float w = nk_widget_width(ctx);
-        app->view.colormap =
-            nk_combo(ctx, (const char **)cmaps, 4, app->view.colormap, (int)S(HEM_UI_ROW),
+        app->w->view.colormap =
+            nk_combo(ctx, (const char **)cmaps, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
                      nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
         settings_note(app, "The Display menu and the Simulation panel's Display section have "
                            "these too.");
@@ -597,7 +598,7 @@ static void settings_page(App *app, int tab) {
 }
 
 static void settings_sheet(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const struct nk_rect c = card(app, S(760), S(460));
     const float top = title_at(app, c, "Settings") + S(20);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -610,16 +611,16 @@ static void settings_sheet(App *app) {
         const int sel = app->settings_tab == i;
         const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, r);
         if (sel || hover) {
-            nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->scale,
+            nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(sel ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
         }
         hem_ui_text_bottom(cv, f, r.x + S(12), r.y + (row + f->height) * 0.5f, k_settings_tabs[i],
                            sel || hover ? HEM_COL_TITLE : HEM_COL_TEXT);
-        if (hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->scale)) {
+        if (hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale)) {
             app->settings_tab = i;
         }
     }
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->fb_h, 2);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
     nk_layout_space_push(ctx, nk_rect(c.x + S(16) + list_w + S(24), top,
                                       c.w - list_w - S(16 + 24 + 24), by - S(16) - top));
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
@@ -630,7 +631,8 @@ static void settings_sheet(App *app) {
     }
     nk_style_pop_vec2(ctx);
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
-    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->scale)) {
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
     nk_layout_space_end(ctx);
@@ -640,8 +642,8 @@ void hem_sheet_frame(App *app) {
     if (app->sheet == HEM_SHEET_NONE) {
         return;
     }
-    struct nk_context *ctx = app->nk;
-    const struct nk_rect full = nk_rect(0, 0, (float)app->fb_w, (float)app->fb_h);
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "sheet", full, NK_WINDOW_NO_SCROLLBAR)) {

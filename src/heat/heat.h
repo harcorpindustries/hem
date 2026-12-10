@@ -107,6 +107,8 @@ typedef struct HeatPatch {
     double eps;
     double normal[3]; /* outward normal of the true surface there */
     double shift[3];  /* from the face to the true surface (rays start there) */
+    int shape;        /* the object whose true surface it stands for (-1: the face itself) */
+    int body_sign;    /* +1: the body is inside that shape; -1: outside it (a cavity) */
 } HeatPatch;
 
 /* Options and setup resolved: what the model and the steppers read. */

@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define S(x)   ((x) * app->scale)
+#define S(x)   ((x) * app->w->scale)
 #define RS_PI  3.14159265358979323846
 #define NO_BG  nk_rgba(0, 0, 0, 0)
 #define GRID   0x1C2420
@@ -44,18 +44,18 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
 }
 
 static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : app->nk->style.font;
+        hem_theme_font_title() ? hem_theme_font_title() : app->w->nk->style.font;
     const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
     text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
-    text_at(cv, app->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+    text_at(cv, app->w->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
 }
 
 /* ------------------------------------------------------------------ view tabs */
 
 HemRect hem_results_tabs_rect(const App *app) {
-    const HemRect v = app->r_view;
+    const HemRect v = app->w->r_view;
     float w = S(470);
     if (w > v.w - 2 * S(HEM_UI_INSET)) {
         w = v.w - 2 * S(HEM_UI_INSET); /* narrow viewport: the tabs shrink (shorter labels) */
@@ -64,7 +64,7 @@ HemRect hem_results_tabs_rect(const App *app) {
 }
 
 void hem_results_tabs(App *app) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     const HemRect t = hem_results_tabs_rect(app);
     const float h = t.h;
     const struct nk_rect r = nk_rect(t.x, t.y, t.w, t.h);
@@ -78,8 +78,8 @@ void hem_results_tabs(App *app) {
         static const int tab_of[5] = {0, 2, 3, 1, 4};
         nk_layout_row_dynamic(ctx, h, 1);
         const int tab = hem_ui_segmented(ctx, t.w < S(420) ? short_items : items, 5,
-                                         tab_of[app->view_mode % 5], app->scale);
-        app->view_mode = mode_of[tab];
+                                         tab_of[app->w->view_mode % 5], app->w->scale);
+        app->w->view_mode = mode_of[tab];
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);
@@ -119,8 +119,8 @@ static void axis_angles(int axis, int sign, double *theta, double *phi) {
 }
 
 static void polar_plot(App *app, struct nk_rect b, int f) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
-    const struct nk_user_font *sf = small_font(app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
+    const struct nk_user_font *sf = small_font(app->w->nk);
     const HemSim *sim = &app->sim;
     const int n = HEM_FF_POINTS - 1;
     float vmax = -1e30f;
@@ -171,7 +171,7 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
 }
 
 static void far_field_view(App *app, struct nk_rect area) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     if (!sim->has_scene || !sim->scene.far_field.enabled) {
         empty_state(app, area, "No far-field box in this scene",
@@ -191,8 +191,8 @@ static void far_field_view(App *app, struct nk_rect area) {
                     "Run the simulation to completion; the pattern is computed at the end");
         return;
     }
-    if (app->ff_freq >= sim->ff_nfreq) {
-        app->ff_freq = 0;
+    if (app->w->ff_freq >= sim->ff_nfreq) {
+        app->w->ff_freq = 0;
     }
     /* controls: frequency picker + export */
     char labels[HEM_MAX_DFT_FREQS][24];
@@ -206,10 +206,10 @@ static void far_field_view(App *app, struct nk_rect area) {
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, S(110));
     nk_layout_row_template_end(ctx);
-    app->ff_freq = hem_ui_segmented(ctx, items, sim->ff_nfreq, app->ff_freq, app->scale);
+    app->w->ff_freq = hem_ui_segmented(ctx, items, sim->ff_nfreq, app->w->ff_freq, app->w->scale);
     nk_spacing(ctx, 1);
     if (hem_ui_button(ctx, "Export .csv", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                      app->scale)) {
+                      app->w->scale)) {
         app->request_export_ff = 1;
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
@@ -222,7 +222,7 @@ static void far_field_view(App *app, struct nk_rect area) {
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const float side = S(210);
     struct nk_rect plot = nk_rect(b.x, b.y, b.w - side, b.h);
-    polar_plot(app, plot, app->ff_freq);
+    polar_plot(app, plot, app->w->ff_freq);
 
     /* side bar: legend and key values */
     const struct nk_user_font *f = ctx->style.font;
@@ -239,7 +239,7 @@ static void far_field_view(App *app, struct nk_rect area) {
     y += S(10);
     char buf[64];
     const HemPlaneWave *pw = &sim->scene.plane_wave;
-    const int fi = app->ff_freq;
+    const int fi = app->w->ff_freq;
     float vmax = -1e30f;
     double tmax = 0.0, pmax = 0.0;
     for (int cut = 0; cut < HEM_FF_CUTS; ++cut) {
@@ -304,7 +304,7 @@ static int trace_visible(const App *app, int idx) {
  * index or -1. */
 static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ymax, double ystep,
                    const char *ylabel) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *sf = small_font(ctx);
     const HemSParams *sp = &app->sim.sp;
@@ -369,8 +369,8 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
 }
 
 static void smith_chart(App *app, struct nk_rect b, int hover_f) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->nk);
-    const struct nk_user_font *sf = small_font(app->nk);
+    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
+    const struct nk_user_font *sf = small_font(app->w->nk);
     const HemSParams *sp = &app->sim.sp;
     const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(14);
     if (R < S(40)) {
@@ -442,7 +442,7 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
 }
 
 static void sparams_view(App *app, struct nk_rect area) {
-    struct nk_context *ctx = app->nk;
+    struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     if (!sim->has_scene || sim->scene.n_ports == 0) {
         empty_state(app, area, "No ports in this scene",
@@ -460,15 +460,15 @@ static void sparams_view(App *app, struct nk_rect area) {
     nk_layout_row_template_end(ctx);
     if (sim->sweep_active) {
         if (hem_ui_button(ctx, "Cancel sweep", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
-                          app->scale)) {
+                          app->w->scale)) {
             app->request_sweep_cancel = 1;
         }
         snprintf(buf, sizeof buf, "Driving port %d of %d (%s)", sim->sweep_port + 1, sim->sp.nports,
                  sim->sp.name[sim->sweep_port]);
-        hem_ui_tag(ctx, buf, HEM_COL_WARN, 1, app->scale);
+        hem_ui_tag(ctx, buf, HEM_COL_WARN, 1, app->w->scale);
     } else {
         if (hem_ui_button(ctx, "Run sweep", HEM_ICON_PLAY, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
-                          app->scale)) {
+                          app->w->scale)) {
             app->request_sweep = 1;
         }
         if (sim->sp_ready) {
@@ -487,11 +487,11 @@ static void sparams_view(App *app, struct nk_rect area) {
     const int can_export = sim->sp_ready && !sim->sweep_active;
     if (can_export) {
         if (hem_ui_button(ctx, "Touchstone", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                          app->scale)) {
+                          app->w->scale)) {
             app->request_export_sp = 1;
         }
         if (hem_ui_button(ctx, "CSV", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                          app->scale)) {
+                          app->w->scale)) {
             app->request_export_sp = 2;
         }
     } else {
@@ -619,11 +619,11 @@ static void sparams_view(App *app, struct nk_rect area) {
 /* ------------------------------------------------------------------ entry */
 
 void hem_results_view(App *app) {
-    if (app->view_mode == 0) {
+    if (app->w->view_mode == 0) {
         return;
     }
-    struct nk_context *ctx = app->nk;
-    const HemRect v = app->r_view;
+    struct nk_context *ctx = app->w->nk;
+    const HemRect v = app->w->r_view;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(16), S(12)));
     if (nk_begin(ctx, "results", rr(v), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
@@ -639,15 +639,15 @@ void hem_results_view(App *app) {
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
             text_at(nk_window_get_canvas(ctx), tf, tb.x, tb.y + tb.h * 0.5f,
-                    app->view_mode == 1   ? "Far-field RCS"
-                    : app->view_mode == 4 ? "Photons"
-                                          : "S-parameters",
+                    app->w->view_mode == 1   ? "Far-field RCS"
+                    : app->w->view_mode == 4 ? "Photons"
+                                             : "S-parameters",
                     HEM_COL_TITLE, 0);
         }
         const struct nk_rect area = nk_window_get_content_region(ctx);
-        if (app->view_mode == 1) {
+        if (app->w->view_mode == 1) {
             far_field_view(app, area);
-        } else if (app->view_mode == 4) {
+        } else if (app->w->view_mode == 4) {
             hem_photons_draw(app, area);
         } else {
             sparams_view(app, area);
