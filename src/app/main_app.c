@@ -3108,11 +3108,30 @@ static const char *view_mode_title(int mode) {
     return mode >= 0 && mode < 5 ? names[mode] : "View";
 }
 
+/* A window is in the middle of an edit: a field has the cursor or the left button is held. */
+static int window_busy(const HemWindow *w) {
+    return (w->nk && nk_item_is_any_active(w->nk)) ||
+           (w->window && glfwGetMouseButton(w->window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+}
+
+static int any_window_busy(const App *app) {
+    if (window_busy(&app->main_w)) {
+        return 1;
+    }
+    for (int i = 0; i < app->n_wins; ++i) {
+        if (app->wins[i] && window_busy(&app->wins[i]->st)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Build and draw view window i next (App.w points at its state). */
 static void win_enter(App *app, int i) {
     HemWin *w = app->wins[i];
     app->w = &w->st;
     app->win_index = i + 1;
+    hem_ui_focus_use(&app->w->focus, app->w->scale);
     if (w->ui_ready) {
         hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                             &app->w->ui.font_small->handle);
@@ -3123,6 +3142,7 @@ static void win_leave(App *app, int i) {
     (void)i;
     app->w = &app->main_w;
     app->win_index = 0;
+    hem_ui_focus_use(&app->w->focus, app->w->scale);
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }
@@ -3702,10 +3722,10 @@ int main(int argc, char **argv) {
             app.request_redo = 0;
             redo(&app);
         }
-        /* edits become undo steps once the pointer and the fields are let go */
+        /* edits become undo steps once the pointer and the fields are let go, in every window
+         * (a value dragged in a panel's own window is one step, not several) */
         if (app.sim.has_scene && !app.sim.sweep_active && app.frame % 10 == 0 &&
-            !nk_item_is_any_active(app.w->nk) &&
-            glfwGetMouseButton(app.w->window, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) {
+            !any_window_busy(&app)) {
             hem_history_track(&app.hist, &app.sim.scene);
         }
         if (app.sim.sweep_active && (app.request_fix || app.request_add || app.request_add_mesh ||
@@ -3853,6 +3873,7 @@ int main(int argc, char **argv) {
             const double now = glfwGetTime();
             const double dt = frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0);
             hem_ui_frame(dt);
+            hem_ui_focus_use(&app.w->focus, app.w->scale); /* the main window's ring */
             hem_timeline_update(&app.tl, dt, 30.0);
             last = now;
         }
