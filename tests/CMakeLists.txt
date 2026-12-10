@@ -134,6 +134,10 @@ hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
 target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
 add_test(NAME unit.mcp_acoustics COMMAND test_mcp_acoustics ${CMAKE_BINARY_DIR}/mcp-acoustics-out)
 set_tests_properties(unit.mcp_acoustics PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_fluid unit/test_mcp_fluid.c)
+target_link_libraries(test_mcp_fluid PRIVATE hem_mcp)
+add_test(NAME unit.mcp_fluid COMMAND test_mcp_fluid ${CMAKE_BINARY_DIR}/mcp-fluid-out)
+set_tests_properties(unit.mcp_fluid PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_limits unit/test_mcp_limits.c)
 target_link_libraries(test_mcp_limits PRIVATE hem_mcp)
 add_test(NAME unit.mcp_limits COMMAND test_mcp_limits ${CMAKE_BINARY_DIR}/mcp-limits-out)
@@ -206,6 +210,15 @@ add_test(NAME unit.cli_acoustics_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --acoustics courant=2)
 set_tests_properties(unit.cli_acoustics PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_acoustics_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with flow: options from the command line, the probe and force series, the
+# report; a refused option
+add_test(NAME unit.cli_fluid COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --until 2 --window 1
+         --fl-device cpu --fluid collision=trt --fl-series ${CMAKE_BINARY_DIR}/cli_fl.csv)
+add_test(NAME unit.cli_fluid_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --fluid mach=2)
+set_tests_properties(unit.cli_fluid PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_fluid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)

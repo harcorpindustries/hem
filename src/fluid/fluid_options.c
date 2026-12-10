@@ -296,6 +296,25 @@ static const HemOption k_initial[] = {
       "Scalar values there at the start, by name.", 0, NULL),
 };
 
+static const HemOption k_op_setup[] = {
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "The object to fill with flow (a room, a duct, a wind tunnel): its region follows its "
+      "bounds.", 0, "object"),
+    O("region", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "An existing region (or 'domain') instead of an object; with an object, the name of its "
+      "region (default: the object's name).", 0, "region"),
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, "flow", NULL,
+      "The fluid module (created, or updated when it exists).", 0, NULL),
+    O("cell", HEM_OPT_VEC3, "m", 0.0, 1e299, 1, 0, 0.0, NULL, NULL,
+      "Cell size of the region (needed when it is new; cubes).", 0, NULL),
+    O("options", HEM_OPT_ANY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Options of the module (module.fluid), merged into it; null removes one.", 0, NULL),
+    O("conjugate_with", HEM_OPT_NAME, "", 0, 47, 0, 0, 0.0, NULL, NULL,
+      "A heat module to couple both ways (conjugate heat transfer): its T into the flow's "
+      "wall_temperature, the flow's wall_heat into its source; heat is turned on and the "
+      "bodies' surfaces coupled.", 0, NULL),
+};
+
 static const HemOption k_plane[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Name of the plane.", 0, NULL),
     O("axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z",
@@ -329,6 +348,8 @@ static const HemOptionSet k_sets[] = {
      N(k_scalar), 1, 0},
     {"fluid.source", "Heat or scalar source", "physics[].sources[] (kind fluid)",
      "A source of heat or of a scalar in a fluid module.", k_source, N(k_source), 1, 0},
+    {"op.fluid.setup", "Fluid flow", "operator", "Parameters of the fluid.setup operator.",
+     k_op_setup, N(k_op_setup), 0, 0},
     {"fluid.initial", "Initial condition", "physics[].initial[] (kind fluid)",
      "Temperature, velocity and scalar values over part of a fluid module's region at the "
      "start.",
