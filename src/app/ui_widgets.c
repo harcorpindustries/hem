@@ -6,6 +6,7 @@
 #include "io/text_safe.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -26,59 +27,66 @@ static float g_dt = 1.0f / 60.0f;
 static double g_time = 0.0;
 static struct nk_vec2 g_press = {-1e9f, -1e9f}; /* where the left button last went down */
 
-/* Keyboard focus: Tab moves a ring through the focusable widgets in the order they are drawn
- * (counted every frame), Space or Enter activates the one with the ring, a click or Esc
- * clears it. */
-static int g_focus = -1;       /* index of the focused widget, -1 none */
-static int g_focus_n;          /* focusable widgets drawn so far this frame */
-static int g_focus_last_n;     /* ... in the last frame */
-static long g_focus_act_frame; /* frame Space / Enter was pressed for the focused widget */
+/* Keyboard focus: Tab moves a ring through the focusable widgets of a window in the order they
+ * are drawn (counted every frame), Space or Enter activates the one with the ring, a click or
+ * Esc clears it. Each window has its ring (HemUiFocus); g_fs is the one in use. */
+static HemUiFocus g_focus_none;
+static HemUiFocus *g_fs = &g_focus_none;
 
 void hem_ui_frame(double dt) {
     g_frame++;
     g_dt = (float)(dt > 0.0 && dt < 0.25 ? dt : 1.0 / 60.0);
     g_time += g_dt;
-    g_focus_last_n = g_focus_n;
-    g_focus_n = 0;
-    if (g_focus >= g_focus_last_n) {
-        g_focus = -1; /* what had the ring is gone */
+}
+
+void hem_ui_focus_use(HemUiFocus *f, float scale) {
+    g_fs = f ? f : &g_focus_none;
+    g_fs->scale = scale > 0.0f ? scale : 1.0f;
+    if (g_fs->frame != g_frame) { /* this window's first widgets of the frame */
+        g_fs->frame = g_frame;
+        g_fs->last_n = g_fs->n;
+        g_fs->n = 0;
+        if (g_fs->focus > g_fs->last_n) {
+            g_fs->focus = 0; /* what had the ring is gone */
+        }
     }
 }
 
 void hem_ui_input(const struct nk_context *ctx) {
     if (nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) {
         g_press = ctx->input.mouse.pos;
-        g_focus = -1;
+        g_fs->focus = 0;
     }
 }
 
 void hem_ui_focus_move(int dir) {
-    if (g_focus_last_n <= 0) {
-        g_focus = -1;
-    } else if (g_focus < 0) {
-        g_focus = dir > 0 ? 0 : g_focus_last_n - 1;
+    HemUiFocus *f = g_fs;
+    if (f->last_n <= 0) {
+        f->focus = 0;
+    } else if (f->focus == 0) {
+        f->focus = dir > 0 ? 1 : f->last_n;
     } else {
-        g_focus = (g_focus + (dir > 0 ? 1 : -1) + g_focus_last_n) % g_focus_last_n;
+        f->focus = (f->focus - 1 + (dir > 0 ? 1 : -1) + f->last_n) % f->last_n + 1;
     }
 }
 
 int hem_ui_focus_active(void) {
-    return g_focus >= 0;
+    return g_fs->focus > 0;
 }
 
 void hem_ui_focus_activate(void) {
-    if (g_focus >= 0) {
-        g_focus_act_frame = g_frame;
+    if (g_fs->focus > 0) {
+        g_fs->act_frame = g_frame;
     }
 }
 
 void hem_ui_focus_clear(void) {
-    g_focus = -1;
+    g_fs->focus = 0;
 }
 
 int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale) {
-    const int idx = g_focus_n++;
-    if (idx != g_focus) {
+    const int idx = g_fs->n++;
+    if (idx + 1 != g_fs->focus) {
         return 0;
     }
     if (b.w > 0.0f && b.h > 0.0f) {
@@ -87,11 +95,67 @@ int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, 
                        nk_rect(b.x - g, b.y - g, b.w + 2 * g, b.h + 2 * g), radius + g,
                        2.0f * scale, hem_nk(HEM_COL_ACCENT, 255));
     }
-    if (g_focus_act_frame > 0 && g_focus_act_frame >= g_frame - 1) {
-        g_focus_act_frame = 0;
+    if (g_fs->act_frame > 0 && g_fs->act_frame >= g_frame - 1) {
+        g_fs->act_frame = 0;
         return 1;
     }
     return 0;
+}
+
+int hem_ui_focus_next(struct nk_context *ctx) {
+    const struct nk_rect b = nk_widget_bounds(ctx);
+    const float s = g_fs->scale;
+    return hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * s, s);
+}
+
+int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, int selected,
+                 int item_height, struct nk_vec2 size) {
+    const int keyed = hem_ui_focus_next(ctx);
+    const int v = nk_combo(ctx, items, count, selected, item_height, size);
+    return keyed && count > 0 ? (selected + 1) % count : v;
+}
+
+void hem_ui_focus_edit(struct nk_context *ctx) {
+    if (hem_ui_focus_next(ctx)) {
+        nk_edit_focus(ctx, 0); /* the cursor goes into the field drawn next */
+    }
+}
+
+static void centred_text(struct nk_command_buffer *cv, const struct nk_user_font *f, float cx,
+                         float y, const char *s, unsigned col) {
+    const int len = (int)strlen(s);
+    const float w = f->width(f->userdata, f->height, s, len);
+    nk_draw_text(cv, nk_rect(cx - w * 0.5f, y, w + 2.0f, f->height), s, len, f, nk_rgba(0, 0, 0, 0),
+                 hem_nk(col, 255));
+}
+
+void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind kind,
+                  const char *title, const char *hint) {
+    if (area.w <= 0.0f || area.h <= 0.0f || !title) {
+        return;
+    }
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const struct nk_user_font *tf =
+        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    const struct nk_user_font *bf = ctx->style.font;
+    char t[192];
+    if (kind == HEM_UI_STATE_LOADING) {
+        static const char *const dots[4] = {"", ".", "..", "..."};
+        snprintf(t, sizeof t, "%s%s", title, dots[(int)(g_time * 2.0) % 4]);
+    } else if (kind == HEM_UI_STATE_ERROR) {
+        snprintf(t, sizeof t, "Error: %s", title);
+    } else {
+        snprintf(t, sizeof t, "%s", title);
+    }
+    const float gap = bf->height * 0.4f;
+    const int both = hint && hint[0] && area.h >= tf->height + gap + bf->height;
+    const float block = tf->height + (both ? gap + bf->height : 0.0f);
+    const float y = area.y + (area.h - block) * 0.45f;
+    const float cx = area.x + area.w * 0.5f;
+    centred_text(cv, tf, cx, y, t, kind == HEM_UI_STATE_ERROR ? HEM_COL_ALERT : HEM_COL_TITLE);
+    if (both) {
+        centred_text(cv, bf, cx, y + tf->height + gap, hint, HEM_COL_TEXT_DIM);
+    }
 }
 
 void hem_ui_cancel_press(void) {
@@ -115,6 +179,10 @@ static unsigned hash_str(unsigned h, const char *s) {
 /* Stable per-widget key: window name + label + layout position. */
 static AnimSlot *anim_slot(struct nk_context *ctx, const char *label, struct nk_rect b) {
     unsigned h = 2166136261u;
+    const uintptr_t window = (uintptr_t)ctx; /* the same field in two windows: two entries */
+    for (size_t k = 0; k < sizeof window; ++k) {
+        h = (h ^ (unsigned)((window >> (8 * k)) & 0xFFu)) * 16777619u;
+    }
     if (ctx->current) {
         h = hash_str(h, ctx->current->name_string);
     }
@@ -661,6 +729,7 @@ int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const cha
     if (!q->active) {
         quantity_text(*v, unit, q->text, sizeof q->text);
     }
+    hem_ui_focus_edit(ctx);
     const nk_flags ev =
         nk_edit_string_zero_terminated(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER,
                                        q->text, (int)sizeof q->text, nk_filter_default);

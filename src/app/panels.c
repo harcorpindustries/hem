@@ -500,8 +500,9 @@ static int edit_combo(App *app, const char *k, int value, const char **items, in
     nk_layout_row_template_end(ctx);
     label_cell(app, k, 1);
     const float w = nk_widget_width(ctx);
-    const int nv = nk_combo(ctx, items, count, value, (int)S(HEM_UI_ROW),
-                            nk_vec2(w, S(HEM_UI_ROW + 4) * (float)(count < 8 ? count : 8) + S(12)));
+    const int nv =
+        hem_ui_combo(ctx, items, count, value, (int)S(HEM_UI_ROW),
+                     nk_vec2(w, S(HEM_UI_ROW + 4) * (float)(count < 8 ? count : 8) + S(12)));
     if (nv != value) {
         app->scene_dirty = 1;
     }
@@ -529,6 +530,7 @@ static void edit_name(App *app, const char *k, char *name, int size) {
         nk_edit_focus(ctx, 0);
         app->rename_focus = 0;
     }
+    hem_ui_focus_edit(ctx);
     nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, buf,
                                    size < (int)sizeof buf ? size : (int)sizeof buf,
                                    nk_filter_default);
@@ -822,6 +824,7 @@ static void edit_json_map(App *app, const HemOption *o, const char *lb, const cJ
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, S(80));
     nk_layout_row_template_end(ctx);
+    hem_ui_focus_edit(ctx);
     nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, name_buf, (int)sizeof app->inspect_new_key,
                                    nk_filter_default);
     if (json_button(app, "Add") && name_buf[0]) {
@@ -1693,6 +1696,11 @@ static void scene_panel(App *app) {
     }
     if (sim->has_scene) {
         world_tree(app);
+    } else if (!sim->error[0]) {
+        note(app,
+             "No scene open: File > Open, an example (File > Examples), or drop a scene file on "
+             "the window.",
+             HEM_COL_TEXT_DIM);
     }
     const int locked = sim->sweep_active; /* every port of a sweep runs the same scene */
     if (sim->has_scene && !locked) {
@@ -1905,12 +1913,20 @@ static void oscilloscope(App *app, float height) {
         nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(i == 4 ? 0x27312C : 0x1C2420, 255));
     }
     if (!sim->has_setup || !sim->setup.nprobe || sim->probe_upto < 2) {
-        const struct nk_user_font *f = ctx->style.font;
-        const char *msg = "No signal";
-        float tw = f->width(f->userdata, f->height, msg, 9);
-        nk_draw_text(
-            cv, nk_rect(b.x + (b.w - tw) * 0.5f, b.y + b.h * 0.5f - f->height, tw + 2, f->height),
-            msg, 9, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+        if (!sim->has_scene) {
+            hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "No scene", "Open a scene to record signals");
+        } else if (!sim->has_setup) {
+            hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "Not built yet",
+                         "Apply the scene (or Run) to record its probes");
+        } else if (!sim->setup.nprobe) {
+            hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "No probes",
+                         "Insert > Probe, or Probe at the pointer on the slice");
+        } else if (sim->state == HEM_SIM_RUNNING) {
+            hem_ui_state(ctx, b, HEM_UI_STATE_LOADING, "Recording", "The traces start shortly");
+        } else {
+            hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "No signal yet",
+                         "Run the simulation to record the probes");
+        }
         return;
     }
     const uint32_t np = sim->setup.nprobe;
@@ -2155,12 +2171,12 @@ static void control_panel(App *app) {
     nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, "Field", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->w->view.component =
-        nk_combo(ctx, k_comp_items, 8, app->w->view.component, (int)S(HEM_UI_ROW),
-                 nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 8 + S(12)));
+        hem_ui_combo(ctx, k_comp_items, 8, app->w->view.component, (int)S(HEM_UI_ROW),
+                     nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 8 + S(12)));
     hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     app->w->view.colormap =
-        nk_combo(ctx, k_cmap_items, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
-                 nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
+        hem_ui_combo(ctx, k_cmap_items, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
+                     nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
     nk_layout_row_template_push_dynamic(ctx);
@@ -2445,6 +2461,10 @@ static void log_panel(App *app) {
     }
     if (nk_group_scrolled_offset_begin(ctx, &scroll_x, &scroll_y, "log-lines", 0)) {
         char buf[64];
+        if (lb->count == 0) {
+            nk_layout_row_dynamic(ctx, S(15), 1);
+            hem_ui_label(ctx, "No messages yet", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        }
         for (unsigned i = 0; i < lb->count; ++i) {
             const HemLogLine *l = &lb->lines[i];
             nk_layout_row_template_begin(ctx, S(15));
@@ -2950,6 +2970,14 @@ static void view3d_overlay(App *app) {
                              : "Drag or two fingers: orbit    Shift: pan    Pinch: zoom    Click: "
                                "select    F: fit",
                          HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        }
+        nk_end(ctx);
+    }
+    if (!app->sim.has_scene) {
+        if (nk_begin(ctx, "view3dempty", nkr(v),
+                     NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT | NK_WINDOW_BACKGROUND)) {
+            hem_ui_state(ctx, nkr(v), HEM_UI_STATE_EMPTY, "No scene loaded",
+                         "Open a scene (File > Open), drop one on the window, or pick an example");
         }
         nk_end(ctx);
     }
