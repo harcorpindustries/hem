@@ -115,16 +115,6 @@ static void test_poiseuille(void) {
 static void test_cylinder(void) {
     double st = 0.0, cd = 0.0, cl = 0.0;
     CHECK(fl_cylinder("gpu", &st, &cd, &cl) == 0);
-    {
-        /* diagnostic: the mirror image and a staircase cylinder */
-        double s2 = 0.0, c2 = 0.0, l2 = 0.0;
-        (void)fl_cylinder_ex("gpu", -0.02, "", &s2, &c2, &l2);
-        (void)fl_cylinder_ex("gpu", 0.02,
-                             ",{\"where\":\"surface\",\"entity\":\"cyl\",\"type\":\"wall\","
-                             "\"interpolation\":\"bounce_back\"}",
-                             &s2, &c2, &l2);
-        (void)fl_cylinder_ex("gpu", 0.05, "", &s2, &c2, &l2);
-    }
     /* Re 100 in a channel ten diameters wide: St 0.16 to 0.21 (Williamson 1996 gives 0.164
      * unconfined; the blockage raises it), mean Cd within 15 % of 1.35 (Park, Kwon and Choi
      * 1998, unconfined), mean lift near zero */

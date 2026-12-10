@@ -172,7 +172,10 @@ static inline double fl_poiseuille_error(const char *device, const char *extra) 
 
 /* Flow past a circular cylinder of diameter D = 10 cells at Re 100 in a channel 20 D long and
  * 10 D wide (free-slip sides), periodic across (2D), started from rest with the inflow ramped
- * up; the cylinder sits 2 % of D off the centre line so it sheds without waiting for noise. */
+ * up. The cylinder sits half a cell (5 % of D) off the channel's centre line, so it sheds without
+ * waiting for noise, and centred on a cell, so the lattice is symmetric about it: 0.2 cells off
+ * that symmetry, ten cells to the diameter give a mean lift coefficient of 0.11 (its sign
+ * follows the offset's), a resolution effect, not the flow's. `offset` is in diameters. */
 static inline void fl_cylinder_scene_ex(char *buf, size_t size, const char *device, double t_avg,
                                         double offset, const char *wall) {
     const double D = 0.1, dx = 0.01, U = 1.0, nu = U * D / 100.0;
@@ -198,15 +201,15 @@ static inline void fl_cylinder_scene_ex(char *buf, size_t size, const char *devi
         0.02 * D / U, U, 2.0 * D / U, wall);
 }
 static inline void fl_cylinder_scene(char *buf, size_t size, const char *device, double t_avg) {
-    fl_cylinder_scene_ex(buf, size, device, t_avg, 0.02, "");
+    fl_cylinder_scene_ex(buf, size, device, t_avg, 0.05, "");
 }
 
 /* St and the mean Cd of the cylinder after `t_end` (s); D / U = 0.1 s. 0 on success. */
 static inline int fl_cylinder_ex(const char *device, double offset, const char *wall, double *st,
                                  double *cd, double *cl) {
     static char json[8192];
-    /* the 2 % offset starts the shedding slowly: by 100 D / U the street is periodic, and the
-     * means are taken over whole periods from there to 160 D / U */
+    /* the small offset starts the shedding slowly: by 100 D / U the street is periodic, and
+     * the means are taken over whole periods from there to 160 D / U */
     const double t_avg = 10.0, t_end = 16.0;
     fl_cylinder_scene_ex(json, sizeof json, device, t_avg, offset, wall);
     HemWorld *w = fl_must_build(json);
@@ -230,7 +233,7 @@ static inline int fl_cylinder_ex(const char *device, double offset, const char *
     return rc;
 }
 static inline int fl_cylinder(const char *device, double *st, double *cd, double *cl) {
-    return fl_cylinder_ex(device, 0.02, "", st, cd, cl);
+    return fl_cylinder_ex(device, 0.05, "", st, cd, cl);
 }
 
 /* A busy scene that uses most of the module at once: an inlet with a parabolic profile and a

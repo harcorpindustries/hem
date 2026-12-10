@@ -132,7 +132,10 @@ Fields are published in SI: `u` (m/s), `p` (Pa, gauge: relative to `pressure`, t
   `C = F / (0.5 rho0 U^2 A)` (the reference area defaults to the body's frontal area within the
   region, so a 2D run gets the area per depth of its one cell) and the **Strouhal number**
   `St = f L / U` from the period of the lift's upward crossings through its mean; once the
-  lift is periodic the mean force is taken over whole periods.
+  lift is periodic the mean force is taken over whole periods. At ten cells to a diameter the
+  lattice itself matters: a cylinder 0.2 cells off a symmetric placement shows a mean lift
+  coefficient of 0.11 (zero when centred on a cell or between two), so lift is worth checking
+  at a finer cell.
 - `probes`: velocity and pressure at points (trilinear between cell centres), recorded with the
   forces.
 - `planes`: volume and mass flow, mean velocity and mean pressure across a layer of cells.
