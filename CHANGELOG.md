@@ -70,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stepping, and each boundary value to its boundary type. The app edits lists of entries (a
   heat module's boundaries, sources, contacts, anisotropy) with add and remove, and property
   paths reach into them (`physics/heat/boundaries/0/h`).
+- App: context menus in every window: a view window's slice, 3D view and result plots (far
+  field, S-parameters and photons: their exports and the working area's views), and a panel's
+  own window (with Put back in the main window). The rows are the same commands as the menus,
+  the command palette and the agent tools; "at the pointer" commands act where that window was
+  clicked.
 - Thermodynamics (Phase 2.5, docs/physics/thermo.md): equations of state as functions every
   module can call — ideal gas, Peng–Robinson real gas (with departure functions for
   enthalpy, entropy, heat capacities and speed of sound), incompressible liquids, and water
