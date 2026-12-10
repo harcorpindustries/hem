@@ -923,6 +923,13 @@ static size_t series_doubles(const Fl *a, size_t count) {
     return count * (1u + 4u * (size_t)a->cfg.nprobe + 3u * (size_t)a->cfg.nforce);
 }
 
+/* memcpy that accepts an empty copy from a NULL buffer (series and walls may be empty). */
+static void copy_bytes(void *dst, const void *src, size_t n) {
+    if (n) {
+        memcpy(dst, src, n);
+    }
+}
+
 static int fl_checkpoint(void *st, void **blob, size_t *size) {
     Fl *a = (Fl *)st;
     if (pull_state(a) != 0) {
@@ -960,28 +967,28 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
     b[21] = (double)m->nd;
     b[22] = (double)m->nwall;
     double *p = b + BLOB_HEAD;
-    memcpy(p, a->st.f[a->st.cur], nf * sizeof(double));
+    copy_bytes(p, a->st.f[a->st.cur], nf * sizeof(double));
     p += nf;
-    memcpy(p, a->st.g[a->st.cur], ng * sizeof(double));
+    copy_bytes(p, a->st.g[a->st.cur], ng * sizeof(double));
     p += ng;
-    memcpy(p, a->st.mac[a->st.cur], nm * sizeof(double));
+    copy_bytes(p, a->st.mac[a->st.cur], nm * sizeof(double));
     p += nm;
-    memcpy(p, a->wheat, (size_t)m->nwall * sizeof(double));
+    copy_bytes(p, a->wheat, (size_t)m->nwall * sizeof(double));
     p += m->nwall;
     if (m->wall_theta) {
-        memcpy(p, m->wall_theta, m->ncell * sizeof(double));
+        copy_bytes(p, m->wall_theta, m->ncell * sizeof(double));
         p += m->ncell;
     }
     if (m->grav) {
-        memcpy(p, m->grav, 3 * m->ncell * sizeof(double));
+        copy_bytes(p, m->grav, 3 * m->ncell * sizeof(double));
         p += 3 * m->ncell;
     }
     const size_t np = 4u * (size_t)a->cfg.nprobe, nfo = 3u * (size_t)a->cfg.nforce;
-    memcpy(p, a->t_ser, a->nser * sizeof(double));
+    copy_bytes(p, a->t_ser, a->nser * sizeof(double));
     p += a->nser;
-    memcpy(p, a->p_ser, a->nser * np * sizeof(double));
+    copy_bytes(p, a->p_ser, a->nser * np * sizeof(double));
     p += a->nser * np;
-    memcpy(p, a->f_ser, a->nser * nfo * sizeof(double));
+    copy_bytes(p, a->f_ser, a->nser * nfo * sizeof(double));
     *blob = b;
     *size = total * sizeof(double);
     return 0;
@@ -1025,20 +1032,20 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     a->have_last = head[13] != 0.0;
     const unsigned char *p = src + BLOB_HEAD * sizeof(double);
     a->st.cur = 0;
-    memcpy(a->st.f[0], p, nf * sizeof(double));
+    copy_bytes(a->st.f[0], p, nf * sizeof(double));
     p += nf * sizeof(double);
-    memcpy(a->st.g[0], p, ng * sizeof(double));
+    copy_bytes(a->st.g[0], p, ng * sizeof(double));
     p += ng * sizeof(double);
-    memcpy(a->st.mac[0], p, nm * sizeof(double));
+    copy_bytes(a->st.mac[0], p, nm * sizeof(double));
     p += nm * sizeof(double);
-    memcpy(a->wheat, p, (size_t)m->nwall * sizeof(double));
+    copy_bytes(a->wheat, p, (size_t)m->nwall * sizeof(double));
     p += (size_t)m->nwall * sizeof(double);
     if (m->wall_theta) {
-        memcpy(m->wall_theta, p, m->ncell * sizeof(double));
+        copy_bytes(m->wall_theta, p, m->ncell * sizeof(double));
         p += m->ncell * sizeof(double);
     }
     if (m->grav) {
-        memcpy(m->grav, p, 3 * m->ncell * sizeof(double));
+        copy_bytes(m->grav, p, 3 * m->ncell * sizeof(double));
         p += 3 * m->ncell * sizeof(double);
     }
     a->nser = 0;
@@ -1051,11 +1058,11 @@ static int fl_restore(void *st, const void *blob, size_t size) {
         a->nser = keep;
     }
     const size_t np = 4u * (size_t)a->cfg.nprobe, nfo = 3u * (size_t)a->cfg.nforce;
-    memcpy(a->t_ser, p, cnt * sizeof(double));
+    copy_bytes(a->t_ser, p, cnt * sizeof(double));
     p += cnt * sizeof(double);
-    memcpy(a->p_ser, p, cnt * np * sizeof(double));
+    copy_bytes(a->p_ser, p, cnt * np * sizeof(double));
     p += cnt * np * sizeof(double);
-    memcpy(a->f_ser, p, cnt * nfo * sizeof(double));
+    copy_bytes(a->f_ser, p, cnt * nfo * sizeof(double));
     a->nser = cnt;
     a->dropped = 0;
     if (a->gpu) {
