@@ -20,6 +20,55 @@
 
 #define TWO_PI 6.283185307179586476925286766559
 
+/* Signed distance from p to the surface of a shape (negative inside); NAN for shapes without
+ * a usable surface here (meshes, wires, sheets). */
+static double shape_sdf(const HemShape *sh, const double p[3]) {
+    switch (sh->type) {
+    case HEM_SHAPE_SPHERE: {
+        const double dx = p[0] - sh->center[0], dy = p[1] - sh->center[1],
+                     dz = p[2] - sh->center[2];
+        return sqrt(dx * dx + dy * dy + dz * dz) - sh->radius;
+    }
+    case HEM_SHAPE_BOX: {
+        double out = 0.0, in = -INFINITY;
+        for (int a = 0; a < 3; ++a) {
+            const double c = 0.5 * (sh->min[a] + sh->max[a]), hw = 0.5 * (sh->max[a] - sh->min[a]);
+            const double d = fabs(p[a] - c) - hw;
+            out += d > 0.0 ? d * d : 0.0;
+            in = fmax(in, d);
+        }
+        return out > 0.0 ? sqrt(out) : in;
+    }
+    case HEM_SHAPE_CYLINDER: {
+        const int a = sh->axis, u = (a + 1) % 3, v = (a + 2) % 3;
+        const double du = p[u] - sh->center[u], dv = p[v] - sh->center[v];
+        const double dr = sqrt(du * du + dv * dv) - sh->radius;
+        const double dh = fabs(p[a] - (sh->center[a] + 0.5 * sh->height)) - 0.5 * sh->height;
+        const double ox = dr > 0.0 ? dr : 0.0, oy = dh > 0.0 ? dh : 0.0;
+        return sqrt(ox * ox + oy * oy) + fmin(fmax(dr, dh), 0.0);
+    }
+    default:
+        return NAN;
+    }
+}
+
+/* The outward unit normal of a shape's surface nearest to p (central differences of the
+ * distance). */
+static void shape_normal(const HemShape *sh, const double p[3], double step, double n[3]) {
+    double len = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        double hi[3] = {p[0], p[1], p[2]}, lo[3] = {p[0], p[1], p[2]};
+        hi[a] += step;
+        lo[a] -= step;
+        n[a] = shape_sdf(sh, hi) - shape_sdf(sh, lo);
+        len += n[a] * n[a];
+    }
+    len = sqrt(len);
+    for (int a = 0; a < 3; ++a) {
+        n[a] = len > 0.0 ? n[a] / len : 0.0;
+    }
+}
+
 static size_t cell_of(const HeatModel *m, const long ijk[3]) {
     return (size_t)ijk[0] + (size_t)m->n[0] * ((size_t)ijk[1] + (size_t)m->n[1] * (size_t)ijk[2]);
 }
@@ -150,9 +199,48 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                         pt->axis = a;
                         pt->dir = d;
                         pt->area = area[a];
+                        /* cut-cell correction: the true surface behind the face. A smooth
+                         * surface of normal n is covered by faces whose areas add up to
+                         * (|nx| + |ny| + |nz|) times its own, so each face stands for its area
+                         * divided by that; rays leave about n, not the face's axis. */
+                        double fc[3];
+                        for (int b = 0; b < 3; ++b) {
+                            fc[b] = m->origin[b] + ((double)ijk[b] + 0.5) * m->h[b];
+                        }
+                        fc[a] += (d ? 0.5 : -0.5) * m->h[a];
+                        const int cand[2] = {m->cell_obj ? m->cell_obj[q] : -1,
+                                             !outside && m->cell_obj ? m->cell_obj[cell_of(m, nb)]
+                                                                     : -1};
+                        int best = -1;
+                        double bd = INFINITY;
+                        for (int c = 0; c < 2; ++c) {
+                            if (cand[c] < 0 || cand[c] >= m->nshape) {
+                                continue;
+                            }
+                            const double sd = fabs(shape_sdf(&m->shape[cand[c]], fc));
+                            if (isfinite(sd) && sd < bd) {
+                                bd = sd;
+                                best = cand[c];
+                            }
+                        }
+                        for (int b = 0; b < 3; ++b) {
+                            pt->normal[b] = b == a ? (d ? 1.0 : -1.0) : 0.0;
+                        }
+                        if (best >= 0 && bd < 2.0 * (m->h[0] + m->h[1] + m->h[2])) {
+                            double nn[3];
+                            shape_normal(&m->shape[best], fc, 1e-3 * m->h[a], nn);
+                            const double sg = nn[a] * (d ? 1.0 : -1.0) < 0.0 ? -1.0 : 1.0;
+                            const double l1 = fabs(nn[0]) + fabs(nn[1]) + fabs(nn[2]);
+                            if (l1 > 0.5) {
+                                for (int b = 0; b < 3; ++b) {
+                                    pt->normal[b] = sg * nn[b];
+                                }
+                                pt->area = area[a] / l1;
+                            }
+                        }
                         pt->face = face;
                         pt->eps = 1.0;
-                        (void)ijk;
+
                         m->patch_of[6 * q + 2 * (size_t)a + (size_t)d] = m->npatch;
                         ++m->npatch;
                     }
@@ -196,9 +284,30 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
             p[a1] = ((double)ijk[a1] + u) * m->h[a1];
             p[a2] = ((double)ijk[a2] + v) * m->h[a2];
             const double st = sqrt(r1), ph = TWO_PI * r2;
-            d[a] = sgn * sqrt(1.0 - r1);
-            d[a1] = st * cos(ph);
-            d[a2] = st * sin(ph);
+            /* cosine-weighted about the true normal; a ray that would go back into the cell
+             * is mirrored in the face */
+            const double *nn = pt->normal;
+            double t1[3], t2[3];
+            const int k0 = fabs(nn[0]) < 0.9 ? 0 : 1;
+            double e[3] = {0.0, 0.0, 0.0};
+            e[k0] = 1.0;
+            t1[0] = nn[1] * e[2] - nn[2] * e[1];
+            t1[1] = nn[2] * e[0] - nn[0] * e[2];
+            t1[2] = nn[0] * e[1] - nn[1] * e[0];
+            const double tl = sqrt(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]);
+            for (int b = 0; b < 3; ++b) {
+                t1[b] /= tl;
+            }
+            t2[0] = nn[1] * t1[2] - nn[2] * t1[1];
+            t2[1] = nn[2] * t1[0] - nn[0] * t1[2];
+            t2[2] = nn[0] * t1[1] - nn[1] * t1[0];
+            const double cn = sqrt(1.0 - r1);
+            for (int b = 0; b < 3; ++b) {
+                d[b] = st * cos(ph) * t1[b] + st * sin(ph) * t2[b] + cn * nn[b];
+            }
+            if (d[a] * sgn <= 0.0) {
+                d[a] = -d[a];
+            }
             long start[3] = {ijk[0], ijk[1], ijk[2]};
             start[a] += pt->dir ? 1 : -1;
             const long hit = march(m, start, p, d);

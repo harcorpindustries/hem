@@ -124,9 +124,15 @@ Jacobi iteration from the temperatures, and each face then
 radiates towards its irradiation `G` like a radiation boundary: net power in
 `eps A (G - sigma T^4)`, the emission implicit in the step and `G` held from its start (use
 `max_step` for fast radiative transients). A steady state alternates radiosity and conduction
-solves until the temperatures settle. Concave bodies see themselves; staircase surfaces of
-curved bodies exchange like the smooth surface as the cells get smaller, because the rays
-that a step's faces send to each other cancel.
+solves until the temperatures settle. Concave bodies see themselves.
+
+**Cut cells.** A curved body is a staircase of cell faces whose area is larger than the
+surface's: a smooth surface of normal n is covered by faces adding up to
+`|nx| + |ny| + |nz|` times its own area. Each exchange face therefore takes the true normal of
+the object's surface nearest to it (from the shape's signed distance: spheres, boxes,
+cylinders) and stands for its area divided by that sum, in its emission and its irradiation;
+its rays leave cosine-weighted about the true normal. Faces of meshes, and of plain region
+boxes, keep their own area and axis.
 
 ### Phase change
 

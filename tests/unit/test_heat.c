@@ -508,8 +508,9 @@ static void test_plates(void) {
 }
 
 /* A black sphere heated inside a gray spherical cavity in a cooled block:
- * P = sigma A1 (T1^4 - T2^4) / (1/eps1 + (A1/A2)(1/eps2 - 1)). */
-static void test_spheres(void) {
+ * P = sigma A1 (T1^4 - T2^4) / (1/eps1 + (A1/A2)(1/eps2 - 1)). The relative difference of
+ * that exchange at the temperatures reached from the power, on cells of `cell`. */
+static double sphere_error(double cell) {
     const double r1 = 0.03, r2 = 0.08, e2 = 0.5, power = 50.0;
     char json[4096];
     snprintf(json, sizeof json,
@@ -522,34 +523,43 @@ static void test_spheres(void) {
              "\"objects\":[{\"name\":\"cavity\",\"type\":\"sphere\",\"material\":\"void\","
              "\"center\":[0,0,0],\"radius\":%g},{\"name\":\"core\",\"type\":\"sphere\","
              "\"material\":\"core\",\"center\":[0,0,0],\"radius\":%g}],"
-             "\"regions\":[{\"name\":\"r\",\"min\":-0.1,\"max\":0.1,\"cell\":0.005}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":-0.1,\"max\":0.1,\"cell\":%g}],"
              "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
              "\"background\":\"shell\",\"scheme\":\"steady\",\"device\":\"cpu\","
              "\"initial_temperature\":400,\"tolerance\":1e-10,\"newton_tolerance\":1e-5,"
-             "\"newton_iterations\":200,\"exchange_rays\":400,"
+             "\"newton_iterations\":200,\"exchange_rays\":2000,"
              "\"sources\":[{\"entity\":\"core\",\"power\":%g}],"
              "\"boundaries\":[{\"where\":\"all\",\"type\":\"temperature\",\"temperature\":300},"
              "{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
-             e2, r2, r1, power);
+             e2, r2, r1, cell, power);
     HemWorld *w = heat_must_build(json);
     if (!w || heat_steps(w, 1.0, 1) != 0) {
         hem_world_destroy(w);
         CHECK(0);
-        return;
+        return INFINITY;
     }
     void *st = hem_world_module_state(w, 0);
-    const double c[3] = {0.0025, 0.0025, 0.0025}, wall[3] = {r2 + 0.006, 0.0025, 0.0025};
+    const double hc = 0.5 * cell;
+    const double c[3] = {hc, hc, hc}, wall[3] = {r2 + 1.2 * cell, hc, hc};
     const double t1 = heat_module_probe(st, c), t2 = heat_module_probe(st, wall);
     const double a1 = 4.0 * k_pi * r1 * r1, a2 = 4.0 * k_pi * r2 * r2;
     const double want =
         HEAT_SIGMA * a1 * (pow(t1, 4.0) - pow(t2, 4.0)) / (1.0 + (a1 / a2) * (1.0 / e2 - 1.0));
     HeatReport rep;
     heat_module_report(st, &rep);
-    printf("  concentric spheres: core %.3f K, cavity wall %.3f K; %g W heats the core, the "
-           "analytic exchange at those temperatures carries %.3f W (%.2e); %d cells\n",
-           t1, t2, power, want, (want - power) / power, rep.active);
-    CHECK(fabs(want - power) < 0.05 * power);
+    printf("  concentric spheres, %g mm cells: core %.3f K, cavity wall %.3f K; %g W heats the "
+           "core, the analytic exchange at those temperatures carries %.3f W (%.2e); %d cells\n",
+           cell * 1e3, t1, t2, power, want, (want - power) / power, rep.active);
     hem_world_destroy(w);
+    return (want - power) / power;
+}
+
+static void test_spheres(void) {
+    const double coarse = sphere_error(0.01), fine = sphere_error(0.005);
+    printf("  concentric spheres: the error falls %.2f times when the cells halve (order %.2f)\n",
+           fabs(coarse / fine), log(fabs(coarse / fine)) / log(2.0));
+    CHECK(fabs(fine) < 0.05);
+    CHECK(fabs(coarse) / fabs(fine) > 1.5); /* at least first order: surfaces sit within h */
 }
 
 /* ------------------------------------------------------------------ examples */

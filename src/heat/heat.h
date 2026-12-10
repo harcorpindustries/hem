@@ -92,6 +92,8 @@ typedef struct HeatSetup {
     double *cell_power; /* per cell: W from the module's own sources (NULL: none) */
     int ncontact;
     HeatContact *contact;
+    int nshape;          /* the scene's shapes (meshes without their triangles): the true */
+    HemShape *shape;     /* surfaces behind the cells' faces, for radiation exchange */
     int external_source; /* a coupling feeds <name>.source */
     int has_env;         /* the scene has an environment: */
     double env_temperature, env_background, env_pressure;
@@ -101,7 +103,9 @@ typedef struct HeatSetup {
 typedef struct HeatPatch {
     size_t cell;
     int axis, dir, face; /* the face: axis, side (0: -, 1: +), and its boundary (0..6) */
-    double area, eps;
+    double area;         /* the true surface area the face stands for (cut-cell corrected) */
+    double eps;
+    double normal[3]; /* outward normal of the true surface there */
 } HeatPatch;
 
 /* Options and setup resolved: what the model and the steppers read. */
@@ -140,6 +144,9 @@ typedef struct HeatModel {
     double *p;         /* W per cell now: own sources + the coupled source */
     int ncontact;
     HeatContact *contact; /* owned */
+    double origin[3];     /* of the region's grid */
+    int nshape;
+    HemShape *shape; /* owned copy */
     HeatBoundary bc[HEAT_FACES];
     int active; /* number of active cells */
     int varies; /* some property depends on temperature */
