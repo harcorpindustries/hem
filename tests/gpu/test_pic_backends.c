@@ -7,10 +7,12 @@
  *   4. charge conservation (discrete Gauss law) with a hot periodic plasma
  *   5. Child-Langmuir space-charge-limited current in a planar diode (emission source)
  *   6. beam charge bookkeeping: injected = alive + on the anode + escaped
+ *   7. wall heat: the kinetic energy carried into metal comes back as heat on its surface
  * and, on the GPU, the speed of a one-million-particle plasma (reported, not checked).
  */
 #include "hem/hem.h"
 #include "hem_test.h"
+#include "wall_heat_cases.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -538,6 +540,12 @@ static void report_speed(void) {
     }
 }
 
+/* Kinetic energy carried into the anode and the PEC wall comes back as wall heat, joule for
+ * joule, on the nodes of those two surfaces (tests/wall_heat_cases.h). */
+static void test_wall_heat(void) {
+    wall_heat_check(g_backend);
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--gpu") == 0) {
@@ -552,6 +560,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_child_langmuir);
     RUN_TEST(test_beam_bookkeeping);
     RUN_TEST(test_reproducible);
+    RUN_TEST(test_wall_heat);
     if (g_backend == HEM_BACKEND_CPU) {
         RUN_TEST(test_emission_format);
     } else {
