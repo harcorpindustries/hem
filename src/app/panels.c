@@ -285,13 +285,16 @@ static int section_button(App *app, const char *title, HemIcon icon, const char 
     }
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
     struct nk_rect b;
+    const float bs = S(HEM_UI_ROW);
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        /* scrolled out of view: the button keeps its place in the Tab order */
+        hem_ui_focus_widget(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs),
+                            hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
         return 0;
     }
     const struct nk_user_font *f =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
-    const float bs = S(HEM_UI_ROW);
     const int hit = hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon,
                                    tooltip, app->w->scale);
     if (hit && app->win_index > 0) {
@@ -311,13 +314,16 @@ static int fold_section(App *app, const char *title, HemFold which, const char *
     snprintf(tip, sizeof tip, "%s %s", open ? "Hide" : "Show", what);
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
     struct nk_rect b;
+    const float bs = S(HEM_UI_ROW);
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        /* scrolled out of view: the chevron keeps its place in the Tab order */
+        hem_ui_focus_widget(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs),
+                            hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
         return open;
     }
     const struct nk_user_font *f =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
-    const float bs = S(HEM_UI_ROW);
     const struct nk_rect icon = nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs);
     int toggle = hem_ui_icon_at(ctx, icon, open ? HEM_ICON_CHEVRON_UP : HEM_ICON_CHEVRON_DOWN, tip,
                                 app->w->scale);
@@ -343,7 +349,9 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     const int open = !(app->tree_closed & (1u << bit));
+    const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
         return open;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -360,7 +368,8 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     snprintf(buf, sizeof buf, "%s  %d", label, count);
     hem_ui_text_bottom(cv, f, b.x + S(TREE_TEXT_X), b.y + (b.h + f->height) * 0.5f, buf,
                        hover ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
-    if (hem_ui_clicked(ctx, b)) {
+    /* the keyboard opens and closes the group too (Tab, then Space or Enter) */
+    if (hem_ui_clicked(ctx, b) || hem_ui_focus_widget(ctx, b, ring_r, app->w->scale)) {
         app->tree_closed ^= 1u << bit;
     }
     return open;
@@ -2077,6 +2086,17 @@ static void checks_block(App *app) {
     }
 }
 
+/* 1 when a row of a `lw` label, a toggle labelled `label` and `rest` px more fits the panel;
+ * otherwise the rest goes on a row of its own, so nothing is cut off at a large interface
+ * size (WCAG 2.2 SC 1.4.4). */
+static int toggle_row_fits(App *app, float lw, const char *label, float rest) {
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_user_font *f = ctx->style.font;
+    const float tw = S(28 + 8) + f->width(f->userdata, f->height, label, (int)strlen(label));
+    const float gaps = ctx->style.window.spacing.x * 2.0f;
+    return lw + tw + rest + gaps + S(2) <= nk_window_get_content_region(ctx).w;
+}
+
 static void control_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
@@ -2190,10 +2210,13 @@ static void control_panel(App *app) {
     app->w->view.colormap =
         hem_ui_combo(ctx, k_cmap_items, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
                      nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
+    const int range_wide = toggle_row_fits(app, lw, "Auto", S(128));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(128));
+    if (range_wide) {
+        nk_layout_row_template_push_static(ctx, S(128));
+    }
     nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, "Range", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     nk_bool ar = app->w->view.auto_range;
@@ -2202,6 +2225,9 @@ static void control_panel(App *app) {
             app->w->view.range = app->w->slice->display_range;
         }
         app->w->view.auto_range = ar;
+    }
+    if (!range_wide) { /* a narrow panel: the value on its own row */
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     }
     snprintf(buf, sizeof buf, "\xc2\xb1%.3e %s", (double)app->w->slice->display_range,
              unit_for(app->w->view.component));
@@ -2220,10 +2246,13 @@ static void control_panel(App *app) {
             app->w->view.range *= 2.0f;
         }
     }
+    const int scale_wide = toggle_row_fits(app, lw, "Log", S(128));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(128));
+    if (scale_wide) {
+        nk_layout_row_template_push_static(ctx, S(128));
+    }
     nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, "Scale", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     nk_bool lg = app->w->view.log_scale;
@@ -2231,8 +2260,11 @@ static void control_panel(App *app) {
         app->w->view.log_scale = lg;
     }
     if (app->w->view.log_scale) {
+        if (!scale_wide) {
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        }
         nk_property_float(ctx, "#dB", 10.0f, &app->w->view.log_db, 120.0f, 5.0f, 0.5f);
-    } else {
+    } else if (scale_wide) {
         nk_spacing(ctx, 1);
     }
 
@@ -2422,7 +2454,7 @@ static void probes_panel(App *app) {
                      g->nprobe - HEM_MAX_PLOT_PROBES);
             hem_ui_label_fit(ctx, buf, HEM_COL_TEXT_DIM, s);
         }
-        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1); /* the whole row: no cut-off label */
         nk_bool db = app->plot_db;
         if (hem_ui_toggle(ctx, "Log scale (60 dB)", &db, app->w->scale)) {
             app->plot_db = db;

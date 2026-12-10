@@ -182,7 +182,8 @@ int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_r
                                                         .ring = ring,
                                                         .clip = clip,
                                                         .focused = focused,
-                                                        .drawn = drawn};
+                                                        .drawn = drawn,
+                                                        .panel = ctx->current ? ctx->current->name_string : "?"};
     }
     if (focused && g_fs->act_frame > 0 && g_fs->act_frame >= g_frame - 1) {
         g_fs->act_frame = 0;

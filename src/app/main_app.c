@@ -3647,9 +3647,11 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
                   (double)r.x, (double)r.y);
     }
     if (!a11y_in_view(app, it)) {
-        a11y_fail("2.4.11 focus not obscured: control %d at (%.0f, %.0f) %.0f x %.0f is not "
-                  "scrolled into view",
-                  it->index, (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+        const HemA11yRect c = a11y_rect(app, it->clip);
+        a11y_fail("2.4.11 focus not obscured: control %d in %s at (%.0f, %.0f) %.0f x %.0f is "
+                  "not in view (visible area (%.0f, %.0f) %.0f x %.0f)",
+                  it->index, it->panel, (double)r.x, (double)r.y, (double)r.w, (double)r.h,
+                  (double)c.x, (double)c.y, (double)c.w, (double)c.h);
     }
     HemA11yRect over[HEM_UI_AUDIT_OVERLAYS_MAX];
     int n_over = 0, in_modal = !modal;

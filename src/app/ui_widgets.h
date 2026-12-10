@@ -185,6 +185,7 @@ typedef struct HemUiAuditItem {
     int index;                 /* its place in that ring's Tab order (1-based) */
     struct nk_rect hit, ring, clip;
     int focused, drawn; /* it had the ring; the ring was drawn */
+    const char *panel;  /* the nk window (or group) it is in, for the report */
 } HemUiAuditItem;
 
 typedef enum HemUiOverlayKind {
