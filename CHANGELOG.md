@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat`
   (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the
   schema, so the inspector and MCP edit them like any module's.
+- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
+  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
+  It covers the faces to other objects and materials too, so it can also model a heating
+  film between two bodies. Curved surfaces count their true area. Editable in the inspector
+  and through MCP like every heat option.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 
 ### Changed
 

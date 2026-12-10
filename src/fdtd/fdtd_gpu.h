@@ -108,6 +108,8 @@ typedef struct HemFdtdGpu {
     char error[256];        /* why init, run or a readback failed */
     HemPicGpu *pic;         /* charged particles, NULL without */
     HemGpuReduce *red;      /* reductions and samples (gpu_reduce.c), made on first use */
+    int e2;                 /* sum E^2 at every node after each step (gpu_reduce.c) */
+    uint32_t e2_steps;      /* steps summed since hem_fdtd_gpu_e2_start */
 } HemFdtdGpu;
 
 /** -1 on failure with the reason in g->error (kept after the cleanup). */
@@ -182,6 +184,13 @@ long hem_fdtd_gpu_pic_sample_decode(const HemFdtdGpu *g, const float *raw, uint3
 /** Field energy and kinetic energy (J) summed on the GPU; these wait for it. 0 or -1. */
 int hem_fdtd_gpu_field_energy(HemFdtdGpu *g, double *out);
 int hem_fdtd_gpu_kinetic_energy(HemFdtdGpu *g, double *out);
+/** Start summing E^2 at every E node after each step (the sums start from zero); the fields
+ *  stay on the GPU. 0 or -1. */
+int hem_fdtd_gpu_e2_start(HemFdtdGpu *g);
+/** Encode one summing pass (hem_fdtd_gpu_run calls it after each step while g->e2 is set). */
+void hem_fdtd_gpu_e2_encode(HemFdtdGpu *g, WGPUComputePassEncoder pass);
+/** Wait for the GPU and read the sums: out[comp * n + node], 3n doubles. 0 or -1. */
+int hem_fdtd_gpu_e2_read(HemFdtdGpu *g, double *out);
 void hem_fdtd_gpu_reduce_destroy(HemFdtdGpu *g);
 
 /* ---- shared by fdtd_gpu.c and pic_gpu.c ---- */
