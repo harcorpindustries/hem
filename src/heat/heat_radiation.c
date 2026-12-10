@@ -69,6 +69,30 @@ static void shape_normal(const HemShape *sh, const double p[3], double step, dou
     }
 }
 
+/* Does the ray p + t d, in the cell entered at tcur and left at the smallest of tmax, reach
+ * the true body behind patch pt? Samples the distance to its surface along the segment. */
+static int true_hit(const HeatModel *m, const HeatPatch *pt, const double p[3], const double d[3],
+                    double tcur, const double tmax[3]) {
+    const double t1 = fmin(tmax[0], fmin(tmax[1], tmax[2]));
+    const HemShape *sh = &m->shape[pt->shape];
+    for (int k = 0; k <= 8; ++k) {
+        const double t = tcur + (t1 - tcur) * (double)k / 8.0;
+        double x[3];
+        for (int b = 0; b < 3; ++b) {
+            double v = p[b] + t * d[b];
+            if (m->periodic & (1u << b)) {
+                const double len = (double)m->n[b] * m->h[b];
+                v -= len * floor(v / len);
+            }
+            x[b] = m->origin[b] + v;
+        }
+        if ((double)pt->body_sign * shape_sdf(sh, x) <= 0.0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static size_t cell_of(const HeatModel *m, const long ijk[3]) {
     return (size_t)ijk[0] + (size_t)m->n[0] * ((size_t)ijk[1] + (size_t)m->n[1] * (size_t)ijk[2]);
 }
@@ -117,6 +141,7 @@ static long march(const HeatModel *m, const long start[3], const double p[3], co
         tdelta[a] = m->h[a] / fabs(d[a]);
     }
     int last = -1, out = 0;
+    double tcur = 0.0; /* the ray parameter where the current cell was entered */
     const long limit = 64L * ((long)m->n[0] + (long)m->n[1] + (long)m->n[2]);
     for (long it = 0; it < limit; ++it) {
         for (int a = 0; a < 3; ++a) {
@@ -136,7 +161,11 @@ static long march(const HeatModel *m, const long start[3], const double p[3], co
             }
             /* entered through the face of axis `last` that faces the ray's origin */
             const int dir = step[last] > 0 ? 0 : 1; /* 0: the -side face, 1: the +side */
-            return m->patch_of[6 * q + 2 * (size_t)last + (size_t)dir];
+            const long j = m->patch_of[6 * q + 2 * (size_t)last + (size_t)dir];
+            if (j < 0 || m->patch[j].shape < 0 || true_hit(m, &m->patch[j], p, d, tcur, tmax)) {
+                return j;
+            }
+            /* the ray only clips a cell standing out of a curved body: it goes on */
         }
         int a = 0;
         if (tmax[1] < tmax[a]) {
@@ -146,6 +175,7 @@ static long march(const HeatModel *m, const long start[3], const double p[3], co
             a = 2;
         }
         c[a] += step[a];
+        tcur = tmax[a];
         tmax[a] += tdelta[a];
         last = a;
     }
@@ -231,6 +261,8 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                             pt->normal[b] = b == a ? (d ? 1.0 : -1.0) : 0.0;
                             pt->shift[b] = 0.0;
                         }
+                        pt->shape = -1;
+                        pt->body_sign = 1;
                         if (best >= 0 && bd < 2.0 * (m->h[0] + m->h[1] + m->h[2])) {
                             double nn[3];
                             shape_normal(&m->shape[best], fc, 1e-3 * m->h[a], nn);
@@ -238,6 +270,8 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                             const double l1 = fabs(nn[0]) + fabs(nn[1]) + fabs(nn[2]);
                             if (l1 > 0.5) {
                                 const double sdv = shape_sdf(&m->shape[best], fc);
+                                pt->shape = best;
+                                pt->body_sign = best == cand[0] ? 1 : -1;
                                 for (int b = 0; b < 3; ++b) {
                                     pt->normal[b] = sg * nn[b];
                                     pt->shift[b] = -sdv * nn[b];
