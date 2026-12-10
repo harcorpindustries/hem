@@ -221,7 +221,8 @@ checkpoint restores a run bit for bit on either device.
   boundary coefficient.
 - Uniform Cartesian grids; curved bodies are staircased at the cell size.
 - Radiation is gray and diffuse; participating media (P1, discrete ordinates) and solar load
-  from the environment layer come later. View factors are computed on the CPU.
+  from the environment layer come later. View factors are cast on the GPU when the module runs there
+  (`shaders/heat_rays.wgsl`, the same Philox rays as the CPU's), up to 2^24 cells.
 - Boundary conditions are uniform over a face or over all body surfaces.
 - The region and its objects are taken in one frame.
 - The GPU path needs 14 floats per cell in one buffer (about 2.4 million cells with the default

@@ -35,6 +35,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
   shaders/heat.wgsl
+  shaders/heat_rays.wgsl
   shaders/acoustics.wgsl
   data/materials/library.json
 )

@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normals on curved bodies) and a radiosity solve before
   every step; validated with infinite parallel plates and concentric spheres. Options
   `exchange_rays` and `exchange_seed`.
+- Radiation exchange: the view factors' rays are cast on the GPU when the heat module runs
+  there (the same counter-based rays as the CPU), and the radiosity follows on the CPU.
 - Phase change in heat conduction: materials with a melting point and a latent heat of
   fusion melt and solidify by the enthalpy method with a mushy zone (explicit, and Newton
   with enthalpy correction for the implicit schemes); validated against the Stefan problem,
