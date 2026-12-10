@@ -50,13 +50,13 @@ jobs:
       - name: Report, CPU reference solvers (full level)
         id: cpu
         continue-on-error: true
-        run: build/hem-cli validate --full --case "${{ github.event.inputs.cases || 'all' }}" --report validation-report/cpu
+        run: build/hem-cli validate --full --case "${{ github.event.inputs.cases || 'all' }}" --verbose --report validation-report/cpu
       - name: Report, GPU path on the software adapter (cases with a GPU path)
         id: gpu
         continue-on-error: true
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
-        run: build/hem-cli validate --full --gpu --case "${{ github.event.inputs.cases || 'all' }}" --report validation-report/gpu-lavapipe
+        run: build/hem-cli validate --full --verbose --gpu --case "${{ github.event.inputs.cases || 'all' }}" --report validation-report/gpu-lavapipe
       - name: Job summary
         if: always()
         run: python3 .github/scripts/validation_summary.py validation-report >> "$GITHUB_STEP_SUMMARY"
@@ -99,7 +99,7 @@ jobs:
         shell: bash
         run: |
           exe=build/hem-cli; [ -f build/Release/hem-cli.exe ] && exe=build/Release/hem-cli.exe
-          "$exe" validate --quick --report "validation-report/${{ runner.os }}"
+          "$exe" validate --quick --verbose --report "validation-report/${{ runner.os }}"
       - name: Job summary
         if: always()
         shell: bash

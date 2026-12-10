@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `hem-cli validate --gpu` runs the cases that have a GPU path.
   - A nightly workflow, `.github/workflows/validation.yml`, also runs on demand on standard GitHub-hosted runners. It runs the authoritative validation ctests and the full report on the CPU and on lavapipe on Linux, and the quick level on Windows and macOS. It uploads the reports as artifacts and posts a pass/fail table to the job summary.
   - `docs/validation.md` gains an IEEE Std 1012-2024 traceability table (integrity level 2).
+- Validation report, electromagnetics cases following IEEE Std 1597.1-2022 (FSV on every curve), the canonical problems of IEEE Std 1597.2-2010 and the FDTD code verification of IEC/IEEE 62704-1:2026:
+  - Every EM validation ctest as a report case: the PEC cavity, dielectric sphere RCS against Mie, Fresnel, the Hertzian dipole, CPML, Drude/Lorentz/Debye media, the Dallenbach absorber, resistive and PEC sheets, lumped-port S-parameters (magnitude and phase), the thin wire, conformal PEC and DFT decimation, each with the ctest's scene and tolerance.
+  - New: PEC sphere RCS (conformal) against the PEC Mie series, and a 900 MHz plane wave into a lossy tissue half-space comparing |E(z)| and local SAR(z) with a tolerance derived from the Yee scheme's exact discrete dispersion.
+  - Grid convergence (GCI, observed order, E ± u_val) for the cavity, Fresnel, the spheres, the tissue half-space and conformal PEC.
+  - `hem-cli validate --verbose` prints every check, FSV result and study.
 - `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
   added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
   floats) and they come back once; on the CPU and on several GPUs they are kept on the host
