@@ -50,6 +50,11 @@ hem_test_exe(test_acoustics unit/test_acoustics.c)
 target_link_libraries(test_acoustics PRIVATE hem_cjson)
 add_test(NAME unit.acoustics COMMAND test_acoustics ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.acoustics PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+# room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
+hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
+target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
+add_test(NAME unit.acoustics_room COMMAND test_acoustics_room)
+set_tests_properties(unit.acoustics_room PROPERTIES LABELS "unit;validation" TIMEOUT 900)
 # electromagnetics -> heat -> electromagnetics: microwave heating of a lossy slab against the
 # transfer-matrix solution, and the quasi-static loop with temperature-dependent materials
 hem_test_exe(test_heat_em unit/test_heat_em.c)
@@ -114,6 +119,11 @@ hem_test_exe(test_mcp_world unit/test_mcp_world.c)
 target_link_libraries(test_mcp_world PRIVATE hem_mcp)
 add_test(NAME unit.mcp_world COMMAND test_mcp_world ${CMAKE_BINARY_DIR}/mcp-world-out)
 set_tests_properties(unit.mcp_world PROPERTIES LABELS "unit" TIMEOUT 1200)
+# MCP acoustics tools: set-up, report, paged probes and spectra, maps, room acoustics, WAV
+hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
+target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
+add_test(NAME unit.mcp_acoustics COMMAND test_mcp_acoustics ${CMAKE_BINARY_DIR}/mcp-acoustics-out)
+set_tests_properties(unit.mcp_acoustics PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_limits unit/test_mcp_limits.c)
 target_link_libraries(test_mcp_limits PRIVATE hem_mcp)
 add_test(NAME unit.mcp_limits COMMAND test_mcp_limits ${CMAKE_BINARY_DIR}/mcp-limits-out)
@@ -176,6 +186,16 @@ set_tests_properties(unit.cli_world PROPERTIES LABELS "unit" TIMEOUT 300
 set_tests_properties(unit.cli_world_resume PROPERTIES LABELS "unit" TIMEOUT 300
                      FIXTURES_REQUIRED cli_world_ckpt)
 set_tests_properties(unit.cli_world_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with acoustics: options from the command line, probe series, room acoustics
+# and a WAV file; a refused option
+add_test(NAME unit.cli_acoustics COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --until 0.05
+         --ac-device cpu --acoustics courant=0.8 --ac-probes ${CMAKE_BINARY_DIR}/cli_ac.csv
+         --ac-room mic --ac-wav mic=${CMAKE_BINARY_DIR}/cli_ac.wav --ac-rate 44100)
+add_test(NAME unit.cli_acoustics_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --acoustics courant=2)
+set_tests_properties(unit.cli_acoustics PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_acoustics_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)

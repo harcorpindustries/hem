@@ -6,6 +6,7 @@
 #include <stddef.h>
 
 #include "hem/hem.h"
+#include "hem/world.h"
 #include "mcp/mcp.h"
 #include "platform/thread.h"
 
@@ -83,6 +84,8 @@ extern const McpTool mcp_tools_particles[];
 extern const int mcp_tools_particles_count;
 extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
+extern const McpTool mcp_tools_acoustics[];
+extern const int mcp_tools_acoustics_count;
 extern const McpTool mcp_tools_doc[];
 extern const int mcp_tools_doc_count;
 
@@ -225,6 +228,15 @@ void mcp_scene_history_free(McpServer *srv);
 /** Apply operator calls [{op, params}] to scene `scene` as one transaction (all or nothing,
  *  one undo step labelled `label`); fills r with the results and the history (tools_doc.c). */
 int mcp_run_ops(McpCall *c, const char *scene, const cJSON *calls, const char *label, McpResult *r);
+/** An open world (args.world, default the most recent) held for this call: its HemWorld,
+ *  with a handle for mcp_world_unlock; NULL with r filled (tools_world.c). */
+HemWorld *mcp_world_lock(McpCall *c, const cJSON *args, McpResult *r, void **handle);
+void mcp_world_unlock(McpServer *srv, void *handle);
+int mcp_world_id(const void *handle);
+/** Recordings the scene's acoustics modules read (signal wav): each file resolved as every
+ *  MCP path is (relative to the output folder, inside the server's root) and made
+ *  absolute in the scene's configuration; 0, or -1 with r filled (tools_acoustics.c). */
+int mcp_acoustics_files(McpServer *srv, HemScene *s, McpResult *r);
 /** A version 1 document that uses version 2 keys becomes version 2 (in place). */
 void mcp_scene_upgrade(cJSON *doc);
 
