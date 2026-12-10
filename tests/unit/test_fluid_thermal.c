@@ -427,7 +427,7 @@ static void test_example(void) {
     char path[1024], err[1024] = "";
     snprintf(path, sizeof path, "%s/world/fluid_heated_plate.json", g_examples);
     HemScene s;
-    CHECK(hem_scene_load_json(path, &s, err, sizeof err) == 0);
+    CHECK(fl_load_example_cpu(path, "air", &s) == 0);
     HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
     if (!w) {
         printf("  fluid_heated_plate.json: %s\n", err);
