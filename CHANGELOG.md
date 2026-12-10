@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- DESIGN.md: a "Human-centred design" section, following the procedure of ISO 9241-210:2019
+  and ISO 9241-11:2018. It holds the context of use, four personas (an agent among them), the
+  key tasks, and measurable usability goals such as time to first simulation, with their CI
+  proxies. It also has the ISO 9241-110:2020 interaction review checklist for every UI pull
+  request, an audit of the current UI against the seven principles (ten findings, eight
+  fixed in their own pull requests), and the editions of every UI standard followed.
+
 ### Changed
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set

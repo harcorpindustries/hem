@@ -1,7 +1,8 @@
 # HEM UI Design
 
-This document describes the visual design of the HEM desktop app: the rules, tokens and
-components that make up its look. The code is the source of truth. When the two disagree,
+This document describes the design of the HEM desktop app: who it is for and how it is
+designed and reviewed (human-centred design), and the rules, tokens and components that make
+up its look. The code is the source of truth. When the two disagree,
 fix whichever one is wrong, and keep this file in step with `src/app/theme.h`.
 
 ## Principles
@@ -18,6 +19,144 @@ fix whichever one is wrong, and keep this file in step with `src/app/theme.h`.
    is set in JetBrains Mono so it doesn't jitter while it updates.
 6. **Calm motion.** Hover, press and selection changes ease in over a few frames. Only the
    status dot of a running simulation pulses, and nothing else moves on its own.
+
+## Human-centred design
+
+HEM's UI is designed and reviewed following the procedure of these standards. Editions were
+checked on the publishers' pages on 2026-12-10. HEM claims no certification against any of
+them.
+
+| Standard | Edition and status | What HEM takes from it |
+|---|---|---|
+| ISO 9241-210 | 2019, second edition; confirmed 2025 | The human-centred design process: context of use, requirements, design, evaluation |
+| ISO 9241-11 | 2018; confirmed 2023 | Usability as effectiveness, efficiency and satisfaction in a context of use, and how to measure it |
+| ISO 9241-110 | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
+| ISO 9241-112 | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
+| ISO 9241-125 | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
+| ISO 80000-1 and the SI Brochure | ISO 80000-1:2022; SI Brochure 9th edition, text version 4.01 (2026) | Numbers and units on screen ("Typography", writing rules) |
+| CIE 015 | 2018, Colorimetry, 4th edition | CIELAB and CIEDE2000 colour differences ("Field colormaps", "Plot traces") |
+| Apple HIG, Microsoft Fluent 2, GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
+| Viridis, cividis, Okabe–Ito | Published work; no formal standard | Colour maps and categorical colours |
+
+Where the latest edition was not the one first planned: ISO 9241-112 has a 2025 second
+edition, which replaced the 2017 edition, and HEM follows the 2025 one. The SI Brochure's
+9th edition has had text revisions since 2019; HEM follows version 4.01 (June 2026).
+Accessibility (WCAG 2.2, EN 301 549, ISO 9241-171) has its own section and checks.
+
+### Context of use (ISO 9241-11)
+
+- **Users:**
+  - engineers and scientists who model a physical system and read results;
+  - students learning the physics;
+  - AI agents working through MCP, often for a person who watches the app.
+- **Goals:** set up a scene, run it, see and measure the result, export it, and repeat with
+  changes.
+- **Equipment:** a laptop or desktop with a GPU (integrated or discrete), at 1024 × 640 or
+  larger and at display scales from 1 to 2. Input is a trackpad or a mouse, plus the
+  keyboard.
+- **Environment:** office, lab or classroom; often the app is beside an editor, a terminal
+  or an agent's chat.
+
+### Personas
+
+| Persona | Who | What they need from HEM |
+|---|---|---|
+| **Maya, RF engineer** | Designs antennas and filters. Knows FDTD, S-parameters and Touchstone. Uses a mouse and many keyboard shortcuts. | Quick set-up from an example, trustworthy numbers in SI units, S-parameters and far field that export cleanly, runs she can repeat. |
+| **Tomás, acoustics consultant** | Room acoustics and noise. Knows ISO 3382 but not GPU solvers. On a laptop trackpad. | Rooms from a template, a probe he can listen to, reverberation per octave band, a report he can hand on. |
+| **Aiko, physics student** | Learning wave physics. New to simulation. Has a colour-vision deficiency (deuteranomaly). | A tour that teaches, examples that run at once, colour maps she can read, and errors that say what to do. |
+| **An agent driving HEM over MCP** | An AI agent working for one of the people above, often while they watch the app. | Every option reachable as a tool, structured results, the same names as the UI, and changes the person can see and undo. |
+
+### Key tasks
+
+| Task | Who | Path today |
+|---|---|---|
+| T1. Run a first simulation | All | Start screen ▸ an example ▸ Run (Space) |
+| T2. Change a parameter and run again | Maya, Tomás | Scene tree ▸ Properties ▸ edit ▸ Apply (Cmd/Ctrl+Enter) ▸ Run |
+| T3. Read a value at a point | Maya, Aiko | Hover the slice: the cursor readout; or Copy value at the pointer |
+| T4. Fix a scene the checks flag | Aiko | Simulation panel ▸ the note's fix button, or Edit ▸ Fixes ▸ Apply all |
+| T5. Export a result | Maya, Tomás | File ▸ Export ▸ the format |
+| T6. Find a command without knowing the menu | All | Cmd/Ctrl+K, then type |
+| T7. Let an agent set up and run a scene the person watches | Agent | Agent ▸ Start link, then the client's MCP tools |
+
+### Usability goals (ISO 9241-11)
+
+Each goal is measurable. They are checked by moderated sessions with at least five people per
+persona before a minor release, timed from the recording. The CI proxies below run on every
+pull request.
+
+| Measure | Goal | CI proxy |
+|---|---|---|
+| Effectiveness: T1–T6 completed without help | ≥ 90 % of attempts | The screens of T1, T2, T4, T5 and T6 are rendered and checked in gui-smoke (`smoke_start`, `smoke_edit_*`, `smoke_checks`, `smoke_menu`, `smoke_palette_search`) |
+| Efficiency: time to first simulation (T1), from launch to a running example | ≤ 30 s for a new user, ≤ 5 s for an expert | T1 is two user actions (pick an example, Run); `smoke_start` renders the start screen with its examples |
+| Efficiency: user actions for T2 | ≤ 5 | Apply and Run each have one shortcut |
+| Efficiency: T6 finds any menu command | ≤ 3 typed characters for the 20 most used commands | None yet |
+| Use errors: runs started on a scene with errors | 0 (the checks block it and offer a fix) | `unit.checks` |
+| Satisfaction: System Usability Scale (Brooke 1996) | ≥ 75 | None; from the sessions |
+
+### The design process (ISO 9241-210)
+
+ISO 9241-210 has four activities. In HEM they map to:
+
+1. **Understand and specify the context of use.** The personas, tasks and context above;
+   PLAN.md for the domains to come.
+2. **Specify the user requirements.** The usability goals above, the UI/MCP parity rule
+   (every option in the app and via MCP), and the accessibility requirements.
+3. **Produce design solutions.** The tokens and components in this file, built as small
+   pull requests with screenshots from the gui-smoke artifact.
+4. **Evaluate against the requirements.** The review checklist below on every UI pull
+   request, the CI checks (contrast, colour vision, units on screen, design tokens,
+   accessibility, option parity), and the sessions before a minor release. Findings go back
+   into step 1.
+
+### Interaction review checklist (ISO 9241-110:2020)
+
+Every pull request that changes the UI answers these seven questions in its description,
+with the gui-smoke screenshots. Answer "n/a" where a principle doesn't apply.
+
+1. **Suitability for the user's tasks.** Does the change shorten one of the key tasks, or at
+   least not lengthen it? Are the defaults the ones most people want, so most users never
+   change them?
+2. **Self-descriptiveness.** Can users tell where they are, what they can do and what will
+   happen, without the docs? Does every icon button have a tooltip with its shortcut, and
+   does every greyed-out control say why? Does every value carry its unit, with SI
+   prefixes?
+3. **Conformity with user expectations.** Does it use the platform's shortcuts and wording
+   ("Platform conventions") and one name per thing (the writing rules)? Does it work the
+   same as the nearest existing control?
+4. **Learnability.** Is it in the command palette, the keyboard shortcuts list and, if it is
+   central, the tour? Does it behave the same in every window?
+5. **Controllability.** Can users pause, cancel or leave (Esc) at any point? Is each change
+   one undo step? Can it be used from the keyboard alone (Tab, Space, Enter)?
+6. **Use error robustness.** Are mistakes prevented: limits, pre-run checks, a confirmation
+   only before losing work? When one happens, does the message say what went wrong and how
+   to fix it, with a fix button where possible? Are typed values validated, never silently
+   changed?
+7. **User engagement.** Does it keep the calm, flat look of the tokens? Does motion stay
+   under the "Motion" rules? Do colours read for every kind of colour vision (CI simulates
+   them)?
+
+### Audit of the current UI (2026-12-10)
+
+The whole app was reviewed against the seven principles. Each finding is fixed in the pull
+request named, or left open with a reason.
+
+| # | Principle | Finding | Status |
+|---|---|---|---|
+| 1 | Self-descriptiveness | Greyed-out menu items gave no reason. | Fixed: the reason replaces the shortcut while the item is highlighted (platform-conventions PR) |
+| 2 | Self-descriptiveness | Field values used computer notation (`±1.200e-03 V/m`, a hyphen for minus). The photons view put the unit in the label ("Energy, J/Hz") instead of on the value. | Fixed in #143: SI prefixes, the minus sign, `× 10ⁿ`, units on values |
+| 3 | Conformity with user expectations | Percentages had no space before `%`, unlike the SI Brochure. | Fixed in #143 |
+| 4 | Conformity with user expectations | Menus showed `...` instead of `…`. Windows showed Quit and Ctrl+Shift+Z where Windows apps show Exit (Alt+F4) and Ctrl+Y. macOS showed F11 for full screen instead of Ctrl+Cmd+F. | Fixed in the platform-conventions PR |
+| 5 | Learnability | The keyboard shortcuts list showed the same keys on every platform. | Fixed in the platform-conventions PR |
+| 6 | User engagement | The default colour map for magnitudes (night vision) was not perceptually uniform: its CIEDE2000 steps vary 8.4-fold. | Fixed in #147: viridis by default, plus cividis |
+| 7 | User engagement, accessibility | The third trace colour merged with the first for tritanopes (7.9 apart). The species colours merged for deuteranopes (0.8 apart). | Fixed in #147: a new third trace colour and the Okabe–Ito set for species |
+| 8 | Conformity (consistency) | Panel code held hex colours and font sizes as numbers, against the token rule. Two unused helpers from the first, tactical style were still there. | Fixed in #149: tokens and a CI check |
+| 9 | Use error robustness | A typed value outside a field's limits is clamped without telling the user. A value that can't be read is dropped the same way. | Open. The quantity field (`hem_ui_quantity`) has no way to report to the app's notices. The plan is for it to flash the field and log "Kept within 1 mm to 2 m". |
+| 10 | Suitability for the tasks | Time to first simulation is two actions from the start screen, but nothing measures it in seconds. | Open: the moderated sessions above will time it. |
+| 11 | Controllability | Every edit is one undo step, runs pause with Space, and Esc leaves every menu, sheet and replay. | No finding |
+| 12 | Learnability | The command palette, the shortcut list (F1), the tour and the welcome screen cover every command. | No finding |
+
+Accessibility findings (keyboard, focus, target size, zoom, screen readers) are kept with the
+accessibility checks.
 
 ## Colour
 
