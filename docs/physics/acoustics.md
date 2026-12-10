@@ -135,6 +135,39 @@ cells. Checkpoints hold the whole state (fields, memory variables, CPML and disp
 memories, the maps' sums with their compensations, the probe series, the time step) and restore
 bit for bit on either device.
 
+## Room acoustics and auralisation
+
+A probe's series is an impulse response when its source is an `impulse` (or any short pulse:
+the metrics come from the band-filtered energy, so a gaussian works as well). From it
+(`src/acoustics/acoustics_room.c`, ISO 3382-1):
+
+- **Bands**: octaves or third octaves, each a zero-phase band-pass (second-order Butterworth
+  high- and low-pass at the band edges, run forwards and backwards: fourth order at each edge),
+  up to the time step's Nyquist frequency.
+- **Onset** of the direct sound where the squared response first comes within 20 dB of its
+  peak; **Schroeder**'s backward integration gives the decay curve from there.
+- **EDT** (0 to -10 dB), **T20** (-5 to -25 dB) and **T30** (-5 to -35 dB), each the
+  least-squares slope extrapolated to 60 dB, with the fit's correlation; **C50**, **C80**
+  (early to late energy, dB), **D50** (early to total) and the **centre time**.
+- **Sabine** `T = 24 ln10 V / (c S a)` and **Eyring** `T = 24 ln10 V / (-c S ln(1 - a))` for a
+  room's volume, surface and mean random-incidence absorption; the random-incidence absorption
+  of a locally reacting real impedance comes from Paris' integral over angles.
+- **Auralisation**: the response resampled to an audio rate (a Hann-windowed sinc, cut off at
+  0.95 of the lower Nyquist frequency) and, with a dry recording, convolved with it (FFT); written
+  as 32-bit float or 16-bit PCM WAV, normalised to -1 dBFS or calibrated (`full_scale` Pa).
+
+## Tools
+
+- **Operator** `acoustics.setup` (document undo, `op_call`, `batch`): an object (its region
+  follows its bounds) or a region gets an acoustics module with its options, and
+  `temperature_from` couples another module's temperature (`heat.T`) into it.
+- **MCP**: `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
+  `acoustics_map` (paged), `acoustics_room` (with Sabine and Eyring) and `acoustics_auralise`
+  (docs/mcp.md). Every option is also a property path for `prop_get` / `prop_set`.
+- **CLI**: `hem-cli world scene.json` with `--acoustics KEY=VALUE` (every acoustics module),
+  `--ac-device`, `--ac-probes FILE.csv`, `--ac-room PROBE [--ac-fraction 3]`,
+  `--ac-wav PROBE=FILE.wav [--ac-dry RECORDING.wav] [--ac-rate HZ]`.
+
 ## Limits
 
 - Linear acoustics: small amplitudes, no flow (no convection of sound by a mean flow, no
@@ -164,6 +197,10 @@ tolerances fixed from the physics and the discretisation, never loosened:
 | Mars atmosphere from the environment alone | the gas law of the mixture | 0.2 % (time of flight) |
 | Energy in closed rigid and periodic boxes, monopoles and dipoles | stored = put in | 1e-10 (round-off) |
 | A lossy medium | `exp(-2 c alpha t)` | 0.5 % |
+| Room acoustics of exponential decays (T60 0.8 s) | EDT, T20, T30; `D50 = 1 - e^(-0.05 k)`, `C80 = 10 log(e^(0.08 k) - 1)`, `Ts = 1 / k` | 0.5 %; 2e-3, 0.02 dB, 1 ms |
+| The same under noise, in octave bands 125 Hz to 4 kHz | T30 | 5 % (one noise record) |
+| Reverberant room 2 × 1.6 × 1.2 m, every wall absorbing 0.1 at normal incidence (0.18 random), 500 Hz octave | Eyring | 15 % (a rectangular room is not perfectly diffuse) |
+| Resampling and convolution | a sine, a delayed impulse | 2e-3, 2 % |
 | Checkpoint / restore, repeated runs | bit for bit | exact |
 | GPU against CPU (every part of the module at once) | the CPU | 1e-4 of the peak |
 | One tool: half a duct heated to 330 K by a heat module coupled through `c(T)` | the first mode from a Sturm–Liouville solution of `-(T g')' + kx^2 T g = mu g` (the gas law at constant pressure) | the shift within 1.5 % |
