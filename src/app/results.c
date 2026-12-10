@@ -74,10 +74,10 @@ void hem_results_tabs(App *app) {
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
         /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
          * Sound 5 */
-        static const char *const items[6] = {"Slice",   "3D",     "Far field", "S-parameters",
-                                             "Photons", "Sound"};
-        static const char *const short_items[6] = {"Slice", "3D", "Far", "S-par.", "Phot.",
-                                                   "Sound"};
+        static const char *const items[6] = {"Slice",        "3D",      "Far field",
+                                             "S-parameters", "Photons", "Sound"};
+        static const char *const short_items[6] = {"Slice",  "3D",    "Far",
+                                                   "S-par.", "Phot.", "Sound"};
         static const int mode_of[6] = {0, 3, 1, 2, 4, 5};
         static const int tab_of[6] = {0, 2, 3, 1, 4, 5};
         nk_layout_row_dynamic(ctx, h, 1);

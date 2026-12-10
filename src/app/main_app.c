@@ -2339,8 +2339,8 @@ static int record_finish(Recorder *r) {
 
 static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
                                             "done",  "unstable", "error"};
-static const char *const k_view_names[] = {"field", "far_field", "sparams", "3d", "photons",
-                                            "sound"};
+static const char *const k_view_names[] = {"field", "far_field", "sparams",
+                                           "3d",    "photons",   "sound"};
 static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
 
 static char *agent_state(App *app) {
