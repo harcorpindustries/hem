@@ -54,8 +54,21 @@ void hem_ui_input(const struct nk_context *ctx);
 /** Forget the current press, so its release acts on nothing (a press that closed a menu). */
 void hem_ui_cancel_press(void);
 
-/** Keyboard focus (Tab, Shift+Tab, Space / Enter, Esc). Move the ring, ask whether a widget
- *  has it, activate it, drop it. */
+/** One window's keyboard focus ring: each OS window keeps its own (App.w->focus), so Tab in
+ *  one window never moves the ring in another. Zero-initialised: no widget has the focus. */
+typedef struct HemUiFocus {
+    int focus;      /* index + 1 of the focused widget, 0 none */
+    int n, last_n;  /* focusable widgets drawn so far this frame / in the last frame */
+    long act_frame; /* frame Space / Enter was pressed for the focused widget */
+    long frame;     /* frame its count was last started */
+    float scale;    /* the window's scale (sizes the ring) */
+} HemUiFocus;
+
+/** Make `f` the ring the widgets drawn next register with (when a window's frame or input
+ *  starts); the first call in a frame starts its count afresh. */
+void hem_ui_focus_use(HemUiFocus *f, float scale);
+/** Keyboard focus (Tab, Shift+Tab, Space / Enter, Esc) of the ring in use. Move the ring, ask
+ *  whether a widget has it, activate it, drop it. */
 void hem_ui_focus_move(int dir);
 int hem_ui_focus_active(void);
 void hem_ui_focus_activate(void);
@@ -64,8 +77,29 @@ void hem_ui_focus_clear(void);
  *  the Tab order when it is scrolled out of view): draws the focus ring when it has the
  *  focus and returns 1 when Space or Enter activated it. */
 int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale);
+/** The next widget of the layout is focusable (a text or number field): with the ring on it,
+ *  Space or Enter puts the cursor in it. */
+void hem_ui_focus_edit(struct nk_context *ctx);
+/** The next widget of the layout is focusable (a choice): 1 when Space or Enter activated it
+ *  (the caller moves to the next choice). */
+int hem_ui_focus_next(struct nk_context *ctx);
+/** nk_combo in the Tab order: with the ring on it, Space or Enter picks the next choice. */
+int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, int selected,
+                 int item_height, struct nk_vec2 size);
 /** 1 when the left button was released over `r` this frame after being pressed inside it. */
 int hem_ui_clicked(const struct nk_context *ctx, struct nk_rect r);
+
+/** What a panel shows when it has nothing to show yet: empty (nothing there; the hint says how
+ *  to add it), loading (being computed; the title's dots move) or an error (the title in the
+ *  alert colour, with "Error:" so the colour is not the only sign). Centred in `area`; the hint
+ *  is left out when the area is too low for both lines. */
+typedef enum HemUiStateKind {
+    HEM_UI_STATE_EMPTY = 0,
+    HEM_UI_STATE_LOADING,
+    HEM_UI_STATE_ERROR
+} HemUiStateKind;
+void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind kind,
+                  const char *title, const char *hint);
 
 /** Button with optional icon. `accent` is the palette colour (0xRRGGBB) of the style. */
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
