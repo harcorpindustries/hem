@@ -236,7 +236,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
   and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
   outlet now takes the stable zero-gradient outflow's populations and moves the whole cell,
-  every direction alike, to the outlet's density. The example is back at Re 117, Mach 0.1.
+  every direction alike, to the outlet's density. BGK and TRT now hold; the regularised
+  collision with a pressure outlet still does not at that tau (documented). The example is back
+  at Re 117 and Mach 0.1, with TRT.
 - App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
   4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
 - App: an edit dragged or typed in a view window or a panel's own window becomes one undo
