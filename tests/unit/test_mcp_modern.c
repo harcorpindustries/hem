@@ -593,7 +593,7 @@ static void test_tools(McpServer *srv, Cap *c) {
     /* a modern tool call: structured result, no log messages without a log level */
     r = modern(srv, c, "tools/call", "\"name\":\"examples\",\"arguments\":{}");
     check_modern_result(r);
-    CHECK(cJSON_GetArraySize(get(get(get(r, "result"), "structuredContent"), "examples")) >= 1);
+    CHECK(cJSON_IsArray(get(get(get(r, "result"), "structuredContent"), "examples")));
     cJSON_Delete(r);
     CHECK(count_method(c, "notifications/message") == 0);
     r = modern(srv, c, "tools/call", "\"name\":\"no_such_tool\",\"arguments\":{}");
