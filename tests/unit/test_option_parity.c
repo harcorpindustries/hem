@@ -144,7 +144,11 @@ static const char *k_base =
     "{\"name\":\"ac\",\"kind\":\"acoustics\",\"region\":\"r\","
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"impedance\"}],"
     "\"sources\":[{\"kind\":\"monopole\"}],\"probes\":[{\"name\":\"mic\"}],"
-    "\"monitors\":[{\"name\":\"map\",\"frequencies\":[100]}]}],"
+    "\"monitors\":[{\"name\":\"map\",\"frequencies\":[100]}]},"
+    "{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"r\","
+    "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"velocity\"}],"
+    "\"forces\":[{\"name\":\"drag\"}],\"probes\":[{\"name\":\"pr\"}],"
+    "\"planes\":[{\"name\":\"pl\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -176,6 +180,11 @@ static const struct {
     {"acoustics.source", "physics/ac/sources/0"},
     {"acoustics.probe", "physics/ac/probes/0"},
     {"acoustics.monitor", "physics/ac/monitors/0"},
+    {"module.fluid", "physics/fl"},
+    {"fluid.boundary", "physics/fl/boundaries/0"},
+    {"fluid.force", "physics/fl/forces/0"},
+    {"fluid.probe", "physics/fl/probes/0"},
+    {"fluid.plane", "physics/fl/planes/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},

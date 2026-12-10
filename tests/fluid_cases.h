@@ -1,0 +1,242 @@
+/*
+ * Flow cases shared by the CPU tests (tests/unit/test_fluid.c) and the GPU tests
+ * (tests/gpu/test_gpu_fluid.c): scenes run through the world engine and the analytic and
+ * published solutions they are checked against. Each case takes the device ("cpu" or "gpu").
+ */
+#ifndef HEM_TEST_FLUID_CASES_H
+#define HEM_TEST_FLUID_CASES_H
+
+#include "hem_test.h"
+
+#include "fluid/fluid.h"
+#include "hem/hem.h"
+#include "hem/world.h"
+#include "world/modules.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FL_PI 3.14159265358979323846
+
+static inline HemWorld *fl_build(const char *json, char *err, size_t n) {
+    HemScene s;
+    if (hem_scene_parse_json(json, &s, err, n) != 0) {
+        return NULL;
+    }
+    HemWorld *w = hem_world_from_scene(&s, err, n);
+    hem_scene_free(&s);
+    return w;
+}
+
+static inline HemWorld *fl_must_build(const char *json) {
+    char err[1024] = "";
+    HemWorld *w = fl_build(json, err, sizeof err);
+    if (!w) {
+        printf("  world refused: %s\n", err);
+    }
+    CHECK(w != NULL);
+    return w;
+}
+
+/* The fluid module named `name` (its state). */
+static inline void *fl_state(HemWorld *w, const char *name) {
+    char f[96];
+    snprintf(f, sizeof f, "%s.u", name);
+    const int fi = hem_world_find_field(w, f);
+    HemFieldInfo info;
+    if (fi < 0 || hem_world_field_info(w, fi, &info) != 0) {
+        return NULL;
+    }
+    return hem_world_module_state(w, info.module);
+}
+
+/* Run until time t in windows of `window` seconds. 0 on success. */
+static inline int fl_run(HemWorld *w, double t, double window) {
+    while (hem_world_time(w) < t * (1.0 - 1e-12)) {
+        const double left = t - hem_world_time(w);
+        if (hem_world_step(w, left < window ? left : window) != 0) {
+            printf("  step failed: %s\n", hem_world_error(w));
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* Velocity component `comp` (m/s) of cell (i, j, k) of the module's region. */
+static inline double fl_u(HemWorld *w, const char *name, int comp, unsigned i, unsigned j,
+                          unsigned k) {
+    char f[96];
+    snprintf(f, sizeof f, "%s.u", name);
+    const int fi = hem_world_find_field(w, f);
+    HemFieldInfo info;
+    if (fi < 0 || hem_world_field_info(w, fi, &info) != 0) {
+        return NAN;
+    }
+    const float *d = hem_world_field_data(w, fi);
+    const size_t n = info.count[0] * info.count[1] * info.count[2];
+    return d[(size_t)comp * n + i + info.count[0] * (j + info.count[1] * k)];
+}
+
+/* ------------------------------------------------------------------ scenes */
+
+/* A channel between two walls at y = 0 and y = H (H = ny cells of dx), periodic along x and z,
+ * driven by a body force g along x (or by a moving wall at y = H when lid > 0): plane
+ * Poiseuille or Couette flow. The fluid has density 1000 and kinematic viscosity nu. */
+static inline void fl_channel_scene(char *buf, size_t size, const char *device, int ny, double dx,
+                                    double nu, double g, double lid, double dt,
+                                    const char *extra_bc, const char *extra) {
+    snprintf(
+        buf, size,
+        "{\"schema_version\":2,\"name\":\"channel\",\"domain\":{\"min\":0,\"max\":1,"
+        "\"cell\":0.1},\"time\":{\"steps\":1},"
+        "\"materials\":[{\"name\":\"oil\",\"eps_r\":1,\"fluid\":{\"density\":1000,"
+        "\"viscosity\":%.17g}}],"
+        "\"regions\":[{\"name\":\"ch\",\"min\":[0,0,0],\"max\":[%.17g,%.17g,%.17g],"
+        "\"cell\":%.17g}],"
+        "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"ch\","
+        "\"background\":\"oil\",\"device\":\"%s\",\"time_step\":%.17g,"
+        "\"body_force\":[%.17g,0,0],\"velocity_scale\":0.01,"
+        "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"periodic\"},"
+        "{\"where\":\"xmax\",\"type\":\"periodic\"},"
+        "{\"where\":\"zmin\",\"type\":\"periodic\"},{\"where\":\"zmax\",\"type\":\"periodic\"},"
+        "{\"where\":\"ymax\",\"type\":\"wall\",\"velocity\":[%.17g,0,0]}%s]%s}]}",
+        1000.0 * nu, dx, ny * dx, dx, dx, device, dt, g, lid, extra_bc ? extra_bc : "",
+        extra ? extra : "");
+}
+
+/* Largest error of the channel's profile against u(y) (m/s), relative to the largest |u(y)|. */
+static inline double fl_profile_error(HemWorld *w, int ny, double dx,
+                                      double (*exact)(double y, const double *p),
+                                      const double *par) {
+    double e = 0.0, peak = 0.0;
+    for (int j = 0; j < ny; ++j) {
+        const double y = (j + 0.5) * dx;
+        const double ue = exact(y, par);
+        const double un = fl_u(w, "fl", 0, 0, (unsigned)j, 0);
+        e = fmax(e, fabs(un - ue));
+        peak = fmax(peak, fabs(ue));
+    }
+    return peak > 0.0 ? e / peak : INFINITY;
+}
+
+static inline double fl_poiseuille(double y, const double *p) {
+    /* p: g, nu, H */
+    return p[0] / (2.0 * p[1]) * y * (p[2] - y);
+}
+
+/* Plane Poiseuille flow with walls at y = 0 and H = 16 cells: the largest error of the steady
+ * profile, relative to the centre velocity, for a collision model and lattice. */
+static inline double fl_poiseuille_error(const char *device, const char *extra) {
+    const int ny = 16;
+    const double dx = 1e-3, nu = 1e-4, H = ny * dx, umax = 0.01;
+    const double g = 8.0 * nu * umax / (H * H);
+    static char json[8192];
+    fl_channel_scene(json, sizeof json, device, ny, dx, nu, g, 0.0, 1e-3, NULL, extra);
+    HemWorld *w = fl_must_build(json);
+    if (!w) {
+        return INFINITY;
+    }
+    /* 12 viscous times H^2 / (pi^2 nu): the slowest mode is down by e^-12 */
+    const double par[3] = {g, nu, H};
+    double e = fl_run(w, 12.0 * H * H / (FL_PI * FL_PI * nu), 0.25) == 0
+                   ? fl_profile_error(w, ny, dx, fl_poiseuille, par)
+                   : INFINITY;
+    hem_world_destroy(w);
+    return e;
+}
+
+/* Flow past a circular cylinder of diameter D = 10 cells at Re 100 in a channel 20 D long and
+ * 10 D wide (free-slip sides), periodic across (2D), started from rest with the inflow ramped
+ * up; the cylinder sits 2 % of D off the centre line so it sheds without waiting for noise. */
+static inline void fl_cylinder_scene(char *buf, size_t size, const char *device, double t_avg) {
+    const double D = 0.1, dx = 0.01, U = 1.0, nu = U * D / 100.0;
+    snprintf(
+        buf, size,
+        "{\"schema_version\":2,\"name\":\"cylinder\",\"domain\":{\"min\":0,\"max\":1,"
+        "\"cell\":0.1},\"time\":{\"steps\":1},"
+        "\"materials\":[{\"name\":\"fl\",\"eps_r\":1,\"fluid\":{\"density\":1,"
+        "\"viscosity\":%.17g}},{\"name\":\"steel\",\"eps_r\":1}],"
+        "\"objects\":[{\"name\":\"cyl\",\"type\":\"cylinder\",\"material\":\"steel\","
+        "\"center\":[%.17g,%.17g,-1],\"radius\":%.17g,\"height\":2,\"axis\":\"z\"}],"
+        "\"regions\":[{\"name\":\"tunnel\",\"min\":[0,0,0],\"max\":[%.17g,%.17g,%.17g],"
+        "\"cell\":%.17g}],"
+        "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"tunnel\","
+        "\"background\":\"fl\",\"device\":\"%s\",\"collision\":\"regularized\","
+        "\"average_start\":%.17g,\"sample_interval\":%.17g,"
+        "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"velocity\",\"velocity\":[%.17g,0,0],"
+        "\"ramp_time\":%.17g},{\"where\":\"xmax\",\"type\":\"pressure\"},"
+        "{\"where\":\"ymin\",\"type\":\"symmetry\"},{\"where\":\"ymax\",\"type\":\"symmetry\"},"
+        "{\"where\":\"zmin\",\"type\":\"periodic\"},{\"where\":\"zmax\",\"type\":\"periodic\"}],"
+        "\"forces\":[{\"name\":\"drag\",\"entity\":\"cyl\"}]}]}",
+        nu, 5.0 * D, 5.0 * D + 0.02 * D, 0.5 * D, 20.0 * D, 10.0 * D, dx, dx, device, t_avg,
+        0.02 * D / U, U, 2.0 * D / U);
+}
+
+/* St and the mean Cd of the cylinder after `t_end` (s); D / U = 0.1 s. 0 on success. */
+static inline int fl_cylinder(const char *device, double *st, double *cd, double *cl) {
+    static char json[8192];
+    const double t_avg = 5.0, t_end = 9.0; /* 50 and 90 D / U */
+    fl_cylinder_scene(json, sizeof json, device, t_avg);
+    HemWorld *w = fl_must_build(json);
+    if (!w) {
+        return -1;
+    }
+    int rc = fl_run(w, t_end, 0.5);
+    FlReport r;
+    if (rc == 0 && fl_module_report(fl_state(w, "fl"), &r) == 0 && r.nforce == 1) {
+        *st = r.force[0].strouhal;
+        *cd = r.force[0].cd;
+        *cl = r.force[0].cl;
+        printf("  cylinder at Re %.1f on the %s: St %.4f, mean Cd %.4f, mean Cl %.4f (tau %.4f, "
+               "%ld steps, %zu samples)\n",
+               r.reynolds, device, *st, *cd, *cl, r.tau, r.steps, r.samples);
+    } else {
+        rc = -1;
+    }
+    hem_world_destroy(w);
+    return rc;
+}
+
+/* A busy scene that uses most of the module at once: an inlet with a parabolic profile and a
+ * ramp, a pressure outlet, a wall with a wall function, a symmetry face, a curved body
+ * (Bouzidi) that also spins, a staircase box, WALE turbulence, a body force, probes, forces and
+ * planes. */
+static inline void fl_busy_scene(char *buf, size_t size, const char *device, const char *lattice,
+                                 const char *collision, const char *turbulence,
+                                 const char *storage) {
+    snprintf(buf, size,
+             "{\"schema_version\":2,\"name\":\"busy\",\"domain\":{\"min\":0,\"max\":1,"
+             "\"cell\":0.1},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"water2\",\"eps_r\":1,\"fluid\":{\"density\":1000,"
+             "\"viscosity\":0.02}},{\"name\":\"steel\",\"eps_r\":1}],"
+             "\"objects\":[{\"name\":\"ball\",\"type\":\"sphere\",\"material\":\"steel\","
+             "\"center\":[0.012,0.0081,0.0079],\"radius\":0.0031},"
+             "{\"name\":\"step\",\"type\":\"box\",\"material\":\"steel\","
+             "\"min\":[0.022,0,0],\"max\":[0.026,0.004,0.016]}],"
+             "\"regions\":[{\"name\":\"duct\",\"min\":[0,0,0],\"max\":[0.032,0.016,0.016],"
+             "\"cell\":0.001}],"
+             "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"duct\","
+             "\"background\":\"water2\",\"device\":\"%s\",\"lattice\":\"%s\","
+             "\"collision\":\"%s\",\"turbulence\":\"%s\",\"storage\":\"%s\","
+             "\"body_force\":[0,0,-0.5],\"initial_velocity\":[0.02,0,0],"
+             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"velocity\",\"velocity\":[0.1,0,0],"
+             "\"profile\":\"parabolic\",\"ramp_time\":0.002},"
+             "{\"where\":\"xmax\",\"type\":\"pressure\",\"pressure\":1},"
+             "{\"where\":\"ymin\",\"type\":\"wall\",\"wall_function\":\"log\"},"
+             "{\"where\":\"zmax\",\"type\":\"symmetry\"},"
+             "{\"where\":\"surface\",\"entity\":\"ball\",\"type\":\"wall\","
+             "\"angular_velocity\":[0,0,20]},"
+             "{\"where\":\"surface\",\"entity\":\"step\",\"type\":\"wall\","
+             "\"interpolation\":\"bounce_back\"}],"
+             "\"forces\":[{\"name\":\"ball\",\"entity\":\"ball\"},"
+             "{\"name\":\"all\"}],"
+             "\"probes\":[{\"name\":\"a\",\"position\":[0.018,0.0083,0.0077]},"
+             "{\"name\":\"b\",\"position\":[0.029,0.012,0.004]}],"
+             "\"planes\":[{\"name\":\"in\",\"axis\":\"x\",\"position\":0.003},"
+             "{\"name\":\"out\",\"axis\":\"x\",\"position\":0.030}]}]}",
+             device, lattice, collision, turbulence, storage);
+}
+
+#endif
