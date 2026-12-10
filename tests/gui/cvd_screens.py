@@ -103,7 +103,7 @@ def theme_groups(theme_h):
         m = re.search(r"#define HEM_COL_%s\s+0x([0-9A-Fa-f]{6})" % name, text)
         groups["semantic"][rgb(m.group(1))] = name.lower()
     for macro, label in (("HEM_TRACE_COLORS", "trace"), ("HEM_SPECIES_COLORS", "species")):
-        m = re.search(r"#define %s \{([^}]*)\}" % macro, text)
+        m = re.search(r"#define %s\s*\\?\s*\{([^}]*)\}" % macro, text)
         groups[label] = {rgb(h): f"{label} {i + 1}"
                          for i, h in enumerate(re.findall(r"0x([0-9A-Fa-f]{6})", m.group(1)))}
     return groups
