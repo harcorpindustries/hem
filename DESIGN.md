@@ -361,11 +361,11 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Screenshot .png) · Settings... · Quit |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
-| Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep · Auto speed, Steps per frame ▸ |
-| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
+| Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
+| View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
@@ -410,7 +410,7 @@ Taps go through the click queue like every other click.
 | Working area | *(the selection)* Duplicate, Delete, Rename, Hide, Isolate, Show all · *(on the slice)* Probe at the pointer, Cut across here, Copy value at the pointer · *(3D)* Slice through the selection · Insert ▸, Fit view *Working area:* Slice, 3D, then *Field:* Plane ▸, Component ▸, Colour map ▸, Auto range, Log scale (slice) or *Display:* Volume (3D) ▸, Particles ▸ (3D) |
 | Scene tree row | Duplicate, Delete, Rename, Hide, Isolate, Show all · Slice through the selection, Insert ▸, Fit view |
 | Probe plot | Copy probe values *Export:* Probe signals (.csv), S-parameters (.csv), Far field (.csv) |
-| Far field, S-parameters, Photons (the working area showing results) | *Export:* what it shows (Far field (.csv); S-parameters (.csv), S-parameters (Touchstone); Photons (.csv)) *Working area:* Slice, 3D, Far field, S-parameters, Photons |
+| Far field, S-parameters, Photons, Sound (the working area showing results) | *Export:* what it shows (Far field (.csv); S-parameters (.csv), S-parameters (Touchstone); Photons (.csv); Sound at the probe (.csv), What the probe hears (.wav), Room acoustics (.csv)) · Sound only: *Probe:* each probe of the acoustics module *Show:* Pressure and spectrum, Pressure over time, Spectrum, Pressure in dB *World:* Run / Pause world, Rebuild world · *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound |
 | Timeline | Run / Pause, Step once, Reset fields · Replay from the start, Back to live |
 | The log | Copy line (the line clicked), Copy all, Clear *Collapse:* Log *Panels:* the layout |
 | Side panels | *Collapse:* the panel clicked *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen |
@@ -937,9 +937,9 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 ### Results views
 
 - **View switch:** a segmented control in the viewport's top-right corner switches between
-  **Slice**, **3D**, **Far field**, **S-parameters** and **Photons** (`src/app/results.c`).
-  It is 470 px wide, narrower in a narrow viewport, where the labels shorten to Slice / 3D /
-  Far / S-par. / Phot. The other
+  **Slice**, **3D**, **Far field**, **S-parameters**, **Photons** and **Sound**
+  (`src/app/results.c`). It is 540 px wide, narrower in a narrow viewport, where the labels
+  shorten to Slice / 3D / Far / S-par. / Phot. / Sound. The other
   views replace the field slice and keep the same rounded card behind them.
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
@@ -975,6 +975,29 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     dim note that the picture is semi-classical.
   - Empty states: no detector in the scene, not applied yet, and no light at the detector
     yet. The app draws at most 100,000 photons; the export writes the scene's full count.
+- **Sound** (`src/app/sound_view.c`), the scene's acoustics modules (the world of the scene
+  runs in the app: `src/app/world_run.c`, a few windows per frame within 12 ms):
+  - A run bar: **Run world** (primary, play icon; **Pause** with the pause icon while it
+    runs), the world's state and time in text dim (the error in alert red when it failed),
+    and **Rebuild** (secondary).
+  - The probe's pressure over time above its spectrum, each in a well with the small-font
+    title above its top-left corner. The pressure is drawn as one minimum and maximum per
+    pixel column (trace colour 1, 1.2 px), so a long impulse response stays within the
+    draw list; **Pressure in dB** (context menu) shows its level instead, 80 dB deep. The
+    spectrum (trace colour 3, 1.5 px) is the level of the Fourier transform in dB re
+    20 µPa/Hz on a logarithmic frequency axis from the time step's Nyquist frequency down
+    three decades, 60 dB deep, with decade lines brighter.
+  - A side bar (when the view is wider than 760 px) in a `HEADER` card: **Room
+    acoustics**, a table of EDT, T30 (T20 when the decay is shorter), C80 and D50 for the
+    whole band (title colour) and each octave from 63 Hz to 8 kHz (text colour), an em dash
+    where the decay is too short to measure.
+  - Hovering a plot replaces the module, probe and sample count in the top-right corner with
+    the time and pressure, or the frequency and level, under the pointer.
+  - The context menu exports the probe's series (.csv), what it hears (.wav, 48 kHz, -1
+    dBFS) and the room acoustics (.csv), picks the probe and what is shown, and runs or
+    rebuilds the world.
+  - Empty states: no acoustics module in the scene (the hint names
+    `examples/world/acoustics_room.json`), and no sound recorded yet.
 - **Plot styling:** plot wells use `#0C0F0E`, grid lines `#1C2420` with a brighter
   `#27312C` for outer rings and axes, and labels use the small font in text dim. The probe
   plot in the Simulation panel uses the same well (6 px radius, no outline), grid and
