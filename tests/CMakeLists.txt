@@ -44,6 +44,12 @@ hem_test_exe(test_heat unit/test_heat.c)
 target_link_libraries(test_heat PRIVATE hem_cjson)
 add_test(NAME unit.heat COMMAND test_heat ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.heat PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+# linear acoustics on the CPU reference: free field, room modes, impedance walls, a Helmholtz
+# resonator, relaxation and ISO 9613, Mars, the energy budget, checkpoints, heat -> acoustics
+hem_test_exe(test_acoustics unit/test_acoustics.c)
+target_link_libraries(test_acoustics PRIVATE hem_cjson)
+add_test(NAME unit.acoustics COMMAND test_acoustics ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.acoustics PROPERTIES LABELS "unit;validation" TIMEOUT 900)
 # electromagnetics -> heat -> electromagnetics: microwave heating of a lossy slab against the
 # transfer-matrix solution, and the quasi-static loop with temperature-dependent materials
 hem_test_exe(test_heat_em unit/test_heat_em.c)
@@ -283,6 +289,11 @@ add_test(NAME gpu.heat COMMAND test_gpu_heat --fast)
 set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
 add_test(NAME gpu.heat_full COMMAND test_gpu_heat)
 set_tests_properties(gpu.heat_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
+# linear acoustics on the GPU against the CPU reference and the analytic cases
+hem_test_exe(test_gpu_acoustics gpu/test_gpu_acoustics.c)
+target_link_libraries(test_gpu_acoustics PRIVATE hem_cjson)
+add_test(NAME gpu.acoustics COMMAND test_gpu_acoustics)
+set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
