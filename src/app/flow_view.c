@@ -29,11 +29,15 @@ void hem_flow_init(HemFlowView *fv) {
     /* the pictures stay with their windows' renderers (their slots are reused, not added) */
     const void *owner[HEM_FV_WINDOWS];
     int id[HEM_FV_WINDOWS];
-    memcpy(owner, fv->img_owner, sizeof owner);
-    memcpy(id, fv->img_id, sizeof id);
+    for (int k = 0; k < HEM_FV_WINDOWS; ++k) {
+        owner[k] = fv->img_owner[k];
+        id[k] = fv->img_id[k];
+    }
     memset(fv, 0, sizeof *fv);
-    memcpy(fv->img_owner, owner, sizeof owner);
-    memcpy(fv->img_id, id, sizeof id);
+    for (int k = 0; k < HEM_FV_WINDOWS; ++k) {
+        fv->img_owner[k] = owner[k];
+        fv->img_id[k] = id[k];
+    }
     snprintf(fv->quantity, sizeof fv->quantity, "speed");
     fv->axis = -1;
     fv->position = NAN;
