@@ -109,6 +109,8 @@ set(HEM_CORE_SOURCES
   src/acoustics/acoustics_cpu.c
   src/acoustics/acoustics_gpu.c
   src/acoustics/acoustics_module.c
+  src/acoustics/acoustics_room.c
+  src/acoustics/acoustics_ops.c
   src/thermo/if97.c
   src/thermo/thermo.c
   src/world/units.c
@@ -178,6 +180,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
+  src/mcp/tools_acoustics.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
   src/mcp/resources.c
