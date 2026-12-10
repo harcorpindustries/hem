@@ -300,6 +300,8 @@ static inline double heat_stefan_case(const char *scheme, double window, const c
 /* Two infinite gray plates (x and y periodic), the outer faces held at 1000 K and 500 K:
  * q = sigma (T1^4 - T2^4) / (1/eps1 + 1/eps2 - 1) between the facing surfaces. */
 static inline void heat_plates_case(const char *device) {
+    /* solver tolerances a float solve can reach; the checks are the same on both devices */
+    const int gpu = strcmp(device, "gpu") == 0;
     const double k = 50.0, h = 0.001, e1 = 0.8, e2 = 0.5;
     char json[4096];
     snprintf(json, sizeof json,
@@ -315,14 +317,14 @@ static inline void heat_plates_case(const char *device) {
              "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.004,0.004,0.01],\"cell\":0.001}],"
              "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
              "\"scheme\":\"steady\",\"device\":\"%s\",\"initial_temperature\":750,"
-             "\"tolerance\":1e-13,\"newton_tolerance\":1e-7,\"newton_iterations\":200,"
+             "\"tolerance\":%g,\"newton_tolerance\":%g,\"newton_iterations\":200,"
              "\"exchange_rays\":4096,"
              "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"periodic\"},{\"where\":\"xmax\","
              "\"type\":\"periodic\"},{\"where\":\"ymin\",\"type\":\"periodic\"},{\"where\":"
              "\"ymax\",\"type\":\"periodic\"},{\"where\":\"zmin\",\"type\":\"temperature\","
              "\"temperature\":1000},{\"where\":\"zmax\",\"type\":\"temperature\","
              "\"temperature\":500},{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
-             k, e1, k, e2, device);
+             k, e1, k, e2, device, gpu ? 1e-6 : 1e-13, gpu ? 1e-3 : 1e-7);
     HemWorld *w = heat_must_build(json);
     if (!w || heat_steps(w, 1.0, 1) != 0) {
         hem_world_destroy(w);
@@ -355,6 +357,8 @@ static inline void heat_plates_case(const char *device) {
  * P = sigma A1 (T1^4 - T2^4) / (1/eps1 + (A1/A2)(1/eps2 - 1)). The relative difference of
  * that exchange at the temperatures reached from the power, on cells of `cell`. */
 static inline double heat_sphere_case(double cell, const char *device) {
+    /* solver tolerances a float solve can reach; the checks are the same on both devices */
+    const int gpu = strcmp(device, "gpu") == 0;
     const double r1 = 0.03, r2 = 0.08, e2 = 0.5, power = 50.0;
     char json[4096];
     snprintf(json, sizeof json,
@@ -370,12 +374,12 @@ static inline double heat_sphere_case(double cell, const char *device) {
              "\"regions\":[{\"name\":\"r\",\"min\":-0.1,\"max\":0.1,\"cell\":%g}],"
              "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
              "\"background\":\"shell\",\"scheme\":\"steady\",\"device\":\"%s\","
-             "\"initial_temperature\":400,\"tolerance\":1e-10,\"newton_tolerance\":1e-5,"
+             "\"initial_temperature\":400,\"tolerance\":%g,\"newton_tolerance\":%g,"
              "\"newton_iterations\":200,\"exchange_rays\":2000,"
              "\"sources\":[{\"entity\":\"core\",\"power\":%g}],"
              "\"boundaries\":[{\"where\":\"all\",\"type\":\"temperature\",\"temperature\":300},"
              "{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
-             e2, r2, r1, cell, device, power);
+             e2, r2, r1, cell, device, gpu ? 1e-6 : 1e-10, gpu ? 1e-3 : 1e-5, power);
     HemWorld *w = heat_must_build(json);
     if (!w || heat_steps(w, 1.0, 1) != 0) {
         hem_world_destroy(w);
