@@ -22,7 +22,8 @@ static void test_format(void) {
     hem_format_length(2.5e-6, s, sizeof s);
     CHECK(same(s, "2.500 \xc2\xb5m"));
     hem_format_length(-0.15, s, sizeof s);
-    CHECK(same(s, "\xe2\x88\x92" "150.0 mm")); /* the minus sign, not a hyphen */
+    CHECK(same(s, "\xe2\x88\x92"
+                  "150.0 mm")); /* the minus sign, not a hyphen */
     hem_format_length(1.0, s, sizeof s);
     CHECK(same(s, "1.000 m"));
     hem_format_length(0.0, s, sizeof s);
@@ -53,18 +54,25 @@ static void test_notation(void) {
     char s[64];
     CHECK(strcmp(hem_unit_space("m"), " ") == 0);
     CHECK(strcmp(hem_unit_space("%"), " ") == 0);
-    CHECK(strcmp(hem_unit_space("\xc2\xb0" "C"), " ") == 0);
+    CHECK(strcmp(hem_unit_space("\xc2\xb0"
+                                "C"),
+                 " ") == 0);
     CHECK(strcmp(hem_unit_space("\xc2\xb0"), "") == 0);
     CHECK(strcmp(hem_unit_space("\xe2\x80\xb2"), "") == 0);
     CHECK(strcmp(hem_unit_space(""), "") == 0);
     hem_format_fixed(42.4, 0, "%", 0, s, sizeof s);
     CHECK(same(s, "42 %"));
     hem_format_fixed(-3.26, 1, "dB", 0, s, sizeof s);
-    CHECK(same(s, "\xe2\x88\x92" "3.3 dB"));
+    CHECK(same(s, "\xe2\x88\x92"
+                  "3.3 dB"));
     hem_format_fixed(12.5, 1, "\xc2\xb0", 0, s, sizeof s);
     CHECK(same(s, "12.5\xc2\xb0"));
-    hem_format_fixed(20.0, 1, "\xc2\xb0" "C", 0, s, sizeof s);
-    CHECK(same(s, "20.0 \xc2\xb0" "C"));
+    hem_format_fixed(20.0, 1,
+                     "\xc2\xb0"
+                     "C",
+                     0, s, sizeof s);
+    CHECK(same(s, "20.0 \xc2\xb0"
+                  "C"));
     hem_format_fixed(-0.001, 1, "dB", 0, s, sizeof s); /* no "-0.0" */
     CHECK(same(s, "0.0 dB"));
     hem_format_fixed(1.5, 2, "dBsm", 1, s, sizeof s);
@@ -74,13 +82,15 @@ static void test_notation(void) {
     hem_format_si_signed(1.234e-3, "V/m", 4, s, sizeof s);
     CHECK(same(s, "+1.234 mV/m"));
     hem_format_si_signed(-2.0e3, "A/m", 4, s, sizeof s);
-    CHECK(same(s, "\xe2\x88\x92" "2.000 kA/m"));
+    CHECK(same(s, "\xe2\x88\x92"
+                  "2.000 kA/m"));
     hem_format_si_signed(0.0, "V/m", 4, s, sizeof s);
     CHECK(same(s, "0 V/m"));
     hem_format_sci(1.234e-3, 4, "", s, sizeof s);
     CHECK(same(s, "1.234 \xc3\x97 10\xe2\x81\xbb\xc2\xb3"));
     hem_format_sci(-5.0e12, 3, "J/Hz", s, sizeof s);
-    CHECK(same(s, "\xe2\x88\x92" "5.00 \xc3\x97 10\xc2\xb9\xc2\xb2 J/Hz"));
+    CHECK(same(s, "\xe2\x88\x92"
+                  "5.00 \xc3\x97 10\xc2\xb9\xc2\xb2 J/Hz"));
     hem_format_sci(125.0, 4, "", s, sizeof s);
     CHECK(same(s, "125.0"));
     hem_format_sci(9.99996e5, 4, "", s, sizeof s); /* rounding carries into the exponent */
@@ -130,7 +140,9 @@ static void test_parse(void) {
     CHECK(hem_parse_si("abc", "m", 1.0, &v) != 0);
     CHECK(hem_parse_si("", "m", 1.0, &v) != 0);
     /* the minus sign the app shows reads back */
-    CHECK(hem_parse_si("\xe2\x88\x92" "2.5 mm", "m", 1.0, &v) == 0);
+    CHECK(hem_parse_si("\xe2\x88\x92"
+                       "2.5 mm",
+                       "m", 1.0, &v) == 0);
     CHECK_NEAR(v, -2.5e-3, 1e-15);
     /* round trip of what the field shows */
     char s[64];

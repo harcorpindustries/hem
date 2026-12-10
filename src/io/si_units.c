@@ -129,8 +129,7 @@ void hem_format_si_signed(double v, const char *unit, int sig, char *out, size_t
     format_si(v, unit, sig, 0, 1, out, size);
 }
 
-void hem_format_fixed(double v, int decimals, const char *unit, int plus, char *out,
-                      size_t size) {
+void hem_format_fixed(double v, int decimals, const char *unit, int plus, char *out, size_t size) {
     if (!out || size == 0) {
         return;
     }
@@ -148,10 +147,9 @@ void hem_format_fixed(double v, int decimals, const char *unit, int plus, char *
 
 /* UTF-8 superscript of an exponent: ⁻³, ¹², ⁰ */
 static void superscript(int e, char *out, size_t size) {
-    static const char *const k_sup[10] = {"\xe2\x81\xb0", "\xc2\xb9",     "\xc2\xb2",
-                                          "\xc2\xb3",     "\xe2\x81\xb4", "\xe2\x81\xb5",
-                                          "\xe2\x81\xb6", "\xe2\x81\xb7", "\xe2\x81\xb8",
-                                          "\xe2\x81\xb9"};
+    static const char *const k_sup[10] = {
+        "\xe2\x81\xb0", "\xc2\xb9",     "\xc2\xb2",     "\xc2\xb3",     "\xe2\x81\xb4",
+        "\xe2\x81\xb5", "\xe2\x81\xb6", "\xe2\x81\xb7", "\xe2\x81\xb8", "\xe2\x81\xb9"};
     char digits[16];
     snprintf(digits, sizeof digits, "%d", e < 0 ? -e : e);
     size_t n = 0;

@@ -26,8 +26,7 @@ void hem_format_si_signed(double v, const char *unit, int sig, char *out, size_t
 
 /** `v` with `decimals` decimals and no prefix, then `unit` ("dB", "%", "°", "dBsm", or ""
  *  for a bare number) with the space rule above. `plus` puts "+" in front of a positive value. */
-void hem_format_fixed(double v, int decimals, const char *unit, int plus, char *out,
-                      size_t size);
+void hem_format_fixed(double v, int decimals, const char *unit, int plus, char *out, size_t size);
 
 /** `v` with `sig` significant digits (3 to 6) as "1.234 × 10⁻³", or plainly when the power of
  *  ten is 0 to 3 ("125.0"), then `unit` with the space rule above. For values whose unit takes
@@ -53,9 +52,10 @@ void hem_format_time(double seconds, char *out, size_t size);
 void hem_format_freq(double hertz, char *out, size_t size);
 
 /** Read a typed quantity: a number with an optional prefixed unit ("10 nm", "2.5e-8",
- *  "1.2 um", "1.2 µm", "500 THz", "3ns", "40 mm"); a leading minus may be "-" or "−". A bare number is taken in units of
- *  `bare_scale` (e.g. 1e-3 when the field showed millimetres). The unit, when given, must be
- *  `unit` ("m", "s", "Hz"; case of the prefix matters: m milli, M mega). 0 on success. */
+ *  "1.2 um", "1.2 µm", "500 THz", "3ns", "40 mm"); a leading minus may be "-" or "−". A bare number
+ * is taken in units of `bare_scale` (e.g. 1e-3 when the field showed millimetres). The unit, when
+ * given, must be `unit` ("m", "s", "Hz"; case of the prefix matters: m milli, M mega). 0 on
+ * success. */
 int hem_parse_si(const char *text, const char *unit, double bare_scale, double *out);
 
 /** A round step for |v|: 1, 2 or 5 times a power of ten, about a hundredth of |v|. */

@@ -19,8 +19,8 @@ typedef struct UiVertex {
 /* Latin-1, Greek (theta, phi, Omega, mu ...), general punctuation (dashes, bullet, the
  * single angle quotes of command paths), superscripts (powers of ten: × 10⁻³), the arrows of
  * key hints and the maths signs in use (minus, infinity, less / greater or equal). */
-static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010, 0x203A,
-                                         0x2070, 0x207F, 0x2190, 0x2193, 0x2212, 0x2265, 0};
+static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010, 0x203A, 0x2070,
+                                         0x207F, 0x2190, 0x2193, 0x2212, 0x2265, 0};
 
 static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
     struct nk_font_config cfg = nk_font_config(px);

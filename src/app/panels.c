@@ -2101,8 +2101,8 @@ static void control_panel(App *app) {
         app->request_reset = 1;
     }
     if (sim->has_setup) {
-        hem_format_fixed(100.0 * (double)hem_sim_step_index(sim) / (double)sim->setup.steps, 0,
-                         "%", 0, buf, sizeof buf);
+        hem_format_fixed(100.0 * (double)hem_sim_step_index(sim) / (double)sim->setup.steps, 0, "%",
+                         0, buf, sizeof buf);
         hem_ui_mono(ctx, buf, HEM_COL_TEXT, NK_TEXT_RIGHT);
         nk_layout_row_dynamic(ctx, S(4), 1);
         nk_size cur = hem_sim_step_index(sim);
@@ -2797,9 +2797,10 @@ static void viewport_overlay(App *app) {
             hem_format_length(g->origin[app->w->view.axis] +
                                   app->w->view.index * d[app->w->view.axis],
                               pos, sizeof pos);
-            hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3, 0,
-                          rng, sizeof rng);
-            snprintf(buf, sizeof buf, "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%s",
+            hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3, 0, rng,
+                          sizeof rng);
+            snprintf(buf, sizeof buf,
+                     "%s plane  \xc2\xb7  %c = %s  \xc2\xb7  %s  \xc2\xb7  \xc2\xb1%s",
                      app->w->view.axis == 0 ? "YZ" : (app->w->view.axis == 1 ? "XZ" : "XY"),
                      "xyz"[app->w->view.axis], pos, k_comp_items[app->w->view.component], rng);
             /* header at the top left: its first line centred on the view tabs' row while it
@@ -2844,10 +2845,9 @@ static void viewport_overlay(App *app) {
                 hem_format_length(pu, su, sizeof su);
                 hem_format_length(pv, sv, sizeof sv);
                 char sval[48];
-                hem_format_si_signed(app->w->slice->cursor_valid
-                                         ? (double)app->w->slice->cursor_value
-                                         : 0.0,
-                                     unit_for(app->w->view.component), 4, sval, sizeof sval);
+                hem_format_si_signed(
+                    app->w->slice->cursor_valid ? (double)app->w->slice->cursor_value : 0.0,
+                    unit_for(app->w->view.component), 4, sval, sizeof sval);
                 snprintf(buf, sizeof buf, "%c %s  %c %s  %s %s", "XYZ"[ua], su, "XYZ"[va], sv,
                          k_comp_items[app->w->view.component], sval);
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
