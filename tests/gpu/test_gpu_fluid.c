@@ -163,11 +163,55 @@ static void test_checkpoint(void) {
     hem_world_destroy(c);
 }
 
-int main(void) {
+/* The cylinder example, on the GPU, to its end time: it stays stable and sheds. */
+static const char *g_examples = NULL;
+
+static void test_example(void) {
+    if (!g_examples) {
+        return;
+    }
+    char path[1024], err[1024] = "";
+    snprintf(path, sizeof path, "%s/world/fluid_cylinder.json", g_examples);
+    HemScene s;
+    if (hem_scene_load_json(path, &s, err, sizeof err) != 0) {
+        printf("  %s: %s\n", path, err);
+        CHECK(0);
+        return;
+    }
+    const double end = s.world ? s.world->end_time : 0.0;
+    HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+    hem_scene_free(&s);
+    if (!w) {
+        printf("  %s\n", err);
+        CHECK(0);
+        return;
+    }
+    const int rc = fl_run(w, end, 1.0);
+    if (rc != 0) {
+        printf("  example: %s\n", hem_world_error(w));
+    }
+    CHECK(rc == 0);
+    FlReport r;
+    memset(&r, 0, sizeof r);
+    CHECK(fl_module_report(fl_state(w, "flow"), &r) == 0);
+    if (r.nforce == 1) {
+        printf("  world/fluid_cylinder.json to %.0f s on the %s: Re %.1f, tau %.4f, %ld steps, "
+               "Mach %.3f; St %.4f, mean Cd %.4f, mean Cl %.4f\n",
+               end, r.on_gpu ? "gpu" : "cpu", r.reynolds, r.tau, r.steps, r.mach_max,
+               r.force[0].strouhal, r.force[0].cd, r.force[0].cl);
+        CHECK(r.force[0].strouhal >= 0.16 && r.force[0].strouhal <= 0.21);
+    }
+    CHECK(r.nforce == 1 && rc == 0 && r.mach_max < 0.3);
+    hem_world_destroy(w);
+}
+
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); /* the last line is there if a test crashes */
+    g_examples = argc > 1 ? argv[1] : NULL;
     RUN_TEST(test_cpu_gpu);
     RUN_TEST(test_poiseuille);
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_cylinder);
+    RUN_TEST(test_example);
     return TEST_EXIT();
 }

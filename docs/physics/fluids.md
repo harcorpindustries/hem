@@ -176,7 +176,9 @@ Tolerances are fixed before the runs and are not loosened.
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
-  Re about 117, with its drag, lift and Strouhal number.
+  Re 100 (10 cells to the diameter, centred on a cell, `mach` 0.05 for margin), with its drag,
+  lift and Strouhal number; `gpu.fluid` runs it to its end (90 s, about 78 D / U) and checks it
+  stays stable and sheds at St 0.16-0.21.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
   turbulence and a log-law wall function on the ground.

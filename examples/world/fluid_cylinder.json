@@ -8,16 +8,16 @@
   ],
   "objects": [
     { "name": "cylinder", "type": "cylinder", "material": "steel",
-      "center": [0.05, 0.0502, -1], "radius": 0.005, "height": 2, "axis": "z" }
+      "center": [0.05, 0.0505, -1], "radius": 0.005, "height": 2, "axis": "z" }
   ],
   "world": { "window": 1, "end_time": 90 },
   "regions": [ { "name": "tunnel", "min": [0, 0, 0], "max": [0.2, 0.1, 0.001], "cell": 0.001 } ],
   "physics": [
     { "name": "flow", "kind": "fluid", "region": "tunnel", "background": "water",
-      "collision": "regularized", "length_scale": 0.01, "average_start": 50,
+      "collision": "regularized", "length_scale": 0.01, "mach": 0.05, "average_start": 50,
       "sample_interval": 0.02,
       "boundaries": [
-        { "where": "xmin", "type": "velocity", "velocity": [0.01, 0, 0], "ramp_time": 2 },
+        { "where": "xmin", "type": "velocity", "velocity": [0.0086, 0, 0], "ramp_time": 2 },
         { "where": "xmax", "type": "pressure" },
         { "where": "ymin", "type": "symmetry" },
         { "where": "ymax", "type": "symmetry" },
