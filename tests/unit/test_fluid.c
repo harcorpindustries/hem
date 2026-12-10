@@ -693,11 +693,11 @@ static int cyl_variant(const char *label, const char *const *edits, double until
 }
 
 /* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515) blew up after 22 to 38
- * D / U with BGK and the regularised collision while TRT and a zero-gradient outlet held: the
- * pressure outlet's anti-bounce-back reflected the outgoing non-equilibrium back into the box.
- * With the outlet taking the zero-gradient populations and moving the cell to its density, BGK
- * and TRT hold to 40 D / U. The regularised collision still does not with a pressure outlet at
- * this tau (printed, not checked: docs/physics/fluids.md says so and the example uses TRT). */
+ * D / U with BGK and the regularised collision while a zero-gradient outlet held: the pressure
+ * outlet reflected what the vortices carried out back into the box. With the outlet taking the
+ * zero-gradient populations and moving the cell to its density, BGK holds to 40 D / U; the
+ * regularised collision, and TRT after about 49 D / U, need the outlet's absorbing layer
+ * (sponge, which the example has). Without it the regularised run is printed, not checked. */
 static void test_outlet_regularized(void) {
     if (!g_examples) {
         return;
@@ -710,11 +710,11 @@ static void test_outlet_regularized(void) {
                                       "physics/flow/collision",
                                       "\"bgk\"",
                                       NULL};
-    static const char *const reg[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
-                                      "\"regularized\"", NULL};
-    CHECK(cyl_variant("Re 117, Mach 0.1, the example (TRT), pressure outlet", ex, 40.0) == 0);
+    static const char *const reg[] = {"physics/flow/device", "\"cpu\"",
+                                      "physics/flow/boundaries/1/sponge", "0", NULL};
+    CHECK(cyl_variant("Re 117, Mach 0.1, the example (regularised, outlet sponge)", ex, 40.0) == 0);
     CHECK(cyl_variant("Re 117, Mach 0.1, BGK, pressure outlet, 0.2 cells off", bgk, 40.0) == 0);
-    (void)cyl_variant("Re 117, Mach 0.1, regularised, pressure outlet (known limit)", reg, 40.0);
+    (void)cyl_variant("Re 117, Mach 0.1, regularised, no sponge (needs one)", reg, 40.0);
 }
 
 static void test_examples(void) {
