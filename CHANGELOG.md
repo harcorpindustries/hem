@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Particle-in-cell check: the growth rate of the cold two-stream instability against the
   cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
   Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 
 ### Changed
 
