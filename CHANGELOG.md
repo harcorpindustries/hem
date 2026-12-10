@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CODATA 2022, ISO 80000, VTK, RIFF/WAVE, RFC 4180, PNG, IAPWS, ASHRAE), with the status and
   fix of each gap.
 
+### Changed
+
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
