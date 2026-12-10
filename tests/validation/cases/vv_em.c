@@ -221,6 +221,30 @@ static void unwrap(double *ph, int n) {
     }
 }
 
+/* A time-domain FSV comparison: probe chan of run x against scale times probe ref_chan of the
+ * reference run. A frequency-flat coefficient (Fresnel, a sheet) makes the reflected or
+ * transmitted pulse a scaled, delayed copy of the incident one sampled at the equivalent
+ * free-space distance; FSV is meaningful there, while against a constant |R(f)| it is not
+ * (a flat curve has no features and its amplitude measure degenerates). */
+static void pulse_series(VvResult *r, const char *name, const float *x, size_t chan,
+                         const float *ref, size_t ref_chan, size_t nchan, size_t count, double dt,
+                         double scale) {
+    double *t = (double *)calloc(count, sizeof(double));
+    double *a = (double *)calloc(count, sizeof(double));
+    double *b = (double *)calloc(count, sizeof(double));
+    if (t && a && b) {
+        for (size_t i = 0; i < count; ++i) {
+            t[i] = (double)(i + 1) * dt * 1e9;
+            a[i] = x[i * nchan + chan];
+            b[i] = scale * ref[i * nchan + ref_chan];
+        }
+        vv_series(r, name, "t (ns)", "Ex (V/m)", t, a, b, (int)count, 1);
+    }
+    free(t);
+    free(a);
+    free(b);
+}
+
 /* The plane-wave set-up shared by the half-space ctests (val_fresnel, val_dispersive,
  * val_sheet, val_absorber): x and y periodic (4 cells), CPML in z, a one-sided TF/SF face at
  * z_face injecting a +z, x-polarised Ricker pulse. */
@@ -389,6 +413,10 @@ static void fresnel_scene(HemScene *s, double cell, int with_slab) {
     tu_add_probe(s, HEM_EX, 2 * cell, 2 * cell, FR_R); /* 0: scattered-field region */
     tu_add_probe(s, HEM_EX, 2 * cell, 2 * cell, FR_I); /* 1: incident (reference run) */
     tu_add_probe(s, HEM_EX, 2 * cell, 2 * cell, FR_T); /* 2: transmitted */
+    /* 3, 4: the incident wave at the free-space equivalents of the transmitted path
+     * (z_int + n (z_t - z_int)) and of the reflected path (2 z_int - z_r) */
+    tu_add_probe(s, HEM_EX, 2 * cell, 2 * cell, FR_INT + sqrt(FR_EPS) * (FR_T - FR_INT));
+    tu_add_probe(s, HEM_EX, 2 * cell, 2 * cell, 2.0 * FR_INT - FR_R);
     HemMonitor mon;
     memset(&mon, 0, sizeof mon);
     snprintf(mon.name, sizeof mon.name, "t-plane");
@@ -459,9 +487,13 @@ static int run_fresnel(const VvContext *ctx, VvResult *r) {
                 tr[i] = t_th;
             }
             vv_series(r, "|R(f)|, eps_r = 4 half-space, 1 mm cells", "f (GHz)", "|R|", fx, rc, rr,
-                      NF, 1);
+                      NF, 0);
             vv_series(r, "|T(f)|, eps_r = 4 half-space, 1 mm cells", "f (GHz)", "|T|", fx, tc, tr,
-                      NF, 1);
+                      NF, 0);
+            pulse_series(r, "reflected pulse against r Einc (2 z_int - z_r), 1 mm cells", pt, 0, pr,
+                         4, np, N, gt.dt, (1.0 - n) / (1.0 + n));
+            pulse_series(r, "transmitted pulse against t Einc (z_int + n (z_t - z_int)), 1 mm", pt,
+                         2, pr, 3, np, N, gt.dt, t_th);
             /* TF/SF leakage in the reference run */
             double peak_inc = 0.0, peak_leak = 0.0;
             for (size_t i = 0; i < N; ++i) {
@@ -499,7 +531,9 @@ static int run_fresnel(const VvContext *ctx, VvResult *r) {
     }
     vv_note(r, "x, y periodic (4 cells), CPML in z, one-sided TF/SF face at z = 0.10 m, Ricker "
                "6 GHz; eps_r = 4 from z = 0.25 m into the far PML; |R| and |T| against the "
-               "incident spectrum of a run without the dielectric. Steps scale with the cell.");
+               "incident spectrum of a run without the dielectric. Steps scale with the cell. "
+               "FSV is applied to the reflected and transmitted pulses; against the constant "
+               "|R(f)| and |T(f)| it is not meaningful, so those curves are plotted only.");
     return 0;
 }
 
@@ -628,7 +662,6 @@ static int sar_grid(double cell, int use_gpu, VvResult *r, SarGrid *out) {
 }
 
 static int run_sar(const VvContext *ctx, VvResult *r) {
-    /* three cheap, effectively one-dimensional grids at both levels */
     const double cells[3] = {0.0005, 0.001, 0.002};
     const Cx k = sar_k();
     const double w = 2.0 * EM_PI * SAR_F;
@@ -641,7 +674,9 @@ static int run_sar(const VvContext *ctx, VvResult *r) {
     if (!gs) {
         return vv_error(r, "out of memory");
     }
-    for (int gi = 2; gi >= 0; --gi) {
+    const int quick = ctx->level == VV_QUICK;
+    const int finest = quick ? 1 : 0;
+    for (int gi = 2; gi >= finest; --gi) {
         const double cell = cells[gi];
         vv_progress(ctx, "lossy tissue half-space, %.1f mm cells", cell * 1e3);
         if (sar_grid(cell, ctx->use_gpu, r, &gs[gi]) != 0) {
@@ -673,7 +708,7 @@ static int run_sar(const VvContext *ctx, VvResult *r) {
         vv_check(r, q, "W/kg", s_meas[gi], sar0, VV_ERR_REL, 2.0 * (dtt + 5e-3), src);
     }
     /* the profiles on the finest grid */
-    const SarGrid *sg = &gs[0];
+    const SarGrid *sg = &gs[finest];
     double z[SAR_MAXP] = {0}, ec[SAR_MAXP] = {0}, er[SAR_MAXP] = {0};
     double sc[SAR_MAXP] = {0}, sref[SAR_MAXP] = {0};
     for (int j = 0; j < sg->nd; ++j) {
@@ -683,16 +718,22 @@ static int run_sar(const VvContext *ctx, VvResult *r) {
         sc[j] = SAR_SIGMA * ec[j] * ec[j] / (2.0 * SAR_RHO);
         sref[j] = SAR_SIGMA * er[j] * er[j] / (2.0 * SAR_RHO);
     }
-    vv_series(r, "|E(z)| per V/m incident in the tissue, 0.5 mm cells", "depth (mm)", "|E|", z, ec,
-              er, sg->nd, 1);
-    vv_series(r, "local SAR(z) = sigma |E|^2 / (2 rho) per (V/m)^2 incident, 0.5 mm cells",
-              "depth (mm)", "SAR (W/kg)", z, sc, sref, sg->nd, 1);
-    VvStudy *sa =
-        vv_study(r, "attenuation constant alpha", "1/m", cells, a_meas, 3, alpha, 2.0, 0.0, "");
-    em_study_mm(sa);
-    VvStudy *ss = vv_study(r, "surface SAR per (V/m)^2 incident", "W/kg", cells, s_meas, 3, sar0,
-                           2.0, 0.0, "");
-    em_study_mm(ss);
+    char sname[112];
+    snprintf(sname, sizeof sname, "|E(z)| per V/m incident in the tissue, %.1f mm cells",
+             cells[finest] * 1e3);
+    vv_series(r, sname, "depth (mm)", "|E|", z, ec, er, sg->nd, 1);
+    snprintf(sname, sizeof sname, "local SAR(z) = sigma |E|^2 / (2 rho) per (V/m)^2, %.1f mm cells",
+             cells[finest] * 1e3);
+    vv_series(r, sname, "depth (mm)", "SAR (W/kg)", z, sc, sref, sg->nd, 1);
+    VvStudy *ss = NULL;
+    if (!quick) {
+        VvStudy *sa =
+            vv_study(r, "attenuation constant alpha", "1/m", cells, a_meas, 3, alpha, 2.0, 0.0, "");
+        em_study_mm(sa);
+        ss = vv_study(r, "surface SAR per (V/m)^2 incident", "W/kg", cells, s_meas, 3, sar0, 2.0,
+                      0.0, "");
+        em_study_mm(ss);
+    }
     if (ss) {
         vv_validation(r, "surface SAR per (V/m)^2 incident", "W/kg", s_meas[0], sar0, em_u_num(ss),
                       0.0, 0.0, "GCI fine / 1.25 (Celik 2008)");
@@ -1130,6 +1171,7 @@ static void sheet_scene(HemScene *s, int kind, double rs) {
     tu_add_probe(s, HEM_EX, 2e-3, 2e-3, 0.05);
     tu_add_probe(s, HEM_EX, 2e-3, 2e-3, 0.20);
     tu_add_probe(s, HEM_EX, 2e-3, 2e-3, 0.30);
+    tu_add_probe(s, HEM_EX, 2e-3, 2e-3, 0.45); /* the reflected path's free-space equivalent */
 }
 
 static int run_sheet(const VvContext *ctx, VvResult *r) {
@@ -1190,15 +1232,23 @@ static int run_sheet(const VvContext *ctx, VvResult *r) {
                 rrf[i] = r_th;
                 trf[i] = t_th;
             }
+            /* flat curves: plotted, and compared by FSV as pulses below */
             snprintf(q, sizeof q, "|R(f)|, %s", label);
-            vv_series(r, q, "f (GHz)", "|R|", fx, rcm, rrf, NF, 1);
+            vv_series(r, q, "f (GHz)", "|R|", fx, rcm, rrf, NF, 0);
             snprintf(q, sizeof q, "|T(f)|, %s", label);
-            /* a zero reference curve has no features to compare: plotted, no FSV */
-            vv_series(r, q, "f (GHz)", "|T|", fx, tcm, trf, NF, t_th > 0.0);
+            vv_series(r, q, "f (GHz)", "|T|", fx, tcm, trf, NF, 0);
+            snprintf(q, sizeof q, "reflected pulse against r Einc, %s", label);
+            pulse_series(r, q, p[k], 0, p[0], 3, np, N, dt, -r_th);
+            if (t_th > 0.0) {
+                snprintf(q, sizeof q, "transmitted pulse against t Einc, %s", label);
+                pulse_series(r, q, p[k], 2, p[0], 2, np, N, dt, t_th);
+            }
         }
         vv_note(r, "Zero-thickness sheets across the period at z = 0.25 m, 1 mm cells (as "
                    "val_fresnel). Resistive sheet: r = -eta0/(eta0 + 2 Rs), "
-                   "t = 2 Rs/(eta0 + 2 Rs); PEC: r = -1, t = 0.");
+                   "t = 2 Rs/(eta0 + 2 Rs); PEC: r = -1, t = 0. FSV compares the reflected and "
+                   "transmitted pulses with r and t times the incident pulse (a flat |R(f)| has "
+                   "no features for FSV).");
     }
     for (int k = 0; k < 4; ++k) {
         free(p[k]);
@@ -1418,7 +1468,7 @@ const VvCase vv_cases_em[] = {
      .quantity = "|E(z)| and local SAR(z) (FSV), alpha, surface |E| and SAR",
      .tolerance = "derived: the Yee scheme's discrete-exact error at each cell + 0.5 %; 0.5 % "
                   "against the discrete-exact values",
-     .grids = "quick and full: 2, 1, 0.5 mm (r = 2)",
+     .grids = "quick: 2, 1 mm; full: 2, 1, 0.5 mm (r = 2)",
      .ctest = "none (report case; the propagation scene of validation.fresnel with loss)",
      .quick = 1,
      .gpu = 0,
