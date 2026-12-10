@@ -456,7 +456,8 @@ static int part_restore(void *st, const void *blob, size_t size) {
     e->steps = (long)head[5];
     e->sampled = head[6];
     e->window = head[7];
-    memcpy(e->heat, p + sizeof head, e->ncell * sizeof(double));
+    const size_t heat_at = sizeof head; /* bytes */
+    memcpy(e->heat, p + heat_at, e->ncell * sizeof(double));
     write_field(e);
     return 0;
 }
