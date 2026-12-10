@@ -127,10 +127,20 @@ static const HemOption k_source[] = {
     O("material", HEM_OPT_STRING, "", 0, 47, 0, 0, 0.0, "", NULL,
       "Every cell of this material heats (absent with no entity: every cell of the region).", 0,
       NULL),
+    O("distribution", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "volume", "volume|surface",
+      "volume: the power heats every cell of the entity, material or region, by volume; "
+      "surface: it heats the faces of their surface by area (a heating film, absorbed "
+      "sunlight, a laser spot, friction): the faces to other objects, other materials, cells "
+      "that take no part and the region's box, with the true area of curved surfaces.",
+      0, NULL),
     O("power", HEM_OPT_NUMBER, "W", -1e15, 1e15, 0, 0, 0.0, NULL, NULL,
-      "Total power, spread over the cells by volume (0: use power_density).", ANIM, NULL),
-    O("power_density", HEM_OPT_NUMBER, "W/m^3", -1e18, 1e18, 0, 0, 0.0, NULL, NULL,
-      "Power per volume (when power is 0).", ANIM, NULL),
+      "Total power, spread over the cells by volume or over the surface by area (0: use "
+      "power_density or flux).",
+      ANIM, NULL),
+    OW("distribution=volume", "power_density", HEM_OPT_NUMBER, "W/m^3", -1e18, 1e18, 0, 0, 0.0,
+       NULL, NULL, "Power per volume (when power is 0).", ANIM, NULL),
+    OW("distribution=surface", "flux", HEM_OPT_NUMBER, "W/m^2", -1e15, 1e15, 0, 0, 0.0, NULL,
+       NULL, "Power per area of the surface (when power is 0).", ANIM, NULL),
 };
 
 static const HemOption k_contact[] = {
