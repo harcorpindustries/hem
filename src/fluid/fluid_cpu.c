@@ -503,23 +503,27 @@ static double pull(const Ctx *c, size_t q, const long x[3], int i, const double 
         if (solid(m, sq)) {
             return load(c, o, q);
         }
-        if (m->face[best].type == FL_FACE_PRESSURE) {
-            /* the outflow's population with its equilibrium moved to the outlet's density:
-             * Guo, Zheng and Shi's (2002) non-equilibrium extrapolation. Anti-bounce-back
-             * reflected the outgoing non-equilibrium back in, and vortices leaving the box
-             * blew up BGK and the regularised collision near tau 1/2 (only TRT's damping of
-             * the odd modes held) */
-            double us[3];
-            mac_u(c, sq, us);
-            const double cu = ci[0] * us[0] + ci[1] * us[1] + ci[2] * us[2];
-            const double uu = us[0] * us[0] + us[1] * us[1] + us[2] * us[2];
-            const double rs = 1.0 + c->macp[sq];
-            return load(c, i, sq) +
-                   w * (m->face[best].rho - rs) * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * uu);
-        }
+        /* a pressure face takes the zero-gradient populations too; its cells' density is set
+         * after the pull (pressure_reset) */
         return load(c, j, sq);
     }
     }
+}
+
+/* The density a pressure face holds at a cell of the box's layer next to it, or 0. */
+static double pressure_target(const FlModel *m, const long x[3]) {
+    for (int a = 0; a < 3; ++a) {
+        if ((m->periodic >> a) & 1u) {
+            continue;
+        }
+        if (x[a] == 0 && m->face[2 * a].type == FL_FACE_PRESSURE) {
+            return m->face[2 * a].rho;
+        }
+        if (x[a] == (long)m->n[a] - 1 && m->face[2 * a + 1].type == FL_FACE_PRESSURE) {
+            return m->face[2 * a + 1].rho;
+        }
+    }
+    return 0.0;
 }
 
 /* Velocity of the step before at x + d (own value outside the box). */
@@ -622,6 +626,28 @@ static void collide_cell(const Ctx *c, size_t q) {
         rho += f[i];
         for (int a = 0; a < 3; ++a) {
             j[a] += L->c[i][a] * f[i];
+        }
+    }
+    /* pressure outlets: the zero-gradient populations moved, every direction alike, to the
+     * face's density at the cell's velocity. Anti-bounce-back of the unknown populations alone,
+     * used before, reflected the vortices' non-equilibrium back in and blew up BGK and the
+     * regularised collision near tau 1/2; a correction of the unknown populations alone gives
+     * the regularised collision a one-sided stress it spreads over the cell */
+    if (!interior) {
+        const double pt = pressure_target(m, x);
+        if (pt > 0.0) {
+            const double ub[3] = {j[0] / rho, j[1] / rho, j[2] / rho};
+            const double uu = ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2];
+            const double dr = pt - rho;
+            for (int i = 0; i < m->q; ++i) {
+                const int *ci = L->c[i];
+                const double cu = ci[0] * ub[0] + ci[1] * ub[1] + ci[2] * ub[2];
+                f[i] += L->w[i] * dr * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * uu);
+            }
+            for (int a = 0; a < 3; ++a) {
+                j[a] = ub[a] * pt;
+            }
+            rho = pt;
         }
     }
     /* temperature first: its buoyancy -beta theta g drives the flow (Boussinesq) */

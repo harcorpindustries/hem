@@ -399,6 +399,24 @@ fn face_model(q: u32, x: vec3<i32>, f: u32) -> WallModel {
     return wall_model(mac_u(q), uw, nrm, nu_of(q));
 }
 
+// The density a pressure face holds at a cell of the layer next to it, or 0 (fluid_cpu.c).
+fn pressure_target(x: vec3<i32>) -> f32 {
+    let nn = dims();
+    let pr = periodic();
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        if (pr[a]) {
+            continue;
+        }
+        if (x[a] == 0 && face_word(2u * a, 0u) == 2u) {
+            return bitcast<f32>(face_word(2u * a, 6u));
+        }
+        if (x[a] == nn[a] - 1 && face_word(2u * a + 1u, 0u) == 2u) {
+            return bitcast<f32>(face_word(2u * a + 1u, 6u));
+        }
+    }
+    return 0.0;
+}
+
 fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 6>) -> f32 {
     let ci = cvec(i);
     let o = opp(i);
@@ -453,17 +471,6 @@ fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 
     // symmetry (specular reflection)
     let crossed = lo | hi;
     let s = select(u, x, crossed);
-    if (btype == 2u) { // pressure outlet: non-equilibrium extrapolation (fluid_cpu.c)
-        let sq = cidx(s);
-        if (is_solid(sq)) {
-            return load(o, q);
-        }
-        let us = mac_u(sq);
-        let cu = dot(cf, us);
-        let rs = 1.0 + bitcast<f32>(C[macp_base() + sq]);
-        let rho = bitcast<f32>(face_word(best, 6u));
-        return load(i, sq) + w * (rho - rs) * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * dot(us, us));
-    }
     var j = i;
     if (btype == 4u) {
         j = dir_of(select(ci, -ci, crossed));
@@ -655,6 +662,20 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             f[i] = v;
             rho = rho + v;
             j = j + v * vec3<f32>(cvec(i));
+        }
+        // pressure outlets: every direction moved to the face's density (fluid_cpu.c)
+        if (!interior) {
+            let pt = pressure_target(x);
+            if (pt > 0.0) {
+                let ub = j / rho;
+                let dr = pt - rho;
+                for (var i = 0u; i < Q; i = i + 1u) {
+                    let cu = dot(vec3<f32>(cvec(i)), ub);
+                    f[i] = f[i] + weight(i) * dr * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * dot(ub, ub));
+                }
+                j = ub * pt;
+                rho = pt;
+            }
         }
         // temperature first: its buoyancy -beta theta g drives the flow (Boussinesq)
         var gT: array<f32, 7>;
