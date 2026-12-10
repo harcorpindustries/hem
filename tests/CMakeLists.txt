@@ -62,6 +62,15 @@ target_link_libraries(test_heat_em PRIVATE hem_cjson)
 add_test(NAME unit.heat_em COMMAND test_heat_em)
 set_tests_properties(unit.heat_em PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
+# the V&V report: FSV and GCI metrics, checks, the report writer (docs/validation.md)
+hem_test_exe(test_vv unit/test_vv.c)
+target_link_libraries(test_vv PRIVATE hem_validation hem_cjson)
+add_test(NAME unit.vv COMMAND test_vv ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.vv PROPERTIES LABELS "unit" TIMEOUT 300)
+# hem-cli validate at the quick level: the cases that take seconds, and the report
+add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick
+         --report ${CMAKE_BINARY_DIR}/validation-quick)
+set_tests_properties(unit.cli_validate_quick PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)
 set_tests_properties(unit.thermo PROPERTIES LABELS "unit;validation" TIMEOUT 300)
