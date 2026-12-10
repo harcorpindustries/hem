@@ -625,8 +625,10 @@ int em_run_conformal(const VvContext *ctx, VvResult *r) {
     vv_note(r,
             "Vacuum sphere of radius 50 mm in solid PEC, Courant 0.5, a broadband current "
             "element. 2.5 mm: TM101 staircase %+.3f %%, conformal %+.3f %%; TE101 staircase "
-            "%+.3f %%, conformal %+.3f %%. Staircasing is first order at best and irregular; "
-            "the conformal (Dey-Mittra) update is expected to be second order.",
+            "%+.3f %%, conformal %+.3f %%. Staircasing is first order at best and irregular. The "
+            "conformal error is a few hundredths of a percent, where the geometric error and the "
+            "Yee dispersion (about -0.08 %%) partly cancel, so its observed order is not a "
+            "reliable measure of the scheme's order.",
             st[0].err[0] * 100.0, cf[0].err[0] * 100.0, st[0].err[1] * 100.0, cf[0].err[1] * 100.0);
     return 0;
 }

@@ -158,12 +158,12 @@ discrete error at that cell plus the same 0.5 %. SAR goes with |E|^2, so its tol
 that of |E|. At 900 MHz (eps_r 41.5, sigma 0.97 S/m) the derived alpha error is about 0.77 % at
 2 mm, 0.19 % at 1 mm and 0.05 % at 0.5 mm.
 
-**Run time.** The quick EM cases take about 10 s on a standard runner's CPU. The full level
-adds the sphere studies (0.5 mm cells, about 2 and 4 minutes), the 2.5 mm cavity (about a
-minute) and the conformal studies, about 10 minutes in all, within the nightly budget of a
-4-vCPU GitHub runner. Out of reach there and not included: sphere studies below 0.5 mm, the
-3-D antenna and electrically large RCS benchmarks of IEEE 1597.2, and 62704-1's full head
-models; these would need larger machines.
+**Run time.** The quick EM cases take about 15 s on a standard runner's CPU (about 45 s under
+the sanitizers). The full EM level took 7.8 minutes on a standard GitHub Ubuntu runner
+(4 vCPU): the PEC sphere study 3.9 minutes, the dielectric sphere study 2 minutes, the conformal
+cavities 39 s and the 2.5 mm rectangular cavity 35 s. Larger cases are not included because they
+would need larger machines: sphere studies below 0.5 mm, the 3-D antenna and electrically large
+RCS benchmarks of IEEE 1597.2, and the full head models of 62704-1.
 
 ## Known limits
 
