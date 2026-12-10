@@ -2,6 +2,7 @@ name: Docs
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -39,3 +40,19 @@ jobs:
           else
             python3 tools/check_citations.py --all
           fi
+
+  docs-updated:
+    name: docs and changelog updated
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Module code changes come with their docs and a CHANGELOG entry
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        # labels and body are read from the event payload ($GITHUB_EVENT_PATH)
+        run: python3 tools/check_docs_updated.py --base "origin/$BASE_REF"

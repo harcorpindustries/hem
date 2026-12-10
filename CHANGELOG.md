@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   use; the README gains a "Validation and standards" section and PLAN names the standard and
   edition each phase's validation follows. `tools/check_citations.py`, run by the new
   `docs.yml` workflow, checks the first uses in every changed Markdown file.
+- Docs upkeep: `CONTRIBUTING.md` records the rules (latest standards everywhere, docs kept up
+  to date). A second `docs.yml` job, `tools/check_docs_updated.py`, fails a pull request that
+  changes a module's code without its doc (map in `tools/docs_map.json`) and a CHANGELOG
+  `[Unreleased]` entry; the `no-docs` label with a `no-docs:` reason line is the escape hatch
+  for refactors. A monthly workflow, `standards-review.yml`, opens or updates a "Standards
+  review" issue listing registry entries due for a check. The pull request template gains the
+  docs, standards and changelog checklist.
 
 ### Changed
 

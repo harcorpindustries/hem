@@ -40,8 +40,11 @@ Rules:
 - **Edition changes move together.** When a standard's edition changes, one pull request
   updates this registry, the code and tests that depend on it (reference values, tolerances,
   procedures) and every document that cites it.
-- **Monthly review.** A scheduled workflow opens or updates a "Standards review" issue listing
-  entries not checked in six months and entries with a revision in progress.
+- **Monthly review.** On the first of each month `.github/workflows/standards-review.yml` runs
+  `tools/standards_review.py`, which opens or updates one issue titled "Standards review"
+  listing the entries not checked in the last six months and the entries with a revision in
+  progress. Checking an entry means updating its edition, status and **Last checked** date.
+  See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Quantities and units
 
