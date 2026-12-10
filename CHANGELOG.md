@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- MCP: protocol revision 2026-07-28, served next to the handshake revisions (2025-11-25 and
+  earlier), request by request. Requests carry their revision and client capabilities in
+  `_meta`. Added: `server/discover`; `resultType` and the server's identity on every result;
+  `ttlMs` and `cacheScope` on list and read results; log messages only for requests that ask
+  for them with `io.modelcontextprotocol/logLevel`; `subscriptions/listen`, which streams
+  resource updates tagged with the subscription id over stdio and over HTTP (HTTP had no way
+  to deliver them before); the new error codes (`-32022` unsupported version with the
+  supported list, `-32602` for a missing resource). Over HTTP the `MCP-Protocol-Version`,
+  `Mcp-Method` and `Mcp-Name` headers are checked against the body (`400`, `-32020`),
+  unknown methods get `404`, and closing a stream cancels its request. See `docs/mcp.md`.
+- Tests: `unit.mcp_modern` checks the 2026-07-28 flow and that every tool's `inputSchema`
+  and every option set's schema is valid JSON Schema 2020-12. The MCP smoke test covers the
+  new HTTP headers, statuses and listen streams.
+
+### Fixed
+
+- Option schemas: a key shared by several options appears once in `required` (JSON Schema
+  2020-12 needs the names there to be unique).
+
 ### Changed
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set

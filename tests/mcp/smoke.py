@@ -17,6 +17,10 @@ import urllib.request
 exe, out_dir = sys.argv[1], sys.argv[2]
 os.makedirs(out_dir, exist_ok=True)
 failures = []
+MODERN = "2026-07-28"
+META = {"io.modelcontextprotocol/protocolVersion": MODERN,
+        "io.modelcontextprotocol/clientInfo": {"name": "smoke", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {}}
 
 
 def check(cond, what):
@@ -54,6 +58,14 @@ def stdio():
         res = r.get("result", {})
         return res, res.get("structuredContent", {})
 
+    # a client that speaks both eras probes with server/discover first (revision 2026-07-28)
+    r = send("server/discover", {"_meta": META})
+    res = r.get("result", {})
+    check(MODERN in res.get("supportedVersions", []) and res.get("resultType") == "complete",
+          "stdio: server/discover")
+    r = send("tools/list", {"_meta": META})
+    check(len(r.get("result", {}).get("tools", [])) >= 30 and "ttlMs" in r.get("result", {}),
+          "stdio: modern tools/list without a handshake")
     r = send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                             "clientInfo": {"name": "smoke", "version": "1"}})
     check(r["result"]["serverInfo"]["name"] == "hem", "stdio: initialize")
@@ -157,8 +169,118 @@ def http():
     check(status == 200 and progress and events[-1].get("id") == 6
           and events[-1]["result"]["structuredContent"]["state"] == "done",
           "http: run streams progress, then the result")
+    http_modern(url)
     p.kill()
     p.wait()
+
+
+def http_modern(url):
+    """Revision 2026-07-28 over HTTP: headers mirror the body, errors carry HTTP statuses,
+    subscriptions/listen streams resource updates."""
+
+    def post(body, headers=None, accept="application/json"):
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST")
+        req.add_header("Content-Type", "application/json")
+        req.add_header("Accept", accept)
+        req.add_header("Authorization", "Bearer secret-token")
+        for k, v in (headers or {}).items():
+            req.add_header(k, v)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                return resp.status, resp.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    def rpc(i, method, params=None):
+        params = dict(params or {})
+        params["_meta"] = META
+        return {"jsonrpc": "2.0", "id": i, "method": method, "params": params}
+
+    def hdrs(method, name=None, version=MODERN):
+        h = {"MCP-Protocol-Version": version, "Mcp-Method": method}
+        if name is not None:
+            h["Mcp-Name"] = name
+        return h
+
+    def code(body):
+        try:
+            return json.loads(body).get("error", {}).get("code")
+        except ValueError:
+            return None
+
+    status, body = post(rpc(100, "server/discover"), hdrs("server/discover"))
+    check(status == 200 and MODERN in json.loads(body)["result"]["supportedVersions"],
+          "http: server/discover")
+    status, body = post(rpc(101, "server/discover"))
+    check(status == 400 and code(body) == -32020, "http: missing headers -> 400 HeaderMismatch")
+    status, body = post(rpc(102, "tools/list"), hdrs("tools/call"))
+    check(status == 400 and code(body) == -32020, "http: Mcp-Method mismatch -> 400")
+    bad = rpc(103, "tools/list")
+    bad["params"]["_meta"] = dict(META, **{"io.modelcontextprotocol/protocolVersion": "1900-01-01"})
+    status, body = post(bad, hdrs("tools/list", version="1900-01-01"))
+    check(status == 400 and code(body) == -32022, "http: unsupported version -> 400 -32022")
+    status, body = post(rpc(104, "no/such"), hdrs("no/such"))
+    check(status == 404 and code(body) == -32601, "http: unknown method -> 404 -32601")
+    status, body = post({"jsonrpc": "2.0", "id": 105, "method": "tools/list"},
+                        hdrs("tools/list"))
+    check(status == 400 and code(body) == -32020, "http: modern header on a legacy body -> 400")
+    call = rpc(106, "tools/call", {"name": "examples", "arguments": {}})
+    status, body = post(call, hdrs("tools/call", "wrong"))
+    check(status == 400 and code(body) == -32020, "http: Mcp-Name mismatch -> 400")
+    status, body = post(call, hdrs("tools/call", "=?base64?ZXhhbXBsZXM=?="))
+    res = json.loads(body).get("result", {}) if status == 200 else {}
+    check(res.get("resultType") == "complete" and bool(res.get("structuredContent", {})
+                                                       .get("examples")),
+          "http: tools/call (Base64 Mcp-Name)")
+    status, body = post(rpc(107, "resources/read", {"uri": "hem://docs/mcp"}),
+                        hdrs("resources/read", "hem://docs/mcp"))
+    check(status == 200 and "ttlMs" in json.loads(body).get("result", {}), "http: resources/read")
+
+    # a listen stream: acknowledged, then an edit's notification, tagged with its id
+    lines, ready = [], threading.Event()
+    listen = rpc(200, "subscriptions/listen",
+                 {"notifications": {"resourceSubscriptions": ["hem://scene/s1"]}})
+
+    def reader():
+        req = urllib.request.Request(url, data=json.dumps(listen).encode(), method="POST")
+        extra = {"Content-Type": "application/json",
+                 "Accept": "application/json, text/event-stream",
+                 "Authorization": "Bearer secret-token"}
+        for k, v in dict(hdrs("subscriptions/listen"), **extra).items():
+            req.add_header(k, v)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                for raw in resp:
+                    line = raw.decode().strip()
+                    if line.startswith("data: "):
+                        lines.append(json.loads(line[6:]))
+                        ready.set()
+                    if len(lines) >= 2:
+                        return  # closing the stream ends the subscription
+        except Exception as e:  # noqa: BLE001
+            lines.append({"error": str(e)})
+            ready.set()
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    ready.wait(30)
+    ack = lines[0] if lines else {}
+    check(ack.get("method") == "notifications/subscriptions/acknowledged"
+          and ack["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"] == 200,
+          "http: subscriptions/listen acknowledged")
+    patch = rpc(201, "tools/call", {"name": "scene_patch",
+                                    "arguments": {"scene": "s1", "patch": {"name": "x"}}})
+    status, _ = post(patch, hdrs("tools/call", "scene_patch"))
+    check(status == 200, "http: scene edit")
+    t.join(30)
+    upd = lines[1] if len(lines) > 1 else {}
+    check(upd.get("method") == "notifications/resources/updated"
+          and upd.get("params", {}).get("uri") == "hem://scene/s1"
+          and upd["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"] == 200,
+          "http: resource update on the listen stream")
+    # the server keeps answering after the client closed its stream
+    status, body = post(rpc(202, "server/discover"), hdrs("server/discover"))
+    check(status == 200, "http: still serving after a closed stream")
 
 
 def http_default_token():

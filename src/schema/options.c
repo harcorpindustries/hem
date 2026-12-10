@@ -394,7 +394,13 @@ static cJSON *set_schema(const HemOptionSet *set, int depth) {
             cJSON_DeleteItemFromObjectCaseSensitive(prev, "type");
             cJSON_Delete(j);
         }
-        if (p->required) {
+        /* a key shared by several options is listed once (JSON Schema 2020-12 wants the
+         * names in required to be unique) */
+        int listed = 0;
+        for (const cJSON *r = req->child; r && !listed; r = r->next) {
+            listed = strcmp(r->valuestring, p->key) == 0;
+        }
+        if (p->required && !listed) {
             cJSON_AddItemToArray(req, cJSON_CreateString(p->key));
         }
     }
