@@ -513,7 +513,14 @@ after Tab, so pointer use looks the same as before; a click anywhere or Esc remo
 fields keep Tab for themselves while they are being edited.
 
 Each window has its own ring (`HemUiFocus` in its `HemWindow`): Tab in a view window or a
-panel's window moves through that window's controls only. Every command is also reachable
+panel's window moves through that window's controls only. A sheet or dialog has a ring of its
+own (`modal_focus`): while it is up, Tab moves through its controls only, the panels behind it
+keep their places without showing the ring, and when it closes the ring is back on the control
+it was on. The start screen's buttons, cards and links take the focus too. A control the ring
+reaches outside its panel's visible area scrolls into view (`hem_ui_focus_widget()` takes the
+control's layout rect even when it is scrolled away). The panels are drawn in reading order,
+which is the Tab order: the top bar, the left column, the working area from top to bottom,
+the right column, the log. Every command is also reachable
 without the pointer: the menus (F10, or Alt and a letter), the command palette (Cmd/Ctrl+K)
 and the context menu of the place under the pointer (Shift+F10 or the Menu key).
 
@@ -585,7 +592,8 @@ every label starts on one text column 16 px in from the panel padding: group hea
 dim triangle in those first 16 px and their label (`Objects  3`, dim, text on hover) on the
 column; rows ("Grid and time" and the items) put their text on the same column. Rows are
 24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
-uses `PRESSED` with title-colour text. The tree follows the scene: **Grid and time**,
+uses `PRESSED` with title-colour text and a 3 px accent bar at its left edge (the row tones
+alone are under 3:1 apart). The tree follows the scene: **Grid and time**,
 **Boundaries** ("absorbing", "metal", "periodic" or "mixed"), **Materials**, **Objects**,
 **Sources** (the plane wave, ports, the S-parameter sweep while there are ports, point
 sources) and **Measurement** (probes, field monitors and photon detectors with their plane,
@@ -1112,6 +1120,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+Q | Quit (asks about unsaved changes) |
 | Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
 | Cmd/Ctrl+K | Find a command |
+| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (25 % steps, 100 % to 200 %), 100 % |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
@@ -1153,12 +1162,57 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   wheel again (kept in the settings file as `scroll_zoom`).
 - The hint lines in the slice header and under the 3D view name the current gestures.
 
+## Accessibility
+
+HEM follows the WCAG 2.2 level AA success criteria (W3C Recommendation, 12 December 2024
+update) as tested here, applied to a desktop app the way W3C's WCAG2ICT guidance describes,
+with ISO 9241-171:2025 (software accessibility) as guidance. EN 301 549 V3.2.1, the version
+harmonised under the European Accessibility Act today, takes its software requirements from
+WCAG 2.1; V4.1.1 (2026), which brings in WCAG 2.2, is awaiting its listing in the EU's
+Official Journal. WCAG 3 is a Working Draft and is tracked, not followed. These tests check
+the criteria below; they are not a certification, and the screen-reader criteria are not met
+yet (see "Screen readers").
+
+| Criterion | What the app does | Test |
+|---|---|---|
+| 1.4.1 Use of colour | States have a word next to their dot; an error in red starts with "Error:" | `gui.a11y` (every red status and notice drawn is read back) |
+| 1.4.3 Contrast (minimum) | Every text colour is at least 4.5:1 on every surface (lowest 4.6:1) | `unit.contrast` |
+| 1.4.4 Resize text | View > Interface size takes text and controls to 200 %; nothing is cut off or drawn over another control | `gui.a11y_size` (200 % on 1920 x 1080), `unit.a11y` |
+| 1.4.11 Non-text contrast | Focus ring, selection bar and switch tracks are at least 3:1 on their surfaces | `unit.a11y` |
+| 2.1.1 Keyboard | Every control takes the focus (Tab), Space or Enter uses it; sheets, dialogs and the start screen too | `gui.a11y` (Tab round the window, a sheet, a dialog) |
+| 2.1.2 No keyboard trap | Tab goes round and back to the first control; Esc closes sheets and dialogs | `gui.a11y` |
+| 2.4.3 Focus order | Tab follows reading order and stays in an open sheet; the ring comes back when it closes | `gui.a11y`, `unit.a11y` |
+| 2.4.7 Focus visible | A 2 px accent ring, 2 px outside the control | `gui.a11y` (drawn on every stop), `unit.a11y` (3:1) |
+| 2.4.11 Focus not obscured (minimum) | The focused control scrolls into view and no notice or sheet covers it | `gui.a11y` |
+| 2.4.13 Focus appearance (AAA, met) | The ring is 2 px thick all round and 3:1 against what it replaces | `unit.a11y` |
+| 2.5.8 Target size (minimum) | Pointer targets are at least 24 x 24 px, or spaced so a 24 px circle on each meets no other | `gui.a11y`, `gui.a11y_size`, `unit.a11y` |
+
+`hem --a11y-test` drives the real window: after the scene settles it records every focusable
+control (`HemUiAudit` in `ui_widgets.h`), checks sizes and overlaps, then presses Tab once per
+control with a notice on screen, Shift+Tab, opens Settings and Tabs through it, presses Esc,
+opens "Discard this run?" and Tabs through it. Any failure names the criterion, the control's
+place in the Tab order and where it is. Sizes are in logical pixels, which stand for CSS
+pixels.
+
+### Screen readers
+
+The UI is drawn by the app (Nuklear on the GPU), so the platform accessibility APIs
+(NSAccessibility on macOS, UI Automation on Windows, AT-SPI on Linux) see one window with no
+controls in it, and screen readers cannot read it. 1.1.1, 1.3.1, 4.1.2 and 4.1.3 are therefore
+not met. The way to meet them is an accessibility tree built each frame from the same widget
+calls (role, name, value, state, bounds, focus) and handed to AccessKit, which implements all
+three platform APIs and has a C API. It is not scheduled yet.
+
 ## Adding UI
 
 - Take colours and radii from `theme.h`. If a new tone is truly needed, add it to the
   palette or the derived-tones table here. Don't hard-code it in a panel.
 - Reuse the widgets in `ui_widgets.h` before writing new drawing code. Any new widget should
   be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
+- Every control the pointer can use registers with `hem_ui_focus_widget()` (or
+  `hem_ui_focus_target()` when its target is larger than its ring), also when it is
+  scrolled out of view, and is at least 24 × 24 px or spaced as 2.5.8 allows. `gui.a11y`
+  fails otherwise (see "Accessibility").
 - Put live numbers in the mono font with SI units.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest

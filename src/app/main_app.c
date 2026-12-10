@@ -6,6 +6,7 @@
 #endif
 #include "hem/hem.h"
 
+#include "app/a11y.h"
 #include "app/agent.h"
 #include "app/app.h"
 #include "app/theme.h"
@@ -58,6 +59,8 @@ typedef struct AppArgs {
     const char *window; /* --window KIND[:VIEW]: open a view window (screenshots) */
     const char *window_shot; /* --window-screenshot FILE: its last frame */
     int insert;              /* the item is added first (HemAddKind + 1) */
+    int a11y;                /* --a11y-test: walk the window with the keyboard and check it */
+    int ui_size;             /* --ui-size PCT: the interface size for this run */
 } AppArgs;
 
 static void usage(void) {
@@ -92,6 +95,10 @@ static void usage(void) {
         "  --volume MODE         3D volume display: off, cloud, iso or both (screenshots)\n"
         "  --xray                3D view in x-ray mode (screenshots)\n"
         "  --gesture trackpad    with --smoke-test: pinch and two-finger scroll the view\n"
+        "  --a11y-test           walk the window with the keyboard and check its accessibility\n"
+        "                        (WCAG 2.2 criteria, see DESIGN.md), then exit (CI)\n"
+        "  --ui-size PCT         interface size for this run, 100 to 200 (View > Interface\n"
+        "                        size)\n"
         "  --verbose             debug logging\n",
         hem_version_string());
 }
@@ -176,6 +183,17 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->insert = 1;
         } else if (strcmp(s, "--layout") == 0 && i + 1 < argc) {
             a->layout = argv[++i];
+        } else if (strcmp(s, "--a11y-test") == 0) {
+            a->a11y = 1;
+            if (a->smoke_frames <= 0) {
+                a->smoke_frames = 100000; /* the check ends the run when it is done */
+            }
+        } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
+            a->ui_size = atoi(argv[++i]);
+            if (a->ui_size < HEM_UI_SIZE_MIN || a->ui_size > HEM_UI_SIZE_MAX) {
+                fprintf(stderr, "bad --ui-size (%d to %d)\n", HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX);
+                return -1;
+            }
         } else if (strcmp(s, "--focus") == 0) {
             a->focus = 1;
         } else if (strcmp(s, "--plane") == 0 && i + 1 < argc) {
@@ -1541,6 +1559,23 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
     }
 }
 
+/* Tab, Shift+Tab, Space and Enter while a sheet or a dialog is up: they move and use the
+ * sheet's own ring (App.w->modal_focus), so the keyboard reaches every control in it and
+ * nothing behind it (WCAG 2.2 SC 2.1.1, 2.4.3, 2.4.11). */
+static void modal_focus_key(App *app, int key, int mods) {
+    if (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) {
+        return;
+    }
+    hem_ui_focus_use(&app->w->modal_focus, app->w->scale);
+    if (key == GLFW_KEY_TAB) {
+        hem_ui_focus_move((mods & GLFW_MOD_SHIFT) ? -1 : 1);
+    } else if (hem_ui_focus_active() &&
+               (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)) {
+        hem_ui_focus_activate();
+    }
+    hem_ui_focus_use(&app->w->focus, app->w->scale);
+}
+
 static void key_input(App *app, int key, int scancode, int action, int mods) {
     (void)scancode;
     struct nk_context *ctx = app->w->nk;
@@ -1599,9 +1634,11 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     if (action == GLFW_RELEASE) {
         return;
     }
-    if (app->confirm_open) { /* the dialog takes Esc as Cancel and nothing else */
+    if (app->confirm_open) { /* Esc is Cancel; Tab and Space / Enter reach its buttons */
         if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) {
             app->confirm_choice = 3;
+        } else {
+            modal_focus_key(app, key, mods);
         }
         return;
     }
@@ -1625,6 +1662,16 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         } else if (action == GLFW_PRESS && key == GLFW_KEY_F1 &&
                    app->sheet == HEM_SHEET_SHORTCUTS) {
             app->sheet = HEM_SHEET_NONE;
+        } else if (app->sheet == HEM_SHEET_SHORTCUTS &&
+                   (key == GLFW_KEY_UP || key == GLFW_KEY_DOWN || key == GLFW_KEY_PAGE_UP ||
+                    key == GLFW_KEY_PAGE_DOWN)) {
+            /* the list scrolls from the keyboard too */
+            app->sheet_scroll += key == GLFW_KEY_UP     ? -1
+                                 : key == GLFW_KEY_DOWN ? 1
+                                 : key == GLFW_KEY_PAGE_UP ? -10
+                                                           : 10;
+        } else if (app->sheet != HEM_SHEET_PALETTE && !nk_item_is_any_active(ctx)) {
+            modal_focus_key(app, key, mods); /* Tab and Space / Enter in the sheet */
         }
         return;
     }
@@ -1675,6 +1722,19 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         hem_sheet_open(app, HEM_SHEET_SETTINGS);
         return;
     }
+    /* interface size: Cmd/Ctrl + and - in 25 % steps, Cmd/Ctrl+0 back to 100 % */
+    if (ctrl && (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)) {
+        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+        return;
+    }
+    if (ctrl && (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)) {
+        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        return;
+    }
+    if (ctrl && (key == GLFW_KEY_0 || key == GLFW_KEY_KP_0)) {
+        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
+        return;
+    }
     /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
      * working area, Cmd/Ctrl+1 / 2 / 3 show or hide the Scene column, the Simulation column
      * and the log (plain 1 / 2 / 3 pick the plane) */
@@ -1707,9 +1767,17 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         app->request_quit = 1;
         return;
     }
-    if (app->start_open) { /* otherwise only Esc acts while the start screen is up */
-        if (key == GLFW_KEY_ESCAPE) {
+    if (app->start_open) { /* otherwise only Esc and the focus keys act on the start screen */
+        if (key == GLFW_KEY_ESCAPE && !hem_ui_focus_active()) {
             app->start_open = 0;
+        } else if (key == GLFW_KEY_ESCAPE) {
+            hem_ui_focus_clear();
+        } else if (key == GLFW_KEY_TAB && !ctrl) {
+            hem_ui_focus_move((mods & GLFW_MOD_SHIFT) ? -1 : 1);
+        } else if (hem_ui_focus_active() && !ctrl &&
+                   (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER ||
+                    key == GLFW_KEY_KP_ENTER)) {
+            hem_ui_focus_activate();
         }
         return;
     }
@@ -2382,6 +2450,7 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "smooth", app->w->view.smooth);
     cJSON_AddBoolToObject(v, "effects", app->w->view.effects);
     cJSON_AddBoolToObject(v, "scroll_zoom", app->prefs.scroll_zoom);
+    cJSON_AddNumberToObject(v, "interface_size", hem_ui_size_clamp(app->prefs.ui_size));
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
                             app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
@@ -2849,6 +2918,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             app->prefs.scroll_zoom = cJSON_IsTrue(sz);
             hem_prefs_save(&app->prefs);
         }
+        const cJSON *uis = cJSON_GetObjectItemCaseSensitive(req, "interface_size");
+        if (cJSON_IsNumber(uis)) { /* percent: text and controls, 100 to 200 */
+            hem_app_set_ui_size(app, (int)(uis->valuedouble + 0.5));
+        }
         const cJSON *shp = cJSON_GetObjectItemCaseSensitive(req, "show_particles");
         if (cJSON_IsBool(shp)) {
             app->show_particles = cJSON_IsTrue(shp);
@@ -3046,8 +3119,24 @@ static float display_scale(App *app) {
     if (cx > s) {
         s = cx;
     }
+    /* the interface size (View > Interface size): text and controls grow together, up to
+     * 200 % (WCAG 2.2 SC 1.4.4) */
+    if (app->prefs.ui_size > 0) {
+        s *= (float)hem_ui_size_clamp(app->prefs.ui_size) / 100.0f;
+    }
     s = roundf(s * 4.0f) / 4.0f; /* 1, 1.25, 1.5, ...: fonts stay crisp */
     return s < 1.0f ? 1.0f : (s > 4.0f ? 4.0f : s);
+}
+
+void hem_app_set_ui_size(App *app, int pct) {
+    const int v = hem_ui_size_clamp(pct);
+    if (v == hem_ui_size_clamp(app->prefs.ui_size)) {
+        app->prefs.ui_size = v;
+        return;
+    }
+    app->prefs.ui_size = v;
+    hem_prefs_save(&app->prefs);
+    hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
 }
 
 /* Usable area of the primary display in screen coordinates (0 x 0 if unknown). */
@@ -3448,6 +3537,322 @@ static int windows_animating(const App *app) {
     return 0;
 }
 
+/* ------------------------------------------------------------------ accessibility test */
+
+/* `hem --a11y-test` (gui.a11y, and gui.a11y_size at 200 %): the keyboard walks the window the
+ * way a person would, and every frame's controls are read back from the widgets' audit
+ * (ui_widgets.h). Each check follows the procedure of a WCAG 2.2 success criterion; DESIGN.md
+ * ("Accessibility") lists them. The run fails on the first frame anything is wrong, with what
+ * and where. */
+typedef struct A11yTest {
+    int on;
+    int step, wait, k, want, n_main, n_modal, saved_focus, fails, done, have_prev;
+    HemA11yRect prev;
+} A11yTest;
+
+static A11yTest g_a11y;
+static HemUiAudit g_a11y_audit; /* large: keep off the stack */
+
+static void a11y_fail(const char *fmt, ...) {
+    char buf[400];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    HEM_FAIL("a11y: %s", buf);
+    g_a11y.fails++;
+}
+
+/* A rectangle in logical px (the app's px over its scale: CSS px in WCAG terms). */
+static HemA11yRect a11y_rect(const App *app, struct nk_rect r) {
+    const float s = app->w->scale > 0.0f ? app->w->scale : 1.0f;
+    return (HemA11yRect){.x = r.x / s, .y = r.y / s, .w = r.w / s, .h = r.h / s};
+}
+
+static void a11y_key(App *app, int key, int mods) {
+    key_input(app, key, 0, GLFW_PRESS, mods);
+    key_input(app, key, 0, GLFW_RELEASE, mods);
+}
+
+static int a11y_count(const HemUiFocus *ring) {
+    int n = 0;
+    for (int i = 0; i < g_a11y_audit.n; ++i) {
+        n += g_a11y_audit.items[i].ring_of == ring;
+    }
+    return n;
+}
+
+static const HemUiAuditItem *a11y_focused(const HemUiFocus *ring) {
+    for (int i = 0; i < g_a11y_audit.n; ++i) {
+        const HemUiAuditItem *it = &g_a11y_audit.items[i];
+        if (it->ring_of == ring && it->focused) {
+            return it;
+        }
+    }
+    return NULL;
+}
+
+/* fully inside its panel's visible area and the window (1 px slack) */
+static int a11y_in_view(const App *app, const HemUiAuditItem *it) {
+    const struct nk_rect h = it->hit, c = it->clip;
+    const float W = (float)app->w->fb_w, H = (float)app->w->fb_h;
+    return h.w > 0.0f && h.h > 0.0f && h.x >= c.x - 1.0f && h.y >= c.y - 1.0f &&
+           h.x + h.w <= c.x + c.w + 1.0f && h.y + h.h <= c.y + c.h + 1.0f && h.x >= -1.0f &&
+           h.y >= -1.0f && h.x + h.w <= W + 1.0f && h.y + h.h <= H + 1.0f;
+}
+
+/* 2.5.8 target size, and controls drawn over one another (1.4.4 at a larger size) */
+static void a11y_check_targets(App *app, const HemUiFocus *ring) {
+    static HemA11yRect t[HEM_UI_AUDIT_MAX];
+    static int idx[HEM_UI_AUDIT_MAX];
+    int n = 0;
+    for (int i = 0; i < g_a11y_audit.n; ++i) {
+        const HemUiAuditItem *it = &g_a11y_audit.items[i];
+        if (it->ring_of == ring && a11y_in_view(app, it)) {
+            idx[n] = it->index;
+            t[n++] = a11y_rect(app, it->hit);
+        }
+    }
+    for (int i = 0; i < n; ++i) {
+        if (!hem_a11y_target_ok(t, n, i, HEM_A11Y_TARGET_MIN)) {
+            a11y_fail("2.5.8 target size: control %d is %.0f x %.0f at (%.0f, %.0f), below "
+                      "24 x 24 px and too close to another",
+                      idx[i], (double)t[i].w, (double)t[i].h, (double)t[i].x, (double)t[i].y);
+        }
+        for (int j = i + 1; j < n; ++j) {
+            if (hem_a11y_collide(t[i], t[j])) {
+                a11y_fail("1.4.4 layout: controls %d and %d overlap at (%.0f, %.0f)", idx[i],
+                          idx[j], (double)t[j].x, (double)t[j].y);
+            }
+        }
+    }
+    printf("a11y: %d controls in view checked for size and overlap\n", n);
+}
+
+/* After a Tab: the control with the ring is the expected one, its ring is drawn, it is in
+ * view (2.4.7, 2.4.11), nothing drawn over it hides it, and the order reads on (2.4.3). */
+static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
+    const HemUiAuditItem *it = a11y_focused(ring);
+    if (!it) {
+        a11y_fail("2.1.1 keyboard: no control has the ring after Tab %d (expected %d)", g_a11y.k,
+                  g_a11y.want);
+        return;
+    }
+    if (it->index != g_a11y.want) {
+        a11y_fail("2.4.3 focus order: control %d has the ring, expected %d", it->index,
+                  g_a11y.want);
+    }
+    const HemA11yRect r = a11y_rect(app, it->hit);
+    if (!it->drawn) {
+        a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn",
+                  it->index, (double)r.x, (double)r.y);
+    }
+    if (!a11y_in_view(app, it)) {
+        a11y_fail("2.4.11 focus not obscured: control %d at (%.0f, %.0f) %.0f x %.0f is not "
+                  "scrolled into view",
+                  it->index, (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+    }
+    HemA11yRect over[HEM_UI_AUDIT_OVERLAYS_MAX];
+    int n_over = 0, in_modal = !modal;
+    for (int i = 0; i < g_a11y_audit.n_overlays; ++i) {
+        const HemUiAuditOverlay *o = &g_a11y_audit.overlays[i];
+        if (o->kind == HEM_UI_OVERLAY_MODAL) {
+            const HemA11yRect m = a11y_rect(app, o->r);
+            in_modal |= r.x >= m.x - 1.0f && r.y >= m.y - 1.0f && r.x + r.w <= m.x + m.w + 1.0f &&
+                        r.y + r.h <= m.y + m.h + 1.0f;
+            if (!modal) {
+                over[n_over++] = m;
+            }
+        } else if (!modal) { /* a notice is drawn under a sheet, over the panels */
+            over[n_over++] = a11y_rect(app, o->r);
+        }
+    }
+    if (hem_a11y_hidden(r, over, n_over)) {
+        a11y_fail("2.4.11 focus not obscured: control %d at (%.0f, %.0f) is hidden by an "
+                  "overlay",
+                  it->index, (double)r.x, (double)r.y);
+    }
+    if (!in_modal) {
+        a11y_fail("2.4.3 focus order: control %d at (%.0f, %.0f) is behind the open sheet",
+                  it->index, (double)r.x, (double)r.y);
+    }
+    if (g_a11y.have_prev && g_a11y.want != 1 && !hem_a11y_order_ok(g_a11y.prev, r, 6.0f)) {
+        a11y_fail("2.4.3 focus order: Tab goes up from (%.0f, %.0f) to control %d at "
+                  "(%.0f, %.0f) in the same column",
+                  (double)g_a11y.prev.x, (double)g_a11y.prev.y, it->index, (double)r.x,
+                  (double)r.y);
+    }
+    g_a11y.prev = r;
+    g_a11y.have_prev = 1;
+}
+
+/* Before the panels are built: the next key of the script. */
+static void a11y_before(App *app) {
+    if (!g_a11y.on || g_a11y.done || app->frame < 30) {
+        return;
+    }
+    g_a11y_audit.n = 0;
+    g_a11y_audit.n_overlays = 0;
+    g_a11y_audit.on = 1;
+    hem_ui_audit_set(&g_a11y_audit);
+    if (g_a11y.wait > 0) {
+        return;
+    }
+    switch (g_a11y.step) {
+    case 1: /* the main window, Tab by Tab, once round and back to the first */
+    case 4: /* the Settings sheet, Tab by Tab */
+    case 7: /* the "Discard this run?" dialog */
+        g_a11y.k++;
+        g_a11y.want = (g_a11y.k - 1) % (g_a11y.step == 1 ? g_a11y.n_main : g_a11y.n_modal) + 1;
+        a11y_key(app, GLFW_KEY_TAB, 0);
+        g_a11y.wait = 2; /* a frame to scroll it into view, one to look */
+        break;
+    case 2: /* Shift+Tab goes back round, to the last control */
+        g_a11y.want = g_a11y.n_main;
+        g_a11y.have_prev = 0;
+        a11y_key(app, GLFW_KEY_TAB, GLFW_MOD_SHIFT);
+        g_a11y.wait = 2;
+        break;
+    case 3: /* a sheet opens over the panels */
+        g_a11y.saved_focus = app->w->focus.focus;
+        hem_sheet_open(app, HEM_SHEET_SETTINGS);
+        g_a11y.wait = 3;
+        break;
+    case 5: /* Esc closes it: the ring is back where it was */
+        a11y_key(app, GLFW_KEY_ESCAPE, 0);
+        g_a11y.wait = 2;
+        break;
+    case 6: /* a dialog */
+        app->pending = HEM_PENDING_RESET;
+        app->confirm_kind = HEM_CONFIRM_RESET;
+        app->confirm_open = 1;
+        app->confirm_choice = 0;
+        g_a11y.wait = 3;
+        break;
+    case 8:
+        a11y_key(app, GLFW_KEY_ESCAPE, 0); /* Cancel */
+        g_a11y.wait = 2;
+        break;
+    default:
+        g_a11y.wait = 1;
+        break;
+    }
+}
+
+/* After the panels are built: look at what was drawn. */
+static void a11y_after(App *app, AppArgs *args) {
+    if (!g_a11y.on || g_a11y.done || app->frame < 30) {
+        return;
+    }
+    if (g_a11y.wait > 0 && --g_a11y.wait > 0) {
+        return;
+    }
+    const HemUiFocus *main_ring = &app->main_w.focus, *modal_ring = &app->main_w.modal_focus;
+    switch (g_a11y.step) {
+    case 0:
+        g_a11y.n_main = a11y_count(main_ring);
+        printf("a11y: %d controls in the Tab order at scale %.2f\n", g_a11y.n_main,
+               (double)app->w->scale);
+        if (g_a11y.n_main < 2) {
+            a11y_fail("2.1.1 keyboard: only %d controls take the focus", g_a11y.n_main);
+            g_a11y.step = 9;
+            break;
+        }
+        a11y_check_targets(app, main_ring);
+        /* a notice stays up over the view while the ring goes round */
+        hem_app_notice(app, HEM_COL_ACCENT, "Checking the keyboard focus");
+        app->notice_until = glfwGetTime() + 3600.0;
+        g_a11y.step = 1;
+        break;
+    case 1:
+        a11y_check_focus(app, main_ring, 0);
+        if (g_a11y.k == g_a11y.n_main + 1) { /* round once and back to the first: no trap */
+            g_a11y.step = 2;
+        }
+        break;
+    case 2:
+        a11y_check_focus(app, main_ring, 0);
+        g_a11y.step = 3;
+        break;
+    case 3:
+        g_a11y.n_modal = a11y_count(modal_ring);
+        printf("a11y: %d controls in the Settings sheet\n", g_a11y.n_modal);
+        for (int i = 0; i < g_a11y_audit.n; ++i) {
+            if (g_a11y_audit.items[i].ring_of == main_ring && g_a11y_audit.items[i].drawn) {
+                a11y_fail("2.4.11 focus not obscured: the panels' ring is drawn behind a sheet");
+            }
+        }
+        if (g_a11y.n_modal < 1) {
+            a11y_fail("2.1.1 keyboard: the Settings sheet has no control that takes the focus");
+            g_a11y.step = 9;
+            break;
+        }
+        a11y_check_targets(app, modal_ring);
+        g_a11y.k = 0;
+        g_a11y.have_prev = 0;
+        g_a11y.step = 4;
+        break;
+    case 4:
+        a11y_check_focus(app, modal_ring, 1);
+        if (g_a11y.k == g_a11y.n_modal + 1) {
+            g_a11y.step = 5;
+        }
+        break;
+    case 5:
+        if (app->sheet != HEM_SHEET_NONE) {
+            a11y_fail("2.1.2 no keyboard trap: Esc did not close the sheet");
+        }
+        if (app->w->focus.focus != g_a11y.saved_focus) {
+            a11y_fail("2.4.3 focus order: after the sheet closed the ring is on %d, not %d",
+                      app->w->focus.focus, g_a11y.saved_focus);
+        }
+        g_a11y.step = 6;
+        break;
+    case 6:
+        g_a11y.n_modal = a11y_count(modal_ring);
+        printf("a11y: %d controls in the dialog\n", g_a11y.n_modal);
+        if (g_a11y.n_modal < 2) {
+            a11y_fail("2.1.1 keyboard: the dialog has %d controls that take the focus",
+                      g_a11y.n_modal);
+            g_a11y.step = 8;
+            break;
+        }
+        g_a11y.k = 0;
+        g_a11y.have_prev = 0;
+        g_a11y.step = 7;
+        break;
+    case 7:
+        a11y_check_focus(app, modal_ring, 1);
+        if (g_a11y.k == g_a11y.n_modal) {
+            g_a11y.step = 8;
+        }
+        break;
+    case 8:
+        if (app->confirm_open) {
+            a11y_fail("2.1.2 no keyboard trap: Esc did not cancel the dialog");
+        }
+        g_a11y.step = 9;
+        break;
+    default:
+        for (int i = 0; i < g_a11y_audit.n_notes; ++i) {
+            printf("a11y:   %s\n", g_a11y_audit.notes[i]);
+        }
+        if (g_a11y_audit.n_clipped > 0) {
+            a11y_fail("1.4.4 resize text: %d labels cut off by their controls",
+                      g_a11y_audit.n_clipped);
+        }
+        if (g_a11y_audit.n_colour_only > 0) {
+            a11y_fail("1.4.1 use of colour: %d errors shown in red without the word",
+                      g_a11y_audit.n_colour_only);
+        }
+        printf("a11y: %s, %d problems\n", g_a11y.fails ? "FAILED" : "passed", g_a11y.fails);
+        hem_ui_audit_set(NULL);
+        g_a11y.done = 1;
+        args->smoke_frames = (int)app->frame; /* the loop ends on this frame */
+        break;
+    }
+}
+
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
@@ -3539,6 +3944,10 @@ int main(int argc, char **argv) {
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
     hem_prefs_load(&app.prefs);
+    if (args.ui_size > 0) {
+        app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
+    }
+    g_a11y.on = args.a11y;
     if (args.scene) {
         load_path(&app, args.scene);
     }
@@ -3869,7 +4278,7 @@ int main(int argc, char **argv) {
                 hem_app_notice(&app, HEM_COL_WARN,
                                "The scene has no world modules: add acoustics or heat physics");
             } else if (app.world.state == HEM_WR_ERROR) {
-                hem_app_notice(&app, HEM_COL_ALERT, "%s", app.world.error);
+                hem_app_notice(&app, HEM_COL_ALERT, "Error: %s", app.world.error);
             }
         }
         if (app.request_export_sound) {
@@ -3997,7 +4406,9 @@ int main(int argc, char **argv) {
         if (app.w->view_mode == 3 && app.prefs.volume.mode != HEM_VOLUME_OFF) {
             hem_volume_update(&app.volume, &app.sim, &app.w->view, &app.prefs.volume);
         }
+        a11y_before(&app);
         hem_panels_build(&app);
+        a11y_after(&app, &args);
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
         hem_sim_settle(&app.sim);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
@@ -4093,6 +4504,9 @@ int main(int argc, char **argv) {
     }
 
 done:
+    if (g_a11y.on && (g_a11y.fails > 0 || !g_a11y.done)) {
+        rc = 1; /* the accessibility check found problems, or did not finish */
+    }
     if (app.n_wins > 0) {
         windows_to_prefs(&app);
         hem_prefs_save(&app.prefs);

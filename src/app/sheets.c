@@ -57,6 +57,7 @@ static const Shortcut k_general[] = {
     {"F2", "Rename the selection"},
     {MOD "K", "Find a command"},
     {MOD ",", "Settings"},
+    {MOD "=  -  0", "Larger, smaller, actual interface size"},
     {"Tab, Shift+Tab", "Move the focus over controls"},
     {"F1", "This list"},
     {"Esc", "Close a menu, dialog or the welcome screen"},
@@ -98,6 +99,7 @@ static struct nk_rect card(App *app, float w, float h) {
     h = h > full.h - S(32) ? full.h - S(32) : h;
     const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
     nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_PANEL, 255));
+    hem_ui_audit_overlay(c, HEM_UI_OVERLAY_MODAL);
     return c;
 }
 
@@ -173,6 +175,13 @@ static void shortcuts_sheet(App *app) {
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
     nk_layout_space_push(ctx, list);
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
+    if (app->sheet_scroll != 0) { /* Up / Down / Page Up / Page Down scroll the list */
+        nk_uint sx = 0, sy = 0;
+        nk_group_get_scroll(ctx, "shortcut_list", &sx, &sy);
+        const float y = (float)sy + S(28) * (float)app->sheet_scroll;
+        nk_group_set_scroll(ctx, "shortcut_list", sx, (nk_uint)(y > 0.0f ? y : 0.0f));
+        app->sheet_scroll = 0;
+    }
     if (nk_group_begin(ctx, "shortcut_list", 0)) {
         nk_layout_row_dynamic(ctx, S(28) * (float)rows, 1);
         struct nk_rect b;
@@ -531,6 +540,25 @@ static void settings_page(App *app, int tab) {
     case 0:
         settings_toggle(app, "Show the welcome screen at startup", &app->prefs.show_start, 1);
         settings_note(app, "Help > Welcome screen opens it at any time.");
+        {
+            /* text and controls together, 100 % to 200 % (View > Interface size) */
+            static const char *const sizes[] = {"100 %", "125 %", "150 %", "175 %", "200 %"};
+            const int n = (int)(sizeof sizes / sizeof sizes[0]);
+            int cur = (hem_ui_size_clamp(app->prefs.ui_size) - HEM_UI_SIZE_MIN) / HEM_UI_SIZE_STEP;
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Interface size", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float w = nk_widget_width(ctx);
+            const int next = hem_ui_combo(ctx, sizes, n, cur, (int)S(HEM_UI_ROW),
+                                          nk_vec2(w, S(HEM_UI_ROW + 4) * (float)n + S(12)));
+            if (next != cur) {
+                hem_app_set_ui_size(app, HEM_UI_SIZE_MIN + next * HEM_UI_SIZE_STEP);
+            }
+            settings_note(app, "Text and controls together, up to twice the size. "
+                               MOD "= and " MOD "- change it anywhere, " MOD "0 goes back.");
+        }
         break;
     case 1:
         settings_toggle(app, "Trackpad scroll zooms", &app->prefs.scroll_zoom, 1);

@@ -227,6 +227,7 @@ if(HEM_BUILD_APP)
 
   add_executable(hem
     src/app/main_app.c
+    src/app/a11y.c
     src/app/agent.c
     src/app/backdrop.c
     src/app/brand.c

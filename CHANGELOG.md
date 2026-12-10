@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- App accessibility checks: `gui.a11y` and `gui.a11y_size` (`hem --a11y-test`) walk the window,
+  the Settings sheet and a dialog with Tab and check them against WCAG 2.2 success criteria
+  (1.4.1, 1.4.4, 2.1.1, 2.1.2, 2.4.3, 2.4.7, 2.4.11, 2.5.8), at 100 % and at a 200 %
+  interface size; `unit.a11y` checks the focus ring and state contrast (1.4.11, 2.4.13), the
+  target-size and order rules and the interface-size steps. DESIGN.md has a new
+  "Accessibility" section that maps each criterion to its test.
+- App: **Interface size** (View > Interface size, Settings > General, Cmd/Ctrl+= and
+  Cmd/Ctrl+-, Cmd/Ctrl+0 for 100 %): text and controls together from 100 % to 200 % in 25 %
+  steps, kept with the settings. Agents set it with `app_control` view `interface_size`.
+
+### Fixed
+
+- Keyboard: Tab, Space and Enter work in the Settings, shortcuts, about and path sheets and in
+  the "Save changes?" and "Discard this run?" dialogs; they used to reach only Esc. The panels
+  behind a sheet or menu keep their place in the Tab order without showing the ring, and the
+  ring is back on the same control when the sheet closes.
+- Keyboard: the start screen's buttons, example and recent-file cards and links take the focus
+  (Tab, Space, Enter); before, only Esc worked there.
+- Keyboard: a control the ring reaches outside its panel's visible area scrolls into view, and
+  scene-tree rows scrolled out of view keep their place in the Tab order (they were skipped).
+- Tab order follows reading order: the top bar, the left column, the working area from top
+  to bottom (the timeline after the view's tabs), the right column, the log.
+- The selected scene-tree row has an accent bar at its left edge; the row tones alone were
+  less than 3:1 apart.
+- The Keyboard shortcuts list scrolls with the arrow and page keys.
+- Errors in the Scene panel and the world's error notice start with "Error:", so red is not
+  the only sign.
+
 ### Changed
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set

@@ -62,6 +62,8 @@ typedef struct HemUiFocus {
     long act_frame; /* frame Space / Enter was pressed for the focused widget */
     long frame;     /* frame its count was last started */
     float scale;    /* the window's scale (sizes the ring) */
+    int suppress;   /* the window is behind a dialog, sheet or menu: its widgets keep their
+                       places in the Tab order, but the ring is neither drawn nor acted on */
 } HemUiFocus;
 
 /** Make `f` the ring the widgets drawn next register with (when a window's frame or input
@@ -73,10 +75,15 @@ void hem_ui_focus_move(int dir);
 int hem_ui_focus_active(void);
 void hem_ui_focus_activate(void);
 void hem_ui_focus_clear(void);
-/** Register a focusable control at `b` (drawn this frame; an empty rect keeps its place in
- *  the Tab order when it is scrolled out of view): draws the focus ring when it has the
- *  focus and returns 1 when Space or Enter activated it. */
+/** Register a focusable control at `b` (its layout rect, also when it is scrolled out of
+ *  view): draws the focus ring when it has the focus and returns 1 when Space or Enter
+ *  activated it. A control that gets the ring outside its panel's visible area is scrolled
+ *  into view (WCAG 2.2 SC 2.4.11, focus not obscured). */
 int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale);
+/** The same for a control whose pointer target `hit` is larger than the ring drawn round
+ *  `ring` (a toggle: the ring goes round the switch, the whole row takes the click). */
+int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_rect hit,
+                        float radius, float scale);
 /** The next widget of the layout is focusable (a text or number field): with the ring on it,
  *  Space or Enter puts the cursor in it. */
 void hem_ui_focus_edit(struct nk_context *ctx);
@@ -162,5 +169,51 @@ void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size
  *  baseline closely enough). Returns the width drawn. */
 float hem_ui_text_bottom(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
                          float bottom, const char *text, unsigned color);
+
+/* ------------------------------------------------------------------ accessibility audit
+ * What the accessibility checks (`hem --a11y-test`, tests/CMakeLists.txt) read back: every
+ * focusable control registered while the audit is on (its pointer target, its ring, the
+ * visible area of its panel, whether it had the ring and whether the ring was drawn), the
+ * overlays drawn over the panels (notices, sheets, dialogs) and the problems the
+ * widgets found themselves (a label cut off by its control, a status shown by colour alone).
+ * Off by default: costs nothing in normal use. */
+typedef struct HemUiAuditItem {
+    const HemUiFocus *ring_of; /* the ring the control registered with */
+    int index;                 /* its place in that ring's Tab order (1-based) */
+    struct nk_rect hit, ring, clip;
+    int focused, drawn; /* it had the ring; the ring was drawn */
+} HemUiAuditItem;
+
+typedef enum HemUiOverlayKind {
+    HEM_UI_OVERLAY_NOTICE = 0,
+    HEM_UI_OVERLAY_MODAL /* a sheet's or a dialog's card */
+} HemUiOverlayKind;
+
+typedef struct HemUiAuditOverlay {
+    struct nk_rect r;
+    HemUiOverlayKind kind;
+} HemUiAuditOverlay;
+
+#define HEM_UI_AUDIT_MAX          2048
+#define HEM_UI_AUDIT_OVERLAYS_MAX 32
+#define HEM_UI_AUDIT_NOTES_MAX    16
+
+typedef struct HemUiAudit {
+    int on;
+    int n, n_overlays;
+    HemUiAuditItem items[HEM_UI_AUDIT_MAX];
+    HemUiAuditOverlay overlays[HEM_UI_AUDIT_OVERLAYS_MAX];
+    int n_clipped;     /* labels wider than their control */
+    int n_colour_only; /* alert-coloured status without the word "Error" */
+    char notes[HEM_UI_AUDIT_NOTES_MAX][96]; /* the first problems, for the test's report */
+    int n_notes;
+} HemUiAudit;
+
+/** The audit (NULL: off). Clear it before the frame it records. */
+HemUiAudit *hem_ui_audit(void);
+void hem_ui_audit_set(HemUiAudit *a);
+void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind);
+/** A text shown in `color` that may carry a state: alert red needs the word "Error". */
+void hem_ui_audit_status(const char *text, unsigned color);
 
 #endif

@@ -32,6 +32,10 @@ target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_contrast unit/test_contrast.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
+# accessibility checks without a window (focus ring, target size, order, interface size)
+hem_test_exe(test_a11y unit/test_a11y.c ${CMAKE_SOURCE_DIR}/src/app/a11y.c
+             ${CMAKE_SOURCE_DIR}/src/app/prefs.c ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
+add_test(NAME unit.a11y COMMAND test_a11y)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -163,7 +167,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y
                      PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint
@@ -560,6 +564,17 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_short.png)
   set_tests_properties(gui.smoke_layout gui.smoke_focus gui.smoke_short PROPERTIES LABELS "gui"
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # accessibility (WCAG 2.2 criteria, DESIGN.md "Accessibility"): Tab round the window, a
+  # sheet and a dialog; focus visible and not obscured, order, target size, colour, labels.
+  # The same at a 200 % interface size on a 1920 x 1080 screen (1.4.4 resize text).
+  add_test(NAME gui.a11y
+           COMMAND hem --a11y-test --smoke-steps 2 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y.png)
+  add_test(NAME gui.a11y_size
+           COMMAND hem --a11y-test --smoke-steps 2 --size 1920x1080 --ui-size 200
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_size.png)
+  set_tests_properties(gui.a11y gui.a11y_size PROPERTIES LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
                        gui.smoke_context_tree gui.smoke_context_slice gui.smoke_palette
