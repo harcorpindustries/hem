@@ -5,6 +5,7 @@
 #include "scene/scene_world.h"
 
 #include "embed/library_json.h"
+#include "embed/library_names.h"
 #include "schema/options.h"
 
 #include <math.h>
@@ -241,33 +242,15 @@ static int library_find(const char *name, cJSON **root_out, const cJSON **entry)
     return -1;
 }
 
+/* The names come from a table generated from the library at build time
+ * (cmake/LibraryNames.cmake): constant, so they live as long as the program without anything
+ * filled at run time. */
 int hem_material_library_count(void) {
-    cJSON *root = cJSON_Parse(hem_embed_library_json);
-    const int n =
-        root ? cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(root, "materials")) : 0;
-    cJSON_Delete(root);
-    return n;
+    return hem_library_name_count;
 }
 
 const char *hem_material_library_name(int index) {
-    /* names live as long as the program: filled on first use (the same values every time) */
-    static char names[64][HEM_NAME_MAX];
-    static int count = -1;
-    if (count < 0) {
-        cJSON *root = cJSON_Parse(hem_embed_library_json);
-        const cJSON *arr = root ? cJSON_GetObjectItemCaseSensitive(root, "materials") : NULL;
-        const cJSON *it;
-        int k = 0;
-        cJSON_ArrayForEach(it, arr) {
-            const cJSON *nm = cJSON_GetObjectItemCaseSensitive(it, "name");
-            if (k < 64 && cJSON_IsString(nm)) {
-                snprintf(names[k++], HEM_NAME_MAX, "%s", nm->valuestring);
-            }
-        }
-        cJSON_Delete(root);
-        count = k;
-    }
-    return index >= 0 && index < count ? names[index] : NULL;
+    return index >= 0 && index < hem_library_name_count ? hem_library_names[index] : NULL;
 }
 
 int hem_material_library_get(const char *name, HemMaterial *em, HemMaterialPhysics *phys, char *err,

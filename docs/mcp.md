@@ -183,6 +183,7 @@ prop_get, prop_set                       any property by its path, with its opti
 entity_get                               an object with all its aspects
 undo, redo, history                      every edit tool makes one undo step
 world_list, world_close
+thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
 panel_set

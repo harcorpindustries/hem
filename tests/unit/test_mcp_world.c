@@ -714,6 +714,40 @@ static void test_worlds(McpServer *srv, Cap *c, const char *out) {
     CHECK(refused == 5);
 }
 
+/* ------------------------------------------------------------------ thermodynamics */
+
+static void test_thermo_tools(McpServer *srv, Cap *c) {
+    cJSON *resp = NULL;
+    const cJSON *d =
+        call(srv, c, "thermo_state",
+             cJSON_Parse("{\"fluid\":\"water\",\"temperature\":300,\"pressure\":3e6}"), 1, &resp);
+    CHECK(fabs(num(d, "specific_volume") - 0.100215168e-2) < 1e-11);
+    const cJSON *ph = cJSON_GetObjectItemCaseSensitive(d, "phase");
+    CHECK(cJSON_IsString(ph) && strcmp(ph->valuestring, "liquid") == 0);
+    CHECK(num(d, "saturation_pressure") > 3536.0 && num(d, "saturation_pressure") < 3537.0);
+    cJSON_Delete(resp);
+    d = call(srv, c, "thermo_state",
+             cJSON_Parse("{\"fluid\":\"carbon_dioxide\",\"eos\":\"peng_robinson\","
+                         "\"temperature\":320,\"pressure\":8e6}"),
+             1, &resp);
+    CHECK(num(d, "compressibility") > 0.2 && num(d, "compressibility") < 0.9);
+    cJSON_Delete(resp);
+    d = call(srv, c, "thermo_state",
+             cJSON_Parse("{\"fluid\":\"custom\",\"molar_mass\":0.004,\"gamma\":1.6667,"
+                         "\"temperature\":300}"),
+             1, &resp);
+    CHECK(fabs(num(d, "density") - 101325.0 * 0.004 / (8.314462618 * 300.0)) < 1e-9);
+    cJSON_Delete(resp);
+    call0(srv, c, "thermo_state", "{\"fluid\":\"unobtainium\",\"temperature\":300}", 0);
+    call0(srv, c, "thermo_state", "{\"fluid\":\"water\",\"temperature\":650,\"pressure\":25e6}", 0);
+    d = call(srv, c, "psychrometrics",
+             cJSON_Parse("{\"temperature\":298.15,\"relative_humidity\":0.5}"), 1, &resp);
+    CHECK(fabs(num(d, "humidity_ratio") - 0.009883) < 2e-5);
+    CHECK(fabs(num(d, "wet_bulb") - 291.05) < 0.1);
+    cJSON_Delete(resp);
+    call0(srv, c, "psychrometrics", "{\"temperature\":298.15,\"relative_humidity\":2}", 0);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: test_mcp_world OUT_DIR\n");
@@ -756,6 +790,9 @@ int main(int argc, char **argv) {
         before = hem_test_failures;
         test_worlds(srv, &c, argv[1]);
         printf("[%s] test_worlds\n", hem_test_failures == before ? " OK " : "FAIL");
+        before = hem_test_failures;
+        test_thermo_tools(srv, &c);
+        printf("[%s] test_thermo_tools\n", hem_test_failures == before ? " OK " : "FAIL");
     }
     mcp_server_destroy(srv);
     CHECK(c.bad == 0);

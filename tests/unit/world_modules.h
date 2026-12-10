@@ -52,7 +52,7 @@ static double src_volume_shape(const HemGridSpec *g) {
     return s * g->n[1] * g->n[2] * g->cell[0] * g->cell[1] * g->cell[2];
 }
 
-static void *src_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static void *src_make(HemWorld *w, int self, const void *config, char *err, size_t n) {
     Source *s = (Source *)calloc(1, sizeof *s);
     if (!s) {
         snprintf(err, n, "out of memory");
@@ -62,6 +62,12 @@ static void *src_create(HemWorld *w, int self, const void *config, char *err, si
     s->w = w;
     (void)self;
     return s;
+}
+
+static int src_create(HemWorld *w, int self, const void *config, void **state, char *err,
+                      size_t n) {
+    *state = src_make(w, self, config, err, n);
+    return *state ? 0 : -1;
 }
 
 static int src_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -136,9 +142,12 @@ static int src_restore(void *st, const void *blob, size_t size) {
     return 0;
 }
 
-static const HemModuleClass k_source = {
-    "source", NULL, src_create,     src_declare, src_setup, src_stable, src_advance,
-    NULL,     NULL, src_checkpoint, src_restore, src_stats, src_destroy};
+static const HemModuleClass k_source = {HEM_MODULE_CLASS_HEADER, .name = "source",
+                                        .create = src_create,    .declare = src_declare,
+                                        .setup = src_setup,      .stable_dt = src_stable,
+                                        .advance = src_advance,  .checkpoint = src_checkpoint,
+                                        .restore = src_restore,  .stats = src_stats,
+                                        .destroy = src_destroy};
 
 /* ------------------------------------------------------------------ decay module */
 
@@ -157,7 +166,7 @@ typedef struct Decay {
     HemWorld *w;
 } Decay;
 
-static void *dec_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static void *dec_make(HemWorld *w, int self, const void *config, char *err, size_t n) {
     Decay *d = (Decay *)calloc(1, sizeof *d);
     if (!d) {
         snprintf(err, n, "out of memory");
@@ -167,6 +176,12 @@ static void *dec_create(HemWorld *w, int self, const void *config, char *err, si
     d->w = w;
     (void)self;
     return d;
+}
+
+static int dec_create(HemWorld *w, int self, const void *config, void **state, char *err,
+                      size_t n) {
+    *state = dec_make(w, self, config, err, n);
+    return *state ? 0 : -1;
 }
 
 static int dec_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -287,8 +302,10 @@ static int dec_restore(void *st, const void *blob, size_t size) {
 }
 
 static const HemModuleClass k_decay = {
-    "decay", NULL,       dec_create,     dec_declare, dec_setup, dec_stable, dec_advance,
-    NULL,    dec_accept, dec_checkpoint, dec_restore, dec_stats, dec_destroy};
+    HEM_MODULE_CLASS_HEADER, .name = "decay",      .create = dec_create,
+    .declare = dec_declare,  .setup = dec_setup,   .stable_dt = dec_stable,
+    .advance = dec_advance,  .accept = dec_accept, .checkpoint = dec_checkpoint,
+    .restore = dec_restore,  .stats = dec_stats,   .destroy = dec_destroy};
 
 /* ------------------------------------------------------------------ linear module */
 
@@ -302,7 +319,7 @@ typedef struct Lin {
     int fv, fo;
 } Lin;
 
-static void *lin_create(HemWorld *w, int self, const void *config, char *err, size_t n) {
+static void *lin_make(HemWorld *w, int self, const void *config, char *err, size_t n) {
     Lin *l = (Lin *)calloc(1, sizeof *l);
     if (!l) {
         snprintf(err, n, "out of memory");
@@ -313,6 +330,12 @@ static void *lin_create(HemWorld *w, int self, const void *config, char *err, si
     (void)w;
     (void)self;
     return l;
+}
+
+static int lin_create(HemWorld *w, int self, const void *config, void **state, char *err,
+                      size_t n) {
+    *state = lin_make(w, self, config, err, n);
+    return *state ? 0 : -1;
 }
 
 static int lin_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
@@ -368,21 +391,13 @@ static void lin_destroy(void *st) {
 }
 
 static const HemModuleClass k_lin = {
-    "linear", NULL, lin_create,     lin_declare, lin_setup, NULL,       lin_advance,
-    NULL,     NULL, lin_checkpoint, lin_restore, NULL,      lin_destroy};
-static const HemModuleClass k_lin_nockpt = {"linear-no-checkpoint",
-                                            NULL,
-                                            lin_create,
-                                            lin_declare,
-                                            lin_setup,
-                                            NULL,
-                                            lin_advance,
-                                            NULL,
-                                            NULL,
-                                            NULL,
-                                            NULL,
-                                            NULL,
-                                            lin_destroy};
+    HEM_MODULE_CLASS_HEADER,      .name = "linear",       .create = lin_create,
+    .declare = lin_declare,       .setup = lin_setup,     .advance = lin_advance,
+    .checkpoint = lin_checkpoint, .restore = lin_restore, .destroy = lin_destroy};
+static const HemModuleClass k_lin_nockpt = {HEM_MODULE_CLASS_HEADER, .name = "linear-no-checkpoint",
+                                            .create = lin_create,    .declare = lin_declare,
+                                            .setup = lin_setup,      .advance = lin_advance,
+                                            .destroy = lin_destroy};
 
 /* ------------------------------------------------------------------ helpers */
 
