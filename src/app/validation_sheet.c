@@ -26,13 +26,13 @@ typedef struct VvSheet {
     int init;
     HemMutex lock;
     HemThread thread;
-    int running;      /* a worker is running (guarded by lock) */
-    int joinable;     /* a worker was started and not yet joined */
-    int done, total;  /* progress (guarded) */
-    char status[512]; /* the last message (guarded) */
-    int n;            /* cases */
-    VvResult *res;    /* per case; status VV_SKIPPED until run (guarded) */
-    int ran;          /* per run: results are present */
+    int running;       /* a worker is running (guarded by lock) */
+    int joinable;      /* a worker was started and not yet joined */
+    int done, total;   /* progress (guarded) */
+    char status[1400]; /* the last message (guarded) */
+    int n;             /* cases */
+    VvResult *res;     /* per case; status VV_SKIPPED until run (guarded) */
+    int ran;           /* per run: results are present */
 } VvSheet;
 
 static VvSheet g_vv;
@@ -78,7 +78,7 @@ static void worker(void *arg) {
         hem_mutex_unlock(&g_vv.lock);
     }
     /* the report from the sheet's copies (held under the lock while it is written) */
-    char dir[1024] = "", msg[1024] = "";
+    char dir[1024] = "", msg[1300] = "";
     if (cases && hem_path_config_dir(dir, sizeof dir - 16) == 0) {
         strcat(dir, "/validation");
         char date[32] = "";
@@ -200,7 +200,7 @@ void hem_validation_sheet(App *app) {
     nk_draw_text(cv, nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), tf->height),
                  "Validation report", 17, tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
     float y = c.y + S(24) + tf->height + S(12);
-    char line[512];
+    char line[1500];
     snprintf(line, sizeof line,
              "Cases follow the procedures of IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021), "
              "IAPWS-IF97, ISO 3382 and IEC 61260-1. Evidence, not a certification.");
@@ -233,7 +233,7 @@ void hem_validation_sheet(App *app) {
                 const VvStandard *std = vv_standard_find(k->standard);
                 const VvResult *r = &g_vv.res[i];
                 const float ry = b.y + row * (float)i + row * 0.5f;
-                char text[256];
+                char text[640];
                 snprintf(text, sizeof text, "%s", k->id);
                 hem_ui_fit_text(mono, text, sizeof text, id_w - S(8));
                 nk_draw_text(cv, nk_rect(b.x, ry - mono->height * 0.5f, id_w, mono->height), text,
