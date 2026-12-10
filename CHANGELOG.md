@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
-  mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
-  their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
-  frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
-  the exact `midband` beside the nominal centre.
-
 ### Added
 
 - Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
@@ -45,6 +37,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `hem-cli validate --gpu` runs the cases that have a GPU path.
   - A nightly workflow, `.github/workflows/validation.yml`, also runs on demand on standard GitHub-hosted runners. It runs the authoritative validation ctests and the full report on the CPU and on lavapipe on Linux, and the quick level on Windows and macOS. It uploads the reports as artifacts and posts a pass/fail table to the job summary.
   - `docs/validation.md` gains an IEEE Std 1012-2024 traceability table (integrity level 2).
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
+
+### Changed
+
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
+
+### Fixed
+
+- Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
+  mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
+  their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
+  frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
+  the exact `midband` beside the nominal centre.
 
 ## [1.6.0] - 2026-12-10
 
