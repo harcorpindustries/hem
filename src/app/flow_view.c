@@ -423,10 +423,13 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
     /* axes' names and the colour bar */
     char buf[96], la[40], lb[40];
     const char *ax = "xyz";
-    snprintf(buf, sizeof buf, "%c \xe2\x86\x92", ax[pl->a1]);
-    text_at(cv, sf, x0 + pw, y0 + ph + S(10), buf, HEM_COL_TEXT_DIM, 2);
-    snprintf(buf, sizeof buf, "%c \xe2\x86\x91", ax[pl->a2]);
-    text_at(cv, sf, x0 - S(6), y0 + S(6), buf, HEM_COL_TEXT_DIM, 2);
+    /* inside the plane's corners, on a dark chip, so nothing outside it is covered */
+    snprintf(buf, sizeof buf, "%c \xe2\x86\x92  %c \xe2\x86\x91", ax[pl->a1], ax[pl->a2]);
+    {
+        const float tw = text_w(sf, buf) + S(10), th = sf->height + S(6);
+        nk_fill_rect(cv, nk_rect(x0 + S(4), y0 + ph - th - S(4), tw, th), S(3), hem_nk(WELL, 200));
+        text_at(cv, sf, x0 + S(9), y0 + ph - S(4) - th * 0.5f, buf, HEM_COL_TEXT, 0);
+    }
     const float bx = x0, bw = pw < S(160) ? S(160) : pw, by = b.y + b.h - S(18);
     const int nb = 64;
     for (int k = 0; k < nb; ++k) {
