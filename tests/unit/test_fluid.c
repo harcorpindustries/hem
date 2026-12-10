@@ -805,6 +805,11 @@ static void test_mass_open(void) {
     cyl_drift(1.0, &coarse);
     cyl_drift(0.02, &fine);
     CHECK(isfinite(coarse) && isfinite(fine));
+    /* the windows are not the cause: integrating the open faces' flow 50 times more often
+     * changes the drift by less than 10 % (it comes from where the flow is counted: at the
+     * centres of the first layer of cells, not on the boundary links the populations cross,
+     * and the outlet's density reset, which the layer's flow does not see) */
+    CHECK(fabs(fine - coarse) < 0.1 * fabs(coarse));
 }
 
 static void test_examples(void) {
