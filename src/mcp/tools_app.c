@@ -150,8 +150,10 @@ const McpTool mcp_tools_app[] = {
      "Control the HEM app the user is watching. Actions: status; run (start or resume; edits "
      "are applied first); pause; reset; step (steps); sweep (S-parameter sweep); undo; redo; "
      "open (path or example: replaces the app's scene); timeline (frame or fraction to replay "
-     "a recorded frame, play true/false, live true to go back); view (mode field / far_field / "
-     "sparams / 3d / photons, axis, component, position in metres, colormap, log_db (0: linear), "
+     "a recorded frame, play true/false, live true to go back); world (world_action run / "
+     "pause / rebuild: the scene's world of acoustics, heat and other modules, whose sound the "
+     "Sound view plots); view (mode field / far_field / sparams / 3d / photons / sound, axis, "
+     "component, position in metres, colormap, log_db (0: linear), "
      "range (0: automatic), show_materials, show_pml, smooth (interpolated field), "
      "far_field_freq_index, show_particles, particle_color energy / species, particle_slab "
      "(cells around the slice whose particles are drawn, 0: all), and in 3d the field as a "
@@ -167,14 +169,16 @@ const McpTool mcp_tools_app[] = {
      "count, energies and escaped charge. Analysis runs the user need not watch can use run "
      "instead.",
      "{'type':'object','properties':{'action':{'type':'string','enum':['status','run','pause',"
-     "'reset','step','sweep','undo','redo','open','timeline','view','speed','layout','apply',"
+     "'reset','step','sweep','world','undo','redo','open','timeline','view','speed','layout','"
+     "apply',"
      "'revert']},'steps':{'type':'integer'},"
      "'effects':{'type':'boolean'},'scroll_zoom':{'type':'boolean'},"
      "'auto_speed':{'type':'boolean'},'steps_per_frame':{'type':'integer'},"
      "'focus':{'type':'boolean'},'fullscreen':{'type':'boolean'},'reset':{'type':'boolean'},"
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
      "'fraction':{'type':'number'},'play':{'type':'boolean'},'live':{'type':'boolean'},"
-     "'mode':{'type':'string','enum':['field','far_field','sparams','3d','photons']},"
+     "'mode':{'type':'string','enum':['field','far_field','sparams','3d','photons',"
+     "'sound']},'world_action':{'type':'string','enum':['run','pause','rebuild']},"
      "'axis':{'type':'string','enum':['x','y','z']},"
      "'component':{'type':'string','enum':['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},"
      "'position':{'type':'number'},"
@@ -238,12 +242,13 @@ const McpTool mcp_tools_app[] = {
      MCP_HOST_ONLY, t_panel_set},
     {"window_open", "Open an app window",
      "Open a window of the app (View > New view window, ... in a window): kind view (a second "
-     "working area showing mode field / far_field / sparams / 3d / photons) or the scene, "
+     "working area showing mode field / far_field / sparams / 3d / photons / sound) or the "
+     "scene, "
      "simulation or log panel in its own window (the panel leaves the main window). It opens "
      "on the app's next frame; window_list shows it.",
      "{'type':'object','properties':{'kind':{'type':'string','enum':['view','scene',"
      "'simulation','log']},'mode':{'type':'string','enum':['field','far_field','sparams','3d',"
-     "'photons']}},'required':['kind']}",
+     "'photons','sound']}},'required':['kind']}",
      MCP_HOST_ONLY, t_window_open},
     {"window_close", "Close an app window",
      "Close the app window at index (from window_list; a panel goes back into the main "

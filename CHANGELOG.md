@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thermodynamics: viscosity and thermal conductivity of gases by Sutherland's law
   (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
   heat capacities (`hem_gas_mixture`).
+- App: the scene's world (acoustics, heat and other world modules) runs in the app (Simulation
+  ▸ Run world, Rebuild world; a few windows per frame within a time budget), and a **Sound**
+  view shows an acoustics probe's pressure over time and its spectrum with the room acoustics
+  per octave (EDT, T30, C80, D50); its context menu picks the probe and what is shown, and
+  exports the series (.csv), what the probe hears (.wav) and the room acoustics (.csv), also
+  in File ▸ Export. `--view sound` starts in it with the world running. Agents reach the same
+  through the app link: `app_control` action `world` (run, pause, rebuild) and view mode
+  `sound`, and `window_open` with mode `sound`.
 - Acoustics tools (Phase 3): room acoustics from impulse responses (ISO 3382-1: octave and
   third-octave bands, Schroeder decay, EDT, T20, T30, C50, C80, D50, centre time; Sabine and
   Eyring with Paris' random-incidence absorption) and auralisation (band-limited resampling,
