@@ -221,7 +221,7 @@ Tolerances are fixed before the runs and are not loosened.
 | heat and scalar sources | the amounts put in | 1e-9 (energy), 1e-5 (scalar, float field) |
 | natural convection in a square cavity, 48 x 48 | de Vahl Davis (1983) | Nu within 3 % at Ra 1e3 (Earth's gravity) and Ra 1e4 (Mars's gravity, from the environment) |
 | natural convection, 64 x 64, GPU (`gpu.fluid`) | de Vahl Davis (1983) | Nu within 3 % at Ra 1e5 |
-| onset of Rayleigh-Benard convection | linear stability, Ra_c = 1707.8 | within 5 % (growth and decay rates at Ra 1500 and 2000) |
+| onset of Rayleigh-Benard convection | linear stability, Ra_c = 1707.8 | within 5 % (growth rates at Ra 1900 and 2300, extrapolated to zero) |
 | a copper plate in a heat module heats the cavity (conjugate heat transfer) | de Vahl Davis, Ra 1e4 | Nu within 3 %; heat through the coupling within 5 % |
 | heat and scalars on GPU and CPU | the CPU reference | temperature 1e-3 K, scalar 1e-4, velocity 1e-3 |
 | checkpoints with heat and scalars | the uninterrupted run | bit for bit (CPU and GPU) |
