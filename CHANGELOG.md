@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Sabine, Eyring and the ISO 354 absorption area.
   - Room modes on three grids, with the observed order and GCI.
   - A reverberant room against Eyring (ISO 3382-2:2008).
+- Validation report, heat-transfer cases, following ASME V&V 20-2009 (R2021):
+  - Code verification by the observed order against exact solutions: the erfc slab and steady anisotropic 3-D conduction.
+  - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
+  - Contact resistance, with the profile compared by FSV.
+  - Gray parallel plates, and the energy budget for all three time schemes.
 
 ## [1.6.0] - 2026-12-10
 
