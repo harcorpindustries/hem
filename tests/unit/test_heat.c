@@ -451,6 +451,117 @@ static void test_stefan(void) {
     CHECK(fabs(stefan("backward_euler", 10.0)) < 0.03);
 }
 
+/* ------------------------------------------------------------------ radiation exchange */
+
+/* Two infinite gray plates (x and y periodic), the outer faces held at 1000 K and 500 K:
+ * q = sigma (T1^4 - T2^4) / (1/eps1 + 1/eps2 - 1) between the facing surfaces. */
+static void test_plates(void) {
+    const double k = 50.0, h = 0.001, e1 = 0.8, e2 = 0.5;
+    char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"plates\",\"domain\":{\"min\":0,\"max\":0.01,"
+             "\"cell\":0.001},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"a\",\"eps_r\":1,\"thermal\":{\"density\":3000,"
+             "\"conductivity\":%g,\"heat_capacity\":500,\"emissivity\":%g}},{\"name\":\"b\","
+             "\"eps_r\":1,\"thermal\":{\"density\":3000,\"conductivity\":%g,\"heat_capacity\":500,"
+             "\"emissivity\":%g}}],"
+             "\"objects\":[{\"name\":\"A\",\"type\":\"box\",\"material\":\"a\",\"min\":[0,0,0],"
+             "\"max\":[0.004,0.004,0.002]},{\"name\":\"B\",\"type\":\"box\",\"material\":\"b\","
+             "\"min\":[0,0,0.008],\"max\":[0.004,0.004,0.01]}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":0,\"max\":[0.004,0.004,0.01],\"cell\":0.001}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"scheme\":\"steady\",\"device\":\"cpu\",\"initial_temperature\":750,"
+             "\"tolerance\":1e-13,\"newton_tolerance\":1e-7,\"newton_iterations\":200,"
+             "\"exchange_rays\":4096,"
+             "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"periodic\"},{\"where\":\"xmax\","
+             "\"type\":\"periodic\"},{\"where\":\"ymin\",\"type\":\"periodic\"},{\"where\":"
+             "\"ymax\",\"type\":\"periodic\"},{\"where\":\"zmin\",\"type\":\"temperature\","
+             "\"temperature\":1000},{\"where\":\"zmax\",\"type\":\"temperature\","
+             "\"temperature\":500},{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
+             k, e1, k, e2);
+    HemWorld *w = heat_must_build(json);
+    if (!w || heat_steps(w, 1.0, 1) != 0) {
+        hem_world_destroy(w);
+        CHECK(0);
+        return;
+    }
+    const float *T = heat_temperature(w, "heat.T");
+    /* averages over the 16 columns: cells 0, 1 (plate A) and 8, 9 (plate B) along z */
+    const size_t layer = 16;
+    double t1 = 0.0, t2 = 0.0, q_in = 0.0, q_out = 0.0;
+    for (size_t c = 0; c < layer; ++c) {
+        t1 += pow(T[1 * layer + c], 4.0) / layer;
+        t2 += pow(T[8 * layer + c], 4.0) / layer;
+        q_in += k * (1000.0 - T[c]) / (0.5 * h) / layer;
+        q_out += k * (T[9 * layer + c] - 500.0) / (0.5 * h) / layer;
+    }
+    t1 = pow(t1, 0.25);
+    t2 = pow(t2, 0.25);
+    const double q_rad = HEAT_SIGMA * (pow(t1, 4.0) - pow(t2, 4.0)) / (1.0 / e1 + 1.0 / e2 - 1.0);
+    printf(
+        "  parallel plates: surfaces %.3f K and %.3f K; conducted in %.1f W/m^2, out %.1f W/m^2, "
+        "radiated (analytic at those temperatures) %.1f W/m^2\n",
+        t1, t2, q_in, q_out, q_rad);
+    CHECK(fabs(q_in - q_rad) < 2e-3 * q_rad);
+    CHECK(fabs(q_out - q_rad) < 2e-3 * q_rad);
+    hem_world_destroy(w);
+}
+
+/* A black sphere heated inside a gray spherical cavity in a cooled block:
+ * P = sigma A1 (T1^4 - T2^4) / (1/eps1 + (A1/A2)(1/eps2 - 1)). The relative difference of
+ * that exchange at the temperatures reached from the power, on cells of `cell`. */
+static double sphere_error(double cell) {
+    const double r1 = 0.03, r2 = 0.08, e2 = 0.5, power = 50.0;
+    char json[4096];
+    snprintf(json, sizeof json,
+             "{\"schema_version\":2,\"name\":\"spheres\",\"domain\":{\"min\":-0.1,\"max\":0.1,"
+             "\"cell\":0.01},\"time\":{\"steps\":1},"
+             "\"materials\":[{\"name\":\"shell\",\"eps_r\":1,\"thermal\":{\"density\":2700,"
+             "\"conductivity\":200,\"heat_capacity\":900,\"emissivity\":%g}},{\"name\":\"core\","
+             "\"eps_r\":1,\"thermal\":{\"density\":8900,\"conductivity\":400,\"heat_capacity\":385,"
+             "\"emissivity\":1}},{\"name\":\"void\",\"eps_r\":1}],"
+             "\"objects\":[{\"name\":\"cavity\",\"type\":\"sphere\",\"material\":\"void\","
+             "\"center\":[0,0,0],\"radius\":%g},{\"name\":\"core\",\"type\":\"sphere\","
+             "\"material\":\"core\",\"center\":[0,0,0],\"radius\":%g}],"
+             "\"regions\":[{\"name\":\"r\",\"min\":-0.1,\"max\":0.1,\"cell\":%g}],"
+             "\"physics\":[{\"name\":\"heat\",\"kind\":\"heat\",\"region\":\"r\","
+             "\"background\":\"shell\",\"scheme\":\"steady\",\"device\":\"cpu\","
+             "\"initial_temperature\":400,\"tolerance\":1e-10,\"newton_tolerance\":1e-5,"
+             "\"newton_iterations\":200,\"exchange_rays\":2000,"
+             "\"sources\":[{\"entity\":\"core\",\"power\":%g}],"
+             "\"boundaries\":[{\"where\":\"all\",\"type\":\"temperature\",\"temperature\":300},"
+             "{\"where\":\"surface\",\"type\":\"exchange\"}]}]}",
+             e2, r2, r1, cell, power);
+    HemWorld *w = heat_must_build(json);
+    if (!w || heat_steps(w, 1.0, 1) != 0) {
+        hem_world_destroy(w);
+        CHECK(0);
+        return INFINITY;
+    }
+    void *st = hem_world_module_state(w, 0);
+    const double hc = 0.5 * cell;
+    const double c[3] = {hc, hc, hc}, wall[3] = {r2 + 1.2 * cell, hc, hc};
+    const double t1 = heat_module_probe(st, c), t2 = heat_module_probe(st, wall);
+    const double a1 = 4.0 * k_pi * r1 * r1, a2 = 4.0 * k_pi * r2 * r2;
+    const double want =
+        HEAT_SIGMA * a1 * (pow(t1, 4.0) - pow(t2, 4.0)) / (1.0 + (a1 / a2) * (1.0 / e2 - 1.0));
+    HeatReport rep;
+    heat_module_report(st, &rep);
+    printf("  concentric spheres, %g mm cells: core %.3f K, cavity wall %.3f K; %g W heats the "
+           "core, the analytic exchange at those temperatures carries %.3f W (%.2e); %d cells\n",
+           cell * 1e3, t1, t2, power, want, (want - power) / power, rep.active);
+    hem_world_destroy(w);
+    return (want - power) / power;
+}
+
+static void test_spheres(void) {
+    const double coarse = sphere_error(0.01), fine = sphere_error(0.005);
+    printf("  concentric spheres: the error falls %.2f times when the cells halve (order %.2f)\n",
+           fabs(coarse / fine), log(fabs(coarse / fine)) / log(2.0));
+    CHECK(fabs(fine) < 0.05);
+    CHECK(fabs(coarse) / fabs(fine) > 1.5); /* at least first order: surfaces sit within h */
+}
+
 /* ------------------------------------------------------------------ examples */
 
 static void test_examples(const char *dir) {
@@ -497,6 +608,8 @@ int main(int argc, char **argv) {
     RUN_TEST(test_one_tool);
     RUN_TEST(test_errors);
     RUN_TEST(test_stefan);
+    RUN_TEST(test_plates);
+    RUN_TEST(test_spheres);
     test_examples(argc > 1 ? argv[1] : NULL);
     return TEST_EXIT();
 }

@@ -102,6 +102,7 @@ set(HEM_CORE_SOURCES
   src/heat/heat_cpu.c
   src/heat/heat_gpu.c
   src/heat/heat_module.c
+  src/heat/heat_radiation.c
   src/heat/heat_ops.c
   src/acoustics/acoustics_options.c
   src/acoustics/acoustics_signal.c

@@ -87,6 +87,8 @@ int heat_config_parse(const HeatSetup *s, HeatConfig *cfg, char *err, size_t n) 
     const cJSON *pcv = cJSON_GetObjectItemCaseSensitive(c, "phase_change");
     cfg->phase_change = pcv ? cJSON_IsTrue(pcv) : 1;
     cfg->mushy = hem_option_number(set, c, "mushy_range");
+    cfg->exchange_rays = (int)hem_option_number(set, c, "exchange_rays");
+    cfg->exchange_seed = (unsigned)hem_option_number(set, c, "exchange_seed");
     const cJSON *units = cJSON_GetObjectItemCaseSensitive(c, "units");
     if (units) {
         const HemOptionSet *us = hem_option_set_find("units");
@@ -117,10 +119,11 @@ int heat_config_parse(const HeatSetup *s, HeatConfig *cfg, char *err, size_t n) 
         const int type = enum_index(
             hem_option_string(bset, b, "type"),
             "adiabatic|symmetry|temperature|flux|convection|radiation|convection_radiation|"
-            "periodic");
+            "periodic|exchange");
         static const HeatBcType k_types[] = {
             HEAT_BC_ADIABATIC,  HEAT_BC_ADIABATIC, HEAT_BC_TEMPERATURE,          HEAT_BC_FLUX,
-            HEAT_BC_CONVECTION, HEAT_BC_RADIATION, HEAT_BC_CONVECTION_RADIATION, HEAT_BC_PERIODIC};
+            HEAT_BC_CONVECTION, HEAT_BC_RADIATION, HEAT_BC_CONVECTION_RADIATION, HEAT_BC_PERIODIC,
+            HEAT_BC_EXCHANGE};
         bc.type = k_types[type < 0 ? 0 : type];
         if (bc.type == HEAT_BC_TEMPERATURE && !has_key(b, "temperature")) {
             cJSON_Delete(c);
@@ -185,6 +188,7 @@ void heat_setup_free(HeatSetup *s) {
     free(s->cell_obj);
     free(s->cell_power);
     free(s->contact);
+    free(s->shape);
     free(s);
 }
 
@@ -212,9 +216,10 @@ HeatSetup *heat_setup_copy(const HeatSetup *s) {
     d->cell_obj = (int *)dup_mem(s->cell_obj, cells * sizeof(int));
     d->cell_power = (double *)dup_mem(s->cell_power, cells * sizeof(double));
     d->contact = (HeatContact *)dup_mem(s->contact, (size_t)s->ncontact * sizeof *s->contact);
+    d->shape = (HemShape *)dup_mem(s->shape, (size_t)s->nshape * sizeof *s->shape);
     if (!d->json || (s->mat && !d->mat) || (s->cell_mat && !d->cell_mat) ||
         (s->cell_obj && !d->cell_obj) || (s->cell_power && !d->cell_power) ||
-        (s->contact && !d->contact)) {
+        (s->contact && !d->contact) || (s->shape && !d->shape)) {
         heat_setup_free(d);
         return NULL;
     }
@@ -475,6 +480,19 @@ HeatSetup *heat_prepare(const HemScene *sc, const HemPhysicsSpec *p, const HemGr
     if (rc == 0) {
         rc = setup_lists(s, sc, c, err, n);
     }
+    if (rc == 0 && sc->n_shapes > 0) {
+        /* the true surfaces, for radiation exchange (a mesh keeps no triangles here) */
+        s->shape = (HemShape *)malloc((size_t)sc->n_shapes * sizeof *s->shape);
+        if (!s->shape) {
+            rc = herr(err, n, "out of memory");
+        } else {
+            memcpy(s->shape, sc->shapes, (size_t)sc->n_shapes * sizeof *s->shape);
+            s->nshape = sc->n_shapes;
+            for (int i = 0; i < s->nshape; ++i) {
+                s->shape[i].mesh = NULL;
+            }
+        }
+    }
     if (rc == 0 && sc->world) {
         const HemWorldScene *ws = sc->world;
         s->has_env = ws->environment.present;
@@ -547,7 +565,9 @@ void heat_model_free(HeatModel *m) {
     free(m->coef);
     free(m->gb);
     free(m->contact);
+    free(m->shape);
     free(m->lc);
+    heat_exchange_free(m);
     memset(m, 0, sizeof *m);
 }
 
@@ -556,6 +576,7 @@ int heat_model_init(HeatModel *m, const HeatSetup *s, const HeatConfig *cfg, cha
     for (int a = 0; a < 3; ++a) {
         m->n[a] = s->grid.n[a];
         m->h[a] = s->grid.cell[a];
+        m->origin[a] = s->grid.origin[a];
     }
     m->ncell = grid_cells(&s->grid);
     m->vol = m->h[0] * m->h[1] * m->h[2];
@@ -569,6 +590,8 @@ int heat_model_init(HeatModel *m, const HeatSetup *s, const HeatConfig *cfg, cha
     m->cell_obj = (int *)dup_mem(s->cell_obj, nc * sizeof(int));
     m->ncontact = s->ncontact;
     m->contact = (HeatContact *)dup_mem(s->contact, (size_t)s->ncontact * sizeof *s->contact);
+    m->nshape = s->nshape;
+    m->shape = (HemShape *)dup_mem(s->shape, (size_t)s->nshape * sizeof *s->shape);
     m->coef = (double *)calloc(4 * nc, sizeof(double));
     /* one block for the per-cell arrays: gb sb rc tr cv p_static p */
     m->gb = (double *)calloc(7 * nc, sizeof(double));
@@ -614,6 +637,10 @@ int heat_model_init(HeatModel *m, const HeatSetup *s, const HeatConfig *cfg, cha
         return herr(err, n,
                     "no cell of the region conducts heat: place objects with thermal materials "
                     "in it, or give a 'background' material");
+    }
+    if (heat_exchange_init(m, cfg->exchange_rays, cfg->exchange_seed, err, n) != 0) {
+        heat_model_free(m);
+        return -1;
     }
     heat_model_coefficients(m, NULL);
     if (cfg->scheme == HEAT_STEADY) {
@@ -771,6 +798,12 @@ void heat_model_coefficients(HeatModel *m, const double *theta) {
     }
     for (q = 0; q < nc; ++q) {
         m->tr[q] = m->rc[q] > 0.0 ? sqrt(sqrt(rt4[q] / m->rc[q])) : 0.0;
+    }
+    if (m->rc_bc) { /* radiation exchange on top of the radiating boundaries */
+        memcpy(m->rc_bc, m->rc, nc * sizeof(double));
+        memcpy(m->rt4_bc, rt4, nc * sizeof(double));
+        heat_exchange_emissivities(m, eps);
+        heat_exchange_apply(m);
     }
     free(keff);
     free(rt4);
