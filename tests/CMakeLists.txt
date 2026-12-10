@@ -271,8 +271,11 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
-add_test(NAME gpu.heat COMMAND test_gpu_heat)
+# every pull request: one case of each kind; nightly (.github/workflows/nightly.yml): all of them
+add_test(NAME gpu.heat COMMAND test_gpu_heat --fast)
 set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+add_test(NAME gpu.heat_full COMMAND test_gpu_heat)
+set_tests_properties(gpu.heat_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
