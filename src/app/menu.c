@@ -166,7 +166,8 @@ enum {
                          * level, 50 + quality */
     M_WINVIEW0 = 1100,  /* a new view window showing view mode + k */
     M_WINFOCUS0 = 1200, /* bring view window k to the front */
-    M_WINMAIN = 1300    /* bring the main window to the front */
+    M_WINMAIN = 1300,   /* bring the main window to the front */
+    M_DOCK = 1301       /* a panel window: put the panel back in the main window */
 };
 
 enum {
@@ -303,7 +304,7 @@ static void insert_items(const App *app, MList *l) {
             add(l, MI_ACTION, M_ADD0 + k, k_add_items[k], "", ok, 0);
             if (k_add_kind[k] == HEM_ADD_PROBE) { /* where the pointer was on the slice */
                 add(l, MI_ACTION, M_PROBE_AT, "Probe at the pointer", "",
-                    ok && app->point_valid && app->sim.has_setup, 0);
+                    ok && app->w->point_valid && app->sim.has_setup, 0);
             }
         } else if (head < nheads) {
             add(l, MI_HEAD, 0, k_insert_heads[head++], "", 0, 0);
@@ -333,7 +334,7 @@ static void add_visibility_rows(App *app, MList *l) {
 }
 
 static int point_ok(const App *app) {
-    return app->point_valid && app->sim.has_setup && app->w->view_mode == 0;
+    return app->w->point_valid && app->sim.has_setup && app->w->view_mode == 0;
 }
 
 static void add_slice_rows(App *app, MList *l) {
@@ -346,7 +347,7 @@ static void add_slice_rows(App *app, MList *l) {
 static void add_copy_rows(App *app, MList *l) {
     const HemSim *sim = &app->sim;
     add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "",
-        point_ok(app) && app->point_value_valid, 0);
+        point_ok(app) && app->w->point_value_valid, 0);
     add(l, MI_ACTION, M_COPY_PROBES, "Copy probe values", "",
         sim->has_setup && sim->setup.nprobe > 0 && sim->probe_upto > 0, 0);
 }
@@ -383,6 +384,8 @@ static void add_layout_rows(App *app, MList *l) {
 
 /* The context menu of the place that was right-clicked (app->ctx_where): a few commands of
  * the menus, with the same ids, names and shortcuts. */
+static int inside(HemRect r, float x, float y);
+
 static void context_items(App *app, MList *l) {
     const HemSim *sim = &app->sim;
     const int scene = sim->has_scene, locked = sim->sweep_active;
@@ -406,8 +409,8 @@ static void context_items(App *app, MList *l) {
         if (!tree && point_ok(app)) { /* at the point that was clicked on the slice */
             add(l, MI_ACTION, M_PROBE_AT, "Probe at the pointer", "", scene && !locked, 0);
             add(l, MI_ACTION, M_SLICE_CROSS, "Cut across here", "", 1, 0);
-            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "", app->point_value_valid,
-                0);
+            add(l, MI_ACTION, M_COPY_VALUE, "Copy value at the pointer", "",
+                app->w->point_value_valid, 0);
         }
         double c[3];
         if ((tree || app->w->view_mode == 3) && sim->has_setup &&
@@ -436,15 +439,40 @@ static void context_items(App *app, MList *l) {
         }
         break;
     }
-    case HEM_CTX_PLOT:
-        add(l, MI_ACTION, M_COPY_PROBES, "Copy probe values", "",
-            sim->has_setup && sim->setup.nprobe > 0 && sim->probe_upto > 0, 0);
+    case HEM_CTX_PLOT: {
+        /* the probe plot, or a results view (far field, S-parameters, photons) */
+        const int mode = inside(app->w->r_view, app->ctx_x, app->ctx_y) ? app->w->view_mode : -1;
+        if (mode < 0) {
+            add(l, MI_ACTION, M_COPY_PROBES, "Copy probe values", "",
+                sim->has_setup && sim->setup.nprobe > 0 && sim->probe_upto > 0, 0);
+        }
         add(l, MI_HEAD, 0, "Export", "", 0, 0);
-        add(l, MI_ACTION, M_EXP_PROBES, "Probe signals (.csv)", "",
-            sim->has_setup && sim->setup.nprobe > 0, 0);
-        add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
-        add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);
+        if (mode < 0) {
+            add(l, MI_ACTION, M_EXP_PROBES, "Probe signals (.csv)", "",
+                sim->has_setup && sim->setup.nprobe > 0, 0);
+        }
+        if (mode < 0 || mode == 2) {
+            add(l, MI_ACTION, M_EXP_SP_CSV, "S-parameters (.csv)", "", sim->sp_ready, 0);
+        }
+        if (mode == 2) {
+            add(l, MI_ACTION, M_EXP_TOUCHSTONE, "S-parameters (Touchstone)", "", sim->sp_ready, 0);
+        }
+        if (mode < 0 || mode == 1) {
+            add(l, MI_ACTION, M_EXP_FF, "Far field (.csv)", "", sim->ff_ready, 0);
+        }
+        if (mode == 4) {
+            add(l, MI_ACTION, M_EXP_PHOTONS, "Photons (.csv)", "", app->pv.n > 0, 0);
+        }
+        if (mode >= 0) {
+            add(l, MI_HEAD, 0, "Working area", "", 0, 0);
+            add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, mode == 0);
+            add(l, MI_RADIO, M_VIEW_3D, "3D", "V", 1, mode == 3);
+            add(l, MI_RADIO, M_VIEW_FF, "Far field", "", 1, mode == 1);
+            add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, mode == 2);
+            add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, mode == 4);
+        }
         break;
+    }
     case HEM_CTX_TIMELINE: {
         const int running = sim->state == HEM_SIM_RUNNING;
         add(l, MI_ACTION, M_RUN, running ? "Pause" : "Run", "Space", scene, 0);
@@ -456,12 +484,21 @@ static void context_items(App *app, MList *l) {
     }
     case HEM_CTX_LOG:
         add_log_rows(app, l);
+        if (app->win_index > 0) {
+            sep(l);
+            add(l, MI_ACTION, M_DOCK, "Put back in the main window", "", 1, 0);
+            break;
+        }
         add(l, MI_HEAD, 0, "Collapse", "", 0, 0);
         add_collapse_row(app, l, 2);
         add(l, MI_HEAD, 0, "Panels", "", 0, 0);
         add_layout_rows(app, l);
         break;
     default: /* the side panels: the layout */
+        if (app->win_index > 0) {
+            add(l, MI_ACTION, M_DOCK, "Put back in the main window", "", 1, 0);
+            break;
+        }
         add(l, MI_HEAD, 0, "Collapse", "", 0, 0);
         add_collapse_row(app, l, app->ctx_panel == 1 ? 1 : 0);
         add(l, MI_HEAD, 0, "Panels", "", 0, 0);
@@ -784,6 +821,10 @@ static void menu_do(App *app, int menu, int id) {
         app->request_window_focus = -1;
         return;
     }
+    if (id == M_DOCK) {
+        app->request_dock_current = 1; /* this window's frame closes it after it is built */
+        return;
+    }
     if (id >= M_WINFOCUS0) {
         app->request_window_focus = id - M_WINFOCUS0 + 1;
         return;
@@ -1094,16 +1135,16 @@ static void menu_do(App *app, int menu, int id) {
         hem_app_visibility(app, HEM_VIS_SHOW_ALL, -1);
         break;
     case M_PROBE_AT:
-        if (app->point_valid) {
-            hem_app_probe_at(app, app->point);
+        if (app->w->point_valid) {
+            hem_app_probe_at(app, app->w->point);
         }
         break;
     case M_SLICE_SEL:
         hem_app_slice_through_selection(app);
         break;
     case M_SLICE_CROSS:
-        if (app->point_valid) {
-            hem_app_slice_across(app, app->point);
+        if (app->w->point_valid) {
+            hem_app_slice_across(app, app->w->point);
         }
         break;
     case M_COPY_VALUE:
@@ -1841,12 +1882,14 @@ static int context_at(const App *app, float x, float y, int tree) {
         return HEM_CTX_TIMELINE;
     }
     if (inside(app->w->r_view, x, y)) {
-        return HEM_CTX_VIEW;
+        const int mode = app->w->view_mode;
+        return mode == 1 || mode == 2 || mode == 4 ? HEM_CTX_PLOT : HEM_CTX_VIEW;
     }
     if (inside(app->w->r_scene, x, y) && tree) {
         return HEM_CTX_TREE;
     }
-    if (inside(app->w->r_probes, x, y) && app->w->layout->right == HEM_PANEL_OPEN) {
+    if (inside(app->w->r_probes, x, y) &&
+        (app->win_index > 0 || app->w->layout->right == HEM_PANEL_OPEN)) {
         return HEM_CTX_PLOT;
     }
     if (inside(app->w->r_log, x, y)) {
@@ -1859,8 +1902,8 @@ static int context_at(const App *app, float x, float y, int tree) {
 }
 
 void hem_menu_context_open(App *app, HemContext where, float x, float y, int keyboard) {
-    if (app->confirm_open || app->sheet || app->start_open) {
-        return;
+    if (app->confirm_open || app->sheet || (app->start_open && app->win_index == 0)) {
+        return; /* the start screen covers the main window's middle only */
     }
     hem_menu_close(app);
     app->ctx_where = (int)where;
