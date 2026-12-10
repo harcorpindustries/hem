@@ -398,7 +398,11 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
         snprintf(err, err_size, "too many cells for the GPU rays");
         return -1;
     }
-    float *cells = (float *)malloc(7 * (nc ? nc : 1) * sizeof(float));
+    /* the cell table, then the shapes (16 floats each, region coordinates), then each patch's
+     * shape and body side (2 floats each) */
+    const size_t ns = (size_t)(m->nshape > 0 ? m->nshape : 0);
+    const size_t off_shape = 7 * nc, off_side = off_shape + 16 * ns, ncf = off_side + 2 * np;
+    float *cells = (float *)calloc(ncf ? ncf : 1, sizeof(float));
     float *pts = (float *)calloc(12 * (np ? np : 1), sizeof(float));
     /* patches per batch: at most about 4 million rays at once */
     size_t batch = (size_t)(4u << 20) / (size_t)(rays > 0 ? rays : 1);
@@ -417,8 +421,28 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
             cells[7 * q + 1 + (size_t)f] = (float)m->patch_of[6 * q + (size_t)f];
         }
     }
+    for (size_t s = 0; s < ns; ++s) {
+        const HemShape *sh = &m->shape[s];
+        float *o = cells + off_shape + 16 * s;
+        o[0] = (float)sh->type;
+        o[1] = (float)sh->axis;
+        o[2] = (float)sh->radius;
+        o[3] = (float)sh->height;
+        for (int b = 0; b < 3; ++b) {
+            /* region coordinates, subtracted in double so the floats keep their precision */
+            o[4 + b] = (float)(sh->center[b] - m->origin[b]);
+            o[7 + b] = (float)(sh->min[b] - m->origin[b]);
+            o[10 + b] = (float)(sh->max[b] - m->origin[b]);
+        }
+    }
     for (size_t i = 0; i < np; ++i) {
         const HeatPatch *pt = &m->patch[i];
+        const int curved = pt->shape >= 0 && (size_t)pt->shape < ns &&
+                           m->shape[pt->shape].type <= HEM_SHAPE_CYLINDER;
+        cells[off_side + 2 * i] = curved ? (float)pt->shape : -1.0f;
+        cells[off_side + 2 * i + 1] = (float)pt->body_sign;
+        pts[12 * i + 9] = curved ? (float)pt->shape : -1.0f;
+        pts[12 * i + 10] = (float)pt->body_sign;
         pts[12 * i] = (float)pt->cell;
         pts[12 * i + 1] = (float)pt->axis;
         pts[12 * i + 2] = (float)pt->dir;
@@ -427,12 +451,12 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
             pts[12 * i + 6 + (size_t)b] = (float)pt->shift[b];
         }
     }
-    WGPUBuffer bc = hem_gpu_num_buffer(g->num, "rays-cells", (uint64_t)nc * 28u);
+    WGPUBuffer bc = hem_gpu_num_buffer(g->num, "rays-cells", (uint64_t)ncf * 4u);
     WGPUBuffer bp = hem_gpu_num_buffer(g->num, "rays-patches", (uint64_t)batch * 48u);
     WGPUBuffer bo = hem_gpu_num_buffer(g->num, "rays-hits", (uint64_t)batch * (uint64_t)rays * 4u);
     int rc = bc && bp && bo ? 0 : -1;
     if (rc == 0) {
-        rc = hem_gpu_num_upload(g->num, bc, 0, cells, (uint64_t)nc * 28u);
+        rc = hem_gpu_num_upload(g->num, bc, 0, cells, (uint64_t)ncf * 4u);
     }
     for (size_t first = 0; rc == 0 && first < np; first += batch) {
         const size_t cnt = np - first < batch ? np - first : batch;
@@ -450,6 +474,8 @@ int heat_gpu_cast_rays(HeatGpu *g, const HeatModel *m, int32_t *hits, char *err,
         p.u3 = (uint32_t)m->seed;
         p.color = (uint32_t)(m->seed >> 32);
         p.cx = (uint32_t)first; /* index of the batch's first patch */
+        p.cy = (uint32_t)off_shape;
+        p.cz = (uint32_t)off_side;
         for (int b = 0; b < 3; ++b) {
             p.ga[b] = (float)m->h[b];
         }
