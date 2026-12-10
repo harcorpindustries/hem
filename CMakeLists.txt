@@ -243,6 +243,8 @@ if(HEM_BUILD_APP)
     src/app/results.c
     src/app/particles_view.c
     src/app/photons_view.c
+    src/app/sound_view.c
+    src/app/world_run.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c

@@ -70,7 +70,8 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
-        "  --view 3d|photons     start in the 3D or the Photons view\n"
+        "  --view 3d|photons|sound  start in the 3D, Photons or Sound view (sound: the\n"
+        "                        scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
@@ -134,7 +135,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->record = argv[++i];
         } else if (strcmp(s, "--view") == 0 && i + 1 < argc) {
             ++i;
-            a->view3d = strcmp(argv[i], "3d") == 0 ? 1 : (strcmp(argv[i], "photons") == 0 ? 2 : 0);
+            a->view3d = strcmp(argv[i], "3d") == 0        ? 1
+                        : strcmp(argv[i], "photons") == 0 ? 2
+                        : strcmp(argv[i], "sound") == 0   ? 3
+                                                          : 0;
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
@@ -263,6 +267,8 @@ static void init_view_settings(App *app) {
 }
 
 static void after_load(App *app) {
+    hem_world_run_build(&app->world, app->sim.has_scene ? &app->sim.scene : NULL);
+    hem_sound_init(&app->sv);
     app->checks_frame = -1;
     app->w->zoom = 1.0f;
     app->w->pan_x = app->w->pan_y = 0.0f;
@@ -343,6 +349,7 @@ static void apply_edits(App *app) {
     app->scene_dirty = 0;
     hem_history_track(&app->hist, &sim->scene);
     hem_history_mark_applied(&app->hist);
+    hem_world_run_build(&app->world, &sim->scene);
     const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
     if ((uint32_t)app->w->view.index >= nmax[app->w->view.axis]) {
         app->w->view.index = (int)(nmax[app->w->view.axis] / 2);
@@ -501,6 +508,19 @@ static void export_photons(App *app) {
     }
     HEM_INFO("photons written to %s", path);
     hem_app_notice(app, HEM_COL_ACCENT, "Photons written to %s", path);
+}
+
+static void export_sound(App *app, int what) {
+    static const char *const suffix[3] = {"_sound.csv", "_listener.wav", "_room.csv"};
+    char path[600];
+    output_path(app, suffix[what < 0 || what > 2 ? 0 : what], path, sizeof path);
+    if (hem_sound_export(app, what, path) != 0) {
+        HEM_FAIL("export: no sound to write to %s (run the world with a probe first)", path);
+        hem_app_notice(app, HEM_COL_WARN, "No sound to export yet");
+        return;
+    }
+    HEM_INFO("sound written to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Sound written to %s", path);
 }
 
 static void export_far_field(App *app) {
@@ -1897,6 +1917,9 @@ static int animating(const App *app) {
     }
     const HemSim *sim = &app->sim;
     const double now = hem_clock_seconds();
+    if (app->world.state == HEM_WR_RUNNING) {
+        return 1;
+    }
     if (sim->state == HEM_SIM_RUNNING || sim->sweep_active || sim->ff_busy || sim->inflight ||
         sim->probe_rb.state == HEM_READBACK_PENDING || app->tl.playing || app->tour.active ||
         app->w->orbiting || app->w->panning || hem_particles_busy(&app->part)) {
@@ -2316,7 +2339,8 @@ static int record_finish(Recorder *r) {
 
 static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
                                             "done",  "unstable", "error"};
-static const char *const k_view_names[] = {"field", "far_field", "sparams", "3d", "photons"};
+static const char *const k_view_names[] = {"field", "far_field", "sparams",
+                                           "3d",    "photons",   "sound"};
 static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
 
 static char *agent_state(App *app) {
@@ -2340,7 +2364,13 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(o, "error", sim->error);
     }
     cJSON *v = cJSON_AddObjectToObject(o, "view");
-    cJSON_AddStringToObject(v, "mode", k_view_names[app->w->view_mode % 5]);
+    cJSON_AddStringToObject(v, "mode", k_view_names[app->w->view_mode % 6]);
+    cJSON *wo = cJSON_AddObjectToObject(o, "world");
+    cJSON_AddStringToObject(wo, "state", hem_world_run_state_name(app->world.state));
+    cJSON_AddNumberToObject(wo, "time_s", hem_world_run_time(&app->world));
+    if (app->world.state == HEM_WR_ERROR) {
+        cJSON_AddStringToObject(wo, "error", app->world.error);
+    }
     cJSON_AddStringToObject(v, "axis",
                             app->w->view.axis == 0 ? "x" : (app->w->view.axis == 1 ? "y" : "z"));
     cJSON_AddStringToObject(v, "component", k_quantity[app->w->view.component & 7]);
@@ -2395,7 +2425,7 @@ static char *agent_state(App *app) {
             cJSON_AddNumberToObject(e, "index", i);
             cJSON_AddStringToObject(e, "kind", kinds[w->kind % HEM_WIN_KINDS]);
             if (w->kind == HEM_WIN_VIEW) {
-                cJSON_AddStringToObject(e, "mode", k_view_names[w->st.view_mode % 5]);
+                cJSON_AddStringToObject(e, "mode", k_view_names[w->st.view_mode % 6]);
             }
             cJSON_AddItemToArray(wl, e);
         }
@@ -2499,7 +2529,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         for (int i = 0; i < HEM_WIN_KINDS; ++i) {
             kind = kn && strcmp(kn, kinds[i]) == 0 ? i : kind;
         }
-        for (int i = 0; mn && i < 5; ++i) {
+        for (int i = 0; mn && i < 6; ++i) {
             mode = strcmp(mn, k_view_names[i]) == 0 ? i : mode;
         }
         int open = 0;
@@ -2634,6 +2664,23 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             rc = -1;
             snprintf(err, err_size, "the edits could not be applied: %.400s", sim->error);
         }
+    } else if (strcmp(a, "world") == 0) {
+        /* the scene's world (acoustics, heat, ...): world_action run / pause / rebuild */
+        const char *wa =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "world_action"));
+        if (!wa || strcmp(wa, "rebuild") == 0) {
+            apply_if_edited(app);
+            hem_world_run_build(&app->world, sim->has_scene ? &sim->scene : NULL);
+        }
+        if (wa && strcmp(wa, "run") == 0 && app->world.state != HEM_WR_RUNNING) {
+            app->request_world_run = 1;
+        } else if (wa && strcmp(wa, "pause") == 0 && app->world.state == HEM_WR_RUNNING) {
+            hem_world_run_toggle(&app->world);
+        }
+        if (app->world.state == HEM_WR_ERROR) {
+            rc = -1;
+            snprintf(err, err_size, "%.400s", app->world.error);
+        }
     } else if (strcmp(a, "sweep") == 0) {
         if (sim->scene.n_ports == 0 || sim->scene.sparams.nfreq <= 0) {
             rc = -1;
@@ -2745,7 +2792,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
         const char *comp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "component"));
         const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
-        for (int i = 0; mode && i < 5; ++i) {
+        for (int i = 0; mode && i < 6; ++i) {
             if (strcmp(mode, k_view_names[i]) == 0) {
                 app->w->view_mode = i;
             }
@@ -3413,6 +3460,8 @@ int main(int argc, char **argv) {
     app.w->nk = &app.nk_main;
     app.w->slice = &app.slice_main;
     hem_photons_init(&app.pv);
+    hem_world_run_init(&app.world);
+    hem_sound_init(&app.sv);
     hem_particles_init(&app.part);
     Recorder rec;
     memset(&rec, 0, sizeof rec);
@@ -3500,7 +3549,7 @@ int main(int argc, char **argv) {
         hem_start_show(&app);
     }
     if (args.view3d) {
-        app.w->view_mode = args.view3d == 2 ? 4 : 3;
+        app.w->view_mode = args.view3d == 3 ? 5 : (args.view3d == 2 ? 4 : 3);
     }
     if (args.plane) {
         app.w->view.axis = args.plane - 1;
@@ -3613,6 +3662,9 @@ int main(int argc, char **argv) {
         app.sim.auto_speed = 0;
         app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
         app.pv.anim_s = 0.0; /* the photon build-up is shown complete in screenshots */
+        if (args.view3d == 3) {
+            app.request_world_run = 1; /* the Sound view: the scene's world runs */
+        }
         if (app.sim.state == HEM_SIM_READY) {
             hem_sim_toggle_run(&app.sim);
         }
@@ -3801,6 +3853,29 @@ int main(int argc, char **argv) {
             app.request_export_photons = 0;
             export_photons(&app);
         }
+        if (app.request_world_build) {
+            app.request_world_build = 0;
+            hem_world_run_build(&app.world, app.sim.has_scene ? &app.sim.scene : NULL);
+        }
+        if (app.request_world_run) {
+            app.request_world_run = 0;
+            if (app.world.state == HEM_WR_NONE || app.world.state == HEM_WR_ERROR ||
+                app.world.state == HEM_WR_DONE || app.scene_dirty) {
+                apply_if_edited(&app);
+                hem_world_run_build(&app.world, app.sim.has_scene ? &app.sim.scene : NULL);
+            }
+            hem_world_run_toggle(&app.world);
+            if (app.world.state == HEM_WR_NONE) {
+                hem_app_notice(&app, HEM_COL_WARN,
+                               "The scene has no world modules: add acoustics or heat physics");
+            } else if (app.world.state == HEM_WR_ERROR) {
+                hem_app_notice(&app, HEM_COL_ALERT, "%s", app.world.error);
+            }
+        }
+        if (app.request_export_sound) {
+            export_sound(&app, app.request_export_sound - 1);
+            app.request_export_sound = 0;
+        }
         if (app.request_export_sp) {
             export_sparams(&app, app.request_export_sp == 2);
             app.request_export_sp = 0;
@@ -3863,6 +3938,7 @@ int main(int argc, char **argv) {
             tour_done = hem_tour_update(&app, frame_dt > 0.0 ? frame_dt : 1.0 / 60.0);
         }
         hem_sim_frame(&app.sim);
+        hem_world_run_frame(&app.world);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
         hem_particles_update(&app.part, &app.sim,
                              app.show_particles &&
@@ -4038,6 +4114,7 @@ done:
     hem_volume_destroy(&app.volume);
     hem_view3d_destroy(&app.w->v3d);
     hem_photons_free(&app.pv);
+    hem_world_run_free(&app.world);
     hem_particles_free(&app.part);
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(app.w->slice);
