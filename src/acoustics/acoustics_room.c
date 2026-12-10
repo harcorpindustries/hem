@@ -235,7 +235,7 @@ int ac_resample(const double *x, size_t n, double rate_in, double rate_out, doub
         return -1;
     }
     const double dur = (double)n / rate_in;
-    const size_t m = (size_t)ceil(dur * rate_out);
+    const size_t m = (size_t)ceil(dur * rate_out * (1.0 - 1e-12));
     double *y = (double *)calloc(m ? m : 1, sizeof(double));
     if (!y) {
         return -1;
