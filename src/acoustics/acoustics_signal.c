@@ -140,7 +140,7 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
     unsigned char head[12];
     if (fread(head, 1, 12, f) != 12 || memcmp(head, "RIFF", 4) != 0 ||
         memcmp(head + 8, "WAVE", 4) != 0) {
-        fclose(f);
+        (void)fclose(f); /* read only */
         snprintf(err, n, "'%s' is not a WAV (RIFF/WAVE) file", path);
         return -1;
     }
@@ -169,13 +169,13 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
                 format = rd16(fmt + 24); /* WAVE_FORMAT_EXTENSIBLE: the sub-format */
             }
             have_fmt = 1;
-            if (len & 1u) {
-                fseek(f, 1, SEEK_CUR);
+            if ((len & 1u) && fseek(f, 1, SEEK_CUR) != 0) {
+                break; /* the pad byte of an odd-sized chunk */
             }
         } else if (memcmp(ch, "data", 4) == 0) {
             data = (unsigned char *)malloc(len ? (size_t)len : 1u);
             if (!data) {
-                fclose(f);
+                (void)fclose(f); /* read only */
                 snprintf(err, n, "out of memory reading '%s'", path);
                 return -1;
             }
@@ -185,7 +185,7 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
             break;
         }
     }
-    fclose(f);
+    (void)fclose(f); /* read only */
     const int bytes = bits / 8;
     const int ok_pcm = format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32);
     const int ok_float = format == 3 && (bits == 32 || bits == 64);

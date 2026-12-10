@@ -1,7 +1,10 @@
 #include "app/prefs.h"
 
+#include "hem/hem.h"
+#include "io/parse_num.h"
 #include "platform/paths.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -36,6 +39,20 @@ static float clampf(float x, float lo, float hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }
 
+/* "key=value" lines: 1 when `line` is `key` with a whole number (or a finite number) after
+ * the '=', stored in *out. Damaged values are skipped, so the default stays. */
+static int pref_int(const char *line, const char *key, int *out) {
+    const size_t n = strlen(key);
+    return strncmp(line, key, n) == 0 && line[n] == '=' &&
+           hem_parse_int(line + n + 1, INT_MIN, INT_MAX, out) == 0;
+}
+
+static int pref_float(const char *line, const char *key, float *out) {
+    const size_t n = strlen(key);
+    return strncmp(line, key, n) == 0 && line[n] == '=' &&
+           hem_parse_float(line + n + 1, -1e6f, 1e6f, out) == 0;
+}
+
 void hem_prefs_load(HemPrefs *p) {
     const int ro = p->read_only;
     memset(p, 0, sizeof *p);
@@ -60,45 +77,44 @@ void hem_prefs_load(HemPrefs *p) {
             p->show_start = line[11] != '0';
         } else if (strncmp(line, "window=", 7) == 0 && p->n_wins < HEM_PREFS_WINS) {
             int v[6];
-            if (sscanf(line + 7, "%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) ==
-                    6 &&
-                v[0] >= 0 && v[0] < 8 && v[1] >= 0 && v[1] < 8 && v[4] > 0 && v[5] > 0 &&
-                v[4] < 20000 && v[5] < 20000) {
+            if (hem_parse_ints(line + 7, ',', -100000, 100000, v, 6) == 0 && v[0] >= 0 &&
+                v[0] < 8 && v[1] >= 0 && v[1] < 8 && v[4] > 0 && v[5] > 0 && v[4] < 20000 &&
+                v[5] < 20000) {
                 memcpy(p->wins[p->n_wins++], v, sizeof v);
             }
-        } else if (sscanf(line, "folded=%d", &iv) == 1) {
+        } else if (pref_int(line, "folded", &iv) && iv >= 0) {
             p->folded = (unsigned)iv;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
-        } else if (sscanf(line, "layout_left_w=%f", &fv) == 1) {
+        } else if (pref_float(line, "layout_left_w", &fv)) {
             L->left_w = fv;
-        } else if (sscanf(line, "layout_right_w=%f", &fv) == 1) {
+        } else if (pref_float(line, "layout_right_w", &fv)) {
             L->right_w = fv;
-        } else if (sscanf(line, "layout_log_h=%f", &fv) == 1) {
+        } else if (pref_float(line, "layout_log_h", &fv)) {
             L->log_h = fv;
-        } else if (sscanf(line, "layout_split_left=%f", &fv) == 1) {
+        } else if (pref_float(line, "layout_split_left", &fv)) {
             L->split_left = fv;
-        } else if (sscanf(line, "layout_split_right=%f", &fv) == 1) {
+        } else if (pref_float(line, "layout_split_right", &fv)) {
             L->split_right = fv;
-        } else if (sscanf(line, "layout_left=%d", &iv) == 1) {
+        } else if (pref_int(line, "layout_left", &iv)) {
             L->left = iv >= 0 && iv <= 2 ? iv : 0;
-        } else if (sscanf(line, "layout_right=%d", &iv) == 1) {
+        } else if (pref_int(line, "layout_right", &iv)) {
             L->right = iv >= 0 && iv <= 2 ? iv : 0;
-        } else if (sscanf(line, "layout_log=%d", &iv) == 1) {
+        } else if (pref_int(line, "layout_log", &iv)) {
             L->log = iv >= 0 && iv <= 2 ? iv : 0;
-        } else if (sscanf(line, "volume_mode=%d", &iv) == 1) {
+        } else if (pref_int(line, "volume_mode", &iv)) {
             p->volume.mode = iv >= 0 && iv <= 3 ? iv : 0;
-        } else if (sscanf(line, "volume_threshold=%f", &fv) == 1) {
+        } else if (pref_float(line, "volume_threshold", &fv)) {
             p->volume.threshold = clampf(fv, 0.0f, 0.95f);
-        } else if (sscanf(line, "volume_opacity=%f", &fv) == 1) {
+        } else if (pref_float(line, "volume_opacity", &fv)) {
             p->volume.opacity = clampf(fv, 0.005f, 1.0f);
-        } else if (sscanf(line, "volume_iso_db=%f", &fv) == 1) {
+        } else if (pref_float(line, "volume_iso_db", &fv)) {
             p->volume.iso_db = clampf(fv, 0.0f, 120.0f);
-        } else if (sscanf(line, "volume_iso2_db=%f", &fv) == 1) {
+        } else if (pref_float(line, "volume_iso2_db", &fv)) {
             p->volume.iso2_db = clampf(fv, 0.0f, 120.0f);
-        } else if (sscanf(line, "volume_two_levels=%d", &iv) == 1) {
+        } else if (pref_int(line, "volume_two_levels", &iv)) {
             p->volume.two_levels = iv != 0;
-        } else if (sscanf(line, "volume_quality=%d", &iv) == 1) {
+        } else if (pref_int(line, "volume_quality", &iv)) {
             p->volume.quality = iv >= 0 && iv <= 2 ? iv : 1;
         } else if (strncmp(line, "hidden=", 7) == 0 && p->n_hidden < HEM_HIDDEN_MAX && line[7] &&
                    strlen(line + 7) < sizeof p->hidden[0]) {
@@ -108,7 +124,7 @@ void hem_prefs_load(HemPrefs *p) {
             memcpy(p->recent[p->n_recent++], line + 7, strlen(line + 7) + 1);
         }
     }
-    fclose(f);
+    (void)fclose(f); /* read only: nothing to lose */
 }
 
 void hem_prefs_save(const HemPrefs *p) {
@@ -144,7 +160,9 @@ void hem_prefs_save(const HemPrefs *p) {
     for (int i = 0; i < p->n_hidden; ++i) {
         fprintf(f, "hidden=%s\n", p->hidden[i]);
     }
-    fclose(f);
+    if (fclose(f) != 0) {
+        HEM_WARN("preferences: could not finish writing %s", path);
+    }
 }
 
 void hem_prefs_add_recent(HemPrefs *p, const char *path) {

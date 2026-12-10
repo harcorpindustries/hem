@@ -90,8 +90,10 @@ and the MCP server's limits (`src/mcp/limits.c`) cover CWE-770.
 
 - Check the result of every function that can fail, except the output functions of D1. When
   a file is written, check the `fclose` result.
-- Parse numbers with `strtol`, `strtoul` or `strtod` and check the end pointer, `errno` and the
-  range. Do not use `atoi`, `atol`, `atof` or `sscanf` to convert numbers.
+- Parse numbers with `hem_parse_int`, `hem_parse_long`, `hem_parse_double` and the list forms
+  in `src/io/parse_num.h`: they refuse text that is not a number, trailing characters, values
+  out of range, NaN and infinity. Do not use `atoi`, `atol`, `atof` or `sscanf` to convert
+  numbers.
 - Use integer loop counters. Compute a floating-point value from the counter in the loop body.
 - Compare structures and floating-point values member by member, never with `memcmp`.
 - Do not start a command processor (`system`, `popen`). If there is no other way, quote every

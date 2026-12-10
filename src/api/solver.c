@@ -17,6 +17,7 @@
 #include "gpu/gpu_selftest.h"
 #include "io/out_csv.h"
 #include "io/out_vti.h"
+#include "io/parse_num.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -110,7 +111,12 @@ static int gpu_list(const HemSolverOptions *opt, const HemGpuOptions *go, int *l
         if (strcmp(env, "all") == 0) {
             want = HEM_GPUS_ALL;
         } else if (strncmp(env, "same:", 5) == 0) {
-            want = -atoi(env + 5);
+            int same = 0;
+            if (hem_parse_int(env + 5, 1, HEM_DECOMP_MAX_PARTS, &same) != 0) {
+                set_err(err, err_size, "HEM_GPUS: expected same:N, got '%s'", env);
+                return -1;
+            }
+            want = -same;
         } else if (strchr(env, ',')) {
             int n = 0;
             for (const char *p = env; *p && n < HEM_DECOMP_MAX_PARTS;) {
@@ -128,8 +134,10 @@ static int gpu_list(const HemSolverOptions *opt, const HemGpuOptions *go, int *l
                 }
             }
             return n;
-        } else {
-            want = atoi(env);
+        } else if (hem_parse_int(env, 0, HEM_GPUS_ALL, &want) != 0) {
+            set_err(err, err_size, "HEM_GPUS: expected a count, all, same:N or a list, got '%s'",
+                    env);
+            return -1;
         }
     }
     if (want < 0) {
@@ -188,7 +196,11 @@ static HemSolver *solver_create(const HemScene *scene, const HemSolverOptions *o
         }
         if (n >= 2) {
             const char *he = getenv("HEM_HALO");
-            int halo = opt && opt->gpu_halo > 0 ? opt->gpu_halo : (he ? atoi(he) : 0);
+            int halo = opt && opt->gpu_halo > 0 ? opt->gpu_halo : 0;
+            if (halo == 0 && he && he[0] && hem_parse_int(he, 1, 64, &halo) != 0) {
+                HEM_WARN("HEM_HALO: expected 1 to 64, got '%s'; using the default", he);
+                halo = 0;
+            }
             sv->multi = (HemFdtdMulti *)calloc(1, sizeof *sv->multi);
             if (!sv->multi || hem_fdtd_multi_init(sv->multi, &sv->setup, &go, list, n,
                                                   (uint32_t)(halo > 0 ? halo : 0)) != 0) {

@@ -95,6 +95,7 @@ set(HEM_CORE_SOURCES
   src/schema/sets_items.c
   src/schema/sets_world.c
   src/io/text_safe.c
+  src/io/parse_num.c
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/numerics/stencil.c

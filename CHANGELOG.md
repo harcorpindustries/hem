@@ -22,6 +22,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
 
+### Fixed
+
+- Numbers given on the command line (`hem-cli run` and `world`, `hem-mcp`, the app), in the
+  `HEM_GPUS`, `HEM_HALO` and `HEM_FIELD_WG` variables, in the preferences file and in
+  `hem://job/N` and `hem://world/N` resources are read strictly: text that is not a number,
+  trailing characters (`--steps 10k`), values out of range, NaN and infinity are refused with
+  a message instead of becoming 0 or a part of the number (SEI CERT C ERR34-C). A damaged
+  preferences line keeps its default instead of setting a NaN panel width or volume setting.
+  `hem-cli world --ac-fraction` takes 1 or 3 only.
+- Files written by `hem-cli world` (probe CSVs), the app's far-field export and the
+  preferences are checked when they are closed, so a full disk is reported instead of a
+  "written" message (ERR33-C). The screen recording stops with a message when `ffmpeg` stops
+  taking frames.
+- The MCP HTTP server answers a request whose request line cannot be read with 400 Bad
+  Request. Reading a scene, an STL mesh or a WAV file checks each seek.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
