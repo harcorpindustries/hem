@@ -64,7 +64,7 @@ void hem_app_rename_start(App *app) {
     if (app->focus) {
         hem_app_toggle_focus(app); /* the Properties panel shows the field */
     }
-    if (app->prefs.layout.left != HEM_PANEL_OPEN) {
+    if (app->w->layout->left != HEM_PANEL_OPEN) {
         hem_app_set_panel(app, 0, HEM_PANEL_OPEN);
     }
 }
@@ -183,8 +183,8 @@ void hem_app_hidden_sync(App *app) {
     if (n > app->hidden_n || !app->hidden) {
         unsigned char *h = (unsigned char *)realloc(app->hidden, (size_t)(n > 0 ? n : 1));
         if (!h) {
-            app->v3d.hidden = NULL;
-            app->v3d.n_hidden = 0;
+            app->w->v3d.hidden = NULL;
+            app->w->v3d.n_hidden = 0;
             return;
         }
         app->hidden = h;
@@ -193,8 +193,8 @@ void hem_app_hidden_sync(App *app) {
     for (int i = 0; i < n; ++i) {
         app->hidden[i] = (unsigned char)hem_app_object_hidden(app, i);
     }
-    app->v3d.hidden = app->hidden;
-    app->v3d.n_hidden = n;
+    app->w->v3d.hidden = app->hidden;
+    app->w->v3d.n_hidden = n;
 }
 
 /* ------------------------------------------------------------------ probes and the slice */
@@ -224,15 +224,16 @@ void hem_app_slice_set(App *app, int axis, double position) {
     if (axis < 0 || axis > 2) {
         return;
     }
-    app->view.axis = axis;
+    app->w->view.axis = axis;
     if (!sim->has_setup) {
-        app->view.index = 0;
+        app->w->view.index = 0;
         return;
     }
     const double cell[3] = {sim->setup.dx, sim->setup.dy, sim->setup.dz};
     const uint32_t nmax[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
     const long idx = lround((position - sim->setup.origin[axis]) / cell[axis]);
-    app->view.index = (int)(idx < 0 ? 0 : (idx >= (long)nmax[axis] ? (long)nmax[axis] - 1 : idx));
+    app->w->view.index =
+        (int)(idx < 0 ? 0 : (idx >= (long)nmax[axis] ? (long)nmax[axis] - 1 : idx));
 }
 
 int hem_app_selection_centre(const App *app, double c[3]) {
@@ -284,15 +285,15 @@ int hem_app_slice_through_selection(App *app) {
     if (!hem_app_selection_centre(app, c)) {
         return -1;
     }
-    hem_app_slice_set(app, app->view.axis, c[app->view.axis]);
+    hem_app_slice_set(app, app->w->view.axis, c[app->w->view.axis]);
     return 0;
 }
 
 void hem_app_slice_across(App *app, const double pos[3]) {
-    const int ua = app->view.axis == 0 ? 1 : 0; /* the plane's horizontal axis */
+    const int ua = app->w->view.axis == 0 ? 1 : 0; /* the plane's horizontal axis */
     hem_app_slice_set(app, ua, pos[ua]);
-    if (app->view_mode != 3) {
-        app->view_mode = 0;
+    if (app->w->view_mode != 3) {
+        app->w->view_mode = 0;
     }
 }
 
@@ -309,10 +310,10 @@ void hem_app_copy_value(App *app) {
         return;
     }
     char text[256];
-    const int c = app->view.component & 7;
+    const int c = app->w->view.component & 7;
     snprintf(text, sizeof text, "%s = %.6e %s at x = %.6e m, y = %.6e m, z = %.6e m", comps[c],
              (double)app->point_value, unit_of(c), app->point[0], app->point[1], app->point[2]);
-    glfwSetClipboardString(app->window, text);
+    glfwSetClipboardString(app->w->window, text);
     hem_app_notice(app, HEM_COL_ACCENT, "Field value copied");
 }
 
@@ -337,7 +338,7 @@ void hem_app_copy_probes(App *app) {
                               hem_component_name(g->probe_comp[p]), v,
                               comp >= HEM_HX ? "A/m" : "V/m");
     }
-    glfwSetClipboardString(app->window, text);
+    glfwSetClipboardString(app->w->window, text);
     free(text);
     hem_app_notice(app, HEM_COL_ACCENT, "Probe values copied");
 }
@@ -367,7 +368,7 @@ void hem_app_copy_log(App *app, int line) {
     for (unsigned i = first; i <= last; ++i) {
         n += log_line_text(&lb->lines[i], text + n, cap - n);
     }
-    glfwSetClipboardString(app->window, text);
+    glfwSetClipboardString(app->w->window, text);
     free(text);
     hem_app_notice(app, HEM_COL_ACCENT, first == last ? "Log line copied" : "Log copied");
 }
@@ -381,7 +382,7 @@ void hem_app_clear_log(App *app) {
 /* ------------------------------------------------------------------ panels */
 
 void hem_app_toggle_collapsed(App *app, int which) {
-    const HemLayout *L = &app->prefs.layout;
+    const HemLayout *L = app->w->layout;
     const int cur = which == 0 ? L->left : (which == 1 ? L->right : L->log);
     hem_app_set_panel(app, which,
                       cur == HEM_PANEL_COLLAPSED ? HEM_PANEL_OPEN : HEM_PANEL_COLLAPSED);

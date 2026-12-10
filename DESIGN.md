@@ -293,13 +293,17 @@ Windows**:
   window (which closes the gap) into its own window. The panel's title has a quiet
   **restore** icon (four corners pointing in) instead of the collapse chevron: it, the
   menu item again, or closing the window puts the panel back.
-- **Open windows ▸** brings one to the front; **Put everything back** closes them all.
+- **Open windows ▸** brings one to the front (**Main window** first); **Put everything back**
+  closes them all. On macOS the system **Window** menu lists every open window too.
 
 Every window has the same 8 px margin and floating panels as the main one, its own fonts
 baked at its display's scale (a window on a Retina display and one on a 1x display each
 look right), and takes the mouse, the trackpad (pinch, rotate, two fingers) and the keys
 the same way. There is no menu bar in a view window: menus, the command palette and the
-sheets stay with the main window. Open windows and where they are come back at the next
+sheets stay with the main window. Every window edits the one scene: a change, a selection, an
+undo or a redo made in any window shows in all of them in the same frame, since each window
+keeps only how it looks (its own view, camera, layout and input in its `HemWindow`) and shares
+the document, selection, history and run. Open windows and where they are come back at the next
 start; closing the main window closes them all.
 
 ### Editors and workspaces (structure for later)
