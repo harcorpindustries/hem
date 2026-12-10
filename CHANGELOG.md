@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Touchstone export (`.sNp` from the app, `hem-cli sparams`, MCP `export` and
+  `hem_sparams_write_touchstone`) follows the IBIS Open Forum Touchstone 2.1 (2024) file rules
+  with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
+  `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
+  `[Reference]` for ports with different impedances (these were refused before).
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
