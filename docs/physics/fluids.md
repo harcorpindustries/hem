@@ -194,7 +194,7 @@ source of the flow; it is zero in uniform flow (tested).
   conservative (below 1e-3 over a run in the tests). In open runs the net inflow is counted
   from the first layer of cells next to each open face, at their centres, not on the boundary
   links the populations cross, so the books do not close exactly there: the cylinder example
-  shows a drift of 0.25 % of its mass over its 10 s start-up (2 % by 90 s), the same with
+  shows a drift of 0.25 % of its mass over its 10 s start-up, the same with
   windows of 0.02 s and of 1 s (so not the windows' trapezoids).
 - **Energy**: `energy_stored` is the kinetic energy plus the compression (acoustic) energy
   `p'^2 / (2 rho0 c_s^2)`, the partner of the `p' u` flux through the faces: the lattice
