@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
+  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
+  It covers the faces to other objects and materials too, so it can also model a heating
+  film between two bodies. Curved surfaces count their true area. Editable in the inspector
+  and through MCP like every heat option.
+
 ### Changed
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
@@ -17,11 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
-  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
-  It covers the faces to other objects and materials too, so it can also model a heating
-  film between two bodies. Curved surfaces count their true area. Editable in the inspector
-  and through MCP like every heat option.
 - App: the scene's world (acoustics, heat and other world modules) runs in the app (Simulation
   ▸ Run world, Rebuild world; a few windows per frame within a time budget), and a **Sound**
   view shows an acoustics probe's pressure over time and its spectrum with the room acoustics
