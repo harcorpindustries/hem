@@ -359,7 +359,7 @@ static int start_gpu(Fl *a, char *err, size_t n) {
         return 0;
     }
     char e2[256] = "";
-    a->gpu = fl_gpu_create(&a->m, a->cfg.storage, e2, sizeof e2);
+    a->gpu = fl_gpu_create(&a->m, e2, sizeof e2);
     if (!a->gpu && a->cfg.device == FL_DEVICE_GPU) {
         snprintf(err, n, "device gpu: %s", e2);
         return -1;
@@ -851,6 +851,24 @@ static void force_report(Fl *a, int k, FlForceReport *r) {
     if (ncross >= 3 && lastc > first && r->velocity > 0.0) {
         const double period = (lastc - first) / (double)(ncross - 1);
         r->strouhal = r->length / (period * r->velocity);
+        /* periodic: the mean over whole periods, between the first and last crossing */
+        double m[3] = {0.0, 0.0, 0.0};
+        size_t cm = 0;
+        for (size_t i = 0; i < a->nser; ++i) {
+            if (a->t_ser[i] >= first && a->t_ser[i] <= lastc) {
+                for (int c = 0; c < 3; ++c) {
+                    m[c] += a->f_ser[3 * (i * nf + (size_t)k) + (size_t)c];
+                }
+                ++cm;
+            }
+        }
+        for (int c = 0; c < 3 && cm; ++c) {
+            r->mean[c] = m[c] / (double)cm;
+        }
+        if (qa > 0.0 && cm) {
+            r->cd = r->mean[da] / qa;
+            r->cl = r->mean[la] / qa;
+        }
     }
 }
 

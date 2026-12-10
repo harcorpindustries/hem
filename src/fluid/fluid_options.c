@@ -66,9 +66,6 @@ static const HemOption k_fluid[] = {
        0.1, NULL, NULL, "Smagorinsky constant Cs (0.1 to 0.2).", ADV, NULL),
     OW("turbulence=wale", "wale_constant", HEM_OPT_NUMBER, "1", 0.0, 2.0, 1, 0, 0.5, NULL, NULL,
        "WALE constant Cw (about 0.5).", ADV, NULL),
-    OW("solver=lbm", "storage", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "f32", "f32|f16",
-       "How the GPU stores the distributions: f32, or f16 (half floats: half the memory and "
-       "bandwidth, validated on laminar flows to 1 %).", ADV, NULL),
     O("velocity_scale", HEM_OPT_NUMBER, "m/s", 0.0, 1e6, 0, 0, 0.0, NULL, NULL,
       "The largest speed expected; the time step is chosen so it is the target Mach number of "
       "the lattice (0: the fastest inlet, moving wall or initial velocity).", 0, NULL),

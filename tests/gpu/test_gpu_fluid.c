@@ -5,7 +5,7 @@
  *     function, symmetry, a spinning curved body, a staircase body, LES, a body force, probes,
  *     forces and planes) on both devices, for D3Q19 and D3Q27: velocities, forces and probes
  *     agree to single precision
- *   - plane Poiseuille flow on the GPU in single and half precision storage
+ *   - plane Poiseuille flow on the GPU in single precision
  *   - flow past a cylinder at Re 100: the Strouhal number and the drag coefficient
  *   - repeated runs and checkpoint / restore bit for bit on the GPU
  */
@@ -51,9 +51,9 @@ static double force_diff(HemWorld *a, HemWorld *b, const char *name) {
 
 static void cpu_gpu_case(const char *lattice, const char *collision, const char *turbulence) {
     static char json[8192];
-    fl_busy_scene(json, sizeof json, "cpu", lattice, collision, turbulence, "f32");
+    fl_busy_scene(json, sizeof json, "cpu", lattice, collision, turbulence);
     HemWorld *c = fl_must_build(json);
-    fl_busy_scene(json, sizeof json, "gpu", lattice, collision, turbulence, "f32");
+    fl_busy_scene(json, sizeof json, "gpu", lattice, collision, turbulence);
     HemWorld *g = fl_must_build(json);
     if (!c || !g) {
         hem_world_destroy(c);
@@ -110,10 +110,6 @@ static void test_poiseuille(void) {
     e = fl_poiseuille_error("gpu", ",\"collision\":\"regularized\",\"lattice\":\"d3q27\"");
     printf("  Poiseuille on the GPU (regularised, D3Q27, f32): largest error %.3e\n", e);
     CHECK(e < 1e-2);
-    /* half floats: the storage mode is kept only while it holds laminar flow to 1 % */
-    e = fl_poiseuille_error("gpu", ",\"collision\":\"trt\",\"storage\":\"f16\"");
-    printf("  Poiseuille on the GPU (TRT, f16 storage): largest error %.3e\n", e);
-    CHECK(e < 1e-2);
 }
 
 static void test_cylinder(void) {
@@ -129,7 +125,7 @@ static void test_cylinder(void) {
 
 static void test_checkpoint(void) {
     static char json[8192];
-    fl_busy_scene(json, sizeof json, "gpu", "d3q19", "regularized", "wale", "f32");
+    fl_busy_scene(json, sizeof json, "gpu", "d3q19", "regularized", "wale");
     HemWorld *a = fl_must_build(json);
     HemWorld *b = fl_must_build(json);
     HemWorld *c = fl_must_build(json);
@@ -158,7 +154,6 @@ static void test_checkpoint(void) {
            same_b ? "is bit for bit" : "differs from", same_c ? "is bit for bit" : "differs");
     CHECK(same_b);
     CHECK(same_c);
-    /* half floats too */
     hem_world_free(mid);
     hem_world_free(ea);
     hem_world_free(eb);
@@ -166,28 +161,6 @@ static void test_checkpoint(void) {
     hem_world_destroy(a);
     hem_world_destroy(b);
     hem_world_destroy(c);
-    fl_busy_scene(json, sizeof json, "gpu", "d3q19", "trt", "none", "f16");
-    a = fl_must_build(json);
-    b = fl_must_build(json);
-    if (!a || !b) {
-        hem_world_destroy(a);
-        hem_world_destroy(b);
-        return;
-    }
-    mid = ea = eb = NULL;
-    CHECK(fl_run(a, 0.01, 0.005) == 0);
-    CHECK(hem_world_save_memory(a, &mid, &nmid) == 0);
-    CHECK(fl_run(a, 0.02, 0.005) == 0);
-    CHECK(hem_world_load_memory(b, mid, nmid) == 0);
-    CHECK(fl_run(b, 0.02, 0.005) == 0);
-    CHECK(hem_world_save_memory(a, &ea, &na) == 0);
-    CHECK(hem_world_save_memory(b, &eb, &nb) == 0);
-    CHECK(na == nb && ea && eb && memcmp(ea, eb, na) == 0);
-    hem_world_free(mid);
-    hem_world_free(ea);
-    hem_world_free(eb);
-    hem_world_destroy(a);
-    hem_world_destroy(b);
 }
 
 int main(void) {

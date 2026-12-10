@@ -57,7 +57,6 @@ struct FlGpu {
     int kernel;
     WGPUBuffer f[2], c;
     int cur;
-    int half; /* half-float storage */
     uint32_t hdr[H_WORDS];
     uint64_t f_words, c_words;
     uint32_t stride, nforce;
@@ -102,52 +101,6 @@ static float u2f(uint32_t u) {
     return f;
 }
 
-/* IEEE binary16 from binary32, rounding to nearest even. */
-static uint32_t to_half(float v) {
-    const uint32_t x = f2u(v);
-    const uint32_t sign = (x >> 16) & 0x8000u;
-    uint32_t mant = x & 0x7FFFFFu;
-    const int exp = (int)((x >> 23) & 0xFFu);
-    if (exp == 255) {
-        return sign | 0x7C00u | (mant ? 0x200u : 0u);
-    }
-    const int e = exp - 127 + 15;
-    if (e >= 31) {
-        return sign | 0x7C00u;
-    }
-    if (e <= 0) {
-        if (e < -10) {
-            return sign;
-        }
-        mant |= 0x800000u;
-        const int shift = 14 - e;
-        uint32_t hm = mant >> shift;
-        const uint32_t rem = mant & ((1u << shift) - 1u), halfway = 1u << (shift - 1);
-        if (rem > halfway || (rem == halfway && (hm & 1u))) {
-            ++hm;
-        }
-        return sign | hm;
-    }
-    uint32_t h = sign | ((uint32_t)e << 10) | (mant >> 13);
-    const uint32_t rem = mant & 0x1FFFu;
-    if (rem > 0x1000u || (rem == 0x1000u && (h & 1u))) {
-        ++h;
-    }
-    return h;
-}
-
-static float from_half(uint32_t h) {
-    const uint32_t sign = (h & 0x8000u) << 16, e = (h >> 10) & 0x1Fu, m = h & 0x3FFu;
-    if (e == 0) {
-        const float v = (float)m * 5.9604644775390625e-8f;
-        return sign ? -v : v;
-    }
-    if (e == 31) {
-        return u2f(sign | 0x7F800000u | (m << 13));
-    }
-    return u2f(sign | ((e - 15u + 127u) << 23) | (m << 13));
-}
-
 static uint32_t *staging(FlGpu *g, size_t words) {
     if (words > g->host_len) {
         uint32_t *h = (uint32_t *)realloc(g->host, words * sizeof(uint32_t));
@@ -165,10 +118,11 @@ static int upload(FlGpu *g, WGPUBuffer buf, uint64_t at, const uint32_t *src, ui
 }
 
 static uint32_t words_per_cell(const FlGpu *g, const FlModel *m) {
-    return g->half ? (uint32_t)((m->q + 1) / 2) : (uint32_t)m->q;
+    (void)g;
+    return (uint32_t)m->q;
 }
 
-FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_size) {
+FlGpu *fl_gpu_create(const FlModel *m, char *err, size_t err_size) {
     if (m->ncell >= (1u << 27)) {
         snprintf(err, err_size, "too many cells for the GPU flow solver (%zu)", m->ncell);
         return NULL;
@@ -188,7 +142,6 @@ FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_
         return NULL;
     }
     g->have_gpu = 1;
-    g->half = storage == FL_STORE_F16;
     const uint64_t n = m->ncell;
     g->nforce = (uint32_t)m->nforce;
     g->stride = 4u * (uint32_t)m->nprobe + 3u * (uint32_t)m->nforce;
@@ -354,15 +307,7 @@ int fl_gpu_set_state(FlGpu *g, const FlModel *m, const FlState *st) {
     const double *f = st->f[st->cur];
     for (uint32_t k = 0; k < wpc; ++k) {
         for (size_t q = 0; q < n; ++q) {
-            if (g->half) {
-                const uint32_t lo = to_half((float)f[(size_t)(2u * k) * n + q]);
-                const uint32_t hi = 2u * k + 1u < (uint32_t)m->q
-                                        ? to_half((float)f[(size_t)(2u * k + 1u) * n + q])
-                                        : 0u;
-                s[(size_t)k * n + q] = lo | (hi << 16);
-            } else {
-                s[(size_t)k * n + q] = f2u((float)f[(size_t)k * n + q]);
-            }
+            s[(size_t)k * n + q] = f2u((float)f[(size_t)k * n + q]);
         }
     }
     g->cur = st->cur;
@@ -388,14 +333,7 @@ int fl_gpu_get_state(FlGpu *g, const FlModel *m, FlState *st) {
     for (uint32_t k = 0; k < wpc; ++k) {
         for (size_t q = 0; q < n; ++q) {
             const uint32_t w = s[(size_t)k * n + q];
-            if (g->half) {
-                f[(size_t)(2u * k) * n + q] = from_half(w & 0xFFFFu);
-                if (2u * k + 1u < (uint32_t)m->q) {
-                    f[(size_t)(2u * k + 1u) * n + q] = from_half(w >> 16);
-                }
-            } else {
-                f[(size_t)k * n + q] = u2f(w);
-            }
+            f[(size_t)k * n + q] = u2f(w);
         }
     }
     if (hem_gpu_num_download(g->num, g->c, (uint64_t)g->hdr[g->cur ? H_MAC1 : H_MAC0] * 4u, s,
@@ -440,7 +378,6 @@ int fl_gpu_run(FlGpu *g, const FlModel *m, long first, int steps, const uint8_t 
         p.cx = (uint32_t)(first + s);
         p.cy = (uint32_t)g->cur;
         p.cz = (uint32_t)row;
-        p.u0 = g->half ? 1u : 0u;
         p.u1 = g->nforce;
         WGPUBuffer src = g->f[g->cur], dst = g->f[1 - g->cur];
         rc |= hem_gpu_num_run(g->num, g->kernel + K_STEP, src, dst, g->c, &p, m->ncell);

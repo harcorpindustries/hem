@@ -3,14 +3,13 @@
 // parameter block are those of the shared numerics (shaders/numerics/linalg.wgsl).
 //
 // A: the post-collision distributions of the step before (deviations f_i - w_i), B: those of
-// this step; as floats (f[i * n + q]) or as half floats two directions to a word
-// (word (i / 2) * n + q). C: the model, in u32 words: a header (the offsets below), then per
+// this step, as floats (f[i * n + q]). C: the model, in u32 words: a header (the offsets below), then per
 // cell its kind, wall-link mask and first link, per link its fraction and surface, the two
 // halves of the macroscopic values (rho - 1, ux, uy, uz, dissipation; n each), the materials'
 // relaxation rates, the surfaces and faces, the force and probe tables, and the record rows.
 //
 // Params: nx, ny, nz, n the grid; cx the steps taken before this one; cy which macroscopic
-// half holds the step before; cz the record row; u0 1 for half-float storage; u1 the number of
+// half holds the step before; cz the record row; u1 the number of
 // force reports.
 
 struct Params {
@@ -150,10 +149,6 @@ fn is_solid(q: u32) -> bool {
 }
 
 fn load(i: u32, q: u32) -> f32 {
-    if (P.u0 == 1u) {
-        let v = unpack2x16float(A[(i >> 1u) * P.n + q]);
-        return select(v.x, v.y, (i & 1u) == 1u);
-    }
     return bitcast<f32>(A[i * P.n + q]);
 }
 
@@ -607,15 +602,8 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
         store_mac(q, 3u, u.z);
         store_mac(q, 4u, diss);
     }
-    if (P.u0 == 1u) {
-        for (var k = 0u; 2u * k < Q; k = k + 1u) {
-            let hi = select(0.0, post[2u * k + 1u], 2u * k + 1u < Q);
-            B[k * P.n + q] = pack2x16float(vec2<f32>(post[2u * k], hi));
-        }
-    } else {
-        for (var i = 0u; i < Q; i = i + 1u) {
-            B[i * P.n + q] = bitcast<u32>(post[i]);
-        }
+    for (var i = 0u; i < Q; i = i + 1u) {
+        B[i * P.n + q] = bitcast<u32>(post[i]);
     }
 }
 

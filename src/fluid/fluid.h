@@ -15,7 +15,7 @@
  * the relaxation time cell by cell; forces enter by Guo's scheme.
  *
  * Distributions are stored as deviations from the rest equilibrium (f_i - w_i), so the
- * increments stay well inside float precision on the GPU, optionally packed as half floats.
+ * increments stay well inside float precision on the GPU.
  * Each step pulls the post-collision values of the step before from the upstream cells
  * (streaming), applies the boundary conditions where the upstream cell is a wall or outside the
  * box, collides and stores the post-collision values: one fused kernel, local except for a
@@ -52,7 +52,6 @@ typedef enum FlLattice { FL_D3Q19 = 0, FL_D3Q27 } FlLattice;
 typedef enum FlCollision { FL_BGK = 0, FL_TRT, FL_REGULARIZED } FlCollision;
 typedef enum FlTurbulence { FL_LES_NONE = 0, FL_LES_SMAGORINSKY, FL_LES_WALE } FlTurbulence;
 typedef enum FlDevice { FL_DEVICE_AUTO = 0, FL_DEVICE_CPU, FL_DEVICE_GPU } FlDevice;
-typedef enum FlStorage { FL_STORE_F32 = 0, FL_STORE_F16 } FlStorage;
 
 /* Conditions of the faces of the box, in order of precedence where faces meet (an edge between
  * a wall and an inlet is a wall). */
@@ -177,7 +176,6 @@ typedef struct FlConfig {
     double magic;
     FlTurbulence turbulence;
     double c_smag, c_wale;
-    FlStorage storage;
     double velocity_scale, length_scale, mach, mach_limit, min_tau, max_tau, time_step;
     double temperature, pressure;
     double initial_velocity[3];
@@ -323,10 +321,10 @@ double fl_wall_slip(double u, double y, double nu);
 typedef struct FlGpu FlGpu;
 
 /* NULL with a message when there is no GPU (the caller falls back to the CPU). */
-FlGpu *fl_gpu_create(const FlModel *m, FlStorage storage, char *err, size_t err_size);
+FlGpu *fl_gpu_create(const FlModel *m, char *err, size_t err_size);
 void fl_gpu_destroy(FlGpu *g);
 const char *fl_gpu_adapter(const FlGpu *g);
-/* Upload / download the whole state (float or half floats on the GPU; the CPU's cur buffer). */
+/* Upload / download the whole state (floats on the GPU; the CPU's cur buffer). */
 int fl_gpu_set_state(FlGpu *g, const FlModel *m, const FlState *st);
 int fl_gpu_get_state(FlGpu *g, const FlModel *m, FlState *st);
 /* Steps per batch, and floats recorded per sample: per probe 4, per force definition 3. */

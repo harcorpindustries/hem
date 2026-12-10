@@ -79,6 +79,29 @@ static inline double fl_u(HemWorld *w, const char *name, int comp, unsigned i, u
     return d[(size_t)comp * n + i + info.count[0] * (j + info.count[1] * k)];
 }
 
+/* An example scene with its fluid module `module` on the CPU (unit tests leave the GPU to the
+ * GPU tests: a driver's own allocations would show as leaks). 0 on success. */
+static inline int fl_load_example_cpu(const char *path, const char *module, HemScene *s) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        printf("  cannot read %s\n", path);
+        return -1;
+    }
+    char *text = (char *)calloc(1u << 20, 1);
+    const size_t n = text ? fread(text, 1, (1u << 20) - 1, f) : 0;
+    fclose(f);
+    char err[1024] = "", where[128];
+    snprintf(where, sizeof where, "physics/%s/device", module);
+    char *json = n ? hem_scene_json_set(text, where, "\"cpu\"", err, sizeof err) : NULL;
+    free(text);
+    const int rc = json ? hem_scene_parse_json(json, s, err, sizeof err) : -1;
+    if (rc != 0) {
+        printf("  %s: %s\n", path, err);
+    }
+    hem_world_free(json);
+    return rc;
+}
+
 /* ------------------------------------------------------------------ scenes */
 
 /* A channel between two walls at y = 0 and y = H (H = ny cells of dx), periodic along x and z,
@@ -164,7 +187,7 @@ static inline void fl_cylinder_scene(char *buf, size_t size, const char *device,
         "\"cell\":%.17g}],"
         "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"tunnel\","
         "\"background\":\"fl\",\"device\":\"%s\",\"collision\":\"regularized\","
-        "\"average_start\":%.17g,\"sample_interval\":%.17g,"
+        "\"average_start\":%.17g,\"sample_interval\":%.17g,\"length_scale\":0.1,"
         "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"velocity\",\"velocity\":[%.17g,0,0],"
         "\"ramp_time\":%.17g},{\"where\":\"xmax\",\"type\":\"pressure\"},"
         "{\"where\":\"ymin\",\"type\":\"symmetry\"},{\"where\":\"ymax\",\"type\":\"symmetry\"},"
@@ -205,8 +228,7 @@ static inline int fl_cylinder(const char *device, double *st, double *cd, double
  * (Bouzidi) that also spins, a staircase box, WALE turbulence, a body force, probes, forces and
  * planes. */
 static inline void fl_busy_scene(char *buf, size_t size, const char *device, const char *lattice,
-                                 const char *collision, const char *turbulence,
-                                 const char *storage) {
+                                 const char *collision, const char *turbulence) {
     snprintf(buf, size,
              "{\"schema_version\":2,\"name\":\"busy\",\"domain\":{\"min\":0,\"max\":1,"
              "\"cell\":0.1},\"time\":{\"steps\":1},"
@@ -220,7 +242,7 @@ static inline void fl_busy_scene(char *buf, size_t size, const char *device, con
              "\"cell\":0.001}],"
              "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"duct\","
              "\"background\":\"water2\",\"device\":\"%s\",\"lattice\":\"%s\","
-             "\"collision\":\"%s\",\"turbulence\":\"%s\",\"storage\":\"%s\","
+             "\"collision\":\"%s\",\"turbulence\":\"%s\","
              "\"body_force\":[0,0,-0.5],\"initial_velocity\":[0.02,0,0],"
              "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"velocity\",\"velocity\":[0.1,0,0],"
              "\"profile\":\"parabolic\",\"ramp_time\":0.002},"
@@ -237,7 +259,7 @@ static inline void fl_busy_scene(char *buf, size_t size, const char *device, con
              "{\"name\":\"b\",\"position\":[0.029,0.012,0.004]}],"
              "\"planes\":[{\"name\":\"in\",\"axis\":\"x\",\"position\":0.003},"
              "{\"name\":\"out\",\"axis\":\"x\",\"position\":0.030}]}]}",
-             device, lattice, collision, turbulence, storage);
+             device, lattice, collision, turbulence);
 }
 
 #endif

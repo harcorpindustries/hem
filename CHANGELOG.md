@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
   flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
-  the GPU in single precision (or half-float storage), kernel for kernel: D3Q19 and D3Q27
+  the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
   lattices; BGK, TRT and regularised collisions; Smagorinsky and WALE large-eddy turbulence;
   distributions stored as deviations from equilibrium. Walls half way between cells or, on the
   surfaces of bodies, at their exact place on every link (Bouzidi); sliding walls and spinning
