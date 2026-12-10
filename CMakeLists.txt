@@ -35,6 +35,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/reduce.wgsl
   shaders/numerics/linalg.wgsl
   shaders/heat.wgsl
+  shaders/acoustics.wgsl
   data/materials/library.json
 )
 # the material library's names as a constant table
@@ -103,6 +104,12 @@ set(HEM_CORE_SOURCES
   src/heat/heat_module.c
   src/heat/heat_radiation.c
   src/heat/heat_ops.c
+  src/acoustics/acoustics_options.c
+  src/acoustics/acoustics_signal.c
+  src/acoustics/acoustics_setup.c
+  src/acoustics/acoustics_cpu.c
+  src/acoustics/acoustics_gpu.c
+  src/acoustics/acoustics_module.c
   src/thermo/if97.c
   src/thermo/thermo.c
   src/world/units.c
