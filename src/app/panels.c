@@ -3340,7 +3340,7 @@ static void build_panels(App *app) {
 
 /* A view window's contents (src/app/windows.c): one working area, or one panel moved out of
  * the main window, filling the window with the usual 8 px margin. */
-void hem_panels_build_window(App *app, int kind) {
+static void build_window(App *app, int kind) {
     const float s = app->w->scale, gap = HEM_UI_GAP * s;
     const float W = (float)app->w->fb_w, H = (float)app->w->fb_h;
     const HemRect all = {gap, gap, W - 2 * gap, H - 2 * gap};
@@ -3381,10 +3381,19 @@ void hem_panels_build_window(App *app, int kind) {
     }
 }
 
-void hem_panels_build(App *app) {
+static void build_main(App *app, int kind) {
+    (void)kind;
+    build_panels(app);
+}
+
+/* Build a window's panels with its menus: a right click opens the context menu of what is under
+ * it, in whichever window it is (the same commands, wherever they are started from). While a
+ * dialog, a sheet or a menu is up the panels are drawn but see no input; dialogs and sheets
+ * are shown by the main window only. */
+static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
     app->w->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
     if (!app->confirm_open && !app->sheet && !app->w->menu_open) {
-        build_panels(app);
+        build(app, kind);
         hem_menu_context_frame(app); /* a right click opens the menu of what is under it */
         hem_menu_frame(app);         /* a press on a menu title opens it */
         return;
@@ -3404,13 +3413,25 @@ void hem_panels_build(App *app) {
         ctx->input.keyboard.keys[i].clicked = 0;
     }
     ctx->input.keyboard.text_len = 0;
-    build_panels(app);
+    build(app, kind);
     ctx->input = saved;
-    if (app->confirm_open) {
-        hem_confirm_dialog(app);
-    } else if (app->sheet) {
-        hem_sheet_frame(app);
+    if (app->confirm_open || app->sheet) {
+        if (app->win_index == 0) {
+            if (app->confirm_open) {
+                hem_confirm_dialog(app);
+            } else {
+                hem_sheet_frame(app);
+            }
+        }
     } else {
         hem_menu_frame(app);
     }
+}
+
+void hem_panels_build(App *app) {
+    build_with_menus(app, build_main, 0);
+}
+
+void hem_panels_build_window(App *app, int kind) {
+    build_with_menus(app, build_window, kind);
 }
