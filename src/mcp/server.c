@@ -792,7 +792,7 @@ int mcp_request_precheck(const cJSON *msg, int *modern, char **error_json) {
         return 0; /* notifications, responses and junk: the server answers as usual */
     }
     Rq rq;
-    char text[256];
+    char text[256] = "";
     cJSON *data = NULL;
     int http = 0;
     const int code = classify(method->valuestring, cJSON_GetObjectItemCaseSensitive(msg, "params"),
@@ -843,7 +843,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch, int bat
         return;
     }
     Rq rq = k_legacy;
-    char why[256];
+    char why[256] = "";
     cJSON *why_data = NULL;
     int http = 0;
     int code = 0;
