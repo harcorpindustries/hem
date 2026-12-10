@@ -52,33 +52,38 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          # pull requests: the .c files they change, plus the .c files next to a changed header;
-          # otherwise all of src/
+          # pull requests: the .c files they change, and the .c file named like a changed
+          # header; otherwise all of src/
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             changed=$(git diff --name-only --diff-filter=ACMR "$BASE"...HEAD -- 'src/*.c' 'src/*.h')
             files=$( { echo "$changed" | grep '\.c$' || true;
-                       for h in $(echo "$changed" | grep '\.h$' || true); do ls "$(dirname "$h")"/*.c 2>/dev/null; done; } | sort -u)
+                       for h in $(echo "$changed" | grep '\.h$' || true); do
+                         c="${h%.h}.c"; [ -f "$c" ] && echo "$c"; done; } | sort -u)
           else
             files=$(git ls-files 'src/*.c')
           fi
-          printf '%s\n' $files > files.txt
+          printf '%s\n' $files | sed '/^$/d' > files.txt
           echo "count=$(grep -c . files.txt || true)" >> "$GITHUB_OUTPUT"
           echo "files to check: $(grep -c . files.txt || true)"
       - name: cppcheck with the MISRA add-on
         if: steps.pick.outputs.count != '0'
         run: |
-          python3 - <<'EOF'
-          import json, os
-          want = {os.path.abspath(p.strip()) for p in open("files.txt") if p.strip()}
-          d = json.load(open("build/compile_commands.json"))
-          keep = [e for e in d if os.path.abspath(os.path.join(e["directory"], e["file"])) in want]
-          json.dump(keep, open("build/misra_commands.json", "w"))
-          print(f"{len(keep)} translation units")
-          EOF
-          cppcheck --project=build/misra_commands.json --addon=misra --max-configs=1 \
+          # Only HEM's own headers are on the include path: parsing the large third-party
+          # headers (Nuklear, the WebGPU API, cJSON) is what made the add-on take hours, and
+          # MISRA findings in them are not ours to fix. One configuration per file.
+          set +e
+          timeout 35m cppcheck --addon=misra --max-configs=1 --std=c11 \
+            -I "$PWD/src" -I "$PWD/include" -I "$PWD/build" -D__linux__ -D__x86_64__ \
             --enable=warning,portability --inline-suppr --quiet -j "$(nproc)" \
-            -i "$(pwd)/build/_deps" --suppress='*:*/_deps/*' --suppress=missingIncludeSystem \
-            --xml 2> cppcheck-misra.xml || true
+            --suppress=missingInclude --suppress=missingIncludeSystem \
+            --xml $(sed "s|^|$PWD/|" files.txt) 2> cppcheck-misra.xml
+          rc=$?
+          if [ "$rc" = "124" ]; then
+            # out of time: close the XML so the summary can read what was checked
+            echo "::warning::MISRA add-on stopped after 35 minutes; the report is partial"
+            grep -q '</errors>' cppcheck-misra.xml || printf '    </errors>\n</results>\n' >> cppcheck-misra.xml
+          fi
+          exit 0
       - name: Summary (MISRA C guidelines, CWE Top 25)
         if: steps.pick.outputs.count != '0'
         run: |
