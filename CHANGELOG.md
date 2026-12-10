@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
+  so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
+  below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
+
 ## [1.6.0] - 2026-12-10
 
 ### Added

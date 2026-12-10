@@ -26,7 +26,7 @@
 #define CP    3600.0
 
 static const double k_c0 = 299792458.0;
-static const double k_mu0 = 1.25663706212e-6;
+static const double k_mu0 = 1.25663706127e-6; /* CODATA 2022 */
 static const double k_pi = 3.14159265358979323846;
 
 /* ------------------------------------------------------------------ complex numbers */

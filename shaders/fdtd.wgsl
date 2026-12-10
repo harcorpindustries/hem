@@ -1016,7 +1016,7 @@ struct PicParams {
 };
 
 const PIC_C2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
-const PIC_MU0: f32 = 1.25663706212e-6;
+const PIC_MU0: f32 = 1.25663706127e-6; // CODATA 2022
 // pstate slots (the absorbed counters and the free stack follow at Q.offs.x, Q.offs.y)
 const PS_HW: u32 = 0u;      // slots in use (high-water mark)
 const PS_FREE: u32 = 1u;    // entries on the free stack (as i32: may dip below 0 in a step)
