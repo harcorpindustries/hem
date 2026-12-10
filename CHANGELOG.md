@@ -34,6 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
+  (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
+  second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
+  1 kHz the octave filter was 10.3 dB down one octave away (the limit is 16.6 dB) and the
+  one-third-octave filter only 1.7 dB down one band away, passing 3.06 times the energy of its
+  band (+4.86 dB). They are now a sixth-order Butterworth band-pass run forwards and backwards,
+  3 dB down at the band edges, with an effective bandwidth within 0.05 dB of nominal; a unit
+  test scores every limit frequency.
 - Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
   mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
   their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
