@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Releases carry a software bill of materials (`hem-vX.Y.Z-sbom.cdx.json`, CycloneDX 1.7 /
+  ECMA-424 2nd edition) generated from the pinned dependencies by `tools/make_sbom.py`, plus
+  build provenance and an SBOM attestation signed through GitHub artifact attestations
+  (`gh attestation verify <file> --repo harcorpindustries/hem`). `sbom.yml` checks the SBOM
+  against the CycloneDX schema whenever a dependency pin changes.
+- `SECURITY.md` (supported versions, private reporting, verifying a release) and
+  `docs/secure-development.md`, which maps HEM's process to NIST SP 800-218 (SSDF 1.1).
+- CI: the OpenSSF Scorecard workflow (weekly and on pushes to `main`) and Dependabot updates
+  for GitHub Actions.
+
 ### Changed
+
+- Builds use hardening flags (OpenSSF Compiler Options Hardening Guide): stack protector,
+  `_FORTIFY_SOURCE=3` in optimised builds, stack-clash and control-flow protection, full
+  RELRO and no executable stack on Linux, `/guard:cf` on MSVC. `-DHEM_HARDEN=OFF` turns them
+  off; sanitizer builds leave them out.
+- CI: every GitHub Action is pinned by commit SHA, and workflow tokens are read-only by
+  default; only the release job can write, sign and publish.
 
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,

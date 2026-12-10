@@ -18,6 +18,7 @@ option(HEM_BUILD_SHARED "Build the shared library and SDK install rules" ON)
 option(HEM_SANITIZE "Build with AddressSanitizer + UBSan (GCC/Clang)" OFF)
 option(HEM_TSAN "Build with ThreadSanitizer (GCC/Clang; not with HEM_SANITIZE)" OFF)
 option(HEM_ANALYZE "MSVC: run the code analyser (/analyze) on first-party code" OFF)
+option(HEM_HARDEN "Build with hardening flags (stack protector, FORTIFY_SOURCE, CFG)" ON)
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
