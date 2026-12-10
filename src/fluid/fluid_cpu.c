@@ -688,6 +688,9 @@ static void collide_cell(const Ctx *c, size_t q) {
     const double pp =
         P[0] * P[0] + P[1] * P[1] + P[2] * P[2] + 2.0 * (P[3] * P[3] + P[4] * P[4] + P[5] * P[5]);
     double omega = m->omega[(m->info[q] >> 8) & 0xFFu];
+    if (m->sponge) {
+        omega = 1.0 / (1.0 / omega + m->sponge[q]); /* an open face's absorbing layer */
+    }
     const double tau0 = 1.0 / omega;
     if (m->turbulence == FL_LES_SMAGORINSKY) {
         const double cs = m->c_les;

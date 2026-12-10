@@ -81,6 +81,8 @@ const TBC_COUPLED: u32 = 3u;
 const TBC_ZERO_GRADIENT: u32 = 4u;
 const H_FSCR: u32 = 45u; // 3 per force link: the link's force this step
 const H_NFL: u32 = 46u;  // force links in all
+const H_SPONGE: u32 = 47u; // n: what the absorbing layers add to tau
+const H_HASSPONGE: u32 = 48u;
 
 const PI: f32 = 3.14159265358979;
 const CS2: f32 = 0.3333333333;
@@ -723,6 +725,9 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
                                   u.y * F.z + u.z * F.y);
         let pp = dot(Pd, Pd) + 2.0 * dot(Po, Po);
         var omega = hf(hdr(H_OMEGA) + mat);
+        if (hdr(H_HASSPONGE) == 1u) {
+            omega = 1.0 / (1.0 / omega + hf(hdr(H_SPONGE) + q)); // an open face's absorbing layer
+        }
         let tau0 = 1.0 / omega;
         let turb = hdr(H_TURB);
         if (turb == 1u) {
