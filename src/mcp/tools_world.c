@@ -1126,6 +1126,9 @@ static int t_heat_report(McpCall *c, const cJSON *args, McpResult *r) {
         if (isfinite(rep.stable_dt)) {
             cJSON_AddNumberToObject(o, "explicit_stable_dt", rep.stable_dt);
         }
+        if (isfinite(rep.liquid_fraction)) {
+            cJSON_AddNumberToObject(o, "liquid_fraction", rep.liquid_fraction);
+        }
         cJSON_AddItemToArray(arr, o);
     }
     world_release(c->srv, mw);

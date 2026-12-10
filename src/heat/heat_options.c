@@ -55,14 +55,21 @@ static const HemOption k_heat[] = {
       "1e-6).", ADV, NULL),
     OW(IMPLICIT, "max_iterations", HEM_OPT_INTEGER, "", 1.0, 1e6, 0, 0, 20000.0, NULL, NULL,
       "Most conjugate-gradient iterations per solve.", ADV, NULL),
-    OW("scheme=steady", "newton_iterations", HEM_OPT_INTEGER, "", 1.0, 1000.0, 0, 0, 50.0, NULL, NULL,
-      "Steady state: most Newton iterations (radiation makes the problem nonlinear).", ADV,
+    OW(IMPLICIT, "newton_iterations", HEM_OPT_INTEGER, "", 1.0, 1000.0, 0, 0, 50.0, NULL, NULL,
+      "Steady state, and implicit steps with phase change: most Newton iterations.", ADV,
       NULL),
-    OW("scheme=steady", "newton_tolerance", HEM_OPT_NUMBER, "K", 0.0, 1e6, 1, 0, 1e-6, NULL, NULL,
-      "Steady state: largest temperature change that ends the Newton iterations.", ADV, NULL),
+    OW(IMPLICIT, "newton_tolerance", HEM_OPT_NUMBER, "K", 0.0, 1e6, 1, 0, 1e-6, NULL, NULL,
+      "Steady state, and implicit steps with phase change: largest temperature change that "
+      "ends the Newton iterations.", ADV, NULL),
     O("property_update", HEM_OPT_NUMBER, "K", 0.0, 1e6, 0, 0, 1.0, NULL, NULL,
       "Temperature-dependent properties are evaluated again when a cell's temperature has "
       "moved this much since they were (0: only at the initial temperature).", ADV, NULL),
+    O("phase_change", HEM_OPT_BOOL, "", 0, 0, 0, 0, 1.0, NULL, NULL,
+      "Melting and solidification of materials whose phase_change group gives a melting point "
+      "and a latent heat of fusion (the enthalpy method).", 0, NULL),
+    O("mushy_range", HEM_OPT_NUMBER, "K", 0.0, 1e3, 1, 0, 1.0, NULL, NULL,
+      "Width of the mushy zone: the latent heat is taken up linearly over this range around "
+      "the melting point.", HEM_OPTF_ADVANCED, NULL),
     O("boundaries", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
       "Boundary conditions on the faces of the region's box and on body surfaces (faces not "
       "listed are adiabatic).", 0, "heat.boundary"),

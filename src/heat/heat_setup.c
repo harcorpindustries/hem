@@ -84,6 +84,9 @@ int heat_config_parse(const HeatSetup *s, HeatConfig *cfg, char *err, size_t n) 
     cfg->newton_iterations = (int)hem_option_number(set, c, "newton_iterations");
     cfg->newton_tolerance = hem_option_number(set, c, "newton_tolerance");
     cfg->property_update = hem_option_number(set, c, "property_update");
+    const cJSON *pcv = cJSON_GetObjectItemCaseSensitive(c, "phase_change");
+    cfg->phase_change = pcv ? cJSON_IsTrue(pcv) : 1;
+    cfg->mushy = hem_option_number(set, c, "mushy_range");
     const cJSON *units = cJSON_GetObjectItemCaseSensitive(c, "units");
     if (units) {
         const HemOptionSet *us = hem_option_set_find("units");
@@ -235,6 +238,10 @@ static int material_from(const HemMaterialPhysics *p, const char *name, HeatMate
     m->eps = p->emissivity;
     m->kscale[0] = m->kscale[1] = m->kscale[2] = 1.0;
     m->varies = m->k.n > 1 || m->rho.n > 1 || m->cp.n > 1 || m->eps.n > 1;
+    if (p->has_phase_change && p->melting_point > 0.0 && p->latent_fusion > 0.0) {
+        m->t_melt = p->melting_point;
+        m->latent = p->latent_fusion;
+    }
     return 0;
 }
 
@@ -540,6 +547,7 @@ void heat_model_free(HeatModel *m) {
     free(m->coef);
     free(m->gb);
     free(m->contact);
+    free(m->lc);
     memset(m, 0, sizeof *m);
 }
 
@@ -580,8 +588,26 @@ int heat_model_init(HeatModel *m, const HeatSetup *s, const HeatConfig *cfg, cha
         m->p_static[q] = s->cell_power && m->cell_mat[q] >= 0 ? s->cell_power[q] : 0.0;
         m->p[q] = m->p_static[q];
     }
+    int melts = 0;
     for (int i = 0; i < m->nmat; ++i) {
         m->varies |= m->mat[i].varies;
+        melts |= m->mat[i].latent > 0.0;
+    }
+    if (cfg->phase_change && melts) {
+        m->lc = (double *)calloc(2 * nc, sizeof(double));
+        if (!m->lc) {
+            heat_model_free(m);
+            return herr(err, n, "out of memory for %zu cells", m->ncell);
+        }
+        m->tm = m->lc + nc;
+        m->mushy = cfg->mushy;
+        for (size_t q = 0; q < m->ncell; ++q) {
+            const int mi = m->cell_mat[q];
+            if (mi >= 0 && m->mat[mi].latent > 0.0) {
+                m->lc[q] = hem_property_eval(&m->mat[mi].rho, m->t0) * m->mat[mi].latent * m->vol;
+                m->tm[q] = m->mat[mi].t_melt;
+            }
+        }
     }
     if (m->active == 0) {
         heat_model_free(m);
@@ -749,6 +775,50 @@ void heat_model_coefficients(HeatModel *m, const double *theta) {
     free(keff);
     free(rt4);
     free(eps);
+}
+
+/* ------------------------------------------------------------------ phase change */
+
+double heat_liquid_fraction(const HeatModel *m, size_t q, double theta) {
+    if (!m->lc || m->lc[q] <= 0.0) {
+        return NAN;
+    }
+    const double f = (m->t0 + theta - (m->tm[q] - 0.5 * m->mushy)) / m->mushy;
+    return f < 0.0 ? 0.0 : (f > 1.0 ? 1.0 : f);
+}
+
+double heat_enthalpy(const HeatModel *m, size_t q, double theta) {
+    if (!m->lc || m->lc[q] <= 0.0) {
+        return m->cv[q] * theta;
+    }
+    return m->cv[q] * theta +
+           m->lc[q] * (heat_liquid_fraction(m, q, theta) - heat_liquid_fraction(m, q, 0.0));
+}
+
+double heat_theta_of(const HeatModel *m, size_t q, double h) {
+    const double cv = m->cv[q];
+    if (!m->lc || m->lc[q] <= 0.0) {
+        return cv > 0.0 ? h / cv : 0.0;
+    }
+    const double lc = m->lc[q], f0 = heat_liquid_fraction(m, q, 0.0);
+    const double ta = m->tm[q] - 0.5 * m->mushy - m->t0, tb = ta + m->mushy;
+    const double ha = cv * ta - lc * f0, hb = cv * tb + lc * (1.0 - f0);
+    if (h <= ha) {
+        return (h + lc * f0) / cv;
+    }
+    if (h >= hb) {
+        return (h - lc * (1.0 - f0)) / cv;
+    }
+    return ta + (h - ha) / (cv + lc / m->mushy);
+}
+
+double heat_capacity_apparent(const HeatModel *m, size_t q, double theta) {
+    if (!m->lc || m->lc[q] <= 0.0) {
+        return m->cv[q];
+    }
+    const double T = m->t0 + theta;
+    const double lo = m->tm[q] - 0.5 * m->mushy, hi = lo + m->mushy;
+    return m->cv[q] + (T > lo && T < hi ? m->lc[q] / m->mushy : 0.0);
 }
 
 double heat_model_stable_dt(const HeatModel *m, double t_max) {
