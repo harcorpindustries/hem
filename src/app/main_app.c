@@ -3875,6 +3875,24 @@ static int a11y_in_view(const App *app, const HemUiAuditItem *it) {
            h.y >= -1.0f && h.x + h.w <= W + 1.0f && h.y + h.h <= H + 1.0f;
 }
 
+/* How much of a control's area is inside its panel's visible area and the window (0..1).
+ * 2.4.11 asks that the focused control is not entirely hidden; the check asks for at least
+ * half of it, since a panel's last row can stop a few pixels short of its bottom padding. */
+static double a11y_shown_fraction(const App *app, const HemUiAuditItem *it) {
+    const struct nk_rect h = it->hit, c = it->clip;
+    if (h.w <= 0.0f || h.h <= 0.0f) {
+        return 0.0;
+    }
+    const float W = (float)app->w->fb_w, H = (float)app->w->fb_h;
+    const float x0 = fmaxf(fmaxf(h.x, c.x), 0.0f), y0 = fmaxf(fmaxf(h.y, c.y), 0.0f);
+    const float x1 = fminf(fminf(h.x + h.w, c.x + c.w), W);
+    const float y1 = fminf(fminf(h.y + h.h, c.y + c.h), H);
+    if (x1 <= x0 || y1 <= y0) {
+        return 0.0;
+    }
+    return (double)((x1 - x0) * (y1 - y0)) / (double)(h.w * h.h);
+}
+
 /* 2.5.8 target size, and controls drawn over one another (1.4.4 at a larger size) */
 static void a11y_check_targets(App *app, const HemUiFocus *ring) {
     static HemA11yRect t[HEM_UI_AUDIT_MAX];
@@ -3979,8 +3997,7 @@ static void a11y_check_tree(App *app, const HemUiFocus *ring) {
         if (!table || cells == 0) {
             a11y_fail("1.1.1 non-text content: the probe plot's data is not a table");
         }
-        printf("a11y: the probe plot: \"%s\" (%d cells in its table)\n", plot->description,
-               cells);
+        printf("a11y: the probe plot: \"%s\" (%d cells in its table)\n", plot->description, cells);
     }
 }
 
@@ -4009,7 +4026,7 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
         a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn", it->index,
                   (double)r.x, (double)r.y);
     }
-    if (!a11y_in_view(app, it)) {
+    if (a11y_shown_fraction(app, it) < 0.5) {
         const HemA11yRect c = a11y_rect(app, it->clip);
         a11y_fail("2.4.11 focus not obscured: control %d in %s at (%.0f, %.0f) %.0f x %.0f is "
                   "not in view (visible area (%.0f, %.0f) %.0f x %.0f)",

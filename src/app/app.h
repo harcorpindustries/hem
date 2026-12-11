@@ -70,12 +70,12 @@ typedef struct HemWindow {
     int menu_count;
     HemRect menu_drop, menu_subr;
     int split_drag, split_hover;
-    HemUiFocus focus;       /* its keyboard focus ring (Tab) */
+    HemUiFocus focus;            /* its keyboard focus ring (Tab) */
     struct HemA11yUi *a11y_ui;   /* its accessibility tree for screen readers */
     struct HemA11yAdapter *a11y; /* the platform adapter that hands it on, or NULL */
-    HemUiFocus modal_focus; /* the ring of the sheet or dialog in front of the panels: Tab
-                               stays in it while it is up, and the panels' ring comes back
-                               where it was when it closes */
+    HemUiFocus modal_focus;      /* the ring of the sheet or dialog in front of the panels: Tab
+                                    stays in it while it is up, and the panels' ring comes back
+                                    where it was when it closes */
     /* the slice position last under the pointer in this window (metres) and the field there:
      * Probe at the pointer, Cut across here, Copy value at the pointer */
     int point_valid;
@@ -164,10 +164,10 @@ typedef struct App {
     int quit_confirmed;     /* the window may close */
     char title_shown[256];  /* window title last set */
 
-    int agent_card;              /* the agent link card is open */
-    int a11y_on;      /* the accessibility trees are built (the switch, or a check) */
+    int agent_card;    /* the agent link card is open */
+    int a11y_on;       /* the accessibility trees are built (the switch, or a check) */
     int a11y_adapters; /* each window gets a screen-reader adapter (the switch) */
-    int request_agent;           /* 1 start the link, 2 stop it */
+    int request_agent; /* 1 start the link, 2 stop it */
 
     int confirm_kind;   /* HemConfirmKind of the open dialog */
     int request_run;    /* Run / Pause (Space): applies pending edits before running */

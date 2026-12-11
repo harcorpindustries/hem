@@ -72,7 +72,8 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
         return;
     }
     struct accesskit_macos_queued_events *ev =
-        hem_ak.accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory, a->hub);
+        hem_ak.accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory,
+                                                                    a->hub);
     if (ev) {
         hem_ak.accesskit_macos_queued_events_raise(ev);
     }

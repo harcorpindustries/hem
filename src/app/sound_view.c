@@ -400,12 +400,20 @@ void hem_sound_draw(App *app, struct nk_rect area) {
         /* the plots in words and as tables (WCAG 2.2 SC 1.1.1) */
         const AcConfig *cf = ac_module_config(module(app, &mname));
         const char *pn = cf && app->sv.probe < cf->nprobe ? cf->probe[app->sv.probe].name : "probe";
-        HemA11yPlot tp = {.title = "Pressure over time", .x_name = "time", .x_unit = "s",
-                          .x0 = dt, .dx = dt, .ns = 1};
+        HemA11yPlot tp = {.title = "Pressure over time",
+                          .x_name = "time",
+                          .x_unit = "s",
+                          .x0 = dt,
+                          .dx = dt,
+                          .ns = 1};
         tp.s[0] = (HemA11ySeries){.name = pn, .unit = "Pa", .yd = s, .n = (int)n};
         hem_a11y_ui_plot(ctx, b, &tp);
-        HemA11yPlot fp = {.title = "Spectrum", .x_name = "frequency", .x_unit = "Hz",
-                          .x = app->sv.f, .ns = 1, .note = "Levels in dB re 20 micropascals per hertz"};
+        HemA11yPlot fp = {.title = "Spectrum",
+                          .x_name = "frequency",
+                          .x_unit = "Hz",
+                          .x = app->sv.f,
+                          .ns = 1,
+                          .note = "Levels in dB re 20 micropascals per hertz"};
         fp.s[0] = (HemA11ySeries){.name = pn, .unit = "dB", .yd = app->sv.db, .n = HEM_SV_POINTS};
         hem_a11y_ui_plot(ctx, b, &fp);
     }

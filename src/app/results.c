@@ -154,10 +154,10 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
                           .dx = 180.0 / n,
                           .ns = 2,
                           .note = "Polar plot, 40 dB range"};
-        pl.s[0] = (HemA11ySeries){.name = "phi 0 / 180 degree plane", .unit = "dBsm",
-                                  .yd = cuts[0], .n = 2 * n};
-        pl.s[1] = (HemA11ySeries){.name = "phi 90 / 270 degree plane", .unit = "dBsm",
-                                  .yd = cuts[1], .n = 2 * n};
+        pl.s[0] = (HemA11ySeries){
+            .name = "phi 0 / 180 degree plane", .unit = "dBsm", .yd = cuts[0], .n = 2 * n};
+        pl.s[1] = (HemA11ySeries){
+            .name = "phi 90 / 270 degree plane", .unit = "dBsm", .yd = cuts[1], .n = 2 * n};
         hem_a11y_ui_plot(app->w->nk, b, &pl);
     }
     const float top = 5.0f * ceilf(vmax / 5.0f), range = 40.0f;
