@@ -66,11 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and every option set's schema is valid JSON Schema 2020-12. The MCP smoke test covers the
   new HTTP headers, statuses and listen streams.
 
-### Fixed
-
-- Option schemas: a key shared by several options appears once in `required` (JSON Schema
-  2020-12 needs the names there to be unique).
-
 ### Changed
 
 - Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
@@ -87,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Option schemas: a key shared by several options appears once in `required` (JSON Schema
+  2020-12 needs the names there to be unique).
 - WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
   `cbSize` and a `fact` chunk, and files with more than two channels use
