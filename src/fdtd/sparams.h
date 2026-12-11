@@ -33,7 +33,8 @@ int hem_sp_add_column(HemSParams *out, int j, const HemWaveform *src_wave, const
 /** Run one simulation per port of `scene` (GPU when use_gpu) and fill `out`. */
 int hem_sp_compute(const HemScene *scene, int use_gpu, HemSParams *out, char *err, size_t err_size);
 void hem_sp_free(HemSParams *sp);
-/** Touchstone 1.1 (.sNp, RI format). All ports must share one reference impedance. */
+/** Touchstone version 2 (.sNp; [Version] 2.0 keywords, RI format, ascending frequencies;
+ *  [Reference] lists per-port impedances when they differ). 0, or -1 on a write error. */
 int hem_sp_write_touchstone(const char *path, const HemSParams *sp);
 /** CSV: freq, then |S|, dB and phase for every (i, j). */
 int hem_sp_write_csv(const char *path, const HemSParams *sp);
