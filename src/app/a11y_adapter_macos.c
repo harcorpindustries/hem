@@ -145,8 +145,9 @@ int hem_a11y_adapter_probe(HemA11yAdapter *a, GLFWwindow *window, char *report, 
     int seen = 0;
     id run = find_named(view, "Run", 0, &seen);
     if (!run) {
-        snprintf(report, n, "the content view's accessibility tree has no \"Run\" (%d elements, "
-                            "%d activations)",
+        snprintf(report, n,
+                 "the content view's accessibility tree has no \"Run\" (%d elements, "
+                 "%d activations)",
                  seen, hem_a11y_ak_activations());
         return -1;
     }
