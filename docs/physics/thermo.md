@@ -42,3 +42,13 @@ O'Connell), `water` (IAPWS-IF97) and `water_liquid` (incompressible, 25 °C).
 | Peng–Robinson: ideal-gas limit, critical compressibility, cp = dh/dT, dh/dp = v − T dv/dT, Maxwell relation | 1e-6, 0.02 (a triple root), 1e-5, 1e-4, 1e-4 |
 | Moist air at 25 °C, 50 %, 1 atm against the ASHRAE chart | W 0.00988, dew point 13.86 °C, wet bulb 17.89 °C, h 50.33 kJ/kg |
 | Moist air at −10 °C over ice | saturation 259.9 Pa (ASHRAE) |
+
+## Transport properties of gases
+
+`hem_gas_transport(name, T)` gives the dynamic viscosity and thermal conductivity of the
+presets' gases (air, N2, O2, Ar, CO2, CH4, H2, He, H2O) at low pressure by Sutherland's law
+`v = v0 (T / T0)^(3/2) (T0 + S) / (T + S)` (F. M. White, *Viscous Fluid Flow*, 3rd ed., tables
+1-2 and 1-3). `hem_gas_mixture` mixes them by mole fraction: the ideal-gas molar mass and heat
+capacities, and viscosity and conductivity by Wilke's rule. The fluid module takes the ambient
+gas of the environment from it (docs/physics/fluids.md); `tests/unit/test_fluid.c` checks it
+against Incropera et al., table A.4.

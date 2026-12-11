@@ -355,3 +355,115 @@ int hem_moist_air(double T, double p, double rh, double w, double dew, HemMoistA
     o->wet_bulb = 0.5 * (lo + hi) + 273.15;
     return 0;
 }
+
+/* ------------------------------------------------------------------ transport of gases */
+
+typedef struct Transport {
+    const char *name, *formula;
+    double mu0, t_mu, s_mu; /* Sutherland: mu0 at t_mu, constant s_mu */
+    double k0, t_k, s_k;
+} Transport;
+
+/* F. M. White, Viscous Fluid Flow, 3rd ed. (2006), Tables 1-2 and 1-3; helium and the
+ * conductivity of methane from the kinetic-theory fits of Chapman and Cowling's data (about
+ * 2 % from 200 K to 600 K). */
+static const Transport k_transport[] = {
+    {"air", "air", 1.716e-5, 273.0, 111.0, 0.0241, 273.0, 194.0},
+    {"nitrogen", "N2", 1.663e-5, 273.0, 107.0, 0.0242, 273.0, 150.0},
+    {"oxygen", "O2", 1.919e-5, 273.0, 139.0, 0.0244, 273.0, 240.0},
+    {"argon", "Ar", 2.125e-5, 273.0, 144.0, 0.0163, 273.0, 170.0},
+    {"carbon_dioxide", "CO2", 1.370e-5, 273.0, 222.0, 0.0146, 273.0, 1800.0},
+    {"methane", "CH4", 1.199e-5, 273.0, 198.0, 0.0302, 273.0, 1000.0},
+    {"hydrogen", "H2", 8.411e-6, 273.0, 97.0, 0.168, 273.0, 120.0},
+    {"helium", "He", 1.870e-5, 273.0, 79.4, 0.1415, 273.0, 79.4},
+    {"water_vapour", "H2O", 1.12e-5, 350.0, 1064.0, 0.0181, 300.0, 2200.0},
+};
+
+static const Transport *transport_of(const char *name) {
+    for (size_t i = 0; name && i < sizeof k_transport / sizeof k_transport[0]; ++i) {
+        if (strcmp(k_transport[i].name, name) == 0 || strcmp(k_transport[i].formula, name) == 0) {
+            return &k_transport[i];
+        }
+    }
+    return NULL;
+}
+
+static double sutherland(double v0, double t0, double s, double T) {
+    return v0 * pow(T / t0, 1.5) * (t0 + s) / (T + s);
+}
+
+int hem_gas_transport(const char *name, double T, double *mu, double *k) {
+    const Transport *t = transport_of(name);
+    if (!t || !(T > 0.0)) {
+        return -1;
+    }
+    if (mu) {
+        *mu = sutherland(t->mu0, t->t_mu, t->s_mu, T);
+    }
+    if (k) {
+        *k = sutherland(t->k0, t->t_k, t->s_k, T);
+    }
+    return 0;
+}
+
+int hem_gas_mixture(int n, const char (*species)[16], const double *x, double T, HemGasMixture *out,
+                    char *err, size_t err_size) {
+    enum { MAXN = 16 };
+    memset(out, 0, sizeof *out);
+    if (n > MAXN || n < 0 || !(T > 0.0)) {
+        snprintf(err, err_size, "gas mixture: %d species at %g K", n, T);
+        return -1;
+    }
+    double xs[MAXN], M[MAXN], g[MAXN], mu[MAXN], k[MAXN];
+    int m = 0;
+    double sx = 0.0;
+    for (int i = 0; i < (n > 0 ? n : 1); ++i) {
+        const char *name = n > 0 ? species[i] : "air";
+        const Transport *t = transport_of(name);
+        HemFluid fl;
+        if (!t || hem_fluid_preset(t->name, "ideal_gas", &fl) != 0) {
+            snprintf(err, err_size,
+                     "no gas data for '%s' (known: air, N2, O2, Ar, CO2, CH4, H2, He, H2O)", name);
+            return -1;
+        }
+        const double xi = n > 0 ? x[i] : 1.0;
+        if (!(xi >= 0.0)) {
+            snprintf(err, err_size, "gas mixture: the fraction of '%s' is negative", name);
+            return -1;
+        }
+        if (xi == 0.0) {
+            continue;
+        }
+        xs[m] = xi;
+        M[m] = fl.molar_mass;
+        g[m] = fl.gamma;
+        hem_gas_transport(t->name, T, &mu[m], &k[m]);
+        sx += xi;
+        ++m;
+    }
+    if (m == 0 || !(sx > 0.0)) {
+        snprintf(err, err_size, "gas mixture: the composition is empty");
+        return -1;
+    }
+    double sm = 0.0, scp = 0.0, smu = 0.0, sk = 0.0;
+    for (int i = 0; i < m; ++i) {
+        xs[i] /= sx;
+        sm += xs[i] * M[i];
+        scp += xs[i] * g[i] * HEM_R_UNIVERSAL / (g[i] - 1.0); /* molar cp of an ideal gas */
+    }
+    for (int i = 0; i < m; ++i) {
+        double den = 0.0;
+        for (int j = 0; j < m; ++j) {
+            const double a = 1.0 + sqrt(mu[i] / mu[j]) * pow(M[j] / M[i], 0.25);
+            den += xs[j] * a * a / sqrt(8.0 * (1.0 + M[i] / M[j]));
+        }
+        smu += xs[i] * mu[i] / den;
+        sk += xs[i] * k[i] / den;
+    }
+    out->molar_mass = sm;
+    out->gamma = scp / (scp - HEM_R_UNIVERSAL);
+    out->cp = scp / sm;
+    out->mu = smu;
+    out->k = sk;
+    return 0;
+}
