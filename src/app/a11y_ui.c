@@ -43,6 +43,8 @@ static const char *pane_name(const char *win) {
         {"start", "Welcome"},
         {"scene_strip", "Scene"},
         {"control_strip", "Simulation"},
+        {"menu_drop", "Menu"},
+        {"menu_sub", "Submenu"},
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i) {
         if (strcmp(win, map[i][0]) == 0) {
