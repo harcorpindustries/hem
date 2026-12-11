@@ -73,8 +73,8 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
-        "  --view 3d|photons|sound  start in the 3D, Photons or Sound view (sound: the\n"
-        "                        scene's world runs)\n"
+        "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
+        "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
@@ -145,6 +145,7 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->view3d = strcmp(argv[i], "3d") == 0        ? 1
                         : strcmp(argv[i], "photons") == 0 ? 2
                         : strcmp(argv[i], "sound") == 0   ? 3
+                        : strcmp(argv[i], "flow") == 0    ? 4
                                                           : 0;
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
@@ -287,6 +288,7 @@ static void init_view_settings(App *app) {
 static void after_load(App *app) {
     hem_world_run_build(&app->world, app->sim.has_scene ? &app->sim.scene : NULL);
     hem_sound_init(&app->sv);
+    hem_flow_init(&app->fv);
     app->checks_frame = -1;
     app->w->zoom = 1.0f;
     app->w->pan_x = app->w->pan_y = 0.0f;
@@ -538,6 +540,18 @@ static void export_sound(App *app, int what) {
     }
     HEM_INFO("sound written to %s", path);
     hem_app_notice(app, HEM_COL_ACCENT, "Sound written to %s", path);
+}
+
+static void export_flow(App *app) {
+    char path[600];
+    output_path(app, "_flow.csv", path, sizeof path);
+    if (hem_flow_export(app, path) != 0) {
+        HEM_FAIL("export: no flow to write to %s (the scene needs a fluid module)", path);
+        hem_app_notice(app, HEM_COL_WARN, "No flow to export");
+        return;
+    }
+    HEM_INFO("flow plane written to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Flow plane written to %s", path);
 }
 
 static void export_far_field(App *app) {
@@ -2401,9 +2415,64 @@ static int record_finish(Recorder *r) {
 
 static const char *const k_state_names[] = {"empty", "ready",    "running", "paused",
                                             "done",  "unstable", "error"};
-static const char *const k_view_names[] = {"field", "far_field", "sparams",
-                                           "3d",    "photons",   "sound"};
+static const char *const k_view_names[] = {"field",   "far_field", "sparams", "3d",
+                                           "photons", "sound",     "flow"};
+#define N_VIEW_NAMES 7
 static const char *const k_quantity[] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "E", "H"};
+
+/* app_control view: the Flow view's settings (flow_quantity, flow_axis, flow_position,
+ * flow_arrows, flow_range). 0, or -1 with a message. */
+static int flow_view_settings(App *app, const cJSON *req, char *err, size_t err_size) {
+    HemFlowView *fv = &app->fv;
+    const char *q = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "flow_quantity"));
+    if (q) {
+        const char *keys[HEM_FV_QTY_MAX], *labels[HEM_FV_QTY_MAX];
+        const int n = hem_flow_quantities(app, keys, labels, HEM_FV_QTY_MAX);
+        int ok = n == 0; /* no fluid module yet: kept for when the world is built */
+        for (int i = 0; i < n; ++i) {
+            ok |= strcmp(q, keys[i]) == 0;
+        }
+        if (!ok) {
+            char list[512] = "";
+            for (int i = 0; i < n; ++i) {
+                const size_t l = strlen(list);
+                snprintf(list + l, sizeof list - l, "%s%s", i ? ", " : "", keys[i]);
+            }
+            snprintf(err, err_size, "flow_quantity '%s' is not one of: %s", q, list);
+            return -1;
+        }
+        snprintf(fv->quantity, sizeof fv->quantity, "%s", q);
+    }
+    const char *ax = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "flow_axis"));
+    if (ax) {
+        fv->axis = strcmp(ax, "x") == 0   ? 0
+                   : strcmp(ax, "y") == 0 ? 1
+                   : strcmp(ax, "z") == 0 ? 2
+                                          : -1;
+    }
+    const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "flow_position");
+    if (cJSON_IsNumber(pos)) {
+        fv->position = pos->valuedouble;
+    } else if (cJSON_IsNull(pos)) {
+        fv->position = NAN; /* the middle */
+    }
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(req, "flow_arrows");
+    if (cJSON_IsBool(arr)) {
+        fv->arrows = cJSON_IsTrue(arr);
+    }
+    const cJSON *rg = cJSON_GetObjectItemCaseSensitive(req, "flow_range");
+    if (cJSON_IsArray(rg) && cJSON_GetArraySize(rg) == 2 &&
+        cJSON_IsNumber(cJSON_GetArrayItem(rg, 0)) && cJSON_IsNumber(cJSON_GetArrayItem(rg, 1))) {
+        fv->range[0] = cJSON_GetArrayItem(rg, 0)->valuedouble;
+        fv->range[1] = cJSON_GetArrayItem(rg, 1)->valuedouble;
+    } else if (cJSON_IsNumber(rg) && rg->valuedouble <= 0.0) {
+        fv->range[0] = fv->range[1] = 0.0; /* automatic */
+    } else if (rg) {
+        snprintf(err, err_size, "flow_range is [low, high], or 0 for automatic");
+        return -1;
+    }
+    return 0;
+}
 
 static char *agent_state(App *app) {
     HemSim *sim = &app->sim;
@@ -2426,7 +2495,38 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(o, "error", sim->error);
     }
     cJSON *v = cJSON_AddObjectToObject(o, "view");
-    cJSON_AddStringToObject(v, "mode", k_view_names[app->w->view_mode % 6]);
+    cJSON_AddStringToObject(v, "mode", k_view_names[app->w->view_mode % N_VIEW_NAMES]);
+    {
+        const HemFlowView *fv = &app->fv;
+        cJSON *fo = cJSON_AddObjectToObject(v, "flow");
+        cJSON_AddStringToObject(fo, "quantity", fv->quantity);
+        cJSON_AddStringToObject(fo, "axis",
+                                fv->axis == 0   ? "x"
+                                : fv->axis == 1 ? "y"
+                                : fv->axis == 2 ? "z"
+                                                : "auto");
+        if (isfinite(fv->position)) {
+            cJSON_AddNumberToObject(fo, "position", fv->position);
+        }
+        cJSON_AddBoolToObject(fo, "arrows", fv->arrows);
+        const double rg[2] = {fv->range[0], fv->range[1]};
+        cJSON_AddItemToObject(fo, "range", cJSON_CreateDoubleArray(rg, 2));
+        const char *mn = hem_flow_module_name(app);
+        if (mn) {
+            const char *keys[HEM_FV_QTY_MAX], *labels[HEM_FV_QTY_MAX];
+            const int n = hem_flow_quantities(app, keys, labels, HEM_FV_QTY_MAX);
+            cJSON_AddStringToObject(fo, "module", mn);
+            cJSON_AddItemToObject(fo, "quantities", cJSON_CreateStringArray(keys, n));
+            cJSON_AddStringToObject(fo, "shown_axis",
+                                    fv->shown_axis == 0   ? "x"
+                                    : fv->shown_axis == 1 ? "y"
+                                                          : "z");
+            cJSON_AddNumberToObject(fo, "shown_position", fv->shown_position);
+            const double sr[2] = {fv->shown_lo, fv->shown_hi};
+            cJSON_AddItemToObject(fo, "shown_range", cJSON_CreateDoubleArray(sr, 2));
+            cJSON_AddStringToObject(fo, "unit", fv->shown_unit);
+        }
+    }
     cJSON *wo = cJSON_AddObjectToObject(o, "world");
     cJSON_AddStringToObject(wo, "state", hem_world_run_state_name(app->world.state));
     cJSON_AddNumberToObject(wo, "time_s", hem_world_run_time(&app->world));
@@ -2488,7 +2588,7 @@ static char *agent_state(App *app) {
             cJSON_AddNumberToObject(e, "index", i);
             cJSON_AddStringToObject(e, "kind", kinds[w->kind % HEM_WIN_KINDS]);
             if (w->kind == HEM_WIN_VIEW) {
-                cJSON_AddStringToObject(e, "mode", k_view_names[w->st.view_mode % 6]);
+                cJSON_AddStringToObject(e, "mode", k_view_names[w->st.view_mode % N_VIEW_NAMES]);
             }
             cJSON_AddItemToArray(wl, e);
         }
@@ -2592,7 +2692,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         for (int i = 0; i < HEM_WIN_KINDS; ++i) {
             kind = kn && strcmp(kn, kinds[i]) == 0 ? i : kind;
         }
-        for (int i = 0; mn && i < 6; ++i) {
+        for (int i = 0; mn && i < N_VIEW_NAMES; ++i) {
             mode = strcmp(mn, k_view_names[i]) == 0 ? i : mode;
         }
         int open = 0;
@@ -2855,11 +2955,16 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const char *axis = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "axis"));
         const char *comp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "component"));
         const cJSON *pos = cJSON_GetObjectItemCaseSensitive(req, "position");
-        for (int i = 0; mode && i < 6; ++i) {
+        for (int i = 0; mode && i < N_VIEW_NAMES; ++i) {
             if (strcmp(mode, k_view_names[i]) == 0) {
                 app->w->view_mode = i;
             }
         }
+        if (mode && (strcmp(mode, "sound") == 0 || strcmp(mode, "flow") == 0) &&
+            app->world.state == HEM_WR_READY) {
+            app->request_world_run = 1; /* the world's views show it running */
+        }
+        rc = flow_view_settings(app, req, err, err_size);
         if (axis && axis[0] >= 'x' && axis[0] <= 'z' && axis[1] == '\0') {
             app->w->view.axis = axis[0] - 'x';
             hem_app_default_view(app);
@@ -3238,8 +3343,9 @@ static void notice_from_log(App *app) {
 /* ------------------------------------------------------------------ view windows */
 
 static const char *view_mode_title(int mode) {
-    static const char *const names[5] = {"Slice", "Far field", "S-parameters", "3D", "Photons"};
-    return mode >= 0 && mode < 5 ? names[mode] : "View";
+    static const char *const names[7] = {"Slice",   "Far field", "S-parameters", "3D",
+                                         "Photons", "Sound",     "Flow"};
+    return mode >= 0 && mode < 7 ? names[mode] : "View";
 }
 
 /* A window is in the middle of an edit: a field has the cursor or the left button is held. */
@@ -3867,6 +3973,7 @@ int main(int argc, char **argv) {
     hem_photons_init(&app.pv);
     hem_world_run_init(&app.world);
     hem_sound_init(&app.sv);
+    hem_flow_init(&app.fv);
     hem_particles_init(&app.part);
     Recorder rec;
     memset(&rec, 0, sizeof rec);
@@ -3958,7 +4065,7 @@ int main(int argc, char **argv) {
         hem_start_show(&app);
     }
     if (args.view3d) {
-        app.w->view_mode = args.view3d == 3 ? 5 : (args.view3d == 2 ? 4 : 3);
+        app.w->view_mode = args.view3d == 4 ? 6 : args.view3d == 3 ? 5 : args.view3d == 2 ? 4 : 3;
     }
     if (args.plane) {
         app.w->view.axis = args.plane - 1;
@@ -4071,8 +4178,8 @@ int main(int argc, char **argv) {
         app.sim.auto_speed = 0;
         app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
         app.pv.anim_s = 0.0; /* the photon build-up is shown complete in screenshots */
-        if (args.view3d == 3) {
-            app.request_world_run = 1; /* the Sound view: the scene's world runs */
+        if (args.view3d == 3 || args.view3d == 4) {
+            app.request_world_run = 1; /* the Sound and Flow views: the scene's world runs */
         }
         if (app.sim.state == HEM_SIM_READY) {
             hem_sim_toggle_run(&app.sim);
@@ -4284,6 +4391,10 @@ int main(int argc, char **argv) {
         if (app.request_export_sound) {
             export_sound(&app, app.request_export_sound - 1);
             app.request_export_sound = 0;
+        }
+        if (app.request_export_flow) {
+            export_flow(&app);
+            app.request_export_flow = 0;
         }
         if (app.request_export_sp) {
             export_sparams(&app, app.request_export_sp == 2);

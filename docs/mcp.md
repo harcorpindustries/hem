@@ -131,8 +131,9 @@ vignette), `scroll_zoom` (trackpad scrolling zooms instead of panning) and `inte
 `layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
 restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
 The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size`, `speed`,
-`focus`, `fullscreen`,
-`edits_pending`).
+`focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
+`flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
+`view.flow` in the state.
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
