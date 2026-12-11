@@ -49,7 +49,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), Hem
     a->hub = hub;
     a->hwnd = hwnd;
     a->ak = hem_ak.accesskit_windows_subclassing_adapter_new(hwnd, hem_a11y_ak_factory, hub,
-                                                      hem_a11y_ak_action, hub);
+                                                             hem_a11y_ak_action, hub);
     if (!a->ak) {
         free(a);
         return NULL;
@@ -69,7 +69,8 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
         return;
     }
     struct accesskit_windows_queued_events *ev =
-        hem_ak.accesskit_windows_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory, a->hub);
+        hem_ak.accesskit_windows_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory,
+                                                                      a->hub);
     if (ev) {
         hem_ak.accesskit_windows_queued_events_raise(ev);
     }

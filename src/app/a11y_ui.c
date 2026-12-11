@@ -329,8 +329,8 @@ void hem_a11y_ui_plot(struct nk_context *ctx, struct nk_rect r, const HemA11yPlo
         hem_a11y_format(hi, s->unit, b, sizeof b);
         hem_a11y_format(peak, s->unit, c, sizeof c);
         hem_a11y_format(plot_x(p, ip), p->x_unit, xp, sizeof xp);
-        at += (size_t)snprintf(d + at, sizeof d - at, " %s: %s to %s, peak %s at %s.", s->name,
-                               a, b, c, xp);
+        at += (size_t)snprintf(d + at, sizeof d - at, " %s: %s to %s, peak %s at %s.", s->name, a,
+                               b, c, xp);
         at = at < sizeof d ? at : sizeof d - 1; /* full: the rest is cut */
     }
     if (p->note && at < sizeof d - 1) {

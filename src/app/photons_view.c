@@ -360,8 +360,8 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
                           .dx = pv->nu * pv->du / bins,
                           .ns = 2};
         hp.s[0] = (HemA11ySeries){.name = "Photons counted", .unit = "", .yd = count, .n = bins};
-        hp.s[1] = (HemA11ySeries){.name = "Expected from the wave", .unit = "", .yd = expect,
-                                  .n = bins};
+        hp.s[1] =
+            (HemA11ySeries){.name = "Expected from the wave", .unit = "", .yd = expect, .n = bins};
         hem_a11y_ui_plot(ctx, box, &hp);
     }
     ymax *= 1.1;

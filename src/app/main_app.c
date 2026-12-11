@@ -3982,8 +3982,7 @@ static void a11y_check_tree(App *app, const HemUiFocus *ring) {
         if (!table || cells == 0) {
             a11y_fail("1.1.1 non-text content: the probe plot's data is not a table");
         }
-        printf("a11y: the probe plot: \"%s\" (%d cells in its table)\n", plot->description,
-               cells);
+        printf("a11y: the probe plot: \"%s\" (%d cells in its table)\n", plot->description, cells);
     }
 }
 

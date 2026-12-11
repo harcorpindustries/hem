@@ -47,7 +47,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), Hem
     hem_a11y_ak_set_wake(wake);
     a->hub = hub;
     a->ak = hem_ak.accesskit_unix_adapter_new(hem_a11y_ak_factory, hub, hem_a11y_ak_action, hub,
-                                       hem_a11y_ak_deactivate, NULL);
+                                              hem_a11y_ak_deactivate, NULL);
     if (!a->ak) {
         free(a);
         return NULL;
