@@ -130,7 +130,8 @@ vignette) and `scroll_zoom` (trackpad scrolling zooms instead of panning), `spee
 `layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
 restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
 The state reports them (`view.effects`, `view.scroll_zoom`, `speed`, `focus`, `fullscreen`,
-`edits_pending`).
+`edits_pending`). The Flow view (view mode `flow`) takes `flow_quantity`, `flow_axis`,
+`flow_position`, `flow_arrows` and `flow_range`, reported under `view.flow` in the state.
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
@@ -189,6 +190,9 @@ acoustics_setup                          acoustics on an object or region (c(T) 
 acoustics_report, acoustics_probe        sound speed, energy; probe series and spectra, paged
 acoustics_map, acoustics_room            DFT and Leq maps, paged; RT60, EDT, C80, D50 per band
 acoustics_auralise                       a listener's WAV (optionally a dry recording convolved)
+fluid_setup                              flow on an object or region (conjugate_with a heat module)
+fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
+fluid_slice                              any flow quantity on a plane of cells, paged
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 validation_list, validation_run          the validation report's cases (docs/validation.md): run, results as JSON
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
@@ -369,6 +373,20 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   WAV file in the output folder, or a dry recording convolved with the probe's response). A
   recording a source plays (`signal: wav`) is read through the same path rules as every file:
   relative to the output folder, inside the server's root.
+- Fluid flow (docs/physics/fluids.md): `fluid_setup` gives an object (a room, a duct, a wind
+  tunnel) or a region a fluid module with its options (background fluid, lattice, collision,
+  turbulence, heat, boundaries, forces, probes, planes, scalars, sources, initial conditions,
+  device; `world_schema` id `module.fluid`) as one undo step: the operator `fluid.setup`. With
+  `conjugate_with` it couples a heat module both ways (its `T` into the flow's
+  `wall_temperature`, the flow's `wall_heat` into its `source`), turns heat on and makes the
+  bodies' surfaces coupled: conjugate heat transfer in one step. Options stay editable with
+  `prop_set` (`physics/flow/boundaries/0/velocity`). After `world_open` and `world_run`:
+  `fluid_report` (lattice, fluid, Reynolds and Mach numbers, pressures, temperatures, heat into
+  bodies, the mass and energy budgets, forces with their mean, Cd, Cl and Strouhal number, flow
+  rates through planes, probes, scalars), `fluid_series` (a probe's velocity and pressure or a
+  force, sample by sample, a page at a time) and `fluid_slice` (speed, a velocity component,
+  pressure, density, vorticity, Lighthill's source, temperature, wall heat or a scalar on a
+  plane of cells, a page at a time).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
   IAPWS-IF97, ISO 3382, IEC 61260-1), the reference, quantity, tolerance and its source, and

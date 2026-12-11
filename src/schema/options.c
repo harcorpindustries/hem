@@ -8,6 +8,7 @@
 #include "schema/options.h"
 
 #include "acoustics/acoustics_options.h"
+#include "fluid/fluid_options.h"
 #include "heat/heat_options.h"
 #include "world/module_em.h"
 #include "world/module_particles.h"
@@ -25,11 +26,12 @@
 /* ------------------------------------------------------------------ the registry */
 
 /* The tables, in order: scene items, the world model, then the sets physics modules keep
- * with their code (src/world/module_em.c, src/heat, src/acoustics). */
+ * with their code (src/world/module_em.c, src/heat, src/acoustics, src/fluid). */
 typedef const HemOptionSet *(*SetTable)(int *count);
 static const SetTable k_tables[] = {hem_schema_item_sets,      hem_schema_world_sets,
                                     hem_em_option_sets,        hem_heat_option_sets,
-                                    hem_acoustics_option_sets, hem_particles_option_sets};
+                                    hem_acoustics_option_sets, hem_fluid_option_sets,
+                                    hem_particles_option_sets};
 #define N_TABLES ((int)(sizeof k_tables / sizeof k_tables[0]))
 
 int hem_option_set_count(void) {

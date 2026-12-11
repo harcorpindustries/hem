@@ -3,7 +3,8 @@
  * results:
  *   1. one electron in a uniform B: relativistic cyclotron frequency and radius
  *   2. E x B drift velocity
- *   3. cold plasma oscillation at the plasma frequency
+ *   3. cold plasma oscillation at the plasma frequency, and the growth rate of the cold
+ *      two-stream instability
  *   4. charge conservation: eps0 div E = rho - rho0 to rounding (Esirkepov current)
  * plus the scene format, validation, pre-run checks and the solver API.
  */
@@ -201,6 +202,144 @@ static void test_plasma_oscillation(void) {
                w_meas, wp, err, wp * g.dt, crossings);
         CHECK(err < 1e-2);
     }
+    stop(&s, &g, &cpu);
+}
+
+/* 3b. Two-stream instability: two cold, equal electron beams at +-v0 on an immobile neutralising
+ *     background. The cold-fluid dispersion relation (e.g. Birdsall & Langdon, Plasma Physics
+ *     via Computer Simulation, 1991)
+ *       1 = wb^2 / (w - k v0)^2 + wb^2 / (w + k v0)^2,   wb^2 = nb e^2 / (eps0 gamma^3 m)
+ *     (each beam's plasma frequency; gamma^3 m is the longitudinal mass of a relativistic beam)
+ *     has the purely growing root w = i G with G^2 = sqrt(wb^4 + 4 k^2 v0^2 wb^2) - k^2 v0^2 -
+ *     wb^2, largest at k v0 = (sqrt 3 / 2) wb, where G = wb / 2 = wp / (2 sqrt 2) for the total
+ *     plasma frequency wp. The box holds one wavelength at that k (the next mode, 2k, is stable)
+ *     and is loaded with the exact growing eigenmode: with X the displacement amplitude,
+ *       xi(+v0) = X cos(k x + pi/3),   dv(+v0) = X wb cos(k x + 2 pi/3)
+ *       xi(-v0) = X cos(k x - pi/3),   dv(-v0) = X wb cos(k x - 2 pi/3)
+ *     and Ex set from the displaced charge by the discrete Gauss law (so the background is
+ *     uniform). The growth rate of the k component of Ex over 4 e-foldings is checked against
+ *     G. The grid changes the effective wb^2 by the linear-shape and difference-operator factors
+ *     at k dx = 2 pi / 32 (about 1 %, so about 0.5 % in G; Birdsall & Langdon ch. 8); 3 %
+ *     leaves room for that and for the half-step offset of the loaded velocities. */
+static void test_two_stream(void) {
+    const int ncell = 32, ppx = 4; /* cells along x; particles per cell along x, per beam */
+    const double dx = 1e-3, L = ncell * dx, v0 = 2e7;
+    const double k = 2.0 * PI / L;
+    const double beta = v0 / HEM_C0, gam = 1.0 / sqrt(1.0 - beta * beta);
+    const double wb = 2.0 * k * v0 / sqrt(3.0); /* k v0 / wb = sqrt(3) / 2 */
+    const double growth = 0.5 * wb;
+    const double nb = wb * wb * HEM_EPS0 * gam * gam * gam * HEM_ME / (HEM_QE * HEM_QE);
+    const double weight = nb * dx * dx * dx / (4.0 * ppx); /* 2 x 2 across y and z */
+    char buf[1024];
+    snprintf(buf, sizeof buf, PLASMA_SCENE, weight);
+    HemScene s;
+    HemFdtdSetup g;
+    HemFdtdCpu cpu;
+    if (start(buf, &s, &g, &cpu) != 0) {
+        CHECK(0);
+        return;
+    }
+    CHECK(g.nx == (uint32_t)ncell + 1 && g.ny == 5 && g.nz == 5);
+    const double X = 1e-4 * v0 / wb; /* velocity perturbation 1e-4 v0 */
+    const double gam3 = gam * gam * gam;
+    for (int beam = 0; beam < 2; ++beam) {
+        const double sgn = beam == 0 ? 1.0 : -1.0;
+        for (int i = 0; i < ncell * ppx; ++i) {
+            const double x0 = (i + 0.5) * dx / ppx;
+            const double xi = X * cos(k * x0 + sgn * PI / 3.0);
+            const double dv = X * wb * cos(k * x0 + sgn * 2.0 * PI / 3.0);
+            double x = x0 + xi;
+            x = x < 0.0 ? x + L : (x >= L ? x - L : x);
+            for (int j = 0; j < 4 * 2; ++j) {
+                for (int kk = 0; kk < 4 * 2; ++kk) {
+                    const double pos[3] = {x, (j + 0.5) * 0.5e-3, (kk + 0.5) * 0.5e-3};
+                    /* u = gamma v; a small change dv of v along the motion changes u by
+                     * gamma^3 dv */
+                    const double u[3] = {sgn * gam * v0 + gam3 * dv, 0.0, 0.0};
+                    CHECK(hem_pic_add(cpu.pic, 0, pos, u) == 0);
+                }
+            }
+        }
+    }
+    CHECK(cpu.pic->n == 2L * ncell * ppx * 64);
+    /* Ex from the discrete Gauss law: eps0 (Ex[i] - Ex[i-1]) / dx = rho[i] - mean(rho), the
+     * same in every row (the load does not vary across y and z), zero mean */
+    double *rho = (double *)calloc((size_t)g.n, sizeof(double));
+    double *ex = (double *)calloc((size_t)ncell, sizeof(double));
+    double *rx = (double *)calloc((size_t)ncell, sizeof(double));
+    if (!rho || !ex || !rx) {
+        CHECK(0);
+        free(rho);
+        free(ex);
+        free(rx);
+        stop(&s, &g, &cpu);
+        return;
+    }
+    hem_pic_charge_density(cpu.pic, rho);
+    const uint32_t nx = g.nx, ny = g.ny, nz = g.nz;
+    double mean = 0.0;
+    for (int i = 0; i < ncell; ++i) {
+        for (uint32_t kz = 0; kz + 1 < nz; ++kz) {
+            for (uint32_t jy = 0; jy + 1 < ny; ++jy) {
+                rx[i] += rho[(uint64_t)i + (uint64_t)nx * (jy + (uint64_t)ny * kz)];
+            }
+        }
+        rx[i] /= (double)((ny - 1) * (nz - 1));
+        mean += rx[i] / ncell;
+    }
+    double ex_mean = 0.0;
+    for (int i = 1; i < ncell; ++i) {
+        ex[i] = ex[i - 1] + dx * (rx[i] - mean) / HEM_EPS0;
+    }
+    for (int i = 0; i < ncell; ++i) {
+        ex_mean += ex[i] / ncell;
+    }
+    for (uint32_t kz = 0; kz < nz; ++kz) {
+        for (uint32_t jy = 0; jy < ny; ++jy) {
+            for (uint32_t ix = 0; ix < nx; ++ix) {
+                cpu.E[ix + (uint64_t)nx * (jy + (uint64_t)ny * kz)] =
+                    (float)(ex[ix % (uint32_t)ncell] - ex_mean);
+            }
+        }
+    }
+    /* run 4.5 e-folding times; fit ln |Ex(k)| from 0.5 to 4.5 */
+    const uint32_t steps = (uint32_t)ceil(4.5 / (growth * g.dt));
+    const uint32_t first = (uint32_t)(0.5 / (growth * g.dt));
+    double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0, a0 = 0.0, a1 = 0.0;
+    long m = 0;
+    for (uint32_t step = 0; step < steps; ++step) {
+        hem_fdtd_cpu_run(&cpu, 1);
+        double re = 0.0, im = 0.0;
+        for (int i = 0; i < ncell; ++i) { /* Ex on the edges at (i + 1/2) dx of row 0 */
+            const double ph = k * (i + 0.5) * dx;
+            re += cpu.E[i] * cos(ph);
+            im -= cpu.E[i] * sin(ph);
+        }
+        const double amp = sqrt(re * re + im * im);
+        if (step == 0) {
+            a0 = amp;
+        }
+        a1 = amp;
+        if (step >= first && amp > 0.0) {
+            const double t = (step + 1) * g.dt, y = log(amp);
+            sx += t;
+            sy += y;
+            sxx += t * t;
+            sxy += t * y;
+            ++m;
+        }
+    }
+    const double den = (double)m * sxx - sx * sx;
+    const double g_meas = m > 1 && den > 0.0 ? ((double)m * sxy - sx * sy) / den : 0.0;
+    const double err = fabs(g_meas - growth) / growth;
+    printf("  two-stream: growth %.5e 1/s (cold-fluid G = wb / 2 = %.5e, error %.2e), |Ex(k)| "
+           "grew %.1f times over %u steps (wb dt %.4f, %ld particles)\n",
+           g_meas, growth, err, a0 > 0.0 ? a1 / a0 : 0.0, steps, wb * g.dt, cpu.pic->n);
+    CHECK(a0 > 0.0 && a1 > 20.0 * a0);
+    CHECK(err < 0.03);
+    free(rho);
+    free(ex);
+    free(rx);
     stop(&s, &g, &cpu);
 }
 
@@ -441,6 +580,7 @@ int main(void) {
     RUN_TEST(test_cyclotron);
     RUN_TEST(test_exb_drift);
     RUN_TEST(test_plasma_oscillation);
+    RUN_TEST(test_two_stream);
     RUN_TEST(test_charge_conservation);
     RUN_TEST(test_scene_format);
     RUN_TEST(test_checks);
