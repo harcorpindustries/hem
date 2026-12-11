@@ -193,7 +193,7 @@ Writing rules:
   | No issues (the pre-run checks) | Ready (that is the run state) |
   | Edited (unsaved or unapplied changes) | Dirty, modified |
   | Find a command (the palette) | Search, command bar |
-- **SI units with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
+- **SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)) with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
   `1.907 ps`, `30.00 mm`, `10.00 nm`, `500.0 THz`. Live values keep four significant
   digits so their width doesn't jump; labels and rulers drop trailing zeros (`140 mm`,
   ticks `100 nm`). Lengths, times and frequencies are never shown in a fixed unit, so a
@@ -326,7 +326,7 @@ Alignment rules:
 The app can open more OS windows on the same simulation, in the same theme, from **View >
 Windows**:
 
-- **New view window ▸** Slice, 3D, Far field, S-parameters, Photons: a second working area
+- **New view window ▸** Slice, 3D, Far field ([IEEE Std 145-2025](docs/standards.md#far-field)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), Photons: a second working area
   with its own view, plane, display settings and camera, so a slice and the 3D view (or a
   field and the far field) can be side by side. Its view tabs switch what it shows; its
   title says which ("3D — HEM — Harcorp Industries", like every window's title).
@@ -377,7 +377,7 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
   grows sections per aspect of a thing (shape, material, physics, results) rather than one
   panel per domain.
 - **Options**: editors for anything with options are generated from the one option schema
-  (`src/schema/`), the same description agents get through MCP; CI checks that every option
+  (`src/schema/`), the same description agents get through MCP ([MCP 2025-11-25](docs/standards.md#mcp)); CI checks that every option
   is reachable from the app and from MCP (`unit.option_parity`).
 
 ## Components
@@ -399,12 +399,12 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
@@ -660,7 +660,7 @@ PEC materials and the read-outs (a mesh's file, triangle count and size) are rea
 key–value rows; everything else in the scene format has an editor.
 
 **Editors come from the option schema** (`src/schema/`): each scene item kind
-describes its options once, with the JSON key, a sentence-case label, a one-line help
+describes its options once, with the JSON ([RFC 8259](docs/standards.md#json)) key, a sentence-case label, a one-line help
 text, type, SI unit and range. `edit_options()` in `src/app/panels.c` draws them with the
 rows above (numbers and quantities, three-field vectors, combos for choices, toggles,
 names as text fields, frequency lists with a count, a nested caption for a signal) and
@@ -982,7 +982,7 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
 - **Far field:**
-  - A polar plot of bistatic RCS over a 40 dB range, with rings every 10 dB and spokes
+  - A polar plot of bistatic RCS ([IEEE Std 686-2024](docs/standards.md#rcs)) over a 40 dB range, with rings every 10 dB and spokes
     every 30°. The two great-circle planes (φ 0°/180° and φ 90°/270°) are drawn as trace
     colours 1 and 2.
   - A segmented frequency picker.
@@ -1026,7 +1026,8 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     20 µPa/Hz on a logarithmic frequency axis from the time step's Nyquist frequency down
     three decades, 60 dB deep, with decade lines brighter.
   - A side bar (when the view is wider than 760 px) in a `HEADER` card: **Room
-    acoustics**, a table of EDT, T30 (T20 when the decay is shorter), C80 and D50 for the
+    acoustics**, a table of EDT, T30 (T20 when the decay is shorter), C80 and D50
+    ([ISO 3382-1:2009](docs/standards.md#reverberation-time)) for the
     whole band (title colour) and each octave from 63 Hz to 8 kHz (text colour), an em dash
     where the decay is too short to measure.
   - Hovering a plot replaces the module, probe and sample count in the top-right corner with
