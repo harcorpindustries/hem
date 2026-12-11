@@ -113,6 +113,24 @@ static double decay_time(const double *edc, size_t n, double dt, double l1, doub
     return slope < 0.0 ? -60.0 / slope : NAN;
 }
 
+double ac_band_midband(double nominal, int fraction) {
+    const int b = fraction > 0 ? fraction : 1;
+    if (!(nominal > 0.0)) {
+        return nominal;
+    }
+    const double G = pow(10.0, 0.3);
+    /* the band index x nearest to the nominal frequency */
+    double fm;
+    if (b % 2) {
+        const double x = floor(b * log(nominal / 1000.0) / log(G) + 0.5);
+        fm = 1000.0 * pow(G, x / b);
+    } else {
+        const double x = floor(0.5 * (2.0 * b * log(nominal / 1000.0) / log(G) - 1.0) + 0.5);
+        fm = 1000.0 * pow(G, (2.0 * x + 1.0) / (2.0 * b));
+    }
+    return fabs(fm / nominal - 1.0) < 0.02 ? fm : nominal;
+}
+
 int ac_room_metrics(const double *x, size_t n, double dt, double f_centre, int fraction,
                     AcRoomMetrics *out) {
     memset(out, 0, sizeof *out);
@@ -126,10 +144,13 @@ int ac_room_metrics(const double *x, size_t n, double dt, double f_centre, int f
     }
     double *edc = y + n;
     if (f_centre > 0.0) {
-        const double half = pow(2.0, 1.0 / (2.0 * (fraction > 0 ? fraction : 1)));
+        /* base-ten bands (IEC 61260-1:2014): exact mid-band frequency and edges */
+        const int b = fraction > 0 ? fraction : 1;
+        const double half = pow(pow(10.0, 0.3), 1.0 / (2.0 * b));
         out->centre = f_centre;
-        out->lo = f_centre / half;
-        out->hi = f_centre * half;
+        out->midband = ac_band_midband(f_centre, b);
+        out->lo = out->midband / half;
+        out->hi = out->midband * half;
         if (ac_band_filter(x, n, dt, out->lo, out->hi, y) != 0) {
             free(y);
             return -1;

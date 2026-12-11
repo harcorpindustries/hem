@@ -492,8 +492,7 @@ static void export_sparams(App *app, int csv) {
         output_path(app, suffix, path, sizeof path);
         const int rc = hem_sp_write_touchstone(path, &sim->sp);
         if (rc != 0) {
-            HEM_WARN("export: Touchstone needs one reference impedance for all ports; "
-                     "use CSV instead");
+            HEM_FAIL("export: cannot write %s", path);
             return;
         }
     }

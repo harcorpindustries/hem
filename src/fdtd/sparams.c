@@ -200,33 +200,89 @@ int hem_sp_compute(const HemScene *scene, int use_gpu, HemSParams *out, char *er
     return rc;
 }
 
+/* Port names go into comment lines: control characters (a line break) become spaces. */
+static void comment_text(FILE *f, const char *s) {
+    for (; *s; ++s) {
+        const unsigned char ch = (unsigned char)*s;
+        fputc(ch < 0x20 || ch == 0x7f ? ' ' : (int)ch, f);
+    }
+}
+
+/* Index of the k-th written frequency: ascending order (a descending sweep is walked
+ * backwards). */
+static int ts_index(const HemSParams *sp, int down, int k) {
+    return down ? sp->nfreq - 1 - k : k;
+}
+
 int hem_sp_write_touchstone(const char *path, const HemSParams *sp) {
-    for (int p = 1; p < sp->nports; ++p) {
-        if (fabs(sp->z0[p] - sp->z0[0]) > 1e-9 * sp->z0[0]) {
-            return -2; /* Touchstone 1.1 needs one reference impedance */
+    const int n = sp->nports;
+    if (n < 1 || n > HEM_MAX_PORTS || sp->nfreq < 1) {
+        return -1;
+    }
+    /* Touchstone 2 needs strictly increasing frequencies: a descending sweep is written
+     * backwards and only the first of repeated points is kept (a sweep with start == stop). */
+    const int down = sp->nfreq > 1 && sp->freq[sp->nfreq - 1] < sp->freq[0];
+    int count = 0;
+    double last = 0.0;
+    for (int k = 0; k < sp->nfreq; ++k) {
+        const double fr = sp->freq[ts_index(sp, down, k)];
+        if (count == 0 || fr > last) {
+            ++count;
+            last = fr;
+        }
+    }
+    int same_z0 = 1;
+    for (int p = 1; p < n; ++p) {
+        if (fabs(sp->z0[p] - sp->z0[0]) > 1e-9 * fabs(sp->z0[0])) {
+            same_z0 = 0;
         }
     }
     FILE *f = fopen(path, "w");
     if (!f) {
         return -1;
     }
-    fprintf(f, "! HEM %s S-parameters (%d ports)\n", hem_version_string(), sp->nports);
-    for (int p = 0; p < sp->nports; ++p) {
-        fprintf(f, "! port %d: %s\n", p + 1, sp->name[p]);
+    fprintf(f, "! HEM %s S-parameters (%d ports)\n", hem_version_string(), n);
+    for (int p = 0; p < n; ++p) {
+        fprintf(f, "! port %d: ", p + 1);
+        comment_text(f, sp->name[p]);
+        fputc('\n', f);
     }
-    fprintf(f, "# HZ S RI R %.6g\n", sp->z0[0]);
-    const int n = sp->nports;
-    for (int fi = 0; fi < sp->nfreq; ++fi) {
+    /* Touchstone version 2 keywords (IBIS Open Forum, Touchstone 2.0 syntax, also read by
+     * Touchstone 2.1 tools); [Reference] carries per-port impedances when they differ */
+    fprintf(f, "[Version] 2.0\n");
+    fprintf(f, "# Hz S RI R %.9g\n", sp->z0[0]);
+    fprintf(f, "[Number of Ports] %d\n", n);
+    if (n == 2) {
+        fprintf(f, "[Two-Port Data Order] 21_12\n"); /* S11 S21 S12 S22, as in version 1 */
+    }
+    fprintf(f, "[Number of Frequencies] %d\n", count);
+    if (!same_z0) {
+        fprintf(f, "[Reference]");
+        for (int p = 0; p < n; ++p) {
+            fprintf(f, " %.9g", sp->z0[p]);
+        }
+        fputc('\n', f);
+    }
+    fprintf(f, "[Network Data]\n");
+    int written = 0;
+    for (int k = 0; k < sp->nfreq; ++k) {
+        const int fi = ts_index(sp, down, k);
+        if (written > 0 && !(sp->freq[fi] > last)) {
+            continue;
+        }
+        ++written;
+        last = sp->freq[fi];
         fprintf(f, "%.9e", sp->freq[fi]);
-        if (n == 2) { /* 2-port order: S11 S21 S12 S22 */
+        if (n == 2) {
             const int order[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-            for (int k = 0; k < 4; ++k) {
-                fprintf(f, " %.9e %.9e", sp->s[fi][order[k][0]][order[k][1]][0],
-                        sp->s[fi][order[k][0]][order[k][1]][1]);
+            for (int m = 0; m < 4; ++m) {
+                fprintf(f, " %.9e %.9e", sp->s[fi][order[m][0]][order[m][1]][0],
+                        sp->s[fi][order[m][0]][order[m][1]][1]);
             }
-            fprintf(f, "\n");
+            fputc('\n', f);
         } else {
-            /* one matrix row per line group, at most 4 pairs per line (Touchstone 1.1) */
+            /* one matrix row per line group, at most 4 pairs per line: the version 1 layout,
+             * which version 2 readers also take */
             for (int i = 0; i < n; ++i) {
                 for (int j = 0; j < n; ++j) {
                     if (j % 4 == 0 && (i > 0 || j > 0)) {
@@ -235,10 +291,15 @@ int hem_sp_write_touchstone(const char *path, const HemSParams *sp) {
                     fprintf(f, " %.9e %.9e", sp->s[fi][i][j][0], sp->s[fi][i][j][1]);
                 }
             }
-            fprintf(f, "\n");
+            fputc('\n', f);
         }
     }
-    return fclose(f) == 0 ? 0 : -1;
+    fprintf(f, "[End]\n");
+    int rc = ferror(f) ? -1 : 0;
+    if (fclose(f) != 0) {
+        rc = -1;
+    }
+    return rc;
 }
 
 int hem_sp_write_csv(const char *path, const HemSParams *sp) {
