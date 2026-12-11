@@ -4,7 +4,10 @@
  *   2. after a run: GPU kinetic energy vs the sum over every particle read back, and GPU field
  *      energy vs the sum over every field value read back (vacuum: eps0 E^2 + mu0 H^2)
  *   3. after the same run on both backends: kinetic and field energy agree
+ *   4. E^2 time sums kept on the GPU: against the fields read back after every step, and
+ *      against the CPU's sums
  */
+#include "e2_cases.h"
 #include "hem/hem.h"
 #include "hem_test.h"
 
@@ -157,7 +160,15 @@ static void test_energies(void) {
     hem_scene_free(&sc);
 }
 
+static void test_e2_sums(void) {
+    const E2Result g = e2_check(HEM_BACKEND_GPU);
+    const E2Result c = e2_case(HEM_BACKEND_CPU, 60, 40);
+    CHECK(c.ok);
+    CHECK(rel(g.total, c.total) < 1e-3); /* two backends, float fields */
+}
+
 int main(void) {
     RUN_TEST(test_energies);
+    RUN_TEST(test_e2_sums);
     return TEST_EXIT();
 }
