@@ -429,13 +429,16 @@ static void test_reachable(McpServer *srv, Cap *c) {
                 call0(srv, c, "item_remove", rm, 1);
             } else if (strncmp(set->id, "fluid.", 6) == 0) {
                 /* an entry of one of a fluid module's lists, with the key set */
-                static const char *const lists[4][3] = {
+                static const char *const lists[7][3] = {
                     {"fluid.boundary", "boundaries", "{\"where\":\"xmin\",\"type\":\"velocity\"}"},
                     {"fluid.force", "forces", "{\"name\":\"drag\"}"},
                     {"fluid.probe", "probes", "{\"name\":\"pr\"}"},
-                    {"fluid.plane", "planes", "{\"name\":\"pl\"}"}};
+                    {"fluid.plane", "planes", "{\"name\":\"pl\"}"},
+                    {"fluid.scalar", "scalars", "{\"name\":\"smoke\"}"},
+                    {"fluid.source", "sources", "{\"quantity\":\"smoke\"}"},
+                    {"fluid.initial", "initial", "{\"temperature\":300}"}};
                 int li = 0;
-                while (li < 3 && strcmp(lists[li][0], set->id) != 0) {
+                while (li < 6 && strcmp(lists[li][0], set->id) != 0) {
                     ++li;
                 }
                 cJSON *el = cJSON_Parse(lists[li][2]);
