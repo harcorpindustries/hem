@@ -7,6 +7,7 @@
 #include "hem/world.h"
 #include "acoustics/acoustics.h"
 #include "acoustics/acoustics_room.h"
+#include "fluid/fluid.h"
 #include "io/parse_num.h"
 #include "io/text_safe.h"
 
@@ -44,6 +45,7 @@ static void usage(void) {
            "                   [--acoustics KEY=VALUE]... [--ac-device D]\n"
            "                   [--ac-probes FILE.csv] [--ac-room PROBE] [--ac-fraction 1|3]\n"
            "                   [--ac-wav PROBE=FILE.wav]... [--ac-dry FILE.wav] [--ac-rate HZ]\n"
+           "                   [--fluid KEY=VALUE]... [--fl-device D] [--fl-series FILE.csv]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
            "                   [--load-checkpoint F] [--save-checkpoint F]\n\n"
            "options:\n"
@@ -90,6 +92,13 @@ static void usage(void) {
            "                   --ac-dry, a recording convolved with P's response\n"
            "  --ac-dry F       a dry WAV recording to auralise with --ac-wav\n"
            "  --ac-rate HZ     sample rate of --ac-wav files (default 48000)\n"
+           "  --fluid KEY=VALUE  set an option on every fluid module (module.fluid keys),\n"
+           "                   e.g. --fluid turbulence=\"wale\"\n"
+           "  --fl-device D    auto | cpu | gpu for every fluid module\n"
+           "  --fl-series F    write every fluid probe's velocity and pressure and every\n"
+           "                   force, at each sample, to F (CSV); a report of each fluid\n"
+           "                   module (forces, Cd, Cl, Strouhal number, flow rates, budgets)\n"
+           "                   is printed after every run\n"
            "  --probe F@X,Y,Z  write field F at a point every --every seconds (default: every\n"
            "                   window) to -o FILE (default world_probes.csv)\n"
            "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n\n"
@@ -706,6 +715,117 @@ static int set_acoustics(char **json, const char *kv) {
     return rc;
 }
 
+/* key=value on every fluid module of the scene. */
+static int set_fluid(char **json, const char *kv) {
+    const char *eq = strchr(kv, '=');
+    if (!eq || eq == kv) {
+        fprintf(stderr, "world: --fluid needs KEY=VALUE\n");
+        return -1;
+    }
+    char key[128];
+    snprintf(key, sizeof key, "%.*s", (int)(eq - kv), kv);
+    HemScene s;
+    char err[512] = "";
+    if (hem_scene_parse_json(*json, &s, err, sizeof err) != 0) {
+        fprintf(stderr, "world: %s\n", err);
+        return -1;
+    }
+    int n = 0, rc = 0;
+    for (int i = 0; s.world && rc == 0 && i < s.world->n_physics; ++i) {
+        if (strcmp(s.world->physics[i].kind, "fluid") == 0) {
+            char path[256];
+            snprintf(path, sizeof path, "physics/%s/%s", s.world->physics[i].name, key);
+            rc = set_path(json, path, eq + 1);
+            ++n;
+        }
+    }
+    hem_scene_free(&s);
+    if (rc == 0 && n == 0) {
+        fprintf(stderr, "world: --fluid: the scene has no fluid module\n");
+        rc = -1;
+    }
+    return rc;
+}
+
+/* A report of every fluid module, and with series_csv their probes and forces. */
+static int fluid_outputs(HemWorld *w, const char *series_csv) {
+    int nmods = 0;
+    for (int m = 0; m < hem_world_module_count(w); ++m) {
+        const char *name = NULL;
+        void *st = fl_world_module(w, m, &name);
+        FlReport rep;
+        memset(&rep, 0, sizeof rep);
+        if (!st || fl_module_report(st, &rep) != 0) {
+            continue;
+        }
+        ++nmods;
+        const FlConfig *cfg = fl_module_config(st);
+        printf("fluid %s: %s, %d fluid cells, %ld steps of %.4g s; tau %.4f, Re %.4g, Mach %.3f "
+               "(%.4g m/s); mass %.6g kg (%.3g kg in); kinetic energy %.4g J, put in %.4g J, "
+               "dissipated %.4g J\n",
+               name, rep.on_gpu ? "GPU" : "CPU", rep.active, rep.steps, rep.dt, rep.tau,
+               rep.reynolds, rep.mach_max, rep.u_max, rep.mass, rep.mass_inflow, rep.kinetic_energy,
+               rep.energy_in, rep.dissipated);
+        if (cfg && cfg->thermal != FL_THERMAL_NONE) {
+            printf("  heat: %.3f to %.3f K (mean %.3f K); %.4g W into bodies, %.4g J so far\n",
+                   rep.t_min, rep.t_max, rep.t_mean, rep.heat_to_walls, rep.heat_to_walls_total);
+        }
+        for (int k = 0; k < rep.nforce; ++k) {
+            const FlForceReport *f = &rep.force[k];
+            printf("  force %s: (%.5g, %.5g, %.5g) N, mean (%.5g, %.5g, %.5g) N; Cd %.4f, Cl "
+                   "%.4f, St %.4f\n",
+                   f->name, f->force[0], f->force[1], f->force[2], f->mean[0], f->mean[1],
+                   f->mean[2], f->cd, f->cl, f->strouhal);
+        }
+        for (int k = 0; k < rep.nplane; ++k) {
+            const FlPlaneReport *p = &rep.plane[k];
+            printf("  plane %s: %.5g m^3/s, %.5g kg/s, mean %.5g m/s, %.5g Pa\n", p->name, p->flow,
+                   p->mass_flow, p->mean_velocity, p->mean_pressure);
+        }
+        if (!series_csv || !cfg || (cfg->nprobe == 0 && cfg->nforce == 0)) {
+            continue;
+        }
+        char path[1024];
+        if (nmods == 1) {
+            snprintf(path, sizeof path, "%s", series_csv);
+        } else {
+            snprintf(path, sizeof path, "%s_%s", name, series_csv);
+        }
+        FILE *f = fopen(path, "w");
+        if (!f) {
+            HEM_FAIL("world: cannot write %s", path);
+            return -1;
+        }
+        fprintf(f, "time_s");
+        for (int i = 0; i < cfg->nprobe; ++i) {
+            fprintf(f, ",%s.%s_ux,%s.%s_uy,%s.%s_uz,%s.%s_p_Pa", name, cfg->probe[i].name, name,
+                    cfg->probe[i].name, name, cfg->probe[i].name, name, cfg->probe[i].name);
+        }
+        for (int i = 0; i < cfg->nforce; ++i) {
+            fprintf(f, ",%s.%s_Fx_N,%s.%s_Fy_N,%s.%s_Fz_N", name, cfg->force[i].name, name,
+                    cfg->force[i].name, name, cfg->force[i].name);
+        }
+        fprintf(f, "\n");
+        size_t nt = 0, np = 0, nf = 0;
+        const double *t = fl_module_sample_times(st, &nt);
+        const double *ps = cfg->nprobe ? fl_module_probe_series(st, 0, &np) : NULL;
+        const double *fs = cfg->nforce ? fl_module_force_series(st, 0, &nf) : NULL;
+        for (size_t k = 0; t && k < nt; ++k) {
+            fprintf(f, "%.9g", t[k]);
+            for (size_t i = 0; ps && i < 4u * (size_t)cfg->nprobe; ++i) {
+                fprintf(f, ",%.9g", ps[k * 4u * (size_t)cfg->nprobe + i]);
+            }
+            for (size_t i = 0; fs && i < 3u * (size_t)cfg->nforce; ++i) {
+                fprintf(f, ",%.9g", fs[k * 3u * (size_t)cfg->nforce + i]);
+            }
+            fprintf(f, "\n");
+        }
+        fclose(f);
+        HEM_INFO("world: wrote %s", path);
+    }
+    return 0;
+}
+
 /* What hem-cli world writes and prints for acoustics modules after the run. */
 #define CLI_MAX_WAVS 16
 typedef struct CliAcoustics {
@@ -919,6 +1039,7 @@ static int cmd_world(int argc, char **argv) {
     int nedits = 0;
     CliAcoustics ac;
     memset(&ac, 0, sizeof ac);
+    const char *fl_series = NULL;
     ac.fraction = 1;
     ac.rate = 48000.0;
     for (int i = 0; i < argc; ++i) {
@@ -948,6 +1069,8 @@ static int cmd_world(int argc, char **argv) {
                 return 2;
             }
             ++nprobes;
+        } else if (strcmp(a, "--fl-series") == 0 && more) {
+            fl_series = argv[++i];
         } else if (strcmp(a, "--ac-probes") == 0 && more) {
             ac.probes_csv = argv[++i];
         } else if (strcmp(a, "--ac-room") == 0 && more) {
@@ -977,7 +1100,8 @@ static int cmd_world(int argc, char **argv) {
         } else if ((strcmp(a, "--set") == 0 || strcmp(a, "--heat") == 0 ||
                     strcmp(a, "--heat-scheme") == 0 || strcmp(a, "--heat-device") == 0 ||
                     strcmp(a, "--ambient") == 0 || strcmp(a, "--acoustics") == 0 ||
-                    strcmp(a, "--ac-device") == 0) &&
+                    strcmp(a, "--ac-device") == 0 || strcmp(a, "--fluid") == 0 ||
+                    strcmp(a, "--fl-device") == 0) &&
                    more && nedits < 256) {
             edits[nedits][0] = a;
             edits[nedits][1] = argv[++i];
@@ -1015,6 +1139,11 @@ static int cmd_world(int argc, char **argv) {
             rc = set_heat(&json, arg);
         } else if (strcmp(flag, "--acoustics") == 0) {
             rc = set_acoustics(&json, arg);
+        } else if (strcmp(flag, "--fluid") == 0) {
+            rc = set_fluid(&json, arg);
+        } else if (strcmp(flag, "--fl-device") == 0) {
+            snprintf(buf, sizeof buf, "device=\"%s\"", arg);
+            rc = set_fluid(&json, buf);
         } else if (strcmp(flag, "--ac-device") == 0) {
             snprintf(buf, sizeof buf, "device=\"%s\"", arg);
             rc = set_acoustics(&json, buf);
@@ -1126,6 +1255,9 @@ static int cmd_world(int argc, char **argv) {
             HEM_INFO("world: wrote %s", csv);
         }
         rc = acoustics_outputs(w, &ac);
+        if (rc == 0) {
+            rc = fluid_outputs(w, fl_series);
+        }
     }
     if (rc == 0 && save && hem_world_save(w, save) != 0) {
         HEM_FAIL("world: %s", hem_world_error(w));

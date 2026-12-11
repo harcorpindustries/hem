@@ -123,6 +123,55 @@ Fields are published in SI: `u` (m/s), `p` (Pa, gauge: relative to `pressure`, t
 - Several fluid materials may share a region (each with its own viscosity); the reference
   density is the background's.
 
+## Heat and passive scalars
+
+`thermal: boussinesq` carries the temperature with the flow and conducts it, and lets it drive
+the flow by buoyancy (natural convection); `thermal: passive` carries and conducts it without
+buoyancy. `scalars` adds up to eight passive scalars (smoke, humidity, a pollutant), each a
+field `name.<scalar>` in the unit it is given.
+
+- **Equation**: `dT/dt + u . grad T = div(alpha grad T) + q / (rho cp)`, and the same for each
+  scalar with its `diffusivity`. Each is solved on its own D3Q7 lattice (a double-distribution
+  method: seven distributions per cell beside the flow's), `g_i^eq = w_i T (1 + 4 c_i . u)` with
+  `w_0 = 1/4` and `w_i = 1/8`, relaxing at `tau = 1/2 + 4 alpha` (lattice units). Temperature is
+  stored as `T - T0`, `T0` the module's `temperature`. The scheme's diffusivity is
+  `(tau - 1/2)(1/4 - u^2)` along the flow: the `u^2` term is below 1 % at the default Mach
+  number (tested exactly).
+- **Buoyancy** (Boussinesq): a force per volume `-rho0 beta (T - T0) g` on the flow, where `g`
+  is the environment's gravity at each cell (a uniform vector, or a planet's point mass and J2:
+  the same scene on Mars or the Moon needs nothing else), a fixed `gravity_vector`, or none.
+  `beta` is the module's `expansion`, else `1 / T0` for gases (the environment's gas, ideal-gas
+  materials) and the new `expansion` key of a liquid's `fluid` group (water: 2.76e-4 1/K).
+- **Properties**: `alpha = k / (rho cp)` from each material's `thermal` group, and for the
+  environment's gas from the thermodynamics library (conductivity by Sutherland's law and
+  Wilke's rule, heat capacity of the ideal-gas mixture). A turbulence model adds the eddy
+  diffusivity `nu_t / Pr_t` (`turbulent_prandtl`, 0.85) and `nu_t / Sc_t` for scalars
+  (`turbulent_schmidt`, 0.7).
+- **Walls**: `thermal` on a wall is `insulated` (bounce-back: no flux), `temperature` (held at
+  `temperature`: anti-bounce-back, the wall half way), `heat_flux` (a given flux into the fluid)
+  or, on the surfaces of bodies, `coupled`. A wall's `scalars` holds those scalars at values
+  there; the others see no flux. Inlets bring `inlet_temperature` (the reference when 0) and
+  their `scalars` (0 for the others); outlets and outflow faces take a zero gradient; symmetry
+  faces no flux.
+- **Conjugate heat transfer**: a coupling into `name.wall_temperature` (a heat module's `T`)
+  gives `coupled` walls the solid's temperature at every link, and the module publishes
+  `name.wall_heat` (W/m³ in each solid cell next to the fluid): the heat the fluid took from it
+  over the window, exactly what crossed the links. Couple it back into the heat module's
+  `source` (conservative transfer) and heat flows both ways, conserved; a heat module with a
+  fixed temperature behind a copper plate gives the cavity's Nusselt number within 3 % (tested).
+- **Sources** (`sources`): heat in W or a scalar's amount per second, spread over the fluid
+  cells of an object, a box or a point.
+- **Initial state**: `temperature` (with a `temperature_gradient` about the region's centre, a
+  stratified layer, and a seeded random `temperature_noise` that starts instabilities), each
+  scalar's `initial`, and `initial` entries that set temperature, velocity and scalars over
+  objects or boxes (a puff of smoke, a hot pocket of gas).
+- **Budget**: the thermal energy `rho cp (T - T0)` joins the stored energy, the sources' heat
+  the energy in, and the heat given to bodies the energy out.
+
+**Flow noise**: every module publishes `name.lighthill`, Lighthill's source
+`d2(rho u_i u_j) / dx_i dx_j` (Pa/m²), the term an acoustics module takes as the aeroacoustic
+source of the flow; it is zero in uniform flow (tested).
+
 ## Forces, probes, planes and budgets
 
 - `forces`: the force the flow exerts on a body (an `entity`), on every body of a `material`,
@@ -171,6 +220,15 @@ Tolerances are fixed before the runs and are not loosened.
 | Poiseuille on the GPU | analytic | 1e-3 (TRT, regularised) |
 | checkpoints and repeated runs | the uninterrupted run | bit for bit (CPU and GPU) |
 | air on Mars | ideal-gas mixture, Sutherland and Wilke | 1e-12 (density), 1e-6 (viscosity) |
+| conduction between two temperatures, and from a heat flux (`unit.fluid_thermal`) | exact lines | 1e-4 of the span |
+| a puff of a scalar in uniform flow | its moments | amount 1e-12; speed 1e-6; spread 0.5 % of the scheme's diffusivity |
+| heat and scalar sources | the amounts put in | 1e-9 (energy), 1e-5 (scalar, float field) |
+| natural convection in a square cavity, 48 x 48 | de Vahl Davis (1983) | Nu within 3 % at Ra 1e3 (Earth's gravity) and Ra 1e4 (Mars's gravity, from the environment) |
+| natural convection, 64 x 64, GPU (`gpu.fluid`) | de Vahl Davis (1983) | Nu within 3 % at Ra 1e5 |
+| onset of Rayleigh-Benard convection | linear stability, Ra_c = 1707.8 | within 5 % (growth rates at Ra 1900 and 2300, extrapolated to zero) |
+| a copper plate in a heat module heats the cavity (conjugate heat transfer) | de Vahl Davis, Ra 1e4 | Nu within 3 %; heat through the coupling within 5 % |
+| heat and scalars on GPU and CPU | the CPU reference | temperature 1e-3 K, scalar 1e-4, velocity 1e-3 |
+| checkpoints with heat and scalars | the uninterrupted run | bit for bit (CPU and GPU) |
 | gas transport | Incropera et al., table A.4; CRC | air viscosity 1 %, conductivity 3 %; CO2 3 % and 6 %; argon 3 % |
 
 ## Examples
@@ -183,3 +241,6 @@ Tolerances are fixed before the runs and are not loosened.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
   turbulence and a log-law wall function on the ground.
+- `examples/world/fluid_heated_plate.json`: a heat module's aluminium plate with a 20 W heater
+  standing in still air; the plate warms, the air rises past it (conjugate heat transfer both
+  ways), and a smoke source shows the plume.

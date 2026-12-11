@@ -189,6 +189,9 @@ acoustics_setup                          acoustics on an object or region (c(T) 
 acoustics_report, acoustics_probe        sound speed, energy; probe series and spectra, paged
 acoustics_map, acoustics_room            DFT and Leq maps, paged; RT60, EDT, C80, D50 per band
 acoustics_auralise                       a listener's WAV (optionally a dry recording convolved)
+fluid_setup                              flow on an object or region (conjugate_with a heat module)
+fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
+fluid_slice                              any flow quantity on a plane of cells, paged
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
@@ -368,6 +371,20 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   WAV file in the output folder, or a dry recording convolved with the probe's response). A
   recording a source plays (`signal: wav`) is read through the same path rules as every file:
   relative to the output folder, inside the server's root.
+- Fluid flow (docs/physics/fluids.md): `fluid_setup` gives an object (a room, a duct, a wind
+  tunnel) or a region a fluid module with its options (background fluid, lattice, collision,
+  turbulence, heat, boundaries, forces, probes, planes, scalars, sources, initial conditions,
+  device; `world_schema` id `module.fluid`) as one undo step: the operator `fluid.setup`. With
+  `conjugate_with` it couples a heat module both ways (its `T` into the flow's
+  `wall_temperature`, the flow's `wall_heat` into its `source`), turns heat on and makes the
+  bodies' surfaces coupled: conjugate heat transfer in one step. Options stay editable with
+  `prop_set` (`physics/flow/boundaries/0/velocity`). After `world_open` and `world_run`:
+  `fluid_report` (lattice, fluid, Reynolds and Mach numbers, pressures, temperatures, heat into
+  bodies, the mass and energy budgets, forces with their mean, Cd, Cl and Strouhal number, flow
+  rates through planes, probes, scalars), `fluid_series` (a probe's velocity and pressure or a
+  force, sample by sample, a page at a time) and `fluid_slice` (speed, a velocity component,
+  pressure, density, vorticity, Lighthill's source, temperature, wall heat or a scalar on a
+  plane of cells, a page at a time).
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
   one world take turns; closing a world another call is using frees it when that call ends.
