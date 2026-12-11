@@ -32,7 +32,8 @@ typedef struct Fl {
     int have_model;
     FlState st;
     FlGpu *gpu;
-    int synced; /* the CPU state matches the GPU's */
+    FlProj *proj; /* solver projection */
+    int synced;   /* the CPU state matches the GPU's */
     HemPool *pool;
     long steps;
     long every; /* steps between samples */
@@ -83,6 +84,7 @@ static void fl_destroy(void *state) {
         return;
     }
     fl_gpu_destroy(a->gpu);
+    fl_proj_destroy(a->proj);
     hem_pool_destroy(a->pool);
     fl_state_free(&a->st);
     if (a->have_model) {
@@ -582,6 +584,12 @@ static int write_fields(Fl *a) {
 static int start_gpu(Fl *a, char *err, size_t n) {
     fl_gpu_destroy(a->gpu);
     a->gpu = NULL;
+    if (a->cfg.solver == FL_SOLVER_PROJECTION) {
+        if (a->cfg.device == FL_DEVICE_GPU) {
+            HEM_WARN("fluid: the projection solver runs on the CPU");
+        }
+        return 0;
+    }
     const int want = a->cfg.device == FL_DEVICE_GPU ||
                      (a->cfg.device == FL_DEVICE_AUTO && a->m.ncell >= GPU_AUTO_CELLS);
     if (!want) {
@@ -686,6 +694,17 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     if (start_gpu(a, err, n) != 0) {
         return -1;
     }
+    if (a->cfg.solver == FL_SOLVER_PROJECTION) {
+        a->proj = fl_proj_create(&a->m, a->cfg.p_tolerance, a->cfg.p_iterations, err, n);
+        if (!a->proj) {
+            return -1;
+        }
+        if (fl_proj_state_size(a->proj) > (size_t)a->m.q * a->m.ncell) {
+            snprintf(err, n, "fluid: the projection state does not fit the checkpoint buffer");
+            return -1;
+        }
+        fl_proj_init(a->proj, a->st.mac[a->st.cur]);
+    }
     if (fetch_mac(a) != 0) {
         snprintf(err, n, "GPU read failed");
         return -1;
@@ -776,6 +795,37 @@ static int cpu_steps(Fl *a, long count) {
             }
             for (size_t k = 0; k < nf; ++k) {
                 fl_cpu_force(&a->m, &a->st, (int)k, a->steps - 1, fv + 3 * k);
+            }
+            append_sample(a, a->steps, pv, fv);
+        }
+    }
+    free(pv);
+    return 0;
+}
+
+/* The projection solver's steps, with the samples of the probes and forces. */
+static int proj_steps(Fl *a, long count, char *err, size_t n) {
+    const size_t np = (size_t)a->cfg.nprobe, nf = (size_t)a->cfg.nforce;
+    double *pv = (double *)calloc(4 * (np ? np : 1) + 3 * (nf ? nf : 1), sizeof(double));
+    if (!pv) {
+        snprintf(err, n, "out of memory");
+        return -1;
+    }
+    double *fv = pv + 4 * (np ? np : 1);
+    double *mac = a->st.mac[a->st.cur];
+    for (long s = 0; s < count; ++s) {
+        if (fl_proj_step(a->proj, mac) < 0) {
+            free(pv);
+            snprintf(err, n, "out of memory");
+            return -1;
+        }
+        ++a->steps;
+        if (a->steps % a->every == 0 && (np || nf)) {
+            for (size_t k = 0; k < np; ++k) {
+                fl_probe_values(&a->m, mac, (int)k, pv + 4 * k);
+            }
+            for (size_t k = 0; k < nf; ++k) {
+                fl_proj_force(a->proj, (int)k, fv + 3 * k);
             }
             append_sample(a, a->steps, pv, fv);
         }
@@ -883,7 +933,9 @@ static int fl_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
     if (count <= 0) {
         return 0;
     }
-    const int rc = a->gpu ? gpu_steps(a, count, err, n) : cpu_steps(a, count);
+    const int rc = a->proj  ? proj_steps(a, count, err, n)
+                   : a->gpu ? gpu_steps(a, count, err, n)
+                            : cpu_steps(a, count);
     a->mac_fresh = 0;
     if (rc != 0) {
         if (!err[0]) {
@@ -897,7 +949,15 @@ static int fl_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
     }
     take_wall_heat(a, (double)count * a->m.units.dt);
     budget_advance(a);
-    const double ma = a->umax_lat / sqrt(FL_CS2);
+    if (a->proj && !(a->umax_lat <= 1.0)) {
+        snprintf(a->fail, sizeof a->fail,
+                 "fluid: the flow became unstable at t = %.6g s: the Courant number of the "
+                 "fastest cell is %.3g (%.4g m/s); lower cfl or raise velocity_scale",
+                 (double)a->steps * a->m.units.dt, a->umax_lat, a->umax_lat * vel_scale(a));
+        snprintf(err, n, "%s", a->fail);
+        return -1;
+    }
+    const double ma = a->proj ? 0.0 : a->umax_lat / sqrt(FL_CS2);
     if (!(ma <= a->cfg.mach_limit)) {
         snprintf(a->fail, sizeof a->fail,
                  "fluid: the flow became unstable at t = %.6g s: lattice Mach number %.3g "
@@ -938,6 +998,10 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
     Fl *a = (Fl *)st;
     if (pull_state(a) != 0) {
         return -1;
+    }
+    if (a->proj) {
+        /* the projection solver keeps no distributions: its faces ride in their buffer */
+        fl_proj_pack(a->proj, a->st.f[a->st.cur]);
     }
     const FlModel *m = &a->m;
     const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_NMAC(m) * m->ncell;
@@ -1069,6 +1133,9 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     copy_bytes(a->f_ser, p, cnt * nfo * sizeof(double));
     a->nser = cnt;
     a->dropped = 0;
+    if (a->proj) {
+        fl_proj_unpack(a->proj, a->st.f[0], a->st.mac[0]);
+    }
     if (a->gpu) {
         if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0 ||
             fl_gpu_upload_fields(a->gpu, &a->m) != 0 ||
@@ -1278,6 +1345,10 @@ int fl_module_report(void *state, FlReport *out) {
     out->mass_initial = a->mass0;
     out->mass_inflow = a->mass_in;
     out->kinetic_energy = a->ke;
+    if (a->proj) {
+        out->pressure_iterations = fl_proj_iterations(a->proj, &out->pressure_residual);
+        out->divergence = fl_proj_divergence(a->proj);
+    }
     out->compression_energy = a->ce;
     out->energy_in = a->e_in;
     out->dissipated = a->e_diss;
@@ -1418,6 +1489,10 @@ double fl_module_temperature_at(void *state, const double p[3]) {
     }
     const size_t q = idx[0] + (size_t)g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
     return is_fluid(a, q) ? a->m.units.t0 + a->mac[(size_t)FL_MAC * a->m.ncell + q] : NAN;
+}
+
+FlProj *fl_module_proj(void *state) {
+    return state ? ((Fl *)state)->proj : NULL;
 }
 
 int fl_module_mac(void *state, double **mac) {
