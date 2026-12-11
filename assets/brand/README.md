@@ -19,7 +19,7 @@ The full name is **HEM: Holonomic Estimation Machine**. The banner and the card 
 by `packaging/make_brand.py` (Inter, the mark, "Powered by" with the Harcorp wordmark); CI
 renders them on every change and uploads them as the `brand-images` artifact.
 
-The packaged icons (`.icns`, `.ico`, PNG) are drawn from the same geometry by
+The packaged icons (`.icns`, `.ico`, PNG ([PNG 3rd ed. (W3C 2025)](../../docs/standards.md#png))) are drawn from the same geometry by
 `packaging/make_icons.py`, and the app draws it with `hem_ui_draw_mark`. Keep it in one
 colour, white or near-black; keep the clear gaps between the pieces.
 
