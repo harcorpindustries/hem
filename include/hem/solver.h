@@ -292,7 +292,8 @@ HEM_API double hem_sparams_freq(const HemSParamResult *r, int freq_index);
 HEM_API int hem_sparams_get(const HemSParamResult *r, int freq_index, int i, int j, double out[2]);
 /** Reference impedance of a port, ohm. */
 HEM_API double hem_sparams_port_impedance(const HemSParamResult *r, int port);
-/** Touchstone 1.1 (.sNp, RI format). -2 if the ports have different impedances. */
+/** Touchstone version 2 (.sNp; [Version] 2.0 keywords, RI format, ascending frequencies;
+ *  ports with different impedances are listed under [Reference]). 0, or -1 on a write error. */
 HEM_API int hem_sparams_write_touchstone(const HemSParamResult *r, const char *path);
 /** CSV: freq, then |S|, dB and phase for every (i, j). */
 HEM_API int hem_sparams_write_csv(const HemSParamResult *r, const char *path);
