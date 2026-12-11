@@ -169,13 +169,13 @@ Writing rules:
     (`+1.234 mV/m`, `hem_format_si_signed()`);
   - powers of ten as `× 10⁻³`, never `e-3`: a unit that takes a prefix gets one
     (`1.234 mV/m`), and a value whose unit takes none (a count, a density per hertz, a
-    relative permittivity) is written `1.234 × 10¹²` (`hem_format_sci()`, `hem_format_number()`);
+    relative permittivity ([IEC 80000-6:2022](docs/standards.md#em-quantities))) is written `1.234 × 10¹²` (`hem_format_sci()`, `hem_format_number()`);
   - columns of numbers line up in the mono font with `hem_text_pad_left()`, which counts the
     minus sign as one character.
 
   CI checks the app's sources for format strings that would bypass these helpers
   (`unit.units_on_screen`: no `%e` or `%g`, no `%d%%`, no hyphen in front of a number, no
-  `%+`). Clipboard text, CSV files and the log keep machine-readable numbers and are marked
+  `%+`). Clipboard text, CSV ([RFC 4180](docs/standards.md#csv)) files and the log keep machine-readable numbers and are marked
   `units-lint: ok`.
 - **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.200 mV/m`.
 - **Plain names in lists**: scene tree rows read `name · Box, copper`, not abbreviations.

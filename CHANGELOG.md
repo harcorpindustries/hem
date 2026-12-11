@@ -117,7 +117,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   minus sign instead of a hyphen, a space before `%`, powers of ten as `× 10⁻³` instead of
   `e-3`, and field values with an SI prefix (`±1.200 mV/m`) in the field header, the colour
   bar, the cursor readout and the probe legend. The photons, sound and results views, the
-  S-parameter readout and the scene tree use the same helpers (`hem_format_si_signed`,
+  S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) readout and the scene tree use the same helpers (`hem_format_si_signed`,
   `hem_format_fixed`, `hem_format_sci`, `hem_format_number` in `src/io/si_units.h`). A typed
   value may start with the minus sign. CI checks the app's format strings
   (`unit.units_on_screen`).
