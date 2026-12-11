@@ -634,7 +634,12 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.a11y_size
            COMMAND hem --a11y-test --smoke-steps 2 --size 1920x1080 --ui-size 200
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_size.png)
-  set_tests_properties(gui.a11y gui.a11y_size PROPERTIES LABELS "gui" TIMEOUT 900
+  # the same over the Flow view, with the cylinder's world running
+  add_test(NAME gui.a11y_flow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --a11y-test --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_flow.png)
+  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow PROPERTIES LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
