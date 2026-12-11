@@ -191,12 +191,20 @@ source of the flow; it is zero in uniform flow (tested).
 - **Mass**: the mass in the region now and at the start, and the net mass that came in through
   the open faces (sampled at the windows). Half-way walls, at rest or sliding along themselves,
   and periodic faces keep the mass to round-off; Bouzidi's interpolation is not exactly
-  conservative (below 1e-3 over a run in the tests).
-- **Energy**: `energy_stored` is the kinetic energy; `energy_in` the work of the body force and
+  conservative (below 1e-3 over a run in the tests). In open runs the net inflow is the
+  trapezoid sum of the open faces' flow over the windows, counted at the centres of the first
+  layer of cells: the cylinder example's books close to 4e-4 of its mass over its 10 s start-up
+  with windows of 0.02 s, and 1 s windows add about 2e-4 there.
+- **Energy**: `energy_stored` is the kinetic energy plus the compression (acoustic) energy
+  `p'^2 / (2 rho0 c_s^2)`, the partner of the `p' u` flux through the faces: the lattice
+  Boltzmann fluid is weakly compressible, and in a start-up or any transient much of the work
+  done sits in pressure waves for a while (`compression_energy` in the report); `energy_in` the work of the body force and
   the net flux of pressure and kinetic energy through the open faces; `energy_lost` the viscous
   dissipation `2 rho nu_eff S:S`, with the strain rate taken from each cell's own `Pi_neq` (so it
   matches the scheme), both integrated over the windows. In steady flow the power in equals the
-  dissipation (tested to 2 % in plane Poiseuille flow). The work of moving walls is not counted.
+  dissipation (tested to 2 % in plane Poiseuille flow); in a closed box where a moving slab
+  launches sound both ways, kinetic + compression + dissipated stays constant to 3 % (without
+  the compression energy it does not). The work of moving walls is not counted.
 - **Checkpoints**: the distributions, the macroscopic values, the series and the budgets; a
   restored run continues bit for bit, on the CPU and on the GPU.
 
