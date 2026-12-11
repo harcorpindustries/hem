@@ -70,7 +70,8 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
         return;
     }
     struct accesskit_macos_queued_events *ev =
-        hem_ak.accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
+        hem_ak.accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory,
+                                                                    NULL);
     if (ev) {
         hem_ak.accesskit_macos_queued_events_raise(ev);
     }
@@ -143,8 +144,9 @@ int hem_a11y_adapter_probe(HemA11yAdapter *a, GLFWwindow *window, char *report, 
     int seen = 0;
     id run = find_named(view, "Run", 0, &seen);
     if (!run) {
-        snprintf(report, n, "the content view's accessibility tree has no \"Run\" (%d elements, "
-                            "%d activations)",
+        snprintf(report, n,
+                 "the content view's accessibility tree has no \"Run\" (%d elements, "
+                 "%d activations)",
                  seen, hem_a11y_ak_activations());
         return -1;
     }
