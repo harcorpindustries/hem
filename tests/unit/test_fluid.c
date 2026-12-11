@@ -637,6 +637,87 @@ static void test_checkpoint(void) {
 
 static const char *g_examples = NULL;
 
+/* The cylinder example with edits, run on the CPU in 1 s windows to `until`: whether it stays
+ * stable, and where the fastest cell is. 0 when stable. */
+static int cyl_variant(const char *label, const char *const *edits, double until) {
+    char path[1024], err[1024] = "";
+    snprintf(path, sizeof path, "%s/world/fluid_cylinder.json", g_examples);
+    HemScene s;
+    if (fl_load_example_edits(path, edits, &s) != 0) {
+        return -1;
+    }
+    HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+    hem_scene_free(&s);
+    if (!w) {
+        printf("  %s: %s\n", label, err);
+        return -1;
+    }
+    double t = 0.0;
+    int rc = 0;
+    while (rc == 0 && t < until - 1e-9) {
+        t += 1.0;
+        rc = hem_world_step(w, 1.0);
+        const int fi = hem_world_find_field(w, "flow.u");
+        HemFieldInfo info;
+        if (fi < 0 || hem_world_field_info(w, fi, &info) != 0) {
+            break;
+        }
+        const float *d = hem_world_field_data(w, fi);
+        const size_t nx = info.count[0], ny = info.count[1], n = nx * ny * info.count[2];
+        double best = 0.0;
+        size_t bq = 0;
+        for (size_t q = 0; q < n; ++q) {
+            const double v = sqrt((double)d[q] * d[q] + (double)d[n + q] * d[n + q]);
+            if (v > best || isnan(v)) {
+                best = v;
+                bq = q;
+                if (isnan(v)) {
+                    break;
+                }
+            }
+        }
+        if (rc != 0 || ((long)t % 10) == 0) {
+            printf("  %s t=%.0f: fastest %.4g m/s at cell (%zu, %zu)%s%s\n", label, t, best,
+                   bq % nx, (bq / nx) % ny, rc ? ": " : "", rc ? hem_world_error(w) : "");
+        }
+    }
+    FlReport r;
+    memset(&r, 0, sizeof r);
+    if (fl_module_report(fl_state(w, "flow"), &r) == 0 && r.nforce == 1) {
+        printf("  %s: %s to t=%.0f s; tau %.4f, St %.4f, Cd %.4f, mass drift %.3e\n", label,
+               rc ? "stopped" : "stable", t, r.tau, r.force[0].strouhal, r.force[0].cd,
+               (r.mass - r.mass_initial - r.mass_inflow) / r.mass_initial);
+    }
+    hem_world_destroy(w);
+    return rc;
+}
+
+/* Regression: the cylinder example at Re 117 and Mach 0.1 (tau 0.515). It blew up after 22 to
+ * 38 D / U: with BGK because the pressure outlet's anti-bounce-back reflected the outgoing
+ * non-equilibrium of the vortices back into the box. With the outlet taking the zero-gradient
+ * populations and moving the cell to its density, BGK holds to the example's 90 s (gpu.fluid
+ * runs that); here 40 D / U with and without the absorbing layer. At this tau the regularised
+ * collision still goes unstable in the wake (about 24 to 30 D / U, outlet or not) and TRT at
+ * the velocity inlet (about 48 D / U): printed, not checked; docs/physics/fluids.md says so. */
+static void test_outlet_regularized(void) {
+    if (!g_examples) {
+        return;
+    }
+    static const char *const ex[] = {"physics/flow/device", "\"cpu\"", NULL};
+    static const char *const bare[] = {"physics/flow/device",
+                                       "\"cpu\"",
+                                       "physics/flow/boundaries/1/sponge",
+                                       "0",
+                                       "objects/cylinder/center",
+                                       "[0.05,0.0502,-1]",
+                                       NULL};
+    static const char *const reg[] = {"physics/flow/device", "\"cpu\"", "physics/flow/collision",
+                                      "\"regularized\"", NULL};
+    CHECK(cyl_variant("Re 117, Mach 0.1, the example (BGK, outlet sponge)", ex, 40.0) == 0);
+    CHECK(cyl_variant("Re 117, Mach 0.1, BGK, no sponge, 0.2 cells off", bare, 40.0) == 0);
+    (void)cyl_variant("Re 117, Mach 0.1, regularised (known limit at this tau)", reg, 40.0);
+}
+
 static void test_examples(void) {
     static const char *const files[] = {"world/fluid_cylinder.json", "world/fluid_cavity.json",
                                         "world/fluid_mars_wind.json"};
@@ -691,5 +772,6 @@ int main(int argc, char **argv) {
     RUN_TEST(test_cavity);
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_examples);
+    RUN_TEST(test_outlet_regularized);
     return TEST_EXIT();
 }
