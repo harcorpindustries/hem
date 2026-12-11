@@ -13,11 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
   CODATA 2022, ISO 80000, VTK, RIFF/WAVE, RFC 4180, PNG, IAPWS, ASHRAE), with the status and
   fix of each gap.
-- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
-  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
-  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
-  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
-  no longer reads the whole field back on every step of the averaging window.
+- Fluid: `solver: projection`, incompressible flow on a staggered (MAC) grid with the pressure
+  from a masked multigrid-preconditioned conjugate-gradient solve (Galerkin coarse levels, so
+  walls and bodies are exact Neumann boundaries on every level). Same boundaries, probes,
+  planes, forces, fields and budgets as the lattice Boltzmann solver; options `cfl`,
+  `pressure_tolerance`, `pressure_iterations`; MCP `fluid_report` reports the pressure
+  iterations, residual and divergence. Verified and validated per ASME V&V 20-2009 (R2021):
+  observed orders of the Poisson solve and of Poiseuille flow, the cavity at Re 100 against
+  Ghia with its grid convergence index, and against the lattice Boltzmann cavity
+  (`unit.fluid_proj`).
 - App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
   module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
   temperature, Lighthill's source, heat into walls or a scalar) with velocity arrows, bodies in
@@ -82,12 +86,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It covers the faces to other objects and materials too, so it can also model a heating
   film between two bodies. Curved surfaces count their true area. Editable in the inspector
   and through MCP like every heat option.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 
 ### Changed
 
-- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
-  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
-  run nightly by `.github/workflows/nightly.yml`.
 - Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
   so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
   below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
@@ -96,6 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
   `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
   `[Reference]` for ports with different impedances (these were refused before).
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
 
 ### Fixed
 
@@ -293,6 +302,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
+  transient flow too, not only in steady flow (`compression_energy` in the report, MCP
+  `fluid_report` and `hem-cli world`).
 - Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
   (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
   and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
