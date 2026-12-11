@@ -115,3 +115,26 @@ fn sample_particles(@builtin(global_invocation_id) g: vec3<u32>,
     sample[2u * k] = rpx[i];
     sample[2u * k + 1u] = rpu[i];
 }
+
+// Time sums of E^2 at every E node (hem_solver_accumulate_e2), one thread per node: after each
+// step, esum[2 (a nn + c)] += E_a^2 with Kahan compensation in esum[2 (a nn + c) + 1], so the
+// fields stay on the GPU and only the sums come back, once. n: nodes, nn: nodes per component.
+@group(0) @binding(10) var<storage, read_write> esum: array<f32>;
+
+@compute @workgroup_size(256)
+fn accumulate_e2(@builtin(global_invocation_id) g: vec3<u32>,
+                 @builtin(num_workgroups) nw: vec3<u32>) {
+    let c = g.x + g.y * nw.x * 256u;
+    if (c >= R.n) {
+        return;
+    }
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        let e = rE[a * R.nn + c];
+        let k = 2u * (a * R.nn + c);
+        let s = esum[k];
+        let y = e * e - esum[k + 1u];
+        let t = s + y;
+        esum[k + 1u] = (t - s) - y;
+        esum[k] = t;
+    }
+}

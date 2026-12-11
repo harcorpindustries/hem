@@ -263,8 +263,13 @@ int ac_wav_write(const char *path, const float *samples, size_t frames, int chan
     }
     const uint32_t bytes = pcm16 ? 2u : 4u;
     const uint64_t data_len = (uint64_t)frames * (uint64_t)channels * bytes;
-    if (data_len >= WAV_MAX_BYTES - 64) {
+    if (data_len >= WAV_MAX_BYTES - 128) {
         snprintf(err, n, "WAV: %zu frames are more than a WAV file holds", frames);
+        return -1;
+    }
+    const uint32_t sr = (uint32_t)llround(rate);
+    if ((uint64_t)sr * (uint64_t)channels * bytes > 0xFFFFFFFFu) {
+        snprintf(err, n, "WAV: the byte rate does not fit the header");
         return -1;
     }
     FILE *f = fopen(path, "wb");
@@ -272,21 +277,50 @@ int ac_wav_write(const char *path, const float *samples, size_t frames, int chan
         snprintf(err, n, "cannot write '%s'", path);
         return -1;
     }
-    unsigned char h[44];
+    /* Microsoft RIFF/WAVE rules: 16-bit PCM in a plain 16-byte fmt chunk; IEEE float is not
+     * PCM, so its fmt chunk carries cbSize (18 bytes) and a fact chunk gives the sample frames
+     * per channel; more than two channels use WAVE_FORMAT_EXTENSIBLE (40-byte fmt, no speaker
+     * positions, the sub-format GUID of PCM or IEEE float). */
+    const int extensible = channels > 2;
+    const int fact = !pcm16;
+    const uint32_t fmt_len = extensible ? 40u : (pcm16 ? 16u : 18u);
+    const uint16_t tag = (uint16_t)(pcm16 ? 1 : 3); /* WAVE_FORMAT_PCM, WAVE_FORMAT_IEEE_FLOAT */
+    unsigned char h[80];
+    memset(h, 0, sizeof h);
     memcpy(h, "RIFF", 4);
-    wr32(h + 4, (uint32_t)(36 + data_len));
+    wr32(h + 4, (uint32_t)(4u + 8u + fmt_len + (fact ? 12u : 0u) + 8u + data_len));
     memcpy(h + 8, "WAVEfmt ", 8);
-    wr32(h + 16, 16);
-    wr16(h + 20, pcm16 ? 1 : 3);
+    wr32(h + 16, fmt_len);
+    wr16(h + 20, extensible ? (uint16_t)0xFFFE : tag);
     wr16(h + 22, (uint16_t)channels);
-    const uint32_t sr = (uint32_t)llround(rate);
     wr32(h + 24, sr);
     wr32(h + 28, sr * (uint32_t)channels * bytes);
     wr16(h + 32, (uint16_t)((uint32_t)channels * bytes));
     wr16(h + 34, (uint16_t)(bytes * 8));
-    memcpy(h + 36, "data", 4);
-    wr32(h + 40, (uint32_t)data_len);
-    int ok = fwrite(h, 1, 44, f) == 44;
+    size_t o = 36;
+    if (fmt_len > 16) {
+        wr16(h + o, (uint16_t)(fmt_len - 18u)); /* cbSize: 0, or 22 for the extension */
+        o += 2;
+    }
+    if (extensible) {
+        static const unsigned char guid_tail[14] = {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80,
+                                                    0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
+        wr16(h + o, (uint16_t)(bytes * 8)); /* valid bits per sample */
+        wr32(h + o + 2, 0);                 /* channel mask: no speaker positions */
+        wr16(h + o + 6, tag);               /* sub-format GUID: the format tag, then the tail */
+        memcpy(h + o + 8, guid_tail, sizeof guid_tail);
+        o += 22;
+    }
+    if (fact) {
+        memcpy(h + o, "fact", 4);
+        wr32(h + o + 4, 4);
+        wr32(h + o + 8, (uint32_t)frames);
+        o += 12;
+    }
+    memcpy(h + o, "data", 4);
+    wr32(h + o + 4, (uint32_t)data_len);
+    o += 8;
+    int ok = fwrite(h, 1, o, f) == o;
     unsigned char buf[4096];
     size_t fill = 0;
     const size_t total = frames * (size_t)channels;

@@ -713,6 +713,9 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
             if (gr) {
                 dispatch_1d(pass, g, HEM_K_RECORD, gr);
             }
+            if (g->e2) {
+                hem_fdtd_gpu_e2_encode(g, pass); /* E^2 time sums stay on the GPU */
+            }
             /* no step-counter dispatch: update_h moves the counter on (fdtd.wgsl) */
         }
         wgpuComputePassEncoderEnd(pass);
@@ -724,6 +727,9 @@ int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps) {
         wgpuDevicePoll(g->gpu->device, 0u, NULL);
         g->step += chunk;
         nsteps -= chunk;
+        if (g->e2) {
+            g->e2_steps += chunk;
+        }
         if (check_device(g) != 0) {
             return -1; /* the batch was dropped: the fields are no longer valid */
         }
