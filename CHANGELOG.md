@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thermodynamics: viscosity and thermal conductivity of gases by Sutherland's law
   (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
   heat capacities (`hem_gas_mixture`).
+- Particle-in-cell check: the growth rate of the cold two-stream instability against the
+  cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
+  Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
 - Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
   particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on
   the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
@@ -70,9 +73,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
+  so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
+  below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
+- Touchstone export (`.sNp` from the app, `hem-cli sparams`, MCP `export` and
+  `hem_sparams_write_touchstone`) follows the IBIS Open Forum Touchstone 2.1 (2024) file rules
+  with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
+  `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
+  `[Reference]` for ports with different impedances (these were refused before).
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
+
+### Fixed
+
+- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+  Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
+  `cbSize` and a `fact` chunk, and files with more than two channels use
+  WAVE_FORMAT_EXTENSIBLE.
+- Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
+  mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
+  their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
+  frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
+  the exact `midband` beside the nominal centre.
 
 ## [1.6.0] - 2026-12-10
 

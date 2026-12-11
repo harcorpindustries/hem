@@ -558,8 +558,6 @@ static int cmd_sparams(int argc, char **argv) {
     const int w = hem_sparams_write_touchstone(sp, path);
     if (w == 0) {
         HEM_INFO("sparams: wrote %s", path);
-    } else if (w == -2) {
-        HEM_WARN("sparams: ports have different impedances; Touchstone skipped (see CSV)");
     } else {
         HEM_FAIL("sparams: cannot write %s", path);
         rc = 1;
