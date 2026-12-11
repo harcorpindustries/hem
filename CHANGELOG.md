@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Fluid: `solver: projection`, incompressible flow on a staggered (MAC) grid with the pressure
+  from a masked multigrid-preconditioned conjugate-gradient solve (Galerkin coarse levels, so
+  walls and bodies are exact Neumann boundaries on every level). Same boundaries, probes,
+  planes, forces, fields and budgets as the lattice Boltzmann solver; options `cfl`,
+  `pressure_tolerance`, `pressure_iterations`; MCP `fluid_report` reports the pressure
+  iterations, residual and divergence. Verified and validated per ASME V&V 20-2009 (R2021):
+  observed orders of the Poisson solve and of Poiseuille flow, the cavity at Re 100 against
+  Ghia with its grid convergence index, and against the lattice Boltzmann cavity
+  (`unit.fluid_proj`).
 - App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
   module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
   temperature, Lighthill's source, heat into walls or a scalar) with velocity arrows, bodies in
