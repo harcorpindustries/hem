@@ -238,7 +238,6 @@ if(HEM_BUILD_APP)
   add_executable(hem
     src/app/main_app.c
     src/app/a11y.c
-    src/app/a11y_adapter_none.c
     src/app/a11y_ak.c
     src/app/a11y_tree.c
     src/app/a11y_ui.c
@@ -287,8 +286,14 @@ if(HEM_BUILD_APP)
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR} ${HEM_STB_DIR})
   target_link_libraries(hem PRIVATE hem_core hem_mcp hem_nuklear glfw)
+  # screen readers (cmake/AccessKit.cmake): the platform's adapter, or none
   if(TARGET hem_accesskit)
-    target_link_libraries(hem PRIVATE hem_accesskit) # screen readers (cmake/AccessKit.cmake)
+    target_link_libraries(hem PRIVATE hem_accesskit)
+  endif()
+  if(TARGET hem_accesskit AND APPLE)
+    target_sources(hem PRIVATE src/app/a11y_adapter_macos.c)
+  else()
+    target_sources(hem PRIVATE src/app/a11y_adapter_none.c)
   endif()
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
