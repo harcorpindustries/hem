@@ -65,6 +65,19 @@ static void test_decays(void) {
     /* a single noise record: the decay's own fluctuation is a few per cent */
     CHECK(worst < 0.05);
     CHECK(ac_room_metrics(x, n, 1.0 / fs, 30000.0, 1, &m) != 0); /* above Nyquist */
+    /* base-ten bands (IEC 61260-1:2014): G = 10^(3/10), f_m = 1000 G^(x/b); the nominal
+     * frequencies (ISO 266) name them */
+    const double G = pow(10.0, 0.3);
+    CHECK_NEAR(ac_band_midband(1000.0, 1), 1000.0, 1e-9);
+    CHECK_NEAR(ac_band_midband(125.0, 1), 1000.0 * pow(G, -3.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(31.5, 1), 1000.0 * pow(G, -5.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(1250.0, 3), 1000.0 * pow(G, 1.0 / 3.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(20.0, 3), 1000.0 * pow(G, -17.0 / 3.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(700.0, 1), 700.0, 0.0); /* not a nominal octave frequency */
+    CHECK(ac_room_metrics(x, n, 1.0 / fs, 125.0, 1, &m) == 0);
+    CHECK(m.centre == 125.0 && fabs(m.midband - 1000.0 * pow(G, -3.0)) < 1e-9);
+    CHECK_NEAR(m.lo, m.midband / sqrt(G), 1e-9);
+    CHECK_NEAR(m.hi, m.midband * sqrt(G), 1e-9);
     free(x);
     CHECK_NEAR(ac_sabine(100.0, 130.0, 0.2, 343.0, 0.0), 24.0 * log(10.0) * 100.0 / (343.0 * 26.0),
                1e-12);
