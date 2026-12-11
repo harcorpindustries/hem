@@ -20,7 +20,7 @@
 HWND glfwGetWin32Window(GLFWwindow *window);
 
 /* UI Automation's object id in WM_GETOBJECT (UiaRootObjectId in uiautomationcore.h) */
-#define HEM_UIA_ROOT_OBJECT_ID ((LPARAM)-25)
+#define HEM_UIA_ROOT_OBJECT_ID ((LPARAM) - 25)
 
 struct HemA11yAdapter {
     struct accesskit_windows_subclassing_adapter *ak;
@@ -47,7 +47,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
     hem_a11y_ak_set_wake(wake);
     a->hwnd = hwnd;
     a->ak = hem_ak.accesskit_windows_subclassing_adapter_new(hwnd, hem_a11y_ak_factory, NULL,
-                                                      hem_a11y_ak_action, NULL);
+                                                             hem_a11y_ak_action, NULL);
     if (!a->ak) {
         free(a);
         return NULL;
@@ -67,7 +67,8 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
         return;
     }
     struct accesskit_windows_queued_events *ev =
-        hem_ak.accesskit_windows_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
+        hem_ak.accesskit_windows_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory,
+                                                                      NULL);
     if (ev) {
         hem_ak.accesskit_windows_queued_events_raise(ev);
     }
