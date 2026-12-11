@@ -486,14 +486,7 @@ static double pull(const Ctx *c, size_t q, const long x[3], int i, const double 
         const double *v = m->face[best].v;
         return load(c, o, q) + 6.0 * w * s * (ci[0] * v[0] + ci[1] * v[1] + ci[2] * v[2]);
     }
-    case FL_FACE_PRESSURE: {
-        double ub[3];
-        mac_u(c, q, ub);
-        const double cu = ci[0] * ub[0] + ci[1] * ub[1] + ci[2] * ub[2];
-        const double uu = ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2];
-        return -load(c, o, q) +
-               2.0 * w * (m->face[best].rho * (1.0 + 4.5 * cu * cu - 1.5 * uu) - 1.0);
-    }
+    case FL_FACE_PRESSURE:
     case FL_FACE_OUTFLOW:
     case FL_FACE_SYMMETRY:
     default: {
@@ -510,9 +503,27 @@ static double pull(const Ctx *c, size_t q, const long x[3], int i, const double 
         if (solid(m, sq)) {
             return load(c, o, q);
         }
+        /* a pressure face takes the zero-gradient populations too; its cells' density is set
+         * after the pull (pressure_reset) */
         return load(c, j, sq);
     }
     }
+}
+
+/* The density a pressure face holds at a cell of the box's layer next to it, or 0. */
+static double pressure_target(const FlModel *m, const long x[3]) {
+    for (int a = 0; a < 3; ++a) {
+        if ((m->periodic >> a) & 1u) {
+            continue;
+        }
+        if (x[a] == 0 && m->face[2 * a].type == FL_FACE_PRESSURE) {
+            return m->face[2 * a].rho;
+        }
+        if (x[a] == (long)m->n[a] - 1 && m->face[2 * a + 1].type == FL_FACE_PRESSURE) {
+            return m->face[2 * a + 1].rho;
+        }
+    }
+    return 0.0;
 }
 
 /* Velocity of the step before at x + d (own value outside the box). */
@@ -617,6 +628,28 @@ static void collide_cell(const Ctx *c, size_t q) {
             j[a] += L->c[i][a] * f[i];
         }
     }
+    /* pressure outlets: the zero-gradient populations moved, every direction alike, to the
+     * face's density at the cell's velocity. Anti-bounce-back of the unknown populations alone,
+     * used before, reflected the vortices' non-equilibrium back in and blew up BGK and the
+     * regularised collision near tau 1/2; a correction of the unknown populations alone gives
+     * the regularised collision a one-sided stress it spreads over the cell */
+    if (!interior) {
+        const double pt = pressure_target(m, x);
+        if (pt > 0.0) {
+            const double ub[3] = {j[0] / rho, j[1] / rho, j[2] / rho};
+            const double uu = ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2];
+            const double dr = pt - rho;
+            for (int i = 0; i < m->q; ++i) {
+                const int *ci = L->c[i];
+                const double cu = ci[0] * ub[0] + ci[1] * ub[1] + ci[2] * ub[2];
+                f[i] += L->w[i] * dr * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * uu);
+            }
+            for (int a = 0; a < 3; ++a) {
+                j[a] = ub[a] * pt;
+            }
+            rho = pt;
+        }
+    }
     /* temperature first: its buoyancy -beta theta g drives the flow (Boussinesq) */
     double gT[FL_TQ] = {0.0}, theta = 0.0;
     if (m->field0) {
@@ -655,6 +688,9 @@ static void collide_cell(const Ctx *c, size_t q) {
     const double pp =
         P[0] * P[0] + P[1] * P[1] + P[2] * P[2] + 2.0 * (P[3] * P[3] + P[4] * P[4] + P[5] * P[5]);
     double omega = m->omega[(m->info[q] >> 8) & 0xFFu];
+    if (m->sponge) {
+        omega = 1.0 / (1.0 / omega + m->sponge[q]); /* an open face's absorbing layer */
+    }
     const double tau0 = 1.0 / omega;
     if (m->turbulence == FL_LES_SMAGORINSKY) {
         const double cs = m->c_les;
