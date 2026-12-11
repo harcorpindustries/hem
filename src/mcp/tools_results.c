@@ -1373,10 +1373,6 @@ static int t_export(McpCall *c, const cJSON *args, McpResult *r) {
         rc = k == 4 ? hem_sparams_write_touchstone(job->sp, abs)
                     : hem_sparams_write_csv(job->sp, abs);
         mcp_job_release(job);
-        if (rc == -2) {
-            return mcp_fail(r, "Touchstone needs the same impedance on every port; use "
-                               "sparams_csv");
-        }
         if (rc != 0) {
             return mcp_fail(r, "cannot write %s", abs);
         }
