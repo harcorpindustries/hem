@@ -1,0 +1,22 @@
+{
+  "_comment": "Code paths (prefixes) and the docs that describe them. A pull request that changes a path must also change at least one of its docs and CHANGELOG.md under [Unreleased], unless it carries the no-docs label with a 'no-docs: <reason>' line in its body. Checked by tools/check_docs_updated.py.",
+  "modules": [
+    { "name": "heat",       "paths": ["src/heat/", "shaders/heat.wgsl", "shaders/heat_rays.wgsl"], "docs": ["docs/physics/heat.md"] },
+    { "name": "acoustics",  "paths": ["src/acoustics/", "shaders/acoustics.wgsl"], "docs": ["docs/physics/acoustics.md"] },
+    { "name": "thermo",     "paths": ["src/thermo/"], "docs": ["docs/physics/thermo.md"] },
+    { "name": "fluid",      "paths": ["src/fluid/", "shaders/fluid"], "docs": ["docs/physics/fluid.md"] },
+    { "name": "particles",  "paths": ["src/particles/", "src/pic/"], "docs": ["docs/physics/particles.md", "docs/scene-format.md", "docs/world.md"] },
+    { "name": "validation", "paths": ["src/validation/", "tests/validation/"], "docs": ["docs/validation.md"] },
+    { "name": "fdtd",       "paths": ["src/fdtd/", "shaders/fdtd.wgsl"], "docs": ["docs/scene-format.md", "docs/numerics.md", "docs/api.md", "README.md"] },
+    { "name": "numerics",   "paths": ["src/numerics/", "shaders/numerics/", "shaders/reduce.wgsl"], "docs": ["docs/numerics.md"] },
+    { "name": "world",      "paths": ["src/world/"], "docs": ["docs/world.md"] },
+    { "name": "scene",      "paths": ["src/scene/", "src/schema/"], "docs": ["docs/scene-format.md", "docs/world.md"] },
+    { "name": "api",        "paths": ["src/api/", "include/hem/"], "docs": ["docs/api.md"] },
+    { "name": "mcp",        "paths": ["src/mcp/"], "docs": ["docs/mcp.md"] },
+    { "name": "app",        "paths": ["src/app/", "shaders/ui.wgsl", "shaders/slice.wgsl", "shaders/slice_quad.wgsl", "shaders/view3d.wgsl", "shaders/volume.wgsl", "shaders/backdrop.wgsl", "shaders/record.wgsl"], "docs": ["DESIGN.md"] },
+    { "name": "cli",        "paths": ["src/cli/"], "docs": ["docs/cli.md", "README.md"] },
+    { "name": "document",   "paths": ["src/doc/"], "docs": ["docs/architecture.md"] },
+    { "name": "io",         "paths": ["src/io/"], "docs": ["docs/scene-format.md", "docs/api.md", "docs/architecture.md"] },
+    { "name": "core",       "paths": ["src/core/", "src/gpu/", "src/platform/"], "docs": ["docs/architecture.md", "README.md"] }
+  ]
+}
