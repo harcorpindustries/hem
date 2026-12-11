@@ -111,7 +111,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
   editions, why HEM stays on C11, and each deviation with its reason.
 - Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
-  outline, S-parameter grid lines, the CLI's room-acoustics bands, and the Sound view's
+  outline, S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) grid lines, the CLI's room-acoustics bands, and the Sound view's
   frequency decades, which would never end for a spectrum starting at 0 Hz); value comparisons
   instead of `memcmp` for the volume settings and the 3D view's framed box.
 - Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
