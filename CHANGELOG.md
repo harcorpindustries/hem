@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Docs: registry entries for the screen-reader work: [WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)
+  (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
+  platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
+  and [AccessKit 0.24.0](docs/standards.md#accesskit).
 - Docs: a standards registry, `docs/standards.md`, gives each technical term its standard (or
   the defining paper where none exists), edition, status, last-checked date and a one-line
   definition. README, PLAN, DESIGN, the docs and this changelog cite it on each term's first
