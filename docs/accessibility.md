@@ -37,7 +37,8 @@ HEM passes what is on the screen to the system's screen reader through
 | Windows | Narrator, NVDA, JAWS | UI Automation |
 | Linux | Orca | AT-SPI (on the desktop's accessibility bus) |
 
-Screen reader support is on by default. To turn it off, use
+Every window has its own tree: the main window, and each view or panel opened in a window
+of its own (View > New view window). Screen reader support is on by default. To turn it off, use
 **Settings > General > Screen reader support**, start HEM with `--no-screen-reader`, or set
 `HEM_SCREEN_READER=0`. The change applies the next time HEM starts. When no screen reader is
 running, the support costs almost nothing: the system asks for the tree only when one is.
@@ -88,8 +89,6 @@ running, the support costs almost nothing: the system asks for the tree only whe
 
 ### Not covered yet
 
-- **View windows**: a view opened in its own window (View > New view window) is not passed
-  to screen readers yet. The same views are in the main window.
 
 ## Testing
 

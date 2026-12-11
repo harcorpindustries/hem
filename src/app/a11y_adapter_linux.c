@@ -16,6 +16,7 @@
 #include <stdlib.h>
 
 struct HemA11yAdapter {
+    HemA11yHub *hub; /* the window's tree and actions */
     struct accesskit_unix_adapter *ak;
 };
 
@@ -30,7 +31,7 @@ static void set_bounds(HemA11yAdapter *a, GLFWwindow *window) {
     hem_ak.accesskit_unix_adapter_set_root_window_bounds(a->ak, outer, inner);
 }
 
-HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
+HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), HemA11yHub *hub) {
     if (!window) {
         return NULL;
     }
@@ -44,7 +45,8 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
         return NULL;
     }
     hem_a11y_ak_set_wake(wake);
-    a->ak = hem_ak.accesskit_unix_adapter_new(hem_a11y_ak_factory, NULL, hem_a11y_ak_action, NULL,
+    a->hub = hub;
+    a->ak = hem_ak.accesskit_unix_adapter_new(hem_a11y_ak_factory, hub, hem_a11y_ak_action, hub,
                                        hem_a11y_ak_deactivate, NULL);
     if (!a->ak) {
         free(a);
@@ -63,7 +65,7 @@ void hem_a11y_adapter_free(HemA11yAdapter *a) {
 
 void hem_a11y_adapter_update(HemA11yAdapter *a) {
     if (a) {
-        hem_ak.accesskit_unix_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
+        hem_ak.accesskit_unix_adapter_update_if_active(a->ak, hem_a11y_ak_factory, a->hub);
     }
 }
 

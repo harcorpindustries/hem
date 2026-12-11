@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Screen readers: views and panels opened in a window of their own have their own
+  accessibility tree and adapter (`gui.a11y_window` checks a 3D view window's tree).
 - Screen readers: plots and pictures in words (WCAG 2.2 SC 1.1.1). Every plot (probe signals,
   charged particles, far field, S-parameters, the Sound view, photon hits) names its series,
   axes with units, ranges and peaks, with its data as a table under it; the 3D view says its

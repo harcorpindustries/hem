@@ -1262,9 +1262,9 @@ and asks the platform for it in this process:
 
 `--a11y-adapter-test missing` runs the app with the library absent and checks it runs on.
 
-Not covered yet (also in docs/accessibility.md):
-
-- view windows opened on their own.
+Every OS window (the main one and each view or panel window, `src/app/windows.c`) has its
+own tree (`HemA11yUi`), hub (`HemA11yHub`: the published tree and the action queue its adapter
+shares) and adapter, made before the window is first shown and freed before it closes.
 
 ## Adding UI
 

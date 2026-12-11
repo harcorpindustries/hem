@@ -61,6 +61,7 @@ typedef struct HemWin {
     int n_ev;
     int closing;    /* its close button was pressed: closed after this frame */
     int title_mode; /* the view its title names */
+    struct HemA11yHub *hub; /* its screen readers' tree and actions (st.a11y_ui, st.a11y) */
     App *app;
 } HemWin;
 

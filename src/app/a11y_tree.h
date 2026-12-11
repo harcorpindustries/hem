@@ -142,6 +142,18 @@ typedef struct HemA11yAction {
 
 #define HEM_A11Y_MAX_ACTIONS 32
 
+/** The tree and the actions of one OS window, shared with its adapter's thread. */
+typedef struct HemA11yHub HemA11yHub;
+/** The main window's hub (always there), and a hub for a view window. */
+HemA11yHub *hem_a11y_main_hub(void);
+HemA11yHub *hem_a11y_hub_new(void);
+void hem_a11y_hub_free(HemA11yHub *h);
+/** The functions below on a given hub (NULL: the main window's). */
+int hem_a11y_hub_push(HemA11yHub *h, const HemA11yAction *a);
+int hem_a11y_hub_take(HemA11yHub *h, HemA11yAction *out, int max);
+void hem_a11y_hub_publish(HemA11yHub *h, const HemA11yTree *t);
+void *hem_a11y_hub_with(HemA11yHub *h, void *(*fn)(const HemA11yTree *t, void *arg), void *arg);
+
 /** Queue an action from a screen reader (any thread). 0 when it was queued. */
 int hem_a11y_actions_push(const HemA11yAction *a);
 /** Take the queued actions (the UI thread, once a frame); returns how many. */

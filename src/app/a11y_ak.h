@@ -20,8 +20,9 @@ typedef struct HemA11yAdapter HemA11yAdapter;
 /** Create the adapter for the main window. Call before the window is first shown (UI
  *  Automation needs that). NULL when this platform has none, or it could not start (the
  *  reason is logged). `wake` is called (from any thread) when a screen reader asks for an
- *  action, so a waiting event loop runs a frame. */
-HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void));
+ *  action, so a waiting event loop runs a frame. `hub` is the window's tree and action queue
+ *  (hem_a11y_main_hub() for the main window). */
+HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), HemA11yHub *hub);
 void hem_a11y_adapter_free(HemA11yAdapter *a);
 /** The published tree changed: pass it on (no work while no screen reader is listening). */
 void hem_a11y_adapter_update(HemA11yAdapter *a);
@@ -44,8 +45,9 @@ struct accesskit_action_request;
 
 /** The whole tree `t` as an AccessKit tree update (the caller owns it). */
 struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t);
-/** AccessKit callbacks: the published tree as an update (activation and update factory),
- *  an action request queued for the UI thread, and the screen reader going away. */
+/** AccessKit callbacks (their userdata is the window's HemA11yHub, NULL for the main one):
+ *  the published tree as an update (activation and update factory), an action request queued
+ *  for the UI thread, and the screen reader going away. */
 struct accesskit_tree_update *hem_a11y_ak_factory(void *userdata);
 void hem_a11y_ak_action(struct accesskit_action_request *request, void *userdata);
 void hem_a11y_ak_deactivate(void *userdata);

@@ -1574,8 +1574,8 @@ static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
 
 static void on_focus(GLFWwindow *w, int focused) {
     App *app = app_from(w);
-    if (app->a11y && w == app->main_w.window) {
-        hem_a11y_adapter_window_focus(app->a11y, focused);
+    if (app->main_w.a11y && w == app->main_w.window) {
+        hem_a11y_adapter_window_focus(app->main_w.a11y, focused);
     }
 }
 
@@ -1583,8 +1583,16 @@ static void on_moved(GLFWwindow *w, int x, int y) {
     (void)x;
     (void)y;
     App *app = app_from(w);
-    if (app->a11y && w == app->main_w.window) {
-        hem_a11y_adapter_window_moved(app->a11y, w);
+    if (app->main_w.a11y && w == app->main_w.window) {
+        hem_a11y_adapter_window_moved(app->main_w.a11y, w);
+    }
+}
+
+/* A view window gained or lost the keyboard focus: tell its screen-reader adapter. */
+static void win_on_focus(GLFWwindow *gw, int focused) {
+    HemWin *w = (HemWin *)glfwGetWindowUserPointer(gw);
+    if (w && w->st.a11y) {
+        hem_a11y_adapter_window_focus(w->st.a11y, focused);
     }
 }
 
@@ -3476,6 +3484,12 @@ static void window_close(App *app, int i, int redock) {
         app->w->surface = NULL;
     }
     win_leave(app, i);
+    hem_a11y_adapter_free(w->st.a11y); /* before its window goes */
+    w->st.a11y = NULL;
+    hem_a11y_ui_free(w->st.a11y_ui);
+    w->st.a11y_ui = NULL;
+    hem_a11y_hub_free(w->hub);
+    w->hub = NULL;
     hem_gestures_remove(w->st.window);
     glfwDestroyWindow(w->st.window);
     const HemWinKind kind = w->kind;
@@ -3523,7 +3537,9 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     char title[256];
     window_title(title, sizeof title,
                  kind == HEM_WIN_VIEW ? view_mode_title(view_mode) : hem_win_kind_title(kind), "");
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); /* shown once its screen-reader adapter is on */
     GLFWwindow *gw = glfwCreateWindow(ww, wh, title, NULL, NULL);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
     if (!gw) {
         free(w);
         HEM_WARN("window: could not create a window");
@@ -3538,7 +3554,17 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     glfwSetMouseButtonCallback(gw, win_on_button);
     glfwSetScrollCallback(gw, win_on_scroll);
     glfwSetWindowCloseCallback(gw, win_on_close);
+    glfwSetWindowFocusCallback(gw, win_on_focus);
     w->st.window = gw;
+    /* screen readers: the window's own tree, hub and adapter */
+    if (app->a11y_on) {
+        w->hub = hem_a11y_hub_new();
+        w->st.a11y_ui = w->hub ? hem_a11y_ui_new(w->hub) : NULL;
+        if (w->st.a11y_ui && app->a11y_adapters) {
+            w->st.a11y = hem_a11y_adapter_new(gw, a11y_wake, w->hub);
+        }
+    }
+    glfwShowWindow(gw);
     const int i = app->n_wins++;
     app->wins[i] = w;
 
@@ -3644,7 +3670,19 @@ static void window_frame(App *app, int i, const char *shot, float t) {
             }
         }
         app->request_dock_current = 0;
+        {
+            char wt[256];
+            window_title(wt, sizeof wt,
+                         w->kind == HEM_WIN_VIEW ? view_mode_title(app->w->view_mode)
+                                                 : hem_win_kind_title(w->kind),
+                         "");
+            hem_a11y_ui_begin(app->w->a11y_ui, app->a11y_on && app->w->a11y_ui != NULL, wt,
+                              (float)app->w->fb_w, (float)app->w->fb_h);
+        }
         hem_panels_build_window(app, (int)w->kind);
+        if (hem_a11y_ui_end() && app->w->a11y) {
+            hem_a11y_adapter_update(app->w->a11y);
+        }
         if (app->request_dock_current) {
             w->closing = 1;
             app->request_dock_current = 0;
@@ -3721,7 +3759,7 @@ static int run_a11y_adapter_test(int missing) {
     hem_a11y_tree_end(t);
     hem_a11y_publish(t);
     free(t);
-    HemA11yAdapter *a = hem_a11y_adapter_new(w, NULL);
+    HemA11yAdapter *a = hem_a11y_adapter_new(w, NULL, hem_a11y_main_hub());
     glfwShowWindow(w);
     for (int i = 0; i < 25; ++i) {
         glfwPollEvents();
@@ -3855,7 +3893,7 @@ static void a11y_check_targets(App *app, const HemUiFocus *ring) {
 /* 4.1.2 Name, Role, Value: every control drawn in view has a node in the accessibility tree,
  * in its place in the Tab order, with a name. */
 static void a11y_check_tree(App *app, const HemUiFocus *ring) {
-    const HemA11yTree *t = hem_a11y_ui_tree();
+    const HemA11yTree *t = hem_a11y_ui_tree(app->main_w.a11y_ui);
     if (!t) {
         a11y_fail("4.1.2 name, role, value: no accessibility tree was built");
         return;
@@ -3935,7 +3973,7 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     const HemUiAuditItem *it = a11y_focused(ring);
     {
         /* the accessibility tree's focus follows the ring */
-        const HemA11yTree *t = hem_a11y_ui_tree();
+        const HemA11yTree *t = hem_a11y_ui_tree(app->main_w.a11y_ui);
         const HemA11yNode *f = t ? hem_a11y_tree_find(t, t->focus) : NULL;
         if (it && it->drawn && (!f || f->ring != ring || f->ring_index != it->index)) {
             a11y_fail("4.1.2 name, role, value: the accessibility focus is not on control %d",
@@ -4147,6 +4185,34 @@ static void a11y_after(App *app, AppArgs *args) {
         g_a11y.step = 9;
         break;
     default:
+        /* 4.1.2 in the view windows: each has a tree of its own, its controls named, and a 3D
+         * view says what it shows */
+        for (int w = 0; w < app->n_wins; ++w) {
+            const HemWin *hw = app->wins[w];
+            const HemA11yTree *t = hem_a11y_ui_tree(hw->st.a11y_ui);
+            if (!t || t->n < 2) {
+                a11y_fail("4.1.2 name, role, value: view window %d has no accessibility tree", w);
+                continue;
+            }
+            int controls = 0, unnamed = 0, words = 0;
+            for (int k = 0; k < t->n; ++k) {
+                const HemA11yNode *o = &t->nodes[k];
+                if (o->ring) {
+                    ++controls;
+                    unnamed += !o->name[0];
+                }
+                words += o->role == HEM_A11Y_IMAGE && o->description[0];
+            }
+            if (unnamed) {
+                a11y_fail("4.1.2 name, role, value: %d controls in view window %d have no name",
+                          unnamed, w);
+            }
+            if (hw->st.view_mode == 3 && !words) {
+                a11y_fail("1.1.1 non-text content: the 3D view window has no description");
+            }
+            printf("a11y: view window %d: %d nodes, %d controls, %d pictures in words\n", w, t->n,
+                   controls, words);
+        }
         for (int i = 0; i < g_a11y_audit.n_notes; ++i) {
             printf("a11y:   %s\n", g_a11y_audit.notes[i]);
         }
@@ -4271,6 +4337,21 @@ int main(int argc, char **argv) {
     hem_prefs_load(&app.prefs);
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
+    }
+    {
+        /* screen readers: the tree is built while the switch is on (Settings > General, on
+         * unless switched off), or while the accessibility check reads it */
+        const char *env = getenv("HEM_SCREEN_READER");
+        const int wanted =
+            app.prefs.screen_reader && !args.no_screen_reader && !(env && strcmp(env, "0") == 0);
+        if (wanted) {
+            app.w->a11y = hem_a11y_adapter_new(app.w->window, a11y_wake, hem_a11y_main_hub());
+            HEM_INFO("screen readers: %s%s", hem_a11y_adapter_platform(),
+                     app.w->a11y ? "" : " (no adapter)");
+        }
+        app.a11y_on = wanted || args.a11y;
+        app.a11y_adapters = wanted;
+        app.w->a11y_ui = hem_a11y_ui_new(hem_a11y_main_hub());
     }
     g_a11y.on = args.a11y;
     if (args.scene) {
@@ -4406,19 +4487,6 @@ int main(int argc, char **argv) {
 
     if (native_menu && !hem_menu_native_install(&app)) {
         HEM_WARN("the system menu bar is not available: the menus stay in the window");
-    }
-    {
-        /* screen readers: the tree is built while the switch is on (Settings > General, on
-         * unless switched off), or while the accessibility check reads it */
-        const char *env = getenv("HEM_SCREEN_READER");
-        const int wanted =
-            app.prefs.screen_reader && !args.no_screen_reader && !(env && strcmp(env, "0") == 0);
-        if (wanted) {
-            app.a11y = hem_a11y_adapter_new(app.w->window, a11y_wake);
-            HEM_INFO("screen readers: %s%s", hem_a11y_adapter_platform(),
-                     app.a11y ? "" : " (no adapter)");
-        }
-        app.a11y_on = wanted || args.a11y;
     }
     glfwShowWindow(app.w->window);
     rc = 0;
@@ -4750,10 +4818,11 @@ int main(int argc, char **argv) {
             hem_volume_update(&app.volume, &app.sim, &app.w->view, &app.prefs.volume);
         }
         a11y_before(&app);
-        hem_a11y_ui_begin(app.a11y_on, title, (float)app.w->fb_w, (float)app.w->fb_h);
+        hem_a11y_ui_begin(app.w->a11y_ui, app.a11y_on, title, (float)app.w->fb_w,
+                          (float)app.w->fb_h);
         hem_panels_build(&app);
-        if (hem_a11y_ui_end() && app.a11y) {
-            hem_a11y_adapter_update(app.a11y); /* only works while a screen reader listens */
+        if (hem_a11y_ui_end() && app.w->a11y) {
+            hem_a11y_adapter_update(app.w->a11y); /* only works while a screen reader listens */
         }
         a11y_after(&app, &args);
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
@@ -4862,8 +4931,10 @@ done:
         }
     }
     hem_agent_stop(&app);
-    hem_a11y_adapter_free(app.a11y);
-    app.a11y = NULL;
+    hem_a11y_adapter_free(app.main_w.a11y);
+    app.main_w.a11y = NULL;
+    hem_a11y_ui_free(app.main_w.a11y_ui);
+    app.main_w.a11y_ui = NULL;
     free(app.hidden);
     app.hidden = NULL;
     if (record_finish(&rec) != 0) {
