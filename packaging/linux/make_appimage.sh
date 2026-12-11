@@ -28,7 +28,7 @@ cp "$icons/icon_256.png" "$work/hem.png"
 # the screen-reader library (AccessKit) goes in with hem's other libraries
 extra=()
 if [ -f "$build/libaccesskit.so" ]; then
-  extra=(--library "$build/libaccesskit.so")
+  extra=(--library "$(cd "$build" && pwd)/libaccesskit.so") # absolute: the script cds below
 fi
 
 cd "$work"

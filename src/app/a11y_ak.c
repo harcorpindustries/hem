@@ -3,14 +3,131 @@
  * value, state, bounds and actions; a text field gets a text run with its characters so the
  * caret and the selection can be told.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* readlink */
+#endif
+
 #include "app/a11y_ak.h"
 
 #if defined(HEM_HAVE_ACCESSKIT)
 
-#include <accesskit.h>
+#include "app/a11y_ak_api.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
+/* ------------------------------------------------------------------ loading the library */
+
+HemAkApi hem_ak;
+static int g_load_state; /* 0 not tried, 1 loaded, -1 failed */
+static char g_load_err[256];
+
+#if defined(_WIN32)
+typedef HMODULE LibHandle;
+
+static LibHandle open_lib(char *where, size_t n) {
+    /* only from the app's own folder: never from the current or the PATH folders */
+    snprintf(where, n, "accesskit.dll next to the app");
+    return LoadLibraryExW(L"accesskit.dll", NULL, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+}
+
+static int find(LibHandle h, const char *name, void *slot) {
+    FARPROC f = GetProcAddress(h, name);
+    if (!f) {
+        return -1;
+    }
+    memcpy(slot, &f, sizeof f);
+    return 0;
+}
+#else
+typedef void *LibHandle;
+
+static LibHandle open_lib(char *where, size_t n) {
+#if defined(__APPLE__)
+    /* the app's rpaths: @executable_path (a build) and @executable_path/../Frameworks (HEM.app) */
+    static const char *const names[] = {"@rpath/libaccesskit.dylib",
+                                        "@executable_path/../Frameworks/libaccesskit.dylib",
+                                        "@executable_path/libaccesskit.dylib"};
+#else
+    /* the app's $ORIGIN rpath, then its folder by name */
+    static const char *const names[] = {"libaccesskit.so"};
+#endif
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
+        void *h = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+        if (h) {
+            snprintf(where, n, "%s", names[i]);
+            return h;
+        }
+    }
+#if !defined(__APPLE__)
+    char exe[1024];
+    const ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (k > 0) {
+        exe[k] = '\0';
+        char *slash = strrchr(exe, '/');
+        if (slash) {
+            snprintf(slash + 1, sizeof exe - (size_t)(slash + 1 - exe), "libaccesskit.so");
+            void *h = dlopen(exe, RTLD_NOW | RTLD_LOCAL);
+            if (h) {
+                snprintf(where, n, "%s", exe);
+                return h;
+            }
+        }
+    }
+#endif
+    const char *e = dlerror();
+    snprintf(where, n, "%s", e ? e : "not found");
+    return NULL;
+}
+
+static int find(LibHandle h, const char *name, void *slot) {
+    void *p = dlsym(h, name);
+    if (!p) {
+        return -1;
+    }
+    memcpy(slot, &p, sizeof p);
+    return 0;
+}
+#endif
+
+int hem_ak_load(char *err, size_t n) {
+    if (g_load_state == 0) {
+        char where[300];
+        LibHandle h = open_lib(where, sizeof where);
+        g_load_state = 1;
+        if (!h) {
+            snprintf(g_load_err, sizeof g_load_err, "the AccessKit library could not be loaded: %s",
+                     where);
+            g_load_state = -1;
+        }
+#define HEM_AK_FN(ret, name, args)                                                                 \
+    if (g_load_state == 1 && find(h, #name, &hem_ak.name) != 0) {                                  \
+        snprintf(g_load_err, sizeof g_load_err, "the AccessKit library has no %s", #name);         \
+        g_load_state = -1;                                                                         \
+    }
+#include "app/a11y_ak_fns.h"
+#undef HEM_AK_FN
+        if (g_load_state < 0) {
+            memset(&hem_ak, 0, sizeof hem_ak);
+        }
+    }
+    if (g_load_state < 0) {
+        snprintf(err, n, "%s", g_load_err);
+        return -1;
+    }
+    return 0;
+}
 
 static accesskit_role role_of(HemA11yRole r) {
     switch (r) {
@@ -98,18 +215,21 @@ static void set_actions(accesskit_node *an, unsigned acts) {
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i) {
         if (acts & map[i].ours) {
-            accesskit_node_add_action(an, map[i].theirs);
+            hem_ak.accesskit_node_add_action(an, map[i].theirs);
         }
     }
 }
 
 struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t) {
+    if (!hem_ak.accesskit_node_new) { /* the library is not loaded */
+        return NULL;
+    }
     /* children lists: each node's index, in the order the nodes were added */
     int *first = (int *)malloc(sizeof(int) * (size_t)(t->n > 0 ? t->n : 1));
     int *next = (int *)malloc(sizeof(int) * (size_t)(t->n > 0 ? t->n : 1));
     int *last = (int *)malloc(sizeof(int) * (size_t)(t->n > 0 ? t->n : 1));
     accesskit_tree_update *u =
-        accesskit_tree_update_with_capacity_and_focus((size_t)t->n * 2u + 1u, t->focus);
+        hem_ak.accesskit_tree_update_with_capacity_and_focus((size_t)t->n * 2u + 1u, t->focus);
     if (!first || !next || !last) {
         free(first);
         free(next);
@@ -132,56 +252,56 @@ struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t) {
     }
     for (int i = 0; i < t->n; ++i) {
         const HemA11yNode *o = &t->nodes[i];
-        accesskit_node *an = accesskit_node_new(role_of(o->role));
+        accesskit_node *an = hem_ak.accesskit_node_new(role_of(o->role));
         if (o->name[0]) {
-            accesskit_node_set_label(an, o->name);
+            hem_ak.accesskit_node_set_label(an, o->name);
         }
         if (o->value[0]) {
-            accesskit_node_set_value(an, o->value);
+            hem_ak.accesskit_node_set_value(an, o->value);
         }
         if (o->description[0]) {
-            accesskit_node_set_description(an, o->description);
+            hem_ak.accesskit_node_set_description(an, o->description);
         }
         const accesskit_rect r = {.x0 = o->x,
                                   .y0 = o->y,
                                   .x1 = (double)o->x + o->w,
                                   .y1 = (double)o->y + o->h};
-        accesskit_node_set_bounds(an, r);
+        hem_ak.accesskit_node_set_bounds(an, r);
         set_actions(an, o->actions);
         if (o->toggled >= 0) {
-            accesskit_node_set_toggled(an, o->toggled ? ACCESSKIT_TOGGLED_TRUE
+            hem_ak.accesskit_node_set_toggled(an, o->toggled ? ACCESSKIT_TOGGLED_TRUE
                                                       : ACCESSKIT_TOGGLED_FALSE);
         }
         if (o->expanded >= 0) {
-            accesskit_node_set_expanded(an, o->expanded != 0);
+            hem_ak.accesskit_node_set_expanded(an, o->expanded != 0);
         }
         if (o->role == HEM_A11Y_TREE_ITEM || o->role == HEM_A11Y_RADIO ||
             o->role == HEM_A11Y_MENU_ITEM) {
-            accesskit_node_set_selected(an, o->selected != 0);
+            hem_ak.accesskit_node_set_selected(an, o->selected != 0);
         }
         if (o->disabled) {
-            accesskit_node_set_disabled(an);
+            hem_ak.accesskit_node_set_disabled(an);
         }
         if (o->modal) {
-            accesskit_node_set_modal(an);
+            hem_ak.accesskit_node_set_modal(an);
         }
         if (o->live) {
-            accesskit_node_set_live(an, o->live == HEM_A11Y_LIVE_ASSERTIVE
+            hem_ak.accesskit_node_set_live(an, o->live == HEM_A11Y_LIVE_ASSERTIVE
                                             ? ACCESSKIT_LIVE_ASSERTIVE
                                             : ACCESSKIT_LIVE_POLITE);
         }
         if (o->has_num) {
-            accesskit_node_set_numeric_value(an, o->num);
+            hem_ak.accesskit_node_set_numeric_value(an, o->num);
             if (o->num_max > o->num_min) {
-                accesskit_node_set_min_numeric_value(an, o->num_min);
-                accesskit_node_set_max_numeric_value(an, o->num_max);
+                hem_ak.accesskit_node_set_min_numeric_value(an, o->num_min);
+                hem_ak.accesskit_node_set_max_numeric_value(an, o->num_max);
             }
             if (o->num_step > 0.0) {
-                accesskit_node_set_numeric_value_step(an, o->num_step);
+                hem_ak.accesskit_node_set_numeric_value_step(an, o->num_step);
             }
         }
         for (int c = first[i]; c >= 0; c = next[c]) {
-            accesskit_node_push_child(an, t->nodes[c].id);
+            hem_ak.accesskit_node_push_child(an, t->nodes[c].id);
         }
         accesskit_node *run = NULL;
         if (o->role == HEM_A11Y_TEXT_INPUT) {
@@ -189,28 +309,28 @@ struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t) {
             const accesskit_node_id rid = run_id(o->id);
             uint8_t lens[sizeof o->value];
             const size_t nc = char_lengths(o->value, lens, sizeof lens);
-            run = accesskit_node_new(ACCESSKIT_ROLE_TEXT_RUN);
-            accesskit_node_set_value(run, o->value);
-            accesskit_node_set_character_lengths(run, nc, lens);
-            accesskit_node_set_bounds(run, r);
-            accesskit_node_push_child(an, rid);
+            run = hem_ak.accesskit_node_new(ACCESSKIT_ROLE_TEXT_RUN);
+            hem_ak.accesskit_node_set_value(run, o->value);
+            hem_ak.accesskit_node_set_character_lengths(run, nc, lens);
+            hem_ak.accesskit_node_set_bounds(run, r);
+            hem_ak.accesskit_node_push_child(an, rid);
             if (o->has_selection) {
                 const size_t caret = (size_t)(o->caret < 0 ? 0 : o->caret);
                 const size_t anchor = (size_t)(o->anchor < 0 ? 0 : o->anchor);
                 const accesskit_text_selection sel = {
                     .anchor = {.node = rid, .character_index = anchor < nc ? anchor : nc},
                     .focus = {.node = rid, .character_index = caret < nc ? caret : nc}};
-                accesskit_node_set_text_selection(an, sel);
+                hem_ak.accesskit_node_set_text_selection(an, sel);
             }
         }
-        accesskit_tree_update_push_node(u, o->id, an);
+        hem_ak.accesskit_tree_update_push_node(u, o->id, an);
         if (run) {
-            accesskit_tree_update_push_node(u, run_id(o->id), run);
+            hem_ak.accesskit_tree_update_push_node(u, run_id(o->id), run);
         }
     }
-    accesskit_tree_info *info = accesskit_tree_info_new(HEM_A11Y_ROOT_ID);
-    accesskit_tree_info_set_toolkit_name(info, "HEM");
-    accesskit_tree_update_set_tree_info(u, info);
+    accesskit_tree_info *info = hem_ak.accesskit_tree_info_new(HEM_A11Y_ROOT_ID);
+    hem_ak.accesskit_tree_info_set_toolkit_name(info, "HEM");
+    hem_ak.accesskit_tree_update_set_tree_info(u, info);
     free(first);
     free(next);
     free(last);
@@ -283,7 +403,7 @@ void hem_a11y_ak_action(struct accesskit_action_request *request, void *userdata
             a.has_num = 1;
         }
     }
-    accesskit_action_request_free(request);
+    hem_ak.accesskit_action_request_free(request);
     if (a.kind && hem_a11y_actions_push(&a) == 0 && g_wake) {
         g_wake();
     }

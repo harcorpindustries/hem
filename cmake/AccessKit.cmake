@@ -1,14 +1,14 @@
 # AccessKit (https://accesskit.dev), the accessibility tree the app hands to the platform's
 # screen-reader interface: NSAccessibility on macOS, UI Automation on Windows, AT-SPI on Linux.
 # The pinned prebuilt C bindings (accesskit-c) are fetched like wgpu-native and checked
-# against their SHA-256; no Rust toolchain is needed. Exposed as the imported static library
-# target `hem_accesskit` (headers as <accesskit.h>, included as system headers so the
+# against their SHA-256; no Rust toolchain is needed. Exposed as the interface target
+# `hem_accesskit` (headers as <accesskit.h>, included as system headers so the
 # project's warning flags do not apply to them).
 #
 # The shared library is used, not the static one: wgpu-native is a Rust static library too,
 # and two Rust static libraries in one program define the same runtime symbols
-# (rust_eh_personality). The shared library is copied next to the app after each build
-# (hem_accesskit_copy) and ships with it: beside hem(.exe), in HEM.app/Contents/Frameworks,
+# (rust_eh_personality). It is loaded at run time, copied next to the app after each build
+# (hem_accesskit_copy), and ships with it: beside hem(.exe), in HEM.app/Contents/Frameworks,
 # and in the AppImage.
 
 option(HEM_ACCESSKIT "Desktop app: expose the interface to screen readers (AccessKit)" ON)
@@ -70,60 +70,47 @@ if(HEM_ACCESSKIT AND HEM_BUILD_APP)
   set(_ak_shared "${_ak_libdir}/shared")
   if(WIN32)
     set(_ak_lib "${_ak_shared}/accesskit.dll")
-    file(GLOB _ak_implib "${_ak_shared}/*.lib")
   elseif(APPLE)
     set(_ak_lib "${_ak_shared}/libaccesskit.dylib")
   else()
     set(_ak_lib "${_ak_shared}/libaccesskit.so")
   endif()
-  if(NOT EXISTS "${_ak_lib}" OR (WIN32 AND NOT _ak_implib))
+  if(NOT EXISTS "${_ak_lib}")
     file(GLOB_RECURSE _ak_all "${_ak_base}/lib/*")
     message(FATAL_ERROR "accesskit-c: no shared library at ${_ak_lib}; the archive has: ${_ak_all}")
   endif()
+  file(SHA256 "${_ak_lib}" _ak_lib_sha)
   message(STATUS "accesskit-c: ${HEM_ACCESSKIT_VERSION} ${_ak_os}/${_ak_arch}")
-  message(STATUS "accesskit-c: library ${_ak_lib}")
+  message(STATUS "accesskit-c: library ${_ak_lib} (SHA-256 ${_ak_lib_sha})")
 
-  add_library(hem_accesskit SHARED IMPORTED GLOBAL)
-  set_target_properties(hem_accesskit PROPERTIES
-    IMPORTED_LOCATION "${_ak_lib}"
-    INTERFACE_INCLUDE_DIRECTORIES "${_ak_inc}"
-    INTERFACE_COMPILE_DEFINITIONS "HEM_HAVE_ACCESSKIT=1")
-  set(_ak_id "")
-  if(WIN32)
-    list(GET _ak_implib 0 _ak_implib)
-    set_property(TARGET hem_accesskit PROPERTY IMPORTED_IMPLIB "${_ak_implib}")
-  elseif(APPLE)
-    # the name the library gives itself, which the programs linking it record; when it is not
-    # an @rpath name it is rewritten in them after the link (hem_accesskit_copy)
-    execute_process(COMMAND otool -D "${_ak_lib}" OUTPUT_VARIABLE _ak_otool
-                    OUTPUT_STRIP_TRAILING_WHITESPACE)
-    string(REGEX REPLACE "^[^\n]*\n" "" _ak_id "${_ak_otool}")
-    message(STATUS "accesskit-c: install name ${_ak_id}")
-  else()
-    # linked by name (-laccesskit), so programs look for libaccesskit.so by their rpath
-    set_property(TARGET hem_accesskit PROPERTY IMPORTED_NO_SONAME TRUE)
-  endif()
+  # Headers only: the app loads the library at run time (src/app/a11y_ak.c), so a missing or
+  # broken library means no screen-reader support, not an app that does not start.
+  add_library(hem_accesskit INTERFACE)
+  target_include_directories(hem_accesskit SYSTEM INTERFACE "${_ak_inc}")
+  target_compile_definitions(hem_accesskit INTERFACE HEM_HAVE_ACCESSKIT=1)
+  target_link_libraries(hem_accesskit INTERFACE ${CMAKE_DL_LIBS})
   set(HEM_ACCESSKIT_LIBRARY "${_ak_lib}" CACHE INTERNAL "")
-  set(HEM_ACCESSKIT_ID "${_ak_id}" CACHE INTERNAL "")
 
-  # Copy the library next to a target's executable after each build (it runs from there).
+  # Copy the library next to a target's executable after each build, under the name the app
+  # loads it by; on macOS its own name becomes @rpath/libaccesskit.dylib (re-signed after),
+  # and the executable looks in @executable_path and ../Frameworks (the app bundle); on Linux
+  # in $ORIGIN. The build's binaries are the ones packaged, so these are their final rpaths.
   function(hem_accesskit_copy target)
+    get_filename_component(_name "${HEM_ACCESSKIT_LIBRARY}" NAME)
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${HEM_ACCESSKIT_LIBRARY}"
-              "$<TARGET_FILE_DIR:${target}>"
+              "$<TARGET_FILE_DIR:${target}>/${_name}"
       VERBATIM)
     if(APPLE)
-      set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH
-        "@executable_path" "@executable_path/../Frameworks")
-      if(HEM_ACCESSKIT_ID AND NOT HEM_ACCESSKIT_ID MATCHES "^@rpath/")
-        add_custom_command(TARGET ${target} POST_BUILD
-          COMMAND install_name_tool -change "${HEM_ACCESSKIT_ID}" "@rpath/libaccesskit.dylib"
-                  "$<TARGET_FILE:${target}>"
-          COMMAND codesign --force --sign - "$<TARGET_FILE:${target}>"
-          VERBATIM)
-      endif()
+      add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND install_name_tool -id "@rpath/${_name}" "$<TARGET_FILE_DIR:${target}>/${_name}"
+        COMMAND codesign --force --sign - "$<TARGET_FILE_DIR:${target}>/${_name}"
+        VERBATIM)
+      set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH "@executable_path;@executable_path/../Frameworks")
     elseif(UNIX)
-      set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "$ORIGIN")
+      set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH "$ORIGIN")
     endif()
   endfunction()
   # the licence texts ship with the app (THIRD_PARTY_NOTICES.md quotes them too)
