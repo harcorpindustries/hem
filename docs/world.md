@@ -12,7 +12,7 @@ guarantee of `hem/hem.h`.
 |---|---|
 | Region | A box of `nx * ny * nz` cells (`HemGridSpec`: origin, cell size, cell counts). Same limits as scenes: up to 1,048,576 cells per axis and 7e8 nodes. |
 | Module | A `HemModuleClass` (a table of callbacks) plus its state. It declares the fields it **provides** and **requires**, says its largest stable step, and advances itself. |
-| Field | `module.name`, an SI unit string, a location and a number of components, with a CPU copy the world allocates and an optional GPU buffer the module owns. |
+| Field | `module.name`, an SI unit ([SI Brochure 9th ed.](standards.md#si-units)) string, a location and a number of components, with a CPU copy the world allocates and an optional GPU buffer the module owns. |
 | Coupling | Carries a provided field to a required one, between any two regions, with a transfer mode and a coupling kind. |
 
 ### Writing a module: the module ABI
@@ -133,10 +133,10 @@ a restore blob may sit at any alignment, so modules copy from it rather than cas
 
 Every setting of the world model is described once, in the option schema (`src/schema/`,
 the world's sets in `sets_world.c`): one option set
-per JSON object of the scene format (material groups, `world`, `region`, `physics`, `coupling`,
+per JSON ([RFC 8259](standards.md#json)) object of the scene format (material groups, `world`, `region`, `physics`, `coupling`,
 `output`) and one per module kind (`module.<kind>`), each option with its type, SI unit, range,
 default and meaning. The scene loader parses and checks material groups and known modules'
-options from these sets, the MCP tools check edits against them and publish them
+options from these sets, the MCP ([MCP 2025-11-25](standards.md#mcp)) tools check edits against them and publish them
 (`world_schema`, `options_schema`), and the app's World pages and material and object
 editors are drawn from them, so a setting added in one place
 is available to people and agents alike. A CI test (`unit.mcp_world`) sets every option through
@@ -152,13 +152,13 @@ electromagnetic domain), physics entries and couplings. Available now:
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
 | `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') |E|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
 | `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
-| `particles` | publishes `wall_heat` (W/m³) | the scene's charged particles (beams, plasmas, emitters) and fields on the FDTD solver (particle-in-cell): it runs for `settle_time`, then sums the kinetic energy the particles carry into metal (objects and PEC walls) over `average_time` and publishes that rate, held steady, on the cells next to where they went in (cells inside objects first), so every joule lands in the metal hit |
-| `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption, impedance and CPML boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |
+| `particles` | publishes `wall_heat` (W/m³) | the scene's charged particles (beams, plasmas, emitters) and fields on the FDTD solver (particle-in-cell ([Birdsall and Langdon](standards.md#pic))): it runs for `settle_time`, then sums the kinetic energy the particles carry into metal (objects and PEC walls) over `average_time` and publishes that rate, held steady, on the cells next to where they went in (cells inside objects first), so every joule lands in the metal hit |
+| `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), impedance and CPML ([Roden and Gedney 2000](standards.md#cpml)) boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |
 | `fluid` | publishes `u` (m/s), `p` (Pa, gauge), `rho` (kg/m³), `vorticity` (1/s), `lighthill` (Pa/m²); with heat `T` (K) and `wall_heat` (W/m³), and each scalar; needs `gravity` (environment) for buoyancy and `wall_temperature` (K) when a coupling feeds it | fluid flow by the lattice Boltzmann method (D3Q19 / D3Q27; BGK, TRT or regularised collisions; Smagorinsky and WALE turbulence): the scene's fluids and solid bodies on its grid, walls at their exact place, moving and spinning walls, inlets, outlets, symmetry, periodic faces and a log-law wall function; forces on bodies with drag, lift and Strouhal number, probes, flow rates, mass and energy budgets; heat (natural and forced convection, Boussinesq buoyancy with the environment's gravity, conjugate heat transfer with `heat`) and passive scalars with sources; the ambient gas from the environment (docs/physics/fluids.md) |
 
 Electromagnetics in a world is the time-harmonic form: it answers "how much power does this
 continuous wave deposit", which is what slow physics needs. Transient electromagnetics
-(pulses, S-parameters, far fields) still runs with `run` / `hem-cli run`; the `particles` module samples a particle-in-cell run for the heat its particles leave in metal.
+(pulses, S-parameters ([Kurokawa 1965](standards.md#s-parameters)), far fields) still runs with `run` / `hem-cli run`; the `particles` module samples a particle-in-cell run for the heat its particles leave in metal.
 
 `source` and `relaxation` are small reference modules with exact solutions, for building and
 testing couplings, checkpoints and the energy budget end to end. A module kind may also
