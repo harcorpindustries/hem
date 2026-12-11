@@ -1,7 +1,8 @@
 /*
  * Linear acoustics (src/acoustics) on the CPU reference, through scenes and the world engine:
  *
- *   - signals and WAV files (read back what was written, every sample format)
+ *   - signals and WAV files (read back what was written, every sample format; the RIFF/WAVE
+ *     chunk rules for PCM, IEEE float and WAVE_FORMAT_EXTENSIBLE)
  *   - a point source in free field against p = rho Q'(t - r / c) / (4 pi r)
  *   - rectangular room modes against the analytic frequencies and the scheme's own dispersion
  *     relation
@@ -111,6 +112,92 @@ static void test_wav(const char *dir) {
     ac_signal_free(&s);
     remove(path);
     free(x);
+}
+
+static uint32_t le32(const unsigned char *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* The chunks of a written WAV against the Microsoft RIFF/WAVE rules: the RIFF size is the file
+ * size less 8; 16-bit PCM has a 16-byte fmt; IEEE float has cbSize = 0 (18 bytes) and a fact
+ * chunk with the sample frames; more than two channels use WAVE_FORMAT_EXTENSIBLE (40 bytes,
+ * cbSize 22, the sub-format GUID of PCM or float). */
+static void test_wav_header(const char *dir) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/ac_header.wav", dir);
+    enum { FRAMES = 37 };
+    float x[3 * FRAMES];
+    for (int i = 0; i < 3 * FRAMES; ++i) {
+        x[i] = (float)(0.1 * sin(0.3 * i));
+    }
+    static const unsigned char guid_tail[14] = {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80,
+                                                0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
+    char err[256] = "";
+    for (int c = 0; c < 4; ++c) {
+        const int pcm = c & 1, channels = c < 2 ? 1 : 3;
+        const uint32_t bytes = pcm ? 2u : 4u;
+        CHECK(ac_wav_write(path, x, FRAMES, channels, 44100.0, pcm, err, sizeof err) == 0);
+        unsigned char buf[1024];
+        FILE *f = fopen(path, "rb");
+        const size_t len = f ? fread(buf, 1, sizeof buf, f) : 0;
+        if (f) {
+            fclose(f);
+        }
+        CHECK(len > 44 && memcmp(buf, "RIFF", 4) == 0 && memcmp(buf + 8, "WAVE", 4) == 0);
+        CHECK(le32(buf + 4) == len - 8);
+        /* walk the chunks */
+        uint32_t fmt_len = 0, fact_frames = 0, data_len = 0;
+        int have_fact = 0, fmt_at = 0;
+        size_t o = 12;
+        while (o + 8 <= len) {
+            const uint32_t cl = le32(buf + o + 4);
+            if (memcmp(buf + o, "fmt ", 4) == 0) {
+                fmt_len = cl;
+                fmt_at = (int)o + 8;
+            } else if (memcmp(buf + o, "fact", 4) == 0) {
+                have_fact = 1;
+                fact_frames = cl >= 4 ? le32(buf + o + 8) : 0;
+            } else if (memcmp(buf + o, "data", 4) == 0) {
+                data_len = cl;
+            }
+            o += 8u + cl + (cl & 1u);
+        }
+        CHECK(o == len); /* the chunks fill the file exactly */
+        CHECK(data_len == FRAMES * (uint32_t)channels * bytes);
+        if (fmt_at == 0) {
+            CHECK(0);
+            continue;
+        }
+        const unsigned char *fm = buf + fmt_at;
+        const unsigned tag = (unsigned)(fm[0] | fm[1] << 8);
+        const unsigned block = (unsigned)(fm[12] | fm[13] << 8);
+        CHECK(block == (unsigned)channels * bytes);
+        CHECK(le32(fm + 8) == 44100u * block);
+        if (channels > 2) {
+            CHECK(tag == 0xFFFEu && fmt_len == 40);
+            CHECK((fm[16] | fm[17] << 8) == 22);                  /* cbSize */
+            CHECK((unsigned)(fm[18] | fm[19] << 8) == bytes * 8); /* valid bits */
+            CHECK((unsigned)(fm[24] | fm[25] << 8) == (pcm ? 1u : 3u));
+            CHECK(memcmp(fm + 26, guid_tail, sizeof guid_tail) == 0);
+        } else {
+            CHECK(tag == (pcm ? 1u : 3u));
+            CHECK(fmt_len == (pcm ? 16u : 18u));
+            if (!pcm) {
+                CHECK((fm[16] | fm[17] << 8) == 0); /* cbSize */
+            }
+        }
+        CHECK(have_fact == !pcm);
+        CHECK(pcm || fact_frames == (uint32_t)FRAMES);
+        /* and it reads back */
+        float *y = NULL;
+        size_t cnt = 0;
+        double rate = 0.0;
+        CHECK(ac_wav_read(path, channels - 1, &y, &cnt, &rate, err, sizeof err) == 0);
+        CHECK(cnt == (size_t)FRAMES && rate == 44100.0);
+        CHECK(y && fabs(y[5] - x[5 * channels + channels - 1]) <= (pcm ? 2.0 / 32767.0 : 0.0));
+        free(y);
+    }
+    remove(path);
 }
 
 /* ------------------------------------------------------------------ free field */
@@ -806,6 +893,8 @@ int main(int argc, char **argv) {
     RUN_TEST(test_signals);
     test_wav(dir);
     printf("[ -- ] test_wav\n");
+    test_wav_header(dir);
+    printf("[ -- ] test_wav_header\n");
     RUN_TEST(test_iso9613);
     RUN_TEST(test_free_field);
     RUN_TEST(test_room_modes);
