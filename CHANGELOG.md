@@ -9,6 +9,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
+  flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
+  the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
+  lattices; BGK, TRT and regularised collisions; Smagorinsky and WALE large-eddy turbulence;
+  distributions stored as deviations from equilibrium. Walls half way between cells or, on the
+  surfaces of bodies, at their exact place on every link (Bouzidi); sliding walls and spinning
+  bodies; velocity inlets (uniform or parabolic, ramped), pressure outlets, zero-gradient
+  outflow, symmetry and periodic faces; a log-law wall function that is exactly a no-slip wall
+  in the viscous sublayer. The time step comes from the velocity scale and a target Mach
+  number, and under-resolved or too fast set-ups are refused with a message that says what to
+  change; a run that becomes unstable stops with the time and speed. Fluids are the materials'
+  `fluid` groups and the environment's ambient gas, so the wind on Mars needs only the
+  environment. Forces on bodies by momentum exchange with drag and lift coefficients and the
+  Strouhal number, probes, flow rates through planes, mass and energy budgets, and checkpoints
+  that continue bit for bit. Fields `u`, `p`, `rho` and `vorticity`. Every option is in the
+  option schema (`module.fluid`, `fluid.boundary`, `fluid.force`, `fluid.probe`, `fluid.plane`).
+  Validated in CI against plane Poiseuille and Couette flow, curved walls against the
+  staircase, Hagen-Poiseuille in an inlet-outlet duct, the momentum and energy balances, mass
+  conservation, the lid-driven cavity at Re 100 (Ghia et al. 1982), flow past a cylinder at
+  Re 100 (Strouhal number and drag), and the GPU against the CPU. Examples:
+  `examples/world/fluid_cylinder.json`, `fluid_cavity.json`, `fluid_mars_wind.json`.
+- Thermodynamics: viscosity and thermal conductivity of gases by Sutherland's law
+  (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
+  heat capacities (`hem_gas_mixture`).
+- Particle-in-cell check: the growth rate of the cold two-stream instability against the
+  cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
+  Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
+- Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
+  particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on
+  the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
+  scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat`
+  (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the
+  schema, so the inspector and MCP edit them like any module's.
+- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
+  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
+  It covers the faces to other objects and materials too, so it can also model a heating
+  film between two bodies. Curved surfaces count their true area. Editable in the inspector
+  and through MCP like every heat option.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 - Releases carry a software bill of materials (`hem-vX.Y.Z-sbom.cdx.json`, CycloneDX 1.7 /
   ECMA-424 2nd edition) generated from the pinned dependencies by `tools/make_sbom.py`, plus
   build provenance and an SBOM attestation signed through GitHub artifact attestations
@@ -21,6 +64,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
+  so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
+  below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
+- Touchstone export (`.sNp` from the app, `hem-cli sparams`, MCP `export` and
+  `hem_sparams_write_touchstone`) follows the IBIS Open Forum Touchstone 2.1 (2024) file rules
+  with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
+  `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
+  `[Reference]` for ports with different impedances (these were refused before).
 - Builds use hardening flags (OpenSSF Compiler Options Hardening Guide): stack protector,
   `_FORTIFY_SOURCE=3` in optimised builds, stack-clash and control-flow protection, full
   RELRO and no executable stack on Linux, `/guard:cf` on MSVC. `-DHEM_HARDEN=OFF` turns them
@@ -28,10 +79,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI: every GitHub Action is on its latest release (Node.js 24 runtimes) and pinned by commit
   SHA, and workflow tokens are read-only by default; only the release job can write, sign and
   publish. `download-artifact` now fails on a digest mismatch.
-
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
+
+### Fixed
+
+- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+  Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
+  `cbSize` and a `fact` chunk, and files with more than two channels use
+  WAVE_FORMAT_EXTENSIBLE.
+- Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
+  mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
+  their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
+  frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
+  the exact `midband` beside the nominal centre.
 
 ## [1.6.0] - 2026-12-10
 
