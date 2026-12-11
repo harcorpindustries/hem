@@ -239,23 +239,23 @@ int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, in
                  int item_height, struct nk_vec2 size) {
     const struct nk_rect b = nk_widget_bounds(ctx);
     const int keyed = hem_ui_focus_next(ctx);
-    HemA11yNode *an = hem_a11y_ui_control(ctx, HEM_A11Y_COMBO, NULL, b);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_COMBO, NULL, b);
     int pick = -1;
-    if (an && count > 0) {
-        snprintf(an->value, sizeof an->value, "%s",
+    if (ak && count > 0) {
+        snprintf(ak->value, sizeof ak->value, "%s",
                  selected >= 0 && selected < count ? items[selected] : "");
-        an->actions |= HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_SET_VALUE | HEM_A11Y_ACT_INCREMENT |
+        ak->actions |= HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_SET_VALUE | HEM_A11Y_ACT_INCREMENT |
                        HEM_A11Y_ACT_DECREMENT;
         HemA11yAction a;
-        if (hem_a11y_ui_take(an, HEM_A11Y_ACT_SET_VALUE, &a)) {
+        if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &a)) {
             for (int i = 0; i < count; ++i) {
                 if (strcmp(items[i], a.value) == 0) {
                     pick = i;
                 }
             }
-        } else if (hem_a11y_ui_take(an, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_INCREMENT, NULL)) {
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_INCREMENT, NULL)) {
             pick = (selected + 1) % count;
-        } else if (hem_a11y_ui_take(an, HEM_A11Y_ACT_DECREMENT, NULL)) {
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
             pick = (selected + count - 1) % count;
         }
     }
@@ -534,11 +534,11 @@ int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const
         nk_tooltip(ctx, tooltip);
     }
     const int keyed = hem_ui_focus_widget(ctx, r, hem_theme_radius(HEM_UI_R_SM) * scale, scale);
-    HemA11yNode *an = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, tooltip, r);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, tooltip, r);
     int pressed = 0;
-    if (an) {
-        an->actions |= HEM_A11Y_ACT_CLICK;
-        pressed = hem_a11y_ui_take(an, HEM_A11Y_ACT_CLICK, NULL);
+    if (ak) {
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
     }
     return (hover && hem_ui_clicked(ctx, r)) || keyed || pressed;
 }
@@ -602,13 +602,13 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
         nk_tooltip(ctx, tooltip);
     }
     const int keyed = hem_ui_focus_widget(ctx, b, r, scale) && enabled;
-    HemA11yNode *an = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, label[0] ? label : tooltip, b);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, label[0] ? label : tooltip, b);
     int pressed = 0;
-    if (an) {
-        an->disabled = !enabled;
+    if (ak) {
+        ak->disabled = !enabled;
         if (enabled) {
-            an->actions |= HEM_A11Y_ACT_CLICK;
-            pressed = hem_a11y_ui_take(an, HEM_A11Y_ACT_CLICK, NULL);
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
         }
     }
     return clicked || keyed || pressed;

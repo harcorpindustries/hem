@@ -5,8 +5,9 @@
  * Objective-C runtime, like the menu bar and the gestures.
  */
 #include "app/a11y_ak.h"
+#include "app/a11y_ak_api.h"
+#include "hem/hem.h"
 
-#include <accesskit.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <stdio.h>
@@ -30,6 +31,11 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
     if (!ns_window || !((MsgId)objc_msgSend)(ns_window, sel_registerName("contentView"))) {
         return NULL;
     }
+    char err[300];
+    if (hem_ak_load(err, sizeof err) != 0) {
+        HEM_WARN("screen readers: %s; HEM runs without screen-reader support", err);
+        return NULL;
+    }
     HemA11yAdapter *a = (HemA11yAdapter *)calloc(1, sizeof *a);
     if (!a) {
         return NULL;
@@ -39,11 +45,11 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
      * view for the focused element (once for the process; the class is GLFW's) */
     static int forwarded;
     if (!forwarded) {
-        accesskit_macos_add_focus_forwarder_to_window_class("GLFWWindow");
+        hem_ak.accesskit_macos_add_focus_forwarder_to_window_class("GLFWWindow");
         forwarded = 1;
     }
     a->ns_window = ns_window;
-    a->ak = accesskit_macos_subclassing_adapter_for_window(
+    a->ak = hem_ak.accesskit_macos_subclassing_adapter_for_window(
         (void *)ns_window, hem_a11y_ak_factory, NULL, hem_a11y_ak_action, NULL);
     if (!a->ak) {
         free(a);
@@ -54,7 +60,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
 
 void hem_a11y_adapter_free(HemA11yAdapter *a) {
     if (a) {
-        accesskit_macos_subclassing_adapter_free(a->ak);
+        hem_ak.accesskit_macos_subclassing_adapter_free(a->ak);
         free(a);
     }
 }
@@ -64,9 +70,9 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
         return;
     }
     struct accesskit_macos_queued_events *ev =
-        accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
+        hem_ak.accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
     if (ev) {
-        accesskit_macos_queued_events_raise(ev);
+        hem_ak.accesskit_macos_queued_events_raise(ev);
     }
 }
 
@@ -75,9 +81,9 @@ void hem_a11y_adapter_window_focus(HemA11yAdapter *a, int focused) {
         return;
     }
     struct accesskit_macos_queued_events *ev =
-        accesskit_macos_subclassing_adapter_update_view_focus_state(a->ak, focused != 0);
+        hem_ak.accesskit_macos_subclassing_adapter_update_view_focus_state(a->ak, focused != 0);
     if (ev) {
-        accesskit_macos_queued_events_raise(ev);
+        hem_ak.accesskit_macos_queued_events_raise(ev);
     }
 }
 

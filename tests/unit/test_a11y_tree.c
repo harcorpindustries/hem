@@ -15,15 +15,13 @@
 #include "hem_test.h"
 
 #include "app/a11y_ak.h"
+#include "app/a11y_ak_api.h"
 #include "app/a11y_tree.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(HEM_HAVE_ACCESSKIT)
-#include <accesskit.h>
-#endif
 
 static const int k_ring = 0; /* any address stands for a focus ring */
 
@@ -176,11 +174,21 @@ static void test_full_tree(void) {
 
 #if defined(HEM_HAVE_ACCESSKIT)
 static void test_accesskit_update(void) {
+    /* the library next to the test, loaded at run time as the app loads it */
+    char err[300];
+    const int loaded = hem_ak_load(err, sizeof err);
+    if (loaded != 0) {
+        fprintf(stderr, "  %s\n", err);
+    }
+    CHECK(loaded == 0);
+    if (loaded != 0) {
+        return;
+    }
     HemA11yTree *t = (HemA11yTree *)calloc(1, sizeof *t);
     frame(t, "Running", "1.2 ns", 1);
     struct accesskit_tree_update *u = hem_a11y_ak_build(t);
     CHECK(u != NULL);
-    char *dbg = u ? accesskit_tree_update_debug(u) : NULL;
+    char *dbg = u ? hem_ak.accesskit_tree_update_debug(u) : NULL;
     CHECK(dbg != NULL);
     if (dbg) {
         /* the update names the controls and their roles */
@@ -188,10 +196,10 @@ static void test_accesskit_update(void) {
         CHECK(strstr(dbg, "Smooth field") != NULL);
         CHECK(strstr(dbg, "Running") != NULL);
         CHECK(strstr(dbg, "Switch") != NULL || strstr(dbg, "switch") != NULL);
-        accesskit_string_free(dbg);
+        hem_ak.accesskit_string_free(dbg);
     }
     if (u) {
-        accesskit_tree_update_free(u);
+        hem_ak.accesskit_tree_update_free(u);
     }
     free(t);
 }

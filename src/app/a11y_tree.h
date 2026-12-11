@@ -39,6 +39,11 @@ typedef enum HemA11yRole {
     HEM_A11Y_HEADING,
     HEM_A11Y_IMAGE, /* a field view or plot, described in words */
     HEM_A11Y_SLIDER,
+    HEM_A11Y_MENU_BAR,
+    HEM_A11Y_MENU,
+    HEM_A11Y_MENU_ITEM,
+    HEM_A11Y_MENU_ITEM_CHECK, /* a menu item that is on or off */
+    HEM_A11Y_MENU_ITEM_RADIO, /* one of a set of menu items */
     HEM_A11Y_ROLE_COUNT
 } HemA11yRole;
 
