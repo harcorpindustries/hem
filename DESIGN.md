@@ -84,7 +84,7 @@ These tones are used inside widgets and aren't palette tokens:
 
 ### Plot traces
 
-Probe and S-parameter traces cycle through these colours, in order (`HEM_TRACE_COLORS` in
+Probe and S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) traces cycle through these colours, in order (`HEM_TRACE_COLORS` in
 `theme.h`): `#5BFF8F` green, `#FFB000` amber, `#7FC8FF` sky blue, `#FF5E9C` pink, `#C9D9CE`
 grey, `#9C7BFF` violet. Particle species use the Okabe–Ito palette (Okabe and Ito 2008, "Color
 Universal Design"; `HEM_SPECIES_COLORS`): `#56B4E9`, `#E69F00`, `#009E73`, `#F0E442`, `#CC79A7`,
@@ -102,7 +102,7 @@ only cue.
 ### Field colormaps
 
 Defined in `shaders/slice.wgsl` and `shaders/volume.wgsl`, with the same ramps on the CPU in
-`src/io/slice_image.c` (MCP pictures, the colour bar). **Auto** picks Viridis for magnitudes
+`src/io/slice_image.c` (MCP ([MCP 2025-11-25](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis for magnitudes
 (|E|, |H|, densities) and Diverging for signed components.
 
 No formal standard covers colour maps for scientific data. HEM follows the published design
