@@ -57,6 +57,12 @@ hem_test_exe(test_fluid unit/test_fluid.c)
 target_link_libraries(test_fluid PRIVATE hem_cjson)
 add_test(NAME unit.fluid COMMAND test_fluid ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.fluid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the projection solver: the masked multigrid Poisson solve (order), Poiseuille (order), the
+# cavity against Ghia with its grid convergence index and against the lattice Boltzmann solver
+hem_test_exe(test_fluid_proj unit/test_fluid_proj.c)
+target_link_libraries(test_fluid_proj PRIVATE hem_cjson)
+add_test(NAME unit.fluid_proj COMMAND test_fluid_proj)
+set_tests_properties(unit.fluid_proj PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
 # convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
 # convection, and a heat module coupled to the flow (conjugate heat transfer)
