@@ -60,6 +60,10 @@ static const HemOption k_fluid[] = {
       "Heat capacity ratio cp / cv (ideal gas; must be > 1 then).", OFF(gamma), 0, NULL),
     W("surface_tension", HEM_OPT_NUMBER, "N/m", 0.0, 10.0, 0, 0, 0.0, NULL, NULL,
       "Surface tension against air.", OFF(surface_tension), 0, NULL),
+    W("expansion", HEM_OPT_NUMBER, "1/K", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+      "Volumetric thermal expansion coefficient of a liquid (its buoyancy in natural "
+      "convection; ideal gases use 1/T).",
+      OFF(expansion), 0, NULL),
 };
 
 static const HemOption k_mech[] = {
