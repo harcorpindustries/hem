@@ -2058,6 +2058,27 @@ static void oscilloscope(App *app, float height) {
             prev_y = 0.5f * (ylo + yhi);
         }
     }
+    {
+        /* the traces in words and as a table (WCAG 2.2 SC 1.1.1) */
+        const HemFdtdSetup *g = &sim->setup;
+        HemA11yPlot pl = {.title = "Probe signals",
+                          .x_name = "time",
+                          .x_unit = "s",
+                          .x0 = 0.0,
+                          .dx = g->dt,
+                          .note = app->plot_db ? "The plot shows each trace in dB of its peak"
+                                               : "The plot scales each trace to its peak"};
+        for (int p = 0; p < nplot && pl.ns < HEM_A11Y_PLOT_SERIES; ++p) {
+            if (!app->plot_hidden[p]) {
+                pl.s[pl.ns++] = (HemA11ySeries){.name = g->probe_name[p],
+                                                .unit = g->probe_comp[p] >= HEM_HX ? "A/m" : "V/m",
+                                                .yf = sim->probe_hist + p,
+                                                .stride = np,
+                                                .n = (int)have};
+            }
+        }
+        hem_a11y_ui_plot(ctx, b, &pl);
+    }
     /* sweep cursor at the current step, and the replayed step while reviewing */
     float cx = b.x + b.w * (float)hem_sim_step_index(sim) / (float)total;
     nk_stroke_line(cv, cx, b.y, cx, b.y + b.h, 1.0f, hem_nk(HEM_COL_WARN, 140));
@@ -2371,6 +2392,37 @@ static void particle_plot(App *app, float height) {
     }
     const double total = (double)app->sim.setup.steps;
     const double *series[3] = {v->h_count, v->h_kinetic, v->h_field};
+    {
+        /* the history in words and as a table (WCAG 2.2 SC 1.1.1); x is the step */
+        static double *steps;
+        static int cap;
+        if (v->nh > cap) {
+            double *grown = (double *)realloc(steps, sizeof *steps * (size_t)v->nh);
+            if (grown) {
+                steps = grown;
+                cap = v->nh;
+            }
+        }
+        if (steps && cap >= v->nh) {
+            for (int i = 0; i < v->nh; ++i) {
+                steps[i] = (double)v->h_step[i];
+            }
+            HemA11yPlot pl = {.title = "Charged particles over the run",
+                              .x_name = "step",
+                              .x_unit = "",
+                              .x = steps,
+                              .note = "The plot scales each line to its peak"};
+            pl.s[pl.ns++] = (HemA11ySeries){.name = "Particles", .unit = "", .yd = v->h_count,
+                                            .n = v->nh};
+            pl.s[pl.ns++] = (HemA11ySeries){.name = "Kinetic energy", .unit = "J",
+                                            .yd = v->h_kinetic, .n = v->nh};
+            if (v->has_field) {
+                pl.s[pl.ns++] = (HemA11ySeries){.name = "Field energy", .unit = "J",
+                                                .yd = v->h_field, .n = v->nh};
+            }
+            hem_a11y_ui_plot(ctx, b, &pl);
+        }
+    }
     for (int t = 0; t < 3; ++t) {
         double peak = 0.0;
         for (int i = 0; i < v->nh; ++i) {
@@ -2475,20 +2527,33 @@ static void probes_panel(App *app) {
         const HemFdtdSetup *g = &sim->setup;
         const int nplot = (int)(g->nprobe < HEM_MAX_PLOT_PROBES ? g->nprobe : HEM_MAX_PLOT_PROBES);
         for (int p = 0; p < nplot; ++p) {
-            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW_KV));
-            nk_layout_row_template_push_static(ctx, S(16));
+            /* the swatch shows or hides the trace: a 24 px target in the Tab order, a switch
+             * for screen readers (WCAG 2.2 SC 2.1.1, 2.5.8, 4.1.2) */
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(24));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_push_static(ctx, S(104));
             nk_layout_row_template_end(ctx);
             struct nk_rect sw;
-            if (nk_widget(&sw, ctx) != NK_WIDGET_INVALID) {
+            const int vis = nk_widget(&sw, ctx) != NK_WIDGET_INVALID;
+            int flip = hem_ui_focus_widget(ctx, sw, hem_theme_radius(HEM_UI_R_SM) * s, s);
+            char show[96];
+            snprintf(show, sizeof show, "Show %s", g->probe_name[p]);
+            HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_SWITCH, show, sw);
+            if (ak) {
+                ak->toggled = (signed char)!app->plot_hidden[p];
+                ak->actions |= HEM_A11Y_ACT_CLICK;
+                flip |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+            }
+            if (vis) {
                 const float q = S(8);
-                struct nk_rect sq = nk_rect(sw.x, sw.y + (sw.h - q) * 0.5f, q, q);
+                struct nk_rect sq = nk_rect(sw.x + (sw.w - q) * 0.5f, sw.y + (sw.h - q) * 0.5f, q, q);
                 nk_fill_rect(nk_window_get_canvas(ctx), sq, 0,
                              hem_nk(k_trace_colors[p], app->plot_hidden[p] ? 50 : 255));
-                if (hem_ui_clicked(ctx, sw)) {
-                    app->plot_hidden[p] = !app->plot_hidden[p];
-                }
+                flip |= hem_ui_clicked(ctx, sw);
+            }
+            if (flip) {
+                app->plot_hidden[p] = !app->plot_hidden[p];
             }
             snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s", g->probe_name[p],
                      hem_component_name(g->probe_comp[p]));
@@ -2989,6 +3054,66 @@ static void viewport_overlay(App *app) {
 }
 
 /* 3D view: toolbar (top left) and a one-line hint (bottom left). */
+/* The 3D view in words (WCAG 2.2 SC 1.1.1): the objects, the field and its slice, the
+ * volume display and the camera. */
+static void view3d_words(App *app, struct nk_rect area) {
+    if (!hem_a11y_ui_on()) {
+        return;
+    }
+    const HemView3D *v3 = &app->w->v3d;
+    char d[320];
+    size_t at = 0;
+    if (!app->sim.has_scene) {
+        hem_a11y_ui_image(app->w->nk, area, "3D view", "No scene loaded");
+        return;
+    }
+    const HemScene *sc = &app->sim.scene;
+    int hidden = 0;
+    for (int i = 0; i < sc->n_shapes && i < v3->n_hidden; ++i) {
+        hidden += v3->hidden && v3->hidden[i];
+    }
+    at += (size_t)snprintf(d + at, sizeof d - at, "%d object%s", sc->n_shapes,
+                           sc->n_shapes == 1 ? "" : "s");
+    for (int i = 0; i < sc->n_shapes && i < 6 && at < sizeof d - 1; ++i) {
+        at += (size_t)snprintf(d + at, sizeof d - at, "%s%s", i ? ", " : ": ", sc->shapes[i].name);
+        at = at < sizeof d ? at : sizeof d - 1;
+    }
+    if (sc->n_shapes > 6 && at < sizeof d - 1) {
+        at += (size_t)snprintf(d + at, sizeof d - at, " and %d more", sc->n_shapes - 6);
+        at = at < sizeof d ? at : sizeof d - 1;
+    }
+    if (hidden && at < sizeof d - 1) {
+        at += (size_t)snprintf(d + at, sizeof d - at, " (%d hidden)", hidden);
+        at = at < sizeof d ? at : sizeof d - 1;
+    }
+    if (app->sim.has_setup && v3->show_slice && at < sizeof d - 1) {
+        const HemFdtdSetup *g = &app->sim.setup;
+        const double cell[3] = {g->dx, g->dy, g->dz};
+        const int ax = app->w->view.axis;
+        char pos[32];
+        hem_format_length(g->origin[ax] + app->w->view.index * cell[ax], pos, sizeof pos);
+        at += (size_t)snprintf(d + at, sizeof d - at, ". Field %s on the slice %c = %s",
+                               k_comp_items[app->w->view.component & 7], "xyz"[ax], pos);
+        at = at < sizeof d ? at : sizeof d - 1;
+    }
+    if (app->prefs.volume.mode != HEM_VOLUME_OFF && at < sizeof d - 1) {
+        static const char *const vm[4] = {"off", "a cloud", "isosurfaces", "a cloud and isosurfaces"};
+        at += (size_t)snprintf(d + at, sizeof d - at, ", the field's volume as %s",
+                               vm[app->prefs.volume.mode & 3]);
+        at = at < sizeof d ? at : sizeof d - 1;
+    }
+    if (at < sizeof d - 1) {
+        char dist[32];
+        hem_format_length(v3->dist, dist, sizeof dist);
+        snprintf(d + at, sizeof d - at,
+                 ". Camera %s from the centre, turned %.0f degrees about the vertical and "
+                 "%.0f degrees up%s.",
+                 dist, v3->yaw * 180.0 / 3.14159265358979, v3->pitch * 180.0 / 3.14159265358979,
+                 v3->xray ? "; x-ray on" : "");
+    }
+    hem_a11y_ui_image(app->w->nk, area, "3D view", d);
+}
+
 static void view3d_overlay(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect v = app->w->r_view;
@@ -3041,6 +3166,7 @@ static void view3d_overlay(App *app) {
             }
         }
         nk_layout_row_end(ctx);
+        view3d_words(app, nkr(v));
     }
     nk_end(ctx);
     if (app->prefs.volume.mode != HEM_VOLUME_OFF && app->volume.valid) {

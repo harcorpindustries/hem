@@ -221,7 +221,7 @@ const char *hem_a11y_role_name(HemA11yRole role) {
         "combo box",       "tree item",   "link",         "label",
         "status",          "heading",     "image",        "slider",
         "menu bar",        "menu",        "menu item",    "check menu item",
-        "radio menu item", "tab"};
+        "radio menu item", "tab", "table", "row", "cell", "column header"};
     return (int)role >= 0 && role < HEM_A11Y_ROLE_COUNT ? names[role] : "?";
 }
 

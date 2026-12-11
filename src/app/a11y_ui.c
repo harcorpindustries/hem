@@ -1,6 +1,9 @@
 #include "app/a11y_ui.h"
 
 #include "app/ui_widgets.h"
+#include "io/si_units.h"
+
+#include <math.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,6 +215,131 @@ void hem_a11y_ui_close(void) {
     if (hem_a11y_ui_on() && g_build->depth > 2) {
         hem_a11y_tree_close(g_build);
     }
+}
+
+void hem_a11y_format(double v, const char *unit, char *out, size_t n) {
+    if (!isfinite(v)) {
+        snprintf(out, n, "not a number");
+    } else if (!unit || !unit[0] || strcmp(unit, "dB") == 0 || strcmp(unit, "\xc2\xb0") == 0 ||
+               strcmp(unit, "%") == 0) {
+        snprintf(out, n, "%.4g%s%s", v, unit && unit[0] ? " " : "", unit ? unit : "");
+    } else {
+        hem_format_si(v, unit, 4, 1, out, n);
+    }
+}
+
+static double series_at(const HemA11ySeries *s, int i) {
+    const size_t k = (size_t)i * (s->stride ? s->stride : 1u);
+    return s->yf ? (double)s->yf[k] : (s->yd ? s->yd[k] : 0.0);
+}
+
+static double plot_x(const HemA11yPlot *p, int i) {
+    return p->x ? p->x[i] : p->x0 + p->dx * (double)i;
+}
+
+void hem_a11y_ui_image(struct nk_context *ctx, struct nk_rect r, const char *name,
+                       const char *description) {
+    HemA11yNode *n = hem_a11y_ui_add(ctx, HEM_A11Y_IMAGE, name, r);
+    if (n && description) {
+        snprintf(n->description, sizeof n->description, "%s", description);
+    }
+}
+
+void hem_a11y_ui_plot(struct nk_context *ctx, struct nk_rect r, const HemA11yPlot *p) {
+    if (!hem_a11y_ui_on() || !p) {
+        return;
+    }
+    HemA11yNode *img = hem_a11y_ui_add(ctx, HEM_A11Y_IMAGE, p->title, r);
+    if (!img) {
+        return;
+    }
+    int n = 0;
+    for (int k = 0; k < p->ns; ++k) {
+        n = p->s[k].n > n ? p->s[k].n : n;
+    }
+    char x0[48], x1[48], d[320];
+    size_t at = 0;
+    if (n > 0) {
+        hem_a11y_format(plot_x(p, 0), p->x_unit, x0, sizeof x0);
+        hem_a11y_format(plot_x(p, n - 1), p->x_unit, x1, sizeof x1);
+        at += (size_t)snprintf(d + at, sizeof d - at, "%d point%s of %s from %s to %s.", n,
+                               n == 1 ? "" : "s", p->x_name, x0, x1);
+    } else {
+        at += (size_t)snprintf(d + at, sizeof d - at, "No data yet.");
+    }
+    at = at < sizeof d ? at : sizeof d - 1;
+    for (int k = 0; k < p->ns && at < sizeof d - 1; ++k) {
+        const HemA11ySeries *s = &p->s[k];
+        double lo = INFINITY, hi = -INFINITY, peak = 0.0;
+        int ip = 0;
+        for (int i = 0; i < s->n; ++i) {
+            const double v = series_at(s, i);
+            if (!isfinite(v)) {
+                continue;
+            }
+            lo = v < lo ? v : lo;
+            hi = v > hi ? v : hi;
+            if (fabs(v) > fabs(peak)) {
+                peak = v;
+                ip = i;
+            }
+        }
+        if (s->n == 0 || !isfinite(lo)) {
+            continue;
+        }
+        char a[48], b[48], c[48], xp[48];
+        hem_a11y_format(lo, s->unit, a, sizeof a);
+        hem_a11y_format(hi, s->unit, b, sizeof b);
+        hem_a11y_format(peak, s->unit, c, sizeof c);
+        hem_a11y_format(plot_x(p, ip), p->x_unit, xp, sizeof xp);
+        at += (size_t)snprintf(d + at, sizeof d - at, " %s: %s to %s, peak %s at %s.", s->name,
+                               a, b, c, xp);
+        at = at < sizeof d ? at : sizeof d - 1; /* full: the rest is cut */
+    }
+    if (p->note && at < sizeof d - 1) {
+        snprintf(d + at, sizeof d - at, " %s.", p->note);
+    }
+    snprintf(img->description, sizeof img->description, "%s", d);
+    if (n == 0) {
+        return;
+    }
+    /* the data as a table: a header row, then rows evenly spread over the data */
+    hem_a11y_ui_enter(img);
+    HemA11yNode *table = hem_a11y_ui_add(ctx, HEM_A11Y_TABLE, "Data", r);
+    hem_a11y_ui_enter(table);
+    HemA11yNode *hdr = hem_a11y_ui_add(ctx, HEM_A11Y_ROW, "Columns", r);
+    hem_a11y_ui_enter(hdr);
+    char label[120];
+    snprintf(label, sizeof label, "%s%s%s%s", p->x_name, p->x_unit && p->x_unit[0] ? " (" : "",
+             p->x_unit ? p->x_unit : "", p->x_unit && p->x_unit[0] ? ")" : "");
+    hem_a11y_ui_add(ctx, HEM_A11Y_COLUMN_HEADER, label, r);
+    for (int k = 0; k < p->ns; ++k) {
+        snprintf(label, sizeof label, "%s%s%s%s", p->s[k].name,
+                 p->s[k].unit && p->s[k].unit[0] ? " (" : "", p->s[k].unit ? p->s[k].unit : "",
+                 p->s[k].unit && p->s[k].unit[0] ? ")" : "");
+        hem_a11y_ui_add(ctx, HEM_A11Y_COLUMN_HEADER, label, r);
+    }
+    hem_a11y_ui_close();
+    const int rows = n < HEM_A11Y_TABLE_ROWS ? n : HEM_A11Y_TABLE_ROWS;
+    for (int j = 0; j < rows; ++j) {
+        const int i = rows > 1 ? (int)((double)j * (n - 1) / (rows - 1) + 0.5) : 0;
+        char cell[48];
+        hem_a11y_format(plot_x(p, i), p->x_unit, cell, sizeof cell);
+        HemA11yNode *row = hem_a11y_ui_add(ctx, HEM_A11Y_ROW, cell, r);
+        hem_a11y_ui_enter(row);
+        hem_a11y_ui_add(ctx, HEM_A11Y_CELL, cell, r);
+        for (int k = 0; k < p->ns; ++k) {
+            if (i < p->s[k].n) {
+                hem_a11y_format(series_at(&p->s[k], i), p->s[k].unit, cell, sizeof cell);
+            } else {
+                snprintf(cell, sizeof cell, "none");
+            }
+            hem_a11y_ui_add(ctx, HEM_A11Y_CELL, cell, r);
+        }
+        hem_a11y_ui_close();
+    }
+    hem_a11y_ui_close(); /* the table */
+    hem_a11y_ui_close(); /* the image */
 }
 
 int hem_a11y_ui_take(const HemA11yNode *n, unsigned kind, HemA11yAction *out) {

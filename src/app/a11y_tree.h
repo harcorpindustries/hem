@@ -18,7 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define HEM_A11Y_MAX_NODES 1024
+#define HEM_A11Y_MAX_NODES 2048
 #define HEM_A11Y_MAX_DEPTH 16
 #define HEM_A11Y_ROOT_ID   1u /* the window */
 
@@ -45,6 +45,10 @@ typedef enum HemA11yRole {
     HEM_A11Y_MENU_ITEM_CHECK, /* a menu item that is on or off */
     HEM_A11Y_MENU_ITEM_RADIO, /* one of a set of menu items */
     HEM_A11Y_TAB,             /* a category or page picker (Settings) */
+    HEM_A11Y_TABLE,           /* a plot's data as a table */
+    HEM_A11Y_ROW,
+    HEM_A11Y_CELL,
+    HEM_A11Y_COLUMN_HEADER,
     HEM_A11Y_ROLE_COUNT
 } HemA11yRole;
 
@@ -66,7 +70,7 @@ typedef struct HemA11yNode {
     HemA11yRole role;
     char name[96];
     char value[160];
-    char description[160];
+    char description[320];
     double num, num_min, num_max, num_step; /* a numeric value (has_num) */
     int has_num;
     signed char toggled;  /* -1 none, 0 off, 1 on */

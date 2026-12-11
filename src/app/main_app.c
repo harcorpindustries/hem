@@ -3889,6 +3889,46 @@ static void a11y_check_tree(App *app, const HemUiFocus *ring) {
     }
     printf("a11y: %d of %d controls in view have a named node (%d nodes in the tree)\n", named,
            controls, t->n);
+    if (ring != &app->main_w.focus || app->w->view_mode != 0) {
+        return;
+    }
+    /* 1.1.1 non-text content: the field view and the probe plot have text alternatives, and
+     * the plot's data is a table */
+    const HemA11yNode *field = NULL, *plot = NULL;
+    for (int k = 0; k < t->n; ++k) {
+        const HemA11yNode *o = &t->nodes[k];
+        if (o->role == HEM_A11Y_IMAGE && strcmp(o->name, "Field slice") == 0) {
+            field = o;
+        } else if (o->role == HEM_A11Y_IMAGE && strcmp(o->name, "Probe signals") == 0) {
+            plot = o;
+        }
+    }
+    if (!field || !field->description[0]) {
+        a11y_fail("1.1.1 non-text content: the field view has no description in words");
+    }
+    if (!plot || !strstr(plot->description, "peak")) {
+        a11y_fail("1.1.1 non-text content: the probe plot has no summary with its peaks");
+    } else {
+        int cells = 0, table = 0;
+        for (int k = 0; k < t->n; ++k) {
+            if (t->nodes[k].role == HEM_A11Y_TABLE && t->nodes[k].parent == plot->id) {
+                table = 1;
+                for (int r = 0; r < t->n; ++r) {
+                    if (t->nodes[r].role == HEM_A11Y_ROW && t->nodes[r].parent == t->nodes[k].id) {
+                        for (int c = 0; c < t->n; ++c) {
+                            cells += t->nodes[c].role == HEM_A11Y_CELL &&
+                                     t->nodes[c].parent == t->nodes[r].id;
+                        }
+                    }
+                }
+            }
+        }
+        if (!table || cells == 0) {
+            a11y_fail("1.1.1 non-text content: the probe plot's data is not a table");
+        }
+        printf("a11y: the probe plot: \"%s\" (%d cells in its table)\n", plot->description,
+               cells);
+    }
 }
 
 static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {

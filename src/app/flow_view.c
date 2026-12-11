@@ -6,6 +6,7 @@
  */
 #include "app/flow_view.h"
 
+#include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
@@ -266,10 +267,16 @@ static float text_w(const struct nk_user_font *f, const char *s) {
     return f->width(f->userdata, f->height, s, (int)strlen(s));
 }
 
+/* While set, text_at's text is also a label for screen readers (the side bar's numbers). */
+static struct nk_context *g_say;
+
 static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
                     const char *s, unsigned col, int align) {
     const float w = text_w(f, s);
     const float x0 = align == 1 ? x - w * 0.5f : (align == 2 ? x - w : x);
+    if (g_say) {
+        hem_a11y_ui_add(g_say, HEM_A11Y_LABEL, s, nk_rect(x0, y - f->height * 0.5f, w, f->height));
+    }
     nk_draw_text(cv, nk_rect(x0, y - f->height * 0.5f, w + 2, f->height), s, (int)strlen(s), f,
                  NO_BG, hem_nk(col, 255));
 }
@@ -342,6 +349,21 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
     }
     fv->shown_lo = lo;
     fv->shown_hi = hi;
+    {
+        /* the plane in words (WCAG 2.2 SC 1.1.1): what, where, the range shown */
+        char a[48], z[48], pos[48], d[512];
+        hem_a11y_format(lo, pl->unit, a, sizeof a);
+        hem_a11y_format(hi, pl->unit, z, sizeof z);
+        hem_format_length((double)pl->layer * g->cell[pl->axis], pos, sizeof pos);
+        snprintf(d, sizeof d,
+                 "%s of %s on the plane normal to %c at layer %ld (%s from the grid's start), "
+                 "%ld by %ld cells; colours from %s to %s; bodies in grey%s. The side bar has "
+                 "the forces and flow rates; File > Export saves the plane as a table.",
+                 pl->label ? pl->label : "Field", pl->mname ? pl->mname : "the flow",
+                 "xyz"[pl->axis], pl->layer, pos, n1, n2, a, z,
+                 fv->arrows ? ", arrows for the velocity" : "");
+        hem_a11y_ui_image(ctx, b, "Flow plane", d);
+    }
     /* the cells as one picture (a pixel per cell, a block of cells per pixel past 4096): the
      * UI's 16-bit indices hold about 8000 rectangles, not a plane of cells */
     long blk = 1;
@@ -464,8 +486,15 @@ static void row(struct nk_command_buffer *cv, const struct nk_user_font *f, stru
     *y += f->height + 6.0f;
 }
 
-/* The flow's numbers: the run, then forces, planes and budgets. */
+/* The flow's numbers: the run, then forces, planes and budgets (read out to screen readers). */
+static void side_bar_draw(App *app, struct nk_rect b, const Plane *pl);
 static void side_bar(App *app, struct nk_rect b, const Plane *pl) {
+    g_say = app->w->nk;
+    side_bar_draw(app, b, pl);
+    g_say = NULL;
+}
+
+static void side_bar_draw(App *app, struct nk_rect b, const Plane *pl) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *sf = small_font(app->w->nk);
     nk_fill_rect(cv, b, S(6), hem_nk(HEM_COL_HEADER, 200));

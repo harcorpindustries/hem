@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Screen readers: plots and pictures in words (WCAG 2.2 SC 1.1.1). Every plot (probe signals,
+  charged particles, far field, S-parameters, the Sound view, photon hits) names its series,
+  axes with units, ranges and peaks, with its data as a table under it; the 3D view says its
+  objects, field and slice, volume and camera; the Flow plane and the photon detector are
+  described; side-bar numbers are read out. The probe plot's legend swatches show and hide
+  their traces from the keyboard too (24 px targets in the Tab order).
 - Screen readers: every text field (names, paths, the command search, values) reports its text,
   caret and selection, and takes a value a screen reader sets (`hem_ui_edit()`).
 - Docs: `docs/accessibility.md` covers keyboard use, interface size and screen readers: what
