@@ -42,11 +42,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FL_MAGIC     "FLUI" /* first bytes of an FlSetup (a JSON string starts with {) */
-#define FL_QMAX      27     /* directions of the largest lattice */
-#define FL_MAX_SLOTS 64     /* distinct surface conditions */
-#define FL_MAX_MATS  255    /* fluid materials in one region */
-#define FL_CS2       (1.0 / 3.0)
+#define FL_MAGIC       "FLUI" /* first bytes of an FlSetup (a JSON string starts with {) */
+#define FL_QMAX        27     /* directions of the largest lattice */
+#define FL_MAX_SLOTS   64     /* distinct surface conditions */
+#define FL_MAX_MATS    255    /* fluid materials in one region */
+#define FL_CS2         (1.0 / 3.0)
+#define FL_MAX_SCALARS 8 /* passive scalars of one module */
+#define FL_MAX_FIELDS  9 /* advection-diffusion fields: temperature and the scalars */
+#define FL_TQ          7 /* D3Q7: directions of the advection-diffusion lattice */
 
 typedef enum FlLattice { FL_D3Q19 = 0, FL_D3Q27 } FlLattice;
 typedef enum FlCollision { FL_BGK = 0, FL_TRT, FL_REGULARIZED } FlCollision;
@@ -65,6 +68,22 @@ typedef enum FlFaceType {
 } FlFaceType;
 
 typedef enum FlProfile { FL_PROFILE_UNIFORM = 0, FL_PROFILE_PARABOLIC } FlProfile;
+
+/* Temperature: none (isothermal), carried with Boussinesq buoyancy, or carried passively. */
+typedef enum FlThermal { FL_THERMAL_NONE = 0, FL_THERMAL_BOUSSINESQ, FL_THERMAL_PASSIVE } FlThermal;
+
+/* Conditions of an advection-diffusion field (temperature, scalars) where a link leaves the
+ * fluid: no flux (bounce-back), a value (anti-bounce-back), a flux into the fluid, the value of
+ * a coupled field (temperature: the solid's), zero gradient (open faces). */
+typedef enum FlTBc {
+    FL_TBC_ZERO_FLUX = 0,
+    FL_TBC_VALUE,
+    FL_TBC_FLUX,
+    FL_TBC_COUPLED,
+    FL_TBC_ZERO_GRADIENT
+} FlTBc;
+
+typedef enum FlGravity { FL_GRAVITY_ENVIRONMENT = 0, FL_GRAVITY_FIXED, FL_GRAVITY_NONE } FlGravity;
 
 /* ------------------------------------------------------------------ lattice */
 
@@ -85,9 +104,13 @@ void fl_lattice_get(FlLattice l, FlLatticeDef *out);
 /* A fluid material: its properties at the reference state. */
 typedef struct FlMaterial {
     char name[HEM_NAME_MAX];
-    double rho; /* kg/m^3 */
-    double mu;  /* Pa s */
-    double nu;  /* m^2/s */
+    double rho;  /* kg/m^3 */
+    double mu;   /* Pa s */
+    double nu;   /* m^2/s */
+    double k;    /* W/(m K) (0: not given) */
+    double cp;   /* J/(kg K) (0: not given) */
+    double beta; /* 1/K: volumetric thermal expansion (0: not given) */
+    int gas;     /* an ideal gas: beta = 1 / T */
     int ambient;
 } FlMaterial;
 
@@ -118,6 +141,7 @@ typedef struct FlSetup {
     char env_species[16][16];
     double env_fraction[16];
     double env_gravity[3];
+    int coupled_wall_t; /* a coupling feeds <name>.wall_temperature */
     /* objects of the scene: names, centres and bounds (entities the options reference) */
     int nobj;
     char (*obj_name)[HEM_NAME_MAX];
@@ -134,6 +158,10 @@ typedef struct FlFace {
     double pressure;
     double ramp; /* s */
     int wall_function;
+    /* advection-diffusion fields (temperature first, then the scalars): condition and value
+     * (K or W/m^2 for temperature; the scalar's unit, or its unit times m/s for a flux) */
+    FlTBc t_type[FL_MAX_FIELDS];
+    double t_value[FL_MAX_FIELDS];
 } FlFace;
 
 /* A surface condition (walls of bodies), resolved. */
@@ -147,6 +175,8 @@ typedef struct FlSlot {
     double angular[3];      /* rad/s about centre */
     double centre[3];       /* m */
     double ramp;            /* s */
+    FlTBc t_type[FL_MAX_FIELDS];
+    double t_value[FL_MAX_FIELDS];
 } FlSlot;
 
 typedef struct FlForceDef {
@@ -167,6 +197,41 @@ typedef struct FlPlaneDef {
     int axis;
     double position;
 } FlPlaneDef;
+
+/* A passive scalar (smoke, humidity, a pollutant). */
+typedef struct FlScalarDef {
+    char name[HEM_NAME_MAX];
+    char unit[32];
+    double diffusivity; /* m^2/s */
+    double initial;
+    double schmidt_t; /* turbulent Schmidt number */
+} FlScalarDef;
+
+/* Where a source or an initial condition acts: an object's cells, a box, or a point. */
+typedef struct FlPlace {
+    int obj; /* >= 0: the object's cells */
+    int box; /* lo .. hi */
+    double lo[3], hi[3];
+    int point; /* the cell at lo */
+} FlPlace;
+
+/* A source of heat (field 0, W) or of a scalar (field 1 + k, its unit times m^3/s). */
+typedef struct FlSourceDef {
+    char name[HEM_NAME_MAX];
+    int field;
+    FlPlace at;
+    double rate;
+} FlSourceDef;
+
+/* An initial condition over a place: temperature (K, 0: none), velocity, scalar values. */
+typedef struct FlInitDef {
+    FlPlace at;
+    double temperature;
+    int has_velocity;
+    double velocity[3];
+    unsigned scalar_set; /* bit k: scalar k given */
+    double scalar[FL_MAX_SCALARS];
+} FlInitDef;
 
 /* Options resolved: what the model and the steppers read. */
 typedef struct FlConfig {
@@ -192,6 +257,21 @@ typedef struct FlConfig {
     FlProbeDef *probe;
     int nplane;
     FlPlaneDef *plane;
+    /* heat and scalars */
+    FlThermal thermal;
+    double t_gradient[3]; /* K/m: initial temperature gradient about the region's centre */
+    double t_noise;       /* K: amplitude of a random initial perturbation */
+    uint32_t seed;
+    double expansion; /* 1/K (0: from the fluid) */
+    double prandtl_t; /* turbulent Prandtl number */
+    FlGravity gravity;
+    double gravity_vector[3];
+    int nscalar;
+    FlScalarDef scalar[FL_MAX_SCALARS];
+    int nsource;
+    FlSourceDef *source;
+    int ninit;
+    FlInitDef *init;
 } FlConfig;
 
 /* ------------------------------------------------------------------ the model (lattice units) */
@@ -203,7 +283,9 @@ typedef struct FlUnits {
     double p0;     /* Pa: the reference pressure */
     double u_lat;  /* lattice velocity of the velocity scale */
     double u_scale, l_scale;
-    double tau0; /* relaxation time of the background fluid */
+    double tau0;   /* relaxation time of the background fluid */
+    double t0;     /* K: the reference temperature (theta = T - t0) */
+    double rhocp0; /* J/(m^3 K) of the reference fluid */
 } FlUnits;
 
 /* Per-cell information word (FlModel.info): bits 0-1 the kind, bits 8-15 the fluid material. */
@@ -257,11 +339,30 @@ typedef struct FlModel {
     int nprobe;
     uint32_t (*probe_cell)[8];
     double (*probe_w)[8];
+    /* advection-diffusion fields (D3Q7): temperature (when thermal) then the scalars */
+    int nd;                                     /* fields */
+    int thermal;                                /* FlThermal */
+    int field0;                                 /* scalar k is field field0 + k */
+    double omega_g[FL_MAX_FIELDS][FL_MAX_MATS]; /* 1 / tau of each field in each material */
+    double turb_g[FL_MAX_FIELDS];               /* 4 / (turbulent Prandtl or Schmidt number) */
+    double beta[FL_MAX_MATS];                   /* 1/K of each material */
+    double rhocp[FL_MAX_MATS];                  /* J/(m^3 K) of each material */
+    double *grav;                               /* per cell: gravity (lattice), 3 n; or NULL */
+    struct {
+        FlTBc type[FL_MAX_FIELDS];
+        double value[FL_MAX_FIELDS]; /* theta (K) or a value; per link per step for a flux */
+    } tface[6], tslot[FL_MAX_SLOTS];
+    double *gsrc;       /* per field and cell: the source per step (nd n), or NULL */
+    double *wall_theta; /* per cell: the coupled wall temperature, theta (n), or NULL */
+    int nwall;          /* solid cells next to the fluid across a face (for their heat) */
+    uint32_t *wall_cell;
 } FlModel;
 
-/* Macroscopic values per cell kept by the steppers (FL_MAC of them, component after component):
- * rho - 1, ux, uy, uz (lattice), and the viscous dissipation 2 rho nu_eff S:S. */
-#define FL_MAC 5
+/* Macroscopic values per cell kept by the steppers (component after component): rho - 1, ux,
+ * uy, uz (lattice), the viscous dissipation 2 rho nu_eff S:S, then each advection-diffusion
+ * field (theta for temperature). FL_MAC + nd of them. */
+#define FL_MAC     5
+#define FL_NMAC(m) (FL_MAC + (m)->nd)
 
 /* ------------------------------------------------------------------ set-up (fluid_setup.c) */
 
@@ -281,6 +382,8 @@ FlSetup *fl_setup_from_json(const char *json, const HemGridSpec *g, char *err, s
 int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err, size_t err_size);
 /* Build the model. */
 int fl_model_init(FlModel *m, const FlSetup *s, const FlConfig *cfg, char *err, size_t err_size);
+/* Is cell q in the place (an object's cells, a box of cell centres, a point's cell)? */
+int fl_place_has(const FlSetup *s, const FlPlace *pl, size_t q);
 void fl_model_free(FlModel *m);
 
 /* ------------------------------------------------------------------ steppers (fluid_cpu.c) */
@@ -289,14 +392,19 @@ void fl_model_free(FlModel *m);
  * macroscopic values (FL_MAC * ncell), double on the CPU. */
 typedef struct FlState {
     double *f[2];   /* post-collision distributions: [cur] is the latest */
+    double *g[2];   /* advection-diffusion distributions: g[(k * 7 + i) * ncell + q] */
     double *mac[2]; /* macroscopic values of the latest step [cur] and the one before */
     int cur;
 } FlState;
 
 int fl_state_alloc(FlState *st, const FlModel *m);
 void fl_state_free(FlState *st);
-/* Equilibrium at density 1 + drho and velocity u (lattice), everywhere fluid. */
+/* Equilibrium at density 1 and velocity u (lattice) everywhere in the fluid, and the fields at
+ * their values theta[k] (NULL: zero). */
 void fl_state_init(const FlModel *m, FlState *st, const double u[3]);
+/* Set cell q to equilibrium at velocity u and field values val[0 .. nd) (initial conditions). */
+void fl_state_set_cell(const FlModel *m, FlState *st, size_t q, const double u[3],
+                       const double *val);
 /* Equilibrium deviation f_i^eq - w_i of direction i. */
 double fl_feq(const FlLatticeDef *lat, int i, double rho, const double u[3]);
 
@@ -308,6 +416,9 @@ void fl_cpu_step(const FlModel *m, FlState *st, long step, void *pool);
 void fl_cpu_force(const FlModel *m, const FlState *st, int k, long step, double out[3]);
 /* Probe values (rho - 1, ux, uy, uz) interpolated from the latest macroscopic values. */
 void fl_probe_values(const FlModel *m, const double *mac, int k, double out[4]);
+/* The heat (J) the step just taken carried from the fluid into each solid cell of the wall list
+ * (added to acc[0 .. nwall)); call after fl_cpu_step. */
+void fl_cpu_wall_heat(const FlModel *m, const FlState *st, long step, double *acc);
 
 /* The law of the wall: the friction velocity u_tau (lattice) for a tangential speed u at
  * distance y from a wall in a fluid of kinematic viscosity nu (viscous sublayer below
@@ -334,8 +445,15 @@ uint32_t fl_gpu_stride(const FlGpu *g);
  * next row of rec). The number of rows written goes to *rows. */
 int fl_gpu_run(FlGpu *g, const FlModel *m, long first, int steps, const uint8_t *sample, float *rec,
                int *rows, char *err, size_t err_size);
-/* The latest macroscopic values (FL_MAC * ncell floats). */
+/* The latest macroscopic values (FL_NMAC * ncell floats). */
 int fl_gpu_get_mac(FlGpu *g, const FlModel *m, float *mac);
+/* The heat carried into the wall cells since the last call (J per wall cell, then zeroed). */
+int fl_gpu_take_wall_heat(FlGpu *g, const FlModel *m, double *acc);
+/* Set the GPU's wall heat accumulators (a restore). */
+int fl_gpu_set_wall_heat(FlGpu *g, const FlModel *m, const double *acc);
+/* Upload what fields from other modules set in the model: the gravity of the buoyancy and the
+ * coupled wall temperatures. */
+int fl_gpu_upload_fields(FlGpu *g, const FlModel *m);
 
 /* ------------------------------------------------------------------ the module (fluid_module.c) */
 
@@ -381,6 +499,10 @@ typedef struct FlReport {
     double energy_in;             /* J: work of body forces and net energy flux in through faces */
     double dissipated;            /* J: viscous dissipation so far */
     double power_in, dissipation; /* W now */
+    double t_min, t_max, t_mean;  /* K over the fluid (thermal) */
+    double heat_to_walls;         /* W into solid bodies now (over the last window) */
+    double heat_to_walls_total;   /* J so far */
+    double thermal_energy;        /* J: rho cp (T - t0) over the fluid */
     int on_gpu;
     int active;
     int nforce, nplane, nprobe;
@@ -404,8 +526,11 @@ const double *fl_module_sample_times(void *state, size_t *count);
 int fl_module_value_at(void *state, const double p[3], double u[3], double *pressure);
 const FlModel *fl_module_model(void *state);
 const FlConfig *fl_module_config(void *state);
-/* The latest macroscopic values (FL_MAC * ncell, lattice units). */
+/* The latest macroscopic values (FL_NMAC * ncell, lattice units). */
 int fl_module_mac(void *state, double **mac);
+/* Index of the field of scalar `name` (-1: none), and temperature (K) at a point now. */
+int fl_module_scalar_find(void *state, const char *name);
+double fl_module_temperature_at(void *state, const double p[3]);
 /* The state of module `module` of a world when it is a fluid module (its name in *name). */
 void *fl_world_module(HemWorld *w, int module, const char **name);
 
