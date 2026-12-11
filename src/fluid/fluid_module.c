@@ -10,6 +10,7 @@
 #include "fluid/fluid.h"
 
 #include "hem/hem.h"
+#include "numerics/philox.h"
 #include "platform/pool.h"
 #include "world/world_internal.h"
 
@@ -19,7 +20,7 @@
 #include <string.h>
 
 #define GPU_AUTO_CELLS 32768u /* device "auto": the GPU from this many cells on */
-#define POOL_MIN_CELLS 4096u  /* threads on the CPU from this many cells on */
+#define POOL_MIN_CELLS 1024u  /* threads on the CPU from this many cells on */
 #define BLOB_VERSION   1.0
 #define BLOB_HEAD      24
 
@@ -50,7 +51,14 @@ typedef struct Fl {
     FlForceReport *frep;
     FlPlaneReport *prep;
     char *obj_wall; /* per object: some fluid cell has a link to it */
+    /* heat into bodies: per wall cell (J) since the window began; over the last window; total */
+    double *wheat;
+    double heat_win, heat_win_t, heat_total;
+    double src_power; /* W of the heat sources */
+    double t_min, t_max, t_mean, eth;
     int self, f_u, f_p, f_rho, f_vort;
+    int f_lh, f_T, f_wheat, f_grav, f_wallt;
+    int f_scalar[FL_MAX_SCALARS];
     HemWorld *w;
     char fail[512];
 } Fl;
@@ -91,6 +99,7 @@ static void fl_destroy(void *state) {
     free(a->frep);
     free(a->prep);
     free(a->obj_wall);
+    free(a->wheat);
     free(a);
 }
 
@@ -142,9 +151,35 @@ static int fl_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
     a->f_p = hem_world_provide(w, self, "p", "Pa", HEM_LOC_CELL, 1);
     a->f_rho = hem_world_provide(w, self, "rho", "kg/m^3", HEM_LOC_CELL, 1);
     a->f_vort = hem_world_provide(w, self, "vorticity", "1/s", HEM_LOC_CELL, 3);
-    (void)err;
-    (void)n;
-    return a->f_u < 0 || a->f_p < 0 || a->f_rho < 0 || a->f_vort < 0 ? -1 : 0;
+    a->f_lh = hem_world_provide(w, self, "lighthill", "Pa/m^2", HEM_LOC_CELL, 1);
+    a->f_T = a->f_wheat = a->f_grav = a->f_wallt = -1;
+    int bad = a->f_u < 0 || a->f_p < 0 || a->f_rho < 0 || a->f_vort < 0 || a->f_lh < 0;
+    if (a->cfg.thermal != FL_THERMAL_NONE) {
+        a->f_T = hem_world_provide(w, self, "T", "K", HEM_LOC_CELL, 1);
+        a->f_wheat = hem_world_provide(w, self, "wall_heat", "W/m^3", HEM_LOC_CELL, 1);
+        bad |= a->f_T < 0 || a->f_wheat < 0;
+    }
+    for (int k = 0; k < a->cfg.nscalar; ++k) {
+        a->f_scalar[k] = hem_world_provide(w, self, a->cfg.scalar[k].name, a->cfg.scalar[k].unit,
+                                           HEM_LOC_CELL, 1);
+        bad |= a->f_scalar[k] < 0;
+    }
+    if (a->cfg.thermal == FL_THERMAL_BOUSSINESQ && a->cfg.gravity == FL_GRAVITY_ENVIRONMENT) {
+        a->f_grav = hem_world_require(w, self, "gravity", "m/s^2", HEM_LOC_CELL, 3);
+        bad |= a->f_grav < 0;
+    }
+    if (a->setup->coupled_wall_t) {
+        if (a->cfg.thermal == FL_THERMAL_NONE) {
+            snprintf(err, n, "fluid: a coupling feeds its wall_temperature, but thermal is none");
+            return -1;
+        }
+        a->f_wallt = hem_world_require(w, self, "wall_temperature", "K", HEM_LOC_CELL, 1);
+        bad |= a->f_wallt < 0;
+    }
+    if (bad) {
+        snprintf(err, n, "fluid: cannot declare its fields");
+    }
+    return bad ? -1 : 0;
 }
 
 static int pull_state(Fl *a) {
@@ -163,7 +198,7 @@ static int fetch_mac(Fl *a) {
     if (a->mac_fresh) {
         return 0;
     }
-    const size_t nm = (size_t)FL_MAC * a->m.ncell;
+    const size_t nm = (size_t)FL_NMAC(&a->m) * a->m.ncell;
     if (a->gpu && !a->synced) {
         float *f = (float *)malloc((nm ? nm : 1) * sizeof(float));
         if (!f || fl_gpu_get_mac(a->gpu, &a->m, f) != 0) {
@@ -187,6 +222,87 @@ static double vel_scale(const Fl *a) {
 
 static double p_scale(const Fl *a) {
     return a->m.units.rho0 * vel_scale(a) * vel_scale(a) * FL_CS2;
+}
+
+/* The gravity of the buoyancy from its field (m/s^2 at each cell, the environment's). */
+static void read_gravity(Fl *a) {
+    const float *g = a->f_grav >= 0 ? hem_world_field_data(a->w, a->f_grav) : NULL;
+    if (!g || !a->m.grav) {
+        return;
+    }
+    const double s = a->m.units.dt * a->m.units.dt / a->m.units.dx;
+    for (size_t i = 0; i < 3 * a->m.ncell; ++i) {
+        a->m.grav[i] = (double)g[i] * s;
+    }
+}
+
+/* The coupled wall temperatures from their field (solid cells; 0 K: not given yet). */
+static void read_wall_temperature(Fl *a) {
+    const float *t = a->f_wallt >= 0 ? hem_world_field_data(a->w, a->f_wallt) : NULL;
+    if (!t || !a->m.wall_theta) {
+        return;
+    }
+    for (size_t q = 0; q < a->m.ncell; ++q) {
+        if ((a->m.info[q] & 3u) != FL_KIND_FLUID && t[q] > 0.0f) {
+            a->m.wall_theta[q] = (double)t[q] - a->m.units.t0;
+        }
+    }
+}
+
+/* Initial state: velocity, temperature (with its gradient and noise), scalars, then the
+ * initial conditions over places, later ones winning. */
+static void initial_state(Fl *a) {
+    const FlModel *m = &a->m;
+    const FlConfig *c = &a->cfg;
+    const HemGridSpec *g = &a->setup->grid;
+    const double vs = vel_scale(a);
+    for (size_t q = 0; q < m->ncell; ++q) {
+        if ((m->info[q] & 3u) != FL_KIND_FLUID) {
+            continue;
+        }
+        const size_t idx[3] = {q % m->n[0], (q / m->n[0]) % m->n[1],
+                               q / ((size_t)m->n[0] * m->n[1])};
+        double u[3], val[FL_MAX_FIELDS] = {0.0};
+        for (int k = 0; k < 3; ++k) {
+            u[k] = c->initial_velocity[k] / vs;
+        }
+        if (m->field0) {
+            double th = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                const double x = ((double)idx[k] + 0.5 - 0.5 * (double)m->n[k]) * g->cell[k];
+                th += c->t_gradient[k] * x;
+            }
+            if (c->t_noise > 0.0) {
+                HemPhilox4 ctr = {{(uint32_t)q, 0x7EA7u, (uint32_t)((uint64_t)q >> 32), 0u}};
+                const HemPhilox4 r = hem_philox4x32_10(ctr, c->seed, 0x5EEDu);
+                th += c->t_noise * (2.0 * (double)hem_u01(r.v[0]) - 1.0);
+            }
+            val[0] = th;
+        }
+        for (int k = 0; k < c->nscalar; ++k) {
+            val[m->field0 + k] = c->scalar[k].initial;
+        }
+        for (int e = 0; e < c->ninit; ++e) {
+            const FlInitDef *d = &c->init[e];
+            if (!fl_place_has(a->setup, &d->at, q)) {
+                continue;
+            }
+            if (m->field0 && d->temperature > 0.0) {
+                val[0] = d->temperature - m->units.t0;
+            }
+            if (d->has_velocity) {
+                for (int k = 0; k < 3; ++k) {
+                    u[k] = d->velocity[k] / vs;
+                }
+            }
+            for (int k = 0; k < c->nscalar; ++k) {
+                if ((d->scalar_set >> k) & 1u) {
+                    val[m->field0 + k] = d->scalar[k];
+                }
+            }
+        }
+        fl_state_set_cell(m, &a->st, q, u, val);
+    }
 }
 
 /* ------------------------------------------------------------------ budgets */
@@ -256,6 +372,26 @@ static void budget_now(Fl *a) {
             }
         }
     }
+    /* heat: the thermal energy rho cp (T - t0) of the fluid and its temperature range */
+    double eth = 0.0, tsum = 0.0;
+    double tmin = INFINITY, tmax = -INFINITY;
+    long cnt = 0;
+    for (size_t q = 0; m->field0 && q < n; ++q) {
+        if (!is_fluid(a, q)) {
+            continue;
+        }
+        const double th = a->mac[(size_t)FL_MAC * n + q];
+        eth += m->rhocp[(m->info[q] >> 8) & 0xFFu] * th * dv;
+        tmin = fmin(tmin, th);
+        tmax = fmax(tmax, th);
+        tsum += th;
+        ++cnt;
+    }
+    a->eth = eth;
+    a->t_min = cnt ? m->units.t0 + tmin : 0.0;
+    a->t_max = cnt ? m->units.t0 + tmax : 0.0;
+    a->t_mean = cnt ? m->units.t0 + tsum / (double)cnt : 0.0;
+    pin += a->src_power;
     a->ke = ke;
     a->mass = mass;
     a->pin = pin;
@@ -282,6 +418,82 @@ static void budget_advance(Fl *a) {
 }
 
 /* ------------------------------------------------------------------ fields */
+
+/* A neighbour of cell x along axes (da, db) one step each (0, +1 or -1): across periodic faces;
+ * outside the box the cell itself (zero gradient). */
+static size_t neighbour(const FlModel *m, const long x[3], const int d[3]) {
+    long y[3];
+    for (int a = 0; a < 3; ++a) {
+        y[a] = x[a] + d[a];
+        const long na = (long)m->n[a];
+        if (y[a] < 0 || y[a] >= na) {
+            y[a] = (m->periodic >> a) & 1u ? (y[a] + na) % na : x[a];
+        }
+    }
+    return (size_t)y[0] + (size_t)m->n[0] * ((size_t)y[1] + (size_t)m->n[1] * (size_t)y[2]);
+}
+
+/* Lighthill's source of flow noise, d2(rho u_i u_j) / dx_i dx_j (Pa/m^2): the hook an acoustics
+ * module takes aeroacoustic sources from. */
+static int write_lighthill(Fl *a) {
+    float *lh = hem_world_field_data(a->w, a->f_lh);
+    const FlModel *m = &a->m;
+    const size_t n = m->ncell;
+    if (!lh) {
+        return 0;
+    }
+    double *t = (double *)malloc(6 * (n ? n : 1) * sizeof(double));
+    if (!t) {
+        return -1;
+    }
+    static const int pa[6] = {0, 1, 2, 0, 0, 1}, pb[6] = {0, 1, 2, 1, 2, 2};
+    const double vs = vel_scale(a), dx = m->units.dx;
+    for (size_t q = 0; q < n; ++q) {
+        const double rho = m->units.rho0 * (1.0 + a->mac[q]);
+        for (int k = 0; k < 6; ++k) {
+            t[(size_t)k * n + q] = is_fluid(a, q)
+                                       ? rho * a->mac[(size_t)(1 + pa[k]) * n + q] *
+                                             a->mac[(size_t)(1 + pb[k]) * n + q] * vs * vs
+                                       : 0.0;
+        }
+    }
+    for (size_t q = 0; q < n; ++q) {
+        if (!is_fluid(a, q)) {
+            lh[q] = 0.0f;
+            continue;
+        }
+        const long x[3] = {(long)(q % m->n[0]), (long)((q / m->n[0]) % m->n[1]),
+                           (long)(q / ((size_t)m->n[0] * m->n[1]))};
+        double s = 0.0;
+        for (int k = 0; k < 6; ++k) {
+            const double *tk = t + (size_t)k * n;
+            const int ia = pa[k], ib = pb[k];
+            if (ia == ib) {
+                int up[3] = {0, 0, 0}, dn[3] = {0, 0, 0};
+                up[ia] = 1;
+                dn[ia] = -1;
+                s += (tk[neighbour(m, x, up)] - 2.0 * tk[q] + tk[neighbour(m, x, dn)]) / (dx * dx);
+            } else {
+                int d1[3] = {0, 0, 0}, d2[3] = {0, 0, 0}, d3[3] = {0, 0, 0}, d4[3] = {0, 0, 0};
+                d1[ia] = 1;
+                d1[ib] = 1;
+                d2[ia] = 1;
+                d2[ib] = -1;
+                d3[ia] = -1;
+                d3[ib] = 1;
+                d4[ia] = -1;
+                d4[ib] = -1;
+                s += 2.0 *
+                     (tk[neighbour(m, x, d1)] - tk[neighbour(m, x, d2)] - tk[neighbour(m, x, d3)] +
+                      tk[neighbour(m, x, d4)]) /
+                     (4.0 * dx * dx);
+            }
+        }
+        lh[q] = (float)s;
+    }
+    free(t);
+    return 0;
+}
 
 static int write_fields(Fl *a) {
     if (fetch_mac(a) != 0) {
@@ -345,7 +557,20 @@ static int write_fields(Fl *a) {
             vort[(size_t)k * n + q] = fl ? (float)w[k] : 0.0f;
         }
     }
-    return 0;
+    /* temperature (solids: their coupled temperature, else the reference) and scalars */
+    float *T = a->f_T >= 0 ? hem_world_field_data(a->w, a->f_T) : NULL;
+    for (size_t q = 0; T && q < n; ++q) {
+        const double wall = m->wall_theta ? m->wall_theta[q] : 0.0;
+        T[q] = (float)(m->units.t0 + (is_fluid(a, q) ? a->mac[(size_t)FL_MAC * n + q] : wall));
+    }
+    for (int k = 0; k < a->cfg.nscalar; ++k) {
+        float *c = hem_world_field_data(a->w, a->f_scalar[k]);
+        const size_t at = (size_t)(FL_MAC + m->field0 + k) * n;
+        for (size_t q = 0; c && q < n; ++q) {
+            c[q] = is_fluid(a, q) ? (float)a->mac[at + q] : 0.0f;
+        }
+    }
+    return write_lighthill(a);
 }
 
 /* ------------------------------------------------------------------ set-up */
@@ -424,6 +649,12 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     const double u0[3] = {a->cfg.initial_velocity[0] / vs, a->cfg.initial_velocity[1] / vs,
                           a->cfg.initial_velocity[2] / vs};
     fl_state_init(&a->m, &a->st, u0);
+    initial_state(a);
+    read_gravity(a);
+    read_wall_temperature(a);
+    for (int k = 0; k < a->cfg.nsource; ++k) {
+        a->src_power += a->cfg.source[k].field == 0 ? a->cfg.source[k].rate : 0.0;
+    }
     const int threads = hem_threads_wanted();
     if (threads > 1 && (hem_threads_forced() || a->m.ncell >= POOL_MIN_CELLS)) {
         a->pool = hem_pool_create(threads);
@@ -433,7 +664,9 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         const double e = floor(a->cfg.sample_interval / a->m.units.dt + 0.5);
         a->every = e < 1.0 ? 1 : e > 1e9 ? 1000000000L : (long)e;
     }
-    a->mac = (double *)calloc((size_t)FL_MAC * (a->m.ncell ? a->m.ncell : 1), sizeof(double));
+    a->mac =
+        (double *)calloc((size_t)FL_NMAC(&a->m) * (a->m.ncell ? a->m.ncell : 1), sizeof(double));
+    a->wheat = (double *)calloc((size_t)(a->m.nwall ? a->m.nwall : 1), sizeof(double));
     a->frep = (FlForceReport *)calloc((size_t)(a->cfg.nforce ? a->cfg.nforce : 1), sizeof *a->frep);
     a->prep = (FlPlaneReport *)calloc((size_t)(a->cfg.nplane ? a->cfg.nplane : 1), sizeof *a->prep);
     a->obj_wall = (char *)calloc((size_t)(a->setup->nobj ? a->setup->nobj : 1), 1);
@@ -442,7 +675,7 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
             a->obj_wall[a->m.lobj[k]] = 1;
         }
     }
-    if (!a->mac || !a->frep || !a->prep || !a->obj_wall) {
+    if (!a->mac || !a->frep || !a->prep || !a->obj_wall || !a->wheat) {
         snprintf(err, n, "out of memory");
         return -1;
     }
@@ -531,6 +764,7 @@ static int cpu_steps(Fl *a, long count) {
     double *fv = pv + 4 * (np ? np : 1);
     for (long s = 0; s < count; ++s) {
         fl_cpu_step(&a->m, &a->st, a->steps, a->pool);
+        fl_cpu_wall_heat(&a->m, &a->st, a->steps, a->wheat);
         ++a->steps;
         if (a->steps % a->every == 0 && (np || nf)) {
             for (size_t k = 0; k < np; ++k) {
@@ -583,12 +817,53 @@ static int gpu_steps(Fl *a, long count, char *err, size_t n) {
         a->steps += steps;
         count -= steps;
     }
+    if (rc == 0 && a->m.nwall > 0 && fl_gpu_take_wall_heat(a->gpu, &a->m, a->wheat) != 0) {
+        snprintf(err, n, "GPU read failed");
+        rc = -1;
+    }
     a->synced = 0;
     free(rec);
     free(smp);
     free(pv);
     free(at);
     return rc;
+}
+
+/* The heat the window carried into bodies: per wall cell into name.wall_heat (W/m^3), and the
+ * totals; the accumulators start again. */
+static void take_wall_heat(Fl *a, double tw) {
+    float *wh = a->f_wheat >= 0 ? hem_world_field_data(a->w, a->f_wheat) : NULL;
+    const double dv = a->m.units.dx * a->m.units.dx * a->m.units.dx;
+    double sum = 0.0;
+    for (size_t q = 0; wh && q < a->m.ncell; ++q) {
+        wh[q] = 0.0f;
+    }
+    for (int k = 0; k < a->m.nwall; ++k) {
+        sum += a->wheat[k];
+        if (wh && tw > 0.0) {
+            wh[a->m.wall_cell[k]] = (float)(a->wheat[k] / (tw * dv));
+        }
+        a->wheat[k] = 0.0;
+    }
+    a->heat_win = sum;
+    a->heat_win_t = tw;
+    a->heat_total += sum;
+}
+
+static int fl_accept(void *st, HemWorld *w, int field) {
+    Fl *a = (Fl *)st;
+    (void)w;
+    if (!a->have_model) {
+        return 0;
+    }
+    if (field == a->f_grav) {
+        read_gravity(a);
+    } else if (field == a->f_wallt) {
+        read_wall_temperature(a);
+    } else {
+        return 0;
+    }
+    return a->gpu ? fl_gpu_upload_fields(a->gpu, &a->m) : 0;
 }
 
 static int fl_advance(void *st, HemWorld *w, double t, double dt, char *err, size_t n) {
@@ -616,6 +891,7 @@ static int fl_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
         snprintf(err, n, "GPU read failed");
         return -1;
     }
+    take_wall_heat(a, (double)count * a->m.units.dt);
     budget_advance(a);
     const double ma = a->umax_lat / sqrt(FL_CS2);
     if (!(ma <= a->cfg.mach_limit)) {
@@ -632,11 +908,26 @@ static int fl_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
 }
 
 /* ------------------------------------------------------------------ checkpoints
- * Blob (doubles): a header, the latest distributions and macroscopic values, then the series
- * (times, probes, forces). */
+ * Blob (doubles): a header, the latest distributions, advection-diffusion distributions and
+ * macroscopic values, the wall heat accumulators, the coupled wall temperatures and the gravity
+ * (when the model has them), then the series (times, probes, forces). */
+
+static size_t state_doubles(const Fl *a) {
+    const FlModel *m = &a->m;
+    return (size_t)m->q * m->ncell + (size_t)m->nd * FL_TQ * m->ncell +
+           (size_t)FL_NMAC(m) * m->ncell + (size_t)m->nwall + (m->wall_theta ? m->ncell : 0u) +
+           (m->grav ? 3u * m->ncell : 0u);
+}
 
 static size_t series_doubles(const Fl *a, size_t count) {
     return count * (1u + 4u * (size_t)a->cfg.nprobe + 3u * (size_t)a->cfg.nforce);
+}
+
+/* memcpy that accepts an empty copy from a NULL buffer (series and walls may be empty). */
+static void copy_bytes(void *dst, const void *src, size_t n) {
+    if (n) {
+        memcpy(dst, src, n);
+    }
 }
 
 static int fl_checkpoint(void *st, void **blob, size_t *size) {
@@ -644,8 +935,10 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
     if (pull_state(a) != 0) {
         return -1;
     }
-    const size_t nf = (size_t)a->m.q * a->m.ncell, nm = (size_t)FL_MAC * a->m.ncell;
-    const size_t total = BLOB_HEAD + nf + nm + series_doubles(a, a->nser);
+    const FlModel *m = &a->m;
+    const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_NMAC(m) * m->ncell;
+    const size_t ng = (size_t)m->nd * FL_TQ * m->ncell;
+    const size_t total = BLOB_HEAD + state_doubles(a) + series_doubles(a, a->nser);
     double *b = (double *)calloc(total, sizeof(double));
     if (!b) {
         return -1;
@@ -668,17 +961,34 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
     b[15] = (double)a->cfg.nprobe;
     b[16] = (double)a->cfg.nforce;
     b[17] = a->gpu ? 1.0 : 0.0;
+    b[18] = a->heat_total;
+    b[19] = a->heat_win;
+    b[20] = a->heat_win_t;
+    b[21] = (double)m->nd;
+    b[22] = (double)m->nwall;
     double *p = b + BLOB_HEAD;
-    memcpy(p, a->st.f[a->st.cur], nf * sizeof(double));
+    copy_bytes(p, a->st.f[a->st.cur], nf * sizeof(double));
     p += nf;
-    memcpy(p, a->st.mac[a->st.cur], nm * sizeof(double));
+    copy_bytes(p, a->st.g[a->st.cur], ng * sizeof(double));
+    p += ng;
+    copy_bytes(p, a->st.mac[a->st.cur], nm * sizeof(double));
     p += nm;
+    copy_bytes(p, a->wheat, (size_t)m->nwall * sizeof(double));
+    p += m->nwall;
+    if (m->wall_theta) {
+        copy_bytes(p, m->wall_theta, m->ncell * sizeof(double));
+        p += m->ncell;
+    }
+    if (m->grav) {
+        copy_bytes(p, m->grav, 3 * m->ncell * sizeof(double));
+        p += 3 * m->ncell;
+    }
     const size_t np = 4u * (size_t)a->cfg.nprobe, nfo = 3u * (size_t)a->cfg.nforce;
-    memcpy(p, a->t_ser, a->nser * sizeof(double));
+    copy_bytes(p, a->t_ser, a->nser * sizeof(double));
     p += a->nser;
-    memcpy(p, a->p_ser, a->nser * np * sizeof(double));
+    copy_bytes(p, a->p_ser, a->nser * np * sizeof(double));
     p += a->nser * np;
-    memcpy(p, a->f_ser, a->nser * nfo * sizeof(double));
+    copy_bytes(p, a->f_ser, a->nser * nfo * sizeof(double));
     *blob = b;
     *size = total * sizeof(double);
     return 0;
@@ -693,17 +1003,23 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     }
     /* the blob may sit at any alignment: copy, never cast */
     memcpy(head, src, sizeof head);
-    const size_t nf = (size_t)a->m.q * a->m.ncell, nm = (size_t)FL_MAC * a->m.ncell;
-    if (head[0] != BLOB_VERSION || head[1] != (double)a->m.ncell || head[2] != (double)a->m.q ||
-        head[14] != a->m.units.dt || head[15] != (double)a->cfg.nprobe ||
-        head[16] != (double)a->cfg.nforce || !(head[4] >= 0.0) || head[4] > (double)size ||
+    FlModel *m = &a->m;
+    const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_NMAC(m) * m->ncell;
+    const size_t ng = (size_t)m->nd * FL_TQ * m->ncell;
+    if (head[0] != BLOB_VERSION || head[1] != (double)m->ncell || head[2] != (double)m->q ||
+        head[14] != m->units.dt || head[15] != (double)a->cfg.nprobe ||
+        head[16] != (double)a->cfg.nforce || head[21] != (double)m->nd ||
+        head[22] != (double)m->nwall || !(head[4] >= 0.0) || head[4] > (double)size ||
         !(head[3] >= 0.0)) {
         return -1;
     }
     const size_t cnt = (size_t)head[4];
-    if ((BLOB_HEAD + nf + nm + series_doubles(a, cnt)) * sizeof(double) != size) {
+    if ((BLOB_HEAD + state_doubles(a) + series_doubles(a, cnt)) * sizeof(double) != size) {
         return -1;
     }
+    a->heat_total = head[18];
+    a->heat_win = head[19];
+    a->heat_win_t = head[20];
     a->steps = (long)head[3];
     a->mass0 = head[5];
     a->mass_in = head[6];
@@ -716,10 +1032,22 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     a->have_last = head[13] != 0.0;
     const unsigned char *p = src + BLOB_HEAD * sizeof(double);
     a->st.cur = 0;
-    memcpy(a->st.f[0], p, nf * sizeof(double));
+    copy_bytes(a->st.f[0], p, nf * sizeof(double));
     p += nf * sizeof(double);
-    memcpy(a->st.mac[0], p, nm * sizeof(double));
+    copy_bytes(a->st.g[0], p, ng * sizeof(double));
+    p += ng * sizeof(double);
+    copy_bytes(a->st.mac[0], p, nm * sizeof(double));
     p += nm * sizeof(double);
+    copy_bytes(a->wheat, p, (size_t)m->nwall * sizeof(double));
+    p += (size_t)m->nwall * sizeof(double);
+    if (m->wall_theta) {
+        copy_bytes(m->wall_theta, p, m->ncell * sizeof(double));
+        p += m->ncell * sizeof(double);
+    }
+    if (m->grav) {
+        copy_bytes(m->grav, p, 3 * m->ncell * sizeof(double));
+        p += 3 * m->ncell * sizeof(double);
+    }
     a->nser = 0;
     while (a->cap < cnt) {
         const size_t keep = a->nser;
@@ -730,15 +1058,17 @@ static int fl_restore(void *st, const void *blob, size_t size) {
         a->nser = keep;
     }
     const size_t np = 4u * (size_t)a->cfg.nprobe, nfo = 3u * (size_t)a->cfg.nforce;
-    memcpy(a->t_ser, p, cnt * sizeof(double));
+    copy_bytes(a->t_ser, p, cnt * sizeof(double));
     p += cnt * sizeof(double);
-    memcpy(a->p_ser, p, cnt * np * sizeof(double));
+    copy_bytes(a->p_ser, p, cnt * np * sizeof(double));
     p += cnt * np * sizeof(double);
-    memcpy(a->f_ser, p, cnt * nfo * sizeof(double));
+    copy_bytes(a->f_ser, p, cnt * nfo * sizeof(double));
     a->nser = cnt;
     a->dropped = 0;
     if (a->gpu) {
-        if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0) {
+        if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0 ||
+            fl_gpu_upload_fields(a->gpu, &a->m) != 0 ||
+            fl_gpu_set_wall_heat(a->gpu, &a->m, a->wheat) != 0) {
             return -1;
         }
         a->synced = 1;
@@ -758,8 +1088,9 @@ static void fl_stats(void *st, HemModuleStats *o) {
         return;
     }
     budget_now(a);
-    o->energy_stored = a->ke;
+    o->energy_stored = a->ke + a->eth;
     o->energy_in = a->e_in;
+    o->energy_out = a->heat_total;
     o->energy_lost = a->e_diss;
     o->bytes = (double)(2u * (size_t)a->m.q + 2u * FL_MAC) * (double)a->m.ncell * sizeof(double);
     o->steps = a->steps;
@@ -947,6 +1278,12 @@ int fl_module_report(void *state, FlReport *out) {
     out->dissipated = a->e_diss;
     out->power_in = a->pin;
     out->dissipation = a->diss;
+    out->t_min = a->t_min;
+    out->t_max = a->t_max;
+    out->t_mean = a->t_mean;
+    out->heat_to_walls = a->heat_win_t > 0.0 ? a->heat_win / a->heat_win_t : 0.0;
+    out->heat_to_walls_total = a->heat_total;
+    out->thermal_energy = a->eth;
     out->on_gpu = a->gpu != NULL;
     out->active = m->active;
     out->nforce = a->cfg.nforce;
@@ -1050,6 +1387,34 @@ const FlConfig *fl_module_config(void *state) {
     return a ? &a->cfg : NULL;
 }
 
+int fl_module_scalar_find(void *state, const char *name) {
+    const Fl *a = (const Fl *)state;
+    for (int i = 0; a && name && i < a->cfg.nscalar; ++i) {
+        if (strcmp(a->cfg.scalar[i].name, name) == 0) {
+            return a->m.field0 + i;
+        }
+    }
+    return -1;
+}
+
+double fl_module_temperature_at(void *state, const double p[3]) {
+    Fl *a = (Fl *)state;
+    if (!a || !a->have_model || !a->m.field0 || fetch_mac(a) != 0) {
+        return NAN;
+    }
+    const HemGridSpec *g = &a->setup->grid;
+    size_t idx[3];
+    for (int k = 0; k < 3; ++k) {
+        const double f = floor((p[k] - g->origin[k]) / g->cell[k]);
+        if (!(f >= 0.0) || f >= (double)g->n[k]) {
+            return NAN;
+        }
+        idx[k] = (size_t)f;
+    }
+    const size_t q = idx[0] + (size_t)g->n[0] * (idx[1] + (size_t)g->n[1] * idx[2]);
+    return is_fluid(a, q) ? a->m.units.t0 + a->mac[(size_t)FL_MAC * a->m.ncell + q] : NAN;
+}
+
 int fl_module_mac(void *state, double **mac) {
     Fl *a = (Fl *)state;
     *mac = NULL;
@@ -1074,5 +1439,5 @@ const HemModuleClass hem_fluid_module = {HEM_MODULE_CLASS_HEADER, .name = "fluid
                                          .create = fl_create,     .declare = fl_declare,
                                          .setup = fl_setup_cb,    .stable_dt = fl_stable,
                                          .advance = fl_advance,   .checkpoint = fl_checkpoint,
-                                         .restore = fl_restore,   .stats = fl_stats,
-                                         .destroy = fl_destroy};
+                                         .restore = fl_restore,   .accept = fl_accept,
+                                         .stats = fl_stats,       .destroy = fl_destroy};
