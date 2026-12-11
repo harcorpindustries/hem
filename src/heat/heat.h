@@ -182,6 +182,11 @@ HeatSetup *heat_setup_copy(const HeatSetup *s);
  * from the built-in library. */
 HeatSetup *heat_setup_from_json(const char *json, const HemGridSpec *g, char *err, size_t err_size);
 
+/* Signed distance from p to the surface of a box, sphere or cylinder (negative inside; NAN for
+ * other shapes), and the outward unit normal nearest to p (central differences of step). */
+double heat_shape_sdf(const HemShape *sh, const double p[3]);
+void heat_shape_normal(const HemShape *sh, const double p[3], double step, double n[3]);
+
 int heat_model_init(HeatModel *m, const HeatSetup *s, const HeatConfig *cfg, char *err,
                     size_t err_size);
 void heat_model_free(HeatModel *m);

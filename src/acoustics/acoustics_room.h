@@ -10,7 +10,9 @@
 #include <stddef.h>
 
 typedef struct AcRoomMetrics {
-    double centre, lo, hi;  /* Hz: the band (0, 0, 0: broadband) */
+    double centre;          /* Hz: the nominal mid-band frequency asked for (0: broadband) */
+    double midband;         /* Hz: the exact base-ten mid-band frequency (IEC 61260-1:2014) */
+    double lo, hi;          /* Hz: the band edges, midband G^(-+1/(2b)), G = 10^(3/10) */
     double onset;           /* s: the direct sound (20 dB below the peak, ISO 3382-1 A.3.4) */
     double edt, t20, t30;   /* s (NAN where the decay does not reach the range) */
     double r_edt, r20, r30; /* correlation coefficients of the fits (-1: a perfect decay) */
@@ -25,7 +27,15 @@ typedef struct AcRoomMetrics {
  * -1 when the response is empty or the band is above the sampling rate's Nyquist frequency. */
 int ac_room_metrics(const double *x, size_t n, double dt, double f_centre, int fraction,
                     AcRoomMetrics *out);
-/* The band-filtered response (zero phase, fourth order at each edge) into y. */
+/* The exact base-ten mid-band frequency (IEC 61260-1:2014, 5.4: G = 10^(3/10), reference
+ * 1000 Hz; f_m = 1000 G^(x/b) for odd b, 1000 G^((2x+1)/(2b)) for even b) of the band of
+ * bandwidth designator 1/b whose nominal frequency (ISO 266 / IEC 61260-1 Annex E rounding) is
+ * `nominal`. A frequency more than 2 % from every exact mid-band frequency is not a nominal
+ * one and is returned as it is. */
+double ac_band_midband(double nominal, int fraction);
+/* The band-filtered response into y: a sixth-order Butterworth band-pass run forwards and
+ * backwards (zero phase), 3 dB down at the edges lo and hi; class 1 of IEC 61260-1:2014 for
+ * octave and one-third-octave bands. */
 int ac_band_filter(const double *x, size_t n, double dt, double lo, double hi, double *y);
 /* Schroeder's decay curve in dB (0 at the start) from sample `from` on, into edc (n - from). */
 void ac_schroeder(const double *x, size_t n, size_t from, double *edc);

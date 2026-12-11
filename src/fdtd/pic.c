@@ -632,7 +632,8 @@ int hem_pic_init(HemPic *p, const HemPicSetup *ps) {
     p->carry = (double *)calloc((size_t)(ps->nsrc > 0 ? ps->nsrc : 1), sizeof(double));
     p->ecarry = (double *)calloc((size_t)(ps->emit_cells > 0 ? ps->emit_cells : 1), sizeof(double));
     p->collected = (double *)calloc((size_t)(ps->nshapes > 0 ? ps->nshapes : 1), sizeof(double));
-    if (!p->carry || !p->ecarry || !p->collected || grow(p) != 0) {
+    p->wall_heat = (double *)calloc((size_t)(ps->nn > 0 ? ps->nn : 1), sizeof(double));
+    if (!p->carry || !p->ecarry || !p->collected || !p->wall_heat || grow(p) != 0) {
         hem_pic_free(p);
         return -1;
     }
@@ -657,6 +658,7 @@ void hem_pic_free(HemPic *p) {
     free(p->carry);
     free(p->ecarry);
     free(p->collected);
+    free(p->wall_heat);
     free(p->xn);
     free(p->hit);
     for (int t = 0; t < p->njt; ++t) {
@@ -697,6 +699,34 @@ double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const 
     const double count = floor(want);
     *carry = want - count;
     return count;
+}
+
+uint64_t hem_pic_heat_node(const HemPicSetup *ps, const double x[3]) {
+    uint64_t idx[3];
+    for (int a = 0; a < 3; ++a) {
+        const double r = floor(x[a] + 0.5), top = (double)(ps->n[a] - 1u);
+        idx[a] = (uint64_t)(r < 0.0 ? 0.0 : (r > top ? top : r));
+    }
+    return idx[0] + (uint64_t)ps->n[0] * (idx[1] + (uint64_t)ps->n[1] * idx[2]);
+}
+
+int hem_pic_into_wall(const HemPicSetup *ps, const double x[3]) {
+    for (int a = 0; a < 3; ++a) {
+        if ((ps->wall_lo[a] && x[a] < ps->lo[a]) || (ps->wall_hi[a] && x[a] > ps->hi[a])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* A particle went into metal at xn with momentum u: its kinetic energy becomes heat there. */
+static void heat_hit(HemPic *p, int s, const double u[3], const double xn[3]) {
+    const HemPicSetup *ps = p->ps;
+    const double c2 = HEM_C0 * HEM_C0;
+    const double b2 = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / c2;
+    /* w m c^2 (gamma - 1), without cancellation at low speed */
+    p->wall_heat[hem_pic_heat_node(ps, xn)] +=
+        ps->w[s] * ps->m[s] * c2 * (b2 / (sqrt(1.0 + b2) + 1.0));
 }
 
 /* A particle that left through a PEC wall: carry its charge the rest of the way onto the wall
@@ -1005,6 +1035,9 @@ static int advance_threaded(HemPic *p, const float *E, const float *H, float *J)
             if (hit == -2) {
                 to_wall(ps, J, xn, qw);
             }
+            if (hit >= 0 || hem_pic_into_wall(ps, xn)) {
+                heat_hit(p, s, &p->u[3 * i], xn);
+            }
             if (hit >= 0) {
                 p->collected[ps->pec_index[hit]] += qw;
             } else {
@@ -1063,6 +1096,9 @@ void hem_pic_advance(HemPic *p, const float *E, const float *H, float *J, uint32
         if (hit != -1) {
             if (hit == -2) {
                 to_wall(ps, J, xn, qw);
+            }
+            if (hit >= 0 || hem_pic_into_wall(ps, xn)) {
+                heat_hit(p, s, u, xn);
             }
             if (hit >= 0) {
                 p->collected[ps->pec_index[hit]] += qw;

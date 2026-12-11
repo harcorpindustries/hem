@@ -1012,11 +1012,13 @@ struct PicParams {
     walls: vec4<u32>,    // bit a: the low face of axis a is a PEC wall; bit 3 + a: the high face
     hold: vec4<u32>,     // held voltage: axis + 1 (0: none), edges per axis to average over
     sp: array<vec4<f32>, 16>, // per species: deposit factors -q w / (d d dt) per axis, q dt / 2m
-    seed: vec4<u32>,     // hash seed, J fixed-point scale and its inverse (f32 bits), 0
+    seed: vec4<u32>,     // hash seed, J fixed-point scale and its inverse (f32 bits), first
+                         // wall-heat word in pstate
+    wmc2: array<vec4<f32>, 4>, // per species: weight * mass * c^2, J
 };
 
 const PIC_C2: f32 = 8.987551787368176e16; // c^2, m^2/s^2
-const PIC_MU0: f32 = 1.25663706212e-6;
+const PIC_MU0: f32 = 1.25663706127e-6; // CODATA 2022
 // pstate slots (the absorbed counters and the free stack follow at Q.offs.x, Q.offs.y)
 const PS_HW: u32 = 0u;      // slots in use (high-water mark)
 const PS_FREE: u32 = 1u;    // entries on the free stack (as i32: may dip below 0 in a step)
@@ -1130,6 +1132,30 @@ fn pic_interp(h: bool, a: u32, x: vec3<f32>) -> f32 {
 // arrives first. One deposit is at most |f| (one particle moving at most one cell), and the scale
 // maps the largest |f| to 2^24, so a single add stays well inside i32 and the 64-bit sum cannot
 // overflow.
+// Kinetic energy (J) of a particle that went into metal at x: added to the float of the
+// nearest node in the wall-heat words of pstate (compare-and-swap; the host reads them).
+fn pic_add_heat(x: vec3<f32>, s: u32, u: vec3<f32>) {
+    var q = vec3<u32>(0u);
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        let r = clamp(floor(x[a] + 0.5), 0.0, f32(Q.grid[a] - 1u));
+        q = pic_set_u(q, a, u32(r));
+    }
+    let b2 = dot(u, u) / PIC_C2;
+    let v = Q.wmc2[s / 4u];
+    let k = s % 4u;
+    let wm = select(select(select(v.x, v.y, k == 1u), v.z, k == 2u), v.w, k == 3u);
+    let e = wm * (b2 / (sqrt(1.0 + b2) + 1.0));
+    let idx = Q.seed.w + q.x + Q.grid.x * (q.y + Q.grid.y * q.z);
+    var old = atomicLoad(&pstate[idx]);
+    loop {
+        let r = atomicCompareExchangeWeak(&pstate[idx], old, bitcast<u32>(bitcast<f32>(old) + e));
+        if (r.exchanged) {
+            break;
+        }
+        old = r.old_value;
+    }
+}
+
 fn pic_add_j(idx: u32, v: f32) {
     var s = v * bitcast<f32>(Q.seed.y);
     if ((bitcast<u32>(s) & 0x7F800000u) == 0x7F800000u) {
@@ -1404,7 +1430,11 @@ fn pic_push(@builtin(global_invocation_id) g: vec3<u32>,
         }
         if (moved) {
             pic_deposit(xn, xw, sp.xyz);
+            pic_add_heat(xn, s, u); // into a PEC wall
         }
+    }
+    if (hit >= 0) {
+        pic_add_heat(xn, s, u); // into a metal object
     }
     if (hit != -1) {
         px[i] = vec4<f32>(xn, -1.0);
