@@ -33,7 +33,9 @@ int ac_room_metrics(const double *x, size_t n, double dt, double f_centre, int f
  * `nominal`. A frequency more than 2 % from every exact mid-band frequency is not a nominal
  * one and is returned as it is. */
 double ac_band_midband(double nominal, int fraction);
-/* The band-filtered response (zero phase, fourth order at each edge) into y. */
+/* The band-filtered response into y: a sixth-order Butterworth band-pass run forwards and
+ * backwards (zero phase), 3 dB down at the edges lo and hi; class 1 of IEC 61260-1:2014 for
+ * octave and one-third-octave bands. */
 int ac_band_filter(const double *x, size_t n, double dt, double lo, double hi, double *y);
 /* Schroeder's decay curve in dB (0 at the start) from sample `from` on, into edc (n - from). */
 void ac_schroeder(const double *x, size_t n, size_t from, double *edc);
