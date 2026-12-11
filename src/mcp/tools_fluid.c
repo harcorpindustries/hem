@@ -122,6 +122,7 @@ static cJSON *module_report(void *st, const char *name) {
     cJSON_AddNumberToObject(mass, "net_inflow", rep.mass_inflow);
     cJSON *e = cJSON_AddObjectToObject(o, "energy");
     cJSON_AddNumberToObject(e, "kinetic", rep.kinetic_energy);
+    cJSON_AddNumberToObject(e, "compression", rep.compression_energy);
     cJSON_AddNumberToObject(e, "put_in", rep.energy_in);
     cJSON_AddNumberToObject(e, "dissipated", rep.dissipated);
     cJSON_AddNumberToObject(e, "power_in", rep.power_in);
