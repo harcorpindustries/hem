@@ -44,7 +44,7 @@ typedef struct Fl {
     double mass0, mass_in, e_in, e_diss;
     double last_t, last_pin, last_diss, last_mdot;
     int have_last;
-    double ke, pin, diss, mdot, mass, umax_lat;
+    double ke, ce, pin, diss, mdot, mass, umax_lat;
     /* the latest macroscopic values on the host, and the reports */
     double *mac;
     int mac_fresh;
@@ -319,7 +319,7 @@ static void budget_now(Fl *a) {
     const double dx = m->units.dx, dv = dx * dx * dx, da = dx * dx, rho0 = m->units.rho0;
     const double vs = vel_scale(a), ps = p_scale(a);
     const double ds = rho0 * vs * vs / m->units.dt; /* W/m^3 per lattice dissipation */
-    double ke = 0.0, mass = 0.0, pin = 0.0, diss = 0.0, mdot = 0.0, umax = 0.0;
+    double ke = 0.0, ce = 0.0, mass = 0.0, pin = 0.0, diss = 0.0, mdot = 0.0, umax = 0.0;
     int nan = 0;
     const double *g = a->cfg.body_force;
     for (size_t q = 0; q < n; ++q) {
@@ -331,6 +331,9 @@ static void budget_now(Fl *a) {
         const double rho = rho0 * (1.0 + dr);
         const double uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
         ke += 0.5 * rho * uu * dv;
+        /* compression (acoustic potential) energy p'^2 / (2 rho0 c_s^2), the partner of the
+         * p' u flux through the faces: with it the budget closes in transients too */
+        ce += 0.5 * ps * dr * dr * dv;
         mass += rho * dv;
         pin += rho * (g[0] * u[0] + g[1] * u[1] + g[2] * u[2]) * dv;
         diss += a->mac[4 * n + q] * ds * dv;
@@ -393,6 +396,7 @@ static void budget_now(Fl *a) {
     a->t_mean = cnt ? m->units.t0 + tsum / (double)cnt : 0.0;
     pin += a->src_power;
     a->ke = ke;
+    a->ce = ce;
     a->mass = mass;
     a->pin = pin;
     a->diss = diss;
@@ -1088,7 +1092,7 @@ static void fl_stats(void *st, HemModuleStats *o) {
         return;
     }
     budget_now(a);
-    o->energy_stored = a->ke + a->eth;
+    o->energy_stored = a->ke + a->ce + a->eth;
     o->energy_in = a->e_in;
     o->energy_out = a->heat_total;
     o->energy_lost = a->e_diss;
@@ -1274,6 +1278,7 @@ int fl_module_report(void *state, FlReport *out) {
     out->mass_initial = a->mass0;
     out->mass_inflow = a->mass_in;
     out->kinetic_energy = a->ke;
+    out->compression_energy = a->ce;
     out->energy_in = a->e_in;
     out->dissipated = a->e_diss;
     out->power_in = a->pin;
