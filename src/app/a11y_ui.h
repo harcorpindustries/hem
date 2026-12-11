@@ -31,6 +31,9 @@ HemA11yNode *hem_a11y_ui_control(struct nk_context *ctx, HemA11yRole role, const
 /** A node that takes no focus (a label, a status, a heading, an image). */
 HemA11yNode *hem_a11y_ui_add(struct nk_context *ctx, HemA11yRole role, const char *name,
                              struct nk_rect r);
+/** The name of the next unnamed control in the same panel, without a node of its own (a
+ *  control whose label is not drawn next to it). */
+void hem_a11y_ui_name_next(struct nk_context *ctx, const char *name);
 /** A label: a node, and the name of the next unnamed control in the same panel. */
 void hem_a11y_ui_label(struct nk_context *ctx, const char *text, struct nk_rect r);
 /** Name the current panel's pane, or make it a dialog (sheets, questions). */

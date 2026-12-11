@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App: an accessibility tree for screen readers. Every control adds a node with its role,
+  name, value and state; it is linked to its place in the Tab order and its actions (press,
+  focus, set a value, step it, open or close). Panels, dialogs, headings, read-outs and
+  status messages are included, and the field view is described in words. Screen-reader
+  actions come back to the same controls. It is handed to the system through AccessKit
+  0.24.0, loaded at run time from beside the app: without the library the app warns and runs
+  on. It is on by default; Settings > General > Screen reader support, `--no-screen-reader`
+  or `HEM_SCREEN_READER=0` turn it off. `unit.a11y_tree` and the 4.1.2 checks in `gui.a11y`
+  test it, and `hem --a11y-adapter-test` starts the platform adapter on every CI runner.
+- App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
+  module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
+  temperature, Lighthill's source, heat into walls or a scalar) with velocity arrows, bodies in
+  grey, a colour bar, a hover readout and a side bar with Reynolds and Mach numbers, Cd, Cl and
+  the Strouhal number of each force, flow rates and the mass drift; the context menu picks the
+  quantity and plane and exports it (.csv). Agents: `app_control` view mode `flow` with
+  `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows`, `flow_range`; `window_open`
+  mode `flow`. Window titles name the Sound and Flow views.
 - Fluid flow with heat and scalars (Phase 4, docs/physics/fluids.md): `thermal: boussinesq`
   carries and conducts the temperature on a D3Q7 lattice beside the flow's (a double
   distribution) and drives the flow by Boussinesq buoyancy with the environment's gravity at
@@ -305,6 +322,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
+  (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
+  and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
+  outlet now takes the stable zero-gradient outflow's populations and moves the whole cell,
+  every direction alike, to the outlet's density, and pressure and outflow faces take a
+  `sponge`: an absorbing layer where the relaxation time rises towards 1 at the face. The
+  example is back at Re 117 and Mach 0.1, with BGK (stable to its 90 s end); at that tau the
+  regularised collision still goes unstable in the wake and TRT at the inlet (documented).
 - App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
   4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
 - App: an edit dragged or typed in a view window or a panel's own window becomes one undo

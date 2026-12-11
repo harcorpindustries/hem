@@ -10,6 +10,7 @@
 #include "app/nk.h"
 #include "app/particles_view.h"
 #include "app/photons_view.h"
+#include "app/flow_view.h"
 #include "app/sound_view.h"
 #include "app/world_run.h"
 #include "app/prefs.h"
@@ -133,6 +134,8 @@ typedef struct App {
     int request_world_run;    /* Run / Pause the world (builds it first when needed) */
     int request_world_build;  /* build the world again from the scene */
     int request_export_sound; /* 1 the probe's series (CSV), 2 WAV, 3 room acoustics */
+    HemFlowView fv;           /* Flow view (flow_view.c) */
+    int request_export_flow;  /* the Flow view's plane (CSV) */
     HemParticleView part;     /* charged particles read back from the solver */
     int show_particles;       /* draw them on the slice and in 3D */
     int particle_color;       /* HemParticleColor */
@@ -159,10 +162,10 @@ typedef struct App {
     int quit_confirmed;     /* the window may close */
     char title_shown[256];  /* window title last set */
 
-    int agent_card;    /* the agent link card is open */
+    int agent_card;              /* the agent link card is open */
     struct HemA11yAdapter *a11y; /* the screen-reader adapter of the main window, or NULL */
     int a11y_on;                 /* the accessibility tree is built (the switch, or a check) */
-    int request_agent; /* 1 start the link, 2 stop it */
+    int request_agent;           /* 1 start the link, 2 stop it */
 
     int confirm_kind;   /* HemConfirmKind of the open dialog */
     int request_run;    /* Run / Pause (Space): applies pending edits before running */

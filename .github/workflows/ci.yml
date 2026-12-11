@@ -74,6 +74,14 @@ jobs:
           else
             "$exe" --a11y-adapter-test
           fi
+          # without the AccessKit library beside it, the app warns and runs on
+          alone=$(mktemp -d)
+          cp "$exe" "$alone/"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a "$alone/$(basename "$exe")" --a11y-adapter-test missing
+          else
+            "$alone/$(basename "$exe")" --a11y-adapter-test missing
+          fi
 
       - name: SDK (install, then build and run the API test against it)
         shell: bash
