@@ -8,6 +8,8 @@
  *   - plane Poiseuille flow on the GPU in single precision
  *   - flow past a cylinder at Re 100: the Strouhal number and the drag coefficient
  *   - repeated runs and checkpoint / restore bit for bit on the GPU
+ *   - heat and scalars: natural convection with a turbulence model, a scalar and its source on
+ *     both devices; natural convection at Ra 1e5 against de Vahl Davis (1983); checkpoints
  */
 #include "fluid_cases.h"
 
@@ -163,6 +165,92 @@ static void test_checkpoint(void) {
     hem_world_destroy(c);
 }
 
+/* Largest difference of a field of two worlds (absolute), and the largest value. */
+static double any_field_diff(HemWorld *a, HemWorld *b, const char *name, double *peak) {
+    const int fa = hem_world_find_field(a, name), fb = hem_world_find_field(b, name);
+    HemFieldInfo ia, ib;
+    *peak = 0.0;
+    if (fa < 0 || fb < 0 || hem_world_field_info(a, fa, &ia) != 0 ||
+        hem_world_field_info(b, fb, &ib) != 0 || ia.values != ib.values) {
+        return INFINITY;
+    }
+    const float *x = hem_world_field_data(a, fa), *y = hem_world_field_data(b, fb);
+    double d = 0.0;
+    for (size_t i = 0; i < ia.values; ++i) {
+        d = fmax(d, fabs((double)x[i] - (double)y[i]));
+        *peak = fmax(*peak, fabs((double)x[i]));
+    }
+    return d;
+}
+
+static const char *k_heat_extra =
+    ",\"turbulence\":\"smagorinsky\",\"scalars\":[{\"name\":\"h2o\",\"diffusivity\":5e-5}],"
+    "\"sources\":[{\"quantity\":\"h2o\",\"rate\":1e-9,\"position\":[0.008,0.004,0.0005]}]";
+
+static void test_heat_cpu_gpu(void) {
+    static char json[8192];
+    double alpha = 0.0;
+    fl_heat_cavity_scene(json, sizeof json, "cpu", 16, 1e4, 9.80665, &alpha, k_heat_extra);
+    HemWorld *c = fl_must_build(json);
+    fl_heat_cavity_scene(json, sizeof json, "gpu", 16, 1e4, 9.80665, &alpha, k_heat_extra);
+    HemWorld *g = fl_must_build(json);
+    if (!c || !g) {
+        hem_world_destroy(c);
+        hem_world_destroy(g);
+        return;
+    }
+    CHECK(fl_run(c, 1.0, 0.1) == 0);
+    CHECK(fl_run(g, 1.0, 0.1) == 0);
+    double pt, ph, pu;
+    const double dt = any_field_diff(c, g, "fl.T", &pt);
+    const double dh = any_field_diff(c, g, "fl.h2o", &ph);
+    const double du = any_field_diff(c, g, "fl.u", &pu);
+    printf("  heat on both devices: temperature differs by %.2e K, the scalar by %.2e of %.2e, "
+           "velocity by %.2e of %.2e m/s\n",
+           dt, dh, ph, du, pu);
+    /* single precision over about a thousand steps */
+    CHECK(dt < 1e-3);
+    CHECK(dh < 1e-4 * ph);
+    CHECK(du < 1e-3 * pu);
+    hem_world_destroy(c);
+    hem_world_destroy(g);
+}
+
+static void test_heat_cavity(void) {
+    /* de Vahl Davis (1983): Nu 4.519 at Ra 1e5; 64 cells resolve it to 3 % */
+    const double nu5 = fl_heat_cavity("gpu", 64, 1e5, 9.80665, 0.3);
+    printf("  natural convection on the GPU, Ra 1e5: Nu %.4f (de Vahl Davis 4.519)\n", nu5);
+    CHECK(fabs(nu5 / 4.519 - 1.0) < 0.03);
+}
+
+static void test_heat_checkpoint(void) {
+    static char json[8192];
+    double alpha = 0.0;
+    fl_heat_cavity_scene(json, sizeof json, "gpu", 16, 1e4, 9.80665, &alpha, k_heat_extra);
+    HemWorld *a = fl_must_build(json);
+    HemWorld *b = fl_must_build(json);
+    if (!a || !b) {
+        hem_world_destroy(a);
+        hem_world_destroy(b);
+        return;
+    }
+    void *mid = NULL, *ea = NULL, *eb = NULL;
+    size_t nm = 0, na = 0, nb = 0;
+    CHECK(fl_run(a, 0.3, 0.1) == 0);
+    CHECK(hem_world_save_memory(a, &mid, &nm) == 0);
+    CHECK(fl_run(a, 0.6, 0.1) == 0);
+    CHECK(hem_world_load_memory(b, mid, nm) == 0);
+    CHECK(fl_run(b, 0.6, 0.1) == 0);
+    CHECK(hem_world_save_memory(a, &ea, &na) == 0);
+    CHECK(hem_world_save_memory(b, &eb, &nb) == 0);
+    CHECK(na == nb && ea && eb && memcmp(ea, eb, na) == 0);
+    hem_world_free(mid);
+    hem_world_free(ea);
+    hem_world_free(eb);
+    hem_world_destroy(a);
+    hem_world_destroy(b);
+}
+
 /* The cylinder example, on the GPU, to its end time: it stays stable and sheds. */
 static const char *g_examples = NULL;
 
@@ -211,7 +299,10 @@ int main(int argc, char **argv) {
     RUN_TEST(test_cpu_gpu);
     RUN_TEST(test_poiseuille);
     RUN_TEST(test_checkpoint);
+    RUN_TEST(test_heat_cpu_gpu);
+    RUN_TEST(test_heat_checkpoint);
     RUN_TEST(test_cylinder);
+    RUN_TEST(test_heat_cavity);
     RUN_TEST(test_example);
     return TEST_EXIT();
 }
