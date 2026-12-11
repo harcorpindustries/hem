@@ -1,7 +1,7 @@
 # HEM plan: a GPU world engine — physics, CAD, electronics, robotics, 3D content and film in one tool
 
-HEM today is a GPU 3D FDTD electromagnetic simulator with charged particles (PIC), photon
-detectors, far field and RCS, S-parameters, a desktop app, a CLI, a C API and SDK, and an MCP
+HEM today is a GPU 3D FDTD electromagnetic simulator with charged particles (PIC, [Birdsall and Langdon](docs/standards.md#pic)), photon
+detectors, far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and RCS ([IEEE Std 686-2024](docs/standards.md#rcs)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), a desktop app, a CLI, a C API and SDK, and an MCP ([MCP 2025-11-25](docs/standards.md#mcp))
 server. This plan takes it beyond electromagnetics: heat and thermodynamics, acoustics, air
 and water flow, structures, particle methods, chemistry and a real-world environment layer,
 all running on the GPU and coupled in one scene. Alongside the physics, HEM grows a full design suite — parametric CAD, schematic and PCB design, and 3D modelling, sculpting, texturing, rendering and animation — on the same document, so whatever is designed can be simulated without leaving the tool, and every feature is open to people in the app and to AI agents through MCP.
@@ -49,7 +49,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 4. **A design suite on the same document**: everything a CAD tool, an electronics design tool and a 3D animation and design tool offer (Part C), sharing one data model, one undo history, one file and one MCP surface with the physics.
 5. **Two speeds of use**: *accurate* (validated engineering results) and *interactive* (coarser, real-time preview of the same scene). Same scene, same code, different resolution and tolerances.
 
-Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits, squash merges, SemVer; DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
+Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits, squash merges, SemVer ([Semantic Versioning 2.0.0](docs/standards.md#semver)); DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
 
 **Rule: feature-rich, not minimal.** Every area in this plan is built to the depth of a professional dedicated tool in that field, not a demo: each phase lists its full feature set, and a phase is done only when that set is complete, validated where it has a correct answer, documented and reachable from the app and MCP. Increments ship early, but the bar for "done" is the professional bar.
 
@@ -68,6 +68,8 @@ Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub
 
 Phase 0.4's domain decomposition is reused by every later module (it is the start of the scaling layer, Phase 9).
 
+The electromagnetic validations (today's and every later EM feature) follow the procedure of [IEEE Std 1597.1-2022](docs/standards.md#cem-validation), with FSV for curve comparisons, use IEEE Std 1597.2-2010 as a catalogue of canonical problems, and use the code-verification tests of [IEC/IEEE 62704-1:2026](docs/standards.md#sar) where they fit; see Phase 14.
+
 ---
 
 ## Phase 1 — Multiphysics core (the foundation; no new physics yet)
@@ -82,7 +84,7 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 - **Reference frames as a tree**: inertial/celestial frame → body-fixed frame (a planet or moon, rotating) → local surface frame (East-North-Up) → region → object. Every region and object lives in one frame; transforms are exact and time-dependent (orbits, rotation).
 - **Positions in double precision on the CPU and relative to a local origin on the GPU** (floating origin), so a millimetre-scale part on a planet or a spacecraft in orbit keeps full f32 accuracy where the physics runs.
 - **Per-module non-dimensionalisation**: each module chooses its own length/time/energy scales (Ångström and femtoseconds for atoms, metres and seconds for rooms, kilometres and hours for weather, astronomical units and days for orbits) so values stay well inside f32 range; conversion happens only at coupling and output.
-- **Scale handoff (multiscale coupling)**: a finer-scale module produces parameters or fields for a coarser one and vice versa: quantum/atomistic → material properties (permittivity, conductivity, elastic constants, reaction rates) → continuum solvers → environment. Handoffs are explicit couplings with recorded provenance and validity ranges, never silent.
+- **Scale handoff (multiscale coupling)**: a finer-scale module produces parameters or fields for a coarser one and vice versa: quantum/atomistic → material properties (permittivity ([IEC 80000-6:2022](docs/standards.md#em-quantities)), conductivity, elastic constants, reaction rates) → continuum solvers → environment. Handoffs are explicit couplings with recorded provenance and validity ranges, never silent.
 
 ### 1.2 Field registry
 - Every quantity is a named, typed field: `name`, unit, location (centre/face/edge/node), component count, owner module, GPU buffer, optional CPU mirror.
@@ -102,9 +104,9 @@ Physics run on wildly different time scales: EM steps are femto- to picoseconds;
 - **Energy bookkeeping**: every coupling reports energy sent and received per exchange; a world-level budget shows leaks (a built-in check, also used in tests).
 
 ### 1.5 Materials v2
-- One material = property groups, each optional: **electromagnetic** (today's ε, μ, σ, poles), **thermal** (k, cp, ρ, emissivity, absorptivity, transmissivity), **fluid** (μ viscosity, equation of state, surface tension), **mechanical** (E, ν, α thermal expansion, yield, damping), **acoustic** (c, ρ, attenuation), **phase change** (melt/boil temperatures, latent heats), **chemical** (species, reactions).
+- One material = property groups, each optional: **electromagnetic** (today's ε, μ, σ, poles), **thermal** (k, cp, ρ, emissivity ([ISO 80000-7:2019](docs/standards.md#emissivity)), absorptivity, transmissivity), **fluid** (μ viscosity, equation of state, surface tension), **mechanical** (E, ν, α thermal expansion, yield, damping), **acoustic** (c, ρ, attenuation), **phase change** (melt/boil temperatures, latent heats), **chemical** (species, reactions).
 - Any property can be a constant, a table vs temperature (piecewise linear), or later a function of other fields. GPU kernels read per-material tables; temperature-dependent properties are re-evaluated when T changes past a threshold.
-- **Material library**: built-in common materials (air, water, copper, aluminium, steel, FR-4, glass, concrete, soil, tissue types…) with every value's source recorded; user libraries as JSON files; editor in the UI.
+- **Material library**: built-in common materials (air, water, copper, aluminium, steel, FR-4, glass, concrete, soil, tissue types…) with every value's source recorded; user libraries as JSON ([RFC 8259](docs/standards.md#json)) files; editor in the UI.
 - API keeps `HemMaterial` (it has `reserved[8]` for 1.x) and adds a parallel `HemMaterialPhysics` so nothing breaks.
 
 ### 1.6 Scene format v2
@@ -144,20 +146,23 @@ Exit criteria for Phase 1: all v1 tests bit-identical; a dummy second module (e.
 ### 2.4 Phase change
 - Enthalpy method (melting/solidification) with latent heat; mushy zone; later evaporation/condensation coupled to fluids.
 ### 2.5 Thermodynamics
-- Equations of state: ideal gas, Peng–Robinson real gas, incompressible liquids, tabulated (water/steam tables from IAPWS formulations).
-- Moist air & psychrometrics (humidity, dew point, latent loads) — needed by the atmosphere layer and HVAC-style scenes.
+- Equations of state: ideal gas, Peng–Robinson ([Peng and Robinson 1976](docs/standards.md#peng-robinson)) real gas, incompressible liquids, tabulated (water/steam tables from IAPWS formulations).
+- Moist air & psychrometrics ([ASHRAE Fundamentals ch. 1](docs/standards.md#psychrometrics)) (humidity, dew point, latent loads) — needed by the atmosphere layer and HVAC-style scenes.
 - Thermodynamic properties as functions for fluids & chemistry modules.
 ### 2.6 Validation
 1D slab transient vs analytical (erfc), steady 3D conduction vs analytical, contact resistance, radiation between parallel plates/concentric spheres, Stefan problem for melting, microwave heating of a lossy slab (coupled EM→heat vs analytic absorbed power + heat equation), energy conservation to machine-level tolerance.
 
+Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code verification, solution verification and validation (E ± u_val), its supplement ASME VVUQ ([ASME VVUQ 1-2022](docs/standards.md#vv-terminology)) 20.1-2024 for multivariate comparisons, and the grid convergence index of [Celik et al. 2008](docs/standards.md#gci); water and steam against [IAPWS R7-97(2012)](docs/standards.md#iapws-if97) (IF97), [IAPWS R6-95(2018)](docs/standards.md#iapws-95) (IAPWS-95) and [IAPWS R14-08(2011)](docs/standards.md#ice-sublimation) (ice); moist air against [ASHRAE Handbook Fundamentals 2025, ch. 1](docs/standards.md#psychrometrics); σ from [CODATA 2022](docs/standards.md#stefan-boltzmann); quantities and units per [ISO 80000-5:2019](docs/standards.md#thermodynamic-quantities).
+
 ---
 
 ## Phase 3 — Acoustics (cheap win, reuses the FDTD machinery)
-- Linear acoustics on a staggered pressure–velocity grid: the equations have the same shape as EM's Yee scheme, so the kernels, CPML, sources, probes, DFT monitors and far-field code are reused.
+- Linear acoustics on a staggered pressure–velocity grid: the equations have the same shape as EM's Yee scheme, so the kernels, CPML ([Roden and Gedney 2000](docs/standards.md#cpml)), sources, probes, DFT monitors and far-field code are reused.
 - Materials: c, ρ, attenuation (frequency-dependent via relaxation, same as EM poles); boundaries: rigid, soft, impedance (absorbers), CPML.
-- Sources: monopoles, pistons, imported signals (WAV); outputs: SPL maps, impulse responses, room acoustics (RT60), auralisation (write WAV at a listener).
+- Sources: monopoles, pistons, imported signals (WAV, [RIFF WAVE 1991](docs/standards.md#wav)); outputs: SPL ([ISO 1683:2015](docs/standards.md#sound-pressure-level)) maps, impulse responses, room acoustics (RT60, [ISO 3382-1:2009](docs/standards.md#reverberation-time)), auralisation (write WAV at a listener).
 - Couplings: structure ⇄ acoustics (Phase 5), fluid → acoustics (aeroacoustics via Lighthill/FW-H source terms from Phase 4), heat → acoustics (c(T)).
 - Validation: point source in free space vs analytic, rectangular room modes, plane-wave reflection from an impedance wall, Helmholtz resonator.
+- Standards followed: [ISO 3382-1:2009](docs/standards.md#reverberation-time) and ISO 3382-2:2008 (room-acoustic parameters from impulse responses), [IEC 61260-1:2014](docs/standards.md#octave-bands) (octave and fractional-octave filters), [ISO 266:1997](docs/standards.md#preferred-frequencies) (band labels), [ISO 9613-1:1993](docs/standards.md#air-absorption) and ISO 9613-2:2024 (air absorption and outdoor propagation), [ISO 354:2003](docs/standards.md#sound-absorption) (absorption coefficients), [ISO 1683:2015](docs/standards.md#sound-pressure-level) (reference values), [ISO 80000-8:2020](docs/standards.md#acoustic-quantities) (quantities); V&V per ASME V&V 20-2009 (R2021).
 
 ---
 
@@ -179,6 +184,8 @@ Fluid ⇄ heat (conjugate), fluid → acoustics, fluid ⇄ structures (Phase 5, 
 ### 4.6 Validation
 Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past a cylinder (Strouhal ≈ 0.16–0.21 for Re 100–200, drag coefficient), natural convection in a square cavity (de Vahl Davis 1983), Rayleigh–Bénard onset (Ra ≈ 1708), Sod shock tube (compressible, exact Riemann solution), turbulent channel vs DNS data (Moser, Kim & Mansour) for LES, dam break (free surface) vs experiments.
 
+Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GCI of Celik et al. 2008 (see [ASME V&V 20](docs/standards.md#vv-20)); the classic benchmarks above plus Schäfer–Turek (1996) flow around a cylinder and the NASA Turbulence Modeling Resource cases ([fluid benchmarks](docs/standards.md#fluid-benchmarks)); fluid properties against NIST REFPROP and the Chemistry WebBook ([NIST SRD](docs/standards.md#nist-data)).
+
 ---
 
 ## Phase 5 — Structural mechanics & bodies
@@ -190,6 +197,7 @@ Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past
 - Nonlinear materials (plasticity), fracture: later, via MPM (Phase 6).
 - **Large structures and superstructures**: beams, shells and cables at building, bridge, tower, dam, ship, aircraft and space-station scale (structural elements on top of the voxel solver, sparse/AMR grids from Phase 9), wind and seismic loading from the fluid and elastic-wave modules, buckling, modal and fatigue analysis, construction sequencing.
 - Validation: cantilever deflection (beam theory), Lamb's problem, plate modes, thermal expansion of a bar, rigid pendulum/projectile.
+- Standards followed: [ASME V&V 10-2019](docs/standards.md#vv-10) (with ASME V&V 10.1-2012 as the worked example) and the [NAFEMS benchmarks](docs/standards.md#nafems); for any medical-device use, [ASME V&V 40-2018](docs/standards.md#vv-40).
 
 ---
 
@@ -201,6 +209,7 @@ Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past
 - **Lagrangian tracers/droplets/aerosols** in fluids (sprays, pollution, rain).
 - Shared: GPU sort/bin from Phase 1.9, deterministic RNG, one particle renderer.
 - Validation: two-stream instability growth rate, Paschen breakdown curve, granular angle of repose, SPH dam break, MPM sand column collapse vs experiments, Stokes drag settling velocity.
+- Standards followed: ASME V&V 20-2009 (R2021) for verification and validation uncertainty; particle-field results compared with FSV per [IEEE Std 1597.1-2022](docs/standards.md#cem-validation) where the output is a curve; gas properties and cross-sections from NIST data.
 
 ---
 
@@ -218,6 +227,7 @@ Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past
 - Terrain data for other bodies (e.g. Mars and Moon laser-altimeter elevation models, which are public) loads through the same terrain path as Earth's.
 - Every module reads gravity, ambient pressure/temperature/composition, radiation and fields from the environment instead of constants, so moving a scene from Earth to Mars changes buoyancy, heat transfer, radio propagation, dust transport and everything else consistently.
 - Validation: preset values against their sources; hydrostatic atmospheres vs the profile tables; Mars/Moon surface temperature cycles vs published measurements; radio propagation through the Martian/Earth ionosphere vs published cases.
+- Standards followed: atmosphere and constants from their published sources and [CODATA 2022](docs/standards.md#stefan-boltzmann); propagation per Phase 7.6.
 
 
 ### 7.1 Geography
@@ -237,9 +247,11 @@ Poiseuille & Couette (analytic), lid-driven cavity (Ghia et al. 1982), flow past
 - **Ray tracing / shooting-and-bouncing rays** over terrain & buildings (GPU BVH) for urban coverage, multipath, delay spread.
 - **ITU-R empirical models** (P.452, P.526, P.1546, P.2108…) as fast baselines and cross-checks.
 - **Hybrid**: FDTD near antennas/structures, PE or rays in the far region, with documented hand-off.
-- Outputs: coverage maps, path loss, link budgets, interference, radar detection maps.
+- Outputs: coverage maps, path loss ([IEEE Std 211-2018](docs/standards.md#propagation-terms)), link budgets, interference, radar detection maps.
 ### 7.6 Validation
 ITU reference cases for each implemented recommendation, PE vs analytic flat-earth two-ray and published ducting cases, ray tracing vs measured urban data sets where licensing allows, solar position vs NOAA algorithm.
+
+Standards followed: the latest ITU-R recommendations in force ([ITU-R P.525-5](docs/standards.md#itu-r-propagation), P.526-16, P.527-6, P.676-13, P.838-3, and the others as implemented), terms per [IEEE Std 211-2018](docs/standards.md#propagation-terms), and curve comparisons with FSV per IEEE Std 1597.1-2022; acoustics outdoors per ISO 9613-2:2024.
 
 ---
 
@@ -248,6 +260,7 @@ ITU reference cases for each implemented recommendation, PE vs analytic flat-ear
 - Combustion: premixed/non-premixed flames, heat release into heat & fluid; fire spread in the world layer.
 - Electrochemistry (batteries, electrolysis) and surface reactions as later packs.
 - Validation: 1D laminar flame speed vs reference mechanisms, ignition delay, simple equilibrium vs NASA polynomials.
+- Standards followed: thermochemistry against the NIST-JANAF Thermochemical Tables (4th ed., 1998) and the NIST Chemistry WebBook ([NIST SRD](docs/standards.md#nist-data)); V&V per ASME V&V 20-2009 (R2021).
 
 ## Phase 8b — Further domains (packs, later; listed so nothing is forgotten)
 - Low-frequency EM: electrostatics, magnetostatics, eddy currents/induction heating (quasi-static solvers on multigrid) — also gives PIC proper initial fields.
@@ -263,6 +276,7 @@ ITU reference cases for each implemented recommendation, PE vs analytic flat-ear
 - **Many-body orbital mechanics**: N-body with symplectic integrators (leapfrog/Yoshida), Barnes–Hut tree or particle-mesh on GPU for large N; orbits, tides, satellite paths that the environment layer can use (e.g. a satellite link moving overhead).
 - Options in the option schema, editable in the app and via MCP like everything else.
 - Validation: hydrostatic column (exact), Kepler orbits and energy/angular-momentum conservation over many orbits, two-body vs analytic, Plummer sphere equilibrium, projectile motion, buoyant plume vs similarity solutions.
+- Standards followed: constants from [CODATA 2022](docs/standards.md#stefan-boltzmann); code verification (observed order) per ASME V&V 20-2009 (R2021).
 - **Solar system and beyond**: planetary ephemerides from public data, star catalogues for sky rendering and navigation, binary and multi-star systems, planetary rings, small bodies (asteroids, comets) with shape models.
 - **Cosmological scale**: N-body in comoving coordinates on an expanding background (standard cosmological models), particle-mesh and tree-PM gravity on GPU, simple hydrodynamics for gas, halo finding and statistics (power spectrum, mass function), visualisation of the large-scale structure; validated against published cosmological N-body comparisons at small scale.
 - Weak-field relativistic corrections where measurable (post-Newtonian precession, light travel time, gravitational time dilation for satellite clocks); full general relativity stays out of scope.
@@ -278,6 +292,7 @@ HEM already does wave optics through FDTD (double slit, nanoscale gold sphere, p
 - **Couplings**: optics → heat (laser heating, absorbed light as a source), heat → optics (thermo-optic index change, thermal lensing), optics → structures (radiation pressure), environment → optics (atmospheric refraction, sky/sun illumination).
 - Options in the option schema, editable in the app and via MCP.
 - Validation: thin-lens and thick-lens formulas, Snell/Fresnel, Airy disk and Gaussian beam waist vs analytic, grating orders, thin-film reflectance vs transfer-matrix references, step-index fibre modes vs analytic LP modes, Monte Carlo transport vs diffusion theory and published tissue benchmarks.
+- Standards followed: optical element specifications per the [ISO 10110](docs/standards.md#optics-drawings) series (ISO 10110-1:2019), colorimetry per CIE 015:2018, radiometric quantities per [ISO 80000-7:2019](docs/standards.md#radiation-quantities); field results compared with FSV per IEEE Std 1597.1-2022.
 
 ## Phase 8e — Quantum, atomic and subatomic scales
 Each item is a module on the same core, coupled upward to continuum physics. Some are research-grade and will be labelled as such until validated.
@@ -285,11 +300,12 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - **Light–matter at the quantum level**: two-level and multi-level atoms coupled to FDTD (Maxwell–Bloch), lasers and gain media, saturable absorbers; this extends today's EM directly.
 - **Quantum information**: state-vector and density-matrix simulator for qubits on GPU (gates, noise channels, measurement), with pulses designed from EM simulations of the control hardware.
 - **Electronic structure**: tight-binding first; then real-space Kohn–Sham density functional theory for small systems (molecules, unit cells) to compute band structures, permittivity and conductivity that feed EM and heat. Large-scale production quantum chemistry stays out of scope (it is a field of its own).
-- **Atomistic**: classical molecular dynamics on GPU (Lennard-Jones, Coulomb with particle-mesh Ewald, embedded-atom metals, simple bonded force fields); thermostats/barostats; outputs thermal conductivity, viscosity, diffusion, elastic constants for the continuum modules.
+- **Atomistic**: classical molecular dynamics on GPU (Lennard-Jones, Coulomb with particle-mesh Ewald, embedded-atom metals, simple bonded force fields); thermostats/barostats; outputs thermal conductivity ([ISO 80000-5:2019](docs/standards.md#thermodynamic-quantities)), viscosity, diffusion, elastic constants for the continuum modules.
 - **Subatomic and high-energy particles**: relativistic charged-particle tracking (today's PIC pusher is relativistic) through fields over any distance; particle–matter interaction by Monte Carlo (stopping power from Bethe–Bloch, multiple scattering, ionisation, simple electromagnetic showers, radiation dose); radiation environments from Phase 7.0 (solar particles, cosmic rays, radiation belts) hitting spacecraft and surfaces.
 - **Nuclear decay and activation** (simple): decay chains and heat from radioactive sources (e.g. radioisotope power sources), not reactor physics.
 - Below that (quarks, lattice QCD) is out of reach on this design and is stated as such.
 - Validation: particle in a box, harmonic oscillator and hydrogen levels (analytic), tunnelling coefficients, Rabi oscillations, standard quantum gates and circuits, tight-binding graphene bands, DFT total energies vs reference codes for small molecules, MD argon (Lennard-Jones) properties vs published data, stopping powers vs NIST tables.
+- Standards followed: constants from [CODATA 2022](docs/standards.md#stefan-boltzmann); reference data from NIST Standard Reference Data; V&V terms per [ASME VVUQ 1-2022](docs/standards.md#vv-terminology).
 
 ---
 
@@ -305,7 +321,7 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 ## Phase 10 — Geometry & meshing
 - Keep voxel + conformal (today) for grids; add signed-distance-field geometry (CSG on SDFs, smooth booleans), cut-cell boundaries for fluids.
-- Import: STL/OBJ (today), PLY, glTF; STEP/IGES (CAD) — pure-C options are limited, so: tessellate via an optional external converter process (kept outside the core), or a small STEP-tessellation subset; decision recorded per format.
+- Import: STL/OBJ (today), PLY, glTF ([ISO/IEC 12113:2022](docs/standards.md#gltf)); STEP ([ISO 10303](docs/standards.md#step))/IGES (CAD) — pure-C options are limited, so: tessellate via an optional external converter process (kept outside the core), or a small STEP-tessellation subset; decision recorded per format.
 - Terrain/buildings importers (Phase 7), point clouds (LiDAR) → surfaces.
 - Parametric shapes and assemblies with transforms, instancing, motion paths (moving/rotating parts: fans, rotating radar dishes).
 
@@ -313,7 +329,7 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Time series for every field: VTI/VTU + PVD (ParaView), chunked HDF5-compatible container or own chunked format with compression (decision: avoid heavy deps; evaluate HDF5's C library licence/size).
 - Results database per run: metadata, scene hash, version, timings, energy budget, all outputs — queryable from CLI/MCP.
 - Ensembles & sweeps stored together; diff two runs.
-- Exports: CSV, Touchstone (today), WAV (acoustics), GeoTIFF/KML (coverage maps), glTF (animated geometry), images/video (MP4 via an optional encoder, else PNG sequences).
+- Exports: CSV ([RFC 4180](docs/standards.md#csv)), Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) (today), WAV (acoustics), GeoTIFF/KML (coverage maps), glTF (animated geometry), images/video (MP4 via an optional encoder, else PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) sequences).
 
 ## Phase 12 — Visualisation & UI/UX
 - **Multi-field view**: any field from any module as slice, volume, isosurface; several fields overlaid (temperature volume + EM isosurface + flow streamlines).
@@ -337,6 +353,12 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 ## Phase 14 — Quality, safety, security
 - **Validation suite per module** (listed in each phase) runs in CI on small grids; a nightly/weekly workflow runs larger validation and publishes a validation report (tables + plots) as an artifact; tolerances never loosened to make a test pass.
+- **V&V standards** (always the latest edition; editions and definitions live in [docs/standards.md](docs/standards.md)):
+  - Electromagnetics: [IEEE Std 1597.1-2022](docs/standards.md#cem-validation) with Feature Selective Validation (FSV: amplitude, feature and global difference measures ADM, FDM and GDM, graded by GRADE and SPREAD); [IEEE Std 1597.2-2010](docs/standards.md#cem-benchmarks) (inactive-reserved) as a catalogue of canonical problems; the code-verification tests of [IEC/IEEE 62704-1:2026](docs/standards.md#sar) where they fit; antenna and radar terms per [IEEE Std 145-2025](docs/standards.md#antenna-terms) and [IEEE Std 686-2024](docs/standards.md#rcs).
+  - Heat, fluids and other continuum physics: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) and ASME VVUQ 20.1-2024; solution verification by the grid convergence index of [Celik et al. 2008](docs/standards.md#gci) (observed order of accuracy, Richardson-extrapolated value, GCI band); validation reported as comparison error E ± validation uncertainty u_val. Structures per [ASME V&V 10-2019](docs/standards.md#vv-10); medical-device contexts per [ASME V&V 40-2018](docs/standards.md#vv-40); terms per [ASME VVUQ 1-2022](docs/standards.md#vv-terminology); credibility reporting per [NASA-STD-7009B](docs/standards.md#nasa-7009).
+  - Process: [IEEE Std 1012-2024](docs/standards.md#vv-process): each requirement traced to the validation cases and report rows that verify it.
+  - Nightly validation report: `.github/workflows/validation.yml` runs every case on standard GitHub-hosted runners (no paid runners) and publishes the report as Markdown, HTML and JSON workflow artifacts. GPU cases run on software adapters (lavapipe, WARP, the hosted macOS virtual GPU); real-hardware runs are listed separately once they exist.
+  - Honest wording: HEM follows the procedure of these standards; no body certifies simulation software and HEM claims no certification.
 - Coupled-physics benchmarks (microwave heating, conjugate heat transfer, thermal stress of an antenna, aeroacoustic cylinder tone).
 - Energy-conservation and determinism tests for every module; GPU-vs-CPU reference implementation for every kernel (small grids), as today.
 - Sanitizers, TSan, cppcheck, clang-tidy, MSVC /analyze on all new code (as today); **fuzzing** of every parser (scene v2, GRIB/NetCDF/GeoTIFF readers, mesh importers, MCP JSON) in a CI fuzz job; size/count limits for all new inputs; untrusted data files never trusted.
@@ -511,6 +533,7 @@ A robot is CAD (its body), electronics (its boards, motors and batteries), physi
 - Integration: a middleware bridge for common robot software stacks (as a plugin, out of process), software-in-the-loop and hardware-in-the-loop (real controllers over serial/CAN/network), firmware co-simulation with the circuit simulator, real-time mode with deterministic stepping.
 - Multi-robot and swarms, human models (biomechanics: skeletons, muscles, ergonomics) for collaborative robots and exoskeletons.
 - Validation: analytic pendulum/double pendulum, published rigid-body benchmark trajectories, motor models vs datasheet curves, sensor models vs reference data.
+- Standards followed: ASME V&V 10-2019 for the mechanics, credibility reporting per [NASA-STD-7009B](docs/standards.md#nasa-7009).
 
 ---
 
