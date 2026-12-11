@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "name": "A heated plate in still air",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "materials": [ { "name": "alu", "library": "aluminium" } ],
+  "objects": [
+    { "name": "plate", "type": "box", "material": "alu",
+      "min": [0.076, 0.04, 0.02], "max": [0.084, 0.14, 0.06] }
+  ],
+  "environment": {
+    "gravity": { "model": "uniform", "vector": [0, -9.80665, 0] },
+    "ambient": { "pressure": 101325, "temperature": 293.15 }
+  },
+  "world": { "window": 0.05, "end_time": 60 },
+  "regions": [
+    { "name": "room", "min": [0, 0, 0], "max": [0.16, 0.24, 0.08], "cell": 0.004 },
+    { "name": "slab", "min": [0.076, 0.04, 0.02], "max": [0.084, 0.14, 0.06], "cell": 0.004 }
+  ],
+  "physics": [
+    { "name": "heat", "kind": "heat", "region": "slab", "scheme": "backward_euler",
+      "initial_temperature": 293.15,
+      "sources": [ { "name": "heater", "entity": "plate", "power": 20 } ] },
+    { "name": "air", "kind": "fluid", "region": "room", "thermal": "boussinesq",
+      "turbulence": "wale", "velocity_scale": 0.3,
+      "scalars": [ { "name": "smoke", "unit": "1", "diffusivity": 2e-5 } ],
+      "sources": [ { "quantity": "smoke", "rate": 1e-6, "position": [0.08, 0.146, 0.04] } ],
+      "boundaries": [
+        { "where": "surface", "type": "wall", "thermal": "coupled" },
+        { "where": "ymax", "type": "pressure" }
+      ],
+      "probes": [ { "name": "plume", "position": [0.08, 0.2, 0.04] } ] }
+  ],
+  "couplings": [
+    { "from": "heat.T", "to": "air.wall_temperature" },
+    { "from": "air.wall_heat", "to": "heat.source", "transfer": "conservative" }
+  ],
+  "outputs": [ { "field": "air.T", "kind": "slice", "axis": "z", "position": 0.04,
+                 "every": 1, "file": "air_temperature.vti" } ]
+}
