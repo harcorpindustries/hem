@@ -1165,6 +1165,8 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   integer loop counters (a float counter can stall, as the Sound view's frequency decades
   once did for a spectrum starting at 0 Hz) and value comparisons, not `memcmp`, for
   settings structs.
+- A damaged line in the preferences file keeps that setting's default (a panel width or a
+  volume setting is never set to NaN), and saving the preferences reports a failed write.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),

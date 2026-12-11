@@ -58,6 +58,10 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 | `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
 | `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
+`hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
+with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
+it is closed, so a full disk is reported.
+
 ## C API
 
 `#include <hem/hem.h>` gives the whole API: the scene model (`hem/scene.h`) and the solver
