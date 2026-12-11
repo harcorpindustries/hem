@@ -10,7 +10,7 @@ ambient and sky temperatures, and couplings bring heat sources from other module
 
     rho cp dT/dt = div(k grad T) + Q
 
-with `rho` the density, `cp` the specific heat capacity, `k` the conductivity (a different value
+with `rho` the density, `cp` the specific heat capacity ([ISO 80000-5:2019](../standards.md#thermodynamic-quantities)), `k` the conductivity (a different value
 per axis when the material is anisotropic) and `Q` the volumetric heat source (W/m³).
 
 ## Set-up in a scene
@@ -28,7 +28,7 @@ per axis when the material is anisotropic) and `Q` the volumetric heat source (W
 ```
 
 Every key is described once in the option schema (`module.heat`, `heat.boundary`,
-`heat.source`, `heat.contact`, `heat.anisotropy`; MCP `world_schema` lists them with units,
+`heat.source`, `heat.contact`, `heat.anisotropy`; MCP ([MCP 2025-11-25](../standards.md#mcp)) `world_schema` lists them with units,
 ranges and defaults), so the app's editors, the MCP tools and the scene loader all check the
 same rules.
 
@@ -93,7 +93,7 @@ the same joules leave one module and arrive in the other. The module publishes `
 
 ### Heating by charged particles
 
-The `particles` module (docs/world.md) runs the scene's beams, plasmas and emitters on the particle-in-cell solver and publishes `wall_heat` (W/m³): the kinetic energy
+The `particles` module (docs/world.md) runs the scene's beams, plasmas and emitters on the particle-in-cell ([Birdsall and Langdon](../standards.md#pic)) solver and publishes `wall_heat` (W/m³): the kinetic energy
 `w m c² (γ − 1)` that particles carry into metal objects and PEC walls, summed over `average_time` after `settle_time` and held as a steady rate. Give the metal a thermal material (for example `"pec": true` with a `thermal` group) and couple
 `<particles>.wall_heat` into `<heat>.source` with `"transfer": "conservative"`. The solver keeps the sums per grid node (`hem_solver_read_wall_heat`; on a GPU in float on the device).
 
@@ -124,8 +124,8 @@ temperature moves in seconds. With `"kind": "picard"` on the temperature couplin
 
 ### Radiation between surfaces
 
-Faces with `"type": "exchange"` form an enclosure of gray, diffuse surfaces (emissivity: the
-boundary's, else the material's). At set-up the module casts `exchange_rays` (default 1000)
+Faces with `"type": "exchange"` form an enclosure of gray, diffuse surfaces (emissivity
+([ISO 80000-7:2019](../standards.md#emissivity)) from the boundary, else the material). At set-up the module casts `exchange_rays` (default 1000)
 cosine-weighted rays from random points of every exchange face through the region's cells,
 cell by cell: a ray that enters a conducting cell lands on that face, periodic axes wrap, and
 rays that leave the region or land on a face that does not take part go to the surroundings
