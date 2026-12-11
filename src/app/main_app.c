@@ -103,8 +103,9 @@ static void usage(void) {
         "  --a11y-test           walk the window with the keyboard and check its accessibility\n"
         "                        (WCAG 2.2 criteria, see DESIGN.md), then exit (CI)\n"
         "  --no-screen-reader    do not hand the interface to screen readers this run\n"
-        "  --a11y-adapter-test   start the screen-reader adapter on a window, ask the\n"
-        "                        platform for its tree, then exit (CI)\n"
+        "  --a11y-adapter-test [missing]  start the screen-reader adapter on a window, ask\n"
+        "                        the platform for its tree, then exit (CI); with missing,\n"
+        "                        check the app runs on without the AccessKit library\n"
         "  --ui-size PCT         interface size for this run, 100 to 200 (View > Interface\n"
         "                        size)\n"
         "  --verbose             debug logging\n",
@@ -198,6 +199,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--a11y-adapter-test") == 0) {
             a->a11y_adapter_test = 1;
+            if (i + 1 < argc && strcmp(argv[i + 1], "missing") == 0) {
+                a->a11y_adapter_test = 2; /* run where the library is not: warn and go on */
+                ++i;
+            }
         } else if (strcmp(s, "--no-screen-reader") == 0) {
             a->no_screen_reader = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
@@ -3574,7 +3579,7 @@ static int windows_animating(const App *app) {
  * like the app's (a pane, a button with the focus, a switch, a status), the platform's adapter
  * on it, and the platform asked for the tree in this process as a screen reader would ask.
  * Fails when this platform has an adapter and it did not start, or answered wrongly. */
-static int run_a11y_adapter_test(void) {
+static int run_a11y_adapter_test(int missing) {
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *w = glfwCreateWindow(640, 400, "HEM accessibility check", NULL, NULL);
@@ -3621,7 +3626,16 @@ static int run_a11y_adapter_test(void) {
     const int r = hem_a11y_adapter_probe(a, w, report, sizeof report);
     const int has_adapter = strcmp(hem_a11y_adapter_platform(), "none") != 0;
     int failed = 0;
-    if (has_adapter && !a) {
+    if (missing) {
+        /* the library is not next to the app: no adapter, a warning, and the app goes on */
+        if (a) {
+            HEM_FAIL("a11y adapter: the %s adapter started without its library beside the app",
+                     hem_a11y_adapter_platform());
+            failed = 1;
+        } else {
+            snprintf(report, sizeof report, "no library: the app runs on without screen readers");
+        }
+    } else if (has_adapter && !a) {
         HEM_FAIL("a11y adapter: the %s adapter did not start", hem_a11y_adapter_platform());
         failed = 1;
     } else if (r < 0) {
@@ -4036,7 +4050,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (args.a11y_adapter_test) {
-        const int r = run_a11y_adapter_test();
+        const int r = run_a11y_adapter_test(args.a11y_adapter_test == 2);
         glfwTerminate();
         hem_log_set_sink(NULL, NULL);
         return r;
