@@ -104,6 +104,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the CPU reference's lattice neighbour step now does its multiplication in `long`,
+  so CodeQL rule `cpp/integer-multiplication-cast-to-long` (CWE-190, integer overflow) no
+  longer flags it. The values were always -1, 0 or 1, so results do not change.
 - Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
   (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
   second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
