@@ -81,6 +81,8 @@ const TBC_COUPLED: u32 = 3u;
 const TBC_ZERO_GRADIENT: u32 = 4u;
 const H_FSCR: u32 = 45u; // 3 per force link: the link's force this step
 const H_NFL: u32 = 46u;  // force links in all
+const H_SPONGE: u32 = 47u; // n: what the absorbing layers add to tau
+const H_HASSPONGE: u32 = 48u;
 
 const PI: f32 = 3.14159265358979;
 const CS2: f32 = 0.3333333333;
@@ -399,6 +401,24 @@ fn face_model(q: u32, x: vec3<i32>, f: u32) -> WallModel {
     return wall_model(mac_u(q), uw, nrm, nu_of(q));
 }
 
+// The density a pressure face holds at a cell of the layer next to it, or 0 (fluid_cpu.c).
+fn pressure_target(x: vec3<i32>) -> f32 {
+    let nn = dims();
+    let pr = periodic();
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        if (pr[a]) {
+            continue;
+        }
+        if (x[a] == 0 && face_word(2u * a, 0u) == 2u) {
+            return bitcast<f32>(face_word(2u * a, 6u));
+        }
+        if (x[a] == nn[a] - 1 && face_word(2u * a + 1u, 0u) == 2u) {
+            return bitcast<f32>(face_word(2u * a + 1u, 6u));
+        }
+    }
+    return 0.0;
+}
+
 fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 6>) -> f32 {
     let ci = cvec(i);
     let o = opp(i);
@@ -449,13 +469,8 @@ fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 
         let s = ramp_factor(t, bitcast<f32>(face_word(best, 7u))) * profile(x, best);
         return load(o, q) + 6.0 * w * s * dot(cf, face_vec(best));
     }
-    if (btype == 2u) { // pressure outlet
-        let ub = mac_u(q);
-        let cu = dot(cf, ub);
-        let rho = bitcast<f32>(face_word(best, 6u));
-        return -load(o, q) + 2.0 * w * (rho * (1.0 + 4.5 * cu * cu - 1.5 * dot(ub, ub)) - 1.0);
-    }
-    // outflow (zero gradient) and symmetry (specular reflection)
+    // outflow (zero gradient), pressure (the same, its density moved to the outlet's) and
+    // symmetry (specular reflection)
     let crossed = lo | hi;
     let s = select(u, x, crossed);
     var j = i;
@@ -650,6 +665,20 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             rho = rho + v;
             j = j + v * vec3<f32>(cvec(i));
         }
+        // pressure outlets: every direction moved to the face's density (fluid_cpu.c)
+        if (!interior) {
+            let pt = pressure_target(x);
+            if (pt > 0.0) {
+                let ub = j / rho;
+                let dr = pt - rho;
+                for (var i = 0u; i < Q; i = i + 1u) {
+                    let cu = dot(vec3<f32>(cvec(i)), ub);
+                    f[i] = f[i] + weight(i) * dr * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * dot(ub, ub));
+                }
+                j = ub * pt;
+                rho = pt;
+            }
+        }
         // temperature first: its buoyancy -beta theta g drives the flow (Boussinesq)
         var gT: array<f32, 7>;
         var theta = 0.0;
@@ -696,6 +725,9 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
                                   u.y * F.z + u.z * F.y);
         let pp = dot(Pd, Pd) + 2.0 * dot(Po, Po);
         var omega = hf(hdr(H_OMEGA) + mat);
+        if (hdr(H_HASSPONGE) == 1u) {
+            omega = 1.0 / (1.0 / omega + hf(hdr(H_SPONGE) + q)); // an open face's absorbing layer
+        }
         let tau0 = 1.0 / omega;
         let turb = hdr(H_TURB);
         if (turb == 1u) {
