@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Particle-in-cell check: the growth rate of the cold two-stream instability against the
+  cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
+  Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
 - Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
   particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on
   the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
