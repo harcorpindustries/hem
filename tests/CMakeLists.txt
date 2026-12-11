@@ -50,6 +50,20 @@ hem_test_exe(test_acoustics unit/test_acoustics.c)
 target_link_libraries(test_acoustics PRIVATE hem_cjson)
 add_test(NAME unit.acoustics COMMAND test_acoustics ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.acoustics PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+# fluid flow (lattice Boltzmann) on the CPU reference: Poiseuille, Couette, Bouzidi walls, an
+# inlet and outlet, forces and the energy budget, mass conservation, the lid-driven cavity
+# against Ghia et al., checkpoints, set-up refusals, gas transport properties
+hem_test_exe(test_fluid unit/test_fluid.c)
+target_link_libraries(test_fluid PRIVATE hem_cjson)
+add_test(NAME unit.fluid COMMAND test_fluid ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.fluid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
+# convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
+# convection, and a heat module coupled to the flow (conjugate heat transfer)
+hem_test_exe(test_fluid_thermal unit/test_fluid_thermal.c)
+target_link_libraries(test_fluid_thermal PRIVATE hem_cjson)
+add_test(NAME unit.fluid_thermal COMMAND test_fluid_thermal ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.fluid_thermal PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -61,6 +75,10 @@ hem_test_exe(test_heat_em unit/test_heat_em.c)
 target_link_libraries(test_heat_em PRIVATE hem_cjson)
 add_test(NAME unit.heat_em COMMAND test_heat_em)
 set_tests_properties(unit.heat_em PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
+# E^2 time sums (the cycle-averaged loss of the electromagnetics module) on the CPU
+hem_test_exe(test_e2_sums unit/test_e2_sums.c)
+add_test(NAME unit.e2_sums COMMAND test_e2_sums)
+set_tests_properties(unit.e2_sums PROPERTIES LABELS "unit" TIMEOUT 300)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)
@@ -120,6 +138,10 @@ hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
 target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
 add_test(NAME unit.mcp_acoustics COMMAND test_mcp_acoustics ${CMAKE_BINARY_DIR}/mcp-acoustics-out)
 set_tests_properties(unit.mcp_acoustics PROPERTIES LABELS "unit" TIMEOUT 600)
+hem_test_exe(test_mcp_fluid unit/test_mcp_fluid.c)
+target_link_libraries(test_mcp_fluid PRIVATE hem_mcp)
+add_test(NAME unit.mcp_fluid COMMAND test_mcp_fluid ${CMAKE_BINARY_DIR}/mcp-fluid-out)
+set_tests_properties(unit.mcp_fluid PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_mcp_limits unit/test_mcp_limits.c)
 target_link_libraries(test_mcp_limits PRIVATE hem_mcp)
 add_test(NAME unit.mcp_limits COMMAND test_mcp_limits ${CMAKE_BINARY_DIR}/mcp-limits-out)
@@ -192,6 +214,15 @@ add_test(NAME unit.cli_acoustics_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/acoustics_heated_duct.json --acoustics courant=2)
 set_tests_properties(unit.cli_acoustics PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_acoustics_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
+# hem-cli world with flow: options from the command line, the probe and force series, the
+# report; a refused option
+add_test(NAME unit.cli_fluid COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --until 2 --window 1
+         --fl-device cpu --fluid collision=trt --fl-series ${CMAKE_BINARY_DIR}/cli_fl.csv)
+add_test(NAME unit.cli_fluid_refused COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --fluid mach=2)
+set_tests_properties(unit.cli_fluid PROPERTIES LABELS "unit" TIMEOUT 300)
+set_tests_properties(unit.cli_fluid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 
 # public API: compiled against include/ only
 add_executable(test_api api/test_api.c)
@@ -300,15 +331,25 @@ set_tests_properties(gpu.numerics PROPERTIES LABELS "gpu" TIMEOUT 900)
 # heat conduction on the GPU against the CPU reference
 hem_test_exe(test_gpu_heat gpu/test_gpu_heat.c)
 target_link_libraries(test_gpu_heat PRIVATE hem_cjson)
-add_test(NAME gpu.heat COMMAND test_gpu_heat)
-# the GPU Stefan problems (21600 explicit sub-steps) take long on software GPUs; the
-# next change splits the suite into a fast pull-request run and a nightly full run
-set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 3600)
+# every pull request: one case of each kind; nightly (.github/workflows/nightly.yml): all of them
+add_test(NAME gpu.heat COMMAND test_gpu_heat --fast)
+set_tests_properties(gpu.heat PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+add_test(NAME gpu.heat_full COMMAND test_gpu_heat)
+set_tests_properties(gpu.heat_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 # linear acoustics on the GPU against the CPU reference and the analytic cases
 hem_test_exe(test_gpu_acoustics gpu/test_gpu_acoustics.c)
 target_link_libraries(test_gpu_acoustics PRIVATE hem_cjson)
 add_test(NAME gpu.acoustics COMMAND test_gpu_acoustics)
 set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+# fluid flow on the GPU against the CPU reference; Poiseuille in f32 and f16 storage; flow past
+# a cylinder (Strouhal number and drag); checkpoints bit for bit
+hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)
+target_link_libraries(test_gpu_fluid PRIVATE hem_cjson)
+add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
+# two CPU threads: the cylinder example runs on the CPU to its end, and a runner whose every
+# core it takes loses touch with GitHub (macos-x64 did, twice)
+set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800
+                                          ENVIRONMENT "HEM_THREADS=2")
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -404,6 +445,18 @@ if(HEM_BUILD_APP)
                    --smoke-test 90 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_sound_narrow.png)
   set_tests_properties(gui.smoke_sound gui.smoke_sound_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # flow: the cylinder's world runs in the app; speed on the plane with arrows, the forces
+  add_test(NAME gui.smoke_flow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --smoke-test 90 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_flow.png)
+  add_test(NAME gui.smoke_flow_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --smoke-test 90 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_flow_narrow.png)
+  set_tests_properties(gui.smoke_flow gui.smoke_flow_narrow PROPERTIES LABELS "gui"
                        TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
@@ -591,13 +644,14 @@ if(HEM_BUILD_APP)
 endif()
 
 # ---------------------------------------------------------------- label check
-# CI selects tests by label (ctest -L unit / gpu / gui, and the bench job runs "bench"): a
-# test without one of those labels would be built but never run, so configuring fails instead.
+# CI selects tests by label (ctest -L unit / gpu / gui, the bench job runs "bench" and the
+# nightly workflow "nightly"): a test without one of those labels would be built but never
+# run, so configuring fails instead.
 get_property(_hem_tests DIRECTORY PROPERTY TESTS)
 foreach(_t IN LISTS _hem_tests)
   get_test_property(${_t} LABELS _labels)
-  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench)(;|$)")
-    message(FATAL_ERROR
-            "test '${_t}' has no 'unit', 'gpu', 'gui' or 'bench' label: CI would never run it")
+  if(NOT _labels OR NOT _labels MATCHES "(^|;)(unit|gpu|gui|bench|nightly)(;|$)")
+    message(FATAL_ERROR "test '${_t}' has no 'unit', 'gpu', 'gui', 'bench' or 'nightly' label: "
+                        "CI would never run it")
   endif()
 endforeach()

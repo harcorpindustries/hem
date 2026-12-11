@@ -22,7 +22,7 @@
 
 /* Signed distance from p to the surface of a shape (negative inside); NAN for shapes without
  * a usable surface here (meshes, wires, sheets). */
-static double shape_sdf(const HemShape *sh, const double p[3]) {
+double heat_shape_sdf(const HemShape *sh, const double p[3]) {
     switch (sh->type) {
     case HEM_SHAPE_SPHERE: {
         const double dx = p[0] - sh->center[0], dy = p[1] - sh->center[1],
@@ -54,13 +54,13 @@ static double shape_sdf(const HemShape *sh, const double p[3]) {
 
 /* The outward unit normal of a shape's surface nearest to p (central differences of the
  * distance). */
-static void shape_normal(const HemShape *sh, const double p[3], double step, double n[3]) {
+void heat_shape_normal(const HemShape *sh, const double p[3], double step, double n[3]) {
     double len = 0.0;
     for (int a = 0; a < 3; ++a) {
         double hi[3] = {p[0], p[1], p[2]}, lo[3] = {p[0], p[1], p[2]};
         hi[a] += step;
         lo[a] -= step;
-        n[a] = shape_sdf(sh, hi) - shape_sdf(sh, lo);
+        n[a] = heat_shape_sdf(sh, hi) - heat_shape_sdf(sh, lo);
         len += n[a] * n[a];
     }
     len = sqrt(len);
@@ -86,7 +86,7 @@ static int true_hit(const HeatModel *m, const HeatPatch *pt, const double p[3], 
             }
             x[b] = m->origin[b] + v;
         }
-        if ((double)pt->body_sign * shape_sdf(sh, x) <= 0.0) {
+        if ((double)pt->body_sign * heat_shape_sdf(sh, x) <= 0.0) {
             return 1;
         }
     }
@@ -246,7 +246,7 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                             if (cand[c] < 0 || cand[c] >= m->nshape) {
                                 continue;
                             }
-                            const double sd = fabs(shape_sdf(&m->shape[cand[c]], fc));
+                            const double sd = fabs(heat_shape_sdf(&m->shape[cand[c]], fc));
                             if (isfinite(sd) && sd < bd) {
                                 bd = sd;
                                 best = cand[c];
@@ -260,11 +260,11 @@ int heat_exchange_init(HeatModel *m, int rays, uint64_t seed, char *err, size_t 
                         pt->body_sign = 1;
                         if (best >= 0 && bd < 2.0 * (m->h[0] + m->h[1] + m->h[2])) {
                             double nn[3];
-                            shape_normal(&m->shape[best], fc, 1e-3 * m->h[a], nn);
+                            heat_shape_normal(&m->shape[best], fc, 1e-3 * m->h[a], nn);
                             const double sg = nn[a] * (d ? 1.0 : -1.0) < 0.0 ? -1.0 : 1.0;
                             const double l1 = fabs(nn[0]) + fabs(nn[1]) + fabs(nn[2]);
                             if (l1 > 0.5) {
-                                const double sdv = shape_sdf(&m->shape[best], fc);
+                                const double sdv = heat_shape_sdf(&m->shape[best], fc);
                                 pt->shape = best;
                                 pt->body_sign = best == cand[0] ? 1 : -1;
                                 for (int b = 0; b < 3; ++b) {
@@ -357,8 +357,8 @@ int heat_exchange_cast_cpu(const HeatModel *m, int32_t *hits) {
                 for (int b = 0; b < 3; ++b) {
                     x[b] = m->origin[b] + p[b];
                 }
-                const double sd = shape_sdf(sh, x);
-                shape_normal(sh, x, 1e-3 * m->h[a], g);
+                const double sd = heat_shape_sdf(sh, x);
+                heat_shape_normal(sh, x, 1e-3 * m->h[a], g);
                 for (int b = 0; b < 3; ++b) {
                     p[b] -= sd * g[b];
                 }

@@ -65,6 +65,19 @@ static void test_decays(void) {
     /* a single noise record: the decay's own fluctuation is a few per cent */
     CHECK(worst < 0.05);
     CHECK(ac_room_metrics(x, n, 1.0 / fs, 30000.0, 1, &m) != 0); /* above Nyquist */
+    /* base-ten bands (IEC 61260-1:2014): G = 10^(3/10), f_m = 1000 G^(x/b); the nominal
+     * frequencies (ISO 266) name them */
+    const double G = pow(10.0, 0.3);
+    CHECK_NEAR(ac_band_midband(1000.0, 1), 1000.0, 1e-9);
+    CHECK_NEAR(ac_band_midband(125.0, 1), 1000.0 * pow(G, -3.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(31.5, 1), 1000.0 * pow(G, -5.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(1250.0, 3), 1000.0 * pow(G, 1.0 / 3.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(20.0, 3), 1000.0 * pow(G, -17.0 / 3.0), 1e-9);
+    CHECK_NEAR(ac_band_midband(700.0, 1), 700.0, 0.0); /* not a nominal octave frequency */
+    CHECK(ac_room_metrics(x, n, 1.0 / fs, 125.0, 1, &m) == 0);
+    CHECK(m.centre == 125.0 && fabs(m.midband - 1000.0 * pow(G, -3.0)) < 1e-9);
+    CHECK_NEAR(m.lo, m.midband / sqrt(G), 1e-9);
+    CHECK_NEAR(m.hi, m.midband * sqrt(G), 1e-9);
     free(x);
     CHECK_NEAR(ac_sabine(100.0, 130.0, 0.2, 343.0, 0.0), 24.0 * log(10.0) * 100.0 / (343.0 * 26.0),
                1e-12);
@@ -170,7 +183,104 @@ static void test_diffuse_room(void) {
     hem_world_destroy(w);
 }
 
+/* The band filters against the class 1 acceptance limits of IEC 61260-1:2014 (Table 1 for
+ * octaves; the same limits at Omega = G^(e/b) for one-third octaves, the stricter of the
+ * public mappings). The mask values are those reproduced in pyfar's
+ * fractional_octave_filter_tolerance (pyfar, MIT licence): relative attenuation, as gain in
+ * dB, within [-0.4, +0.4] at the mid-band frequency, >= -0.5, -0.7, -1.4 dB at 1/8, 1/4, 3/8 of
+ * a band from it, within [-5.3, -1.2] at the band edges and <= -16.6, -40.5, -60, -70 dB one
+ * to four bands away. Also the band energy: the normalised effective bandwidth (the integral
+ * of the squared response over the nominal width) within 0.2 dB of 1 (the design gives about
+ * 0.05 dB; the filters before this design were 0.72 dB (octave) and 4.86 dB (third octave)). */
+static double filter_gain(const double *y, size_t n, double fs, double f) {
+    double re = 0.0, im = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double ph = 2.0 * AC_PI * f * ((double)i - (double)(n / 2)) / fs;
+        re += y[i] * cos(ph);
+        im -= y[i] * sin(ph);
+    }
+    return sqrt(re * re + im * im);
+}
+
+static void test_band_filters(void) {
+    const double fs = 48000.0, G = pow(10.0, 0.3);
+    const size_t n = (size_t)1 << 17;
+    double *x = (double *)calloc(2 * n, sizeof(double));
+    CHECK(x != NULL);
+    if (!x) {
+        return;
+    }
+    double *y = x + n;
+    x[n / 2] = 1.0;
+    static const double rel[9] = {0.0, 0.125, 0.25, 0.375, 0.5, 1.0, 2.0, 3.0, 4.0};
+    static const double lower[9] = {-0.4, -0.5, -0.7, -1.4, -5.3, -1e9, -1e9, -1e9, -1e9};
+    static const double upper[9] = {0.4, 0.4, 0.4, 0.4, -1.2, -16.6, -40.5, -60.0, -70.0};
+    static const double oct[6] = {63, 125, 500, 1000, 4000, 8000};
+    static const double third[6] = {100, 250, 1000, 1250, 5000, 10000};
+    double worst = 1e9, edge_oct = 0.0, edge_third = 0.0, bw_oct = 0.0, bw_third = 0.0;
+    for (int b = 1; b <= 3; b += 2) {
+        for (int k = 0; k < 6; ++k) {
+            const double fm = ac_band_midband(b == 1 ? oct[k] : third[k], b);
+            const double half = pow(G, 1.0 / (2.0 * b));
+            CHECK(ac_band_filter(x, n, 1.0 / fs, fm / half, fm * half, y) == 0);
+            const double g0 = filter_gain(y, n, fs, fm);
+            for (int i = 0; i < 9; ++i) {
+                for (int sgn = -1; sgn <= 1; sgn += 2) {
+                    const double f = fm * pow(G, sgn * rel[i] / b);
+                    if (f >= 0.5 * fs || (i == 0 && sgn < 0)) {
+                        continue;
+                    }
+                    const double gdb = 20.0 * log10(filter_gain(y, n, fs, f) / g0 + 1e-300);
+                    const double margin = fmin(upper[i] - gdb, gdb - lower[i]);
+                    if (margin < 0.0) {
+                        printf("  %g Hz 1/%d-octave band: %.3f dB at %+.3f band (limits %.1f, "
+                               "%.1f)\n",
+                               fm, b, gdb, sgn * rel[i], lower[i], upper[i]);
+                    }
+                    CHECK(margin >= 0.0);
+                    worst = fmin(worst, margin);
+                    if (i == 4 && fabs(fm - 1000.0) < 1e-6) {
+                        if (b == 1) {
+                            edge_oct = gdb;
+                        } else {
+                            edge_third = gdb;
+                        }
+                    }
+                }
+            }
+            /* the band energy: the squared response integrated through an FFT of y */
+            double *re = (double *)malloc(2 * n * sizeof(double));
+            CHECK(re != NULL);
+            if (re) {
+                double *im = re + n;
+                memcpy(re, y, n * sizeof(double));
+                memset(im, 0, n * sizeof(double));
+                CHECK(ac_fft(re, im, n, -1) == 0);
+                double e = 0.0;
+                for (size_t j = 1; j < n / 2; ++j) {
+                    e += (re[j] * re[j] + im[j] * im[j]) / (g0 * g0) * fs / (double)n;
+                }
+                const double bw = 10.0 * log10(e / (fm * half - fm / half));
+                CHECK(fabs(bw) < 0.2);
+                if (fabs(fm - 1000.0) < 1e-6) {
+                    if (b == 1) {
+                        bw_oct = bw;
+                    } else {
+                        bw_third = bw;
+                    }
+                }
+                free(re);
+            }
+        }
+    }
+    printf("  band filters, class 1 of IEC 61260-1: smallest margin %.3f dB; 1 kHz band edges "
+           "%.2f dB (octave), %.2f dB (third octave); effective bandwidth %+.3f dB, %+.3f dB\n",
+           worst, edge_oct, edge_third, bw_oct, bw_third);
+    free(x);
+}
+
 int main(void) {
+    RUN_TEST(test_band_filters);
     RUN_TEST(test_decays);
     RUN_TEST(test_auralise);
     RUN_TEST(test_diffuse_room);
