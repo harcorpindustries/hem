@@ -141,9 +141,21 @@ A probe's series is an impulse response when its source is an `impulse` (or any 
 the metrics come from the band-filtered energy, so a gaussian works as well). From it
 (`src/acoustics/acoustics_room.c`, ISO 3382-1):
 
-- **Bands**: octaves or third octaves, each a zero-phase band-pass (second-order Butterworth
-  high- and low-pass at the band edges, run forwards and backwards: fourth order at each edge),
-  up to the time step's Nyquist frequency.
+- **Bands**: octaves or third octaves, each a sixth-order Butterworth band-pass (a third-order
+  prototype in three second-order sections, bilinear transform with both edges prewarped) run
+  forwards and backwards for zero phase, its bandwidth set so that the two passes together are
+  3 dB down at the band edges; up to the time step's Nyquist frequency. The filters meet the
+  class 1 acceptance limits of IEC 61260-1:2014 at every limit frequency, and their effective
+  bandwidth is within 0.05 dB of nominal (checked in `unit.acoustics_room`; the mask values as
+  reproduced in the open-source pyfar library). Running the filter backwards as well as
+  forwards limits the bias of its own ringing on short decays (time-reversed filtering:
+  Jacobsen and Rindel, J. Sound Vib. 117 (1987) 187-190); for the forward pass alone, the
+  bandwidth-time product B T should stay well above 16. The bands are base-ten bands as IEC 61260-1:2014
+  defines them: G = 10^(3/10), exact mid-band frequencies 1000 G^(x/b) Hz (b = 1 for octaves,
+  3 for third octaves) named by their nominal frequencies (ISO 266: 125, 1000, 1250 Hz), and
+  edges at G^(-+1/(2b)) times the mid-band frequency. A nominal frequency asked for is mapped to
+  its exact mid-band frequency (reported as `midband`); a frequency that is not a nominal one is
+  used as given.
 - **Onset** of the direct sound where the squared response first comes within 20 dB of its
   peak; **Schroeder**'s backward integration gives the decay curve from there.
 - **EDT** (0 to -10 dB), **T20** (-5 to -25 dB) and **T30** (-5 to -35 dB), each the

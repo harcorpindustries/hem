@@ -1214,6 +1214,34 @@ int hem_solver_particle_stats(HemSolver *sv, HemParticleStats *out) {
     return 0;
 }
 
+int hem_solver_read_wall_heat(HemSolver *sv, double *out, size_t count, int reset) {
+    if (!sv) {
+        return -1;
+    }
+    if (!has_particles(sv)) {
+        return FAIL(sv, "the scene has no particles%s",
+                    sv->multi ? " (or they are not supported on several GPUs)" : "");
+    }
+    const size_t n = (size_t)sv->setup.n;
+    if (out && count < n) {
+        return FAIL(sv, "wall heat buffer too small (%zu doubles, need %zu)", count, n);
+    }
+    HemPic *p = solver_pic(sv);
+    if (p) {
+        if (out) {
+            memcpy(out, p->wall_heat, n * sizeof(double));
+        }
+        if (reset) {
+            memset(p->wall_heat, 0, n * sizeof(double));
+        }
+        return 0;
+    }
+    if (hem_fdtd_gpu_pic_wall_heat(&sv->g, out, reset) != 0) {
+        return FAIL(sv, "wall heat readback failed: %s", sv->g.error);
+    }
+    return 0;
+}
+
 int hem_solver_collected_charge(const HemSolver *sv, int object, double *charge) {
     const HemPic *p = solver_pic(sv);
     if (p) {
