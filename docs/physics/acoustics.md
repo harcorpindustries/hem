@@ -14,7 +14,7 @@ follows `c(T)`.
     dp/dt + sigma p = -K0 div v + sum_k dK_k dr_k/dt + K0 q
     dr_k/dt = -div v - r_k / tau_k
 
-`p` is the sound pressure (the deviation from the static pressure), `v` the particle velocity,
+`p` is the sound pressure ([ISO 80000-8:2020](../standards.md#acoustic-quantities)) (the deviation from the static pressure), `v` the particle velocity,
 `rho` the density and `K0 = rho c^2` the bulk modulus. The sources are a volume flow per volume
 `q` (monopoles) and a force per volume `f` (dipoles).
 
@@ -131,7 +131,7 @@ The CPU path runs in double precision and is the reference; the GPU path
 (`shaders/acoustics.wgsl`) does the same arithmetic in single precision, kernel for kernel, and
 records its steps in batches (the sources' values, the maps' switches and their Fourier tables
 uploaded once per batch, the probes read back once). `device: auto` uses the GPU from 32768
-cells. Checkpoints hold the whole state (fields, memory variables, CPML and displacement
+cells. Checkpoints hold the whole state (fields, memory variables, CPML ([Roden and Gedney 2000](../standards.md#cpml)) and displacement
 memories, the maps' sums with their compensations, the probe series, the time step) and restore
 bit for bit on either device.
 
@@ -139,9 +139,9 @@ bit for bit on either device.
 
 A probe's series is an impulse response when its source is an `impulse` (or any short pulse:
 the metrics come from the band-filtered energy, so a gaussian works as well). From it
-(`src/acoustics/acoustics_room.c`, ISO 3382-1):
+(`src/acoustics/acoustics_room.c`, [ISO 3382-1:2009](../standards.md#reverberation-time)):
 
-- **Bands**: octaves or third octaves, each a sixth-order Butterworth band-pass (a third-order
+- **Bands**: octaves or third octaves ([IEC 61260-1:2014](../standards.md#octave-bands)), each a sixth-order Butterworth band-pass (a third-order
   prototype in three second-order sections, bilinear transform with both edges prewarped) run
   forwards and backwards for zero phase, its bandwidth set so that the two passes together are
   3 dB down at the band edges; up to the time step's Nyquist frequency. The filters meet the
@@ -152,7 +152,7 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
   Jacobsen and Rindel, J. Sound Vib. 117 (1987) 187-190); for the forward pass alone, the
   bandwidth-time product B T should stay well above 16. The bands are base-ten bands as IEC 61260-1:2014
   defines them: G = 10^(3/10), exact mid-band frequencies 1000 G^(x/b) Hz (b = 1 for octaves,
-  3 for third octaves) named by their nominal frequencies (ISO 266: 125, 1000, 1250 Hz), and
+  3 for third octaves) named by their nominal frequencies ([ISO 266:1997](../standards.md#preferred-frequencies): 125, 1000, 1250 Hz), and
   edges at G^(-+1/(2b)) times the mid-band frequency. A nominal frequency asked for is mapped to
   its exact mid-band frequency (reported as `midband`); a frequency that is not a nominal one is
   used as given.
@@ -160,20 +160,22 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
   peak; **Schroeder**'s backward integration gives the decay curve from there.
 - **EDT** (0 to -10 dB), **T20** (-5 to -25 dB) and **T30** (-5 to -35 dB), each the
   least-squares slope extrapolated to 60 dB, with the fit's correlation; **C50**, **C80**
-  (early to late energy, dB), **D50** (early to total) and the **centre time**.
-- **Sabine** `T = 24 ln10 V / (c S a)` and **Eyring** `T = 24 ln10 V / (-c S ln(1 - a))` for a
-  room's volume, surface and mean random-incidence absorption; the random-incidence absorption
+  (early to late energy, dB), **D50** (early to total) and the **centre time**, all as defined in
+  [ISO 3382-1:2009](../standards.md#reverberation-time).
+- **Sabine** `T = 24 ln10 V / (c S a)` and **Eyring** `T = 24 ln10 V / (-c S ln(1 - a))`
+  ([Sabine 1922, Eyring 1930](../standards.md#sabine-eyring)) for a room's volume, surface and
+  mean random-incidence absorption ([ISO 354:2003](../standards.md#sound-absorption)); the random-incidence absorption
   of a locally reacting real impedance comes from Paris' integral over angles.
 - **Auralisation**: the response resampled to an audio rate (a Hann-windowed sinc, cut off at
   0.95 of the lower Nyquist frequency) and, with a dry recording, convolved with it (FFT); written
-  as 32-bit float or 16-bit PCM WAV, normalised to -1 dBFS or calibrated (`full_scale` Pa).
+  as 32-bit float or 16-bit PCM WAV ([RIFF WAVE 1991](../standards.md#wav)), normalised to -1 dBFS or calibrated (`full_scale` Pa).
 
 ## Tools
 
 - **Operator** `acoustics.setup` (document undo, `op_call`, `batch`): an object (its region
   follows its bounds) or a region gets an acoustics module with its options, and
   `temperature_from` couples another module's temperature (`heat.T`) into it.
-- **MCP**: `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
+- **MCP** ([MCP 2025-11-25](../standards.md#mcp)): `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
   `acoustics_map` (paged), `acoustics_room` (with Sabine and Eyring) and `acoustics_auralise`
   (docs/mcp.md). Every option is also a property path for `prop_get` / `prop_set`.
 - **CLI**: `hem-cli world scene.json` with `--acoustics KEY=VALUE` (every acoustics module),
