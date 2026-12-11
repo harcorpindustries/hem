@@ -783,8 +783,8 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         hem_a11y_ui_enter(ag); /* its choices go under it */
         const float w = b.w / (float)count;
         for (int i = 0; i < count; ++i) {
-            HemA11yNode *ri = hem_a11y_ui_add(
-                ctx, HEM_A11Y_RADIO, items[i], nk_rect(b.x + w * (float)i, b.y, w, b.h));
+            HemA11yNode *ri = hem_a11y_ui_add(ctx, HEM_A11Y_RADIO, items[i],
+                                              nk_rect(b.x + w * (float)i, b.y, w, b.h));
             if (ri) {
                 ri->toggled = (signed char)(i == selected);
                 ri->selected = (unsigned char)(i == selected);

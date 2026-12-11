@@ -650,7 +650,14 @@ static void settings_sheet(App *app) {
         }
         hem_ui_text_bottom(cv, f, r.x + S(12), r.y + (row + f->height) * 0.5f, k_settings_tabs[i],
                            sel || hover ? HEM_COL_TITLE : HEM_COL_TEXT);
-        if (hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale)) {
+        int pick = hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TAB, k_settings_tabs[i], r);
+        if (ak) {
+            ak->selected = (unsigned char)sel;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (pick) {
             app->settings_tab = i;
         }
     }

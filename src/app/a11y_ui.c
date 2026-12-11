@@ -21,30 +21,18 @@ static int g_n_held;
 /* Friendly names of the panels (nk window names). */
 static const char *pane_name(const char *win) {
     static const char *const map[][2] = {
-        {"status", "Top bar"},
-        {"scene", "Scene"},
-        {"properties", "Properties"},
-        {"control", "Simulation"},
-        {"probes", "Probes"},
-        {"log", "Log"},
-        {"log_strip", "Log"},
-        {"viewport", "Working area"},
-        {"view3dbar", "3D view"},
-        {"view3dlegend", "3D view legend"},
-        {"results", "Results"},
-        {"viewtabs", "Views"},
-        {"viewfocus", "Working area"},
-        {"timeline", "Timeline"},
-        {"notice", "Notice"},
-        {"agent", "Agent link"},
-        {"caption", "Tour"},
-        {"sheet", "Dialog"},
-        {"confirm", "Question"},
-        {"start", "Welcome"},
-        {"scene_strip", "Scene"},
-        {"control_strip", "Simulation"},
-        {"menu_drop", "Menu"},
-        {"menu_sub", "Submenu"},
+        {"status", "Top bar"},         {"scene", "Scene"},
+        {"properties", "Properties"},  {"control", "Simulation"},
+        {"probes", "Probes"},          {"log", "Log"},
+        {"log_strip", "Log"},          {"viewport", "Working area"},
+        {"view3dbar", "3D view"},      {"view3dlegend", "3D view legend"},
+        {"results", "Results"},        {"viewtabs", "Views"},
+        {"viewfocus", "Working area"}, {"timeline", "Timeline"},
+        {"notice", "Notice"},          {"agent", "Agent link"},
+        {"caption", "Tour"},           {"sheet", "Dialog"},
+        {"confirm", "Question"},       {"start", "Welcome"},
+        {"scene_strip", "Scene"},      {"control_strip", "Simulation"},
+        {"menu_drop", "Menu"},         {"menu_sub", "Submenu"},
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; ++i) {
         if (strcmp(win, map[i][0]) == 0) {
@@ -177,6 +165,14 @@ void hem_a11y_ui_label(struct nk_context *ctx, const char *text, struct nk_rect 
     }
     hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, text, r);
     snprintf(g_pending, sizeof g_pending, "%s", text);
+}
+
+void hem_a11y_ui_name_next(struct nk_context *ctx, const char *name) {
+    if (!hem_a11y_ui_on() || !name) {
+        return;
+    }
+    enter_window(ctx);
+    snprintf(g_pending, sizeof g_pending, "%s", name);
 }
 
 void hem_a11y_ui_pane(struct nk_context *ctx, HemA11yRole role, const char *name) {
