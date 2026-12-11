@@ -25,13 +25,13 @@ The test approach is in [testing.md](testing.md).
 | ID | Requirement | Source | Verification | Tests |
 |---|---|---|---|---|
 | REQ-EM-001 | The FDTD solver shall reproduce the resonant frequencies of a closed cavity within the tolerance stated in its test. | Shipped (v1.0) | T | `validation.cavity.cpu`, `validation.cavity.gpu` |
-| REQ-EM-002 | The CPML absorbing boundary shall reflect less than the level stated in its test at normal incidence. | Shipped (v1.0) | T | `validation.cpml.cpu`, `validation.absorber.cpu`, `validation.absorber.gpu` |
+| REQ-EM-002 | The CPML ([Roden and Gedney 2000](standards.md#cpml)) absorbing boundary shall reflect less than the level stated in its test at normal incidence. | Shipped (v1.0) | T | `validation.cpml.cpu`, `validation.absorber.cpu`, `validation.absorber.gpu` |
 | REQ-EM-003 | Plane-wave reflection and transmission at a dielectric interface shall match the Fresnel equations. | Shipped | T | `validation.fresnel.cpu`, `validation.fresnel.gpu`, `unit.cli_run_fresnel_cpu` |
 | REQ-EM-004 | Dispersive materials (Drude, Lorentz, Debye) shall match their analytic frequency response. | Shipped | T | `validation.dispersive.cpu`, `validation.dispersive.gpu` |
 | REQ-EM-005 | Curved PEC surfaces shall use conformal cells so a sphere's resonances converge at first order or better. | Shipped | T | `validation.conformal.cpu`, `validation.conformal.gpu` |
 | REQ-EM-006 | Thin wires and thin sheets shall be modelled without resolving their thickness. | Shipped | T | `validation.thinwire.cpu`, `validation.thinwire.gpu`, `validation.sheet.cpu`, `validation.sheet.gpu` |
-| REQ-EM-007 | The near-to-far-field transform shall give the radiation pattern of a dipole and the radar cross-section of a sphere within the tolerances stated in their tests. | Shipped | T | `validation.dipole.cpu`, `validation.dipole.gpu`, `validation.rcs.cpu`, `validation.rcs.gpu` |
-| REQ-EM-008 | Lumped ports shall give S-parameters and write them as Touchstone files. | Shipped | T | `validation.ports.cpu`, `validation.ports.gpu`, `unit.cli_sparams_cpu` |
+| REQ-EM-007 | The near-to-far-field ([IEEE Std 145-2025](standards.md#far-field)) transform shall give the radiation pattern ([IEEE Std 145-2025](standards.md#antenna-terms)) of a dipole and the radar cross-section ([IEEE Std 686-2024](standards.md#rcs)) of a sphere within the tolerances stated in their tests. | Shipped | T | `validation.dipole.cpu`, `validation.dipole.gpu`, `validation.rcs.cpu`, `validation.rcs.gpu` |
+| REQ-EM-008 | Lumped ports shall give S-parameters ([Kurokawa 1965](standards.md#s-parameters)) and write them as Touchstone ([Touchstone 2.1](standards.md#touchstone)) files. | Shipped | T | `validation.ports.cpu`, `validation.ports.gpu`, `unit.cli_sparams_cpu` |
 | REQ-EM-009 | Decimated frequency-domain monitors shall equal full-rate monitors within round-off. | Phase 0 | T | `unit.dft_decim`, `validation.dft_decim.cpu`, `validation.dft_decim.gpu` |
 | REQ-EM-010 | A grid split across several GPUs shall give the same fields as one device. | Phase 0 | T | `unit.decomp`, `gpu.multi`, `gpu.cli_multi` |
 
@@ -39,7 +39,7 @@ The test approach is in [testing.md](testing.md).
 
 | ID | Requirement | Source | Verification | Tests |
 |---|---|---|---|---|
-| REQ-PIC-001 | Particle-in-cell shall push charged particles in the fields and deposit their current back into the fields. | Shipped | T | `unit.pic`, `gpu.pic` |
+| REQ-PIC-001 | Particle-in-cell ([Birdsall and Langdon](standards.md#pic)) shall push charged particles in the fields and deposit their current back into the fields. | Shipped | T | `unit.pic`, `gpu.pic` |
 | REQ-PIC-002 | The CPU (threaded) and GPU particle backends shall give the same totals for the same scene. | Phase 6 | T | `unit.pic_backends`, `unit.pic_threads` |
 | REQ-PIC-003 | Photon detectors shall convert the field energy flux through them into photon counts. | Shipped | T | `unit.photons`, `gui.smoke_photons` |
 
@@ -74,8 +74,8 @@ The test approach is in [testing.md](testing.md).
 | REQ-SCN-001 | The loader shall accept every shipped example and refuse a document with a dangling reference, with a message naming it. | Phase 1.6 | T | `unit.scene`, `unit.scene_v2`, `unit.robust` |
 | REQ-SCN-002 | Scene schema version 1 shall only grow within 1.x: a scene valid in an earlier 1.x release shall load. | Shipped | T | `unit.scene` |
 | REQ-SCN-003 | Pre-run checks shall report problems in a scene before it runs. | Shipped | T | `unit.checks`, `gui.smoke_checks` |
-| REQ-OPT-001 | Every option shall be editable in the app and through MCP, and both shall change the scene in the same way. | UI/MCP parity rule | T | `unit.option_parity` |
-| REQ-OPT-002 | Every option shall state its type, SI unit, range and default. | Phase 1.5 | T | `unit.options` |
+| REQ-OPT-001 | Every option shall be editable in the app and through MCP ([MCP 2025-11-25](standards.md#mcp)), and both shall change the scene in the same way. | UI/MCP parity rule | T | `unit.option_parity` |
+| REQ-OPT-002 | Every option shall state its type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range and default. | Phase 1.5 | T | `unit.options` |
 
 ## Interfaces
 
