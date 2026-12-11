@@ -122,6 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and fold chevrons keep their place in the Tab order when scrolled away.
 - At a large interface size the Range and Scale rows of the Simulation panel put their value
   on a row of its own instead of cutting the switch's label.
+- Keyboard: the log scale's dB range in the Simulation panel is a quantity field ("60 dB")
+  that Tab reaches; it was a drag field the keyboard could not get to.
 - Keyboard: Tab, Space, Enter and Esc for the focus ring were ignored while the pointer was
   over a panel; now only a text field with the cursor keeps them.
 - Errors in the Scene panel, the world's error notice and the warnings and errors shown as

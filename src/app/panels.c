@@ -2263,7 +2263,11 @@ static void control_panel(App *app) {
         if (!scale_wide) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         }
-        nk_property_float(ctx, "#dB", 10.0f, &app->w->view.log_db, 120.0f, 5.0f, 0.5f);
+        /* a quantity field, so Tab reaches it like every other value (WCAG 2.2 SC 2.1.1) */
+        double db = app->w->view.log_db;
+        if (hem_ui_quantity(ctx, "log_db", &db, "dB", 10.0, 120.0)) {
+            app->w->view.log_db = (float)db;
+        }
     } else if (scale_wide) {
         nk_spacing(ctx, 1);
     }
