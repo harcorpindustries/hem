@@ -367,7 +367,8 @@ typedef struct HemMaterialPhysics {
     double relaxation_frequency[HEM_ACOUSTIC_POLES];
     double relaxation_strength[HEM_ACOUSTIC_POLES];
     double absorption; /* acoustic: normal-incidence absorption coefficient of its surfaces */
-    double reserved[7];
+    double expansion;  /* fluid: volumetric thermal expansion coefficient, 1/K (buoyancy) */
+    double reserved[6];
 } HemMaterialPhysics;
 
 /** A region of the world: a box with its own grid. "domain" names the electromagnetic domain. */
