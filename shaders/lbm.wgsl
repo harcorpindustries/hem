@@ -51,6 +51,34 @@ const H_MAGIC: u32 = 19u;
 const H_FORCE: u32 = 20u; // 3 words
 const H_PERIODIC: u32 = 23u;
 const H_Q: u32 = 24u;
+const H_G: u32 = 25u;
+const H_ND: u32 = 26u;
+const H_FIELD0: u32 = 27u;
+const H_NMAC: u32 = 28u;
+const H_OMEGAG: u32 = 29u;
+const H_TURBG: u32 = 30u;
+const H_BETA: u32 = 31u;
+const H_RHOCP: u32 = 32u;
+const H_TFACE: u32 = 33u;
+const H_TSLOT: u32 = 34u;
+const H_GRAV: u32 = 35u;
+const H_GSRC: u32 = 36u;
+const H_WALLT: u32 = 37u;
+const H_WALL: u32 = 38u;
+const H_WHEAT: u32 = 39u;
+const H_NWALL: u32 = 40u;
+const H_DV: u32 = 41u;
+const H_HASGRAV: u32 = 42u;
+const H_HASGSRC: u32 = 43u;
+const H_HASWALLT: u32 = 44u;
+const NFIELDS: u32 = 9u; // FL_MAX_FIELDS
+
+// conditions of the advection-diffusion fields (FlTBc)
+const TBC_ZERO_FLUX: u32 = 0u;
+const TBC_VALUE: u32 = 1u;
+const TBC_FLUX: u32 = 2u;
+const TBC_COUPLED: u32 = 3u;
+const TBC_ZERO_GRADIENT: u32 = 4u;
 const H_FSCR: u32 = 45u; // 3 per force link: the link's force this step
 const H_NFL: u32 = 46u;  // force links in all
 
@@ -441,6 +469,91 @@ fn pull(q: u32, x: vec3<i32>, i: u32, sslip: vec3<f32>, fslip: array<vec3<f32>, 
     return load(j, sq);
 }
 
+// ---------------------------------------------------------------- heat and scalars (D3Q7)
+
+fn wt(i: u32) -> f32 {
+    return select(0.125, 0.25, i == 0u);
+}
+
+fn loadg(k: u32, i: u32, q: u32) -> f32 {
+    return bitcast<f32>(A[hdr(H_G) + (k * 7u + i) * P.n + q]);
+}
+
+fn storeg(k: u32, i: u32, q: u32, v: f32) {
+    B[hdr(H_G) + (k * 7u + i) * P.n + q] = bitcast<u32>(v);
+}
+
+// What returns along direction i into cell q of field k from a boundary of condition t and value
+// v; s: the cell a zero gradient copies from (0xffffffff: none).
+fn field_bc(k: u32, i: u32, q: u32, t: u32, v: f32, s: u32) -> f32 {
+    let o = opp(i);
+    if (t == TBC_VALUE || t == TBC_COUPLED) {
+        return -loadg(k, o, q) + 2.0 * wt(i) * v;
+    }
+    if (t == TBC_FLUX) {
+        return loadg(k, o, q) + v;
+    }
+    if (t == TBC_ZERO_GRADIENT && s != 0xffffffffu) {
+        return loadg(k, i, s);
+    }
+    return loadg(k, o, q);
+}
+
+fn pull_g(q: u32, x: vec3<i32>, k: u32, i: u32) -> f32 {
+    if (i == 0u) {
+        return loadg(k, 0u, q);
+    }
+    let ci = cvec(i);
+    let mask = C[hdr(H_MASK) + q];
+    if (((mask >> i) & 1u) == 1u) {
+        let lk = C[hdr(H_LBASE) + q] + bits_below(mask, i);
+        let sl = link_slot(lk);
+        let at = hdr(H_TSLOT) + 2u * (sl * NFIELDS + k);
+        let t = C[at];
+        var v = bitcast<f32>(C[at + 1u]);
+        if (t == TBC_COUPLED) {
+            v = 0.0;
+            let y = shifted(x, -ci);
+            if (hdr(H_HASWALLT) == 1u && y.w == 1) {
+                v = bitcast<f32>(C[hdr(H_WALLT) + cidx(y.xyz)]);
+            }
+        }
+        return field_bc(k, i, q, t, v, 0xffffffffu);
+    }
+    let nn = dims();
+    let pr = periodic();
+    var u = x - ci;
+    let lo0 = u < vec3<i32>(0);
+    let hi0 = u >= nn;
+    u = select(u, u + nn, lo0 & pr);
+    u = select(u, u - nn, hi0 & pr);
+    let crossed = (lo0 | hi0) & !pr;
+    if (!any(crossed)) {
+        return loadg(k, i, cidx(u));
+    }
+    var best = 99u;
+    var btype = 99u;
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        var f = 99u;
+        if (lo0[a] && !pr[a]) {
+            f = 2u * a;
+        } else if (hi0[a] && !pr[a]) {
+            f = 2u * a + 1u;
+        }
+        if (f != 99u) {
+            let ft = face_word(f, 0u);
+            if (best == 99u || ft < btype) {
+                best = f;
+                btype = ft;
+            }
+        }
+    }
+    let sc = select(u, x, crossed);
+    let sq = cidx(sc);
+    let at = hdr(H_TFACE) + 2u * (best * NFIELDS + k);
+    return field_bc(k, i, q, C[at], bitcast<f32>(C[at + 1u]), select(sq, 0xffffffffu, is_solid(sq)));
+}
+
 // ---------------------------------------------------------------- turbulence
 
 fn neighbour_u(x: vec3<i32>, axis: u32, dir: i32, own: vec3<f32>) -> vec3<f32> {
@@ -497,8 +610,13 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
         for (var i = 0u; i < 27u; i = i + 1u) {
             post[i] = 0.0;
         }
-        for (var v = 0u; v < 5u; v = v + 1u) {
+        for (var v = 0u; v < hdr(H_NMAC); v = v + 1u) {
             store_mac(q, v, 0.0);
+        }
+        for (var k = 0u; k < hdr(H_ND); k = k + 1u) {
+            for (var i = 0u; i < 7u; i = i + 1u) {
+                storeg(k, i, q, 0.0);
+            }
         }
     } else {
         let x = coords(q);
@@ -532,7 +650,31 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             rho = rho + v;
             j = j + v * vec3<f32>(cvec(i));
         }
-        let F = rho * (vec3<f32>(hf(H_FORCE), hf(H_FORCE + 1u), hf(H_FORCE + 2u)) + wacc);
+        // temperature first: its buoyancy -beta theta g drives the flow (Boussinesq)
+        var gT: array<f32, 7>;
+        var theta = 0.0;
+        let field0 = hdr(H_FIELD0) == 1u;
+        if (field0) {
+            for (var i = 0u; i < 7u; i = i + 1u) {
+                var v: f32;
+                if (interior) {
+                    v = loadg(0u, i, u32(i32(q) - dot(cvec(i), stride)));
+                } else {
+                    v = pull_g(q, x, 0u, i);
+                }
+                gT[i] = v;
+                theta = theta + v;
+            }
+        }
+        let mat = (C[hdr(H_INFO) + q] >> 8u) & 255u;
+        var fb = vec3<f32>(0.0);
+        if (hdr(H_HASGRAV) == 1u) {
+            let gb = hdr(H_GRAV);
+            let gv = vec3<f32>(bitcast<f32>(C[gb + q]), bitcast<f32>(C[gb + P.n + q]),
+                               bitcast<f32>(C[gb + 2u * P.n + q]));
+            fb = -hf(hdr(H_BETA) + mat) * theta * gv;
+        }
+        let F = rho * (vec3<f32>(hf(H_FORCE), hf(H_FORCE + 1u), hf(H_FORCE + 2u)) + wacc) + fb;
         let u = (j + 0.5 * F) / rho;
         let uu = dot(u, u);
         var feq: array<f32, 27>;
@@ -553,7 +695,6 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
         Po = Po + 0.5 * vec3<f32>(u.x * F.y + u.y * F.x, u.x * F.z + u.z * F.x,
                                   u.y * F.z + u.z * F.y);
         let pp = dot(Pd, Pd) + 2.0 * dot(Po, Po);
-        let mat = (C[hdr(H_INFO) + q] >> 8u) & 255u;
         var omega = hf(hdr(H_OMEGA) + mat);
         let tau0 = 1.0 / omega;
         let turb = hdr(H_TURB);
@@ -601,6 +742,37 @@ fn lbm_step(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
         store_mac(q, 2u, u.y);
         store_mac(q, 3u, u.z);
         store_mac(q, 4u, diss);
+        // heat and scalars on D3Q7, with the eddy diffusivity nu_t / Pr_t of the turbulence model
+        let nut = (1.0 / omega - tau0) * CS2;
+        let nd = hdr(H_ND);
+        for (var k = 0u; k < nd; k = k + 1u) {
+            var g: array<f32, 7>;
+            var v = 0.0;
+            for (var i = 0u; i < 7u; i = i + 1u) {
+                var gi: f32;
+                if (k == 0u && field0) {
+                    gi = gT[i];
+                } else {
+                    if (interior) {
+                        gi = loadg(k, i, u32(i32(q) - dot(cvec(i), stride)));
+                    } else {
+                        gi = pull_g(q, x, k, i);
+                    }
+                }
+                g[i] = gi;
+                v = v + gi;
+            }
+            let og = 1.0 / (1.0 / hf(hdr(H_OMEGAG) + 256u * k + mat) + hf(hdr(H_TURBG) + k) * nut);
+            var src = 0.0;
+            if (hdr(H_HASGSRC) == 1u) {
+                src = bitcast<f32>(C[hdr(H_GSRC) + k * P.n + q]);
+            }
+            for (var i = 0u; i < 7u; i = i + 1u) {
+                let e = wt(i) * v * (1.0 + 4.0 * dot(vec3<f32>(cvec(i)), u));
+                storeg(k, i, q, g[i] - og * (g[i] - e) + wt(i) * src);
+            }
+            store_mac(q, 5u + k, v + src);
+        }
     }
     for (var i = 0u; i < Q; i = i + 1u) {
         B[i * P.n + q] = bitcast<u32>(post[i]);
@@ -677,4 +849,34 @@ fn lbm_force(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     rec_put(base, acc.x);
     rec_put(base + 1u, acc.y);
     rec_put(base + 2u, acc.z);
+}
+
+// The heat the step just taken carried from the fluid into each solid cell next to it (J,
+// summed): what each fluid neighbour sent towards it, less what came back.
+@compute @workgroup_size(256)
+fn lbm_wall_heat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+                 @builtin(local_invocation_index) li: u32) {
+    let w = flat_id(wg, nw, li);
+    if (w >= hdr(H_NWALL)) {
+        return;
+    }
+    let s = C[hdr(H_WALL) + w];
+    let sx = coords(s);
+    var e = 0.0;
+    for (var j = 1u; j <= 6u; j = j + 1u) {
+        let y = shifted(sx, cvec(j));
+        if (y.w == 0) {
+            continue;
+        }
+        let q = cidx(y.xyz);
+        if (is_solid(q)) {
+            continue;
+        }
+        let mat = (C[hdr(H_INFO) + q] >> 8u) & 255u;
+        let sent = loadg(0u, opp(j), q);
+        let came = pull_g(q, y.xyz, 0u, j);
+        e = e + (sent - came) * hf(hdr(H_RHOCP) + mat) * hf(H_DV);
+    }
+    let at = hdr(H_WHEAT) + w;
+    C[at] = bitcast<u32>(bitcast<f32>(C[at]) + e);
 }
