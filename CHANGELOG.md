@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([ISO/IEC/IEEE 26511:2018](docs/standards.md#iso-26511),
   [ISO/IEC/IEEE 26513:2017](docs/standards.md#iso-26513),
   [ISO/IEC/IEEE 26514:2022](docs/standards.md#iso-26514)).
+- `CONTRIBUTING.md` gains "Branching and releases": [GitHub Flow](docs/standards.md#github-flow)
+  with trunk-based practice, branch names after
+  [Conventional Branch 1.1.0](docs/standards.md#conventional-branch) (and how HEM differs),
+  release tags, stacked pull requests, and the rulesets that protect `main` and release tags.
+  A new `branch-name.yml` workflow runs `tools/check_branch_name.py` on every pull request;
+  Dependabot branches are exempt. The registry gains Conventional Branch, GitHub Flow and
+  trunk-based development.
 
 ### Changed
 
