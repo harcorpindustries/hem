@@ -95,6 +95,14 @@ static cJSON *module_report(void *st, const char *name) {
         const double n3[3] = {(double)mod->n[0], (double)mod->n[1], (double)mod->n[2]};
         cJSON_AddItemToObject(lat, "cells", cJSON_CreateDoubleArray(n3, 3));
     }
+    if (cfg && cfg->solver == FL_SOLVER_PROJECTION) {
+        cJSON *pr = cJSON_AddObjectToObject(o, "projection");
+        cJSON_AddNumberToObject(pr, "pressure_iterations", rep.pressure_iterations);
+        cJSON_AddNumberToObject(pr, "pressure_residual", rep.pressure_residual);
+        cJSON_AddNumberToObject(pr, "divergence", rep.divergence);
+    }
+    cJSON_AddStringToObject(o, "solver",
+                            cfg && cfg->solver == FL_SOLVER_PROJECTION ? "projection" : "lbm");
     cJSON *fl = cJSON_AddObjectToObject(o, "fluid");
     cJSON_AddNumberToObject(fl, "density", rep.rho0);
     cJSON_AddNumberToObject(fl, "kinematic_viscosity", rep.nu);
