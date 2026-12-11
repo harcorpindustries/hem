@@ -218,7 +218,8 @@ const char *hem_a11y_role_name(HemA11yRole role) {
     static const char *const names[HEM_A11Y_ROLE_COUNT] = {
         "window", "pane", "dialog", "button",    "switch", "radio group", "radio button",
         "text",   "combo box", "tree item", "link", "label", "status", "heading",
-        "image",  "slider"};
+        "image",  "slider", "menu bar", "menu", "menu item", "check menu item",
+        "radio menu item"};
     return (int)role >= 0 && role < HEM_A11Y_ROLE_COUNT ? names[role] : "?";
 }
 
