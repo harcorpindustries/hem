@@ -48,7 +48,7 @@ Accessibility (WCAG 2.2, EN 301 549, ISO 9241-171) has its own section and check
 - **Users:**
   - engineers and scientists who model a physical system and read results;
   - students learning the physics;
-  - AI agents working through MCP, often for a person who watches the app.
+  - AI agents working through MCP ([MCP 2025-11-25](docs/standards.md#mcp)), often for a person who watches the app.
 - **Goals:** set up a scene, run it, see and measure the result, export it, and repeat with
   changes.
 - **Equipment:** a laptop or desktop with a GPU (integrated or discrete), at 1024 × 640 or
@@ -61,8 +61,8 @@ Accessibility (WCAG 2.2, EN 301 549, ISO 9241-171) has its own section and check
 
 | Persona | Who | What they need from HEM |
 |---|---|---|
-| **Maya, RF engineer** | Designs antennas and filters. Knows FDTD, S-parameters and Touchstone. Uses a mouse and many keyboard shortcuts. | Quick set-up from an example, trustworthy numbers in SI units, S-parameters and far field that export cleanly, runs she can repeat. |
-| **Tomás, acoustics consultant** | Room acoustics and noise. Knows ISO 3382 but not GPU solvers. On a laptop trackpad. | Rooms from a template, a probe he can listen to, reverberation per octave band, a report he can hand on. |
+| **Maya, RF engineer** | Designs antennas and filters. Knows FDTD, S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) and Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)). Uses a mouse and many keyboard shortcuts. | Quick set-up from an example, trustworthy numbers in SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)), S-parameters and far field ([IEEE Std 145-2025](docs/standards.md#far-field)) that export cleanly, runs she can repeat. |
+| **Tomás, acoustics consultant** | Room acoustics and noise. Knows ISO 3382 but not GPU solvers. On a laptop trackpad. | Rooms from a template, a probe he can listen to, reverberation per octave band ([IEC 61260-1:2014](docs/standards.md#octave-bands)), a report he can hand on. |
 | **Aiko, physics student** | Learning wave physics. New to simulation. Has a colour-vision deficiency (deuteranomaly). | A tour that teaches, examples that run at once, colour maps she can read, and errors that say what to do. |
 | **An agent driving HEM over MCP** | An AI agent working for one of the people above, often while they watch the app. | Every option reachable as a tool, structured results, the same names as the UI, and changes the person can see and undo. |
 
