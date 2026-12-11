@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   use; the README gains a "Validation and standards" section and PLAN names the standard and
   edition each phase's validation follows. `tools/check_citations.py`, run by the new
   `docs.yml` workflow, checks the first uses in every changed Markdown file.
+- Fluid: `solver: projection`, incompressible flow on a staggered (MAC) grid with the pressure
+  from a masked multigrid-preconditioned conjugate-gradient solve (Galerkin coarse levels, so
+  walls and bodies are exact Neumann boundaries on every level). Same boundaries, probes,
+  planes, forces, fields and budgets as the lattice Boltzmann solver; options `cfl`,
+  `pressure_tolerance`, `pressure_iterations`; MCP ([MCP 2025-11-25](docs/standards.md#mcp)) `fluid_report` reports the pressure
+  iterations, residual and divergence. Verified and validated per ASME V&V 20-2009 (R2021) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
+  observed orders of the Poisson solve and of Poiseuille flow, the cavity at Re 100 against
+  Ghia with its grid convergence index ([Celik et al. 2008](docs/standards.md#gci)), and against the lattice Boltzmann cavity
+  (`unit.fluid_proj`).
 - App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
   module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
   temperature, Lighthill's source, heat into walls or a scalar) with velocity arrows, bodies in
@@ -298,6 +307,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
+  transient flow too, not only in steady flow (`compression_energy` in the report, MCP
+  `fluid_report` and `hem-cli world`).
 - Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
   (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
   and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
