@@ -86,6 +86,8 @@ extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
 extern const McpTool mcp_tools_acoustics[];
 extern const int mcp_tools_acoustics_count;
+extern const McpTool mcp_tools_fluid[];
+extern const int mcp_tools_fluid_count;
 extern const McpTool mcp_tools_doc[];
 extern const int mcp_tools_doc_count;
 
