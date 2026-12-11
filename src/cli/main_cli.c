@@ -820,7 +820,10 @@ static int fluid_outputs(HemWorld *w, const char *series_csv) {
             }
             fprintf(f, "\n");
         }
-        fclose(f);
+        if (fclose(f) != 0) {
+            HEM_FAIL("world: could not finish writing %s", path);
+            return -1;
+        }
         HEM_INFO("world: wrote %s", path);
     }
     return 0;
