@@ -104,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
+  (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
+  second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
+  1 kHz the octave filter was 10.3 dB down one octave away (the limit is 16.6 dB) and the
+  one-third-octave filter only 1.7 dB down one band away, passing 3.06 times the energy of its
+  band (+4.86 dB). They are now a sixth-order Butterworth band-pass run forwards and backwards,
+  3 dB down at the band edges, with an effective bandwidth within 0.05 dB of nominal; a unit
+  test scores every limit frequency.
 - WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
   `cbSize` and a `fact` chunk, and files with more than two channels use
@@ -313,6 +321,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
+  transient flow too, not only in steady flow (`compression_energy` in the report, MCP
+  `fluid_report` and `hem-cli world`).
 - Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
   (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
   and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
