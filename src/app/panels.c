@@ -3485,9 +3485,14 @@ static void build_panels(App *app) {
     } else if (app->w->view_mode == 3) {
         view3d_overlay(app);
     } else {
+        /* the results views fill a window kept behind the others, so their tabs (at the top)
+         * come first in the Tab order and still draw on top */
+        hem_results_tabs(app);
         hem_results_view(app);
     }
-    hem_results_tabs(app);
+    if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+        hem_results_tabs(app);
+    }
     focus_button(app);
     if (app->w->view_mode == 0 || app->w->view_mode == 3) {
         timeline_bar(app);
@@ -3520,10 +3525,11 @@ static void build_window(App *app, int kind) {
         } else if (app->w->view_mode == 3) {
             view3d_overlay(app);
         } else {
+            hem_results_tabs(app); /* the results view's window stays behind its tabs */
             hem_results_view(app);
         }
-        hem_results_tabs(app);
         if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+            hem_results_tabs(app);
             timeline_bar(app);
         }
         notice_toast(app);
