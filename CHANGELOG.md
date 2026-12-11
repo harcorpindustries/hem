@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Fluid flow with heat and scalars (Phase 4, docs/physics/fluids.md): `thermal: boussinesq`
+  carries and conducts the temperature on a D3Q7 lattice beside the flow's (a double
+  distribution) and drives the flow by Boussinesq buoyancy with the environment's gravity at
+  each cell (Mars and the Moon need nothing else); `thermal: passive` carries it without
+  buoyancy. Walls insulated, at a temperature, with a heat flux, or coupled: a coupling into
+  `name.wall_temperature` (a heat module's `T`) and the published `name.wall_heat` (W/m^3 in the
+  solid cells, exactly the heat that crossed) give conjugate heat transfer both ways. Up to
+  eight passive scalars (smoke, humidity, pollutants) with diffusivities, wall and inlet
+  values, and sources of heat or scalars over objects, boxes or points; initial temperature
+  gradients, seeded noise, and initial conditions over objects or boxes; turbulent Prandtl and
+  Schmidt numbers with LES; thermal properties from the materials and, for the environment's
+  gas, the thermodynamics library; a new `expansion` key in a material's `fluid` group (water's
+  in the library). Lighthill's aeroacoustic source `name.lighthill` (Pa/m^2) as the hook for
+  acoustics. Validated in CI: conduction profiles, a puff's moments in uniform flow, sources,
+  natural convection against de Vahl Davis (1983) at Ra 1e3, 1e4 (on Mars) and 1e5 (GPU), the
+  onset of Rayleigh-Benard convection near Ra 1708, and a heat module's copper plate heating the
+  cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
+  `examples/world/fluid_heated_plate.json`.
 - CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
   (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
   documentation style guide, lychee checks links inside the repository on every pull request
