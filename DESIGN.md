@@ -1164,12 +1164,14 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 
 ## Accessibility
 
-HEM follows the WCAG 2.2 level AA success criteria (W3C Recommendation, 12 December 2024
-update) as tested here, applied to a desktop app the way W3C's WCAG2ICT guidance describes,
-with ISO 9241-171:2025 (software accessibility) as guidance. EN 301 549 V3.2.1, the version
-harmonised under the European Accessibility Act today, takes its software requirements from
-WCAG 2.1; V4.1.1 (2026), which brings in WCAG 2.2, is awaiting its listing in the EU's
-Official Journal. WCAG 3 is a Working Draft and is tracked, not followed. These tests check
+HEM follows the [WCAG 2.2](docs/standards.md#wcag) level AA success criteria (W3C
+Recommendation, 12 December 2024 update) as tested here, applied to a desktop app the way
+[WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict) describes, with
+[ISO 9241-171:2025](docs/standards.md#iso-9241-171) (software accessibility) as guidance.
+[EN 301 549 V4.1.1](docs/standards.md#en-301-549) (2026) brings in WCAG 2.2 and is awaiting
+its listing in the EU's Official Journal; until then V3.2.1, which takes its software
+requirements from WCAG 2.1, is the version harmonised under the European Accessibility Act.
+[WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3) is tracked, not followed. These tests check
 the criteria below and the screen-reader ones under "Screen readers"; they are not a
 certification.
 
@@ -1199,8 +1201,10 @@ pixels.
 The UI is drawn by the app (Nuklear on the GPU), so the system sees one window with nothing in
 it unless the app describes it. HEM builds an **accessibility tree** every frame from the same
 widget calls that draw the window, and hands it to the platform's accessibility interface
-through AccessKit: NSAccessibility (VoiceOver) on macOS, UI Automation (Narrator, NVDA, JAWS)
-on Windows, AT-SPI (Orca) on Linux. User instructions are in
+through [AccessKit 0.24.0](docs/standards.md#accesskit):
+[NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api), that
+is NSAccessibility (VoiceOver) on macOS, UI Automation (Narrator, NVDA, JAWS) on Windows and
+AT-SPI (Orca) on Linux. User instructions are in
 [docs/accessibility.md](docs/accessibility.md).
 
 - **The tree** (`src/app/a11y_tree.c`) is plain data, tested on its own. Each node has:
@@ -1237,12 +1241,12 @@ on Windows, AT-SPI (Orca) on Linux. User instructions are in
 
 | Requirement | What the app does | Test |
 |---|---|---|
-| [WCAG 2.2](docs/standards.md#wcag) SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
+| WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
 | WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
 | WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |
 | WCAG 2.2 SC 1.1.1 Non-text Content | The field view is described in words | `gui.a11y` |
-| [ISO 9241-171:2025](docs/standards.md#iso-9241-171) | The interface is exposed to assistive technology through the platform's accessibility services, with focus and actions both ways | `hem --a11y-adapter-test` on every CI runner |
-| [EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11 (software), 11.5.2 interoperability with assistive technology | The platform accessibility service is used; objects report role, name, state, value, bounds and actions; focus and changes are notified; a reader can set focus, values and states | `hem --a11y-adapter-test`, `unit.a11y_tree`, `gui.a11y` |
+| ISO 9241-171:2025 | The interface is exposed to assistive technology through the platform's accessibility services, with focus and actions both ways | `hem --a11y-adapter-test` on every CI runner |
+| EN 301 549 V4.1.1 clause 11 (software), 11.5.2 interoperability with assistive technology | The platform accessibility service is used; objects report role, name, state, value, bounds and actions; focus and changes are notified; a reader can set focus, values and states | `hem --a11y-adapter-test`, `unit.a11y_tree`, `gui.a11y` |
 
 `hem --a11y-adapter-test` starts the adapter on a window with a small tree on every runner
 and asks the platform for it in this process:

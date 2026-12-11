@@ -27,7 +27,9 @@ choice.
 
 ## Screen readers
 
-HEM passes what is on the screen to the system's screen reader:
+HEM passes what is on the screen to the system's screen reader through
+[AccessKit 0.24.0](standards.md#accesskit) and the platform's accessibility interface
+([NSAccessibility, UI Automation, AT-SPI](standards.md#platform-accessibility-api)):
 
 | System | Screen readers | Interface |
 |---|---|---|
