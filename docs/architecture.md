@@ -133,6 +133,10 @@ An aspect is added the same way every time:
 
 ## Ownership and lifetimes
 
+Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis, and
+cividis is offered too; both are perceptually uniform and readable with colour-vision
+deficiency, which `unit.colormap_cvd` checks for every map and palette.
+
 - The document (cJSON) is owned by whoever opened it: the app, or the MCP scene store.
   Operators borrow it for one call.
 - `HemScene` owns everything parsed from the document. It is rebuilt from the document and never
