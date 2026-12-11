@@ -192,6 +192,14 @@ static void test_radiation_exchange(void) {
     CHECK(fabs(gpu - cpu) < 0.01); /* the same rays; float marching may split a few */
 }
 
+static void test_surface_source(void) {
+    /* the CPU's checks; the source is the same per-cell power, the solve in float */
+    double cont = 0.0;
+    CHECK(fabs(heat_surface_bar_case("gpu", &cont)) < 1e-4);
+    CHECK(fabs(cont) < 0.03);
+    CHECK(fabs(heat_surface_sphere_case("gpu")) < 0.02);
+}
+
 static void test_checkpoint(void) {
     CHECK(heat_checkpoint_case("gpu") == 0);
 }
@@ -230,6 +238,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_stefan);
     RUN_TEST(test_radiation_exchange);
     RUN_TEST(test_checkpoint);
+    RUN_TEST(test_surface_source);
     RUN_TEST(test_auto);
     return TEST_EXIT();
 }
