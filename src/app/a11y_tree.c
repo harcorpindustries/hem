@@ -26,6 +26,8 @@ static uint64_t fnv_str(uint64_t h, const char *s) {
     return fnv(h, s ? s : "", s ? strlen(s) : 0) * 31u + 7u;
 }
 
+static void index_put(HemA11yTree *t, uint64_t id, int at);
+
 void hem_a11y_tree_begin(HemA11yTree *t, const char *title, float w, float h) {
     t->n = 0;
     t->dropped = 0;
