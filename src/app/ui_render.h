@@ -9,7 +9,7 @@
 #include "app/nk.h"
 #include "gpu/gpu_context.h"
 
-#define HEM_UI_MAX_IMAGES 8
+#define HEM_UI_MAX_IMAGES 12
 
 typedef struct HemUiRenderer {
     HemGpu *gpu;
@@ -56,5 +56,9 @@ void hem_ui_renderer_destroy(HemUiRenderer *r);
  *  > 0), or an image with id 0 (draw nothing) on failure. */
 struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char *rgba, int w,
                                           int h);
+/** Replace image `id` (from add_image or set_image; 0 or out of range adds a new one) with
+ *  rgba, for pictures that change every frame (the Flow view's plane). */
+struct nk_image hem_ui_renderer_set_image(HemUiRenderer *r, int id, const unsigned char *rgba,
+                                          int w, int h);
 
 #endif
