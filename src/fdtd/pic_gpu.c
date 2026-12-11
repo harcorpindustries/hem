@@ -36,7 +36,8 @@ typedef struct GpuPicParams {
     uint32_t walls[4];
     uint32_t hold[4];
     float sp[HEM_MAX_SPECIES][4];
-    uint32_t seed[4];
+    uint32_t seed[4]; /* hash seed, J fixed-point scale and inverse, first wall-heat word */
+    float wmc2[HEM_MAX_SPECIES]; /* per species: weight * mass * c^2, J */
 } GpuPicParams;
 
 #define STATE_HEAD 8u /* hw, free, removed, dropped, emitted, hold, saturated, 1 spare */
@@ -118,7 +119,9 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
     pg->abs_off = STATE_HEAD;
     pg->free_off = STATE_HEAD + (npec + 1u) * nsp;
     pg->head_words = pg->free_off;
-    const uint64_t state_words = (uint64_t)pg->free_off + cap;
+    /* after the free stack: the wall heat, one float per node (J, added with compare-and-swap) */
+    pg->heat_off = (uint64_t)pg->free_off + cap;
+    const uint64_t state_words = pg->heat_off + (uint64_t)s->n;
     if (cap > 0xFFFFFFF0ull || state_words > 0xFFFFFFFFull || ps->emit_cells > 0xFFFFFFFFull ||
         hem_fdtd_gpu_check_size(g, "the particle store", cap * 16u) != 0 ||
         hem_fdtd_gpu_check_size(g, "the particle state", state_words * 4u) != 0 ||
@@ -191,6 +194,10 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
         const float scale = fmax > 0.0 && isfinite(fmax) ? (float)(16777216.0 / fmax) : 1.0f;
         p.seed[1] = f32_bits(scale);
         p.seed[2] = f32_bits(1.0f / scale);
+    }
+    p.seed[3] = (uint32_t)pg->heat_off;
+    for (int sp = 0; sp < ps->nspecies && sp < HEM_MAX_SPECIES; ++sp) {
+        p.wmc2[sp] = (float)(ps->w[sp] * ps->m[sp] * HEM_C0 * HEM_C0);
     }
 
     const WGPUBufferUsage st = WGPUBufferUsage_Storage;
@@ -593,4 +600,26 @@ int hem_fdtd_gpu_pic_add(HemFdtdGpu *g, int species, const double pos[3], const 
         return -1;
     }
     return hem_pic_add(g->pic->host, species, pos, u);
+}
+
+int hem_fdtd_gpu_pic_wall_heat(HemFdtdGpu *g, double *out, int reset) {
+    HemPicGpu *pg = g->pic;
+    const size_t n = (size_t)g->s->n;
+    if (!pg) {
+        return hem_fdtd_gpu_fail(g, "no particles");
+    }
+    float *raw = (float *)malloc((n ? n : 1) * sizeof(float));
+    if (!raw) {
+        return hem_fdtd_gpu_fail(g, "out of memory (wall heat)");
+    }
+    int rc = hem_fdtd_gpu_read(g, pg->state, pg->heat_off * 4u, (uint64_t)n * 4u, raw);
+    for (size_t i = 0; rc == 0 && out && i < n; ++i) {
+        out[i] = (double)raw[i];
+    }
+    if (rc == 0 && reset) {
+        memset(raw, 0, n * sizeof(float));
+        wgpuQueueWriteBuffer(g->gpu->queue, pg->state, pg->heat_off * 4u, raw, n * sizeof(float));
+    }
+    free(raw);
+    return rc;
 }

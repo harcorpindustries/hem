@@ -475,6 +475,7 @@ static int t_acoustics_room(McpCall *c, const cJSON *args, McpResult *r) {
                 }
                 cJSON *o = cJSON_CreateObject();
                 cJSON_AddNumberToObject(o, "centre", fc);
+                cJSON_AddNumberToObject(o, "midband", m.midband);
                 cJSON_AddNumberToObject(o, "lo", m.lo);
                 cJSON_AddNumberToObject(o, "hi", m.hi);
                 metrics_json(o, &m);
