@@ -159,6 +159,10 @@ enum {
     M_SOUND_SHOW1,
     M_SOUND_SHOW2,
     M_SOUND_DB,
+    M_VIEW_FLOW,
+    M_EXP_FLOW,
+    M_FLOW_ARROWS,
+    M_FLOW_RANGE_AUTO,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -168,14 +172,16 @@ enum {
     M_COMP0 = 600,
     M_CMAP0 = 700,
     M_FIX0 = 800,
-    M_PART0 = 900,        /* particles: 900 show, 901 / 902 colour, 910 + k slab */
-    M_VOL0 = 1000,        /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
-                           * level, 50 + quality */
-    M_WINVIEW0 = 1100,    /* a new view window showing view mode + k */
-    M_WINFOCUS0 = 1200,   /* bring view window k to the front */
-    M_WINMAIN = 1300,     /* bring the main window to the front */
-    M_DOCK = 1301,        /* a panel window: put the panel back in the main window */
-    M_SOUND_PROBE0 = 1400 /* the Sound view shows probe k */
+    M_PART0 = 900,         /* particles: 900 show, 901 / 902 colour, 910 + k slab */
+    M_VOL0 = 1000,         /* volume: + mode, 10 + threshold, 20 + opacity, 30 + iso, 40 second
+                            * level, 50 + quality */
+    M_WINVIEW0 = 1100,     /* a new view window showing view mode + k */
+    M_WINFOCUS0 = 1200,    /* bring view window k to the front */
+    M_WINMAIN = 1300,      /* bring the main window to the front */
+    M_DOCK = 1301,         /* a panel window: put the panel back in the main window */
+    M_SOUND_PROBE0 = 1400, /* the Sound view shows probe k */
+    M_FLOW_QTY0 = 1500,    /* the Flow view shows quantity k */
+    M_FLOW_AXIS0 = 1600    /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
 };
 
 enum {
@@ -507,6 +513,31 @@ static void context_items(App *app, MList *l) {
                 app->sim.has_scene, 0);
             add(l, MI_ACTION, M_WORLD_BUILD, "Rebuild world", "", app->sim.has_scene, 0);
         }
+        if (mode == 6) {
+            const char *keys[HEM_FV_QTY_MAX], *labels[HEM_FV_QTY_MAX];
+            const int nq = hem_flow_quantities(app, keys, labels, HEM_FV_QTY_MAX);
+            add(l, MI_ACTION, M_EXP_FLOW, "Flow plane (.csv)", "", nq > 0, 0);
+            if (nq > 0) {
+                add(l, MI_HEAD, 0, "Show", "", 0, 0);
+                for (int k = 0; k < nq; ++k) {
+                    add(l, MI_RADIO, M_FLOW_QTY0 + k, labels[k], "", 1,
+                        strcmp(app->fv.quantity, keys[k]) == 0);
+                }
+            }
+            add(l, MI_CHECK, M_FLOW_ARROWS, "Velocity arrows", "", 1, app->fv.arrows);
+            add(l, MI_ACTION, M_FLOW_RANGE_AUTO, "Automatic colour range", "",
+                app->fv.range[1] > app->fv.range[0], 0);
+            add(l, MI_HEAD, 0, "Plane", "", 0, 0);
+            add(l, MI_RADIO, M_FLOW_AXIS0 + 3, "Thinnest axis (2D runs)", "", 1, app->fv.axis < 0);
+            add(l, MI_RADIO, M_FLOW_AXIS0 + 0, "Across x", "", 1, app->fv.axis == 0);
+            add(l, MI_RADIO, M_FLOW_AXIS0 + 1, "Across y", "", 1, app->fv.axis == 1);
+            add(l, MI_RADIO, M_FLOW_AXIS0 + 2, "Across z", "", 1, app->fv.axis == 2);
+            add(l, MI_HEAD, 0, "World", "", 0, 0);
+            add(l, MI_ACTION, M_WORLD_RUN,
+                app->world.state == HEM_WR_RUNNING ? "Pause world" : "Run world", "",
+                app->sim.has_scene, 0);
+            add(l, MI_ACTION, M_WORLD_BUILD, "Rebuild world", "", app->sim.has_scene, 0);
+        }
         if (mode >= 0) {
             add(l, MI_HEAD, 0, "Working area", "", 0, 0);
             add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, mode == 0);
@@ -515,6 +546,7 @@ static void context_items(App *app, MList *l) {
             add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, mode == 2);
             add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, mode == 4);
             add(l, MI_RADIO, M_VIEW_SOUND, "Sound", "", 1, mode == 5);
+            add(l, MI_RADIO, M_VIEW_FLOW, "Flow", "", 1, mode == 6);
         }
         break;
     }
@@ -626,6 +658,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_RADIO, M_VIEW_SP, "S-parameters", "", 1, app->w->view_mode == 2);
         add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, app->w->view_mode == 4);
         add(l, MI_RADIO, M_VIEW_SOUND, "Sound", "", 1, app->w->view_mode == 5);
+        add(l, MI_RADIO, M_VIEW_FLOW, "Flow", "", 1, app->w->view_mode == 6);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
         add(l, MI_HEAD, 0, "Objects", "", 0, 0);
         add_visibility_rows(app, l);
@@ -718,6 +751,8 @@ static void sub_items(App *app, int sub, MList *l) {
             app->world.state != HEM_WR_NONE, 0);
         add(l, MI_ACTION, M_EXP_SOUND_ROOM, "Room acoustics (.csv)", "",
             app->world.state != HEM_WR_NONE, 0);
+        add(l, MI_ACTION, M_EXP_FLOW, "Flow plane (.csv)", "", hem_flow_module_name(app) != NULL,
+            0);
         sep(l);
         add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
         break;
@@ -733,10 +768,10 @@ static void sub_items(App *app, int sub, MList *l) {
         add_log_rows(app, l);
         break;
     case SUB_NEWVIEW: {
-        static const int modes[6] = {0, 3, 1, 2, 4, 5};
-        static const char *const labels[6] = {"Slice",        "3D",      "Far field",
-                                              "S-parameters", "Photons", "Sound"};
-        for (int k = 0; k < 6; ++k) {
+        static const int modes[7] = {0, 3, 1, 2, 4, 5, 6};
+        static const char *const labels[7] = {"Slice",   "3D",    "Far field", "S-parameters",
+                                              "Photons", "Sound", "Flow"};
+        for (int k = 0; k < 7; ++k) {
             add(l, MI_ACTION, M_WINVIEW0 + modes[k], labels[k], "", 1, 0);
         }
         break;
@@ -745,12 +780,12 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_WINMAIN, "Main window", "", 1, 0);
         for (int i = 0; i < app->n_wins; ++i) {
             const HemWin *w = app->wins[i];
-            static const char *const modes[6] = {"Slice", "Far field", "S-parameters",
-                                                 "3D",    "Photons",   "Sound"};
+            static const char *const modes[7] = {"Slice",   "Far field", "S-parameters", "3D",
+                                                 "Photons", "Sound",     "Flow"};
             char label[64];
             if (w->kind == HEM_WIN_VIEW) {
                 snprintf(label, sizeof label, "View %d  \xc2\xb7  %s", i + 1,
-                         w->st.view_mode >= 0 && w->st.view_mode < 6 ? modes[w->st.view_mode] : "");
+                         w->st.view_mode >= 0 && w->st.view_mode < 7 ? modes[w->st.view_mode] : "");
             } else {
                 snprintf(label, sizeof label, "%s", hem_win_kind_title(w->kind));
             }
@@ -872,6 +907,19 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_FLOW_AXIS0) {
+        app->fv.axis = id - M_FLOW_AXIS0 > 2 ? -1 : id - M_FLOW_AXIS0;
+        app->fv.position = NAN; /* the middle of the new plane */
+        return;
+    }
+    if (id >= M_FLOW_QTY0) {
+        const char *keys[HEM_FV_QTY_MAX], *labels[HEM_FV_QTY_MAX];
+        const int n = hem_flow_quantities(app, keys, labels, HEM_FV_QTY_MAX);
+        if (id - M_FLOW_QTY0 < n) {
+            snprintf(app->fv.quantity, sizeof app->fv.quantity, "%s", keys[id - M_FLOW_QTY0]);
+        }
+        return;
+    }
     if (id >= M_SOUND_PROBE0) {
         app->sv.probe = id - M_SOUND_PROBE0;
         return;
@@ -1086,6 +1134,21 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_VIEW_SOUND:
         app->w->view_mode = 5;
+        break;
+    case M_VIEW_FLOW:
+        app->w->view_mode = 6;
+        if (app->world.state == HEM_WR_READY) {
+            app->request_world_run = 1; /* the flow shows while it runs */
+        }
+        break;
+    case M_EXP_FLOW:
+        app->request_export_flow = 1;
+        break;
+    case M_FLOW_ARROWS:
+        app->fv.arrows = !app->fv.arrows;
+        break;
+    case M_FLOW_RANGE_AUTO:
+        app->fv.range[0] = app->fv.range[1] = 0.0;
         break;
     case M_WORLD_RUN:
         app->request_world_run = 1;
@@ -1978,7 +2041,8 @@ static int context_at(const App *app, float x, float y, int tree) {
     }
     if (inside(app->w->r_view, x, y)) {
         const int mode = app->w->view_mode;
-        return mode == 1 || mode == 2 || mode == 4 || mode == 5 ? HEM_CTX_PLOT : HEM_CTX_VIEW;
+        return mode == 1 || mode == 2 || mode == 4 || mode == 5 || mode == 6 ? HEM_CTX_PLOT
+                                                                             : HEM_CTX_VIEW;
     }
     if (inside(app->w->r_scene, x, y) && tree) {
         return HEM_CTX_TREE;
