@@ -363,13 +363,18 @@ void hem_ui_renderer_destroy(HemUiRenderer *r) {
     memset(r, 0, sizeof *r);
 }
 
-struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char *rgba, int w,
-                                          int h) {
-    struct nk_image none = nk_image_id(0);
-    if (!r->gpu || !rgba || w <= 0 || h <= 0 || w > 4096 || h > 4096 ||
-        r->n_img >= HEM_UI_MAX_IMAGES) {
-        return none;
-    }
+static struct nk_image image_of(int k, int w, int h) {
+    struct nk_image img = nk_image_id(k + 1);
+    img.w = (nk_ushort)w;
+    img.h = (nk_ushort)h;
+    img.region[0] = img.region[1] = 0;
+    img.region[2] = (nk_ushort)w;
+    img.region[3] = (nk_ushort)h;
+    return img;
+}
+
+/* The texture, view and bind group of image slot k, from rgba. 0 on success. */
+static int image_build(HemUiRenderer *r, int k, const unsigned char *rgba, int w, int h) {
     /* the UI shader blends straight alpha like the font atlas: upload as it is */
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.label = hem_sv("ui-image");
@@ -383,7 +388,7 @@ struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char 
     td.sampleCount = 1;
     WGPUTexture tex = wgpuDeviceCreateTexture(r->gpu->device, &td);
     if (!tex) {
-        return none;
+        return -1;
     }
     WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     dst.texture = tex;
@@ -407,17 +412,61 @@ struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char 
     bgd.layout = r->layout;
     bgd.entryCount = 3;
     bgd.entries = e;
-    const int k = r->n_img++;
     r->img_tex[k] = tex;
     r->img_view[k] = view;
     r->img_bind[k] = wgpuDeviceCreateBindGroup(r->gpu->device, &bgd);
     r->img_w[k] = w;
     r->img_h[k] = h;
-    struct nk_image img = nk_image_id(k + 1);
-    img.w = (nk_ushort)w;
-    img.h = (nk_ushort)h;
-    img.region[0] = img.region[1] = 0;
-    img.region[2] = (nk_ushort)w;
-    img.region[3] = (nk_ushort)h;
-    return img;
+    return 0;
+}
+
+struct nk_image hem_ui_renderer_add_image(HemUiRenderer *r, const unsigned char *rgba, int w,
+                                          int h) {
+    struct nk_image none = nk_image_id(0);
+    if (!r->gpu || !rgba || w <= 0 || h <= 0 || w > 4096 || h > 4096 ||
+        r->n_img >= HEM_UI_MAX_IMAGES) {
+        return none;
+    }
+    const int k = r->n_img;
+    if (image_build(r, k, rgba, w, h) != 0) {
+        return none;
+    }
+    r->n_img++;
+    return image_of(k, w, h);
+}
+
+struct nk_image hem_ui_renderer_set_image(HemUiRenderer *r, int id, const unsigned char *rgba,
+                                          int w, int h) {
+    if (id <= 0 || id > r->n_img) {
+        return hem_ui_renderer_add_image(r, rgba, w, h);
+    }
+    const int k = id - 1;
+    if (!rgba || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+        return nk_image_id(0);
+    }
+    if (r->img_w[k] == w && r->img_h[k] == h && r->img_tex[k]) {
+        WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        dst.texture = r->img_tex[k];
+        WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        lay.bytesPerRow = (uint32_t)w * 4u;
+        lay.rowsPerImage = (uint32_t)h;
+        WGPUExtent3D ext = {(uint32_t)w, (uint32_t)h, 1};
+        wgpuQueueWriteTexture(r->gpu->queue, &dst, rgba, (size_t)w * (size_t)h * 4u, &lay, &ext);
+        return image_of(k, w, h);
+    }
+    /* another size: the slot gets a new texture */
+    if (r->img_bind[k]) {
+        wgpuBindGroupRelease(r->img_bind[k]);
+    }
+    if (r->img_view[k]) {
+        wgpuTextureViewRelease(r->img_view[k]);
+    }
+    if (r->img_tex[k]) {
+        wgpuTextureRelease(r->img_tex[k]);
+    }
+    r->img_bind[k] = NULL;
+    r->img_view[k] = NULL;
+    r->img_tex[k] = NULL;
+    r->img_w[k] = r->img_h[k] = 0;
+    return image_build(r, k, rgba, w, h) == 0 ? image_of(k, w, h) : nk_image_id(0);
 }
