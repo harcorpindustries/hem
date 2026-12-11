@@ -1211,7 +1211,8 @@ AT-SPI (Orca) on Linux. User instructions are in
   - a role, a name, a value and a description;
   - its state (on or off, open or closed, selected, disabled, modal, live);
   - a number with its range, its bounds and the actions it takes;
-  - its place in the Tab order, and for text fields the caret and the selection.
+  - its place in the Tab order, and for every text field (`hem_ui_edit()`) the caret and
+    the selection.
 
   Node ids are stable from frame to frame, so a reader keeps its place. A panel is a pane
   named after its panel; a sheet or a question is a modal dialog named by its title.
@@ -1261,8 +1262,7 @@ and asks the platform for it in this process:
 Not covered yet (also in docs/accessibility.md):
 
 - view windows opened on their own;
-- plots and the 3D view described in words;
-- the caret in text fields other than the value fields.
+- plots and the 3D view described in words.
 
 ## Adding UI
 
