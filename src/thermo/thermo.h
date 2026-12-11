@@ -100,4 +100,27 @@ typedef struct HemMoistAir {
 int hem_moist_air(double T, double p, double rh, double w, double dew, HemMoistAir *out, char *err,
                   size_t err_size);
 
+/* ------------------------------------------------------------------ transport of gases */
+
+/* A gas mixture at low pressure: what fluid solvers need beyond the equation of state. */
+typedef struct HemGasMixture {
+    double molar_mass; /* kg/mol */
+    double gamma;      /* cp / cv of the ideal-gas mixture */
+    double cp;         /* J/(kg K) */
+    double mu;         /* dynamic viscosity, Pa s */
+    double k;          /* thermal conductivity, W/(m K) */
+} HemGasMixture;
+
+/* Dynamic viscosity (Pa s) and thermal conductivity (W/(m K)) of a gas at low pressure and
+ * temperature T by Sutherland's law (F. M. White, Viscous Fluid Flow, 3rd ed., Tables 1-2 and
+ * 1-3), for the presets' gases: "air", "nitrogen", "oxygen", "argon", "carbon_dioxide",
+ * "methane", "hydrogen", "helium", "water_vapour", or their formulas (N2, O2, Ar, CO2, CH4, H2,
+ * He, H2O). 0, or -1 when the gas is unknown. */
+int hem_gas_transport(const char *name, double T, double *mu, double *k);
+/* A mixture of n gases by mole fractions x (normalised here) at temperature T: molar mass and
+ * heat capacity of the ideal-gas mixture, viscosity and conductivity by Wilke's rule. With
+ * n = 0, dry air. 0, or -1 with a message naming an unknown species. */
+int hem_gas_mixture(int n, const char (*species)[16], const double *x, double T, HemGasMixture *out,
+                    char *err, size_t err_size);
+
 #endif

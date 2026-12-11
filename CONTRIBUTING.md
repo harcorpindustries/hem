@@ -61,7 +61,7 @@ HEM's process follows the procedure of
 claims no certification. The table maps each technical process of the standard to what HEM
 does and where.
 
-| 12207 ([ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207)) process | What HEM does | Where |
+| [ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207) process | What HEM does | Where |
 |---|---|---|
 | Business or mission analysis; stakeholder needs and requirements definition | The roadmap and its phases; users, tasks and usability goals | [PLAN.md](PLAN.md), [DESIGN.md](DESIGN.md) |
 | System and software requirements definition | Requirements with IDs, each with a "shall" statement and a verification method | `docs/requirements.md` |

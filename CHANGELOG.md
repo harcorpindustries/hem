@@ -9,12 +9,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
-- Docs: a standards registry, `docs/standards.md`, gives each technical term its standard (or
-  the defining paper where none exists), edition, status, last-checked date and a one-line
-  definition. README, PLAN, DESIGN, the docs and this changelog cite it on each term's first
-  use; the README gains a "Validation and standards" section and PLAN names the standard and
-  edition each phase's validation follows. `tools/check_citations.py`, run by the new
-  `docs.yml` workflow, checks the first uses in every changed Markdown file.
 - Docs upkeep: `CONTRIBUTING.md` records the rules (latest standards everywhere, docs kept up
   to date). A second `docs.yml` job, `tools/check_docs_updated.py`, fails a pull request that
   changes a module's code without its doc (map in `tools/docs_map.json`) and a CHANGELOG
@@ -22,6 +16,90 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   for refactors. A monthly workflow, `standards-review.yml`, opens or updates a "Standards
   review" issue listing registry entries due for a check. The pull request template gains the
   docs, standards and changelog checklist.
+- Docs: a standards registry, `docs/standards.md`, gives each technical term its standard (or
+  the defining paper where none exists), edition, status, last-checked date and a one-line
+  definition. README, PLAN, DESIGN, the docs and this changelog cite it on each term's first
+  use; the README gains a "Validation and standards" section and PLAN names the standard and
+  edition each phase's validation follows. `tools/check_citations.py`, run by the new
+  `docs.yml` workflow, checks the first uses in every changed Markdown file.
+- Fluid: `solver: projection`, incompressible flow on a staggered (MAC) grid with the pressure
+  from a masked multigrid-preconditioned conjugate-gradient solve (Galerkin coarse levels, so
+  walls and bodies are exact Neumann boundaries on every level). Same boundaries, probes,
+  planes, forces, fields and budgets as the lattice Boltzmann solver; options `cfl`,
+  `pressure_tolerance`, `pressure_iterations`; MCP ([MCP 2025-11-25](docs/standards.md#mcp)) `fluid_report` reports the pressure
+  iterations, residual and divergence. Verified and validated per ASME V&V 20-2009 (R2021) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
+  observed orders of the Poisson solve and of Poiseuille flow, the cavity at Re 100 against
+  Ghia with its grid convergence index ([Celik et al. 2008](docs/standards.md#gci)), and against the lattice Boltzmann cavity
+  (`unit.fluid_proj`).
+- App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
+  module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
+  temperature, Lighthill's source, heat into walls or a scalar) with velocity arrows, bodies in
+  grey, a colour bar, a hover readout and a side bar with Reynolds and Mach numbers, Cd, Cl and
+  the Strouhal number of each force, flow rates and the mass drift; the context menu picks the
+  quantity and plane and exports it (.csv). Agents: `app_control` view mode `flow` with
+  `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows`, `flow_range`; `window_open`
+  mode `flow`. Window titles name the Sound and Flow views.
+- Fluid flow with heat and scalars (Phase 4, docs/physics/fluids.md): `thermal: boussinesq`
+  carries and conducts the temperature on a D3Q7 lattice beside the flow's (a double
+  distribution) and drives the flow by Boussinesq buoyancy with the environment's gravity at
+  each cell (Mars and the Moon need nothing else); `thermal: passive` carries it without
+  buoyancy. Walls insulated, at a temperature, with a heat flux, or coupled: a coupling into
+  `name.wall_temperature` (a heat module's `T`) and the published `name.wall_heat` (W/m^3 in the
+  solid cells, exactly the heat that crossed) give conjugate heat transfer both ways. Up to
+  eight passive scalars (smoke, humidity, pollutants) with diffusivities, wall and inlet
+  values, and sources of heat or scalars over objects, boxes or points; initial temperature
+  gradients, seeded noise, and initial conditions over objects or boxes; turbulent Prandtl and
+  Schmidt numbers with LES; thermal properties from the materials and, for the environment's
+  gas, the thermodynamics library; a new `expansion` key in a material's `fluid` group (water's
+  in the library). Lighthill's aeroacoustic source `name.lighthill` (Pa/m^2) as the hook for
+  acoustics. Validated in CI: conduction profiles, a puff's moments in uniform flow, sources,
+  natural convection against de Vahl Davis (1983) at Ra 1e3, 1e4 (on Mars) and 1e5 (GPU), the
+  onset of Rayleigh-Benard convection near Ra 1708, and a heat module's copper plate heating the
+  cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
+  `examples/world/fluid_heated_plate.json`.
+- Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
+  flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
+  the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
+  lattices; BGK, TRT and regularised collisions; Smagorinsky and WALE large-eddy turbulence;
+  distributions stored as deviations from equilibrium. Walls half way between cells or, on the
+  surfaces of bodies, at their exact place on every link (Bouzidi); sliding walls and spinning
+  bodies; velocity inlets (uniform or parabolic, ramped), pressure outlets, zero-gradient
+  outflow, symmetry and periodic faces; a log-law wall function that is exactly a no-slip wall
+  in the viscous sublayer. The time step comes from the velocity scale and a target Mach
+  number, and under-resolved or too fast set-ups are refused with a message that says what to
+  change; a run that becomes unstable stops with the time and speed. Fluids are the materials'
+  `fluid` groups and the environment's ambient gas, so the wind on Mars needs only the
+  environment. Forces on bodies by momentum exchange with drag and lift coefficients and the
+  Strouhal number, probes, flow rates through planes, mass and energy budgets, and checkpoints
+  that continue bit for bit. Fields `u`, `p`, `rho` and `vorticity`. Every option is in the
+  option schema (`module.fluid`, `fluid.boundary`, `fluid.force`, `fluid.probe`, `fluid.plane`).
+  Validated in CI against plane Poiseuille and Couette flow, curved walls against the
+  staircase, Hagen-Poiseuille in an inlet-outlet duct, the momentum and energy balances, mass
+  conservation, the lid-driven cavity at Re 100 (Ghia et al. 1982), flow past a cylinder at
+  Re 100 (Strouhal number and drag), and the GPU against the CPU. Examples:
+  `examples/world/fluid_cylinder.json`, `fluid_cavity.json`, `fluid_mars_wind.json`.
+- Thermodynamics: viscosity and thermal conductivity ([ISO 80000-5:2019](docs/standards.md#thermodynamic-quantities)) of gases by Sutherland's law
+  (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
+  heat capacities (`hem_gas_mixture`).
+- Particle-in-cell ([Birdsall and Langdon](docs/standards.md#pic)) check: the growth rate of the cold two-stream instability against the
+  cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
+  Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
+- Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
+  particles carry into metal objects and PEC walls at the nearest grid node, on the CPU and on
+  the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
+  scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat`
+  (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the
+  schema, so the inspector and MCP ([MCP 2025-11-25](docs/standards.md#mcp)) edit them like any module's.
+- Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
+  an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
+  It covers the faces to other objects and materials too, so it can also model a heating
+  film between two bodies. Curved surfaces count their true area. Editable in the inspector
+  and through MCP like every heat option.
+- `hem_solver_accumulate_e2` and `hem_solver_read_e2`: time sums of `E²` at every E node,
+  added after each step. On one GPU a kernel adds them on the device (Kahan-compensated
+  floats) and they come back once; on the CPU and on several GPUs they are kept on the host
+  in double precision. The `em` module averages its absorbed power with them, so a GPU solve
+  no longer reads the whole field back on every step of the averaging window.
 - Standards registry: 41 entries for the software-engineering, security, documentation and
   user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
   HEM does not follow the newest edition, the entry says why (for example, the C language
@@ -48,6 +126,37 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
+- Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
+  so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
+  below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
+- Touchstone export (`.sNp` from the app, `hem-cli sparams`, MCP `export` and
+  `hem_sparams_write_touchstone`) follows the IBIS Open Forum Touchstone 2.1 (2024) file rules
+  with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
+  `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
+  `[Reference]` for ports with different impedances (these were refused before).
+- CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
+  (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
+  run nightly by `.github/workflows/nightly.yml`.
+
+### Fixed
+
+- Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
+  (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
+  second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
+  1 kHz the octave filter was 10.3 dB down one octave away (the limit is 16.6 dB) and the
+  one-third-octave filter only 1.7 dB down one band away, passing 3.06 times the energy of its
+  band (+4.86 dB). They are now a sixth-order Butterworth band-pass run forwards and backwards,
+  3 dB down at the band edges, with an effective bandwidth within 0.05 dB of nominal; a unit
+  test scores every limit frequency.
+- WAV ([RIFF WAVE 1991](docs/standards.md#wav)) export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+  Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
+  `cbSize` and a `fact` chunk, and files with more than two channels use
+  WAVE_FORMAT_EXTENSIBLE.
+- Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
+  mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
+  their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
+  frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
+  the exact `midband` beside the nominal centre.
 
 ## [1.6.0] - 2026-12-10
 
@@ -226,6 +335,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
+  transient flow too, not only in steady flow (`compression_energy` in the report, MCP
+  `fluid_report` and `hem-cli world`).
+- Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
+  (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
+  and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
+  outlet now takes the stable zero-gradient outflow's populations and moves the whole cell,
+  every direction alike, to the outlet's density, and pressure and outflow faces take a
+  `sponge`: an absorbing layer where the relaxation time rises towards 1 at the face. The
+  example is back at Re 117 and Mach 0.1, with BGK (stable to its 90 s end); at that tau the
+  regularised collision still goes unstable in the wake and TRT at the inlet (documented).
 - App: dim text and the alert red meet WCAG AA on a selected or hovered row too (they were
   4.0:1 and 3.9:1 there); dim text is #8B9791, alert red #FF5D54.
 - App: an edit dragged or typed in a view window or a panel's own window becomes one undo
