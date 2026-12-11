@@ -289,6 +289,7 @@ if(HEM_BUILD_APP)
   # screen readers (cmake/AccessKit.cmake): the platform's adapter, or none
   if(TARGET hem_accesskit)
     target_link_libraries(hem PRIVATE hem_accesskit)
+    hem_accesskit_copy(hem)
   endif()
   if(TARGET hem_accesskit AND APPLE)
     target_sources(hem PRIVATE src/app/a11y_adapter_macos.c)

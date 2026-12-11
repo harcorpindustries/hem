@@ -26,6 +26,8 @@ static uint64_t fnv_str(uint64_t h, const char *s) {
     return fnv(h, s ? s : "", s ? strlen(s) : 0) * 31u + 7u;
 }
 
+static void index_put(HemA11yTree *t, uint64_t id, int at);
+
 void hem_a11y_tree_begin(HemA11yTree *t, const char *title, float w, float h) {
     t->n = 0;
     t->dropped = 0;
@@ -216,7 +218,8 @@ const char *hem_a11y_role_name(HemA11yRole role) {
     static const char *const names[HEM_A11Y_ROLE_COUNT] = {
         "window", "pane", "dialog", "button",    "switch", "radio group", "radio button",
         "text",   "combo box", "tree item", "link", "label", "status", "heading",
-        "image",  "slider"};
+        "image",  "slider", "menu bar", "menu", "menu item", "check menu item",
+        "radio menu item"};
     return (int)role >= 0 && role < HEM_A11Y_ROLE_COUNT ? names[role] : "?";
 }
 
