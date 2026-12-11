@@ -237,12 +237,12 @@ where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c
 
 ### Verification and validation
 
-Fluid validation follows ASME V&V 20-2009 (R2021), *Standard for Verification and Validation in
+Fluid validation follows ASME V&V 20-2009 (R2021) (terms: [ASME VVUQ 1-2022](../standards.md#vv-terminology)), *Standard for Verification and Validation in
 Computational Fluid Dynamics and Heat Transfer* (with its 2024 supplement VVUQ 20.1). The terms,
 on first use:
 
-- **Code verification** (ASME V&V 20, section 1): showing the equations are solved as
-  designed, here by the **observed order of accuracy** against exact solutions on three grids,
+- **Code verification** ([ASME V&V 20-2009 (R2021)](../standards.md#vv-20)) (ASME V&V 20, section 1): showing the equations are solved as
+  designed, here by the **observed order of accuracy** ([Celik et al. 2008](../standards.md#gci)) against exact solutions on three grids,
   `p = ln(e_coarse / e_medium) / ln r`, compared with the scheme's formal order.
 - **Solution verification** and the **numerical uncertainty** `u_num` (ASME V&V 20, section 2):
   estimated with the **grid convergence index** (GCI) of three systematically refined grids,
