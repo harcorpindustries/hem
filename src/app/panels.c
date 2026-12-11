@@ -83,6 +83,16 @@ static void slider_node(struct nk_context *ctx, const char *name, int *v, int lo
     *v = nv < lo ? lo : (nv > hi ? hi : nv);
 }
 
+/* End a scrolling panel. A row as high as the panel's padding goes last, so the panel scrolls
+ * far enough to show its last control whole above the padding: a control the focus ring
+ * reaches is then always fully in view (WCAG 2.2 SC 2.4.12). */
+static void panel_end(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    nk_layout_row_dynamic(ctx, S(HEM_UI_PAD_Y), 1);
+    nk_spacing(ctx, 1);
+    nk_end(ctx);
+}
+
 /* -------------------------------------------------------------- status bar */
 
 /* Label (secondary colour) followed by a value in the monospace font, in one cell, on one
@@ -1797,7 +1807,7 @@ static void scene_panel(App *app) {
             nk_combo_end(ctx);
         }
     }
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* The World group of the scene tree: the world model's settings and lists (kept as JSON in
@@ -1958,7 +1968,7 @@ static void props_panel(App *app) {
         }
     }
     properties(app);
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* -------------------------------------------------------------- control panel */
@@ -2342,7 +2352,7 @@ static void control_panel(App *app) {
         nk_spacing(ctx, 1);
     }
 
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* Particles: rows under the plot (count, kinetic and field energy, then the current each
@@ -2582,7 +2592,7 @@ static void probes_panel(App *app) {
     if (particle_rows(app) > 0) {
         particles_block(app);
     }
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* -------------------------------------------------------------- log panel */

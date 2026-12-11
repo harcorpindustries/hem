@@ -1186,6 +1186,7 @@ certification.
 | 2.4.3 Focus order | Tab follows reading order and stays in an open sheet; the ring comes back when it closes | `gui.a11y`, `unit.a11y` |
 | 2.4.7 Focus visible | A 2 px accent ring, 2 px outside the control | `gui.a11y` (drawn on every stop), `unit.a11y` (3:1) |
 | 2.4.11 Focus not obscured (minimum) | The focused control scrolls into view and no notice or sheet covers it | `gui.a11y` |
+| 2.4.12 Focus not obscured (enhanced, AAA, met) | The focused control scrolls wholly into view, its panel's bottom padding included, and nothing covers any of it | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow`, `gui.a11y_window` (every Tab stop wholly in view) |
 | 2.4.13 Focus appearance (AAA, met) | The ring is 2 px thick all round and 3:1 against what it replaces | `unit.a11y` |
 | 2.5.8 Target size (minimum) | Pointer targets are at least 24 x 24 px, or spaced so a 24 px circle on each meets no other | `gui.a11y`, `gui.a11y_size`, `unit.a11y` |
 

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Screen readers: views and panels opened in a window of their own have their own
   accessibility tree and adapter (`gui.a11y_window` checks a 3D view window's tree).
+- Accessibility: the focus ring reaches every control wholly in view, a scrolling panel's last
+  control included (its bottom padding no longer hides 2 px of it); `gui.a11y` checks WCAG 2.2
+  SC 2.4.12 Focus Not Obscured (Enhanced, AAA) at every Tab stop, above the 2.4.11 baseline.
 - Screen readers: plots and pictures in words (WCAG 2.2 SC 1.1.1). Every plot (probe signals,
   charged particles, far field, S-parameters, the Sound view, photon hits) names its series,
   axes with units, ranges and peaks, with its data as a table under it; the 3D view says its
