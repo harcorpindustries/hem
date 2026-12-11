@@ -121,6 +121,7 @@ set(HEM_CORE_SOURCES
   src/world/checkpoint.c
   src/world/modules.c
   src/world/module_em.c
+  src/world/module_particles.c
   src/world/frames.c
   src/doc/doc.c
   src/doc/entity.c

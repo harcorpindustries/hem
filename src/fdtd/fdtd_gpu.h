@@ -64,6 +64,7 @@ typedef struct HemPicGpu {
     uint32_t *chunk_cnt; /* particles made on the host per batch entry (batch + 1) */
     uint32_t abs_off;    /* first absorbed counter in the state buffer */
     uint32_t free_off;   /* first free-stack entry */
+    uint64_t heat_off;   /* first word of the wall heat (one float per node) */
     uint32_t head_words; /* state words read back after each batch */
     uint64_t hw, free_n; /* slots in use and free slots, as of the last read */
     uint64_t hold_items; /* edges in the held-voltage region (0: none) */
@@ -150,6 +151,10 @@ typedef struct HemPicGpuStats {
 int hem_fdtd_gpu_pic_stats(HemFdtdGpu *g, HemPicGpuStats *out);
 /** The totals the host already holds (no GPU work, no wait); kinetic_energy is left 0. */
 void hem_fdtd_gpu_pic_counts(const HemFdtdGpu *g, HemPicGpuStats *out);
+/** Kinetic energy (J) particles carried into metal since the start or the last reset, at the
+ *  nearest node: out[node] for every node (NULL: only reset). Summed in float on the GPU. Waits
+ *  for it. 0 or -1. */
+int hem_fdtd_gpu_pic_wall_heat(HemFdtdGpu *g, double *out, int reset);
 /** Charge collected by scene object `object`, C. -1 without particles or no such object. */
 int hem_fdtd_gpu_pic_collected(const HemFdtdGpu *g, int object, double *charge);
 /** Copy up to `max` live particles: positions in m, momenta gamma v, species. -1 on error. */
