@@ -105,7 +105,8 @@ static void usage(void) {
         "  --no-screen-reader    do not hand the interface to screen readers this run\n"
         "  --a11y-adapter-test [missing]  start the screen-reader adapter on a window, ask\n"
         "                        the platform for its tree, then exit (CI); with missing,\n"
-        "                        check the app runs on without the AccessKit library\n"
+        "                        check the app runs on without the AccessKit library; with\n"
+        "                        hold, stay up 60 s for a reader in another process\n"
         "  --ui-size PCT         interface size for this run, 100 to 200 (View > Interface\n"
         "                        size)\n"
         "  --verbose             debug logging\n",
@@ -202,6 +203,9 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->a11y_adapter_test = 1;
             if (i + 1 < argc && strcmp(argv[i + 1], "missing") == 0) {
                 a->a11y_adapter_test = 2; /* run where the library is not: warn and go on */
+                ++i;
+            } else if (i + 1 < argc && strcmp(argv[i + 1], "hold") == 0) {
+                a->a11y_adapter_test = 3; /* stay up for a reader in another process (CI) */
                 ++i;
             }
         } else if (strcmp(s, "--no-screen-reader") == 0) {
@@ -3723,7 +3727,7 @@ static int windows_animating(const App *app) {
  * like the app's (a pane, a button with the focus, a switch, a status), the platform's adapter
  * on it, and the platform asked for the tree in this process as a screen reader would ask.
  * Fails when this platform has an adapter and it did not start, or answered wrongly. */
-static int run_a11y_adapter_test(int missing) {
+static int run_a11y_adapter_test(int missing, int hold) {
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *w = glfwCreateWindow(640, 400, "HEM accessibility check", NULL, NULL);
@@ -3791,6 +3795,17 @@ static int run_a11y_adapter_test(int missing) {
     printf("a11y adapter: %s: %s (%s)\n", hem_a11y_adapter_platform(), report,
            failed ? "FAILED" : (r == 0 ? "answered" : "started"));
     fflush(stdout);
+    if (hold && !failed) {
+        /* a screen reader in another process (tools/atspi_readback.py) reads the tree now */
+        printf("a11y adapter: holding for 60 s\n");
+        fflush(stdout);
+        const double until = glfwGetTime() + 60.0;
+        while (glfwGetTime() < until && !glfwWindowShouldClose(w)) {
+            glfwPollEvents();
+            hem_a11y_adapter_update(a);
+            hem_sleep_ms(50);
+        }
+    }
     hem_a11y_adapter_free(a);
     glfwDestroyWindow(w);
     return failed;
@@ -4263,7 +4278,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (args.a11y_adapter_test) {
-        const int r = run_a11y_adapter_test(args.a11y_adapter_test == 2);
+        const int r =
+            run_a11y_adapter_test(args.a11y_adapter_test == 2, args.a11y_adapter_test == 3);
         glfwTerminate();
         hem_log_set_sink(NULL, NULL);
         return r;

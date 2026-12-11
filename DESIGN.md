@@ -1258,7 +1258,10 @@ and asks the platform for it in this process:
 - **macOS:** the content view's accessibility children, walked to the "Run" button, which
   must be an `AXButton`.
 - **Windows:** `WM_GETOBJECT` for UI Automation's root, which must return a provider.
-- **Linux:** the tree published on a test session's accessibility bus.
+- **Linux:** the tree published on a test session's accessibility bus; then
+  `tools/atspi_readback.py` reads it back over AT-SPI from another process with pyatspi, as
+  Orca does, and checks the pane, the "Run" push button, the "Smooth field" switch (on) and
+  the status by role and name.
 
 `--a11y-adapter-test missing` runs the app with the library absent and checks it runs on.
 
