@@ -455,9 +455,60 @@ static void test_energy_budget(void) {
     memset(&st, 0, sizeof st);
     CHECK(hem_world_module_stats(w, 0, &st) == 0);
     CHECK(st.energy_in > 0.0 && st.energy_lost > 0.0);
-    CHECK_NEAR(st.energy_stored, r.kinetic_energy, 1e-12 * r.kinetic_energy);
+    CHECK_NEAR(st.energy_stored, r.kinetic_energy + r.compression_energy, 1e-12 * r.kinetic_energy);
     /* the budget closes: in = stored + dissipated, to the trapezoids of the windows */
     CHECK(fabs(st.energy_in - st.energy_stored - st.energy_lost) < 0.03 * st.energy_in);
+    hem_world_destroy(w);
+}
+
+/* Energy in a transient: a slab of fluid set moving in a closed periodic box launches sound
+ * both ways. The kinetic energy turns into compression energy and back while viscosity takes
+ * its share, so the budget closes only with the compression energy counted:
+ * stored (kinetic + compression) + dissipated stays what it was after the first step. */
+static void test_energy_transient(void) {
+    static const char *json =
+        "{\"schema_version\":2,\"name\":\"slab\",\"domain\":{\"min\":0,\"max\":1,"
+        "\"cell\":0.1},\"time\":{\"steps\":1},"
+        "\"materials\":[{\"name\":\"oil\",\"eps_r\":1,\"fluid\":{\"density\":1000,"
+        "\"viscosity\":0.01}}],"
+        "\"regions\":[{\"name\":\"r\",\"min\":[0,0,0],\"max\":[0.064,0.001,0.001],"
+        "\"cell\":0.001}],"
+        "\"physics\":[{\"name\":\"fl\",\"kind\":\"fluid\",\"region\":\"r\","
+        "\"background\":\"oil\",\"device\":\"cpu\",\"time_step\":0.001,"
+        "\"velocity_scale\":0.01,"
+        "\"initial\":[{\"min\":[0.016,-1,-1],\"max\":[0.048,1,1],\"velocity\":[0.01,0,0]}],"
+        "\"boundaries\":[{\"where\":\"all\",\"type\":\"periodic\"}]}]}";
+    HemWorld *w = fl_must_build(json);
+    if (!w) {
+        return;
+    }
+    const double dt = 0.001;
+    CHECK(fl_run(w, dt, dt) == 0);
+    HemModuleStats s0, s1;
+    memset(&s0, 0, sizeof s0);
+    memset(&s1, 0, sizeof s1);
+    CHECK(hem_world_module_stats(w, 0, &s0) == 0);
+    FlReport r0;
+    memset(&r0, 0, sizeof r0);
+    CHECK(fl_module_report(fl_state(w, "fl"), &r0) == 0);
+    /* about one and a half crossings of the box by sound (c_s = 0.577 m/s, 64 mm), in windows
+     * of a step so the trapezoids follow the waves */
+    CHECK(fl_run(w, 0.16, dt) == 0);
+    CHECK(hem_world_module_stats(w, 0, &s1) == 0);
+    FlReport r;
+    memset(&r, 0, sizeof r);
+    CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
+    const double e0 = s0.energy_stored + s0.energy_lost;
+    const double e1 = s1.energy_stored + s1.energy_lost;
+    const double ke_only = r.kinetic_energy + s1.energy_lost;
+    printf("  sound in a closed box: kinetic %.4e -> %.4e J, compression %.4e -> %.4e J, "
+           "dissipated %.4e J; kinetic + compression + dissipated %.6e -> %.6e J (%.2e); "
+           "without compression %.2e\n",
+           r0.kinetic_energy, r.kinetic_energy, r0.compression_energy, r.compression_energy,
+           s1.energy_lost, e0, e1, e1 / e0 - 1.0, ke_only / e0 - 1.0);
+    /* the steady budget's tolerance (3 %), now in a transient */
+    CHECK(fabs(e1 / e0 - 1.0) < 0.03);
+    CHECK(r.compression_energy > 0.0);
     hem_world_destroy(w);
 }
 
@@ -718,6 +769,51 @@ static void test_outlet_regularized(void) {
     (void)cyl_variant("Re 117, Mach 0.1, regularised (known limit at this tau)", reg, 40.0);
 }
 
+/* Mass in the open cylinder example: the net inflow through its faces integrated over 1 s
+ * windows and over 0.02 s windows for the start-up (10 s), against the change of mass. */
+static void cyl_drift(double window, double *drift) {
+    char path[1024], err[1024] = "";
+    static const char *const cpu[] = {"physics/flow/device", "\"cpu\"", NULL};
+    snprintf(path, sizeof path, "%s/world/fluid_cylinder.json", g_examples);
+    HemScene s;
+    *drift = NAN;
+    if (fl_load_example_edits(path, cpu, &s) != 0) {
+        return;
+    }
+    HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
+    hem_scene_free(&s);
+    if (!w) {
+        return;
+    }
+    if (fl_run(w, 10.0, window) == 0) {
+        FlReport r;
+        memset(&r, 0, sizeof r);
+        if (fl_module_report(fl_state(w, "flow"), &r) == 0) {
+            *drift = (r.mass - r.mass_initial - r.mass_inflow) / r.mass_initial;
+            printf("  cylinder start-up, windows of %g s: mass %.9e kg, initial %.9e kg, net "
+                   "inflow %.6e kg; drift %.3e of the mass\n",
+                   window, r.mass, r.mass_initial, r.mass_inflow, *drift);
+        }
+    }
+    hem_world_destroy(w);
+}
+
+static void test_mass_open(void) {
+    if (!g_examples) {
+        return;
+    }
+    double coarse = NAN, fine = NAN;
+    cyl_drift(1.0, &coarse);
+    cyl_drift(0.02, &fine);
+    CHECK(isfinite(coarse) && isfinite(fine));
+    /* the books close to the bound the closed boxes with curved walls meet (1e-3 of the mass,
+     * test_mass) once the open faces' flow is integrated finely; the 1 s windows' trapezoids
+     * add a few 1e-4 in the start-up (the earlier -2 % came from the anti-bounce-back outlet
+     * and the regularised collision, not from the windows) */
+    printf("  windows of 1 s change the drift by %.2e of the mass\n", coarse - fine);
+    CHECK(fabs(fine) < 1e-3);
+}
+
 static void test_examples(void) {
     static const char *const files[] = {"world/fluid_cylinder.json", "world/fluid_cavity.json",
                                         "world/fluid_mars_wind.json"};
@@ -768,10 +864,12 @@ int main(int argc, char **argv) {
     RUN_TEST(test_bouzidi);
     RUN_TEST(test_inlet_outlet);
     RUN_TEST(test_energy_budget);
+    RUN_TEST(test_energy_transient);
     RUN_TEST(test_mass);
     RUN_TEST(test_cavity);
     RUN_TEST(test_checkpoint);
     RUN_TEST(test_examples);
     RUN_TEST(test_outlet_regularized);
+    RUN_TEST(test_mass_open);
     return TEST_EXIT();
 }

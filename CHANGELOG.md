@@ -289,6 +289,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fluid: the energy budget counts the compression (acoustic) energy, so it closes in
+  transient flow too, not only in steady flow (`compression_energy` in the report, MCP
+  `fluid_report` and `hem-cli world`).
 - Fluid: the pressure outlet no longer blows up when vortices leave through it near tau 1/2
   (the cylinder example at Re 117 and Mach 0.1 did after about 22 D / U with the regularised
   and BGK collisions). Anti-bounce-back reflected the outgoing non-equilibrium back in; the
