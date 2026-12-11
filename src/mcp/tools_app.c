@@ -152,7 +152,8 @@ const McpTool mcp_tools_app[] = {
      "open (path or example: replaces the app's scene); timeline (frame or fraction to replay "
      "a recorded frame, play true/false, live true to go back); world (world_action run / "
      "pause / rebuild: the scene's world of acoustics, heat and other modules, whose sound the "
-     "Sound view plots); view (mode field / far_field / sparams / 3d / photons / sound, axis, "
+     "Sound and Flow views show); view (mode field / far_field / sparams / 3d / photons / "
+     "sound / flow, axis, "
      "component, position in metres, colormap, log_db (0: linear), "
      "range (0: automatic), show_materials, show_pml, smooth (interpolated field), "
      "far_field_freq_index, show_particles, particle_color energy / species, particle_slab "
@@ -162,7 +163,11 @@ const McpTool mcp_tools_app[] = {
      "below the range; iso_level2_db 0 turns the second off), volume_quality low / medium / "
      "high, xray, effects (scanlines and vignette), scroll_zoom (trackpad scrolling zooms), "
      "interface_size (text and controls in percent, 100 to 200 in steps of 25: View > "
-     "Interface size)); "
+     "Interface size), "
+     "and the Flow view's flow_quantity (speed / ux / uy / uz / p / vorticity / rho / T / "
+     "lighthill / wall_heat or a scalar's name; the state's view.flow.quantities lists them), "
+     "flow_axis x / y / z / auto (the thinnest axis), flow_position (m along it, null the "
+     "middle), flow_arrows, flow_range ([low, high], 0 automatic)); "
      "speed (auto_speed, steps_per_frame); layout (focus on the working area, fullscreen, "
      "reset true for the default layout; panel_set opens or collapses one panel); apply and "
      "revert (Edit > Apply edits / Revert edits: the grid follows the edited scene, or the "
@@ -181,7 +186,11 @@ const McpTool mcp_tools_app[] = {
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
      "'fraction':{'type':'number'},'play':{'type':'boolean'},'live':{'type':'boolean'},"
      "'mode':{'type':'string','enum':['field','far_field','sparams','3d','photons',"
-     "'sound']},'world_action':{'type':'string','enum':['run','pause','rebuild']},"
+     "'sound','flow']},'world_action':{'type':'string','enum':['run','pause','rebuild']},"
+     "'flow_quantity':{'type':'string'},"
+     "'flow_axis':{'type':'string','enum':['x','y','z','auto']},"
+     "'flow_position':{'type':['number','null']},'flow_arrows':{'type':'boolean'},"
+     "'flow_range':{'type':['array','number'],'items':{'type':'number'}},"
      "'axis':{'type':'string','enum':['x','y','z']},"
      "'component':{'type':'string','enum':['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},"
      "'position':{'type':'number'},"
@@ -245,13 +254,14 @@ const McpTool mcp_tools_app[] = {
      MCP_HOST_ONLY, t_panel_set},
     {"window_open", "Open an app window",
      "Open a window of the app (View > New view window, ... in a window): kind view (a second "
-     "working area showing mode field / far_field / sparams / 3d / photons / sound) or the "
+     "working area showing mode field / far_field / sparams / 3d / photons / sound / flow) or "
+     "the "
      "scene, "
      "simulation or log panel in its own window (the panel leaves the main window). It opens "
      "on the app's next frame; window_list shows it.",
      "{'type':'object','properties':{'kind':{'type':'string','enum':['view','scene',"
      "'simulation','log']},'mode':{'type':'string','enum':['field','far_field','sparams','3d',"
-     "'photons','sound']}},'required':['kind']}",
+     "'photons','sound','flow']}},'required':['kind']}",
      MCP_HOST_ONLY, t_window_open},
     {"window_close", "Close an app window",
      "Close the app window at index (from window_list; a panel goes back into the main "

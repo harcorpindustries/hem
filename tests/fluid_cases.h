@@ -102,6 +102,42 @@ static inline int fl_load_example_cpu(const char *path, const char *module, HemS
     return rc;
 }
 
+/* An example scene with edits applied: `edits` holds path, value pairs (JSON values), ended by
+ * NULL. 0 on success. */
+static inline int fl_load_example_edits(const char *path, const char *const *edits, HemScene *s) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        printf("  cannot read %s\n", path);
+        return -1;
+    }
+    char *json = (char *)calloc(1u << 20, 1);
+    const size_t n = json ? fread(json, 1, (1u << 20) - 1, f) : 0;
+    fclose(f);
+    char err[1024] = "";
+    for (int i = 0; n && json && edits && edits[i]; i += 2) {
+        char *next = hem_scene_json_set(json, edits[i], edits[i + 1], err, sizeof err);
+        if (json) {
+            free(json); /* the first buffer is ours; the next ones the world's */
+        }
+        json = NULL;
+        if (!next) {
+            printf("  %s: %s: %s\n", path, edits[i], err);
+            return -1;
+        }
+        json = (char *)calloc(strlen(next) + 1, 1);
+        if (json) {
+            memcpy(json, next, strlen(next) + 1);
+        }
+        hem_world_free(next);
+    }
+    const int rc = json ? hem_scene_parse_json(json, s, err, sizeof err) : -1;
+    if (rc != 0) {
+        printf("  %s: %s\n", path, err);
+    }
+    free(json);
+    return rc;
+}
+
 /* ------------------------------------------------------------------ scenes */
 
 /* A channel between two walls at y = 0 and y = H (H = ny cells of dx), periodic along x and z,

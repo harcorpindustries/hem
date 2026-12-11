@@ -44,6 +44,7 @@ typedef enum HemA11yRole {
     HEM_A11Y_MENU_ITEM,
     HEM_A11Y_MENU_ITEM_CHECK, /* a menu item that is on or off */
     HEM_A11Y_MENU_ITEM_RADIO, /* one of a set of menu items */
+    HEM_A11Y_TAB,             /* a category or page picker (Settings) */
     HEM_A11Y_ROLE_COUNT
 } HemA11yRole;
 
@@ -71,18 +72,18 @@ typedef struct HemA11yNode {
     signed char toggled;  /* -1 none, 0 off, 1 on */
     signed char expanded; /* -1 none, 0 closed, 1 open */
     unsigned char selected, disabled, modal, live;
-    float x, y, w, h; /* in the window's pixels */
-    unsigned actions; /* HEM_A11Y_ACT_* */
-    const void *ring; /* the focus ring the control is on, NULL for none */
-    int ring_index;   /* its place in that ring's Tab order (1-based), 0 for none */
-    int focused;      /* it has the keyboard focus now */
+    float x, y, w, h;                 /* in the window's pixels */
+    unsigned actions;                 /* HEM_A11Y_ACT_* */
+    const void *ring;                 /* the focus ring the control is on, NULL for none */
+    int ring_index;                   /* its place in that ring's Tab order (1-based), 0 for none */
+    int focused;                      /* it has the keyboard focus now */
     int caret, anchor, has_selection; /* text fields: caret and selection, in characters */
 } HemA11yNode;
 
 typedef struct HemA11yTree {
     HemA11yNode nodes[HEM_A11Y_MAX_NODES];
     int n;
-    int dropped; /* nodes that did not fit */
+    int dropped;    /* nodes that did not fit */
     uint64_t focus; /* the node with the keyboard focus (HEM_A11Y_ROOT_ID: the window) */
     uint64_t stack[HEM_A11Y_MAX_DEPTH];
     int depth;
@@ -99,8 +100,8 @@ void hem_a11y_tree_begin(HemA11yTree *t, const char *title, float w, float h);
 /** Add a node under the container open now; its id is stable from frame to frame (made
  *  from the container, the role, the name and how many such nodes came before it). NULL
  *  when the tree is full. */
-HemA11yNode *hem_a11y_tree_add(HemA11yTree *t, HemA11yRole role, const char *name, float x,
-                               float y, float w, float h);
+HemA11yNode *hem_a11y_tree_add(HemA11yTree *t, HemA11yRole role, const char *name, float x, float y,
+                               float w, float h);
 
 /** Add a container (a panel, a dialog, a radio group) and make it the parent of the nodes
  *  added next, until hem_a11y_tree_close(). */

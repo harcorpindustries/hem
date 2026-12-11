@@ -9,26 +9,20 @@
 HEM_AK_FN(struct accesskit_node *, accesskit_node_new, (accesskit_role role))
 HEM_AK_FN(void, accesskit_node_set_label, (struct accesskit_node * node, const char *value))
 HEM_AK_FN(void, accesskit_node_set_value, (struct accesskit_node * node, const char *value))
-HEM_AK_FN(void, accesskit_node_set_description,
-          (struct accesskit_node * node, const char *value))
+HEM_AK_FN(void, accesskit_node_set_description, (struct accesskit_node * node, const char *value))
 HEM_AK_FN(void, accesskit_node_set_bounds,
           (struct accesskit_node * node, struct accesskit_rect value))
-HEM_AK_FN(void, accesskit_node_add_action,
-          (struct accesskit_node * node, accesskit_action action))
-HEM_AK_FN(void, accesskit_node_set_toggled,
-          (struct accesskit_node * node, accesskit_toggled value))
+HEM_AK_FN(void, accesskit_node_add_action, (struct accesskit_node * node, accesskit_action action))
+HEM_AK_FN(void, accesskit_node_set_toggled, (struct accesskit_node * node, accesskit_toggled value))
 HEM_AK_FN(void, accesskit_node_set_expanded, (struct accesskit_node * node, bool value))
 HEM_AK_FN(void, accesskit_node_set_selected, (struct accesskit_node * node, bool value))
 HEM_AK_FN(void, accesskit_node_set_disabled, (struct accesskit_node * node))
 HEM_AK_FN(void, accesskit_node_set_modal, (struct accesskit_node * node))
 HEM_AK_FN(void, accesskit_node_set_live, (struct accesskit_node * node, accesskit_live value))
 HEM_AK_FN(void, accesskit_node_set_numeric_value, (struct accesskit_node * node, double value))
-HEM_AK_FN(void, accesskit_node_set_min_numeric_value,
-          (struct accesskit_node * node, double value))
-HEM_AK_FN(void, accesskit_node_set_max_numeric_value,
-          (struct accesskit_node * node, double value))
-HEM_AK_FN(void, accesskit_node_set_numeric_value_step,
-          (struct accesskit_node * node, double value))
+HEM_AK_FN(void, accesskit_node_set_min_numeric_value, (struct accesskit_node * node, double value))
+HEM_AK_FN(void, accesskit_node_set_max_numeric_value, (struct accesskit_node * node, double value))
+HEM_AK_FN(void, accesskit_node_set_numeric_value_step, (struct accesskit_node * node, double value))
 HEM_AK_FN(void, accesskit_node_push_child, (struct accesskit_node * node, accesskit_node_id item))
 HEM_AK_FN(void, accesskit_node_set_character_lengths,
           (struct accesskit_node * node, size_t length, const uint8_t *values))
@@ -70,8 +64,7 @@ HEM_AK_FN(void, accesskit_macos_queued_events_raise,
           (struct accesskit_macos_queued_events * events))
 #endif
 #if defined(_WIN32)
-HEM_AK_FN(struct accesskit_windows_subclassing_adapter *,
-          accesskit_windows_subclassing_adapter_new,
+HEM_AK_FN(struct accesskit_windows_subclassing_adapter *, accesskit_windows_subclassing_adapter_new,
           (HWND hwnd, accesskit_activation_handler_callback activation_handler,
            void *activation_handler_userdata, accesskit_action_handler_callback action_handler,
            void *action_handler_userdata))
