@@ -177,6 +177,8 @@ static accesskit_role role_of(HemA11yRole r) {
         return ACCESSKIT_ROLE_MENU_ITEM_CHECK_BOX;
     case HEM_A11Y_MENU_ITEM_RADIO:
         return ACCESSKIT_ROLE_MENU_ITEM_RADIO;
+    case HEM_A11Y_TAB:
+        return ACCESSKIT_ROLE_TAB;
     case HEM_A11Y_ROLE_COUNT:
         break;
     }
@@ -278,7 +280,7 @@ struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t) {
             hem_ak.accesskit_node_set_expanded(an, o->expanded != 0);
         }
         if (o->role == HEM_A11Y_TREE_ITEM || o->role == HEM_A11Y_RADIO ||
-            o->role == HEM_A11Y_MENU_ITEM) {
+            o->role == HEM_A11Y_MENU_ITEM || o->role == HEM_A11Y_TAB) {
             hem_ak.accesskit_node_set_selected(an, o->selected != 0);
         }
         if (o->disabled) {

@@ -167,6 +167,14 @@ void hem_a11y_ui_label(struct nk_context *ctx, const char *text, struct nk_rect 
     snprintf(g_pending, sizeof g_pending, "%s", text);
 }
 
+void hem_a11y_ui_name_next(struct nk_context *ctx, const char *name) {
+    if (!hem_a11y_ui_on() || !name) {
+        return;
+    }
+    enter_window(ctx);
+    snprintf(g_pending, sizeof g_pending, "%s", name);
+}
+
 void hem_a11y_ui_pane(struct nk_context *ctx, HemA11yRole role, const char *name) {
     if (!hem_a11y_ui_on()) {
         return;

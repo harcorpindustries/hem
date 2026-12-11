@@ -3,6 +3,7 @@
  * S-parameters (magnitude, phase, Smith chart). Everything is drawn with Nuklear
  * primitives in the minimal style of DESIGN.md.
  */
+#include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/flow_view.h"
 #include "app/sound_view.h"
@@ -77,6 +78,7 @@ void hem_results_tabs(App *app) {
         static const int mode_of[7] = {0, 3, 1, 2, 4, 5, 6};
         static const int tab_of[7] = {0, 2, 3, 1, 4, 5, 6};
         nk_layout_row_dynamic(ctx, h, 1);
+        hem_a11y_ui_name_next(ctx, "View");
         const int tab = hem_ui_segmented(ctx, t.w < S(560) ? short_items : items, 7,
                                          tab_of[app->w->view_mode % 7], app->w->scale);
         app->w->view_mode = mode_of[tab];
@@ -206,6 +208,7 @@ static void far_field_view(App *app, struct nk_rect area) {
     nk_layout_row_template_push_dynamic(ctx);
     nk_layout_row_template_push_static(ctx, S(110));
     nk_layout_row_template_end(ctx);
+    hem_a11y_ui_name_next(ctx, "Frequency");
     app->w->ff_freq = hem_ui_segmented(ctx, items, sim->ff_nfreq, app->w->ff_freq, app->w->scale);
     nk_spacing(ctx, 1);
     if (hem_ui_button(ctx, "Export .csv", HEM_ICON_EXPORT, HEM_BTN_SECONDARY, HEM_COL_ACCENT,

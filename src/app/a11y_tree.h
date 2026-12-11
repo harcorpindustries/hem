@@ -44,6 +44,7 @@ typedef enum HemA11yRole {
     HEM_A11Y_MENU_ITEM,
     HEM_A11Y_MENU_ITEM_CHECK, /* a menu item that is on or off */
     HEM_A11Y_MENU_ITEM_RADIO, /* one of a set of menu items */
+    HEM_A11Y_TAB,             /* a category or page picker (Settings) */
     HEM_A11Y_ROLE_COUNT
 } HemA11yRole;
 
