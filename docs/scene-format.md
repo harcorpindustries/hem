@@ -678,7 +678,9 @@ Module kinds and their own keys: `source` and `relaxation` (reference modules, d
 and `heat` (heat conduction: `scheme`, `initial_temperature`, `background`, `boundaries`,
 `sources`, `contacts`, `anisotropy`, ...; docs/physics/heat.md) and `acoustics` (linear
 acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `sources`,
-`probes`, `monitors`, ...; docs/physics/acoustics.md). `world_schema` (MCP) lists
+`probes`, `monitors`, ...; docs/physics/acoustics.md) and `fluid` (fluid flow: `background`,
+`lattice`, `collision`, `turbulence`, `velocity_scale`, `mach`, `body_force`, `boundaries`,
+`forces`, `probes`, `planes`, ...; docs/physics/fluids.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings

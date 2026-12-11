@@ -50,6 +50,13 @@ hem_test_exe(test_acoustics unit/test_acoustics.c)
 target_link_libraries(test_acoustics PRIVATE hem_cjson)
 add_test(NAME unit.acoustics COMMAND test_acoustics ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.acoustics PROPERTIES LABELS "unit;validation" TIMEOUT 900)
+# fluid flow (lattice Boltzmann) on the CPU reference: Poiseuille, Couette, Bouzidi walls, an
+# inlet and outlet, forces and the energy budget, mass conservation, the lid-driven cavity
+# against Ghia et al., checkpoints, set-up refusals, gas transport properties
+hem_test_exe(test_fluid unit/test_fluid.c)
+target_link_libraries(test_fluid PRIVATE hem_cjson)
+add_test(NAME unit.fluid COMMAND test_fluid ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.fluid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -61,6 +68,10 @@ hem_test_exe(test_heat_em unit/test_heat_em.c)
 target_link_libraries(test_heat_em PRIVATE hem_cjson)
 add_test(NAME unit.heat_em COMMAND test_heat_em)
 set_tests_properties(unit.heat_em PROPERTIES LABELS "unit;validation" TIMEOUT 1200)
+# E^2 time sums (the cycle-averaged loss of the electromagnetics module) on the CPU
+hem_test_exe(test_e2_sums unit/test_e2_sums.c)
+add_test(NAME unit.e2_sums COMMAND test_e2_sums)
+set_tests_properties(unit.e2_sums PROPERTIES LABELS "unit" TIMEOUT 300)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)
@@ -310,6 +321,12 @@ hem_test_exe(test_gpu_acoustics gpu/test_gpu_acoustics.c)
 target_link_libraries(test_gpu_acoustics PRIVATE hem_cjson)
 add_test(NAME gpu.acoustics COMMAND test_gpu_acoustics)
 set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+# fluid flow on the GPU against the CPU reference; Poiseuille in f32 and f16 storage; flow past
+# a cylinder (Strouhal number and drag); checkpoints bit for bit
+hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)
+target_link_libraries(test_gpu_fluid PRIVATE hem_cjson)
+add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
