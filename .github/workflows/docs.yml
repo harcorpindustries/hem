@@ -1,0 +1,58 @@
+name: Docs
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  citations:
+    name: standards citations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: First use of each registry term is cited
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # pull requests: the Markdown files they change (all of them when the registry or the
+          # checker changes); pushes to main: every Markdown file
+          if [ "$EVENT" = "pull_request" ]; then
+            base="origin/$BASE_REF"
+            if git diff --name-only "$base...HEAD" | grep -qxE 'docs/standards\.md|tools/check_citations\.py'; then
+              python3 tools/check_citations.py --all
+            else
+              python3 tools/check_citations.py --base "$base"
+            fi
+          else
+            python3 tools/check_citations.py --all
+          fi
+
+  docs-updated:
+    name: docs and changelog updated
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Module code changes come with their docs and a CHANGELOG entry
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        # labels and body are read from the event payload ($GITHUB_EVENT_PATH)
+        run: python3 tools/check_docs_updated.py --base "origin/$BASE_REF"
