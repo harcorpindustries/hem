@@ -46,7 +46,8 @@
       },
       "fluid": {
         "eos": "incompressible",
-        "viscosity": {"value": 8.5383e-4, "source": "nist-water"}
+        "viscosity": {"value": 8.5383e-4, "source": "nist-water"},
+        "expansion": {"value": 2.7563e-4, "source": "nist-water"}
       },
       "acoustic": {
         "sound_speed": {"value": 1501.4, "source": "nist-water"}

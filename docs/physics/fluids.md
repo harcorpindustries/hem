@@ -1,0 +1,266 @@
+# Fluid flow
+
+The `fluid` module simulates the flow of liquids and gases on a region of the world engine
+(docs/world.md). Like every module it reads its geometry, materials and surroundings from the
+one scene: objects paint their materials on the region's cells, a material with a `fluid`
+group flows and any other is a solid wall, and the environment gives the ambient gas (its
+composition, pressure and temperature), so the air of Mars or a nitrogen glovebox needs no
+settings of its own.
+
+The solver is the **lattice Boltzmann method** (LBM): explicit, local and memory-bound, the best
+fit for GPUs, on the same kind of voxel grid as the electromagnetic and acoustic solvers. A
+second, incompressible finite-volume solver for cross-checks, free-surface flow and compressible
+flow follow in later releases (`solver` will name them).
+
+## Equations
+
+Each cell holds `Q` particle distributions `f_i`, one per lattice velocity `c_i` (19 for
+`d3q19`, 27 for `d3q27`). A step streams them to the neighbouring cells and relaxes them towards
+the local equilibrium:
+
+    f_i(x + c_i, t + 1) = f_i(x, t) - omega (f_i - f_i^eq) + F_i
+    f_i^eq = w_i rho (1 + 3 c_i.u + 4.5 (c_i.u)^2 - 1.5 u.u)
+
+in lattice units (cells and steps). Density and momentum are the moments `rho = sum f_i` and
+`rho u = sum c_i f_i + F / 2`. To second order this is the Navier-Stokes equation of a weakly
+compressible fluid with sound speed `c_s = 1 / sqrt(3)` and kinematic viscosity
+`nu = (1 / omega - 1/2) / 3`; the pressure is `p = c_s^2 rho`.
+
+- **Collisions** (`collision`): `bgk` (one relaxation time); `trt` (two: the symmetric part
+  relaxes with `omega`, the antisymmetric part with a rate set by `trt_magic`; with the default
+  3/16 bounce-back walls sit exactly half way between cells whatever the viscosity, so plane
+  Poiseuille flow is the scheme's exact steady state); `regularized` (the default: the even
+  part of the non-equilibrium is projected on its second-order Hermite moment `Pi_neq` before
+  it relaxes, which removes the ghost modes that make BGK unstable at high Reynolds numbers,
+  and the odd part relaxes at the TRT rate of `trt_magic`. A purely projected collision leaves
+  half-way walls off their place by a viscosity-dependent slip, 12 % of the centre velocity of a
+  16-cell channel at tau 0.8 and 41 % at tau 0.55; relaxing the odd part as TRT does brings it
+  to 0.2 %).
+- **Forces** enter by Guo's scheme (`F_i = w_i [(1 - omega/2)(9 (c.u)(c.F) - 3 u.F) +
+  (1 - omega_-/2) 3 c.F]`): a `body_force` (an acceleration, a driving pressure gradient over
+  the density) and the wall model's shear.
+- **Turbulence** (`turbulence`): large-eddy simulation built into the collision. `smagorinsky`
+  takes the strain rate from the local `Pi_neq` and solves the relaxation time
+  `tau = (tau0 + sqrt(tau0^2 + 18 sqrt(2) Cs^2 |Pi_neq| / rho)) / 2` (Hou et al. 1996);
+  `wale` (Nicoud and Ducros 1999) takes the velocity gradient by central differences of the
+  step before and adds `nu_t = Cw^2 (Sd:Sd)^(3/2) / ((S:S)^(5/2) + (Sd:Sd)^(5/4))`, which
+  vanishes at walls and in pure shear.
+
+## Storage and precision
+
+Distributions are stored as deviations from the rest equilibrium, `f_i - w_i`, so a fluid at
+rest is all zeros and the increments of a step stay well inside float precision. The CPU runs
+in double precision (the reference); the GPU in single precision. (Half-float storage was tried:
+IEEE binary16 deviations missed plane Poiseuille flow by 3.3 %, outside the 1 % it had to meet,
+so it is not offered.)
+
+Each step is one fused kernel: every cell pulls the post-collision values of the step before
+from its upstream neighbours, applies the boundary conditions where the upstream cell is a wall
+or outside the box, collides and stores its own post-collision values. Cells away from walls
+and faces take a fast path with fixed offsets. Everything a cell reads lies within one cell of
+it, so a region can later be split into slabs over several GPUs with a one-cell halo exchange,
+like the electromagnetic solver's domain decomposition.
+
+## Boundaries
+
+`boundaries` lists conditions on the faces of the region's box (`xmin` ... `zmax`), on the
+surfaces of solid bodies (`surface`, optionally for one `entity` or one `material`), or both
+(`all`). Faces not listed are no-slip walls; surfaces not listed are no-slip walls at their
+exact place. Where faces meet, the stronger condition wins (wall, velocity, pressure, outflow,
+symmetry).
+
+| Type | Faces | Surfaces | Method |
+|---|---|---|---|
+| `wall` | yes | yes | bounce-back half way between cells; on surfaces with `interpolation: bouzidi` (the default) the wall sits where it really cuts each link (Bouzidi, Firdaouss and Lallemand 2001), so a cylinder is round and not a staircase. A `velocity` makes it slide (a lid, a belt); `angular_velocity` about `center` makes a body spin. |
+| `velocity` | yes | | an inlet: bounce-back of a wall moving at the inflow velocity, uniform or `parabolic` (fully developed laminar flow across the face's non-periodic axes), ramped up over `ramp_time` |
+| `pressure` | yes | | an outlet at a gauge pressure: the zero-gradient outflow's populations, then every population of the cell next to the face moved, all directions alike, to the face's density at the cell's velocity. Anti-bounce-back of the unknown populations, used before, reflected the outgoing non-equilibrium back into the box and made BGK blow up near tau 1/2 as vortices left (the cylinder example at Re 117). `sponge` (pressure and outflow faces) adds an absorbing layer where tau rises quadratically towards 1 at the face |
+| `outflow` | yes | | zero normal gradient: the fluid leaves freely |
+| `symmetry` | yes | | free slip: specular reflection |
+| `periodic` | yes | | the opposite face continues (both faces of an axis) |
+
+**Wall function** (`wall_function: log` on walls): at high Reynolds numbers a coarse grid does
+not resolve the thin layer next to a wall, and a no-slip wall then gives far too little shear.
+With the wall function the first cell's tangential velocity sets the friction velocity `u_tau`
+from the law of the wall (`u+ = y+` in the viscous sublayer, `u+ = ln(y+) / 0.41 + 5.2` above
+`y+ = 11.06`, where they meet), and the wall carries that shear: it slips when the law asks for
+less shear than a wall at rest gives, and the rest is applied as a force on the cell when it
+asks for more. In the viscous sublayer this is exactly a no-slip wall (tested).
+
+## Physical units and stability
+
+The region's cells are the lattice spacing `dx`; they must be cubes. The time step comes from
+the **velocity scale** `U` (`velocity_scale`, or the fastest inlet, moving wall, spinning body
+or initial velocity) and the target lattice **Mach number** `mach` (default 0.1):
+`dt = mach c_s dx / U`. The relaxation time follows from each fluid's viscosity,
+`tau = 1/2 + 3 nu dt / dx^2`:
+
+- When the most viscous fluid would need `tau > max_tau` (default 2), the time step is made
+  smaller instead (a lower Mach number), which keeps the walls accurate.
+- When the least viscous fluid gets `tau < min_tau` (default 0.505) the flow is under-resolved
+  (the cell Reynolds number `U dx / nu` is too large) and the set-up is **refused** with a
+  message that gives the cell size that would work; with a turbulence model the limit drops to
+  `0.5 + 1e-6`, since the eddy viscosity stabilises the run.
+- A fixed `time_step` is refused when its Mach number is above `mach_limit`.
+- While it runs, the module stops with an error naming the time and speed when the flow
+  anywhere exceeds `mach_limit` (default 0.4) or stops being finite.
+
+Fields are published in SI: `u` (m/s), `p` (Pa, gauge: relative to `pressure`, the reference),
+`rho` (kg/m³) and `vorticity` (1/s). `p = c_s^2 (rho - 1) rho0 (dx/dt)^2`.
+
+## Fluids and the environment
+
+- A material with a `fluid` group flows with its `viscosity` (a constant or a table against
+  temperature) at the module's `temperature`; its density is its `density`, or `p M / (R T)`
+  when it is an ideal gas (`eos: ideal_gas` and a molar mass).
+- `background: environment` (the default) fills the region with the environment's ambient gas:
+  its composition by mole fraction gives the molar mass and, through the thermodynamics library
+  (docs/physics/thermo.md), each gas's viscosity by Sutherland's law (White, *Viscous Fluid
+  Flow*, tables 1-2 and 1-3) mixed by Wilke's rule; the density is the environment's, or the
+  ideal-gas law at its pressure and temperature. Dry air without an environment.
+- So the wind on Mars is the environment's `ambient` block (CO2 95 %, 610 Pa, 210 K): a density
+  of 0.0152 kg/m³ and a kinematic viscosity of about 7e-4 m²/s, 50 times air's
+  (`examples/world/fluid_mars_wind.json`).
+- Several fluid materials may share a region (each with its own viscosity); the reference
+  density is the background's.
+
+## Heat and passive scalars
+
+`thermal: boussinesq` carries the temperature with the flow and conducts it, and lets it drive
+the flow by buoyancy (natural convection); `thermal: passive` carries and conducts it without
+buoyancy. `scalars` adds up to eight passive scalars (smoke, humidity, a pollutant), each a
+field `name.<scalar>` in the unit it is given.
+
+- **Equation**: `dT/dt + u . grad T = div(alpha grad T) + q / (rho cp)`, and the same for each
+  scalar with its `diffusivity`. Each is solved on its own D3Q7 lattice (a double-distribution
+  method: seven distributions per cell beside the flow's), `g_i^eq = w_i T (1 + 4 c_i . u)` with
+  `w_0 = 1/4` and `w_i = 1/8`, relaxing at `tau = 1/2 + 4 alpha` (lattice units). Temperature is
+  stored as `T - T0`, `T0` the module's `temperature`. The scheme's diffusivity is
+  `(tau - 1/2)(1/4 - u^2)` along the flow: the `u^2` term is below 1 % at the default Mach
+  number (tested exactly).
+- **Buoyancy** (Boussinesq): a force per volume `-rho0 beta (T - T0) g` on the flow, where `g`
+  is the environment's gravity at each cell (a uniform vector, or a planet's point mass and J2:
+  the same scene on Mars or the Moon needs nothing else), a fixed `gravity_vector`, or none.
+  `beta` is the module's `expansion`, else `1 / T0` for gases (the environment's gas, ideal-gas
+  materials) and the new `expansion` key of a liquid's `fluid` group (water: 2.76e-4 1/K).
+- **Properties**: `alpha = k / (rho cp)` from each material's `thermal` group, and for the
+  environment's gas from the thermodynamics library (conductivity by Sutherland's law and
+  Wilke's rule, heat capacity of the ideal-gas mixture). A turbulence model adds the eddy
+  diffusivity `nu_t / Pr_t` (`turbulent_prandtl`, 0.85) and `nu_t / Sc_t` for scalars
+  (`turbulent_schmidt`, 0.7).
+- **Walls**: `thermal` on a wall is `insulated` (bounce-back: no flux), `temperature` (held at
+  `temperature`: anti-bounce-back, the wall half way), `heat_flux` (a given flux into the fluid)
+  or, on the surfaces of bodies, `coupled`. A wall's `scalars` holds those scalars at values
+  there; the others see no flux. Inlets bring `inlet_temperature` (the reference when 0) and
+  their `scalars` (0 for the others); outlets and outflow faces take a zero gradient; symmetry
+  faces no flux.
+- **Conjugate heat transfer**: a coupling into `name.wall_temperature` (a heat module's `T`)
+  gives `coupled` walls the solid's temperature at every link, and the module publishes
+  `name.wall_heat` (W/m³ in each solid cell next to the fluid): the heat the fluid took from it
+  over the window, exactly what crossed the links. Couple it back into the heat module's
+  `source` (conservative transfer) and heat flows both ways, conserved; a heat module with a
+  fixed temperature behind a copper plate gives the cavity's Nusselt number within 3 % (tested).
+- **Sources** (`sources`): heat in W or a scalar's amount per second, spread over the fluid
+  cells of an object, a box or a point.
+- **Initial state**: `temperature` (with a `temperature_gradient` about the region's centre, a
+  stratified layer, and a seeded random `temperature_noise` that starts instabilities), each
+  scalar's `initial`, and `initial` entries that set temperature, velocity and scalars over
+  objects or boxes (a puff of smoke, a hot pocket of gas).
+- **Budget**: the thermal energy `rho cp (T - T0)` joins the stored energy, the sources' heat
+  the energy in, and the heat given to bodies the energy out.
+
+**Flow noise**: every module publishes `name.lighthill`, Lighthill's source
+`d2(rho u_i u_j) / dx_i dx_j` (Pa/m²), the term an acoustics module takes as the aeroacoustic
+source of the flow; it is zero in uniform flow (tested).
+
+## Forces, probes, planes and budgets
+
+- `forces`: the force the flow exerts on a body (an `entity`), on every body of a `material`,
+  or on every solid surface, by momentum exchange on its wall links (with the moving-wall
+  correction of Wen et al. 2014), recorded every `sample_interval`. The report gives the force
+  now and its mean since `average_start`, the drag and lift coefficients
+  `C = F / (0.5 rho0 U^2 A)` (the reference area defaults to the body's frontal area within the
+  region, so a 2D run gets the area per depth of its one cell) and the **Strouhal number**
+  `St = f L / U` from the period of the lift's upward crossings through its mean; once the
+  lift is periodic the mean force is taken over whole periods. At ten cells to a diameter the
+  lattice itself matters: a cylinder 0.2 cells off a symmetric placement shows a mean lift
+  coefficient of 0.11 (zero when centred on a cell or between two), so lift is worth checking
+  at a finer cell.
+- `probes`: velocity and pressure at points (trilinear between cell centres), recorded with the
+  forces.
+- `planes`: volume and mass flow, mean velocity and mean pressure across a layer of cells.
+- **Mass**: the mass in the region now and at the start, and the net mass that came in through
+  the open faces (sampled at the windows). Half-way walls, at rest or sliding along themselves,
+  and periodic faces keep the mass to round-off; Bouzidi's interpolation is not exactly
+  conservative (below 1e-3 over a run in the tests).
+- **Energy**: `energy_stored` is the kinetic energy; `energy_in` the work of the body force and
+  the net flux of pressure and kinetic energy through the open faces; `energy_lost` the viscous
+  dissipation `2 rho nu_eff S:S`, with the strain rate taken from each cell's own `Pi_neq` (so it
+  matches the scheme), both integrated over the windows. In steady flow the power in equals the
+  dissipation (tested to 2 % in plane Poiseuille flow). The work of moving walls is not counted.
+- **Checkpoints**: the distributions, the macroscopic values, the series and the budgets; a
+  restored run continues bit for bit, on the CPU and on the GPU.
+
+## In the app: the Flow view
+
+The **Flow** tab of the working area (also View ▸ Flow, `--view flow`, `app_control` view
+mode `flow`, `window_open` mode `flow`) runs the scene's world and shows its first fluid module
+on a plane of cells: speed, a velocity component, pressure, vorticity, density, temperature,
+Lighthill's source, the heat into walls or any passive scalar, with the bodies in grey, arrows
+of the in-plane velocity and a colour bar (viridis for magnitudes, a diverging map centred on
+zero for signed quantities). The plane defaults to the middle of the thinnest axis, the plane of
+a 2D run. The side bar has the Reynolds number, the fastest cell's Mach number and speed, the
+pressure range, tau, the mass drift, temperatures and heat into bodies, and for each force its
+mean and present drag and lift coefficients and the Strouhal number, then the planes' flow
+rates. Hovering a cell reads its value and position. The context menu picks the quantity, the
+plane, the arrows and the automatic range, and exports the plane (`_flow.csv`). Agents set the
+same through `app_control` view: `flow_quantity`, `flow_axis` (x, y, z, auto), `flow_position`
+(m, null the middle), `flow_arrows` and `flow_range` (`[low, high]`, 0 automatic); the app's
+state lists them under `view.flow` with the module's quantities and the range shown.
+
+## Validation (CI)
+
+Tolerances are fixed before the runs and are not loosened.
+
+| Case | Reference | Tolerance |
+|---|---|---|
+| plane Poiseuille, 16 cells (`unit.fluid`) | analytic parabola | TRT 1e-4 of the centre velocity (D3Q19, D3Q27); BGK and regularised 1 % |
+| plane Couette, 16 cells | analytic line | 1e-4 of the wall speed |
+| log wall function in the sublayer | the no-slip wall | 1e-10 of the wall speed |
+| walls 0.3 cells off the faces | analytic parabola | Bouzidi 2 %, and 4 times better than the staircase |
+| forces on walls (bounce-back) | the body force put in | 1e-4 |
+| inlet and outlet channel | Hagen-Poiseuille | mass flow constant to 0.5 %; pressure drop 5 % |
+| energy budget, Poiseuille | power in = dissipation | 2 % |
+| mass in closed and periodic boxes | conservation | 1e-12 (half-way walls), 1e-3 (Bouzidi) |
+| lid-driven cavity, Re 100, 64 x 64 | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed on both centre lines |
+| flow past a cylinder, Re 100, D = 10 cells (`gpu.fluid`) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
+| GPU against CPU (D3Q19 and D3Q27, BGK, TRT, regularised, LES, every boundary) | the CPU reference | velocities 1e-4, forces 1e-3 |
+| Poiseuille on the GPU | analytic | 1e-3 (TRT, regularised) |
+| checkpoints and repeated runs | the uninterrupted run | bit for bit (CPU and GPU) |
+| air on Mars | ideal-gas mixture, Sutherland and Wilke | 1e-12 (density), 1e-6 (viscosity) |
+| conduction between two temperatures, and from a heat flux (`unit.fluid_thermal`) | exact lines | 1e-4 of the span |
+| a puff of a scalar in uniform flow | its moments | amount 1e-12; speed 1e-6; spread 0.5 % of the scheme's diffusivity |
+| heat and scalar sources | the amounts put in | 1e-9 (energy), 1e-5 (scalar, float field) |
+| natural convection in a square cavity, 48 x 48 | de Vahl Davis (1983) | Nu within 3 % at Ra 1e3 (Earth's gravity) and Ra 1e4 (Mars's gravity, from the environment) |
+| natural convection, 64 x 64, GPU (`gpu.fluid`) | de Vahl Davis (1983) | Nu within 3 % at Ra 1e5 |
+| onset of Rayleigh-Benard convection | linear stability, Ra_c = 1707.8 | within 5 % (growth rates at Ra 1900 and 2300, extrapolated to zero) |
+| a copper plate in a heat module heats the cavity (conjugate heat transfer) | de Vahl Davis, Ra 1e4 | Nu within 3 %; heat through the coupling within 5 % |
+| heat and scalars on GPU and CPU | the CPU reference | temperature 1e-3 K, scalar 1e-4, velocity 1e-3 |
+| checkpoints with heat and scalars | the uninterrupted run | bit for bit (CPU and GPU) |
+| gas transport | Incropera et al., table A.4; CRC | air viscosity 1 %, conductivity 3 %; CO2 3 % and 6 %; argon 3 % |
+
+## Examples
+
+- `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
+  Re 117 and Mach 0.1 (10 cells to the diameter, centred on a cell, BGK collision,
+  tau 0.515), with its drag, lift and Strouhal number; its pressure outlet has a 3 D absorbing
+  layer (`sponge`). `gpu.fluid` runs it to its end as the app does (90 s; device `auto` picks
+  the CPU at this size) and checks it stays stable and sheds at St 0.16-0.21. At this tau the
+  other collisions do not hold to the end: the regularised one goes unstable in the wake after
+  about 24 to 30 D / U, with or without the outlet's layer, and TRT at the velocity inlet after
+  about 48 D / U (measured in CI). Near tau 1/2 with open faces, use BGK or finer cells.
+- `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
+- `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
+  turbulence and a log-law wall function on the ground.
+- `examples/world/fluid_heated_plate.json`: a heat module's aluminium plate with a 20 W heater
+  standing in still air; the plate warms, the air rises past it (conjugate heat transfer both
+  ways), and a smoke source shows the plume.
