@@ -111,7 +111,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `Mcp-Method` and `Mcp-Name` headers are checked against the body (`400`, `-32020`),
   unknown methods get `404`, and closing a stream cancels its request. See `docs/mcp.md`.
 - Tests: `unit.mcp_modern` checks the 2026-07-28 flow and that every tool's `inputSchema`
-  and every option set's schema is valid JSON Schema 2020-12. The MCP smoke test covers the
+  and every option set's schema is valid JSON ([RFC 8259](docs/standards.md#json)) Schema 2020-12. The MCP smoke test covers the
   new HTTP headers, statuses and listen streams.
 
 ### Changed
