@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "name": "Lid-driven cavity at Re 100",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "materials": [
+    { "name": "honey", "eps_r": 1, "fluid": { "density": 1200, "viscosity": 12 } }
+  ],
+  "world": { "window": 1, "end_time": 20 },
+  "regions": [ { "name": "cavity", "min": [0, 0, 0], "max": [1, 1, 0.015625], "cell": 0.015625 } ],
+  "physics": [
+    { "name": "flow", "kind": "fluid", "region": "cavity", "background": "honey",
+      "boundaries": [
+        { "where": "ymax", "type": "wall", "velocity": [1, 0, 0] },
+        { "where": "zmin", "type": "periodic" },
+        { "where": "zmax", "type": "periodic" }
+      ],
+      "probes": [ { "name": "centre", "position": [0.5, 0.5, 0.0078125] } ] }
+  ]
+}

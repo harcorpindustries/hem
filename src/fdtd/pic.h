@@ -91,6 +91,8 @@ typedef struct HemPic {
     double *ecarry;    /* [emit_cells] emitters: the same per cell */
     double *collected; /* [nshapes] charge absorbed by each object, C */
     double escaped;    /* charge that left through the domain boundary, C */
+    double *wall_heat; /* [nn] kinetic energy carried into metal (objects and PEC walls), J,
+                        * at the node nearest to where each particle went in */
     long injected, removed, dropped;
     uint64_t rng;
     /* threads (set by the CPU solver; NULL: serial). The push and the current deposit run in
@@ -127,6 +129,11 @@ double hem_pic_emit_count(const HemPicSetup *ps, const HemPicEmitter *em, const 
 /** Charge density at the nodes (nn doubles, C/m^3) from the particles' linear shapes. On a
  *  periodic axis node n-1 is the image of node 0 and is left at zero. */
 void hem_pic_charge_density(const HemPic *p, double *rho);
+/** The node nearest to grid position x (clamped to the grid): where a particle that went
+ *  into metal at x leaves its kinetic energy. */
+uint64_t hem_pic_heat_node(const HemPicSetup *ps, const double x[3]);
+/** Does a particle that left the particle region at x go into a PEC wall of the domain? */
+int hem_pic_into_wall(const HemPicSetup *ps, const double x[3]);
 /** Kinetic energy of all real particles, J. */
 double hem_pic_kinetic_energy(const HemPic *p);
 
