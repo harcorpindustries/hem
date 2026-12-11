@@ -6,11 +6,12 @@
  * tree they read is the published copy and the actions they queue are taken by the UI thread.
  */
 #include "app/a11y_ak.h"
+#include "app/a11y_ak_api.h"
+#include "hem/hem.h"
 #include "platform/thread.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
-#include <accesskit.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -26,11 +27,16 @@ static void set_bounds(HemA11yAdapter *a, GLFWwindow *window) {
     const struct accesskit_rect outer = {
         .x0 = x - l, .y0 = y - t, .x1 = x + w + r, .y1 = y + h + b};
     const struct accesskit_rect inner = {.x0 = x, .y0 = y, .x1 = x + w, .y1 = y + h};
-    accesskit_unix_adapter_set_root_window_bounds(a->ak, outer, inner);
+    hem_ak.accesskit_unix_adapter_set_root_window_bounds(a->ak, outer, inner);
 }
 
 HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
     if (!window) {
+        return NULL;
+    }
+    char err[300];
+    if (hem_ak_load(err, sizeof err) != 0) {
+        HEM_WARN("screen readers: %s; HEM runs without screen-reader support", err);
         return NULL;
     }
     HemA11yAdapter *a = (HemA11yAdapter *)calloc(1, sizeof *a);
@@ -38,7 +44,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
         return NULL;
     }
     hem_a11y_ak_set_wake(wake);
-    a->ak = accesskit_unix_adapter_new(hem_a11y_ak_factory, NULL, hem_a11y_ak_action, NULL,
+    a->ak = hem_ak.accesskit_unix_adapter_new(hem_a11y_ak_factory, NULL, hem_a11y_ak_action, NULL,
                                        hem_a11y_ak_deactivate, NULL);
     if (!a->ak) {
         free(a);
@@ -50,20 +56,20 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
 
 void hem_a11y_adapter_free(HemA11yAdapter *a) {
     if (a) {
-        accesskit_unix_adapter_free(a->ak);
+        hem_ak.accesskit_unix_adapter_free(a->ak);
         free(a);
     }
 }
 
 void hem_a11y_adapter_update(HemA11yAdapter *a) {
     if (a) {
-        accesskit_unix_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
+        hem_ak.accesskit_unix_adapter_update_if_active(a->ak, hem_a11y_ak_factory, NULL);
     }
 }
 
 void hem_a11y_adapter_window_focus(HemA11yAdapter *a, int focused) {
     if (a) {
-        accesskit_unix_adapter_update_window_focus_state(a->ak, focused != 0);
+        hem_ak.accesskit_unix_adapter_update_window_focus_state(a->ak, focused != 0);
     }
 }
 
