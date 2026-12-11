@@ -34,7 +34,7 @@ What to expect:
 ## Scope
 
 In scope: memory-safety and logic flaws in the C code, scene and result-file parsing, the
-MCP server (including the HTTP transport, its Origin check and token), and the release
+MCP ([MCP 2025-11-25](docs/standards.md#mcp)) server (including the HTTP transport, its Origin check and token), and the release
 packages.
 
 Out of scope: denial of service through scenes that are simply very large (the MCP safety

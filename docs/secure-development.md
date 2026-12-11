@@ -16,7 +16,7 @@ The practice IDs are SSDF's; the descriptions are ours.
 
 | SSDF practice | What HEM does | Where |
 |---|---|---|
-| PO.1 Security requirements | The MCP server's safety limits, the HTTP transport's loopback-only binding, Origin check and token, and the scene-file parsing rules are written requirements | [docs/mcp.md](mcp.md), [docs/scene-format.md](scene-format.md) |
+| PO.1 Security requirements | The MCP ([MCP 2025-11-25](standards.md#mcp)) server's safety limits, the HTTP transport's loopback-only binding, Origin check and token, and the scene-file parsing rules are written requirements | [docs/mcp.md](mcp.md), [docs/scene-format.md](scene-format.md) |
 | PO.2 Roles and responsibilities | Code owners review every change to `main` | `.github/CODEOWNERS` |
 | PO.3 Supporting toolchains | Every build and test runs on GitHub-hosted runners from pinned workflows; actions are pinned by commit SHA and kept current by Dependabot | `.github/workflows/`, `.github/dependabot.yml` |
 | PO.4 Security checks | CI gates on compiler warnings as errors (gcc, clang, MSVC), sanitizers (ASan, UBSan, TSan) and static analysis; Scorecard runs weekly | `ci.yml`, `scorecard.yml` |
