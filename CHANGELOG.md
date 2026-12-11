@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+  Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
+  `cbSize` and a `fact` chunk, and files with more than two channels use
+  WAVE_FORMAT_EXTENSIBLE.
 - Acoustics: octave and third-octave bands are base-ten bands (IEC 61260-1:2014): exact
   mid-band frequencies 1000 G^(x/b) Hz with G = 10^(3/10) and edges at G^(-+1/(2b)), named by
   their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
