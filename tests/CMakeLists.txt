@@ -57,6 +57,13 @@ hem_test_exe(test_fluid unit/test_fluid.c)
 target_link_libraries(test_fluid PRIVATE hem_cjson)
 add_test(NAME unit.fluid COMMAND test_fluid ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.fluid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
+# convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
+# convection, and a heat module coupled to the flow (conjugate heat transfer)
+hem_test_exe(test_fluid_thermal unit/test_fluid_thermal.c)
+target_link_libraries(test_fluid_thermal PRIVATE hem_cjson)
+add_test(NAME unit.fluid_thermal COMMAND test_fluid_thermal ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.fluid_thermal PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)

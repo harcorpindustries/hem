@@ -17,6 +17,7 @@
      .offset = HEM_NO_OFFSET, .flags = (fl), .ref = (r), .when = (wh)}
 #define ANIM HEM_OPTF_ANIMATABLE
 #define ADV  HEM_OPTF_ADVANCED
+#define HEAT "thermal=boussinesq|passive"
 
 static const HemOption k_fluid[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
@@ -105,6 +106,41 @@ static const HemOption k_fluid[] = {
     O("max_samples", HEM_OPT_INTEGER, "", 1.0, 1e9, 0, 0, 1e7, NULL, NULL,
       "Safety cap: most samples kept per probe and force (later ones are dropped, with a "
       "warning).", ADV, NULL),
+    O("thermal", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "none", "none|boussinesq|passive",
+      "Temperature: none (isothermal), boussinesq (carried by the flow, conducted, and "
+      "driving it by buoyancy: natural convection) or passive (carried and conducted, no "
+      "buoyancy). The fluid's conductivity and heat capacity come from its thermal group or "
+      "the environment's gas.", 0, NULL),
+    OW(HEAT, "temperature_gradient", HEM_OPT_VEC3, "K/m", -1e9, 1e9, 0, 0, 0.0, NULL, NULL,
+       "Initial temperature gradient about the region's centre (a stratified layer); the "
+       "temperature option is the centre's.", 0, NULL),
+    OW(HEAT, "temperature_noise", HEM_OPT_NUMBER, "K", 0.0, 1e4, 0, 0, 0.0, NULL, NULL,
+       "Amplitude of a random initial perturbation of the temperature (the same on every "
+       "machine for a seed): it starts instabilities such as Rayleigh-Benard convection.", ADV,
+       NULL),
+    OW(HEAT, "seed", HEM_OPT_INTEGER, "", 0.0, 4294967295.0, 0, 0, 1.0, NULL, NULL,
+       "Seed of the initial perturbation.", ADV, NULL),
+    OW("thermal=boussinesq", "expansion", HEM_OPT_NUMBER, "1/K", 0.0, 1.0, 0, 0, 0.0, NULL, NULL,
+       "Volumetric thermal expansion coefficient beta of the buoyancy -beta (T - T0) g (0: "
+       "from the fluid: 1/T0 for gases, the fluid group's expansion for liquids).", 0, NULL),
+    OW(HEAT, "turbulent_prandtl", HEM_OPT_NUMBER, "1", 0.0, 10.0, 1, 0, 0.85, NULL, NULL,
+       "Turbulent Prandtl number: with a turbulence model, heat also diffuses by nu_t / Pr_t.",
+       ADV, NULL),
+    OW("thermal=boussinesq", "gravity", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "environment",
+       "environment|fixed|none",
+       "Gravity of the buoyancy: the environment's (uniform or a planet's point mass, at each "
+       "cell: a scene on Mars or the Moon just works), a fixed vector, or none.", 0, NULL),
+    OW("gravity=fixed", "gravity_vector", HEM_OPT_VEC3, "m/s^2", -1e6, 1e6, 0, 0, 0.0, NULL,
+       NULL, "Gravity when it is fixed.", ANIM, NULL),
+    O("scalars", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Passive scalars carried by the flow and diffusing (smoke, humidity, a pollutant): each "
+      "a field name.<scalar>, up to 8.", 0, "fluid.scalar"),
+    O("sources", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Sources of heat or of a scalar in the fluid: over an object's cells, a box or a point.",
+      0, "fluid.source"),
+    O("initial", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
+      "Initial conditions over parts of the region: temperature, velocity, scalar values "
+      "(later entries win).", 0, "fluid.initial"),
     O("boundaries", HEM_OPT_ARRAY, "", 0, 0, 0, 0, 0.0, NULL, NULL,
       "Conditions on the faces of the region's box (walls unless listed) and on the surfaces "
       "of solid bodies (no-slip, at their exact place unless listed otherwise).", 0,
@@ -162,6 +198,21 @@ static const HemOption k_boundary[] = {
        "Surfaces of bodies: bouzidi (the wall at its exact place on each link: curved bodies "
        "are not staircased) or bounce_back (half way between cells). Faces of the box are "
        "always half way.", ADV, NULL),
+    OW("type=wall", "thermal", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "insulated",
+       "insulated|temperature|heat_flux|coupled",
+       "Heat at the wall: insulated (no flux), temperature (held at a temperature), heat_flux "
+       "(a given flux into the fluid), or coupled (the solid's temperature from a coupling "
+       "into name.wall_temperature, such as a heat module's T: conjugate heat transfer; the "
+       "heat the fluid gives each solid cell is name.wall_heat).", 0, NULL),
+    OW("thermal=temperature", "temperature", HEM_OPT_NUMBER, "K", 0.0, 1e5, 1, 0, 293.15, NULL,
+       NULL, "Temperature of the wall.", ANIM, NULL),
+    OW("thermal=heat_flux", "heat_flux", HEM_OPT_NUMBER, "W/m^2", -1e12, 1e12, 0, 0, 0.0, NULL,
+       NULL, "Heat flux from the wall into the fluid.", ANIM, NULL),
+    OW("type=velocity", "inlet_temperature", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL,
+       NULL, "Temperature of the inflow (0: the module's reference temperature).", ANIM, NULL),
+    OW("type=wall|velocity", "scalars", HEM_OPT_MAP, "", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+       "Scalar values by name: at a wall, held there (others: no flux); at an inlet, the "
+       "inflow's (others: 0).", 0, NULL),
 };
 
 static const HemOption k_force[] = {
@@ -195,6 +246,53 @@ static const HemOption k_probe[] = {
       "Where it measures (interpolated between cell centres).", ANIM, NULL),
 };
 
+static const HemOption k_scalar[] = {
+    O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+      "Name of the scalar: its field is module.name.", 0, NULL),
+    O("unit", HEM_OPT_STRING, "", 0, 31, 0, 0, 0.0, "1", NULL,
+      "SI unit of its values (1 for a mass fraction, kg/m^3 for a concentration).", 0, NULL),
+    O("diffusivity", HEM_OPT_NUMBER, "m^2/s", 0.0, 1e3, 1, 0, 1e-5, NULL, NULL,
+      "Molecular diffusivity (water vapour in air about 2.5e-5).", 0, NULL),
+    O("initial", HEM_OPT_NUMBER, "", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+      "Value everywhere at the start.", 0, NULL),
+    O("turbulent_schmidt", HEM_OPT_NUMBER, "1", 0.0, 10.0, 1, 0, 0.7, NULL, NULL,
+      "Turbulent Schmidt number: with a turbulence model, the scalar also diffuses by "
+      "nu_t / Sc_t.", ADV, NULL),
+};
+
+static const HemOption k_source[] = {
+    O("name", HEM_OPT_STRING, "", 0, 47, 0, 0, 0.0, "", NULL, "A label.", 0, NULL),
+    O("quantity", HEM_OPT_STRING, "", 0, 47, 0, 1, 0.0, NULL, NULL,
+      "What it adds: 'temperature' (heat) or the name of a scalar.", 0, NULL),
+    O("rate", HEM_OPT_NUMBER, "", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+      "Heat in W, or a scalar's amount per second (its unit times m^3/s), spread over the "
+      "fluid cells of the place.", ANIM, NULL),
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "Over the fluid cells inside this object.", 0, "object"),
+    O("min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Lower corner of a box (with max, when there is no entity).", 0, NULL),
+    O("max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Upper corner of the box.", 0,
+      NULL),
+    O("position", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "A point (the cell there), when there is neither an entity nor a box.", ANIM, NULL),
+};
+
+static const HemOption k_initial[] = {
+    O("entity", HEM_OPT_REF, "", 0, 47, 0, 0, 0.0, "", NULL,
+      "Over the cells inside this object (an object of the fluid's material marks a region).",
+      0, "object"),
+    O("min", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL,
+      "Lower corner of a box (with max, when there is no entity).", 0, NULL),
+    O("max", HEM_OPT_VEC3, "m", -BIG, BIG, 0, 0, 0.0, NULL, NULL, "Upper corner of the box.", 0,
+      NULL),
+    O("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
+      "Temperature there at the start (0: unchanged).", 0, NULL),
+    O("velocity", HEM_OPT_VEC3, "m/s", -1e6, 1e6, 0, 0, 0.0, NULL, NULL,
+      "Velocity there at the start (absent: unchanged).", 0, NULL),
+    O("scalars", HEM_OPT_MAP, "", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,
+      "Scalar values there at the start, by name.", 0, NULL),
+};
+
 static const HemOption k_plane[] = {
     O("name", HEM_OPT_NAME, "", 0, 47, 0, 1, 0.0, NULL, NULL, "Name of the plane.", 0, NULL),
     O("axis", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "x", "x|y|z",
@@ -210,8 +308,10 @@ static const HemOptionSet k_sets[] = {
     {"module.fluid", "Fluid flow", "physics[] (kind fluid)",
      "Fluid flow on its region by the lattice Boltzmann method: liquids and gases from the "
      "materials' fluid groups and the environment, walls and moving bodies, inlets and outlets, "
-     "turbulence models, forces on bodies, probes and flow rates. Publishes u (m/s), p (Pa, "
-     "gauge), rho (kg/m^3) and vorticity (1/s).",
+     "turbulence models, heat (natural and forced convection, conjugate heat transfer) and "
+     "passive scalars, forces on bodies, probes and flow rates. Publishes u (m/s), p (Pa, "
+     "gauge), rho (kg/m^3), vorticity (1/s) and lighthill (Pa/m^2, the source of flow noise); "
+     "with heat T (K) and wall_heat (W/m^3), and each scalar by its name.",
      k_fluid, N(k_fluid), 1, 0},
     {"fluid.boundary", "Flow boundary", "physics[].boundaries[] (kind fluid)",
      "A boundary condition of a fluid module.", k_boundary, N(k_boundary), 1, 0},
@@ -221,6 +321,15 @@ static const HemOptionSet k_sets[] = {
      "A point where a fluid module records velocity and pressure.", k_probe, N(k_probe), 1, 0},
     {"fluid.plane", "Flow plane", "physics[].planes[] (kind fluid)",
      "A plane across which a fluid module measures the flow.", k_plane, N(k_plane), 1, 0},
+    {"fluid.scalar", "Passive scalar", "physics[].scalars[] (kind fluid)",
+     "A quantity the flow carries and diffuses: smoke, humidity, a pollutant.", k_scalar,
+     N(k_scalar), 1, 0},
+    {"fluid.source", "Heat or scalar source", "physics[].sources[] (kind fluid)",
+     "A source of heat or of a scalar in a fluid module.", k_source, N(k_source), 1, 0},
+    {"fluid.initial", "Initial condition", "physics[].initial[] (kind fluid)",
+     "Temperature, velocity and scalar values over part of a fluid module's region at the "
+     "start.",
+     k_initial, N(k_initial), 1, 0},
 };
 
 const HemOptionSet *hem_fluid_option_sets(int *count) {
