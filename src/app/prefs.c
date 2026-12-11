@@ -45,6 +45,7 @@ void hem_prefs_load(HemPrefs *p) {
     p->read_only = ro;
     p->show_start = 1;
     p->ui_size = HEM_UI_SIZE_MIN;
+    p->screen_reader = 1;
     hem_volume_settings_default(&p->volume);
     char path[4200];
     if (prefs_file(path, sizeof path) != 0) {
@@ -62,6 +63,8 @@ void hem_prefs_load(HemPrefs *p) {
         int iv = 0;
         if (strncmp(line, "show_start=", 11) == 0) {
             p->show_start = line[11] != '0';
+        } else if (strncmp(line, "screen_reader=", 14) == 0) {
+            p->screen_reader = line[14] != '0';
         } else if (strncmp(line, "window=", 7) == 0 && p->n_wins < HEM_PREFS_WINS) {
             int v[6];
             if (sscanf(line + 7, "%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) ==
@@ -127,6 +130,7 @@ void hem_prefs_save(const HemPrefs *p) {
         return;
     }
     fprintf(f, "show_start=%d\n", p->show_start ? 1 : 0);
+    fprintf(f, "screen_reader=%d\n", p->screen_reader ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
     fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
     fprintf(f, "folded=%u\n", p->folded);

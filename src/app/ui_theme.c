@@ -1,5 +1,7 @@
 #include "app/ui_theme.h"
 
+#include "app/a11y_ui.h"
+
 #include <string.h>
 
 struct nk_color hem_nk(unsigned hex, unsigned char alpha) {
@@ -244,6 +246,7 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
     }
+    hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, title, b);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = g_font_title ? g_font_title : ctx->style.font;
     const int n = (int)strlen(title);
@@ -259,10 +262,13 @@ void hem_ui_brackets(struct nk_context *ctx, unsigned hex, float scale) {
 }
 
 void hem_ui_label(struct nk_context *ctx, const char *text, unsigned hex, nk_flags align) {
+    /* a label names the control drawn next to it for screen readers too */
+    hem_a11y_ui_label(ctx, text, nk_widget_bounds(ctx));
     nk_label_colored(ctx, text, align, hem_nk(hex, 255));
 }
 
 void hem_ui_mono(struct nk_context *ctx, const char *text, unsigned hex, nk_flags align) {
+    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, text, nk_widget_bounds(ctx)); /* a value read out */
     if (g_font_mono) {
         nk_style_push_font(ctx, g_font_mono);
     }

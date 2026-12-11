@@ -160,6 +160,8 @@ typedef struct App {
     char title_shown[256];  /* window title last set */
 
     int agent_card;    /* the agent link card is open */
+    struct HemA11yAdapter *a11y; /* the screen-reader adapter of the main window, or NULL */
+    int a11y_on;                 /* the accessibility tree is built (the switch, or a check) */
     int request_agent; /* 1 start the link, 2 stop it */
 
     int confirm_kind;   /* HemConfirmKind of the open dialog */

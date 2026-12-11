@@ -36,6 +36,14 @@ add_test(NAME unit.contrast COMMAND test_contrast)
 hem_test_exe(test_a11y unit/test_a11y.c ${CMAKE_SOURCE_DIR}/src/app/a11y.c
              ${CMAKE_SOURCE_DIR}/src/app/prefs.c ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
 add_test(NAME unit.a11y COMMAND test_a11y)
+# the screen-reader tree: roles, names, ids, focus order, live updates, actions, and the
+# AccessKit update when the app is built with it
+hem_test_exe(test_a11y_tree unit/test_a11y_tree.c ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c
+             ${CMAKE_SOURCE_DIR}/src/app/a11y_ak.c)
+if(TARGET hem_accesskit)
+  target_link_libraries(test_a11y_tree PRIVATE hem_accesskit)
+endif()
+add_test(NAME unit.a11y_tree COMMAND test_a11y_tree)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -189,7 +197,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y unit.a11y_tree
                      PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint

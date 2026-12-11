@@ -26,6 +26,7 @@ include(HemVersion)
 include(HemEmbed)
 include(WgpuNative)
 include(HemDeps)
+include(AccessKit)
 
 # ---------------------------------------------------------------- shaders
 hem_embed_files(HEM_SHADER_HEADERS
@@ -237,6 +238,10 @@ if(HEM_BUILD_APP)
   add_executable(hem
     src/app/main_app.c
     src/app/a11y.c
+    src/app/a11y_adapter_none.c
+    src/app/a11y_ak.c
+    src/app/a11y_tree.c
+    src/app/a11y_ui.c
     src/app/agent.c
     src/app/backdrop.c
     src/app/brand.c
@@ -282,6 +287,9 @@ if(HEM_BUILD_APP)
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR} ${HEM_STB_DIR})
   target_link_libraries(hem PRIVATE hem_core hem_mcp hem_nuklear glfw)
+  if(TARGET hem_accesskit)
+    target_link_libraries(hem PRIVATE hem_accesskit) # screen readers (cmake/AccessKit.cmake)
+  endif()
   if(UNIX)
     target_link_libraries(hem PRIVATE m)
   endif()
