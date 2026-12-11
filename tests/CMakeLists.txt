@@ -42,6 +42,7 @@ hem_test_exe(test_a11y_tree unit/test_a11y_tree.c ${CMAKE_SOURCE_DIR}/src/app/a1
              ${CMAKE_SOURCE_DIR}/src/app/a11y_ak.c)
 if(TARGET hem_accesskit)
   target_link_libraries(test_a11y_tree PRIVATE hem_accesskit)
+  hem_accesskit_copy(test_a11y_tree)
 endif()
 add_test(NAME unit.a11y_tree COMMAND test_a11y_tree)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)

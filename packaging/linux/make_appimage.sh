@@ -25,9 +25,15 @@ cp -R "$root/examples" "$appdir/usr/share/hem/examples"
 cp "$root/README.md" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$appdir/usr/share/hem/"
 cp "$icons/icon_256.png" "$work/hem.png"
 
+# the screen-reader library (AccessKit) goes in with hem's other libraries
+extra=()
+if [ -f "$build/libaccesskit.so" ]; then
+  extra=(--library "$build/libaccesskit.so")
+fi
+
 cd "$work"
 LINUXDEPLOY_OUTPUT_VERSION="$version" ARCH=x86_64 \
-  ./linuxdeploy --appimage-extract-and-run --appdir "$appdir" \
+  ./linuxdeploy --appimage-extract-and-run --appdir "$appdir" "${extra[@]}" \
   --desktop-file "$here/hem.desktop" --icon-file "$work/hem.png" --output appimage
 mv HEM-*.AppImage "$out/hem-v$version-linux-x86_64.AppImage"
 echo "wrote $out/hem-v$version-linux-x86_64.AppImage"

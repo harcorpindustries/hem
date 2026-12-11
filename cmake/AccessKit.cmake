@@ -4,6 +4,12 @@
 # against their SHA-256; no Rust toolchain is needed. Exposed as the imported static library
 # target `hem_accesskit` (headers as <accesskit.h>, included as system headers so the
 # project's warning flags do not apply to them).
+#
+# The shared library is used, not the static one: wgpu-native is a Rust static library too,
+# and two Rust static libraries in one program define the same runtime symbols
+# (rust_eh_personality). The shared library is copied next to the app after each build
+# (hem_accesskit_copy) and ships with it: beside hem(.exe), in HEM.app/Contents/Frameworks,
+# and in the AppImage.
 
 option(HEM_ACCESSKIT "Desktop app: expose the interface to screen readers (AccessKit)" ON)
 set(HEM_ACCESSKIT_VERSION "0.24.0" CACHE STRING "accesskit-c release")
@@ -61,32 +67,65 @@ if(HEM_ACCESSKIT AND HEM_BUILD_APP)
   if(WIN32)
     string(APPEND _ak_libdir "/msvc")
   endif()
+  set(_ak_shared "${_ak_libdir}/shared")
   if(WIN32)
-    set(_ak_lib "${_ak_libdir}/static/accesskit.lib")
+    set(_ak_lib "${_ak_shared}/accesskit.dll")
+    file(GLOB _ak_implib "${_ak_shared}/*.lib")
+  elseif(APPLE)
+    set(_ak_lib "${_ak_shared}/libaccesskit.dylib")
   else()
-    set(_ak_lib "${_ak_libdir}/static/libaccesskit.a")
+    set(_ak_lib "${_ak_shared}/libaccesskit.so")
   endif()
-  if(NOT EXISTS "${_ak_lib}")
+  if(NOT EXISTS "${_ak_lib}" OR (WIN32 AND NOT _ak_implib))
     file(GLOB_RECURSE _ak_all "${_ak_base}/lib/*")
-    message(FATAL_ERROR "accesskit-c: no static library at ${_ak_lib}; the archive has: ${_ak_all}")
+    message(FATAL_ERROR "accesskit-c: no shared library at ${_ak_lib}; the archive has: ${_ak_all}")
   endif()
   message(STATUS "accesskit-c: ${HEM_ACCESSKIT_VERSION} ${_ak_os}/${_ak_arch}")
   message(STATUS "accesskit-c: library ${_ak_lib}")
 
-  add_library(hem_accesskit STATIC IMPORTED GLOBAL)
+  add_library(hem_accesskit SHARED IMPORTED GLOBAL)
   set_target_properties(hem_accesskit PROPERTIES
     IMPORTED_LOCATION "${_ak_lib}"
     INTERFACE_INCLUDE_DIRECTORIES "${_ak_inc}"
     INTERFACE_COMPILE_DEFINITIONS "HEM_HAVE_ACCESSKIT=1")
-  if(APPLE)
-    set_property(TARGET hem_accesskit PROPERTY INTERFACE_LINK_LIBRARIES
-      "-framework AppKit" "-framework Foundation" "-framework CoreFoundation" objc c++)
-  elseif(WIN32)
-    set_property(TARGET hem_accesskit PROPERTY INTERFACE_LINK_LIBRARIES
-      bcrypt ntdll propsys runtimeobject uiautomationcore userenv ws2_32 ole32 oleaut32 user32)
+  set(_ak_id "")
+  if(WIN32)
+    list(GET _ak_implib 0 _ak_implib)
+    set_property(TARGET hem_accesskit PROPERTY IMPORTED_IMPLIB "${_ak_implib}")
+  elseif(APPLE)
+    # the name the library gives itself, which the programs linking it record; when it is not
+    # an @rpath name it is rewritten in them after the link (hem_accesskit_copy)
+    execute_process(COMMAND otool -D "${_ak_lib}" OUTPUT_VARIABLE _ak_otool
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    string(REGEX REPLACE "^[^\n]*\n" "" _ak_id "${_ak_otool}")
+    message(STATUS "accesskit-c: install name ${_ak_id}")
   else()
-    set_property(TARGET hem_accesskit PROPERTY INTERFACE_LINK_LIBRARIES dl pthread m)
+    # linked by name (-laccesskit), so programs look for libaccesskit.so by their rpath
+    set_property(TARGET hem_accesskit PROPERTY IMPORTED_NO_SONAME TRUE)
   endif()
+  set(HEM_ACCESSKIT_LIBRARY "${_ak_lib}" CACHE INTERNAL "")
+  set(HEM_ACCESSKIT_ID "${_ak_id}" CACHE INTERNAL "")
+
+  # Copy the library next to a target's executable after each build (it runs from there).
+  function(hem_accesskit_copy target)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${HEM_ACCESSKIT_LIBRARY}"
+              "$<TARGET_FILE_DIR:${target}>"
+      VERBATIM)
+    if(APPLE)
+      set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH
+        "@executable_path" "@executable_path/../Frameworks")
+      if(HEM_ACCESSKIT_ID AND NOT HEM_ACCESSKIT_ID MATCHES "^@rpath/")
+        add_custom_command(TARGET ${target} POST_BUILD
+          COMMAND install_name_tool -change "${HEM_ACCESSKIT_ID}" "@rpath/libaccesskit.dylib"
+                  "$<TARGET_FILE:${target}>"
+          COMMAND codesign --force --sign - "$<TARGET_FILE:${target}>"
+          VERBATIM)
+      endif()
+    elseif(UNIX)
+      set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "$ORIGIN")
+    endif()
+  endfunction()
   # the licence texts ship with the app (THIRD_PARTY_NOTICES.md quotes them too)
   file(GLOB _ak_licences "${_ak_base}/LICENSE*")
   set(HEM_ACCESSKIT_LICENCES "${_ak_licences}" CACHE INTERNAL "")

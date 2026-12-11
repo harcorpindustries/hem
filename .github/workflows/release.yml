@@ -101,8 +101,10 @@ jobs:
           mkdir -p "dist/$pkg"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp build/Release/hem.exe build/Release/hem-cli.exe build/Release/hem-mcp.exe "dist/$pkg/"
+            cp build/Release/accesskit.dll "dist/$pkg/" # screen readers
           else
             cp build/hem build/hem-cli build/hem-mcp "dist/$pkg/"
+            cp build/libaccesskit.* "dist/$pkg/" # screen readers (found through hem's rpath)
           fi
           cp README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "dist/$pkg/"
           cp -R examples "dist/$pkg/examples"
