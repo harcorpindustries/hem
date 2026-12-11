@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-
 static const int k_ring = 0; /* any address stands for a focus ring */
 
 /* One frame of a small window: a top bar with the run status and the time, a panel with a
@@ -73,6 +72,10 @@ static void test_roles_and_names(void) {
     const HemA11yNode *run = by_name(t, "Run", 0);
     const HemA11yNode *sw = by_name(t, "Smooth field", 0);
     CHECK(pane && run && sw);
+    if (!pane || !run || !sw) {
+        free(t);
+        return;
+    }
     CHECK(pane->role == HEM_A11Y_PANE && pane->parent == HEM_A11Y_ROOT_ID);
     CHECK(run->role == HEM_A11Y_BUTTON && run->parent == pane->id);
     CHECK(sw->role == HEM_A11Y_SWITCH && sw->toggled == 1);

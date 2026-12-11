@@ -410,9 +410,8 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     if (ak) {
         ak->expanded = (signed char)open;
         ak->actions |= HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
-        toggle |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND |
-                                           HEM_A11Y_ACT_COLLAPSE,
-                                   NULL);
+        toggle |= hem_a11y_ui_take(
+            ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL);
     }
     if (toggle) {
         app->tree_closed ^= 1u << bit;
@@ -2793,7 +2792,7 @@ static void viewport_overlay(App *app) {
                 snprintf(ak->description, sizeof ak->description,
                          "%s on the plane %c = %s, colour range %s%.3g, step %u, %s",
                          k_comp_items[app->w->view.component & 7], "xyz"[ax], pos,
-                         app->w->view.component >= 6 ? "0 to " : "\xc2\xb1",
+                         app -> w -> view.component >= 6 ? "0 to " : "\xc2\xb1",
                          (double)app->w->slice->display_range, hem_sim_step_index(sim),
                          hem_sim_state_name(sim->state));
             } else if (ak) {
@@ -3430,8 +3429,8 @@ static void notice_toast(App *app) {
         HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_STATUS, "Notice", r);
         if (ak) {
             snprintf(ak->value, sizeof ak->value, "%s", app->notice);
-            ak->live = app->notice_color == HEM_COL_ALERT ? HEM_A11Y_LIVE_ASSERTIVE
-                                                          : HEM_A11Y_LIVE_POLITE;
+            ak->live =
+                app->notice_color == HEM_COL_ALERT ? HEM_A11Y_LIVE_ASSERTIVE : HEM_A11Y_LIVE_POLITE;
         }
         nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale,
                      hem_nk(HEM_COL_HEADER, 245));

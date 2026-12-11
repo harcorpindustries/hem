@@ -4264,8 +4264,8 @@ int main(int argc, char **argv) {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
         const char *env = getenv("HEM_SCREEN_READER");
-        const int wanted = app.prefs.screen_reader && !args.no_screen_reader &&
-                           !(env && strcmp(env, "0") == 0);
+        const int wanted =
+            app.prefs.screen_reader && !args.no_screen_reader && !(env && strcmp(env, "0") == 0);
         if (wanted) {
             app.a11y = hem_a11y_adapter_new(app.w->window, a11y_wake);
             HEM_INFO("screen readers: %s%s", hem_a11y_adapter_platform(),

@@ -31,15 +31,19 @@
 
 HemAkApi hem_ak;
 static int g_load_state; /* 0 not tried, 1 loaded, -1 failed */
-static char g_load_err[256];
+static char g_load_err[1400];
 
 #if defined(_WIN32)
 typedef HMODULE LibHandle;
 
 static LibHandle open_lib(char *where, size_t n) {
-    /* only from the app's own folder: never from the current or the PATH folders */
-    snprintf(where, n, "accesskit.dll next to the app");
-    return LoadLibraryExW(L"accesskit.dll", NULL, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+    /* the app's own folder for the library, the system folder for what it needs; never the
+     * current or the PATH folders */
+    HMODULE h = LoadLibraryExW(L"accesskit.dll", NULL,
+                               LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    snprintf(where, n, "accesskit.dll next to the app (error %lu)",
+             h ? 0ul : (unsigned long)GetLastError());
+    return h;
 }
 
 static int find(LibHandle h, const char *name, void *slot) {
@@ -103,7 +107,7 @@ static int find(LibHandle h, const char *name, void *slot) {
 
 int hem_ak_load(char *err, size_t n) {
     if (g_load_state == 0) {
-        char where[300];
+        char where[1200];
         LibHandle h = open_lib(where, sizeof where);
         g_load_state = 1;
         if (!h) {
@@ -262,15 +266,13 @@ struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t) {
         if (o->description[0]) {
             hem_ak.accesskit_node_set_description(an, o->description);
         }
-        const accesskit_rect r = {.x0 = o->x,
-                                  .y0 = o->y,
-                                  .x1 = (double)o->x + o->w,
-                                  .y1 = (double)o->y + o->h};
+        const accesskit_rect r = {
+            .x0 = o->x, .y0 = o->y, .x1 = (double)o->x + o->w, .y1 = (double)o->y + o->h};
         hem_ak.accesskit_node_set_bounds(an, r);
         set_actions(an, o->actions);
         if (o->toggled >= 0) {
             hem_ak.accesskit_node_set_toggled(an, o->toggled ? ACCESSKIT_TOGGLED_TRUE
-                                                      : ACCESSKIT_TOGGLED_FALSE);
+                                                             : ACCESSKIT_TOGGLED_FALSE);
         }
         if (o->expanded >= 0) {
             hem_ak.accesskit_node_set_expanded(an, o->expanded != 0);
@@ -287,8 +289,8 @@ struct accesskit_tree_update *hem_a11y_ak_build(const HemA11yTree *t) {
         }
         if (o->live) {
             hem_ak.accesskit_node_set_live(an, o->live == HEM_A11Y_LIVE_ASSERTIVE
-                                            ? ACCESSKIT_LIVE_ASSERTIVE
-                                            : ACCESSKIT_LIVE_POLITE);
+                                                   ? ACCESSKIT_LIVE_ASSERTIVE
+                                                   : ACCESSKIT_LIVE_POLITE);
         }
         if (o->has_num) {
             hem_ak.accesskit_node_set_numeric_value(an, o->num);

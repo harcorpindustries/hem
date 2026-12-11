@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App: an accessibility tree for screen readers. Every control adds a node with its role,
+  name, value and state; it is linked to its place in the Tab order and its actions (press,
+  focus, set a value, step it, open or close). Panels, dialogs, headings, read-outs and
+  status messages are included, and the field view is described in words. Screen-reader
+  actions come back to the same controls. It is handed to the system through AccessKit
+  0.24.0, loaded at run time from beside the app: without the library the app warns and runs
+  on. It is on by default; Settings > General > Screen reader support, `--no-screen-reader`
+  or `HEM_SCREEN_READER=0` turn it off. `unit.a11y_tree` and the 4.1.2 checks in `gui.a11y`
+  test it, and `hem --a11y-adapter-test` starts the platform adapter on every CI runner.
 - Fluid flow with heat and scalars (Phase 4, docs/physics/fluids.md): `thermal: boussinesq`
   carries and conducts the temperature on a D3Q7 lattice beside the flow's (a double
   distribution) and drives the flow by Boussinesq buoyancy with the environment's gravity at

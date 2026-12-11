@@ -93,8 +93,8 @@ static int occurrence(HemA11yTree *t, uint64_t key) {
     return 0;
 }
 
-HemA11yNode *hem_a11y_tree_add(HemA11yTree *t, HemA11yRole role, const char *name, float x,
-                               float y, float w, float h) {
+HemA11yNode *hem_a11y_tree_add(HemA11yTree *t, HemA11yRole role, const char *name, float x, float y,
+                               float w, float h) {
     if (t->n >= HEM_A11Y_MAX_NODES) {
         t->dropped++;
         return NULL;
@@ -202,8 +202,8 @@ uint64_t hem_a11y_tree_hash(const HemA11yTree *t) {
         h = fnv_str(h, o->name);
         h = fnv_str(h, o->value);
         h = fnv_str(h, o->description);
-        const int st[8] = {o->toggled,  o->expanded, o->selected,      o->disabled,
-                           o->modal,    o->caret,    o->anchor,        o->has_selection};
+        const int st[8] = {o->toggled, o->expanded, o->selected, o->disabled,
+                           o->modal,   o->caret,    o->anchor,   o->has_selection};
         h = fnv(h, st, sizeof st);
         const float r[4] = {o->x, o->y, o->w, o->h};
         h = fnv(h, r, sizeof r);
@@ -216,9 +216,10 @@ uint64_t hem_a11y_tree_hash(const HemA11yTree *t) {
 
 const char *hem_a11y_role_name(HemA11yRole role) {
     static const char *const names[HEM_A11Y_ROLE_COUNT] = {
-        "window", "pane", "dialog", "button",    "switch", "radio group", "radio button",
-        "text",   "combo box", "tree item", "link", "label", "status", "heading",
-        "image",  "slider", "menu bar", "menu", "menu item", "check menu item",
+        "window",         "pane",         "dialog", "button",    "switch",
+        "radio group",    "radio button", "text",   "combo box", "tree item",
+        "link",           "label",        "status", "heading",   "image",
+        "slider",         "menu bar",     "menu",   "menu item", "check menu item",
         "radio menu item"};
     return (int)role >= 0 && role < HEM_A11Y_ROLE_COUNT ? names[role] : "?";
 }

@@ -1425,9 +1425,8 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
         if (mi) {
             mi->expanded = (signed char)open;
             mi->actions = HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
-            if (hem_a11y_ui_take(mi, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND |
-                                         HEM_A11Y_ACT_COLLAPSE,
-                                 NULL)) {
+            if (hem_a11y_ui_take(
+                    mi, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL)) {
                 open_at = open ? N_MENUS : i; /* N_MENUS: close the open one */
             }
         }
