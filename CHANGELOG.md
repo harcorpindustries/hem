@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - `docs/conformance.md`: an audit of file formats, quantities and physics models against the
   current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
-  CODATA 2022, ISO 80000, VTK, RIFF/WAVE, RFC 4180, PNG, IAPWS, ASHRAE), with the status and
-  fix of each gap.
+  CODATA 2022, ISO 80000, VTK ([Kitware VTK file formats](docs/standards.md#vtk)), RIFF/WAVE
+  ([RIFF WAVE 1991](docs/standards.md#wav)), RFC 4180, PNG ([PNG 3rd ed. (W3C
+  2025)](docs/standards.md#png)), IAPWS, ASHRAE), with the status and fix of each gap.
 - Docs upkeep: `CONTRIBUTING.md` records the rules (latest standards everywhere, docs kept up
   to date). A second `docs.yml` job, `tools/check_docs_updated.py`, fails a pull request that
   changes a module's code without its doc (map in `tools/docs_map.json`) and a CHANGELOG
