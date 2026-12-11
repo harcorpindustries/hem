@@ -86,7 +86,7 @@ vulnerabilities. The 2025 entries that matter most for C code are memory safety 
 CWE-125, CWE-120, CWE-121, CWE-122, CWE-416, CWE-476), input handling (CWE-20, CWE-22,
 CWE-78, CWE-77) and resource limits (CWE-770). The job summary marks every cppcheck finding
 whose CWE id is on the list. The sanitizer jobs cover the memory-safety entries at run time,
-and the MCP server's limits (`src/mcp/limits.c`) cover CWE-770.
+and the MCP ([MCP 2025-11-25](standards.md#mcp)) server's limits (`src/mcp/limits.c`) cover CWE-770.
 
 ## Writing code that passes
 
