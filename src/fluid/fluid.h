@@ -498,6 +498,7 @@ typedef struct FlReport {
     double mass, mass_initial;    /* kg in the region */
     double mass_inflow;           /* kg that came in through open faces so far (net) */
     double kinetic_energy;        /* J */
+    double compression_energy;    /* J: p'^2 / (2 rho0 c_s^2) over the fluid (acoustic) */
     double energy_in;             /* J: work of body forces and net energy flux in through faces */
     double dissipated;            /* J: viscous dissipation so far */
     double power_in, dissipation; /* W now */
