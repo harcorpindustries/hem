@@ -73,7 +73,7 @@ symmetry).
 |---|---|---|---|
 | `wall` | yes | yes | bounce-back half way between cells; on surfaces with `interpolation: bouzidi` (the default) the wall sits where it really cuts each link (Bouzidi, Firdaouss and Lallemand 2001), so a cylinder is round and not a staircase. A `velocity` makes it slide (a lid, a belt); `angular_velocity` about `center` makes a body spin. |
 | `velocity` | yes | | an inlet: bounce-back of a wall moving at the inflow velocity, uniform or `parabolic` (fully developed laminar flow across the face's non-periodic axes), ramped up over `ramp_time` |
-| `pressure` | yes | | an outlet at a gauge pressure: anti-bounce-back with the cell's velocity |
+| `pressure` | yes | | an outlet at a gauge pressure: the zero-gradient outflow's populations, then every population of the cell next to the face moved, all directions alike, to the face's density at the cell's velocity. Anti-bounce-back of the unknown populations, used before, reflected the outgoing non-equilibrium back into the box and made BGK blow up near tau 1/2 as vortices left (the cylinder example at Re 117). `sponge` (pressure and outflow faces) adds an absorbing layer where tau rises quadratically towards 1 at the face |
 | `outflow` | yes | | zero normal gradient: the fluid leaves freely |
 | `symmetry` | yes | | free slip: specular reflection |
 | `periodic` | yes | | the opposite face continues (both faces of an axis) |
@@ -251,10 +251,13 @@ Tolerances are fixed before the runs and are not loosened.
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
-  Re 100 (10 cells to the diameter, centred on a cell, `mach` 0.05), with its drag, lift and
-  Strouhal number. `gpu.fluid` runs it to its end as the app does (90 s, about 78 D / U; device
-  `auto` picks the CPU at this size) and checks it stays stable and sheds at St 0.16-0.21. An
-  earlier version at Re 117 and Mach 0.1 (tau 0.515) became unstable after about 22 D / U.
+  Re 117 and Mach 0.1 (10 cells to the diameter, centred on a cell, BGK collision,
+  tau 0.515), with its drag, lift and Strouhal number; its pressure outlet has a 3 D absorbing
+  layer (`sponge`). `gpu.fluid` runs it to its end as the app does (90 s; device `auto` picks
+  the CPU at this size) and checks it stays stable and sheds at St 0.16-0.21. At this tau the
+  other collisions do not hold to the end: the regularised one goes unstable in the wake after
+  about 24 to 30 D / U, with or without the outlet's layer, and TRT at the velocity inlet after
+  about 48 D / U (measured in CI). Near tau 1/2 with open faces, use BGK or finer cells.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
   turbulence and a log-law wall function on the ground.

@@ -183,6 +183,11 @@ static const HemOption k_boundary[] = {
        "uniform|parabolic",
        "uniform, or parabolic: the velocity at the centre of the face, falling to zero at its "
        "edges along the axes that are not periodic (fully developed laminar flow).", 0, NULL),
+    OW("type=pressure|outflow", "sponge", HEM_OPT_NUMBER, "m", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
+       "Thickness of an absorbing layer inside the face: the relaxation time rises towards 1 "
+       "(a high viscosity) as the face nears, quadratically, so vortices and pressure waves "
+       "leave without reflecting from it (0: none). Near tau 1/2 a pressure outlet needs one.",
+       0, NULL),
     OW("type=wall|velocity", "ramp_time", HEM_OPT_NUMBER, "s", 0.0, BIG, 0, 0, 0.0, NULL, NULL,
        "The velocity rises smoothly from zero over this time, so the flow starts without a "
        "pressure shock.", 0, NULL),
