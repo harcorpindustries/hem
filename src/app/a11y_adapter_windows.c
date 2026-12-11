@@ -20,7 +20,7 @@
 HWND glfwGetWin32Window(GLFWwindow *window);
 
 /* UI Automation's object id in WM_GETOBJECT (UiaRootObjectId in uiautomationcore.h) */
-#define HEM_UIA_ROOT_OBJECT_ID ((LPARAM)-25)
+#define HEM_UIA_ROOT_OBJECT_ID ((LPARAM) - 25)
 
 struct HemA11yAdapter {
     HemA11yHub *hub; /* the window's tree and actions */
