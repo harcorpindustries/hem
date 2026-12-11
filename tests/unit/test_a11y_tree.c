@@ -164,6 +164,26 @@ static void test_actions(void) {
     CHECK(hem_a11y_actions_take(out, HEM_A11Y_MAX_ACTIONS) == HEM_A11Y_MAX_ACTIONS);
 }
 
+/* Each window's hub keeps its own actions and tree (view windows have their own). */
+static void test_hubs(void) {
+    HemA11yHub *h = hem_a11y_hub_new();
+    CHECK(h != NULL);
+    if (!h) {
+        return;
+    }
+    HemA11yAction out[4];
+    (void)hem_a11y_actions_take(out, 4); /* the main window's queue, emptied */
+    HemA11yAction a = {.target = 7, .kind = HEM_A11Y_ACT_CLICK};
+    CHECK(hem_a11y_hub_push(h, &a) == 0);
+    CHECK(hem_a11y_actions_take(out, 4) == 0); /* not in the main window's queue */
+    CHECK(hem_a11y_hub_take(h, out, 4) == 1 && out[0].target == 7);
+    HemA11yTree *t = (HemA11yTree *)calloc(1, sizeof *t);
+    frame(t, "Ready", "0 s", 0);
+    hem_a11y_hub_publish(h, t);
+    free(t);
+    hem_a11y_hub_free(h);
+}
+
 static void test_full_tree(void) {
     HemA11yTree *t = (HemA11yTree *)calloc(1, sizeof *t);
     hem_a11y_tree_begin(t, "HEM", 100, 100);
@@ -214,6 +234,7 @@ int main(void) {
     RUN_TEST(test_focus);
     RUN_TEST(test_live_updates);
     RUN_TEST(test_actions);
+    RUN_TEST(test_hubs);
     RUN_TEST(test_full_tree);
 #if defined(HEM_HAVE_ACCESSKIT)
     RUN_TEST(test_accesskit_update);
