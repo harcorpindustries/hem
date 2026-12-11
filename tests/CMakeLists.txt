@@ -346,7 +346,10 @@ set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 12
 hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)
 target_link_libraries(test_gpu_fluid PRIVATE hem_cjson)
 add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
-set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+# two CPU threads: the cylinder example runs on the CPU to its end, and a runner whose every
+# core it takes loses touch with GitHub (macos-x64 did, twice)
+set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800
+                                          ENVIRONMENT "HEM_THREADS=2")
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -442,6 +445,18 @@ if(HEM_BUILD_APP)
                    --smoke-test 90 --size 1024x640
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_sound_narrow.png)
   set_tests_properties(gui.smoke_sound gui.smoke_sound_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # flow: the cylinder's world runs in the app; speed on the plane with arrows, the forces
+  add_test(NAME gui.smoke_flow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --smoke-test 90 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_flow.png)
+  add_test(NAME gui.smoke_flow_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --smoke-test 90 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_flow_narrow.png)
+  set_tests_properties(gui.smoke_flow gui.smoke_flow_narrow PROPERTIES LABELS "gui"
                        TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
