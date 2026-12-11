@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
+  so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
+  below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
 - Touchstone export (`.sNp` from the app, `hem-cli sparams`, MCP `export` and
   `hem_sparams_write_touchstone`) follows the IBIS Open Forum Touchstone 2.1 (2024) file rules
   with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
