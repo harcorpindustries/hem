@@ -10,7 +10,7 @@ follows [Keep a Changelog 1.1.0](docs/standards.md#keep-a-changelog).
 
 1. **HEM follows the latest and best standard everywhere.** Where a published standard defines
    a term, a quantity, a file format or a verification and validation procedure, HEM follows the
-   latest edition of it, and says so honestly: "follows the procedure of <standard>", never
+   latest edition of it, and says so honestly: "follows the procedure of *standard*", never
    "certified" or "compliant". Where no standard exists, the defining paper or specification is
    cited instead. The single list of standards, editions, statuses and definitions is
    [docs/standards.md](docs/standards.md).

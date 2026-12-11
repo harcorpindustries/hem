@@ -3,6 +3,9 @@
 include_fragments = "full"
 exclude_path = ["(^|/)build", "(^|/)_deps/", "(^|/)node_modules/"]
 exclude = [
+  # docs/validation.md arrives with the validation framework (pull request #128); README and
+  # CONTRIBUTING already link it. Remove this line when it is on main.
+  "docs/validation\\.md$",
   # sites that refuse automated requests or need a sign-in
   "^https://(www\\.)?linkedin\\.com",
   "^mailto:",
