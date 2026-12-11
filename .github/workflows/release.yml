@@ -212,6 +212,8 @@ jobs:
             p && /^## \[/ {exit}
             p {print}
           ' CHANGELOG.md > notes.md
+          # relative links (docs/standards.md#... citations, other docs) point at the tagged tree
+          sed -i -E "s#\]\((docs/[^)]*|[A-Za-z_]+\.md[^)]*)\)#](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/\1)#g" notes.md
           test -s notes.md || echo "Release ${GITHUB_REF_NAME}" > notes.md
       - name: Software bill of materials (CycloneDX 1.7, ECMA-424)
         run: |
