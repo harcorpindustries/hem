@@ -27,6 +27,9 @@ struct HemGpuReduce {
     WGPUBuffer sample;
     uint64_t sample_cap; /* particles (two vec4 each) */
     WGPUBindGroup b_kin, b_field, b_samp;
+    WGPUComputePipeline e2;  /* accumulate_e2 */
+    WGPUBuffer ubo_e2, esum; /* E^2 sums and their Kahan compensations (6n floats) */
+    WGPUBindGroup b_e2;
 };
 
 #define GROUP 256u
@@ -36,19 +39,20 @@ void hem_fdtd_gpu_reduce_destroy(HemFdtdGpu *g) {
     if (!r) {
         return;
     }
-    WGPUBindGroup bgs[] = {r->b_kin, r->b_field, r->b_samp};
+    WGPUBindGroup bgs[] = {r->b_kin, r->b_field, r->b_samp, r->b_e2};
     for (size_t i = 0; i < sizeof bgs / sizeof bgs[0]; ++i) {
         if (bgs[i]) {
             wgpuBindGroupRelease(bgs[i]);
         }
     }
-    WGPUComputePipeline ps[] = {r->kin, r->field, r->samp};
+    WGPUComputePipeline ps[] = {r->kin, r->field, r->samp, r->e2};
     for (size_t i = 0; i < sizeof ps / sizeof ps[0]; ++i) {
         if (ps[i]) {
             wgpuComputePipelineRelease(ps[i]);
         }
     }
-    WGPUBuffer bs[] = {r->ubo_kin, r->ubo_field, r->ubo_samp, r->partial, r->sample};
+    WGPUBuffer bs[] = {r->ubo_kin, r->ubo_field, r->ubo_samp, r->partial,
+                       r->sample,  r->ubo_e2,    r->esum};
     for (size_t i = 0; i < sizeof bs / sizeof bs[0]; ++i) {
         if (bs[i]) {
             wgpuBufferRelease(bs[i]);
@@ -84,6 +88,7 @@ static HemGpuReduce *reduce_get(HemFdtdGpu *g) {
         return NULL;
     }
     r->field = make_pipe(g, mod, "reduce_field");
+    r->e2 = make_pipe(g, mod, "accumulate_e2");
     if (g->pic) {
         r->kin = make_pipe(g, mod, "reduce_kinetic");
         r->samp = make_pipe(g, mod, "sample_particles");
@@ -91,11 +96,12 @@ static HemGpuReduce *reduce_get(HemFdtdGpu *g) {
     wgpuShaderModuleRelease(mod);
     const WGPUBufferUsage uu = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     r->ubo_field = hem_fdtd_gpu_buffer(g->gpu, "reduce-field", sizeof(ReduceParams), uu, NULL);
+    r->ubo_e2 = hem_fdtd_gpu_buffer(g->gpu, "accumulate-e2", sizeof(ReduceParams), uu, NULL);
     if (g->pic) {
         r->ubo_kin = hem_fdtd_gpu_buffer(g->gpu, "reduce-kinetic", sizeof(ReduceParams), uu, NULL);
         r->ubo_samp = hem_fdtd_gpu_buffer(g->gpu, "reduce-sample", sizeof(ReduceParams), uu, NULL);
     }
-    if (!r->field || !r->ubo_field ||
+    if (!r->field || !r->ubo_field || !r->e2 || !r->ubo_e2 ||
         (g->pic && (!r->kin || !r->samp || !r->ubo_kin || !r->ubo_samp))) {
         hem_fdtd_gpu_fail(g, "reduction pipelines failed");
         hem_fdtd_gpu_reduce_destroy(g);
@@ -378,5 +384,77 @@ int hem_fdtd_gpu_kinetic_energy(HemFdtdGpu *g, double *out) {
         *out = hem_fdtd_gpu_reduce_kinetic(g, p, nk);
     }
     free(p);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ E^2 time sums */
+
+int hem_fdtd_gpu_e2_start(HemFdtdGpu *g) {
+    HemGpuReduce *r = reduce_get(g);
+    if (!r) {
+        return -1;
+    }
+    const uint64_t bytes = 6u * (uint64_t)g->s->n * 4u;
+    if (!r->esum) {
+        if (hem_fdtd_gpu_check_size(g, "the E^2 sums", bytes) != 0) {
+            return -1;
+        }
+        r->esum = hem_fdtd_gpu_buffer(
+            g->gpu, "e2-sums", bytes,
+            WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst, NULL);
+        if (!r->esum) {
+            return hem_fdtd_gpu_fail(g, "GPU buffer allocation failed (E^2 sums)");
+        }
+        const HemGpuBindSpec b[] = {{0, r->ubo_e2}, {5, g->E}, {10, r->esum}};
+        r->b_e2 = hem_fdtd_gpu_bind(g, r->e2, 0, b, 3);
+        if (!r->b_e2) {
+            return hem_fdtd_gpu_fail(g, "E^2 bind group failed");
+        }
+        ReduceParams p;
+        memset(&p, 0, sizeof p);
+        p.n = (uint32_t)g->s->n;
+        p.nn = (uint32_t)g->s->n;
+        wgpuQueueWriteBuffer(g->gpu->queue, r->ubo_e2, 0, &p, sizeof p);
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->gpu->device, NULL);
+    wgpuCommandEncoderClearBuffer(enc, r->esum, 0, bytes);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+    wgpuQueueSubmit(g->gpu->queue, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    g->e2 = 1;
+    g->e2_steps = 0;
+    return 0;
+}
+
+void hem_fdtd_gpu_e2_encode(HemFdtdGpu *g, WGPUComputePassEncoder pass) {
+    HemGpuReduce *r = g->red;
+    if (!r || !r->b_e2) {
+        return;
+    }
+    uint32_t x = 0, y = 0;
+    fold(g, g->s->n, GROUP, &x, &y);
+    wgpuComputePassEncoderSetPipeline(pass, r->e2);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, r->b_e2, 0, NULL);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, x, y, 1);
+}
+
+int hem_fdtd_gpu_e2_read(HemFdtdGpu *g, double *out) {
+    HemGpuReduce *r = g->red;
+    const size_t n3 = 3u * (size_t)g->s->n;
+    if (!r || !r->esum) {
+        memset(out, 0, n3 * sizeof(double));
+        return 0;
+    }
+    float *raw = (float *)malloc(2u * n3 * sizeof(float));
+    if (!raw) {
+        return hem_fdtd_gpu_fail(g, "out of memory (E^2 sums)");
+    }
+    const int rc = hem_fdtd_gpu_read(g, r->esum, 0, 2u * n3 * 4u, raw);
+    for (size_t i = 0; rc == 0 && i < n3; ++i) {
+        /* Kahan: the running sum overstates the exact one by the compensation */
+        out[i] = (double)raw[2 * i] - (double)raw[2 * i + 1];
+    }
+    free(raw);
     return rc;
 }
