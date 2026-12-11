@@ -447,6 +447,16 @@ static void test_examples(const char *dir) {
     }
 }
 
+static void test_surface_source(void) {
+    /* the faces of the heater: the discrete solution to the float storage of T; against the
+     * continuum (the source on the face), the half-cell offset of the face cells: h / (2 x) */
+    double cont = 0.0;
+    CHECK(fabs(heat_surface_bar_case("cpu", &cont)) < 1e-5);
+    CHECK(fabs(cont) < 0.03);
+    /* the true area of a curved surface (2 % on a 10-cell radius; the staircase is +50 %) */
+    CHECK(fabs(heat_surface_sphere_case("cpu")) < 0.02);
+}
+
 int main(int argc, char **argv) {
     hem_log_set_level(HEM_LOG_WARN);
     RUN_TEST(test_stencil);
@@ -461,6 +471,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_stefan);
     RUN_TEST(test_plates);
     RUN_TEST(test_spheres);
+    RUN_TEST(test_surface_source);
     test_examples(argc > 1 ? argv[1] : NULL);
     return TEST_EXIT();
 }
