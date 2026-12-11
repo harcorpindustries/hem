@@ -16,25 +16,101 @@ typedef struct Biquad {
     double b0, b1, b2, a1, a2;
 } Biquad;
 
-/* Second-order Butterworth (Q = 1/sqrt 2) low- or high-pass by the bilinear transform with
- * prewarping (the cookbook's design). */
-static Biquad butter2(double f, double fs, int high) {
-    const double w = 2.0 * k_pi * f / fs;
-    const double cw = cos(w), alpha = sin(w) / (2.0 * sqrt(0.5));
-    const double a0 = 1.0 + alpha;
-    Biquad b;
-    if (high) {
-        b.b0 = (1.0 + cw) / 2.0 / a0;
-        b.b1 = -(1.0 + cw) / a0;
-        b.b2 = b.b0;
-    } else {
-        b.b0 = (1.0 - cw) / 2.0 / a0;
-        b.b1 = (1.0 - cw) / a0;
-        b.b2 = b.b0;
+/* Minimal complex arithmetic (MSVC has no C99 complex type). */
+typedef struct Cx {
+    double re, im;
+} Cx;
+
+static Cx cx(double re, double im) {
+    const Cx z = {re, im};
+    return z;
+}
+static Cx cx_add(Cx a, Cx b) {
+    return cx(a.re + b.re, a.im + b.im);
+}
+static Cx cx_sub(Cx a, Cx b) {
+    return cx(a.re - b.re, a.im - b.im);
+}
+static Cx cx_mul(Cx a, Cx b) {
+    return cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+}
+static Cx cx_div(Cx a, Cx b) {
+    const double d = b.re * b.re + b.im * b.im;
+    return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d);
+}
+static Cx cx_scale(Cx a, double s) {
+    return cx(a.re * s, a.im * s);
+}
+static Cx cx_sqrt(Cx a) {
+    const double m = sqrt(hypot(a.re, a.im));
+    const double t = 0.5 * atan2(a.im, a.re);
+    return cx(m * cos(t), m * sin(t));
+}
+
+/* The band-pass design: a Butterworth low-pass prototype of order AC_BAND_ORDER moved to the
+ * band (s -> (s^2 + w0^2) / (B s)) and to the digital domain by the bilinear transform with
+ * both edges prewarped. It is run forwards and backwards (zero phase), so its magnitude
+ * counts twice; the bandwidth B is widened by (sqrt 2 - 1)^(-1/(2N)) so that the two passes
+ * together are 3 dB down exactly at the band edges. Order 3 (six poles a pass) meets the class
+ * 1 acceptance limits of IEC 61260-1:2014 for octave and one-third-octave bands with margin
+ * (tests/unit/test_acoustics_room.c). */
+#define AC_BAND_ORDER 3
+
+/* Sections of the band-pass for edges lo < hi at the sampling rate fs into q (AC_BAND_ORDER of
+ * them), each (1 - z^-2) / (1 + a1 z^-1 + a2 z^-2), the first scaled to unit gain at the
+ * centre. */
+static void band_design(double lo, double hi, double fs, Biquad *q) {
+    const int N = AC_BAND_ORDER;
+    const double w1 = 2.0 * fs * tan(k_pi * lo / fs), w2 = 2.0 * fs * tan(k_pi * hi / fs);
+    const double w0 = sqrt(w1 * w2);
+    const double B = (w2 - w1) / pow(sqrt(2.0) - 1.0, 1.0 / (2.0 * N));
+    int n = 0;
+    for (int k = 1; k <= N && n < N; ++k) {
+        const double ang = k_pi * (2.0 * k + N - 1) / (2.0 * N);
+        const Cx p = cx(cos(ang), sin(ang));
+        if (p.im < -1e-12) {
+            continue; /* its conjugate gives the same sections */
+        }
+        /* the band-pass poles of prototype pole p: s^2 - p B s + w0^2 = 0 */
+        const Cx pb = cx_scale(p, B);
+        const Cx d = cx_sqrt(cx_sub(cx_mul(pb, pb), cx(4.0 * w0 * w0, 0.0)));
+        const Cx s1 = cx_scale(cx_add(pb, d), 0.5), s2 = cx_scale(cx_sub(pb, d), 0.5);
+        const Cx two = cx(2.0 * fs, 0.0);
+        const Cx z1 = cx_div(cx_add(two, s1), cx_sub(two, s1));
+        const Cx z2 = cx_div(cx_add(two, s2), cx_sub(two, s2));
+        if (fabs(p.im) > 1e-12) { /* two conjugate pairs: two sections */
+            const Cx zz[2] = {z1, z2};
+            for (int j = 0; j < 2 && n < N; ++j) {
+                q[n].a1 = -2.0 * zz[j].re;
+                q[n].a2 = zz[j].re * zz[j].re + zz[j].im * zz[j].im;
+                ++n;
+            }
+        } else { /* the real prototype pole: one section with both poles */
+            const Cx sum = cx_add(z1, z2), prod = cx_mul(z1, z2);
+            q[n].a1 = -sum.re;
+            q[n].a2 = prod.re;
+            ++n;
+        }
     }
-    b.a1 = -2.0 * cw / a0;
-    b.a2 = (1.0 - alpha) / a0;
-    return b;
+    for (int i = 0; i < n; ++i) {
+        q[i].b0 = 1.0;
+        q[i].b1 = 0.0;
+        q[i].b2 = -1.0;
+    }
+    /* unit gain at the centre (the prewarped geometric centre mapped back) */
+    const double th = 2.0 * atan(w0 / (2.0 * fs));
+    const Cx e1 = cx(cos(th), -sin(th)), e2 = cx(cos(2.0 * th), -sin(2.0 * th));
+    Cx h = cx(1.0, 0.0);
+    for (int i = 0; i < n; ++i) {
+        const Cx num = cx_add(cx(q[i].b0, 0.0), cx_scale(e2, q[i].b2));
+        const Cx den = cx_add(cx_add(cx(1.0, 0.0), cx_scale(e1, q[i].a1)), cx_scale(e2, q[i].a2));
+        h = cx_mul(h, cx_div(num, den));
+    }
+    const double g = hypot(h.re, h.im);
+    if (n > 0 && g > 0.0) {
+        q[0].b0 /= g;
+        q[0].b2 /= g;
+    }
 }
 
 static void run_biquad(const Biquad *q, double *y, size_t n, int backward) {
@@ -57,10 +133,13 @@ int ac_band_filter(const double *x, size_t n, double dt, double lo, double hi, d
         return -1;
     }
     memcpy(y, x, n * sizeof(double));
-    const Biquad h = butter2(lo, fs, 1), l = butter2(hi, fs, 0);
+    Biquad q[AC_BAND_ORDER];
+    memset(q, 0, sizeof q);
+    band_design(lo, hi, fs, q);
     for (int pass = 0; pass < 2; ++pass) { /* forward, then backward: zero phase */
-        run_biquad(&h, y, n, pass);
-        run_biquad(&l, y, n, pass);
+        for (int i = 0; i < AC_BAND_ORDER; ++i) {
+            run_biquad(&q[i], y, n, pass);
+        }
     }
     return 0;
 }
