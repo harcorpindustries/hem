@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
+  flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
+  the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
+  lattices; BGK, TRT and regularised collisions; Smagorinsky and WALE large-eddy turbulence;
+  distributions stored as deviations from equilibrium. Walls half way between cells or, on the
+  surfaces of bodies, at their exact place on every link (Bouzidi); sliding walls and spinning
+  bodies; velocity inlets (uniform or parabolic, ramped), pressure outlets, zero-gradient
+  outflow, symmetry and periodic faces; a log-law wall function that is exactly a no-slip wall
+  in the viscous sublayer. The time step comes from the velocity scale and a target Mach
+  number, and under-resolved or too fast set-ups are refused with a message that says what to
+  change; a run that becomes unstable stops with the time and speed. Fluids are the materials'
+  `fluid` groups and the environment's ambient gas, so the wind on Mars needs only the
+  environment. Forces on bodies by momentum exchange with drag and lift coefficients and the
+  Strouhal number, probes, flow rates through planes, mass and energy budgets, and checkpoints
+  that continue bit for bit. Fields `u`, `p`, `rho` and `vorticity`. Every option is in the
+  option schema (`module.fluid`, `fluid.boundary`, `fluid.force`, `fluid.probe`, `fluid.plane`).
+  Validated in CI against plane Poiseuille and Couette flow, curved walls against the
+  staircase, Hagen-Poiseuille in an inlet-outlet duct, the momentum and energy balances, mass
+  conservation, the lid-driven cavity at Re 100 (Ghia et al. 1982), flow past a cylinder at
+  Re 100 (Strouhal number and drag), and the GPU against the CPU. Examples:
+  `examples/world/fluid_cylinder.json`, `fluid_cavity.json`, `fluid_mars_wind.json`.
+- Thermodynamics: viscosity and thermal conductivity of gases by Sutherland's law
+  (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
+  heat capacities (`hem_gas_mixture`).
 - Particle-in-cell check: the growth rate of the cold two-stream instability against the
   cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
   Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
