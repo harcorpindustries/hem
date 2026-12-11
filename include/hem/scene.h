@@ -27,14 +27,14 @@ extern "C" {
 #define HEM_MAX_STEPS      1000000000 /* time steps */
 
 /* physical constants */
-#define HEM_C0     299792458.0
-#define HEM_MU0    1.25663706212e-6
+#define HEM_C0     299792458.0      /* speed of light in vacuum, m/s (exact) */
+#define HEM_MU0    1.25663706127e-6 /* vacuum magnetic permeability, N/A^2 (CODATA 2022) */
 #define HEM_EPS0   (1.0 / (HEM_MU0 * HEM_C0 * HEM_C0))
-#define HEM_QE     1.602176634e-19   /* elementary charge, C */
-#define HEM_ME     9.1093837015e-31  /* electron mass, kg */
-#define HEM_MP     1.67262192369e-27 /* proton mass, kg */
-#define HEM_AMU    1.66053906660e-27 /* atomic mass unit, kg */
-#define HEM_PLANCK 6.62607015e-34    /* Planck constant, J s */
+#define HEM_QE     1.602176634e-19   /* elementary charge, C (exact, SI 2019) */
+#define HEM_ME     9.1093837139e-31  /* electron mass, kg (CODATA 2022) */
+#define HEM_MP     1.67262192595e-27 /* proton mass, kg (CODATA 2022) */
+#define HEM_AMU    1.66053906892e-27 /* atomic mass constant, kg (CODATA 2022) */
+#define HEM_PLANCK 6.62607015e-34    /* Planck constant, J s (exact, SI 2019) */
 
 typedef enum HemComponent { HEM_EX = 0, HEM_EY, HEM_EZ, HEM_HX, HEM_HY, HEM_HZ } HemComponent;
 
@@ -367,7 +367,8 @@ typedef struct HemMaterialPhysics {
     double relaxation_frequency[HEM_ACOUSTIC_POLES];
     double relaxation_strength[HEM_ACOUSTIC_POLES];
     double absorption; /* acoustic: normal-incidence absorption coefficient of its surfaces */
-    double reserved[7];
+    double expansion;  /* fluid: volumetric thermal expansion coefficient, 1/K (buoyancy) */
+    double reserved[6];
 } HemMaterialPhysics;
 
 /** A region of the world: a box with its own grid. "domain" names the electromagnetic domain. */
