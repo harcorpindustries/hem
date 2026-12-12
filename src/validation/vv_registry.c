@@ -112,6 +112,8 @@ const VvStandard *vv_standard_find(const char *key) {
 
 /* ------------------------------------------------------------------ cases */
 
+extern const VvCase vv_cases_em[];
+extern const int vv_cases_em_count;
 extern const VvCase vv_cases_thermo[];
 extern const int vv_cases_thermo_count;
 extern const VvCase vv_cases_acoustics[];
@@ -125,6 +127,7 @@ typedef struct CaseGroup {
 } CaseGroup;
 
 static const CaseGroup k_groups[] = {
+    {vv_cases_em, &vv_cases_em_count},
     {vv_cases_thermo, &vv_cases_thermo_count},
     {vv_cases_heat, &vv_cases_heat_count},
     {vv_cases_acoustics, &vv_cases_acoustics_count},

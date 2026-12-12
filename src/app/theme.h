@@ -1,6 +1,7 @@
 /*
- * Tactical theme palette and shape scale. Single source of truth for every
- * color and corner radius used by the UI, viewport and plots.
+ * Design tokens: palette, derived tones, typography, shape and the layout grid. The single
+ * source of truth for every colour, type size, radius and spacing used by the UI, viewport and
+ * plots (DESIGN.md). unit.ui_tokens checks that the app's code uses them.
  */
 #ifndef HEM_APP_THEME_H
 #define HEM_APP_THEME_H
@@ -26,6 +27,37 @@ typedef struct HemRgba {
 #define HEM_COL_ALERT    0xFF5D54 /* red: errors, instability (>= 4.5:1 on every surface) */
 #define HEM_COL_TEXT     0xB9C6BF /* body text */
 #define HEM_COL_TEXT_DIM 0x8B9791 /* secondary labels (>= 4.5:1 on every surface) */
+
+/* derived tones: used inside widgets and plots, not as surfaces or text (DESIGN.md, "Derived
+ * tones") */
+#define HEM_COL_WELL         0x0C0F0E /* recessed wells: viewport card, plots, segmented track */
+#define HEM_COL_GRID         0x1C2420 /* plot grid lines */
+#define HEM_COL_GRID_2       0x27312C /* plot axis and zero lines, well outlines */
+#define HEM_COL_SCROLL       0x2A322E /* scrollbar thumb, idle */
+#define HEM_COL_SCROLL_HOVER 0x37413C /* ... hovered */
+#define HEM_COL_SCROLL_DRAG  0x45514B /* ... dragged; menu scroll thumb */
+#define HEM_COL_DANGER_HOVER 0x3A1A18 /* danger button fill, hovered */
+#define HEM_COL_DANGER_PRESS 0x4A1F1C /* ... pressed */
+#define HEM_COL_DANGER_TEXT  0xFF7A70 /* ... its label when hovered */
+#define HEM_COL_TOGGLE_OFF   0x5C6862 /* toggle track when off (3.2:1 on the panel) */
+#define HEM_COL_TOGGLE_OFF_H 0x6A7770 /* ... hovered */
+#define HEM_COL_KNOB_OFF     0xC9D2CD /* toggle knob when off */
+#define HEM_COL_PHOTON       0xEBFFF0 /* newest photons on a detector */
+#define HEM_COL_WHITE        0xFFFFFF /* tint target: slider and knob hover, button hover */
+#define HEM_COL_BLACK        0x000000 /* shade target: button press */
+
+/* typography (ISO 9241-112:2025 and 9241-125:2017: a few sizes, one face per role). The base
+ * size in logical px, then each role as a multiple of it; all are multiplied by the display
+ * scale. DESIGN.md, "Typography" */
+#define HEM_TYPE_BASE    14.0f /* Inter Regular: labels, buttons, rows, properties */
+#define HEM_TYPE_TITLE   1.05f /* Inter Medium: section titles */
+#define HEM_TYPE_SMALL   0.86f /* Inter Regular: dense captions, plot ticks */
+#define HEM_TYPE_MONO    0.92f /* JetBrains Mono: live values, readouts, the log */
+#define HEM_TYPE_DISPLAY 1.75f /* Inter Medium: tour captions */
+#define HEM_TYPE_LEAD    1.22f /* Inter Regular: tour caption subtitles */
+
+/* hairline and stroke widths (logical px) */
+#define HEM_UI_HAIRLINE 1.0f
 
 /* categorical colours: probe and S-parameter traces, in order, and particle species. Every
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as

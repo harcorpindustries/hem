@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report, electromagnetics cases following IEEE Std 1597.1-2022 (FSV on every curve), the canonical problems of IEEE Std 1597.2-2010 and the FDTD code verification of IEC/IEEE 62704-1:2026 (code verification in the sense of [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)):
+  - Every EM validation ctest as a report case: the PEC cavity, dielectric sphere RCS ([IEEE Std 686-2024](docs/standards.md#rcs)) against Mie, Fresnel, the Hertzian dipole, CPML ([Roden and Gedney 2000](docs/standards.md#cpml)), Drude/Lorentz/Debye media, the Dallenbach absorber, resistive and PEC sheets, lumped-port S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters); magnitude and phase), the thin wire, conformal PEC and DFT decimation, each with the ctest's scene and tolerance.
+  - New: PEC sphere RCS (conformal) against the PEC Mie series, and a 900 MHz plane wave into a lossy tissue half-space comparing |E(z)| and local SAR(z) ([IEC/IEEE 62704-1:2026](docs/standards.md#sar)) with a tolerance derived from the Yee scheme's exact discrete dispersion.
+  - Grid convergence (GCI, observed order, E ± u_val; [Celik et al. 2008](docs/standards.md#gci)) for the cavity, Fresnel, the spheres, the tissue half-space and conformal PEC.
+  - `hem-cli validate --verbose` prints every check, FSV result and study.
 - Validation report, heat-transfer cases, following [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
   - Code verification ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)) by the observed order ([Celik et al. 2008](docs/standards.md#gci)) against exact solutions: the erfc slab and steady anisotropic 3-D conduction.
   - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
@@ -214,6 +219,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   - the keyboard shortcuts list matches.
   The labels per platform are in one place (`src/app/keys.h`). A greyed-out menu item says
   why ("Open a scene first", "Not during a port sweep") while the pointer is on it.
+- App: type sizes and the derived tones are design tokens in `src/app/theme.h`
+  (`HEM_TYPE_*`; `HEM_COL_WELL`, `HEM_COL_GRID` and the others), following ISO 9241-112:2025
+  and ISO 9241-125:2017. CI checks that the app's drawing code uses them (`unit.ui_tokens`):
+  no font size as a number, and no new hex colour outside `theme.h`. Literal sizes are
+  reported. The unused chamfered button and corner-bracket helpers of the first, tactical
+  style are removed.
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
@@ -230,6 +241,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluid: the CPU reference's lattice neighbour step now does its multiplication in `long`,
+  so CodeQL rule `cpp/integer-multiplication-cast-to-long` (CWE-190, integer overflow) no
+  longer flags it. The values were always -1, 0 or 1, so results do not change.
 - Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
   rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
   writes into the report (ERR33-C).

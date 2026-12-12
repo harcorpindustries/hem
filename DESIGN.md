@@ -72,15 +72,19 @@ Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
 
 ### Derived tones
 
-These tones are used inside widgets and aren't palette tokens:
+These tones are used inside widgets and plots, never as a surface or for text. They are
+tokens in `theme.h` too:
 
-| Hex | Where |
-|---|---|
-| `#0C0F0E` | Recessed wells: viewport card, segmented-control track, chart background |
-| `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
-| `#C9D2CD` | Toggle knob when off |
-| `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag) |
-| `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+| Token | Hex | Where |
+|---|---|---|
+| `HEM_COL_WELL` | `#0C0F0E` | Recessed wells: viewport card, segmented-control track, plots |
+| `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#1C2420` / `#27312C` | Plot grid lines / axis and zero lines, well outlines |
+| `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
+| `HEM_COL_KNOB_OFF` | `#C9D2CD` | Toggle knob when off |
+| `HEM_COL_SCROLL` / `_HOVER` / `_DRAG` | `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag), menu scroll thumb |
+| `HEM_COL_DANGER_HOVER` / `_PRESS` / `_TEXT` | `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+| `HEM_COL_PHOTON` | `#EBFFF0` | The newest photons on a detector |
+| `HEM_COL_WHITE` / `HEM_COL_BLACK` | `#FFFFFF` / `#000000` | Tint and shade targets of hover and press |
 
 ### Plot traces
 
@@ -170,12 +174,17 @@ times the display scale. The atlas covers Latin-1, Greek, general punctuation an
 signs in use (−, ∞, ≤, ≥), so units and symbols are written properly: `Ω`, `±`, `εr`, `μr`,
 `σ`.
 
-| Role | Face | Size | Use |
-|---|---|---|---|
-| Body | Inter Regular | 14 px | Labels, buttons, tree rows, properties |
-| Title | Inter Medium | 14.7 px (×1.05) | Section titles via `hem_ui_section()` |
-| Small | Inter Regular | 12 px (×0.86) | Dense captions |
-| Mono | JetBrains Mono Regular | 12.9 px (×0.92) | Live values, readouts, the log |
+| Role | Token | Face | Size | Use |
+|---|---|---|---|---|
+| Body | `HEM_TYPE_BASE` | Inter Regular | 14 px | Labels, buttons, tree rows, properties |
+| Title | `HEM_TYPE_TITLE` | Inter Medium | 14.7 px (×1.05) | Section titles via `hem_ui_section()` |
+| Small | `HEM_TYPE_SMALL` | Inter Regular | 12 px (×0.86) | Dense captions, plot ticks |
+| Mono | `HEM_TYPE_MONO` | JetBrains Mono Regular | 12.9 px (×0.92) | Live values, readouts, the log |
+| Display | `HEM_TYPE_DISPLAY` | Inter Medium | 24.5 px (×1.75) | Tour captions |
+| Lead | `HEM_TYPE_LEAD` | Inter Regular | 17.1 px (×1.22) | Tour caption subtitles |
+
+The sizes are tokens in `theme.h`: the base size in logical pixels, and each role as a
+multiple of it. Every size is multiplied by the display scale.
 
 Writing rules:
 
@@ -223,6 +232,30 @@ Writing rules:
 ## Spacing and layout
 
 All sizes are in logical pixels and get multiplied by the display scale.
+
+### Design tokens and the visual presentation standards
+
+Visual presentation follows the procedure of ISO 9241-112:2025 (principles for the
+presentation of information; the 2025 second edition replaced the 2017 one) and the guidance
+of ISO 9241-125:2017 (visual presentation of information). In HEM that means:
+
+- Information is easy to detect, distinguishable, interpretable and concise.
+- There are few type sizes, and each role has one face.
+- Related items are grouped by space and alignment, not by lines.
+- Colour, size and position are consistent, so the same thing always looks the same.
+
+`src/app/theme.h` holds every value as a token: the palette and derived tones, the type
+sizes (`HEM_TYPE_*`), the radii and the 4 px grid (`HEM_UI_*`). CI checks that the app's
+drawing code uses them (`unit.ui_tokens`, `tests/lint/ui_tokens.py`):
+
+- **Type sizes are gated.** No font size is written as a number in `src/app/*.c`.
+- **Colours are gated as a ratchet.** A six-digit hex colour belongs in `theme.h`. Files that
+  still hold some (the 3D view's object palette, the particles' energy ramp, the plot
+  defines of the results and sound views) are listed in `tests/lint/ui_tokens_baseline.json`
+  with their count. The count may go down but not up. A new file gets a warning.
+- **Literal sizes in `S(...)` are reported.** A file with more than its baseline gets a
+  warning. Strokes, icon geometry and 1–3 px offsets are fine as numbers, so this check is
+  not gated. New layout code uses the `HEM_UI_*` tokens.
 
 ### The grid
 

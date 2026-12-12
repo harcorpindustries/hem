@@ -97,7 +97,7 @@ target_link_libraries(test_vv PRIVATE hem_validation hem_cjson)
 add_test(NAME unit.vv COMMAND test_vv ${CMAKE_BINARY_DIR})
 set_tests_properties(unit.vv PROPERTIES LABELS "unit" TIMEOUT 300)
 # hem-cli validate at the quick level: the cases that take seconds, and the report
-add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick
+add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick --verbose
          --report ${CMAKE_BINARY_DIR}/validation-quick)
 set_tests_properties(unit.cli_validate_quick PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_thermo unit/test_thermo.c)
@@ -182,6 +182,12 @@ if(Python3_FOUND)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 if(Python3_FOUND)
+  # the app's drawing code uses the design tokens of theme.h (ISO 9241-112, 9241-125)
+  add_test(NAME unit.ui_tokens
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.ui_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
+
   # numbers on screen go through the SI helpers (ISO 80000-1, SI Brochure)
   add_test(NAME unit.units_on_screen
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/units_on_screen.py
