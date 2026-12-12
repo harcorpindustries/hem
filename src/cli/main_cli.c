@@ -7,6 +7,7 @@
 #include "hem/world.h"
 #include "acoustics/acoustics.h"
 #include "acoustics/acoustics_room.h"
+#include "cli/cli_validate.h"
 #include "fluid/fluid.h"
 #include "io/text_safe.h"
 
@@ -45,7 +46,9 @@ static void usage(void) {
            "                   [--ac-wav PROBE=FILE.wav]... [--ac-dry FILE.wav] [--ac-rate HZ]\n"
            "                   [--fluid KEY=VALUE]... [--fl-device D] [--fl-series FILE.csv]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
-           "                   [--load-checkpoint F] [--save-checkpoint F]\n\n"
+           "                   [--load-checkpoint F] [--save-checkpoint F]\n"
+           "       hem-cli validate [--case ID]... [--report DIR] [--quick] [--gpu] [--list]\n"
+           "                   (the V&V report, docs/validation.md; validate --help)\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -884,8 +887,11 @@ static int acoustics_outputs(HemWorld *w, const CliAcoustics *ac) {
             if (ac_room_metrics(s, n, dt, 0.0, 1, &mt) == 0) {
                 print_room("broadband", &mt);
             }
-            for (double fc = ac->fraction == 3 ? 50.0 : 63.0; fc < 10000.0;
-                 fc *= ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0) {
+            /* bands by an integer index (FLP30-C) */
+            const double fc0 = ac->fraction == 3 ? 50.0 : 63.0;
+            const double ratio = ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0;
+            for (int band = 0; fc0 * pow(ratio, band) < 10000.0; ++band) {
+                const double fc = fc0 * pow(ratio, band);
                 char label[32];
                 snprintf(label, sizeof label, "%.0f Hz", fc);
                 if (ac_room_metrics(s, n, dt, fc, ac->fraction, &mt) == 0) {
@@ -1232,6 +1238,9 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && strcmp(argv[1], "sparams") == 0) {
         return cmd_sparams(argc - 2, argv + 2);
+    }
+    if (argc >= 2 && strcmp(argv[1], "validate") == 0) {
+        return cli_validate(argc - 2, argv + 2);
     }
     int want_info = 0;
     int want_selftest = 0;

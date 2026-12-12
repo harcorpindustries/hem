@@ -194,7 +194,8 @@ HemDialogResult hem_dialog_save_json(const char *title, const char *default_name
 
 /* Run a dialog helper; 1 = path read, 0 = cancelled, -1 = helper missing. */
 static int run_helper(const char *cmd, char *out, size_t out_size) {
-    FILE *p = popen(cmd, "r");
+    /* D3 (docs/coding-standard.md): callers quote every argument with shell_quote() */
+    FILE *p = popen(cmd, "r"); // NOLINT(cert-env33-c)
     if (!p) {
         return -1;
     }
@@ -212,7 +213,8 @@ static int run_helper(const char *cmd, char *out, size_t out_size) {
 static int have(const char *tool) {
     char cmd[128];
     snprintf(cmd, sizeof cmd, "command -v %s >/dev/null 2>&1", tool);
-    return system(cmd) == 0;
+    /* D3 (docs/coding-standard.md): `tool` is one of a fixed set of program names */
+    return system(cmd) == 0; // NOLINT(cert-env33-c)
 }
 
 /* Quote for a POSIX shell: wrap in single quotes, escaping embedded ones. */

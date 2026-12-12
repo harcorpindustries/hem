@@ -269,7 +269,7 @@ The **Flow** tab of the working area (also View ▸ Flow, `--view flow`, `app_co
 mode `flow`, `window_open` mode `flow`) runs the scene's world and shows its first fluid module
 on a plane of cells: speed, a velocity component, pressure, vorticity, density, temperature,
 Lighthill's source, the heat into walls or any passive scalar, with the bodies in grey, arrows
-of the in-plane velocity and a colour bar (viridis for magnitudes, a diverging map centred on
+of the in-plane velocity and a colour bar ([viridis](../standards.md#colormaps) for magnitudes, a diverging map centred on
 zero for signed quantities). The plane defaults to the middle of the thinnest axis, the plane of
 a 2D run. The side bar has the Reynolds number, the fastest cell's Mach number and speed, the
 pressure range, tau, the mass drift, temperatures and heat into bodies, and for each force its
