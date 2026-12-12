@@ -154,11 +154,13 @@ jobs:
         run: ctest --test-dir build -C Release -L unit --output-on-failure -V
 
       - name: Screen-reader adapter (starts on a window, the platform answers)
+        if: env.RUN == 'true'
         shell: bash
         run: |
           exe=build/hem; [ -f build/Release/hem.exe ] && exe=build/Release/hem.exe
           if [ "${{ runner.os }}" = "Linux" ]; then
             # a session bus with the desktop's accessibility on, as Orca would have it
+            sudo apt-get update -qq
             sudo apt-get install -y -qq at-spi2-core dbus-x11 > /dev/null
             dbus-run-session -- bash -c '
               /usr/libexec/at-spi-bus-launcher --launch-immediately &
