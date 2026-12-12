@@ -7,7 +7,7 @@
 *by [Harcorp Industries](https://harcorp.ai)*
 
 **A GPU world engine**: physics simulation, CAD, electronics design, robotics, 3D content
-creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
+creation and film/video production in one tool, written in pure C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language)) on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
 Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan). Today HEM is a complete
 GPU 3D FDTD electromagnetic simulator; the rest is on the roadmap in [PLAN.md](PLAN.md).
 It is one universal tool, not a bundle: every object can be designed, wired, simulated, animated, rendered and manufactured in the same document, and every feature is open both to people in the app and to AI agents through MCP ([MCP 2025-11-25](docs/standards.md#mcp)).
@@ -57,6 +57,10 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 | `hem`      | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
 | `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
 | `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
+
+`hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
+with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
+it is closed, so a full disk is reported. The same holds for `hem-cli validate`.
 
 ## C API
 
@@ -185,10 +189,13 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 
 - Branching: GitHub Flow. Short-lived `feat/`, `fix/`, `perf/`, `refactor/`,
   `docs/`, `ci/`, `chore/` branches, squash-merged into `main` via pull request.
-- Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/).
+- Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) ([Conventional Commits 1.0.0](docs/standards.md#conventional-commits)).
 - Versions follow [Semantic Versioning 2.0.0](https://semver.org/); see `CHANGELOG.md`.
 - All builds and tests run on GitHub Actions.
 - UI design rules (palette, radii, type, components, motion) are in `DESIGN.md`.
+- C code follows the SEI CERT C ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) rules that CI checks, with MISRA C ([MISRA C:2025](docs/standards.md#misra-c)) as guidance; the
+  editions, checks and recorded exceptions are in
+  [docs/coding-standard.md](docs/coding-standard.md).
 - Every change updates its docs and `CHANGELOG.md`, and cites standards on first use; see
   [CONTRIBUTING.md](CONTRIBUTING.md).
 

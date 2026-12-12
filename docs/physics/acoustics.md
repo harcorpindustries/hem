@@ -184,6 +184,7 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
 
 ## Limits
 
+- WAV files are read with every seek checked; a truncated or damaged file is refused.
 - Linear acoustics: small amplitudes, no flow (no convection of sound by a mean flow, no
   nonlinear steepening); solids are treated as fluids (longitudinal waves only), so shear waves
   and structural vibration need the structural module (Phase 5), through the coupling hook.
