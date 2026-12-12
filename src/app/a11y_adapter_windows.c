@@ -23,11 +23,12 @@ HWND glfwGetWin32Window(GLFWwindow *window);
 #define HEM_UIA_ROOT_OBJECT_ID ((LPARAM) - 25)
 
 struct HemA11yAdapter {
+    HemA11yHub *hub; /* the window's tree and actions */
     struct accesskit_windows_subclassing_adapter *ak;
     HWND hwnd;
 };
 
-HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
+HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), HemA11yHub *hub) {
     HWND hwnd = window ? glfwGetWin32Window(window) : NULL;
     if (!hwnd) {
         return NULL;
@@ -45,9 +46,10 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
         return NULL;
     }
     hem_a11y_ak_set_wake(wake);
+    a->hub = hub;
     a->hwnd = hwnd;
-    a->ak = hem_ak.accesskit_windows_subclassing_adapter_new(hwnd, hem_a11y_ak_factory, NULL,
-                                                             hem_a11y_ak_action, NULL);
+    a->ak = hem_ak.accesskit_windows_subclassing_adapter_new(hwnd, hem_a11y_ak_factory, hub,
+                                                             hem_a11y_ak_action, hub);
     if (!a->ak) {
         free(a);
         return NULL;
@@ -68,7 +70,7 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
     }
     struct accesskit_windows_queued_events *ev =
         hem_ak.accesskit_windows_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory,
-                                                                      NULL);
+                                                                      a->hub);
     if (ev) {
         hem_ak.accesskit_windows_queued_events_raise(ev);
     }
