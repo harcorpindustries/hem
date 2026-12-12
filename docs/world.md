@@ -240,7 +240,7 @@ serves the CAD, electronics and content parts of the document as they arrive:
 
 Flags: `animatable` (may change over time: keyframes and drivers will use it), `readonly`
 (computed, shown but not edited), `advanced` (tucked away in editors). `world_schema` publishes
-all of it, with a JSON Schema per set.
+all of it, with a JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)) per set.
 
 ## From the command line and the API
 

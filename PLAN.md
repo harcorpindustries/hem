@@ -49,7 +49,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 4. **A design suite on the same document**: everything a CAD tool, an electronics design tool and a 3D animation and design tool offer (Part C), sharing one data model, one undo history, one file and one MCP surface with the physics.
 5. **Two speeds of use**: *accurate* (validated engineering results) and *interactive* (coarser, real-time preview of the same scene). Same scene, same code, different resolution and tolerances.
 
-Ground rules: pure C11 + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits, squash merges, SemVer ([Semantic Versioning 2.0.0](docs/standards.md#semver)); DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
+Ground rules: pure C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language)) + wgpu-native + WGSL; every build and test runs on GitHub Actions; GitHub Flow, Conventional Commits ([Conventional Commits 1.0.0](docs/standards.md#conventional-commits)), squash merges, SemVer ([Semantic Versioning 2.0.0](docs/standards.md#semver)); DESIGN.md kept in sync with the UI; every physics module is validated against analytical or published reference results before it ships.
 
 **Rule: feature-rich, not minimal.** Every area in this plan is built to the depth of a professional dedicated tool in that field, not a demo: each phase lists its full feature set, and a phase is done only when that set is complete, validated where it has a correct answer, documented and reachable from the app and MCP. Increments ship early, but the bar for "done" is the professional bar.
 

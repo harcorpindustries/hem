@@ -1,0 +1,97 @@
+name: ccache setup
+description: >-
+  Install a pinned, checksum-verified ccache release, restore its cache directory and export
+  CCACHE_CMAKE_ARGS, the CMake arguments that route compiles through it (a compiler launcher
+  for Makefiles and Ninja; for the Visual Studio generator a cl.exe copy of ccache with /Z7
+  debug info, because /Zi writes a shared PDB that ccache cannot cache).
+
+inputs:
+  key:
+    description: Cache key part naming the job and compiler (OS and arch are added here)
+    required: true
+  max-size:
+    description: Upper bound of the cache directory (ccache evicts the oldest entries beyond it)
+    default: 500M
+
+outputs:
+  key:
+    description: Exact key to save the cache under at the end of the job
+    value: ${{ steps.keys.outputs.key }}
+  matched-key:
+    description: Key of the restored cache entry (empty when nothing was restored)
+    value: ${{ steps.restore.outputs.cache-matched-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install ccache
+      shell: bash
+      env:
+        CCACHE_VERSION: 4.14.3
+      run: |
+        case "$RUNNER_OS" in
+          Linux)   asset=ccache-$CCACHE_VERSION-linux-x86_64-glibc.tar.gz
+                   sha=9ac91421d7372565118cb421e4dc2d03f273a11ab81ab9e051fd1cb4577222d7 ;;
+          macOS)   asset=ccache-$CCACHE_VERSION-darwin.tar.gz
+                   sha=764dd2a8100ff83e6bbd7b9a1e2016cc401be34bee8a70ea99698186622c34d5 ;;
+          Windows) asset=ccache-$CCACHE_VERSION-windows-x86_64.zip
+                   sha=c845c3d65be81954c75659145a522a793a27586bf940c5dcfe18af33fa1a67dd ;;
+          *) echo "::error::no ccache build for $RUNNER_OS"; exit 1 ;;
+        esac
+        bin="$RUNNER_TEMP/ccache-bin"
+        mkdir -p "$bin"
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 -o "$asset" \
+          "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$asset"
+        if command -v sha256sum > /dev/null; then
+          echo "$sha  $asset" | sha256sum -c -
+        else
+          echo "$sha  $asset" | shasum -a 256 -c -
+        fi
+        case "$asset" in
+          *.zip) 7z x -y -o"$RUNNER_TEMP/ccache-zip" "$asset" > /dev/null
+                 cp "$RUNNER_TEMP"/ccache-zip/*/ccache.exe "$bin/" ;;
+          *)     tar -xzf "$asset" -C "$bin" --strip-components=1 ;;
+        esac
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/ccache" --version | head -1
+
+        {
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_NOHASHDIR=true"
+          echo "CCACHE_MAXSIZE=${{ inputs.max-size }}"
+        } >> "$GITHUB_ENV"
+
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          # MSBuild ignores CMAKE_<LANG>_COMPILER_LAUNCHER, so its CL task runs a copy of ccache
+          # named cl.exe, which finds the real cl.exe on MSBuild's PATH. One process per source
+          # (UseMultiToolTask) because ccache caches single-source compiles only; OldStyle is /Z7.
+          shim="$RUNNER_TEMP/ccache-cl"
+          mkdir -p "$shim"
+          cp "$bin/ccache.exe" "$shim/cl.exe"
+          shim=$(cygpath -m "$shim")
+          echo "CCACHE_CMAKE_ARGS=-DCMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=$shim;TrackFileAccess=false;UseMultiToolTask=true;DebugInformationFormat=OldStyle" >> "$GITHUB_ENV"
+        else
+          echo "CCACHE_CMAKE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+        fi
+
+    - name: Cache keys
+      id: keys
+      shell: bash
+      run: |
+        prefix="ccache-v1-${RUNNER_OS}-${RUNNER_ARCH}-${{ inputs.key }}-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore ccache
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+
+    - name: Reset ccache statistics
+      shell: bash
+      run: ccache --zero-stats > /dev/null && ccache --show-config | grep -E '(cache_dir|max_size|base_dir) '
