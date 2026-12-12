@@ -139,6 +139,11 @@ Numbers from text (command lines, environment variables, preferences, resource I
 parsed by one module, `src/io/parse_num.h`: the whole text must be a number in range, so
 `10k` or `2x` is refused instead of becoming 10 or 2.
 
+Numbers shown on screen go through one formatter, `src/io/si_units.h`, so every view writes
+them the same way: SI prefixes, a space before the unit symbol, a real minus sign and
+`× 10ⁿ` for powers of ten (ISO 80000-1 and the SI Brochure). `unit.units_on_screen` checks
+that UI code doesn't bypass it.
+
 - The document (cJSON) is owned by whoever opened it: the app, or the MCP scene store.
   Operators borrow it for one call.
 - `HemScene` owns everything parsed from the document. It is rebuilt from the document and never
