@@ -27,6 +27,8 @@ hem-cli validate --quick --verbose               # also print every check, FSV r
 
 The report is written as `report.md`, `report.html` (self-contained: SVG plots, no scripts, no
 external files) and `report.json`. The exit status is 1 when a case fails or cannot run.
+Plot ticks are computed from their index, so every axis gets the same ticks on every
+platform, and the report's date is left empty rather than garbled if it cannot be formatted.
 
 ## Standards and editions
 
