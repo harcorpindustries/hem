@@ -21,6 +21,8 @@ hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
 hem_test_exe(test_si_units unit/test_si_units.c)
 add_test(NAME unit.si_units COMMAND test_si_units)
+hem_test_exe(test_parse_num unit/test_parse_num.c)
+add_test(NAME unit.parse_num COMMAND test_parse_num)
 hem_test_exe(test_volume_map unit/test_volume_map.c)
 add_test(NAME unit.volume_map COMMAND test_volume_map)
 hem_test_exe(test_scroll_input unit/test_scroll_input.c)
@@ -86,6 +88,15 @@ hem_test_exe(test_e2_sums unit/test_e2_sums.c)
 add_test(NAME unit.e2_sums COMMAND test_e2_sums)
 set_tests_properties(unit.e2_sums PROPERTIES LABELS "unit" TIMEOUT 300)
 # thermodynamics: IAPWS-IF97 against its verification tables, Peng-Robinson, moist air
+# the V&V report: FSV and GCI metrics, checks, the report writer (docs/validation.md)
+hem_test_exe(test_vv unit/test_vv.c)
+target_link_libraries(test_vv PRIVATE hem_validation hem_cjson)
+add_test(NAME unit.vv COMMAND test_vv ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.vv PROPERTIES LABELS "unit" TIMEOUT 300)
+# hem-cli validate at the quick level: the cases that take seconds, and the report
+add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick
+         --report ${CMAKE_BINARY_DIR}/validation-quick)
+set_tests_properties(unit.cli_validate_quick PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_thermo unit/test_thermo.c)
 add_test(NAME unit.thermo COMMAND test_thermo)
 set_tests_properties(unit.thermo PROPERTIES LABELS "unit;validation" TIMEOUT 300)
@@ -191,7 +202,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.parse_num
                      PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint

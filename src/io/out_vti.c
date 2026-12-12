@@ -127,7 +127,7 @@ int hem_write_vti_monitor(const char *path, const HemFdtdSetup *s, uint32_t moni
         free(arr);
         free(tmp);
         if (f) {
-            fclose(f);
+            (void)fclose(f); /* nothing written yet */
         }
         return -1;
     }

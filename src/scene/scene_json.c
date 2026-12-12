@@ -1027,20 +1027,21 @@ int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_siz
     if (!f) {
         return fail(&c, "cannot open '%s'", path);
     }
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    long len = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (len >= 0 && fseek(f, 0, SEEK_SET) != 0) {
+        len = -1;
+    }
     if (len < 0 || len > (64L << 20)) {
-        fclose(f);
+        (void)fclose(f); /* read only */
         return fail(&c, "'%s': invalid size", path);
     }
     char *buf = (char *)malloc((size_t)len + 1);
     if (!buf) {
-        fclose(f);
+        (void)fclose(f); /* read only */
         return fail(&c, "out of memory");
     }
     size_t got = fread(buf, 1, (size_t)len, f);
-    fclose(f);
+    (void)fclose(f); /* read only */
     buf[got] = '\0';
     /* relative mesh paths resolve against the scene file's directory */
     char base[1024];

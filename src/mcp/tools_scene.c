@@ -368,7 +368,7 @@ static int example_path(McpServer *srv, const char *name, char *out, size_t size
     if (!f) {
         return -1;
     }
-    fclose(f);
+    (void)fclose(f); /* only opened to see that it exists */
     return 0;
 }
 

@@ -1,0 +1,19 @@
+# lychee link checker. Pull requests check links inside the repository (offline); the weekly
+# run also checks external links and reports broken ones.
+include_fragments = "full"
+exclude_path = ["(^|/)build", "(^|/)_deps/", "(^|/)node_modules/"]
+exclude = [
+  # docs/doc-plan.md links pages that open pull requests add: docs/testing.md and
+  # docs/requirements.md (#146), docs/secure-development.md and SECURITY.md (#144). Each of
+  # those pull requests removes its own lines here.
+  "docs/testing\\.md$",
+  "docs/requirements\\.md$",
+  "docs/secure-development\\.md$",
+  "SECURITY\\.md$",
+  # sites that refuse automated requests or need a sign-in
+  "^https://(www\\.)?linkedin\\.com",
+  "^mailto:",
+]
+accept = "200..=299, 429"
+max_retries = 3
+timeout = 30

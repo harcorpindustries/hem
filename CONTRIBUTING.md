@@ -10,7 +10,7 @@ follows [Keep a Changelog 1.1.0](docs/standards.md#keep-a-changelog).
 
 1. **HEM follows the latest and best standard everywhere.** Where a published standard defines
    a term, a quantity, a file format or a verification and validation procedure, HEM follows the
-   latest edition of it, and says so honestly: "follows the procedure of <standard>", never
+   latest edition of it, and says so honestly: "follows the procedure of *standard*", never
    "certified" or "compliant". Where no standard exists, the defining paper or specification is
    cited instead. The single list of standards, editions, statuses and definitions is
    [docs/standards.md](docs/standards.md).
@@ -45,6 +45,34 @@ entry whose "Last checked" date is more than six months old and every entry whos
 revision in progress. Whoever takes it checks each publisher, updates the entry's edition,
 status and date, and closes the issue. When an edition changes, one pull request updates the
 registry, the code and tests that depend on it, and every document that cites it, together.
+
+## CI and merging
+
+`.github/workflows/ci.yml` runs on every pull request, on every merge-queue entry
+(`merge_group`) and on every push to `main`. The checks required to merge are `build
+(linux-gcc)`, `build (linux-clang)`, `build (windows-msvc)`, `build (macos-arm64)`, `sanitize
+(asan+ubsan)`, `sanitize (app, asan+ubsan)`, `tsan (threads)`, `analyze (clang-tidy,
+cppcheck)` and `lint (clang-format)`. `build (macos-x64)`, `analyze (msvc)`, `bench` and the
+`docs.yml` jobs are informational: they run on pull requests but do not block a merge.
+
+- **Merge queue.** When a pull request is green and approved, add it to the merge queue
+  instead of merging it by hand. The queue tests it on top of `main` and of the pull requests
+  ahead of it, under the same check names, and squash-merges it when they pass. A pull request
+  that breaks in the queue is removed from it; fix it and queue it again.
+- **Docs-only changes.** The first job, `changes`, diffs the change against its base. If every
+  changed file is documentation, the builds and tests are skipped and the required checks pass
+  in about a minute. Documentation here means Markdown files, `docs/`, `assets/brand/`, the
+  issue and pull request templates, licences and the docs workflows and their tools. Files that
+  the build embeds or installs count as code: `docs/scene-format.md` and `docs/mcp.md` (served
+  by the [MCP 2025-11-25](docs/standards.md#mcp) server), the four brand images in the app, `LICENSE` and
+  `THIRD_PARTY_NOTICES.md`. If you add a file to `hem_embed_files` or an SDK install rule, add
+  it to that list in `ci.yml`. Pushes to `main` always run everything.
+- **Compiler cache.** The build, sanitize and tsan jobs compile through ccache (on Windows a
+  copy of it stands in for `cl.exe`, with `/Z7` debug info). Each job's log shows the hit rate
+  (`ccache -s`). Caches are saved on pushes to `main` and shared with every branch and
+  merge-queue entry. A pull request saves its own cache only when it found none to restore.
+  Each cache is capped at 500 MB, and `main` keeps only its newest entry per job. A cache
+  never changes what is built: on a miss the compiler simply runs.
 
 ## Before you open a pull request
 

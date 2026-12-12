@@ -1161,6 +1161,12 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 - Reuse the widgets in `ui_widgets.h` before writing new drawing code. Any new widget should
   be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
 - Put live numbers in the mono font with SI units.
+- UI code follows [docs/coding-standard.md](docs/coding-standard.md) like the rest of HEM:
+  integer loop counters (a float counter can stall, as the Sound view's frequency decades
+  once did for a spectrum starting at 0 Hz) and value comparisons, not `memcmp`, for
+  settings structs.
+- A damaged line in the preferences file keeps that setting's default (a panel width or a
+  volume setting is never set to NaN), and saving the preferences reports a failed write.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),
