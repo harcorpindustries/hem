@@ -49,7 +49,8 @@ runs:
           echo "$sha  $asset" | shasum -a 256 -c -
         fi
         case "$asset" in
-          *.zip) unzip -q -j -o "$asset" '*/ccache.exe' -d "$bin" ;;
+          *.zip) 7z x -y -o"$RUNNER_TEMP/ccache-zip" "$asset" > /dev/null
+                 cp "$RUNNER_TEMP"/ccache-zip/*/ccache.exe "$bin/" ;;
           *)     tar -xzf "$asset" -C "$bin" --strip-components=1 ;;
         esac
         echo "$bin" >> "$GITHUB_PATH"
@@ -81,7 +82,7 @@ runs:
       run: |
         prefix="ccache-v1-${RUNNER_OS}-${RUNNER_ARCH}-${{ inputs.key }}-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "key=$prefix${{ github.sha }}" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ github.sha }}" >> "$GITHUB_OUTPUT"
 
     - name: Restore ccache
       id: restore
