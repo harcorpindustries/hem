@@ -13,12 +13,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
   platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
   and [AccessKit 0.24.0](docs/standards.md#accesskit).
-- Docs: a standards registry, `docs/standards.md`, gives each technical term its standard (or
-  the defining paper where none exists), edition, status, last-checked date and a one-line
-  definition. README, PLAN, DESIGN, the docs and this changelog cite it on each term's first
-  use; the README gains a "Validation and standards" section and PLAN names the standard and
-  edition each phase's validation follows. `tools/check_citations.py`, run by the new
-  `docs.yml` workflow, checks the first uses in every changed Markdown file.
+- Validation report, acoustics cases:
+  - ISO 3382-1 measures (EDT ([ISO 3382-1:2009](docs/standards.md#edt)), T20 ([ISO 3382-1:2009](docs/standards.md#reverberation-time)), T30, C80 ([ISO 3382-1:2009](docs/standards.md#clarity)), D50 ([ISO 3382-1:2009](docs/standards.md#definition-d50)), centre time ([ISO 3382-1:2009](docs/standards.md#centre-time)), and the Schroeder curve by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))) on synthetic decays with known answers.
+  - IEC 61260-1:2014 base-ten band frequencies, with the octave and one-third-octave filter attenuation curves and effective bandwidth (reported).
+  - Sabine and Eyring ([Sabine 1922, Eyring 1930](docs/standards.md#sabine-eyring)) and the ISO 354 absorption area.
+  - Room modes on three grids, with the observed order ([Celik et al. 2008](docs/standards.md#gci)) and GCI.
+  - A reverberant room against Eyring (ISO 3382-2:2008).
+- Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
+  `tests/validation/cases`), each naming the standard and clause whose procedure it follows,
+  its reference with citation, the quantity, the tolerance and where it comes from, and the
+  grids. Metrics: Feature Selective Validation (ADM, FDM, GDM, confidence histograms, GRADE and
+  SPREAD; IEEE Std 1597.1-2022), the grid convergence index with the observed order and the
+  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021); terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)), relative and absolute
+  errors, and validation comparisons E and u_val. The report is written as Markdown, a
+  self-contained HTML page with SVG plots, and JSON ([RFC 8259](docs/standards.md#json)). `hem-cli validate [--case ID]
+  [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 ([IAPWS R7-97(2012)](docs/standards.md#iapws-if97))
+  verification tables, ice sublimation (R14-08(2011)), Peng-Robinson ([Peng and Robinson 1976](docs/standards.md#peng-robinson)) and psychrometrics ([ASHRAE Fundamentals ch. 1](docs/standards.md#psychrometrics)). The
+  ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
+- `docs/conformance.md`: an audit of file formats, quantities and physics models against the
+  current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
+  CODATA 2022, ISO 80000, VTK ([Kitware VTK file formats](docs/standards.md#vtk)), RIFF/WAVE
+  ([RIFF WAVE 1991](docs/standards.md#wav)), RFC 4180, PNG ([PNG 3rd ed. (W3C
+  2025)](docs/standards.md#png)), IAPWS, ASHRAE), with the status and fix of each gap.
 - Docs upkeep: `CONTRIBUTING.md` records the rules (latest standards everywhere, docs kept up
   to date). A second `docs.yml` job, `tools/check_docs_updated.py`, fails a pull request that
   changes a module's code without its doc (map in `tools/docs_map.json`) and a CHANGELOG
@@ -26,6 +42,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   for refactors. A monthly workflow, `standards-review.yml`, opens or updates a "Standards
   review" issue listing registry entries due for a check. The pull request template gains the
   docs, standards and changelog checklist.
+- Docs: a standards registry, `docs/standards.md`, gives each technical term its standard (or
+  the defining paper where none exists), edition, status, last-checked date and a one-line
+  definition. README, PLAN, DESIGN, the docs and this changelog cite it on each term's first
+  use; the README gains a "Validation and standards" section and PLAN names the standard and
+  edition each phase's validation follows. `tools/check_citations.py`, run by the new
+  `docs.yml` workflow, checks the first uses in every changed Markdown file.
 - Fluid: `solver: projection`, incompressible flow on a staggered (MAC) grid with the pressure
   from a masked multigrid-preconditioned conjugate-gradient solve (Galerkin coarse levels, so
   walls and bodies are exact Neumann boundaries on every level). Same boundaries, probes,

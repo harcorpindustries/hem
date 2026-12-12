@@ -171,10 +171,27 @@ function(hem_version_resource target name description)
   endif()
 endfunction()
 
-add_executable(hem-cli src/cli/main_cli.c)
+# ---------------------------------------------------------------- V&V report
+# the metrics (FSV, GCI), the report writer and the case registry (src/validation), with the
+# cases under tests/validation/cases; used by hem-cli validate, the MCP tools and the app
+# (docs/validation.md)
+add_library(hem_validation STATIC
+  src/validation/vv_metrics.c
+  src/validation/vv_registry.c
+  src/validation/vv_report.c
+  tests/validation/cases/vv_thermo.c
+  tests/validation/cases/vv_acoustics.c
+)
+target_include_directories(hem_validation
+  PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/validation)
+target_link_libraries(hem_validation PUBLIC hem_core PRIVATE hem_cjson)
+hem_set_warnings(hem_validation)
+
+add_executable(hem-cli src/cli/main_cli.c src/cli/cli_validate.c)
 hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hem-cli PRIVATE hem_core)
+target_link_libraries(hem-cli PRIVATE hem_core hem_validation)
 hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- MCP server
