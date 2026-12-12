@@ -131,6 +131,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   floats) and they come back once; on the CPU and on several GPUs they are kept on the host
   in double precision. The `em` module averages its absorbed power with them, so a GPU solve
   no longer reads the whole field back on every step of the averaging window.
+- Docs: `docs/requirements.md` gives each requirement an ID (`REQ-<area>-<nnn>`), a "shall"
+  statement, its PLAN.md source and how it is verified, traced to the tests (ISO/IEC/IEEE
+  29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148)):2018); `tools/check_traceability.py` checks in CI (`traceability.yml`) that every
+  named test exists. `docs/testing.md` is the test plan and per-module test design
+  (ISO/IEC/IEEE 29119 parts 1 to 4). `docs/architecture.md` gains an architecture
+  description after ISO/IEC/IEEE 42010:2022: stakeholders and concerns, viewpoints, and
+  module, runtime, GPU and interface views as Mermaid diagrams.
+- CI: a coverage workflow (`coverage.yml`) measures line, branch and function coverage of
+  `src/` with gcov and gcovr over the unit, GPU and GUI tests, and publishes the summary and
+  an HTML report (report only).
 - Standards registry: 41 entries for the software-engineering, security, documentation and
   user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
   HEM does not follow the newest edition, the entry says why (for example, the C language
