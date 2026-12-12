@@ -50,6 +50,6 @@ precision.
 diagonal and the weights to the +1 neighbour along x, y and z (so the matrix is symmetric by
 construction), with optional periodic axes and a factor on every weight. Implicit heat
 conduction builds it from face conductances and capacities (docs/physics/heat.md); variable-
-density pressure projection and electrostatics with a permittivity map take the same form.
+density pressure projection and electrostatics with a permittivity ([IEC 80000-6:2022](standards.md#em-quantities)) map take the same form.
 The GPU solver reads the coefficients from a buffer the module owns and may rewrite between
 solves, and solves into buffers the module fills and reads with its own kernels.
