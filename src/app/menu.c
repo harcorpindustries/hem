@@ -47,7 +47,8 @@ int hem_open_url(const char *url) {
 #else
     snprintf(cmd, sizeof cmd, "xdg-open \"%s\" >/dev/null 2>&1 &", url);
 #endif
-    return system(cmd) == 0 ? 0 : -1;
+    /* D3 (docs/coding-standard.md): the address is checked above for shell characters */
+    return system(cmd) == 0 ? 0 : -1; // NOLINT(cert-env33-c)
 }
 
 /* ------------------------------------------------------------------ the model */
@@ -268,7 +269,8 @@ static const float k_vol_iso[5] = {6.0f, 12.0f, 20.0f, 30.0f, 40.0f};
 static const char *const k_vol_quality[3] = {"Fast", "Balanced", "Fine"};
 
 static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
-static const char *const k_cmap[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
+static const char *const k_cmap[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis",
+                                                   "Cividis"};
 
 static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *key, int enabled,
                   int checked) {
@@ -820,7 +822,7 @@ static void sub_items(App *app, int sub, MList *l) {
         }
         break;
     case SUB_CMAP:
-        for (int c = 0; c < 4; ++c) {
+        for (int c = 0; c < HEM_CMAP_COUNT; ++c) {
             add(l, MI_RADIO, M_CMAP0 + c, k_cmap[c], "", 1, app->w->view.colormap == c);
         }
         break;

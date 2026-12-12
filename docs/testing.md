@@ -1,0 +1,88 @@
+# Testing
+
+This is HEM's test plan and test design. It follows the procedure of the ISO/IEC/IEEE 29119
+series: part 1:2022 (concepts), part 2:2021 (test processes), part 3:2021 (test
+documentation) and part 4:2021 (test techniques). Nobody certifies against it, and HEM
+claims no certification. Requirements and the tests that verify them are traced in
+[requirements.md](requirements.md). How the physics is validated against references is in
+`docs/validation.md`, added with the validation framework.
+
+## Test policy
+
+- Every change reaches `main` through a pull request, and CI runs the tests on GitHub-hosted
+  runners: Linux (gcc and clang), Windows (MSVC) and macOS (arm64 and x64). Nobody runs a
+  test only on their own machine.
+- A failing test blocks the merge. Tolerances and thresholds are never loosened to make a
+  change pass; a wrong tolerance is fixed in its own pull request with the reason.
+- Every GPU solver has a CPU reference, and the two are compared. CI uses a software GPU
+  adapter where the runner has no GPU.
+- A bug fix comes with a test that fails without it.
+
+## Test levels and types
+
+| Level or type | What it covers | CTest label | Where it runs |
+|---|---|---|---|
+| Unit and component | Functions and modules on the CPU: scene loading, checks, operators, schema, numerics, CPU solvers, MCP ([MCP 2025-11-25](standards.md#mcp)) tool handlers | `unit` | Every build job and the sanitizer jobs |
+| Integration | Modules coupled through the world runtime (EM to heat, heat to acoustics), the document with its operators and undo, CLI and MCP processes end to end | `unit` (process tests named `unit.cli_*`, `unit.mcp_smoke`) | Every build job |
+| GPU | GPU solvers against their CPU references and analytic cases | `gpu` | Every build job with a GPU or the software adapter |
+| System (GUI) | The app driven with scripted input under a virtual display: windows, menus, editors, shortcuts, screenshots | `gui` | `build (linux-gcc)`, `sanitize (app)` |
+| Validation | Physics against analytic solutions, published benchmarks and standard procedures | `validation` (with `unit` or `gpu`), `nightly` | Every build job (fast set) and nightly (full set) |
+| API and ABI | The installed SDK, its exported symbols and struct layouts | `unit.api`, `unit.abi`, SDK step | Every build job |
+| Performance | CPU and GPU solver speed; frames drawn while idle | `bench`, `gui.perf_*`, `gui.idle` | `bench` job (informational) |
+| Memory and thread safety | Address, undefined-behaviour and thread sanitizers over the unit, GPU and GUI tests | (all) | `sanitize`, `sanitize-app`, `tsan` |
+| Static analysis | clang-tidy, cppcheck, MSVC `/analyze` | | `analyze`, `analyze-msvc` |
+
+## Entry and exit criteria
+
+- **Entry**: the change builds with warnings as errors on every compiler, and clang-format
+  reports no changes.
+- **Exit**: every required check is green; new or changed behaviour has a test; coverage of
+  the changed files did not fall without a stated reason (see [Coverage](#coverage)).
+
+## Test design
+
+The table lists, for each module, the test items, the 29119-4 techniques used to design the
+cases, the test oracle (how a result is judged right) and the tests.
+
+| Module | Test items | Techniques | Oracle | Tests |
+|---|---|---|---|---|
+| Scene format and loader (`src/scene`) | JSON ([RFC 8259](standards.md#json)) parsing, defaults, references, version 1 and 2 scenes, every example | Equivalence partitioning (valid and invalid documents), boundary values (ranges from the schema), error guessing (dangling references, wrong types) | Loader accepts or refuses with the expected message; round trip is identity | `unit.scene`, `unit.scene_v2`, `unit.checks`, `unit.robust` |
+| Option schema (`src/schema`) | Every option's type, unit, range and default; app and MCP reachability | Specification-based: each option is a test item; combinatorial over front ends | Same change in the app and through MCP gives the same document | `unit.options`, `unit.option_parity`, `unit.world_options` |
+| Document and operators (`src/doc`) | Operators, history, batches, entity view, reference following | State transition (edit, undo, redo, batch), scenario | Document after undo equals document before; loader validates every result | `unit.doc`, `unit.entity`, `unit.history`, `unit.review` |
+| Electromagnetics (`src/fdtd`) | Yee update, CPML ([Roden and Gedney 2000](standards.md#cpml)), sources, ports, monitors, NF2FF, RCS ([IEEE Std 686-2024](standards.md#rcs)), dispersive, conformal, thin wires, sheets | Analytic reference cases, metamorphic (GPU equals CPU; decimated equals full DFT) | Analytic solutions and published values within stated tolerances | `validation.*`, `unit.dft_decim`, `unit.decomp`, `gpu.vs_cpu` |
+| Charged particles (`src/fdtd/pic*`) | Pushers, deposition, emission, backends | Analytic reference (cyclotron, Child–Langmuir ([Child 1911, Langmuir 1913](standards.md#child-langmuir))), metamorphic (CPU threads equal GPU) | Analytic values; equal totals across backends | `unit.pic`, `unit.pic_threads`, `unit.pic_backends`, `gpu.pic` |
+| Heat (`src/heat`) | Conduction, sources, radiation, phase change, contact resistance | Analytic reference (erfc slab, steady 3D), boundary values, energy balance | Analytic solutions; energy budget closes | `unit.heat`, `gpu.heat`, `gpu.heat_full`, `unit.heat_em` |
+| Acoustics (`src/acoustics`) | Wave propagation, impedance walls, room acoustics, auralisation | Analytic reference (room modes, Helmholtz resonator), standard procedures (ISO 3382-1, IEC 61260-1) | Analytic modes and standard-procedure values | `unit.acoustics`, `unit.acoustics_room`, `gpu.acoustics` |
+| Thermodynamics (`src/thermo`) | Water and steam properties, moist air | Published verification values | IAPWS verification tables | `unit.thermo` |
+| World runtime (`src/world`) | Regions, fields, couplings, sub-cycling, frames, checkpoints | Scenario, metamorphic (restart equals continuous run) | Restarted run equals the continuous run; units match | `unit.world`, `unit.frames`, `unit.checkpoint`, `unit.cli_world_resume` |
+| GPU numerics and context (`src/numerics`, `src/gpu`) | Reductions, stencils, Poisson, random numbers, self-test | Metamorphic (GPU equals CPU), boundary values (sizes) | CPU result | `gpu.numerics`, `gpu.reduce`, `gpu.selftest`, `unit.numerics` |
+| I/O and units (`src/io`) | CSV ([RFC 4180](standards.md#csv)), VTK ([Kitware VTK file formats](standards.md#vtk)), PNG ([PNG 3rd ed. (W3C 2025)](standards.md#png)), SI formatting, input queues | Equivalence partitioning, boundary values | Expected bytes or strings | `unit.si_units`, `unit.slice_image`, `unit.volume_map`, `unit.click_queue`, `unit.scroll_input` |
+| C API and SDK (`include/hem`, `src/api`) | Exported functions, struct layouts | Interface testing, ABI snapshots | Declared exports; recorded layouts | `unit.api`, `unit.abi`, `gpu.api`, SDK step |
+| CLI (`src/cli`) | Flags, outputs, refused inputs | Equivalence partitioning (valid and refused runs), scenario | Exit codes and output files | `unit.cli_*`, `gpu.cli_*` |
+| MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke` |
+| App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.menubar`, `unit.logbuf` |
+
+## Coverage
+
+`.github/workflows/coverage.yml` builds an instrumented copy with gcc's gcov and runs the
+unit, GPU and GUI tests. gcovr reports line, branch and function coverage of `src/`. The
+totals appear in the job summary and the full HTML report is the `coverage` artifact.
+Coverage is a structural measure of how much of the code the tests reach (29119-4
+statement, branch and decision coverage); it is not a target in itself. It is report only.
+
+Baseline (2026-12-10, gcc 13, unit + GPU + GUI tests): lines 77.0 % (31 079 of 40 362),
+functions 87.2 % (1 935 of 2 220), branches 59.9 % (17 095 of 28 542). A pull request that
+lowers the coverage of the files it changes says why.
+
+## Test documentation
+
+| 29119-3 document | Where it lives |
+|---|---|
+| Test policy and organisational test practices | This page, [Test policy](#test-policy) |
+| Test plan | This page and the CI workflows in `.github/workflows/` |
+| Test design and test case specifications | [Test design](#test-design) and the comments at the top of each test |
+| Test procedure | `tests/CMakeLists.txt` (how each test runs) |
+| Test data | `examples/`, `tests/data/` |
+| Test environment | The runner matrix in `ci.yml`, with software GPU adapters |
+| Test logs and incident reports | GitHub Actions logs and artifacts; GitHub issues |
+| Test completion report | The PR's checks; the nightly validation report |

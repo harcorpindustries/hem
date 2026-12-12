@@ -7,26 +7,32 @@
 *by [Harcorp Industries](https://harcorp.ai)*
 
 **A GPU world engine**: physics simulation, CAD, electronics design, robotics, 3D content
-creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
+creation and film/video production in one tool, written in pure C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language)) on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
 Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan). Today HEM is a complete
 GPU 3D FDTD electromagnetic simulator; the rest is on the roadmap in [PLAN.md](PLAN.md).
-It is one universal tool, not a bundle: every object can be designed, wired, simulated, animated, rendered and manufactured in the same document, and every feature is open both to people in the app and to AI agents through MCP.
+It is one universal tool, not a bundle: every object can be designed, wired, simulated, animated, rendered and manufactured in the same document, and every feature is open both to people in the app and to AI agents through MCP ([MCP 2025-11-25](docs/standards.md#mcp)).
 
 > Status: stable 1.x releases. The C API and the scene format (schema version 1) only grow
 > within 1.x; nothing is removed or changed incompatibly. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
-- **Electromagnetics:** 3D FDTD (Yee) on GPU compute shaders, with a multithreaded CPU
-  reference solver; CPML absorbing boundaries; PEC, lossy and dispersive
-  (Drude / Lorentz / Debye) materials; conformal curved surfaces, thin wires and sheets;
-  STL meshes.
+- **Electromagnetics:** 3D FDTD (Yee) on GPU compute shaders, with a multithreaded CPU reference
+  solver; CPML ([Roden and Gedney 2000](docs/standards.md#cpml)) absorbing boundaries; PEC,
+  lossy and dispersive (Drude / Lorentz / Debye) materials; conformal curved surfaces, thin
+  wires and sheets; STL meshes.
 - **Excitations and outputs:** point sources, plane waves (TFSF), lumped ports; probes,
-  frequency-domain monitors, near-to-far-field and radar cross-section, S-parameters
-  (Touchstone), VTK export.
-- **Particles:** charged particles (particle-in-cell) that move in the fields and drive them
-  back: electron beams, plasmas, space-charge-limited emission; photon detectors that turn
-  field energy flux into photon counts.
+  frequency-domain monitors, near-to-far-field
+  ([IEEE Std 145-2025](docs/standards.md#far-field)) and radar cross-section
+  ([IEEE Std 686-2024](docs/standards.md#rcs)), S-parameters
+  ([Kurokawa 1965](docs/standards.md#s-parameters); Touchstone,
+  [Touchstone 2.1](docs/standards.md#touchstone)), VTK
+  ([Kitware VTK file formats](docs/standards.md#vtk)) export.
+- **Particles:** charged particles (particle-in-cell,
+  [Birdsall and Langdon](docs/standards.md#pic)) that move in the fields and drive them back:
+  electron beams, plasmas, space-charge-limited
+  ([Child 1911, Langmuir 1913](docs/standards.md#child-langmuir)) emission; photon detectors
+  that turn field energy flux into photon counts.
 - **App:** live slices, a 3D scene view with the field as a volume (cloud and isosurfaces),
   far-field and S-parameter plots, timeline replay, trackpad gestures, resizable panels.
 - **Automation:** headless CLI, a C API and SDK, and an MCP server for agents.
@@ -51,6 +57,10 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 | `hem`      | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
 | `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
 | `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
+
+`hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
+with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
+it is closed, so a full disk is reported. The same holds for `hem-cli validate`.
 
 ## C API
 
@@ -94,6 +104,40 @@ target_link_libraries(my_tool PRIVATE hem::hem)
 The library exports only the `hem_*` functions declared in the headers. Inside this source
 tree, link `hem_core` to use the same API as a static library.
 
+## Validation and standards
+
+Every solver is checked against analytical or published reference results before it ships, and
+the checks follow the procedure of published standards wherever one exists:
+
+- **Electromagnetics:** [IEEE Std 1597.1-2022](docs/standards.md#cem-validation), with
+  Feature Selective Validation (FSV) for comparing curves;
+  [IEEE Std 1597.2-2010](docs/standards.md#cem-benchmarks) (now inactive-reserved) as a
+  catalogue of canonical problems; the code-verification tests of
+  [IEC/IEEE 62704-1:2026](docs/standards.md#sar) where they fit.
+- **Heat and fluids:** [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (comparison error E
+  and validation uncertainty u_val, reported as E ± u_val), with the grid convergence index of
+  [Celik et al. 2008](docs/standards.md#gci).
+- **Water and steam:** IAPWS-IF97 ([IAPWS R7-97(2012)](docs/standards.md#iapws-if97)), against
+  its published verification tables.
+- **Room acoustics:** [ISO 3382-1:2009](docs/standards.md#reverberation-time) and
+  ISO 3382-2:2008 for the decay parameters, [IEC 61260-1:2014](docs/standards.md#octave-bands)
+  for the octave and third-octave bands.
+- **Process:** [IEEE Std 1012-2024](docs/standards.md#vv-process) for planning the verification
+  and validation and tracing each requirement to its tests.
+
+A nightly workflow (`.github/workflows/validation.yml`) runs the validation cases on standard
+GitHub-hosted runners and publishes a report (Markdown, HTML and
+[JSON](docs/standards.md#json)) as a workflow artifact;
+how each case is run and judged is in [docs/validation.md](docs/validation.md). Run it
+yourself with `hem-cli validate` (`--list` names each case's standard, `--quick` runs the
+cases that take seconds, `--verbose` prints every check, FSV result and convergence study). Every term with
+a standard behind it is defined, with its edition, in [docs/standards.md](docs/standards.md).
+
+No body certifies simulation software, and HEM claims no certification or compliance: it
+follows the procedures above and publishes the results. GPU tests in CI run on software adapters
+(lavapipe on Linux, WARP on Windows, the virtual GPU of hosted macOS runners); runs on real GPU
+hardware are not yet part of the report.
+
 ## Roadmap
 
 HEM is becoming a GPU world engine: coupled physics from quantum and atomic scales up to
@@ -109,7 +153,7 @@ on the same document, with everything editable by people and by AI agents throug
 | 0.1–0.6 | Bootstrap, FDTD core, CPML, GUI, materials and plane waves, dispersive media, far field, S-parameters |
 | 0.7–0.14 | App redesign, scene editing, far-field and S-parameter views, STL meshes, conformal metal, 3D view |
 | 1.0–1.1 | Installable packages, stable C API and SDK, MCP server and in-app agent link |
-| 1.2 | Charged particles (PIC) and photon detectors, SI units, resizable panels |
+| 1.2 | Charged particles (PIC) and photon detectors, SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)), resizable panels |
 | 1.3 | Volume view: field clouds and isosurfaces |
 | 1.4 | Trackpad gestures, faster CPU and GPU solvers, idle power saving, stricter CI |
 | 1.5 (next) | GPU speed: fewer dispatches per step, DFT decimation, shared-memory tiling, multi-GPU |
@@ -147,10 +191,15 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 
 - Branching: GitHub Flow. Short-lived `feat/`, `fix/`, `perf/`, `refactor/`,
   `docs/`, `ci/`, `chore/` branches, squash-merged into `main` via pull request.
-- Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/).
-- Versions follow [Semantic Versioning](https://semver.org/); see `CHANGELOG.md`.
+- Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) ([Conventional Commits 1.0.0](docs/standards.md#conventional-commits)).
+- Versions follow [Semantic Versioning 2.0.0](https://semver.org/); see `CHANGELOG.md`.
 - All builds and tests run on GitHub Actions.
 - UI design rules (palette, radii, type, components, motion) are in `DESIGN.md`.
+- C code follows the SEI CERT C ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) rules that CI checks, with MISRA C ([MISRA C:2025](docs/standards.md#misra-c)) as guidance; the
+  editions, checks and recorded exceptions are in
+  [docs/coding-standard.md](docs/coding-standard.md).
+- Every change updates its docs and `CHANGELOG.md`, and cites standards on first use; see
+  [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

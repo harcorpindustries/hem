@@ -1,9 +1,10 @@
 # HEM for AI agents (MCP)
 
-`hem-mcp` makes HEM available to AI agents through the Model Context Protocol (MCP). An agent
+`hem-mcp` makes HEM available to AI agents through the Model Context Protocol (MCP,
+[revision 2025-11-25](standards.md#mcp)). An agent
 connected to it can do everything the app and the command line can: open and build scenes,
-check them, run them on the GPU, look at the fields, read probes, monitors, far field and
-S-parameters, and export files.
+check them, run them on the GPU, look at the fields, read probes, monitors, far field ([IEEE Std 145-2025](standards.md#far-field)) and
+S-parameters ([Kurokawa 1965](standards.md#s-parameters)), and export files.
 
 ## Setting it up
 
@@ -78,6 +79,10 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 for an overview of every n-th value instead) and `photons` (`hits_next_cursor`, with the same
 `seed`). Follow the cursor until it is absent.
 
+Resource IDs and numbers on the command line are read strictly: `hem://job/1abc` is an
+unknown resource, not job 1. Over HTTP, a request whose request line cannot be read gets
+400 Bad Request.
+
 **Subscriptions.** `resources/subscribe` to `hem://scene/{id}`, `hem://job/{id}` or
 `hem://world/{id}` sends `notifications/resources/updated` when the scene is edited, the job
 finishes, or the world steps; `resources/read` gives the new state. Notifications go to the
@@ -123,6 +128,11 @@ the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1)
 `iso_level_db` and `iso_level2_db` (isosurfaces in dB below the colour range; 0 turns the
 second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
 then shows it, and the state reports the settings and the volume's range.
+
+The view action's `colormap`, like the `colormap` argument of the picture tools, is `auto`
+(viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)) for magnitudes, the cyan–amber diverging map for signed components), `viridis`,
+`cividis` (even for every kind of colour vision), `diverging` or `night`. DESIGN.md
+("Field colormaps") says how they are checked for colour-vision deficiency ([Machado et al. 2009](standards.md#cvd-simulation)).
 
 `app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
 vignette) and `scroll_zoom` (trackpad scrolling zooms instead of panning), `speed` sets
@@ -205,7 +215,7 @@ the most recent.
 
 ### Scenes
 
-Scenes use the JSON scene format (resource `hem://docs/scene-format`). Edits go through the
+Scenes use the JSON ([RFC 8259](standards.md#json)) scene format (resource `hem://docs/scene-format`). Edits go through the
 same loader as files, so a bad edit is rejected with the loader's message and the scene stays
 as it was.
 
@@ -255,13 +265,13 @@ its GPU memory until `job_close`.
   included; `plane.origin_uv_m` and `cell_uv_m` give the coordinates.
 - `probes` gives signals and spectra with their strongest peaks (resonances).
 - `monitor` gives frequency-domain planes from DFT monitors.
-- `far_field` gives radar cross-section: backscatter, theta cuts and the maximum.
+- `far_field` gives radar cross-section ([IEEE Std 686-2024](standards.md#rcs)): backscatter, theta cuts and the maximum.
 - `photons` shows light as particles on a photon detector (a monitor of type
   `photon_detector`): detection events drawn from the wave's energy flux at the detector's
   frequency, a histogram along the detector against the counts the flux predicts (with a
   chi-square to compare them), the energy and photons per hertz that crossed it, and a
   picture of where the photons landed. `photons` and `seed` override the scene's values and
-  `file` writes every event as CSV. This is a semi-classical picture: it does not model
+  `file` writes every event as CSV ([RFC 4180](standards.md#csv)). This is a semi-classical picture: it does not model
   quantum states of light.
 - `particles` reads the charged particles of a run job, while it runs or after: totals now
   and over time (count, injected, removed, kinetic and field energy, charge escaped through
@@ -281,7 +291,7 @@ its GPU memory until `job_close`.
 - `field_box` gives the field on every node (or every n-th) of a 3D box; `material_slice`
   shows which material each grid node got, to check the discretisation.
 - `waveform`, `material_eps` and `geometry_at` check the inputs without running: an
-  excitation's samples and band, a material's complex permittivity over frequency, and which
+  excitation's samples and band, a material's complex permittivity ([IEC 80000-6:2022](standards.md#em-quantities)) over frequency, and which
   objects and material are at given points.
 - `run`, `sparams_run`, `particle_trace`, `device_info` and `selftest` take every solver
   option: `backend`
@@ -311,7 +321,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
 - `world_schema` lists the option sets: `material.thermal`, `.fluid`, `.mechanical`,
   `.acoustic`, `.phase_change`, `world`, `region`, `physics`, `coupling`, `output`, and one per
   module kind (`module.source`, `module.relaxation`, `module.em`, ...). With `id` it gives one
-  set in full: every key's type, SI unit, range, default and meaning, and a JSON Schema.
+  set in full: every key's type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range, default and meaning, and a JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)).
 - `material_physics` reads a scene material's property groups, sets values (`set: {thermal:
   {conductivity: 401}}`; numbers, `{value}`, or tables `{T: [...], value: [...]}`; `null`
   removes a key), checked against the schema before the scene loader sees them, removes a
@@ -331,7 +341,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   nothing). `world_close` frees it.
 - `world_frames` lists the frame tree and carries a point or vector between two frames at a
   time; `world_environment` gives gravity, magnetic field, pressure, temperature, density and
-  irradiance at a point of a frame, as modules see them. Frames, regions and objects in frames,
+  irradiance ([ISO 80000-7:2019](standards.md#radiation-quantities)) at a point of a frame, as modules see them. Frames, regions and objects in frames,
   `physics[].units` and the `environment` block are edited like the rest of the scene
   (`item_add` on `frames`, `scene_patch` for `environment`), checked by their option sets
   (`frame`, `environment`, `environment.gravity`, ..., `units`, `object`).
@@ -359,17 +369,19 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   scene's `environment` unless a boundary gives its own.
 - Acoustics (docs/physics/acoustics.md): `acoustics_setup` gives an object (a room, an
   enclosure) or a region an acoustics module with its options (background medium, boundaries,
-  sources, probes, monitors, air absorption, device; `world_schema` id `module.acoustics`) and
+  sources, probes, monitors, air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), device; `world_schema` id `module.acoustics`) and
   couples another module's temperature into it (`temperature_from`, e.g. `heat.T`) so the speed
   of sound follows `c(T)`, as one undo step: the operator `acoustics.setup`. Options stay
   editable with `prop_set` (`physics/acoustics/sources/0/frequency`). After `world_open` and
   `world_run`: `acoustics_report` (time step, sound speeds, temperatures, energy, probes,
   monitors, the grid's resolved frequency), `acoustics_probe` (a probe's pressure or velocity
   every step, or its spectrum, a page at a time), `acoustics_map` (a monitor's Leq or DFT map,
-  a page at a time), `acoustics_room` (ISO 3382-1: EDT, T20, T30, C50, C80, D50 and centre time,
-  broadband and per octave or third octave, with Sabine's and Eyring's predictions when given
-  the room's volume, surface and absorption) and `acoustics_auralise` (the listener's sound as a
-  WAV file in the output folder, or a dry recording convolved with the probe's response). A
+  a page at a time), `acoustics_room` ([ISO 3382-1:2009](standards.md#reverberation-time): EDT, T20, T30,
+  C50, C80, D50 and centre time, broadband and per octave or third octave
+  ([IEC 61260-1:2014](standards.md#octave-bands)), with Sabine's and Eyring's predictions
+  ([Sabine 1922, Eyring 1930](standards.md#sabine-eyring)) when given the room's volume, surface
+  and absorption) and `acoustics_auralise` (the listener's sound as a
+  WAV ([RIFF WAVE 1991](standards.md#wav)) file in the output folder, or a dry recording convolved with the probe's response). A
   recording a source plays (`signal: wav`) is read through the same path rules as every file:
   relative to the output folder, inside the server's root.
 - Fluid flow (docs/physics/fluids.md): `fluid_setup` gives an object (a room, a duct, a wind

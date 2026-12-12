@@ -44,7 +44,7 @@ under "Derived tones" below).
 | `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
 | `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
 
-Text contrast follows WCAG AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
+Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
 `WARN` and `ALERT` used as text) is at least 4.5:1 on every surface (`BG`, `PANEL`, `HEADER`,
 `HOVER`, `PRESSED`): the lowest pair, dim text or alert red on a selected row, is 4.6:1. CI
 checks every pair (`unit.contrast`), so a palette change that breaks one fails the build.
@@ -84,19 +84,57 @@ These tones are used inside widgets and aren't palette tokens:
 
 ### Plot traces
 
-Probe traces cycle through these colours, in order:
-`#5BFF8F` green, `#FFB000` amber, `#00D8FF` cyan, `#FF5E9C` pink, `#C9D9CE` grey, `#9C7BFF` violet.
+Probe and S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) traces cycle through these colours, in order (`HEM_TRACE_COLORS` in
+`theme.h`): `#5BFF8F` green, `#FFB000` amber, `#7FC8FF` sky blue, `#FF5E9C` pink, `#C9D9CE`
+grey, `#9C7BFF` violet. Particle species use the Okabe–Ito palette (Okabe and Ito 2008, "Color
+Universal Design"; `HEM_SPECIES_COLORS`): `#56B4E9`, `#E69F00`, `#009E73`, `#F0E442`, `#CC79A7`,
+`#D55E00`.
+
+Within each set, every pair stays at least 10 apart in CIEDE2000 (CIE 015:2018) for normal
+vision and for protanopia, deuteranopia and tritanopia, simulated with the severity-1.0
+matrices of Machado, Oliveira and Fernandes (2009). Traces are also drawn as text in the probe
+legend, so each keeps 4.5:1 on the panel. The third trace was cyan `#00D8FF`, which a
+tritanope could not tell from the first trace (7.9 apart). The species set was a custom
+one whose blue and violet merged for deuteranopes (0.8 apart). `unit.colormap_cvd` checks
+the palettes. Each trace and species also has a name in its legend, so colour is never the
+only cue.
 
 ### Field colormaps
 
-Defined in `shaders/slice.wgsl`. **Auto** picks Night vision for magnitudes (|E|, |H|) and
-Diverging for signed components.
+Defined in `shaders/slice.wgsl` and `shaders/volume.wgsl`, with the same ramps on the CPU in
+`src/io/slice_image.c` (MCP ([MCP 2025-11-25](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) for magnitudes
+(|E|, |H|, densities) and Diverging for signed components.
+
+No formal standard covers colour maps for scientific data. HEM follows the published design
+criteria. A sequential map must be perceptually uniform, with even steps in a uniform colour
+space and lightness that rises at every step. It must also keep its order for the three
+colour-vision deficiencies. Viridis (van der Walt and Smith 2015) and cividis (Nuñez,
+Anderton and Renslow 2018, PLOS ONE 13(7): e0199239) were designed to meet these criteria.
+Colour differences are judged with CIELAB and CIEDE2000 (CIE 015:2018, Colorimetry, 4th
+edition).
 
 | Name | Ramp | Default for |
 |---|---|---|
-| Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | magnitudes |
+| Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) | standard perceptual viridis (dark violet → teal → yellow) | magnitudes |
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
-| Viridis | standard perceptual viridis | user choice |
+| Cividis | blue → grey → yellow, even for every kind of colour vision | user choice |
+| Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | user choice |
+
+CI checks the maps (`unit.colormap_cvd`) for normal vision, protanopia, deuteranopia and
+tritanopia. It checks:
+
+- Viridis and cividis get lighter at every one of 64 steps, over at least 60 units of L*.
+- Their largest CIEDE2000 step is at most 2.6 times their smallest for normal vision
+  (viridis 1.95, cividis 2.14). Cividis also stays within that bound for all three
+  deficiencies.
+- The diverging map gets lighter away from zero on both sides, and its two sides stay at
+  least 20 apart from a quarter of full scale on.
+
+Night vision, the brand's green ramp, was the default for magnitudes until 2026-12. It is
+kept as a choice but is not perceptually uniform: its steps vary 8.4-fold. CI also simulates
+the three deficiencies on the gui-smoke screenshots (`tests/gui/cvd_screens.py`), puts the
+results in the screenshot artifact (`cvd/`), and fails if two colours of the same meaning set
+(semantic, traces, species) come within 10 on screen.
 
 **Smooth field** (Display menu, on by default): the slice texture keeps one texel per cell,
 and `shaders/slice_quad.wgsl` interpolates the colours bilinearly between cell centres at
@@ -155,13 +193,29 @@ Writing rules:
   | No issues (the pre-run checks) | Ready (that is the run state) |
   | Edited (unsaved or unapplied changes) | Dirty, modified |
   | Find a command (the palette) | Search, command bar |
-- **SI units with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
+- **SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)) with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
   `1.907 ps`, `30.00 mm`, `10.00 nm`, `500.0 THz`. Live values keep four significant
   digits so their width doesn't jump; labels and rulers drop trailing zeros (`140 mm`,
   ticks `100 nm`). Lengths, times and frequencies are never shown in a fixed unit, so a
   2 µm scene with 10 nm cells reads like a 200 mm one with 1 mm cells. Fields are `V/m`,
   `A/m`; impedances `50 Ω`.
-- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.2e-3 V/m`.
+- **Numbers and units follow ISO 80000-1:2022 and the SI Brochure** (9th edition, text
+  version 4.01 of 2026). Every value on screen goes through `src/io/si_units.h`:
+  - a space between the number and the unit, also before `%` and `°C` (`42 %`, `20 °C`),
+    but none before the plane-angle signs (`45°`, `5′`): `hem_unit_space()`;
+  - the minus sign U+2212, never a hyphen (`−3.2 dB`); a signed readout shows `+` too
+    (`+1.234 mV/m`, `hem_format_si_signed()`);
+  - powers of ten as `× 10⁻³`, never `e-3`: a unit that takes a prefix gets one
+    (`1.234 mV/m`), and a value whose unit takes none (a count, a density per hertz, a
+    relative permittivity ([IEC 80000-6:2022](docs/standards.md#em-quantities))) is written `1.234 × 10¹²` (`hem_format_sci()`, `hem_format_number()`);
+  - columns of numbers line up in the mono font with `hem_text_pad_left()`, which counts the
+    minus sign as one character.
+
+  CI checks the app's sources for format strings that would bypass these helpers
+  (`unit.units_on_screen`: no `%e` or `%g`, no `%d%%`, no hyphen in front of a number, no
+  `%+`). Clipboard text, CSV ([RFC 4180](docs/standards.md#csv)) files and the log keep machine-readable numbers and are marked
+  `units-lint: ok`.
+- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.200 mV/m`.
 - **Plain names in lists**: scene tree rows read `name · Box, copper`, not abbreviations.
 - **Short, plain state words**: No scene, Ready, Running, Paused, Complete, Unstable, Error.
 - **Status pairs**: a dim label followed by a bright mono value (`Step  1250 / 1500`).
@@ -288,7 +342,7 @@ Alignment rules:
 The app can open more OS windows on the same simulation, in the same theme, from **View >
 Windows**:
 
-- **New view window ▸** Slice, 3D, Far field, S-parameters, Photons: a second working area
+- **New view window ▸** Slice, 3D, Far field ([IEEE Std 145-2025](docs/standards.md#far-field)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), Photons: a second working area
   with its own view, plane, display settings and camera, so a slice and the 3D view (or a
   field and the far field) can be side by side. Its view tabs switch what it shows; its
   title says which ("3D — HEM — Harcorp Industries", like every window's title).
@@ -339,7 +393,7 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
   grows sections per aspect of a thing (shape, material, physics, results) rather than one
   panel per domain.
 - **Options**: editors for anything with options are generated from the one option schema
-  (`src/schema/`), the same description agents get through MCP; CI checks that every option
+  (`src/schema/`), the same description agents get through MCP ([MCP 2025-11-25](docs/standards.md#mcp)); CI checks that every option
   is reachable from the app and from MCP (`unit.option_parity`).
 
 ## Components
@@ -361,12 +415,12 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti, Probe signals .csv, S-parameters Touchstone / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
+| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
-| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
+| Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
 | Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
 
@@ -622,7 +676,7 @@ PEC materials and the read-outs (a mesh's file, triangle count and size) are rea
 key–value rows; everything else in the scene format has an editor.
 
 **Editors come from the option schema** (`src/schema/`): each scene item kind
-describes its options once, with the JSON key, a sentence-case label, a one-line help
+describes its options once, with the JSON ([RFC 8259](docs/standards.md#json)) key, a sentence-case label, a one-line help
 text, type, SI unit and range. `edit_options()` in `src/app/panels.c` draws them with the
 rows above (numbers and quantities, three-field vectors, combos for choices, toggles,
 names as text fields, frequency lists with a count, a nested caption for a signal) and
@@ -893,7 +947,7 @@ show the field inside the domain as a volume, not only one slice.
   setting and is corrected for the step length.
 - **Isosurface:** the first sample past a level, refined by bisection, shaded with the
   view's head light from the gradient (two-sided, soft rim). Magnitudes: accent green, the
-  second level warn amber at 35 % (Viridis: the map's colour). Signed components: amber
+  second level warn amber at 35 % (Viridis and Cividis: the map's colour). Signed components: amber
   where positive, cyan where negative, the second level lighter. 85 % opaque, 55 % over a
   cloud.
 - **Quality:** Fast, Balanced, Fine: 160, 320, 640 steps at most, 1, 0.6, 0.35 texels a
@@ -944,7 +998,7 @@ drawing; both are read back asynchronously, so the app and the solver never wait
 - **Empty states:** when there is nothing to show, the view gives a centred title-colour
   line and a dim hint naming the scene block or example that would enable it.
 - **Far field:**
-  - A polar plot of bistatic RCS over a 40 dB range, with rings every 10 dB and spokes
+  - A polar plot of bistatic RCS ([IEEE Std 686-2024](docs/standards.md#rcs)) over a 40 dB range, with rings every 10 dB and spokes
     every 30°. The two great-circle planes (φ 0°/180° and φ 90°/270°) are drawn as trace
     colours 1 and 2.
   - A segmented frequency picker.
@@ -963,7 +1017,7 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     one, **Replay** and **Export .csv** (secondary buttons).
   - The detector plane in a well: photons appear one by one and build up the pattern, on a
     logarithmic clock from 1 to all events over 6 s (Replay starts again). The newest 400
-    photons are near-white `#EBFFF0` dots (3 px); older ones merge into a night-vision
+    photons are near-white `#EBFFF0` dots (3 px); older ones merge into a viridis
     density grid (about 2,400 cells, so the draw list stays within 16-bit indices).
     Intensity shows the flux on the same grid. A thin plane (a 2-D scene) is stretched to
     half the well's height, and the axis label says so. Plane extents are labelled in mm in
@@ -988,7 +1042,8 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     20 µPa/Hz on a logarithmic frequency axis from the time step's Nyquist frequency down
     three decades, 60 dB deep, with decade lines brighter.
   - A side bar (when the view is wider than 760 px) in a `HEADER` card: **Room
-    acoustics**, a table of EDT, T30 (T20 when the decay is shorter), C80 and D50 for the
+    acoustics**, a table of EDT, T30 (T20 when the decay is shorter), C80 and D50
+    ([ISO 3382-1:2009](docs/standards.md#reverberation-time)) for the
     whole band (title colour) and each octave from 63 Hz to 8 kHz (text colour), an em dash
     where the decay is too short to measure.
   - Hovering a plot replaces the module, probe and sample count in the top-right corner with
@@ -1160,6 +1215,12 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 - Reuse the widgets in `ui_widgets.h` before writing new drawing code. Any new widget should
   be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
 - Put live numbers in the mono font with SI units.
+- UI code follows [docs/coding-standard.md](docs/coding-standard.md) like the rest of HEM:
+  integer loop counters (a float counter can stall, as the Sound view's frequency decades
+  once did for a spectrum starting at 0 Hz) and value comparisons, not `memcmp`, for
+  settings structs.
+- A damaged line in the preferences file keeps that setting's default (a panel width or a
+  volume setting is never set to NaN), and saving the preferences reports a failed write.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),

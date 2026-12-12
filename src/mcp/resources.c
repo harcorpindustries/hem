@@ -2,8 +2,10 @@
  * Resources: the scene format and MCP guide (embedded), the example scenes, the open scenes
  * and any file by file:// URI (result files are linked that way).
  */
+#include "io/parse_num.h"
 #include "mcp/internal.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,8 +126,11 @@ cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_
     }
     if (strncmp(uri, "hem://job/", 10) == 0 || strncmp(uri, "hem://world/", 12) == 0) {
         const int job = uri[6] == 'j';
-        cJSON *st =
-            job ? mcp_job_resource(srv, atoi(uri + 10)) : mcp_world_resource(srv, atoi(uri + 12));
+        int id = -1;
+        cJSON *st = NULL;
+        if (hem_parse_int(uri + (job ? 10 : 12), 0, INT_MAX, &id) == 0) {
+            st = job ? mcp_job_resource(srv, id) : mcp_world_resource(srv, id);
+        }
         if (!st) {
             snprintf(err, err_size, "no such %s", job ? "job" : "world");
             return NULL;

@@ -16,6 +16,7 @@
 #include "io/image_png.h"
 #include "io/out_csv.h"
 #include "io/out_vti.h"
+#include "io/parse_num.h"
 #include "io/scroll_input.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
@@ -124,11 +125,20 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             usage();
             exit(0);
         } else if (strcmp(s, "--smoke-test") == 0 && i + 1 < argc) {
-            a->smoke_frames = atoi(argv[++i]);
+            if (hem_parse_int(argv[++i], 0, 1000000, &a->smoke_frames) != 0) {
+                fprintf(stderr, "bad --smoke-test (frames)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--smoke-steps") == 0 && i + 1 < argc) {
-            a->smoke_steps = atoi(argv[++i]);
+            if (hem_parse_int(argv[++i], 0, 1000000, &a->smoke_steps) != 0) {
+                fprintf(stderr, "bad --smoke-steps\n");
+                return -1;
+            }
         } else if (strcmp(s, "--idle-test") == 0 && i + 1 < argc) {
-            a->idle_test = atof(argv[++i]);
+            if (hem_parse_double(argv[++i], 0.0, 3600.0, &a->idle_test) != 0) {
+                fprintf(stderr, "bad --idle-test (seconds)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--tour") == 0 && i + 1 < argc) {
             a->tour = argv[++i];
         } else if (strcmp(s, "--record") == 0 && i + 1 < argc) {
@@ -143,20 +153,28 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
-            if (sscanf(argv[++i], "%dx%d", &a->width, &a->height) != 2) {
+            int wh[2];
+            if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
                 fprintf(stderr, "bad --size\n");
                 return -1;
             }
+            a->width = wh[0];
+            a->height = wh[1];
         } else if (strcmp(s, "--review") == 0 && i + 1 < argc) {
-            a->review = atof(argv[++i]);
+            if (hem_parse_double(argv[++i], 0.0, 1.0, &a->review) != 0) {
+                fprintf(stderr, "bad --review (0 to 1)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
         } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
             a->agent = 1;
-            a->agent_port = atoi(argv[++i]);
+            if (hem_parse_int(argv[++i], 0, 65535, &a->agent_port) != 0) {
+                fprintf(stderr, "bad --agent-port (0 to 65535)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--scale") == 0 && i + 1 < argc) {
-            a->scale = atof(argv[++i]);
-            if (!(a->scale >= 0.5 && a->scale <= 4.0)) {
+            if (hem_parse_double(argv[++i], 0.5, 4.0, &a->scale) != 0) {
                 fprintf(stderr, "bad --scale (0.5 to 4)\n");
                 return -1;
             }
@@ -305,9 +323,9 @@ static int dir_writable(const char *path) {
     if (!f) {
         return 0;
     }
-    fclose(f);
-    remove(probe);
-    return 1;
+    const int ok = fclose(f) == 0;
+    (void)remove(probe); /* a probe left behind is empty and harmless */
+    return ok;
 }
 
 /* Output path next to the scene file: "<scene stem><suffix>", or "hem<suffix>" for the demo.
@@ -560,7 +578,10 @@ static void export_far_field(App *app) {
             }
         }
     }
-    fclose(f);
+    if (fclose(f) != 0) {
+        HEM_FAIL("export: could not finish writing %s (disk full?)", path);
+        return;
+    }
     HEM_INFO("far field written to %s", path);
     hem_app_notice(app, HEM_COL_ACCENT, "Far field written to %s", path);
 }
@@ -2313,7 +2334,8 @@ static int record_frame(App *app, Recorder *r, const char *path) {
                  "-vf \"scale=1920:-2:flags=lanczos\" -c:v libx264 -preset slow -crf 16 "
                  "-pix_fmt yuv420p -movflags +faststart -an %s",
                  r->w, r->h, qpath);
-        r->pipe = hem_popen(cmd, HEM_PIPE_W);
+        /* D3 (docs/coding-standard.md): the only argument is quoted by hem_shell_quote() */
+        r->pipe = hem_popen(cmd, HEM_PIPE_W); // NOLINT(cert-env33-c)
         if (!r->pipe) {
             HEM_FAIL("record: could not start ffmpeg");
             return -1;
@@ -2329,7 +2351,11 @@ static int record_frame(App *app, Recorder *r, const char *path) {
         return -1;
     }
     for (uint32_t y = 0; y < r->h; ++y) {
-        fwrite(px + (size_t)y * row, 1, (size_t)r->w * 4u, r->pipe);
+        if (fwrite(px + (size_t)y * row, 1, (size_t)r->w * 4u, r->pipe) != (size_t)r->w * 4u) {
+            free(px);
+            HEM_FAIL("record: ffmpeg stopped taking frames");
+            return -1;
+        }
     }
     free(px);
     r->frames++;
@@ -2912,8 +2938,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
         }
         const char *cmap = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "colormap"));
-        static const char *const cmaps[] = {"auto", "night", "diverging", "viridis"};
-        for (int i = 0; cmap && i < 4; ++i) {
+        static const char *const cmaps[HEM_CMAP_COUNT] = {"auto", "night", "diverging", "viridis",
+                                                          "cividis"};
+        for (int i = 0; cmap && i < HEM_CMAP_COUNT; ++i) {
             if (strcmp(cmap, cmaps[i]) == 0) {
                 app->w->view.colormap = i;
             }
@@ -3010,7 +3037,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             if (cJSON_IsBool(xr)) {
                 app->w->v3d.xray = cJSON_IsTrue(xr);
             }
-            if (memcmp(&before, vs, sizeof before) != 0) {
+            if (!hem_volume_settings_equal(&before, vs)) {
                 hem_prefs_save(&app->prefs);
             }
         }
@@ -3675,14 +3702,14 @@ int main(int argc, char **argv) {
     }
     if (args.layout) {
         HemLayout *L = app.w->layout;
-        float v[5] = {0, 0, 0, 0, 0};
-        const int n = sscanf(args.layout, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+        double v[5] = {0, 0, 0, 0, 0};
+        const int n = hem_parse_doubles(args.layout, ',', 0.0, 1e5, v, 3, 5);
         if (n >= 3) {
-            L->left_w = v[0];
-            L->right_w = v[1];
-            L->log_h = v[2];
-            L->split_left = n >= 4 ? v[3] : 0.0f;
-            L->split_right = n >= 5 ? v[4] : 0.0f;
+            L->left_w = (float)v[0];
+            L->right_w = (float)v[1];
+            L->log_h = (float)v[2];
+            L->split_left = n >= 4 ? (float)v[3] : 0.0f;
+            L->split_right = n >= 5 ? (float)v[4] : 0.0f;
         }
     }
     if (args.select) {
@@ -3712,7 +3739,10 @@ int main(int argc, char **argv) {
                     hem_app_add_item(&app, (HemAddKind)kinds[k].add);
                 } else {
                     app.sel_kind = kinds[k].sel;
-                    app.sel_index = colon ? atoi(colon + 1) : 0;
+                    app.sel_index = 0;
+                    if (colon && hem_parse_int(colon + 1, 0, 1 << 20, &app.sel_index) != 0) {
+                        fprintf(stderr, "bad --select index: %s\n", colon + 1);
+                    }
                 }
             }
         }
@@ -3749,7 +3779,11 @@ int main(int argc, char **argv) {
     if (args.sheet) {
         if (strncmp(args.sheet, "settings", 8) == 0) { /* "settings:N" opens category N */
             hem_sheet_open(&app, HEM_SHEET_SETTINGS);
-            app.settings_tab = args.sheet[8] == ':' ? atoi(args.sheet + 9) : 0;
+            app.settings_tab = 0;
+            if (args.sheet[8] == ':' &&
+                hem_parse_int(args.sheet + 9, 0, 64, &app.settings_tab) != 0) {
+                fprintf(stderr, "bad --sheet settings:N\n");
+            }
         } else if (strncmp(args.sheet, "palette", 7) == 0) { /* "palette:words" searches */
             hem_sheet_open(&app, HEM_SHEET_PALETTE);
             if (args.sheet[7] == ':') {
