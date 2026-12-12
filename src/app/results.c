@@ -143,14 +143,14 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
         nk_stroke_circle(cv, nk_rect(cx - r, cy - r, 2 * r, 2 * r), 1.0f,
                          hem_nk(k == 0 ? GRID_2 : GRID, 255));
         if (k < 4) {
-            snprintf(buf, sizeof buf, "%.0f", (double)(top - 10.0f * (float)k));
+            hem_format_number((double)(top - 10.0f * (float)k), 3, buf, sizeof buf);
             text_at(cv, sf, cx + S(4), cy - r + S(8), buf, HEM_COL_TEXT_DIM, 0);
         }
     }
     for (int d = 0; d < 360; d += 30) {
         const float a = (float)(d * RS_PI / 180.0);
         nk_stroke_line(cv, cx, cy, cx + R * sinf(a), cy - R * cosf(a), 1.0f, hem_nk(GRID, 255));
-        snprintf(buf, sizeof buf, "%d\xc2\xb0", d <= 180 ? d : d - 360);
+        hem_format_fixed(d <= 180 ? d : d - 360, 0, "\xc2\xb0", 0, buf, sizeof buf);
         text_at(cv, sf, cx + (R + S(14)) * sinf(a), cy - (R + S(12)) * cosf(a), buf,
                 HEM_COL_TEXT_DIM, 1);
     }
@@ -180,9 +180,10 @@ static void far_field_view(App *app, struct nk_rect area) {
         return;
     }
     if (sim->ff_busy) {
-        char msg[64];
-        snprintf(msg, sizeof msg, "%d%% done",
-                 sim->ff_total ? 100 * sim->ff_done / sim->ff_total : 0);
+        char msg[64], pc[16];
+        hem_format_fixed(sim->ff_total ? 100.0 * sim->ff_done / sim->ff_total : 0.0, 0, "%", 0, pc,
+                         sizeof pc);
+        snprintf(msg, sizeof msg, "%s done", pc);
         hem_ui_state(app->w->nk, area, HEM_UI_STATE_LOADING, "Computing the far field", msg);
         return;
     }
@@ -275,11 +276,16 @@ static void far_field_view(App *app, struct nk_rect area) {
             continue;
         }
         text_at(cv, f, x, y, rows[i].label, HEM_COL_TEXT_DIM, 0);
-        snprintf(buf, sizeof buf, "%.2f dBsm", rows[i].value);
+        hem_format_fixed(rows[i].value, 2, "dBsm", 0, buf, sizeof buf);
         text_at(cv, mf, b.x + b.w - S(4), y, buf, HEM_COL_TITLE, 2);
         y += S(20);
     }
-    snprintf(buf, sizeof buf, "at \xce\xb8 %.0f\xc2\xb0  \xcf\x86 %.0f\xc2\xb0", tmax, pmax);
+    {
+        char ta[16], pa[16];
+        hem_format_fixed(tmax, 0, "\xc2\xb0", 0, ta, sizeof ta);
+        hem_format_fixed(pmax, 0, "\xc2\xb0", 0, pa, sizeof pa);
+        snprintf(buf, sizeof buf, "at \xce\xb8 %s  \xcf\x86 %s", ta, pa);
+    }
     text_at(cv, small_font(ctx), x, y, buf, HEM_COL_TEXT_DIM, 0);
     y += S(26);
     text_at(cv, small_font(ctx), x, y, "Bistatic RCS, 40 dB range", HEM_COL_TEXT_DIM, 0);
@@ -320,7 +326,7 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
         const double y = ymin + k * ystep;
         const float py = bt - (float)((y - ymin) / (ymax - ymin)) * (bt - t);
         nk_stroke_line(cv, l, py, r, py, 1.0f, hem_nk(GRID, 255));
-        snprintf(buf, sizeof buf, "%.0f", y);
+        hem_format_fixed(y, 0, "", 0, buf, sizeof buf);
         text_at(cv, sf, l - S(6), py, buf, HEM_COL_TEXT_DIM, 2);
     }
     text_at(cv, sf, b.x, t + S(2), ylabel, HEM_COL_TEXT_DIM, 0);
@@ -330,7 +336,7 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
     for (int k = 0; k <= 5; ++k) {
         const float px = l + (r - l) * (float)k / 5.0f;
         nk_stroke_line(cv, px, t, px, bt, 1.0f, hem_nk(GRID, 255));
-        snprintf(buf, sizeof buf, "%.3g", (f0 + fspan * k / 5.0) / fscale);
+        hem_format_number((f0 + fspan * k / 5.0) / fscale, 3, buf, sizeof buf);
         text_at(cv, sf, px, bt + S(10), buf, HEM_COL_TEXT_DIM, 1);
     }
     const struct nk_rect old_clip = cv->clip;
@@ -612,8 +618,12 @@ static void sparams_view(App *app, struct nk_rect area) {
                     continue;
                 }
                 yy += S(18);
-                snprintf(buf, sizeof buf, "S%d%d %7.2f dB %7.1f\xc2\xb0", i + 1, j + 1,
-                         sp_db(sp, hover, i, j), sp_phase(sp, hover, i, j));
+                char mag[24], ph[24];
+                hem_format_fixed(sp_db(sp, hover, i, j), 2, "dB", 0, mag, sizeof mag);
+                hem_format_fixed(sp_phase(sp, hover, i, j), 1, "\xc2\xb0", 0, ph, sizeof ph);
+                hem_text_pad_left(mag, sizeof mag, 10); /* columns line up in the mono font */
+                hem_text_pad_left(ph, sizeof ph, 7);
+                snprintf(buf, sizeof buf, "S%d%d %s %s", i + 1, j + 1, mag, ph);
                 text_at(cv, mf, bx + S(8), yy, buf, k_colors[idx % 6], 0);
             }
         }

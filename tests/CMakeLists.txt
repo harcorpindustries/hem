@@ -182,6 +182,11 @@ if(Python3_FOUND)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 if(Python3_FOUND)
+  # numbers on screen go through the SI helpers (ISO 80000-1, SI Brochure)
+  add_test(NAME unit.units_on_screen
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/units_on_screen.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.units_on_screen PROPERTIES LABELS "unit" TIMEOUT 60)
   add_test(NAME unit.cli_particles
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/cli/particles_csv.py
                    $<TARGET_FILE:hem-cli> ${CMAKE_CURRENT_SOURCE_DIR}/data/particle_beam.json
