@@ -102,7 +102,7 @@ only cue.
 ### Field colormaps
 
 Defined in `shaders/slice.wgsl` and `shaders/volume.wgsl`, with the same ramps on the CPU in
-`src/io/slice_image.c` (MCP ([MCP 2025-11-25](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis for magnitudes
+`src/io/slice_image.c` (MCP ([MCP 2025-11-25](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) for magnitudes
 (|E|, |H|, densities) and Diverging for signed components.
 
 No formal standard covers colour maps for scientific data. HEM follows the published design

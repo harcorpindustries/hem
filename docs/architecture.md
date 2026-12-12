@@ -139,7 +139,7 @@ Numbers from text (command lines, environment variables, preferences, resource I
 parsed by one module, `src/io/parse_num.h`: the whole text must be a number in range, so
 `10k` or `2x` is refused instead of becoming 10 or 2.
 
-Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis, and
+Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)), and
 cividis is offered too; both are perceptually uniform and readable with colour-vision
 deficiency, which `unit.colormap_cvd` checks for every map and palette.
 

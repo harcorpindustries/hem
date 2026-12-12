@@ -143,7 +143,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([ISO/IEC/IEEE 26511:2018](docs/standards.md#iso-26511),
   [ISO/IEC/IEEE 26513:2017](docs/standards.md#iso-26513),
   [ISO/IEC/IEEE 26514:2022](docs/standards.md#iso-26514)).
-- App and MCP: the **Cividis** colour map (Nuñez, Anderton and Renslow 2018). It reads the
+- App and MCP: the **Cividis** ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) colour map (Nuñez, Anderton and Renslow 2018). It reads the
   same for every kind of colour vision. It is in Display ▸ Colour map, in the settings
   sheet, and in the `colormap` argument of `app_control` and the MCP picture tools
   (`"cividis"`).
@@ -177,7 +177,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
   `[Reference]` for ports with different impedances (these were refused before).
 - App and MCP: **Auto** now shows magnitudes in viridis, which is perceptually uniform and
-  keeps its order for colour-vision deficiency. It was the night-vision green ramp before;
+  keeps its order for colour-vision deficiency ([Machado et al. 2009](docs/standards.md#cvd-simulation)). It was the night-vision green ramp before;
   signed components keep the cyan–amber diverging map. The photons view and the particle and
   photon density pictures of the MCP tools also use viridis. Night vision is still a choice.
 - App: the third trace colour is sky blue `#7FC8FF` instead of cyan, which tritanopes could
