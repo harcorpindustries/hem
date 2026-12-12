@@ -46,8 +46,8 @@ issues in third-party components that are already fixed upstream in the pinned v
 Each release from 1.7.0 on carries:
 
 - `SHA256SUMS.txt` with the SHA-256 of every file;
-- a software bill of materials, `hem-vX.Y.Z-sbom.cdx.json`, in CycloneDX 1.7 (ECMA-424);
-- build provenance (SLSA v1 provenance predicate) and an SBOM attestation, signed with
+- a software bill of materials, `hem-vX.Y.Z-sbom.cdx.json`, in CycloneDX ([ECMA-424 2nd ed. (CycloneDX 1.7)](docs/standards.md#cyclonedx)) 1.7 (ECMA-424);
+- build provenance (SLSA ([SLSA v1.2](docs/standards.md#slsa)) v1 provenance predicate) and an SBOM attestation, signed with
   Sigstore through GitHub artifact attestations.
 
 To check a downloaded file was built by this repository's release workflow:
