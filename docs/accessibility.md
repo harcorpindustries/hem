@@ -102,4 +102,6 @@ Each pull request runs these checks in CI:
   - **macOS**: the window's content view is asked for its accessibility children, as
     VoiceOver does, and must return the "Run" button as an `AXButton`.
   - **Windows**: the window is asked for its UI Automation provider.
-  - **Linux**: the tree must be published on the accessibility bus of a test session.
+  - **Linux**: the tree must be published on the accessibility bus of a test session, and
+    `tools/atspi_readback.py` reads it back over AT-SPI as Orca would, checking each node's
+    role, name and state.
