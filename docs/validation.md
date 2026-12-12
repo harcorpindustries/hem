@@ -117,7 +117,7 @@ is an exact solution, u_D and u_input are zero; E is then the discretisation err
 
 ## Electromagnetics cases
 
-The EM cases follow IEEE Std 1597.1-2022: every curve comparison (spectra, RCS cuts, waveforms,
+The EM cases follow IEEE Std 1597.1-2022: every curve comparison (spectra, RCS ([IEEE Std 686-2024](standards.md#rcs)) cuts, waveforms,
 field profiles) is scored by FSV next to the error checks. Canonical problems are taken from the
 IEEE Std 1597.2-2010 catalogue where they apply (sphere RCS), and the lossy half-space case
 follows the FDTD code-verification approach of IEC/IEEE 62704-1:2026. Clause numbers of these
@@ -134,7 +134,7 @@ scene and tolerance.
 | `em.mie_rcs` | dielectric sphere E- and H-plane RCS at 4, 6, 8 GHz, Mie at the volume-equivalent radius | 1 dB within 20 dB of the peak (val_rcs) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
 | `em.pec_sphere_rcs` | PEC sphere RCS, conformal cells, PEC Mie series | 1 dB within 20 dB of the peak (val_rcs criterion) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
 | `em.fresnel` | \|R(f)\|, \|T(f)\|, reflected and transmitted pulses (FSV), TF/SF leakage, DFT monitor | 2 %, -60 dB, 1e-3 (val_fresnel) | 1 mm / 2, 1, 0.5 mm, GCI on \|T\| at 6 GHz |
-| `em.sar_halfspace` | \|E(z)\|, local SAR(z), alpha and surface SAR in a 900 MHz tissue half-space | derived from the Yee dispersion error + 0.5 % | 2, 1 mm / 2, 1, 0.5 mm, GCI |
+| `em.sar_halfspace` | \|E(z)\|, local SAR(z) ([IEC/IEEE 62704-1:2026](standards.md#sar)), alpha and surface SAR in a 900 MHz tissue half-space | derived from the Yee dispersion error + 0.5 % | 2, 1 mm / 2, 1, 0.5 mm, GCI |
 | `em.dipole` | Ez(t) at 8, 14, 20 cells against the exact dipole | L2 6 %, 3 %, 3 %; decay 2 % (val_dipole) | 1 mm |
 | `em.cpml` | reflection at face, edge, corner probes | below -60 dB (val_cpml) | - / 1 mm; GCI not applicable |
 | `em.dispersive` | Drude, Lorentz, Debye \|R(f)\| | 0.02, 0.02, 0.03 (val_dispersive) | 1 mm |
@@ -164,6 +164,36 @@ the sanitizers). The full EM level took 7.8 minutes on a standard GitHub Ubuntu 
 cavities 39 s and the 2.5 mm rectangular cavity 35 s. Larger cases are not included because they
 would need larger machines: sphere studies below 0.5 mm, the 3-D antenna and electrically large
 RCS benchmarks of IEEE 1597.2, and the full head models of 62704-1.
+
+## Heat-transfer cases
+
+The heat cases follow the procedure of ASME V&V 20-2009 (R2021). Scenes and tolerances are
+those of the authoritative ctests `unit.heat` and `unit.heat_em`. u_num is the fine-grid GCI
+divided by 1.25 (a standard uncertainty). Against exact references u_D = u_input = 0, so E is
+the discretisation error.
+
+| Case | Reference | Grids (full level) | Tolerance (source) |
+|---|---|---|---|
+| `heat.erfc_slab` | erfc solution of a semi-infinite solid | 50, 100, 200 cells, Crank-Nicolson, dt 0.005 s | 0.006 K on 200 cells; order >= 1.72 (`unit.heat`) |
+| `heat.steady_3d` | triple Fourier series of the equivalent isotropic box | 11^3, 21^3, 41^3 | 0.25 % / 0.8 %; order >= 1.70 (`unit.heat`) |
+| `heat.contact` | piecewise-linear profile with a contact resistance | 50 x 1 mm | 1e-4 K, 2e-4 K (float storage) |
+| `heat.stefan` | Neumann's one-phase Stefan solution | 40, 80, 160 cells | 2 % on the melt front |
+| `heat.radiation_plates` | gray parallel plates | 1 mm | 0.2 % |
+| `heat.radiation_spheres` | concentric gray spheres | 5, 6.67, 10 mm | order >= 0.58 (`unit.heat`) |
+| `heat.microwave` | transfer-matrix absorption; P t / (rho cp V) | 0.5, 1, 2 mm | 3 % on 1 mm and 0.5 mm (`unit.heat_em`); 2 mm feeds the study only |
+| `heat.energy_budget` | energy in = lost + stored | 10 mm | 1e-10 of the budget |
+
+Full-level results on a standard runner (December 2026):
+
+- erfc slab: observed order 2.00 (2.002 against the exact solution). Heat content E = -1.1e-4
+  K m, u_val 1.1e-4 K m.
+- Steady cube: order 2.00. E = 0.0024 K against u_val 0.0024 K.
+- Microwave heating: order about 1.6. E = -5.6e-5 W against u_val 6.0e-5 W. The 2 mm grid is
+  4.3 % from the reference; no ctest covers that grid.
+- Stefan problem: the front is within 1.1 % (limit 2 %), but E is far above u_val (3.4e-5). The
+  mushy range is a modelling error that grid refinement does not remove.
+- Concentric spheres: oscillatory convergence (staircased surfaces move with the grid);
+  E = 0.047 against u_val 0.068.
 
 ## Known limits
 
