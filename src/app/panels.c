@@ -1906,14 +1906,15 @@ static void oscilloscope(App *app, float height) {
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     /* plot well and graticule 10 x 8 in the plot tones of DESIGN.md (no outline) */
-    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(0x0C0F0E, 255));
+    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(HEM_COL_WELL, 255));
     for (int i = 1; i < 10; ++i) {
         float x = b.x + b.w * (float)i / 10.0f;
-        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(0x1C2420, 255));
+        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(HEM_COL_GRID, 255));
     }
     for (int i = 1; i < 8; ++i) {
         float y = b.y + b.h * (float)i / 8.0f;
-        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(i == 4 ? 0x27312C : 0x1C2420, 255));
+        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f,
+                       hem_nk(i == 4 ? HEM_COL_GRID_2 : HEM_COL_GRID, 255));
     }
     if (!sim->has_setup || !sim->setup.nprobe || sim->probe_upto < 2) {
         if (!sim->has_scene) {
@@ -2266,14 +2267,14 @@ static void particle_plot(App *app, float height) {
         return;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(0x0C0F0E, 255));
+    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(HEM_COL_WELL, 255));
     for (int i = 1; i < 10; ++i) {
         const float x = b.x + b.w * (float)i / 10.0f;
-        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(0x1C2420, 255));
+        nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(HEM_COL_GRID, 255));
     }
     for (int i = 1; i < 4; ++i) {
         const float y = b.y + b.h * (float)i / 4.0f;
-        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(0x1C2420, 255));
+        nk_stroke_line(cv, b.x, y, b.x + b.w, y, 1.0f, hem_nk(HEM_COL_GRID, 255));
     }
     if (v->nh < 2 || !app->sim.has_setup || app->sim.setup.steps == 0) {
         return;
@@ -2579,7 +2580,7 @@ static void focus_button(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewfocus", r, NK_WINDOW_NO_SCROLLBAR)) {
         nk_fill_rect(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                     hem_nk(0x0C0F0E, 255));
+                     hem_nk(HEM_COL_WELL, 255));
         if (hem_ui_icon_at(ctx, r, app->focus ? HEM_ICON_RESTORE : HEM_ICON_MAXIMISE,
                            app->focus ? "Show the panels again (" MOD "Shift+F)"
                                       : "Focus on the working area (" MOD "Shift+F)",
