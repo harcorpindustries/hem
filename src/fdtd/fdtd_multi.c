@@ -10,8 +10,10 @@
 #include <time.h>
 
 static double now_s(void) {
-    struct timespec ts;
-    timespec_get(&ts, TIME_UTC);
+    struct timespec ts = {0};
+    if (timespec_get(&ts, TIME_UTC) == 0) {
+        return 0.0; /* no clock: timings read as zero rather than garbage */
+    }
     return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
 }
 
