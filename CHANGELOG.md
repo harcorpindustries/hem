@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Screen readers: every text field (names, paths, the command search, values) reports its text,
+  caret and selection, and takes a value a screen reader sets (`hem_ui_edit()`).
 - Docs: `docs/accessibility.md` covers keyboard use, interface size and screen readers: what
   they are told, and what is not covered yet. DESIGN.md maps screen-reader support to WCAG
   2.2 SC 4.1.2, ISO 9241-171:2025 and EN 301 549 V4.1.1 clause 11. THIRD_PARTY_NOTICES lists

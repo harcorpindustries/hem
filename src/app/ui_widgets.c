@@ -965,6 +965,41 @@ static void quantity_text(double v, const char *unit, char *out, size_t size) {
     }
 }
 
+/* A text field's text, caret and selection for screen readers (in characters, as Nuklear
+ * counts them); while it has the cursor it has the screen reader's focus. */
+static void a11y_text_state(struct nk_context *ctx, HemA11yNode *ak, const char *text,
+                            nk_flags ev) {
+    snprintf(ak->value, sizeof ak->value, "%s", text);
+    if ((ev & NK_EDIT_ACTIVE) && ctx->current) {
+        const struct nk_text_edit *te = &ctx->text_edit;
+        ak->has_selection = 1;
+        ak->caret = te->select_start != te->select_end ? te->select_end : te->cursor;
+        ak->anchor = te->select_start != te->select_end ? te->select_start : te->cursor;
+        ak->focused = 1;
+    }
+}
+
+nk_flags hem_ui_edit(struct nk_context *ctx, nk_flags flags, char *buf, int size, const char *name,
+                     int in_ring) {
+    const struct nk_rect b = nk_widget_bounds(ctx);
+    HemA11yNode *ak = in_ring ? hem_a11y_ui_control(ctx, HEM_A11Y_TEXT_INPUT, name, b)
+                              : hem_a11y_ui_add(ctx, HEM_A11Y_TEXT_INPUT, name, b);
+    nk_flags extra = 0;
+    if (ak) {
+        ak->actions |= HEM_A11Y_ACT_SET_VALUE;
+        HemA11yAction a;
+        if (size > 0 && hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &a)) {
+            snprintf(buf, (size_t)size, "%s", a.value); /* as if typed and committed */
+            extra = NK_EDIT_COMMITED;
+        }
+    }
+    const nk_flags ev = nk_edit_string_zero_terminated(ctx, flags, buf, size, nk_filter_default);
+    if (ak) {
+        a11y_text_state(ctx, ak, buf, ev);
+    }
+    return ev | extra;
+}
+
 int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const char *unit, double lo,
                     double hi) {
     QField *q = qfield(ctx, id);
@@ -1007,15 +1042,7 @@ int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const cha
         nk_edit_string_zero_terminated(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER,
                                        q->text, (int)sizeof q->text, nk_filter_default);
     if (ak) {
-        snprintf(ak->value, sizeof ak->value, "%s", q->text);
-        if ((ev & NK_EDIT_ACTIVE) && ctx->current) {
-            /* the caret and the selection, in characters (Nuklear counts them so too) */
-            const struct nk_text_edit *te = &ctx->text_edit;
-            ak->has_selection = 1;
-            ak->caret = te->select_start != te->select_end ? te->select_end : te->cursor;
-            ak->anchor = te->select_start != te->select_end ? te->select_start : te->cursor;
-            ak->focused = 1;
-        }
+        a11y_text_state(ctx, ak, q->text, ev);
     }
     if (ev & NK_EDIT_ACTIVATED) {
         q->active = 1;

@@ -289,9 +289,9 @@ static void path_sheet(App *app) {
         nk_edit_focus(ctx, 0);
         app->sheet_focus = 0;
     }
-    const nk_flags ev = nk_edit_string_zero_terminated(
-        ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->sheet_path,
-        (int)sizeof app->sheet_path, nk_filter_default);
+    const nk_flags ev =
+        hem_ui_edit(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->sheet_path,
+                    (int)sizeof app->sheet_path, open ? "Scene file to open" : "Save as", 0);
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
     int hit = -1;
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
@@ -414,8 +414,8 @@ static void palette_sheet(App *app) {
     /* the search field: everything typed goes to it */
     nk_layout_space_push(ctx, nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), field_h));
     nk_edit_focus(ctx, 0);
-    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, app->palette_query,
-                                   (int)sizeof app->palette_query, nk_filter_default);
+    hem_ui_edit(ctx, NK_EDIT_FIELD, app->palette_query, (int)sizeof app->palette_query,
+                "Find a command", 0);
     nk_layout_space_end(ctx);
     if (!app->palette_query[0]) {
         hem_ui_text_bottom(cv, f, c.x + S(24 + 10), c.y + S(24) + (field_h + f->height) * 0.5f,

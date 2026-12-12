@@ -73,7 +73,8 @@ running, the support costs almost nothing: the system asks for the tree only whe
     for, not at every step.
 - **The field view** is described in words: the field component, the plane and its position,
   the colour range, the step and the run state.
-- **Text fields**: the value fields report their text, the caret and the selection.
+- **Text fields**: every text field (values, names, paths, the command search) reports its
+  text, the caret and the selection, and takes a value set by the screen reader.
 
 ### Not covered yet
 
@@ -83,8 +84,6 @@ running, the support costs almost nothing: the system asks for the tree only whe
   as pictures without a description in words. Their numbers can be exported from File >
   Export and read in another program.
 - **The 3D view** is not described in words yet.
-- **Other text fields** (names, paths, the command palette's search) report their text but
-  not the caret.
 
 ## Testing
 
