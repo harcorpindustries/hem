@@ -28,20 +28,20 @@ them.
 
 | Standard | Edition and status | What HEM takes from it |
 |---|---|---|
-| ISO 9241-210 | 2019, second edition; confirmed 2025 | The human-centred design process: context of use, requirements, design, evaluation |
-| ISO 9241-11 | 2018; confirmed 2023 | Usability as effectiveness, efficiency and satisfaction in a context of use, and how to measure it |
-| ISO 9241-110 | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
-| ISO 9241-112 | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
-| ISO 9241-125 | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
+| ISO 9241-210 ([ISO 9241-210:2019](docs/standards.md#iso-9241-210)) | 2019, second edition; confirmed 2025 | The human-centred design process: context of use, requirements, design, evaluation |
+| ISO 9241-11 ([ISO 9241-11:2018](docs/standards.md#iso-9241-11)) | 2018; confirmed 2023 | Usability as effectiveness, efficiency and satisfaction in a context of use, and how to measure it |
+| ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
+| ISO 9241-112 ([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
+| ISO 9241-125 ([ISO 9241-125:2017](docs/standards.md#iso-9241-125)) | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
 | ISO 80000-1 and the SI Brochure | ISO 80000-1:2022; SI Brochure 9th edition, text version 4.01 (2026) | Numbers and units on screen ("Typography", writing rules) |
 | CIE 015 | 2018, Colorimetry, 4th edition | CIELAB and CIEDE2000 colour differences ("Field colormaps", "Plot traces") |
-| Apple HIG, Microsoft Fluent 2, GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
-| Viridis, cividis, Okabe–Ito | Published work; no formal standard | Colour maps and categorical colours |
+| Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
+| Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)), cividis, Okabe–Ito | Published work; no formal standard | Colour maps and categorical colours |
 
 Where the latest edition was not the one first planned: ISO 9241-112 has a 2025 second
 edition, which replaced the 2017 edition, and HEM follows the 2025 one. The SI Brochure's
 9th edition has had text revisions since 2019; HEM follows version 4.01 (June 2026).
-Accessibility (WCAG 2.2, EN 301 549, ISO 9241-171) has its own section and checks.
+Accessibility (WCAG 2.2, EN 301 549 ([EN 301 549 V4.1.1](docs/standards.md#en-301-549)), ISO 9241-171 ([ISO 9241-171:2025](docs/standards.md#iso-9241-171))) has its own section and checks.
 
 ### Context of use (ISO 9241-11)
 
@@ -63,7 +63,7 @@ Accessibility (WCAG 2.2, EN 301 549, ISO 9241-171) has its own section and check
 |---|---|---|
 | **Maya, RF engineer** | Designs antennas and filters. Knows FDTD, S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) and Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)). Uses a mouse and many keyboard shortcuts. | Quick set-up from an example, trustworthy numbers in SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)), S-parameters and far field ([IEEE Std 145-2025](docs/standards.md#far-field)) that export cleanly, runs she can repeat. |
 | **Tomás, acoustics consultant** | Room acoustics and noise. Knows ISO 3382 but not GPU solvers. On a laptop trackpad. | Rooms from a template, a probe he can listen to, reverberation per octave band ([IEC 61260-1:2014](docs/standards.md#octave-bands)), a report he can hand on. |
-| **Aiko, physics student** | Learning wave physics. New to simulation. Has a colour-vision deficiency (deuteranomaly). | A tour that teaches, examples that run at once, colour maps she can read, and errors that say what to do. |
+| **Aiko, physics student** | Learning wave physics. New to simulation. Has a colour-vision deficiency ([Machado et al. 2009](docs/standards.md#cvd-simulation)) (deuteranomaly). | A tour that teaches, examples that run at once, colour maps she can read, and errors that say what to do. |
 | **An agent driving HEM over MCP** | An AI agent working for one of the people above, often while they watch the app. | Every option reachable as a tool, structured results, the same names as the UI, and changes the person can see and undo. |
 
 ### Key tasks
