@@ -1,6 +1,14 @@
 /*
- * JSON-RPC 2.0 and the MCP lifecycle: initialize, ping, tools, resources, prompts, logging,
- * progress and cancellation. Tool calls run on their own threads.
+ * JSON-RPC 2.0 and MCP: tools, resources, prompts, logging, progress, cancellation and
+ * subscriptions. Tool calls run on their own threads.
+ *
+ * Two eras of the protocol are served side by side, request by request:
+ *   - revision 2026-07-28 and later ("modern"): every request carries its protocol version,
+ *     client capabilities and (optionally) log level in _meta; server/discover describes the
+ *     server; subscriptions/listen opens a stream of change notifications; every result
+ *     carries resultType and the server's identity.
+ *   - revisions 2025-11-25 and earlier: an initialize handshake, ping, logging/setLevel and
+ *     resources/subscribe, answered exactly as before.
  */
 #include "mcp/internal.h"
 
@@ -8,16 +16,46 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *const mcp_protocol_versions[] = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05",
-                                             NULL};
+const char *const mcp_modern_versions[] = {"2026-07-28", NULL};
+const char *const mcp_handshake_versions[] = {"2025-11-25", "2025-06-18", "2025-03-26",
+                                              "2024-11-05", NULL};
+const char *const mcp_protocol_versions[] = {"2026-07-28", "2025-11-25", "2025-06-18",
+                                             "2025-03-26", "2024-11-05", NULL};
 
 enum {
     RPC_PARSE_ERROR = -32700,
     RPC_INVALID_REQUEST = -32600,
     RPC_METHOD_NOT_FOUND = -32601,
     RPC_INVALID_PARAMS = -32602,
-    RPC_INTERNAL_ERROR = -32603
+    RPC_INTERNAL_ERROR = -32603,
+    MCP_UNSUPPORTED_VERSION = -32022 /* revision 2026-07-28 */
 };
+
+/* _meta keys of revision 2026-07-28 */
+#define META_VERSION "io.modelcontextprotocol/protocolVersion"
+#define META_CAPS    "io.modelcontextprotocol/clientCapabilities"
+#define META_LOG     "io.modelcontextprotocol/logLevel"
+#define META_SERVER  "io.modelcontextprotocol/serverInfo"
+#define META_SUB     "io.modelcontextprotocol/subscriptionId"
+
+/* how long a client may keep a list or read result (ttlMs of revision 2026-07-28) */
+#define TTL_STATIC_MS 3600000.0 /* tools, prompts, templates: fixed while the server runs */
+#define TTL_LIVE_MS   0.0       /* open scenes, jobs and files change at any time */
+
+/* What a request asked for: its era and, for a modern request, its log level. */
+typedef struct Rq {
+    int modern;
+    int log_level; /* rank in k_levels, or -1 */
+} Rq;
+
+static const Rq k_legacy = {0, -1};
+
+/* the call whose tool is running on this thread (per-request log messages) */
+#if defined(_MSC_VER)
+static __declspec(thread) McpCall *t_call;
+#else
+static _Thread_local McpCall *t_call;
+#endif
 
 static const char k_instructions[] =
     "HEM is a GPU 3D FDTD electromagnetic simulator. Typical flow: scene_open (an example, a "
@@ -58,14 +96,60 @@ static void respond(McpServer *srv, McpChannel *ch, const cJSON *id, cJSON *resu
     mcp_send_json(srv, ch, m);
 }
 
-static void respond_error(McpServer *srv, McpChannel *ch, const cJSON *id, int code,
-                          const char *text) {
+/* An error response; takes `data` (may be NULL). */
+static cJSON *error_message(const cJSON *id, int code, const char *text, cJSON *data) {
     cJSON *m = message();
     cJSON_AddItemToObject(m, "id", id ? cJSON_Duplicate(id, 1) : cJSON_CreateNull());
     cJSON *e = cJSON_AddObjectToObject(m, "error");
     cJSON_AddNumberToObject(e, "code", code);
     cJSON_AddStringToObject(e, "message", text);
-    mcp_send_json(srv, ch, m);
+    if (data) {
+        cJSON_AddItemToObject(e, "data", data);
+    }
+    return m;
+}
+
+static void respond_error(McpServer *srv, McpChannel *ch, const cJSON *id, int code,
+                          const char *text) {
+    mcp_send_json(srv, ch, error_message(id, code, text, NULL));
+}
+
+static void server_info(cJSON *parent, const char *key) {
+    cJSON *si = cJSON_AddObjectToObject(parent, key);
+    cJSON_AddStringToObject(si, "name", "hem");
+    cJSON_AddStringToObject(si, "title", "HEM by Harcorp Industries");
+    cJSON_AddStringToObject(si, "websiteUrl", "https://harcorp.ai");
+    cJSON_AddStringToObject(si, "version", hem_version_string());
+}
+
+/* A modern result says it is complete and who answered (revision 2026-07-28). */
+static void decorate(cJSON *res, const Rq *rq) {
+    if (!rq || !rq->modern || !cJSON_IsObject(res)) {
+        return;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(res, "resultType");
+    cJSON_AddStringToObject(res, "resultType", "complete");
+    cJSON *meta = cJSON_GetObjectItemCaseSensitive(res, "_meta");
+    if (!cJSON_IsObject(meta)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(res, "_meta");
+        meta = cJSON_AddObjectToObject(res, "_meta");
+    }
+    server_info(meta, META_SERVER);
+}
+
+/* ttlMs and cacheScope of a cacheable modern result. The server is local and behind a token,
+ * so nothing it says is for shared caches. */
+static cJSON *cacheable(cJSON *res, const Rq *rq, double ttl_ms) {
+    if (rq->modern && res) {
+        cJSON_AddNumberToObject(res, "ttlMs", ttl_ms);
+        cJSON_AddStringToObject(res, "cacheScope", "private");
+    }
+    return res;
+}
+
+static void reply(McpServer *srv, McpChannel *ch, const cJSON *id, cJSON *result, const Rq *rq) {
+    decorate(result, rq);
+    respond(srv, ch, id, result);
 }
 
 static void notify(McpServer *srv, McpChannel *ch, const char *method, cJSON *params) {
@@ -110,16 +194,37 @@ static int level_rank(HemLogLevel l) {
     return 1;
 }
 
-void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *text) {
-    if (!srv->def || !srv->initialized || srv->log_level < 0 ||
-        level_rank(level) < srv->log_level) {
-        return;
-    }
+static cJSON *log_params(HemLogLevel level, const char *text) {
     cJSON *p = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "level", k_levels[level_rank(level)]);
     cJSON_AddStringToObject(p, "logger", "hem");
     cJSON_AddStringToObject(p, "data", text);
-    notify(srv, srv->def, "notifications/message", p);
+    return p;
+}
+
+static int level_index(const cJSON *lv) {
+    for (int i = 0; cJSON_IsString(lv) && i < 8; ++i) {
+        if (strcmp(lv->valuestring, k_levels[i]) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *text) {
+    /* revision 2026-07-28: messages go only to a request that asked for them with a log
+     * level, on that request's own stream (logged on the thread running its tool) */
+    McpCall *call = t_call;
+    if (call && call->srv == srv && call->log_level >= 0 && !call->cancelled &&
+        level_rank(level) >= call->log_level) {
+        notify(srv, call->ch, "notifications/message", log_params(level, text));
+    }
+    /* earlier revisions: after the handshake, to the server's own channel */
+    if (!srv->def || !srv->initialized || srv->log_level < 0 ||
+        level_rank(level) < srv->log_level) {
+        return;
+    }
+    notify(srv, srv->def, "notifications/message", log_params(level, text));
 }
 
 static void log_sink(HemLogLevel level, double t, const char *text, void *user) {
@@ -161,6 +266,7 @@ static const McpTool *find_tool(const McpServer *srv, const char *name) {
     return NULL;
 }
 
+/* Tools in a fixed order (the groups, then each group's table), so a client can cache them. */
 static cJSON *tools_list(const McpServer *srv, const cJSON *params) {
     cJSON *res = cJSON_CreateObject();
     cJSON *arr = cJSON_AddArrayToObject(res, "tools");
@@ -243,7 +349,9 @@ static void call_thread(void *arg) {
     memset(&r, 0, sizeof r);
     r.data = cJSON_CreateObject();
     const cJSON *args = c->args ? c->args : r.data;
+    t_call = c;
     int rc = t->fn(c, args, &r);
+    t_call = NULL;
     mcp_job_drop_all(c); /* jobs the call looked up may be closed from here on */
     if (c->cancelled) {
         /* the client gave up on this request: no response is sent */
@@ -275,7 +383,8 @@ static void call_thread(void *arg) {
             }
             cJSON_Delete(r.content);
         }
-        respond(c->srv, c->ch, c->id, res);
+        const Rq rq = {c->modern, c->log_level};
+        reply(c->srv, c->ch, c->id, res, &rq);
     }
     if (c->ch->done) {
         c->ch->done(c->ch);
@@ -288,7 +397,8 @@ static void call_thread(void *arg) {
 }
 
 /* Returns 1 when the call was started (it answers by itself). */
-static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpChannel *ch) {
+static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpChannel *ch,
+                      const Rq *rq) {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
     if (!cJSON_IsString(name)) {
         respond_error(srv, ch, id, RPC_INVALID_PARAMS, "tools/call needs a tool name");
@@ -315,6 +425,8 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
     c->id = cJSON_Duplicate(id, 1);
     snprintf(c->tool, sizeof c->tool, "%s", name->valuestring);
     c->args = cJSON_IsObject(args) ? cJSON_Duplicate(args, 1) : NULL;
+    c->modern = rq->modern;
+    c->log_level = rq->log_level;
     const cJSON *meta = cJSON_GetObjectItemCaseSensitive(params, "_meta");
     const cJSON *tok = cJSON_GetObjectItemCaseSensitive(meta, "progressToken");
     if (cJSON_IsString(tok) || cJSON_IsNumber(tok)) {
@@ -348,6 +460,155 @@ static int tools_call(McpServer *srv, const cJSON *id, const cJSON *params, McpC
     return 1;
 }
 
+/* ------------------------------------------------------------------ subscriptions/listen */
+
+static void listener_free(McpListener *l) {
+    for (int i = 0; i < l->n_uris; ++i) {
+        free(l->uris[i]);
+    }
+    free(l->uris);
+    cJSON_Delete(l->id);
+    free(l);
+}
+
+/* Take listener `l` out of the list once no notification is being sent on it (srv->lock
+ * held; the lock is released while waiting). Returns 1 when this caller removed it. */
+static int listener_unlink_locked(McpServer *srv, McpListener *l) {
+    l->gone = 1;
+    while (l->busy > 0) {
+        hem_cond_wait(&srv->cond, &srv->lock, 200);
+    }
+    for (int i = 0; i < srv->n_listeners; ++i) {
+        if (srv->listeners[i] == l) {
+            srv->listeners[i] = srv->listeners[--srv->n_listeners];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* End a stream: with `graceful` the listen request gets its (empty) result first; then the
+ * request is finished on its channel. */
+static void listener_end(McpServer *srv, McpListener *l, int graceful) {
+    if (graceful) {
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddStringToObject(res, "resultType", "complete");
+        cJSON_AddItemToObject(cJSON_AddObjectToObject(res, "_meta"), META_SUB,
+                              cJSON_Duplicate(l->id, 1));
+        respond(srv, l->ch, l->id, res);
+    }
+    if (l->ch->done) {
+        l->ch->done(l->ch);
+    }
+    listener_free(l);
+}
+
+/* End the streams with this request id and/or on this channel (NULL matches any). */
+static void listeners_end(McpServer *srv, const cJSON *id, const McpChannel *ch, int graceful) {
+    for (;;) {
+        McpListener *l = NULL;
+        hem_mutex_lock(&srv->lock);
+        for (int i = 0; i < srv->n_listeners && !l; ++i) {
+            McpListener *it = srv->listeners[i];
+            if (!it->gone && (!id || cJSON_Compare(it->id, id, 1)) && (!ch || it->ch == ch)) {
+                l = it;
+            }
+        }
+        const int mine = l ? listener_unlink_locked(srv, l) : 0;
+        hem_mutex_unlock(&srv->lock);
+        if (!l) {
+            return;
+        }
+        if (mine) {
+            listener_end(srv, l, graceful);
+        }
+    }
+}
+
+/* subscriptions/listen: acknowledge what will be sent, then keep the request open. Only
+ * resource updates are offered (the tool, prompt and resource lists do not change while the
+ * server runs). Returns 1 when the stream was opened (it is answered when it ends). */
+static int listen_start(McpServer *srv, const cJSON *id, const cJSON *params, McpChannel *ch) {
+    const cJSON *want = cJSON_GetObjectItemCaseSensitive(params, "notifications");
+    const cJSON *uris = cJSON_GetObjectItemCaseSensitive(want, "resourceSubscriptions");
+    if ((want && !cJSON_IsObject(want)) || (uris && !cJSON_IsArray(uris))) {
+        respond_error(srv, ch, id, RPC_INVALID_PARAMS,
+                      "notifications must be an object; resourceSubscriptions an array of URIs");
+        return 0;
+    }
+    McpListener *l = (McpListener *)calloc(1, sizeof *l);
+    const int n = uris ? cJSON_GetArraySize(uris) : 0;
+    if (l && n > 0) {
+        l->uris = (char **)calloc((size_t)n, sizeof *l->uris);
+    }
+    if (!l || (n > 0 && !l->uris)) {
+        free(l);
+        respond_error(srv, ch, id, RPC_INTERNAL_ERROR, "out of memory");
+        return 0;
+    }
+    l->id = cJSON_Duplicate(id, 1);
+    l->ch = ch;
+    for (const cJSON *u = uris ? uris->child : NULL; u; u = u->next) {
+        if (!cJSON_IsString(u) || strlen(u->valuestring) >= 1024) {
+            listener_free(l);
+            respond_error(srv, ch, id, RPC_INVALID_PARAMS,
+                          "resourceSubscriptions must hold resource URIs");
+            return 0;
+        }
+        const size_t len = strlen(u->valuestring) + 1;
+        l->uris[l->n_uris] = (char *)malloc(len);
+        if (!l->uris[l->n_uris]) {
+            listener_free(l);
+            respond_error(srv, ch, id, RPC_INTERNAL_ERROR, "out of memory");
+            return 0;
+        }
+        memcpy(l->uris[l->n_uris++], u->valuestring, len);
+    }
+    hem_mutex_lock(&srv->lock);
+    int total = srv->n_subs + l->n_uris;
+    for (int i = 0; i < srv->n_listeners; ++i) {
+        total += srv->listeners[i]->n_uris;
+    }
+    McpListener **a =
+        total <= srv->limits.max_subscriptions
+            ? (McpListener **)realloc(srv->listeners, (size_t)(srv->n_listeners + 1) * sizeof *a)
+            : NULL;
+    if (a) {
+        srv->listeners = a;
+    }
+    hem_mutex_unlock(&srv->lock);
+    if (!a) {
+        listener_free(l);
+        respond_error(srv, ch, id, RPC_INVALID_PARAMS,
+                      "too many subscriptions (the max_subscriptions limit)");
+        return 0;
+    }
+    /* the acknowledgement is the stream's first message: sent before the stream is listed */
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddItemToObject(cJSON_AddObjectToObject(p, "_meta"), META_SUB, cJSON_Duplicate(id, 1));
+    cJSON *got = cJSON_AddObjectToObject(p, "notifications");
+    if (uris) {
+        cJSON *arr = cJSON_AddArrayToObject(got, "resourceSubscriptions");
+        for (int i = 0; i < l->n_uris; ++i) {
+            cJSON_AddItemToArray(arr, cJSON_CreateString(l->uris[i]));
+        }
+    }
+    notify(srv, ch, "notifications/subscriptions/acknowledged", p);
+    hem_mutex_lock(&srv->lock);
+    /* grown above for this stream; another listen may have taken the slot meanwhile */
+    McpListener **b =
+        (McpListener **)realloc(srv->listeners, (size_t)(srv->n_listeners + 1) * sizeof *b);
+    if (b) {
+        srv->listeners = b;
+        srv->listeners[srv->n_listeners++] = l;
+    }
+    hem_mutex_unlock(&srv->lock);
+    if (!b) {
+        listener_end(srv, l, 1);
+    }
+    return 1;
+}
+
 static void cancel_request(McpServer *srv, const cJSON *params) {
     const cJSON *rid = cJSON_GetObjectItemCaseSensitive(params, "requestId");
     if (!rid) {
@@ -360,16 +621,61 @@ static void cancel_request(McpServer *srv, const cJSON *params) {
         }
     }
     hem_mutex_unlock(&srv->lock);
+    /* a cancelled subscriptions/listen ends without a response */
+    listeners_end(srv, rid, NULL, 0);
+}
+
+void mcp_server_cancel_channel(McpServer *srv, McpChannel *ch) {
+    hem_mutex_lock(&srv->lock);
+    for (McpCall *c = srv->calls; c; c = c->next) {
+        if (c->ch == ch) {
+            c->cancelled = 1;
+        }
+    }
+    hem_mutex_unlock(&srv->lock);
+    listeners_end(srv, NULL, ch, 0);
 }
 
 /* ------------------------------------------------------------------ lifecycle */
 
+static cJSON *capabilities(const McpServer *srv, int modern) {
+    cJSON *caps = cJSON_CreateObject();
+    cJSON_AddBoolToObject(cJSON_AddObjectToObject(caps, "tools"), "listChanged", 0);
+    cJSON *rc = cJSON_AddObjectToObject(caps, "resources");
+    cJSON_AddBoolToObject(rc, "subscribe", 1);
+    cJSON_AddBoolToObject(rc, "listChanged", 0);
+    cJSON_AddBoolToObject(cJSON_AddObjectToObject(caps, "prompts"), "listChanged", 0);
+    cJSON_AddObjectToObject(caps, "logging");
+    if (modern) {
+        cJSON_AddObjectToObject(caps, "completions");
+    }
+    /* what this server allows: safety limits (no rate limits), cursors on long answers */
+    cJSON *hem = cJSON_AddObjectToObject(cJSON_AddObjectToObject(caps, "experimental"), "hem");
+    cJSON_AddItemToObject(hem, "limits", mcp_limits_json(&srv->limits));
+    cJSON_AddStringToObject(hem, "rate_limit", "none");
+    cJSON_AddStringToObject(hem, "pagination", "cursor");
+    return caps;
+}
+
+/* server/discover (revision 2026-07-28): versions, capabilities, identity, instructions. */
+static cJSON *discover(const McpServer *srv, const Rq *rq) {
+    cJSON *res = cJSON_CreateObject();
+    cJSON *v = cJSON_AddArrayToObject(res, "supportedVersions");
+    for (int i = 0; mcp_protocol_versions[i]; ++i) {
+        cJSON_AddItemToArray(v, cJSON_CreateString(mcp_protocol_versions[i]));
+    }
+    cJSON_AddItemToObject(res, "capabilities", capabilities(srv, 1));
+    cJSON_AddStringToObject(res, "instructions", k_instructions);
+    return cacheable(res, rq, TTL_STATIC_MS);
+}
+
 static cJSON *initialize(McpServer *srv, const cJSON *params) {
+    /* a handshake always settles on a handshake revision (2026-07-28 has none) */
     const cJSON *ver = cJSON_GetObjectItemCaseSensitive(params, "protocolVersion");
-    const char *use = mcp_protocol_versions[0];
-    for (int i = 0; cJSON_IsString(ver) && mcp_protocol_versions[i]; ++i) {
-        if (strcmp(ver->valuestring, mcp_protocol_versions[i]) == 0) {
-            use = mcp_protocol_versions[i];
+    const char *use = mcp_handshake_versions[0];
+    for (int i = 0; cJSON_IsString(ver) && mcp_handshake_versions[i]; ++i) {
+        if (strcmp(ver->valuestring, mcp_handshake_versions[i]) == 0) {
+            use = mcp_handshake_versions[i];
         }
     }
     const cJSON *info = cJSON_GetObjectItemCaseSensitive(params, "clientInfo");
@@ -382,44 +688,128 @@ static cJSON *initialize(McpServer *srv, const cJSON *params) {
 
     cJSON *res = cJSON_CreateObject();
     cJSON_AddStringToObject(res, "protocolVersion", use);
-    cJSON *caps = cJSON_AddObjectToObject(res, "capabilities");
-    cJSON_AddBoolToObject(cJSON_AddObjectToObject(caps, "tools"), "listChanged", 0);
-    cJSON *rc = cJSON_AddObjectToObject(caps, "resources");
-    cJSON_AddBoolToObject(rc, "subscribe", 1);
-    cJSON_AddBoolToObject(rc, "listChanged", 0);
-    cJSON_AddBoolToObject(cJSON_AddObjectToObject(caps, "prompts"), "listChanged", 0);
-    cJSON_AddObjectToObject(caps, "logging");
-    /* what this server allows: safety limits (no rate limits), cursors on long answers */
-    cJSON *hem = cJSON_AddObjectToObject(cJSON_AddObjectToObject(caps, "experimental"), "hem");
-    cJSON_AddItemToObject(hem, "limits", mcp_limits_json(&srv->limits));
-    cJSON_AddStringToObject(hem, "rate_limit", "none");
-    cJSON_AddStringToObject(hem, "pagination", "cursor");
-    cJSON *si = cJSON_AddObjectToObject(res, "serverInfo");
-    cJSON_AddStringToObject(si, "name", "hem");
-    cJSON_AddStringToObject(si, "title", "HEM by Harcorp Industries");
-    cJSON_AddStringToObject(si, "websiteUrl", "https://harcorp.ai");
-    cJSON_AddStringToObject(si, "version", hem_version_string());
+    cJSON_AddItemToObject(res, "capabilities", capabilities(srv, 0));
+    server_info(res, "serverInfo");
     cJSON_AddStringToObject(res, "instructions", k_instructions);
     return res;
 }
 
 static int set_level(McpServer *srv, const cJSON *params) {
-    const cJSON *lv = cJSON_GetObjectItemCaseSensitive(params, "level");
-    for (int i = 0; cJSON_IsString(lv) && i < 8; ++i) {
-        if (strcmp(lv->valuestring, k_levels[i]) == 0) {
-            srv->log_level = i;
-            if (!srv->has_host) {
-                /* debug asks the library for its debug messages too */
-                hem_log_set_level(i == 0 ? HEM_LOG_DEBUG : HEM_LOG_INFO);
-            }
-            return 0;
-        }
+    const int i = level_index(cJSON_GetObjectItemCaseSensitive(params, "level"));
+    if (i < 0) {
+        return -1;
     }
-    return -1;
+    srv->log_level = i;
+    if (!srv->has_host) {
+        /* debug asks the library for its debug messages too */
+        hem_log_set_level(i == 0 ? HEM_LOG_DEBUG : HEM_LOG_INFO);
+    }
+    return 0;
 }
 
-/* One message (not a batch). */
-static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
+/* ------------------------------------------------------------------ eras */
+
+/* the methods of revision 2026-07-28 this server implements */
+static const char *const k_modern_methods[] = {"server/discover",
+                                               "tools/list",
+                                               "tools/call",
+                                               "resources/list",
+                                               "resources/templates/list",
+                                               "resources/read",
+                                               "prompts/list",
+                                               "prompts/get",
+                                               "completion/complete",
+                                               "subscriptions/listen",
+                                               NULL};
+
+static int in_list(const char *const *list, const char *s) {
+    for (int i = 0; list[i]; ++i) {
+        if (strcmp(list[i], s) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Which era a request belongs to, and whether a modern one is well formed. A request is
+ * modern when its _meta names a protocol version, or when its method exists only in the
+ * modern revisions. Returns 0 (rq filled) or a JSON-RPC error code with a message, optional
+ * data (caller owns) and the HTTP status a transport answers with. */
+static int classify(const char *method, const cJSON *params, Rq *rq, char *text, size_t n,
+                    cJSON **data, int *http) {
+    *rq = k_legacy;
+    *data = NULL;
+    *http = 0;
+    const cJSON *meta = cJSON_GetObjectItemCaseSensitive(params, "_meta");
+    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(meta, META_VERSION);
+    const int modern_only =
+        strcmp(method, "server/discover") == 0 || strcmp(method, "subscriptions/listen") == 0;
+    if (!ver && !modern_only) {
+        return 0;
+    }
+    rq->modern = 1;
+    *http = 400;
+    if (!cJSON_IsString(ver)) {
+        snprintf(text, n, "params._meta needs \"%s\" (a string)", META_VERSION);
+        return RPC_INVALID_PARAMS;
+    }
+    if (!in_list(mcp_modern_versions, ver->valuestring)) {
+        snprintf(text, n, "Unsupported protocol version");
+        *data = cJSON_CreateObject();
+        cJSON *sup = cJSON_AddArrayToObject(*data, "supported");
+        for (int i = 0; mcp_protocol_versions[i]; ++i) {
+            cJSON_AddItemToArray(sup, cJSON_CreateString(mcp_protocol_versions[i]));
+        }
+        cJSON_AddStringToObject(*data, "requested", ver->valuestring);
+        return MCP_UNSUPPORTED_VERSION;
+    }
+    if (!cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(meta, META_CAPS))) {
+        snprintf(text, n, "params._meta needs \"%s\" (an object)", META_CAPS);
+        return RPC_INVALID_PARAMS;
+    }
+    const cJSON *lv = cJSON_GetObjectItemCaseSensitive(meta, META_LOG);
+    if (lv) {
+        rq->log_level = level_index(lv);
+        if (rq->log_level < 0) {
+            snprintf(text, n, "unknown log level in \"%s\"", META_LOG);
+            return RPC_INVALID_PARAMS;
+        }
+    }
+    if (!in_list(k_modern_methods, method)) {
+        *http = 404;
+        snprintf(text, n, "method not found: %.100s", method);
+        return RPC_METHOD_NOT_FOUND;
+    }
+    *http = 0;
+    return 0;
+}
+
+int mcp_request_precheck(const cJSON *msg, int *modern, char **error_json) {
+    *modern = 0;
+    *error_json = NULL;
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(msg, "id");
+    const cJSON *method = cJSON_GetObjectItemCaseSensitive(msg, "method");
+    if (!cJSON_IsObject(msg) || !cJSON_IsString(method) || !id || cJSON_IsNull(id)) {
+        return 0; /* notifications, responses and junk: the server answers as usual */
+    }
+    Rq rq;
+    char text[256] = "";
+    cJSON *data = NULL;
+    int http = 0;
+    const int code = classify(method->valuestring, cJSON_GetObjectItemCaseSensitive(msg, "params"),
+                              &rq, text, sizeof text, &data, &http);
+    *modern = rq.modern;
+    if (code == 0) {
+        return 0;
+    }
+    cJSON *m = error_message(id, code, text, data);
+    *error_json = cJSON_PrintUnformatted(m);
+    cJSON_Delete(m);
+    return http ? http : 400;
+}
+
+/* One message; `batched` when it came in a batch (earlier revisions only). */
+static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch, int batched) {
     if (!cJSON_IsObject(msg)) {
         respond_error(srv, ch, NULL, RPC_INVALID_REQUEST, "a message must be a JSON object");
         if (ch->done) {
@@ -453,24 +843,43 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         }
         return;
     }
+    Rq rq = k_legacy;
+    char why[256] = "";
+    cJSON *why_data = NULL;
+    int http = 0;
+    int code = 0;
+    if (cJSON_IsString(id) || cJSON_IsNumber(id)) {
+        code = classify(m, params, &rq, why, sizeof why, &why_data, &http);
+    }
     if (!cJSON_IsString(id) && !cJSON_IsNumber(id)) {
         respond_error(srv, ch, NULL, RPC_INVALID_REQUEST, "id must be a string or a number");
+    } else if (code != 0) {
+        mcp_send_json(srv, ch, error_message(id, code, why, why_data));
+    } else if (rq.modern && batched) {
+        respond_error(srv, ch, id, RPC_INVALID_REQUEST,
+                      "batches are not part of protocol revision 2026-07-28");
+    } else if (strcmp(m, "server/discover") == 0) {
+        reply(srv, ch, id, discover(srv, &rq), &rq);
+    } else if (strcmp(m, "subscriptions/listen") == 0) {
+        if (listen_start(srv, id, params, ch)) {
+            return; /* answered (and done) when the stream ends */
+        }
     } else if (strcmp(m, "initialize") == 0) {
         respond(srv, ch, id, initialize(srv, params));
     } else if (strcmp(m, "ping") == 0) {
         respond(srv, ch, id, cJSON_CreateObject());
     } else if (strcmp(m, "tools/list") == 0) {
-        respond(srv, ch, id, tools_list(srv, params));
+        reply(srv, ch, id, cacheable(tools_list(srv, params), &rq, TTL_STATIC_MS), &rq);
     } else if (strcmp(m, "tools/call") == 0) {
-        if (tools_call(srv, id, params, ch)) {
+        if (tools_call(srv, id, params, ch, &rq)) {
             return; /* the call thread answers and calls done */
         }
     } else if (strcmp(m, "resources/list") == 0) {
-        respond(srv, ch, id, mcp_resources_list(srv));
+        reply(srv, ch, id, cacheable(mcp_resources_list(srv), &rq, TTL_LIVE_MS), &rq);
     } else if (strcmp(m, "resources/templates/list") == 0) {
         cJSON *res = cJSON_CreateObject();
         cJSON_AddItemToObject(res, "resourceTemplates", mcp_resource_templates());
-        respond(srv, ch, id, res);
+        reply(srv, ch, id, cacheable(res, &rq, TTL_STATIC_MS), &rq);
     } else if (strcmp(m, "resources/subscribe") == 0 || strcmp(m, "resources/unsubscribe") == 0) {
         const cJSON *uri = cJSON_GetObjectItemCaseSensitive(params, "uri");
         const int on = strcmp(m, "resources/subscribe") == 0;
@@ -516,14 +925,16 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         if (contents) {
             cJSON *res = cJSON_CreateObject();
             cJSON_AddItemToObject(res, "contents", contents);
-            respond(srv, ch, id, res);
+            reply(srv, ch, id, cacheable(res, &rq, TTL_LIVE_MS), &rq);
         } else {
-            respond_error(srv, ch, id, -32002, err[0] ? err : "resource not found");
+            /* -32002 until 2025-11-25; invalid params from 2026-07-28 */
+            respond_error(srv, ch, id, rq.modern ? RPC_INVALID_PARAMS : -32002,
+                          err[0] ? err : "resource not found");
         }
     } else if (strcmp(m, "prompts/list") == 0) {
         cJSON *res = cJSON_CreateObject();
         cJSON_AddItemToObject(res, "prompts", mcp_prompts_list());
-        respond(srv, ch, id, res);
+        reply(srv, ch, id, cacheable(res, &rq, TTL_STATIC_MS), &rq);
     } else if (strcmp(m, "prompts/get") == 0) {
         const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
         char err[256] = "";
@@ -533,7 +944,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
                                           err, sizeof err)
                          : NULL;
         if (res) {
-            respond(srv, ch, id, res);
+            reply(srv, ch, id, res, &rq);
         } else {
             respond_error(srv, ch, id, RPC_INVALID_PARAMS, err[0] ? err : "prompt name needed");
         }
@@ -547,7 +958,7 @@ static void handle_one(McpServer *srv, const cJSON *msg, McpChannel *ch) {
         cJSON *res = cJSON_CreateObject();
         cJSON *c = cJSON_AddObjectToObject(res, "completion");
         cJSON_AddArrayToObject(c, "values");
-        respond(srv, ch, id, res);
+        reply(srv, ch, id, res, &rq);
     } else {
         char text[160];
         snprintf(text, sizeof text, "method not found: %.100s", m);
@@ -576,10 +987,10 @@ void mcp_server_handle(McpServer *srv, const char *text, McpChannel *ch) {
             }
         }
         for (const cJSON *it = msg->child; it; it = it->next) {
-            handle_one(srv, it, ch);
+            handle_one(srv, it, ch, 1);
         }
     } else {
-        handle_one(srv, msg, ch);
+        handle_one(srv, msg, ch, 0);
     }
     cJSON_Delete(msg);
 }
@@ -624,9 +1035,30 @@ McpServer *mcp_server_create(const McpConfig *cfg, McpChannel *def) {
     return srv;
 }
 
-int mcp_subscribed_locked(const McpServer *srv, const char *uri) {
+static int listener_wants(const McpListener *l, const char *uri) {
+    for (int i = 0; !l->gone && i < l->n_uris; ++i) {
+        if (strcmp(l->uris[i], uri) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int legacy_subscribed_locked(const McpServer *srv, const char *uri) {
     for (int i = 0; i < srv->n_subs; ++i) {
         if (strcmp(srv->subs[i], uri) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int mcp_subscribed_locked(const McpServer *srv, const char *uri) {
+    if (legacy_subscribed_locked(srv, uri)) {
+        return 1;
+    }
+    for (int i = 0; i < srv->n_listeners; ++i) {
+        if (listener_wants(srv->listeners[i], uri)) {
             return 1;
         }
     }
@@ -643,15 +1075,43 @@ void mcp_notify_updated(McpServer *srv, const char *uri) {
 }
 
 void mcp_send_updated(McpServer *srv, const char *uri) {
-    McpChannel *ch = srv->def;
-    if (!ch) {
-        return;
+    /* the streams that want it are held (busy) while their notification is sent */
+    hem_mutex_lock(&srv->lock);
+    const int legacy = legacy_subscribed_locked(srv, uri);
+    int n = 0;
+    McpListener **to =
+        srv->n_listeners > 0
+            ? (McpListener **)malloc((size_t)srv->n_listeners * sizeof(McpListener *))
+            : NULL;
+    for (int i = 0; to && i < srv->n_listeners; ++i) {
+        if (listener_wants(srv->listeners[i], uri)) {
+            srv->listeners[i]->busy++;
+            to[n++] = srv->listeners[i];
+        }
     }
-    cJSON *msg = cJSON_CreateObject();
-    cJSON_AddStringToObject(msg, "jsonrpc", "2.0");
-    cJSON_AddStringToObject(msg, "method", "notifications/resources/updated");
-    cJSON_AddStringToObject(cJSON_AddObjectToObject(msg, "params"), "uri", uri);
-    mcp_send_json(srv, ch, msg);
+    hem_mutex_unlock(&srv->lock);
+    if (legacy && srv->def) {
+        cJSON *msg = message();
+        cJSON_AddStringToObject(msg, "method", "notifications/resources/updated");
+        cJSON_AddStringToObject(cJSON_AddObjectToObject(msg, "params"), "uri", uri);
+        mcp_send_json(srv, srv->def, msg);
+    }
+    for (int i = 0; i < n; ++i) {
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddItemToObject(cJSON_AddObjectToObject(p, "_meta"), META_SUB,
+                              cJSON_Duplicate(to[i]->id, 1));
+        cJSON_AddStringToObject(p, "uri", uri);
+        notify(srv, to[i]->ch, "notifications/resources/updated", p);
+    }
+    if (n > 0) {
+        hem_mutex_lock(&srv->lock);
+        for (int i = 0; i < n; ++i) {
+            to[i]->busy--;
+        }
+        hem_cond_broadcast(&srv->cond);
+        hem_mutex_unlock(&srv->lock);
+    }
+    free(to);
 }
 
 void mcp_server_cancel_all(McpServer *srv) {
@@ -665,6 +1125,8 @@ void mcp_server_cancel_all(McpServer *srv) {
     }
     hem_cond_broadcast(&srv->cond);
     hem_mutex_unlock(&srv->lock);
+    /* open subscriptions/listen streams end with their result */
+    listeners_end(srv, NULL, NULL, 1);
 }
 
 void mcp_server_destroy(McpServer *srv) {
@@ -687,6 +1149,7 @@ void mcp_server_destroy(McpServer *srv) {
         free(srv->subs[i]);
     }
     free(srv->subs);
+    free(srv->listeners);
     for (int i = 0; i < srv->n_scenes; ++i) {
         free(srv->scenes[i].json);
     }

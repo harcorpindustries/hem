@@ -44,6 +44,8 @@ struct McpCall {
      * even if another call closes it meanwhile (srv->lock guards the counts) */
     struct McpJob *held[8];
     int n_held;
+    int modern;    /* the request used revision 2026-07-28 or later (per-request metadata) */
+    int log_level; /* io.modelcontextprotocol/logLevel of the request (rank), or -1 for none */
 };
 
 /** Progress notification for the call (no-op without a progress token). */
@@ -92,6 +94,17 @@ extern const McpTool mcp_tools_doc[];
 extern const int mcp_tools_doc_count;
 
 /* ------------------------------------------------------------------ session state */
+
+/* A subscriptions/listen request (revision 2026-07-28): an open stream of the change
+ * notifications the client asked for, tagged with the request id. */
+typedef struct McpListener {
+    cJSON *id;      /* JSON-RPC id of the listen request = the subscription id */
+    McpChannel *ch; /* where its notifications go; done() is called when it ends */
+    char **uris;    /* resourceSubscriptions */
+    int n_uris;
+    int busy; /* notifications being sent right now (srv->lock) */
+    int gone; /* ending: no new notifications (srv->lock) */
+} McpListener;
 
 typedef struct McpScene {
     char id[64];
@@ -192,9 +205,11 @@ struct McpServer {
     int n_scenes, cap_scenes, next_scene;
     McpJob **jobs;
     int n_jobs, cap_jobs, next_job, running;
-    int log_level;                   /* HemLogLevel forwarded to the client, or -1 for none */
-    McpLimits limits;                /* resolved */
-    char **subs;                     /* subscribed resource URIs */
+    int log_level;           /* HemLogLevel forwarded to the client, or -1 for none */
+    McpLimits limits;        /* resolved */
+    char **subs;             /* subscribed resource URIs (resources/subscribe) */
+    McpListener **listeners; /* subscriptions/listen streams */
+    int n_listeners;
     struct HemDocHistory *host_hist; /* undo history of the app's scene */
     int n_subs;
     struct McpWorld **worlds; /* open worlds (tools_world.c) */

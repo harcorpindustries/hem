@@ -57,8 +57,8 @@ other tools.
 There is **no rate limiting** of tool calls. A few **safety limits** keep a malformed or runaway
 client from exhausting the computer; each has a generous default, can be raised with a flag or
 an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the client in the
-`initialize` answer (`capabilities.experimental.hem.limits`, with `rate_limit: "none"` and
-`pagination: "cursor"`):
+`initialize` and `server/discover` answers (`capabilities.experimental.hem.limits`, with
+`rate_limit: "none"` and `pagination: "cursor"`):
 
 | Flag | Default | Limits |
 |---|---|---|
@@ -88,6 +88,26 @@ unknown resource, not job 1. Over HTTP, a request whose request line cannot be r
 finishes, or the world steps; `resources/read` gives the new state. Notifications go to the
 server's own channel (stdio, and the app's agent link); the HTTP transport has no server-sent
 stream yet, so HTTP clients read the resources when they need them.
+
+**Subscriptions.** HEM sends `notifications/resources/updated` for `hem://scene/{id}`,
+`hem://job/{id}` and `hem://world/{id}` when the scene is edited, the job finishes or the
+world steps; `resources/read` gives the new state. How a client asks for them depends on the
+protocol revision:
+
+- **2026-07-28**: `subscriptions/listen` with `notifications.resourceSubscriptions` (a list of
+  URIs). The server first sends `notifications/subscriptions/acknowledged` with what it will
+  send, then each update. Every message on the stream carries
+  `_meta["io.modelcontextprotocol/subscriptionId"]`, the id of the listen request. Over HTTP
+  the answer is an event stream that stays open (a comment line every 15 s keeps it alive);
+  closing it ends the subscription. Over stdio, `notifications/cancelled` with the listen
+  request's id ends it. When the server shuts down it answers the listen request (an empty
+  result) before it closes. Only resource updates are offered: the tool, prompt and resource
+  lists do not change while the server runs, so the acknowledgement leaves those types out.
+- **2025-11-25 and earlier**: `resources/subscribe` and `resources/unsubscribe`. Updates go
+  to the server's own channel (stdio, and the app's agent link); over HTTP these revisions
+  have no stream for them, so use `subscriptions/listen` or read the resources when needed.
+
+Both kinds count towards `--max-subscriptions`.
 
 Over HTTP the server listens on 127.0.0.1 only, and refuses requests whose `Origin` or `Host`
 header names another site (a web page cannot reach it). With `--root`, paths are checked
@@ -445,7 +465,57 @@ particle_trace {n: 8, start_step: 100, steps: 100}       -> tracks and a picture
 ## Protocol
 
 JSON-RPC 2.0 over stdio, one message per line, or Streamable HTTP (POST `/mcp`, answered as
-an event stream or as JSON). Protocol revisions 2025-11-25, 2025-06-18, 2025-03-26 and
-2024-11-05. The server provides tools (with structured results), resources, resource
-templates, prompts, logging, progress and cancellation. Over HTTP it listens on 127.0.0.1
-only and refuses requests from web pages of other sites (Origin check).
+an event stream or as JSON). The server provides tools (with structured results), resources,
+resource templates, prompts, completion, logging, progress, cancellation and resource
+subscriptions. Over HTTP it listens on 127.0.0.1 only and refuses requests from web pages of
+other sites (Origin and Host checks).
+
+It speaks the current MCP revision,
+[2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog), and the
+earlier handshake revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, chosen request
+by request, so old and new clients work with the same server.
+
+**2026-07-28 (no handshake).** Each request names its revision and the client's capabilities
+in `params._meta`:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": {"name": "my-agent", "version": "1.0"},
+  "io.modelcontextprotocol/clientCapabilities": {}}}}
+```
+
+- `server/discover` returns `supportedVersions`, `capabilities`, `instructions` and the
+  server's name and version (`_meta["io.modelcontextprotocol/serverInfo"]`). A client that
+  speaks both eras can send it first over stdio: an answer means this revision works.
+- Every result has `resultType: "complete"` and the server's identity in `_meta`. The
+  results of `server/discover`, `tools/list`, `prompts/list`, `resources/templates/list`
+  (`ttlMs` 3,600,000: they stay the same while the server runs), `resources/list` and
+  `resources/read` (`ttlMs` 0: open scenes and jobs change at any time) carry `ttlMs` and
+  `cacheScope: "private"`.
+- `tools/list` lists the tools in the same order every time. Each tool has `annotations`
+  (read-only, destructive and idempotent hints) and an `inputSchema` in JSON Schema 2020-12;
+  a unit test checks every schema against the 2020-12 keywords.
+- Log messages (`notifications/message`) are sent only for a request whose `_meta` has
+  `io.modelcontextprotocol/logLevel`, on that request's stream, for messages logged while its
+  tool runs.
+- Errors: a request without the protocol version or the client capabilities gets `-32602`;
+  a revision the server does not speak gets `-32022` with `data.supported` and
+  `data.requested`; a resource that does not exist gets `-32602` (earlier revisions:
+  `-32002`). `initialize`, `ping`, `logging/setLevel` and `resources/subscribe` belong to
+  the earlier revisions and get `-32601` here, and so does a request sent in a batch.
+- Over HTTP, each POST carries `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`,
+  `prompts/get` and `resources/read`, `Mcp-Name` (plain, or `=?base64?…?=`), matching the
+  body. A missing or different header gets `400` with `-32020` (header mismatch); an
+  unsupported revision or a malformed request `400`; an unknown method `404` with `-32601`.
+  Closing a request's event stream cancels the request. No session ids are made.
+
+**2025-11-25 and earlier.** The client starts with `initialize` (the answer names the
+client's revision when it is one of these, else 2025-11-25) and `notifications/initialized`; `ping`,
+`logging/setLevel` and `resources/subscribe` work as before, and results look as they did.
+
+Not implemented from 2026-07-28: multi round-trip requests (`input_required` results) and
+the client features they carry (elicitation, and the deprecated roots and sampling), since no
+HEM tool asks the client for anything while it runs; and the tasks extension (long runs are
+jobs that `run` with `wait: false` starts and `job_status` follows). Logging, deprecated in
+2026-07-28, is still served for clients that ask for it.
