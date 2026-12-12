@@ -101,8 +101,10 @@ jobs:
           mkdir -p "dist/$pkg"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp build/Release/hem.exe build/Release/hem-cli.exe build/Release/hem-mcp.exe "dist/$pkg/"
+            cp build/Release/accesskit.dll "dist/$pkg/" # screen readers
           else
             cp build/hem build/hem-cli build/hem-mcp "dist/$pkg/"
+            cp build/libaccesskit.* "dist/$pkg/" # screen readers (found through hem's rpath)
           fi
           cp README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "dist/$pkg/"
           cp -R examples "dist/$pkg/examples"
@@ -160,6 +162,13 @@ jobs:
             test -f "$mnt/HEM.app/Contents/Resources/hem.icns"
             test -d "$mnt/HEM.app/Contents/Resources/examples"
             codesign --verify --deep --strict "$mnt/HEM.app"
+            # the screen-reader library: in Frameworks, named by @rpath, signed, and loaded
+            lib="$mnt/HEM.app/Contents/Frameworks/libaccesskit.dylib"
+            test -f "$lib"
+            otool -D "$lib" | tail -1 | grep -qx '@rpath/libaccesskit.dylib'
+            otool -l "$mnt/HEM.app/Contents/MacOS/hem" | grep -A2 LC_RPATH | grep -q '@executable_path/../Frameworks'
+            codesign --verify --strict "$lib"
+            "$mnt/HEM.app/Contents/MacOS/hem" --a11y-adapter-test
             hdiutil detach "$mnt" > /dev/null
           elif [ "${{ runner.os }}" = "Linux" ]; then
             x=$(mktemp -d)
@@ -167,6 +176,20 @@ jobs:
             (cd "$x" && ./hem.AppImage --appimage-extract > /dev/null)
             "$x/squashfs-root/usr/bin/hem-cli" --version
             "$x/squashfs-root/usr/bin/hem-mcp" --version
+            # the screen-reader library: in the AppImage and in the tarball, found through an
+            # $ORIGIN rpath
+            test -f "$x/squashfs-root/usr/lib/libaccesskit.so"
+            readelf -d "$x/squashfs-root/usr/bin/hem" | grep -E 'R(UN)?PATH' | grep -q 'ORIGIN'
+            readelf -d build/hem | grep -E 'R(UN)?PATH' | grep -q 'ORIGIN'
+            tar -tzf dist/hem-v*-linux-x86_64.tar.gz > tar-list.txt # (grep -q would cut tar off)
+            grep -q '/libaccesskit.so$' tar-list.txt
+          else
+            # the screen-reader library beside hem.exe, in the zip and the installer's files
+            pkg="hem-v${{ steps.ver.outputs.version }}-${{ matrix.name }}"
+            test -f "dist/$pkg/accesskit.dll"
+            7z l "dist/$pkg.zip" > zip-list.txt
+            grep -q "$pkg[/\\]accesskit.dll" zip-list.txt
+            "dist/$pkg/hem.exe" --a11y-adapter-test
           fi
 
       - uses: actions/upload-artifact@v4

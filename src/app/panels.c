@@ -2,6 +2,7 @@
  * Panels: status HUD, scene browser, simulation control, slice settings,
  * probe oscilloscope, log and the viewport overlay.
  */
+#include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
 #include "app/inspect.h"
@@ -55,6 +56,33 @@ static unsigned state_color(HemSimState s) {
     }
 }
 
+/* A slider's node for screen readers: its number and range, which they step or set (the
+ * keyboard has [ ] and Left / Right for the same). Call just before nk_slider_int. */
+static void slider_node(struct nk_context *ctx, const char *name, int *v, int lo, int hi,
+                        const char *text) {
+    HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_SLIDER, name, nk_widget_bounds(ctx));
+    if (!ak) {
+        return;
+    }
+    ak->has_num = 1;
+    ak->num = *v;
+    ak->num_min = lo;
+    ak->num_max = hi;
+    ak->num_step = 1.0;
+    snprintf(ak->value, sizeof ak->value, "%s", text ? text : "");
+    ak->actions |= HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT | HEM_A11Y_ACT_SET_VALUE;
+    HemA11yAction a;
+    int nv = *v;
+    if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_INCREMENT, NULL)) {
+        nv = *v + 1;
+    } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+        nv = *v - 1;
+    } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &a) && a.has_num) {
+        nv = (int)(a.num + 0.5);
+    }
+    *v = nv < lo ? lo : (nv > hi ? hi : nv);
+}
+
 /* -------------------------------------------------------------- status bar */
 
 /* Label (secondary colour) followed by a value in the monospace font, in one cell, on one
@@ -63,6 +91,12 @@ static void stat_pair(struct nk_context *ctx, const char *label, const char *val
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
+    }
+    /* a read-out: its value changes on its own (the time while running), so it is a label a
+     * screen reader reads on demand, not one that interrupts at every step */
+    HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, label, b);
+    if (ak) {
+        snprintf(ak->value, sizeof ak->value, "%s", value);
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -294,6 +328,7 @@ static int section_button(App *app, const char *title, HemIcon icon, const char 
     }
     const struct nk_user_font *f =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, title, b);
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
     const int hit = hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon,
                                    tooltip, app->w->scale);
@@ -323,6 +358,7 @@ static int fold_section(App *app, const char *title, HemFold which, const char *
     }
     const struct nk_user_font *f =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
+    hem_a11y_ui_add(ctx, HEM_A11Y_HEADING, title, b);
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
     const struct nk_rect icon = nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs);
     int toggle = hem_ui_icon_at(ctx, icon, open ? HEM_ICON_CHEVRON_UP : HEM_ICON_CHEVRON_DOWN, tip,
@@ -369,7 +405,15 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     hem_ui_text_bottom(cv, f, b.x + S(TREE_TEXT_X), b.y + (b.h + f->height) * 0.5f, buf,
                        hover ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
     /* the keyboard opens and closes the group too (Tab, then Space or Enter) */
-    if (hem_ui_clicked(ctx, b) || hem_ui_focus_widget(ctx, b, ring_r, app->w->scale)) {
+    int toggle = hem_ui_clicked(ctx, b) || hem_ui_focus_widget(ctx, b, ring_r, app->w->scale);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, buf, b);
+    if (ak) {
+        ak->expanded = (signed char)open;
+        ak->actions |= HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+        toggle |= hem_a11y_ui_take(
+            ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL);
+    }
+    if (toggle) {
         app->tree_closed ^= 1u << bit;
     }
     return open;
@@ -411,9 +455,16 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     if (cut && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
         nk_tooltip(ctx, text);
     }
-    const int keyed =
+    int keyed =
         kind > 0 &&
         hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
+    HemA11yNode *ak = kind > 0 ? hem_a11y_ui_control(ctx, HEM_A11Y_TREE_ITEM, text, b)
+                               : hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, text, b);
+    if (ak && kind > 0) {
+        ak->selected = (unsigned char)sel;
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        keyed |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL); /* selects, like the keys */
+    }
     if (kind > 0 && (hem_ui_clicked(ctx, b) || keyed)) {
         app->sel_kind = sel && !keyed ? 0 : kind; /* the keys select; a click on it again clears */
         app->sel_index = index;
@@ -2191,6 +2242,7 @@ static void control_panel(App *app) {
         nk_layout_row_template_push_static(ctx, S(96));
         nk_layout_row_template_end(ctx);
         hem_ui_label(ctx, "Slice", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        slider_node(ctx, "Slice", &app->w->view.index, 0, (int)nmax[app->w->view.axis] - 1, NULL);
         nk_slider_int(ctx, 0, &app->w->view.index, (int)nmax[app->w->view.axis] - 1, 1);
         char pos[32];
         hem_format_length(g->origin[app->w->view.axis] + app->w->view.index * d[app->w->view.axis],
@@ -2728,6 +2780,25 @@ static void viewport_overlay(App *app) {
         HemSim *sim = &app->sim;
         char buf[200];
         const HemRect v = app->w->r_view;
+        {
+            /* the field picture in words (WCAG 2.2 SC 1.1.1): what is shown, where, the scale */
+            HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_IMAGE, "Field slice", nkr(v));
+            if (ak && sim->has_setup) {
+                const HemFdtdSetup *g = &sim->setup;
+                const double d[3] = {g->dx, g->dy, g->dz};
+                const int ax = app->w->view.axis;
+                char pos[32];
+                hem_format_length(g->origin[ax] + app->w->view.index * d[ax], pos, sizeof pos);
+                snprintf(ak->description, sizeof ak->description,
+                         "%s on the plane %c = %s, colour range %s%.3g, step %u, %s",
+                         k_comp_items[app->w->view.component & 7], "xyz"[ax], pos,
+                         app -> w -> view.component >= 6 ? "0 to " : "\xc2\xb1",
+                         (double)app->w->slice->display_range, hem_sim_step_index(sim),
+                         hem_sim_state_name(sim->state));
+            } else if (ak) {
+                snprintf(ak->description, sizeof ak->description, "No scene loaded");
+            }
+        }
         nk_push_scissor(cv, nkr(v));
         if (sim->has_setup) {
             const HemRect r = app->w->r_slice;
@@ -3089,6 +3160,7 @@ void hem_confirm_dialog(App *app) {
         nk_fill_rect(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale,
                      hem_nk(HEM_COL_PANEL, 255));
         hem_ui_audit_overlay(card, HEM_UI_OVERLAY_MODAL);
+        hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, NULL);
         const char *name = app->current_path;
         for (const char *p = app->current_path; *p; ++p) {
             if (*p == '/' || *p == '\\') {
@@ -3116,6 +3188,8 @@ void hem_confirm_dialog(App *app) {
                                : "Fields, probe traces and recording restart from zero.";
         nk_draw_text(cv, nk_rect(card.x + S(24), card.y + S(58), w - S(48), f->height), body,
                      (int)strlen(body), f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+        hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, title);
+        hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, body, card);
         nk_layout_space_begin(ctx, NK_STATIC, full.h, 3);
         const float bh = S(30), by = card.y + h - S(24) - bh;
         float bx = card.x + w - S(24);
@@ -3216,6 +3290,7 @@ static void timeline_bar(App *app) {
         }
         int cur = tl->reviewing ? tl->cursor : tl->count - 1;
         const int before = cur;
+        slider_node(ctx, "Recorded frame", &cur, 0, tl->count - 1, NULL);
         nk_slider_int(ctx, 0, &cur, tl->count - 1, 1);
         if (cur != before) {
             tl->playing = 0;
@@ -3355,6 +3430,13 @@ static void notice_toast(App *app) {
     hem_ui_audit_status(app->notice, app->notice_color);
     if (nk_begin(ctx, "notice", r, NK_WINDOW_NO_SCROLLBAR)) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        /* said when it appears: errors at once, the rest when the reader is idle */
+        HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_STATUS, "Notice", r);
+        if (ak) {
+            snprintf(ak->value, sizeof ak->value, "%s", app->notice);
+            ak->live =
+                app->notice_color == HEM_COL_ALERT ? HEM_A11Y_LIVE_ASSERTIVE : HEM_A11Y_LIVE_POLITE;
+        }
         nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale,
                      hem_nk(HEM_COL_HEADER, 245));
         nk_fill_rect(cv, nk_rect(r.x + pad, r.y + (h - dot) * 0.5f, dot, dot), dot * 0.5f,
@@ -3408,9 +3490,14 @@ static void build_panels(App *app) {
     } else if (app->w->view_mode == 3) {
         view3d_overlay(app);
     } else {
+        /* the results views fill a window kept behind the others, so their tabs (at the top)
+         * come first in the Tab order and still draw on top */
+        hem_results_tabs(app);
         hem_results_view(app);
     }
-    hem_results_tabs(app);
+    if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+        hem_results_tabs(app);
+    }
     focus_button(app);
     if (app->w->view_mode == 0 || app->w->view_mode == 3) {
         timeline_bar(app);
@@ -3443,10 +3530,11 @@ static void build_window(App *app, int kind) {
         } else if (app->w->view_mode == 3) {
             view3d_overlay(app);
         } else {
+            hem_results_tabs(app); /* the results view's window stays behind its tabs */
             hem_results_view(app);
         }
-        hem_results_tabs(app);
         if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+            hem_results_tabs(app);
             timeline_bar(app);
         }
         notice_toast(app);

@@ -7,6 +7,8 @@
 #include "hem/hem.h"
 
 #include "app/a11y.h"
+#include "app/a11y_ak.h"
+#include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
 #include "app/theme.h"
@@ -22,6 +24,7 @@
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/paths.h"
+#include "platform/thread.h"
 
 #include <cJSON.h>
 #include <math.h>
@@ -61,6 +64,8 @@ typedef struct AppArgs {
     const char *window_shot; /* --window-screenshot FILE: its last frame */
     int insert;              /* the item is added first (HemAddKind + 1) */
     int a11y;                /* --a11y-test: walk the window with the keyboard and check it */
+    int a11y_adapter_test;   /* --a11y-adapter-test: start the screen-reader adapter, ask it */
+    int no_screen_reader;    /* --no-screen-reader: no accessibility tree this run */
     int ui_size;             /* --ui-size PCT: the interface size for this run */
 } AppArgs;
 
@@ -98,6 +103,10 @@ static void usage(void) {
         "  --gesture trackpad    with --smoke-test: pinch and two-finger scroll the view\n"
         "  --a11y-test           walk the window with the keyboard and check its accessibility\n"
         "                        (WCAG 2.2 criteria, see DESIGN.md), then exit (CI)\n"
+        "  --no-screen-reader    do not hand the interface to screen readers this run\n"
+        "  --a11y-adapter-test [missing]  start the screen-reader adapter on a window, ask\n"
+        "                        the platform for its tree, then exit (CI); with missing,\n"
+        "                        check the app runs on without the AccessKit library\n"
         "  --ui-size PCT         interface size for this run, 100 to 200 (View > Interface\n"
         "                        size)\n"
         "  --verbose             debug logging\n",
@@ -207,6 +216,14 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             if (a->smoke_frames <= 0) {
                 a->smoke_frames = 100000; /* the check ends the run when it is done */
             }
+        } else if (strcmp(s, "--a11y-adapter-test") == 0) {
+            a->a11y_adapter_test = 1;
+            if (i + 1 < argc && strcmp(argv[i + 1], "missing") == 0) {
+                a->a11y_adapter_test = 2; /* run where the library is not: warn and go on */
+                ++i;
+            }
+        } else if (strcmp(s, "--no-screen-reader") == 0) {
+            a->no_screen_reader = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
             if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) != 0) {
                 fprintf(stderr, "bad --ui-size (%d to %d)\n", HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX);
@@ -1573,6 +1590,27 @@ static void button_input(App *app, int button, int action, int mods) {
 
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
     button_input(app_from(w), button, action, mods);
+}
+
+static void on_focus(GLFWwindow *w, int focused) {
+    App *app = app_from(w);
+    if (app->a11y && w == app->main_w.window) {
+        hem_a11y_adapter_window_focus(app->a11y, focused);
+    }
+}
+
+static void on_moved(GLFWwindow *w, int x, int y) {
+    (void)x;
+    (void)y;
+    App *app = app_from(w);
+    if (app->a11y && w == app->main_w.window) {
+        hem_a11y_adapter_window_moved(app->a11y, w);
+    }
+}
+
+/* A screen reader asked for an action: run a frame even when the loop is waiting. */
+static void a11y_wake(void) {
+    glfwPostEmptyEvent();
 }
 
 static void on_close(GLFWwindow *w) {
@@ -3666,6 +3704,87 @@ static int windows_animating(const App *app) {
     return 0;
 }
 
+/* ------------------------------------------------------------------ screen-reader adapter check */
+
+/* `hem --a11y-adapter-test` (CI, on every platform, no GPU needed): a window with a small tree
+ * like the app's (a pane, a button with the focus, a switch, a status), the platform's adapter
+ * on it, and the platform asked for the tree in this process as a screen reader would ask.
+ * Fails when this platform has an adapter and it did not start, or answered wrongly. */
+static int run_a11y_adapter_test(int missing) {
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    GLFWwindow *w = glfwCreateWindow(640, 400, "HEM accessibility check", NULL, NULL);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+    if (!w) {
+        HEM_FAIL("a11y adapter: no window");
+        return 1;
+    }
+    HemA11yTree *t = (HemA11yTree *)calloc(1, sizeof *t);
+    if (!t) {
+        glfwDestroyWindow(w);
+        return 1;
+    }
+    hem_a11y_tree_begin(t, "HEM accessibility check", 640.0f, 400.0f);
+    hem_a11y_tree_open(t, HEM_A11Y_PANE, "Simulation", 0.0f, 0.0f, 640.0f, 400.0f);
+    HemA11yNode *b = hem_a11y_tree_add(t, HEM_A11Y_BUTTON, "Run", 16.0f, 16.0f, 96.0f, 28.0f);
+    if (b) {
+        b->actions = HEM_A11Y_ACT_FOCUS | HEM_A11Y_ACT_CLICK;
+        b->focused = 1;
+    }
+    HemA11yNode *s =
+        hem_a11y_tree_add(t, HEM_A11Y_SWITCH, "Smooth field", 16.0f, 52.0f, 160.0f, 24.0f);
+    if (s) {
+        s->actions = HEM_A11Y_ACT_FOCUS | HEM_A11Y_ACT_CLICK;
+        s->toggled = 1;
+    }
+    HemA11yNode *st = hem_a11y_tree_add(t, HEM_A11Y_STATUS, "Status", 16.0f, 84.0f, 160.0f, 24.0f);
+    if (st) {
+        snprintf(st->value, sizeof st->value, "Ready");
+        st->live = HEM_A11Y_LIVE_POLITE;
+    }
+    hem_a11y_tree_close(t);
+    hem_a11y_tree_end(t);
+    hem_a11y_publish(t);
+    free(t);
+    HemA11yAdapter *a = hem_a11y_adapter_new(w, NULL);
+    glfwShowWindow(w);
+    for (int i = 0; i < 25; ++i) {
+        glfwPollEvents();
+        hem_sleep_ms(20);
+    }
+    hem_a11y_adapter_update(a);
+    char report[512] = "";
+    const int r = hem_a11y_adapter_probe(a, w, report, sizeof report);
+    const int has_adapter = strcmp(hem_a11y_adapter_platform(), "none") != 0;
+    int failed = 0;
+    if (missing) {
+        /* the library is not next to the app: no adapter, a warning, and the app goes on */
+        if (a) {
+            HEM_FAIL("a11y adapter: the %s adapter started without its library beside the app",
+                     hem_a11y_adapter_platform());
+            failed = 1;
+        } else {
+            snprintf(report, sizeof report, "no library: the app runs on without screen readers");
+        }
+    } else if (has_adapter && !a) {
+        HEM_FAIL("a11y adapter: the %s adapter did not start", hem_a11y_adapter_platform());
+        failed = 1;
+    } else if (r < 0) {
+        HEM_FAIL("a11y adapter: %s: %s", hem_a11y_adapter_platform(), report);
+        failed = 1;
+    } else {
+        HEM_INFO("a11y adapter: %s: %s", hem_a11y_adapter_platform(), report);
+    }
+    printf("a11y adapter: %s: %s (%s)\n", hem_a11y_adapter_platform(), report,
+           failed ? "FAILED" : (r == 0 ? "answered" : "started"));
+    if (fflush(stdout) != 0) {
+        failed = 1; /* CI reads this line: it must get out */
+    }
+    hem_a11y_adapter_free(a);
+    glfwDestroyWindow(w);
+    return failed;
+}
+
 /* ------------------------------------------------------------------ accessibility test */
 
 /* `hem --a11y-test` (gui.a11y, and gui.a11y_size at 200 %): the keyboard walks the window the
@@ -3760,8 +3879,56 @@ static void a11y_check_targets(App *app, const HemUiFocus *ring) {
 
 /* After a Tab: the control with the ring is the expected one, its ring is drawn, it is in
  * view (2.4.7, 2.4.11), nothing drawn over it hides it, and the order reads on (2.4.3). */
+/* 4.1.2 Name, Role, Value: every control drawn in view has a node in the accessibility tree,
+ * in its place in the Tab order, with a name. */
+static void a11y_check_tree(App *app, const HemUiFocus *ring) {
+    const HemA11yTree *t = hem_a11y_ui_tree();
+    if (!t) {
+        a11y_fail("4.1.2 name, role, value: no accessibility tree was built");
+        return;
+    }
+    int controls = 0, named = 0;
+    for (int i = 0; i < g_a11y_audit.n; ++i) {
+        const HemUiAuditItem *it = &g_a11y_audit.items[i];
+        if (it->ring_of != ring || !a11y_in_view(app, it)) {
+            continue;
+        }
+        ++controls;
+        const HemA11yNode *found = NULL;
+        for (int k = 0; k < t->n && !found; ++k) {
+            if (t->nodes[k].ring == ring && t->nodes[k].ring_index == it->index) {
+                found = &t->nodes[k];
+            }
+        }
+        if (!found) {
+            const HemA11yRect r = a11y_rect(app, it->hit);
+            a11y_fail("4.1.2 name, role, value: control %d in %s at (%.0f, %.0f) has no node in "
+                      "the accessibility tree",
+                      it->index, it->panel, (double)r.x, (double)r.y);
+        } else if (!found->name[0]) {
+            const HemA11yRect r = a11y_rect(app, it->hit);
+            a11y_fail("4.1.2 name, role, value: the %s %d in %s at (%.0f, %.0f) has no name",
+                      hem_a11y_role_name(found->role), it->index, it->panel, (double)r.x,
+                      (double)r.y);
+        } else {
+            ++named;
+        }
+    }
+    printf("a11y: %d of %d controls in view have a named node (%d nodes in the tree)\n", named,
+           controls, t->n);
+}
+
 static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     const HemUiAuditItem *it = a11y_focused(ring);
+    {
+        /* the accessibility tree's focus follows the ring */
+        const HemA11yTree *t = hem_a11y_ui_tree();
+        const HemA11yNode *f = t ? hem_a11y_tree_find(t, t->focus) : NULL;
+        if (it && it->drawn && (!f || f->ring != ring || f->ring_index != it->index)) {
+            a11y_fail("4.1.2 name, role, value: the accessibility focus is not on control %d",
+                      it->index);
+        }
+    }
     if (!it) {
         a11y_fail("2.1.1 keyboard: no control has the ring after Tab %d (expected %d)", g_a11y.k,
                   g_a11y.want);
@@ -3890,6 +4057,7 @@ static void a11y_after(App *app, AppArgs *args) {
             break;
         }
         a11y_check_targets(app, main_ring);
+        a11y_check_tree(app, main_ring);
         /* a notice stays up over the view while the ring goes round */
         hem_app_notice(app, HEM_COL_ACCENT, "Checking the keyboard focus");
         app->notice_until = glfwGetTime() + 3600.0;
@@ -3919,6 +4087,7 @@ static void a11y_after(App *app, AppArgs *args) {
             break;
         }
         a11y_check_targets(app, modal_ring);
+        a11y_check_tree(app, modal_ring);
         g_a11y.k = 0;
         g_a11y.have_prev = 0;
         g_a11y.step = 4;
@@ -4014,14 +4183,23 @@ int main(int argc, char **argv) {
         HEM_FAIL("glfw: init failed");
         return 1;
     }
+    if (args.a11y_adapter_test) {
+        const int r = run_a11y_adapter_test(args.a11y_adapter_test == 2);
+        glfwTerminate();
+        hem_log_set_sink(NULL, NULL);
+        return r;
+    }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     /* Windows / X11 at 150 % and up: the window (in pixels there) grows with the display
      * scale, like the text in it. macOS scales through the framebuffer instead. */
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    /* shown once the screen-reader adapter is on it (UI Automation wants it so) */
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     app.forced_scale = (float)args.scale;
     char title[128];
     snprintf(title, sizeof title, "HEM %s", hem_version_string());
     app.w->window = glfwCreateWindow(args.width, args.height, title, NULL, NULL);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE); /* view windows show at once */
     if (!app.w->window) {
         glfwTerminate();
         return 1;
@@ -4033,6 +4211,8 @@ int main(int argc, char **argv) {
     glfwSetKeyCallback(app.w->window, on_key);
     glfwSetDropCallback(app.w->window, on_drop);
     glfwSetWindowCloseCallback(app.w->window, on_close);
+    glfwSetWindowFocusCallback(app.w->window, on_focus);
+    glfwSetWindowPosCallback(app.w->window, on_moved);
     hem_scroll_classifier_init(&app.w->scroll_cls);
     {
         /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
@@ -4221,6 +4401,20 @@ int main(int argc, char **argv) {
     if (native_menu && !hem_menu_native_install(&app)) {
         HEM_WARN("the system menu bar is not available: the menus stay in the window");
     }
+    {
+        /* screen readers: the tree is built while the switch is on (Settings > General, on
+         * unless switched off), or while the accessibility check reads it */
+        const char *env = getenv("HEM_SCREEN_READER");
+        const int wanted =
+            app.prefs.screen_reader && !args.no_screen_reader && !(env && strcmp(env, "0") == 0);
+        if (wanted) {
+            app.a11y = hem_a11y_adapter_new(app.w->window, a11y_wake);
+            HEM_INFO("screen readers: %s%s", hem_a11y_adapter_platform(),
+                     app.a11y ? "" : " (no adapter)");
+        }
+        app.a11y_on = wanted || args.a11y;
+    }
+    glfwShowWindow(app.w->window);
     rc = 0;
     app.t_start = glfwGetTime();
     /* scripted runs draw every frame; otherwise the loop waits for input when nothing moves */
@@ -4550,7 +4744,11 @@ int main(int argc, char **argv) {
             hem_volume_update(&app.volume, &app.sim, &app.w->view, &app.prefs.volume);
         }
         a11y_before(&app);
+        hem_a11y_ui_begin(app.a11y_on, title, (float)app.w->fb_w, (float)app.w->fb_h);
         hem_panels_build(&app);
+        if (hem_a11y_ui_end() && app.a11y) {
+            hem_a11y_adapter_update(app.a11y); /* only works while a screen reader listens */
+        }
         a11y_after(&app, &args);
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
         hem_sim_settle(&app.sim);
@@ -4658,6 +4856,8 @@ done:
         }
     }
     hem_agent_stop(&app);
+    hem_a11y_adapter_free(app.a11y);
+    app.a11y = NULL;
     free(app.hidden);
     app.hidden = NULL;
     if (record_finish(&rec) != 0) {

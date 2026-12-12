@@ -1,5 +1,6 @@
 #include "app/ui_widgets.h"
 
+#include "app/a11y_ui.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "io/si_units.h"
@@ -158,10 +159,28 @@ static void scroll_into_view(struct nk_context *ctx, struct nk_rect b) {
     }
 }
 
+static const HemUiFocus *g_last_ring;
+static int g_last_index, g_last_focused;
+
+void hem_ui_focus_last(const HemUiFocus **ring, int *index, int *focused) {
+    *ring = g_last_ring;
+    *index = g_last_index;
+    *focused = g_last_focused;
+}
+
+void hem_ui_focus_set(HemUiFocus *ring, int index) {
+    if (ring && index > 0) {
+        ring->focus = index;
+    }
+}
+
 int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_rect hit,
                         float radius, float scale) {
     const int idx = g_fs->n++;
     const int focused = idx + 1 == g_fs->focus && !g_fs->suppress;
+    g_last_ring = g_fs;
+    g_last_index = idx + 1;
+    g_last_focused = focused;
     const struct nk_rect clip =
         ctx->current && ctx->current->layout ? ctx->current->layout->clip : nk_rect(0, 0, 0, 0);
     int drawn = 0;
@@ -218,8 +237,32 @@ int hem_ui_focus_next(struct nk_context *ctx) {
 
 int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, int selected,
                  int item_height, struct nk_vec2 size) {
+    const struct nk_rect b = nk_widget_bounds(ctx);
     const int keyed = hem_ui_focus_next(ctx);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_COMBO, NULL, b);
+    int pick = -1;
+    if (ak && count > 0) {
+        snprintf(ak->value, sizeof ak->value, "%s",
+                 selected >= 0 && selected < count ? items[selected] : "");
+        ak->actions |= HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_SET_VALUE | HEM_A11Y_ACT_INCREMENT |
+                       HEM_A11Y_ACT_DECREMENT;
+        HemA11yAction a;
+        if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &a)) {
+            for (int i = 0; i < count; ++i) {
+                if (strcmp(items[i], a.value) == 0) {
+                    pick = i;
+                }
+            }
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_INCREMENT, NULL)) {
+            pick = (selected + 1) % count;
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+            pick = (selected + count - 1) % count;
+        }
+    }
     const int v = nk_combo(ctx, items, count, selected, item_height, size);
+    if (pick >= 0) {
+        return pick;
+    }
     return keyed && count > 0 ? (selected + 1) % count : v;
 }
 
@@ -254,6 +297,15 @@ void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind ki
         snprintf(t, sizeof t, "Error: %s", title);
     } else {
         snprintf(t, sizeof t, "%s", title);
+    }
+    HemA11yNode *ak = hem_a11y_ui_add(
+        ctx, kind == HEM_UI_STATE_ERROR ? HEM_A11Y_STATUS : HEM_A11Y_LABEL, title, area);
+    if (ak) {
+        if (kind == HEM_UI_STATE_ERROR) {
+            snprintf(ak->name, sizeof ak->name, "Error: %s", title);
+            ak->live = HEM_A11Y_LIVE_ASSERTIVE;
+        }
+        snprintf(ak->description, sizeof ak->description, "%s", hint ? hint : "");
     }
     const float gap = bf->height * 0.4f;
     const int both = hint && hint[0] && area.h >= tf->height + gap + bf->height;
@@ -482,7 +534,13 @@ int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const
         nk_tooltip(ctx, tooltip);
     }
     const int keyed = hem_ui_focus_widget(ctx, r, hem_theme_radius(HEM_UI_R_SM) * scale, scale);
-    return (hover && hem_ui_clicked(ctx, r)) || keyed;
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, tooltip, r);
+    int pressed = 0;
+    if (ak) {
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
+    return (hover && hem_ui_clicked(ctx, r)) || keyed || pressed;
 }
 
 /* ------------------------------------------------------------------ button */
@@ -544,7 +602,16 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
         nk_tooltip(ctx, tooltip);
     }
     const int keyed = hem_ui_focus_widget(ctx, b, r, scale) && enabled;
-    return clicked || keyed;
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, label[0] ? label : tooltip, b);
+    int pressed = 0;
+    if (ak) {
+        ak->disabled = !enabled;
+        if (enabled) {
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+    }
+    return clicked || keyed || pressed;
 }
 
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
@@ -612,6 +679,13 @@ void hem_ui_note(struct nk_context *ctx, const char *text, unsigned color, float
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
     }
+    /* an error or a warning is a status a screen reader says when it appears */
+    HemA11yNode *ak = hem_a11y_ui_add(
+        ctx, color == HEM_COL_ALERT || color == HEM_COL_WARN ? HEM_A11Y_STATUS : HEM_A11Y_LABEL,
+        text, b);
+    if (ak && ak->role == HEM_A11Y_STATUS) {
+        ak->live = color == HEM_COL_ALERT ? HEM_A11Y_LIVE_ASSERTIVE : HEM_A11Y_LIVE_POLITE;
+    }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const float dot = 8.0f * scale, indent = 16.0f * scale;
@@ -635,8 +709,16 @@ int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_colo
     const int enabled = st != NK_WIDGET_ROM;
     const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
-    const int clicked = (hover && hem_ui_clicked(ctx, b)) ||
-                        (hem_ui_focus_widget(ctx, b, radius, scale) && enabled);
+    int clicked = (hover && hem_ui_clicked(ctx, b)) ||
+                  (hem_ui_focus_widget(ctx, b, radius, scale) && enabled);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, title, b);
+    if (ak) {
+        snprintf(ak->description, sizeof ak->description, "%s%s%s", kicker ? kicker : "",
+                 kicker && kicker[0] && body && body[0] ? ". " : "", body ? body : "");
+        ak->disabled = !enabled;
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        clicked |= enabled && hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
     AnimSlot *an = anim_slot(ctx, title, b);
     an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
     an->press = approach(an->press, down ? 1.0f : 0.0f, 30.0f);
@@ -687,6 +769,32 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
     const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
     if (hem_ui_focus_widget(ctx, b, r, scale)) {
         selected = (selected + 1) % count; /* Space / Enter: the next choice */
+    }
+    /* a radio group with a radio button per choice; the group takes the focus */
+    HemA11yNode *ag = hem_a11y_ui_control(ctx, HEM_A11Y_RADIO_GROUP, NULL, b);
+    if (ag) {
+        snprintf(ag->value, sizeof ag->value, "%s", items[selected]);
+        ag->actions |= HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT;
+        if (hem_a11y_ui_take(ag, HEM_A11Y_ACT_INCREMENT, NULL)) {
+            selected = (selected + 1) % count;
+        } else if (hem_a11y_ui_take(ag, HEM_A11Y_ACT_DECREMENT, NULL)) {
+            selected = (selected + count - 1) % count;
+        }
+        hem_a11y_ui_enter(ag); /* its choices go under it */
+        const float w = b.w / (float)count;
+        for (int i = 0; i < count; ++i) {
+            HemA11yNode *ri = hem_a11y_ui_add(ctx, HEM_A11Y_RADIO, items[i],
+                                              nk_rect(b.x + w * (float)i, b.y, w, b.h));
+            if (ri) {
+                ri->toggled = (signed char)(i == selected);
+                ri->selected = (unsigned char)(i == selected);
+                ri->actions |= HEM_A11Y_ACT_CLICK;
+                if (hem_a11y_ui_take(ri, HEM_A11Y_ACT_CLICK, NULL)) {
+                    selected = i;
+                }
+            }
+        }
+        hem_a11y_ui_close();
     }
     AnimSlot *an = anim_slot(ctx, items[0], b);
     if (!an->init) {
@@ -740,9 +848,18 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     /* the ring goes round the switch; the whole row takes the click */
     const int keyed = hem_ui_focus_target(ctx, nk_rect(b.x, b.y + (b.h - fh) * 0.5f, fw, fh), b,
                                           fh * 0.5f, scale);
-    if ((hover && hem_ui_clicked(ctx, b)) || keyed) {
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_SWITCH, label, b);
+    int pressed = 0;
+    if (ak) {
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
+    if ((hover && hem_ui_clicked(ctx, b)) || keyed || pressed) {
         *value = !*value;
         changed = 1;
+    }
+    if (ak) {
+        ak->toggled = (signed char)(*value != 0);
     }
     AnimSlot *an = anim_slot(ctx, label, b);
     if (!an->init) {
@@ -779,6 +896,13 @@ void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int bl
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
+    }
+    /* a state (Ready, Running, Edited): a status whose changes are announced politely; its
+     * node keeps one id while the words change ("Status" is the name, the words the value) */
+    HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_STATUS, "Status", b);
+    if (ak) {
+        snprintf(ak->value, sizeof ak->value, "%s", text);
+        ak->live = HEM_A11Y_LIVE_POLITE;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -847,11 +971,52 @@ int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const cha
     if (!q->active) {
         quantity_text(*v, unit, q->text, sizeof q->text);
     }
+    const struct nk_rect fb = nk_widget_bounds(ctx);
     hem_ui_focus_edit(ctx);
+    /* a text field with its value as text and as a number in SI base units */
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TEXT_INPUT, NULL, fb);
+    int changed = 0;
+    if (ak) {
+        ak->has_num = 1;
+        ak->num = *v;
+        ak->num_min = lo;
+        ak->num_max = hi;
+        ak->actions |= HEM_A11Y_ACT_SET_VALUE | HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT;
+        HemA11yAction a;
+        double nv = *v;
+        if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &a)) {
+            if (a.has_num) {
+                nv = a.num;
+            } else if (hem_parse_si(a.value, unit ? unit : "", 1.0, &nv) != 0) {
+                nv = *v;
+            }
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_INCREMENT, NULL)) {
+            hem_ui_quantity_step(&nv, 1, lo, hi);
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+            hem_ui_quantity_step(&nv, -1, lo, hi);
+        }
+        nv = nv < lo ? lo : (nv > hi ? hi : nv);
+        if (nv != *v) {
+            *v = nv;
+            changed = 1;
+            q->active = 0;
+            quantity_text(*v, unit, q->text, sizeof q->text);
+        }
+    }
     const nk_flags ev =
         nk_edit_string_zero_terminated(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER,
                                        q->text, (int)sizeof q->text, nk_filter_default);
-    int changed = 0;
+    if (ak) {
+        snprintf(ak->value, sizeof ak->value, "%s", q->text);
+        if ((ev & NK_EDIT_ACTIVE) && ctx->current) {
+            /* the caret and the selection, in characters (Nuklear counts them so too) */
+            const struct nk_text_edit *te = &ctx->text_edit;
+            ak->has_selection = 1;
+            ak->caret = te->select_start != te->select_end ? te->select_end : te->cursor;
+            ak->anchor = te->select_start != te->select_end ? te->select_start : te->cursor;
+            ak->focused = 1;
+        }
+    }
     if (ev & NK_EDIT_ACTIVATED) {
         q->active = 1;
     }
@@ -933,6 +1098,7 @@ void hem_ui_label_fit(struct nk_context *ctx, const char *text, unsigned color, 
         return;
     }
     const struct nk_user_font *f = ctx->style.font;
+    hem_a11y_ui_label(ctx, text, b); /* the whole text, also when it is cut on screen */
     char buf[512];
     snprintf(buf, sizeof buf, "%s", text);
     const int cut = hem_ui_fit_text(f, buf, sizeof buf, b.w);
@@ -948,6 +1114,10 @@ void hem_ui_kv(struct nk_context *ctx, const char *key, const char *value, unsig
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
+    }
+    HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, key, b);
+    if (ak) {
+        snprintf(ak->value, sizeof ak->value, "%s", value);
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
@@ -987,7 +1157,13 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
                  nk_rect(x, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height), text, n, f,
                  nk_rgba(0, 0, 0, 0), hem_nk(hover ? HEM_COL_TITLE : color, 255));
     const int keyed = hem_ui_focus_widget(ctx, hit, 0.0f, g_fs->scale) && st != NK_WIDGET_ROM;
-    return (hover && hem_ui_clicked(ctx, hit)) || keyed;
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_LINK, text, hit);
+    int pressed = 0;
+    if (ak && st != NK_WIDGET_ROM) {
+        ak->actions |= HEM_A11Y_ACT_CLICK;
+        pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+    }
+    return (hover && hem_ui_clicked(ctx, hit)) || keyed || pressed;
 }
 
 void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size, float scale) {

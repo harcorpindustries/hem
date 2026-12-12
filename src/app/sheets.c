@@ -3,6 +3,7 @@
  * Keyboard shortcuts, About HEM, the command palette, and a path prompt used for Open and
  * Save as when the system has no file dialog (Linux without zenity or kdialog).
  */
+#include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
@@ -100,11 +101,13 @@ static struct nk_rect card(App *app, float w, float h) {
     const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
     nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_PANEL, 255));
     hem_ui_audit_overlay(c, HEM_UI_OVERLAY_MODAL);
+    hem_a11y_ui_pane(app->w->nk, HEM_A11Y_DIALOG, NULL); /* a modal dialog for screen readers */
     return c;
 }
 
 static float title_at(App *app, struct nk_rect c, const char *title) {
     struct nk_context *ctx = app->w->nk;
+    hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, title); /* the dialog is named by its title */
     const struct nk_user_font *tf =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     nk_draw_text(nk_window_get_canvas(ctx),
@@ -540,6 +543,9 @@ static void settings_page(App *app, int tab) {
     case 0:
         settings_toggle(app, "Show the welcome screen at startup", &app->prefs.show_start, 1);
         settings_note(app, "Help > Welcome screen opens it at any time.");
+        settings_toggle(app, "Screen reader support", &app->prefs.screen_reader, 1);
+        settings_note(app, "Tells screen readers (VoiceOver, Narrator, NVDA, Orca) what is on "
+                           "the screen. A change takes effect when HEM starts again.");
         {
             /* text and controls together, 100 % to 200 % (View > Interface size) */
             static const char *const sizes[] = {"100 %", "125 %", "150 %", "175 %", "200 %"};
@@ -644,7 +650,14 @@ static void settings_sheet(App *app) {
         }
         hem_ui_text_bottom(cv, f, r.x + S(12), r.y + (row + f->height) * 0.5f, k_settings_tabs[i],
                            sel || hover ? HEM_COL_TITLE : HEM_COL_TEXT);
-        if (hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale)) {
+        int pick = hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale);
+        HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TAB, k_settings_tabs[i], r);
+        if (ak) {
+            ak->selected = (unsigned char)sel;
+            ak->actions |= HEM_A11Y_ACT_CLICK;
+            pick |= hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
+        }
+        if (pick) {
             app->settings_tab = i;
         }
     }

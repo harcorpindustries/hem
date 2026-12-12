@@ -7,6 +7,7 @@
  * only raises the same request flag a panel button or a shortcut raises, so the main loop
  * does the work in one place.
  */
+#include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
 #include "app/theme.h"
@@ -1475,11 +1476,24 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
         return;
     }
     app->w->menu_count = N_MENUS;
+    /* for screen readers: a menu bar of menu items that open their menus */
+    HemA11yNode *bar = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_BAR, "Menus", r);
+    hem_a11y_ui_enter(bar);
+    int open_at = -1;
     for (int i = 0; i < N_MENUS; ++i) {
         const float w = title_width(app, i);
         const struct nk_rect t = nk_rect(x, r.y + (r.h - h) * 0.5f, w, h);
         app->w->menu_title[i] = (HemRect){t.x, t.y, t.w, t.h};
         const int open = app->w->menu_open == i + 1;
+        HemA11yNode *mi = hem_a11y_ui_add(ctx, HEM_A11Y_MENU_ITEM, k_titles[i], t);
+        if (mi) {
+            mi->expanded = (signed char)open;
+            mi->actions = HEM_A11Y_ACT_CLICK | (open ? HEM_A11Y_ACT_COLLAPSE : HEM_A11Y_ACT_EXPAND);
+            if (hem_a11y_ui_take(
+                    mi, HEM_A11Y_ACT_CLICK | HEM_A11Y_ACT_EXPAND | HEM_A11Y_ACT_COLLAPSE, NULL)) {
+                open_at = open ? N_MENUS : i; /* N_MENUS: close the open one */
+            }
+        }
         const int hover = !app->w->menu_open && !app->sheet && !app->confirm_open &&
                           nk_input_is_mouse_hovering_rect(&ctx->input, t);
         if (open || hover) {
@@ -1493,6 +1507,14 @@ void hem_menu_bar_draw(App *app, struct nk_rect r) {
             k_titles[i], n, f, nk_rgba(0, 0, 0, 0),
             hem_nk(open || hover ? HEM_COL_TITLE : HEM_COL_TEXT, 255));
         x += w;
+    }
+    if (bar) {
+        hem_a11y_ui_close();
+    }
+    if (open_at == N_MENUS) {
+        hem_menu_close(app);
+    } else if (open_at >= 0) {
+        hem_menu_open(app, open_at, 1); /* as from the keyboard: the first item is hot */
     }
 }
 
@@ -1684,12 +1706,16 @@ static void scroll_list(App *app, const MList *l, struct nk_rect r, float conten
 
 /* ------------------------------------------------------------------ drawing */
 
-static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, int hot,
-                      int open_sub) {
+/* Draw a menu's list. For screen readers each row is a menu item (checked, disabled, its
+ * shortcut, the hot one focused); returns the row a screen reader pressed, or -1. */
+static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, int hot,
+                     int open_sub) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const Geo g = geo(app);
+    int pressed_row = -1;
+    hem_a11y_ui_pane(ctx, HEM_A11Y_MENU, NULL);
     /* raised popup surface; a hairline keeps it apart from panels of nearly the same tone */
     nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, hem_nk(HEM_COL_HEADER, 255));
     nk_stroke_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, 1.0f,
@@ -1729,6 +1755,28 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
         }
         const struct nk_rect row = nk_rect(r.x + S(4), y, r.w - S(8), g.item_h);
         const int lit = (i == hot || i == open_sub - 1) && it->enabled;
+        HemA11yNode *ak = hem_a11y_ui_add(ctx,
+                                          it->kind == MI_CHECK   ? HEM_A11Y_MENU_ITEM_CHECK
+                                          : it->kind == MI_RADIO ? HEM_A11Y_MENU_ITEM_RADIO
+                                                                 : HEM_A11Y_MENU_ITEM,
+                                          it->label, row);
+        if (ak) {
+            snprintf(ak->description, sizeof ak->description, "%s", it->key);
+            ak->disabled = (unsigned char)!it->enabled;
+            ak->focused = i == hot;
+            if (it->kind == MI_CHECK || it->kind == MI_RADIO) {
+                ak->toggled = (signed char)(it->checked != 0);
+            }
+            if (it->kind == MI_SUB) {
+                ak->expanded = (signed char)(i == open_sub - 1);
+            }
+            if (it->enabled) {
+                ak->actions = HEM_A11Y_ACT_CLICK;
+                if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL)) {
+                    pressed_row = i;
+                }
+            }
+        }
         if (lit) {
             nk_fill_rect(cv, row, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(i == hot ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
@@ -1775,6 +1823,7 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
         y += g.item_h;
     }
     nk_push_scissor(cv, r);
+    return pressed_row;
 }
 
 static void begin_popup(App *app, const char *name, struct nk_rect r) {
@@ -1935,13 +1984,20 @@ void hem_menu_frame(App *app) {
     }
 
     begin_popup(app, "menu_drop", mr);
-    draw_list(app, &top, mr, g_scroll_main, app->w->menu_sub ? -1 : app->w->menu_hot,
-              app->w->menu_sub);
+    const int sr_main = draw_list(app, &top, mr, g_scroll_main,
+                                  app->w->menu_sub ? -1 : app->w->menu_hot, app->w->menu_sub);
     end_popup(app);
+    int sr_sub = -1;
     if (sub.n > 0) {
         begin_popup(app, "menu_sub", sr);
-        draw_list(app, &sub, sr, g_scroll_sub, app->w->menu_sub_hot, 0);
+        sr_sub = draw_list(app, &sub, sr, g_scroll_sub, app->w->menu_sub_hot, 0);
         end_popup(app);
+    }
+    /* a screen reader pressed an item: as a click would */
+    if (sr_sub >= 0) {
+        activate(app, &top, &sub, sr_sub, 1);
+    } else if (sr_main >= 0) {
+        activate(app, &top, &sub, sr_main, 0);
     }
 }
 

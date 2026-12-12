@@ -153,6 +153,24 @@ jobs:
         if: env.RUN == 'true'
         run: ctest --test-dir build -C Release -L unit --output-on-failure -V
 
+      - name: Screen-reader adapter (starts on a window, the platform answers)
+        shell: bash
+        run: |
+          exe=build/hem; [ -f build/Release/hem.exe ] && exe=build/Release/hem.exe
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a "$exe" --a11y-adapter-test
+          else
+            "$exe" --a11y-adapter-test
+          fi
+          # without the AccessKit library beside it, the app warns and runs on
+          alone=$(mktemp -d)
+          cp "$exe" "$alone/"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a "$alone/$(basename "$exe")" --a11y-adapter-test missing
+          else
+            "$alone/$(basename "$exe")" --a11y-adapter-test missing
+          fi
+
       - name: SDK (install, then build and run the API test against it)
         if: env.RUN == 'true'
         shell: bash

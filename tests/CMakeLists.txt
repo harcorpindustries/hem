@@ -38,6 +38,15 @@ add_test(NAME unit.contrast COMMAND test_contrast)
 hem_test_exe(test_a11y unit/test_a11y.c ${CMAKE_SOURCE_DIR}/src/app/a11y.c
              ${CMAKE_SOURCE_DIR}/src/app/prefs.c ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
 add_test(NAME unit.a11y COMMAND test_a11y)
+# the screen-reader tree: roles, names, ids, focus order, live updates, actions, and the
+# AccessKit update when the app is built with it
+hem_test_exe(test_a11y_tree unit/test_a11y_tree.c ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c
+             ${CMAKE_SOURCE_DIR}/src/app/a11y_ak.c)
+if(TARGET hem_accesskit)
+  target_link_libraries(test_a11y_tree PRIVATE hem_accesskit)
+  hem_accesskit_copy(test_a11y_tree)
+endif()
+add_test(NAME unit.a11y_tree COMMAND test_a11y_tree)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -206,7 +215,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y unit.a11y_tree
                      unit.parse_num
                      PROPERTIES LABELS "unit")
 
@@ -643,7 +652,12 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.a11y_size
            COMMAND hem --a11y-test --smoke-steps 2 --size 1920x1080 --ui-size 200
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_size.png)
-  set_tests_properties(gui.a11y gui.a11y_size PROPERTIES LABELS "gui" TIMEOUT 900
+  # the same over the Flow view, with the cylinder's world running
+  add_test(NAME gui.a11y_flow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
+                   --a11y-test --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_flow.png)
+  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow PROPERTIES LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
