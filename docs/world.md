@@ -109,6 +109,8 @@ set-up world: its time, every module's checkpoint blob, every field, and each co
 average and statistics. A world loaded from a checkpoint continues bit for bit like the original
 (the tests compare the serialised state after the same windows). Uses: stop and resume long
 multiphysics runs, and branch one state into several what-if runs.
+Writing and reading a checkpoint file checks every write, seek and close, so a full disk or a
+cut-short file is an error, never a checkpoint that looks complete.
 
 File layout (little-endian):
 
@@ -243,7 +245,7 @@ serves the CAD, electronics and content parts of the document as they arrive:
 
 Flags: `animatable` (may change over time: keyframes and drivers will use it), `readonly`
 (computed, shown but not edited), `advanced` (tucked away in editors). `world_schema` publishes
-all of it, with a JSON Schema per set.
+all of it, with a JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)) per set.
 
 ## From the command line and the API
 

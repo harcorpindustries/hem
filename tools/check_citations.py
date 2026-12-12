@@ -193,6 +193,13 @@ def check_file(path, entries, regexes, fix):
     # HTML comments, possibly over several lines, are not prose
     masked = re.sub(r"<!--.*?(-->|\Z)", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text,
                     flags=re.S).splitlines(True)
+    if path.replace(os.sep, "/") == "CHANGELOG.md":
+        # released versions are frozen (Keep a Changelog); only [Unreleased] is checked, so a
+        # new registry term never asks for an edit to a released section
+        for k, line in enumerate(masked):
+            if re.match(r"## \[\d", line):
+                masked[k:] = ["\n"] * (len(masked) - k)
+                break
     found = first_uses(masked, entries, regexes)
     by_anchor = {e.anchor: e for e in entries}
     problems = []

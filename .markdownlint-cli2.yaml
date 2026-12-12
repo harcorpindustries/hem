@@ -1,0 +1,40 @@
+# markdownlint settings for HEM's docs (CommonMark and GitHub Flavored Markdown).
+# A few rules are relaxed where today's docs follow a different but consistent style. The
+# docs restructure tightens them.
+config:
+  default: true
+  # line length: prose wraps near 100 columns, but tables, links and code do not
+  MD013: false
+  # the changelog repeats "Added" and "Changed" under every version
+  MD024:
+    siblings_only: true
+  # README opens with a centred banner
+  MD033:
+    allowed_elements: [p, img, br, a, picture, source, sup, sub, kbd, details, summary]
+  MD041: false
+  # ordered lists may number 1. 2. 3. or 1. 1. 1.
+  MD029: false
+  # bold run-in labels ("**Electromagnetics:**") are not headings
+  MD036: false
+  # asterisks and underscores are both used for emphasis in older text
+  MD049: false
+  MD050: false
+  # Off until the docs restructure, which fixes the existing cases and turns them back on:
+  # table pipe spacing, blank lines around headings, lists and tables, bare URLs, fence
+  # languages, code block style, repeated blank lines, spaces in code spans, and three
+  # tables whose cells contain an unescaped "|" (acoustics.md, heat.md, world.md)
+  MD060: false
+  MD022: false
+  MD032: false
+  MD034: false
+  MD040: false
+  MD046: false
+  MD012: false
+  MD058: false
+  MD038: false
+  MD056: false
+ignores:
+  - "build/**"
+  - "build-*/**"
+  - "**/_deps/**"
+  - "node_modules/**"
