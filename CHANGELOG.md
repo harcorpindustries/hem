@@ -9,22 +9,26 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Docs: registry entries for the screen-reader work: [WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)
+  (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
+  platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
+  and [AccessKit 0.24.0](docs/standards.md#accesskit).
 - Validation report, acoustics cases:
-  - ISO 3382-1 measures (EDT, T20, T30, C80, D50, centre time, and the Schroeder curve by FSV) on synthetic decays with known answers.
+  - ISO 3382-1 measures (EDT ([ISO 3382-1:2009](docs/standards.md#edt)), T20 ([ISO 3382-1:2009](docs/standards.md#reverberation-time)), T30, C80 ([ISO 3382-1:2009](docs/standards.md#clarity)), D50 ([ISO 3382-1:2009](docs/standards.md#definition-d50)), centre time ([ISO 3382-1:2009](docs/standards.md#centre-time)), and the Schroeder curve by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))) on synthetic decays with known answers.
   - IEC 61260-1:2014 base-ten band frequencies, with the octave and one-third-octave filter attenuation curves and effective bandwidth (reported).
-  - Sabine, Eyring and the ISO 354 absorption area.
-  - Room modes on three grids, with the observed order and GCI.
+  - Sabine and Eyring ([Sabine 1922, Eyring 1930](docs/standards.md#sabine-eyring)) and the ISO 354 absorption area.
+  - Room modes on three grids, with the observed order ([Celik et al. 2008](docs/standards.md#gci)) and GCI.
   - A reverberant room against Eyring (ISO 3382-2:2008).
 - Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
   `tests/validation/cases`), each naming the standard and clause whose procedure it follows,
   its reference with citation, the quantity, the tolerance and where it comes from, and the
   grids. Metrics: Feature Selective Validation (ADM, FDM, GDM, confidence histograms, GRADE and
   SPREAD; IEEE Std 1597.1-2022), the grid convergence index with the observed order and the
-  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021)), relative and absolute
+  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021); terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)), relative and absolute
   errors, and validation comparisons E and u_val. The report is written as Markdown, a
-  self-contained HTML page with SVG plots, and JSON. `hem-cli validate [--case ID]
-  [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 (R7-97(2012))
-  verification tables, ice sublimation (R14-08(2011)), Peng-Robinson and psychrometrics. The
+  self-contained HTML page with SVG plots, and JSON ([RFC 8259](docs/standards.md#json)). `hem-cli validate [--case ID]
+  [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 ([IAPWS R7-97(2012)](docs/standards.md#iapws-if97))
+  verification tables, ice sublimation (R14-08(2011)), Peng-Robinson ([Peng and Robinson 1976](docs/standards.md#peng-robinson)) and psychrometrics ([ASHRAE Fundamentals ch. 1](docs/standards.md#psychrometrics)). The
   ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
 - `docs/conformance.md`: an audit of file formats, quantities and physics models against the
   current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,

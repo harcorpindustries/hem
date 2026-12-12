@@ -1184,6 +1184,54 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** 9241-171
 - **Cite as:** ISO 9241-171:2025
 
+<a id="wcag-3"></a>
+### WCAG 3
+
+- **Standard:** W3C, *W3C Accessibility Guidelines (WCAG) 3.0* (Working Draft)
+- **Edition:** Working Draft (September 2026)
+- **Status:** revision in progress (a draft; WCAG 2.2 stays the one HEM follows until WCAG 3 is a Recommendation)
+- **Last checked:** 2026-12-11
+- **Clause:** —
+- **Definition:** The planned successor to WCAG 2, with outcomes and assessment methods in place of success criteria; tracked, not followed.
+- **Terms:** WCAG 3
+- **Cite as:** WCAG 3.0 (Working Draft)
+
+<a id="wcag2ict"></a>
+### WCAG for non-web software
+
+- **Standard:** W3C, *Guidance on Applying WCAG 2 to Non-Web Information and Communications Technologies (WCAG2ICT)* (W3C Group Note)
+- **Edition:** Group Note (first published October 2024, updated December 2025)
+- **Status:** current (a Group Note: guidance, not a standard)
+- **Last checked:** 2026-12-11
+- **Clause:** The notes on each WCAG 2.2 success criterion for software
+- **Definition:** How each WCAG success criterion reads for software that is not a web page, such as a desktop app; EN 301 549 clause 11 builds on it.
+- **Terms:** WCAG2ICT
+- **Cite as:** WCAG2ICT (W3C Group Note)
+
+<a id="platform-accessibility-api"></a>
+### Platform accessibility interfaces
+
+- **Standard:** no formal standard. Apple, *NSAccessibility* (AppKit documentation); Microsoft, *UI Automation* (Windows documentation); Linux Foundation and GNOME, *AT-SPI 2* (Assistive Technology Service Provider Interface, D-Bus specification)
+- **Edition:** the interfaces of macOS 15, Windows 11 and at-spi2-core 2.5x
+- **Status:** no formal standard (vendor and project specifications)
+- **Last checked:** 2026-12-11
+- **Clause:** —
+- **Definition:** The operating system's interfaces through which screen readers (VoiceOver, Narrator, NVDA, JAWS, Orca) read an app's controls and act on them; EN 301 549 clause 11.5.2 asks software to use them.
+- **Terms:** NSAccessibility, UI Automation, AT-SPI
+- **Cite as:** NSAccessibility, UI Automation, AT-SPI
+
+<a id="accesskit"></a>
+### AccessKit
+
+- **Standard:** no formal standard. The AccessKit project, *AccessKit* and its C bindings (accesskit-c)
+- **Edition:** accesskit-c 0.24.0 (December 2026)
+- **Status:** no formal standard (an open-source library: MIT or Apache-2.0)
+- **Last checked:** 2026-12-11
+- **Clause:** —
+- **Definition:** A cross-platform accessibility tree for apps that draw their own interface, which it hands to NSAccessibility, UI Automation and AT-SPI; HEM's screen-reader support is built on it.
+- **Terms:** AccessKit
+- **Cite as:** AccessKit 0.24.0
+
 <a id="iso-9241-110"></a>
 ### Interaction principles
 
