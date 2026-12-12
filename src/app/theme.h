@@ -27,6 +27,16 @@ typedef struct HemRgba {
 #define HEM_COL_TEXT     0xB9C6BF /* body text */
 #define HEM_COL_TEXT_DIM 0x8B9791 /* secondary labels (>= 4.5:1 on every surface) */
 
+/* categorical colours: probe and S-parameter traces, in order, and particle species. Every
+ * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
+ * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
+ * 2008, "Color Universal Design"). Traces are also used as text: >= 4.5:1 on the panel. */
+#define HEM_TRACE_COUNT 6
+#define HEM_TRACE_COLORS                                                                           \
+    { 0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF }
+#define HEM_SPECIES_COLORS                                                                         \
+    { 0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00 }
+
 /* shape: radius never exceeds 12px; the minimal style uses at most 8px */
 #define HEM_UI_RADIUS_MAX 12.0f
 #define HEM_UI_R0         0.0f /* full-bleed areas */

@@ -719,7 +719,7 @@ static void quantity_text(double v, const char *unit, char *out, size_t size) {
     if (unit && unit[0]) {
         hem_format_si(v, unit, 5, 1, out, size);
     } else {
-        snprintf(out, size, "%.6g", v);
+        snprintf(out, size, "%.6g", v); /* units-lint: ok: editable text strtod reads back */
     }
 }
 

@@ -129,6 +129,11 @@ the colour scale: weaker field stays clear), `volume_opacity` (per cell, 0 to 1)
 second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_screenshot`
 then shows it, and the state reports the settings and the volume's range.
 
+The view action's `colormap`, like the `colormap` argument of the picture tools, is `auto`
+(viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)) for magnitudes, the cyan–amber diverging map for signed components), `viridis`,
+`cividis` (even for every kind of colour vision), `diverging` or `night`. DESIGN.md
+("Field colormaps") says how they are checked for colour-vision deficiency ([Machado et al. 2009](standards.md#cvd-simulation)).
+
 `app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
 vignette) and `scroll_zoom` (trackpad scrolling zooms instead of panning), `speed` sets
 `auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),

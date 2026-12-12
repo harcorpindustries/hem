@@ -3,11 +3,7 @@
 include_fragments = "full"
 exclude_path = ["(^|/)build", "(^|/)_deps/", "(^|/)node_modules/"]
 exclude = [
-  # docs/doc-plan.md links pages that open pull requests add: docs/testing.md and
-  # docs/requirements.md (#146), docs/secure-development.md and SECURITY.md (#144). Each of
-  # those pull requests removes its own lines here.
-  "docs/testing\\.md$",
-  "docs/requirements\\.md$",
+  # docs/doc-plan.md links pages that pull request #144 adds; it removes these lines.
   "docs/secure-development\\.md$",
   "SECURITY\\.md$",
   # sites that refuse automated requests or need a sign-in
