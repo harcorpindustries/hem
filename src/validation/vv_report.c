@@ -290,13 +290,19 @@ static void svg_axes(Buf *b, const Axis *ax, const Axis *ay, const char *title, 
         const Axis *a = axes[k];
         double ticks[64];
         int nt = 0;
+        /* integer loop counters (CERT FLP30-C): decades, or steps of the nice step */
         if (a->log) {
-            for (double v = a->lo; v <= a->hi * 1.0001 && nt < 64; v *= 10.0) {
-                ticks[nt++] = v;
+            const double d0 = floor(log10(a->lo) + 0.5), d1 = floor(log10(a->hi) + 0.5);
+            const int nd = d1 >= d0 && d1 - d0 < 63.0 ? (int)(d1 - d0) : 0;
+            for (int i = 0; i <= nd && nt < 64; ++i) {
+                ticks[nt++] = pow(10.0, d0 + i);
             }
         } else {
             const double st = nice_step(a->hi - a->lo);
-            for (double v = a->lo; v <= a->hi + 1e-9 * st && nt < 64; v += st) {
+            const double span = floor((a->hi - a->lo) / st + 1e-9);
+            const int ns = span >= 0.0 && span < 63.0 ? (int)span : 0;
+            for (int i = 0; i <= ns && nt < 64; ++i) {
+                const double v = a->lo + i * st;
                 ticks[nt++] = fabs(v) < 1e-12 * st ? 0.0 : v;
             }
         }
