@@ -1,0 +1,25 @@
+name: Branch name
+
+# Every pull request's head branch follows Conventional Branch 1.1.0 with HEM's types
+# (CONTRIBUTING.md, "Branching and releases"). Dependabot branches are exempt.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  branch-name:
+    name: branch name (Conventional Branch)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the branch name
+        env:
+          # passed through the environment, never pasted into the script
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: |
+          python3 tools/check_branch_name.py --self-test
+          python3 tools/check_branch_name.py

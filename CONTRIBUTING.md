@@ -126,3 +126,61 @@ how they were checked.
 - **Flexibility** (portability): builds and runs on Linux, Windows and macOS; WGSL compiles
   through D3D FXC.
 - **Safety**: tolerances and safety limits are not loosened.
+
+## Branching and releases
+
+**GitHub Flow.** HEM follows [GitHub Flow](docs/standards.md#github-flow). `main` is always
+releasable. Every change is made on a short-lived branch, opened as a pull request, checked by
+CI and squash-merged into `main`. GitHub deletes the branch when it is merged.
+
+**Trunk-based practice.** `main` is the trunk and stays green; branches live for days, not
+weeks ([trunk-based development](docs/standards.md#trunk-based-development)). CI runs again on
+`main` after every merge, so a problem that only appears when two changes meet is found at
+once.
+
+**Branch names** follow [Conventional Branch 1.1.0](docs/standards.md#conventional-branch):
+`type/short-description`, in lowercase letters and digits, with words separated by single
+hyphens. Dots are allowed for versions (`release/v1.7.0`), but a description never starts or
+ends with a hyphen or a dot, and never has two of them in a row. The types are:
+
+| Type | For |
+|---|---|
+| `feat` (or `feature`) | a new feature |
+| `fix` (or `bugfix`), `hotfix` | a bug fix; `hotfix` for an urgent fix to a release |
+| `docs` | documentation only |
+| `ci` | CI workflows and checks |
+| `test` | tests only |
+| `refactor` | code changes that change no behaviour |
+| `perf` | speed or memory |
+| `build` | the build system and dependencies |
+| `style` | formatting only |
+| `chore` | upkeep that fits nowhere else |
+| `release` | preparing a release |
+
+Differences from Conventional Branch 1.1.0: HEM also allows `docs`, `ci`, `test`,
+`refactor`, `perf`, `build` and `style`, so a branch name and the [Conventional Commits 1.0.0](docs/standards.md#conventional-commits) type of
+its pull request match. HEM does not use the tool-specific prefixes that 1.1.0 adds for
+automated agents: agents use the same types as people. `tools/check_branch_name.py` checks
+every pull request's branch name in CI; Dependabot's `dependabot/...` branches are exempt.
+
+**Pull request titles** follow [Conventional Commits 1.0.0](docs/standards.md#conventional-commits)
+(`type(scope): summary`), because the title becomes the squash commit on `main`.
+
+**Releases** are tagged `vX.Y.Z` after [Semantic Versioning 2.0.0](docs/standards.md#semver).
+The release workflow builds the packages, the SBOM and the provenance from the tag.
+
+**Stacked pull requests.** When one change needs another that is not merged yet, its pull
+request is based on the other's branch. Keep stacks to three or four deep at most. When the
+lower pull request is squash-merged, merge `main` into the next branch and push; don't rebase
+or force-push a branch that is under review.
+
+**Protection on GitHub.**
+
+- The `main` ruleset requires a pull request, allows squash merges only, keeps a linear
+  history, and blocks force-pushes and deletion. Ten checks must pass: `build (linux-gcc)`,
+  `build (linux-clang)`, `build (windows-msvc)`, `build (macos-arm64)`, `build (macos-x64)`,
+  `sanitize (asan+ubsan)`, `sanitize (app, asan+ubsan)`, `tsan (threads)`,
+  `analyze (clang-tidy, cppcheck)` and `lint (clang-format)`. Renaming one of these jobs
+  needs the ruleset changed in the same step.
+- The "release tags" ruleset blocks deleting or moving a `v*` tag, so a release always points
+  at the commit it was built from.

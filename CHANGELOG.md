@@ -167,6 +167,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   (CIE 015:2018). `tests/gui/cvd_screens.py` simulates the same on the gui-smoke screenshots,
   adds the results to the screenshot artifact, and fails if two colours of the same meaning
   come too close on screen.
+- `CONTRIBUTING.md` gains "Branching and releases": [GitHub Flow](docs/standards.md#github-flow)
+  with trunk-based practice, branch names after
+  [Conventional Branch 1.1.0](docs/standards.md#conventional-branch) (and how HEM differs),
+  release tags, stacked pull requests, and the rulesets that protect `main` and release tags.
+  A new `branch-name.yml` workflow runs `tools/check_branch_name.py` on every pull request;
+  Dependabot branches are exempt. The registry gains Conventional Branch, GitHub Flow and
+  trunk-based development.
 
 ### Changed
 
