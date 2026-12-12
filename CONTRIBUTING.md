@@ -2,7 +2,7 @@
 
 HEM is developed with GitHub Flow: short-lived branches (`feat/`, `fix/`, `perf/`, `refactor/`,
 `docs/`, `ci/`, `chore/`), squash-merged into `main` through pull requests whose titles follow
-Conventional Commits. Every build and test runs on GitHub Actions on standard GitHub-hosted
+[Conventional Commits 1.0.0](docs/standards.md#conventional-commits). Every build and test runs on GitHub Actions on standard GitHub-hosted
 runners. Versions follow [Semantic Versioning 2.0.0](docs/standards.md#semver) and the changelog
 follows [Keep a Changelog 1.1.0](docs/standards.md#keep-a-changelog).
 
@@ -46,6 +46,34 @@ revision in progress. Whoever takes it checks each publisher, updates the entry'
 status and date, and closes the issue. When an edition changes, one pull request updates the
 registry, the code and tests that depend on it, and every document that cites it, together.
 
+## CI and merging
+
+`.github/workflows/ci.yml` runs on every pull request, on every merge-queue entry
+(`merge_group`) and on every push to `main`. The checks required to merge are `build
+(linux-gcc)`, `build (linux-clang)`, `build (windows-msvc)`, `build (macos-arm64)`, `sanitize
+(asan+ubsan)`, `sanitize (app, asan+ubsan)`, `tsan (threads)`, `analyze (clang-tidy,
+cppcheck)` and `lint (clang-format)`. `build (macos-x64)`, `analyze (msvc)`, `bench` and the
+`docs.yml` jobs are informational: they run on pull requests but do not block a merge.
+
+- **Merge queue.** When a pull request is green and approved, add it to the merge queue
+  instead of merging it by hand. The queue tests it on top of `main` and of the pull requests
+  ahead of it, under the same check names, and squash-merges it when they pass. A pull request
+  that breaks in the queue is removed from it; fix it and queue it again.
+- **Docs-only changes.** The first job, `changes`, diffs the change against its base. If every
+  changed file is documentation, the builds and tests are skipped and the required checks pass
+  in about a minute. Documentation here means Markdown files, `docs/`, `assets/brand/`, the
+  issue and pull request templates, licences and the docs workflows and their tools. Files that
+  the build embeds or installs count as code: `docs/scene-format.md` and `docs/mcp.md` (served
+  by the [MCP 2025-11-25](docs/standards.md#mcp) server), the four brand images in the app, `LICENSE` and
+  `THIRD_PARTY_NOTICES.md`. If you add a file to `hem_embed_files` or an SDK install rule, add
+  it to that list in `ci.yml`. Pushes to `main` always run everything.
+- **Compiler cache.** The build, sanitize and tsan jobs compile through ccache (on Windows a
+  copy of it stands in for `cl.exe`, with `/Z7` debug info). Each job's log shows the hit rate
+  (`ccache -s`). Caches are saved on pushes to `main` and shared with every branch and
+  merge-queue entry. A pull request saves its own cache only when it found none to restore.
+  Each cache is capped at 500 MB, and `main` keeps only its newest entry per job. A cache
+  never changes what is built: on a miss the compiler simply runs.
+
 ## Before you open a pull request
 
 - Docs updated for every module you touched (see `tools/docs_map.json`).
@@ -53,3 +81,48 @@ registry, the code and tests that depend on it, and every document that cites it
 - `CHANGELOG.md` has your entry under `[Unreleased]`.
 - Validation: physics changes keep their validation cases within the stated tolerances; see
   [docs/validation.md](docs/validation.md). Tolerances are never loosened to make a test pass.
+
+## How the process maps to ISO/IEC/IEEE 12207
+
+HEM's process follows the procedure of
+[ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207) (software life cycle processes). It
+claims no certification. The table maps each technical process of the standard to what HEM
+does and where.
+
+| [ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207) process | What HEM does | Where |
+|---|---|---|
+| Business or mission analysis; stakeholder needs and requirements definition | The roadmap and its phases; users, tasks and usability goals | [PLAN.md](PLAN.md), [DESIGN.md](DESIGN.md) |
+| System and software requirements definition | Requirements with IDs, each with a "shall" statement and a verification method | `docs/requirements.md` |
+| Architecture definition | Stakeholders, concerns, viewpoints and views | [docs/architecture.md](docs/architecture.md) |
+| Design definition | Module docs and the UI rules | `docs/`, [DESIGN.md](DESIGN.md) |
+| Implementation | A short-lived branch per change; clang-format; warnings as errors on gcc, clang and MSVC | `.clang-format`, `cmake/HemWarnings.cmake` |
+| Integration | Squash merge to `main` after review, with every required check green | GitHub pull requests |
+| Verification | Unit, GPU, GUI, API and ABI tests; sanitizers; static analysis; coverage; traceability check | `.github/workflows/ci.yml`, `coverage.yml`, `traceability.yml` |
+| Transition | Tagged releases with packages, checksums, SBOM ([ECMA-424 2nd ed. (CycloneDX 1.7)](docs/standards.md#cyclonedx)) and provenance | `.github/workflows/release.yml`, `SECURITY.md` |
+| Validation | Physics checked against analytic solutions, benchmarks and standard procedures | `docs/validation.md` |
+| Operation and maintenance | Issues, the monthly standards review, Dependabot for actions | GitHub issues, `.github/workflows/standards-review.yml` |
+
+The supporting processes map the same way. Configuration management is git, with
+[Semantic Versioning 2.0.0](docs/standards.md#semver) tags. Quality assurance is the pull
+request checklist below, based on the product quality model of
+[ISO/IEC 25010:2023](docs/standards.md#iso-25010). Documentation management is the docs-map
+check and the standards registry.
+
+### Pull request checklist (product quality)
+
+The pull request template asks about each of these. Tick the ones the change affects and say
+how they were checked.
+
+- **Functional suitability**: the change does what its requirement says; tests cover it.
+- **Performance efficiency**: no slowdown in the solver or the UI; the `bench` job compared.
+- **Compatibility**: the C API, the ABI and the scene format only grow; MCP ([MCP 2025-11-25](docs/standards.md#mcp)) and the app stay
+  in step (`unit.option_parity`).
+- **Interaction capability** (usability and accessibility): DESIGN.md rules and its review
+  checklist; keyboard access; contrast.
+- **Reliability**: errors are reported, not crashes; sanitizers pass.
+- **Security**: inputs from files, MCP and the network are checked; no new unpinned
+  dependency.
+- **Maintainability**: small modules, no duplication, docs updated.
+- **Flexibility** (portability): builds and runs on Linux, Windows and macOS; WGSL compiles
+  through D3D FXC.
+- **Safety**: tolerances and safety limits are not loosened.
