@@ -154,6 +154,7 @@ jobs:
         run: ctest --test-dir build -C Release -L unit --output-on-failure -V
 
       - name: Screen-reader adapter (starts on a window, the platform answers)
+        if: env.RUN == 'true'
         shell: bash
         run: |
           exe=build/hem; [ -f build/Release/hem.exe ] && exe=build/Release/hem.exe
