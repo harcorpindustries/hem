@@ -83,16 +83,6 @@ static void slider_node(struct nk_context *ctx, const char *name, int *v, int lo
     *v = nv < lo ? lo : (nv > hi ? hi : nv);
 }
 
-/* End a scrolling panel. A row as high as the panel's padding goes last, so the panel scrolls
- * far enough to show its last control whole above the padding: a control the focus ring
- * reaches is then always fully in view (WCAG 2.2 SC 2.4.12). */
-static void panel_end(App *app) {
-    struct nk_context *ctx = app->w->nk;
-    nk_layout_row_dynamic(ctx, S(HEM_UI_PAD_Y), 1);
-    nk_spacing(ctx, 1);
-    nk_end(ctx);
-}
-
 /* -------------------------------------------------------------- status bar */
 
 /* Label (secondary colour) followed by a value in the monospace font, in one cell, on one
@@ -1807,7 +1797,7 @@ static void scene_panel(App *app) {
             nk_combo_end(ctx);
         }
     }
-    panel_end(app);
+    nk_end(ctx);
 }
 
 /* The World group of the scene tree: the world model's settings and lists (kept as JSON in
@@ -1968,7 +1958,7 @@ static void props_panel(App *app) {
         }
     }
     properties(app);
-    panel_end(app);
+    nk_end(ctx);
 }
 
 /* -------------------------------------------------------------- control panel */
@@ -2352,7 +2342,7 @@ static void control_panel(App *app) {
         nk_spacing(ctx, 1);
     }
 
-    panel_end(app);
+    nk_end(ctx);
 }
 
 /* Particles: rows under the plot (count, kinetic and field energy, then the current each
@@ -2522,13 +2512,17 @@ static void probes_panel(App *app) {
                                                                        : HEM_MAX_PLOT_PROBES)
                        : 0;
     const int extra_row = sim->has_setup && sim->setup.nprobe > HEM_MAX_PLOT_PROBES;
-    /* legend rows (20 + 8 gap each), the log toggle row (24 + 8) and the bottom padding */
+    /* legend rows (24 + 8 gap each: their show / hide swatches are 24 px targets), the "more
+     * not plotted" row (20 + 8), the log toggle row (24 + 8) and the bottom padding: the plot
+     * takes what is left, so the last row ends inside the panel and the focus ring finds it
+     * wholly in view (WCAG 2.2 SC 2.4.12) */
     /* with particles: their section, plot and rows below */
     const int prow = particle_rows(app) + (app->part.dropped > 0 ? 1 : 0);
     const float particles_h = prow > 0 ? 40.0f + 72.0f + 8.0f + 28.0f * (float)prow : 0.0f;
     float remaining =
         app->w->r_probes.h - (nk_widget_bounds(ctx).y - app->w->r_probes.y) -
-        S(28.0f * (float)(legend_rows + extra_row) + 32.0f + 12.0f + 8.0f + particles_h);
+        S(32.0f * (float)legend_rows + 28.0f * (float)extra_row + 32.0f + 12.0f + 8.0f +
+          particles_h);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
@@ -2592,7 +2586,7 @@ static void probes_panel(App *app) {
     if (particle_rows(app) > 0) {
         particles_block(app);
     }
-    panel_end(app);
+    nk_end(ctx);
 }
 
 /* -------------------------------------------------------------- log panel */
