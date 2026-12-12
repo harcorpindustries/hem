@@ -156,9 +156,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
-- CI: the `analyze` job checks the C code against the SEI CERT C ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) Coding Standard (clang-tidy
+- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) (clang-tidy
   `cert-*`; the checks in `tools/cert_gate.txt` fail the job). A new `misra.yml` workflow
-  reports MISRA C ([MISRA C:2025](docs/standards.md#misra-c)):2012 findings from the cppcheck add-on as guidance, with CWE ids ranked by
+  reports MISRA C:2012 ([MISRA C:2025](docs/standards.md#misra-c)) findings from the cppcheck add-on as guidance, with CWE ids ranked by
   the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
   editions, why HEM stays on C11, and each deviation with its reason.
 - Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
