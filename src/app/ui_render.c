@@ -1,5 +1,7 @@
 #include "app/ui_render.h"
 
+#include "app/theme.h"
+
 #include "hem/hem.h"
 
 #include <stddef.h>
@@ -17,10 +19,10 @@ typedef struct UiVertex {
 } UiVertex;
 
 /* Latin-1, Greek (theta, phi, Omega, mu ...), general punctuation (dashes, bullet, the
- * single angle quotes of command paths), the arrows of key hints and the maths signs in use
- * (minus, infinity, less / greater or equal). */
-static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010, 0x203A,
-                                         0x2190, 0x2193, 0x2212, 0x2265, 0};
+ * single angle quotes of command paths), superscripts (powers of ten: × 10⁻³), the arrows of
+ * key hints and the maths signs in use (minus, infinity, less / greater or equal). */
+static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010, 0x203A, 0x2070,
+                                         0x207F, 0x2190, 0x2193, 0x2212, 0x2265, 0};
 
 static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
     struct nk_font_config cfg = nk_font_config(px);
@@ -36,16 +38,16 @@ static int create_font(HemUiRenderer *r, float px) {
     nk_font_atlas_init_default(&r->atlas);
     nk_font_atlas_begin(&r->atlas);
     r->font = add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px);
-    r->font_title =
-        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * 1.05f);
-    r->font_small =
-        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 0.86f);
+    r->font_title = add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size,
+                             px * HEM_TYPE_TITLE);
+    r->font_small = add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size,
+                             px * HEM_TYPE_SMALL);
     r->font_mono = add_font(r, hem_embed_JetBrainsMono_Regular_ttf,
-                            hem_embed_JetBrainsMono_Regular_ttf_size, px * 0.92f);
-    r->font_display =
-        add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size, px * 1.75f);
-    r->font_lead =
-        add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size, px * 1.22f);
+                            hem_embed_JetBrainsMono_Regular_ttf_size, px * HEM_TYPE_MONO);
+    r->font_display = add_font(r, hem_embed_Inter_Medium_ttf, hem_embed_Inter_Medium_ttf_size,
+                               px * HEM_TYPE_DISPLAY);
+    r->font_lead = add_font(r, hem_embed_Inter_Regular_ttf, hem_embed_Inter_Regular_ttf_size,
+                            px * HEM_TYPE_LEAD);
     int w = 0, h = 0;
     const void *pixels = nk_font_atlas_bake(&r->atlas, &w, &h, NK_FONT_ATLAS_RGBA32);
     if (!pixels || !r->font || !r->font_title || !r->font_small || !r->font_mono ||

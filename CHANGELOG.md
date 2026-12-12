@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report everywhere:
+  - The app has Help ▸ Validation report. It shows each case with its standard and latest result. "Run quick checks" runs the quick level in the background and writes the report to the settings folder.
+  - Two new MCP ([MCP 2025-11-25](docs/standards.md#mcp)) tools: `validation_list` lists the cases, standards and editions; `validation_run` runs cases and returns the results as JSON ([RFC 8259](docs/standards.md#json)), and can also write the report.
+  - `hem-cli validate --gpu` runs the cases that have a GPU path.
+  - A nightly workflow, `.github/workflows/validation.yml`, also runs on demand on standard GitHub-hosted runners. It runs the authoritative validation ctests and the full report on the CPU and on lavapipe on Linux, and the quick level on Windows and macOS. It uploads the reports as artifacts and posts a pass/fail table to the job summary.
+  - `docs/validation.md` gains an IEEE Std 1012-2024 traceability table (integrity level 2).
+- Validation report, electromagnetics cases following IEEE Std 1597.1-2022 (FSV on every curve), the canonical problems of IEEE Std 1597.2-2010 and the FDTD code verification of IEC/IEEE 62704-1:2026 (code verification in the sense of [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)):
+  - Every EM validation ctest as a report case: the PEC cavity, dielectric sphere RCS ([IEEE Std 686-2024](docs/standards.md#rcs)) against Mie, Fresnel, the Hertzian dipole, CPML ([Roden and Gedney 2000](docs/standards.md#cpml)), Drude/Lorentz/Debye media, the Dallenbach absorber, resistive and PEC sheets, lumped-port S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters); magnitude and phase), the thin wire, conformal PEC and DFT decimation, each with the ctest's scene and tolerance.
+  - New: PEC sphere RCS (conformal) against the PEC Mie series, and a 900 MHz plane wave into a lossy tissue half-space comparing |E(z)| and local SAR(z) ([IEC/IEEE 62704-1:2026](docs/standards.md#sar)) with a tolerance derived from the Yee scheme's exact discrete dispersion.
+  - Grid convergence (GCI, observed order, E ± u_val; [Celik et al. 2008](docs/standards.md#gci)) for the cavity, Fresnel, the spheres, the tissue half-space and conformal PEC.
+  - `hem-cli validate --verbose` prints every check, FSV result and study.
+- Validation report, heat-transfer cases, following [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
+  - Code verification ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)) by the observed order ([Celik et al. 2008](docs/standards.md#gci)) against exact solutions: the erfc slab and steady anisotropic 3-D conduction.
+  - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
+  - Contact resistance, with the profile compared by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)).
+  - Gray parallel plates, and the energy budget for all three time schemes.
 - Docs: registry entries for the screen-reader work: [WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)
   (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
   platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
@@ -131,6 +147,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   floats) and they come back once; on the CPU and on several GPUs they are kept on the host
   in double precision. The `em` module averages its absorbed power with them, so a GPU solve
   no longer reads the whole field back on every step of the averaging window.
+- Docs: `docs/requirements.md` gives each requirement an ID (`REQ-<area>-<nnn>`), a "shall"
+  statement, its PLAN.md source and how it is verified, traced to the tests (ISO/IEC/IEEE
+  29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148)):2018); `tools/check_traceability.py` checks in CI (`traceability.yml`) that every
+  named test exists. `docs/testing.md` is the test plan and per-module test design
+  (ISO/IEC/IEEE 29119 parts 1 to 4). `docs/architecture.md` gains an architecture
+  description after ISO/IEC/IEEE 42010:2022: stakeholders and concerns, viewpoints, and
+  module, runtime, GPU and interface views as Mermaid diagrams.
+- CI: a coverage workflow (`coverage.yml`) measures line, branch and function coverage of
+  `src/` with gcov and gcovr over the unit, GPU and GUI tests, and publishes the summary and
+  an HTML report (report only).
 - Standards registry: 41 entries for the software-engineering, security, documentation and
   user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
   HEM does not follow the newest edition, the entry says why (for example, the C language
@@ -143,6 +169,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([ISO/IEC/IEEE 26511:2018](docs/standards.md#iso-26511),
   [ISO/IEC/IEEE 26513:2017](docs/standards.md#iso-26513),
   [ISO/IEC/IEEE 26514:2022](docs/standards.md#iso-26514)).
+- App and MCP: the **Cividis** ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) colour map (Nuñez, Anderton and Renslow 2018). It reads the
+  same for every kind of colour vision. It is in Display ▸ Colour map, in the settings
+  sheet, and in the `colormap` argument of `app_control` and the MCP picture tools
+  (`"cividis"`).
+- CI: `unit.colormap_cvd` simulates protanopia, deuteranopia and tritanopia (Machado et al.
+  2009) and checks the colour maps and the trace and species colours with CIEDE2000
+  (CIE 015:2018). `tests/gui/cvd_screens.py` simulates the same on the gui-smoke screenshots,
+  adds the results to the screenshot artifact, and fails if two colours of the same meaning
+  come too close on screen.
 - Releases carry a software bill of materials (`hem-vX.Y.Z-sbom.cdx.json`, CycloneDX ([ECMA-424 2nd ed. (CycloneDX 1.7)](docs/standards.md#cyclonedx)) 1.7 /
   ECMA-424 2nd edition) generated from the pinned dependencies by `tools/make_sbom.py`, plus
   build provenance and an SBOM attestation signed through GitHub artifact attestations
@@ -176,6 +211,27 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
   `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
   `[Reference]` for ports with different impedances (these were refused before).
+- App: numbers on screen follow ISO 80000-1:2022 and the SI Brochure (9th edition): the
+  minus sign instead of a hyphen, a space before `%`, powers of ten as `× 10⁻³` instead of
+  `e-3`, and field values with an SI prefix (`±1.200 mV/m`) in the field header, the colour
+  bar, the cursor readout and the probe legend. The photons, sound and results views, the
+  S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) readout and the scene tree use the same helpers (`hem_format_si_signed`,
+  `hem_format_fixed`, `hem_format_sci`, `hem_format_number` in `src/io/si_units.h`). A typed
+  value may start with the minus sign. CI checks the app's format strings
+  (`unit.units_on_screen`).
+- App and MCP: **Auto** now shows magnitudes in viridis, which is perceptually uniform and
+  keeps its order for colour-vision deficiency ([Machado et al. 2009](docs/standards.md#cvd-simulation)). It was the night-vision green ramp before;
+  signed components keep the cyan–amber diverging map. The photons view and the particle and
+  photon density pictures of the MCP tools also use viridis. Night vision is still a choice.
+- App: the third trace colour is sky blue `#7FC8FF` instead of cyan, which tritanopes could
+  not tell from the first trace. Particle species use the Okabe–Ito palette, whose colours
+  stay apart for every kind of colour vision.
+- App: type sizes and the derived tones are design tokens in `src/app/theme.h`
+  (`HEM_TYPE_*`; `HEM_COL_WELL`, `HEM_COL_GRID` and the others), following ISO 9241-112:2025
+  and ISO 9241-125:2017. CI checks that the app's drawing code uses them (`unit.ui_tokens`):
+  no font size as a number, and no new hex colour outside `theme.h`. Literal sizes are
+  reported. The unused chamfered button and corner-bracket helpers of the first, tactical
+  style are removed.
 - Builds use hardening flags (OpenSSF Compiler Options Hardening Guide): stack protector,
   `_FORTIFY_SOURCE=3` in optimised builds, stack-clash and control-flow protection, full
   RELRO and no executable stack on Linux, `/guard:cf` on MSVC. `-DHEM_HARDEN=OFF` turns them
@@ -199,6 +255,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluid: the CPU reference's lattice neighbour step now does its multiplication in `long`,
+  so CodeQL rule `cpp/integer-multiplication-cast-to-long` (CWE-190, integer overflow) no
+  longer flags it. The values were always -1, 0 or 1, so results do not change.
 - Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
   rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
   writes into the report (ERR33-C).

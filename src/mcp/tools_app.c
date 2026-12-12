@@ -191,7 +191,7 @@ const McpTool mcp_tools_app[] = {
      "'axis':{'type':'string','enum':['x','y','z']},"
      "'component':{'type':'string','enum':['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},"
      "'position':{'type':'number'},"
-     "'colormap':{'type':'string','enum':['auto','night','diverging','viridis']},"
+     "'colormap':{'type':'string','enum':['auto','night','diverging','viridis','cividis']},"
      "'log_db':{'type':'number'},'range':{'type':'number'},'show_materials':{'type':'boolean'},"
      "'show_pml':{'type':'boolean'},'smooth':{'type':'boolean'},"
      "'far_field_freq_index':{'type':'integer'},'show_particles':{'type':'boolean'},"

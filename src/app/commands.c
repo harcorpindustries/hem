@@ -311,6 +311,7 @@ void hem_app_copy_value(App *app) {
     }
     char text[256];
     const int c = app->w->view.component & 7;
+    /* units-lint: ok: clipboard text keeps full precision in a form spreadsheets read */
     snprintf(text, sizeof text, "%s = %.6e %s at x = %.6e m, y = %.6e m, z = %.6e m", comps[c],
              (double)app->w->point_value, unit_of(c), app->w->point[0], app->w->point[1],
              app->w->point[2]);
@@ -335,6 +336,7 @@ void hem_app_copy_probes(App *app) {
     for (uint32_t p = 0; p < g->nprobe && n < cap; ++p) {
         const int comp = (int)g->probe_comp[p];
         const double v = (double)sim->probe_hist[(size_t)step * g->nprobe + p];
+        /* units-lint: ok: tab-separated clipboard rows for spreadsheets */
         n += (size_t)snprintf(text + n, cap - n, "%s\t%s\t%.6e\t%s\n", g->probe_name[p],
                               hem_component_name(g->probe_comp[p]), v,
                               comp >= HEM_HX ? "A/m" : "V/m");

@@ -129,6 +129,7 @@ enum {
     M_AGENT_COPY,
     M_SHORTCUTS,
     M_DOCS,
+    M_VALIDATION,
     M_ABOUT,
     M_PALETTE,
     M_RENAME,
@@ -269,7 +270,8 @@ static const float k_vol_iso[5] = {6.0f, 12.0f, 20.0f, 30.0f, 40.0f};
 static const char *const k_vol_quality[3] = {"Fast", "Balanced", "Fine"};
 
 static const char *const k_comp[8] = {"Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|"};
-static const char *const k_cmap[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
+static const char *const k_cmap[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging", "Viridis",
+                                                   "Cividis"};
 
 static MItem *add(MList *l, MiKind kind, int id, const char *label, const char *key, int enabled,
                   int checked) {
@@ -700,6 +702,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_PALETTE, "Find a command...", MOD "K", 1, 0);
         add(l, MI_ACTION, M_SHORTCUTS, "Keyboard shortcuts", "F1", 1, 0);
         add(l, MI_ACTION, M_DOCS, "Documentation", "", 1, 0);
+        add(l, MI_ACTION, M_VALIDATION, "Validation report", "", 1, 0);
         add(l, MI_ACTION, M_WELCOME, "Welcome screen", "", 1, app->start_open);
         sep(l);
         add(l, MI_ACTION, M_ABOUT, "About HEM", "", 1, 0);
@@ -821,7 +824,7 @@ static void sub_items(App *app, int sub, MList *l) {
         }
         break;
     case SUB_CMAP:
-        for (int c = 0; c < 4; ++c) {
+        for (int c = 0; c < HEM_CMAP_COUNT; ++c) {
             add(l, MI_RADIO, M_CMAP0 + c, k_cmap[c], "", 1, app->w->view.colormap == c);
         }
         break;
@@ -1249,6 +1252,9 @@ static void menu_do(App *app, int menu, int id) {
         if (hem_open_url(HEM_DOCS_URL) != 0) {
             HEM_WARN("cannot open a browser; the documentation is at %s", HEM_DOCS_URL);
         }
+        break;
+    case M_VALIDATION:
+        hem_sheet_open(app, HEM_SHEET_VALIDATION);
         break;
     case M_ABOUT:
         hem_sheet_open(app, HEM_SHEET_ABOUT);
@@ -1685,7 +1691,7 @@ static void draw_list(App *app, const MList *l, struct nk_rect r, float scroll, 
         const float th = fmaxf(S(24), r.h * r.h / content);
         const float ty = r.y + (r.h - th) * (scroll / (content - r.h));
         nk_fill_rect(cv, nk_rect(r.x + r.w - S(5), ty + S(2), S(3), th - S(4)), S(1.5f),
-                     hem_nk(0x45514B, 255));
+                     hem_nk(HEM_COL_SCROLL_DRAG, 255));
     }
     float y = r.y + g.pad - scroll;
     for (int i = 0; i < l->n; ++i) {
