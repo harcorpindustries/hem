@@ -84,7 +84,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
   `examples/world/fluid_heated_plate.json`.
 - CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
-  (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
+  (CommonMark ([CommonMark 0.31.2](docs/standards.md#commonmark)) and GitHub Flavored Markdown), Vale reports prose against the Google developer
   documentation style guide, lychee checks links inside the repository on every pull request
   and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
   Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
@@ -150,9 +150,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
-- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard (clang-tidy
+- CI: the `analyze` job checks the C code against the SEI CERT C ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) Coding Standard (clang-tidy
   `cert-*`; the checks in `tools/cert_gate.txt` fail the job). A new `misra.yml` workflow
-  reports MISRA C:2012 findings from the cppcheck add-on as guidance, with CWE ids ranked by
+  reports MISRA C:2012 ([MISRA C:2025](docs/standards.md#misra-c)) findings from the cppcheck add-on as guidance, with CWE ids ranked by
   the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
   editions, why HEM stays on C11, and each deviation with its reason.
 - Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
@@ -183,6 +183,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
+  rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
+  writes into the report (ERR33-C).
 - Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
   (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
   second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
@@ -192,6 +195,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   3 dB down at the band edges, with an effective bandwidth within 0.05 dB of nominal; a unit
   test scores every limit frequency.
 - WAV ([RIFF WAVE 1991](docs/standards.md#wav)) export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+- Numbers given on the command line (`hem-cli run` and `world`, `hem-mcp`, the app), in the
+  `HEM_GPUS`, `HEM_HALO` and `HEM_FIELD_WG` variables, in the preferences file and in
+  `hem://job/N` and `hem://world/N` resources are read strictly: text that is not a number,
+  trailing characters (`--steps 10k`), values out of range, NaN and infinity are refused with
+  a message instead of becoming 0 or a part of the number (SEI CERT C ERR34-C). A damaged
+  preferences line keeps its default instead of setting a NaN panel width or volume setting.
+  `hem-cli world --ac-fraction` takes 1 or 3 only.
+- Files written by `hem-cli world` (probe CSVs), the app's far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) export and the
+  preferences are checked when they are closed, so a full disk is reported instead of a
+  "written" message (ERR33-C). The screen recording stops with a message when `ffmpeg` stops
+  taking frames.
+- The MCP HTTP server answers a request whose request line cannot be read with 400 Bad
+  Request. Reading a scene, an STL mesh or a WAV file checks each seek.
+- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
   `cbSize` and a `fact` chunk, and files with more than two channels use
   WAVE_FORMAT_EXTENSIBLE.
