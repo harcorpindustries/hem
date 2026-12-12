@@ -30,18 +30,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
   and [AccessKit 0.24.0](docs/standards.md#accesskit).
 - Validation report, acoustics cases:
-  - ISO 3382-1:2009 measures (EDT, T20, T30, C80, D50, centre time, and the Schroeder curve by FSV) on synthetic decays with known answers.
+  - ISO 3382-1 measures (EDT ([ISO 3382-1:2009](docs/standards.md#edt)), T20 ([ISO 3382-1:2009](docs/standards.md#reverberation-time)), T30, C80 ([ISO 3382-1:2009](docs/standards.md#clarity)), D50 ([ISO 3382-1:2009](docs/standards.md#definition-d50)), centre time ([ISO 3382-1:2009](docs/standards.md#centre-time)), and the Schroeder curve by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))) on synthetic decays with known answers.
   - IEC 61260-1:2014 base-ten band frequencies, with the octave and one-third-octave filter attenuation curves and effective bandwidth (reported).
-  - Sabine, Eyring and the ISO 354 absorption area ([Sabine 1922, Eyring 1930](docs/standards.md#sabine-eyring)).
-  - Room modes on three grids, with the observed order and GCI.
+  - Sabine and Eyring ([Sabine 1922, Eyring 1930](docs/standards.md#sabine-eyring)) and the ISO 354 absorption area.
+  - Room modes on three grids, with the observed order ([Celik et al. 2008](docs/standards.md#gci)) and GCI.
   - A reverberant room against Eyring (ISO 3382-2:2008).
 - Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
   `tests/validation/cases`), each naming the standard and clause whose procedure it follows,
   its reference with citation, the quantity, the tolerance and where it comes from, and the
   grids. Metrics: Feature Selective Validation (ADM, FDM, GDM, confidence histograms, GRADE and
   SPREAD; IEEE Std 1597.1-2022), the grid convergence index with the observed order and the
-  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021); terms:
-  [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)), relative and absolute
+  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021); terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)), relative and absolute
   errors, and validation comparisons E and u_val. The report is written as Markdown, a
   self-contained HTML page with SVG plots, and JSON ([RFC 8259](docs/standards.md#json)). `hem-cli validate [--case ID]
   [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 ([IAPWS R7-97(2012)](docs/standards.md#iapws-if97))
@@ -167,7 +166,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
-- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) (clang-tidy
+- CI: the `analyze` job checks the C code against the SEI CERT C ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) Coding Standard (clang-tidy
   `cert-*`; the checks in `tools/cert_gate.txt` fail the job). A new `misra.yml` workflow
   reports MISRA C:2012 ([MISRA C:2025](docs/standards.md#misra-c)) findings from the cppcheck add-on as guidance, with CWE ids ranked by
   the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
@@ -200,6 +199,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
+  rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
+  writes into the report (ERR33-C).
 - Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
   (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
   second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
@@ -209,6 +211,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   3 dB down at the band edges, with an effective bandwidth within 0.05 dB of nominal; a unit
   test scores every limit frequency.
 - WAV ([RIFF WAVE 1991](docs/standards.md#wav)) export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+- Numbers given on the command line (`hem-cli run` and `world`, `hem-mcp`, the app), in the
+  `HEM_GPUS`, `HEM_HALO` and `HEM_FIELD_WG` variables, in the preferences file and in
+  `hem://job/N` and `hem://world/N` resources are read strictly: text that is not a number,
+  trailing characters (`--steps 10k`), values out of range, NaN and infinity are refused with
+  a message instead of becoming 0 or a part of the number (SEI CERT C ERR34-C). A damaged
+  preferences line keeps its default instead of setting a NaN panel width or volume setting.
+  `hem-cli world --ac-fraction` takes 1 or 3 only.
+- Files written by `hem-cli world` (probe CSVs), the app's far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) export and the
+  preferences are checked when they are closed, so a full disk is reported instead of a
+  "written" message (ERR33-C). The screen recording stops with a message when `ffmpeg` stops
+  taking frames.
+- The MCP HTTP server answers a request whose request line cannot be read with 400 Bad
+  Request. Reading a scene, an STL mesh or a WAV file checks each seek.
+- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
   `cbSize` and a `fact` chunk, and files with more than two channels use
   WAVE_FORMAT_EXTENSIBLE.
