@@ -1,0 +1,113 @@
+name: Validation report
+
+# The V&V report (docs/validation.md): every case on every grid of its convergence studies,
+# nightly and on demand, on standard GitHub-hosted runners. Pull requests run the quick level
+# only (unit.cli_validate_quick in ci.yml); the ctest results stay the authoritative pass/fail.
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "Case id, group (em.) or all"
+        required: false
+        default: "all"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: full report (Linux, CPU reference and lavapipe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-validation-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Authoritative validation ctests (CPU and software GPU)
+        id: ctest
+        continue-on-error: true
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: ctest --test-dir build -L validation --output-on-failure
+      - name: Report, CPU reference solvers (full level)
+        id: cpu
+        continue-on-error: true
+        run: build/hem-cli validate --full --case "${{ github.event.inputs.cases || 'all' }}" --verbose --report validation-report/cpu
+      - name: Report, GPU path on the software adapter (cases with a GPU path)
+        id: gpu
+        continue-on-error: true
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: build/hem-cli validate --full --verbose --gpu --case "${{ github.event.inputs.cases || 'all' }}" --report validation-report/gpu-lavapipe
+      - name: Job summary
+        if: always()
+        run: python3 .github/scripts/validation_summary.py validation-report >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report
+          path: validation-report
+          if-no-files-found: warn
+      - name: Result
+        if: always()
+        run: |
+          echo "ctest: ${{ steps.ctest.outcome }}, CPU report: ${{ steps.cpu.outcome }}, GPU report: ${{ steps.gpu.outcome }}"
+          test "${{ steps.ctest.outcome }}" = success
+          test "${{ steps.cpu.outcome }}" = success
+          test "${{ steps.gpu.outcome }}" = success
+
+  quick:
+    name: quick level (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-validation-${{ matrix.os }}-${{ hashFiles('cmake/*.cmake') }}
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_BUILD_APP=OFF -DHEM_BUILD_TESTS=OFF -DHEM_WERROR=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel --target hem-cli
+      - name: Report (quick level)
+        id: run
+        shell: bash
+        run: |
+          exe=build/hem-cli; [ -f build/Release/hem-cli.exe ] && exe=build/Release/hem-cli.exe
+          "$exe" validate --quick --verbose --report "validation-report/${{ runner.os }}"
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: python3 .github/scripts/validation_summary.py validation-report >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report-quick-${{ runner.os }}
+          path: validation-report
+          if-no-files-found: warn
