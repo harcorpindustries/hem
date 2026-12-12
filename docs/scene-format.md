@@ -264,6 +264,9 @@ The box includes its faces.
 | `scale` | number | `1` | Factor from file units to metres (for example `0.001` for mm). | `> 0`. |
 | `translate` | vec3 | `[0, 0, 0]` | Offset in metres, applied after scaling. | |
 
+Reading a scene or an STL file checks every seek and read; a file cut short is refused with
+a message.
+
 A relative `file` path is resolved against the directory of the scene file. When a scene is
 parsed from a string (`hem_scene_parse_json`), it is resolved against the current working
 directory. A path that starts with `/` or `\`, or has `:` as its second character, is

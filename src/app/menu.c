@@ -44,7 +44,8 @@ int hem_open_url(const char *url) {
 #else
     snprintf(cmd, sizeof cmd, "xdg-open \"%s\" >/dev/null 2>&1 &", url);
 #endif
-    return system(cmd) == 0 ? 0 : -1;
+    /* D3 (docs/coding-standard.md): the address is checked above for shell characters */
+    return system(cmd) == 0 ? 0 : -1; // NOLINT(cert-env33-c)
 }
 
 /* ------------------------------------------------------------------ the model */

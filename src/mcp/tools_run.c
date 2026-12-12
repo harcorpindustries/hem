@@ -2,6 +2,7 @@
  * Run tools: simulations and S-parameter sweeps as jobs on worker threads, with progress,
  * pausing at a step, continuing, cancelling and waiting; GPU device queries.
  */
+#include "io/parse_num.h"
 #include "mcp/internal.h"
 
 #include <math.h>
@@ -55,14 +56,15 @@ static int options_arg(const cJSON *args, HemBackend def, HemSolverOptions *opt,
     }
     /* gpus: a count, "all" or "same:N" (N devices on one GPU, for testing) */
     const cJSON *gp = cJSON_GetObjectItemCaseSensitive(args, "gpus");
+    int same = 0;
     if (gp) {
         if (cJSON_IsNumber(gp) && gp->valuedouble >= 1.0 && gp->valuedouble <= 16.0) {
             opt->gpu_count = (int)gp->valuedouble;
         } else if (cJSON_IsString(gp) && strcmp(gp->valuestring, "all") == 0) {
             opt->gpu_count = HEM_GPUS_ALL;
         } else if (cJSON_IsString(gp) && strncmp(gp->valuestring, "same:", 5) == 0 &&
-                   atoi(gp->valuestring + 5) >= 2 && atoi(gp->valuestring + 5) <= 16) {
-            opt->gpu_count = -atoi(gp->valuestring + 5);
+                   hem_parse_int(gp->valuestring + 5, 2, 16, &same) == 0) {
+            opt->gpu_count = -same;
         } else {
             return mcp_fail(r, "gpus must be 1 to 16, \"all\" or \"same:N\"");
         }
