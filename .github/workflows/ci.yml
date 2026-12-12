@@ -36,7 +36,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Does the change touch anything but docs?
         id: diff
         env:
@@ -101,7 +101,7 @@ jobs:
         if: env.RUN != 'true'
         run: echo "Builds and tests skipped (docs-only change, or macos-x64 in the merge queue)."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
 
       - name: Install Linux packages
@@ -112,7 +112,7 @@ jobs:
 
       - name: Cache prebuilt dependencies
         if: env.RUN == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
           key: deps-${{ matrix.name }}-${{ hashFiles('cmake/*.cmake') }}
@@ -205,7 +205,7 @@ jobs:
 
       - name: Upload smoke screenshot
         if: always() && env.RUN == 'true' && matrix.gui
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-screenshot-${{ matrix.name }}
           path: |
@@ -219,7 +219,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
         run: |
           sudo apt-get update -qq
@@ -263,7 +263,7 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Build this revision
@@ -301,7 +301,7 @@ jobs:
             echo '```'
           } | tee bench.txt >> "$GITHUB_STEP_SUMMARY"
           cat bench.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench
           path: bench.txt
@@ -312,13 +312,13 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES
       - name: Cache prebuilt dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
           key: deps-sanitize-app-${{ hashFiles('cmake/*.cmake') }}
@@ -359,9 +359,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
           key: deps-tsan-${{ hashFiles('cmake/*.cmake') }}
@@ -393,13 +393,13 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES clang-tidy-18 cppcheck
       - name: Cache prebuilt dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
           key: deps-analyze-${{ hashFiles('cmake/*.cmake') }}
@@ -452,7 +452,7 @@ jobs:
             --gate tools/cert_gate.txt --root "$(pwd)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload analysis reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: analysis-reports
           path: |
@@ -467,9 +467,9 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache prebuilt dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/_deps
           key: deps-analyze-msvc-${{ hashFiles('cmake/*.cmake') }}
@@ -488,7 +488,7 @@ jobs:
     # runs on every change, docs-only included: it is quick and also renders the brand images
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: clang-format
         run: |
           files=$(git ls-files '*.c' '*.h')
@@ -501,7 +501,7 @@ jobs:
           fi
       - name: Upload format patch
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: format-patch
           path: format.patch
@@ -519,7 +519,7 @@ jobs:
           python3 packaging/make_brand.py inter build-brand
       - name: Upload README banner and social card
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brand-images
           path: |
@@ -527,7 +527,7 @@ jobs:
             build-brand/hem_social.png
       - name: Upload app icon preview
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-icon
           path: |

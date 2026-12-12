@@ -42,10 +42,10 @@ jobs:
           - { name: windows-warp,   os: windows-latest, fallback: "1", scale: "1" }
           - { name: macos-metal,    os: macos-15,       fallback: "",  scale: "5" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: head
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.base || 'main' }}
           path: base
