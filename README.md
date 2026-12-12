@@ -189,6 +189,9 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 - Versions follow [Semantic Versioning 2.0.0](https://semver.org/); see `CHANGELOG.md`.
 - All builds and tests run on GitHub Actions.
 - UI design rules (palette, radii, type, components, motion) are in `DESIGN.md`.
+- C code follows the SEI CERT C rules that CI checks, with MISRA C as guidance; the
+  editions, checks and recorded exceptions are in
+  [docs/coding-standard.md](docs/coding-standard.md).
 - Every change updates its docs and `CHANGELOG.md`, and cites standards on first use; see
   [CONTRIBUTING.md](CONTRIBUTING.md).
 

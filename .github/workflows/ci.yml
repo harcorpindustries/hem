@@ -435,6 +435,30 @@ jobs:
           cppcheck --project=build/compile_commands.json --enable=warning,portability \
             --inline-suppr --error-exitcode=1 --quiet \
             -i "$(pwd)/build/_deps" --suppress='*:*/_deps/*' --suppress=missingIncludeSystem
+      - name: clang-tidy (SEI CERT C checks)
+        # The checks listed in tools/cert_gate.txt must stay clean; the rest are reported.
+        # Deliberate exceptions are recorded in docs/coding-standard.md.
+        run: |
+          run-clang-tidy-18 -p build -quiet -j "$(nproc)" -config-file=tools/clang-tidy-cert.yaml \
+            -header-filter='.*/(src|include)/.*' \
+            "$(pwd)/src/.*\.c$" > cert.log 2>&1 || true
+      - name: Summary and CERT gate (CERT, CWE Top 25)
+        # MISRA C runs in its own workflow (misra.yml): changed files on pull requests, all of
+        # src/ nightly, so this job stays fast.
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/analysis_summary.py --tidy cert.log \
+            --gate tools/cert_gate.txt --root "$(pwd)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis-reports
+          path: |
+            cert.log
+            clang-tidy.log
+          if-no-files-found: warn
 
   analyze-msvc:
     name: analyze (msvc)

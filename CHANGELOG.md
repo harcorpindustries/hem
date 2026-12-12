@@ -145,6 +145,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
+- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard (clang-tidy
+  `cert-*`; the checks in `tools/cert_gate.txt` fail the job). A new `misra.yml` workflow
+  reports MISRA C:2012 findings from the cppcheck add-on as guidance, with CWE ids ranked by
+  the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
+  editions, why HEM stays on C11, and each deviation with its reason.
+- Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
+  outline, S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) grid lines, the CLI's room-acoustics bands, and the Sound view's
+  frequency decades, which would never end for a spectrum starting at 0 Hz); value comparisons
+  instead of `memcmp` for the volume settings and the 3D view's framed box.
 - Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
   so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
   below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
