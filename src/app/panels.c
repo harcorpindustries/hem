@@ -285,13 +285,16 @@ static int section_button(App *app, const char *title, HemIcon icon, const char 
     }
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
     struct nk_rect b;
+    const float bs = S(HEM_UI_ROW);
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        /* scrolled out of view: the button keeps its place in the Tab order */
+        hem_ui_focus_widget(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs),
+                            hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
         return 0;
     }
     const struct nk_user_font *f =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
-    const float bs = S(HEM_UI_ROW);
     const int hit = hem_ui_icon_at(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs), icon,
                                    tooltip, app->w->scale);
     if (hit && app->win_index > 0) {
@@ -311,13 +314,16 @@ static int fold_section(App *app, const char *title, HemFold which, const char *
     snprintf(tip, sizeof tip, "%s %s", open ? "Hide" : "Show", what);
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
     struct nk_rect b;
+    const float bs = S(HEM_UI_ROW);
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        /* scrolled out of view: the chevron keeps its place in the Tab order */
+        hem_ui_focus_widget(ctx, nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs),
+                            hem_theme_radius(HEM_UI_R_SM) * app->w->scale, app->w->scale);
         return open;
     }
     const struct nk_user_font *f =
         hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, b.x, b.y + b.h - S(4), title, HEM_COL_TITLE);
-    const float bs = S(HEM_UI_ROW);
     const struct nk_rect icon = nk_rect(b.x + b.w - bs, b.y + b.h - bs, bs, bs);
     int toggle = hem_ui_icon_at(ctx, icon, open ? HEM_ICON_CHEVRON_UP : HEM_ICON_CHEVRON_DOWN, tip,
                                 app->w->scale);
@@ -343,7 +349,9 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     const int open = !(app->tree_closed & (1u << bit));
+    const float ring_r = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, b, ring_r, app->w->scale); /* keeps its place in Tab order */
         return open;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -360,7 +368,8 @@ static int tree_group(App *app, int bit, const char *label, int count) {
     snprintf(buf, sizeof buf, "%s  %d", label, count);
     hem_ui_text_bottom(cv, f, b.x + S(TREE_TEXT_X), b.y + (b.h + f->height) * 0.5f, buf,
                        hover ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
-    if (hem_ui_clicked(ctx, b)) {
+    /* the keyboard opens and closes the group too (Tab, then Space or Enter) */
+    if (hem_ui_clicked(ctx, b) || hem_ui_focus_widget(ctx, b, ring_r, app->w->scale)) {
         app->tree_closed ^= 1u << bit;
     }
     return open;
@@ -373,6 +382,10 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
+        if (kind > 0) { /* scrolled out of view: keeps its place in the Tab order */
+            hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                                app->w->scale);
+        }
         return;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -382,6 +395,12 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     if (sel || hover) {
         nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      hem_nk(sel ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+    }
+    if (sel) {
+        /* the selection is also an accent bar at the row's left edge: the row tones alone are
+         * below 3:1 apart (WCAG 2.2 SC 1.4.11) */
+        nk_fill_rect(cv, nk_rect(b.x, b.y + S(4), S(3), b.h - S(8)), S(1.5f),
+                     hem_nk(HEM_COL_ACCENT, 255));
     }
     char buf[256];
     snprintf(buf, sizeof buf, "%s", text);
@@ -1572,9 +1591,12 @@ static void scene_panel(App *app) {
     }
     /* opening, saving, undo and redo are in the File and Edit menus and their shortcuts */
     if (sim->error[0]) {
+        /* "Error:" in words too, so the colour is not the only sign */
+        char err[sizeof sim->error + 8];
+        snprintf(err, sizeof err, "Error: %s", sim->error);
         const float w = nk_window_get_content_region(ctx).w;
-        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, sim->error, w, app->w->scale), 1);
-        hem_ui_note(ctx, sim->error, HEM_COL_ALERT, app->w->scale);
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, err, w, app->w->scale), 1);
+        hem_ui_note(ctx, err, HEM_COL_ALERT, app->w->scale);
     }
     if (sim->has_scene) {
         const HemScene *sc = &sim->scene;
@@ -2064,6 +2086,17 @@ static void checks_block(App *app) {
     }
 }
 
+/* 1 when a row of a `lw` label, a toggle labelled `label` and `rest` px more fits the panel;
+ * otherwise the rest goes on a row of its own, so nothing is cut off at a large interface
+ * size (WCAG 2.2 SC 1.4.4). */
+static int toggle_row_fits(App *app, float lw, const char *label, float rest) {
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_user_font *f = ctx->style.font;
+    const float tw = S(28 + 8) + f->width(f->userdata, f->height, label, (int)strlen(label));
+    const float gaps = ctx->style.window.spacing.x * 2.0f;
+    return lw + tw + rest + gaps + S(2) <= nk_window_get_content_region(ctx).w;
+}
+
 static void control_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
@@ -2177,10 +2210,13 @@ static void control_panel(App *app) {
     app->w->view.colormap =
         hem_ui_combo(ctx, k_cmap_items, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
                      nk_vec2(nk_widget_width(ctx), S(HEM_UI_ROW + 4) * 4 + S(12)));
+    const int range_wide = toggle_row_fits(app, lw, "Auto", S(128));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(128));
+    if (range_wide) {
+        nk_layout_row_template_push_static(ctx, S(128));
+    }
     nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, "Range", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     nk_bool ar = app->w->view.auto_range;
@@ -2189,6 +2225,9 @@ static void control_panel(App *app) {
             app->w->view.range = app->w->slice->display_range;
         }
         app->w->view.auto_range = ar;
+    }
+    if (!range_wide) { /* a narrow panel: the value on its own row */
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
     }
     snprintf(buf, sizeof buf, "\xc2\xb1%.3e %s", (double)app->w->slice->display_range,
              unit_for(app->w->view.component));
@@ -2207,10 +2246,13 @@ static void control_panel(App *app) {
             app->w->view.range *= 2.0f;
         }
     }
+    const int scale_wide = toggle_row_fits(app, lw, "Log", S(128));
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
     nk_layout_row_template_push_static(ctx, lw);
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(128));
+    if (scale_wide) {
+        nk_layout_row_template_push_static(ctx, S(128));
+    }
     nk_layout_row_template_end(ctx);
     hem_ui_label(ctx, "Scale", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
     nk_bool lg = app->w->view.log_scale;
@@ -2218,8 +2260,15 @@ static void control_panel(App *app) {
         app->w->view.log_scale = lg;
     }
     if (app->w->view.log_scale) {
-        nk_property_float(ctx, "#dB", 10.0f, &app->w->view.log_db, 120.0f, 5.0f, 0.5f);
-    } else {
+        if (!scale_wide) {
+            nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
+        }
+        /* a quantity field, so Tab reaches it like every other value (WCAG 2.2 SC 2.1.1) */
+        double db = app->w->view.log_db;
+        if (hem_ui_quantity(ctx, "log_db", &db, "dB", 10.0, 120.0)) {
+            app->w->view.log_db = (float)db;
+        }
+    } else if (scale_wide) {
         nk_spacing(ctx, 1);
     }
 
@@ -2409,7 +2458,7 @@ static void probes_panel(App *app) {
                      g->nprobe - HEM_MAX_PLOT_PROBES);
             hem_ui_label_fit(ctx, buf, HEM_COL_TEXT_DIM, s);
         }
-        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 2);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1); /* the whole row: no cut-off label */
         nk_bool db = app->plot_db;
         if (hem_ui_toggle(ctx, "Log scale (60 dB)", &db, app->w->scale)) {
             app->plot_db = db;
@@ -3039,6 +3088,7 @@ void hem_confirm_dialog(App *app) {
         const struct nk_rect card = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
         nk_fill_rect(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale,
                      hem_nk(HEM_COL_PANEL, 255));
+        hem_ui_audit_overlay(card, HEM_UI_OVERLAY_MODAL);
         const char *name = app->current_path;
         for (const char *p = app->current_path; *p; ++p) {
             if (*p == '/' || *p == '\\') {
@@ -3301,6 +3351,8 @@ static void notice_toast(App *app) {
     const struct nk_rect r = nk_rect(v.x + (v.w - w) * 0.5f, v.y + v.h - band - h, w, h);
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
+    hem_ui_audit_overlay(r, HEM_UI_OVERLAY_NOTICE);
+    hem_ui_audit_status(app->notice, app->notice_color);
     if (nk_begin(ctx, "notice", r, NK_WINDOW_NO_SCROLLBAR)) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
         nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale,
@@ -3341,23 +3393,27 @@ static void build_panels(App *app) {
         agent_card(app);
         return;
     }
-    if (app->w->view_mode == 0) {
-        viewport_overlay(app);
-        timeline_bar(app);
-    } else if (app->w->view_mode == 3) {
-        view3d_overlay(app);
-        timeline_bar(app);
-    } else {
-        hem_results_view(app);
-    }
-    hem_results_tabs(app);
-    focus_button(app);
+    /* drawn in reading order, which is the Tab order (WCAG 2.2 SC 2.4.3): the top bar, the
+     * left column, the working area from its top to its bottom, the right column, the log.
+     * Windows drawn later sit on top, so the view's tabs and timeline come after the view. */
     status_bar(app);
     if (L->left == HEM_PANEL_OPEN) {
         scene_panel(app);
         props_panel(app);
     } else if (L->left == HEM_PANEL_COLLAPSED) {
         column_strip(app, "scene_strip", app->w->r_left, 0);
+    }
+    if (app->w->view_mode == 0) {
+        viewport_overlay(app);
+    } else if (app->w->view_mode == 3) {
+        view3d_overlay(app);
+    } else {
+        hem_results_view(app);
+    }
+    hem_results_tabs(app);
+    focus_button(app);
+    if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+        timeline_bar(app);
     }
     if (L->right == HEM_PANEL_OPEN) {
         control_panel(app);
@@ -3381,17 +3437,18 @@ static void build_window(App *app, int kind) {
     const HemRect bottom = {gap, top.y + top.h + gap, W - 2 * gap, H - top.h - 3 * gap};
     app->w->r_timeline = (HemRect){0, 0, 0, 0};
     switch (kind) {
-    case 0: /* HEM_WIN_VIEW: compute_layout placed r_view */
+    case 0: /* HEM_WIN_VIEW: compute_layout placed r_view; drawn top to bottom (Tab order) */
         if (app->w->view_mode == 0) {
             viewport_overlay(app);
-            timeline_bar(app);
         } else if (app->w->view_mode == 3) {
             view3d_overlay(app);
-            timeline_bar(app);
         } else {
             hem_results_view(app);
         }
         hem_results_tabs(app);
+        if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+            timeline_bar(app);
+        }
         notice_toast(app);
         break;
     case 1: /* HEM_WIN_SCENE */
@@ -3426,13 +3483,16 @@ static void build_main(App *app, int kind) {
 static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
     app->w->r_timeline = (HemRect){0, 0, 0, 0}; /* set again if the timeline is drawn */
     if (!app->confirm_open && !app->sheet && !app->w->menu_open) {
+        app->w->modal_focus.focus = 0; /* the next sheet or dialog starts without the ring */
         build(app, kind);
         hem_menu_context_frame(app); /* a right click opens the menu of what is under it */
         hem_menu_frame(app);         /* a press on a menu title opens it */
         return;
     }
-    /* the panels are drawn but see no input while a dialog, sheet or menu is up */
+    /* the panels are drawn but see no input while a dialog, sheet or menu is up; their
+     * controls keep their places in the Tab order, without the ring */
     struct nk_context *ctx = app->w->nk;
+    app->w->focus.suppress = 1;
     const struct nk_input saved = ctx->input;
     ctx->input.mouse.pos = ctx->input.mouse.prev = nk_vec2(-1e5f, -1e5f);
     ctx->input.mouse.delta = nk_vec2(0, 0);
@@ -3448,13 +3508,17 @@ static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
     ctx->input.keyboard.text_len = 0;
     build(app, kind);
     ctx->input = saved;
+    app->w->focus.suppress = 0;
     if (app->confirm_open || app->sheet) {
         if (app->win_index == 0) {
+            /* Tab moves through the dialog's or the sheet's own controls */
+            hem_ui_focus_use(&app->w->modal_focus, app->w->scale);
             if (app->confirm_open) {
                 hem_confirm_dialog(app);
             } else {
                 hem_sheet_frame(app);
             }
+            hem_ui_focus_use(&app->w->focus, app->w->scale);
         }
     } else {
         hem_menu_frame(app);

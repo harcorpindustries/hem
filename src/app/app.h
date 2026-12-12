@@ -70,7 +70,10 @@ typedef struct HemWindow {
     int menu_count;
     HemRect menu_drop, menu_subr;
     int split_drag, split_hover;
-    HemUiFocus focus; /* its keyboard focus ring (Tab) */
+    HemUiFocus focus;       /* its keyboard focus ring (Tab) */
+    HemUiFocus modal_focus; /* the ring of the sheet or dialog in front of the panels: Tab
+                               stays in it while it is up, and the panels' ring comes back
+                               where it was when it closes */
     /* the slice position last under the pointer in this window (metres) and the field there:
      * Probe at the pointer, Cut across here, Copy value at the pointer */
     int point_valid;
@@ -229,6 +232,8 @@ typedef struct App {
     int palette_run;        /* keys this frame: 1 Enter (run), 2 down, 3 up, 0 none */
     float palette_scroll;   /* px the list is scrolled */
     int settings_tab;       /* Settings: the category shown */
+    int sheet_scroll;       /* Keyboard shortcuts: rows to scroll by on the next frame (the
+                               arrow and page keys) */
 
     /* view windows (src/app/windows.c) */
     struct HemWin *wins[6]; /* open windows, HEM_MAX_WINS at most */
@@ -257,6 +262,9 @@ typedef enum HemSplit {
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
 void hem_app_toggle_focus(App *app);
+/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 25 %
+ *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
+void hem_app_set_ui_size(App *app, int pct);
 void hem_app_toggle_fullscreen(App *app);
 /** Cycle or set a panel's state: which 0 left, 1 right, 2 log; state HEM_PANEL_*. */
 void hem_app_set_panel(App *app, int which, int state);

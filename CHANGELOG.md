@@ -88,6 +88,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   documentation style guide, lychee checks links inside the repository on every pull request
   and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
   Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
+- App accessibility checks: `gui.a11y` and `gui.a11y_size` (`hem --a11y-test`) walk the window,
+  the Settings sheet and a dialog with Tab and check them against WCAG 2.2 success criteria
+  (1.4.1, 1.4.4, 2.1.1, 2.1.2, 2.4.3, 2.4.7, 2.4.11, 2.5.8), at 100 % and at a 200 %
+  interface size; `unit.a11y` checks the focus ring and state contrast (1.4.11, 2.4.13), the
+  target-size and order rules and the interface-size steps. DESIGN.md has a new
+  "Accessibility" section that maps each criterion to its test.
+- App: **Interface size** (View > Interface size, Settings > General, Cmd/Ctrl+= and
+  Cmd/Ctrl+-, Cmd/Ctrl+0 for 100 %): text and controls together from 100 % to 200 % in 25 %
+  steps, kept with the settings. Agents set it with `app_control` view `interface_size`.
 - Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
   flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
   the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
@@ -183,6 +192,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- `--ui-size` and the preferences' `ui_size` are read strictly (SEI CERT C ERR34-C): text
+  that is not a whole number from 100 to 200 is refused or, in the preferences, ignored.
 - Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
   rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
   writes into the report (ERR33-C).
@@ -217,6 +228,29 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   their nominal (ISO 266) frequencies. They were base-two bands centred on the nominal
   frequency (125 Hz instead of 125.89 Hz). Room metrics and the MCP `acoustics_room` tool report
   the exact `midband` beside the nominal centre.
+- Keyboard: Tab, Space and Enter work in the Settings, shortcuts, about and path sheets and in
+  the "Save changes?" and "Discard this run?" dialogs; they used to reach only Esc. The panels
+  behind a sheet or menu keep their place in the Tab order without showing the ring, and the
+  ring is back on the same control when the sheet closes.
+- Keyboard: the start screen's buttons, example and recent-file cards and links take the focus
+  (Tab, Space, Enter); before, only Esc worked there.
+- Keyboard: a control the ring reaches outside its panel's visible area scrolls into view, and
+  scene-tree rows scrolled out of view keep their place in the Tab order (they were skipped).
+- Tab order follows reading order: the top bar, the left column, the working area from top
+  to bottom (the timeline after the view's tabs), the right column, the log.
+- The selected scene-tree row has an accent bar at its left edge; the row tones alone were
+  less than 3:1 apart.
+- The Keyboard shortcuts list scrolls with the arrow and page keys.
+- Keyboard: scene-tree group headers open and close from the keyboard, and section buttons
+  and fold chevrons keep their place in the Tab order when scrolled away.
+- At a large interface size the Range and Scale rows of the Simulation panel put their value
+  on a row of its own instead of cutting the switch's label.
+- Keyboard: the log scale's dB range in the Simulation panel is a quantity field ("60 dB")
+  that Tab reaches; it was a drag field the keyboard could not get to.
+- Keyboard: Tab, Space, Enter and Esc for the focus ring were ignored while the pointer was
+  over a panel; now only a text field with the cursor keeps them.
+- Errors in the Scene panel, the world's error notice and the warnings and errors shown as
+  notices from the log start with "Error:" or "Warning:", so colour is not the only sign.
 
 ## [1.6.0] - 2026-12-10
 

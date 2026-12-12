@@ -130,13 +130,15 @@ second off), `volume_quality` (`low`, `medium` or `high`) and `xray`. `app_scree
 then shows it, and the state reports the settings and the volume's range.
 
 `app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
-vignette) and `scroll_zoom` (trackpad scrolling zooms instead of panning), `speed` sets
+vignette), `scroll_zoom` (trackpad scrolling zooms instead of panning) and `interface_size`
+(text and controls in percent, 100 to 200 in steps of 25: View > Interface size), `speed` sets
 `auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),
 `layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
 restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
-The state reports them (`view.effects`, `view.scroll_zoom`, `speed`, `focus`, `fullscreen`,
-`edits_pending`). The Flow view (view mode `flow`) takes `flow_quantity`, `flow_axis`,
-`flow_position`, `flow_arrows` and `flow_range`, reported under `view.flow` in the state.
+The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size`, `speed`,
+`focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
+`flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
+`view.flow` in the state.
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:

@@ -122,6 +122,9 @@ enum {
     M_RESET_LAYOUT,
     M_FIT,
     M_SCROLL_ZOOM,
+    M_UI_LARGER,
+    M_UI_SMALLER,
+    M_UI_ACTUAL,
     M_PREV_SLICE,
     M_NEXT_SLICE,
     M_AGENT_LINK,
@@ -669,6 +672,10 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_WIN_DOCK, "Put everything back", "", app->n_wins > 0, 0);
         add(l, MI_HEAD, 0, "Navigation", "", 0, 0);
         add(l, MI_CHECK, M_SCROLL_ZOOM, "Trackpad scroll zooms", "", 1, app->prefs.scroll_zoom);
+        add(l, MI_HEAD, 0, "Interface size", "", 0, 0);
+        add(l, MI_ACTION, M_UI_LARGER, "Larger text and controls", MOD "=", 1, 0);
+        add(l, MI_ACTION, M_UI_SMALLER, "Smaller text and controls", MOD "-", 1, 0);
+        add(l, MI_ACTION, M_UI_ACTUAL, "Actual size", MOD "0", 1, 0);
         break;
     case MENU_DISPLAY: /* how the field, and what moves in it, is drawn */
         add(l, MI_HEAD, 0, "Slice", "", 0, 0);
@@ -1211,6 +1218,15 @@ static void menu_do(App *app, int menu, int id) {
     case M_SCROLL_ZOOM: /* trackpads: zoom like a wheel instead of pan / orbit */
         app->prefs.scroll_zoom = !app->prefs.scroll_zoom;
         hem_prefs_save(&app->prefs);
+        break;
+    case M_UI_LARGER: /* the interface size, in 25 % steps up to 200 % */
+        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+        break;
+    case M_UI_SMALLER:
+        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        break;
+    case M_UI_ACTUAL:
+        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
         break;
     case M_PREV_SLICE:
         app->w->view.index = app->w->view.index > 0 ? app->w->view.index - 1 : 0;

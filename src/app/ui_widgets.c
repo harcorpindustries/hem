@@ -75,7 +75,7 @@ int hem_ui_focus_active(void) {
 }
 
 void hem_ui_focus_activate(void) {
-    if (g_fs->focus > 0) {
+    if (g_fs->focus > 0 && !g_fs->suppress) {
         g_fs->act_frame = g_frame;
     }
 }
@@ -84,20 +84,128 @@ void hem_ui_focus_clear(void) {
     g_fs->focus = 0;
 }
 
-int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale) {
+/* ------------------------------------------------------------------ accessibility audit */
+
+static HemUiAudit *g_audit;
+
+HemUiAudit *hem_ui_audit(void) {
+    return g_audit;
+}
+
+void hem_ui_audit_set(HemUiAudit *a) {
+    g_audit = a;
+}
+
+static void audit_note(const char *what, const char *text) {
+    if (g_audit && g_audit->n_notes < HEM_UI_AUDIT_NOTES_MAX) {
+        snprintf(g_audit->notes[g_audit->n_notes++], sizeof g_audit->notes[0], "%s: %.70s", what,
+                 text ? text : "");
+    }
+}
+
+void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind) {
+    if (g_audit && g_audit->n_overlays < HEM_UI_AUDIT_OVERLAYS_MAX) {
+        g_audit->overlays[g_audit->n_overlays++] = (HemUiAuditOverlay){.r = r, .kind = kind};
+    }
+}
+
+void hem_ui_audit_status(const char *text, unsigned color) {
+    if (!g_audit || color != HEM_COL_ALERT) {
+        return;
+    }
+    /* an error says so in words, so red is never the only sign (WCAG 2.2 SC 1.4.1) */
+    if (!text || (strncmp(text, "Error", 5) != 0 && strncmp(text, "FAIL", 4) != 0)) {
+        g_audit->n_colour_only++;
+        audit_note("colour only", text);
+    }
+}
+
+/* A label `tw` wide drawn in a control `room` wide (WCAG 2.2 SC 1.4.4: nothing is cut off at
+ * any interface size). */
+static void audit_fit(const char *label, float tw, float room) {
+    if (g_audit && tw > room + 0.5f) {
+        g_audit->n_clipped++;
+        audit_note("label cut off", label);
+    }
+}
+
+static int rects_meet(struct nk_rect a, struct nk_rect b) {
+    return a.w > 0.0f && a.h > 0.0f && b.w > 0.0f && b.h > 0.0f && a.x < b.x + b.w &&
+           b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/* The ring is on a control outside its panel's visible area: scroll the panel (a window or a
+ * group with a scroll bar) so the control is in view on the next frame. */
+static void scroll_into_view(struct nk_context *ctx, struct nk_rect b) {
+    if (!ctx->current || !ctx->current->layout) {
+        return;
+    }
+    struct nk_panel *p = ctx->current->layout;
+    if (!p->offset_y || (p->flags & NK_WINDOW_NO_SCROLLBAR) || b.h <= 0.0f) {
+        return;
+    }
+    const struct nk_rect c = p->clip;
+    const float margin = 4.0f * g_fs->scale;
+    float dy = 0.0f;
+    if (b.y < c.y || b.h > c.h) {
+        dy = b.y - c.y - margin; /* above, or taller than the panel: its top */
+    } else if (b.y + b.h > c.y + c.h) {
+        dy = b.y + b.h - (c.y + c.h) + margin;
+    }
+    if (dy != 0.0f) {
+        const float y = (float)*p->offset_y + dy;
+        *p->offset_y = (nk_uint)(y > 0.0f ? y : 0.0f);
+    }
+}
+
+int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_rect hit,
+                        float radius, float scale) {
     const int idx = g_fs->n++;
-    if (idx + 1 != g_fs->focus) {
-        return 0;
+    const int focused = idx + 1 == g_fs->focus && !g_fs->suppress;
+    const struct nk_rect clip =
+        ctx->current && ctx->current->layout ? ctx->current->layout->clip : nk_rect(0, 0, 0, 0);
+    int drawn = 0;
+    if (focused) {
+        scroll_into_view(ctx, hit);
+        if (rects_meet(ring, clip)) {
+            const float g = 2.0f * scale;
+            nk_stroke_rect(nk_window_get_canvas(ctx),
+                           nk_rect(ring.x - g, ring.y - g, ring.w + 2 * g, ring.h + 2 * g),
+                           radius + g, 2.0f * scale, hem_nk(HEM_COL_ACCENT, 255));
+            drawn = 1;
+        }
     }
-    if (b.w > 0.0f && b.h > 0.0f) {
-        const float g = 2.0f * scale;
-        nk_stroke_rect(nk_window_get_canvas(ctx),
-                       nk_rect(b.x - g, b.y - g, b.w + 2 * g, b.h + 2 * g), radius + g,
-                       2.0f * scale, hem_nk(HEM_COL_ACCENT, 255));
+    if (g_audit && g_audit->n < HEM_UI_AUDIT_MAX) {
+        g_audit->items[g_audit->n++] =
+            (HemUiAuditItem){.ring_of = g_fs,
+                             .index = idx + 1,
+                             .hit = hit,
+                             .ring = ring,
+                             .clip = clip,
+                             .focused = focused,
+                             .drawn = drawn,
+                             .panel = ctx->current ? ctx->current->name_string : "?"};
     }
-    if (g_fs->act_frame > 0 && g_fs->act_frame >= g_frame - 1) {
+    if (focused && g_fs->act_frame > 0 && g_fs->act_frame >= g_frame - 1) {
         g_fs->act_frame = 0;
         return 1;
+    }
+    return 0;
+}
+
+int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, float scale) {
+    return hem_ui_focus_target(ctx, b, b, radius, scale);
+}
+
+int hem_ui_text_editing(const struct nk_context *ctx) {
+    for (const struct nk_window *w = ctx->begin; w; w = w->next) {
+        if (w->edit.active || w->property.active) {
+            return 1;
+        }
+        const struct nk_window *p = w->popup.win;
+        if (p && (p->edit.active || p->property.active)) {
+            return 1;
+        }
     }
     return 0;
 }
@@ -384,8 +492,8 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
     if (st == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, nk_rect(0, 0, 0, 0), 0.0f,
-                            scale); /* keeps its place in Tab order */
+        /* scrolled out of view: keeps its place in the Tab order, and the ring scrolls to it */
+        hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * scale, scale);
         return 0;
     }
     const struct nk_input *in = &ctx->input;
@@ -431,6 +539,7 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
         nk_draw_text(cv, nk_rect(x, cy - f->height * 0.5f, tw + 2, f->height), label, n, f,
                      nk_rgba(0, 0, 0, 0), text);
     }
+    audit_fit(label, total, b.w);
     if (tooltip && hover && !down) {
         nk_tooltip(ctx, tooltip);
     }
@@ -506,6 +615,7 @@ void hem_ui_note(struct nk_context *ctx, const char *text, unsigned color, float
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const float dot = 8.0f * scale, indent = 16.0f * scale;
+    hem_ui_audit_status(text, color);
     nk_fill_rect(cv, nk_rect(b.x, b.y + (f->height - dot) * 0.5f, dot, dot), dot * 0.5f,
                  hem_nk(color, 255));
     draw_wrapped(cv, f, nk_rect(b.x + indent, b.y, b.w - indent, b.h), text,
@@ -516,14 +626,17 @@ int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_colo
                 const char *title, const char *body, float scale) {
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
+    const float radius = hem_theme_radius(HEM_UI_R_MD) * scale;
     if (st == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, b, radius, scale); /* keeps its place in the Tab order */
         return 0;
     }
     const struct nk_input *in = &ctx->input;
     const int enabled = st != NK_WIDGET_ROM;
     const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
-    const int clicked = hover && hem_ui_clicked(ctx, b);
+    const int clicked = (hover && hem_ui_clicked(ctx, b)) ||
+                        (hem_ui_focus_widget(ctx, b, radius, scale) && enabled);
     AnimSlot *an = anim_slot(ctx, title, b);
     an->hover = approach(an->hover, hover ? 1.0f : 0.0f, 20.0f);
     an->press = approach(an->press, down ? 1.0f : 0.0f, 30.0f);
@@ -565,7 +678,7 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
                      float scale) {
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID || count < 1) {
-        hem_ui_focus_widget(ctx, nk_rect(0, 0, 0, 0), 0.0f, scale);
+        hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * scale, scale);
         return selected;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -600,6 +713,7 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
     for (int i = 0; i < count; ++i) {
         const int n = (int)strlen(items[i]);
         const float tw = f->width(f->userdata, f->height, items[i], n);
+        audit_fit(items[i], tw, sw);
         const unsigned c =
             i == selected ? HEM_COL_TITLE : (i == hovered ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
         nk_draw_text(cv,
@@ -614,16 +728,18 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale) {
     struct nk_rect b;
+    const float fw = 28.0f * scale, fh = 16.0f * scale; /* the ring goes round the switch */
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
-        hem_ui_focus_widget(ctx, nk_rect(0, 0, 0, 0), 0.0f, scale);
+        hem_ui_focus_target(ctx, nk_rect(b.x, b.y + (b.h - fh) * 0.5f, fw, fh), b, fh * 0.5f,
+                            scale);
         return 0;
     }
     const struct nk_input *in = &ctx->input;
     const int hover = nk_input_is_mouse_hovering_rect(in, b);
     int changed = 0;
-    const float fw = 28.0f * scale, fh = 16.0f * scale; /* the ring goes round the switch */
-    const int keyed =
-        hem_ui_focus_widget(ctx, nk_rect(b.x, b.y + (b.h - fh) * 0.5f, fw, fh), fh * 0.5f, scale);
+    /* the ring goes round the switch; the whole row takes the click */
+    const int keyed = hem_ui_focus_target(ctx, nk_rect(b.x, b.y + (b.h - fh) * 0.5f, fw, fh), b,
+                                          fh * 0.5f, scale);
     if ((hover && hem_ui_clicked(ctx, b)) || keyed) {
         *value = !*value;
         changed = 1;
@@ -649,6 +765,7 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     const struct nk_user_font *f = ctx->style.font;
     const int n = (int)strlen(label);
     const float lw = f->width(f->userdata, f->height, label, n);
+    audit_fit(label, tw + 8.0f * scale + lw, b.w);
     nk_draw_text(
         cv, nk_rect(track.x + tw + 8.0f * scale, b.y + (b.h - f->height) * 0.5f, lw + 2, f->height),
         label, n, f, nk_rgba(0, 0, 0, 0),
@@ -666,6 +783,7 @@ void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int bl
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const float dot = 8.0f * scale;
+    hem_ui_audit_status(text, color);
     if (blink) {
         const float a = 0.5f + 0.5f * (float)sin(g_time * 4.0);
         const float h = dot + 8.0f * scale * a;
@@ -851,6 +969,7 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
     if (st == NK_WIDGET_INVALID) {
+        hem_ui_focus_widget(ctx, b, 0.0f, g_fs->scale); /* keeps its place in the Tab order */
         return 0;
     }
     const struct nk_user_font *f = ctx->style.font;
@@ -867,7 +986,8 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
     nk_draw_text(nk_window_get_canvas(ctx),
                  nk_rect(x, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height), text, n, f,
                  nk_rgba(0, 0, 0, 0), hem_nk(hover ? HEM_COL_TITLE : color, 255));
-    return hover && hem_ui_clicked(ctx, hit);
+    const int keyed = hem_ui_focus_widget(ctx, hit, 0.0f, g_fs->scale) && st != NK_WIDGET_ROM;
+    return (hover && hem_ui_clicked(ctx, hit)) || keyed;
 }
 
 void hem_ui_draw_mark(struct nk_command_buffer *cv, float x, float y, float size, float scale) {
