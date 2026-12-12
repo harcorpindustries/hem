@@ -141,6 +141,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   floats) and they come back once; on the CPU and on several GPUs they are kept on the host
   in double precision. The `em` module averages its absorbed power with them, so a GPU solve
   no longer reads the whole field back on every step of the averaging window.
+- Docs: `docs/requirements.md` gives each requirement an ID (`REQ-<area>-<nnn>`), a "shall"
+  statement, its PLAN.md source and how it is verified, traced to the tests (ISO/IEC/IEEE
+  29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148)):2018); `tools/check_traceability.py` checks in CI (`traceability.yml`) that every
+  named test exists. `docs/testing.md` is the test plan and per-module test design
+  (ISO/IEC/IEEE 29119 parts 1 to 4). `docs/architecture.md` gains an architecture
+  description after ISO/IEC/IEEE 42010:2022: stakeholders and concerns, viewpoints, and
+  module, runtime, GPU and interface views as Mermaid diagrams.
+- CI: a coverage workflow (`coverage.yml`) measures line, branch and function coverage of
+  `src/` with gcov and gcovr over the unit, GPU and GUI tests, and publishes the summary and
+  an HTML report (report only).
 - Standards registry: 41 entries for the software-engineering, security, documentation and
   user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
   HEM does not follow the newest edition, the entry says why (for example, the C language
@@ -177,6 +187,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
   `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
   `[Reference]` for ports with different impedances (these were refused before).
+- App: numbers on screen follow ISO 80000-1:2022 and the SI Brochure (9th edition): the
+  minus sign instead of a hyphen, a space before `%`, powers of ten as `× 10⁻³` instead of
+  `e-3`, and field values with an SI prefix (`±1.200 mV/m`) in the field header, the colour
+  bar, the cursor readout and the probe legend. The photons, sound and results views, the
+  S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) readout and the scene tree use the same helpers (`hem_format_si_signed`,
+  `hem_format_fixed`, `hem_format_sci`, `hem_format_number` in `src/io/si_units.h`). A typed
+  value may start with the minus sign. CI checks the app's format strings
+  (`unit.units_on_screen`).
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
