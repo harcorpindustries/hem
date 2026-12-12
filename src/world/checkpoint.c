@@ -599,7 +599,7 @@ int hem_world_load(HemWorld *w, const char *path) {
             break;
         }
     }
-    fclose(fp);
+    (void)fclose(fp); /* read only */
     if (rc == 0) {
         rc = hem_world_load_memory(w, data, n);
     }

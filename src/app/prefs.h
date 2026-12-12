@@ -51,6 +51,9 @@ typedef struct HemVolumeSettings {
 /** Default volume settings. */
 void hem_volume_settings_default(HemVolumeSettings *v);
 
+/** 1 when every member of `a` equals that of `b`. */
+int hem_volume_settings_equal(const HemVolumeSettings *a, const HemVolumeSettings *b);
+
 typedef struct HemPrefs {
     HemLayout layout;         /* panel sizes and states, restored at launch */
     HemVolumeSettings volume; /* the 3D view's volume display */
