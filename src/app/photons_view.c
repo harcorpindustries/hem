@@ -204,12 +204,12 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
     hem_ui_state(app->w->nk, area, HEM_UI_STATE_EMPTY, title, hint);
 }
 
-/* Fill a grid of gu x gv values over rectangle r with the night-vision colour map (v up). */
+/* Fill a grid of gu x gv values over rectangle r with the viridis colour map (v up). */
 static void draw_grid(struct nk_command_buffer *cv, struct nk_rect r, const float *val, int gu,
                       int gv) {
     HemSliceStyle sty;
     memset(&sty, 0, sizeof sty);
-    sty.cmap = HEM_IMAGE_CMAP_NIGHT;
+    sty.cmap = HEM_IMAGE_CMAP_VIRIDIS;
     sty.scale = 1;
     uint8_t *rgba = NULL;
     if (hem_slice_to_rgba(val, gu, gv, &sty, &rgba) < 0.0f) {

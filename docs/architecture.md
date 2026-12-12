@@ -144,6 +144,10 @@ them the same way: SI prefixes, a space before the unit symbol, a real minus sig
 `× 10ⁿ` for powers of ten (ISO 80000-1 and the SI Brochure). `unit.units_on_screen` checks
 that UI code doesn't bypass it.
 
+Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)), and
+cividis is offered too; both are perceptually uniform and readable with colour-vision
+deficiency, which `unit.colormap_cvd` checks for every map and palette.
+
 - The document (cJSON) is owned by whoever opened it: the app, or the MCP scene store.
   Operators borrow it for one call.
 - `HemScene` owns everything parsed from the document. It is rebuilt from the document and never

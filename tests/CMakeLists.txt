@@ -17,6 +17,9 @@ hem_test_exe(test_checks unit/test_checks.c)
 add_test(NAME unit.checks COMMAND test_checks ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_slice_image unit/test_slice_image.c)
 add_test(NAME unit.slice_image COMMAND test_slice_image)
+# colour maps and categorical colours under colour-vision deficiency (Machado et al. 2009)
+hem_test_exe(test_colormap_cvd unit/test_colormap_cvd.c)
+add_test(NAME unit.colormap_cvd COMMAND test_colormap_cvd)
 hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
 hem_test_exe(test_si_units unit/test_si_units.c)
@@ -207,7 +210,8 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.parse_num
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.colormap_cvd
+                     unit.parse_num
                      PROPERTIES LABELS "unit")
 
 # hem-cli world: a heat scene with options edited from the command line, probes, a checkpoint
