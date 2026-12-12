@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Linux: Orca reads HEM (AT-SPI on the accessibility bus, through AccessKit). The adapter
+  waits until the desktop's accessibility is on. CI checks the tree is published on a test
+  session's bus.
 - Windows: Narrator, NVDA and JAWS read HEM (UI Automation, through AccessKit's subclassing
   adapter on the main window). CI asks the window for its UI Automation provider.
 - macOS: VoiceOver reads HEM (NSAccessibility, through AccessKit's subclassing adapter on the
