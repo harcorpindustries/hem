@@ -227,6 +227,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Fluid: the CPU reference's lattice neighbour step now does its multiplication in `long`,
+  so CodeQL rule `cpp/integer-multiplication-cast-to-long` (CWE-190, integer overflow) no
+  longer flags it. The values were always -1, 0 or 1, so results do not change.
 - Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
   rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
   writes into the report (ERR33-C).
