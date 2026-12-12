@@ -2,8 +2,8 @@
 
 All notable changes to this project are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
@@ -42,14 +42,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 (R7-97(2012))
   verification tables, ice sublimation (R14-08(2011)), Peng-Robinson and psychrometrics. The
   ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
+- `docs/conformance.md`: an audit of file formats, quantities and physics models against the
+  current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
+  CODATA 2022, ISO 80000, VTK ([Kitware VTK file formats](docs/standards.md#vtk)), RIFF/WAVE
+  ([RIFF WAVE 1991](docs/standards.md#wav)), RFC 4180, PNG ([PNG 3rd ed. (W3C
+  2025)](docs/standards.md#png)), IAPWS, ASHRAE), with the status and fix of each gap.
+- Docs upkeep: `CONTRIBUTING.md` records the rules (latest standards everywhere, docs kept up
+  to date). A second `docs.yml` job, `tools/check_docs_updated.py`, fails a pull request that
+  changes a module's code without its doc (map in `tools/docs_map.json`) and a CHANGELOG
+  `[Unreleased]` entry; the `no-docs` label with a `no-docs:` reason line is the escape hatch
+  for refactors. A monthly workflow, `standards-review.yml`, opens or updates a "Standards
+  review" issue listing registry entries due for a check. The pull request template gains the
+  docs, standards and changelog checklist.
+- Docs: a standards registry, `docs/standards.md`, gives each technical term its standard (or
+  the defining paper where none exists), edition, status, last-checked date and a one-line
+  definition. README, PLAN, DESIGN, the docs and this changelog cite it on each term's first
+  use; the README gains a "Validation and standards" section and PLAN names the standard and
+  edition each phase's validation follows. `tools/check_citations.py`, run by the new
+  `docs.yml` workflow, checks the first uses in every changed Markdown file.
 - Fluid: `solver: projection`, incompressible flow on a staggered (MAC) grid with the pressure
   from a masked multigrid-preconditioned conjugate-gradient solve (Galerkin coarse levels, so
   walls and bodies are exact Neumann boundaries on every level). Same boundaries, probes,
   planes, forces, fields and budgets as the lattice Boltzmann solver; options `cfl`,
-  `pressure_tolerance`, `pressure_iterations`; MCP `fluid_report` reports the pressure
-  iterations, residual and divergence. Verified and validated per ASME V&V 20-2009 (R2021):
+  `pressure_tolerance`, `pressure_iterations`; MCP ([MCP 2025-11-25](docs/standards.md#mcp)) `fluid_report` reports the pressure
+  iterations, residual and divergence. Verified and validated per ASME V&V 20-2009 (R2021) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
   observed orders of the Poisson solve and of Poiseuille flow, the cavity at Re 100 against
-  Ghia with its grid convergence index, and against the lattice Boltzmann cavity
+  Ghia with its grid convergence index ([Celik et al. 2008](docs/standards.md#gci)), and against the lattice Boltzmann cavity
   (`unit.fluid_proj`).
 - App: a **Flow** view (View ▸ Flow, `--view flow`): the scene's world runs and its fluid
   module shows on a plane of cells (speed, velocity components, pressure, vorticity, density,
@@ -98,10 +116,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conservation, the lid-driven cavity at Re 100 (Ghia et al. 1982), flow past a cylinder at
   Re 100 (Strouhal number and drag), and the GPU against the CPU. Examples:
   `examples/world/fluid_cylinder.json`, `fluid_cavity.json`, `fluid_mars_wind.json`.
-- Thermodynamics: viscosity and thermal conductivity of gases by Sutherland's law
+- Thermodynamics: viscosity and thermal conductivity ([ISO 80000-5:2019](docs/standards.md#thermodynamic-quantities)) of gases by Sutherland's law
   (`hem_gas_transport`) and of gas mixtures by Wilke's rule, with the mixture's molar mass and
   heat capacities (`hem_gas_mixture`).
-- Particle-in-cell check: the growth rate of the cold two-stream instability against the
+- Particle-in-cell ([Birdsall and Langdon](docs/standards.md#pic)) check: the growth rate of the cold two-stream instability against the
   cold-fluid dispersion relation (G = wp / (2 sqrt 2) at the fastest-growing k; Birdsall &
   Langdon, Plasma Physics via Computer Simulation, 1991), from an exact eigenmode load.
 - Heat from charged particles: the particle-in-cell solver sums the kinetic energy that
@@ -109,7 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the GPU (`hem_solver_read_wall_heat`). A new world module kind, `particles`, samples the
   scene's beams, plasmas and emitters over a window and publishes that heat as `wall_heat`
   (W/m³) to couple into heat. Its options (`settle_time`, `average_time`, `device`) are in the
-  schema, so the inspector and MCP edit them like any module's.
+  schema, so the inspector and MCP ([MCP 2025-11-25](docs/standards.md#mcp)) edit them like any module's.
 - Surface heat sources: a heat source with `"distribution": "surface"` heats the surface of
   an object, a material or the region by area, with a total `power` (W) or a `flux` (W/m²).
   It covers the faces to other objects and materials too, so it can also model a heating
@@ -123,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Release notes: relative links in a version's changelog section now point at the tagged tree,
+  so the citations work on the release page.
 - Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
   so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
   below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
@@ -145,7 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   band (+4.86 dB). They are now a sixth-order Butterworth band-pass run forwards and backwards,
   3 dB down at the band edges, with an effective bandwidth within 0.05 dB of nominal; a unit
   test scores every limit frequency.
-- WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
+- WAV ([RIFF WAVE 1991](docs/standards.md#wav)) export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
   `cbSize` and a `fact` chunk, and files with more than two channels use
   WAVE_FORMAT_EXTENSIBLE.
@@ -162,16 +182,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App: the scene's world (acoustics, heat and other world modules) runs in the app (Simulation
   ▸ Run world, Rebuild world; a few windows per frame within a time budget), and a **Sound**
   view shows an acoustics probe's pressure over time and its spectrum with the room acoustics
-  per octave (EDT, T30, C80, D50); its context menu picks the probe and what is shown, and
+  per octave (EDT, T30, C80, D50;
+  [ISO 3382-1:2009](docs/standards.md#reverberation-time)); its context menu picks the probe and what is shown, and
   exports the series (.csv), what the probe hears (.wav) and the room acoustics (.csv), also
   in File ▸ Export. `--view sound` starts in it with the world running. Agents reach the same
   through the app link: `app_control` action `world` (run, pause, rebuild) and view mode
   `sound`, and `window_open` with mode `sound`.
-- Acoustics tools (Phase 3): room acoustics from impulse responses (ISO 3382-1: octave and
-  third-octave bands, Schroeder decay, EDT, T20, T30, C50, C80, D50, centre time; Sabine and
-  Eyring with Paris' random-incidence absorption) and auralisation (band-limited resampling,
-  convolution with a dry recording, WAV out). The `acoustics.setup` operator gives an object or
-  region acoustics in one undo step and couples a temperature (`heat.T`) into it. MCP tools
+- Acoustics tools (Phase 3): room acoustics from impulse responses ([ISO 3382-1:2009](docs/standards.md#reverberation-time): octave and
+  third-octave bands ([IEC 61260-1:2014](docs/standards.md#octave-bands)), Schroeder decay, EDT, T20, T30, C50, C80, D50, centre time; Sabine and
+  Eyring ([Sabine 1922, Eyring 1930](docs/standards.md#sabine-eyring)) with Paris' random-incidence absorption, [ISO 354:2003](docs/standards.md#sound-absorption)) and auralisation (band-limited resampling,
+  convolution with a dry recording, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) out). The `acoustics.setup` operator gives an object or
+  region acoustics in one undo step and couples a temperature (`heat.T`) into it. MCP ([MCP 2025-11-25](docs/standards.md#mcp)) tools
   `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
   `acoustics_map` (paged), `acoustics_room` and `acoustics_auralise`; recordings a source plays
   are read through the MCP path rules. `hem-cli world` takes `--acoustics KEY=VALUE`,
@@ -183,7 +204,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the electromagnetic solver: each material's speed of sound, density and attenuation, and
   frequency-dependent attenuation from relaxation processes (new `relaxation_frequency`,
   `relaxation_strength` and `absorption` keys in the `acoustic` material group), with ISO 9613-1
-  air absorption on request. Gases follow the gas law at each cell's temperature, which comes
+  air absorption ([ISO 9613-1:1993](docs/standards.md#air-absorption)) on request. Gases follow the gas law at each cell's temperature, which comes
   from a coupling (`heat.T`), the environment or a fixed value, and the ambient medium is the
   environment's composition, pressure and temperature, so a Mars atmosphere needs nothing else.
   Rigid, soft, impedance (mass-spring-damper), absorption-coefficient, CFS-CPML, symmetry and
@@ -202,7 +223,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - App: every panel says why it is empty and what to do, with one look for empty, loading and
   error states (`hem_ui_state`): the probe plot (no scene, not built, no probes, recording, no
   signal yet), the 3D view and the Scene panel without a scene, and the log; the results views
-  use it too, the far field and the S-parameter sweep showing that they are working.
+  use it too, the far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and the S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) sweep showing that they are working.
 - App: number and text fields and every choice are in the keyboard focus order: Tab reaches
   them, Space or Enter puts the cursor in a field or moves a choice to its next item. Each
   window has its own focus ring, so Tab in one window never moves another's.
@@ -231,7 +252,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of each heat module) and `heat_probe` (temperatures at any number of points, paged).
   `hem-cli world scene.json` runs any world from the command line: `--until`, `--window`,
   `--set PATH=VALUE` for any scene property (checked against its option), `--heat KEY=VALUE`,
-  `--heat-scheme`, `--heat-device`, `--ambient`, `--probe FIELD@X,Y,Z` series to CSV, and
+  `--heat-scheme`, `--heat-device`, `--ambient`, `--probe FIELD@X,Y,Z` series to CSV ([RFC 4180](docs/standards.md#csv)), and
   `--save-checkpoint` / `--load-checkpoint` to stop and resume. New public calls:
   `hem_world_build`, `hem_world_module_count`, `hem_world_module_name`, `hem_world_field_at`
   and `hem_scene_json_set`.
@@ -244,7 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coupling also works). Validated against the transfer-matrix absorption of a lossy slab and
   the resulting temperature rise; a cross-domain test drives it all through entity
   operators: the entity's material sets the EM loss, the loss heats it, and its temperature
-  changes its permittivity and conductivity. Options in the schema (`module.em`,
+  changes its permittivity ([IEC 80000-6:2022](docs/standards.md#em-quantities)) and conductivity. Options in the schema (`module.em`,
   `em.dependence`).
 - Radiation between surfaces: boundary faces of type `exchange` form gray diffuse
   enclosures with view factors from deterministic Monte Carlo ray casting through the
@@ -275,12 +296,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the command palette and the agent tools; "at the pointer" commands act where that window was
   clicked.
 - Thermodynamics (Phase 2.5, docs/physics/thermo.md): equations of state as functions every
-  module can call — ideal gas, Peng–Robinson real gas (with departure functions for
+  module can call — ideal gas, Peng–Robinson ([Peng and Robinson 1976](docs/standards.md#peng-robinson)) real gas (with departure functions for
   enthalpy, entropy, heat capacities and speed of sound), incompressible liquids, and water
-  and steam by IAPWS-IF97 (regions 1, 2 and 4, matching the release's verification tables
+  and steam by IAPWS-IF97 ([IAPWS R7-97(2012)](docs/standards.md#iapws-if97)) (regions 1, 2 and 4, matching the release's verification tables
   to their nine digits) — with presets for air, nitrogen, oxygen, argon, carbon dioxide,
   methane, hydrogen, helium and water; ice sublimation (IAPWS 2011); and moist air:
-  humidity ratio, relative humidity, dew and frost point, thermodynamic wet bulb, enthalpy and
+  humidity ratio ([ASHRAE Fundamentals ch. 1](docs/standards.md#psychrometrics)), relative humidity, dew and frost point, thermodynamic wet bulb, enthalpy and
   density (ASHRAE). MCP tools `thermo_state` and `psychrometrics`.
 - App: every setting of the world model is now editable in the app. The scene tree has a
   **World** group: World (run length, window, time axis), Environment (gravity, ambient medium,
@@ -299,7 +320,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads back where it was set. The app says which groups share it ("Shared with Thermal,
   Acoustic"). Older files load unchanged.
 - CI: `unit.option_parity` checks that every registered option is reachable from the app and
-  from MCP. For settings kept as JSON, the app's inspector and MCP `prop_set` must accept or
+  from MCP. For settings kept as JSON ([RFC 8259](docs/standards.md#json)), the app's inspector and MCP `prop_set` must accept or
   refuse each value alike and give the same scene; struct-bound options are read back with
   `prop_get` and set again with `prop_set`.
 
@@ -422,7 +443,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Jacobi, conjugate gradients, geometric multigrid) with a double-precision CPU reference.
   Internal; not part of the SDK yet.
 - World engine core (experimental, `include/hem/world.h`, docs/world.md): regions with their own
-  grids, physics modules behind a table of callbacks, fields with SI units checked at both ends,
+  grids, physics modules behind a table of callbacks, fields with SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)) checked at both ends,
   couplings between regions (trilinear or integral-keeping conservative transfers, on the CPU and
   the GPU), a multi-rate scheduler with sub-cycling, direct, time-averaged and Picard-iterated
   couplings, and energy bookkeeping per coupling and per module.
@@ -470,7 +491,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - App: every option of the scene format can now be edited in the app. New editors for the
   plane wave, ports, the S-parameter sweep, field monitors, photon detectors, the far-field
-  box, the boundaries of each face and the PML settings, a material's dispersion terms
+  box, the boundaries of each face and the PML ([Roden and Gedney 2000](docs/standards.md#cpml)) settings, a material's dispersion terms
   (Lorentz, Drude, Debye), a waveform's delay, the run length as steps or as a time, and
   names. All of them can be inserted from Insert (and deleted or duplicated where that
   makes sense), and the scene tree lists them under Sources and Measurement.
@@ -582,7 +603,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reproducible for a given thread count.
 - CPU plane-wave corrections visit only the nodes next to the TFSF faces, and the periodic
   copy only the boundary planes, instead of the whole box or grid.
-- Far-field (RCS) evaluation computes the phase from per-axis tables instead of a cosine
+- Far-field (RCS, [IEEE Std 686-2024](docs/standards.md#rcs)) evaluation computes the phase from per-axis tables instead of a cosine
   and a sine for every sample on the box, several times faster per direction.
 - CI: an informational benchmark job times the CPU solver against the base revision.
 - GPU solver: the particle current is summed in 64-bit fixed point with integer atomics
@@ -670,7 +691,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   collected) and `collected.csv` for scenes with particles, and `--particle-dump N` writes the
   particles every N steps to `particle_dump.csv`.
 
-- Charged particles (particle-in-cell), CPU reference solver: `species` (electron, positron,
+- Charged particles (particle-in-cell, [Birdsall and Langdon](docs/standards.md#pic)), CPU reference solver: `species` (electron, positron,
   proton or ion presets, or any charge and mass), `particle_sources` (beams through a disc
   and plasmas loaded with a Maxwellian distribution) and `particles` settings (store size,
   seed, uniform external E and B) in the scene format. Relativistic Boris push, linear-shape
@@ -684,7 +705,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   atomics), absorption and injection run as compute kernels, with indirect dispatches sized
   on the GPU and freed slots reused without a compaction pass. The `auto` backend now picks
   the GPU for scenes with particles, and the app runs them.
-- `emission` particle sources: space-charge-limited emission from a plane (Child-Langmuir
+- `emission` particle sources: space-charge-limited ([Child 1911, Langmuir 1913](docs/standards.md#child-langmuir)) emission from a plane (Child-Langmuir
   current in a planar diode, checked on the CPU and the GPU), and `particles.hold_voltage`:
   an ideal source between the end walls holds the `static_e` voltage across a diode.
 - Photon detectors (light as particles): a monitor of type `photon_detector` records the
@@ -799,7 +820,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or infinite number; the RCS CSV leaves such frequencies out with a warning.
 - DFT monitors keep their phase accuracy on long runs (phase reduced to whole cycles on CPU
   and GPU).
-- Touchstone files for 5 to 8 ports wrap at 4 pairs per line, as the format requires.
+- Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) files for 5 to 8 ports wrap at 4 pairs per line, as the format requires.
 - CSV probe headers quote names that hold commas or quotes.
 - Saving a scene refuses meshes built in memory (no file to refer to) and invalid material
   indices instead of writing a file that cannot be loaded.
@@ -903,7 +924,7 @@ compatible.
 - Public solver API, `hem/solver.h`. It creates a solver from a scene on the GPU or the CPU
   reference solver, steps it or runs it with a progress callback that can stop the run, and
   reads probes, fields, DFT planes, port voltages and radar cross-section. It also writes
-  CSV and VTK files, runs S-parameter sweeps and reports on the GPU device.
+  CSV and VTK ([Kitware VTK file formats](docs/standards.md#vtk)) files, runs S-parameter sweeps and reports on the GPU device.
   `hem/hem.h` now includes the whole API.
 - SDK: a shared library (`libhem.so`, `libhem.dylib` or `hem.dll`) that exports only the
   public API, with the headers and a CMake package (`find_package(hem)`, target
@@ -1150,7 +1171,7 @@ compatible.
 - GPU context (instance, adapter, device) with software-adapter fallback for CI.
 - `hem-cli` with `--version`, `--gpu-info` and a GPU compute self-test.
 - `hem` desktop app: window, WebGPU surface on macOS/Windows/Linux (X11 + Wayland) and the
-  tactical viewport backdrop; `--smoke-test` with offscreen PNG screenshot.
+  tactical viewport backdrop; `--smoke-test` with offscreen PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) screenshot.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
