@@ -1,0 +1,37 @@
+name: ccache save
+description: >-
+  Print the ccache statistics of this job (hit rate) and save the cache directory: always on
+  pushes to main, and on pull requests only when nothing was restored (a pull request then
+  seeds its own cache once; main's caches are shared with every branch and merge group).
+
+inputs:
+  key:
+    description: The key output of ccache-setup
+    required: true
+  matched-key:
+    description: The matched-key output of ccache-setup
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: ccache statistics
+      shell: bash
+      run: |
+        ccache -s
+        {
+          echo "### ccache"
+          echo '```'
+          ccache -s
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Save ccache
+      if: >-
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'pull_request' && inputs.matched-key == '')
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ${{ inputs.key }}

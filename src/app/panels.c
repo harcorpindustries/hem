@@ -2856,12 +2856,17 @@ static void viewport_overlay(App *app) {
                     const float y1 = r.y + r.h - (v1 + 0.5f) / (float)ph_ * r.h;
                     const struct nk_color bc = hem_nk(HEM_COL_WARN, 200);
                     const float dash = S(6);
-                    for (float x = x0; x < x1; x += 2 * dash) {
+                    /* integer counters: a float loop counter can stall or skip (FLP30-C) */
+                    const int ndx = x1 > x0 ? (int)ceilf((x1 - x0) / (2 * dash)) : 0;
+                    const int ndy = y0 > y1 ? (int)ceilf((y0 - y1) / (2 * dash)) : 0;
+                    for (int k = 0; k < ndx; ++k) {
+                        const float x = x0 + (float)k * 2 * dash;
                         float xe = fminf(x + dash, x1);
                         nk_stroke_line(cv, x, y0, xe, y0, 1.0f, bc);
                         nk_stroke_line(cv, x, y1, xe, y1, 1.0f, bc);
                     }
-                    for (float y = y1; y < y0; y += 2 * dash) {
+                    for (int k = 0; k < ndy; ++k) {
+                        const float y = y1 + (float)k * 2 * dash;
                         float ye = fminf(y + dash, y0);
                         nk_stroke_line(cv, x0, y, x0, ye, 1.0f, bc);
                         nk_stroke_line(cv, x1, y, x1, ye, 1.0f, bc);

@@ -7,9 +7,12 @@
 #include "hem/world.h"
 #include "acoustics/acoustics.h"
 #include "acoustics/acoustics_room.h"
+#include "cli/cli_validate.h"
 #include "fluid/fluid.h"
+#include "io/parse_num.h"
 #include "io/text_safe.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +48,9 @@ static void usage(void) {
            "                   [--ac-wav PROBE=FILE.wav]... [--ac-dry FILE.wav] [--ac-rate HZ]\n"
            "                   [--fluid KEY=VALUE]... [--fl-device D] [--fl-series FILE.csv]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
-           "                   [--load-checkpoint F] [--save-checkpoint F]\n\n"
+           "                   [--load-checkpoint F] [--save-checkpoint F]\n"
+           "       hem-cli validate [--case ID]... [--report DIR] [--quick] [--gpu] [--list]\n"
+           "                   (the V&V report, docs/validation.md; validate --help)\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -180,7 +185,7 @@ static int particle_out_open(ParticleOut *po, const char *out_dir, const HemScen
     po->q_prev = (double *)calloc((size_t)(po->nobj > 0 ? po->nobj : 1), sizeof(double));
     if (!po->q_prev) {
         HEM_FAIL("run: out of memory");
-        fclose(po->series);
+        (void)fclose(po->series); /* failing anyway */
         po->series = NULL;
         return -1;
     }
@@ -277,6 +282,26 @@ static int particle_out_close(ParticleOut *po, HemSolver *sv, const HemScene *s,
     return rc;
 }
 
+/* A whole-number argument in [lo, hi]; on bad input, a message naming the flag and -1. */
+static int arg_long(const char *cmd, const char *flag, const char *v, long lo, long hi, long *out) {
+    if (hem_parse_long(v, lo, hi, out) != 0) {
+        fprintf(stderr, "%s: %s needs a whole number from %ld to %ld, got '%s'\n", cmd, flag, lo,
+                hi, v);
+        return -1;
+    }
+    return 0;
+}
+
+/* A finite number argument in [lo, hi]; on bad input, a message naming the flag and -1. */
+static int arg_double(const char *cmd, const char *flag, const char *v, double lo, double hi,
+                      double *out) {
+    if (hem_parse_double(v, lo, hi, out) != 0) {
+        fprintf(stderr, "%s: %s needs a number from %g to %g, got '%s'\n", cmd, flag, lo, hi, v);
+        return -1;
+    }
+    return 0;
+}
+
 static int cmd_run(int argc, char **argv) {
     const char *scene_path = NULL;
     const char *out_path = "probes.csv";
@@ -294,29 +319,33 @@ static int cmd_run(int argc, char **argv) {
         } else if (strcmp(argv[i], "--cpu") == 0) {
             use_cpu = 1;
         } else if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
-            steps_override = atol(argv[++i]);
+            if (arg_long("run", "--steps", argv[++i], 1, LONG_MAX, &steps_override) != 0) {
+                return 2;
+            }
         } else if (strcmp(argv[i], "--out-dir") == 0 && i + 1 < argc) {
             out_dir = argv[++i];
         } else if (strcmp(argv[i], "--fields-vti") == 0 && i + 1 < argc) {
             fields_vti = argv[++i];
         } else if (strcmp(argv[i], "--particle-dump") == 0 && i + 1 < argc) {
-            particle_dump = atol(argv[++i]);
-            if (particle_dump <= 0) {
-                fprintf(stderr, "run: --particle-dump needs a positive step count\n");
+            if (arg_long("run", "--particle-dump", argv[++i], 1, LONG_MAX, &particle_dump) != 0) {
                 return 2;
             }
         } else if (strcmp(argv[i], "--gpus") == 0 && i + 1 < argc) {
             const char *v = argv[++i];
-            gpus = strcmp(v, "all") == 0         ? HEM_GPUS_ALL
-                   : strncmp(v, "same:", 5) == 0 ? -atoi(v + 5)
-                                                 : atoi(v);
+            int same = 0;
+            if (strcmp(v, "all") == 0) {
+                gpus = HEM_GPUS_ALL;
+            } else if (strncmp(v, "same:", 5) == 0 && hem_parse_int(v + 5, 1, 16, &same) == 0) {
+                gpus = -same;
+            } else if (hem_parse_int(v, 1, HEM_GPUS_ALL - 1, &gpus) != 0) {
+                gpus = 0;
+            }
             if (gpus == 0 || gpus < -16) {
                 fprintf(stderr, "run: --gpus needs a count, all or same:N\n");
                 return 2;
             }
         } else if (strcmp(argv[i], "--halo") == 0 && i + 1 < argc) {
-            halo = atoi(argv[++i]);
-            if (halo < 1 || halo > 64) {
+            if (hem_parse_int(argv[++i], 1, 64, &halo) != 0) {
                 fprintf(stderr, "run: --halo needs 1 to 64\n");
                 return 2;
             }
@@ -332,9 +361,9 @@ static int cmd_run(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "--dft-decimation") == 0 && i + 1 < argc) {
             const char *v = argv[++i];
-            dft_decimation = strcmp(v, "auto") == 0 ? 0 : atol(v);
-            if (dft_decimation < 0 || (dft_decimation == 0 && strcmp(v, "auto") != 0) ||
-                dft_decimation > HEM_MAX_DFT_DECIMATION) {
+            dft_decimation = 0;
+            if (strcmp(v, "auto") != 0 &&
+                hem_parse_long(v, 1, HEM_MAX_DFT_DECIMATION, &dft_decimation) != 0) {
                 fprintf(stderr, "run: --dft-decimation needs auto or 1 to %d\n",
                         HEM_MAX_DFT_DECIMATION);
                 return 2;
@@ -596,7 +625,7 @@ static char *read_text(const char *path) {
             char *nb = (char *)realloc(buf, cap);
             if (!nb) {
                 free(buf);
-                fclose(f);
+                (void)fclose(f); /* read only */
                 return NULL;
             }
             buf = nb;
@@ -607,7 +636,7 @@ static char *read_text(const char *path) {
             break;
         }
     }
-    fclose(f);
+    (void)fclose(f); /* read only */
     buf[len] = '\0';
     return buf;
 }
@@ -735,11 +764,11 @@ static int fluid_outputs(HemWorld *w, const char *series_csv) {
         ++nmods;
         const FlConfig *cfg = fl_module_config(st);
         printf("fluid %s: %s, %d fluid cells, %ld steps of %.4g s; tau %.4f, Re %.4g, Mach %.3f "
-               "(%.4g m/s); mass %.6g kg (%.3g kg in); kinetic energy %.4g J, put in %.4g J, "
-               "dissipated %.4g J\n",
+               "(%.4g m/s); mass %.6g kg (%.3g kg in); kinetic energy %.4g J, compression "
+               "%.4g J, put in %.4g J, dissipated %.4g J\n",
                name, rep.on_gpu ? "GPU" : "CPU", rep.active, rep.steps, rep.dt, rep.tau,
                rep.reynolds, rep.mach_max, rep.u_max, rep.mass, rep.mass_inflow, rep.kinetic_energy,
-               rep.energy_in, rep.dissipated);
+               rep.compression_energy, rep.energy_in, rep.dissipated);
         if (cfg && cfg->thermal != FL_THERMAL_NONE) {
             printf("  heat: %.3f to %.3f K (mean %.3f K); %.4g W into bodies, %.4g J so far\n",
                    rep.t_min, rep.t_max, rep.t_mean, rep.heat_to_walls, rep.heat_to_walls_total);
@@ -794,7 +823,10 @@ static int fluid_outputs(HemWorld *w, const char *series_csv) {
             }
             fprintf(f, "\n");
         }
-        fclose(f);
+        if (fclose(f) != 0) {
+            HEM_FAIL("world: could not finish writing %s", path);
+            return -1;
+        }
         HEM_INFO("world: wrote %s", path);
     }
     return 0;
@@ -870,8 +902,12 @@ static int acoustics_outputs(HemWorld *w, const CliAcoustics *ac) {
                 }
                 fprintf(f, "\n");
             }
-            fclose(f);
-            HEM_INFO("world: wrote %s", path);
+            if (fclose(f) != 0) {
+                HEM_FAIL("world: could not finish writing %s", path);
+                rc = -1;
+            } else {
+                HEM_INFO("world: wrote %s", path);
+            }
         }
         const int room = ac->room ? ac_module_probe_find(st, ac->room) : -1;
         if (room >= 0) {
@@ -884,8 +920,11 @@ static int acoustics_outputs(HemWorld *w, const CliAcoustics *ac) {
             if (ac_room_metrics(s, n, dt, 0.0, 1, &mt) == 0) {
                 print_room("broadband", &mt);
             }
-            for (double fc = ac->fraction == 3 ? 50.0 : 63.0; fc < 10000.0;
-                 fc *= ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0) {
+            /* bands by an integer index (FLP30-C) */
+            const double fc0 = ac->fraction == 3 ? 50.0 : 63.0;
+            const double ratio = ac->fraction == 3 ? pow(2.0, 1.0 / 3.0) : 2.0;
+            for (int band = 0; fc0 * pow(ratio, band) < 10000.0; ++band) {
+                const double fc = fc0 * pow(ratio, band);
                 char label[32];
                 snprintf(label, sizeof label, "%.0f Hz", fc);
                 if (ac_room_metrics(s, n, dt, fc, ac->fraction, &mt) == 0) {
@@ -957,7 +996,7 @@ static int parse_probe(const char *arg, CliProbe *p) {
         return -1;
     }
     snprintf(p->field, sizeof p->field, "%.*s", (int)(at - arg), arg);
-    return sscanf(at + 1, "%lf,%lf,%lf", &p->at[0], &p->at[1], &p->at[2]) == 3 ? 0 : -1;
+    return hem_parse_doubles(at + 1, ',', -1e30, 1e30, p->at, 3, 3) == 3 ? 0 : -1;
 }
 
 static void print_budget(HemWorld *w) {
@@ -1013,11 +1052,17 @@ static int cmd_world(int argc, char **argv) {
         const char *a = argv[i];
         const int more = i + 1 < argc;
         if (strcmp(a, "--until") == 0 && more) {
-            until = atof(argv[++i]);
+            if (arg_double("world", "--until", argv[++i], 0.0, 1e30, &until) != 0) {
+                return 2;
+            }
         } else if (strcmp(a, "--window") == 0 && more) {
-            window = atof(argv[++i]);
+            if (arg_double("world", "--window", argv[++i], 0.0, 1e30, &window) != 0) {
+                return 2;
+            }
         } else if (strcmp(a, "--every") == 0 && more) {
-            every = atof(argv[++i]);
+            if (arg_double("world", "--every", argv[++i], 0.0, 1e30, &every) != 0) {
+                return 2;
+            }
         } else if (strcmp(a, "-o") == 0 && more) {
             csv = argv[++i];
         } else if (strcmp(a, "--load-checkpoint") == 0 && more) {
@@ -1037,12 +1082,14 @@ static int cmd_world(int argc, char **argv) {
         } else if (strcmp(a, "--ac-room") == 0 && more) {
             ac.room = argv[++i];
         } else if (strcmp(a, "--ac-fraction") == 0 && more) {
-            ac.fraction = atoi(argv[++i]) == 3 ? 3 : 1;
+            if (hem_parse_int(argv[++i], 1, 3, &ac.fraction) != 0 || ac.fraction == 2) {
+                fprintf(stderr, "world: --ac-fraction needs 1 (octaves) or 3 (third octaves)\n");
+                return 2;
+            }
         } else if (strcmp(a, "--ac-dry") == 0 && more) {
             ac.dry = argv[++i];
         } else if (strcmp(a, "--ac-rate") == 0 && more) {
-            ac.rate = atof(argv[++i]);
-            if (!(ac.rate >= 8000.0) || ac.rate > 384000.0) {
+            if (hem_parse_double(argv[++i], 8000.0, 384000.0, &ac.rate) != 0) {
                 fprintf(stderr, "world: --ac-rate must be 8000 .. 384000 Hz\n");
                 return 2;
             }
@@ -1198,7 +1245,10 @@ static int cmd_world(int argc, char **argv) {
             fprintf(out, ",%.9g", v);
         }
         fprintf(out, "\n");
-        fclose(out);
+        if (fclose(out) != 0) {
+            HEM_FAIL("world: could not finish writing %s", csv);
+            rc = -1;
+        }
     }
     if (rc == 0) {
         HEM_INFO("world: %ld windows to t = %g s in %.2f s", windows, hem_world_time(w),
@@ -1232,6 +1282,9 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && strcmp(argv[1], "sparams") == 0) {
         return cmd_sparams(argc - 2, argv + 2);
+    }
+    if (argc >= 2 && strcmp(argv[1], "validate") == 0) {
+        return cli_validate(argc - 2, argv + 2);
     }
     int want_info = 0;
     int want_selftest = 0;

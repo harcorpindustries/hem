@@ -1,0 +1,27 @@
+name: Standards review
+
+on:
+  schedule:
+    - cron: "17 6 1 * *" # 06:17 UTC on the first of every month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: standards-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: open or update the Standards review issue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: List registry entries that are due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/standards_review.py --publish
