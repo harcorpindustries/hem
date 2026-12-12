@@ -168,7 +168,7 @@ HEM claims no certification.
 | Integrators using the C SDK | A stable ABI within 1.x; thread safety; no hidden global state |
 | Automation users (`hem-cli`) | Scriptable runs; deterministic outputs; exit codes |
 | Maintainers and contributors | Modularity; testability without a GPU; CI on three operating systems; clear ownership of data |
-| Release and security reviewers | Supply chain (pinned dependencies, SBOM, provenance); memory safety; secure defaults for the MCP HTTP transport |
+| Release and security reviewers | Supply chain (pinned dependencies, SBOM ([ECMA-424 2nd ed. (CycloneDX 1.7)](standards.md#cyclonedx)), provenance); memory safety; secure defaults for the MCP HTTP transport |
 | Validation reviewers | Traceability from requirements to tests; documented references for every validation case |
 
 ### Viewpoints
@@ -298,7 +298,7 @@ runner has no GPU.
 
 | Decision | Reason | Alternatives considered |
 |---|---|---|
-| C11 (not C23) | MSVC, gcc and clang all compile it with warnings as errors; C23 support in MSVC is incomplete | C23, C++ |
+| C11 ([ISO/IEC 9899:2011 (C11)](standards.md#c-language)) (not C23) | MSVC, gcc and clang all compile it with warnings as errors; C23 support in MSVC is incomplete | C23, C++ |
 | WebGPU through wgpu-native | One shader language and API for Metal, D3D12 and Vulkan | Vulkan only, CUDA |
 | Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |
 | Document as JSON with operators and merge-patch history | One undo for app, MCP and scripts; diffable | Custom binary model |
