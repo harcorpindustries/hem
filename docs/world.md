@@ -144,7 +144,7 @@ editors are drawn from them, so a setting added in one place
 is available to people and agents alike. A CI test (`unit.mcp_world`) sets every option through
 MCP and checks every stored key has a set.
 
-The JSON Schema each option set publishes is checked against the 2020-12 dialect in CI
+The JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)) each option set publishes is checked against the 2020-12 dialect in CI
 (`unit.mcp_modern`); a key shared by several options is listed once in `required`.
 
 Module kinds (`src/world/modules.c`) pair a `HemModuleClass` with its option set.

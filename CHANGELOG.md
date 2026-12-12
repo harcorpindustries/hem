@@ -221,7 +221,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   taking frames.
 - The MCP HTTP server answers a request whose request line cannot be read with 400 Bad
   Request. Reading a scene, an STL mesh or a WAV file checks each seek.
-- Option schemas: a key shared by several options appears once in `required` (JSON Schema
+- Option schemas: a key shared by several options appears once in `required` (JSON Schema ([JSON Schema 2020-12](docs/standards.md#json-schema))
   2020-12 needs the names there to be unique).
 - WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
