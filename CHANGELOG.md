@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report, heat-transfer cases, following [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
+  - Code verification ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)) by the observed order ([Celik et al. 2008](docs/standards.md#gci)) against exact solutions: the erfc slab and steady anisotropic 3-D conduction.
+  - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
+  - Contact resistance, with the profile compared by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)).
+  - Gray parallel plates, and the energy budget for all three time schemes.
 - Docs: registry entries for the screen-reader work: [WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)
   (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
   platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
