@@ -247,6 +247,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- CI: the colour-vision check of the GUI screenshots is skipped with the build when a pull
+  request changes only documentation; it failed those pull requests because nothing was
+  checked out.
 - Fluid: the CPU reference's lattice neighbour step now does its multiplication in `long`,
   so CodeQL rule `cpp/integer-multiplication-cast-to-long` (CWE-190, integer overflow) no
   longer flags it. The values were always -1, 0 or 1, so results do not change.
