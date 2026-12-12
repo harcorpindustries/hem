@@ -1166,11 +1166,11 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 ## Accessibility
 
 HEM follows the WCAG 2.2 level AA success criteria (W3C Recommendation, 12 December 2024
-update) as tested here, applied to a desktop app the way W3C's WCAG2ICT guidance describes,
-with ISO 9241-171:2025 (software accessibility) as guidance. EN 301 549 V3.2.1, the version
+update) as tested here, applied to a desktop app the way W3C's WCAG2ICT ([WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict)) guidance describes,
+with ISO 9241-171:2025 (software accessibility) as guidance. EN 301 549 ([EN 301 549 V4.1.1](docs/standards.md#en-301-549)) V3.2.1, the version
 harmonised under the European Accessibility Act today, takes its software requirements from
 WCAG 2.1; V4.1.1 (2026), which brings in WCAG 2.2, is awaiting its listing in the EU's
-Official Journal. WCAG 3 is a Working Draft and is tracked, not followed. These tests check
+Official Journal. WCAG 3 ([WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)) is a Working Draft and is tracked, not followed. These tests check
 the criteria below; they are not a certification, and the screen-reader criteria are not met
 yet (see "Screen readers").
 
@@ -1198,10 +1198,10 @@ pixels.
 ### Screen readers
 
 The UI is drawn by the app (Nuklear on the GPU), so the platform accessibility APIs
-(NSAccessibility on macOS, UI Automation on Windows, AT-SPI on Linux) see one window with no
+(NSAccessibility ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)) on macOS, UI Automation on Windows, AT-SPI on Linux) see one window with no
 controls in it, and screen readers cannot read it. 1.1.1, 1.3.1, 4.1.2 and 4.1.3 are therefore
 not met. The way to meet them is an accessibility tree built each frame from the same widget
-calls (role, name, value, state, bounds, focus) and handed to AccessKit, which implements all
+calls (role, name, value, state, bounds, focus) and handed to AccessKit ([AccessKit 0.24.0](docs/standards.md#accesskit)), which implements all
 three platform APIs and has a C API. It is not scheduled yet.
 
 ## Adding UI

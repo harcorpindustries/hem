@@ -192,6 +192,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- `--ui-size` and the preferences' `ui_size` are read strictly (SEI CERT C ERR34-C): text
+  that is not a whole number from 100 to 200 is refused or, in the preferences, ignored.
 - Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
   rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
   writes into the report (ERR33-C).
