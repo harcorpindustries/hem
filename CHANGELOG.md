@@ -167,6 +167,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   (CIE 015:2018). `tests/gui/cvd_screens.py` simulates the same on the gui-smoke screenshots,
   adds the results to the screenshot artifact, and fails if two colours of the same meaning
   come too close on screen.
+- DESIGN.md: a "Human-centred design" section, following the procedure of ISO 9241-210:2019
+  and ISO 9241-11:2018. It holds the context of use, four personas (an agent among them), the
+  key tasks, and measurable usability goals such as time to first simulation, with their CI
+  proxies. It also has the ISO 9241-110:2020 interaction review checklist for every UI pull
+  request, an audit of the current UI against the seven principles (ten findings, eight
+  fixed in their own pull requests), and the editions of every UI standard followed.
 
 ### Changed
 
