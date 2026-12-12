@@ -253,7 +253,11 @@ static int spectrum_plot(App *app, struct nk_rect b) {
         snprintf(buf, sizeof buf, "%.0f", lo + 10.0 * k);
         text_at(cv, sf, l - S(6), y, buf, HEM_COL_TEXT_DIM, 2);
     }
-    for (double d = pow(10.0, floor(log10(f0))); d <= f1; d *= 10.0) {
+    /* decades by an integer exponent: with a float counter, f0 <= 0 never ended the loop */
+    const int e0 = f0 > 0.0 ? (int)floor(log10(f0)) : 0;
+    const int e1 = f0 > 0.0 && f1 > f0 ? (int)floor(log10(f1)) : e0 - 1;
+    for (int e = e0; e <= e1; ++e) {
+        const double d = pow(10.0, e);
         for (int k = 1; k < 10; ++k) {
             const double f = d * k;
             if (f < f0 || f > f1) {

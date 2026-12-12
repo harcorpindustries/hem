@@ -22,15 +22,15 @@ schema (`src/schema/options.h`) and the document (`src/doc/`).
 
 ## The three layers
 
-**Document (`src/doc/`).** The document is the scene in its JSON form. Every change to it is an
+**Document (`src/doc/`).** The document is the scene in its JSON ([RFC 8259](standards.md#json)) form. Every change to it is an
 **operator**: a named action with parameters described by an option set. Operators run on a
 copy and replace the document only when they succeed, so a failure changes nothing. Each change
-is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP tools,
+is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP ([MCP 2025-11-25](standards.md#mcp)) tools,
 the app and scripts call the same operators by name (`op_list`, `op_call`, `batch`). An agent can
 therefore chain steps across domains in one transaction and undo it as one step.
 
 **Option schema (`src/schema/`).** One module and one registry describe every key of every part
-of the document once: its label and help, type, SI unit, range, default and flags (animatable,
+of the document once: its label and help, type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range, default and flags (animatable,
 read-only, advanced). References say what they point to. Scene item sets are also *bound* to
 their C structs (each option knows where its value lives), so the app's editors change those
 structs directly; every other set is edited as JSON through the document operators. The loader
@@ -132,6 +132,12 @@ An aspect is added the same way every time:
    (`tests/unit/test_entity.c` is the first).
 
 ## Ownership and lifetimes
+
+The C code that implements these rules follows the coding standard in
+[coding-standard.md](coding-standard.md) (SEI CERT C ([SEI CERT C (2016)](standards.md#sei-cert-c)) checks in CI, MISRA C ([MISRA C:2025](standards.md#misra-c)) as guidance).
+Numbers from text (command lines, environment variables, preferences, resource IDs) are
+parsed by one module, `src/io/parse_num.h`: the whole text must be a number in range, so
+`10k` or `2x` is refused instead of becoming 10 or 2.
 
 - The document (cJSON) is owned by whoever opened it: the app, or the MCP scene store.
   Operators borrow it for one call.
