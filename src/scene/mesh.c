@@ -150,22 +150,23 @@ HemMesh *hem_mesh_load_stl(const char *path, char *err, size_t err_size) {
         set_err(err, err_size, "cannot open mesh", path);
         return NULL;
     }
-    fseek(f, 0, SEEK_END);
-    const long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    long len = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (len >= 0 && fseek(f, 0, SEEK_SET) != 0) {
+        len = -1;
+    }
     if (len < 84 || len > (1L << 30)) {
-        fclose(f);
+        (void)fclose(f); /* read only */
         set_err(err, err_size, "not a valid STL file", path);
         return NULL;
     }
     unsigned char *buf = (unsigned char *)malloc((size_t)len + 1);
     if (!buf || fread(buf, 1, (size_t)len, f) != (size_t)len) {
-        fclose(f);
+        (void)fclose(f); /* read only */
         free(buf);
         set_err(err, err_size, "cannot read mesh", path);
         return NULL;
     }
-    fclose(f);
+    (void)fclose(f); /* read only */
     buf[len] = 0;
     HemMesh *m = NULL;
     const uint32_t count = rd_u32(buf + 80);

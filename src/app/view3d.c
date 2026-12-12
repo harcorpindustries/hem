@@ -960,8 +960,13 @@ void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup 
     if (w < 2.0f || h < 2.0f || !scene) {
         return;
     }
-    if (!v->framed || memcmp(v->framed_box, scene->domain_min, sizeof scene->domain_min) != 0 ||
-        memcmp(v->framed_box + 3, scene->domain_max, sizeof scene->domain_max) != 0) {
+    /* values, not bytes, are compared (EXP42-C, FLP37-C) */
+    int same_box = v->framed;
+    for (int a = 0; a < 3; ++a) {
+        same_box = same_box && v->framed_box[a] == scene->domain_min[a] &&
+                   v->framed_box[3 + a] == scene->domain_max[a];
+    }
+    if (!same_box) {
         hem_view3d_reset_camera(v, scene);
     }
     if (ensure_targets(v, (uint32_t)w, (uint32_t)h) != 0) {
