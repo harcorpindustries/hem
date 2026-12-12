@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Docs: registry entries for the screen-reader work: [WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)
+  (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
+  platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
+  and [AccessKit 0.24.0](docs/standards.md#accesskit).
+- Validation report, acoustics cases:
+  - ISO 3382-1 measures (EDT ([ISO 3382-1:2009](docs/standards.md#edt)), T20 ([ISO 3382-1:2009](docs/standards.md#reverberation-time)), T30, C80 ([ISO 3382-1:2009](docs/standards.md#clarity)), D50 ([ISO 3382-1:2009](docs/standards.md#definition-d50)), centre time ([ISO 3382-1:2009](docs/standards.md#centre-time)), and the Schroeder curve by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation))) on synthetic decays with known answers.
+  - IEC 61260-1:2014 base-ten band frequencies, with the octave and one-third-octave filter attenuation curves and effective bandwidth (reported).
+  - Sabine and Eyring ([Sabine 1922, Eyring 1930](docs/standards.md#sabine-eyring)) and the ISO 354 absorption area.
+  - Room modes on three grids, with the observed order ([Celik et al. 2008](docs/standards.md#gci)) and GCI.
+  - A reverberant room against Eyring (ISO 3382-2:2008).
+- Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
+  `tests/validation/cases`), each naming the standard and clause whose procedure it follows,
+  its reference with citation, the quantity, the tolerance and where it comes from, and the
+  grids. Metrics: Feature Selective Validation (ADM, FDM, GDM, confidence histograms, GRADE and
+  SPREAD; IEEE Std 1597.1-2022), the grid convergence index with the observed order and the
+  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021); terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)), relative and absolute
+  errors, and validation comparisons E and u_val. The report is written as Markdown, a
+  self-contained HTML page with SVG plots, and JSON ([RFC 8259](docs/standards.md#json)). `hem-cli validate [--case ID]
+  [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 ([IAPWS R7-97(2012)](docs/standards.md#iapws-if97))
+  verification tables, ice sublimation (R14-08(2011)), Peng-Robinson ([Peng and Robinson 1976](docs/standards.md#peng-robinson)) and psychrometrics ([ASHRAE Fundamentals ch. 1](docs/standards.md#psychrometrics)). The
+  ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
+- `docs/conformance.md`: an audit of file formats, quantities and physics models against the
+  current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
+  CODATA 2022, ISO 80000, VTK ([Kitware VTK file formats](docs/standards.md#vtk)), RIFF/WAVE
+  ([RIFF WAVE 1991](docs/standards.md#wav)), RFC 4180, PNG ([PNG 3rd ed. (W3C
+  2025)](docs/standards.md#png)), IAPWS, ASHRAE), with the status and fix of each gap.
 - Docs upkeep: `CONTRIBUTING.md` records the rules (latest standards everywhere, docs kept up
   to date). A second `docs.yml` job, `tools/check_docs_updated.py`, fails a pull request that
   changes a module's code without its doc (map in `tools/docs_map.json`) and a CHANGELOG
@@ -57,6 +83,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   onset of Rayleigh-Benard convection near Ra 1708, and a heat module's copper plate heating the
   cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
   `examples/world/fluid_heated_plate.json`.
+- CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
+  (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
+  documentation style guide, lychee checks links inside the repository on every pull request
+  and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
+  Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
 - Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
   flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
   the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
@@ -110,11 +141,34 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - CI: a coverage workflow (`coverage.yml`) measures line, branch and function coverage of
   `src/` with gcov and gcovr over the unit, GPU and GUI tests, and publishes the summary and
   an HTML report (report only).
+- Standards registry: 41 entries for the software-engineering, security, documentation and
+  user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
+  HEM does not follow the newest edition, the entry says why (for example, the C language
+  entry explains staying on C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language))).
+- `CONTRIBUTING.md` maps the process onto
+  [ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207) and lists the product-quality
+  checklist of [ISO/IEC 25010:2023](docs/standards.md#iso-25010); the pull request template
+  asks for it. `docs/doc-plan.md` is the documentation plan: audiences, structure, writing
+  rules and the review checklist
+  ([ISO/IEC/IEEE 26511:2018](docs/standards.md#iso-26511),
+  [ISO/IEC/IEEE 26513:2017](docs/standards.md#iso-26513),
+  [ISO/IEC/IEEE 26514:2022](docs/standards.md#iso-26514)).
 
 ### Changed
 
+- The citation check reads only the `[Unreleased]` section of `CHANGELOG.md`: released
+  sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
+- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard (clang-tidy
+  `cert-*`; the checks in `tools/cert_gate.txt` fail the job). A new `misra.yml` workflow
+  reports MISRA C:2012 findings from the cppcheck add-on as guidance, with CWE ids ranked by
+  the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
+  editions, why HEM stays on C11, and each deviation with its reason.
+- Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
+  outline, S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) grid lines, the CLI's room-acoustics bands, and the Sound view's
+  frequency decades, which would never end for a spectrum starting at 0 Hz); value comparisons
+  instead of `memcmp` for the volume settings and the 3D view's framed box.
 - Physical constants follow the CODATA 2022 recommended values (NIST, 2024): `HEM_MU0` (and
   so `HEM_EPS0`), `HEM_ME`, `HEM_MP` and `HEM_AMU` move from the 2018 values (relative changes
   below 2e-9); `c`, `e` and `h` stay exact as defined in the SI (9th edition, 2019).
@@ -126,6 +180,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
+- CI: ready for the GitHub merge queue. `ci.yml` and `docs.yml` also run on `merge_group`, and
+  every required check reports under its usual name there. A first `changes` job diffs the
+  pull request (or merge group) against its base. When only docs changed (Markdown, `docs/`,
+  brand images, issue templates, licences), the builds, sanitizers and analysers are skipped
+  and the required checks still pass. Files the build embeds or installs
+  (`docs/scene-format.md`, `docs/mcp.md`, the four app brand images, `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`) count as code. Pushes to `main` always run everything. The build,
+  sanitize and tsan jobs compile through ccache 4.14.3 on Linux, macOS and Windows (MSVC with
+  `/Z7`). Each job's cache holds at most 500 MB, and `main` keeps only its newest entry per
+  job. `build (macos-x64)` is not run in the merge queue.
 
 ### Fixed
 
