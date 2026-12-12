@@ -44,7 +44,7 @@ under "Derived tones" below).
 | `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
 | `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
 
-Text contrast follows WCAG AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
+Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
 `WARN` and `ALERT` used as text) is at least 4.5:1 on every surface (`BG`, `PANEL`, `HEADER`,
 `HOVER`, `PRESSED`): the lowest pair, dim text or alert red on a selected row, is 4.6:1. CI
 checks every pair (`unit.contrast`), so a palette change that breaks one fails the build.
@@ -96,7 +96,7 @@ Diverging for signed components.
 |---|---|---|
 | Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | magnitudes |
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
-| Viridis | standard perceptual viridis | user choice |
+| Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) | standard perceptual viridis | user choice |
 
 **Smooth field** (Display menu, on by default): the slice texture keeps one texel per cell,
 and `shaders/slice_quad.wgsl` interpolates the colours bilinearly between cell centres at
