@@ -156,6 +156,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
+- CI: ready for the GitHub merge queue. `ci.yml` and `docs.yml` also run on `merge_group`, and
+  every required check reports under its usual name there. A first `changes` job diffs the
+  pull request (or merge group) against its base. When only docs changed (Markdown, `docs/`,
+  brand images, issue templates, licences), the builds, sanitizers and analysers are skipped
+  and the required checks still pass. Files the build embeds or installs
+  (`docs/scene-format.md`, `docs/mcp.md`, the four app brand images, `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`) count as code. Pushes to `main` always run everything. The build,
+  sanitize and tsan jobs compile through ccache 4.14.3 on Linux, macOS and Windows (MSVC with
+  `/Z7`). Each job's cache holds at most 500 MB, and `main` keeps only its newest entry per
+  job. `build (macos-x64)` is not run in the merge queue.
 
 ### Fixed
 
