@@ -44,7 +44,7 @@ under "Derived tones" below).
 | `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
 | `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
 
-Text contrast follows WCAG AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
+Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
 `WARN` and `ALERT` used as text) is at least 4.5:1 on every surface (`BG`, `PANEL`, `HEADER`,
 `HOVER`, `PRESSED`): the lowest pair, dim text or alert red on a selected row, is 4.6:1. CI
 checks every pair (`unit.contrast`), so a palette change that breaks one fails the build.
@@ -115,7 +115,7 @@ edition).
 
 | Name | Ramp | Default for |
 |---|---|---|
-| Viridis | standard perceptual viridis (dark violet → teal → yellow) | magnitudes |
+| Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) | standard perceptual viridis (dark violet → teal → yellow) | magnitudes |
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
 | Cividis | blue → grey → yellow, even for every kind of colour vision | user choice |
 | Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | user choice |
@@ -1199,6 +1199,12 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 - Reuse the widgets in `ui_widgets.h` before writing new drawing code. Any new widget should
   be flat, borderless, at most 8 px radius, and animate its hover through an `AnimSlot`.
 - Put live numbers in the mono font with SI units.
+- UI code follows [docs/coding-standard.md](docs/coding-standard.md) like the rest of HEM:
+  integer loop counters (a float counter can stall, as the Sound view's frequency decades
+  once did for a spectrum starting at 0 Hz) and value comparisons, not `memcmp`, for
+  settings structs.
+- A damaged line in the preferences file keeps that setting's default (a panel width or a
+  volume setting is never set to NaN), and saving the preferences reports a failed write.
 - Check the result in the `gui-smoke` CI screenshot artifacts. Besides the 1600 × 900 shots
   there are `smoke_narrow.png` and `smoke_start_narrow.png` (1024 × 640, the smallest
   window), `smoke_hidpi.png` (scale 1.5), `smoke_menu.png` (File > Export open),

@@ -79,6 +79,10 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 for an overview of every n-th value instead) and `photons` (`hits_next_cursor`, with the same
 `seed`). Follow the cursor until it is absent.
 
+Resource IDs and numbers on the command line are read strictly: `hem://job/1abc` is an
+unknown resource, not job 1. Over HTTP, a request whose request line cannot be read gets
+400 Bad Request.
+
 **Subscriptions.** `resources/subscribe` to `hem://scene/{id}`, `hem://job/{id}` or
 `hem://world/{id}` sends `notifications/resources/updated` when the scene is edited, the job
 finishes, or the world steps; `resources/read` gives the new state. Notifications go to the
@@ -317,7 +321,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
 - `world_schema` lists the option sets: `material.thermal`, `.fluid`, `.mechanical`,
   `.acoustic`, `.phase_change`, `world`, `region`, `physics`, `coupling`, `output`, and one per
   module kind (`module.source`, `module.relaxation`, `module.em`, ...). With `id` it gives one
-  set in full: every key's type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range, default and meaning, and a JSON Schema.
+  set in full: every key's type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range, default and meaning, and a JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)).
 - `material_physics` reads a scene material's property groups, sets values (`set: {thermal:
   {conductivity: 401}}`; numbers, `{value}`, or tables `{T: [...], value: [...]}`; `null`
   removes a key), checked against the schema before the scene loader sees them, removes a

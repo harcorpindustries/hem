@@ -328,14 +328,17 @@ static void conn_thread(void *arg) {
         memcpy(head, buf, head_len);
         head[head_len] = '\0';
         char method[16] = "", path[256] = "";
-        sscanf(head, "%15s %255s", method, path);
+        /* the request line: a method and a target, or the request is refused */
+        const int line_ok = sscanf(head, "%15s %255s", method, path) == 2;
         char *q = strchr(path, '?');
         if (q) {
             *q = '\0';
         }
         char value[512];
         h->requests++;
-        if (header(head, "Origin", value, sizeof value) && !local_origin(value)) {
+        if (!line_ok) {
+            send_status(c->s, 400, "Bad Request", NULL);
+        } else if (header(head, "Origin", value, sizeof value) && !local_origin(value)) {
             send_status(c->s, 403, "Forbidden", "{\"error\":\"origin not allowed\"}");
         } else if (header(head, "Host", value, sizeof value) && !local_host(value)) {
             send_status(c->s, 403, "Forbidden", "{\"error\":\"host not allowed\"}");
@@ -455,7 +458,8 @@ McpHttp *mcp_http_start(const McpConfig *cfg, int port, const char *token, char 
         return NULL;
     }
 #else
-    signal(SIGPIPE, SIG_IGN); /* a client that hangs up must not end the process */
+    /* a client that hangs up must not end the process; this cannot fail for SIGPIPE */
+    (void)signal(SIGPIPE, SIG_IGN);
 #endif
     Sock s = socket(AF_INET, SOCK_STREAM, 0);
     if (s == BAD_SOCK) {
