@@ -1187,6 +1187,7 @@ certification.
 | 2.4.3 Focus order | Tab follows reading order and stays in an open sheet; the ring comes back when it closes | `gui.a11y`, `unit.a11y` |
 | 2.4.7 Focus visible | A 2 px accent ring, 2 px outside the control | `gui.a11y` (drawn on every stop), `unit.a11y` (3:1) |
 | 2.4.11 Focus not obscured (minimum) | The focused control scrolls into view and no notice or sheet covers it | `gui.a11y` |
+| 2.4.12 Focus not obscured (enhanced, AAA, met) | The focused control scrolls wholly into view and nothing covers any of it; panels that size their content to fit (Probes) leave room for every row | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow`, `gui.a11y_window` (every Tab stop wholly in view) |
 | 2.4.13 Focus appearance (AAA, met) | The ring is 2 px thick all round and 3:1 against what it replaces | `unit.a11y` |
 | 2.5.8 Target size (minimum) | Pointer targets are at least 24 x 24 px, or spaced so a 24 px circle on each meets no other | `gui.a11y`, `gui.a11y_size`, `unit.a11y` |
 
@@ -1230,8 +1231,11 @@ AT-SPI (Orca) on Linux. User instructions are in
   - errors are assertive, warnings and notices polite;
   - the top bar's time, step and speed are plain labels, so a running simulation does not
     talk over everything.
-- **Text alternatives:** the field view is an image described in words (component, plane and
-  position, colour range, step, run state).
+- **Text alternatives** (`hem_a11y_ui_plot()`, `hem_a11y_ui_image()`): the field view, the
+  3D view (objects, field and slice, volume, camera), the Flow plane and the photon detector
+  are images described in words. Every plot's description names its series, the axes with
+  their units, each series' range and its peak and where; under it a table holds the data
+  (12 rows spread over it; File > Export has every point). Side-bar numbers are labels.
 - **The adapters** are `src/app/a11y_adapter_macos.c`, `_windows.c` and `_linux.c`. Each is
   made before the main window is first shown, which UI Automation needs, and told when the
   window gains or loses the focus.
@@ -1246,7 +1250,7 @@ AT-SPI (Orca) on Linux. User instructions are in
 | WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
 | WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
 | WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |
-| WCAG 2.2 SC 1.1.1 Non-text Content | The field view is described in words | `gui.a11y` |
+| WCAG 2.2 SC 1.1.1 Non-text Content | The field and 3D views, the planes and every plot are described in words; plot data is a table | `gui.a11y` (the field view's description, the probe plot's summary and table) |
 | ISO 9241-171:2025 | The interface is exposed to assistive technology through the platform's accessibility services, with focus and actions both ways | `hem --a11y-adapter-test` on every CI runner |
 | EN 301 549 V4.1.1 clause 11 (software), 11.5.2 interoperability with assistive technology | The platform accessibility service is used; objects report role, name, state, value, bounds and actions; focus and changes are notified; a reader can set focus, values and states | `hem --a11y-adapter-test`, `unit.a11y_tree`, `gui.a11y` |
 
@@ -1262,8 +1266,7 @@ and asks the platform for it in this process:
 
 Not covered yet (also in docs/accessibility.md):
 
-- view windows opened on their own;
-- plots and the 3D view described in words.
+- view windows opened on their own.
 
 ## Adding UI
 

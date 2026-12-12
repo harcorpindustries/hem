@@ -7,6 +7,7 @@
 #include "app/sound_view.h"
 
 #include "acoustics/acoustics.h"
+#include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
@@ -121,10 +122,16 @@ static float text_w(const struct nk_user_font *f, const char *s) {
     return f->width(f->userdata, f->height, s, (int)strlen(s));
 }
 
+/* While set, text_at's text is also a label for screen readers (the room acoustics table). */
+static struct nk_context *g_say;
+
 static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
                     const char *s, unsigned col, int align) {
     const float w = text_w(f, s);
     const float x0 = align == 1 ? x - w * 0.5f : (align == 2 ? x - w : x);
+    if (g_say) {
+        hem_a11y_ui_add(g_say, HEM_A11Y_LABEL, s, nk_rect(x0, y - f->height * 0.5f, w, f->height));
+    }
     nk_draw_text(cv, nk_rect(x0, y - f->height * 0.5f, w + 2, f->height), s, (int)strlen(s), f,
                  NO_BG, hem_nk(col, 255));
 }
@@ -393,6 +400,27 @@ void hem_sound_draw(App *app, struct nk_rect area) {
         return;
     }
     refresh(app, s, n, dt);
+    {
+        /* the plots in words and as tables (WCAG 2.2 SC 1.1.1) */
+        const AcConfig *cf = ac_module_config(module(app, &mname));
+        const char *pn = cf && app->sv.probe < cf->nprobe ? cf->probe[app->sv.probe].name : "probe";
+        HemA11yPlot tp = {.title = "Pressure over time",
+                          .x_name = "time",
+                          .x_unit = "s",
+                          .x0 = dt,
+                          .dx = dt,
+                          .ns = 1};
+        tp.s[0] = (HemA11ySeries){.name = pn, .unit = "Pa", .yd = s, .n = (int)n};
+        hem_a11y_ui_plot(ctx, b, &tp);
+        HemA11yPlot fp = {.title = "Spectrum",
+                          .x_name = "frequency",
+                          .x_unit = "Hz",
+                          .x = app->sv.f,
+                          .ns = 1,
+                          .note = "Levels in dB re 20 micropascals per hertz"};
+        fp.s[0] = (HemA11ySeries){.name = pn, .unit = "dB", .yd = app->sv.db, .n = HEM_SV_POINTS};
+        hem_a11y_ui_plot(ctx, b, &fp);
+    }
     /* the probe's name and sample count, the plots, and the room acoustics at the side */
     const float side = b.w > S(760) ? S(300) : 0.0f;
     const struct nk_rect plots = nk_rect(b.x, b.y, b.w - side - (side > 0 ? S(12) : 0), b.h);
@@ -409,7 +437,9 @@ void hem_sound_draw(App *app, struct nk_rect area) {
         hover_f = spectrum_plot(app, plots);
     }
     if (side > 0) {
+        g_say = ctx; /* the table's text is read out too */
         room_table(app, nk_rect(b.x + b.w - side, b.y, side, b.h));
+        g_say = NULL;
     }
     /* hover readout */
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);

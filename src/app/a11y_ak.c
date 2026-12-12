@@ -179,6 +179,14 @@ static accesskit_role role_of(HemA11yRole r) {
         return ACCESSKIT_ROLE_MENU_ITEM_RADIO;
     case HEM_A11Y_TAB:
         return ACCESSKIT_ROLE_TAB;
+    case HEM_A11Y_TABLE:
+        return ACCESSKIT_ROLE_TABLE;
+    case HEM_A11Y_ROW:
+        return ACCESSKIT_ROLE_ROW;
+    case HEM_A11Y_CELL:
+        return ACCESSKIT_ROLE_CELL;
+    case HEM_A11Y_COLUMN_HEADER:
+        return ACCESSKIT_ROLE_COLUMN_HEADER;
     case HEM_A11Y_ROLE_COUNT:
         break;
     }

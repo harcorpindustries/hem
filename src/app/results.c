@@ -37,11 +37,18 @@ static float text_w(const struct nk_user_font *f, const char *s) {
     return f->width(f->userdata, f->height, s, (int)strlen(s));
 }
 
+/* While set, the text drawn with text_at is also a label for screen readers (side bars and
+ * read-outs; not the axis ticks, which the plots' text alternatives cover). */
+static struct nk_context *g_say;
+
 /* align: 0 left, 1 centre, 2 right of x; vertically centred on y */
 static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
                     const char *s, unsigned col, int align) {
     const float w = text_w(f, s);
     const float x0 = align == 1 ? x - w * 0.5f : (align == 2 ? x - w : x);
+    if (g_say) {
+        hem_a11y_ui_add(g_say, HEM_A11Y_LABEL, s, nk_rect(x0, y - f->height * 0.5f, w, f->height));
+    }
     nk_draw_text(cv, nk_rect(x0, y - f->height * 0.5f, w + 2, f->height), s, (int)strlen(s), f,
                  NO_BG, hem_nk(col, 255));
 }
@@ -131,6 +138,27 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
             const float v = plane_value(sim, f, p, a);
             vmax = v > vmax ? v : vmax;
         }
+    }
+    {
+        /* the two cuts in words and as a table (WCAG 2.2 SC 1.1.1) */
+        static double cuts[2][2 * (HEM_FF_POINTS - 1)];
+        for (int p = 0; p < 2; ++p) {
+            for (int a = 0; a < 2 * n; ++a) {
+                cuts[p][a] = plane_value(sim, f, p, a);
+            }
+        }
+        HemA11yPlot pl = {.title = "Bistatic RCS pattern",
+                          .x_name = "angle from the axis",
+                          .x_unit = "\xc2\xb0",
+                          .x0 = 0.0,
+                          .dx = 180.0 / n,
+                          .ns = 2,
+                          .note = "Polar plot, 40 dB range"};
+        pl.s[0] = (HemA11ySeries){
+            .name = "phi 0 / 180 degree plane", .unit = "dBsm", .yd = cuts[0], .n = 2 * n};
+        pl.s[1] = (HemA11ySeries){
+            .name = "phi 90 / 270 degree plane", .unit = "dBsm", .yd = cuts[1], .n = 2 * n};
+        hem_a11y_ui_plot(app->w->nk, b, &pl);
     }
     const float top = 5.0f * ceilf(vmax / 5.0f), range = 40.0f;
     const float cx = b.x + b.w * 0.5f, cy = b.y + b.h * 0.5f;
@@ -227,7 +255,8 @@ static void far_field_view(App *app, struct nk_rect area) {
     struct nk_rect plot = nk_rect(b.x, b.y, b.w - side, b.h);
     polar_plot(app, plot, app->w->ff_freq);
 
-    /* side bar: legend and key values */
+    /* side bar: legend and key values (read out to screen readers too) */
+    g_say = ctx;
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
     float y = b.y + S(16);
@@ -286,6 +315,7 @@ static void far_field_view(App *app, struct nk_rect area) {
     text_at(cv, small_font(ctx), x, y, buf, HEM_COL_TEXT_DIM, 0);
     y += S(26);
     text_at(cv, small_font(ctx), x, y, "Bistatic RCS, 40 dB range", HEM_COL_TEXT_DIM, 0);
+    g_say = NULL;
 }
 
 /* ------------------------------------------------------------------ S-parameters */
@@ -358,6 +388,32 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
         }
     }
     nk_push_scissor(cv, old_clip);
+    {
+        /* the visible traces in words and as a table (WCAG 2.2 SC 1.1.1) */
+        static double vals[HEM_A11Y_PLOT_SERIES][2048];
+        static char names[HEM_A11Y_PLOT_SERIES][24];
+        HemA11yPlot pl = {.title = phase ? "S-parameter phase" : "S-parameter magnitude",
+                          .x_name = "frequency",
+                          .x_unit = "Hz",
+                          .x = sp->freq};
+        for (int i = 0; i < sp->nports; ++i) {
+            for (int j = 0; j < sp->nports && pl.ns < HEM_A11Y_PLOT_SERIES; ++j) {
+                if (!trace_visible(app, i * sp->nports + j)) {
+                    continue;
+                }
+                for (int f = 0; f < nf; ++f) {
+                    vals[pl.ns][f] = phase ? sp_phase(sp, f, i, j) : sp_db(sp, f, i, j);
+                }
+                snprintf(names[pl.ns], sizeof names[0], "S%d%d", i + 1, j + 1);
+                pl.s[pl.ns] = (HemA11ySeries){.name = names[pl.ns],
+                                              .unit = phase ? "\xc2\xb0" : "dB",
+                                              .yd = vals[pl.ns],
+                                              .n = nf};
+                pl.ns++;
+            }
+        }
+        hem_a11y_ui_plot(ctx, b, &pl);
+    }
     /* hover cursor */
     const struct nk_input *in = &ctx->input;
     if (in->mouse.pos.x >= l && in->mouse.pos.x <= r && in->mouse.pos.y >= t &&

@@ -71,8 +71,18 @@ running, the support costs almost nothing: the system asks for the tree only whe
   - Notices (Saved, Exported) are read out when the reader is idle.
   - The time, step and speed read-outs change while a run goes. They are read when asked
     for, not at every step.
-- **The field view** is described in words: the field component, the plane and its position,
-  the colour range, the step and the run state.
+- **Pictures in words** (WCAG 2.2 SC 1.1.1):
+  - the field view: the field component, the plane and its position, the colour range, the
+    step and the run state;
+  - the 3D view: the objects (and how many are hidden), the field on its slice and where,
+    the volume display, and the camera's distance and angles;
+  - every plot (probe signals, charged particles, the far-field pattern, S-parameters, the
+    Sound view's pressure and spectrum, photon hits): its series, the axes with their units,
+    the range of each series and its peak and where it is;
+  - the Flow view's plane and the photon detector: what is shown, where, and the range;
+  - the side bars' numbers (forces, flow rates, room acoustics, RCS) as text.
+- **Plot data as a table**: under each plot's description, a table of its data (12 rows
+  spread evenly over the data; File > Export saves every point).
 - **Text fields**: every text field (values, names, paths, the command search) reports its
   text, the caret and the selection, and takes a value set by the screen reader.
 
@@ -80,10 +90,6 @@ running, the support costs almost nothing: the system asks for the tree only whe
 
 - **View windows**: a view opened in its own window (View > New view window) is not passed
   to screen readers yet. The same views are in the main window.
-- **Plots** (the probe plot, the far field, S-parameters, photons, the Sound view) are shown
-  as pictures without a description in words. Their numbers can be exported from File >
-  Export and read in another program.
-- **The 3D view** is not described in words yet.
 
 ## Testing
 

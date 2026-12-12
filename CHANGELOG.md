@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Accessibility: the focus ring reaches every control wholly in view; the Probes panel sizes its
+  plot for its 24 px legend rows, so the log-scale switch no longer ends 2 px below the panel's
+  edge. `gui.a11y` checks WCAG 2.2 SC 2.4.12 Focus Not Obscured (Enhanced, AAA) at every Tab
+  stop, above the 2.4.11 baseline.
+- Screen readers: plots and pictures in words (WCAG 2.2 SC 1.1.1). Every plot (probe signals,
+  charged particles, far field, S-parameters, the Sound view, photon hits) names its series,
+  axes with units, ranges and peaks, with its data as a table under it; the 3D view says its
+  objects, field and slice, volume and camera; the Flow plane and the photon detector are
+  described; side-bar numbers are read out. The probe plot's legend swatches show and hide
+  their traces from the keyboard too (24 px targets in the Tab order).
 - Screen readers: every text field (names, paths, the command search, values) reports its text,
   caret and selection, and takes a value a screen reader sets (`hem_ui_edit()`).
 - Docs: `docs/accessibility.md` covers keyboard use, interface size and screen readers: what
