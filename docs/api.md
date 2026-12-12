@@ -138,6 +138,9 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   error). It only helps with more than one GPU: `-N` / `same:N` runs N devices on one GPU,
   which is for testing and slower than one device. The app always uses one GPU. From the
   command line: `hem-cli run scene.json --gpus N|all|same:N [--halo K]`.
+  `HEM_GPUS`, `HEM_HALO` and `HEM_FIELD_WG` are read strictly: a value that is not a whole
+  number in range (`2x`, `abc`) is refused with a message (`HEM_GPUS`) or ignored with a
+  warning (`HEM_HALO`, `HEM_FIELD_WG`) instead of being read as part of a number.
 - **DFT decimation.** Monitors accumulate every N steps; `HemScene.dft_decimation` (0 =
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).

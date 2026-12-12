@@ -26,7 +26,7 @@ static const char *platform_name(void) {
 static void progress(void *user, const char *text) {
     (void)user;
     printf("    %s\n", text);
-    fflush(stdout);
+    (void)fflush(stdout); /* progress text only: nothing depends on it arriving */
 }
 
 static void validate_usage(void) {
@@ -113,7 +113,7 @@ int cli_validate(int argc, char **argv) {
     int bad = 0;
     for (int i = 0; i < n; ++i) {
         printf("[%d/%d] %s: %s\n", i + 1, n, cases[i]->id, cases[i]->title);
-        fflush(stdout);
+        (void)fflush(stdout); /* progress text only: nothing depends on it arriving */
         vv_run_case(cases[i], &ctx, &res[i]);
         const VvResult *r = &res[i];
         static const char *const names[4] = {"PASS", "FAIL", "ERROR", "SKIPPED"};
@@ -130,7 +130,9 @@ int cli_validate(int argc, char **argv) {
     const time_t now = time(NULL);
     const struct tm *tm = gmtime(&now);
     if (tm) {
-        strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", tm);
+        if (strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", tm) == 0) {
+            date[0] = '\0'; /* contents are unspecified when it does not fit */
+        }
     }
     char version[64];
     snprintf(version, sizeof version, "%s", hem_version_string());

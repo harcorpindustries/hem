@@ -290,19 +290,20 @@ static void svg_axes(Buf *b, const Axis *ax, const Axis *ay, const char *title, 
         const Axis *a = axes[k];
         double ticks[64];
         int nt = 0;
-        /* integer loop counters (CERT FLP30-C): decades, or steps of the nice step */
+        /* integer tick counts (CERT FLP30-C): each tick is computed from its index, so
+         * rounding cannot add or drop a tick the way an accumulating float counter can */
         if (a->log) {
-            const double d0 = floor(log10(a->lo) + 0.5), d1 = floor(log10(a->hi) + 0.5);
-            const int nd = d1 >= d0 && d1 - d0 < 63.0 ? (int)(d1 - d0) : 0;
-            for (int i = 0; i <= nd && nt < 64; ++i) {
-                ticks[nt++] = pow(10.0, d0 + i);
+            const double decades = a->lo > 0.0 ? floor(log10(a->hi * 1.0001 / a->lo)) : -1.0;
+            const int n = decades < 0.0 ? 0 : (decades > 63.0 ? 64 : (int)decades + 1);
+            for (int i = 0; i < n; ++i) {
+                ticks[nt++] = a->lo * pow(10.0, (double)i);
             }
         } else {
             const double st = nice_step(a->hi - a->lo);
-            const double span = floor((a->hi - a->lo) / st + 1e-9);
-            const int ns = span >= 0.0 && span < 63.0 ? (int)span : 0;
-            for (int i = 0; i <= ns && nt < 64; ++i) {
-                const double v = a->lo + i * st;
+            const double steps = st > 0.0 ? floor((a->hi - a->lo) / st + 1e-9) : -1.0;
+            const int n = steps < 0.0 ? 0 : (steps > 63.0 ? 64 : (int)steps + 1);
+            for (int i = 0; i < n; ++i) {
+                const double v = a->lo + (double)i * st;
                 ticks[nt++] = fabs(v) < 1e-12 * st ? 0.0 : v;
             }
         }
