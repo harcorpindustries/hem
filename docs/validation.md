@@ -22,6 +22,7 @@ hem-cli validate --list                          # the cases and the standards t
 hem-cli validate --quick --report out            # the cases that take seconds
 hem-cli validate --case em. --report out         # one group on every grid (nightly level)
 hem-cli validate --case heat.erfc_slab --gpu     # on the GPU solver where the case has one
+hem-cli validate --quick --verbose               # also print every check, FSV result and study
 ```
 
 The report is written as `report.md`, `report.html` (self-contained: SVG plots, no scripts, no
@@ -115,6 +116,56 @@ simulation S minus the reference D. The validation uncertainty is
 u_val = sqrt(u_num^2 + u_input^2 + u_D^2), with u_num taken from the GCI. Where the reference
 is an exact solution, u_D and u_input are zero; E is then the discretisation error, and
 |E| <= u_val shows that the GCI bounds it.
+
+## Electromagnetics cases
+
+The EM cases follow IEEE Std 1597.1-2022: every curve comparison (spectra, RCS ([IEEE Std 686-2024](standards.md#rcs)) cuts, waveforms,
+field profiles) is scored by FSV next to the error checks. Canonical problems are taken from the
+IEEE Std 1597.2-2010 catalogue where they apply (sphere RCS), and the lossy half-space case
+follows the FDTD code-verification approach of IEC/IEEE 62704-1:2026. Clause numbers of these
+editions are not cited where they could not be confirmed; the case says which procedure it
+follows instead. Where a reference curve is flat in frequency (a Fresnel coefficient, a
+resistive sheet), FSV has no features to compare and its amplitude measure degenerates;
+those cases apply FSV to the reflected and transmitted pulses, against r or t times the
+incident pulse sampled at the equivalent free-space distance. Each case mirrors a validation ctest (`tests/validation/val_*.c`) with the same
+scene and tolerance.
+
+| Case | What is compared | Tolerance (source) | Grids (quick / full) |
+|---|---|---|---|
+| `em.cavity` | PEC box resonances 110, 101, 111 | 0.5 % analytic, 0.05 % Yee-exact (val_cavity) | 10 mm / 10, 5, 2.5 mm, GCI on f_110 |
+| `em.mie_rcs` | dielectric sphere E- and H-plane RCS at 4, 6, 8 GHz, Mie at the volume-equivalent radius | 1 dB within 20 dB of the peak (val_rcs) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
+| `em.pec_sphere_rcs` | PEC sphere RCS, conformal cells, PEC Mie series | 1 dB within 20 dB of the peak (val_rcs criterion) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
+| `em.fresnel` | \|R(f)\|, \|T(f)\|, reflected and transmitted pulses (FSV), TF/SF leakage, DFT monitor | 2 %, -60 dB, 1e-3 (val_fresnel) | 1 mm / 2, 1, 0.5 mm, GCI on \|T\| at 6 GHz |
+| `em.sar_halfspace` | \|E(z)\|, local SAR(z) ([IEC/IEEE 62704-1:2026](standards.md#sar)), alpha and surface SAR in a 900 MHz tissue half-space | derived from the Yee dispersion error + 0.5 % | 2, 1 mm / 2, 1, 0.5 mm, GCI |
+| `em.dipole` | Ez(t) at 8, 14, 20 cells against the exact dipole | L2 6 %, 3 %, 3 %; decay 2 % (val_dipole) | 1 mm |
+| `em.cpml` | reflection at face, edge, corner probes | below -60 dB (val_cpml) | - / 1 mm; GCI not applicable |
+| `em.dispersive` | Drude, Lorentz, Debye \|R(f)\| | 0.02, 0.02, 0.03 (val_dispersive) | 1 mm |
+| `em.absorber` | Dallenbach layer \|R(f)\| | 0.03 (val_absorber) | 0.5 mm |
+| `em.sheet` | resistive and PEC sheet \|R\|, \|T\|, pulses (FSV) | 2 %, \|T\| < 1e-3 (val_sheet) | 1 mm |
+| `em.ports` | \|S11\|, \|S21\|, arg S21 (arg S11 by FSV only) | 0.02, 2 degrees (val_ports) | 1 mm |
+| `em.thinwire` | Z0 against 60 ln(R/r), stability | 2.5 %, 3 % (val_thinwire) | - / 1 mm; GCI not applicable |
+| `em.conformal` | spherical cavity TM101, TE101, staircase and conformal | 0.2 %, better than staircase (val_conformal) | - / 2.5, 3.33, 5 mm, GCI for both |
+| `em.dft_decim` | decimated against every-step DFT | 0.05 dB, 2e-3 (val_dft_decim) | - / 1 mm |
+
+**The lossy half-space tolerance.** The Yee scheme with the semi-implicit conduction term
+propagates a plane wave along an axis with the exact discrete wavenumber
+
+    (2/d) sin(k d/2) = (W/c) sqrt(eps_r - j sigma cos(w dt/2) / (W eps0)),   W = (2/dt) sin(w dt/2).
+
+With the tissue surface on an H-node plane, the Yee equations about the surface make E
+continuous at the last vacuum and the first tissue E node; this fixes the discrete transmission.
+The case checks the computed attenuation and surface field against these discrete-exact values
+to 0.5 %, and against the continuum (t = 2/(1 + n), alpha = (w/c) |Im n|) to the derived
+discrete error at that cell plus the same 0.5 %. SAR goes with |E|^2, so its tolerance is twice
+that of |E|. At 900 MHz (eps_r 41.5, sigma 0.97 S/m) the derived alpha error is about 0.77 % at
+2 mm, 0.19 % at 1 mm and 0.05 % at 0.5 mm.
+
+**Run time.** The quick EM cases take about 15 s on a standard runner's CPU (about 45 s under
+the sanitizers). The full EM level took 7.8 minutes on a standard GitHub Ubuntu runner
+(4 vCPU): the PEC sphere study 3.9 minutes, the dielectric sphere study 2 minutes, the conformal
+cavities 39 s and the 2.5 mm rectangular cavity 35 s. Larger cases are not included because they
+would need larger machines: sphere studies below 0.5 mm, the 3-D antenna and electrically large
+RCS benchmarks of IEEE 1597.2, and the full head models of 62704-1.
 
 ## Heat-transfer cases
 
