@@ -392,10 +392,11 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   plane of cells, a page at a time).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
-  IAPWS-IF97, ISO 3382, IEC 61260-1), the reference, quantity, tolerance and its source, and
+  IAPWS-IF97 ([IAPWS R7-97(2012)](standards.md#iapws-if97)), ISO 3382, IEC 61260-1; V&V terms as in
+  [ASME VVUQ 1-2022](standards.md#vv-terminology)), the reference, quantity, tolerance and its source, and
   the standards table. `validation_run` runs a case, a group (`em.`) or all of them at the
   `quick` or `full` level, optionally on the GPU, and returns the checks, FSV (ADM, FDM, GDM,
-  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI) and E with u_val as
+  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val as
   JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
   `hem-cli validate` and the app's Help > Validation report.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
