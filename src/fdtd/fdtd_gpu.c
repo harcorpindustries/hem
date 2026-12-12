@@ -2,6 +2,7 @@
 
 #include "fdtd/dft_decim.h"
 #include "hem/hem.h"
+#include "io/parse_num.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -46,12 +47,12 @@ static void field_wg(uint32_t wg[3]) {
     wg[1] = HEM_FIELD_WG_Y;
     wg[2] = HEM_FIELD_WG_Z;
     const char *env = getenv("HEM_FIELD_WG");
-    unsigned x = 0, y = 0, z = 0;
-    if (env && sscanf(env, "%u,%u,%u", &x, &y, &z) == 3 && x >= 1 && y >= 1 && z >= 1 && x <= 256 &&
-        y <= 256 && z <= 64 && x * y * z <= 256) {
-        wg[0] = x;
-        wg[1] = y;
-        wg[2] = z;
+    int v[3];
+    if (env && hem_parse_ints(env, ',', 1, 256, v, 3) == 0 && v[2] <= 64 &&
+        v[0] * v[1] * v[2] <= 256) {
+        wg[0] = (uint32_t)v[0];
+        wg[1] = (uint32_t)v[1];
+        wg[2] = (uint32_t)v[2];
     }
 }
 

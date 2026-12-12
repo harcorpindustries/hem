@@ -365,7 +365,7 @@ char *mcp_read_file(const char *path, size_t *size, long long max) {
         fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (off_t)max;
 #endif
     if (bad_kind) {
-        fclose(f);
+        (void)fclose(f); /* read only */
         return NULL;
     }
     char *buf = NULL;
@@ -376,7 +376,7 @@ char *mcp_read_file(const char *path, size_t *size, long long max) {
             char *p = (char *)realloc(buf, cap);
             if (!p) {
                 free(buf);
-                fclose(f);
+                (void)fclose(f); /* read only */
                 return NULL;
             }
             buf = p;
@@ -388,7 +388,7 @@ char *mcp_read_file(const char *path, size_t *size, long long max) {
         }
     }
     const int bad = ferror(f) || (long long)len > max;
-    fclose(f);
+    (void)fclose(f); /* read only */
     if (bad) {
         free(buf);
         return NULL;
