@@ -12,6 +12,7 @@
 #endif
 
 #include "mcp/http.h"
+#include "io/parse_num.h"
 #include "mcp/mcp.h"
 #include "platform/paths.h"
 
@@ -98,7 +99,7 @@ static void stdio_send(McpChannel *ch, const char *json) {
     (void)ch;
     fputs(json, stdout);
     fputc('\n', stdout);
-    fflush(stdout);
+    (void)fflush(stdout); /* a failure means the client has gone; the end of stdin follows */
 }
 
 static int serve_stdio(const McpConfig *cfg) {
@@ -199,8 +200,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(a, "--root") == 0 && more) {
             cfg.root = argv[++i];
         } else if (strcmp(a, "--jobs") == 0 && more) {
-            cfg.max_jobs = atoi(argv[++i]);
-            if (cfg.max_jobs < 1) {
+            if (hem_parse_int(argv[++i], 1, 1 << 20, &cfg.max_jobs) != 0) {
                 fprintf(stderr, "hem-mcp: --jobs needs a number >= 1\n");
                 return 2;
             }
@@ -217,8 +217,7 @@ int main(int argc, char **argv) {
                 return 2;
             }
         } else if (strcmp(a, "--http") == 0 && more) {
-            http_port = atoi(argv[++i]);
-            if (http_port < 0 || http_port > 65535) {
+            if (hem_parse_int(argv[++i], 0, 65535, &http_port) != 0) {
                 fprintf(stderr, "hem-mcp: --http needs a port number\n");
                 return 2;
             }

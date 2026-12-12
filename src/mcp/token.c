@@ -31,7 +31,7 @@ int mcp_random_token(char *out, size_t size) {
     FILE *f = fopen("/dev/urandom", "rb");
     if (f) {
         ok = fread(b, 1, sizeof b, f) == sizeof b;
-        fclose(f);
+        (void)fclose(f); /* read only */
     }
 #endif
     if (!ok) {

@@ -5,8 +5,8 @@ The public API is the set of functions, types and macros declared in `include/he
 | Header | Contents |
 |--------|----------|
 | `hem/hem.h` | Umbrella header (include this one), version, logging |
-| `hem/scene.h` | Scene model: domain, materials, objects, sources, probes, monitors, ports; JSON load and save; STL meshes |
-| `hem/solver.h` | Solver: create from a scene, run, read results, write files; S-parameter sweeps; GPU device queries |
+| `hem/scene.h` | Scene model: domain, materials, objects, sources, probes, monitors, ports; JSON ([RFC 8259](standards.md#json)) load and save; STL meshes |
+| `hem/solver.h` | Solver: create from a scene, run, read results, write files; S-parameter ([Kurokawa 1965](standards.md#s-parameters)) sweeps; GPU device queries |
 | `hem/export.h` | `HEM_API` linkage macro |
 | `hem/version.h` | `HEM_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `HEM_VERSION_STRING` (generated) |
 
@@ -106,7 +106,7 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   (1 to 64) and then applies to every grid size. Fields do not depend on the thread count;
   with particles the current is summed in another order, so results agree to rounding and
   are reproducible for a given count.
-- **Grid.** Field arrays cover the whole Yee grid, CPML layers included, with linear index
+- **Grid.** Field arrays cover the whole Yee grid, CPML ([Roden and Gedney 2000](standards.md#cpml)) layers included, with linear index
   `i + nx * (j + ny * k)`. `hem_solver_node_position` gives the position of each component's
   nodes (E components sit half a cell along their own axis, H components half a cell along
   the two others). `hem_solver_read_slice` reads one grid plane of a component without
@@ -138,6 +138,9 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   error). It only helps with more than one GPU: `-N` / `same:N` runs N devices on one GPU,
   which is for testing and slower than one device. The app always uses one GPU. From the
   command line: `hem-cli run scene.json --gpus N|all|same:N [--halo K]`.
+  `HEM_GPUS`, `HEM_HALO` and `HEM_FIELD_WG` are read strictly: a value that is not a whole
+  number in range (`2x`, `abc`) is refused with a message (`HEM_GPUS`) or ignored with a
+  warning (`HEM_HALO`, `HEM_FIELD_WG`) instead of being read as part of a number.
 - **DFT decimation.** Monitors accumulate every N steps; `HemScene.dft_decimation` (0 =
   auto, the default; 1 = every step) chooses N and `HemSolverInfo.dft_decimation` reports
   the N in use. See `time.dft_decimation` in [scene-format.md](scene-format.md#time).
@@ -153,7 +156,7 @@ the energy flux through a plane at one frequency. The solver reports how many th
 | `hem_solver_detector_info` | Name, plane, cell grid (`width` x `height` cells from `origin`, `cell` sizes), frequency, the scene's photon count and seed, the energy per hertz that crossed the detector so far and that energy in photons (`/ h f`). |
 | `hem_solver_read_detector_flux` | Flux density along the normal at each cell centre, J/(m² Hz). |
 | `hem_solver_detector_hits` | `n` detection events (positions in m along the two in-plane axes), drawn with probability proportional to the local flux; the same seed gives the same events. |
-| `hem_solver_write_photons_csv` | The scene's events as CSV. |
+| `hem_solver_write_photons_csv` | The scene's events as CSV ([RFC 4180](standards.md#csv)). |
 
 ```c
 HemDetectorInfo di;
@@ -172,7 +175,7 @@ wave's flux. See [the scene format](scene-format.md#photon_detector).
 
 ## Compatibility
 
-From 1.0.0 the API follows [Semantic Versioning](https://semver.org):
+From 1.0.0 the API follows [Semantic Versioning 2.0.0](https://semver.org):
 
 - **Within a major version** (1.x), a program built against an older 1.x release works
   with a newer 1.x library without recompiling (source and binary compatible):
