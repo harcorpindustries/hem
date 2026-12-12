@@ -60,7 +60,7 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 
 `hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
 with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
-it is closed, so a full disk is reported.
+it is closed, so a full disk is reported. The same holds for `hem-cli validate`.
 
 ## C API
 

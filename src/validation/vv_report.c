@@ -290,13 +290,20 @@ static void svg_axes(Buf *b, const Axis *ax, const Axis *ay, const char *title, 
         const Axis *a = axes[k];
         double ticks[64];
         int nt = 0;
+        /* integer tick counts (CERT FLP30-C): each tick is computed from its index, so
+         * rounding cannot add or drop a tick the way an accumulating float counter can */
         if (a->log) {
-            for (double v = a->lo; v <= a->hi * 1.0001 && nt < 64; v *= 10.0) {
-                ticks[nt++] = v;
+            const double decades = a->lo > 0.0 ? floor(log10(a->hi * 1.0001 / a->lo)) : -1.0;
+            const int n = decades < 0.0 ? 0 : (decades > 63.0 ? 64 : (int)decades + 1);
+            for (int i = 0; i < n; ++i) {
+                ticks[nt++] = a->lo * pow(10.0, (double)i);
             }
         } else {
             const double st = nice_step(a->hi - a->lo);
-            for (double v = a->lo; v <= a->hi + 1e-9 * st && nt < 64; v += st) {
+            const double steps = st > 0.0 ? floor((a->hi - a->lo) / st + 1e-9) : -1.0;
+            const int n = steps < 0.0 ? 0 : (steps > 63.0 ? 64 : (int)steps + 1);
+            for (int i = 0; i < n; ++i) {
+                const double v = a->lo + (double)i * st;
                 ticks[nt++] = fabs(v) < 1e-12 * st ? 0.0 : v;
             }
         }

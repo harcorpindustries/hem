@@ -178,6 +178,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- Validation report: plot ticks come from integer tick counts (SEI CERT C FLP30-C), so a
+  rounding step can no longer add or drop a tick; `hem-cli validate` checks the date it
+  writes into the report (ERR33-C).
 - Acoustics: the octave and one-third-octave band filters of the room-acoustics measures
   (ISO 3382-1:2009) now meet the class 1 acceptance limits of IEC 61260-1:2014. They were a
   second-order high- and low-pass pair run forwards and backwards, which failed the limits: at
