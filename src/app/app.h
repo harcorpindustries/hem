@@ -269,7 +269,8 @@ typedef enum HemSheet {
     HEM_SHEET_OPEN_PATH, /* type the path of a scene to open */
     HEM_SHEET_SAVE_PATH, /* type the path to save the scene to */
     HEM_SHEET_PALETTE,   /* the command palette */
-    HEM_SHEET_SETTINGS   /* File > Settings */
+    HEM_SHEET_SETTINGS,  /* File > Settings */
+    HEM_SHEET_VALIDATION /* Help > Validation report (validation_sheet.c) */
 } HemSheet;
 
 /** Keys a menu reacts to. */
@@ -399,6 +400,10 @@ int hem_menu_native_install(App *app);
 /** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
 void hem_sheet_frame(App *app);
 void hem_sheet_open(App *app, HemSheet sheet);
+/* Help > Validation report (validation_sheet.c): drawn as a sheet; the worker is joined and
+ * the results freed at exit. */
+void hem_validation_sheet(App *app);
+void hem_validation_sheet_shutdown(void);
 
 /** Examples on the start screen and in File > Examples (src/app/start.c). */
 int hem_start_example_count(void);

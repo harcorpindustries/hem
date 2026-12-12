@@ -199,6 +199,7 @@ fluid_setup                              flow on an object or region (conjugate_
 fluid_report, fluid_series               forces, Cd, Cl, St, flow rates, budgets; probe and force series
 fluid_slice                              any flow quantity on a plane of cells, paged
 thermo_state, psychrometrics             fluid properties (ideal gas, Peng-Robinson, IAPWS-IF97); moist air
+validation_list, validation_run          the validation report's cases (docs/validation.md): run, results as JSON
 view_visibility, slice_set, probe_add_at, the context menus' commands (app link only)
 timeline_seek, log_get, log_clear,
 panel_set
@@ -393,6 +394,15 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   force, sample by sample, a page at a time) and `fluid_slice` (speed, a velocity component,
   pressure, density, vorticity, Lighthill's source, temperature, wall heat or a scalar on a
   plane of cells, a page at a time).
+- Validation (docs/validation.md): `validation_list` gives the cases with the standard and
+  edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
+  IAPWS-IF97 ([IAPWS R7-97(2012)](standards.md#iapws-if97)), ISO 3382, IEC 61260-1; V&V terms as in
+  [ASME VVUQ 1-2022](standards.md#vv-terminology)), the reference, quantity, tolerance and its source, and
+  the standards table. `validation_run` runs a case, a group (`em.`) or all of them at the
+  `quick` or `full` level, optionally on the GPU, and returns the checks, FSV (ADM, FDM, GDM,
+  GRADE, SPREAD), grid studies (observed order, extrapolated value, GCI; [Celik et al. 2008](standards.md#gci)) and E with u_val as
+  JSON; `report_dir` also writes the report (Markdown, HTML, JSON). The same cases run from
+  `hem-cli validate` and the app's Help > Validation report.
 - Limits: at most 16 open worlds, 10,000,000 windows per call, 200,000 values per read and 256
   materials in the session library. Each world is locked while a call uses it, so two calls on
   one world take turns; closing a world another call is using frees it when that call ends.

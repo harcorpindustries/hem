@@ -368,7 +368,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
-| Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
+| Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
@@ -497,6 +497,14 @@ high and 104 px wide along the bottom right. Esc closes.
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
   has its menu item; the card gathers them in one place.
+- **Validation report** (Help menu, `--sheet validation`): a 900 px card listing every
+  validation case (docs/validation.md) in 26 px rows: the case id in mono title colour, its
+  status (PASS in accent, FAIL or ERROR in alert, "not run" dim) and, dim, the standard's
+  edition with the case's title or last message. Above the list, one dim line names the
+  standards and says the report is evidence, not a certification; under it, the run's status
+  (warn colour while running). **Run quick checks** (primary) runs the quick level on a worker
+  thread and writes the report to the settings folder; a **Nightly reports (full set)** link
+  opens the nightly workflow; **Close** at the bottom right.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open, and
   **Open** / **Save** (primary) and **Cancel**. Enter confirms.

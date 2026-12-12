@@ -76,7 +76,7 @@ static void validate_usage(void) {
            "                (default validation-report)\n"
            "  --quick       the small grids only: cases that take seconds\n"
            "  --full        every grid of the convergence studies (default)\n"
-           "  --gpu         cases with a GPU path run on the GPU solver\n"
+           "  --gpu         run the cases that have a GPU path, on the GPU solver\n"
            "  --list        list the cases and the standards they follow, then exit\n"
            "  --verbose     print every check, FSV result and convergence study\n\n"
            "Exit status 0 when every case run passes, 1 when one fails or cannot run.\n");
@@ -183,8 +183,7 @@ int cli_validate(int argc, char **argv) {
     const VvReportInfo info = {
         .version = version,
         .git_sha = hem_git_sha(),
-        .device = ctx.use_gpu ? "GPU solver where the case has one, else the CPU reference"
-                              : "CPU reference solver",
+        .device = ctx.use_gpu ? "GPU solver (cases with a GPU path)" : "CPU reference solver",
         .level = ctx.level == VV_QUICK ? "quick" : "full",
         .date = date,
         .platform = platform_name(),
