@@ -22,15 +22,15 @@ schema (`src/schema/options.h`) and the document (`src/doc/`).
 
 ## The three layers
 
-**Document (`src/doc/`).** The document is the scene in its JSON form. Every change to it is an
+**Document (`src/doc/`).** The document is the scene in its JSON ([RFC 8259](standards.md#json)) form. Every change to it is an
 **operator**: a named action with parameters described by an option set. Operators run on a
 copy and replace the document only when they succeed, so a failure changes nothing. Each change
-is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP tools,
+is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP ([MCP 2025-11-25](standards.md#mcp)) tools,
 the app and scripts call the same operators by name (`op_list`, `op_call`, `batch`). An agent can
 therefore chain steps across domains in one transaction and undo it as one step.
 
 **Option schema (`src/schema/`).** One module and one registry describe every key of every part
-of the document once: its label and help, type, SI unit, range, default and flags (animatable,
+of the document once: its label and help, type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range, default and flags (animatable,
 read-only, advanced). References say what they point to. Scene item sets are also *bound* to
 their C structs (each option knows where its value lives), so the app's editors change those
 structs directly; every other set is edited as JSON through the document operators. The loader
