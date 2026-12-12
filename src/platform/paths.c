@@ -40,7 +40,7 @@ int hem_path_is_file(const char *path) {
     if (!f) {
         return 0;
     }
-    fclose(f);
+    (void)fclose(f); /* only opened to see that it exists */
     return 1;
 }
 
