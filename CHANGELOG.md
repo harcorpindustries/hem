@@ -167,7 +167,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
   `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
   `[Reference]` for ports with different impedances (these were refused before).
-- App: the menus follow each platform's conventions (Apple HIG, Microsoft Fluent 2, GNOME
+- App: the menus follow each platform's conventions (Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME
   HIG):
   - items that ask for more end in the ellipsis character (Open…, Save as…, Settings…);
   - on Windows the last File item is Exit (Alt+F4) and Redo shows Ctrl+Y;

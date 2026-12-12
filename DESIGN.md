@@ -1131,7 +1131,7 @@ shortcuts.
 
 The menus, the shortcut list and the command palette follow each platform's guidelines:
 
-- the Apple Human Interface Guidelines;
+- the Apple Human Interface Guidelines ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig));
 - Microsoft Fluent 2 and the Windows app guidance;
 - the GNOME Human Interface Guidelines.
 
@@ -1157,7 +1157,7 @@ turns any `...` it is given into `…` as well.
 
 A greyed-out menu item says why while the pointer or the keyboard is on it. The reason
 replaces the shortcut, for example "Open a scene first" or "Not during a port sweep". This
-is a self-descriptiveness finding of the ISO 9241-110 review.
+is a self-descriptiveness finding of the ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) review.
 
 On Linux the app does not use the XDG desktop portal (`org.freedesktop.portal.FileChooser`).
 The portal gives the desktop's own file chooser, also in a Flatpak sandbox, and is the most
