@@ -2,10 +2,14 @@ name: CI
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
 
+# github.ref is unique per merge-group entry (refs/heads/gh-readonly-queue/main/pr-N-<sha>), so a
+# queue run is never cancelled by another; a new push to a pull request cancels its older run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -20,8 +24,68 @@ env:
     mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb
 
 jobs:
+  # Docs-only changes skip the builds and tests. The required checks still report, under their
+  # own names: single jobs are skipped with a job-level `if` (a skipped job passes a required
+  # check), and the build matrix always expands and skips its steps instead, because a matrix
+  # job skipped at job level reports one unexpanded name that no required check matches.
+  # Pushes to main and manual runs always run everything. If this job fails, everything runs.
+  changes:
+    name: changes (docs only?)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Does the change touch anything but docs?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          # Docs: Markdown, docs/, brand images, issue templates, licences, prose-lint config and
+          # the docs workflows and their tools (docs.yml runs them on every change anyway).
+          # Not docs: files the build embeds or installs (hem_embed_files and HemSdk.cmake).
+          is_docs() {
+            case "$1" in
+              docs/scene-format.md | docs/mcp.md | LICENSE | THIRD_PARTY_NOTICES.md) return 1 ;;
+              assets/brand/harcorp_mark_256.png | assets/brand/harcorp_mark_64.png) return 1 ;;
+              assets/brand/harcorp_wordmark.png | assets/brand/harcorp_wordmark_48.png) return 1 ;;
+              *.md | docs/* | assets/brand/* | LICENSE* | .vale.ini | .vale/*) return 0 ;;
+              .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/pull_request_template.md) return 0 ;;
+              .github/workflows/docs.yml | .github/workflows/standards-review.yml) return 0 ;;
+              tools/check_citations.py | tools/check_docs_updated.py | tools/docs_map.json) return 0 ;;
+              tools/standards_review.py) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            merge_group)  base="$QUEUE_BASE" ;;
+            *)            base="" ;;
+          esac
+          code=true
+          if [ -n "$base" ] && git fetch --no-tags --depth=1 origin "$base" \
+             && files=$(git diff --no-renames --name-only "$base" HEAD) && [ -n "$files" ]; then
+            code=false
+            while IFS= read -r f; do
+              if is_docs "$f"; then echo "docs  $f"; else echo "code  $f"; code=true; fi
+            done <<< "$files"
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          if [ "$code" = false ]; then
+            echo "Docs-only change: builds and tests are skipped; the required checks pass." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build:
     name: build (${{ matrix.name }})
+    needs: changes
+    # never skipped at job level (see changes); RUN gates the steps. macos-x64 is not a
+    # required check, so merge-queue runs leave it out and keep the macOS runners free.
+    if: ${{ !cancelled() }}
+    env:
+      RUN: ${{ needs.changes.outputs.code != 'false' && (matrix.name != 'macos-x64' || github.event_name != 'merge_group') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -33,36 +97,60 @@ jobs:
           - { name: macos-arm64,  os: macos-15,         cc: clang, gpu: true,  gui: false }
           - { name: macos-x64,    os: macos-15-intel,   cc: clang, gpu: false, gui: false }
     steps:
+      - name: Docs-only change, nothing to build
+        if: env.RUN != 'true'
+        run: echo "Builds and tests skipped (docs-only change, or macos-x64 in the merge queue)."
+
       - uses: actions/checkout@v4
+        if: env.RUN == 'true'
 
       - name: Install Linux packages
-        if: runner.os == 'Linux'
+        if: env.RUN == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq $LINUX_PACKAGES
 
       - name: Cache prebuilt dependencies
+        if: env.RUN == 'true'
         uses: actions/cache@v4
         with:
           path: build/_deps
           key: deps-${{ matrix.name }}-${{ hashFiles('cmake/*.cmake') }}
 
+      - name: Set up ccache
+        id: ccache
+        if: env.RUN == 'true'
+        uses: ./.github/actions/ccache-setup
+        with:
+          key: build-${{ matrix.name }}
+
       - name: Configure
+        if: env.RUN == 'true'
         shell: bash
         run: |
           if [ "${{ runner.os }}" != "Windows" ]; then export CC=${{ matrix.cc }}; fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
 
       - name: Build
+        if: env.RUN == 'true'
         run: cmake --build build --config Release --parallel
 
+      - name: ccache statistics and save
+        if: ${{ !cancelled() && env.RUN == 'true' }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache.outputs.key }}
+          matched-key: ${{ steps.ccache.outputs.matched-key }}
+
       - name: Version
+        if: env.RUN == 'true'
         shell: bash
         run: |
           exe=build/hem-cli; [ -f build/Release/hem-cli.exe ] && exe=build/Release/hem-cli.exe
           $exe --version
 
       - name: Unit tests
+        if: env.RUN == 'true'
         run: ctest --test-dir build -C Release -L unit --output-on-failure -V
 
       - name: Screen-reader adapter (starts on a window, the platform answers)
@@ -102,6 +190,7 @@ jobs:
             xvfb-run -a python3 tools/atspi_readback.py "$0"' "$(pwd)/build/hem"
 
       - name: SDK (install, then build and run the API test against it)
+        if: env.RUN == 'true'
         shell: bash
         run: |
           prefix="$(pwd)/sdk-install"
@@ -130,28 +219,28 @@ jobs:
           fi
 
       - name: GPU tests (software adapter where no GPU)
-        if: matrix.gpu
+        if: env.RUN == 'true' && matrix.gpu
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
       - name: GPU tests (probe Metal, non-blocking)
-        if: matrix.name == 'macos-x64'
+        if: env.RUN == 'true' && matrix.name == 'macos-x64'
         continue-on-error: true
         run: ctest --test-dir build -C Release -L gpu --output-on-failure -V
 
       - name: Install ffmpeg (tour recording test)
-        if: matrix.gui
+        if: env.RUN == 'true' && matrix.gui
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
 
       - name: GUI smoke test (xvfb)
-        if: matrix.gui
+        if: env.RUN == 'true' && matrix.gui
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
       - name: Upload smoke screenshot
-        if: matrix.gui && always()
+        if: always() && env.RUN == 'true' && matrix.gui
         uses: actions/upload-artifact@v4
         with:
           name: smoke-screenshot-${{ matrix.name }}
@@ -162,6 +251,8 @@ jobs:
 
   sanitize:
     name: sanitize (asan+ubsan)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -169,12 +260,23 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1
+      - name: Set up ccache
+        id: ccache
+        uses: ./.github/actions/ccache-setup
+        with:
+          key: sanitize-clang
       - name: Configure
         env:
           CC: clang
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=OFF -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
       - name: Build
         run: cmake --build build --parallel
+      - name: ccache statistics and save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache.outputs.key }}
+          matched-key: ${{ steps.ccache.outputs.matched-key }}
       - name: Unit tests
         env:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -191,6 +293,9 @@ jobs:
 
   bench:
     name: bench (CPU solver, informational)
+    needs: changes
+    # informational: not run in the merge queue
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
@@ -239,6 +344,8 @@ jobs:
 
   sanitize-app:
     name: sanitize (app, asan+ubsan)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -251,12 +358,23 @@ jobs:
         with:
           path: build/_deps
           key: deps-sanitize-app-${{ hashFiles('cmake/*.cmake') }}
+      - name: Set up ccache
+        id: ccache
+        uses: ./.github/actions/ccache-setup
+        with:
+          key: sanitize-app-clang
       - name: Configure
         env:
           CC: clang
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=ON -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_SANITIZE=ON -DHEM_BUILD_APP=ON -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
       - name: Build
         run: cmake --build build --parallel
+      - name: ccache statistics and save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache.outputs.key }}
+          matched-key: ${{ steps.ccache.outputs.matched-key }}
       - name: GUI smoke tests (a representative subset; software Vulkan under ASan is slow)
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
@@ -273,6 +391,8 @@ jobs:
 
   tsan:
     name: tsan (threads)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -281,12 +401,23 @@ jobs:
         with:
           path: build/_deps
           key: deps-tsan-${{ hashFiles('cmake/*.cmake') }}
+      - name: Set up ccache
+        id: ccache
+        uses: ./.github/actions/ccache-setup
+        with:
+          key: tsan-clang
       - name: Configure
         env:
           CC: clang
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_TSAN=ON -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEM_TSAN=ON -DHEM_BUILD_APP=OFF -DHEM_BUILD_SHARED=OFF -DHEM_WERROR=ON $CCACHE_CMAKE_ARGS
       - name: Build
         run: cmake --build build --parallel
+      - name: ccache statistics and save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache.outputs.key }}
+          matched-key: ${{ steps.ccache.outputs.matched-key }}
       - name: Threaded tests (MCP server, jobs, particles on the CPU, the app log)
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
@@ -294,6 +425,8 @@ jobs:
 
   analyze:
     name: analyze (clang-tidy, cppcheck)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -338,9 +471,36 @@ jobs:
           cppcheck --project=build/compile_commands.json --enable=warning,portability \
             --inline-suppr --error-exitcode=1 --quiet \
             -i "$(pwd)/build/_deps" --suppress='*:*/_deps/*' --suppress=missingIncludeSystem
+      - name: clang-tidy (SEI CERT C checks)
+        # The checks listed in tools/cert_gate.txt must stay clean; the rest are reported.
+        # Deliberate exceptions are recorded in docs/coding-standard.md.
+        run: |
+          run-clang-tidy-18 -p build -quiet -j "$(nproc)" -config-file=tools/clang-tidy-cert.yaml \
+            -header-filter='.*/(src|include)/.*' \
+            "$(pwd)/src/.*\.c$" > cert.log 2>&1 || true
+      - name: Summary and CERT gate (CERT, CWE Top 25)
+        # MISRA C runs in its own workflow (misra.yml): changed files on pull requests, all of
+        # src/ nightly, so this job stays fast.
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/analysis_summary.py --tidy cert.log \
+            --gate tools/cert_gate.txt --root "$(pwd)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis-reports
+          path: |
+            cert.log
+            clang-tidy.log
+          if-no-files-found: warn
 
   analyze-msvc:
     name: analyze (msvc)
+    needs: changes
+    # informational: not run in the merge queue
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -361,6 +521,7 @@ jobs:
 
   lint:
     name: lint (clang-format)
+    # runs on every change, docs-only included: it is quick and also renders the brand images
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -410,3 +571,29 @@ jobs:
             build-icons/icon_256.png
             build-icons/hem.iconset/icon_16x16.png
             build-icons/hem.iconset/icon_32x32.png
+
+  # Each push to main saves one ccache entry per job (at most 500 MB each, CCACHE_MAXSIZE). Keep
+  # only the newest per job so the repository stays well inside the 10 GB Actions cache quota.
+  # Write access to the caches stays in this job, which runs no repository code.
+  ccache-prune:
+    name: ccache (prune old main entries)
+    needs: [build, sanitize, sanitize-app, tsan]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete all but the newest ccache entry of each job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --ref refs/heads/main --key ccache-v1- --limit 1000 \
+              --json id,key,createdAt \
+            | jq -r 'group_by(.key | sub("-[0-9a-f]{40}$"; ""))
+                     | .[] | sort_by(.createdAt) | reverse | .[1:][] | "\(.id) \(.key)"' \
+            | while read -r id key; do
+                echo "delete $key"
+                gh cache delete "$id"
+              done
