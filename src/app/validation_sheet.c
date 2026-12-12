@@ -85,7 +85,9 @@ static void worker(void *arg) {
         const time_t now = time(NULL);
         const struct tm *tm = gmtime(&now);
         if (tm) {
-            strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", tm);
+            if (strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", tm) == 0) {
+                date[0] = '\0'; /* contents are unspecified when it does not fit */
+            }
         }
         const VvReportInfo info = {.version = hem_version_string(),
                                    .git_sha = hem_git_sha(),
