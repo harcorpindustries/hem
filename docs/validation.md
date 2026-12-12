@@ -269,7 +269,7 @@ under ASME V&V 40-2018 or NASA-STD-7009B.
 | Validation (comparison with references) | FSV (IEEE 1597.1-2022), errors against tolerances, E and u_val (ASME V&V 20) | report checks and series |
 | Regression test | Every pull request runs the unit, GPU and GUI suites on five platform builds | `.github/workflows/ci.yml` |
 | Static analysis and robustness | -Werror on three compilers, ASan/UBSan, TSan, cppcheck, clang-tidy, MSVC /analyze | `ci.yml` jobs |
-| Configuration management | GitHub Flow, reviewed pull requests, Conventional Commits, versioned releases | `CHANGELOG.md`, `release.yml` |
+| Configuration management | GitHub Flow, reviewed pull requests, Conventional Commits ([Conventional Commits 1.0.0](standards.md#conventional-commits)), versioned releases | `CHANGELOG.md`, `release.yml` |
 | Anomaly reporting | Failing cases are reported, never hidden; tolerances are not loosened | nightly job summary, issues |
 | V&V reporting | Markdown, HTML and JSON report per run | `validation-report` artifact |
 | Independence | Partial: references are independent (exact solutions, published tables, standards), and the V&V is done by the development team | (no independent V&V organisation) |
