@@ -84,7 +84,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
   `examples/world/fluid_heated_plate.json`.
 - CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
-  (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
+  (CommonMark ([CommonMark 0.31.2](docs/standards.md#commonmark)) and GitHub Flavored Markdown), Vale reports prose against the Google developer
   documentation style guide, lychee checks links inside the repository on every pull request
   and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
   Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
