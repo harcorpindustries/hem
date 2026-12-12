@@ -1165,14 +1165,16 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 
 ## Accessibility
 
-HEM follows the WCAG 2.2 level AA success criteria (W3C Recommendation, 12 December 2024
-update) as tested here, applied to a desktop app the way W3C's WCAG2ICT ([WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict)) guidance describes,
-with ISO 9241-171:2025 (software accessibility) as guidance. EN 301 549 ([EN 301 549 V4.1.1](docs/standards.md#en-301-549)) V3.2.1, the version
-harmonised under the European Accessibility Act today, takes its software requirements from
-WCAG 2.1; V4.1.1 (2026), which brings in WCAG 2.2, is awaiting its listing in the EU's
-Official Journal. WCAG 3 ([WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)) is a Working Draft and is tracked, not followed. These tests check
-the criteria below; they are not a certification, and the screen-reader criteria are not met
-yet (see "Screen readers").
+HEM follows the [WCAG 2.2](docs/standards.md#wcag) level AA success criteria (W3C
+Recommendation, 12 December 2024 update) as tested here, applied to a desktop app the way
+[WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict) describes, with
+[ISO 9241-171:2025](docs/standards.md#iso-9241-171) (software accessibility) as guidance.
+[EN 301 549 V4.1.1](docs/standards.md#en-301-549) (2026) brings in WCAG 2.2 and is awaiting
+its listing in the EU's Official Journal; until then V3.2.1, which takes its software
+requirements from WCAG 2.1, is the version harmonised under the European Accessibility Act.
+[WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3) is tracked, not followed. These tests check
+the criteria below and the screen-reader ones under "Screen readers"; they are not a
+certification.
 
 | Criterion | What the app does | Test |
 |---|---|---|
@@ -1197,12 +1199,71 @@ pixels.
 
 ### Screen readers
 
-The UI is drawn by the app (Nuklear on the GPU), so the platform accessibility APIs
-(NSAccessibility ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)) on macOS, UI Automation on Windows, AT-SPI on Linux) see one window with no
-controls in it, and screen readers cannot read it. 1.1.1, 1.3.1, 4.1.2 and 4.1.3 are therefore
-not met. The way to meet them is an accessibility tree built each frame from the same widget
-calls (role, name, value, state, bounds, focus) and handed to AccessKit ([AccessKit 0.24.0](docs/standards.md#accesskit)), which implements all
-three platform APIs and has a C API. It is not scheduled yet.
+The UI is drawn by the app (Nuklear on the GPU), so the system sees one window with nothing in
+it unless the app describes it. HEM builds an **accessibility tree** every frame from the same
+widget calls that draw the window, and hands it to the platform's accessibility interface
+through [AccessKit 0.24.0](docs/standards.md#accesskit):
+[NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api), that
+is NSAccessibility (VoiceOver) on macOS, UI Automation (Narrator, NVDA, JAWS) on Windows and
+AT-SPI (Orca) on Linux. User instructions are in
+[docs/accessibility.md](docs/accessibility.md).
+
+- **The tree** (`src/app/a11y_tree.c`) is plain data, tested on its own. Each node has:
+  - a role, a name, a value and a description;
+  - its state (on or off, open or closed, selected, disabled, modal, live);
+  - a number with its range, its bounds and the actions it takes;
+  - its place in the Tab order, and for text fields the caret and the selection.
+
+  Node ids are stable from frame to frame, so a reader keeps its place. A panel is a pane
+  named after its panel; a sheet or a question is a modal dialog named by its title.
+- **The widgets** (`src/app/a11y_ui.c`) add their own nodes as they draw.
+  - A control is named by its label, its tooltip, or the label drawn just before it in the
+    same panel (`hem_ui_label()`), or explicitly (`hem_a11y_ui_name_next()`).
+  - The control with the focus ring is the screen reader's focus. A screen reader moving
+    the focus moves the ring (`hem_ui_focus_set()`).
+  - Actions a reader asks for (press, set a value, step it, open or close) are queued from
+    the platform's thread and taken by the same widget on the next frame. They do exactly
+    what a click or a key does.
+- **Live regions:**
+  - the run status is a polite status;
+  - errors are assertive, warnings and notices polite;
+  - the top bar's time, step and speed are plain labels, so a running simulation does not
+    talk over everything.
+- **Text alternatives:** the field view is an image described in words (component, plane and
+  position, colour range, step, run state).
+- **The adapters** are `src/app/a11y_adapter_macos.c`, `_windows.c` and `_linux.c`. Each is
+  made before the main window is first shown, which UI Automation needs, and told when the
+  window gains or loses the focus.
+  - The tree is published only when it changes, and passed on only while a reader listens.
+  - AccessKit's shared library is loaded at run time from beside the app (`cmake/AccessKit.cmake`,
+    pinned and checksummed). Without it, the app logs a warning and runs on.
+  - The switch is Settings > General > Screen reader support, `--no-screen-reader` or
+    `HEM_SCREEN_READER=0`.
+
+| Requirement | What the app does | Test |
+|---|---|---|
+| WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
+| WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
+| WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |
+| WCAG 2.2 SC 1.1.1 Non-text Content | The field view is described in words | `gui.a11y` |
+| ISO 9241-171:2025 | The interface is exposed to assistive technology through the platform's accessibility services, with focus and actions both ways | `hem --a11y-adapter-test` on every CI runner |
+| EN 301 549 V4.1.1 clause 11 (software), 11.5.2 interoperability with assistive technology | The platform accessibility service is used; objects report role, name, state, value, bounds and actions; focus and changes are notified; a reader can set focus, values and states | `hem --a11y-adapter-test`, `unit.a11y_tree`, `gui.a11y` |
+
+`hem --a11y-adapter-test` starts the adapter on a window with a small tree on every runner
+and asks the platform for it in this process:
+
+- **macOS:** the content view's accessibility children, walked to the "Run" button, which
+  must be an `AXButton`.
+- **Windows:** `WM_GETOBJECT` for UI Automation's root, which must return a provider.
+- **Linux:** the tree published on a test session's accessibility bus.
+
+`--a11y-adapter-test missing` runs the app with the library absent and checks it runs on.
+
+Not covered yet (also in docs/accessibility.md):
+
+- view windows opened on their own;
+- plots and the 3D view described in words;
+- the caret in text fields other than the value fields.
 
 ## Adding UI
 
