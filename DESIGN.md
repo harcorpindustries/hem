@@ -88,19 +88,57 @@ tokens in `theme.h` too:
 
 ### Plot traces
 
-Probe traces cycle through these colours, in order:
-`#5BFF8F` green, `#FFB000` amber, `#00D8FF` cyan, `#FF5E9C` pink, `#C9D9CE` grey, `#9C7BFF` violet.
+Probe and S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) traces cycle through these colours, in order (`HEM_TRACE_COLORS` in
+`theme.h`): `#5BFF8F` green, `#FFB000` amber, `#7FC8FF` sky blue, `#FF5E9C` pink, `#C9D9CE`
+grey, `#9C7BFF` violet. Particle species use the Okabe–Ito palette (Okabe and Ito 2008, "Color
+Universal Design"; `HEM_SPECIES_COLORS`): `#56B4E9`, `#E69F00`, `#009E73`, `#F0E442`, `#CC79A7`,
+`#D55E00`.
+
+Within each set, every pair stays at least 10 apart in CIEDE2000 (CIE 015:2018) for normal
+vision and for protanopia, deuteranopia and tritanopia, simulated with the severity-1.0
+matrices of Machado, Oliveira and Fernandes (2009). Traces are also drawn as text in the probe
+legend, so each keeps 4.5:1 on the panel. The third trace was cyan `#00D8FF`, which a
+tritanope could not tell from the first trace (7.9 apart). The species set was a custom
+one whose blue and violet merged for deuteranopes (0.8 apart). `unit.colormap_cvd` checks
+the palettes. Each trace and species also has a name in its legend, so colour is never the
+only cue.
 
 ### Field colormaps
 
-Defined in `shaders/slice.wgsl`. **Auto** picks Night vision for magnitudes (|E|, |H|) and
-Diverging for signed components.
+Defined in `shaders/slice.wgsl` and `shaders/volume.wgsl`, with the same ramps on the CPU in
+`src/io/slice_image.c` (MCP ([MCP 2025-11-25](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) for magnitudes
+(|E|, |H|, densities) and Diverging for signed components.
+
+No formal standard covers colour maps for scientific data. HEM follows the published design
+criteria. A sequential map must be perceptually uniform, with even steps in a uniform colour
+space and lightness that rises at every step. It must also keep its order for the three
+colour-vision deficiencies. Viridis (van der Walt and Smith 2015) and cividis (Nuñez,
+Anderton and Renslow 2018, PLOS ONE 13(7): e0199239) were designed to meet these criteria.
+Colour differences are judged with CIELAB and CIEDE2000 (CIE 015:2018, Colorimetry, 4th
+edition).
 
 | Name | Ramp | Default for |
 |---|---|---|
-| Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | magnitudes |
+| Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) | standard perceptual viridis (dark violet → teal → yellow) | magnitudes |
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
-| Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) | standard perceptual viridis | user choice |
+| Cividis | blue → grey → yellow, even for every kind of colour vision | user choice |
+| Night vision | background → deep green `#09381C` → accent green → near-white `#EBFFF0` | user choice |
+
+CI checks the maps (`unit.colormap_cvd`) for normal vision, protanopia, deuteranopia and
+tritanopia. It checks:
+
+- Viridis and cividis get lighter at every one of 64 steps, over at least 60 units of L*.
+- Their largest CIEDE2000 step is at most 2.6 times their smallest for normal vision
+  (viridis 1.95, cividis 2.14). Cividis also stays within that bound for all three
+  deficiencies.
+- The diverging map gets lighter away from zero on both sides, and its two sides stay at
+  least 20 apart from a quarter of full scale on.
+
+Night vision, the brand's green ramp, was the default for magnitudes until 2026-12. It is
+kept as a choice but is not perceptually uniform: its steps vary 8.4-fold. CI also simulates
+the three deficiencies on the gui-smoke screenshots (`tests/gui/cvd_screens.py`), puts the
+results in the screenshot artifact (`cvd/`), and fails if two colours of the same meaning set
+(semantic, traces, species) come within 10 on screen.
 
 **Smooth field** (Display menu, on by default): the slice texture keeps one texel per cell,
 and `shaders/slice_quad.wgsl` interpolates the colours bilinearly between cell centres at
@@ -170,7 +208,23 @@ Writing rules:
   ticks `100 nm`). Lengths, times and frequencies are never shown in a fixed unit, so a
   2 µm scene with 10 nm cells reads like a 200 mm one with 1 mm cells. Fields are `V/m`,
   `A/m`; impedances `50 Ω`.
-- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.2e-3 V/m`.
+- **Numbers and units follow ISO 80000-1:2022 and the SI Brochure** (9th edition, text
+  version 4.01 of 2026). Every value on screen goes through `src/io/si_units.h`:
+  - a space between the number and the unit, also before `%` and `°C` (`42 %`, `20 °C`),
+    but none before the plane-angle signs (`45°`, `5′`): `hem_unit_space()`;
+  - the minus sign U+2212, never a hyphen (`−3.2 dB`); a signed readout shows `+` too
+    (`+1.234 mV/m`, `hem_format_si_signed()`);
+  - powers of ten as `× 10⁻³`, never `e-3`: a unit that takes a prefix gets one
+    (`1.234 mV/m`), and a value whose unit takes none (a count, a density per hertz, a
+    relative permittivity ([IEC 80000-6:2022](docs/standards.md#em-quantities))) is written `1.234 × 10¹²` (`hem_format_sci()`, `hem_format_number()`);
+  - columns of numbers line up in the mono font with `hem_text_pad_left()`, which counts the
+    minus sign as one character.
+
+  CI checks the app's sources for format strings that would bypass these helpers
+  (`unit.units_on_screen`: no `%e` or `%g`, no `%d%%`, no hyphen in front of a number, no
+  `%+`). Clipboard text, CSV ([RFC 4180](docs/standards.md#csv)) files and the log keep machine-readable numbers and are marked
+  `units-lint: ok`.
+- **Symbols, not spelled-out names**: `εr`, `μr`, `σ (S/m)`, `±1.200 mV/m`.
 - **Plain names in lists**: scene tree rows read `name · Box, copper`, not abbreviations.
 - **Short, plain state words**: No scene, Ready, Running, Paused, Complete, Unstable, Error.
 - **Status pairs**: a dim label followed by a bright mono value (`Step  1250 / 1500`).
@@ -926,7 +980,7 @@ show the field inside the domain as a volume, not only one slice.
   setting and is corrected for the step length.
 - **Isosurface:** the first sample past a level, refined by bisection, shaded with the
   view's head light from the gradient (two-sided, soft rim). Magnitudes: accent green, the
-  second level warn amber at 35 % (Viridis: the map's colour). Signed components: amber
+  second level warn amber at 35 % (Viridis and Cividis: the map's colour). Signed components: amber
   where positive, cyan where negative, the second level lighter. 85 % opaque, 55 % over a
   cloud.
 - **Quality:** Fast, Balanced, Fine: 160, 320, 640 steps at most, 1, 0.6, 0.35 texels a
@@ -996,7 +1050,7 @@ drawing; both are read back asynchronously, so the app and the solver never wait
     one, **Replay** and **Export .csv** (secondary buttons).
   - The detector plane in a well: photons appear one by one and build up the pattern, on a
     logarithmic clock from 1 to all events over 6 s (Replay starts again). The newest 400
-    photons are near-white `#EBFFF0` dots (3 px); older ones merge into a night-vision
+    photons are near-white `#EBFFF0` dots (3 px); older ones merge into a viridis
     density grid (about 2,400 cells, so the draw list stays within 16-bit indices).
     Intensity shows the flux on the same grid. A thin plane (a 2-D scene) is stretched to
     half the well's height, and the axis label says so. Plane extents are labelled in mm in
