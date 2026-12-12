@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report, heat-transfer cases, following [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms: [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)):
+  - Code verification ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)) by the observed order ([Celik et al. 2008](docs/standards.md#gci)) against exact solutions: the erfc slab and steady anisotropic 3-D conduction.
+  - Grid convergence index (Celik et al. 2008) and E ± u_val for: the slab, the 3-D cube, the Stefan problem, concentric-sphere radiation, and microwave heating (EM to heat).
+  - Contact resistance, with the profile compared by FSV ([IEEE Std 1597.1-2022](docs/standards.md#cem-validation)).
+  - Gray parallel plates, and the energy budget for all three time schemes.
 - Docs: registry entries for the screen-reader work: [WCAG 3.0 (Working Draft)](docs/standards.md#wcag-3)
   (tracked, not followed), [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict), the
   platform accessibility interfaces ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
@@ -131,6 +136,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   floats) and they come back once; on the CPU and on several GPUs they are kept on the host
   in double precision. The `em` module averages its absorbed power with them, so a GPU solve
   no longer reads the whole field back on every step of the averaging window.
+- Docs: `docs/requirements.md` gives each requirement an ID (`REQ-<area>-<nnn>`), a "shall"
+  statement, its PLAN.md source and how it is verified, traced to the tests (ISO/IEC/IEEE
+  29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148)):2018); `tools/check_traceability.py` checks in CI (`traceability.yml`) that every
+  named test exists. `docs/testing.md` is the test plan and per-module test design
+  (ISO/IEC/IEEE 29119 parts 1 to 4). `docs/architecture.md` gains an architecture
+  description after ISO/IEC/IEEE 42010:2022: stakeholders and concerns, viewpoints, and
+  module, runtime, GPU and interface views as Mermaid diagrams.
+- CI: a coverage workflow (`coverage.yml`) measures line, branch and function coverage of
+  `src/` with gcov and gcovr over the unit, GPU and GUI tests, and publishes the summary and
+  an HTML report (report only).
 - Standards registry: 41 entries for the software-engineering, security, documentation and
   user-interface standards HEM follows, in three new sections of `docs/standards.md`. Where
   HEM does not follow the newest edition, the entry says why (for example, the C language
@@ -143,6 +158,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([ISO/IEC/IEEE 26511:2018](docs/standards.md#iso-26511),
   [ISO/IEC/IEEE 26513:2017](docs/standards.md#iso-26513),
   [ISO/IEC/IEEE 26514:2022](docs/standards.md#iso-26514)).
+- App and MCP: the **Cividis** ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) colour map (Nuñez, Anderton and Renslow 2018). It reads the
+  same for every kind of colour vision. It is in Display ▸ Colour map, in the settings
+  sheet, and in the `colormap` argument of `app_control` and the MCP picture tools
+  (`"cividis"`).
+- CI: `unit.colormap_cvd` simulates protanopia, deuteranopia and tritanopia (Machado et al.
+  2009) and checks the colour maps and the trace and species colours with CIEDE2000
+  (CIE 015:2018). `tests/gui/cvd_screens.py` simulates the same on the gui-smoke screenshots,
+  adds the results to the screenshot artifact, and fails if two colours of the same meaning
+  come too close on screen.
 - `CONTRIBUTING.md` gains "Branching and releases": [GitHub Flow](docs/standards.md#github-flow)
   with trunk-based practice, branch names after
   [Conventional Branch 1.1.0](docs/standards.md#conventional-branch) (and how HEM differs),
@@ -174,6 +198,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   with version 2.0 keywords: `[Version]`, `[Number of Ports]`, `[Two-Port Data Order] 21_12`,
   `[Number of Frequencies]`, `[Network Data]`, `[End]`, frequencies in increasing order, and
   `[Reference]` for ports with different impedances (these were refused before).
+- App: numbers on screen follow ISO 80000-1:2022 and the SI Brochure (9th edition): the
+  minus sign instead of a hyphen, a space before `%`, powers of ten as `× 10⁻³` instead of
+  `e-3`, and field values with an SI prefix (`±1.200 mV/m`) in the field header, the colour
+  bar, the cursor readout and the probe legend. The photons, sound and results views, the
+  S-parameter ([Kurokawa 1965](docs/standards.md#s-parameters)) readout and the scene tree use the same helpers (`hem_format_si_signed`,
+  `hem_format_fixed`, `hem_format_sci`, `hem_format_number` in `src/io/si_units.h`). A typed
+  value may start with the minus sign. CI checks the app's format strings
+  (`unit.units_on_screen`).
+- App and MCP: **Auto** now shows magnitudes in viridis, which is perceptually uniform and
+  keeps its order for colour-vision deficiency ([Machado et al. 2009](docs/standards.md#cvd-simulation)). It was the night-vision green ramp before;
+  signed components keep the cyan–amber diverging map. The photons view and the particle and
+  photon density pictures of the MCP tools also use viridis. Night vision is still a choice.
+- App: the third trace colour is sky blue `#7FC8FF` instead of cyan, which tritanopes could
+  not tell from the first trace. Particle species use the Okabe–Ito palette, whose colours
+  stay apart for every kind of colour vision.
 - CI: `gpu.heat` runs one case of each kind on every pull request (`--fast`); the full set
   (every scheme, the erfc slab, explicit phase change, concentric spheres) is `gpu.heat_full`,
   run nightly by `.github/workflows/nightly.yml`.
