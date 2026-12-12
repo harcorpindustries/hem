@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report, acoustics cases:
+  - ISO 3382-1 measures (EDT, T20, T30, C80, D50, centre time, and the Schroeder curve by FSV) on synthetic decays with known answers.
+  - IEC 61260-1:2014 base-ten band frequencies, with the octave and one-third-octave filter attenuation curves and effective bandwidth (reported).
+  - Sabine, Eyring and the ISO 354 absorption area.
+  - Room modes on three grids, with the observed order and GCI.
+  - A reverberant room against Eyring (ISO 3382-2:2008).
 - Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
   `tests/validation/cases`), each naming the standard and clause whose procedure it follows,
   its reference with citation, the quantity, the tolerance and where it comes from, and the

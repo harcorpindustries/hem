@@ -180,6 +180,7 @@ add_library(hem_validation STATIC
   src/validation/vv_registry.c
   src/validation/vv_report.c
   tests/validation/cases/vv_thermo.c
+  tests/validation/cases/vv_acoustics.c
 )
 target_include_directories(hem_validation
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/src
