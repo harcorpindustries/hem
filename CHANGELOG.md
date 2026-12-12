@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report (Phase 14): a registry of validation cases (`src/validation`, cases under
+  `tests/validation/cases`), each naming the standard and clause whose procedure it follows,
+  its reference with citation, the quantity, the tolerance and where it comes from, and the
+  grids. Metrics: Feature Selective Validation (ADM, FDM, GDM, confidence histograms, GRADE and
+  SPREAD; IEEE Std 1597.1-2022), the grid convergence index with the observed order and the
+  extrapolated value (Celik et al. 2008, ASME V&V 20-2009 (R2021)), relative and absolute
+  errors, and validation comparisons E and u_val. The report is written as Markdown, a
+  self-contained HTML page with SVG plots, and JSON. `hem-cli validate [--case ID]
+  [--report DIR] [--quick] [--gpu] [--list]` runs it. First cases: IAPWS-IF97 (R7-97(2012))
+  verification tables, ice sublimation (R14-08(2011)), Peng-Robinson and psychrometrics. The
+  ctest results stay the authoritative pass/fail. See [docs/validation.md](docs/validation.md).
 - `docs/conformance.md`: an audit of file formats, quantities and physics models against the
   current editions of their standards (Touchstone 2.1, IEEE 145-2025, IEC/IEEE 62704-1:2026,
   CODATA 2022, ISO 80000, VTK ([Kitware VTK file formats](docs/standards.md#vtk)), RIFF/WAVE
