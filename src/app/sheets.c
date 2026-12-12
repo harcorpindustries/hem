@@ -4,6 +4,7 @@
  * Save as when the system has no file dialog (Linux without zenity or kdialog).
  */
 #include "app/app.h"
+#include "app/keys.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -16,11 +17,7 @@
 
 #define S(x) ((x) * app->w->scale)
 
-#ifdef __APPLE__
-#define MOD "Cmd+"
-#else
-#define MOD "Ctrl+"
-#endif
+/* MOD and the platform's shortcut labels: app/keys.h */
 
 void hem_sheet_open(App *app, HemSheet sheet) {
     hem_menu_close(app);
@@ -48,7 +45,7 @@ static const Shortcut k_general[] = {
     {MOD "S", "Save"},
     {MOD "Shift+S", "Save as"},
     {MOD "Z", "Undo"},
-    {MOD "Shift+Z", "Redo"},
+    {KEY_REDO, "Redo"},
     {MOD "D", "Duplicate the selection"},
     {"Delete", "Delete the selection"},
     {MOD "Enter", "Apply edits"},
@@ -62,7 +59,8 @@ static const Shortcut k_general[] = {
     {"Esc", "Close a menu, dialog or the welcome screen"},
     {MOD "1  2  3", "Show or hide Scene, Simulation, Log"},
     {MOD "Shift+F", "Focus on the working area"},
-    {"F11", "Full screen"},
+    {KEY_FULLSCREEN, "Full screen"},
+    {KEY_QUIT, LABEL_QUIT " (asks about unsaved changes)"},
 };
 
 static const Shortcut k_view[] = {

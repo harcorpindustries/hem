@@ -217,6 +217,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - App: the third trace colour is sky blue `#7FC8FF` instead of cyan, which tritanopes could
   not tell from the first trace. Particle species use the Okabe–Ito palette, whose colours
   stay apart for every kind of colour vision.
+- App: the menus follow each platform's conventions (Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME
+  HIG):
+  - items that ask for more end in the ellipsis character (Open…, Save as…, Settings…);
+  - on Windows the last File item is Exit (Alt+F4) and Redo shows Ctrl+Y;
+  - on macOS Full screen shows Ctrl+Cmd+F;
+  - the keyboard shortcuts list matches.
+  The labels per platform are in one place (`src/app/keys.h`). A greyed-out menu item says
+  why ("Open a scene first", "Not during a port sweep") while the pointer is on it.
 - App: type sizes and the derived tones are design tokens in `src/app/theme.h`
   (`HEM_TYPE_*`; `HEM_COL_WELL`, `HEM_COL_GRID` and the others), following ISO 9241-112:2025
   and ISO 9241-125:2017. CI checks that the app's drawing code uses them (`unit.ui_tokens`):
