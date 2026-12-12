@@ -144,3 +144,5 @@ An aspect is added the same way every time:
   material library's names (generated from `data/materials/library.json` at build time) and
   the CRC-32 table. Nothing in these paths is filled lazily or shared between instances: state
   that needs a lock lives in the object that owns it (an MCP server's send lock is the server's).
+
+<!-- docs-only CI check: temporary, reverted in the next commit -->
