@@ -1,7 +1,7 @@
 # C coding standard
 
-HEM's C code follows the procedure of the SEI CERT C Coding Standard, uses MISRA C as
-guidance, and is checked against the CWE Top 25 Most Dangerous Software Weaknesses. This page
+HEM's C code follows the procedure of the SEI CERT C ([SEI CERT C (2016)](standards.md#sei-cert-c)) Coding Standard, uses MISRA C ([MISRA C:2025](standards.md#misra-c)) as
+guidance, and is checked against the CWE Top 25 ([2025 CWE Top 25](standards.md#cwe-top-25)) Most Dangerous Software Weaknesses. This page
 says which editions, how CI checks them, and every deliberate exception (a *deviation*) with
 its reason. It names guidelines by their identifiers only: the standards' own text is not
 reproduced here, and CI prints identifiers only.
@@ -10,7 +10,7 @@ reproduced here, and CI prints identifiers only.
 
 | Standard | Edition HEM follows | Status (checked 2026-12-10) | Notes |
 |---|---|---|---|
-| ISO/IEC 9899 (the C language) | C11 (ISO/IEC 9899:2011), built as C11 | C23 (ISO/IEC 9899:2024) is the latest | See [Why C11 and not C23](#why-c11-and-not-c23). |
+| ISO/IEC 9899 (the C language) | [ISO/IEC 9899:2011 (C11)](standards.md#c-language), built as C11 | C23 (ISO/IEC 9899:2024) is the latest | See [Why C11 and not C23](#why-c11-and-not-c23). |
 | [SEI CERT C Coding Standard](https://cmu-sei.github.io/secure-coding-standards/sei-cert-c-coding-standard/) | 2016 edition (the last published book), plus the rules of the living web edition that clang-tidy implements | The web edition is a work in progress; the 2016 edition is the latest release | The 2016 edition covers C11, which matches HEM. |
 | MISRA C | Guidance only; checked against MISRA C:2012 with amendments 1 and 2 | MISRA C:2025 (March 2025) is the latest edition | See [MISRA C](#misra-c). |
 | [CWE Top 25](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html) | 2025 list (MITRE and CISA, December 2025) | Latest | Used to rank findings, not as a rule set. |

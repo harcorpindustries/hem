@@ -134,7 +134,7 @@ An aspect is added the same way every time:
 ## Ownership and lifetimes
 
 The C code that implements these rules follows the coding standard in
-[coding-standard.md](coding-standard.md) (SEI CERT C checks in CI, MISRA C as guidance).
+[coding-standard.md](coding-standard.md) (SEI CERT C ([SEI CERT C (2016)](standards.md#sei-cert-c)) checks in CI, MISRA C ([MISRA C:2025](standards.md#misra-c)) as guidance).
 Numbers from text (command lines, environment variables, preferences, resource IDs) are
 parsed by one module, `src/io/parse_num.h`: the whole text must be a number in range, so
 `10k` or `2x` is refused instead of becoming 10 or 2.
