@@ -13,5 +13,6 @@ license; the HEM proprietary license does not apply to them.
 | Inter | UI font (embedded) | SIL Open Font License 1.1 | https://github.com/rsms/inter |
 | JetBrains Mono | numeric / log font (embedded) | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono |
 | cJSON | JSON scene files | MIT | https://github.com/DaveGamble/cJSON |
+| Matplotlib colour map data | 33 samples of the cividis colour map (Nuñez, Anderton and Renslow 2018) | Matplotlib License (BSD-style) | https://github.com/matplotlib/matplotlib |
 
 Full license texts are distributed with each component's source.
