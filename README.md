@@ -7,7 +7,7 @@
 *by [Harcorp Industries](https://harcorp.ai)*
 
 **A GPU world engine**: physics simulation, CAD, electronics design, robotics, 3D content
-creation and film/video production in one tool, written in pure C11 on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
+creation and film/video production in one tool, written in pure C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language)) on [WebGPU](https://www.w3.org/TR/webgpu/) (wgpu-native).
 Runs on macOS (Metal), Windows (D3D12 / Vulkan) and Linux (Vulkan). Today HEM is a complete
 GPU 3D FDTD electromagnetic simulator; the rest is on the roadmap in [PLAN.md](PLAN.md).
 It is one universal tool, not a bundle: every object can be designed, wired, simulated, animated, rendered and manufactured in the same document, and every feature is open both to people in the app and to AI agents through MCP ([MCP 2025-11-25](docs/standards.md#mcp)).
@@ -187,10 +187,13 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 
 - Branching: GitHub Flow. Short-lived `feat/`, `fix/`, `perf/`, `refactor/`,
   `docs/`, `ci/`, `chore/` branches, squash-merged into `main` via pull request.
-- Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/).
+- Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) ([Conventional Commits 1.0.0](docs/standards.md#conventional-commits)).
 - Versions follow [Semantic Versioning 2.0.0](https://semver.org/); see `CHANGELOG.md`.
 - All builds and tests run on GitHub Actions.
 - UI design rules (palette, radii, type, components, motion) are in `DESIGN.md`.
+- C code follows the SEI CERT C rules that CI checks, with MISRA C as guidance; the
+  editions, checks and recorded exceptions are in
+  [docs/coding-standard.md](docs/coding-standard.md).
 - Every change updates its docs and `CHANGELOG.md`, and cites standards on first use; see
   [CONTRIBUTING.md](CONTRIBUTING.md).
 

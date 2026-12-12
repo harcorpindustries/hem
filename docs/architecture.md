@@ -133,6 +133,9 @@ An aspect is added the same way every time:
 
 ## Ownership and lifetimes
 
+The C code that implements these rules follows the coding standard in
+[coding-standard.md](coding-standard.md) (SEI CERT C checks in CI, MISRA C as guidance).
+
 - The document (cJSON) is owned by whoever opened it: the app, or the MCP scene store.
   Operators borrow it for one call.
 - `HemScene` owns everything parsed from the document. It is rebuilt from the document and never

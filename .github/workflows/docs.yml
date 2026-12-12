@@ -3,6 +3,10 @@ name: Docs
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  # the merge queue re-checks every Markdown file (none of these jobs is a required check;
+  # docs-updated is pull-request only, since it reads the pull request's labels and body)
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 

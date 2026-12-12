@@ -1,0 +1,7 @@
+# SEI CERT C checks (clang-tidy names) that must report nothing on src/: one pattern per
+# line, '!' excludes, the last matching line wins. The analyze job fails on a finding in a
+# gated check. Policy and deviations: docs/coding-standard.md.
+cert-*
+# report only until the return-value and number-parsing fixes land
+!cert-err33-c
+!cert-err34-c
