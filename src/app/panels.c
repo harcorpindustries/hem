@@ -2519,10 +2519,9 @@ static void probes_panel(App *app) {
     /* with particles: their section, plot and rows below */
     const int prow = particle_rows(app) + (app->part.dropped > 0 ? 1 : 0);
     const float particles_h = prow > 0 ? 40.0f + 72.0f + 8.0f + 28.0f * (float)prow : 0.0f;
-    float remaining =
-        app->w->r_probes.h - (nk_widget_bounds(ctx).y - app->w->r_probes.y) -
-        S(32.0f * (float)legend_rows + 28.0f * (float)extra_row + 32.0f + 12.0f + 8.0f +
-          particles_h);
+    float remaining = app->w->r_probes.h - (nk_widget_bounds(ctx).y - app->w->r_probes.y) -
+                      S(32.0f * (float)legend_rows + 28.0f * (float)extra_row + 32.0f + 12.0f +
+                        8.0f + particles_h);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
