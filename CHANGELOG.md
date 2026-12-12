@@ -90,7 +90,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
   `examples/world/fluid_heated_plate.json`.
 - CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
-  (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
+  (CommonMark ([CommonMark 0.31.2](docs/standards.md#commonmark)) and GitHub Flavored Markdown), Vale reports prose against the Google developer
   documentation style guide, lychee checks links inside the repository on every pull request
   and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
   Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
@@ -156,9 +156,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,
   so the citations work on the release page.
-- CI: the `analyze` job checks the C code against the SEI CERT C Coding Standard (clang-tidy
+- CI: the `analyze` job checks the C code against the SEI CERT C ([SEI CERT C (2016)](docs/standards.md#sei-cert-c)) Coding Standard (clang-tidy
   `cert-*`; the checks in `tools/cert_gate.txt` fail the job). A new `misra.yml` workflow
-  reports MISRA C:2012 findings from the cppcheck add-on as guidance, with CWE ids ranked by
+  reports MISRA C ([MISRA C:2025](docs/standards.md#misra-c)):2012 findings from the cppcheck add-on as guidance, with CWE ids ranked by
   the 2025 CWE Top 25: the C files a pull request changes, and all of `src/` nightly. `docs/coding-standard.md` gives the
   editions, why HEM stays on C11, and each deviation with its reason.
 - Code: integer loop counters where a float counter could stall or skip (the 3D view's TF/SF
