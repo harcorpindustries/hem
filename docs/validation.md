@@ -116,6 +116,36 @@ u_val = sqrt(u_num^2 + u_input^2 + u_D^2), with u_num taken from the GCI. Where 
 is an exact solution, u_D and u_input are zero; E is then the discretisation error, and
 |E| <= u_val shows that the GCI bounds it.
 
+## Heat-transfer cases
+
+The heat cases follow the procedure of ASME V&V 20-2009 (R2021). Scenes and tolerances are
+those of the authoritative ctests `unit.heat` and `unit.heat_em`. u_num is the fine-grid GCI
+divided by 1.25 (a standard uncertainty). Against exact references u_D = u_input = 0, so E is
+the discretisation error.
+
+| Case | Reference | Grids (full level) | Tolerance (source) |
+|---|---|---|---|
+| `heat.erfc_slab` | erfc solution of a semi-infinite solid | 50, 100, 200 cells, Crank-Nicolson, dt 0.005 s | 0.006 K on 200 cells; order >= 1.72 (`unit.heat`) |
+| `heat.steady_3d` | triple Fourier series of the equivalent isotropic box | 11^3, 21^3, 41^3 | 0.25 % / 0.8 %; order >= 1.70 (`unit.heat`) |
+| `heat.contact` | piecewise-linear profile with a contact resistance | 50 x 1 mm | 1e-4 K, 2e-4 K (float storage) |
+| `heat.stefan` | Neumann's one-phase Stefan solution | 40, 80, 160 cells | 2 % on the melt front |
+| `heat.radiation_plates` | gray parallel plates | 1 mm | 0.2 % |
+| `heat.radiation_spheres` | concentric gray spheres | 5, 6.67, 10 mm | order >= 0.58 (`unit.heat`) |
+| `heat.microwave` | transfer-matrix absorption; P t / (rho cp V) | 0.5, 1, 2 mm | 3 % on 1 mm and 0.5 mm (`unit.heat_em`); 2 mm feeds the study only |
+| `heat.energy_budget` | energy in = lost + stored | 10 mm | 1e-10 of the budget |
+
+Full-level results on a standard runner (December 2026):
+
+- erfc slab: observed order 2.00 (2.002 against the exact solution). Heat content E = -1.1e-4
+  K m, u_val 1.1e-4 K m.
+- Steady cube: order 2.00. E = 0.0024 K against u_val 0.0024 K.
+- Microwave heating: order about 1.6. E = -5.6e-5 W against u_val 6.0e-5 W. The 2 mm grid is
+  4.3 % from the reference; no ctest covers that grid.
+- Stefan problem: the front is within 1.1 % (limit 2 %), but E is far above u_val (3.4e-5). The
+  mushy range is a modelling error that grid refinement does not remove.
+- Concentric spheres: oscillatory convergence (staircased surfaces move with the grid);
+  E = 0.047 against u_val 0.068.
+
 ## Known limits
 
 - Correctness is measured on the CPU reference solvers, and on GPUs where a case has a GPU
