@@ -2412,13 +2412,13 @@ static void particle_plot(App *app, float height) {
                               .x_unit = "",
                               .x = steps,
                               .note = "The plot scales each line to its peak"};
-            pl.s[pl.ns++] = (HemA11ySeries){.name = "Particles", .unit = "", .yd = v->h_count,
-                                            .n = v->nh};
-            pl.s[pl.ns++] = (HemA11ySeries){.name = "Kinetic energy", .unit = "J",
-                                            .yd = v->h_kinetic, .n = v->nh};
+            pl.s[pl.ns++] =
+                (HemA11ySeries){.name = "Particles", .unit = "", .yd = v->h_count, .n = v->nh};
+            pl.s[pl.ns++] = (HemA11ySeries){
+                .name = "Kinetic energy", .unit = "J", .yd = v->h_kinetic, .n = v->nh};
             if (v->has_field) {
-                pl.s[pl.ns++] = (HemA11ySeries){.name = "Field energy", .unit = "J",
-                                                .yd = v->h_field, .n = v->nh};
+                pl.s[pl.ns++] = (HemA11ySeries){
+                    .name = "Field energy", .unit = "J", .yd = v->h_field, .n = v->nh};
             }
             hem_a11y_ui_plot(ctx, b, &pl);
         }
@@ -2519,10 +2519,9 @@ static void probes_panel(App *app) {
     /* with particles: their section, plot and rows below */
     const int prow = particle_rows(app) + (app->part.dropped > 0 ? 1 : 0);
     const float particles_h = prow > 0 ? 40.0f + 72.0f + 8.0f + 28.0f * (float)prow : 0.0f;
-    float remaining =
-        app->w->r_probes.h - (nk_widget_bounds(ctx).y - app->w->r_probes.y) -
-        S(32.0f * (float)legend_rows + 28.0f * (float)extra_row + 32.0f + 12.0f + 8.0f +
-          particles_h);
+    float remaining = app->w->r_probes.h - (nk_widget_bounds(ctx).y - app->w->r_probes.y) -
+                      S(32.0f * (float)legend_rows + 28.0f * (float)extra_row + 32.0f + 12.0f +
+                        8.0f + particles_h);
     if (remaining < S(64)) {
         remaining = S(64); /* small windows: the plot shrinks before the legend is clipped */
     }
@@ -2551,7 +2550,8 @@ static void probes_panel(App *app) {
             }
             if (vis) {
                 const float q = S(8);
-                struct nk_rect sq = nk_rect(sw.x + (sw.w - q) * 0.5f, sw.y + (sw.h - q) * 0.5f, q, q);
+                struct nk_rect sq =
+                    nk_rect(sw.x + (sw.w - q) * 0.5f, sw.y + (sw.h - q) * 0.5f, q, q);
                 nk_fill_rect(nk_window_get_canvas(ctx), sq, 0,
                              hem_nk(k_trace_colors[p], app->plot_hidden[p] ? 50 : 255));
                 flip |= hem_ui_clicked(ctx, sw);
@@ -3101,7 +3101,8 @@ static void view3d_words(App *app, struct nk_rect area) {
         at = at < sizeof d ? at : sizeof d - 1;
     }
     if (app->prefs.volume.mode != HEM_VOLUME_OFF && at < sizeof d - 1) {
-        static const char *const vm[4] = {"off", "a cloud", "isosurfaces", "a cloud and isosurfaces"};
+        static const char *const vm[4] = {"off", "a cloud", "isosurfaces",
+                                          "a cloud and isosurfaces"};
         at += (size_t)snprintf(d + at, sizeof d - at, ", the field's volume as %s",
                                vm[app->prefs.volume.mode & 3]);
         at = at < sizeof d ? at : sizeof d - 1;

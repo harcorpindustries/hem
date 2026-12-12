@@ -215,13 +215,32 @@ uint64_t hem_a11y_tree_hash(const HemA11yTree *t) {
 }
 
 const char *hem_a11y_role_name(HemA11yRole role) {
-    static const char *const names[HEM_A11Y_ROLE_COUNT] = {
-        "window",          "pane",        "dialog",       "button",
-        "switch",          "radio group", "radio button", "text",
-        "combo box",       "tree item",   "link",         "label",
-        "status",          "heading",     "image",        "slider",
-        "menu bar",        "menu",        "menu item",    "check menu item",
-        "radio menu item", "tab", "table", "row", "cell", "column header"};
+    static const char *const names[HEM_A11Y_ROLE_COUNT] = {"window",
+                                                           "pane",
+                                                           "dialog",
+                                                           "button",
+                                                           "switch",
+                                                           "radio group",
+                                                           "radio button",
+                                                           "text",
+                                                           "combo box",
+                                                           "tree item",
+                                                           "link",
+                                                           "label",
+                                                           "status",
+                                                           "heading",
+                                                           "image",
+                                                           "slider",
+                                                           "menu bar",
+                                                           "menu",
+                                                           "menu item",
+                                                           "check menu item",
+                                                           "radio menu item",
+                                                           "tab",
+                                                           "table",
+                                                           "row",
+                                                           "cell",
+                                                           "column header"};
     return (int)role >= 0 && role < HEM_A11Y_ROLE_COUNT ? names[role] : "?";
 }
 

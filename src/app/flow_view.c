@@ -360,8 +360,8 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
                  "%ld by %ld cells; colours from %s to %s; bodies in grey%s. The side bar has "
                  "the forces and flow rates; File > Export saves the plane as a table.",
                  pl->label ? pl->label : "Field", pl->mname ? pl->mname : "the flow",
-                 "xyz"[pl->axis], pl->layer, pos, n1, n2, a, z,
-                 fv->arrows ? ", arrows for the velocity" : "");
+                 "xyz"[pl->axis], pl -> layer, pos, n1, n2, a, z,
+                 fv -> arrows ? ", arrows for the velocity" : "");
         hem_a11y_ui_image(ctx, b, "Flow plane", d);
     }
     /* the cells as one picture (a pixel per cell, a block of cells per pixel past 4096): the
