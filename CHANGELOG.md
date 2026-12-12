@@ -83,6 +83,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   onset of Rayleigh-Benard convection near Ra 1708, and a heat module's copper plate heating the
   cavity (conjugate heat transfer) to de Vahl Davis's Nusselt number. Example:
   `examples/world/fluid_heated_plate.json`.
+- CI: a Docs lint workflow (`.github/workflows/docs-lint.yml`). markdownlint checks Markdown
+  (CommonMark and GitHub Flavored Markdown), Vale reports prose against the Google developer
+  documentation style guide, lychee checks links inside the repository on every pull request
+  and external links weekly, and `tools/check_pr_title.py` checks that PR titles follow
+  Conventional Commits 1.0.0. Pull requests check the Markdown files they change.
 - Fluid flow (Phase 4, docs/physics/fluids.md): the `fluid` module of the world engine solves
   flow by the lattice Boltzmann method on a region's grid, on the CPU in double precision and on
   the GPU in single precision, kernel for kernel: D3Q19 and D3Q27
