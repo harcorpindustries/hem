@@ -97,6 +97,14 @@ def main(argv):
         matrix.append((rid, tests))
     if not seen:
         problems.append("docs/requirements.md: no requirement rows found")
+    # every requirement is traced back to the plan it comes from
+    with open(os.path.join(ROOT, "PLAN.md"), encoding="utf-8") as f:
+        in_plan = set(re.findall(r"\bREQ-[A-Z]+-\d{3}\b", f.read()))
+    for rid in sorted(seen):
+        if rid not in in_plan:
+            problems.append(f"docs/requirements.md:{seen[rid]}: {rid} is not in PLAN.md")
+    for rid in sorted(in_plan - set(seen)):
+        problems.append(f"PLAN.md: {rid} is not a requirement in docs/requirements.md")
     for p in problems:
         print(f"::error::{p}")
     if "--matrix" in argv:

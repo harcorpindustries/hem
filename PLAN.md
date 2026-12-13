@@ -36,6 +36,20 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 - **Plugin platform (Part F)**: Phases F1–F2 (stable SDK for third-party developers, safety, distribution, tooling).
 - **Releases**: Phase 15.
 
+## Requirements and traceability
+
+Each phase lists the IDs of the requirements it states; [docs/requirements.md](docs/requirements.md)
+gives each one as a "shall" statement with how it is verified and the tests that do it
+(ISO/IEC/IEEE 29148 ([ISO/IEC/IEEE 29148:2018](docs/standards.md#iso-29148))). CI
+(`tools/check_traceability.py`) checks that every ID there appears in this plan and every
+named test exists. Requirements that come from shipped features or from project rules rather
+than from a phase:
+
+- DESIGN.md: REQ-UI-001.
+- Shipped: REQ-CLI-001, REQ-CLI-002, REQ-EM-003, REQ-EM-004, REQ-EM-005, REQ-EM-006, REQ-EM-007, REQ-EM-008, REQ-MCP-003, REQ-PIC-001, REQ-PIC-003, REQ-PLT-001, REQ-SCN-002, REQ-SCN-003.
+- Shipped (v1.0): REQ-EM-001, REQ-EM-002.
+- UI/MCP parity rule: REQ-MCP-001, REQ-OPT-001.
+
 ## The range HEM is planned to cover
 
 - **Scale**: from quantum states, atoms and particles, through a single point, a tiny part or a circuit, to machines, buildings and superstructures (bridges, towers, space stations), planets, orbits, star systems and the large-scale universe.
@@ -63,6 +77,8 @@ Ground rules: pure C11 ([ISO/IEC 9899:2011 (C11)](docs/standards.md#c-language))
 
 ## Phase 0—GPU speed (in progress)
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-EM-009, REQ-EM-010, REQ-PLT-002, REQ-UI-005.
+
 | # | Item | What | Done when |
 | --- | --- | --- | --- |
 | 0.1 | Dispatch fusion | Fold the one-thread `advance_step` and the source/probe passes into neighbouring kernels in `shaders/fdtd.wgsl` / `src/fdtd/fdtd_gpu.c` | Fewer dispatches per step, bit-identical results |
@@ -88,12 +104,16 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 
 ### 1.1b Scales, units and reference frames
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-003, REQ-WLD-004.
+
 - **Reference frames as a tree**: inertial/celestial frame → body-fixed frame (a planet or moon, rotating) → local surface frame (East-North-Up) → region → object. Every region and object lives in one frame; transforms are exact and time-dependent (orbits, rotation).
 - **Positions in double precision on the CPU and relative to a local origin on the GPU** (floating origin), so a millimetre-scale part on a planet or a spacecraft in orbit keeps full f32 accuracy where the physics runs.
 - **Per-module non-dimensionalisation**: each module chooses its own length/time/energy scales (Ångström and femtoseconds for atoms, metres and seconds for rooms, kilometres and hours for weather, astronomical units and days for orbits) so values stay well inside f32 range; conversion happens only at coupling and output.
 - **Scale handoff (multiscale coupling)**: a finer-scale module produces parameters or fields for a coarser one and vice versa: quantum/atomistic → material properties (permittivity ([IEC 80000-6:2022](docs/standards.md#em-quantities)), conductivity, elastic constants, reaction rates) → continuum solvers → environment. Handoffs are explicit couplings with recorded provenance and validity ranges, never silent.
 
 ### 1.2 Field registry
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001.
 
 - Every quantity is a named, typed field: `name`, unit, location (centre/face/edge/node), component count, owner module, GPU buffer, optional CPU mirror.
 - Examples: `em.E`, `em.H`, `em.loss_density` (W/m³), `heat.T` (K), `fluid.u` (m/s), `fluid.p` (Pa), `fluid.rho`, `struct.u` (displacement), `species.Y[k]`.
@@ -104,6 +124,8 @@ Goal: turn "the FDTD solver" into "EM module #1 inside a world", with **no behav
 `create / validate(scene) / setup(gpu) / stable_dt() / advance(t, dt) / provide(field) / accept(field) / checkpoint / restore / destroy`, plus info (memory, cost per step, fields). EM is wrapped first (`src/fdtd/*` behind `src/world/module_em.c`); PIC and photons stay inside EM.
 
 ### 1.4 Coupler and multi-rate scheduler (the hard part)
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-001.
 
 Physics run on wildly different time scales: EM steps are femto- to picoseconds; acoustics microseconds; fluids milliseconds; heat seconds to hours. They cannot all step together. Strategies, chosen per coupling:
 
@@ -116,6 +138,8 @@ Physics run on wildly different time scales: EM steps are femto- to picoseconds;
 
 ### 1.5 Materials v2
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-OPT-002.
+
 - One material = property groups, each optional: **electromagnetic** (today's ε, μ, σ, poles), **thermal** (k, cp, ρ, emissivity ([ISO 80000-7:2019](docs/standards.md#emissivity)), absorptivity, transmissivity), **fluid** (μ viscosity, equation of state, surface tension), **mechanical** (E, ν, α thermal expansion, yield, damping), **acoustic** (c, ρ, attenuation), **phase change** (melt/boil temperatures, latent heats), **chemical** (species, reactions).
 - Any property can be a constant, a table vs temperature (piecewise linear), or later a function of other fields. GPU kernels read per-material tables; temperature-dependent properties are re-evaluated when T changes past a threshold.
 - **Material library**: built-in common materials (air, water, copper, aluminium, steel, FR-4, glass, concrete, soil, tissue types…) with every value's source recorded; user libraries as JSON ([RFC 8259](docs/standards.md#json)) files; editor in the UI.
@@ -123,16 +147,22 @@ Physics run on wildly different time scales: EM steps are femto- to picoseconds;
 
 ### 1.6 Scene format v2
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-SCN-001.
+
 - `schema_version: 2` adds `world`, `regions`, `physics` (one section per module), `couplings`, `materials` (v2), `outputs`. Version 1 files keep loading (upgraded internally to an EM-only world); EM-only scenes still save as v1 so older HEM versions open them.
 - Same limits/validation discipline as today (`HEM_MAX_*`, non-finite rejected), per module and for total memory.
 
 ### 1.7 API v2 (additive, stays 1.x)
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-API-001, REQ-API-002.
 
 - Keep every `hem_solver_*` call (wrapped over the EM module).
 - Add `hem_world_*`: create/destroy, step/run with progress, list modules and fields, `hem_field_read` (whole/slice/probe), per-module result calls through a generic named-results interface, checkpoint/restore, energy budget.
 - Version 2.0.0 only if something truly must break; the plan avoids that.
 
 ### 1.8 Checkpoint / restart
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-WLD-002.
 
 Long multiphysics runs (hours) need it: every module serialises its GPU state; world writes one checkpoint file (chunked, compressed, checksummed, versioned); resume from CLI/GUI/MCP; also used for "branching" what-if runs.
 
@@ -154,30 +184,42 @@ Exit criteria for Phase 1: all v1 tests bit-identical; a dummy second module (fo
 
 ### 2.1 Conduction
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-HEAT-001.
+
 - ρ cp ∂T/∂t = ∇·(k∇T) + Q on a Cartesian grid, anisotropic k allowed, material interfaces with harmonic-mean conductivity.
 - Time stepping: explicit (simple, small dt) **and** implicit (backward Euler / Crank–Nicolson with the GPU multigrid/CG) for the long time scales heat needs. Steady-state solve option.
 - Boundary conditions: fixed T, fixed flux, convection h(T − T∞), radiation εσ(T⁴ − T∞⁴), symmetry, periodic, contact resistance between parts.
 
 ### 2.2 Sources and couplings
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-HEAT-004.
+
 - EM → heat (absorbed power from Phase 1.4), PIC → heat (particles hitting walls deposit energy), volumetric/surface heat sources, later fluid ⇄ heat (Phase 4) and chemistry (Phase 8).
 - Heat → EM: temperature-dependent ε, σ (quasi-static loop).
 
 ### 2.3 Radiation heat transfer
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-HEAT-003.
+
 - Surface-to-surface with view factors (GPU ray-cast hemicube or Monte Carlo) for enclosures; participating media later via P1 approximation or discrete ordinates; solar load from the environment layer (Phase 7).
 
 ### 2.4 Phase change
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-HEAT-003.
+
 - Enthalpy method (melting/solidification) with latent heat; mushy zone; later evaporation/condensation coupled to fluids.
 
 ### 2.5 Thermodynamics
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-TH-001.
 
 - Equations of state: ideal gas, Peng–Robinson ([Peng and Robinson 1976](docs/standards.md#peng-robinson)) real gas, incompressible liquids, tabulated (water/steam tables from IAPWS formulations).
 - Moist air & psychrometrics ([ASHRAE Fundamentals ch. 1](docs/standards.md#psychrometrics)) (humidity, dew point, latent loads)—needed by the atmosphere layer and HVAC-style scenes.
 - Thermodynamic properties as functions for fluids & chemistry modules.
 
 ### 2.6 Validation
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-HEAT-001, REQ-HEAT-002.
 
 1D slab transient vs analytical (erfc), steady 3D conduction vs analytical, contact resistance, radiation between parallel plates/concentric spheres, Stefan problem for melting, microwave heating of a lossy slab (coupled EM→heat vs analytic absorbed power + heat equation), energy conservation to machine-level tolerance.
 
@@ -186,6 +228,8 @@ Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code
 ---
 
 ## Phase 3—Acoustics (cheap win, reuses the FDTD machinery)
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-AC-001, REQ-AC-002.
 
 - Linear acoustics on a staggered pressure–velocity grid: the equations have the same shape as EM's Yee scheme, so the kernels, CPML ([Roden and Gedney 2000](docs/standards.md#cpml)), sources, probes, DFT monitors and far-field code are reused.
 - Materials: c, ρ, attenuation (frequency-dependent via relaxation, same as EM poles); boundaries: rigid, soft, impedance (absorbers), CPML.
@@ -245,6 +289,8 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 ---
 
 ## Phase 6—Particle methods (beyond today's PIC)
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PIC-002.
 
 - **PIC upgrades**: Monte Carlo collisions (electron–neutral, ion–neutral), ionisation/excitation → gas discharges and plasma breakdown; secondary emission; coupling to fluid neutral gas and heat.
 - **DEM** granular (sand, powders) with GPU neighbour search (sorted cells); fluid drag.
@@ -399,6 +445,8 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 ## Phase 12—Visualisation & UI/UX
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-001, REQ-UI-002, REQ-UI-003, REQ-UI-004.
+
 - **Multi-field view**: any field from any module as slice, volume, isosurface; several fields overlaid (temperature volume + EM isosurface + flow streamlines).
 - Vector fields: glyphs, streamlines/pathlines, line-integral convolution; particles for DEM/SPH/MPM/tracers; deformation shown magnified.
 - Timeline replay for all modules (fixes today's gap where particles/volume show live state during replay).
@@ -411,6 +459,8 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 ## Phase 13—Automation, scripting, optimisation
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-SEC-002.
+
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
 - **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls; safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
 - In-app agent link: same tools.
@@ -420,6 +470,8 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Plugin SDK: see Part F (stable C ABI, every plugin feature exposed in the app and through MCP).
 
 ## Phase 14—Quality, safety, security
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-QA-001, REQ-SEC-001.
 
 - **Validation suite per module** (listed in each phase) runs in CI on small grids; a nightly/weekly workflow runs larger validation and publishes a validation report (tables + plots) as an artifact; tolerances never loosened to make a test pass.
 - **V&V standards** (always the latest edition; editions and definitions live in [docs/standards.md](docs/standards.md)):
@@ -441,6 +493,8 @@ HEM becomes the place where things are **designed, built, animated and simulated
 Every feature below follows the ground rules: editable in the app **and** through MCP (generated from the same option schema and operator registry, Phase C0), validated where it has a correct answer, documented, and kept in DESIGN.md's theme.
 
 ### Phase C0—Document model, operators and workspaces (foundation for the whole tool)
+
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-DOC-001, REQ-DOC-002, REQ-DOC-003.
 
 - **One document model** (the physics world of Phase 1 is part of it, not beside it): a typed object graph (entities with aspects/components) holding everything: CAD bodies and features, meshes, curves, NURBS, volumes/voxels, SDFs, materials and shader graphs, textures, cameras, lights, rigs, animation, node trees, schematics, boards, simulation regions/modules/couplings, environments, results. Every property is described by the **option schema** (Phase 1) so it is automatically editable in the app, settable via MCP, saved in files, animatable and undoable.
 - **Operator registry**: every action in the app (a menu item, a tool, a modifier, a sketch constraint, a routing step, a brush stroke) is a named operator with typed parameters, preconditions and undo data. The app, keyboard shortcuts, the command palette, scripts, macros and **MCP all call the same operators**—that is how parity is guaranteed, not hoped for.

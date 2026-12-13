@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
+  an index (`docs/README.md`), two tutorials (a first simulation in the app, a first agent
+  session), and how-to guides (export S-parameters, run a world scene headless, verify a
+  release). PLAN.md carries each requirement's ID where it comes from, and the
+  traceability check now also fails when a requirement is missing from the plan.
 - CI: on Linux the screen-reader tree is read back over AT-SPI
   ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)) from
   another process
@@ -279,6 +284,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI: markdownlint now checks every rule except line length and emphasis style, and Vale
+  fails a pull request on error-level findings (Google developer documentation style, with
+  HEM's house-style exceptions recorded in `.vale.ini`). Every document was brought in
+  line: blank lines around headings, lists and tables, spaced table rows, fence
+  languages, unspaced em dashes, and "for example" instead of "e.g.".
 - CI: every Python tool a workflow installs is pinned to exact versions with the SHA-256 of
   each file (`.github/requirements/*.txt`, compiled from `*.in` by the new `pip-lock`
   workflow) and installed with `pip install --require-hashes`; Dependabot updates them. This

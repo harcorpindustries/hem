@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - "docs/requirements.md"
+      - "PLAN.md"
       - "tests/**"
       - ".github/workflows/**"
       - "tools/check_traceability.py"

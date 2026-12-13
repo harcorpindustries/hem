@@ -191,6 +191,8 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 
 ## Development
 
+- Documentation index, by what you are doing (tutorials, how-to guides, reference,
+  explanation): [docs/README.md](docs/README.md).
 - Branching: GitHub Flow. Short-lived `feat/`, `fix/`, `perf/`, `refactor/`,
   `docs/`, `ci/`, `chore/` branches, squash-merged into `main` via pull request.
 - Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) ([Conventional Commits 1.0.0](docs/standards.md#conventional-commits)).
