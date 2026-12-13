@@ -9,7 +9,7 @@ struct SliceParams {
     axis: u32,  // plane normal: 0 = x, 1 = y, 2 = z
     index: u32, // node index along the normal
     comp: u32,  // 0..5 = Ex..Hz, 6 = |E|, 7 = |H|
-    cmap: u32,  // 0 = night vision, 1 = diverging, 2 = viridis
+    cmap: u32,  // 0 = night vision, 1 = diverging, 2 = viridis, 3 = cividis
     w: u32,
     h: u32,
     cursor_u: u32,
@@ -128,6 +128,47 @@ fn viridis(t: f32) -> vec3<f32> {
                  vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// cividis (Nunez, Anderton and Renslow 2018): 33 samples, as in src/io/slice_image.c
+fn cividis(t: f32) -> vec3<f32> {
+    var c = array<vec3<f32>, 33>(
+        vec3<f32>(0.0000, 0.1351, 0.3048),
+        vec3<f32>(0.0000, 0.1579, 0.3573),
+        vec3<f32>(0.0000, 0.1786, 0.4143),
+        vec3<f32>(0.0165, 0.1983, 0.4413),
+        vec3<f32>(0.1024, 0.2201, 0.4359),
+        vec3<f32>(0.1534, 0.2420, 0.4302),
+        vec3<f32>(0.1942, 0.2639, 0.4260),
+        vec3<f32>(0.2299, 0.2855, 0.4235),
+        vec3<f32>(0.2627, 0.3072, 0.4228),
+        vec3<f32>(0.2936, 0.3288, 0.4237),
+        vec3<f32>(0.3231, 0.3504, 0.4261),
+        vec3<f32>(0.3517, 0.3722, 0.4300),
+        vec3<f32>(0.3795, 0.3941, 0.4354),
+        vec3<f32>(0.4068, 0.4162, 0.4422),
+        vec3<f32>(0.4337, 0.4385, 0.4506),
+        vec3<f32>(0.4601, 0.4611, 0.4613),
+        vec3<f32>(0.4869, 0.4839, 0.4707),
+        vec3<f32>(0.5160, 0.5069, 0.4727),
+        vec3<f32>(0.5457, 0.5302, 0.4718),
+        vec3<f32>(0.5760, 0.5539, 0.4690),
+        vec3<f32>(0.6067, 0.5779, 0.4641),
+        vec3<f32>(0.6378, 0.6023, 0.4575),
+        vec3<f32>(0.6693, 0.6272, 0.4489),
+        vec3<f32>(0.7011, 0.6524, 0.4382),
+        vec3<f32>(0.7334, 0.6782, 0.4253),
+        vec3<f32>(0.7661, 0.7044, 0.4101),
+        vec3<f32>(0.7993, 0.7312, 0.3921),
+        vec3<f32>(0.8329, 0.7586, 0.3711),
+        vec3<f32>(0.8670, 0.7865, 0.3462),
+        vec3<f32>(0.9016, 0.8150, 0.3166),
+        vec3<f32>(0.9369, 0.8441, 0.2806),
+        vec3<f32>(0.9733, 0.8737, 0.2345),
+        vec3<f32>(0.9957, 0.9093, 0.2178));
+    let x = clamp(t, 0.0, 1.0) * 32.0;
+    let i = min(u32(x), 31u);
+    return mix(c[i], c[i + 1u], x - f32(i));
+}
+
 fn in_pml(p: vec3<u32>) -> bool {
     let lo = vec3<u32>(P.pml_x & 0xFFFFu, P.pml_y & 0xFFFFu, P.pml_z & 0xFFFFu);
     let hi = vec3<u32>(P.pml_x >> 16u, P.pml_y >> 16u, P.pml_z >> 16u);
@@ -171,8 +212,10 @@ fn extract(@builtin(global_invocation_id) g: vec3<u32>) {
         col = night_vision(t);
     } else if (P.cmap == 1u) {
         col = diverging(sgn * t);
-    } else {
+    } else if (P.cmap == 2u) {
         col = viridis(select(t, 0.5 + 0.5 * sgn * t, P.comp < 6u));
+    } else {
+        col = cividis(select(t, 0.5 + 0.5 * sgn * t, P.comp < 6u));
     }
 
     if ((P.flags & 2u) != 0u && in_pml(p)) {
