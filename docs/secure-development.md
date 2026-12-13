@@ -1,0 +1,58 @@
+# Secure development
+
+This page maps how HEM is built and released to the practices of the NIST Secure Software
+Development Framework (SSDF ([NIST SP 800-218 (SSDF 1.1)](standards.md#ssdf))), NIST SP 800-218 version 1.1 (February 2022). HEM follows the
+procedure of SSDF 1.1; nobody certifies against it, and HEM claims no certification. The
+draft SP 800-218 Rev. 1 (SSDF 1.2, December 2025) is tracked, not adopted, until it is
+final.
+
+Supply-chain integrity for the release files follows the SLSA v1.2 Build track, and the
+repository is scored weekly by the OpenSSF Scorecard. How to report a vulnerability is in
+[SECURITY.md](../SECURITY.md).
+
+## Practices
+
+The practice IDs are SSDF's; the descriptions are ours.
+
+| SSDF practice | What HEM does | Where |
+|---|---|---|
+| PO.1 Security requirements | The MCP ([MCP 2025-11-25](standards.md#mcp)) server's safety limits, the HTTP transport's loopback-only binding, Origin check and token, and the scene-file parsing rules are written requirements | [docs/mcp.md](mcp.md), [docs/scene-format.md](scene-format.md) |
+| PO.2 Roles and responsibilities | Code owners review every change to `main` | `.github/CODEOWNERS` |
+| PO.3 Supporting toolchains | Every build and test runs on GitHub-hosted runners from pinned workflows; actions are pinned by commit SHA and kept current by Dependabot | `.github/workflows/`, `.github/dependabot.yml` |
+| PO.4 Security checks | CI gates on compiler warnings as errors (gcc, clang, MSVC), sanitizers (ASan, UBSan, TSan) and static analysis; Scorecard runs weekly | `ci.yml`, `scorecard.yml` |
+| PO.5 Secure environments | Workflows get read-only tokens by default; only the release job can write, sign and publish | `release.yml` |
+| PS.1 Protect the code | Branch protection on `main`, squash merges through reviewed pull requests, secret scanning with push protection | repository settings |
+| PS.2 Integrity of releases | `SHA256SUMS.txt`, build provenance and an SBOM ([ECMA-424 2nd ed. (CycloneDX 1.7)](standards.md#cyclonedx)) attestation signed through GitHub artifact attestations (Sigstore) | `release.yml`, [SECURITY.md](../SECURITY.md#verifying-a-release) |
+| PS.3 Archive and protect each release | Tagged releases with their files, checksums, SBOM and attestations are kept on GitHub | GitHub releases |
+| PW.1 Secure design | Architecture and its trust boundaries (app, CLI, MCP over stdio or HTTP) | [docs/architecture.md](architecture.md) |
+| PW.2 Design review | Pull-request review with the checklist in the PR template | `.github/pull_request_template.md` |
+| PW.4 Reuse well-secured software | Few third-party components, each pinned by version and SHA-256 and listed in the SBOM | `cmake/`, `tools/make_sbom.py`, [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |
+| PW.5 Secure coding | C11 ([ISO/IEC 9899:2011 (C11)](standards.md#c-language)) with warnings as errors on three compilers; SEI CERT C ([SEI CERT C (2016)](standards.md#sei-cert-c)) rules with MISRA C ([MISRA C:2025](standards.md#misra-c)) as guidance | [docs/coding-standard.md](coding-standard.md) |
+| PW.6 Build settings | `-Werror`/`/WX`; sanitizer builds; hardening flags after the OpenSSF Compiler Options Hardening Guide for C and C++ (a guide, no formal standard): stack protector, `_FORTIFY_SOURCE=3`, stack-clash and control-flow protection, full RELRO and no executable stack on Linux, `/guard:cf` on MSVC (`HEM_HARDEN`, on by default) | `cmake/HemWarnings.cmake` |
+| PW.7 Code review and analysis | clang-tidy (bug-prone and CERT checks), cppcheck (with the MISRA add-on, report only), MSVC `/analyze` | `ci.yml` analyze jobs |
+| PW.8 Testing | Unit, GPU, GUI, SDK and validation tests on every pull request; sanitizers; nightly full validation | `tests/`, `ci.yml`, `nightly.yml` |
+| PW.9 Secure defaults | The MCP HTTP transport binds to 127.0.0.1, checks Origin and can require a token; safety limits are on by default | [docs/mcp.md](mcp.md) |
+| RV.1 Find vulnerabilities | Private vulnerability reporting, Scorecard, secret scanning; dependency pins are reviewed when a component publishes an advisory | [SECURITY.md](../SECURITY.md) |
+| RV.2 Assess and fix | Severity with CVSS v4.0, fix in a patch release, GitHub security advisory | [SECURITY.md](../SECURITY.md) |
+| RV.3 Root causes | A regression test with each fix; recurring classes become analyser checks | `tests/`, [docs/coding-standard.md](coding-standard.md) |
+
+## Software bill of materials
+
+Each release carries `hem-vX.Y.Z-sbom.cdx.json` in CycloneDX 1.7, the format standardised
+as ECMA-424 2nd edition (December 2025). `tools/make_sbom.py` reads the component versions
+and SHA-256 hashes from the pinned downloads in `cmake/`, so the SBOM can't drift from what
+the build fetches; `.github/workflows/sbom.yml` checks it against the CycloneDX 1.7 schema on
+every change to those files.
+
+Why CycloneDX rather than SPDX: both are standards (SPDX 2.2.1 is ISO/IEC 5962:2021).
+ECMA-424 2nd edition matches the current CycloneDX version, and its text is free to read.
+The ISO edition for SPDX 3.0 was still a draft when this was chosen (December 2026), so
+SPDX's ISO standard describes an older version of the format. CycloneDX also records
+component hashes and the dependency graph in a form GitHub's SBOM attestation accepts. We
+revisit this when ISO/IEC 5962 for SPDX 3.0 is published.
+
+## Updating a dependency
+
+1. Change the version and the SHA-256 in `cmake/` (the configure fails on a mismatch).
+2. Update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) when the licence changes.
+3. The SBOM workflow checks that `tools/make_sbom.py` still finds every pin.

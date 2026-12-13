@@ -8,7 +8,14 @@
 #include "app/sim.h"
 #include "gpu/readback.h"
 
-enum { HEM_CMAP_AUTO = 0, HEM_CMAP_NIGHT, HEM_CMAP_DIVERGING, HEM_CMAP_VIRIDIS };
+enum {
+    HEM_CMAP_AUTO = 0, /* viridis for magnitudes, diverging for signed components */
+    HEM_CMAP_NIGHT,
+    HEM_CMAP_DIVERGING,
+    HEM_CMAP_VIRIDIS,
+    HEM_CMAP_CIVIDIS,
+    HEM_CMAP_COUNT
+};
 enum { HEM_SLICE_ABS_E = 6, HEM_SLICE_ABS_H = 7 };
 
 typedef struct HemSliceSettings {
