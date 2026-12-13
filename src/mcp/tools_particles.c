@@ -462,7 +462,7 @@ static int t_particles(McpCall *c, const cJSON *args, McpResult *r) {
             }
             HemSliceStyle sty;
             memset(&sty, 0, sizeof sty);
-            sty.cmap = HEM_IMAGE_CMAP_NIGHT;
+            sty.cmap = HEM_IMAGE_CMAP_VIRIDIS;
             sty.log_db = 30.0f;
             sty.scale = 2;
             uint8_t *rgba = NULL;
