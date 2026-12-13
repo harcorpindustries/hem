@@ -3,7 +3,7 @@ name: Python requirements
 # The Python tools CI installs are pinned to exact versions with the SHA-256 of every file pip
 # may fetch (.github/requirements/*.txt), and installed with `pip install --require-hashes`.
 # This workflow compiles each *.in into its *.txt with uv and fails when a committed *.txt
-# differs from what the *.in compiles to; the compiled files are the `requirements` artifact.
+# pins other versions, markers or hashes than the *.in compiles to (tools/requirements_equal.py); the compiled files are the `requirements` artifact.
 # Dependabot updates the pins (.github/dependabot.yml).
 
 on:
@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/requirements/**"
       - ".github/workflows/pip-lock.yml"
+      - "tools/requirements_equal.py"
   workflow_dispatch:
 
 permissions:
@@ -45,7 +46,8 @@ jobs:
           status=0
           for f in compiled/*.txt; do
             name=$(basename "$f")
-            if ! diff -u ".github/requirements/$name" "$f"; then
+            # the same pins, markers and hashes; layout and comments may differ (Dependabot)
+            if ! python3 tools/requirements_equal.py ".github/requirements/$name" "$f"; then
               echo "::error file=.github/requirements/$name::out of date; commit the file from the requirements artifact"
               status=1
             fi

@@ -355,6 +355,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- CI: the `pip-lock` check compares the pins, markers and hashes of each requirements file
+  (`tools/requirements_equal.py`) instead of its exact text, so Dependabot's layout of the
+  same pins passes. `coverage.txt` gets back the Windows-only `colorama` pin that the
+  Pillow 13 update dropped.
 - MCP over HTTP: the first connections could start the log clock (`hem_clock_seconds`) at
   the same time, a data race that stopped the server under ThreadSanitizer and could drop a
   request. The clock now starts exactly once (`hem_once`). `unit.core` reproduces the race
