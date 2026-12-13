@@ -428,6 +428,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Errors in the Scene panel, the world's error notice and the warnings and errors shown as
   notices from the log start with "Error:" or "Warning:", so colour is not the only sign.
 
+### Security
+
+- CI: Pillow moves from 11.3.0 to 13.0.0 and gcovr from 8.8 to 8.9 in the hash-pinned
+  requirements of CI's Python tools (`.github/requirements/`), fixing the Pillow advisories
+  GitHub reported for them (5 critical, 36 high). Every job that installs them runs Python
+  3.12 (Pillow 13 needs 3.11 or later). The screenshot colour-vision check no longer passes
+  a mode to `Image.fromarray`, which Pillow 13 restricts. The tools are pinned for the
+  OpenSSF Scorecard ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard)) check.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
