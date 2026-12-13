@@ -13,11 +13,15 @@
 typedef HANDLE HemThread;
 typedef SRWLOCK HemMutex;
 typedef CONDITION_VARIABLE HemCond;
+typedef INIT_ONCE HemOnce;
+#define HEM_ONCE_INIT INIT_ONCE_STATIC_INIT
 #else
 #include <pthread.h>
 typedef pthread_t HemThread;
 typedef pthread_mutex_t HemMutex;
 typedef pthread_cond_t HemCond;
+typedef pthread_once_t HemOnce;
+#define HEM_ONCE_INIT PTHREAD_ONCE_INIT
 #endif
 
 typedef void (*HemThreadFn)(void *arg);
@@ -40,5 +44,9 @@ int hem_cond_wait(HemCond *c, HemMutex *m, long ms);
 void hem_cond_broadcast(HemCond *c);
 
 void hem_sleep_ms(long ms);
+
+/** Run `fn` exactly once for `once` (initialised with HEM_ONCE_INIT), however many threads
+ *  call this at the same time; every caller returns after `fn` has finished. */
+void hem_once(HemOnce *once, void (*fn)(void));
 
 #endif

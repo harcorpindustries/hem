@@ -1,5 +1,6 @@
 #include "hem/hem.h"
 #include "hem_test.h"
+#include "platform/thread.h"
 
 #include <string.h>
 
@@ -42,6 +43,53 @@ static void test_log_sink_and_level(void) {
     CHECK(strcmp(hem_log_level_tag(HEM_LOG_FAIL), "FAIL") == 0);
 }
 
+/* The first call to hem_clock_seconds() fixes time zero. Several threads making that first
+ * call at the same time must agree on it, and ThreadSanitizer (the tsan job runs unit.core)
+ * must see no data race: the MCP server's HTTP connection threads used to race here, and
+ * the race report stopped the server mid-test. Runs first, before anything reads the clock. */
+#define CLOCK_THREADS 8
+static HemMutex g_gate_lock;
+static HemCond g_gate;
+static int g_gate_open;
+static double g_first[CLOCK_THREADS];
+
+static void clock_first_use(void *arg) {
+    double *out = (double *)arg;
+    hem_mutex_lock(&g_gate_lock);
+    while (!g_gate_open) {
+        (void)hem_cond_wait(&g_gate, &g_gate_lock, -1);
+    }
+    hem_mutex_unlock(&g_gate_lock);
+    *out = hem_clock_seconds();
+}
+
+static void test_clock_first_use_from_threads(void) {
+    hem_mutex_init(&g_gate_lock);
+    hem_cond_init(&g_gate);
+    HemThread t[CLOCK_THREADS];
+    int started = 0;
+    for (int i = 0; i < CLOCK_THREADS; ++i) {
+        g_first[i] = -1.0;
+        if (hem_thread_start(&t[started], clock_first_use, &g_first[i]) == 0) {
+            ++started;
+        }
+    }
+    CHECK(started == CLOCK_THREADS);
+    hem_mutex_lock(&g_gate_lock);
+    g_gate_open = 1;
+    hem_cond_broadcast(&g_gate);
+    hem_mutex_unlock(&g_gate_lock);
+    for (int i = 0; i < started; ++i) {
+        hem_thread_join(t[i]);
+    }
+    for (int i = 0; i < started; ++i) {
+        /* one time zero for all: every first reading is a small non-negative time */
+        CHECK(g_first[i] >= 0.0 && g_first[i] < 5.0);
+    }
+    hem_cond_destroy(&g_gate);
+    hem_mutex_destroy(&g_gate_lock);
+}
+
 static void test_clock_monotonic(void) {
     double a = hem_clock_seconds();
     double b = hem_clock_seconds();
@@ -56,6 +104,7 @@ static void test_embedded_shader(void) {
 }
 
 int main(void) {
+    RUN_TEST(test_clock_first_use_from_threads);
     RUN_TEST(test_version);
     RUN_TEST(test_log_sink_and_level);
     RUN_TEST(test_clock_monotonic);

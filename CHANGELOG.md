@@ -343,6 +343,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- MCP over HTTP: the first connections could start the log clock (`hem_clock_seconds`) at
+  the same time, a data race that stopped the server under ThreadSanitizer and could drop a
+  request. The clock now starts exactly once (`hem_once`). `unit.core` reproduces the race
+  deterministically, and the MCP smoke test now prints the server's log and exit status when
+  it fails.
 - `--ui-size` and the preferences' `ui_size` are read strictly (SEI CERT C ERR34-C): text
   that is not a whole number from 100 to 200 is refused or, in the preferences, ignored.
 - CI: the colour-vision check of the GUI screenshots is skipped with the build when a pull

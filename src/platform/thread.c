@@ -5,6 +5,7 @@
 #include "platform/thread.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct ThreadStart {
     HemThreadFn fn;
@@ -76,6 +77,21 @@ void hem_cond_broadcast(HemCond *c) {
 
 void hem_sleep_ms(long ms) {
     Sleep((DWORD)ms);
+}
+
+static BOOL CALLBACK once_trampoline(PINIT_ONCE once, PVOID fn, PVOID *ctx) {
+    (void)once;
+    (void)ctx;
+    void (*f)(void) = NULL;
+    memcpy(&f, &fn, sizeof f); /* a function pointer passed through the void * parameter */
+    f();
+    return TRUE;
+}
+
+void hem_once(HemOnce *once, void (*fn)(void)) {
+    PVOID p = NULL;
+    memcpy(&p, &fn, sizeof p);
+    (void)InitOnceExecuteOnce(once, once_trampoline, p, NULL);
 }
 
 #else
@@ -156,6 +172,10 @@ void hem_sleep_ms(long ms) {
     struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
     while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
     }
+}
+
+void hem_once(HemOnce *once, void (*fn)(void)) {
+    (void)pthread_once(once, fn);
 }
 
 #endif
