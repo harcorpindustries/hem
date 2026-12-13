@@ -84,6 +84,7 @@ typedef struct McpConfig {
 } McpConfig;
 
 typedef struct McpServer McpServer;
+struct cJSON;
 
 McpServer *mcp_server_create(const McpConfig *cfg, McpChannel *default_channel);
 /** Handle one JSON-RPC message (or batch). Responses go to `ch`, which must stay valid until
@@ -94,7 +95,23 @@ void mcp_server_cancel_all(McpServer *srv);
 /** Cancel every call and job, wait for their threads, free everything. */
 void mcp_server_destroy(McpServer *srv);
 
+/** Cancel the calls and end the subscriptions/listen streams that answer on `ch` (an HTTP
+ *  client closed its stream: from revision 2026-07-28 that cancels the request). */
+void mcp_server_cancel_channel(McpServer *srv, McpChannel *ch);
+
 /** Protocol revisions this server speaks, newest first (NULL-terminated). */
 extern const char *const mcp_protocol_versions[];
+/** The revisions that carry the version, client and capabilities in every request's _meta
+ *  (2026-07-28 and later), newest first (NULL-terminated). */
+extern const char *const mcp_modern_versions[];
+/** The revisions that open with an initialize handshake (2025-11-25 and earlier), newest
+ *  first (NULL-terminated). initialize answers with one of these. */
+extern const char *const mcp_handshake_versions[];
+
+/** The checks a transport makes before it answers a request of revision 2026-07-28 or later:
+ *  0 when `msg` (one parsed JSON-RPC message) is a handshake-era message or a well-formed
+ *  modern request; otherwise the HTTP status to answer with (400 or 404), with the JSON-RPC
+ *  error response in *error_json (malloc'd). *modern is set to 1 for a modern request. */
+int mcp_request_precheck(const struct cJSON *msg, int *modern, char **error_json);
 
 #endif
