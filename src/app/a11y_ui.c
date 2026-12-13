@@ -222,7 +222,12 @@ void hem_a11y_format(double v, const char *unit, char *out, size_t n) {
         snprintf(out, n, "not a number");
     } else if (!unit || !unit[0] || strcmp(unit, "dB") == 0 || strcmp(unit, "\xc2\xb0") == 0 ||
                strcmp(unit, "%") == 0) {
-        snprintf(out, n, "%.4g%s%s", v, unit && unit[0] ? " " : "", unit ? unit : "");
+        /* units that take no prefix: four significant digits, the minus sign, "x 10^n" outside
+         * 10^-3 to 10^6, and the SI Brochure's spacing (none before the degree sign) */
+        char num[48];
+        hem_format_number(v, 4, num, sizeof num);
+        const int gap = unit && unit[0] && strcmp(unit, "\xc2\xb0") != 0;
+        snprintf(out, n, "%s%s%s", num, gap ? " " : "", unit ? unit : "");
     } else {
         hem_format_si(v, unit, 4, 1, out, n);
     }
