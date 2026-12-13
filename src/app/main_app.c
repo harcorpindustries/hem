@@ -3039,8 +3039,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
         }
         const char *cmap = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "colormap"));
-        static const char *const cmaps[] = {"auto", "night", "diverging", "viridis"};
-        for (int i = 0; cmap && i < 4; ++i) {
+        static const char *const cmaps[HEM_CMAP_COUNT] = {"auto", "night", "diverging", "viridis",
+                                                          "cividis"};
+        for (int i = 0; cmap && i < HEM_CMAP_COUNT; ++i) {
             if (strcmp(cmap, cmaps[i]) == 0) {
                 app->w->view.colormap = i;
             }
@@ -3359,7 +3360,7 @@ static void follow_display_scale(App *app) {
     if (fabsf(s - app->w->scale) < 0.01f) {
         return;
     }
-    if (hem_ui_renderer_set_font_size(&app->w->ui, 14.0f * s) != 0) {
+    if (hem_ui_renderer_set_font_size(&app->w->ui, HEM_TYPE_BASE * s) != 0) {
         return;
     }
     HEM_INFO("display scale %.2f", (double)s);
@@ -3575,8 +3576,8 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
         configure_surface(app);
         app->w->scale = display_scale(app);
         set_size_limits(app);
-        ok = hem_ui_renderer_init(&app->w->ui, &app->gpu, app->w->format, 14.0f * app->w->scale) ==
-             0;
+        ok = hem_ui_renderer_init(&app->w->ui, &app->gpu, app->w->format,
+                                  HEM_TYPE_BASE * app->w->scale) == 0;
         w->ui_ready = ok;
     }
     if (ok) {
@@ -4278,7 +4279,8 @@ int main(int argc, char **argv) {
     app.w->scale = display_scale(&app);
     set_size_limits(&app);
 
-    if (hem_ui_renderer_init(&app.w->ui, &app.gpu, app.w->format, 14.0f * app.w->scale) != 0) {
+    if (hem_ui_renderer_init(&app.w->ui, &app.gpu, app.w->format, HEM_TYPE_BASE * app.w->scale) !=
+        0) {
         goto done;
     }
     hem_brand_load(&app.brand, &app.w->ui, app.w->scale);
@@ -4418,6 +4420,8 @@ int main(int argc, char **argv) {
             if (args.sheet[7] == ':') {
                 snprintf(app.palette_query, sizeof app.palette_query, "%s", args.sheet + 8);
             }
+        } else if (strcmp(args.sheet, "validation") == 0) {
+            hem_sheet_open(&app, HEM_SHEET_VALIDATION);
         } else {
             hem_sheet_open(&app, strcmp(args.sheet, "about") == 0 ? HEM_SHEET_ABOUT
                                                                   : HEM_SHEET_SHORTCUTS);
@@ -4913,6 +4917,7 @@ done:
     hem_view3d_destroy(&app.w->v3d);
     hem_photons_free(&app.pv);
     hem_world_run_free(&app.world);
+    hem_validation_sheet_shutdown();
     hem_particles_free(&app.part);
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(app.w->slice);
