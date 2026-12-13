@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-14
+
 ### Added
 
 - CI: on Linux the screen-reader tree is read back over AT-SPI
@@ -1441,7 +1443,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/harcorpindustries/hem/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/harcorpindustries/hem/compare/v1.4.0...v1.4.1
