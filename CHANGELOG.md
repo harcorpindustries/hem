@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
   an index (`docs/README.md`), two tutorials (a first simulation in the app, a first agent
-  session), and how-to guides (export S-parameters, run a world scene headless, verify a
+  session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
   release). PLAN.md carries each requirement's ID where it comes from, and the
   traceability check now also fails when a requirement is missing from the plan.
 
