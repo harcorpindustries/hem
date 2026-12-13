@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scene_new","arguments":{"id":"a"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"scene_patch","arguments":{"scene":"a","patch":{"time":{"steps":5,"dft_decimation":"auto"},"name":"patched","pml":null}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"scene_get","arguments":{"scene":"a"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"scene_list","arguments":{}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"scene_close","arguments":{"scene":"a"}}}

@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"job_list","arguments":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"job_status","arguments":{"job":"j1"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"job_cancel","arguments":{"job":"j1"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"job_close","arguments":{"job":"nope"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"world_status","arguments":{"world":"w1"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"world_fields","arguments":{"world":"w1"}}}

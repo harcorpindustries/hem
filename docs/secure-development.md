@@ -30,11 +30,11 @@ The practice IDs are SSDF's; the descriptions are ours.
 | PW.5 Secure coding | C11 ([ISO/IEC 9899:2011 (C11)](standards.md#c-language)) with warnings as errors on three compilers; SEI CERT C ([SEI CERT C (2016)](standards.md#sei-cert-c)) rules with MISRA C ([MISRA C:2025](standards.md#misra-c)) as guidance | [docs/coding-standard.md](coding-standard.md) |
 | PW.6 Build settings | `-Werror`/`/WX`; sanitizer builds; hardening flags after the OpenSSF Compiler Options Hardening Guide for C and C++ (a guide, no formal standard): stack protector, `_FORTIFY_SOURCE=3`, stack-clash and control-flow protection, full RELRO and no executable stack on Linux, `/guard:cf` on MSVC (`HEM_HARDEN`, on by default) | `cmake/HemWarnings.cmake` |
 | PW.7 Code review and analysis | clang-tidy (bug-prone and CERT checks), cppcheck (with the MISRA add-on, report only), MSVC `/analyze` | `ci.yml` analyze jobs |
-| PW.8 Testing | Unit, GPU, GUI, SDK and validation tests on every pull request; sanitizers; nightly full validation | `tests/`, `ci.yml`, `nightly.yml` |
+| PW.8 Testing | Unit, GPU, GUI, SDK and validation tests on every pull request; sanitizers; nightly full validation; fuzzing of the parsers of outside input (scenes, STL, WAV ([RIFF WAVE 1991](standards.md#wav)), checkpoints, MCP messages) with ClusterFuzzLite on every code change and daily, each crash found kept as a regression input | `tests/`, `tests/fuzz/`, `ci.yml`, `nightly.yml`, `cflite_pr.yml`, `cflite_batch.yml`, [docs/testing.md](testing.md#fuzzing) |
 | PW.9 Secure defaults | The MCP HTTP transport binds to 127.0.0.1, checks Origin and can require a token; safety limits are on by default | [docs/mcp.md](mcp.md) |
-| RV.1 Find vulnerabilities | Private vulnerability reporting, Scorecard, secret scanning; dependency pins are reviewed when a component publishes an advisory | [SECURITY.md](../SECURITY.md) |
+| RV.1 Find vulnerabilities | Private vulnerability reporting, Scorecard, secret scanning, daily fuzzing; dependency pins are reviewed when a component publishes an advisory | [SECURITY.md](../SECURITY.md) |
 | RV.2 Assess and fix | Severity with CVSS v4.0, fix in a patch release, GitHub security advisory | [SECURITY.md](../SECURITY.md) |
-| RV.3 Root causes | A regression test with each fix; recurring classes become analyser checks | `tests/`, [docs/coding-standard.md](coding-standard.md) |
+| RV.3 Root causes | A regression test with each fix (for a fuzzer finding, its input under `tests/fuzz/regressions/`); recurring classes become analyser checks | `tests/`, [docs/coding-standard.md](coding-standard.md) |
 
 ## Software bill of materials
 

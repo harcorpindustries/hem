@@ -1,0 +1,16 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scene_new","arguments":{"size":0.05,"cell":0.005,"steps":10}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"item_add","arguments":{"list":"materials","item":{"name":"ceramic","eps_r":9.8}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"item_add","arguments":{"list":"objects","item":{"name":"ball","type":"sphere","material":"ceramic","center":[0,0,0],"radius":0.01}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"item_add","arguments":{"list":"sources","item":{"name":"src","type":"dipole","position":[0.01,0,0],"component":"Ez","waveform":{"type":"gaussian","f0":5000000000.0,"bandwidth":5000000000.0}}}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"item_duplicate","arguments":{"list":"objects","name":"ball","patch":{"center":[0.01,0.01,0]}}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"item_update","arguments":{"list":"objects","index":0,"patch":{"radius":0.005}}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"scene_check","arguments":{}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"scene_fix","arguments":{"index":0}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"geometry_at","arguments":{"points":[[0,0,0],[1,1,1]]}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"material_eps","arguments":{"material":"ceramic","f_min":1000000000.0,"f_max":10000000000.0,"points":5}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"waveform","arguments":{"source":"src","points":16}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"scene_get","arguments":{}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"item_remove","arguments":{"list":"objects","index":1}}}
+{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"undo","arguments":{}}}
+{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"redo","arguments":{}}}
+{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"history","arguments":{}}}

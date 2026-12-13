@@ -17,6 +17,7 @@
     { "name": "cli",        "paths": ["src/cli/"], "docs": ["docs/cli.md", "README.md"] },
     { "name": "document",   "paths": ["src/doc/"], "docs": ["docs/architecture.md"] },
     { "name": "io",         "paths": ["src/io/"], "docs": ["docs/scene-format.md", "docs/api.md", "docs/architecture.md"] },
-    { "name": "core",       "paths": ["src/core/", "src/gpu/", "src/platform/"], "docs": ["docs/architecture.md", "README.md"] }
+    { "name": "core",       "paths": ["src/core/", "src/gpu/", "src/platform/"], "docs": ["docs/architecture.md", "README.md"] },
+    { "name": "fuzz",       "paths": ["tests/fuzz/", ".clusterfuzzlite/"], "docs": ["docs/testing.md"] }
   ]
 }

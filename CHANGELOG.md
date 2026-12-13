@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Fuzzing ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard) Fuzzing check):
+  ClusterFuzzLite runs libFuzzer targets for the parsers of outside input: scene documents,
+  STL meshes, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) files, world checkpoints,
+  MCP ([MCP 2025-11-25](docs/standards.md#mcp)) messages
+  ([JSON-RPC 2.0](docs/standards.md#json-rpc)) and number parsing. They run with
+  AddressSanitizer and UndefinedBehaviorSanitizer, about five minutes per target on every pull
+  request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
+  coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
+  once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
+
 ## [1.7.0] - 2026-12-14
 
 ### Added

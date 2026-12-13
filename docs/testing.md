@@ -30,6 +30,7 @@ claims no certification. Requirements and the tests that verify them are traced 
 | API and ABI | The installed SDK, its exported symbols and struct layouts | `unit.api`, `unit.abi`, SDK step | Every build job |
 | Performance | CPU and GPU solver speed; frames drawn while idle | `bench`, `gui.perf_*`, `gui.idle` | `bench` job (informational) |
 | Memory and thread safety | Address, undefined-behaviour and thread sanitizers over the unit, GPU and GUI tests | (all) | `sanitize`, `sanitize-app`, `tsan` |
+| Fuzzing | The parsers of files and requests from outside (scenes, STL, WAV ([RIFF WAVE 1991](standards.md#wav)), checkpoints, MCP messages, numbers) under libFuzzer with the address and undefined-behaviour sanitizers; the inputs found are replayed as unit tests | `unit` (`fuzz.*`, replay) | ClusterFuzzLite on pull requests and daily ([Fuzzing](#fuzzing)) |
 | Static analysis | clang-tidy, cppcheck, MSVC `/analyze` | | `analyze`, `analyze-msvc` |
 
 ## Entry and exit criteria
@@ -59,7 +60,7 @@ cases, the test oracle (how a result is judged right) and the tests.
 | I/O and units (`src/io`) | CSV ([RFC 4180](standards.md#csv)), VTK ([Kitware VTK file formats](standards.md#vtk)), PNG ([PNG 3rd ed. (W3C 2025)](standards.md#png)), SI formatting, input queues | Equivalence partitioning, boundary values | Expected bytes or strings | `unit.si_units`, `unit.slice_image`, `unit.volume_map`, `unit.click_queue`, `unit.scroll_input` |
 | C API and SDK (`include/hem`, `src/api`) | Exported functions, struct layouts | Interface testing, ABI snapshots | Declared exports; recorded layouts | `unit.api`, `unit.abi`, `gpu.api`, SDK step |
 | CLI (`src/cli`) | Flags, outputs, refused inputs | Equivalence partitioning (valid and refused runs), scenario | Exit codes and output files | `unit.cli_*`, `gpu.cli_*` |
-| MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke` |
+| MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages, fuzzing) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke`, `fuzz.mcp` |
 | App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.menubar`, `unit.logbuf` |
 
 ## Coverage
@@ -74,6 +75,58 @@ Baseline (2026-12-10, gcc 13, unit + GPU + GUI tests): lines 77.0 % (31 079 of 4
 functions 87.2 % (1 935 of 2 220), branches 59.9 % (17 095 of 28 542). A pull request that
 lowers the coverage of the files it changes says why.
 
+## Fuzzing
+
+Fuzzing feeds the parsers generated inputs and watches for crashes, memory errors,
+undefined behaviour, leaks and broken invariants (29119-4 error guessing, automated). The
+targets live in `tests/fuzz/`; each is a libFuzzer entry point (`LLVMFuzzerTestOneInput`).
+
+| Target | Parser | Seeds | Checks besides the sanitizers |
+|---|---|---|---|
+| `fuzz_scene` | Scene documents, version 1 and 2 (`hem_scene_parse_json`) | `examples/`, `examples/world/` | A scene that loads is written out and loads again |
+| `fuzz_stl` | STL meshes, binary and ASCII (`hem_mesh_load_stl`, through a temporary file), then the voxeliser (`hem_mesh_contains`) at three scales | `examples/meshes/`, `corpus/stl/` | The triangle count matches |
+| `fuzz_wav` | WAV files: PCM 8 to 32 bit, float 32 and 64 bit, `WAVE_FORMAT_EXTENSIBLE`, odd-sized chunks (`ac_wav_read`) | `corpus/wav/` | Every sample is finite; a refused file returns nothing |
+| `fuzz_checkpoint` | World checkpoints and the heat and acoustics states in them (`hem_world_load_memory`), with the checksums recomputed so inputs get past them | `corpus/checkpoint/` (the world's own checkpoint, edited) | |
+| `fuzz_mcp` | MCP JSON-RPC ([JSON-RPC 2.0](standards.md#json-rpc)) messages, one per line, on a fresh server (`mcp_server_handle`): the handshake revisions and revision 2026-07-28, batches, malformed messages, resources, prompts and the session tools | `corpus/mcp/` | |
+| `fuzz_parse_num` | Strict number parsing (`hem_parse_*`) | `corpus/parse_num/` | A value accepted is in range; a refused call leaves its output alone |
+
+The MCP target calls only tools that answer from the session: scene editing, operators,
+checks, schemas and lists. It leaves out the tools that start a simulation, use the GPU or
+write files, and confines file paths to a scratch folder (the server's root). The HTTP
+transport (`src/mcp/http.c`) reads its requests from a socket, so it is not fuzzed; the
+JSON-RPC handling behind it is.
+
+How CI runs them:
+
+- **Every build job** builds each target with `tests/fuzz/fuzz_main.c` instead of a fuzzing
+  engine and replays its seeds and regression inputs as the unit test `fuzz.<target>`, under
+  the sanitizers in the `sanitize` job.
+- **Pull requests** that change code run `.github/workflows/cflite_pr.yml`: ClusterFuzzLite
+  builds the targets with `.clusterfuzzlite/build.sh` (clang, libFuzzer, AddressSanitizer or
+  UndefinedBehaviorSanitizer, also checking float to integer conversions) and fuzzes about
+  five minutes per target and sanitizer. A crash fails the check.
+- **Daily**, `.github/workflows/cflite_batch.yml` fuzzes an hour per sanitizer, prunes the
+  corpus and makes a coverage report. The corpus, crashes and coverage are workflow
+  artifacts; the pull request runs start from that corpus.
+
+The fuzz build compiles the core library, the MCP library and cJSON with the fuzzer's
+instrumentation. wgpu-native is linked but never started: no GPU is needed.
+
+To fix a crash the fuzzers found:
+
+1. Download the crash input from the failed run's artifacts and reproduce it: build as
+   usual, then run `fuzz_<target> <input>` (the sanitize job's configuration shows the
+   memory error or undefined behaviour).
+2. Fix the cause in the parser, not in the target.
+3. Add the input as `tests/fuzz/regressions/<target>/<what-it-found>` (for example
+   `wav-data-larger-than-file`). The unit test `fuzz.<target>` replays it from then on, and
+   the fuzzers start from it.
+
+To add a target, write `tests/fuzz/fuzz_<name>.c` with `LLVMFuzzerTestOneInput`, add it with
+`hem_fuzzer(<name> ...)` in `tests/fuzz/CMakeLists.txt`, put seeds in
+`tests/fuzz/corpus/<name>/` and, when the format has keywords, a dictionary in
+`tests/fuzz/<name>.dict`. `build.sh` picks it up.
+
 ## Test documentation
 
 | 29119-3 document | Where it lives |
@@ -82,7 +135,7 @@ lowers the coverage of the files it changes says why.
 | Test plan | This page and the CI workflows in `.github/workflows/` |
 | Test design and test case specifications | [Test design](#test-design) and the comments at the top of each test |
 | Test procedure | `tests/CMakeLists.txt` (how each test runs) |
-| Test data | `examples/`, `tests/data/` |
+| Test data | `examples/`, `tests/data/`, `tests/fuzz/corpus/`, `tests/fuzz/regressions/` |
 | Test environment | The runner matrix in `ci.yml`, with software GPU adapters |
 | Test logs and incident reports | GitHub Actions logs and artifacts; GitHub issues |
 | Test completion report | The PR's checks; the nightly validation report |
