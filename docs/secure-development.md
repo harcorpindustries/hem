@@ -18,7 +18,7 @@ The practice IDs are SSDF's; the descriptions are ours.
 |---|---|---|
 | PO.1 Security requirements | The MCP ([MCP 2025-11-25](standards.md#mcp)) server's safety limits, the HTTP transport's loopback-only binding, Origin check and token, and the scene-file parsing rules are written requirements | [docs/mcp.md](mcp.md), [docs/scene-format.md](scene-format.md) |
 | PO.2 Roles and responsibilities | Code owners review every change to `main` | `.github/CODEOWNERS` |
-| PO.3 Supporting toolchains | Every build and test runs on GitHub-hosted runners from pinned workflows; actions are pinned by commit SHA and kept current by Dependabot | `.github/workflows/`, `.github/dependabot.yml` |
+| PO.3 Supporting toolchains | Every build and test runs on GitHub-hosted runners from pinned workflows; actions are pinned by commit SHA, and the Python tools CI installs are pinned to exact versions with the SHA-256 of every file (`pip install --require-hashes`); Dependabot keeps both current | `.github/workflows/`, `.github/requirements/`, `.github/dependabot.yml` |
 | PO.4 Security checks | CI gates on compiler warnings as errors (gcc, clang, MSVC), sanitizers (ASan, UBSan, TSan) and static analysis; Scorecard runs weekly | `ci.yml`, `scorecard.yml` |
 | PO.5 Secure environments | Workflows get read-only tokens by default; only the release job can write, sign and publish | `release.yml` |
 | PS.1 Protect the code | Branch protection on `main`, squash merges through reviewed pull requests, secret scanning with push protection | repository settings |
@@ -56,3 +56,13 @@ revisit this when ISO/IEC 5962 for SPDX 3.0 is published.
 1. Change the version and the SHA-256 in `cmake/` (the configure fails on a mismatch).
 2. Update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) when the licence changes.
 3. The SBOM workflow checks that `tools/make_sbom.py` still finds every pin.
+
+## Python tools in CI
+
+The Python packages CI installs (Pillow and NumPy for images and the colour-vision check,
+gcovr for coverage, the CycloneDX library for the SBOM check) are listed in
+`.github/requirements/*.in`. The `pip-lock` workflow compiles each one with uv into a `*.txt`
+that pins every package, dependencies included, to one version and lists the SHA-256 of
+each file pip may download on any runner. Every install uses `pip install --require-hashes`,
+so a replaced file on the package index fails the job instead of running. The workflow also
+fails a pull request whose committed `*.txt` no longer matches its `*.in`.

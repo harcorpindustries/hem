@@ -270,6 +270,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- CI: every Python tool a workflow installs is pinned to exact versions with the SHA-256 of
+  each file (`.github/requirements/*.txt`, compiled from `*.in` by the new `pip-lock`
+  workflow) and installed with `pip install --require-hashes`; Dependabot updates them. This
+  closes the OpenSSF Scorecard ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard))
+  pinned-dependencies findings for `pip install`.
 - The citation check reads only the `[Unreleased]` section of `CHANGELOG.md`: released
   sections are frozen, so a new registry term never asks for an edit to them.
 - Release notes: relative links in a version's changelog section now point at the tagged tree,

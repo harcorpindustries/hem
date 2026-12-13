@@ -232,7 +232,7 @@ jobs:
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
         run: |
-          python3 -m pip install --quiet "pillow==11.*" "numpy==2.*"
+          python3 -m pip install --quiet --require-hashes -r .github/requirements/ui-checks.txt
           python3 tests/gui/cvd_screens.py build build/cvd src/app/theme.h
 
       - name: Upload smoke screenshot
@@ -541,7 +541,7 @@ jobs:
       - name: App icon preview
         if: success()
         run: |
-          python3 -m pip install --quiet "pillow==11.*"
+          python3 -m pip install --quiet --require-hashes -r .github/requirements/images.txt
           python3 packaging/make_icons.py build-icons
       - name: README banner and social card
         if: success()

@@ -31,7 +31,7 @@ jobs:
         run: python3 tools/make_sbom.py --out hem-sbom.cdx.json
       - name: Validate against the CycloneDX 1.7 JSON schema
         run: |
-          python3 -m pip install --quiet "cyclonedx-python-lib[json-validation]==11.14.0"
+          python3 -m pip install --quiet --require-hashes -r .github/requirements/sbom.txt
           python3 - <<'EOF'
           import sys
           from cyclonedx.schema import SchemaVersion
