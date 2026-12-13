@@ -17,7 +17,7 @@ a finding.
 
 ## Running it
 
-```
+```text
 hem-cli validate --list                          # the cases and the standards they follow
 hem-cli validate --quick --report out            # the cases that take seconds
 hem-cli validate --case em. --report out         # one group on every grid (nightly level)
@@ -63,7 +63,7 @@ The editions were checked against the publishers' catalogues in December 2026. T
 edition is followed in each case; the reason is given per standard.
 
 | Area | Standard and edition followed | Why this edition |
-|---|---|---|
+| --- | --- | --- |
 | Electromagnetics | IEEE Std 1597.1-2022, *Validation of Computational Electromagnetics Computer Modeling and Simulations* | Active edition (approved 2022, published 2023), superseding 1597.1-2008; no revision project open. Defines FSV. |
 | Electromagnetics | IEEE Std 1597.2-2010, *Recommended Practice for Validation of CEM Computer Modeling and Simulations* | Inactive-reserved since 2021 with no successor. Still the published catalogue of canonical EM problems, so it is used for that role only. |
 | EM, SAR-style checks | IEC/IEEE 62704-1:2026 (Edition 2.0) | Published October 2026, replacing the 2017 edition. Its FDTD code-verification tests are applied where they fit. |
@@ -142,6 +142,7 @@ acceptance bound is stated per study with its source.
 simulation S minus the reference D. The validation uncertainty is
 u_val = sqrt(u_num^2 + u_input^2 + u_D^2), with u_num taken from the GCI. Where the reference
 is an exact solution, u_D and u_input are zero; E is then the discretisation error, and
+
 |E| <= u_val shows that the GCI bounds it.
 
 ## Electromagnetics cases
@@ -158,7 +159,7 @@ incident pulse sampled at the equivalent free-space distance. Each case mirrors 
 scene and tolerance.
 
 | Case | What is compared | Tolerance (source) | Grids (quick / full) |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `em.cavity` | PEC box resonances 110, 101, 111 | 0.5 % analytic, 0.05 % Yee-exact (val_cavity) | 10 mm / 10, 5, 2.5 mm, GCI on f_110 |
 | `em.mie_rcs` | dielectric sphere E- and H-plane RCS at 4, 6, 8 GHz, Mie at the volume-equivalent radius | 1 dB within 20 dB of the peak (val_rcs) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
 | `em.pec_sphere_rcs` | PEC sphere RCS, conformal cells, PEC Mie series | 1 dB within 20 dB of the peak (val_rcs criterion) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
@@ -202,7 +203,7 @@ divided by 1.25 (a standard uncertainty). Against exact references u_D = u_input
 the discretisation error.
 
 | Case | Reference | Grids (full level) | Tolerance (source) |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `heat.erfc_slab` | erfc solution of a semi-infinite solid | 50, 100, 200 cells, Crank-Nicolson, dt 0.005 s | 0.006 K on 200 cells; order >= 1.72 (`unit.heat`) |
 | `heat.steady_3d` | triple Fourier series of the equivalent isotropic box | 11^3, 21^3, 41^3 | 0.25 % / 0.8 %; order >= 1.70 (`unit.heat`) |
 | `heat.contact` | piecewise-linear profile with a contact resistance | 50 x 1 mm | 1e-4 K, 2e-4 K (float storage) |
@@ -264,7 +265,7 @@ run their own V&V at the level their application requires, for example a credibi
 under ASME V&V 40-2018 or NASA-STD-7009B.
 
 | IEEE 1012 V&V activity | What HEM does | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | Traceability analysis | Each validation case names the standard and procedure it follows, its reference, quantity and tolerance source, and the ctest it mirrors | `src/validation/vv_registry.c`, `tests/validation/cases/*.c`, `hem-cli validate --list` |
 | Code verification (component and integration test) | Exact-solution tests with observed order of accuracy; GPU kernels against the CPU reference on small grids | `ctest -L unit`, `ctest -L gpu`, report studies |
 | Solution verification | Grid convergence index (Celik 2008) with observed order and extrapolated value | report studies, nightly |

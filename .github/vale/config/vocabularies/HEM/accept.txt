@@ -20,3 +20,4 @@ CycloneDX
 SBOM
 SLSA
 Diátaxis
+HARCORP

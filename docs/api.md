@@ -3,7 +3,7 @@
 The public API is the set of functions, types and macros declared in `include/hem/`:
 
 | Header | Contents |
-|--------|----------|
+| --- | --- |
 | `hem/hem.h` | Umbrella header (include this one), version, logging |
 | `hem/scene.h` | Scene model: domain, materials, objects, sources, probes, monitors, ports; JSON ([RFC 8259](standards.md#json)) load and save; STL meshes |
 | `hem/solver.h` | Solver: create from a scene, run, read results, write files; S-parameter ([Kurokawa 1965](standards.md#s-parameters)) sweeps; GPU device queries |
@@ -23,7 +23,7 @@ target_link_libraries(my_tool PRIVATE hem::hem)
 ```
 
 | Platform | Library | Notes |
-|----------|---------|-------|
+| --- | --- | --- |
 | Linux | `lib/libhem.so` | needs a Vulkan driver at run time |
 | macOS | `lib/libhem.dylib` | install name `@rpath/libhem.<major>.dylib` |
 | Windows | `bin/hem.dll`, `lib/hem.lib` | ship `hem.dll` next to your executable |
@@ -153,7 +153,7 @@ the energy flux through a plane at one frequency. The solver reports how many th
 `HemSolverInfo.n_detectors` (they are not counted in `n_monitors`), and:
 
 | Function | Returns |
-|---|---|
+| --- | --- |
 | `hem_solver_detector_info` | Name, plane, cell grid (`width` x `height` cells from `origin`, `cell` sizes), frequency, the scene's photon count and seed, the energy per hertz that crossed the detector so far and that energy in photons (`/ h f`). |
 | `hem_solver_read_detector_flux` | Flux density along the normal at each cell centre, J/(m² Hz). |
 | `hem_solver_detector_hits` | `n` detection events (positions in m along the two in-plane axes), drawn with probability proportional to the local flux; the same seed gives the same events. |

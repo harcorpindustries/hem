@@ -27,7 +27,7 @@ checked on the publishers' pages on 2026-12-10. HEM claims no certification agai
 them.
 
 | Standard | Edition and status | What HEM takes from it |
-|---|---|---|
+| --- | --- | --- |
 | ISO 9241-210 ([ISO 9241-210:2019](docs/standards.md#iso-9241-210)) | 2019, second edition; confirmed 2025 | The human-centred design process: context of use, requirements, design, evaluation |
 | ISO 9241-11 ([ISO 9241-11:2018](docs/standards.md#iso-9241-11)) | 2018; confirmed 2023 | Usability as effectiveness, efficiency and satisfaction in a context of use, and how to measure it |
 | ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
@@ -60,7 +60,7 @@ Accessibility (WCAG 2.2, EN 301 549 ([EN 301 549 V4.1.1](docs/standards.md#en-30
 ### Personas
 
 | Persona | Who | What they need from HEM |
-|---|---|---|
+| --- | --- | --- |
 | **Maya, RF engineer** | Designs antennas and filters. Knows FDTD, S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)) and Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)). Uses a mouse and many keyboard shortcuts. | Quick set-up from an example, trustworthy numbers in SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)), S-parameters and far field ([IEEE Std 145-2025](docs/standards.md#far-field)) that export cleanly, runs she can repeat. |
 | **Tomás, acoustics consultant** | Room acoustics and noise. Knows ISO 3382 but not GPU solvers. On a laptop trackpad. | Rooms from a template, a probe he can listen to, reverberation per octave band ([IEC 61260-1:2014](docs/standards.md#octave-bands)), a report he can hand on. |
 | **Aiko, physics student** | Learning wave physics. New to simulation. Has a colour-vision deficiency ([Machado et al. 2009](docs/standards.md#cvd-simulation)) (deuteranomaly). | A tour that teaches, examples that run at once, colour maps she can read, and errors that say what to do. |
@@ -69,7 +69,7 @@ Accessibility (WCAG 2.2, EN 301 549 ([EN 301 549 V4.1.1](docs/standards.md#en-30
 ### Key tasks
 
 | Task | Who | Path today |
-|---|---|---|
+| --- | --- | --- |
 | T1. Run a first simulation | All | Start screen ▸ an example ▸ Run (Space) |
 | T2. Change a parameter and run again | Maya, Tomás | Scene tree ▸ Properties ▸ edit ▸ Apply (Cmd/Ctrl+Enter) ▸ Run |
 | T3. Read a value at a point | Maya, Aiko | Hover the slice: the cursor readout; or Copy value at the pointer |
@@ -85,7 +85,7 @@ persona before a minor release, timed from the recording. The CI proxies below r
 pull request.
 
 | Measure | Goal | CI proxy |
-|---|---|---|
+| --- | --- | --- |
 | Effectiveness: T1–T6 completed without help | ≥ 90 % of attempts | The screens of T1, T2, T4, T5 and T6 are rendered and checked in gui-smoke (`smoke_start`, `smoke_edit_*`, `smoke_checks`, `smoke_menu`, `smoke_palette_search`) |
 | Efficiency: time to first simulation (T1), from launch to a running example | ≤ 30 s for a new user, ≤ 5 s for an expert | T1 is two user actions (pick an example, Run); `smoke_start` renders the start screen with its examples |
 | Efficiency: user actions for T2 | ≤ 5 | Apply and Run each have one shortcut |
@@ -141,7 +141,7 @@ The whole app was reviewed against the seven principles. Each finding is fixed i
 request named, or left open with a reason.
 
 | # | Principle | Finding | Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | Self-descriptiveness | Greyed-out menu items gave no reason. | Fixed: the reason replaces the shortcut while the item is highlighted (#151) |
 | 2 | Self-descriptiveness | Field values used computer notation (`±1.200e-03 V/m`, a hyphen for minus). The photons view put the unit in the label ("Energy, J/Hz") instead of on the value. | Fixed in #143: SI prefixes, the minus sign, `× 10ⁿ`, units on values |
 | 3 | Conformity with user expectations | Percentages had no space before `%`, unlike the SI Brochure. | Fixed in #143 |
@@ -167,7 +167,7 @@ under "Derived tones" below).
 ### Surfaces
 
 | Token | Hex | Use |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_COL_BG` | `#090B0A` | App background, the gaps between panels, dark text on accent fills |
 | `HEM_COL_PANEL` | `#111514` | Panel surface (all floating panels) |
 | `HEM_COL_HEADER` | `#161B19` | Raised surface: inputs, idle buttons, sliders, combos |
@@ -178,7 +178,7 @@ under "Derived tones" below).
 ### Text
 
 | Token | Hex | Use |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_COL_TITLE` | `#E7EEEA` | Section titles, values, hovered or selected text |
 | `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
 | `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
@@ -192,7 +192,7 @@ Hairlines (`BORDER`) are decorative and never the only thing that tells controls
 ### Semantic
 
 | Token | Hex | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_COL_ACCENT` | `#5BFF8F` | Primary action, active toggle, ready / complete, INFO log tag |
 | `HEM_COL_WARN` | `#FFB000` | Running, sources, TF/SF box, WARN log tag |
 | `HEM_COL_ALERT` | `#FF5D54` | Error, numerical instability, FAIL log tag |
@@ -203,7 +203,7 @@ word next to their dot.
 Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
 
 | State | Colour |
-|---|---|
+| --- | --- |
 | No scene | text dim |
 | Ready / Paused / Complete | accent |
 | Running | warn (pulsing dot) |
@@ -215,7 +215,7 @@ These tones are used inside widgets and plots, never as a surface or for text. T
 tokens in `theme.h` too:
 
 | Token | Hex | Where |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_COL_WELL` | `#0C0F0E` | Recessed wells: viewport card, segmented-control track, plots |
 | `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#1C2420` / `#27312C` | Plot grid lines / axis and zero lines, well outlines |
 | `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
@@ -257,7 +257,7 @@ Colour differences are judged with CIELAB and CIEDE2000 (CIE 015:2018, Colorimet
 edition).
 
 | Name | Ramp | Default for |
-|---|---|---|
+| --- | --- | --- |
 | Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) | standard perceptual viridis (dark violet → teal → yellow) | magnitudes |
 | Diverging | cyan ← background → amber, symmetric about zero | signed components |
 | Cividis | blue → grey → yellow, even for every kind of colour vision | user choice |
@@ -294,7 +294,7 @@ right for all three.
 ## Shape
 
 | Token | Radius | Use |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_UI_R0` | 0 px | Full-bleed areas |
 | `HEM_UI_R_SM` | 6 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
 | `HEM_UI_R_MD` | 8 px | Panels, the viewport card, popups |
@@ -314,7 +314,7 @@ signs in use (−, ∞, ≤, ≥), so units and symbols are written properly: `�
 `σ`.
 
 | Role | Token | Face | Size | Use |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Body | `HEM_TYPE_BASE` | Inter Regular | 14 px | Labels, buttons, tree rows, properties |
 | Title | `HEM_TYPE_TITLE` | Inter Medium | 14.7 px (×1.05) | Section titles via `hem_ui_section()` |
 | Small | `HEM_TYPE_SMALL` | Inter Regular | 12 px (×0.86) | Dense captions, plot ticks |
@@ -341,6 +341,7 @@ Writing rules:
   | No issues (the pre-run checks) | Ready (that is the run state) |
   | Edited (unsaved or unapplied changes) | Dirty, modified |
   | Find a command (the palette) | Search, command bar |
+
 - **SI units ([SI Brochure 9th ed.](docs/standards.md#si-units)) with a space and an SI prefix chosen for the value** (`src/io/si_units.c`):
   `1.907 ps`, `30.00 mm`, `10.00 nm`, `500.0 THz`. Live values keep four significant
   digits so their width doesn't jump; labels and rulers drop trailing zeros (`140 mm`,
@@ -402,7 +403,7 @@ Everything sits on a **4 px base unit**. The tokens live in `src/app/theme.h`
 (`HEM_UI_*`); use them instead of numbers in panel code.
 
 | Token | Size | Use |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_UI_PAD_X` × `HEM_UI_PAD_Y` | 16 × 12 | Panel padding |
 | `HEM_UI_GAP` | 8 | Between widgets, across and down; between panels |
 | `HEM_UI_ROW` | 24 | Control rows: buttons, fields, combos, segmented controls, toggles, tree and list rows |
@@ -434,7 +435,7 @@ Alignment rules:
   bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
-```
+```text
 ┌─ top bar (44): mark · HEM · File … Help · state · Edited · step … clock ─┐
 └──────────────────────────────────────────────────────────────────┘
 ┌─ Scene (300) ─┐ ┌──────────── viewport ───────────┐ ┌─ Simulation (360) ─┐
@@ -517,7 +518,7 @@ Windows**:
 - **New view window ▸** Slice, 3D, Far field ([IEEE Std 145-2025](docs/standards.md#far-field)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), Photons: a second working area
   with its own view, plane, display settings and camera, so a slice and the 3D view (or a
   field and the far field) can be side by side. Its view tabs switch what it shows; its
-  title says which ("3D — HEM — Harcorp Industries", like every window's title).
+  title says which ("3D—HEM—Harcorp Industries", like every window's title).
 - **Scene panel / Simulation panel / Log in a window**: the panel moves out of the main
   window (which closes the gap) into its own window. The panel's title has a quiet
   **restore** icon (four corners pointing in) instead of the collapse chevron: it, the
@@ -586,7 +587,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 **Agent**, **Help**. Long menus are grouped under dim captions.
 
 | Menu | Items |
-|---|---|
+| --- | --- |
 | File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
@@ -632,7 +633,7 @@ tools. A click must end where it started (within 4 px): a right drag still pans 
 Taps go through the click queue like every other click.
 
 | Place | Items |
-|---|---|
+| --- | --- |
 | Working area | *(the selection)* Duplicate, Delete, Rename, Hide, Isolate, Show all · *(on the slice)* Probe at the pointer, Cut across here, Copy value at the pointer · *(3D)* Slice through the selection · Insert ▸, Fit view *Working area:* Slice, 3D, then *Field:* Plane ▸, Component ▸, Colour map ▸, Auto range, Log scale (slice) or *Display:* Volume (3D) ▸, Particles ▸ (3D) |
 | Scene tree row | Duplicate, Delete, Rename, Hide, Isolate, Show all · Slice through the selection, Insert ▸, Fit view |
 | Probe plot | Copy probe values *Export:* Probe signals (.csv), S-parameters (.csv), Far field (.csv) |
@@ -768,7 +769,7 @@ field", with its progress as the hint; "Recording"; "Sweep running"); an **error
 title in the alert colour after "Error:", so the colour is never the only sign.
 
 | Place | States |
-|---|---|
+| --- | --- |
 | Slice, 3D view | No scene loaded |
 | Far field | No far-field box · Computing the far field (progress) · Not computed yet |
 | S-parameters | No ports · Sweep running · No S-parameters yet |
@@ -781,7 +782,7 @@ title in the alert colour after "Error:", so the colour is never the only sign.
 ### Buttons (`hem_ui_button`, `hem_ui_icon_button`)
 
 | Kind | Idle | Hover | Press | Label |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Primary | accent fill | +14 % toward white | +18 % toward black | `HEM_COL_BG` |
 | Secondary | `HEADER` | `HOVER` | `PRESSED` | text → title |
 | Danger | `HEADER` | `#3A1A18` | `#4A1F1C` | text → `#FF7A70` |
@@ -790,7 +791,7 @@ title in the alert colour after "Error:", so the colour is never the only sign.
 - **Icons** are 10 px vector shapes drawn in the label colour, with a 7 px gap before any
   text. The set is play, pause, step, reset, load, reload, demo, minus, plus, save, export
   and home.
-- **Icon-only buttons** must have a tooltip that includes the shortcut key, e.g. "Run (Space)".
+- **Icon-only buttons** must have a tooltip that includes the shortcut key, for example, "Run (Space)".
 - **Destructive actions** (Reset) use Danger, so they only turn red once the pointer is on
   them.
 - **Clicks:** a button, toggle, segment, card or legend entry acts when the left button is
@@ -895,7 +896,7 @@ options (each with
 "Add thermal properties" / "Remove thermal properties"); objects show their frame.
 
 | Selection | Editors |
-|---|---|
+| --- | --- |
 | Grid and time | Scene name, length as steps or as a time, Courant, conformal PEC, cell size, domain |
 | Boundaries | Each face: absorbing (PML), metal (PEC) or periodic; PML thickness, grading order, σ factor, κ max, α max while a face absorbs |
 | Material | Name, perfect conductor, εr, μr, σ, σm, dispersion terms (Lorentz / Drude / Debye, up to four, each removable) |
@@ -1071,7 +1072,6 @@ right after a load or a fix.
 - **Wording:** say what is wrong and what it does to the result, in one or two short
   sentences, with numbers and units. No jargon where a plain word works ("absorbing
   boundary", not "CPML").
-
 
 - **Backdrop:** a rounded 8 px card (`shaders/backdrop.wgsl`) with a quiet 22 px dot grid
   and a very soft edge falloff.
@@ -1298,9 +1298,9 @@ top-bar mark.
   64 px or 256 px mark and the 48 px or full wordmark are picked for the display scale.
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
-  "*scene* [•] — HEM — Harcorp Industries": the scene first (macOS centres titles), a dot
+  "*scene* [•]—HEM—Harcorp Industries": the scene first (macOS centres titles), a dot
   while there are unsaved changes. View and panel windows follow the same pattern with what
-  they show first ("3D — HEM — Harcorp Industries", "Log — HEM — Harcorp Industries").
+  they show first ("3D—HEM—Harcorp Industries", "Log—HEM—Harcorp Industries").
 - **Packages:** macOS Info.plist (copyright and get-info string), the Windows version
   resource of each executable (company, product, copyright) and the installer (publisher,
   site, version info), the Linux desktop entry's comment.
@@ -1313,7 +1313,7 @@ position. `hem_ui_frame(dt)` advances it once per frame.
 Values ease exponentially toward their target: `v += (target − v) · (1 − e^(−rate·dt))`.
 
 | Transition | Rate (1/s) | Settles in about |
-|---|---|---|
+| --- | --- | --- |
 | Hover in / out | 20 | 150 ms |
 | Press | 30 | 100 ms |
 | Toggle knob, segmented indicator | 22 | 140 ms |
@@ -1330,7 +1330,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 ## Keyboard
 
 | Key | Action |
-|---|---|
+| --- | --- |
 | Tab / Shift+Tab | Move the focus ring over buttons, switches, segmented controls, icon buttons and tree rows, in the order they are drawn |
 | Space / Enter (with a focus ring) | Activate that control (a segmented control takes the next choice, a tree row is selected); Esc or a click drops the ring |
 | Space | Run / pause (applies pending edits first) |
@@ -1382,7 +1382,7 @@ These are living documents with no editions. They were last checked on 2026-12-1
 labels per platform live in one place, `src/app/keys.h`.
 
 | | macOS | Windows | Linux (GNOME and others) |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Command modifier | Cmd | Ctrl | Ctrl |
 | Redo shown as | Cmd+Shift+Z | Ctrl+Y | Ctrl+Shift+Z |
 | Leave the app | HEM ▸ Quit HEM, Cmd+Q | File ▸ Exit, Alt+F4 | File ▸ Quit, Ctrl+Q |
@@ -1437,7 +1437,7 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
 ## Accessibility
 
 HEM follows the [WCAG 2.2](docs/standards.md#wcag) level AA success criteria (W3C
-Recommendation, 12 December 2024 update) as tested here, applied to a desktop app the way
+Recommendation, 2024-12-12 update) as tested here, applied to a desktop app the way
 [WCAG2ICT (W3C Group Note)](docs/standards.md#wcag2ict) describes, with
 [ISO 9241-171:2025](docs/standards.md#iso-9241-171) (software accessibility) as guidance.
 [EN 301 549 V4.1.1](docs/standards.md#en-301-549) (2026) brings in WCAG 2.2 and is awaiting
@@ -1448,7 +1448,7 @@ the criteria below and the screen-reader ones under "Screen readers"; they are n
 certification.
 
 | Criterion | What the app does | Test |
-|---|---|---|
+| --- | --- | --- |
 | 1.4.1 Use of colour | States have a word next to their dot; an error in red starts with "Error:" | `gui.a11y` (every red status and notice drawn is read back) |
 | 1.4.3 Contrast (minimum) | Every text colour is at least 4.5:1 on every surface (lowest 4.6:1) | `unit.contrast` |
 | 1.4.4 Resize text | View > Interface size takes text and controls to 200 %; nothing is cut off or drawn over another control | `gui.a11y_size` (200 % on 1920 x 1080), `unit.a11y` |
@@ -1517,7 +1517,7 @@ AT-SPI (Orca) on Linux. User instructions are in
     `HEM_SCREEN_READER=0`.
 
 | Requirement | What the app does | Test |
-|---|---|---|
+| --- | --- | --- |
 | WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
 | WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
 | WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |

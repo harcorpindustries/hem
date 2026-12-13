@@ -9,7 +9,7 @@ reproduced here, and CI prints identifiers only.
 ## Editions
 
 | Standard | Edition HEM follows | Status (checked 2026-12-10) | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | ISO/IEC 9899 (the C language) | [ISO/IEC 9899:2011 (C11)](standards.md#c-language), built as C11 | C23 (ISO/IEC 9899:2024) is the latest | See [Why C11 and not C23](#why-c11-and-not-c23). |
 | [SEI CERT C Coding Standard](https://cmu-sei.github.io/secure-coding-standards/sei-cert-c-coding-standard/) | 2016 edition (the last published book), plus the rules of the living web edition that clang-tidy implements | The web edition is a work in progress; the 2016 edition is the latest release | The 2016 edition covers C11, which matches HEM. |
 | MISRA C | Guidance only; checked against MISRA C:2012 with amendments 1 and 2 | MISRA C:2025 (March 2025) is the latest edition | See [MISRA C](#misra-c). |
@@ -33,7 +33,7 @@ workflow, `.github/workflows/misra.yml` (45-minute limit): pull requests check t
 change, and a nightly run checks all of `src/`.
 
 | Check | Tool | Gate |
-|---|---|---|
+| --- | --- | --- |
 | Compiler warnings | GCC and Clang `-Wall -Wextra -Wshadow -Wstrict-prototypes`, MSVC `/W4` | Fail (`-Werror`, `/WX`) |
 | Sanitizers | AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer | Fail |
 | SEI CERT C | clang-tidy 18 `cert-*`, configured by `tools/clang-tidy-cert.yaml` | Fail on the checks matched by `tools/cert_gate.txt`; the rest are reported |
@@ -61,7 +61,7 @@ marks each place it applies with a `NOLINT` comment naming the check, or the cla
 configuration names it.
 
 | Id | Guideline | Scope | Reason |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | D1 | CERT ERR33-C | `printf`-family and character output functions (`fprintf`, `snprintf`, `vsnprintf`, `fputc`, `fputs` and the wide and `_s` forms), left out of the check's function list in `tools/clang-tidy-cert.yaml` | Writing to a stream records an error in the stream, so a file is checked once, when it is closed (the `fclose` result) or with `ferror`. Checking every write call adds noise without finding more errors. `snprintf` into a fixed buffer truncates on purpose for display text; where truncation would change the meaning, as for a path or a command, the result must be checked. All other functions in the check's default list are still checked. |
 | D2 | CERT DCL37-C (and DCL51-CPP, its C++ alias) | `_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`, `_DARWIN_C_SOURCE`, `_XDisplay` | These names are reserved for the implementation, and the implementation tells programs to use them: POSIX feature-test macros select the system interfaces, and `_XDisplay` is the X11 display type, declared as X11 names it. |
 | D3 | CERT ENV33-C | `hem_open_url` (`src/app/menu.c`), the Linux file dialogs (`src/platform/file_dialog.c`), the screen recording (`src/app/main_app.c`) | Opening a web address, showing the desktop's file dialog and starting `ffmpeg` need a command processor. Nothing typed by a user reaches the shell unquoted: addresses are fixed `http(s)` strings with shell characters refused, program names come from a fixed list, and paths are quoted by `hem_shell_quote`, which refuses what it cannot quote safely. |

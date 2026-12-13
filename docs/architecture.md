@@ -5,7 +5,7 @@ This note explains how the three cores that exist now fit that model, what each 
 the rules for adding to them. They are the world runtime (`include/hem/world.h`), the option
 schema (`src/schema/options.h`) and the document (`src/doc/`).
 
-```
+```text
              people (app editors)        agents (MCP)          scripts, plugins
                         \                    |                    /
                          +------ operators (src/doc) ------------+
@@ -52,7 +52,7 @@ format already keeps them and joined by reference. They are not copied into the 
 fact has one home:
 
 | Aspect | Where it lives | Joined by |
-|---|---|---|
+| --- | --- | --- |
 | shape | `objects[i]` (box, sphere, cylinder, mesh, wire, sheet) | the entry itself |
 | material, appearance and physical properties | `materials[]` (EM keys and the `thermal`, `fluid`, `mechanical`, `acoustic`, `phase_change` groups) | `objects[i].material` |
 | placement | `frames[]` | `objects[i].frame` |
@@ -174,7 +174,7 @@ HEM claims no certification.
 ### Stakeholders and concerns
 
 | Stakeholder | Main concerns |
-|---|---|
+| --- | --- |
 | Engineers and scientists using the app | Correct physics; speed on their GPU; a UI they can learn and operate by keyboard; results they can export |
 | AI agents and their operators (MCP) | Every feature reachable through tools; stable, self-describing schemas; safety limits; the same result as the app |
 | Integrators using the C SDK | A stable ABI within 1.x; thread safety; no hidden global state |
@@ -186,7 +186,7 @@ HEM claims no certification.
 ### Viewpoints
 
 | Viewpoint | Concerns it frames | Model kinds | View |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Module | Modularity, dependencies, ownership | Component diagram, dependency rules | [Module view](#module-view) |
 | Runtime and coupling | Correctness of coupled physics, time stepping, energy bookkeeping | Sequence diagram, data-flow rules | [Runtime view](#runtime-and-coupling-view) |
 | GPU and deployment | Speed, portability, fall-back when there is no GPU | Deployment diagram | [GPU and deployment view](#gpu-and-deployment-view) |
@@ -293,7 +293,7 @@ runner has no GPU.
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | C API and ABI | SDK integrators | Additive within 1.x; ABI checked | `include/hem/*.h` | `unit.api`, `unit.abi` |
 | Scene format | Everyone | Schema version 1 only grows | [docs/scene-format.md](scene-format.md) | `unit.scene`, `unit.scene_v2` |
 | MCP tools | Agents | Tools and fields only added | [docs/mcp.md](mcp.md) | `unit.option_parity`, `unit.mcp*` |
@@ -309,7 +309,7 @@ runner has no GPU.
   test approach is in [docs/testing.md](testing.md).
 
 | Decision | Reason | Alternatives considered |
-|---|---|---|
+| --- | --- | --- |
 | C11 ([ISO/IEC 9899:2011 (C11)](standards.md#c-language)) (not C23) | MSVC, gcc and clang all compile it with warnings as errors; C23 support in MSVC is incomplete | C23, C++ |
 | WebGPU through wgpu-native | One shader language and API for Metal, D3D12 and Vulkan | Vulkan only, CUDA |
 | Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |

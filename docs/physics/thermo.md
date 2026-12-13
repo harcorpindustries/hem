@@ -10,7 +10,7 @@ query them through MCP ([MCP 2025-11-25](../standards.md#mcp)) (`thermo_state`, 
 entropy, cp, cv, speed of sound, compressibility `Z = p v / (R T)` and the phase.
 
 | Equation | Model | Range and notes |
-|---|---|---|
+| --- | --- | --- |
 | Ideal gas | `p = rho R T / M`, constant `cp = gamma R / (gamma - 1)` | `h`, `s` zero at 298.15 K and 1 atm |
 | Peng–Robinson ([Peng and Robinson 1976](../standards.md#peng-robinson)) | `p = R T / (v - b) - a(T) / (v^2 + 2 b v - b^2)`, `a = 0.45724 R² Tc² / pc · (1 + kappa (1 - sqrt(T/Tc)))²`, `b = 0.07780 R Tc / pc`, `kappa = 0.37464 + 1.54226 omega - 0.26992 omega²` | the root of lowest Gibbs energy; enthalpy, entropy and cv from departure functions over the ideal gas; cp and the speed of sound from the equation's derivatives |
 | Incompressible | constant density and heat capacity; `h = cp (T - T_ref) + (p - p_ref) / rho` | liquids far from boiling |
@@ -35,7 +35,7 @@ O'Connell), `water` (IAPWS-IF97) and `water_liquid` (incompressible, 25 °C).
 ## Validation (`tests/unit/test_thermo.c`)
 
 | Check | Result |
-|---|---|
+| --- | --- |
 | IAPWS-IF97 Tables 5 and 15 (v, h, s, cp, w at six states) and 35, 36 (saturation) | within 3e-9 relative: the tables' nine digits |
 | IF97 consistency: cp = dh/dT | 1e-6 |
 | Ice sublimation at the triple point and 230 K (IAPWS 2011) | 611.657 Pa, 8.94735 Pa |

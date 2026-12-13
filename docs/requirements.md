@@ -23,7 +23,7 @@ The test approach is in [testing.md](testing.md).
 ## Electromagnetics
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-EM-001 | The FDTD solver shall reproduce the resonant frequencies of a closed cavity within the tolerance stated in its test. | Shipped (v1.0) | T | `validation.cavity.cpu`, `validation.cavity.gpu` |
 | REQ-EM-002 | The CPML ([Roden and Gedney 2000](standards.md#cpml)) absorbing boundary shall reflect less than the level stated in its test at normal incidence. | Shipped (v1.0) | T | `validation.cpml.cpu`, `validation.absorber.cpu`, `validation.absorber.gpu` |
 | REQ-EM-003 | Plane-wave reflection and transmission at a dielectric interface shall match the Fresnel equations. | Shipped | T | `validation.fresnel.cpu`, `validation.fresnel.gpu`, `unit.cli_run_fresnel_cpu` |
@@ -38,7 +38,7 @@ The test approach is in [testing.md](testing.md).
 ## Charged particles and photons
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-PIC-001 | Particle-in-cell ([Birdsall and Langdon](standards.md#pic)) shall push charged particles in the fields and deposit their current back into the fields. | Shipped | T | `unit.pic`, `gpu.pic` |
 | REQ-PIC-002 | The CPU (threaded) and GPU particle backends shall give the same totals for the same scene. | Phase 6 | T | `unit.pic_backends`, `unit.pic_threads` |
 | REQ-PIC-003 | Photon detectors shall convert the field energy flux through them into photon counts. | Shipped | T | `unit.photons`, `gui.smoke_photons` |
@@ -46,7 +46,7 @@ The test approach is in [testing.md](testing.md).
 ## Heat, acoustics and thermodynamics
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-HEAT-001 | Heat conduction shall match the analytic erfc slab and steady 3D solutions. | Phase 2.1, 2.6 | T | `unit.heat`, `gpu.heat` |
 | REQ-HEAT-002 | The heat module's energy budget shall close within the tolerance stated in its test. | Phase 2.6 | T | `unit.heat` |
 | REQ-HEAT-003 | Radiation exchange and phase change shall run on the GPU and agree with the CPU reference. | Phase 2.3, 2.4 | T | `gpu.heat`, `gpu.heat_full` |
@@ -58,7 +58,7 @@ The test approach is in [testing.md](testing.md).
 ## World runtime and document
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-WLD-001 | The world runtime shall couple modules only through named fields with units, and refuse a coupling whose units do not match. | Phase 1.2, 1.4 | T | `unit.world`, `unit.world_options` |
 | REQ-WLD-002 | A run restarted from a checkpoint shall continue exactly as the uninterrupted run. | Phase 1.8 | T | `unit.checkpoint`, `unit.cli_world_resume` |
 | REQ-WLD-003 | Reference frames shall place objects consistently for every module. | Phase 1.1b | T | `unit.frames` |
@@ -70,7 +70,7 @@ The test approach is in [testing.md](testing.md).
 ## Scene format and option schema
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-SCN-001 | The loader shall accept every shipped example and refuse a document with a dangling reference, with a message naming it. | Phase 1.6 | T | `unit.scene`, `unit.scene_v2`, `unit.robust` |
 | REQ-SCN-002 | Scene schema version 1 shall only grow within 1.x: a scene valid in an earlier 1.x release shall load. | Shipped | T | `unit.scene` |
 | REQ-SCN-003 | Pre-run checks shall report problems in a scene before it runs. | Shipped | T | `unit.checks`, `gui.smoke_checks` |
@@ -80,7 +80,7 @@ The test approach is in [testing.md](testing.md).
 ## Interfaces
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-API-001 | The shared library shall export exactly the functions declared `HEM_API`. | Phase 1.7 | T | `unit.api`, `ci:build` |
 | REQ-API-002 | Public struct layouts shall not change within 1.x. | Phase 1.7 | T | `unit.abi` |
 | REQ-CLI-001 | `hem-cli` shall run a scene headless and write the requested outputs, with a non-zero exit code on failure. | Shipped | T | `unit.cli_run_cpu`, `gpu.cli_run*`, `unit.cli_particles` |
@@ -92,7 +92,7 @@ The test approach is in [testing.md](testing.md).
 ## App
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-UI-001 | Text shall meet a contrast ratio of at least 4.60:1 against its background in every theme. | Phase 12, DESIGN.md | T | `unit.contrast` |
 | REQ-UI-002 | Every command shall be reachable from the menus, the command palette and, where listed in DESIGN.md, a keyboard shortcut. | Phase 12 | T | `gui.smoke_menu*`, `gui.smoke_palette*`, `gui.smoke_shortcuts`, `unit.menubar` |
 | REQ-UI-003 | Keyboard focus shall move between a window's controls in order and be visible. | Phase 12 | T | `gui.smoke_focus` |
@@ -102,7 +102,7 @@ The test approach is in [testing.md](testing.md).
 ## Platform, quality and security
 
 | ID | Requirement | Source | Verification | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | REQ-PLT-001 | HEM shall build with warnings as errors on gcc, clang and MSVC, and run on Linux, Windows and macOS. | Shipped | T | `ci:build` |
 | REQ-PLT-002 | Every GPU solver shall have a CPU reference, and the two shall agree. | Phase 0 | T | `gpu.vs_cpu`, `gpu.selftest` |
 | REQ-QA-001 | The unit and GPU tests shall pass under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer. | Phase 14 | T | `ci:sanitize`, `ci:sanitize-app`, `ci:tsan` |

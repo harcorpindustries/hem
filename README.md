@@ -52,7 +52,7 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 ## Components
 
 | Component  | Description |
-|------------|-------------|
+| --- | --- |
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
 | `hem`      | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
 | `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
@@ -151,7 +151,7 @@ on the same document, with everything editable by people and by AI agents throug
 [PLAN.md](PLAN.md).
 
 | Release | Content |
-|---------|---------|
+| --- | --- |
 | 0.1–0.6 | Bootstrap, FDTD core, CPML, GUI, materials and plane waves, dispersive media, far field, S-parameters |
 | 0.7–0.14 | App redesign, scene editing, far-field and S-parameter views, STL meshes, conformal metal, 3D view |
 | 1.0–1.1 | Installable packages, stable C API and SDK, MCP server and in-app agent link |

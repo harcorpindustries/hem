@@ -21,7 +21,7 @@ claims no certification. Requirements and the tests that verify them are traced 
 ## Test levels and types
 
 | Level or type | What it covers | CTest label | Where it runs |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Unit and component | Functions and modules on the CPU: scene loading, checks, operators, schema, numerics, CPU solvers, MCP ([MCP 2025-11-25](standards.md#mcp)) tool handlers | `unit` | Every build job and the sanitizer jobs |
 | Integration | Modules coupled through the world runtime (EM to heat, heat to acoustics), the document with its operators and undo, CLI and MCP processes end to end | `unit` (process tests named `unit.cli_*`, `unit.mcp_smoke`) | Every build job |
 | GPU | GPU solvers against their CPU references and analytic cases | `gpu` | Every build job with a GPU or the software adapter |
@@ -45,7 +45,7 @@ The table lists, for each module, the test items, the 29119-4 techniques used to
 cases, the test oracle (how a result is judged right) and the tests.
 
 | Module | Test items | Techniques | Oracle | Tests |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Scene format and loader (`src/scene`) | JSON ([RFC 8259](standards.md#json)) parsing, defaults, references, version 1 and 2 scenes, every example | Equivalence partitioning (valid and invalid documents), boundary values (ranges from the schema), error guessing (dangling references, wrong types) | Loader accepts or refuses with the expected message; round trip is identity | `unit.scene`, `unit.scene_v2`, `unit.checks`, `unit.robust` |
 | Option schema (`src/schema`) | Every option's type, unit, range and default; app and MCP reachability | Specification-based: each option is a test item; combinatorial over front ends | Same change in the app and through MCP gives the same document | `unit.options`, `unit.option_parity`, `unit.world_options` |
 | Document and operators (`src/doc`) | Operators, history, batches, entity view, reference following | State transition (edit, undo, redo, batch), scenario | Document after undo equals document before; loader validates every result | `unit.doc`, `unit.entity`, `unit.history`, `unit.review` |
@@ -77,7 +77,7 @@ lowers the coverage of the files it changes says why.
 ## Test documentation
 
 | 29119-3 document | Where it lives |
-|---|---|
+| --- | --- |
 | Test policy and organisational test practices | This page, [Test policy](#test-policy) |
 | Test plan | This page and the CI workflows in `.github/workflows/` |
 | Test design and test case specifications | [Test design](#test-design) and the comments at the top of each test |

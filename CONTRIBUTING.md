@@ -90,7 +90,7 @@ claims no certification. The table maps each technical process of the standard t
 does and where.
 
 | [ISO/IEC/IEEE 12207:2017](docs/standards.md#iso-12207) process | What HEM does | Where |
-|---|---|---|
+| --- | --- | --- |
 | Business or mission analysis; stakeholder needs and requirements definition | The roadmap and its phases; users, tasks and usability goals | [PLAN.md](PLAN.md), [DESIGN.md](DESIGN.md) |
 | System and software requirements definition | Requirements with IDs, each with a "shall" statement and a verification method | `docs/requirements.md` |
 | Architecture definition | Stakeholders, concerns, viewpoints and views | [docs/architecture.md](docs/architecture.md) |
@@ -144,7 +144,7 @@ hyphens. Dots are allowed for versions (`release/v1.7.0`), but a description nev
 ends with a hyphen or a dot, and never has two of them in a row. The types are:
 
 | Type | For |
-|---|---|
+| --- | --- |
 | `feat` (or `feature`) | a new feature |
 | `fix` (or `bugfix`), `hotfix` | a bug fix; `hotfix` for an urgent fix to a release |
 | `docs` | documentation only |

@@ -8,7 +8,7 @@ developing it) and 26513 ([ISO/IEC/IEEE 26513:2017](standards.md#iso-26513)):201
 ## Audiences
 
 | Audience | What they need | Main documents |
-|---|---|---|
+| --- | --- | --- |
 | Users of the app | Get from install to a first result; then find how to do a task; understand what the physics means | README (install), a getting-started tutorial (planned), DESIGN.md (how the UI behaves), `docs/physics/` |
 | Agents and their operators (MCP ([MCP 2025-11-25](standards.md#mcp))) | Set up the server; know every tool, its inputs and limits; worked sessions | [docs/mcp.md](mcp.md) |
 | Automation users (`hem-cli`) | Flags, outputs, exit codes | README, `hem-cli --help` |
@@ -22,7 +22,7 @@ The docs are organised by what the reader is doing, following Diátaxis (a publi
 framework, no formal standard):
 
 | Kind | Reader is | HEM documents today | Planned |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Tutorial | Learning by doing | (none) | "Your first simulation" for the app, and one for agents over MCP |
 | How-to guide | Doing a task | Parts of docs/mcp.md (setting up), parts of README (install, building) | One page per common task: import a mesh, run a sweep, export S-parameters ([Kurokawa 1965](standards.md#s-parameters)), couple heat to EM |
 | Reference | Looking something up | docs/api.md, docs/scene-format.md, the tool list in docs/mcp.md, docs/standards.md | Split reference out of docs/mcp.md and DESIGN.md |
