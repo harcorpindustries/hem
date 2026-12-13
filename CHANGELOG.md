@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Docs: `docs/accessibility.md` covers keyboard use, interface size and screen readers: what
+  they are told, and what is not covered yet. DESIGN.md maps screen-reader support to
+  [WCAG 2.2](docs/standards.md#wcag) SC 4.1.2, ISO 9241-171:2025 and EN 301 549 V4.1.1
+  clause 11. THIRD_PARTY_NOTICES lists [AccessKit 0.24.0](docs/standards.md#accesskit) with
+  its licences and checksums.
 - Linux: Orca reads HEM through AT-SPI on the accessibility bus
   ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)), by
   way of [AccessKit 0.24.0](docs/standards.md#accesskit). The adapter waits until the
