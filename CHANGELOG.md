@@ -196,6 +196,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `docs/secure-development.md`, which maps HEM's process to NIST SP 800-218 (SSDF 1.1).
 - CI: the OpenSSF Scorecard workflow (weekly and on pushes to `main`) and Dependabot updates
   for GitHub Actions.
+- `CONTRIBUTING.md` gains "Branching and releases": [GitHub Flow](docs/standards.md#github-flow)
+  with trunk-based practice, branch names after
+  [Conventional Branch 1.1.0](docs/standards.md#conventional-branch) (and how HEM differs),
+  release tags, stacked pull requests, and the rulesets that protect `main` and release tags.
+  A new `branch-name.yml` workflow runs `tools/check_branch_name.py` on every pull request;
+  Dependabot branches are exempt. The registry gains Conventional Branch, GitHub Flow and
+  trunk-based development.
 
 ### Changed
 
