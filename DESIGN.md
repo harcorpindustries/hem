@@ -1368,8 +1368,8 @@ AT-SPI (Orca) on Linux. User instructions are in
   made before the main window is first shown, which UI Automation needs, and told when the
   window gains or loses the focus.
   - The tree is published only when it changes, and passed on only while a reader listens.
-  - AccessKit's shared library is loaded at run time from beside the app (`cmake/AccessKit.cmake`,
-    pinned and checksummed). Without it, the app logs a warning and runs on.
+  - The shared library of [AccessKit 0.24.0](docs/standards.md#accesskit) is loaded at run
+    time from beside the app (`cmake/AccessKit.cmake`, pinned and checksummed). Without it, the app logs a warning and runs on.
   - The switch is Settings > General > Screen reader support, `--no-screen-reader` or
     `HEM_SCREEN_READER=0`.
 

@@ -33,7 +33,7 @@ HEM passes what is on the screen to the system's screen reader through
 
 | System | Screen readers | Interface |
 |---|---|---|
-| macOS | VoiceOver | NSAccessibility |
+| macOS | VoiceOver | NSAccessibility ([NSAccessibility, UI Automation, AT-SPI](standards.md#platform-accessibility-api)) |
 | Windows | Narrator, NVDA, JAWS | UI Automation |
 | Linux | Orca | AT-SPI (on the desktop's accessibility bus) |
 
@@ -51,7 +51,8 @@ running, the support costs almost nothing: the system asks for the tree only whe
   - switches (on or off);
   - segmented controls (a group of radio buttons);
   - choice lists (the chosen item);
-  - value fields (the text, and the value as a number in SI base units);
+  - value fields (the text, and the value as a number in SI base units,
+    [SI Brochure 9th ed.](standards.md#si-units));
   - scene-tree items (selected; groups open or closed);
   - sliders (the slice and the recorded frame);
   - menus and menu items (checked, disabled, with the shortcut).
@@ -80,7 +81,8 @@ running, the support costs almost nothing: the system asks for the tree only whe
 
 - **View windows**: a view opened in its own window (View > New view window) is not passed
   to screen readers yet. The same views are in the main window.
-- **Plots** (the probe plot, the far field, S-parameters, photons, the Sound view) are shown
+- **Plots** (the probe plot, the far field ([IEEE Std 145-2025](standards.md#far-field)),
+  S-parameters ([Kurokawa 1965](standards.md#s-parameters)), photons, the Sound view) are shown
   as pictures without a description in words. Their numbers can be exported from File >
   Export and read in another program.
 - **The 3D view** is not described in words yet.
