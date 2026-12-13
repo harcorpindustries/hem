@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
+  revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
+  the docs follow (released changelog sections keep the revision they shipped with).
+
 ## [1.7.0] - 2026-12-14
 
 ### Added
@@ -279,9 +285,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
-- Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
-  revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
-  the docs follow (released changelog sections keep the revision they shipped with).
 - CI: every Python tool a workflow installs is pinned to exact versions with the SHA-256 of
   each file (`.github/requirements/*.txt`, compiled from `*.in` by the new `pip-lock`
   workflow) and installed with `pip install --require-hashes`; Dependabot updates them. This
