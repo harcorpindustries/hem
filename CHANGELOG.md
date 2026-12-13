@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Windows: Narrator, NVDA and JAWS read HEM through UI Automation
+  ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)), by
+  way of the subclassing adapter of [AccessKit 0.24.0](docs/standards.md#accesskit) on the
+  main window. CI asks the window for its UI Automation provider.
 - macOS: VoiceOver reads HEM through the system's accessibility interface
   ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)),
   by way of the subclassing adapter of [AccessKit 0.24.0](docs/standards.md#accesskit) on the
