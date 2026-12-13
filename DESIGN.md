@@ -211,15 +211,19 @@ Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
 
 ### Derived tones
 
-These tones are used inside widgets and aren't palette tokens:
+These tones are used inside widgets and plots, never as a surface or for text. They are
+tokens in `theme.h` too:
 
-| Hex | Where |
-|---|---|
-| `#0C0F0E` | Recessed wells: viewport card, segmented-control track, chart background |
-| `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
-| `#C9D2CD` | Toggle knob when off |
-| `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag) |
-| `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+| Token | Hex | Where |
+|---|---|---|
+| `HEM_COL_WELL` | `#0C0F0E` | Recessed wells: viewport card, segmented-control track, plots |
+| `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#1C2420` / `#27312C` | Plot grid lines / axis and zero lines, well outlines |
+| `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
+| `HEM_COL_KNOB_OFF` | `#C9D2CD` | Toggle knob when off |
+| `HEM_COL_SCROLL` / `_HOVER` / `_DRAG` | `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag), menu scroll thumb |
+| `HEM_COL_DANGER_HOVER` / `_PRESS` / `_TEXT` | `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+| `HEM_COL_PHOTON` | `#EBFFF0` | The newest photons on a detector |
+| `HEM_COL_WHITE` / `HEM_COL_BLACK` | `#FFFFFF` / `#000000` | Tint and shade targets of hover and press |
 
 ### Plot traces
 
@@ -309,12 +313,17 @@ times the display scale. The atlas covers Latin-1, Greek, general punctuation an
 signs in use (−, ∞, ≤, ≥), so units and symbols are written properly: `Ω`, `±`, `εr`, `μr`,
 `σ`.
 
-| Role | Face | Size | Use |
-|---|---|---|---|
-| Body | Inter Regular | 14 px | Labels, buttons, tree rows, properties |
-| Title | Inter Medium | 14.7 px (×1.05) | Section titles via `hem_ui_section()` |
-| Small | Inter Regular | 12 px (×0.86) | Dense captions |
-| Mono | JetBrains Mono Regular | 12.9 px (×0.92) | Live values, readouts, the log |
+| Role | Token | Face | Size | Use |
+|---|---|---|---|---|
+| Body | `HEM_TYPE_BASE` | Inter Regular | 14 px | Labels, buttons, tree rows, properties |
+| Title | `HEM_TYPE_TITLE` | Inter Medium | 14.7 px (×1.05) | Section titles via `hem_ui_section()` |
+| Small | `HEM_TYPE_SMALL` | Inter Regular | 12 px (×0.86) | Dense captions, plot ticks |
+| Mono | `HEM_TYPE_MONO` | JetBrains Mono Regular | 12.9 px (×0.92) | Live values, readouts, the log |
+| Display | `HEM_TYPE_DISPLAY` | Inter Medium | 24.5 px (×1.75) | Tour captions |
+| Lead | `HEM_TYPE_LEAD` | Inter Regular | 17.1 px (×1.22) | Tour caption subtitles |
+
+The sizes are tokens in `theme.h`: the base size in logical pixels, and each role as a
+multiple of it. Every size is multiplied by the display scale.
 
 Writing rules:
 
@@ -362,6 +371,30 @@ Writing rules:
 ## Spacing and layout
 
 All sizes are in logical pixels and get multiplied by the display scale.
+
+### Design tokens and the visual presentation standards
+
+Visual presentation follows the procedure of ISO 9241-112:2025 (principles for the
+presentation of information; the 2025 second edition replaced the 2017 one) and the guidance
+of ISO 9241-125:2017 (visual presentation of information). In HEM that means:
+
+- Information is easy to detect, distinguishable, interpretable and concise.
+- There are few type sizes, and each role has one face.
+- Related items are grouped by space and alignment, not by lines.
+- Colour, size and position are consistent, so the same thing always looks the same.
+
+`src/app/theme.h` holds every value as a token: the palette and derived tones, the type
+sizes (`HEM_TYPE_*`), the radii and the 4 px grid (`HEM_UI_*`). CI checks that the app's
+drawing code uses them (`unit.ui_tokens`, `tests/lint/ui_tokens.py`):
+
+- **Type sizes are gated.** No font size is written as a number in `src/app/*.c`.
+- **Colours are gated as a ratchet.** A six-digit hex colour belongs in `theme.h`. Files that
+  still hold some (the 3D view's object palette, the particles' energy ramp, the plot
+  defines of the results and sound views) are listed in `tests/lint/ui_tokens_baseline.json`
+  with their count. The count may go down but not up. A new file gets a warning.
+- **Literal sizes in `S(...)` are reported.** A file with more than its baseline gets a
+  warning. Strokes, icon geometry and 1–3 px offsets are fine as numbers, so this check is
+  not gated. New layout code uses the `HEM_UI_*` tokens.
 
 ### The grid
 
@@ -554,14 +587,14 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 |---|---|
-| File | New scene, Open..., Open recent ▸, Examples ▸, Reload from disk · Save, Save as..., Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings... · Quit |
+| File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
-| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)... *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
+| Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
 | View | *Working area:* Slice, 3D, Far field, S-parameters, Photons, Sound, Fit view *Objects:* Hide (H), Isolate (I), Show all *Panels:* Scene panel, Simulation panel, Log, Focus on the working area, Reset layout, Full screen, Collapse ▸ (Scene panel, Simulation panel, Log), Log lines ▸ (Copy line, Copy all, Clear) *Windows:* New view window ▸ (Slice, 3D, Far field, S-parameters, Photons, Sound), Scene panel in a window, Simulation panel in a window, Log in a window, Open windows ▸, Put everything back *Navigation:* Trackpad scroll zooms |
 | Display | *Slice:* Plane ▸, Previous / Next slice, Slice through the selection, Cut across here *Field:* Component ▸, Colour map ▸, Auto range, Log scale, Smooth field *Overlays:* Materials, Absorbing boundary (PML, [Roden and Gedney 2000](docs/standards.md#cpml)), Scanlines and vignette, Particles ▸ (Show particles · Colour by energy / species · On the slice: within 1, 2, 4, 8 cells or all), Volume (3D) ▸ (Off / Cloud / Isosurface / Cloud and isosurface · Cloud threshold 20, 35, 50, 65 % · Cloud opacity 5, 12, 25, 50 % · Isosurface at −6, −12, −20, −30, −40 dB · Second isosurface · Quality: Fast / Balanced / Fine) |
 | Agent | Start / Stop link, Show link details, Copy client config |
-| Help | Find a command... (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Welcome screen · About HEM |
+| Help | Find a command… (Cmd/Ctrl+K), Keyboard shortcuts, Documentation, Validation report, Welcome screen · About HEM |
 
 (· marks a separator, *italics* a group caption.) Every item raises the same request a button or a shortcut raises,
 so the work is done in one place in the main loop.
@@ -685,11 +718,19 @@ high and 104 px wide along the bottom right. Esc closes.
   can run now (others are dim), Enter or a click runs one and closes the card, Esc or
   Cmd/Ctrl+K again closes it. The list comes from the menus themselves, so a new menu item
   is in the palette with no extra work.
-- **Settings** (File > Settings..., Cmd/Ctrl+,): a 760 px card with the categories on the
+- **Settings** (File > Settings…, Cmd/Ctrl+,): a 760 px card with the categories on the
   left (General, Navigation, Simulation, Display, Device: 32 px rows, the chosen one
   `PRESSED`, others `HOVER` under the pointer) and the chosen category's settings on the
   right, each a toggle or a labelled combo with a dim note under it. Every setting here also
   has its menu item; the card gathers them in one place.
+- **Validation report** (Help menu, `--sheet validation`): a 900 px card listing every
+  validation case (docs/validation.md) in 26 px rows: the case id in mono title colour, its
+  status (PASS in accent, FAIL or ERROR in alert, "not run" dim) and, dim, the standard's
+  edition with the case's title or last message. Above the list, one dim line names the
+  standards and says the report is evidence, not a certification; under it, the run's status
+  (warn colour while running). **Run quick checks** (primary) runs the quick level on a worker
+  thread and writes the report to the settings folder; a **Nightly reports (full set)** link
+  opens the nightly workflow; **Close** at the bottom right.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open, and
   **Open** / **Save** (primary) and **Cancel**. Enter confirms.
@@ -902,7 +943,7 @@ log stay, so load errors remain visible.
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene...**
+    and the version in dim text on the same baseline; on the right **Open scene…**
     (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
     centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
@@ -1303,7 +1344,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+S, +Shift | Save, Save as |
 | Cmd/Ctrl+D, Delete | Duplicate, delete the selection |
 | Cmd/Ctrl+Enter | Apply edits |
-| Cmd/Ctrl+Q | Quit (asks about unsaved changes) |
+| Cmd/Ctrl+Q; Alt+F4 on Windows | Quit, or Exit on Windows (asks about unsaved changes) |
 | Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
 | Cmd/Ctrl+K | Find a command |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
@@ -1319,6 +1360,43 @@ the GPU while the app builds the frame, and the app waits for them only before d
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
 shortcuts.
+
+### Platform conventions
+
+The menus, the shortcut list and the command palette follow each platform's guidelines:
+
+- the Apple Human Interface Guidelines ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig));
+- Microsoft Fluent 2 and the Windows app guidance;
+- the GNOME Human Interface Guidelines.
+
+These are living documents with no editions. They were last checked on 2026-12-10. The
+labels per platform live in one place, `src/app/keys.h`.
+
+| | macOS | Windows | Linux (GNOME and others) |
+|---|---|---|---|
+| Command modifier | Cmd | Ctrl | Ctrl |
+| Redo shown as | Cmd+Shift+Z | Ctrl+Y | Ctrl+Shift+Z |
+| Leave the app | HEM ▸ Quit HEM, Cmd+Q | File ▸ Exit, Alt+F4 | File ▸ Quit, Ctrl+Q |
+| Full screen | Ctrl+Cmd+F | F11 | F11 |
+| Settings | HEM ▸ Settings…, Cmd+, | File ▸ Settings…, Ctrl+, | File ▸ Settings…, Ctrl+, |
+| Menus | The system menu bar, with the application menu (About, Settings, Hide, Quit) and a Window menu | In the window's top bar; Alt or F10 opens them, Alt+letter opens one | As on Windows |
+| File dialogs | NSOpenPanel / NSSavePanel | The common file dialog (`GetOpenFileNameW`, shown in the Explorer style) | zenity (GNOME) or kdialog (KDE); a path sheet when neither is installed |
+
+Every platform also accepts the other platforms' shortcuts: Ctrl+Y redoes everywhere,
+Ctrl+Q quits everywhere, and F11 toggles full screen everywhere.
+
+A menu item that asks for more before it acts ends in the ellipsis character `…`. Examples
+are Open…, Save as…, Settings…, Find a command… and Mesh (STL)…. The macOS system menu
+turns any `...` it is given into `…` as well.
+
+A greyed-out menu item says why while the pointer or the keyboard is on it. The reason
+replaces the shortcut, for example "Open a scene first" or "Not during a port sweep". This
+is a self-descriptiveness finding of the ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) review.
+
+On Linux the app does not use the XDG desktop portal (`org.freedesktop.portal.FileChooser`).
+The portal gives the desktop's own file chooser, also in a Flatpak sandbox, and is the most
+native choice there. It needs a D-Bus client and an asynchronous response, which HEM does
+not have yet, so it is left for when HEM ships as a Flatpak.
 
 ### Trackpad and mouse
 

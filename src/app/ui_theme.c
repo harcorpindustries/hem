@@ -44,23 +44,23 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     t[NK_COLOR_SELECT_ACTIVE] = hem_nk(HEM_COL_PRESSED, 255);
     t[NK_COLOR_SLIDER] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_SLIDER_CURSOR] = hem_nk(HEM_COL_TITLE, 255);
-    t[NK_COLOR_SLIDER_CURSOR_HOVER] = hem_nk(0xFFFFFF, 255);
+    t[NK_COLOR_SLIDER_CURSOR_HOVER] = hem_nk(HEM_COL_WHITE, 255);
     t[NK_COLOR_SLIDER_CURSOR_ACTIVE] = hem_nk(HEM_COL_ACCENT, 255);
     t[NK_COLOR_PROPERTY] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_EDIT] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_EDIT_CURSOR] = hem_nk(HEM_COL_ACCENT, 255);
     t[NK_COLOR_COMBO] = hem_nk(HEM_COL_HEADER, 255);
-    t[NK_COLOR_CHART] = hem_nk(0x0C0F0E, 255);
+    t[NK_COLOR_CHART] = hem_nk(HEM_COL_WELL, 255);
     t[NK_COLOR_CHART_COLOR] = hem_nk(HEM_COL_ACCENT, 255);
     t[NK_COLOR_CHART_COLOR_HIGHLIGHT] = hem_nk(HEM_COL_WARN, 255);
     t[NK_COLOR_SCROLLBAR] = hem_nk(HEM_COL_PANEL, 0);
-    t[NK_COLOR_SCROLLBAR_CURSOR] = hem_nk(0x2A322E, 255);
-    t[NK_COLOR_SCROLLBAR_CURSOR_HOVER] = hem_nk(0x37413C, 255);
-    t[NK_COLOR_SCROLLBAR_CURSOR_ACTIVE] = hem_nk(0x45514B, 255);
+    t[NK_COLOR_SCROLLBAR_CURSOR] = hem_nk(HEM_COL_SCROLL, 255);
+    t[NK_COLOR_SCROLLBAR_CURSOR_HOVER] = hem_nk(HEM_COL_SCROLL_HOVER, 255);
+    t[NK_COLOR_SCROLLBAR_CURSOR_ACTIVE] = hem_nk(HEM_COL_SCROLL_DRAG, 255);
     t[NK_COLOR_TAB_HEADER] = hem_nk(HEM_COL_PANEL, 255);
     t[NK_COLOR_KNOB] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_KNOB_CURSOR] = hem_nk(HEM_COL_TITLE, 255);
-    t[NK_COLOR_KNOB_CURSOR_HOVER] = hem_nk(0xFFFFFF, 255);
+    t[NK_COLOR_KNOB_CURSOR_HOVER] = hem_nk(HEM_COL_WHITE, 255);
     t[NK_COLOR_KNOB_CURSOR_ACTIVE] = hem_nk(HEM_COL_ACCENT, 255);
     nk_style_from_table(ctx, t);
 
@@ -127,7 +127,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->slider.bar_active = hem_nk(HEM_COL_HOVER, 255);
     s->slider.bar_filled = hem_nk(HEM_COL_ACCENT, 255);
     s->slider.cursor_normal = nk_style_item_color(hem_nk(HEM_COL_TITLE, 255));
-    s->slider.cursor_hover = nk_style_item_color(hem_nk(0xFFFFFF, 255));
+    s->slider.cursor_hover = nk_style_item_color(hem_nk(HEM_COL_WHITE, 255));
     s->slider.cursor_active = nk_style_item_color(hem_nk(HEM_COL_ACCENT, 255));
 
     s->progress.rounding = 2.0f * scale;
@@ -207,37 +207,6 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->combo.content_padding = nk_vec2(8 * scale, 4 * scale);
 }
 
-int hem_ui_button_chamfer(struct nk_context *ctx, const char *label, unsigned accent, int active,
-                          float scale) {
-    struct nk_rect b;
-    enum nk_widget_layout_states st = nk_widget(&b, ctx);
-    if (st == NK_WIDGET_INVALID) {
-        return 0;
-    }
-    const struct nk_input *in = &ctx->input;
-    const int hover = st != NK_WIDGET_ROM && nk_input_is_mouse_hovering_rect(in, b);
-    const int pressed = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
-    const int clicked = hover && nk_input_is_mouse_released(in, NK_BUTTON_LEFT);
-    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    const float c = 7.0f * scale;
-    const float pts[12] = {b.x + c,       b.y,       b.x + b.w, b.y,       b.x + b.w, b.y + b.h - c,
-                           b.x + b.w - c, b.y + b.h, b.x,       b.y + b.h, b.x,       b.y + c};
-    struct nk_color fill = active ? hem_nk(accent, pressed ? 255 : 210)
-                                  : hem_nk(pressed ? 0x1F3327 : (hover ? 0x18231D : 0x111714), 255);
-    struct nk_color edge = hem_nk(accent, (unsigned char)(hover || active ? 255 : 150));
-    nk_fill_polygon(cv, pts, 6, fill);
-    nk_stroke_polygon(cv, pts, 6, 1.0f * scale, edge);
-    const struct nk_user_font *f = ctx->style.font;
-    const int len = (int)strlen(label);
-    const float tw = f->width(f->userdata, f->height, label, len);
-    struct nk_rect tr =
-        nk_rect(b.x + (b.w - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height);
-    struct nk_color text =
-        active ? hem_nk(HEM_COL_BG, 255) : hem_nk(hover ? accent : 0xC9D9CE, 255);
-    nk_draw_text(cv, tr, label, len, f, nk_rgba(0, 0, 0, 0), text);
-    return clicked;
-}
-
 void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
     nk_layout_row_dynamic(ctx, HEM_UI_ROW_TITLE * scale, 1);
     struct nk_rect b;
@@ -250,12 +219,6 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
     const float tw = f->width(f->userdata, f->height, title, n);
     nk_draw_text(cv, nk_rect(b.x, b.y + b.h - f->height - 4.0f * scale, tw + 2, f->height), title,
                  n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
-}
-
-void hem_ui_brackets(struct nk_context *ctx, unsigned hex, float scale) {
-    (void)ctx;
-    (void)hex;
-    (void)scale;
 }
 
 void hem_ui_label(struct nk_context *ctx, const char *text, unsigned hex, nk_flags align) {
