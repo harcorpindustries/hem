@@ -1,0 +1,3 @@
+# SBOM schema check (sbom.yml).
+# Compiled with hashes into sbom.txt by .github/workflows/pip-lock.yml.
+cyclonedx-python-lib[json-validation]==11.14.0

@@ -1,0 +1,3 @@
+# Coverage report (coverage.yml).
+# Compiled with hashes into coverage.txt by .github/workflows/pip-lock.yml.
+gcovr==8.8

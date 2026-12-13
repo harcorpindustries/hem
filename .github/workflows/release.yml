@@ -63,7 +63,7 @@ jobs:
       - name: Icons
         shell: bash
         run: |
-          python -m pip install --quiet "pillow==11.*"
+          python -m pip install --quiet --require-hashes -r .github/requirements/images.txt
           python packaging/make_icons.py build-icons
 
       - name: Configure and build
