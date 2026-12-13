@@ -142,7 +142,7 @@ def main():
             if vision == "normal":
                 continue
             sim = to_srgb8(lin @ m.T)
-            Image.fromarray(sim, "RGB").save(out / f"{shot.stem}_{vision}.png")
+            Image.fromarray(sim).save(out / f"{shot.stem}_{vision}.png")
         print(f"{shot.name}: meaning colours on screen: {', '.join(on_screen) or 'none'}")
     print(f"colour-vision check: {len(shots)} screenshots, {failures} close pairs")
     return 1 if failures else 0
