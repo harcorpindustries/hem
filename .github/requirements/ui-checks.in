@@ -1,4 +1,4 @@
 # The GUI job's colour-vision check of the screenshots (ci.yml, build matrix).
 # Compiled with hashes into ui-checks.txt by .github/workflows/pip-lock.yml.
-pillow>=11,<12
+pillow>=13.0.0,<14
 numpy>=2,<3
