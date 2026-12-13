@@ -1,0 +1,49 @@
+name: SBOM
+
+# Checks that tools/make_sbom.py still finds every pinned dependency and that its output is
+# valid CycloneDX 1.7 (ECMA-424, 2nd edition). The release workflow attaches the same SBOM
+# to each release.
+
+on:
+  pull_request:
+    paths:
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "tools/make_sbom.py"
+      - ".github/workflows/sbom.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cmake/**"
+      - "tools/make_sbom.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: SBOM (CycloneDX 1.7)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate
+        run: python3 tools/make_sbom.py --out hem-sbom.cdx.json
+      - name: Validate against the CycloneDX 1.7 JSON schema
+        run: |
+          python3 -m pip install --quiet "cyclonedx-python-lib[json-validation]==11.14.0"
+          python3 - <<'EOF'
+          import sys
+          from cyclonedx.schema import SchemaVersion
+          from cyclonedx.validation.json import JsonStrictValidator
+          with open("hem-sbom.cdx.json", encoding="utf-8") as f:
+              err = JsonStrictValidator(SchemaVersion.V1_7).validate_str(f.read())
+          if err:
+              print(f"::error::SBOM is not valid CycloneDX 1.7: {err}")
+              sys.exit(1)
+          print("SBOM is valid CycloneDX 1.7")
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: hem-sbom.cdx.json
