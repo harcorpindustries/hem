@@ -3,6 +3,7 @@
 usage: smoke.py HEM_MCP OUT_DIR
 Standard library only.
 """
+import collections
 import json
 import os
 import re
@@ -17,6 +18,8 @@ import urllib.request
 exe, out_dir = sys.argv[1], sys.argv[2]
 os.makedirs(out_dir, exist_ok=True)
 failures = []
+server_log = collections.deque(maxlen=200)  # the HTTP server's last log lines
+http_server = []                             # the HTTP server's process, once started
 MODERN = "2026-07-28"
 META = {"io.modelcontextprotocol/protocolVersion": MODERN,
         "io.modelcontextprotocol/clientInfo": {"name": "smoke", "version": "1"},
@@ -95,8 +98,11 @@ def http():
         m = re.search(r"127\.0\.0\.1:(\d+)/mcp", line)
         if m:
             port = int(m.group(1))
-    # keep draining the log so the server never blocks on a full pipe
-    threading.Thread(target=lambda: [None for _ in p.stderr], daemon=True).start()
+    # keep draining the log so the server never blocks on a full pipe; the tail is printed
+    # when a check fails or the server goes away, with how the server ended
+    threading.Thread(target=lambda: [server_log.append(l) for l in p.stderr],
+                     daemon=True).start()
+    http_server.append(p)
     check(port is not None, "http: listening")
     if port is None:
         p.kill()
@@ -317,8 +323,26 @@ def http_default_token():
     p.wait()
 
 
+def dump_server():
+    """How the HTTP server ended (if it did) and its last log lines."""
+    if not http_server:
+        return
+    time.sleep(1)
+    code = http_server[0].poll()
+    print("http server: %s" % ("still running" if code is None else "exited with %d" % code))
+    for line in list(server_log):
+        print("  | " + line.rstrip())
+
+
 stdio()
-http()
+try:
+    n = len(failures)
+    http()
+    if len(failures) > n:
+        dump_server()
+except Exception:
+    dump_server()
+    raise
 http_default_token()
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)
