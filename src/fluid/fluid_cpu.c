@@ -162,7 +162,7 @@ static int solid(const FlModel *m, size_t q) {
 /* x + d with periodic wrapping; 0 when it leaves the box through a face that is not periodic. */
 static int shift(const FlModel *m, const long x[3], const int d[3], int sign, long y[3]) {
     for (int a = 0; a < 3; ++a) {
-        y[a] = x[a] + sign * d[a];
+        y[a] = x[a] + (long)sign * d[a];
         const long na = (long)m->n[a];
         if (y[a] < 0 || y[a] >= na) {
             if (!(m->periodic & (1u << a))) {
