@@ -16,6 +16,11 @@ stage=$(mktemp -d)
 app="$stage/HEM.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$build/hem" "$build/hem-cli" "$build/hem-mcp" "$app/Contents/MacOS/"
+# the screen-reader library (AccessKit), found through hem's rpath @executable_path/../Frameworks
+if [ -f "$build/libaccesskit.dylib" ]; then
+  mkdir -p "$app/Contents/Frameworks"
+  cp "$build/libaccesskit.dylib" "$app/Contents/Frameworks/"
+fi
 cp -R "$root/examples" "$app/Contents/Resources/examples"
 sed "s/@VERSION@/$version/g" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 iconutil -c icns "$icons/hem.iconset" -o "$app/Contents/Resources/hem.icns"
@@ -24,6 +29,10 @@ if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   echo "signing with Developer ID"
   codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" \
     "$app/Contents/MacOS/hem-cli" "$app/Contents/MacOS/hem-mcp"
+  if [ -d "$app/Contents/Frameworks" ]; then
+    codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" \
+      "$app"/Contents/Frameworks/*.dylib
+  fi
   codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" "$app"
 else
   echo "no signing identity: ad-hoc signature"

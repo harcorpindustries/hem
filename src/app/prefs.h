@@ -58,6 +58,7 @@ typedef struct HemPrefs {
     HemLayout layout;         /* panel sizes and states, restored at launch */
     HemVolumeSettings volume; /* the 3D view's volume display */
     int show_start;           /* open the start screen at launch */
+    int screen_reader;        /* hand the interface to screen readers (on unless switched off) */
     unsigned folded;          /* panel sections folded closed: bit per HemFold (app.h) */
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */

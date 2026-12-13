@@ -84,6 +84,11 @@ int hem_ui_focus_widget(struct nk_context *ctx, struct nk_rect b, float radius, 
  *  `ring` (a toggle: the ring goes round the switch, the whole row takes the click). */
 int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_rect hit,
                         float radius, float scale);
+/** The control registered last with a ring this frame: its ring, place and whether it has
+ *  the focus (the accessibility tree links its node to them). */
+void hem_ui_focus_last(const HemUiFocus **ring, int *index, int *focused);
+/** Put `ring`'s focus on its control `index` (a screen reader moved the focus there). */
+void hem_ui_focus_set(HemUiFocus *ring, int index);
 /** 1 while a text or number field has the cursor (it keeps Tab, Space and Enter for itself).
  *  Unlike nk_item_is_any_active(), where the pointer is does not count. */
 int hem_ui_text_editing(const struct nk_context *ctx);

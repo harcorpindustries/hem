@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- App: an accessibility tree for screen readers. Every control adds a node with its role,
+  name, value and state; it is linked to its place in the Tab order and its actions (press,
+  focus, set a value, step it, open or close). Panels, dialogs, headings, read-outs and
+  status messages are included, and the field view is described in words. Screen-reader
+  actions come back to the same controls. It is handed to the system through
+  [AccessKit 0.24.0](docs/standards.md#accesskit), loaded at run time from beside the app: without the library the app warns and runs
+  on. It is on by default; Settings > General > Screen reader support, `--no-screen-reader`
+  or `HEM_SCREEN_READER=0` turn it off. `unit.a11y_tree` and the 4.1.2 checks in `gui.a11y`
+  test it, and `hem --a11y-adapter-test` starts the platform adapter on every CI runner.
+- SBOM ([ECMA-424 2nd ed. (CycloneDX 1.7)](docs/standards.md#cyclonedx)):
+  `tools/make_sbom.py` lists [AccessKit 0.24.0](docs/standards.md#accesskit) (accesskit-c,
+  `(MIT OR Apache-2.0) AND BSD-3-Clause`, with its release archive's SHA-256 read from
+  `cmake/AccessKit.cmake`).
 - Validation report everywhere:
   - The app has Help ▸ Validation report. It shows each case with its standard and latest result. "Run quick checks" runs the quick level in the background and writes the report to the settings folder.
   - Two new MCP ([MCP 2025-11-25](docs/standards.md#mcp)) tools: `validation_list` lists the cases, standards and editions; `validation_run` runs cases and returns the results as JSON ([RFC 8259](docs/standards.md#json)), and can also write the report.

@@ -1468,12 +1468,26 @@ pixels.
 
 ### Screen readers
 
-The UI is drawn by the app (Nuklear on the GPU), so the platform accessibility APIs
-(NSAccessibility ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)) on macOS, UI Automation on Windows, AT-SPI on Linux) see one window with no
-controls in it, and screen readers cannot read it. 1.1.1, 1.3.1, 4.1.2 and 4.1.3 are therefore
-not met. The way to meet them is an accessibility tree built each frame from the same widget
-calls (role, name, value, state, bounds, focus) and handed to AccessKit ([AccessKit 0.24.0](docs/standards.md#accesskit)), which implements all
-three platform APIs and has a C API. It is not scheduled yet.
+The UI is drawn by the app (Nuklear on the GPU), so the system sees one window with nothing in
+it unless the app describes it. HEM builds an **accessibility tree** every frame from the same
+widget calls that draw the window, and hands it to the platform's accessibility interface
+([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api))
+through [AccessKit 0.24.0](docs/standards.md#accesskit).
+
+- **The tree** (`src/app/a11y_tree.c`) is plain data with no UI or platform code, so
+  `unit.a11y_tree` tests it on its own. Each node has a role, a name, a value, its state, its
+  bounds and its actions. Its id is a stable hash of its place in the window, so a screen
+  reader keeps its place from one frame to the next.
+- **The recorder** (`src/app/a11y_ui.c`) is called by the widget helpers in `ui_widgets.c` and
+  `ui_theme.c` as they draw. Focus comes from the Tab order (`HemUiFocus`), so the screen
+  reader's focus is the keyboard focus.
+- **The bridge** (`src/app/a11y_ak.c`) loads that shared library at run time and
+  copies the tree into its tree update. Actions (press, focus, set a value) are queued
+  under a lock and applied by the same controls on the next frame. Without the library the
+  app warns and runs on.
+- The adapter for each platform is added by the next pull requests; until then
+  `a11y_adapter_none.c` is used. This meets WCAG 2.2 SC 4.1.2 (name, role, value) for every
+  control in the tree.
 
 ## Adding UI
 

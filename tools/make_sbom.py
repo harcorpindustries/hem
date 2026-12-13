@@ -107,6 +107,17 @@ def components():
              deps, "cJSON")
     add("cjson", m.group(1), "MIT", f"pkg:github/DaveGamble/cJSON@v{m.group(1)}",
         f"https://github.com/DaveGamble/cJSON/releases/tag/v{m.group(1)}", [m.group(2)])
+
+    # AccessKit C bindings (app only: the screen-reader library, a shared library shipped beside
+    # the app and loaded at run time); the hash is the release archive's, as pinned
+    ak = read("cmake/AccessKit.cmake")
+    ver = need(r'set\(HEM_ACCESSKIT_VERSION "([^"]+)"', ak, "AccessKit").group(1)
+    h = need(r"set\(_ak_sha_" + re.escape(ver) + r" ([0-9a-f]{64})\)", ak, "AccessKit hash").group(1)
+    add("accesskit-c", ver, "(MIT OR Apache-2.0) AND BSD-3-Clause",
+        f"pkg:github/AccessKit/accesskit-c@{ver}",
+        f"https://github.com/AccessKit/accesskit-c/releases/tag/{ver}", [h],
+        desc="Screen readers: the accessibility tree handed to NSAccessibility, UI Automation "
+             "and AT-SPI; MIT or Apache-2.0, with parts derived from Chromium under BSD-3-Clause")
     return out
 
 
