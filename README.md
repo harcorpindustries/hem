@@ -51,12 +51,12 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 
 ## Components
 
-| Component  | Description |
+| Component | Description |
 | --- | --- |
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
-| `hem`      | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
-| `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
-| `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
+| `hem` | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
+| `hem-cli` | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
+| `hem-mcp` | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
 `hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
 with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when

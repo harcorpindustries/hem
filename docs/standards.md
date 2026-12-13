@@ -1463,7 +1463,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 
 ### Colour-vision deficiency simulation
 
-- **Standard:** no formal standard. G. M. Machado, M. M. Oliveira and L. A. F. Fernandes, "A physiologically-based model for simulation of color vision deficiency", IEEE TVCG 15(6), 2009
+- **Standard:** no formal standard. G.M. Machado, M.M. Oliveira and L.A.F. Fernandes, "A physiologically-based model for simulation of color vision deficiency", IEEE TVCG 15(6), 2009
 - **Edition:** —
 - **Status:** no formal standard (published work)
 - **Last checked:** 2026-12-10

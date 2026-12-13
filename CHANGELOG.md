@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   languages, unspaced em dashes, and "for example" instead of "e.g.".
 
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
-     their older Markdown layout. markdownlint-disable MD022 MD032 MD034 -->
+     their older Markdown layout. -->
+<!-- markdownlint-disable MD022 MD032 MD034 -->
 
 ## [1.7.0] - 2026-12-14
 
