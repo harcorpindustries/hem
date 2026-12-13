@@ -122,7 +122,7 @@ File layout (little-endian):
 | `MODL` | module name, then its checkpoint blob |
 | `FELD` | field name, value count, values (f32) |
 | `CPLG` | coupling index, energy sent / received, exchanges, Picard iterations and last change, averaging time and accumulator |
-| `END ` | empty; nothing may follow |
+| `"END "` | empty; nothing may follow |
 
 Loading reads the whole file and checks every size, checksum, name and count against the world
 before changing anything, so a truncated, damaged or mismatched file is refused and the world is
@@ -155,7 +155,7 @@ electromagnetic domain), physics entries and couplings. Available now:
 | --- | --- | --- |
 | `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
-| `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') |E|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
+| `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') \|E\|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
 | `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
 | `particles` | publishes `wall_heat` (W/m³) | the scene's charged particles (beams, plasmas, emitters) and fields on the FDTD solver (particle-in-cell ([Birdsall and Langdon](standards.md#pic))): it runs for `settle_time`, then sums the kinetic energy the particles carry into metal (objects and PEC walls) over `average_time` and publishes that rate, held steady, on the cells next to where they went in (cells inside objects first), so every joule lands in the metal hit |
 | `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), impedance and CPML ([Roden and Gedney 2000](standards.md#cpml)) boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |

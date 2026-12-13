@@ -8,7 +8,9 @@ ambient and sky temperatures, and couplings bring heat sources from other module
 
 ## Equation
 
-    rho cp dT/dt = div(k grad T) + Q
+```text
+rho cp dT/dt = div(k grad T) + Q
+```
 
 with `rho` the density, `cp` the specific heat capacity ([ISO 80000-5:2019](../standards.md#thermodynamic-quantities)), `k` the conductivity (a different value
 per axis when the material is anisotropic) and `Q` the volumetric heat source (W/m³).
@@ -200,7 +202,7 @@ Finite volumes on the region's uniform grid, one temperature per cell centre.
 | `explicit` | forward Euler | 1 | sub-steps at `safety` times `min C / sum(G)` (radiation evaluated at 1.25 times the hottest temperature) |
 | `backward_euler` | `(C/dt + J) d = L(theta)` | 1 | unconditional; no oscillation |
 | `crank_nicolson` | `(C/dt + J/2) d = L(theta)` | 2 | unconditional; sharp initial jumps decay with alternating sign |
-| `steady` | Newton: `J d = L(theta)` until `|d| <= newton_tolerance` |—|—|
+| `steady` | Newton: `J d = L(theta)` until `\|d\| <= newton_tolerance` | — | — |
 
 `L` is the net power into each cell and `J` its derivative (the conductances, plus the
 linearised radiation). The implicit schemes are linearly implicit: radiation is linearised
@@ -215,7 +217,9 @@ Every step adds the energy that crossed the boundary, computed with exactly the 
 scheme used (`dt (F_b(theta) − beta (G_b + h_r) d)`), to a per-cell compensated (Kahan) sum, and
 the source energy to a double. The budget
 
-    stored(t) − stored(0) = sources − lost
+```text
+stored(t) − stored(0) = sources − lost
+```
 
 then closes to the linear solver's tolerance (interior face fluxes cancel in pairs exactly).
 `world_status` reports it: `energy_in` is all source energy (own and coupled), `energy_lost`

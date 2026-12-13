@@ -25,7 +25,7 @@ colour, white or near-black; keep the clear gaps between the pieces.
 
 ## Harcorp Industries
 
-HEM is developed by Harcorp Industries (https://harcorp.ai). These files are used by the app,
+HEM is developed by Harcorp Industries (<https://harcorp.ai>). These files are used by the app,
 the installers and the documentation.
 
 | File | What | Use on |

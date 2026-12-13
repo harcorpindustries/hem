@@ -178,7 +178,9 @@ scene and tolerance.
 **The lossy half-space tolerance.** The Yee scheme with the semi-implicit conduction term
 propagates a plane wave along an axis with the exact discrete wavenumber
 
-    (2/d) sin(k d/2) = (W/c) sqrt(eps_r - j sigma cos(w dt/2) / (W eps0)),   W = (2/dt) sin(w dt/2).
+```text
+(2/d) sin(k d/2) = (W/c) sqrt(eps_r - j sigma cos(w dt/2) / (W eps0)),   W = (2/dt) sin(w dt/2).
+```
 
 With the tissue surface on an H-node plane, the Yee equations about the surface make E
 continuous at the last vacuum and the first tissue E node; this fixes the discrete transmission.

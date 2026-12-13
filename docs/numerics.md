@@ -9,12 +9,12 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Piece | CPU | GPU (`shaders/numerics/linalg.wgsl`) |
 | --- | --- | --- |
 | Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers) |
-| Exclusive prefix sum (u32), stream compaction to an index list |—| blocked scan, recursive over block sums; exact |
+| Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
 | Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
-| A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`) |—| the shared parameter block and bindings |
+| A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`) | — | the shared parameter block and bindings |
 
 ## Poisson solves
 

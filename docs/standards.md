@@ -732,7 +732,7 @@ Rules:
 - **Status:** no formal standard (vendor specification; RFC is informational)
 - **Last checked:** 2026-12-10
 - **Clause:** —
-- **Definition:** A RIFF container with a `fmt ` chunk (format tag, channels, rate, bits) and a `data` chunk of interleaved samples.
+- **Definition:** A RIFF container with a `"fmt "` chunk (format tag, channels, rate, bits) and a `data` chunk of interleaved samples.
 - **Terms:** WAV, WAVE, RIFF
 - **Cite as:** RIFF WAVE 1991
 

@@ -332,7 +332,7 @@ Writing rules:
 - **One name per thing**, the same in menus, panels, tooltips, the palette and the docs:
 
   | Use | Not |
-  |---|---|
+  | --- | --- |
   | Scene panel, Simulation panel | Scene column, Simulation column |
   | Display (how the field is drawn) | Field view |
   | Colour map | Colours |
@@ -1282,7 +1282,7 @@ from a single point; as physics it is an atom.
   the same drawing.
 - **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
 
-HEM is made by **Harcorp Industries** (https://harcorp.ai). The company's mark and wordmark
+HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's mark and wordmark
 (`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
 (`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
 top-bar mark.
