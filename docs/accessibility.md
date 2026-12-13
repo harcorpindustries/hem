@@ -33,7 +33,7 @@ HEM passes what is on the screen to the system's screen reader through
 
 | System | Screen readers | Interface |
 |---|---|---|
-| macOS | VoiceOver | NSAccessibility |
+| macOS | VoiceOver | NSAccessibility ([NSAccessibility, UI Automation, AT-SPI](standards.md#platform-accessibility-api)) |
 | Windows | Narrator, NVDA, JAWS | UI Automation |
 | Linux | Orca | AT-SPI (on the desktop's accessibility bus) |
 
@@ -51,7 +51,8 @@ running, the support costs almost nothing: the system asks for the tree only whe
   - switches (on or off);
   - segmented controls (a group of radio buttons);
   - choice lists (the chosen item);
-  - value fields (the text, and the value as a number in SI base units);
+  - value fields (the text, and the value as a number in SI base units,
+    [SI Brochure 9th ed.](standards.md#si-units));
   - scene-tree items (selected; groups open or closed);
   - sliders (the slice and the recorded frame);
   - menus and menu items (checked, disabled, with the shortcut).
@@ -76,11 +77,14 @@ running, the support costs almost nothing: the system asks for the tree only whe
     step and the run state;
   - the 3D view: the objects (and how many are hidden), the field on its slice and where,
     the volume display, and the camera's distance and angles;
-  - every plot (probe signals, charged particles, the far-field pattern, S-parameters, the
-    Sound view's pressure and spectrum, photon hits): its series, the axes with their units,
+  - every plot (probe signals, charged particles, the far-field pattern
+    ([IEEE Std 145-2025](standards.md#far-field)), S-parameters
+    ([Kurokawa 1965](standards.md#s-parameters)), the Sound view's pressure and spectrum,
+    photon hits): its series, the axes with their units,
     the range of each series and its peak and where it is;
   - the Flow view's plane and the photon detector: what is shown, where, and the range;
-  - the side bars' numbers (forces, flow rates, room acoustics, RCS) as text.
+  - the side bars' numbers (forces, flow rates, room acoustics, RCS
+    ([IEEE Std 686-2024](standards.md#rcs))) as text.
 - **Plot data as a table**: under each plot's description, a table of its data (12 rows
   spread evenly over the data; File > Export saves every point).
 - **Text fields**: every text field (values, names, paths, the command search) reports its
