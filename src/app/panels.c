@@ -2867,13 +2867,15 @@ static void viewport_overlay(App *app) {
                 const double d[3] = {g->dx, g->dy, g->dz};
                 const int ax = app->w->view.axis;
                 char pos[32];
+                char range[48];
                 hem_format_length(g->origin[ax] + app->w->view.index * d[ax], pos, sizeof pos);
+                hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3,
+                              1, range, sizeof range);
                 snprintf(ak->description, sizeof ak->description,
-                         "%s on the plane %c = %s, colour range %s%.3g, step %u, %s",
+                         "%s on the plane %c = %s, colour range %s%s, step %u, %s",
                          k_comp_items[app->w->view.component & 7], "xyz"[ax], pos,
-                         app -> w -> view.component >= 6 ? "0 to " : "\xc2\xb1",
-                         (double)app->w->slice->display_range, hem_sim_step_index(sim),
-                         hem_sim_state_name(sim->state));
+                         app->w->view.component >= 6 ? "0 to " : "\xc2\xb1", range,
+                         hem_sim_step_index(sim), hem_sim_state_name(sim->state));
             } else if (ak) {
                 snprintf(ak->description, sizeof ak->description, "No scene loaded");
             }
