@@ -178,7 +178,7 @@ static void test_protocol(McpServer *srv, Cap *c) {
                       &c->ch);
 
     r = request(srv, c, "initialize", "{\"protocolVersion\":\"1999-01-01\"}");
-    CHECK(strcmp(str(result_of(r), "protocolVersion"), mcp_protocol_versions[0]) == 0);
+    CHECK(strcmp(str(result_of(r), "protocolVersion"), mcp_handshake_versions[0]) == 0);
     cJSON_Delete(r);
 
     r = request(srv, c, "ping", NULL);
