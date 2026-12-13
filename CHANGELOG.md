@@ -218,6 +218,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `docs/secure-development.md`, which maps HEM's process to NIST SP 800-218 (SSDF 1.1).
 - CI: the OpenSSF Scorecard workflow (weekly and on pushes to `main`) and Dependabot updates
   for GitHub Actions.
+- MCP: protocol revision 2026-07-28, served next to the handshake revisions (2025-11-25 and
+  earlier), request by request. Requests carry their revision and client capabilities in
+  `_meta`. Added: `server/discover`; `resultType` and the server's identity on every result;
+  `ttlMs` and `cacheScope` on list and read results; log messages only for requests that ask
+  for them with `io.modelcontextprotocol/logLevel`; `subscriptions/listen`, which streams
+  resource updates tagged with the subscription id over stdio and over HTTP (HTTP had no way
+  to deliver them before); the new error codes (`-32022` unsupported version with the
+  supported list, `-32602` for a missing resource). Over HTTP the `MCP-Protocol-Version`,
+  `Mcp-Method` and `Mcp-Name` headers are checked against the body (`400`, `-32020`),
+  unknown methods get `404`, and closing a stream cancels its request. See `docs/mcp.md`.
+- Tests: `unit.mcp_modern` checks the 2026-07-28 flow and that every tool's `inputSchema`
+  and every option set's schema is valid JSON ([RFC 8259](docs/standards.md#json)) Schema 2020-12. The MCP smoke test covers the
+  new HTTP headers, statuses and listen streams.
+- DESIGN.md: a "Human-centred design" section, following the procedure of ISO 9241-210:2019
+  and ISO 9241-11:2018. It holds the context of use, four personas (an agent among them), the
+  key tasks, and measurable usability goals such as time to first simulation, with their CI
+  proxies. It also has the ISO 9241-110:2020 interaction review checklist for every UI pull
+  request, an audit of the current UI against the seven principles (ten findings, eight
+  fixed in their own pull requests), and the editions of every UI standard followed.
 - `CONTRIBUTING.md` gains "Branching and releases": [GitHub Flow](docs/standards.md#github-flow)
   with trunk-based practice, branch names after
   [Conventional Branch 1.1.0](docs/standards.md#conventional-branch) (and how HEM differs),
@@ -334,6 +353,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   taking frames.
 - The MCP HTTP server answers a request whose request line cannot be read with 400 Bad
   Request. Reading a scene, an STL mesh or a WAV file checks each seek.
+- Option schemas: a key shared by several options appears once in `required` (JSON Schema ([JSON Schema 2020-12](docs/standards.md#json-schema))
+  2020-12 needs the names there to be unique).
 - WAV export follows the Microsoft RIFF/WAVE rules (Multimedia Programming Interface and Data
   Specifications 1.0, 1991, and the WAVE_FORMAT_EXTENSIBLE note): 32-bit float files carry
   `cbSize` and a `fact` chunk, and files with more than two channels use
