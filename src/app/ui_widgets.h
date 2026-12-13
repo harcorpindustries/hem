@@ -151,6 +151,12 @@ void hem_ui_tag(struct nk_context *ctx, const char *text, unsigned color, int bl
 int hem_ui_quantity(struct nk_context *ctx, const char *id, double *v, const char *unit, double lo,
                     double hi);
 
+/** A text field (nk_edit_string_zero_terminated) that screen readers read: its text, caret
+ *  and selection, and a value they can set (returned as NK_EDIT_COMMITED). `name` NULL takes
+ *  the label drawn before it; `in_ring` 1 when hem_ui_focus_edit() registered it just before. */
+nk_flags hem_ui_edit(struct nk_context *ctx, nk_flags flags, char *buf, int size, const char *name,
+                     int in_ring);
+
 /** Step `v` one round step (about 1 % of its size, see hem_si_step) up or down, within
  *  [lo, hi]. */
 void hem_ui_quantity_step(double *v, int dir, double lo, double hi);

@@ -601,9 +601,7 @@ static void edit_name(App *app, const char *k, char *name, int size) {
         app->rename_focus = 0;
     }
     hem_ui_focus_edit(ctx);
-    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, buf,
-                                   size < (int)sizeof buf ? size : (int)sizeof buf,
-                                   nk_filter_default);
+    hem_ui_edit(ctx, NK_EDIT_FIELD, buf, size < (int)sizeof buf ? size : (int)sizeof buf, k, 1);
     if (buf[0] && strcmp(buf, name) != 0) {
         snprintf(name, (size_t)size, "%s", buf);
         app->scene_dirty = 1;
@@ -895,8 +893,7 @@ static void edit_json_map(App *app, const HemOption *o, const char *lb, const cJ
     nk_layout_row_template_push_static(ctx, S(80));
     nk_layout_row_template_end(ctx);
     hem_ui_focus_edit(ctx);
-    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, name_buf, (int)sizeof app->inspect_new_key,
-                                   nk_filter_default);
+    hem_ui_edit(ctx, NK_EDIT_FIELD, name_buf, (int)sizeof app->inspect_new_key, "New key", 1);
     if (json_button(app, "Add") && name_buf[0]) {
         cJSON *nv = v ? cJSON_Duplicate(v, 1) : cJSON_CreateObject();
         cJSON_DeleteItemFromObjectCaseSensitive(nv, name_buf);
