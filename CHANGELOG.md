@@ -9,8 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
-- macOS: VoiceOver reads HEM (NSAccessibility, through AccessKit's subclassing adapter on the
-  main window's content view). CI asks the content view for its accessibility tree as
+- macOS: VoiceOver reads HEM through the system's accessibility interface
+  ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)),
+  by way of the subclassing adapter of [AccessKit 0.24.0](docs/standards.md#accesskit) on the
+  main window's content view. CI asks the content view for its accessibility tree as
   VoiceOver does.
 - App: an accessibility tree for screen readers. Every control adds a node with its role,
   name, value and state; it is linked to its place in the Tab order and its actions (press,
