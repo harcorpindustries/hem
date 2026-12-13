@@ -287,9 +287,12 @@ void hem_volume_update(HemVolume *v, HemSim *sim, const HemSliceSettings *st,
     v->is_signed = st->component < HEM_SLICE_ABS_E;
     int cmap = st->colormap;
     if (cmap == HEM_CMAP_AUTO) {
-        cmap = v->is_signed ? HEM_CMAP_DIVERGING : HEM_CMAP_NIGHT;
+        cmap = v->is_signed ? HEM_CMAP_DIVERGING : HEM_CMAP_VIRIDIS;
     }
-    v->cmap = cmap == HEM_CMAP_NIGHT ? 0 : (cmap == HEM_CMAP_DIVERGING ? 1 : 2);
+    v->cmap = cmap == HEM_CMAP_NIGHT       ? 0
+              : cmap == HEM_CMAP_DIVERGING ? 1
+              : cmap == HEM_CMAP_CIVIDIS   ? 3
+                                           : 2;
     v->log_db = st->log_scale ? st->log_db : 0.0f;
 
     /* rebuild only when the field or the mapping changed (the range to about 1 %) */

@@ -21,8 +21,7 @@
 
 #define READ_EVERY_S 0.2 /* seconds between reads while the run moves */
 
-static const unsigned k_species_colors[6] = {0x4FA3FF, 0xFF8A3D, 0x3DD6C6,
-                                             0xF2D04B, 0xFF5C8A, 0xB07CFF};
+static const unsigned k_species_colors[6] = HEM_SPECIES_COLORS;
 
 void hem_particles_init(HemParticleView *v) {
     memset(v, 0, sizeof *v);

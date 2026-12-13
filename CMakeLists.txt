@@ -18,6 +18,7 @@ option(HEM_BUILD_SHARED "Build the shared library and SDK install rules" ON)
 option(HEM_SANITIZE "Build with AddressSanitizer + UBSan (GCC/Clang)" OFF)
 option(HEM_TSAN "Build with ThreadSanitizer (GCC/Clang; not with HEM_SANITIZE)" OFF)
 option(HEM_ANALYZE "MSVC: run the code analyser (/analyze) on first-party code" OFF)
+option(HEM_HARDEN "Build with hardening flags (stack protector, FORTIFY_SOURCE, CFG)" ON)
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -183,6 +184,9 @@ add_library(hem_validation STATIC
   src/validation/vv_report.c
   tests/validation/cases/vv_thermo.c
   tests/validation/cases/vv_acoustics.c
+  tests/validation/cases/vv_heat.c
+  tests/validation/cases/vv_em.c
+  tests/validation/cases/vv_em_scatter.c
 )
 target_include_directories(hem_validation
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -214,6 +218,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_fluid.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
+  src/mcp/tools_validation.c
   src/mcp/resources.c
   src/mcp/prompts.c
   src/mcp/http.c
@@ -221,7 +226,7 @@ add_library(hem_mcp STATIC
 )
 add_dependencies(hem_mcp hem_mcp_embeds)
 target_include_directories(hem_mcp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hem_mcp PUBLIC hem_core hem_cjson Threads::Threads)
+target_link_libraries(hem_mcp PUBLIC hem_core hem_validation hem_cjson Threads::Threads)
 if(WIN32)
   target_link_libraries(hem_mcp PUBLIC ws2_32)
 endif()
@@ -289,6 +294,7 @@ if(HEM_BUILD_APP)
     src/app/ui_render.c
     src/app/ui_theme.c
     src/app/ui_widgets.c
+    src/app/validation_sheet.c
     src/platform/file_dialog.c
     src/platform/gestures.c
     src/platform/paths.c
@@ -305,7 +311,7 @@ if(HEM_BUILD_APP)
   target_include_directories(hem_nuklear SYSTEM PUBLIC ${HEM_NUKLEAR_DIR})
   target_include_directories(hem PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_include_directories(hem SYSTEM PRIVATE ${HEM_NUKLEAR_DIR} ${HEM_STB_DIR})
-  target_link_libraries(hem PRIVATE hem_core hem_mcp hem_nuklear glfw)
+  target_link_libraries(hem PRIVATE hem_core hem_mcp hem_validation hem_nuklear glfw)
   # screen readers (cmake/AccessKit.cmake): the platform's adapter, or none
   if(TARGET hem_accesskit)
     target_link_libraries(hem PRIVATE hem_accesskit)

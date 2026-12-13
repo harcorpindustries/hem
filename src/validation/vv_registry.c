@@ -112,10 +112,14 @@ const VvStandard *vv_standard_find(const char *key) {
 
 /* ------------------------------------------------------------------ cases */
 
+extern const VvCase vv_cases_em[];
+extern const int vv_cases_em_count;
 extern const VvCase vv_cases_thermo[];
 extern const int vv_cases_thermo_count;
 extern const VvCase vv_cases_acoustics[];
 extern const int vv_cases_acoustics_count;
+extern const VvCase vv_cases_heat[];
+extern const int vv_cases_heat_count;
 
 typedef struct CaseGroup {
     const VvCase *cases;
@@ -123,7 +127,9 @@ typedef struct CaseGroup {
 } CaseGroup;
 
 static const CaseGroup k_groups[] = {
+    {vv_cases_em, &vv_cases_em_count},
     {vv_cases_thermo, &vv_cases_thermo_count},
+    {vv_cases_heat, &vv_cases_heat_count},
     {vv_cases_acoustics, &vv_cases_acoustics_count},
 };
 
@@ -379,6 +385,11 @@ void vv_result_free(VvResult *r) {
 int vv_run_case(const VvCase *c, const VvContext *ctx, VvResult *r) {
     memset(r, 0, sizeof *r);
     snprintf(r->device, sizeof r->device, "%s", ctx->use_gpu && c->gpu ? "gpu" : "cpu");
+    if (ctx->use_gpu && !c->gpu) {
+        r->status = VV_SKIPPED;
+        snprintf(r->message, sizeof r->message, "no GPU path (run without --gpu)");
+        return 0;
+    }
     if (ctx->level == VV_QUICK && !c->quick) {
         r->status = VV_SKIPPED;
         snprintf(r->message, sizeof r->message, "full level only");
