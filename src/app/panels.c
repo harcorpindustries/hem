@@ -2803,12 +2803,12 @@ static void viewport_overlay(App *app) {
                 char pos[32];
                 char range[48];
                 hem_format_length(g->origin[ax] + app->w->view.index * d[ax], pos, sizeof pos);
-                hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3,
-                              1, range, sizeof range);
+                hem_format_si(app->w->slice->display_range, unit_for(app->w->view.component), 3, 1,
+                              range, sizeof range);
                 snprintf(ak->description, sizeof ak->description,
                          "%s on the plane %c = %s, colour range %s%s, step %u, %s",
                          k_comp_items[app->w->view.component & 7], "xyz"[ax], pos,
-                         app->w->view.component >= 6 ? "0 to " : "\xc2\xb1", range,
+                         app -> w -> view.component >= 6 ? "0 to " : "\xc2\xb1", range,
                          hem_sim_step_index(sim), hem_sim_state_name(sim->state));
             } else if (ak) {
                 snprintf(ak->description, sizeof ak->description, "No scene loaded");
