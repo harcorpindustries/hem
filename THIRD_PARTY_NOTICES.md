@@ -14,6 +14,7 @@ license; the HEM proprietary license does not apply to them.
 | JetBrains Mono | numeric / log font (embedded) | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono |
 | cJSON | JSON scene files | MIT | https://github.com/DaveGamble/cJSON |
 | AccessKit (accesskit-c) 0.24.0 | Screen readers: the accessibility tree handed to NSAccessibility, UI Automation and AT-SPI (shipped as a shared library beside the app) | MIT OR Apache-2.0; parts derived from Chromium under BSD-3-Clause | https://github.com/AccessKit/accesskit-c |
+| Matplotlib colour map data | 33 samples of the cividis colour map (Nuñez, Anderton and Renslow 2018) | Matplotlib License (BSD-style) | https://github.com/matplotlib/matplotlib |
 
 Full license texts are distributed with each component's source.
 

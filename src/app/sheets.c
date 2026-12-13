@@ -5,6 +5,7 @@
  */
 #include "app/a11y_ui.h"
 #include "app/app.h"
+#include "app/keys.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -17,11 +18,7 @@
 
 #define S(x) ((x) * app->w->scale)
 
-#ifdef __APPLE__
-#define MOD "Cmd+"
-#else
-#define MOD "Ctrl+"
-#endif
+/* MOD and the platform's shortcut labels: app/keys.h */
 
 void hem_sheet_open(App *app, HemSheet sheet) {
     hem_menu_close(app);
@@ -49,7 +46,7 @@ static const Shortcut k_general[] = {
     {MOD "S", "Save"},
     {MOD "Shift+S", "Save as"},
     {MOD "Z", "Undo"},
-    {MOD "Shift+Z", "Redo"},
+    {KEY_REDO, "Redo"},
     {MOD "D", "Duplicate the selection"},
     {"Delete", "Delete the selection"},
     {MOD "Enter", "Apply edits"},
@@ -64,7 +61,8 @@ static const Shortcut k_general[] = {
     {"Esc", "Close a menu, dialog or the welcome screen"},
     {MOD "1  2  3", "Show or hide Scene, Simulation, Log"},
     {MOD "Shift+F", "Focus on the working area"},
-    {"F11", "Full screen"},
+    {KEY_FULLSCREEN, "Full screen"},
+    {KEY_QUIT, LABEL_QUIT " (asks about unsaved changes)"},
 };
 
 static const Shortcut k_view[] = {
@@ -603,7 +601,8 @@ static void settings_page(App *app, int tab) {
         settings_toggle(app, "Show the absorbing boundary (PML)", &app->w->view.show_pml, 0);
         settings_toggle(app, "Scanlines and vignette", &app->w->view.effects, 0);
         settings_toggle(app, "Log scale", &app->w->view.log_scale, 0);
-        static const char *const cmaps[4] = {"Auto", "Night vision", "Diverging", "Viridis"};
+        static const char *const cmaps[HEM_CMAP_COUNT] = {"Auto", "Night vision", "Diverging",
+                                                          "Viridis", "Cividis"};
         nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
         nk_layout_row_template_push_static(ctx, S(160));
         nk_layout_row_template_push_dynamic(ctx);
@@ -611,8 +610,8 @@ static void settings_page(App *app, int tab) {
         hem_ui_label(ctx, "Colour map", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
         const float w = nk_widget_width(ctx);
         app->w->view.colormap =
-            hem_ui_combo(ctx, (const char **)cmaps, 4, app->w->view.colormap, (int)S(HEM_UI_ROW),
-                         nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
+            hem_ui_combo(ctx, (const char **)cmaps, HEM_CMAP_COUNT, app->w->view.colormap,
+                         (int)S(HEM_UI_ROW), nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
         settings_note(app, "The Display menu and the Simulation panel's Display section have "
                            "these too.");
         break;
@@ -705,6 +704,9 @@ void hem_sheet_frame(App *app) {
             break;
         case HEM_SHEET_SETTINGS:
             settings_sheet(app);
+            break;
+        case HEM_SHEET_VALIDATION:
+            hem_validation_sheet(app);
             break;
         case HEM_SHEET_NONE:
             break;
