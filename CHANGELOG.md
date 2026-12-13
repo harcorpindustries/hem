@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
-- CI: on Linux the screen-reader tree is read back over AT-SPI from another process
+- CI: on Linux the screen-reader tree is read back over AT-SPI
+  ([NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api)) from
+  another process
   (`tools/atspi_readback.py`, pyatspi on a test session's accessibility bus): roles, names and
   states, as Orca sees them. `hem --a11y-adapter-test hold` keeps the test window up for it.
 - Screen readers: views and panels opened in a window of their own have their own
