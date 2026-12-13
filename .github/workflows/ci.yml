@@ -419,10 +419,6 @@ jobs:
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
         run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_modern|mcp_smoke|pic|pic_backends|core|logbuf)$"
-      - name: TEMPORARY repeat the MCP smoke test (evidence for a dropped connection)
-        env:
-          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
-        run: ctest --test-dir build --output-on-failure -R "^unit\.mcp_smoke$" --repeat until-fail:40
 
   analyze:
     name: analyze (clang-tidy, cppcheck)
