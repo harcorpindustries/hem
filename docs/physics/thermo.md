@@ -2,7 +2,7 @@
 
 `src/thermo/thermo.h` gives the thermodynamic properties of fluids as plain functions, so every
 module (heat, fluids, chemistry, the atmosphere layer) uses the same equations, and agents can
-query them through MCP ([MCP 2025-11-25](../standards.md#mcp)) (`thermo_state`, `psychrometrics`). SI units ([SI Brochure 9th ed.](../standards.md#si-units)) throughout.
+query them through MCP ([MCP 2026-07-28](../standards.md#mcp)) (`thermo_state`, `psychrometrics`). SI units ([SI Brochure 9th ed.](../standards.md#si-units)) throughout.
 
 ## Equations of state
 

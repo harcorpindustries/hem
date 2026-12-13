@@ -48,7 +48,7 @@ Accessibility (WCAG 2.2, EN 301 549 ([EN 301 549 V4.1.1](docs/standards.md#en-30
 - **Users:**
   - engineers and scientists who model a physical system and read results;
   - students learning the physics;
-  - AI agents working through MCP ([MCP 2025-11-25](docs/standards.md#mcp)), often for a person who watches the app.
+  - AI agents working through MCP ([MCP 2026-07-28](docs/standards.md#mcp)), often for a person who watches the app.
 - **Goals:** set up a scene, run it, see and measure the result, export it, and repeat with
   changes.
 - **Equipment:** a laptop or desktop with a GPU (integrated or discrete), at 1024 × 640 or
@@ -245,7 +245,7 @@ only cue.
 ### Field colormaps
 
 Defined in `shaders/slice.wgsl` and `shaders/volume.wgsl`, with the same ramps on the CPU in
-`src/io/slice_image.c` (MCP ([MCP 2025-11-25](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) for magnitudes
+`src/io/slice_image.c` (MCP ([MCP 2026-07-28](docs/standards.md#mcp)) pictures, the colour bar). **Auto** picks Viridis ([viridis (2015), cividis (Nuñez et al. 2018)](docs/standards.md#colormaps)) for magnitudes
 (|E|, |H|, densities) and Diverging for signed components.
 
 No formal standard covers colour maps for scientific data. HEM follows the published design
@@ -565,7 +565,7 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
   grows sections per aspect of a thing (shape, material, physics, results) rather than one
   panel per domain.
 - **Options**: editors for anything with options are generated from the one option schema
-  (`src/schema/`), the same description agents get through MCP ([MCP 2025-11-25](docs/standards.md#mcp)); CI checks that every option
+  (`src/schema/`), the same description agents get through MCP ([MCP 2026-07-28](docs/standards.md#mcp)); CI checks that every option
   is reachable from the app and from MCP (`unit.option_parity`).
 
 ## Components
