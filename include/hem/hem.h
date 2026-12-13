@@ -52,7 +52,8 @@ HEM_API void hem_log_set_sink(HemLogSink sink, void *user);
 HEM_API void hem_log(HemLogLevel level, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);
 HEM_API void hem_logv(HemLogLevel level, const char *fmt, va_list ap);
 HEM_API const char *hem_log_level_tag(HemLogLevel level);
-/** Seconds since the log clock started (monotonic enough for display). */
+/** Seconds since the log clock started (monotonic enough for display). The first call, from
+ *  any thread, starts the clock; any number of threads may call it at the same time. */
 HEM_API double hem_clock_seconds(void);
 
 #define HEM_DEBUG(...) hem_log(HEM_LOG_DEBUG, __VA_ARGS__)

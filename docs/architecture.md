@@ -155,6 +155,9 @@ deficiency, which `unit.colormap_cvd` checks for every map and palette.
 - `HemWorld` owns its GPU and CPU state and is built from a `HemScene`. Module configurations are
   parsed when modules are created, so the world keeps no pointer into the scene or the document.
   Either can change or be freed while a world runs.
+- Process-wide state that starts lazily, such as the log clock behind `hem_clock_seconds`,
+  starts through `hem_once` (`src/platform/thread.h`), so threads that use it first at the
+  same time cannot race.
 - Registries (operators, option sets, module kinds) are constant tables, and so are the
   material library's names (generated from `data/materials/library.json` at build time) and
   the CRC-32 table. Nothing in these paths is filled lazily or shared between instances: state

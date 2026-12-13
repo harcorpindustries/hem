@@ -95,7 +95,8 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   small; the size needed is stated next to each function.
 - **Threads.** A solver, a scene and an S-parameter result must be used from one thread at a
   time. Separate objects can be used from separate threads. The log sink can be called from
-  any thread that uses the library.
+  any thread that uses the library. `hem_clock_seconds` may be called from any thread,
+  including several at once; the first call starts the clock.
 - **GPU selection.** `HEM_BACKEND_AUTO` uses the GPU when one is available and falls back to
   the CPU reference solver. The environment variables `HEM_FORCE_FALLBACK_ADAPTER=1`,
   `HEM_GPU_BACKEND=vulkan|metal|dx12|gl` and `HEM_GPU_VALIDATION=1` are honoured.
