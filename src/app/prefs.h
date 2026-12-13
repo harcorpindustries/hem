@@ -12,6 +12,14 @@
 #define HEM_HIDDEN_MAX  64
 #define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
+/* interface size (View > Interface size, Settings > General), percent */
+#define HEM_UI_SIZE_MIN  100
+#define HEM_UI_SIZE_MAX  200
+#define HEM_UI_SIZE_STEP 25
+
+/** `pct` on the interface-size steps, within HEM_UI_SIZE_MIN..MAX. */
+int hem_ui_size_clamp(int pct);
+
 /** How a side column or the log is shown. */
 enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
 
@@ -53,6 +61,8 @@ typedef struct HemPrefs {
     unsigned folded;          /* panel sections folded closed: bit per HemFold (app.h) */
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */
+    int ui_size;              /* interface size, percent of the display's own scale
+                                 (HEM_UI_SIZE_MIN..MAX): text and controls grow together */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */
