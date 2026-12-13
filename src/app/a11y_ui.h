@@ -45,6 +45,46 @@ void hem_a11y_ui_close(void);
 /** Make `n` (a node added just now) the container of the nodes added next. */
 void hem_a11y_ui_enter(const HemA11yNode *n);
 
+/* ------------------------------------------------------------------ text alternatives */
+
+/** One series of a plot: values (floats or doubles, every `stride`-th element) and their
+ *  name and unit. */
+typedef struct HemA11ySeries {
+    const char *name;
+    const char *unit; /* SI unit ("V/m", "Pa"), "dB", or "" */
+    const float *yf;
+    const double *yd;
+    size_t stride; /* 0 or 1: contiguous */
+    int n;
+} HemA11ySeries;
+
+#define HEM_A11Y_PLOT_SERIES 8
+#define HEM_A11Y_TABLE_ROWS  12 /* rows of a plot's table (the data decimated evenly) */
+
+/** A plot for screen readers: a title, the x axis (uniform x0 + i dx, or the values x) and its
+ *  series. */
+typedef struct HemA11yPlot {
+    const char *title;
+    const char *x_name, *x_unit;
+    double x0, dx;
+    const double *x;
+    int ns;
+    HemA11ySeries s[HEM_A11Y_PLOT_SERIES];
+    const char *note; /* said after the summary ("each trace scaled to its peak") */
+} HemA11yPlot;
+
+/** The plot's text alternative (WCAG 2.2 SC 1.1.1): an image node whose description names
+ *  the series, the axes with their units, the ranges and each series' peak and where it is,
+ *  and under it a table of the data (HEM_A11Y_TABLE_ROWS rows, evenly spaced; File > Export
+ *  has every point). */
+void hem_a11y_ui_plot(struct nk_context *ctx, struct nk_rect r, const HemA11yPlot *p);
+/** A picture described in words (a field plane, the 3D view). */
+void hem_a11y_ui_image(struct nk_context *ctx, struct nk_rect r, const char *name,
+                       const char *description);
+
+/** Format `v` with its unit for a screen reader ("12.5 mV/m", "-20 dB", "3.2"). */
+void hem_a11y_format(double v, const char *unit, char *out, size_t n);
+
 /** 1 when a screen reader asked `n` for an action of `kind` this frame (taken, with its
  *  value in *out when out is not NULL). */
 int hem_a11y_ui_take(const HemA11yNode *n, unsigned kind, HemA11yAction *out);

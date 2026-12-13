@@ -7,6 +7,7 @@
  */
 #include "app/photons_view.h"
 
+#include "app/a11y_ui.h"
 #include "app/app.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
@@ -192,10 +193,16 @@ static float text_w(const struct nk_user_font *f, const char *s) {
 }
 
 /* align: 0 left, 1 centre, 2 right of x; vertically centred on y */
+/* While set, text_at's text is also a label for screen readers (the side bar). */
+static struct nk_context *g_say;
+
 static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, float x, float y,
                     const char *s, unsigned col, int align) {
     const float w = text_w(f, s);
     const float x0 = align == 1 ? x - w * 0.5f : (align == 2 ? x - w : x);
+    if (g_say) {
+        hem_a11y_ui_add(g_say, HEM_A11Y_LABEL, s, nk_rect(x0, y - f->height * 0.5f, w, f->height));
+    }
     nk_draw_text(cv, nk_rect(x0, y - f->height * 0.5f, w + 2, f->height), s, (int)strlen(s), f,
                  NO_BG, hem_nk(col, 255));
 }
@@ -246,6 +253,17 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
         return;
     }
     const double lu = pv->nu * pv->du, lv = pv->nv * pv->dv;
+    {
+        /* the detector plane in words (WCAG 2.2 SC 1.1.1); the histogram has the numbers */
+        char wu[48], wv[48], d[320];
+        hem_format_length(lu, wu, sizeof wu);
+        hem_format_length(lv, wv, sizeof wv);
+        snprintf(d, sizeof d,
+                 "Where the first %ld photons hit the detector, %s by %s (%d by %d cells), with "
+                 "the wave's intensity behind them. The histogram below counts them across it.",
+                 k, wu, wv, pv->nu, pv->nv);
+        hem_a11y_ui_image(ctx, box, "Photon hits on the detector", d);
+    }
     const double sc = fmin(in.w / lu, in.h / lv);
     float pw = (float)(lu * sc), ph = (float)(lv * sc);
     int stretched = 0;
@@ -333,6 +351,19 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
     for (int b = 0; b < bins; ++b) {
         ymax = fmax(ymax, fmax(count[b], expect[b]));
     }
+    {
+        /* the histogram in words and as a table (WCAG 2.2 SC 1.1.1) */
+        HemA11yPlot hp = {.title = "Photon hits across the detector",
+                          .x_name = "position across the detector",
+                          .x_unit = "m",
+                          .x0 = 0.5 * pv->nu * pv->du / bins,
+                          .dx = pv->nu * pv->du / bins,
+                          .ns = 2};
+        hp.s[0] = (HemA11ySeries){.name = "Photons counted", .unit = "", .yd = count, .n = bins};
+        hp.s[1] =
+            (HemA11ySeries){.name = "Expected from the wave", .unit = "", .yd = expect, .n = bins};
+        hem_a11y_ui_plot(ctx, box, &hp);
+    }
     ymax *= 1.1;
     char buf[48];
     for (int g = 0; g <= 4; ++g) {
@@ -365,7 +396,15 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
     text_at(cv, sf, x + S(20), box.y + S(11), "Predicted by the wave", HEM_COL_TEXT, 0);
 }
 
+static void side_bar_draw(App *app, struct nk_rect box, long k);
+/* The side bar, read out to screen readers too. */
 static void side_bar(App *app, struct nk_rect box, long k) {
+    g_say = app->w->nk;
+    side_bar_draw(app, box, k);
+    g_say = NULL;
+}
+
+static void side_bar_draw(App *app, struct nk_rect box, long k) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
