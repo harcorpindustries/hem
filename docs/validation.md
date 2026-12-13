@@ -22,12 +22,40 @@ hem-cli validate --list                          # the cases and the standards t
 hem-cli validate --quick --report out            # the cases that take seconds
 hem-cli validate --case em. --report out         # one group on every grid (nightly level)
 hem-cli validate --case heat.erfc_slab --gpu     # on the GPU solver where the case has one
+hem-cli validate --quick --verbose               # also print every check, FSV result and study
 ```
 
 The report is written as `report.md`, `report.html` (self-contained: SVG plots, no scripts, no
 external files) and `report.json`. The exit status is 1 when a case fails or cannot run.
 Plot ticks are computed from their index, so every axis gets the same ticks on every
 platform, and the report's date is left empty rather than garbled if it cannot be formatted.
+
+### From the app and from agents
+
+The same cases run everywhere:
+
+- **App:** Help ▸ Validation report lists every case with its standard and latest result.
+  "Run quick checks" runs the quick level on a worker thread and writes the report to the
+  settings folder (`validation/`). "Nightly reports" opens the nightly workflow, where the full
+  report is an artifact.
+- **MCP** ([MCP 2025-11-25](standards.md#mcp)): `validation_list` returns the cases, the standards and editions as
+  JSON ([RFC 8259](standards.md#json)).
+  `validation_run` runs a case, a group or all of them (`level` quick or full, `gpu`,
+  `report_dir`) and returns the results as JSON (docs/mcp.md).
+
+### Nightly
+
+`.github/workflows/validation.yml` runs every night and on demand, on standard GitHub-hosted
+runners only. On ubuntu-24.04 it runs:
+
+- the authoritative `ctest -L validation` (CPU, plus the GPU path on Mesa lavapipe);
+- the full report on the CPU reference solvers;
+- the cases that have a GPU path, on lavapipe.
+
+On windows-latest and macos-latest it runs the quick level. The reports are uploaded as the
+`validation-report` artifacts, and a pass/fail table per case goes to the job summary.
+Pull-request CI stays fast: it runs only the quick level (`unit.cli_validate_quick`) beside
+the existing small ctest cases.
 
 ## Standards and editions
 
@@ -116,6 +144,56 @@ u_val = sqrt(u_num^2 + u_input^2 + u_D^2), with u_num taken from the GCI. Where 
 is an exact solution, u_D and u_input are zero; E is then the discretisation error, and
 |E| <= u_val shows that the GCI bounds it.
 
+## Electromagnetics cases
+
+The EM cases follow IEEE Std 1597.1-2022: every curve comparison (spectra, RCS ([IEEE Std 686-2024](standards.md#rcs)) cuts, waveforms,
+field profiles) is scored by FSV next to the error checks. Canonical problems are taken from the
+IEEE Std 1597.2-2010 catalogue where they apply (sphere RCS), and the lossy half-space case
+follows the FDTD code-verification approach of IEC/IEEE 62704-1:2026. Clause numbers of these
+editions are not cited where they could not be confirmed; the case says which procedure it
+follows instead. Where a reference curve is flat in frequency (a Fresnel coefficient, a
+resistive sheet), FSV has no features to compare and its amplitude measure degenerates;
+those cases apply FSV to the reflected and transmitted pulses, against r or t times the
+incident pulse sampled at the equivalent free-space distance. Each case mirrors a validation ctest (`tests/validation/val_*.c`) with the same
+scene and tolerance.
+
+| Case | What is compared | Tolerance (source) | Grids (quick / full) |
+|---|---|---|---|
+| `em.cavity` | PEC box resonances 110, 101, 111 | 0.5 % analytic, 0.05 % Yee-exact (val_cavity) | 10 mm / 10, 5, 2.5 mm, GCI on f_110 |
+| `em.mie_rcs` | dielectric sphere E- and H-plane RCS at 4, 6, 8 GHz, Mie at the volume-equivalent radius | 1 dB within 20 dB of the peak (val_rcs) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
+| `em.pec_sphere_rcs` | PEC sphere RCS, conformal cells, PEC Mie series | 1 dB within 20 dB of the peak (val_rcs criterion) | - / 1, 0.75, 0.5 mm, GCI on the backscatter |
+| `em.fresnel` | \|R(f)\|, \|T(f)\|, reflected and transmitted pulses (FSV), TF/SF leakage, DFT monitor | 2 %, -60 dB, 1e-3 (val_fresnel) | 1 mm / 2, 1, 0.5 mm, GCI on \|T\| at 6 GHz |
+| `em.sar_halfspace` | \|E(z)\|, local SAR(z) ([IEC/IEEE 62704-1:2026](standards.md#sar)), alpha and surface SAR in a 900 MHz tissue half-space | derived from the Yee dispersion error + 0.5 % | 2, 1 mm / 2, 1, 0.5 mm, GCI |
+| `em.dipole` | Ez(t) at 8, 14, 20 cells against the exact dipole | L2 6 %, 3 %, 3 %; decay 2 % (val_dipole) | 1 mm |
+| `em.cpml` | reflection at face, edge, corner probes | below -60 dB (val_cpml) | - / 1 mm; GCI not applicable |
+| `em.dispersive` | Drude, Lorentz, Debye \|R(f)\| | 0.02, 0.02, 0.03 (val_dispersive) | 1 mm |
+| `em.absorber` | Dallenbach layer \|R(f)\| | 0.03 (val_absorber) | 0.5 mm |
+| `em.sheet` | resistive and PEC sheet \|R\|, \|T\|, pulses (FSV) | 2 %, \|T\| < 1e-3 (val_sheet) | 1 mm |
+| `em.ports` | \|S11\|, \|S21\|, arg S21 (arg S11 by FSV only) | 0.02, 2 degrees (val_ports) | 1 mm |
+| `em.thinwire` | Z0 against 60 ln(R/r), stability | 2.5 %, 3 % (val_thinwire) | - / 1 mm; GCI not applicable |
+| `em.conformal` | spherical cavity TM101, TE101, staircase and conformal | 0.2 %, better than staircase (val_conformal) | - / 2.5, 3.33, 5 mm, GCI for both |
+| `em.dft_decim` | decimated against every-step DFT | 0.05 dB, 2e-3 (val_dft_decim) | - / 1 mm |
+
+**The lossy half-space tolerance.** The Yee scheme with the semi-implicit conduction term
+propagates a plane wave along an axis with the exact discrete wavenumber
+
+    (2/d) sin(k d/2) = (W/c) sqrt(eps_r - j sigma cos(w dt/2) / (W eps0)),   W = (2/dt) sin(w dt/2).
+
+With the tissue surface on an H-node plane, the Yee equations about the surface make E
+continuous at the last vacuum and the first tissue E node; this fixes the discrete transmission.
+The case checks the computed attenuation and surface field against these discrete-exact values
+to 0.5 %, and against the continuum (t = 2/(1 + n), alpha = (w/c) |Im n|) to the derived
+discrete error at that cell plus the same 0.5 %. SAR goes with |E|^2, so its tolerance is twice
+that of |E|. At 900 MHz (eps_r 41.5, sigma 0.97 S/m) the derived alpha error is about 0.77 % at
+2 mm, 0.19 % at 1 mm and 0.05 % at 0.5 mm.
+
+**Run time.** The quick EM cases take about 15 s on a standard runner's CPU (about 45 s under
+the sanitizers). The full EM level took 7.8 minutes on a standard GitHub Ubuntu runner
+(4 vCPU): the PEC sphere study 3.9 minutes, the dielectric sphere study 2 minutes, the conformal
+cavities 39 s and the 2.5 mm rectangular cavity 35 s. Larger cases are not included because they
+would need larger machines: sphere studies below 0.5 mm, the 3-D antenna and electrically large
+RCS benchmarks of IEEE 1597.2, and the full head models of 62704-1.
+
 ## Heat-transfer cases
 
 The heat cases follow the procedure of ASME V&V 20-2009 (R2021). Scenes and tolerances are
@@ -155,3 +233,45 @@ Full-level results on a standard runner (December 2026):
   Larger studies (finer grids, 3-D antenna benchmarks) would need larger machines.
 - IEEE 1597.2-2010 is inactive-reserved; its canonical problems are used as a catalogue.
 - No NASA-STD-7009B credibility assessment has been made yet.
+- The band filters are scored against the IEC 61260-1:2014 class 1 acceptance limits. The
+  standard's tables are paywalled; the mask values are those reproduced in the open-source pyfar
+  library (`fractional_octave_filter_tolerance`, MIT licence), cited with each check. The
+  filters before v1.7 failed this mask (the one-third-octave filters passed 3.06 times their
+  band's energy); the sixth-order band-pass design of v1.7 passes it.
+- Studies that need finer grids than a standard runner can hold in a nightly job are left out.
+  They would need larger (paid) machines and are listed in the pull requests instead of being
+  run.
+
+## Keeping it current
+
+HEM follows the latest and best-recognised standard everywhere, and every document is kept up
+to date:
+
+- The registry of standards (`docs/standards.md`) records each edition, its status and when it
+  was last checked. A monthly workflow opens a "Standards review" issue for entries that are
+  due or have a revision in progress.
+- When an edition changes, one pull request updates the registry, this report's standards
+  table (`src/validation/vv_registry.c`), the cases and tests that depend on it, and the docs.
+- A change to a module's code changes its doc and the CHANGELOG (see CONTRIBUTING.md).
+
+## Software V&V process (IEEE Std 1012-2024)
+
+IEEE 1012 scales the V&V effort by an integrity level, from 1 (lowest) to 4 (highest), set by
+the consequence and likelihood of a software error. HEM is an engineering simulation tool. Its
+results inform design decisions; it does not control equipment or protect life. HEM therefore
+works to **integrity level 2**. A user who relies on HEM for a safety-relevant decision should
+run their own V&V at the level their application requires, for example a credibility assessment
+under ASME V&V 40-2018 or NASA-STD-7009B.
+
+| IEEE 1012 V&V activity | What HEM does | Evidence |
+|---|---|---|
+| Traceability analysis | Each validation case names the standard and procedure it follows, its reference, quantity and tolerance source, and the ctest it mirrors | `src/validation/vv_registry.c`, `tests/validation/cases/*.c`, `hem-cli validate --list` |
+| Code verification (component and integration test) | Exact-solution tests with observed order of accuracy; GPU kernels against the CPU reference on small grids | `ctest -L unit`, `ctest -L gpu`, report studies |
+| Solution verification | Grid convergence index (Celik 2008) with observed order and extrapolated value | report studies, nightly |
+| Validation (comparison with references) | FSV (IEEE 1597.1-2022), errors against tolerances, E and u_val (ASME V&V 20) | report checks and series |
+| Regression test | Every pull request runs the unit, GPU and GUI suites on five platform builds | `.github/workflows/ci.yml` |
+| Static analysis and robustness | -Werror on three compilers, ASan/UBSan, TSan, cppcheck, clang-tidy, MSVC /analyze | `ci.yml` jobs |
+| Configuration management | GitHub Flow, reviewed pull requests, Conventional Commits ([Conventional Commits 1.0.0](standards.md#conventional-commits)), versioned releases | `CHANGELOG.md`, `release.yml` |
+| Anomaly reporting | Failing cases are reported, never hidden; tolerances are not loosened | nightly job summary, issues |
+| V&V reporting | Markdown, HTML and JSON report per run | `validation-report` artifact |
+| Independence | Partial: references are independent (exact solutions, published tables, standards), and the V&V is done by the development team | (no independent V&V organisation) |
