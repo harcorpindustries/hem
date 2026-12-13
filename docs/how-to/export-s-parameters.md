@@ -1,6 +1,6 @@
 # How to export S-parameters
 
-Kind: how-to guide. Goal: get a Touchstone file and a CSV of a scene's S-parameters
+Kind: how-to guide. Goal: get a Touchstone ([Touchstone 2.1](../standards.md#touchstone)) file and a CSV ([RFC 4180](../standards.md#csv)) of a scene's S-parameters
 ([Kurokawa 1965](../standards.md#s-parameters)).
 
 The scene needs at least one port with a waveform, and an enabled `sparams` sweep
@@ -28,4 +28,4 @@ The scene needs at least one port with a waveform, and an enabled `sparams` swee
 ## Through MCP
 
 Ask your agent to run the sweep and export it. The agent uses the same operations (see the
-[MCP reference](../mcp.md)).
+[MCP reference](../mcp.md) ([MCP 2026-07-28](../standards.md#mcp))).

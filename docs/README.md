@@ -17,10 +17,10 @@ is for, and the rules the docs follow, are in the [documentation plan](doc-plan.
 | --- | --- |
 | [Install HEM](../README.md#install) | Install the app, `hem-cli` and `hem-mcp` |
 | [Build from source](../README.md#building) | Build HEM with CMake |
-| [Set up the MCP server](mcp.md#setting-it-up) | Connect an AI client |
-| [Export S-parameters](how-to/export-s-parameters.md) | Get Touchstone and CSV files |
+| [Set up the MCP server](mcp.md#setting-it-up) ([MCP 2026-07-28](standards.md#mcp)) | Connect an AI client |
+| [Export S-parameters](how-to/export-s-parameters.md) ([Kurokawa 1965](standards.md#s-parameters)) | Get Touchstone ([Touchstone 2.1](standards.md#touchstone)) and CSV ([RFC 4180](standards.md#csv)) files |
 | [Run a multiphysics scene headless](how-to/run-a-world-scene.md) | Run world modules from the command line |
-| [Verify a release download](how-to/verify-a-release.md) | Check hashes, provenance and the SBOM |
+| [Verify a release download](how-to/verify-a-release.md) | Check hashes, provenance and the SBOM ([ECMA-424 2nd ed. (CycloneDX 1.7)](standards.md#cyclonedx)) |
 | [Run the validation report](validation.md) | Check the physics against references |
 | [Contribute a change](../CONTRIBUTING.md) | Branch, test, document and open a pull request |
 
