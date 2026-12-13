@@ -762,7 +762,7 @@ Rules:
 - **Standard:** no formal standard. *Semantic Versioning 2.0.0* (semver.org)
 - **Edition:** 2.0.0
 - **Status:** no formal standard (open specification)
-- **Last checked:** 2026-12-10
+- **Last checked:** 2026-12-11
 - **Clause:** —
 - **Definition:** MAJOR.MINOR.PATCH: incompatible changes raise MAJOR, compatible features MINOR, fixes PATCH.
 - **Terms:** Semantic Versioning, SemVer
@@ -987,6 +987,42 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Commit subjects of the form type(scope): description; HEM's PR titles follow it because they become the squash-merge commit.
 - **Terms:** Conventional Commits
 - **Cite as:** Conventional Commits 1.0.0
+
+<a id="conventional-branch"></a>
+### Conventional Branch
+
+- **Standard:** no formal standard. *Conventional Branch* (conventionalbranch.org)
+- **Edition:** 1.1.0 (1.0.0 archived)
+- **Status:** no formal standard (open specification). HEM also allows the Conventional Commits types `docs`, `ci`, `test`, `refactor`, `perf`, `build` and `style` as branch types, and does not use the tool-specific prefixes 1.1.0 adds for automated agents (CONTRIBUTING.md).
+- **Last checked:** 2026-12-11
+- **Clause:** —
+- **Definition:** Branch names of the form type/description in lowercase letters, digits, single hyphens and dots, with `main` as the only unprefixed branch.
+- **Terms:** Conventional Branch
+- **Cite as:** Conventional Branch 1.1.0
+
+<a id="github-flow"></a>
+### GitHub Flow
+
+- **Standard:** no formal standard. GitHub, *GitHub flow* (GitHub Docs)
+- **Edition:** living document
+- **Status:** no formal standard (vendor workflow)
+- **Last checked:** 2026-12-11
+- **Clause:** —
+- **Definition:** A branching workflow with one always-deployable main branch, a short-lived branch and pull request per change, review and CI before merging, and the branch deleted after.
+- **Terms:** GitHub Flow
+- **Cite as:** GitHub Flow
+
+<a id="trunk-based-development"></a>
+### Trunk-based development
+
+- **Standard:** no formal standard. P. Hammant, *Trunk Based Development* (trunkbaseddevelopment.com); DORA, *Capabilities: trunk-based development* (dora.dev)
+- **Edition:** living documents
+- **Status:** no formal standard (published practice)
+- **Last checked:** 2026-12-11
+- **Clause:** —
+- **Definition:** Everyone integrates into one trunk at least daily through short-lived branches, and the trunk is kept releasable by CI.
+- **Terms:** trunk-based development
+- **Cite as:** trunk-based development
 
 <a id="json-schema"></a>
 ### JSON Schema

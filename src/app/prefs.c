@@ -39,6 +39,17 @@ static float clampf(float x, float lo, float hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }
 
+int hem_ui_size_clamp(int pct) {
+    if (pct < HEM_UI_SIZE_MIN) {
+        return HEM_UI_SIZE_MIN;
+    }
+    if (pct > HEM_UI_SIZE_MAX) {
+        return HEM_UI_SIZE_MAX;
+    }
+    const int k = (pct - HEM_UI_SIZE_MIN + HEM_UI_SIZE_STEP / 2) / HEM_UI_SIZE_STEP;
+    return HEM_UI_SIZE_MIN + k * HEM_UI_SIZE_STEP;
+}
+
 /* "key=value" lines: 1 when `line` is `key` with a whole number (or a finite number) after
  * the '=', stored in *out. Damaged values are skipped, so the default stays. */
 static int pref_int(const char *line, const char *key, int *out) {
@@ -58,6 +69,7 @@ void hem_prefs_load(HemPrefs *p) {
     memset(p, 0, sizeof *p);
     p->read_only = ro;
     p->show_start = 1;
+    p->ui_size = HEM_UI_SIZE_MIN;
     hem_volume_settings_default(&p->volume);
     char path[4200];
     if (prefs_file(path, sizeof path) != 0) {
@@ -86,6 +98,8 @@ void hem_prefs_load(HemPrefs *p) {
             p->folded = (unsigned)iv;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
+        } else if (pref_int(line, "ui_size", &iv)) {
+            p->ui_size = hem_ui_size_clamp(iv);
         } else if (pref_float(line, "layout_left_w", &fv)) {
             L->left_w = fv;
         } else if (pref_float(line, "layout_right_w", &fv)) {
@@ -138,6 +152,7 @@ void hem_prefs_save(const HemPrefs *p) {
     }
     fprintf(f, "show_start=%d\n", p->show_start ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
+    fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
     fprintf(f, "folded=%u\n", p->folded);
     for (int i = 0; i < p->n_wins && i < HEM_PREFS_WINS; ++i) {
         fprintf(f, "window=%d,%d,%d,%d,%d,%d\n", p->wins[i][0], p->wins[i][1], p->wins[i][2],
