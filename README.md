@@ -128,7 +128,11 @@ the checks follow the procedure of published standards wherever one exists:
 A nightly workflow (`.github/workflows/validation.yml`) runs the validation cases on standard
 GitHub-hosted runners and publishes a report (Markdown, HTML and
 [JSON](docs/standards.md#json)) as a workflow artifact;
-how each case is run and judged is in [docs/validation.md](docs/validation.md). Every term with
+how each case is run and judged is in [docs/validation.md](docs/validation.md). Run it
+yourself with `hem-cli validate` (`--list` names each case's standard, `--quick` runs the
+cases that take seconds, `--gpu` runs the cases that have a GPU path on the GPU, `--verbose`
+prints every check, FSV result and convergence study). The same cases run from the app (Help ▸
+Validation report) and through MCP (`validation_list`, `validation_run`). Every term with
 a standard behind it is defined, with its edition, in [docs/standards.md](docs/standards.md).
 
 No body certifies simulation software, and HEM claims no certification or compliance: it

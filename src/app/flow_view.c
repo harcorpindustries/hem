@@ -480,7 +480,7 @@ static void side_bar(App *app, struct nk_rect b, const Plane *pl) {
     y += S(22);
     snprintf(v, sizeof v, "%d cells, %s", r.active, r.on_gpu ? "GPU" : "CPU");
     row(cv, sf, b, &y, "Fluid", v);
-    snprintf(v, sizeof v, "%.4g", r.reynolds);
+    hem_format_number(r.reynolds, 4, v, sizeof v);
     row(cv, sf, b, &y, "Reynolds", v);
     snprintf(v, sizeof v, "%.3f", r.mach_max);
     row(cv, sf, b, &y, "Mach (fastest)", v);
@@ -496,7 +496,8 @@ static void side_bar(App *app, struct nk_rect b, const Plane *pl) {
     snprintf(v, sizeof v, "%.4f  \xc2\xb7  %ld steps", r.tau, r.steps);
     row(cv, sf, b, &y, "tau", v);
     if (r.mass_initial > 0.0) {
-        snprintf(v, sizeof v, "%.2e", (r.mass - r.mass_initial - r.mass_inflow) / r.mass_initial);
+        hem_format_sci((r.mass - r.mass_initial - r.mass_inflow) / r.mass_initial, 3, "", v,
+                       sizeof v);
         row(cv, sf, b, &y, "Mass drift", v);
     }
     if (r.t_max > r.t_min) {
@@ -602,7 +603,11 @@ void hem_flow_draw(App *app, struct nk_rect area) {
         } else {
             hem_format_si(value(&pl, q), pl.unit, 4, 0, vv, sizeof vv);
         }
-        snprintf(buf, sizeof buf, "(%.4g, %.4g, %.4g) m  %s = %s", p[0], p[1], p[2], pl.label, vv);
+        char px[32], py[32], pz[32];
+        hem_format_si(p[0], "m", 4, 0, px, sizeof px);
+        hem_format_si(p[1], "m", 4, 0, py, sizeof py);
+        hem_format_si(p[2], "m", 4, 0, pz, sizeof pz);
+        snprintf(buf, sizeof buf, "(%s, %s, %s)  %s = %s", px, py, pz, pl.label, vv);
     } else {
         snprintf(buf, sizeof buf, "%s.%s  \xc2\xb7  plane %c = %s", pl.mname, fv->quantity,
                  "xyz"[pl.axis], pos);
