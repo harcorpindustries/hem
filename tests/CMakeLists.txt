@@ -17,6 +17,9 @@ hem_test_exe(test_checks unit/test_checks.c)
 add_test(NAME unit.checks COMMAND test_checks ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_slice_image unit/test_slice_image.c)
 add_test(NAME unit.slice_image COMMAND test_slice_image)
+# colour maps and categorical colours under colour-vision deficiency (Machado et al. 2009)
+hem_test_exe(test_colormap_cvd unit/test_colormap_cvd.c)
+add_test(NAME unit.colormap_cvd COMMAND test_colormap_cvd)
 hem_test_exe(test_photons unit/test_photons.c)
 add_test(NAME unit.photons COMMAND test_photons ${CMAKE_BINARY_DIR})
 hem_test_exe(test_si_units unit/test_si_units.c)
@@ -98,7 +101,7 @@ target_link_libraries(test_vv PRIVATE hem_validation hem_cjson)
 add_test(NAME unit.vv COMMAND test_vv ${CMAKE_BINARY_DIR})
 set_tests_properties(unit.vv PROPERTIES LABELS "unit" TIMEOUT 300)
 # hem-cli validate at the quick level: the cases that take seconds, and the report
-add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick
+add_test(NAME unit.cli_validate_quick COMMAND hem-cli validate --quick --verbose
          --report ${CMAKE_BINARY_DIR}/validation-quick)
 set_tests_properties(unit.cli_validate_quick PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_thermo unit/test_thermo.c)
@@ -154,6 +157,11 @@ hem_test_exe(test_mcp_world unit/test_mcp_world.c)
 target_link_libraries(test_mcp_world PRIVATE hem_mcp)
 add_test(NAME unit.mcp_world COMMAND test_mcp_world ${CMAKE_BINARY_DIR}/mcp-world-out)
 set_tests_properties(unit.mcp_world PROPERTIES LABELS "unit" TIMEOUT 1200)
+# MCP validation tools: the cases and standards listed, the thermodynamic cases run, a report
+hem_test_exe(test_mcp_validation unit/test_mcp_validation.c)
+target_link_libraries(test_mcp_validation PRIVATE hem_mcp)
+add_test(NAME unit.mcp_validation COMMAND test_mcp_validation ${CMAKE_BINARY_DIR}/mcp-validation-out)
+set_tests_properties(unit.mcp_validation PROPERTIES LABELS "unit" TIMEOUT 300)
 # MCP acoustics tools: set-up, report, paged probes and spectra, maps, room acoustics, WAV
 hem_test_exe(test_mcp_acoustics unit/test_mcp_acoustics.c)
 target_link_libraries(test_mcp_acoustics PRIVATE hem_mcp)
@@ -183,6 +191,17 @@ if(Python3_FOUND)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 if(Python3_FOUND)
+  # the app's drawing code uses the design tokens of theme.h (ISO 9241-112, 9241-125)
+  add_test(NAME unit.ui_tokens
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.ui_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
+
+  # numbers on screen go through the SI helpers (ISO 80000-1, SI Brochure)
+  add_test(NAME unit.units_on_screen
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/units_on_screen.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.units_on_screen PROPERTIES LABELS "unit" TIMEOUT 60)
   add_test(NAME unit.cli_particles
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/cli/particles_csv.py
                    $<TARGET_FILE:hem-cli> ${CMAKE_CURRENT_SOURCE_DIR}/data/particle_beam.json
@@ -207,6 +226,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
                      unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y
+                     unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
 
@@ -570,6 +590,11 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_shortcuts
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet shortcuts
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_shortcuts.png)
+  add_test(NAME gui.smoke_validation
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet validation
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_validation.png)
+  set_tests_properties(gui.smoke_validation PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_about
            COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
