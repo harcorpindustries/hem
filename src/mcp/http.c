@@ -22,6 +22,7 @@ typedef SOCKET Sock;
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -81,6 +82,24 @@ static void close_gracefully(Sock s) {
         }
     }
     close_sock(s);
+}
+
+/* The client has closed its end (or the connection broke): readable with nothing to read. */
+static int peer_closed(Sock s) {
+    struct pollfd pf;
+    memset(&pf, 0, sizeof pf);
+    pf.fd = s;
+    pf.events = POLLIN;
+#if defined(_WIN32)
+    const int ready = WSAPoll(&pf, 1, 0);
+#else
+    const int ready = poll(&pf, 1, 0);
+#endif
+    if (ready <= 0 || pf.revents == 0) {
+        return 0;
+    }
+    char b;
+    return (int)recv(s, &b, 1, MSG_PEEK) <= 0;
 }
 
 static void send_status(Sock s, int code, const char *reason, const char *body) {
@@ -182,9 +201,11 @@ typedef struct Conn {
     McpChannel ch; /* first: the server sees &conn->ch */
     McpHttp *http;
     Sock s;
-    int sse;     /* answer as an event stream */
-    int quiet;   /* answered 202 already: drop messages */
-    int pending; /* messages not yet finished */
+    int modern;    /* a request of revision 2026-07-28 or later */
+    int listening; /* a subscriptions/listen stream */
+    int sse;       /* answer as an event stream */
+    int quiet;     /* answered 202 already: drop messages */
+    int pending;   /* messages not yet finished */
     cJSON *collected;
     HemMutex lock;
     HemCond cond;
@@ -202,7 +223,9 @@ static void conn_send(McpChannel *ch, const char *json) {
             memcpy(buf, "event: message\ndata: ", 21);
             memcpy(buf + 21, json, n);
             memcpy(buf + 21 + n, "\n\n", 2);
+            hem_mutex_lock(&c->lock); /* keep-alive comments are written in between */
             (void)send_all(c->s, buf, n + 23);
+            hem_mutex_unlock(&c->lock);
             free(buf);
         }
         return;
@@ -227,6 +250,154 @@ static void conn_done(McpChannel *ch) {
     hem_mutex_unlock(&c->lock);
 }
 
+/* ------------------------------------------------------------------ request headers */
+
+static void trim_end(char *v) {
+    size_t n = strlen(v);
+    while (n > 0 && (v[n - 1] == ' ' || v[n - 1] == '\t')) {
+        v[--n] = '\0';
+    }
+}
+
+/* visible ASCII, space and tab only (RFC 9110 field values as MCP allows them) */
+static int header_safe(const char *v) {
+    for (const unsigned char *p = (const unsigned char *)v; *p; ++p) {
+        if ((*p < 0x20 && *p != '\t') || *p > 0x7E) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int b64_value(int ch) {
+    if (ch >= 'A' && ch <= 'Z') {
+        return ch - 'A';
+    }
+    if (ch >= 'a' && ch <= 'z') {
+        return ch - 'a' + 26;
+    }
+    if (ch >= '0' && ch <= '9') {
+        return ch - '0' + 52;
+    }
+    return ch == '+' ? 62 : ch == '/' ? 63 : -1;
+}
+
+/* A header value as text: "=?base64?...?=" is decoded (UTF-8), anything else is taken as it
+ * is. 0, or -1 for a malformed encoding or one that does not fit. */
+static int header_text(const char *v, char *out, size_t size) {
+    static const char pre[] = "=?base64?";
+    const size_t n = strlen(v), np = sizeof pre - 1;
+    if (n < np + 2 || strncmp(v, pre, np) != 0 || strcmp(v + n - 2, "?=") != 0) {
+        if (n >= size) {
+            return -1;
+        }
+        memcpy(out, v, n + 1);
+        return 0;
+    }
+    size_t o = 0;
+    unsigned acc = 0;
+    int bits = 0;
+    for (size_t i = np; i < n - 2; ++i) {
+        if (v[i] == '=') {
+            break;
+        }
+        const int d = b64_value((unsigned char)v[i]);
+        if (d < 0) {
+            return -1;
+        }
+        acc = (acc << 6) | (unsigned)d;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o + 1 >= size) {
+                return -1;
+            }
+            out[o++] = (char)((acc >> bits) & 0xFFu);
+        }
+    }
+    out[o] = '\0';
+    return 0;
+}
+
+/* The request headers of revision 2026-07-28 match the body: MCP-Protocol-Version,
+ * Mcp-Method and, for the calls that name something, Mcp-Name. 0, or -1 with the reason. */
+static int modern_headers(const char *head, const cJSON *msg, char *why, size_t n) {
+    const cJSON *method = cJSON_GetObjectItemCaseSensitive(msg, "method");
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(msg, "params");
+    const cJSON *ver =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(params, "_meta"),
+                                         "io.modelcontextprotocol/protocolVersion");
+    char value[2048], text[2048];
+    if (!header(head, "MCP-Protocol-Version", value, sizeof value)) {
+        snprintf(why, n, "Header mismatch: MCP-Protocol-Version header missing");
+        return -1;
+    }
+    trim_end(value);
+    if (!cJSON_IsString(ver) || strcmp(value, ver->valuestring) != 0) {
+        snprintf(why, n,
+                 "Header mismatch: MCP-Protocol-Version header value '%.64s' does not "
+                 "match the body",
+                 value);
+        return -1;
+    }
+    if (!header(head, "Mcp-Method", value, sizeof value)) {
+        snprintf(why, n, "Header mismatch: Mcp-Method header missing");
+        return -1;
+    }
+    trim_end(value);
+    if (!header_safe(value) || strcmp(value, method->valuestring) != 0) {
+        snprintf(why, n,
+                 "Header mismatch: Mcp-Method header value '%.64s' does not match body "
+                 "value '%.64s'",
+                 value, method->valuestring);
+        return -1;
+    }
+    const char *m = method->valuestring;
+    const char *key = strcmp(m, "resources/read") == 0                                ? "uri"
+                      : strcmp(m, "tools/call") == 0 || strcmp(m, "prompts/get") == 0 ? "name"
+                                                                                      : NULL;
+    if (key) {
+        const cJSON *want = cJSON_GetObjectItemCaseSensitive(params, key);
+        if (!header(head, "Mcp-Name", value, sizeof value)) {
+            snprintf(why, n, "Header mismatch: Mcp-Name header missing");
+            return -1;
+        }
+        trim_end(value);
+        if (!header_safe(value) || header_text(value, text, sizeof text) != 0 ||
+            !cJSON_IsString(want) || strcmp(text, want->valuestring) != 0) {
+            snprintf(why, n,
+                     "Header mismatch: Mcp-Name header value '%.64s' does not match the "
+                     "body",
+                     value);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* Answer with a JSON-RPC error and an HTTP status (no stream). */
+static void send_rpc_error(Sock s, int status, const cJSON *id, int code, const char *text) {
+    cJSON *m = cJSON_CreateObject();
+    cJSON_AddStringToObject(m, "jsonrpc", "2.0");
+    cJSON_AddItemToObject(m, "id", id ? cJSON_Duplicate(id, 1) : cJSON_CreateNull());
+    cJSON *e = cJSON_AddObjectToObject(m, "error");
+    cJSON_AddNumberToObject(e, "code", code);
+    cJSON_AddStringToObject(e, "message", text);
+    char *body = cJSON_PrintUnformatted(m);
+    cJSON_Delete(m);
+    send_status(s, status, status == 404 ? "Not Found" : "Bad Request", body ? body : "{}");
+    free(body);
+}
+
+static int is_modern_version(const char *v) {
+    for (int i = 0; mcp_modern_versions[i]; ++i) {
+        if (strcmp(v, mcp_modern_versions[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ requests */
 
 static void handle_post(Conn *c, const char *head, const char *body, size_t len) {
@@ -247,6 +418,38 @@ static void handle_post(Conn *c, const char *head, const char *body, size_t len)
     } else {
         requests = 1; /* parse error: answered with an error */
     }
+    if (cJSON_IsObject(parsed)) {
+        /* revision 2026-07-28: the request is checked before any answer starts, so a bad
+         * one gets its HTTP status (400, or 404 for an unknown method) */
+        char *err_json = NULL;
+        const int status = mcp_request_precheck(parsed, &c->modern, &err_json);
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(parsed, "id");
+        char version[64] = "", why[256];
+        int answered = 1;
+        header(head, "MCP-Protocol-Version", version, sizeof version);
+        trim_end(version);
+        if (status != 0) {
+            send_status(c->s, status, status == 404 ? "Not Found" : "Bad Request",
+                        err_json ? err_json : "{}");
+        } else if (c->modern && modern_headers(head, parsed, why, sizeof why) != 0) {
+            send_rpc_error(c->s, 400, id, -32020, why);
+        } else if (!c->modern && requests > 0 && is_modern_version(version)) {
+            /* a modern version in the header, but no per-request metadata in the body */
+            send_rpc_error(c->s, 400, id, -32020,
+                           "Header mismatch: MCP-Protocol-Version names a revision whose "
+                           "requests carry params._meta, which this body lacks");
+        } else {
+            const cJSON *m = cJSON_GetObjectItemCaseSensitive(parsed, "method");
+            c->listening = c->modern && cJSON_IsString(m) &&
+                           strcmp(m->valuestring, "subscriptions/listen") == 0;
+            answered = 0;
+        }
+        free(err_json);
+        if (answered) {
+            cJSON_Delete(parsed);
+            return;
+        }
+    }
     cJSON_Delete(parsed);
 
     c->pending = messages;
@@ -254,19 +457,39 @@ static void handle_post(Conn *c, const char *head, const char *body, size_t len)
         /* notifications or responses only */
         c->quiet = 1;
         send_status(c->s, 202, "Accepted", NULL);
-    } else if (strstr(accept, "text/event-stream")) {
+    } else if (strstr(accept, "text/event-stream") || c->listening) {
+        /* a subscriptions/listen answer is always a stream */
         c->sse = 1;
         static const char head_sse[] =
             "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
-            "Connection: close\r\n\r\n";
+            "X-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
         (void)send_all(c->s, head_sse, sizeof head_sse - 1);
     } else {
         c->collected = cJSON_CreateArray();
     }
     mcp_server_handle(c->http->srv, body, &c->ch);
+    /* From revision 2026-07-28 a client that closes the stream cancels its request (earlier
+     * revisions say a disconnection is not a cancellation, so those requests run on). An
+     * open subscriptions/listen stream gets a comment line now and then to keep it alive. */
+    double last_ping = hem_clock_seconds();
+    int cancelled = 0;
     hem_mutex_lock(&c->lock);
     while (c->pending > 0) {
         hem_cond_wait(&c->cond, &c->lock, 1000);
+        if (c->pending <= 0 || !c->modern || !c->sse || cancelled) {
+            continue;
+        }
+        int gone = peer_closed(c->s);
+        if (!gone && c->listening && hem_clock_seconds() - last_ping >= 15.0) {
+            last_ping = hem_clock_seconds();
+            gone = send_all(c->s, ":\n\n", 3) != 0;
+        }
+        if (gone) {
+            cancelled = 1;
+            hem_mutex_unlock(&c->lock);
+            mcp_server_cancel_channel(c->http->srv, &c->ch);
+            hem_mutex_lock(&c->lock);
+        }
     }
     hem_mutex_unlock(&c->lock);
     if (c->collected) {
