@@ -360,10 +360,9 @@ static void *build_published(const HemA11yTree *t, void *arg) {
 }
 
 struct accesskit_tree_update *hem_a11y_ak_factory(void *userdata) {
-    (void)userdata;
     g_activations++;
     accesskit_tree_update *u =
-        (accesskit_tree_update *)hem_a11y_with_published(build_published, NULL);
+        (accesskit_tree_update *)hem_a11y_hub_with((HemA11yHub *)userdata, build_published, NULL);
     if (!u) { /* nothing published yet: the window alone */
         HemA11yTree *t = (HemA11yTree *)calloc(1, sizeof *t);
         if (t) {
@@ -377,7 +376,6 @@ struct accesskit_tree_update *hem_a11y_ak_factory(void *userdata) {
 }
 
 void hem_a11y_ak_action(struct accesskit_action_request *request, void *userdata) {
-    (void)userdata;
     HemA11yAction a;
     memset(&a, 0, sizeof a);
     a.target = request->target_node;
@@ -416,7 +414,7 @@ void hem_a11y_ak_action(struct accesskit_action_request *request, void *userdata
         }
     }
     hem_ak.accesskit_action_request_free(request);
-    if (a.kind && hem_a11y_actions_push(&a) == 0 && g_wake) {
+    if (a.kind && hem_a11y_hub_push((HemA11yHub *)userdata, &a) == 0 && g_wake) {
         g_wake();
     }
 }

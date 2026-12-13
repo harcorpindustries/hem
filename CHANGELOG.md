@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Screen readers: views and panels opened in a window of their own have their own
+  accessibility tree and adapter (`gui.a11y_window` checks a 3D view window's tree).
 - Accessibility: the focus ring reaches every control wholly in view; the Probes panel sizes its
   plot for its 24 px legend rows, so the log-scale switch no longer ends 2 px below the panel's
   edge. `gui.a11y` checks WCAG 2.2 SC 2.4.12 Focus Not Obscured (Enhanced, AAA) at every Tab

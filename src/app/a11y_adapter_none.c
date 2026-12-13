@@ -6,9 +6,10 @@
 
 #include <stdio.h>
 
-HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
+HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), HemA11yHub *hub) {
     (void)window;
     (void)wake;
+    (void)hub;
     return NULL;
 }
 

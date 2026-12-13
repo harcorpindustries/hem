@@ -11,9 +11,16 @@
 
 /* Two trees: the one being built and the last finished one (which the actions found their
  * targets in). Large: kept off the stack. */
+/* One per OS window: its two trees, what it last published and its hub. */
+struct HemA11yUi {
+    HemA11yTree *build, *done;
+    uint64_t last_hash;
+    HemA11yHub *hub;
+};
+
+static HemA11yUi *g_ui; /* the window being built */
 static HemA11yTree *g_build, *g_done;
 static int g_on, g_paused;
-static uint64_t g_last_hash;
 static const struct nk_window *g_win; /* the panel whose pane is open */
 static char g_pending[96];            /* the label drawn last in that panel */
 
@@ -45,29 +52,57 @@ static const char *pane_name(const char *win) {
     return win;
 }
 
-void hem_a11y_ui_begin(int on, const char *title, float w, float h) {
-    g_on = on;
+HemA11yUi *hem_a11y_ui_new(HemA11yHub *hub) {
+    HemA11yUi *u = (HemA11yUi *)calloc(1, sizeof *u);
+    if (u) {
+        u->hub = hub;
+    }
+    return u;
+}
+
+void hem_a11y_ui_free(HemA11yUi *u) {
+    if (u) {
+        if (g_ui == u) {
+            g_ui = NULL;
+            g_build = g_done = NULL;
+            g_on = 0;
+        }
+        free(u->build);
+        free(u->done);
+        free(u);
+    }
+}
+
+HemA11yHub *hem_a11y_ui_hub(const HemA11yUi *u) {
+    return u ? u->hub : NULL;
+}
+
+void hem_a11y_ui_begin(HemA11yUi *u, int on, const char *title, float w, float h) {
+    g_ui = u;
+    g_on = on && u;
     g_paused = 0;
     g_win = NULL;
     g_pending[0] = '\0';
     g_n_held = 0;
-    if (!on) {
+    if (!g_on) {
         return;
     }
-    if (!g_build) {
-        g_build = (HemA11yTree *)calloc(1, sizeof *g_build);
-        g_done = (HemA11yTree *)calloc(1, sizeof *g_done);
-        if (!g_build || !g_done) {
-            free(g_build);
-            free(g_done);
-            g_build = g_done = NULL;
+    if (!u->build) {
+        u->build = (HemA11yTree *)calloc(1, sizeof *u->build);
+        u->done = (HemA11yTree *)calloc(1, sizeof *u->done);
+        if (!u->build || !u->done) {
+            free(u->build);
+            free(u->done);
+            u->build = u->done = NULL;
             g_on = 0;
             return;
         }
     }
+    g_build = u->build;
+    g_done = u->done;
     /* actions from a screen reader: focus moves now; the rest wait for their widget */
     HemA11yAction acts[HEM_A11Y_MAX_ACTIONS];
-    const int n = hem_a11y_actions_take(acts, HEM_A11Y_MAX_ACTIONS);
+    const int n = hem_a11y_hub_take(u->hub, acts, HEM_A11Y_MAX_ACTIONS);
     for (int i = 0; i < n; ++i) {
         const HemA11yNode *t = hem_a11y_tree_find(g_done, acts[i].target);
         if (!t) {
@@ -85,20 +120,22 @@ void hem_a11y_ui_begin(int on, const char *title, float w, float h) {
 }
 
 int hem_a11y_ui_end(void) {
-    if (!g_on || !g_build) {
+    if (!g_on || !g_build || !g_ui) {
         return 0;
     }
     hem_a11y_tree_end(g_build);
     HemA11yTree *t = g_done;
     g_done = g_build;
     g_build = t;
+    g_ui->build = g_build;
+    g_ui->done = g_done;
     g_on = 0;
     const uint64_t h = hem_a11y_tree_hash(g_done);
-    if (h == g_last_hash) {
+    if (h == g_ui->last_hash) {
         return 0;
     }
-    g_last_hash = h;
-    hem_a11y_publish(g_done);
+    g_ui->last_hash = h;
+    hem_a11y_hub_publish(g_ui->hub, g_done);
     return 1;
 }
 
@@ -106,8 +143,8 @@ int hem_a11y_ui_on(void) {
     return g_on && !g_paused && g_build;
 }
 
-const HemA11yTree *hem_a11y_ui_tree(void) {
-    return g_done;
+const HemA11yTree *hem_a11y_ui_tree(const HemA11yUi *u) {
+    return u ? u->done : NULL;
 }
 
 void hem_a11y_ui_pause(int paused) {

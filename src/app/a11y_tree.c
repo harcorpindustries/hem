@@ -246,60 +246,98 @@ const char *hem_a11y_role_name(HemA11yRole role) {
 
 /* ------------------------------------------------------------------ actions and publishing */
 
-static HemMutex g_lock;
-static int g_lock_ready;
-static HemA11yAction g_queue[HEM_A11Y_MAX_ACTIONS];
-static int g_queued;
-static HemA11yTree *g_published;
+/* One hub per OS window: the tree its adapter reads and the actions its screen reader asked
+ * for. The main window's is static (made on first use, from the UI thread, before any adapter
+ * exists); view windows make theirs when they open. */
+struct HemA11yHub {
+    HemMutex lock;
+    HemA11yAction queue[HEM_A11Y_MAX_ACTIONS];
+    int queued;
+    HemA11yTree *published;
+};
 
-/* The lock is made on first use from the UI thread (hem_a11y_publish runs before any adapter
- * exists, so before any other thread can ask). */
-static void lock_ready(void) {
-    if (!g_lock_ready) {
-        hem_mutex_init(&g_lock);
-        g_lock_ready = 1;
+static HemA11yHub g_main;
+static int g_main_ready;
+
+HemA11yHub *hem_a11y_main_hub(void) {
+    if (!g_main_ready) {
+        hem_mutex_init(&g_main.lock);
+        g_main_ready = 1;
+    }
+    return &g_main;
+}
+
+HemA11yHub *hem_a11y_hub_new(void) {
+    HemA11yHub *h = (HemA11yHub *)calloc(1, sizeof *h);
+    if (h) {
+        hem_mutex_init(&h->lock);
+    }
+    return h;
+}
+
+void hem_a11y_hub_free(HemA11yHub *h) {
+    if (h && h != &g_main) {
+        hem_mutex_destroy(&h->lock);
+        free(h->published);
+        free(h);
     }
 }
 
-int hem_a11y_actions_push(const HemA11yAction *a) {
-    lock_ready();
-    hem_mutex_lock(&g_lock);
+int hem_a11y_hub_push(HemA11yHub *h, const HemA11yAction *a) {
+    h = h ? h : hem_a11y_main_hub();
+    hem_mutex_lock(&h->lock);
     int rc = -1;
-    if (g_queued < HEM_A11Y_MAX_ACTIONS) {
-        g_queue[g_queued++] = *a;
+    if (h->queued < HEM_A11Y_MAX_ACTIONS) {
+        h->queue[h->queued++] = *a;
         rc = 0;
     }
-    hem_mutex_unlock(&g_lock);
+    hem_mutex_unlock(&h->lock);
     return rc;
 }
 
-int hem_a11y_actions_take(HemA11yAction *out, int max) {
-    lock_ready();
-    hem_mutex_lock(&g_lock);
-    const int n = g_queued < max ? g_queued : max;
-    memcpy(out, g_queue, (size_t)n * sizeof *out);
-    memmove(g_queue, g_queue + n, (size_t)(g_queued - n) * sizeof *g_queue);
-    g_queued -= n;
-    hem_mutex_unlock(&g_lock);
+int hem_a11y_hub_take(HemA11yHub *h, HemA11yAction *out, int max) {
+    h = h ? h : hem_a11y_main_hub();
+    hem_mutex_lock(&h->lock);
+    const int n = h->queued < max ? h->queued : max;
+    memcpy(out, h->queue, (size_t)n * sizeof *out);
+    memmove(h->queue, h->queue + n, (size_t)(h->queued - n) * sizeof *h->queue);
+    h->queued -= n;
+    hem_mutex_unlock(&h->lock);
     return n;
 }
 
+void hem_a11y_hub_publish(HemA11yHub *h, const HemA11yTree *t) {
+    h = h ? h : hem_a11y_main_hub();
+    hem_mutex_lock(&h->lock);
+    if (!h->published) {
+        h->published = (HemA11yTree *)malloc(sizeof *h->published);
+    }
+    if (h->published) {
+        memcpy(h->published, t, sizeof *t);
+    }
+    hem_mutex_unlock(&h->lock);
+}
+
+void *hem_a11y_hub_with(HemA11yHub *h, void *(*fn)(const HemA11yTree *t, void *arg), void *arg) {
+    h = h ? h : hem_a11y_main_hub();
+    hem_mutex_lock(&h->lock);
+    void *r = h->published ? fn(h->published, arg) : NULL;
+    hem_mutex_unlock(&h->lock);
+    return r;
+}
+
+int hem_a11y_actions_push(const HemA11yAction *a) {
+    return hem_a11y_hub_push(NULL, a);
+}
+
+int hem_a11y_actions_take(HemA11yAction *out, int max) {
+    return hem_a11y_hub_take(NULL, out, max);
+}
+
 void hem_a11y_publish(const HemA11yTree *t) {
-    lock_ready();
-    hem_mutex_lock(&g_lock);
-    if (!g_published) {
-        g_published = (HemA11yTree *)malloc(sizeof *g_published);
-    }
-    if (g_published) {
-        memcpy(g_published, t, sizeof *t);
-    }
-    hem_mutex_unlock(&g_lock);
+    hem_a11y_hub_publish(NULL, t);
 }
 
 void *hem_a11y_with_published(void *(*fn)(const HemA11yTree *t, void *arg), void *arg) {
-    lock_ready();
-    hem_mutex_lock(&g_lock);
-    void *r = g_published ? fn(g_published, arg) : NULL;
-    hem_mutex_unlock(&g_lock);
-    return r;
+    return hem_a11y_hub_with(NULL, fn, arg);
 }

@@ -17,6 +17,7 @@
 id glfwGetCocoaWindow(GLFWwindow *window);
 
 struct HemA11yAdapter {
+    HemA11yHub *hub; /* the window's tree and actions */
     struct accesskit_macos_subclassing_adapter *ak;
     id ns_window;
 };
@@ -26,7 +27,7 @@ typedef id (*MsgIdIndex)(id, SEL, unsigned long);
 typedef unsigned long (*MsgCount)(id, SEL);
 typedef const char *(*MsgUtf8)(id, SEL);
 
-HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
+HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void), HemA11yHub *hub) {
     id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
     if (!ns_window || !((MsgId)objc_msgSend)(ns_window, sel_registerName("contentView"))) {
         return NULL;
@@ -41,6 +42,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
         return NULL;
     }
     hem_a11y_ak_set_wake(wake);
+    a->hub = hub;
     /* GLFW gives the keyboard focus to the window, not the view: the window class asks the
      * view for the focused element (once for the process; the class is GLFW's) */
     static int forwarded;
@@ -50,7 +52,7 @@ HemA11yAdapter *hem_a11y_adapter_new(GLFWwindow *window, void (*wake)(void)) {
     }
     a->ns_window = ns_window;
     a->ak = hem_ak.accesskit_macos_subclassing_adapter_for_window(
-        (void *)ns_window, hem_a11y_ak_factory, NULL, hem_a11y_ak_action, NULL);
+        (void *)ns_window, hem_a11y_ak_factory, hub, hem_a11y_ak_action, hub);
     if (!a->ak) {
         free(a);
         return NULL;
@@ -71,7 +73,7 @@ void hem_a11y_adapter_update(HemA11yAdapter *a) {
     }
     struct accesskit_macos_queued_events *ev =
         hem_ak.accesskit_macos_subclassing_adapter_update_if_active(a->ak, hem_a11y_ak_factory,
-                                                                    NULL);
+                                                                    a->hub);
     if (ev) {
         hem_ak.accesskit_macos_queued_events_raise(ev);
     }

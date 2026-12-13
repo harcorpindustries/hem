@@ -10,15 +10,21 @@
 #include "app/a11y_tree.h"
 #include "app/nk.h"
 
-/** Start the frame's tree (`on` 0: the widgets add nothing). Takes the actions a screen
- *  reader queued: focus moves now, the rest wait for their widget in this frame. */
-void hem_a11y_ui_begin(int on, const char *title, float w, float h);
+/** One OS window's recorder: its trees and the hub its adapter reads. */
+typedef struct HemA11yUi HemA11yUi;
+HemA11yUi *hem_a11y_ui_new(HemA11yHub *hub);
+void hem_a11y_ui_free(HemA11yUi *u);
+HemA11yHub *hem_a11y_ui_hub(const HemA11yUi *u);
+
+/** Start window `u`'s tree for the frame (`on` 0: the widgets add nothing). Takes the actions
+ *  a screen reader queued: focus moves now, the rest wait for their widget in this frame. */
+void hem_a11y_ui_begin(HemA11yUi *u, int on, const char *title, float w, float h);
 /** Finish the frame's tree and publish it when it changed. 1 when it changed. */
 int hem_a11y_ui_end(void);
 /** Is the recorder on for the window being built? */
 int hem_a11y_ui_on(void);
-/** The last finished tree (tests and the accessibility check). */
-const HemA11yTree *hem_a11y_ui_tree(void);
+/** Window `u`'s last finished tree (tests and the accessibility check). */
+const HemA11yTree *hem_a11y_ui_tree(const HemA11yUi *u);
 
 /** Pause and resume recording (the view windows and anything outside the main window). */
 void hem_a11y_ui_pause(int paused);
