@@ -803,7 +803,7 @@ Settings > Display and About at the smallest window (1024 × 640), at 1920 × 10
 2x (`gui.smoke_menu_*`, `gui.smoke_settings_*`, `gui.smoke_about_*`) and of Settings at 200 %
 text (`gui.smoke_settings_200`), and walks every sheet with the keyboard checking for clipped,
 hidden or overlapping controls at each of those sizes and at 200 % text in the smallest
-window (`gui.a11y_small`, `gui.a11y_1080`, `gui.a11y_2x`, `gui.a11y_small_200`; WCAG 2.2
+window (`gui.a11y_small`, `gui.a11y_fhd`, `gui.a11y_fhd2x`, `gui.a11y_small_200`; WCAG 2.2
 1.4.4 and 1.4.10).
 
 ### Drop shadow
