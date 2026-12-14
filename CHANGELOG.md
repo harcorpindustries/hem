@@ -31,6 +31,27 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - App: the log scale's range field in the Simulation panel has a name for screen readers
   ("Log scale range").
 
+### Changed
+
+- Branding: HEM's Harcorp logo is now the HARCORP wordmark alone, with no INDUSTRIES line and
+  no Harcorp symbol, in the welcome screen's header (16 px tall), the About sheet (24 px), the
+  README banner and the social card (24 px after "POWERED BY"). The artwork's vector source,
+  `assets/brand/harcorp_wordmark.svg`, is in the repository; `packaging/make_wordmark.py`
+  rasterises it the same way on every machine, and CI fails if the committed images differ
+  from it by a single pixel. HARCORP is as tall as before or taller, and screen readers name
+  the image "Harcorp", the word it shows (WCAG 2.2 SC 2.5.3, Label in Name). The one-line
+  and stacked INDUSTRIES lockups and the Harcorp symbol images are removed. The company's
+  name stays "Harcorp Industries" in text: the credit line, the copyright, the window title,
+  `--version`, the licence and the package metadata.
+- Branding: the HARCORP wordmark is responsive in the app. The welcome header's wordmark
+  grows with the window (16 logical px tall up to 1280 px wide, 20 from 1600); both places
+  follow the display scale and the interface size, and are baked again at the exact pixel
+  size whenever that changes. When room is short the padding shrinks first, and the wordmark
+  never goes under 16 logical px: it is left out rather than clipped. `hem --brand-check`
+  checks its size, room and overlap on the last frame, and CI runs it from the smallest
+  window to 3840 × 2160, at 200 % and 300 % and at 200 % interface size (new `gui.brand_*`
+  tests and the unit test `unit.brand_fit`).
+
 ### Fixed
 
 - App (found by the UI tree's end-to-end test, `gui.agent_ui_tree`): a button, card or link that the pointer was not over was marked disabled for screen
