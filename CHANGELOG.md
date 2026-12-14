@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Design (planned): HEM's interface is to move to the company's house design system, the
+  Harc Design System ([Harc Design System](docs/standards.md#harc-design)). This change
+  documents the target only; the app still draws with the current values.
+  `docs/design/harc-tokens.json` maps every Harc token HEM uses to its HEM token, with the
+  current and new values, a decision (`harc`, `harc-adjusted` or `hem-kept`) and every
+  contrast check ([WCAG 2.2](docs/standards.md#wcag)). DESIGN.md gains a "Harc Design
+  System (planned)" section: the Harc-first rule, the old-to-new token table, the glass
+  material and its five rules, the switch without a rim, the focus ring, motion, the OS
+  preference fallbacks ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and a
+  full contrast table, including glass over a white backdrop. The standards registry gains
+  the Harc Design System entry.
 - Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
   revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
   the docs follow (released changelog sections keep the revision they shipped with).

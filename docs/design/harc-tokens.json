@@ -1,0 +1,2894 @@
+{
+  "$comment": "HEM <- Harc Design System token map. PLANNED: src/app/theme.h still holds the current values. A later change generates theme.h from this file; DESIGN.md, \"Harc Design System\", explains it. Contrast by WCAG 2.2 relative luminance, alpha composited in 8-bit sRGB; the glass composite is fill 10 % white over the tint over the backdrop.",
+  "schema_version": 1,
+  "status": "planned",
+  "source": {
+    "name": "Harc Design System",
+    "repository": "Harc-Services/design-system (private, internal)",
+    "commit": "1474c8fc7565ef9cb58cc512c746a5d469a8572a",
+    "read_on": "2026-12-14",
+    "files": [
+      "design-system/src/styles/tokens.css",
+      "design-system/src/styles/components.css",
+      "design-system/design.md",
+      "design-system/src/docs/pages/Material.tsx",
+      "design-system/src/docs/pages/Accessibility.tsx",
+      "design-system/src/docs/pages/Color.tsx",
+      "design-system/src/docs/pages/Shape.tsx",
+      "design-system/src/docs/pages/Motion.tsx",
+      "design-system/src/docs/pages/Controls.tsx",
+      "design-system/src/docs/pages/Typography.tsx",
+      "design-system/src/docs/pages/Spacing.tsx"
+    ]
+  },
+  "rule": "Harc is the primary choice wherever it passes every standard HEM follows. A HEM value stays only where (a) Harc's value breaks a standard (criterion and measured number given) or (b) the user made an explicit exception: the embedded fonts, the sizes and form factor, and no rim or border. Where Harc has no counterpart (plot internals, data colours) the HEM token stays and is marked (c).",
+  "decisions": {
+    "harc": "Harc's value or pattern as is.",
+    "harc-adjusted": "Harc's look with a value or its use changed to pass a standard; the reason names the criterion and the numbers.",
+    "hem-kept": "HEM's value stays: (a) Harc's breaks a standard, (b) a user exception, or (c) Harc has no counterpart."
+  },
+  "value_formats": {
+    "colour": "#RRGGBB",
+    "colour-alpha": "#RRGGBBAA (straight alpha); new_opaque_on_surface is the same colour composited on --surface, for code that needs an opaque value",
+    "alpha": "0..1",
+    "px": "logical px, multiplied by the display scale",
+    "seconds": "s",
+    "bezier": "[x1, y1, x2, y2]",
+    "factor": "unitless",
+    "filter": "object",
+    "shadow": "object",
+    "rule": "string",
+    "retired": "null: the token is removed"
+  },
+  "check_refs": {
+    "text:<text>/<surface>": "one row of checks.text",
+    "surface:<surface>": "every row of checks.text on that surface",
+    "nontext:<topic>": "the rows of checks.non_text whose check names that topic (switch, focus, scroll, primary)",
+    "cvd:semantic": "checks.cvd_semantic"
+  },
+  "surfaces": {
+    "bg": {
+      "hex": "#0B0B0D",
+      "what": "Canvas (--bg): app background, gaps between panels"
+    },
+    "surface": {
+      "hex": "#15151A",
+      "what": "Panel, solid (--surface): the Reduce Transparency fallback of every docked panel"
+    },
+    "surface-2": {
+      "hex": "#1C1C1F",
+      "what": "Raised, solid (--surface-2): the Reduce Transparency fallback of floating layers"
+    },
+    "well": {
+      "hex": "#0B0B0D",
+      "what": "Data well (same value as --bg): field view, plots, colour bars"
+    },
+    "fill": {
+      "hex": "#2D2D31",
+      "what": "Control fill 10 % (--lens-fill) on the panel: fields, combos, segmented track, flat-button hover"
+    },
+    "fill-strong": {
+      "hex": "#36363A",
+      "what": "Control fill 14 % (--lens-fill-strong) on the panel: hover on fields, selected row, segmented thumb, flat-button press"
+    },
+    "fill-press": {
+      "hex": "#444448",
+      "what": "Control fill 20 % (--lens-fill-press) on the panel: a row or field while pressed"
+    },
+    "glass-lens/bg": {
+      "hex": "#1D1D1E",
+      "what": "Docked panel glass: lens setting (60 % tint, 6 px blur) over the static canvas"
+    },
+    "glass-page/black": {
+      "hex": "#1A1A1A",
+      "what": "Page setting (82 % tint, 28 px blur) over a black backdrop"
+    },
+    "glass-page/white": {
+      "hex": "#434343",
+      "what": "Page setting over a pure white backdrop: the worst case over the field view"
+    },
+    "glass-lens/white": {
+      "hex": "#757575",
+      "what": "Lens setting over a pure white backdrop: shows why floating layers do not use it"
+    },
+    "tint": {
+      "hex": "#FFFFFF",
+      "what": "Primary fill (--tint): primary button, switch on, chip on"
+    },
+    "red-fill": {
+      "hex": "#D70015",
+      "what": "Destructive fill (--red-fill): danger button, badge"
+    }
+  },
+  "glass": {
+    "layers": [
+      "backdrop (blurred; bend at the rim where allowed)",
+      "tint: black at the setting's alpha",
+      "fill: white at 10 % (HEM_COL_HEADER's value as a layer)",
+      "content"
+    ],
+    "settings": {
+      "lens": {
+        "tint": 0.6,
+        "blur_px": 6,
+        "bend": true,
+        "where": "docked panels and bars over the static canvas"
+      },
+      "page": {
+        "tint": 0.82,
+        "blur_px": 28,
+        "bend": false,
+        "where": "everything over the field view, and every floating layer: menus, context menus, sheets, dialogs, tooltips, notices, the command palette"
+      }
+    },
+    "never_on": [
+      "plots",
+      "colour bars",
+      "legend swatches",
+      "the field view and 3D view",
+      "controls inside a container (they stay flat)"
+    ],
+    "fallbacks": {
+      "reduce_transparency": "every glass surface draws solid: docked panels --surface, floating layers --surface-2",
+      "increase_contrast": "as reduce_transparency",
+      "reduce_motion": "no bend; durations 0; no press scale; scroll thumbs appear at once"
+    },
+    "min_tint_over_white_for_4_5": {
+      "label": 0.595,
+      "label-2": 0.744,
+      "label-3": 0.93,
+      "green": 0.796,
+      "orange": 0.801,
+      "red": 0.95,
+      "blue": 0.975
+    }
+  },
+  "tokens": [
+    {
+      "harc": {
+        "name": "--bg",
+        "value": "#0b0b0d"
+      },
+      "hem": {
+        "name": "HEM_COL_BG",
+        "kind": "colour",
+        "current": "#090B0A",
+        "new": "#0B0B0D"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "App background, gaps between panels.",
+      "checks": [
+        "surface:bg"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--surface",
+        "value": "#15151a"
+      },
+      "hem": {
+        "name": "HEM_COL_PANEL",
+        "kind": "colour",
+        "current": "#111514",
+        "new": "#15151A"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Panel surface when solid: the Reduce Transparency and Increase Contrast fallback of every docked panel. With glass on, a docked panel is the lens setting over the canvas (#1D1D1E).",
+      "checks": [
+        "surface:surface",
+        "surface:glass-lens/bg"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--surface-2",
+        "value": "#1c1c1f"
+      },
+      "hem": {
+        "name": "HEM_COL_RAISED",
+        "kind": "colour",
+        "current": null,
+        "new": "#1C1C1F"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Floating layers when solid (menus, sheets, dialogs, tooltips) and the solid patch under dim or coloured text over the field view.",
+      "checks": [
+        "surface:surface-2"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--lens-fill",
+        "value": "#ffffff1a"
+      },
+      "hem": {
+        "name": "HEM_COL_HEADER",
+        "kind": "colour-alpha",
+        "current": "#161B19",
+        "new": "#FFFFFF1A",
+        "new_opaque_on_surface": "#2D2D31"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed. Controls stay flat inside glass: a fill, no blur.",
+      "role": "Fields, combos, segmented track; flat-button hover.",
+      "checks": [
+        "surface:fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--lens-fill-strong",
+        "value": "#ffffff24"
+      },
+      "hem": {
+        "name": "HEM_COL_HOVER",
+        "kind": "colour-alpha",
+        "current": "#1D2421",
+        "new": "#FFFFFF24",
+        "new_opaque_on_surface": "#36363A"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Hovered or focused field, selected row, segmented thumb, flat-button press.",
+      "checks": [
+        "surface:fill-strong"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--lens-fill-press",
+        "value": "#ffffff33"
+      },
+      "hem": {
+        "name": "HEM_COL_PRESSED",
+        "kind": "colour-alpha",
+        "current": "#262E2A",
+        "new": "#FFFFFF33",
+        "new_opaque_on_surface": "#444448"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed. A selected row moves to HEM_COL_HOVER, which Harc gives to selected states.",
+      "role": "A row or field while pressed.",
+      "checks": [
+        "surface:fill-press"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_BORDER",
+        "kind": "retired",
+        "current": "#1F2623",
+        "new": null
+      },
+      "decision": "harc",
+      "reason": "Harc draws no dividers or borders inside a container, and the user ruled out borders: the token is retired. Its three uses go: the Nuklear border colour (every border width is already 0), the colour-bar outline (the bar sits on its well with a 4 px margin) and the menu hairline (the page glass separates the menu).",
+      "role": "Retired."
+    },
+    {
+      "harc": {
+        "name": "--bg",
+        "value": "#0b0b0d"
+      },
+      "hem": {
+        "name": "HEM_COL_WELL",
+        "kind": "colour",
+        "current": "#0C0F0E",
+        "new": "#0B0B0D"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed. Glass rule 2: data stays on a solid well.",
+      "role": "Solid wells: field view, plots, colour bars, legend swatches.",
+      "checks": [
+        "surface:well"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--label",
+        "value": "#fff"
+      },
+      "hem": {
+        "name": "HEM_COL_TITLE",
+        "kind": "colour",
+        "current": "#E7EEEA",
+        "new": "#FFFFFF"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Titles, values, primary text; hovered or selected text.",
+      "checks": [
+        "text:label/bg",
+        "text:label/surface",
+        "text:label/surface-2",
+        "text:label/well",
+        "text:label/fill",
+        "text:label/fill-strong",
+        "text:label/fill-press",
+        "text:label/glass-lens/bg",
+        "text:label/glass-page/black",
+        "text:label/glass-page/white",
+        "text:label/glass-lens/white",
+        "text:label/tint",
+        "text:label/red-fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--label-2",
+        "value": "rgba(255,255,255,.68)"
+      },
+      "hem": {
+        "name": "HEM_COL_TEXT",
+        "kind": "colour-alpha",
+        "current": "#B9C6BF",
+        "new": "#FFFFFFAD",
+        "new_opaque_on_surface": "#B4B4B5"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Body text, idle control labels.",
+      "checks": [
+        "text:label-2/bg",
+        "text:label-2/surface",
+        "text:label-2/surface-2",
+        "text:label-2/well",
+        "text:label-2/fill",
+        "text:label-2/fill-strong",
+        "text:label-2/fill-press",
+        "text:label-2/glass-lens/bg",
+        "text:label-2/glass-page/black",
+        "text:label-2/glass-page/white",
+        "text:label-2/glass-lens/white",
+        "text:label-2/tint",
+        "text:label-2/red-fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--label-3",
+        "value": "rgba(255,255,255,.48)"
+      },
+      "hem": {
+        "name": "HEM_COL_TEXT_DIM",
+        "kind": "colour-alpha",
+        "current": "#8B9791",
+        "new": "#FFFFFF7A",
+        "new_opaque_on_surface": "#858588"
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc value kept; where it is used is narrowed. On control fills it is 3.61 to 4.39:1 and on the page glass over white 3.65:1, below WCAG 2.2 1.4.3 (4.5:1), so it is used on the canvas, solid surfaces and docked glass only and steps up to label-2 elsewhere.",
+      "role": "Secondary labels, units, hints.",
+      "checks": [
+        "text:label-3/bg",
+        "text:label-3/surface",
+        "text:label-3/surface-2",
+        "text:label-3/well",
+        "text:label-3/fill",
+        "text:label-3/fill-strong",
+        "text:label-3/fill-press",
+        "text:label-3/glass-lens/bg",
+        "text:label-3/glass-page/black",
+        "text:label-3/glass-page/white",
+        "text:label-3/glass-lens/white",
+        "text:label-3/tint",
+        "text:label-3/red-fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--tint",
+        "value": "#fff"
+      },
+      "hem": {
+        "name": "HEM_COL_PRIMARY",
+        "kind": "colour",
+        "current": null,
+        "new": "#FFFFFF"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Primary button fill, switch and chip on, slider and progress fill, tab indicator, focus ring base.",
+      "checks": [
+        "nontext:primary"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--on-tint",
+        "value": "#000"
+      },
+      "hem": {
+        "name": "HEM_COL_ON_PRIMARY",
+        "kind": "colour",
+        "current": null,
+        "new": "#000000"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Text and the switch knob on the primary fill (21:1). Replaces HEM_COL_BG as the dark label on accent fills.",
+      "checks": [
+        "text:on-tint/tint"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--tint",
+        "value": "#fff"
+      },
+      "hem": {
+        "name": "HEM_COL_ACCENT",
+        "kind": "colour",
+        "current": "#5BFF8F",
+        "new": "#FFFFFF"
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc keeps green in reserve and states in monochrome. Green #30d158 as the ready / active colour fails HEM's colour-vision gate (CIEDE2000 >= 10 within the semantic set, Machado et al. 2009): green-orange 7.0 for protanopia and 9.7 for deuteranopia, green-red 7.9 for deuteranopia. Primary white with orange and red stays at least 11.7 apart for every kind of vision. The active and ready states therefore take the primary colour; HEM_COL_ACCENT becomes an alias of HEM_COL_PRIMARY until the code stops using the name.",
+      "role": "Ready / paused / complete, active toggle, INFO log tag.",
+      "checks": [
+        "cvd:semantic"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--green",
+        "value": "#30d158"
+      },
+      "hem": {
+        "name": "HEM_COL_GREEN",
+        "kind": "colour",
+        "current": null,
+        "new": "#30D158"
+      },
+      "decision": "harc",
+      "reason": "Adopted as a reserved token, as in Harc. Not used for state while orange or red can share the screen (see HEM_COL_ACCENT).",
+      "role": "New, reserved.",
+      "checks": [
+        "text:green/bg",
+        "text:green/surface",
+        "text:green/surface-2",
+        "text:green/well",
+        "text:green/fill",
+        "text:green/fill-strong",
+        "text:green/fill-press",
+        "text:green/glass-lens/bg",
+        "text:green/glass-page/black",
+        "text:green/glass-page/white",
+        "text:green/glass-lens/white",
+        "text:green/tint",
+        "text:green/red-fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--orange",
+        "value": "#ff9f0a"
+      },
+      "hem": {
+        "name": "HEM_COL_WARN",
+        "kind": "colour",
+        "current": "#FFB000",
+        "new": "#FF9F0A"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Running, sources, TF/SF box, WARN log tag.",
+      "checks": [
+        "text:orange/bg",
+        "text:orange/surface",
+        "text:orange/surface-2",
+        "text:orange/well",
+        "text:orange/fill",
+        "text:orange/fill-strong",
+        "text:orange/fill-press",
+        "text:orange/glass-lens/bg",
+        "text:orange/glass-page/black",
+        "text:orange/glass-page/white",
+        "text:orange/glass-lens/white",
+        "text:orange/tint",
+        "text:orange/red-fill",
+        "cvd:semantic"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--red",
+        "value": "#ff453a"
+      },
+      "hem": {
+        "name": "HEM_COL_ALERT",
+        "kind": "colour",
+        "current": "#FF5D54",
+        "new": "#FF453A"
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc value kept. As text it is 4.03:1 or less on control fills and 2.91:1 on the page glass over white (WCAG 2.2 1.4.3 needs 4.5:1), so on those surfaces an error shows as a dot (3:1 or more on every fill but the momentary press) and a word in label colour, or on the solid patch.",
+      "role": "Error, numerical instability, FAIL log tag.",
+      "checks": [
+        "text:red/bg",
+        "text:red/surface",
+        "text:red/surface-2",
+        "text:red/well",
+        "text:red/fill",
+        "text:red/fill-strong",
+        "text:red/fill-press",
+        "text:red/glass-lens/bg",
+        "text:red/glass-page/black",
+        "text:red/glass-page/white",
+        "text:red/glass-lens/white",
+        "text:red/tint",
+        "text:red/red-fill",
+        "cvd:semantic"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--red-fill",
+        "value": "#d70015"
+      },
+      "hem": {
+        "name": "HEM_COL_DANGER",
+        "kind": "colour",
+        "current": null,
+        "new": "#D70015"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed. White on it is 5.38:1.",
+      "role": "New. Destructive button fill, count badge.",
+      "checks": [
+        "text:label/red-fill"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_DANGER_HOVER",
+        "kind": "colour",
+        "current": "#3A1A18",
+        "new": "#D70015"
+      },
+      "decision": "harc",
+      "reason": "Harc draws a destructive button filled red from the start, so the hover tone is the fill itself; HEM's \"red only on hover\" pattern gives way.",
+      "role": "Destructive button, idle and hovered.",
+      "checks": [
+        "text:label/red-fill"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_DANGER_PRESS",
+        "kind": "colour",
+        "current": "#4A1F1C",
+        "new": "#CA0014"
+      },
+      "decision": "harc",
+      "reason": "Harc's pressed filled button: brightness 0.94 of --red-fill. White on it is 5.96:1.",
+      "role": "Destructive button, pressed."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_DANGER_TEXT",
+        "kind": "colour",
+        "current": "#FF7A70",
+        "new": "#FFFFFF"
+      },
+      "decision": "harc",
+      "reason": "Harc puts white on --red-fill.",
+      "role": "Destructive button label.",
+      "checks": [
+        "text:label/red-fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--blue",
+        "value": "#0a84ff"
+      },
+      "hem": {
+        "name": "HEM_COL_LINK",
+        "kind": "colour",
+        "current": null,
+        "new": "#0A84FF"
+      },
+      "decision": "harc",
+      "reason": "Harc reserves blue; HEM gives it to links (start screen, notices), which sit on solid surfaces or docked glass only (4.60:1 or more).",
+      "role": "New. Links.",
+      "checks": [
+        "text:blue/bg",
+        "text:blue/surface",
+        "text:blue/surface-2",
+        "text:blue/well",
+        "text:blue/fill",
+        "text:blue/fill-strong",
+        "text:blue/fill-press",
+        "text:blue/glass-lens/bg",
+        "text:blue/glass-page/black",
+        "text:blue/glass-page/white",
+        "text:blue/glass-lens/white",
+        "text:blue/tint",
+        "text:blue/red-fill"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--lens-fill-strong",
+        "value": "#ffffff24"
+      },
+      "hem": {
+        "name": "HEM_COL_TOGGLE_OFF",
+        "kind": "colour-alpha",
+        "current": "#5C6862",
+        "new": "#FFFFFF54",
+        "new_opaque_on_surface": "#626265"
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc's off-track (14 % white with a rim) is 1.51:1 on the panel; WCAG 2.2 1.4.11 needs 3:1. 33 % white (#ffffff54) is 3.00:1 with no rim, the least that passes.",
+      "role": "Switch track when off.",
+      "checks": [
+        "nontext:switch"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_TOGGLE_OFF_H",
+        "kind": "colour-alpha",
+        "current": "#6A7770",
+        "new": "#FFFFFF66",
+        "new_opaque_on_surface": "#737376"
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc has no switch hover; the off-track steps from 33 % to 40 % white on hover (3.83:1), as HEM does now.",
+      "role": "Switch track when off, hovered.",
+      "checks": [
+        "nontext:switch"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_KNOB_OFF",
+        "kind": "colour",
+        "current": "#C9D2CD",
+        "new": "#FFFFFF"
+      },
+      "decision": "harc",
+      "reason": "Harc's knob is white when off and --on-tint when on. 6.07:1 on the off-track.",
+      "role": "Switch knob when off.",
+      "checks": [
+        "nontext:switch"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_FOCUS",
+        "kind": "colour-alpha",
+        "current": null,
+        "new": "#FFFFFFB3"
+      },
+      "decision": "harc",
+      "reason": "Harc's ring: the primary at 70 % (#FFFFFFB3). 5.77:1 or more on every surface it can sit on, and against the unfocused pixels it replaces (WCAG 2.2 2.4.13 needs 3:1).",
+      "role": "New. Focus ring colour; HEM's ring is HEM_COL_ACCENT today.",
+      "checks": [
+        "nontext:focus"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_SCROLL",
+        "kind": "colour-alpha",
+        "current": "#2A322E",
+        "new": "#FFFFFF54"
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc's thin overlay thumb is 28 % white, 2.50:1 on the panel; 33 % passes WCAG 2.2 1.4.11 at 3.00:1.",
+      "role": "Scroll thumb, idle (4 px wide, fades in on scroll or hover; Reduce Motion shows it at once).",
+      "checks": [
+        "nontext:scroll"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_SCROLL_HOVER",
+        "kind": "colour-alpha",
+        "current": "#37413C",
+        "new": "#FFFFFF80"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Scroll thumb, hovered (8 px wide).",
+      "checks": [
+        "nontext:scroll"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_SCROLL_DRAG",
+        "kind": "colour-alpha",
+        "current": "#45514B",
+        "new": "#FFFFFF80"
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Scroll thumb, dragged (8 px wide).",
+      "checks": [
+        "nontext:scroll"
+      ]
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_GRID",
+        "kind": "colour",
+        "current": "#1C2420",
+        "new": "#222222"
+      },
+      "decision": "hem-kept",
+      "reason": "(c) Harc has no plot tokens. Plot internals keep their luminance; the green cast goes so they match Harc's neutral greys.",
+      "role": "Plot grid lines (inside data wells)."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_GRID_2",
+        "kind": "colour",
+        "current": "#27312C",
+        "new": "#2F2F2F"
+      },
+      "decision": "hem-kept",
+      "reason": "(c) As HEM_COL_GRID.",
+      "role": "Plot axis and zero lines."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_PHOTON",
+        "kind": "colour",
+        "current": "#EBFFF0",
+        "new": "#EBFFF0"
+      },
+      "decision": "hem-kept",
+      "reason": "(c) Data colour: unchanged.",
+      "role": "Newest photons on a detector."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_WHITE",
+        "kind": "colour",
+        "current": "#FFFFFF",
+        "new": "#FFFFFF"
+      },
+      "decision": "hem-kept",
+      "reason": "(c) Arithmetic target, unchanged.",
+      "role": "Tint target."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_COL_BLACK",
+        "kind": "colour",
+        "current": "#000000",
+        "new": "#000000"
+      },
+      "decision": "hem-kept",
+      "reason": "(c) Arithmetic target, unchanged.",
+      "role": "Shade target."
+    },
+    {
+      "harc": {
+        "name": "--blur",
+        "value": "6px"
+      },
+      "hem": {
+        "name": "HEM_UI_LENS_BLUR",
+        "kind": "px",
+        "current": null,
+        "new": 6.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Docked-panel glass blur (frost without the bend)."
+    },
+    {
+      "harc": {
+        "name": "--lens-tint",
+        "value": "rgba(0,0,0,.6)"
+      },
+      "hem": {
+        "name": "HEM_UI_LENS_TINT",
+        "kind": "alpha",
+        "current": null,
+        "new": 0.6
+      },
+      "decision": "harc",
+      "reason": "Passes on docked panels, whose backdrop is the static canvas (label-3 4.82:1). Not used for floating layers: see --overlay-tint under not_adopted.",
+      "role": "New. Docked-panel glass tint.",
+      "checks": [
+        "surface:glass-lens/bg"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--page-tint",
+        "value": "rgba(0,0,0,.82)"
+      },
+      "hem": {
+        "name": "HEM_UI_PAGE_TINT",
+        "kind": "alpha",
+        "current": null,
+        "new": 0.82
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed. With rule 1 (only label and label-2 on it), the worst case over white is 5.60:1.",
+      "role": "New. Glass over the field view and every floating layer.",
+      "checks": [
+        "surface:glass-page/white",
+        "surface:glass-page/black"
+      ]
+    },
+    {
+      "harc": {
+        "name": "--page-blur",
+        "value": "28px"
+      },
+      "hem": {
+        "name": "HEM_UI_PAGE_BLUR",
+        "kind": "px",
+        "current": null,
+        "new": 28.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Blur of the page setting."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_BEND",
+        "kind": "filter",
+        "current": null,
+        "new": {
+          "blur_px": 2.0,
+          "saturate": 1.35,
+          "brightness": 1.06
+        }
+      },
+      "decision": "harc",
+      "reason": "The refraction bend at the rim. Only over a static backdrop (glass rule 5, ISO 9241-112 freedom from distraction); off under Reduce Motion and Reduce Transparency.",
+      "role": "New. Bend filter of the docked-panel glass."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_FROST_SATURATE",
+        "kind": "factor",
+        "current": null,
+        "new": 1.2
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Saturation of the frost where the bend is off."
+    },
+    {
+      "harc": {
+        "name": "--lens-shadow",
+        "value": "0 14px 34px -10px rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.3)"
+      },
+      "hem": {
+        "name": "HEM_UI_SHADOW",
+        "kind": "shadow",
+        "current": null,
+        "new": {
+          "layers": [
+            {
+              "y": 14,
+              "blur": 34,
+              "spread": -10,
+              "alpha": 0.7
+            },
+            {
+              "y": 2,
+              "blur": 6,
+              "spread": 0,
+              "alpha": 0.3
+            }
+          ]
+        }
+      },
+      "decision": "harc-adjusted",
+      "reason": "Harc's outer shadow lifts each container. It is not drawn onto a data well: darkening the field view near a panel edge would read as lower values (glass rule 2; ISO 9241-112 discriminability).",
+      "role": "New. Container drop shadow."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_RADIUS_MAX",
+        "kind": "px",
+        "current": 12.0,
+        "new": 12.0
+      },
+      "decision": "harc",
+      "reason": "Harc's cap is the same 12 px.",
+      "role": "Hard cap."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_R0",
+        "kind": "px",
+        "current": 0.0,
+        "new": 0.0
+      },
+      "decision": "hem-kept",
+      "reason": "(c) Full-bleed areas; Harc has no 0 token.",
+      "role": "Full-bleed areas."
+    },
+    {
+      "harc": {
+        "name": "--r-xs",
+        "value": "2px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_XS",
+        "kind": "px",
+        "current": null,
+        "new": 2.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Legend swatches, indicator marks, progress ends below 4 px tall."
+    },
+    {
+      "harc": {
+        "name": "--r-sm",
+        "value": "4px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_THUMB",
+        "kind": "px",
+        "current": null,
+        "new": 4.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Thumbnails, inline code, the slider and scroll thumbs' small shapes (was 3 px)."
+    },
+    {
+      "harc": {
+        "name": "--r-md",
+        "value": "6px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_ICON",
+        "kind": "px",
+        "current": null,
+        "new": 6.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Icon tiles, icon-only buttons."
+    },
+    {
+      "harc": {
+        "name": "--r-btn-sm",
+        "value": "8px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_SM",
+        "kind": "px",
+        "current": 6.0,
+        "new": 8.0
+      },
+      "decision": "harc",
+      "reason": "Harc's compact-control radius. HEM's controls are 20 to 28 px tall (form factor, kept), so Harc's 10 px standard radius would make a 20 px row a capsule, which Harc forbids for buttons.",
+      "role": "Buttons, fields, combos, segmented controls, selectable rows, tabs."
+    },
+    {
+      "harc": {
+        "name": "--r-btn",
+        "value": "10px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_BTN",
+        "kind": "px",
+        "current": null,
+        "new": 10.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. The larger buttons: start-screen actions, sheet and dialog buttons (28 px and taller)."
+    },
+    {
+      "harc": {
+        "name": "--r-lg",
+        "value": "12px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_MD",
+        "kind": "px",
+        "current": 8.0,
+        "new": 12.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Panels, the viewport card, popups, menus."
+    },
+    {
+      "harc": {
+        "name": "--r-xl",
+        "value": "12px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_LG",
+        "kind": "px",
+        "current": 8.0,
+        "new": 12.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "Dialogs and sheets."
+    },
+    {
+      "harc": {
+        "name": "--r-floor",
+        "value": "2px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_FLOOR",
+        "kind": "px",
+        "current": null,
+        "new": 2.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Smallest concentric inner radius."
+    },
+    {
+      "harc": {
+        "name": "--k",
+        "value": "1"
+      },
+      "hem": {
+        "name": "HEM_UI_R_K",
+        "kind": "factor",
+        "current": null,
+        "new": 1.0
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Concentric factor: inner = max(outer - k x inset, floor)."
+    },
+    {
+      "harc": {
+        "name": "--r-pill",
+        "value": "999px"
+      },
+      "hem": {
+        "name": "HEM_UI_R_PILL",
+        "kind": "rule",
+        "current": null,
+        "new": "height/2"
+      },
+      "decision": "harc",
+      "reason": "Fully round, as HEM draws switches and dots now; hem_theme_radius() still clamps to 12 px, which is round for anything 24 px tall or less.",
+      "role": "New. Switch, slider and progress tracks, badges, dots."
+    },
+    {
+      "harc": {
+        "name": "--dur",
+        "value": "280ms"
+      },
+      "hem": {
+        "name": "HEM_UI_DUR",
+        "kind": "seconds",
+        "current": null,
+        "new": 0.28
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed. Zero under Reduce Motion (EN 301 549 clause 11.7, ISO 9241-171).",
+      "role": "New. Default duration of state changes."
+    },
+    {
+      "harc": {
+        "name": "--ease-spring",
+        "value": "cubic-bezier(.32,.72,0,1)"
+      },
+      "hem": {
+        "name": "HEM_UI_EASE_SPRING",
+        "kind": "bezier",
+        "current": null,
+        "new": [
+          0.32,
+          0.72,
+          0.0,
+          1.0
+        ]
+      },
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check listed.",
+      "role": "New. Replaces the exponential hover, press, knob and indicator easing (rates 20, 30, 22 per second)."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_DUR_FAST",
+        "kind": "seconds",
+        "current": null,
+        "new": 0.12
+      },
+      "decision": "harc",
+      "reason": "Harc's slider fill while dragging.",
+      "role": "New. Slider fill while dragging."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_PRESS_SCALE",
+        "kind": "factor",
+        "current": null,
+        "new": 0.96
+      },
+      "decision": "harc",
+      "reason": "Harc's press feedback. Off under Reduce Motion.",
+      "role": "New. Buttons while pressed."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_FOCUS_W",
+        "kind": "px",
+        "current": 2.0,
+        "new": 3.0
+      },
+      "decision": "harc",
+      "reason": "Harc's ring width; thicker than WCAG 2.2 2.4.13 asks (2 px).",
+      "role": "Focus ring width (a literal in ui_widgets.c today)."
+    },
+    {
+      "harc": null,
+      "hem": {
+        "name": "HEM_UI_FOCUS_OFFSET",
+        "kind": "px",
+        "current": 2.0,
+        "new": 2.0
+      },
+      "decision": "harc",
+      "reason": "The same as HEM now.",
+      "role": "Focus ring offset outside the control."
+    },
+    {
+      "harc": {
+        "name": "--s-1",
+        "value": "4px"
+      },
+      "hem": {
+        "name": "HEM_UI_UNIT",
+        "kind": "px",
+        "current": 4.0,
+        "new": 4.0
+      },
+      "decision": "harc",
+      "reason": "The same value.",
+      "role": "Grid unit."
+    },
+    {
+      "harc": {
+        "name": "--s-2",
+        "value": "8px"
+      },
+      "hem": {
+        "name": "HEM_UI_GAP",
+        "kind": "px",
+        "current": 8.0,
+        "new": 8.0
+      },
+      "decision": "harc",
+      "reason": "The same value (also Harc's --tap-gap).",
+      "role": "Between widgets and panels."
+    },
+    {
+      "harc": {
+        "name": "--s-3",
+        "value": "12px"
+      },
+      "hem": {
+        "name": "HEM_UI_PAD_Y",
+        "kind": "px",
+        "current": 12.0,
+        "new": 12.0
+      },
+      "decision": "harc",
+      "reason": "The same value.",
+      "role": "Panel padding, top and bottom."
+    },
+    {
+      "harc": {
+        "name": "--s-4",
+        "value": "16px"
+      },
+      "hem": {
+        "name": "HEM_UI_PAD_X",
+        "kind": "px",
+        "current": 16.0,
+        "new": 16.0
+      },
+      "decision": "harc",
+      "reason": "The same value.",
+      "role": "Panel padding, left and right."
+    }
+  ],
+  "hem_kept": [
+    {
+      "hem": "HEM_TYPE_BASE",
+      "value": 14.0,
+      "reason": "(b) Form factor: 14 px base text. Harc's 17 px body is not adopted."
+    },
+    {
+      "hem": "HEM_TYPE_TITLE",
+      "value": 1.05
+    },
+    {
+      "hem": "HEM_TYPE_SMALL",
+      "value": 0.86
+    },
+    {
+      "hem": "HEM_TYPE_MONO",
+      "value": 0.92
+    },
+    {
+      "hem": "HEM_TYPE_DISPLAY",
+      "value": 1.75
+    },
+    {
+      "hem": "HEM_TYPE_LEAD",
+      "value": 1.22
+    },
+    {
+      "hem": "HEM_UI_HAIRLINE",
+      "value": 1.0,
+      "reason": "(c) Stroke width for plot lines, not a border."
+    },
+    {
+      "hem": "HEM_UI_ROW",
+      "value": 24.0,
+      "reason": "(b) Form factor; meets WCAG 2.2 2.5.8 (24 px)."
+    },
+    {
+      "hem": "HEM_UI_ROW_KV",
+      "value": 20.0,
+      "reason": "(b) Form factor; key-value rows are not targets, or are spaced to 24 px."
+    },
+    {
+      "hem": "HEM_UI_ROW_TITLE",
+      "value": 28.0
+    },
+    {
+      "hem": "HEM_UI_LABEL_W",
+      "value": 72.0
+    },
+    {
+      "hem": "HEM_UI_INSET",
+      "value": 16.0
+    },
+    {
+      "hem": "HEM_UI_INSET_Y",
+      "value": 12.0
+    },
+    {
+      "hem": "HEM_UI_BAR_H",
+      "value": 44.0
+    },
+    {
+      "hem": "HEM_UI_MENU_ROW",
+      "value": 28.0,
+      "reason": "(b) Form factor: Harc's 48 px menu rows are not adopted."
+    },
+    {
+      "hem": "HEM_UI_ICON_GAP",
+      "value": 8.0
+    },
+    {
+      "hem": "HEM_TRACE_COLORS",
+      "value": [
+        "#5BFF8F",
+        "#FFB000",
+        "#7FC8FF",
+        "#FF5E9C",
+        "#C9D9CE",
+        "#9C7BFF"
+      ],
+      "reason": "(c) Data colours tested for colour-vision deficiency (unit.colormap_cvd). Each is still 4.5:1 or more as legend text: lowest 5.34:1 (violet on docked glass)."
+    },
+    {
+      "hem": "HEM_SPECIES_COLORS",
+      "value": [
+        "#56B4E9",
+        "#E69F00",
+        "#009E73",
+        "#F0E442",
+        "#CC79A7",
+        "#D55E00"
+      ],
+      "reason": "(c) Okabe-Ito, tested for colour-vision deficiency. Drawn as swatches on a well, not as text."
+    },
+    {
+      "hem": "colour maps (viridis, cividis, diverging, night vision)",
+      "value": "unchanged",
+      "reason": "(c) Data colours tested for colour-vision deficiency."
+    },
+    {
+      "hem": "fonts",
+      "value": "Inter Regular and Medium, JetBrains Mono (embedded)",
+      "reason": "(b) The user kept HEM's embedded fonts: Harc's system-ui resolves to San Francisco, which cannot be bundled. Harc's weight 600 maps to Inter Medium."
+    }
+  ],
+  "not_adopted": [
+    {
+      "harc": "--font",
+      "value": "system-ui, sans-serif",
+      "reason": "(b) HEM keeps its embedded Inter and JetBrains Mono; San Francisco cannot be bundled."
+    },
+    {
+      "harc": "--fs-* / --lh-* (large-title 34 to caption 12, body 17)",
+      "value": "iOS type scale",
+      "reason": "(b) HEM keeps its 14 px base and role multiples."
+    },
+    {
+      "harc": "--tap",
+      "value": "44px",
+      "reason": "(b) HEM keeps its 24 / 20 / 28 px rows; WCAG 2.2 2.5.8 is already met."
+    },
+    {
+      "harc": "--tap-lg",
+      "value": "52px",
+      "reason": "(b) As --tap."
+    },
+    {
+      "harc": "--tap-sm",
+      "value": "34px",
+      "reason": "(b) As --tap."
+    },
+    {
+      "harc": "--s-5, --s-6, --s-8, --s-10",
+      "value": "20, 24, 32, 40px",
+      "reason": "Not needed: on HEM's 4 px grid already; no HEM token uses them."
+    },
+    {
+      "harc": "--r-btn-lg",
+      "value": "12px",
+      "reason": "(b) HEM has no 52 px controls; the value equals HEM_UI_R_MD."
+    },
+    {
+      "harc": "--rim-edge",
+      "value": "rgba(255,255,255,.085)",
+      "reason": "(b) No rim or border on glass or switches."
+    },
+    {
+      "harc": "--rim-edge-active",
+      "value": "rgba(255,255,255,.45)",
+      "reason": "(b) No rim; a focused field shows the focus ring and the 14 % fill instead."
+    },
+    {
+      "harc": "--fill-inner",
+      "value": "transparent",
+      "reason": "Nothing to adopt: Harc sets it to transparent (no inner shadow)."
+    },
+    {
+      "harc": "--overlay-tint, --overlay-blur",
+      "value": "rgba(0,0,0,.6), 12px",
+      "reason": "Breaks WCAG 2.2 1.4.3 over a bright backdrop: at 60 % tint over white, label-2 is 3.06:1 and label 4.59:1. HEM menus and sheets can open over the field view or a white primary button, so every floating layer takes the page setting (Harc's own advice for a layer that is hard to read)."
+    },
+    {
+      "harc": "--lens-fill on floating layers over the field view without the patch",
+      "value": "-",
+      "reason": "See glass rule 1."
+    },
+    {
+      "harc": "color-scheme / light theme",
+      "value": "dark only",
+      "reason": "Same as HEM: dark only."
+    }
+  ],
+  "checks": {
+    "text": [
+      {
+        "text": "label",
+        "surface": "bg",
+        "ratio": 19.66,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "surface",
+        "ratio": 18.2,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "surface-2",
+        "ratio": 17.0,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "well",
+        "ratio": 19.66,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "fill",
+        "ratio": 13.73,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "fill-strong",
+        "ratio": 12.02,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "fill-press",
+        "ratio": 9.72,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass-lens/bg",
+        "ratio": 16.76,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass-page/black",
+        "ratio": 17.49,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass-page/white",
+        "ratio": 9.92,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass-lens/white",
+        "ratio": 4.59,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "label",
+        "surface": "tint",
+        "ratio": 1.0,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "label",
+        "surface": "red-fill",
+        "ratio": 5.38,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "bg",
+        "ratio": 9.13,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "surface",
+        "ratio": 8.76,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "surface-2",
+        "ratio": 8.39,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "well",
+        "ratio": 9.13,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "fill",
+        "ratio": 7.19,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "fill-strong",
+        "ratio": 6.5,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "fill-press",
+        "ratio": 5.51,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass-lens/bg",
+        "ratio": 8.31,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass-page/black",
+        "ratio": 8.55,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass-page/white",
+        "ratio": 5.6,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass-lens/white",
+        "ratio": 3.06,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "label-2",
+        "surface": "tint",
+        "ratio": 1.0,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "label-2",
+        "surface": "red-fill",
+        "ratio": 2.93,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      },
+      {
+        "text": "label-3",
+        "surface": "bg",
+        "ratio": 4.97,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "surface",
+        "ratio": 4.94,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "surface-2",
+        "ratio": 4.84,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "well",
+        "ratio": 4.97,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "fill",
+        "ratio": 4.39,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Text on a control fill is label or label-2; dim text steps up to label-2 on hover and selection, and a status shows as a dot and a word, not coloured text."
+      },
+      {
+        "text": "label-3",
+        "surface": "fill-strong",
+        "ratio": 4.08,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "label-3",
+        "surface": "fill-press",
+        "ratio": 3.61,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "label-3",
+        "surface": "glass-lens/bg",
+        "ratio": 4.82,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "glass-page/black",
+        "ratio": 4.89,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "glass-page/white",
+        "ratio": 3.65,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Over the field view only label and label-2 sit on the glass; every other text colour sits on a solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "text": "label-3",
+        "surface": "glass-lens/white",
+        "ratio": 2.29,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "label-3",
+        "surface": "tint",
+        "ratio": 1.0,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "label-3",
+        "surface": "red-fill",
+        "ratio": 1.96,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      },
+      {
+        "text": "green",
+        "surface": "bg",
+        "ratio": 9.73,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "green",
+        "surface": "surface",
+        "ratio": 9.0,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "green",
+        "surface": "surface-2",
+        "ratio": 8.41,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "green",
+        "surface": "well",
+        "ratio": 9.73,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "green",
+        "surface": "fill",
+        "ratio": 6.79,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: Text on a control fill is label or label-2; dim text steps up to label-2 on hover and selection, and a status shows as a dot and a word, not coloured text."
+      },
+      {
+        "text": "green",
+        "surface": "fill-strong",
+        "ratio": 5.95,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: As for fill."
+      },
+      {
+        "text": "green",
+        "surface": "fill-press",
+        "ratio": 4.81,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: As for fill."
+      },
+      {
+        "text": "green",
+        "surface": "glass-lens/bg",
+        "ratio": 8.29,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "green",
+        "surface": "glass-page/black",
+        "ratio": 8.65,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "green",
+        "surface": "glass-page/white",
+        "ratio": 4.91,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: Over the field view only label and label-2 sit on the glass; every other text colour sits on a solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "text": "green",
+        "surface": "glass-lens/white",
+        "ratio": 2.27,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "green",
+        "surface": "tint",
+        "ratio": 2.02,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "green",
+        "surface": "red-fill",
+        "ratio": 2.66,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      },
+      {
+        "text": "orange",
+        "surface": "bg",
+        "ratio": 9.57,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "surface",
+        "ratio": 8.85,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "surface-2",
+        "ratio": 8.27,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "well",
+        "ratio": 9.57,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "fill",
+        "ratio": 6.68,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "fill-strong",
+        "ratio": 5.85,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "fill-press",
+        "ratio": 4.73,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "glass-lens/bg",
+        "ratio": 8.15,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "glass-page/black",
+        "ratio": 8.51,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "glass-page/white",
+        "ratio": 4.83,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: Over the field view only label and label-2 sit on the glass; every other text colour sits on a solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "text": "orange",
+        "surface": "glass-lens/white",
+        "ratio": 2.23,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "orange",
+        "surface": "tint",
+        "ratio": 2.06,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "orange",
+        "surface": "red-fill",
+        "ratio": 2.62,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      },
+      {
+        "text": "red",
+        "surface": "bg",
+        "ratio": 5.77,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "surface",
+        "ratio": 5.34,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "surface-2",
+        "ratio": 4.99,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "well",
+        "ratio": 5.77,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "fill",
+        "ratio": 4.03,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Text on a control fill is label or label-2; dim text steps up to label-2 on hover and selection, and a status shows as a dot and a word, not coloured text."
+      },
+      {
+        "text": "red",
+        "surface": "fill-strong",
+        "ratio": 3.53,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "red",
+        "surface": "fill-press",
+        "ratio": 2.85,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "red",
+        "surface": "glass-lens/bg",
+        "ratio": 4.92,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "glass-page/black",
+        "ratio": 5.14,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "glass-page/white",
+        "ratio": 2.91,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Over the field view only label and label-2 sit on the glass; every other text colour sits on a solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "text": "red",
+        "surface": "glass-lens/white",
+        "ratio": 1.35,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "red",
+        "surface": "tint",
+        "ratio": 3.41,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "red",
+        "surface": "red-fill",
+        "ratio": 1.58,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      },
+      {
+        "text": "blue",
+        "surface": "bg",
+        "ratio": 5.39,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "blue",
+        "surface": "surface",
+        "ratio": 4.99,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "blue",
+        "surface": "surface-2",
+        "ratio": 4.66,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "blue",
+        "surface": "well",
+        "ratio": 5.39,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "blue",
+        "surface": "fill",
+        "ratio": 3.77,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Text on a control fill is label or label-2; dim text steps up to label-2 on hover and selection, and a status shows as a dot and a word, not coloured text."
+      },
+      {
+        "text": "blue",
+        "surface": "fill-strong",
+        "ratio": 3.3,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "blue",
+        "surface": "fill-press",
+        "ratio": 2.67,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "blue",
+        "surface": "glass-lens/bg",
+        "ratio": 4.6,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "blue",
+        "surface": "glass-page/black",
+        "ratio": 4.8,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "blue",
+        "surface": "glass-page/white",
+        "ratio": 2.72,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Over the field view only label and label-2 sit on the glass; every other text colour sits on a solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "text": "blue",
+        "surface": "glass-lens/white",
+        "ratio": 1.26,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "blue",
+        "surface": "tint",
+        "ratio": 3.65,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only on-tint (black) sits on the primary fill."
+      },
+      {
+        "text": "blue",
+        "surface": "red-fill",
+        "ratio": 1.48,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      },
+      {
+        "text": "on-tint",
+        "surface": "bg",
+        "ratio": 1.07,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: on-tint text never sits on bg."
+      },
+      {
+        "text": "on-tint",
+        "surface": "surface",
+        "ratio": 1.15,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: on-tint text never sits on surface."
+      },
+      {
+        "text": "on-tint",
+        "surface": "surface-2",
+        "ratio": 1.24,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: on-tint text never sits on surface-2."
+      },
+      {
+        "text": "on-tint",
+        "surface": "well",
+        "ratio": 1.07,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: on-tint text never sits on well."
+      },
+      {
+        "text": "on-tint",
+        "surface": "fill",
+        "ratio": 1.53,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Text on a control fill is label or label-2; dim text steps up to label-2 on hover and selection, and a status shows as a dot and a word, not coloured text."
+      },
+      {
+        "text": "on-tint",
+        "surface": "fill-strong",
+        "ratio": 1.75,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "on-tint",
+        "surface": "fill-press",
+        "ratio": 2.16,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "As for fill."
+      },
+      {
+        "text": "on-tint",
+        "surface": "glass-lens/bg",
+        "ratio": 1.25,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: on-tint text never sits on glass-lens/bg."
+      },
+      {
+        "text": "on-tint",
+        "surface": "glass-page/black",
+        "ratio": 1.2,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Not used: on-tint text never sits on glass-page/black."
+      },
+      {
+        "text": "on-tint",
+        "surface": "glass-page/white",
+        "ratio": 2.12,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Over the field view only label and label-2 sit on the glass; every other text colour sits on a solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "text": "on-tint",
+        "surface": "glass-lens/white",
+        "ratio": 4.58,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": false,
+        "fix": "Passes, but not used: Not used: every floating layer and every surface over the field view takes the page setting, never the lens setting (glass rule 1)."
+      },
+      {
+        "text": "on-tint",
+        "surface": "tint",
+        "ratio": 21.0,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "on-tint",
+        "surface": "red-fill",
+        "ratio": 3.9,
+        "min": 4.5,
+        "criterion": "WCAG 2.2 1.4.3",
+        "result": "fail",
+        "used": false,
+        "fix": "Only label (white) sits on the destructive fill."
+      }
+    ],
+    "non_text": [
+      {
+        "check": "Harc switch off-track #ffffff24 on surface",
+        "ratio": 1.51,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Off-track becomes 33 % white (#ffffff54), a solid fill with no rim."
+      },
+      {
+        "check": "Harc switch off-track #ffffff24 on docked glass",
+        "ratio": 1.55,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "As above."
+      },
+      {
+        "check": "Switch off-track #ffffff54 on surface",
+        "ratio": 3.0,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Switch off-track #ffffff54 on docked glass",
+        "ratio": 3.0,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Switch off-track #ffffff54 on surface-2",
+        "ratio": 3.0,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Switch off-track #ffffff54 on page glass over white",
+        "ratio": 2.54,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "A switch over the field view sits on the solid surface-2 patch (glass rule 1)."
+      },
+      {
+        "check": "Switch off-track #ffffff54 on the canvas",
+        "ratio": 2.92,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Switches sit on panels, never on the bare canvas."
+      },
+      {
+        "check": "Switch off-track hover #ffffff66 on surface",
+        "ratio": 3.83,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Switch knob #fff on the off-track (on surface)",
+        "ratio": 6.07,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Switch on-track #fff on surface",
+        "ratio": 18.2,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Switch knob on-tint #000 on the on-track #fff",
+        "ratio": 21.0,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Slider and progress track #ffffff24 (Harc) on surface",
+        "ratio": 1.51,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Tracks become 33 % white, like the switch off-track, so the full range is visible."
+      },
+      {
+        "check": "Slider and progress track #ffffff54 on surface",
+        "ratio": 3.0,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Slider and progress fill #fff on the track",
+        "ratio": 6.07,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Scroll thumb #ffffff47 (Harc 28 %) on surface",
+        "ratio": 2.5,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Idle thumb becomes 33 % white (#ffffff54)."
+      },
+      {
+        "check": "Scroll thumb #ffffff54 on surface",
+        "ratio": 3.0,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Scroll thumb hover #ffffff80 on surface",
+        "ratio": 5.32,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring #ffffffb3 on bg",
+        "ratio": 9.73,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11, 2.4.13",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring #ffffffb3 on surface",
+        "ratio": 9.31,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11, 2.4.13",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring #ffffffb3 on surface-2",
+        "ratio": 8.89,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11, 2.4.13",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring #ffffffb3 on docked glass",
+        "ratio": 8.81,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11, 2.4.13",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring #ffffffb3 on page glass over white",
+        "ratio": 5.86,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11, 2.4.13",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring #ffffffb3 on fill-press",
+        "ratio": 5.77,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11, 2.4.13",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Focus ring on surface next to a primary button #fff (the 2 px offset gap of surface separates them)",
+        "ratio": 1.95,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Not a required pair: the 2 px offset leaves the panel colour between ring and button, and 2.4.13 compares the ring with the unfocused pixels it replaces (9.26:1)."
+      },
+      {
+        "check": "Status dot red on surface",
+        "ratio": 5.34,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Status dot red on fill-strong (selected row)",
+        "ratio": 3.53,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Status dot red on fill-press",
+        "ratio": 2.85,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Pressed is a moment, not a state: a selected row uses fill-strong, where the dot is 3.53:1."
+      },
+      {
+        "check": "Status dot orange on fill-press",
+        "ratio": 4.73,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Status dot primary #fff on fill-press",
+        "ratio": 9.72,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Status dot blue on fill-strong",
+        "ratio": 3.3,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Destructive fill #d70015 on surface",
+        "ratio": 3.38,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Primary fill #fff on surface",
+        "ratio": 18.2,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Segmented thumb (14 % on the 10 % track) vs the track",
+        "ratio": 1.57,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "fail",
+        "used": false,
+        "fix": "Not required: the selected segment is also shown by its weight (Inter Medium) and read out by name; WCAG 1.4.11 asks for 3:1 only where the shape is the sole cue."
+      },
+      {
+        "check": "Tab indicator #fff (3 px) on surface",
+        "ratio": 18.2,
+        "min": 3.0,
+        "criterion": "WCAG 2.2 1.4.11",
+        "result": "pass",
+        "used": true
+      }
+    ],
+    "cvd_semantic": [
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "normal",
+        "pair": "green-orange",
+        "ciede2000": 47.9,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "normal",
+        "pair": "green-red",
+        "ciede2000": 77.1,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "normal",
+        "pair": "orange-red",
+        "ciede2000": 30.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "protan",
+        "pair": "green-orange",
+        "ciede2000": 7.0,
+        "min": 10,
+        "result": "fail"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "protan",
+        "pair": "green-red",
+        "ciede2000": 26.2,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "protan",
+        "pair": "orange-red",
+        "ciede2000": 22.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "deutan",
+        "pair": "green-orange",
+        "ciede2000": 9.7,
+        "min": 10,
+        "result": "fail"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "deutan",
+        "pair": "green-red",
+        "ciede2000": 7.9,
+        "min": 10,
+        "result": "fail"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "deutan",
+        "pair": "orange-red",
+        "ciede2000": 11.7,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "tritan",
+        "pair": "green-orange",
+        "ciede2000": 61.1,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "tritan",
+        "pair": "green-red",
+        "ciede2000": 73.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "as decided: green, orange, red",
+        "vision": "tritan",
+        "pair": "orange-red",
+        "ciede2000": 16.9,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "normal",
+        "pair": "primary-orange",
+        "ciede2000": 33.5,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "normal",
+        "pair": "primary-red",
+        "ciede2000": 41.4,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "normal",
+        "pair": "orange-red",
+        "ciede2000": 30.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "protan",
+        "pair": "primary-orange",
+        "ciede2000": 34.4,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "protan",
+        "pair": "primary-red",
+        "ciede2000": 43.3,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "protan",
+        "pair": "orange-red",
+        "ciede2000": 22.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "deutan",
+        "pair": "primary-orange",
+        "ciede2000": 31.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "deutan",
+        "pair": "primary-red",
+        "ciede2000": 35.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "deutan",
+        "pair": "orange-red",
+        "ciede2000": 11.7,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "tritan",
+        "pair": "primary-orange",
+        "ciede2000": 31.7,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "tritan",
+        "pair": "primary-red",
+        "ciede2000": 44.5,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "adopted: primary white, orange, red",
+        "vision": "tritan",
+        "pair": "orange-red",
+        "ciede2000": 16.9,
+        "min": 10,
+        "result": "pass"
+      }
+    ],
+    "traces_as_text": {
+      "#5BFF8F": {
+        "on surface": 13.99,
+        "on docked glass": 12.89
+      },
+      "#FFB000": {
+        "on surface": 9.93,
+        "on docked glass": 9.15
+      },
+      "#7FC8FF": {
+        "on surface": 10.06,
+        "on docked glass": 9.27
+      },
+      "#FF5E9C": {
+        "on surface": 6.35,
+        "on docked glass": 5.85
+      },
+      "#C9D9CE": {
+        "on surface": 12.39,
+        "on docked glass": 11.41
+      },
+      "#9C7BFF": {
+        "on surface": 5.8,
+        "on docked glass": 5.34
+      }
+    }
+  }
+}
