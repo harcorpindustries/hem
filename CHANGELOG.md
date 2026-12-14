@@ -7,24 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
-## [1.7.1] - 2026-12-14
-
 ### Added
 
-- Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
-  an index (`docs/README.md`), two tutorials (a first simulation in the app, a first agent
-  session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
-  release). PLAN.md carries each requirement's ID where it comes from, and the
-  traceability check now also fails when a requirement is missing from the plan.
-- Fuzzing ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard) Fuzzing check):
-  ClusterFuzzLite runs libFuzzer targets for the parsers of outside input: scene documents,
-  STL meshes, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) files, world checkpoints,
-  MCP ([MCP 2026-07-28](docs/standards.md#mcp)) messages
-  ([JSON-RPC 2.0](docs/standards.md#json-rpc)) and number parsing. They run with
-  AddressSanitizer and UndefinedBehaviorSanitizer, about five minutes per target on every pull
-  request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
-  coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
-  once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
 - MCP ([MCP 2026-07-28](docs/standards.md#mcp)): the whole app interface for agents, through
   its accessibility tree (the tree screen readers get through
   [AccessKit 0.24.0](docs/standards.md#accesskit)). On the app's agent link, `app_ui_tree`
@@ -46,6 +30,33 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `gui.agent_ui_tree_env`; the MCP fuzz target gains the new tools' argument shapes.
 - App: the log scale's range field in the Simulation panel has a name for screen readers
   ("Log scale range").
+
+### Fixed
+
+- App (found by the UI tree's end-to-end test, `gui.agent_ui_tree`): a button, card or link that the pointer was not over was marked disabled for screen
+  readers and ignored their press, and Space or Enter on it with the focus ring did nothing
+  (Nuklear's "read-only" widget state only means the pointer is elsewhere). Only a disabled
+  widget is disabled now, so a screen reader, the keyboard and `app_ui_act` can press any
+  button, such as the Close button of Settings.
+
+## [1.7.1] - 2026-12-14
+
+### Added
+
+- Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
+  an index (`docs/README.md`), two tutorials (a first simulation in the app, a first agent
+  session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
+  release). PLAN.md carries each requirement's ID where it comes from, and the
+  traceability check now also fails when a requirement is missing from the plan.
+- Fuzzing ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard) Fuzzing check):
+  ClusterFuzzLite runs libFuzzer targets for the parsers of outside input: scene documents,
+  STL meshes, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) files, world checkpoints,
+  MCP ([MCP 2026-07-28](docs/standards.md#mcp)) messages
+  ([JSON-RPC 2.0](docs/standards.md#json-rpc)) and number parsing. They run with
+  AddressSanitizer and UndefinedBehaviorSanitizer, about five minutes per target on every pull
+  request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
+  coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
+  once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
 
 ### Changed
 
@@ -131,14 +142,6 @@ Found by the new fuzzers; each crashing input is a regression file under
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
      their older Markdown layout. -->
 <!-- markdownlint-disable MD022 MD032 MD034 -->
-
-Found by the UI tree's end-to-end test (`gui.agent_ui_tree`):
-
-- App: a button, card or link that the pointer was not over was marked disabled for screen
-  readers and ignored their press, and Space or Enter on it with the focus ring did nothing
-  (Nuklear's "read-only" widget state only means the pointer is elsewhere). Only a disabled
-  widget is disabled now, so a screen reader, the keyboard and `app_ui_act` can press any
-  button, such as the Close button of Settings.
 
 ## [1.7.0] - 2026-12-14
 
