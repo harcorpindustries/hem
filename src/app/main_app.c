@@ -3575,6 +3575,7 @@ static void win_enter(App *app, int i) {
     app->w = &w->st;
     app->win_index = i + 1;
     hem_ui_focus_use(&app->w->focus, app->w->scale);
+    hem_ui_set_window_size((float)app->w->fb_w, (float)app->w->fb_h);
     if (w->ui_ready) {
         hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                             &app->w->ui.font_small->handle);
@@ -3586,6 +3587,7 @@ static void win_leave(App *app, int i) {
     app->w = &app->main_w;
     app->win_index = 0;
     hem_ui_focus_use(&app->w->focus, app->w->scale);
+    hem_ui_set_window_size((float)app->w->fb_w, (float)app->w->fb_h);
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }
@@ -5078,6 +5080,7 @@ int main(int argc, char **argv) {
             hem_app_update_display(&app); /* glass solid, reduced motion: this frame */
             hem_ui_frame(dt);
             hem_ui_focus_use(&app.w->focus, app.w->scale); /* the main window's ring */
+            hem_ui_set_window_size((float)app.w->fb_w, (float)app.w->fb_h);
             hem_timeline_update(&app.tl, dt, 30.0);
             last = now;
         }

@@ -46,6 +46,8 @@ typedef enum HemIcon {
  *  label-2, and any other colour (a status, a dim mark) gets a small solid HEM_COL_RAISED patch
  *  behind it. Set by the containers that draw glass; off when glass is drawn solid. */
 void hem_ui_glass_text(int on);
+/** The size of the window being built (framebuffer px): popovers stay inside it. */
+void hem_ui_set_window_size(float w, float h);
 int hem_ui_on_glass(void);
 /** The colour to draw text of colour `hex` in, here. */
 unsigned hem_ui_text_color(unsigned hex);

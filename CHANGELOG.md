@@ -22,8 +22,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and Linux (GNOME). Settings > Display has each as follow the system, on or off, the MCP
   ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view action reads and sets them,
   and `--reduce-transparency`, `--increase-contrast` and `--reduce-motion` force one for a
-  run. New tests: `gui.smoke_menu_solid`, `gui.smoke_about_solid`; new requirements
-  REQ-UI-006 (no rims) and REQ-UI-007 (glass follows the display settings).
+  run. Every glass size (blur, bend, shadow, patches) scales with the display and the
+  interface size, and combo lists stay inside the window. New tests:
+  `gui.smoke_menu_solid`, `gui.smoke_about_solid`, menus, Settings and About at 1024 × 640 and
+  at 1920 × 1080 at 1x and 2x (`gui.smoke_*_small`, `_1080`, `_2x`), Settings at 200 % text,
+  and the keyboard walk at those sizes (`gui.a11y_small`, `_1080`, `_2x`, `_small_200`); new
+  requirements REQ-UI-006 (no rims) and REQ-UI-007 (glass follows the display settings).
 
 ### Changed
 

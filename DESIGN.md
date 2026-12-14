@@ -787,6 +787,23 @@ solid for now. While a container is glass, `hem_ui_glass_text()` makes the text 
 rule (a): label-3 steps up to label-2, and a status colour or a coloured mark gets a small
 solid `HEM_COL_RAISED` patch. The 3D view's X-ray switch sits on a patch too.
 
+### Desktop sizes
+
+HEM keeps its desktop sizes (Inter at the 14 px base, 24 / 20 / 28 px rows). Every token is in
+logical px and is multiplied by the window's scale, which is the display's scale (100 to 300 %)
+times the interface size (Settings > General, up to 200 %): radii, spacing, the focus ring,
+the solid patches on glass, the blur radius, the bend and the shadow's offsets, blur and
+spread. Glass and shadows therefore look the same on a 1x and a Retina display, and the
+proportions hold at every size. Menus and submenus open on the side that fits and are cut to
+the window, sheets shrink to the window less 16 px a side, and combo lists get shorter (and
+scroll) near the bottom edge, so no popover leaves the window. CI takes screenshots of a menu,
+Settings > Display and About at the smallest window (1024 × 640), at 1920 × 1080 at 1x and at
+2x (`gui.smoke_menu_*`, `gui.smoke_settings_*`, `gui.smoke_about_*`) and of Settings at 200 %
+text (`gui.smoke_settings_200`), and walks every sheet with the keyboard checking for clipped,
+hidden or overlapping controls at each of those sizes and at 200 % text in the smallest
+window (`gui.a11y_small`, `gui.a11y_1080`, `gui.a11y_2x`, `gui.a11y_small_200`; WCAG 2.2
+1.4.4 and 1.4.10).
+
 ### Drop shadow
 
 Floating layers (menus, context menus, sheets, dialogs, popovers, tooltips, notices) take
