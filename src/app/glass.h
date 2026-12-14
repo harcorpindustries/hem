@@ -63,7 +63,7 @@ typedef struct HemGlass {
     HemGpu *gpu;
     WGPUTextureFormat format;
     WGPUBindGroupLayout layout;
-    WGPURenderPipeline down, blur, glass, blit;
+    WGPURenderPipeline down, blur_pass, glass, blit;
     WGPUSampler sampler;
     WGPUBuffer uniforms;
     uint32_t w, h; /* framebuffer size the textures were made for */
