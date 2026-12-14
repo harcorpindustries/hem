@@ -2919,7 +2919,7 @@ static void viewport_overlay(App *app) {
             char len[32], tk[32];
             hem_format_si(len_u, "m", 4, 1, len, sizeof len);
             hem_format_si(tick, "m", 3, 1, tk, sizeof tk);
-            char x_label[64];
+            char x_label[96];
             snprintf(x_label, sizeof x_label, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
             /* the view's own labels, which the pointer readout keeps clear of; the horizontal
              * length is drawn once the header and the vertical length are placed, and only
