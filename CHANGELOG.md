@@ -66,6 +66,10 @@ Found by the new fuzzers; each crashing input is a regression file under
   saved as `null`, which does not load.
 - Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
   saved scene loads again (it was refused before).
+- Scenes: a photon detector whose `min` or `max` is beyond the 32-bit float range
+  (±3.4 × 10³⁸ m) is refused. It became infinite in the detector's rectangle and was
+  saved in a form that did not load again. Scenes built through the API are checked the same
+  way.
 - App: Help > About HEM (and About in the macOS app menu) shows its **Close** button again.
   The sheet laid the button out in a second layout space, which starts below the first one
   (as tall as the window), so the button was off the screen and only Esc or another sheet

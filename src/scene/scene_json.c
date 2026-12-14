@@ -7,6 +7,7 @@
 
 #include <cJSON.h>
 
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -675,6 +676,14 @@ static int parse_photon_detector(Ctx *c, const cJSON *it, HemMonitor *m) {
         return fail(c, "detector '%s': give both 'min' and 'max', or neither", m->name);
     }
     if (rmin == 0) {
+        /* the rectangle is kept in single precision: a corner beyond its range would turn
+         * into an infinity that cannot be written back (IEEE 754-2019 binary32) */
+        for (int i = 0; i < 3; ++i) {
+            if (!(fabs(lo[i]) <= FLT_MAX && fabs(hi[i]) <= FLT_MAX)) {
+                return fail(c, "detector '%s': 'min' and 'max' must be within +/-%g m", m->name,
+                            (double)FLT_MAX);
+            }
+        }
         const int ua = m->axis == 0 ? 1 : 0, va = m->axis == 2 ? 1 : 2;
         m->has_rect = 1;
         m->rect[0] = (float)lo[ua];
