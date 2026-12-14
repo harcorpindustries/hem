@@ -2790,6 +2790,7 @@ static char *agent_state(App *app) {
         cJSON_AddStringToObject(ds, "source",
                                 sources[si->source >= 0 && si->source < 3 ? si->source : 1]);
         cJSON_AddBoolToObject(ds, "floored", si->floored);
+        cJSON_AddBoolToObject(ds, "capped", si->capped);
         cJSON_AddStringToObject(
             ds, "layout",
             classes[app->w->layout_class >= 0 && app->w->layout_class < 3 ? app->w->layout_class
@@ -3571,13 +3572,15 @@ static int parse_screen(const char *env, HemScreen *scr, float *scale) {
 }
 
 static HemScreen window_screen(App *app) {
-    HemScreen scr = {system_scale(app), 0, 0, 0, 0, 0};
+    HemScreen scr = {system_scale(app), 0, 0, 0, 0, 0, 0, 0};
     const char *env = getenv("HEM_SCREEN"); // NOLINT(concurrency-mt-unsafe): read at start
     float es = 0.0f;
     if (env && parse_screen(env, &scr, &es) == 0) {
         if (es > 0.0f && app->forced_scale <= 0.0f) {
             scr.os_scale = es;
         }
+        scr.work_w = scr.mode_w; /* the simulated monitor's mode is in framebuffer px */
+        scr.work_h = scr.mode_h;
         return scr;
     }
     GLFWmonitor *m = app->w->window ? window_monitor(app->w->window) : NULL;
@@ -3586,6 +3589,12 @@ static HemScreen window_screen(App *app) {
         scr.mode_w = vm->width;
         scr.mode_h = vm->height;
         glfwGetMonitorPhysicalSize(m, &scr.mm_w, &scr.mm_h);
+        int wx = 0, wy = 0, ww = 0, wh = 0;
+        glfwGetMonitorWorkarea(m, &wx, &wy, &ww, &wh);
+        /* screen coordinates to framebuffer px: the window's own ratio */
+        const float k = app->w->win_w > 0 ? (float)app->w->fb_w / (float)app->w->win_w : 1.0f;
+        scr.work_w = (int)((float)ww * k);
+        scr.work_h = (int)((float)wh * k);
 #ifdef __APPLE__
         scr.mode_in_points = 1; /* macOS gives the mode in points */
 #endif

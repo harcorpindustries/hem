@@ -2919,12 +2919,21 @@ static void viewport_overlay(App *app) {
             char len[32], tk[32];
             hem_format_si(len_u, "m", 4, 1, len, sizeof len);
             hem_format_si(tick, "m", 3, 1, tk, sizeof tk);
-            snprintf(buf, sizeof buf, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
-            /* the view's own labels, which the pointer readout keeps clear of */
+            char x_label[64];
+            snprintf(x_label, sizeof x_label, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
+            /* the view's own labels, which the pointer readout keeps clear of; the horizontal
+             * length is drawn once the header and the vertical length are placed, and only
+             * where it clears them (a small slice at a large text size has no room for both) */
             struct nk_rect labels[4];
-            labels[0] =
-                nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, buf), f->height);
-            overlay_text(cv, f, labels[0].x, labels[0].y, buf, HEM_COL_TEXT_DIM, 255);
+            labels[0] = nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, x_label),
+                                f->height);
+            /* source names are drawn last too, where they clear the view's labels */
+            struct {
+                float x, y;
+                const char *name;
+                unsigned char a;
+            } names[32];
+            int n_names = 0;
             /* the vertical length goes at the slice's top left once the header is placed: it
              * moves below the header's lines when the slice reaches up beside them */
             char v_label[48];
@@ -2982,8 +2991,13 @@ static void viewport_overlay(App *app) {
                 const int pulse = ((long)(hem_clock_seconds() * 3.0)) & 1;
                 nk_stroke_polygon(cv, pts, 4, S(1.5f),
                                   hem_nk(HEM_COL_WARN, on ? (pulse ? 255 : 150) : 70));
-                overlay_text(cv, f, x + q + S(3), y - f->height * 0.5f, sim->scene.sources[i].name,
-                             HEM_COL_WARN, on ? 255 : 90);
+                if (n_names < 32) {
+                    names[n_names].x = x + q + S(3);
+                    names[n_names].y = y - f->height * 0.5f;
+                    names[n_names].name = sim->scene.sources[i].name;
+                    names[n_names].a = (unsigned char)(on ? 255 : 90);
+                    ++n_names;
+                }
             }
             for (int i = 0; i < sim->scene.n_probes; ++i) {
                 float x, y;
@@ -3048,9 +3062,36 @@ static void viewport_overlay(App *app) {
                 if (lx < head_right && ly < head_bottom) {
                     ly = head_bottom + S(4);
                 }
-                overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
                 labels[1] = nk_rect(lx, ly, text_width(f, v_label), f->height);
                 labels[2] = nk_rect(hx, hy, head_right - hx, head_bottom - hy);
+                /* the vertical length where it clears the header, the horizontal one where it
+                 * clears both: on a slice too small for them the ticks stay, the words go */
+                if (rects_overlap(labels[1], labels[2])) {
+                    labels[1] = nk_rect(lx, ly, 0, 0);
+                } else {
+                    overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
+                }
+                if (rects_overlap(labels[0], labels[1]) || rects_overlap(labels[0], labels[2])) {
+                    labels[0] = nk_rect(labels[0].x, labels[0].y, 0, 0);
+                } else {
+                    overlay_text(cv, f, labels[0].x, labels[0].y, x_label, HEM_COL_TEXT_DIM, 255);
+                }
+                /* each source's name where it clears the view's labels and the names before */
+                struct nk_rect placed[32];
+                int n_placed = 0;
+                for (int k = 0; k < n_names; ++k) {
+                    const struct nk_rect nr =
+                        nk_rect(names[k].x, names[k].y, text_width(f, names[k].name), f->height);
+                    int clear = !rects_overlap(nr, labels[0]) && !rects_overlap(nr, labels[1]) &&
+                                !rects_overlap(nr, labels[2]);
+                    for (int m = 0; clear && m < n_placed; ++m) {
+                        clear = !rects_overlap(nr, placed[m]);
+                    }
+                    if (clear) {
+                        overlay_text(cv, f, nr.x, nr.y, names[k].name, HEM_COL_WARN, names[k].a);
+                        placed[n_placed++] = nr;
+                    }
+                }
             }
             {
                 /* the colour bar and its range under it (drawn below) */

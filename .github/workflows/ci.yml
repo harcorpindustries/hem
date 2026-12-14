@@ -242,7 +242,9 @@ jobs:
           # a monitor with no physical size: Auto keeps the system's scale, so the screenshots
           # are at the sizes their tests name (the adaptive-size tests set their own monitor)
           HEM_SCREEN: "1920x1080:0x0:1"
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
+        # the X screen is as large as the largest window a test asks for (3840 x 2160), or
+        # the server shrinks the window to it
+        run: xvfb-run -a -s "-screen 0 3840x2160x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui

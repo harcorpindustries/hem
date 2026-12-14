@@ -34,7 +34,13 @@ typedef struct HemScreen {
     int mode_w, mode_h; /* its video mode */
     int mode_in_points; /* 1 when the mode is in points (macOS): physical px = points x scale */
     int mm_w, mm_h;     /* its physical size, 0 when not reported */
+    int work_w, work_h; /* its work area in framebuffer px, 0 when not known */
 } HemScreen;
+
+/* The smallest window, in logical px, that the layout is proven at (gui.a11y_size): a scale
+ * that would leave the monitor's work area smaller is held at the largest that doesn't */
+#define HEM_UI_LEAST_W 960.0
+#define HEM_UI_LEAST_H 540.0
 
 enum {
     HEM_SCALE_PHYSICAL = 0, /* the density is known and believed */
@@ -50,6 +56,7 @@ typedef struct HemScaleInfo {
     float cap_arcmin; /* the base text's capital height in minutes of arc (0 when not known) */
     int source;       /* HEM_SCALE_* */
     int floored;      /* a floor raised the scale */
+    int capped;       /* the monitor's work area held it down */
 } HemScaleInfo;
 
 /** Physical pixels per inch of `scr`, or 0 with *source set when unknown or implausible. */

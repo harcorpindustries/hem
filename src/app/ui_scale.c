@@ -76,6 +76,17 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
         floored = pct > 0;
     }
     s = ceil(s * 16.0 - 1e-9) / 16.0; /* sixteenths, rounded up so the floors still hold */
+    /* the layout needs HEM_UI_LEAST_W x _H logical px: on a monitor too small for the size
+     * asked (200 % on a 13 in laptop at 2x), the largest scale that leaves it that much */
+    int capped = 0;
+    if (scr && scr->work_w > 0 && scr->work_h > 0) {
+        const double cw = scr->work_w / HEM_UI_LEAST_W, ch = scr->work_h / HEM_UI_LEAST_H;
+        const double cap = floor((cw < ch ? cw : ch) * 16.0 + 1e-9) / 16.0;
+        if (s > cap && cap >= 1.0) {
+            s = cap;
+            capped = 1;
+        }
+    }
     if (s < 0.5) {
         s = 0.5;
     } else if (s > 6.0) {
@@ -88,6 +99,7 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
         info->cap_arcmin = (float)hem_ui_cap_arcmin(s, ppi);
         info->source = source;
         info->floored = floored;
+        info->capped = capped;
     }
     return (float)s;
 }

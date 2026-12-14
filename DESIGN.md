@@ -836,11 +836,19 @@ most desktop monitors, so Auto, and the floor, make HEM larger than it was:
 | --- | --- | --- | --- | --- |
 | 24 in, 1920 × 1080 at 1x | 91.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
 | 27 in, 2560 × 1440 at 1x | 108.9 ppi | 11.2 minutes of arc | ×1.44 (the 16-minute floor) | 16.2 minutes of arc |
-| 13 in laptop, 2560 × 1600 at 2x | 227.4 ppi | 10.8 minutes of arc | ×1.50 (the floor) | 16.2 minutes of arc |
+| 13 in laptop, 2560 × 1600 at 2x | 227.4 ppi | 10.8 minutes of arc | ×1.31 (the work area) | 14.1 minutes of arc |
 | 32 in, 3840 × 2160 at 1.5x | 137.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
 | 32 in, 3840 × 2160 at 2x | 137.8 ppi | 17.8 minutes of arc | ×1.19 | 21.1 minutes of arc |
 
 `unit.ui_scale` prints these for each run.
+
+One limit sits above the floors: the layout is proven down to 960 × 540 logical px
+(`gui.a11y_size`), so a scale that would leave the monitor's work area smaller than that is
+held at the largest that doesn't, and the state's `view.display_size.capped` says so. On a
+13 in laptop at 2x that is ×1.31 whether Auto or 200 % is asked for. Its capital is then 14.1
+minutes of arc at 600 mm, under the 16-minute floor; at the 500 mm a laptop is usually seen
+from it is 17.0. The screen is too small for both the floor at 600 mm and the layout, and the
+layout wins, so nothing is cut off.
 
 Note: the arcminute values are the ones HEM was asked to meet; the text of ISO 9241-303 is
 not freely available, and the clause number and the 16 / 20-22 minute values have not been

@@ -14,7 +14,7 @@
 #include <stdio.h>
 
 static HemScreen screen(int w, int h, int mm_w, int mm_h, float os) {
-    HemScreen s = {os, w, h, 0, mm_w, mm_h};
+    HemScreen s = {os, w, h, 0, mm_w, mm_h, 0, 0};
     return s;
 }
 
@@ -104,6 +104,24 @@ static void test_floors(void) {
     CHECK(info.scale >= 1.5f && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
 }
 
+static void test_work_area_cap(void) {
+    /* 200 % on a 13 in laptop at 2x would leave 640 x 400 logical px: held at the largest
+     * scale that leaves the 960 x 540 the layout is proven at */
+    HemScreen lap = screen(2560, 1600, 286, 179, 2.0f);
+    lap.work_w = 2560;
+    lap.work_h = 1600;
+    HemScaleInfo info;
+    const float s = hem_ui_scale_compute(&lap, 200, &info);
+    CHECK(info.capped);
+    CHECK(2560.0f / s >= (float)HEM_UI_LEAST_W && 1600.0f / s >= (float)HEM_UI_LEAST_H - 1.0f);
+    CHECK(s < 4.0f);
+    /* a 1920 x 1080 monitor at 200 %: exactly 960 x 540, not held */
+    HemScreen fhd = screen(1920, 1080, 0, 0, 1.0f);
+    fhd.work_w = 1920;
+    fhd.work_h = 1080;
+    CHECK(hem_ui_scale_compute(&fhd, 200, &info) == 2.0f && !info.capped);
+}
+
 static void test_layout_class(void) {
     CHECK(hem_layout_class(1000.0f, -1) == HEM_LAYOUT_COMPACT);
     CHECK(hem_layout_class(1600.0f, -1) == HEM_LAYOUT_REGULAR);
@@ -126,6 +144,7 @@ int main(void) {
     RUN_TEST(test_auto);
     RUN_TEST(test_fallback);
     RUN_TEST(test_floors);
+    RUN_TEST(test_work_area_cap);
     RUN_TEST(test_layout_class);
     return TEST_EXIT();
 }
