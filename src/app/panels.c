@@ -2787,12 +2787,21 @@ static int project(const App *app, const double pos[3], HemComponent comp, float
     return 1;
 }
 
+static float text_width(const struct nk_user_font *f, const char *t) {
+    return f->width(f->userdata, f->height, t, (int)strlen(t));
+}
+
+static int rects_overlap(struct nk_rect a, struct nk_rect b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
 static void overlay_text(struct nk_command_buffer *cv, const struct nk_user_font *f, float x,
                          float y, const char *t, unsigned hex, unsigned char a) {
     int len = (int)strlen(t);
     float tw = f->width(f->userdata, f->height, t, len);
     nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, nk_rgba(0, 0, 0, 0),
                  hem_nk(hex, a));
+    hem_ui_audit_text(nk_rect(x, y, tw, f->height), t); /* no two labels drawn over each other */
 }
 
 /* Colour bar of the field view's colour map (src/io/slice_image.c matches shaders/slice.wgsl
@@ -2913,11 +2922,16 @@ static void viewport_overlay(App *app) {
             hem_format_si(len_u, "m", 4, 1, len, sizeof len);
             hem_format_si(tick, "m", 3, 1, tk, sizeof tk);
             snprintf(buf, sizeof buf, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
-            overlay_text(cv, f, r.x + S(8), r.y + r.h - f->height - S(4), buf, HEM_COL_TEXT_DIM,
-                         255);
+            /* the view's own labels, which the pointer readout keeps clear of */
+            struct nk_rect labels[4];
+            labels[0] =
+                nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, buf), f->height);
+            overlay_text(cv, f, labels[0].x, labels[0].y, buf, HEM_COL_TEXT_DIM, 255);
+            /* the vertical length goes at the slice's top left once the header is placed: it
+             * moves below the header's lines when the slice reaches up beside them */
+            char v_label[48];
             hem_format_si(len_v, "m", 4, 1, len, sizeof len);
-            snprintf(buf, sizeof buf, "%c ^ %s", "XYZ"[va], len);
-            overlay_text(cv, f, r.x + S(8), r.y + S(4), buf, HEM_COL_TEXT_DIM, 255);
+            snprintf(v_label, sizeof v_label, "%c ^ %s", "XYZ"[va], len);
 
             /* TFSF box: dashed amber outline where the plane cuts it */
             if (g->tfsf) {
@@ -3027,6 +3041,26 @@ static void viewport_overlay(App *app) {
                 snprintf(buf, sizeof buf, "Zoom %.2fx", (double)app->w->zoom);
             }
             overlay_text(cv, f, hx, hy + f->height + S(2), buf, HEM_COL_TEXT_DIM, 255);
+            {
+                const float hint_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
+                const float head_right = hx + (head_w > hint_w ? head_w : hint_w);
+                const float head_bottom = hy + 2.0f * f->height + S(2);
+                const float lx = r.x + S(8);
+                float ly = r.y + S(4);
+                if (lx < head_right && ly < head_bottom) {
+                    ly = head_bottom + S(4);
+                }
+                overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
+                labels[1] = nk_rect(lx, ly, text_width(f, v_label), f->height);
+                labels[2] = nk_rect(hx, hy, head_right - hx, head_bottom - hy);
+            }
+            {
+                /* the colour bar and its range under it (drawn below) */
+                const float cw = S(180);
+                labels[3] = nk_rect(v.x + v.w - cw - S(HEM_UI_INSET),
+                                    v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(12), cw,
+                                    f->height + S(12));
+            }
 
             /* crosshair + readout */
             if (app->w->cursor_u >= 0) {
@@ -3046,9 +3080,27 @@ static void viewport_overlay(App *app) {
                 snprintf(buf, sizeof buf, "%c %s  %c %s  %s %s", "XYZ"[ua], su, "XYZ"[va], sv,
                          k_comp_items[app->w->view.component], sval);
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
-                float bx = mx + S(14), by = my + S(14);
-                if (bx + bw > v.x + v.w) {
-                    bx = mx - bw - S(14);
+                const float bh = f->height + S(8);
+                /* below right of the pointer, else below left, above right, above left: the
+                 * first place wholly in the view that covers none of the view's labels (at
+                 * 200 % the readout is wide enough to meet the axis length) */
+                float bx = 0.0f, by = 0.0f;
+                for (int k = 0; k < 4; ++k) {
+                    float tx = k & 1 ? mx - bw - S(14) : mx + S(14);
+                    float ty = k & 2 ? my - bh - S(14) : my + S(14);
+                    tx = fminf(fmaxf(tx, v.x + S(4)), v.x + v.w - bw - S(4));
+                    ty = fminf(fmaxf(ty, v.y + S(4)), v.y + v.h - bh - S(4));
+                    int clear = 1;
+                    for (int j = 0; j < 4 && clear; ++j) {
+                        clear = !rects_overlap(nk_rect(tx, ty, bw, bh), labels[j]);
+                    }
+                    if (k == 0 || clear) {
+                        bx = tx;
+                        by = ty;
+                    }
+                    if (clear) {
+                        break;
+                    }
                 }
                 nk_fill_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0, hem_nk(HEM_COL_BG, 225));
                 nk_stroke_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0, 1.0f,

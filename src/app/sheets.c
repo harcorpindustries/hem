@@ -89,8 +89,11 @@ static const Shortcut k_view[] = {
     {"Scroll a list", "Scroll a panel, list or menu"},
 };
 
+/* The card drawn this frame: a click on the backdrop outside it may close the sheet. */
+static struct nk_rect g_card;
+
 /* Dim the window and draw a card of w x h; returns the card. */
-static struct nk_rect card(App *app, float w, float h) {
+struct nk_rect hem_sheet_card(App *app, float w, float h) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
     nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
@@ -100,10 +103,11 @@ static struct nk_rect card(App *app, float w, float h) {
     nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_PANEL, 255));
     hem_ui_audit_overlay(c, HEM_UI_OVERLAY_MODAL);
     hem_a11y_ui_pane(app->w->nk, HEM_A11Y_DIALOG, NULL); /* a modal dialog for screen readers */
+    g_card = c;
     return c;
 }
 
-static float title_at(App *app, struct nk_rect c, const char *title) {
+float hem_sheet_title(App *app, struct nk_rect c, const char *title) {
     struct nk_context *ctx = app->w->nk;
     hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, title); /* the dialog is named by its title */
     const struct nk_user_font *tf =
@@ -140,36 +144,14 @@ static float shortcut_column(App *app, float x, float y, float w, const Shortcut
     return y;
 }
 
-/* A right-aligned row of buttons along the bottom of the card. Returns the button clicked
- * (0-based) or -1. kinds[i] is a HemButtonKind. */
-static int buttons(App *app, struct nk_rect c, const char *const *labels, const int *kinds, int n) {
-    struct nk_context *ctx = app->w->nk;
-    const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
-    float bx = c.x + c.w - S(24);
-    int hit = -1;
-    nk_layout_space_begin(ctx, NK_STATIC, full.h, n);
-    for (int i = 0; i < n; ++i) {
-        bx -= bw;
-        nk_layout_space_push(ctx, nk_rect(bx, by, bw, bh));
-        if (hem_ui_button(ctx, labels[i], HEM_ICON_NONE, (HemButtonKind)kinds[i], HEM_COL_ACCENT,
-                          app->w->scale)) {
-            hit = i;
-        }
-        bx -= S(8);
-    }
-    nk_layout_space_end(ctx);
-    return hit;
-}
-
 static void shortcuts_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const int ng = (int)(sizeof k_general / sizeof k_general[0]);
     const int nv = (int)(sizeof k_view / sizeof k_view[0]);
     const int rows = ng > nv ? ng : nv;
     const struct nk_rect c =
-        card(app, S(840), S(28) * (float)rows + S(24 + 28 + 20 + 16 + 32 + 24));
-    const float top = title_at(app, c, "Keyboard shortcuts") + S(20);
+        hem_sheet_card(app, S(840), S(28) * (float)rows + S(24 + 28 + 20 + 16 + 32 + 24));
+    const float top = hem_sheet_title(app, c, "Keyboard shortcuts") + S(20);
     /* the list scrolls when the window is too short for it */
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
     const struct nk_rect list = nk_rect(c.x + S(24), top, c.w - S(48), by - S(16) - top);
@@ -212,7 +194,7 @@ static void shortcuts_sheet(App *app) {
 
 static void about_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
-    const struct nk_rect c = card(app, S(480), S(388));
+    const struct nk_rect c = hem_sheet_card(app, S(480), S(388));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *display = &app->w->ui.font_display->handle;
@@ -249,26 +231,29 @@ static void about_sheet(App *app) {
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,
                        "\xc2\xa9 2026 Harcorp Industries. All rights reserved.", HEM_COL_TEXT_DIM);
     y += lh;
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 1);
+    /* one layout space for the link and the button: a second one would start below the
+     * first, which is the window's height, and put Close off the screen */
+    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
     nk_layout_space_push(ctx, nk_rect(c.x + S(24), y, S(160), f->height + S(4)));
     if (hem_ui_link(ctx, "harcorp.ai", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
         if (hem_open_url(HEM_BRAND_URL) != 0) {
             HEM_WARN("cannot open a browser; Harcorp Industries is at %s", HEM_BRAND_URL);
         }
     }
-    nk_layout_space_end(ctx);
-    static const char *const labels[1] = {"Close"};
-    static const int kinds[1] = {HEM_BTN_SECONDARY};
-    if (buttons(app, c, labels, kinds, 1) == 0) {
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
+    nk_layout_space_end(ctx);
 }
 
 static void path_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const int open = app->sheet == HEM_SHEET_OPEN_PATH;
-    const struct nk_rect c = card(app, S(560), S(216));
-    const float top = title_at(app, c, open ? "Open scene" : "Save scene as");
+    const struct nk_rect c = hem_sheet_card(app, S(560), S(216));
+    const float top = hem_sheet_title(app, c, open ? "Open scene" : "Save scene as");
     const struct nk_user_font *f = ctx->style.font;
     hem_ui_text_bottom(nk_window_get_canvas(ctx), f, c.x + S(24), top + S(12) + f->height,
                        open ? "There is no file dialog on this system. Type the path of a "
@@ -280,13 +265,18 @@ static void path_sheet(App *app) {
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 3);
     nk_layout_space_push(
         ctx, nk_rect(c.x + S(24), top + S(12) + f->height + S(16), c.w - S(48), S(HEM_UI_ROW + 4)));
-    if (app->sheet_focus) {
+    if (app->sheet_focus > 0) {
+        /* on its first frame the field has the cursor, and the ring (it is the first stop) */
         nk_edit_focus(ctx, 0);
-        app->sheet_focus = 0;
+        hem_ui_focus_set(&app->w->modal_focus, 1);
+    } else if (app->sheet_focus < 0) {
+        nk_edit_unfocus(ctx); /* Tab left the field (key_input in main_app.c) */
     }
+    app->sheet_focus = 0;
+    hem_ui_focus_edit(ctx); /* in the Tab order: Space or Enter puts the cursor back in it */
     const nk_flags ev =
         hem_ui_edit(ctx, (nk_flags)NK_EDIT_FIELD | (nk_flags)NK_EDIT_SIG_ENTER, app->sheet_path,
-                    (int)sizeof app->sheet_path, open ? "Scene file to open" : "Save as", 0);
+                    (int)sizeof app->sheet_path, open ? "Scene file to open" : "Save as", 1);
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
     int hit = -1;
     nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
@@ -403,7 +393,8 @@ static void palette_sheet(App *app) {
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
     const float row = S(32), field_h = S(HEM_UI_ROW + 4), hint_h = f->height + S(20);
-    const struct nk_rect c = card(app, S(640), S(24) + field_h + S(16) + row * 10 + hint_h + S(16));
+    const struct nk_rect c =
+        hem_sheet_card(app, S(640), S(24) + field_h + S(16) + row * 10 + hint_h + S(16));
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 1);
     /* the search field: everything typed goes to it */
@@ -629,8 +620,8 @@ static void settings_page(App *app, int tab) {
 
 static void settings_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
-    const struct nk_rect c = card(app, S(760), S(460));
-    const float top = title_at(app, c, "Settings") + S(20);
+    const struct nk_rect c = hem_sheet_card(app, S(760), S(460));
+    const float top = hem_sheet_title(app, c, "Settings") + S(20);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
@@ -675,17 +666,47 @@ static void settings_sheet(App *app) {
     nk_layout_space_end(ctx);
 }
 
+int hem_sheet_light_dismiss(HemSheet sheet) {
+    /* About, the shortcuts and the command palette only show things (the palette's search is
+     * typed again in a moment); Settings applies its edits as they are made but is a working
+     * card, the validation report may be running, and the path prompt holds a typed path */
+    return sheet == HEM_SHEET_ABOUT || sheet == HEM_SHEET_SHORTCUTS || sheet == HEM_SHEET_PALETTE;
+}
+
+/* A click on the dimmed backdrop, pressed and released outside the card, closes a sheet that
+ * holds nothing to lose. A press that began before the sheet was drawn (the menu item that
+ * opened it) or inside the card (a drag out of it) does not. */
+static void backdrop_click(App *app, HemSheet shown) {
+    static int armed;
+    static long last_frame = -2;
+    const struct nk_input *in = &app->w->nk->input;
+    if (app->frame != last_frame + 1) {
+        armed = 0; /* the sheet was not up on the frame before */
+    }
+    last_frame = app->frame;
+    const int outside = !nk_input_is_mouse_hovering_rect(in, g_card);
+    if (nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT)) {
+        armed = outside && hem_sheet_light_dismiss(shown);
+    } else if (nk_input_is_mouse_released(in, NK_BUTTON_LEFT)) {
+        if (armed && outside && app->sheet == (int)shown) {
+            app->sheet = HEM_SHEET_NONE;
+        }
+        armed = 0;
+    }
+}
+
 void hem_sheet_frame(App *app) {
     if (app->sheet == HEM_SHEET_NONE) {
         return;
     }
     struct nk_context *ctx = app->w->nk;
     const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
+    const HemSheet shown = (HemSheet)app->sheet;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "sheet", full, NK_WINDOW_NO_SCROLLBAR)) {
         nk_window_set_focus(ctx, "sheet");
-        switch ((HemSheet)app->sheet) {
+        switch (shown) {
         case HEM_SHEET_SHORTCUTS:
             shortcuts_sheet(app);
             break;
@@ -708,6 +729,7 @@ void hem_sheet_frame(App *app) {
         case HEM_SHEET_NONE:
             break;
         }
+        backdrop_click(app, shown);
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);

@@ -50,12 +50,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   script. `assets/brand/README.md` gives the minimum size of each lockup and which goes where;
   the unused 48 px stacked wordmark is removed.
 
-<!-- Released sections below are kept exactly as released (Keep a Changelog), including
-     their older Markdown layout. -->
-<!-- markdownlint-disable MD022 MD032 MD034 -->
-
-### Fixed
-
 Found by the new fuzzers; each crashing input is a regression file under
 `tests/fuzz/regressions/`.
 
@@ -76,6 +70,44 @@ Found by the new fuzzers; each crashing input is a regression file under
   (±3.4 × 10³⁸ m) is refused. It became infinite in the detector's rectangle and was
   saved in a form that did not load again. Scenes built through the API are checked the same
   way.
+- App: Help > About HEM (and About in the macOS app menu) shows its **Close** button again.
+  The sheet laid the button out in a second layout space, which starts below the first one
+  (as tall as the window), so the button was off the screen and only Esc or another sheet
+  closed it. The harcorp.ai link and Close now share one layout space, like every other
+  sheet.
+- App: a click on the dimmed backdrop outside the card closes About HEM, Keyboard shortcuts
+  and Find a command, as platform interface guidelines
+  ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)) close informational
+  surfaces. Settings, the validation report and the Open / Save as path prompt still need
+  Close, Cancel or Esc.
+- App: Tab in the Open / Save as path prompt moves from the text field to its buttons
+  instead of staying in the field, and the field is in the sheet's Tab order.
+- App: the Validation report sheet is a named modal dialog for screen readers, like the
+  other sheets, and keeps the keyboard focus inside its card.
+- App: the slice view's axis length ("Y ^ 140 mm") no longer sits under the dim hint line
+  ("drag or two-finger scroll to pan") when the slice reaches up beside the header; it moves
+  below the header's lines.
+- App: the slice view's pointer readout stays wholly inside the view (at 200 % its left part
+  was cut off) and keeps clear of the view's labels: it moves to another side of the pointer
+  instead of covering the axis lengths, the header or the colour bar.
+- App: empty states (the Probes panel's "No probes", the Sound and Flow views) end their
+  lines with an ellipsis in a narrow panel instead of being cut off at both edges, and the
+  Sound view's last time label ends at the plot's right edge instead of running out of the
+  view.
+- App: the keyboard focus ring of a control at the edge of its panel (the Log panel's
+  collapse button at 200 %) is drawn whole instead of being cut off by the panel's edge.
+- Tests: `hem --a11y-test` (`gui.a11y` and the other accessibility runs) opens every sheet,
+  not only Settings: About HEM, Keyboard shortcuts, Validation report, both path prompts and
+  Find a command. Each must have every control wholly on the screen, a Close or Cancel button
+  that Tab reaches (the command palette: a search field with the cursor), and close with Esc
+  with the focus back where it was; failures name the [WCAG 2.2](docs/standards.md#wcag)
+  success criterion. It also fails when two labels drawn on a view cover each other, when a
+  focus ring is cut off by its panel's edge, and when the "Discard this run?" dialog has no
+  Cancel button that Tab reaches.
+
+<!-- Released sections below are kept exactly as released (Keep a Changelog), including
+     their older Markdown layout. -->
+<!-- markdownlint-disable MD022 MD032 MD034 -->
 
 ## [1.7.0] - 2026-12-14
 

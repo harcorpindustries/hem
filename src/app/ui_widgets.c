@@ -110,6 +110,14 @@ void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind) {
     }
 }
 
+void hem_ui_audit_text(struct nk_rect r, const char *text) {
+    if (g_audit && g_audit->n_texts < HEM_UI_AUDIT_TEXTS_MAX && r.w > 0.0f && r.h > 0.0f) {
+        HemUiAuditText *t = &g_audit->texts[g_audit->n_texts++];
+        t->r = r;
+        snprintf(t->text, sizeof t->text, "%.47s", text ? text : "");
+    }
+}
+
 void hem_ui_audit_status(const char *text, unsigned color) {
     if (!g_audit || color != HEM_COL_ALERT) {
         return;
@@ -183,15 +191,31 @@ int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_r
     g_last_focused = focused;
     const struct nk_rect clip =
         ctx->current && ctx->current->layout ? ctx->current->layout->clip : nk_rect(0, 0, 0, 0);
-    int drawn = 0;
+    int drawn = 0, whole = 0;
     if (focused) {
         scroll_into_view(ctx, hit);
         if (rects_meet(ring, clip)) {
-            const float g = 2.0f * scale;
-            nk_stroke_rect(nk_window_get_canvas(ctx),
-                           nk_rect(ring.x - g, ring.y - g, ring.w + 2 * g, ring.h + 2 * g),
+            /* the ring lies outside the control: a control at the edge of its panel's area
+             * would have its ring cut by that edge, so it is drawn with the area grown by the
+             * ring's width */
+            struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+            const struct nk_rect old = cv->clip;
+            const float g = 2.0f * scale, m = 4.0f * scale;
+            const struct nk_rect wide =
+                nk_rect(old.x - m, old.y - m, old.w + 2.0f * m, old.h + 2.0f * m);
+            struct nk_rect outer = ring; /* the ring's outer edge: its gap plus half its width */
+            outer.x -= g + scale;
+            outer.y -= g + scale;
+            outer.w += 2.0f * (g + scale);
+            outer.h += 2.0f * (g + scale);
+            nk_push_scissor(cv, wide);
+            nk_stroke_rect(cv, nk_rect(ring.x - g, ring.y - g, ring.w + 2 * g, ring.h + 2 * g),
                            radius + g, 2.0f * scale, hem_nk(HEM_COL_ACCENT, 255));
+            nk_push_scissor(cv, old);
             drawn = 1;
+            whole = outer.x >= wide.x - 0.5f && outer.y >= wide.y - 0.5f &&
+                    outer.x + outer.w <= wide.x + wide.w + 0.5f &&
+                    outer.y + outer.h <= wide.y + wide.h + 0.5f;
         }
     }
     if (g_audit && g_audit->n < HEM_UI_AUDIT_MAX) {
@@ -203,6 +227,7 @@ int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_r
                              .clip = clip,
                              .focused = focused,
                              .drawn = drawn,
+                             .ring_whole = whole,
                              .panel = ctx->current ? ctx->current->name_string : "?"};
     }
     if (focused && g_fs->act_frame > 0 && g_fs->act_frame >= g_frame - 1) {
@@ -312,9 +337,16 @@ void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind ki
     const float block = tf->height + (both ? gap + bf->height : 0.0f);
     const float y = area.y + (area.h - block) * 0.45f;
     const float cx = area.x + area.w * 0.5f;
+    /* a narrow area: the lines end in an ellipsis rather than being cut at both edges (the
+     * whole text stays in the accessibility node) */
+    const float room = area.w - 2.0f * bf->height;
+    hem_ui_fit_text(tf, t, sizeof t, room);
     centred_text(cv, tf, cx, y, t, kind == HEM_UI_STATE_ERROR ? HEM_COL_ALERT : HEM_COL_TITLE);
     if (both) {
-        centred_text(cv, bf, cx, y + tf->height + gap, hint, HEM_COL_TEXT_DIM);
+        char h[192];
+        snprintf(h, sizeof h, "%s", hint);
+        hem_ui_fit_text(bf, h, sizeof h, room);
+        centred_text(cv, bf, cx, y + tf->height + gap, h, HEM_COL_TEXT_DIM);
     }
 }
 
