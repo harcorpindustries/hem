@@ -2924,8 +2924,8 @@ static void viewport_overlay(App *app) {
             snprintf(buf, sizeof buf, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
             /* the view's own labels, which the pointer readout keeps clear of */
             struct nk_rect labels[4];
-            labels[0] = nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, buf),
-                                f->height);
+            labels[0] =
+                nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, buf), f->height);
             overlay_text(cv, f, labels[0].x, labels[0].y, buf, HEM_COL_TEXT_DIM, 255);
             /* the vertical length goes at the slice's top left once the header is placed: it
              * moves below the header's lines when the slice reaches up beside them */

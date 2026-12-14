@@ -50,12 +50,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   script. `assets/brand/README.md` gives the minimum size of each lockup and which goes where;
   the unused 48 px stacked wordmark is removed.
 
-<!-- Released sections below are kept exactly as released (Keep a Changelog), including
-     their older Markdown layout. -->
-<!-- markdownlint-disable MD022 MD032 MD034 -->
-
-### Fixed
-
 Found by the new fuzzers; each crashing input is a regression file under
 `tests/fuzz/regressions/`.
 
@@ -106,6 +100,10 @@ Found by the new fuzzers; each crashing input is a regression file under
   success criterion. It also fails when two labels drawn on a view cover each other, when a
   focus ring is cut off by its panel's edge, and when the "Discard this run?" dialog has no
   Cancel button that Tab reaches.
+
+<!-- Released sections below are kept exactly as released (Keep a Changelog), including
+     their older Markdown layout. -->
+<!-- markdownlint-disable MD022 MD032 MD034 -->
 
 ## [1.7.0] - 2026-12-14
 
