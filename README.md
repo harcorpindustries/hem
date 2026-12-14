@@ -51,12 +51,12 @@ It is one universal tool, not a bundle: every object can be designed, wired, sim
 
 ## Components
 
-| Component  | Description |
-|------------|-------------|
+| Component | Description |
+| --- | --- |
 | `hem_core` | Core library: scene model, FDTD solver on GPU compute (WGSL), I/O |
-| `hem`      | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
-| `hem-cli`  | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
-| `hem-mcp`  | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
+| `hem` | Interactive desktop application with live field visualization: slices, a 3D scene view with the field as a volume (cloud and isosurfaces), far field, S-parameters, photons and particles |
+| `hem-cli` | Headless runner for batch simulations and automation; writes probes, monitors, photons and charged-particle totals (`particles.csv`, `collected.csv`) |
+| `hem-mcp` | MCP server: AI agents build, run and analyse simulations ([docs/mcp.md](docs/mcp.md)) |
 
 `hem-cli` reads numbers strictly: `--steps 10k`, `--until 1h` or a value out of range is refused
 with a message instead of being read as 10 steps or 1 s, and a file it writes is checked when
@@ -151,7 +151,7 @@ on the same document, with everything editable by people and by AI agents throug
 [PLAN.md](PLAN.md).
 
 | Release | Content |
-|---------|---------|
+| --- | --- |
 | 0.1–0.6 | Bootstrap, FDTD core, CPML, GUI, materials and plane waves, dispersive media, far field, S-parameters |
 | 0.7–0.14 | App redesign, scene editing, far-field and S-parameter views, STL meshes, conformal metal, 3D view |
 | 1.0–1.1 | Installable packages, stable C API and SDK, MCP server and in-app agent link |
@@ -191,6 +191,8 @@ Linux additionally needs X11/Wayland development packages and a Vulkan driver.
 
 ## Development
 
+- Documentation index, by what you are doing (tutorials, how-to guides, reference,
+  explanation): [docs/README.md](docs/README.md).
 - Branching: GitHub Flow. Short-lived `feat/`, `fix/`, `perf/`, `refactor/`,
   `docs/`, `ci/`, `chore/` branches, squash-merged into `main` via pull request.
 - Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/) ([Conventional Commits 1.0.0](docs/standards.md#conventional-commits)).

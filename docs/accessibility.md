@@ -32,7 +32,7 @@ HEM passes what is on the screen to the system's screen reader through
 ([NSAccessibility, UI Automation, AT-SPI](standards.md#platform-accessibility-api)):
 
 | System | Screen readers | Interface |
-|---|---|---|
+| --- | --- | --- |
 | macOS | VoiceOver | NSAccessibility ([NSAccessibility, UI Automation, AT-SPI](standards.md#platform-accessibility-api)) |
 | Windows | Narrator, NVDA, JAWS | UI Automation |
 | Linux | Orca | AT-SPI (on the desktop's accessibility bus) |
@@ -92,7 +92,6 @@ running, the support costs almost nothing: the system asks for the tree only whe
   text, the caret and the selection, and takes a value set by the screen reader.
 
 ### Not covered yet
-
 
 ## Testing
 

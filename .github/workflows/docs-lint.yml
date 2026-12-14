@@ -88,7 +88,7 @@ jobs:
           npx --yes "markdownlint-cli2@${MARKDOWNLINT_CLI2}" $FILES
 
   vale:
-    name: Vale (prose style, report only)
+    name: Vale (prose style)
     needs: files
     if: needs.files.outputs.any == 'true'
     runs-on: ubuntu-24.04
@@ -104,32 +104,34 @@ jobs:
       - name: Vale
         env:
           FILES: ${{ needs.files.outputs.list }}
-        # Report only until the docs restructure lands; findings show as annotations and in
-        # the job summary.
+        # Fails on error-level findings; warnings are annotations and counted in the summary.
         run: |
           vale sync
           # shellcheck disable=SC2086
-          vale --output=line --no-exit $FILES > vale.txt || true
-          n=$(wc -l < vale.txt)
+          vale --output=line --no-exit --minAlertLevel=warning $FILES > vale.txt || true
+          # shellcheck disable=SC2086
+          vale --output=line --no-exit --minAlertLevel=error $FILES > vale-errors.txt || true
           {
-            echo "### Vale: $n finding(s) (Google developer documentation style)"
+            echo "### Vale (Google developer documentation style)"
             echo
-            echo '| Level | Count |'
-            echo '|---|---|'
-            for l in error warning suggestion; do
-              echo "| $l | $(grep -c ":$l:" vale.txt || true) |"
-            done
+            echo "Errors: $(grep -c . vale-errors.txt || true); warnings and errors: $(grep -c . vale.txt || true)"
           } >> "$GITHUB_STEP_SUMMARY"
-          head -n 200 vale.txt | while IFS=: read -r file line col rule level msg; do
+          head -n 300 vale.txt | while IFS=: read -r file line col rule msg; do
             [ -z "$file" ] && continue
-            kind=notice; [ "$level" = "error" ] && kind=warning
-            echo "::$kind file=$file,line=$line,col=$col,title=$rule::$msg"
+            echo "::notice file=$file,line=$line,col=$col,title=$rule::$msg"
           done
+          while IFS=: read -r file line col rule msg; do
+            [ -z "$file" ] && continue
+            echo "::error file=$file,line=$line,col=$col,title=$rule::$msg"
+          done < vale-errors.txt
+          test ! -s vale-errors.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: vale
-          path: vale.txt
+          path: |
+            vale.txt
+            vale-errors.txt
           if-no-files-found: ignore
 
   links:

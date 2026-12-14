@@ -9,7 +9,7 @@ guarantee of `hem/hem.h`.
 ## Pieces
 
 | Piece | What it is |
-|---|---|
+| --- | --- |
 | Region | A box of `nx * ny * nz` cells (`HemGridSpec`: origin, cell size, cell counts). Same limits as scenes: up to 1,048,576 cells per axis and 7e8 nodes. |
 | Module | A `HemModuleClass` (a table of callbacks) plus its state. It declares the fields it **provides** and **requires**, says its largest stable step, and advances itself. |
 | Field | `module.name`, an SI unit ([SI Brochure 9th ed.](standards.md#si-units)) string, a location and a number of components, with a CPU copy the world allocates and an optional GPU buffer the module owns. |
@@ -69,7 +69,7 @@ module takes as many of its own steps as its `stable_dt` needs (sub-cycling): an
 electromagnetic module may take thousands of femtosecond steps while a heat module takes one.
 
 | Kind | Behaviour | Use |
-|---|---|---|
+| --- | --- | --- |
 | `HEM_COUPLE_DIRECT` | The consumer gets the provider's field at the start of the window and holds it over the window. First order in the window length. | Weak or one-way coupling. |
 | `HEM_COUPLE_TIME_AVERAGED` | The provider's field averaged over a window (over all its sub-steps) is delivered for the next window. | Fast physics feeding slow physics: cycle-averaged EM loss heating a body. |
 | `HEM_COUPLE_PICARD` | The window is repeated: modules are restored from a checkpoint and the exchange uses `(1 - theta) * start + theta * end`, until the exchanged fields change by less than the tolerance. With `theta = 0.5`, second order. | Stiff two-way coupling: conjugate heat transfer, temperature-dependent materials. |
@@ -115,14 +115,14 @@ cut-short file is an error, never a checkpoint that looks complete.
 File layout (little-endian):
 
 | Part | Contents |
-|---|---|
+| --- | --- |
 | Header (24 bytes) | `HEMWORLD`, version (1), chunk count, flags (0), CRC-32 of the 20 bytes before it |
 | Chunk | tag, reserved (0), payload length (u64), payload, CRC-32 of the whole chunk before it |
 | `TIME` | world time (f64) |
 | `MODL` | module name, then its checkpoint blob |
 | `FELD` | field name, value count, values (f32) |
 | `CPLG` | coupling index, energy sent / received, exchanges, Picard iterations and last change, averaging time and accumulator |
-| `END ` | empty; nothing may follow |
+| `"END "` | empty; nothing may follow |
 
 Loading reads the whole file and checks every size, checksum, name and count against the world
 before changing anything, so a truncated, damaged or mismatched file is refused and the world is
@@ -152,10 +152,10 @@ Module kinds (`src/world/modules.c`) pair a `HemModuleClass` with its option set
 electromagnetic domain), physics entries and couplings. Available now:
 
 | Kind | Publishes / needs | Model |
-|---|---|---|
+| --- | --- | --- |
 | `source` | publishes `q` (W/m³) | uniform `power_density`, optionally modulated: `P (1 + m sin 2πft)`; its emitted energy is integrated exactly |
 | `relaxation` | needs `source` (W/m³), publishes `u` (J/m³) | `du/dt = source - u / tau`, solved exactly with the source held over a step; reports stored, received and lost energy |
-| `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') |E|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
+| `em` | publishes `loss_density` (W/m³); needs `temperature` (K) when a coupling feeds it | time-harmonic electromagnetics on the domain: the FDTD solver runs the scene's continuous-wave sources until the fields are periodic and averages the absorbed power `½ (σ + ω ε0 ε'') \|E\|²` over whole periods; materials with a `dependence` take ε_r and σ at their objects' mean temperature, solved again when it moves by `temperature_update` |
 | `heat` | publishes `T` (K); needs `source` (W/m³) when a coupling feeds it | heat conduction: explicit, backward Euler, Crank–Nicolson or steady; the scene's objects and materials on its grid, boundary conditions, sources, contact resistances; ambient and sky temperatures from the environment (docs/physics/heat.md) |
 | `particles` | publishes `wall_heat` (W/m³) | the scene's charged particles (beams, plasmas, emitters) and fields on the FDTD solver (particle-in-cell ([Birdsall and Langdon](standards.md#pic))): it runs for `settle_time`, then sums the kinetic energy the particles carry into metal (objects and PEC walls) over `average_time` and publishes that rate, held steady, on the cells next to where they went in (cells inside objects first), so every joule lands in the metal hit |
 | `acoustics` | publishes `p` (Pa), `v` (m/s), `p_rms` (Pa), `spl` (dB); needs `temperature` (K) when a coupling or the environment gives it | linear acoustics: the staggered pressure-velocity scheme, the scene's media and walls on its grid, relaxation and air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), impedance and CPML ([Roden and Gedney 2000](standards.md#cpml)) boundaries, sources, probes and maps; `c(T)` and the ambient gas from the environment (docs/physics/acoustics.md) |
@@ -182,7 +182,7 @@ A world has a tree of frames. Frame 0, `root`, is inertial: the centre of a plan
 or a lab. Below it:
 
 | Kind | Placement in its parent |
-|---|---|
+| --- | --- |
 | `fixed` | an origin and an orientation (axis and angle) |
 | `rotating` | as fixed, and turning about `axis` at `rate` rad/s since `epoch` (a planet's body-fixed frame: Earth 7.2921159e-5 rad/s) |
 | `moving` | as fixed, its origin moving at `velocity` m/s since `epoch` (a vehicle, an orbiter in a straight-line approximation) |
@@ -212,7 +212,7 @@ and microjoules and get the same answer.
 Modules read their surroundings from the world instead of constants:
 
 | Quantity | Unit | Models |
-|---|---|---|
+| --- | --- | --- |
 | `gravity` | m/s² (3 components) | none, uniform vector, point mass `GM` with an optional J2 term (linear inside the body's radius) |
 | `magnetic_field` | T (3 components) | none, uniform vector, dipole |
 | `pressure`, `temperature`, `density` | Pa, K, kg/m³ | ambient values, and a composition by mole fraction |
@@ -232,7 +232,7 @@ The schema describes any entity's properties, not only physics modules, so the s
 serves the CAD, electronics and content parts of the document as they arrive:
 
 | Type | Values |
-|---|---|
+| --- | --- |
 | `number`, `integer` | in `[min, max]` (an exclusive minimum where marked), with an SI unit |
 | `boolean`, `string`, `enum` (with `choices`) | |
 | `vec3` | three numbers, or one for all three |
@@ -253,7 +253,7 @@ all of it, with a JSON Schema ([JSON Schema 2020-12](standards.md#json-schema)) 
 server do; `hem_scene_json_set` sets one property of a scene document by its path, checked
 against its option. `hem-cli world scene.json` puts them together:
 
-```
+```text
 hem-cli world examples/world/heat_board.json --until 600 --heat-scheme crank_nicolson \
     --set physics/heat/sources/0/power=5 --ambient 308 \
     --probe heat.T@0.03,0.03,0.0046 -o chip.csv --save-checkpoint board.ckpt

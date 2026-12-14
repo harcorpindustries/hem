@@ -4,17 +4,17 @@ HEM uses the following third-party components. Each remains under its own
 license; the HEM proprietary license does not apply to them.
 
 | Component | Use | License | Source |
-|-----------|-----|---------|--------|
-| wgpu-native | WebGPU implementation (GPU compute and rendering) | MIT OR Apache-2.0 | https://github.com/gfx-rs/wgpu-native |
-| webgpu-headers | WebGPU C API header | BSD-3-Clause | https://github.com/webgpu-native/webgpu-headers |
-| GLFW | Windowing and input | zlib | https://github.com/glfw/glfw |
-| stb_image, stb_image_write | PNG input (brand images) and output | MIT OR Public Domain | https://github.com/nothings/stb |
-| Nuklear | Immediate-mode UI | MIT OR Public Domain | https://github.com/Immediate-Mode-UI/Nuklear |
-| Inter | UI font (embedded) | SIL Open Font License 1.1 | https://github.com/rsms/inter |
-| JetBrains Mono | numeric / log font (embedded) | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono |
-| cJSON | JSON scene files | MIT | https://github.com/DaveGamble/cJSON |
-| AccessKit (accesskit-c) 0.24.0 | Screen readers: the accessibility tree handed to NSAccessibility, UI Automation and AT-SPI (shipped as a shared library beside the app) | MIT OR Apache-2.0; parts derived from Chromium under BSD-3-Clause | https://github.com/AccessKit/accesskit-c |
-| Matplotlib colour map data | 33 samples of the cividis colour map (Nuñez, Anderton and Renslow 2018) | Matplotlib License (BSD-style) | https://github.com/matplotlib/matplotlib |
+| --- | --- | --- | --- |
+| wgpu-native | WebGPU implementation (GPU compute and rendering) | MIT OR Apache-2.0 | <https://github.com/gfx-rs/wgpu-native> |
+| `webgpu-headers` | WebGPU C API header | BSD-3-Clause | <https://github.com/webgpu-native/webgpu-headers> |
+| GLFW | Windowing and input | zlib | <https://github.com/glfw/glfw> |
+| stb_image, stb_image_write | PNG input (brand images) and output | MIT OR Public Domain | <https://github.com/nothings/stb> |
+| Nuklear | Immediate-mode UI | MIT OR Public Domain | <https://github.com/Immediate-Mode-UI/Nuklear> |
+| Inter | UI font (embedded) | SIL Open Font License 1.1 | <https://github.com/rsms/inter> |
+| JetBrains Mono | numeric / log font (embedded) | SIL Open Font License 1.1 | <https://github.com/JetBrains/JetBrainsMono> |
+| cJSON | JSON scene files | MIT | <https://github.com/DaveGamble/cJSON> |
+| AccessKit (accesskit-c) 0.24.0 | Screen readers: the accessibility tree handed to NSAccessibility, UI Automation and AT-SPI (shipped as a shared library beside the app) | MIT OR Apache-2.0; parts derived from Chromium under BSD-3-Clause | <https://github.com/AccessKit/accesskit-c> |
+| Matplotlib colour map data | 33 samples of the cividis colour map (Nuñez, Anderton and Renslow 2018) | Matplotlib License (BSD-style) | <https://github.com/matplotlib/matplotlib> |
 
 Full license texts are distributed with each component's source.
 
@@ -27,7 +27,7 @@ Linux. It comes from the project's release archive, which the build checks again
 SHA-256 before use. No Rust toolchain is involved.
 
 | File | SHA-256 |
-|---|---|
+| --- | --- |
 | `accesskit-c-0.24.0.zip` (release archive) | `648da01c966ad94aef91d15b3af3ffb1f988c137368608b441e3ca4e949cc186` |
 | `lib/macos/arm64/shared/libaccesskit.dylib` | `e0d91d46c2435d59bc71cb6099c9bc4333e6f1c69d1dd00a1be63622e8eb182d` |
 | `lib/macos/x86_64/shared/libaccesskit.dylib` | `c1c3b99eabe74712035ff716f3d78f6aecfb7488758d61352205e8f4aaccb323` |

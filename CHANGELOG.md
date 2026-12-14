@@ -7,11 +7,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
+  an index (`docs/README.md`), two tutorials (a first simulation in the app, a first agent
+  session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
+  release). PLAN.md carries each requirement's ID where it comes from, and the
+  traceability check now also fails when a requirement is missing from the plan.
+
 ### Changed
 
 - Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
   revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
   the docs follow (released changelog sections keep the revision they shipped with).
+- CI: markdownlint now checks every rule except line length and emphasis style, and Vale
+  fails a pull request on error-level findings (Google developer documentation style, with
+  HEM's house-style exceptions recorded in `.vale.ini`). Every document was brought in
+  line: blank lines around headings, lists and tables, spaced table rows, fence
+  languages, unspaced em dashes, and "for example" instead of "e.g.".
+
+<!-- Released sections below are kept exactly as released (Keep a Changelog), including
+     their older Markdown layout. -->
+<!-- markdownlint-disable MD022 MD032 MD034 -->
 
 ## [1.7.0] - 2026-12-14
 
