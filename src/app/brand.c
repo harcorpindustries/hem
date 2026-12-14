@@ -149,7 +149,8 @@ void hem_brand_load(HemBrand *b, HemUiRenderer *r, float scale) {
         decode(hem_embed_harcorp_mark_256_png, hem_embed_harcorp_mark_256_png_size, "the mark");
     Pixels line = decode(hem_embed_harcorp_wordmark_line_png,
                          hem_embed_harcorp_wordmark_line_png_size, "the wordmark");
-    b->wordmark_aspect = line.h > 0 ? (float)line.w / (float)line.h : 14.0f;
+    /* if the image cannot be read, the one-line lockup's own proportions (858 x 60 px) */
+    b->wordmark_aspect = line.h > 0 ? (float)line.w / (float)line.h : 858.0f / 60.0f;
     for (int p = 0; p < HEM_BRAND_PLACES; ++p) {
         const int m = (int)roundf(k_mark[p] * scale);
         const int h = (int)wordmark_h((HemBrandPlace)p, scale);
