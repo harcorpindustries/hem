@@ -189,19 +189,10 @@ void hem_validation_sheet(App *app) {
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *mono = hem_theme_font_mono() ? hem_theme_font_mono() : f;
-    /* the card */
-    const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
-    nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
-    float w = S(900), h = S(600);
-    w = w > full.w - S(32) ? full.w - S(32) : w;
-    h = h > full.h - S(32) ? full.h - S(32) : h;
-    const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
-    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_PANEL, 255));
-    const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
-    nk_draw_text(cv, nk_rect(c.x + S(24), c.y + S(24), c.w - S(48), tf->height),
-                 "Validation report", 17, tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
-    float y = c.y + S(24) + tf->height + S(12);
+    /* the card, as every sheet's: a modal dialog named by its title for screen readers, and
+     * the area the keyboard focus stays in */
+    const struct nk_rect c = hem_sheet_card(app, S(900), S(600));
+    float y = hem_sheet_title(app, c, "Validation report") + S(12);
     char line[1500];
     snprintf(line, sizeof line,
              "Cases follow the procedures of IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021), "

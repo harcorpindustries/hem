@@ -92,6 +92,17 @@ typedef struct HemRgba {
 #define HEM_UI_MENU_ROW  28.0f /* menu item */
 #define HEM_UI_ICON_GAP  8.0f  /* icon to text */
 
+/* the Harcorp Industries lockup (src/app/brand.c, assets/brand/README.md): the mark, a gap and
+ * the one-line wordmark, whose INDUSTRIES is half its height. The wordmark is never under
+ * 16 px, so INDUSTRIES stays at least 8 px tall, about the capitals of HEM's smallest text
+ * (ISO 9241-303:2011 5.5.4, character height) */
+#define HEM_UI_BRAND_HEADER_MARK 20.0f /* welcome screen header: the mark */
+#define HEM_UI_BRAND_HEADER_H    16.0f /* ... the wordmark's height (INDUSTRIES 8 px) */
+#define HEM_UI_BRAND_HEADER_GAP  8.0f  /* ... mark to wordmark */
+#define HEM_UI_BRAND_ABOUT_MARK  40.0f /* About sheet: the mark */
+#define HEM_UI_BRAND_ABOUT_H     20.0f /* ... the wordmark's height (INDUSTRIES 10 px) */
+#define HEM_UI_BRAND_ABOUT_GAP   12.0f /* ... mark to wordmark */
+
 static inline float hem_theme_radius(float r) {
     if (r < 0.0f) {
         return 0.0f;
