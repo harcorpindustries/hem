@@ -508,9 +508,10 @@ Alignment rules:
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
   The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
-  lines when the slice reaches up beside them, and the pointer readout stays wholly inside
-  the view (left of the pointer near the right edge, above it near the bottom, against the
-  left edge when wider than either side).
+  lines when the slice reaches up beside them. The pointer readout goes below right of the
+  pointer, else below left, above right or above left: the first place wholly inside the
+  view that covers none of the view's labels (the axis lengths, the header and the colour
+  bar).
 
 ## Windows, editors and workspaces
 

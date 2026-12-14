@@ -74,9 +74,9 @@ Found by the new fuzzers; each crashing input is a regression file under
 - App: the slice view's axis length ("Y ^ 140 mm") no longer sits under the dim hint line
   ("drag or two-finger scroll to pan") when the slice reaches up beside the header; it moves
   below the header's lines.
-- App: the slice view's pointer readout stays wholly inside the view when it is wider than
-  the room on either side of the pointer (at 200 % its left part was cut off), and above the
-  pointer near the bottom edge.
+- App: the slice view's pointer readout stays wholly inside the view (at 200 % its left part
+  was cut off) and keeps clear of the view's labels: it moves to another side of the pointer
+  instead of covering the axis lengths, the header or the colour bar.
 - App: empty states (the Probes panel's "No probes", the Sound and Flow views) end their
   lines with an ellipsis in a narrow panel instead of being cut off at both edges, and the
   Sound view's last time label ends at the plot's right edge instead of running out of the
