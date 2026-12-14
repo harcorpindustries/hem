@@ -1743,9 +1743,10 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
     const Geo g = geo(app);
     int pressed_row = -1;
     hem_a11y_ui_pane(ctx, HEM_A11Y_MENU, NULL);
-    /* the raised surface, no outline: tone and spacing keep it apart (DESIGN.md, "No rims, no
-     * borders") */
-    nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
+    /* a floating layer: glass with the drop shadow, no outline (DESIGN.md, "Glass" and "No
+     * rims, no borders"); its text keeps to label and label-2 */
+    hem_ui_glass(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, HEM_GLASS_SHADOW);
+    hem_ui_glass_text(1);
     /* a list taller than the window scrolls: clip to the card, and show where we are */
     const float content = list_height(app, l);
     nk_push_scissor(cv, nk_rect(r.x, r.y + 1, r.w, r.h - 2));
@@ -1767,7 +1768,8 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             nk_draw_text(cv,
                          nk_rect(r.x + S(12), y + (g.item_h - f->height) * 0.5f + S(2),
                                  f->width(f->userdata, f->height, it->label, hn) + 2, f->height),
-                         it->label, hn, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+                         it->label, hn, f, nk_rgba(0, 0, 0, 0),
+                         hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             y += g.item_h;
             continue;
         }
@@ -1801,7 +1803,11 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             nk_fill_rect(cv, row, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(i == hot ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
         }
-        const unsigned col = !it->enabled ? HEM_COL_TEXT_DIM : (lit ? HEM_COL_TITLE : HEM_COL_TEXT);
+        /* on glass a disabled item is label-2 and an enabled one label (label-3 is never on
+         * glass); on the solid fallback, label-3 and label-2 as elsewhere */
+        const unsigned col = !it->enabled       ? hem_ui_text_color(HEM_COL_TEXT_DIM)
+                             : lit || hem_ui_on_glass() ? HEM_COL_TITLE
+                                                        : HEM_COL_TEXT;
         const float cy = y + g.item_h * 0.5f;
         if (it->checked && it->kind == MI_CHECK) {
             const float cx = r.x + g.check_x;
@@ -1814,13 +1820,15 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         } else if (it->checked) { /* an action that is "on" (e.g. the welcome screen) */
             const float d = S(6);
             nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(2), cy - d * 0.5f, d, d), d * 0.5f,
-                         hem_nk(HEM_COL_TEXT_DIM, 255));
+                         hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
         }
         float right = r.x + r.w - g.right_pad;
         if (it->kind == MI_SUB) {
             const float ax = right - S(4), s = S(4);
             nk_fill_triangle(cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
-                             hem_nk(it->enabled ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255));
+                             hem_nk(it->enabled ? HEM_COL_TEXT
+                                                : hem_ui_text_color(HEM_COL_TEXT_DIM),
+                                    255));
             right -= g.arrow_w + S(8);
         }
         const float lw = right - (r.x + g.text_x);
@@ -1834,7 +1842,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             /* label-3 is below 4.5:1 on a fill: on a lit row the shortcut steps up to label-2 */
             nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key, kn,
                          f, nk_rgba(0, 0, 0, 0),
-                         hem_nk(lit ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255));
+                         hem_nk(lit ? HEM_COL_TEXT : hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
         } else {
             hem_ui_fit_text(f, label, sizeof label, lw);
@@ -1847,6 +1855,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         y += g.item_h;
     }
     nk_push_scissor(cv, r);
+    hem_ui_glass_text(0);
     return pressed_row;
 }
 

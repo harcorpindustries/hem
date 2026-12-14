@@ -165,6 +165,14 @@ The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size
 `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
 `view.flow` in the state.
 
+Glass and motion follow the system's accessibility settings unless the user overrides them
+(Settings > Display; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
+`increase_contrast` and `reduce_motion`, each `system` (follow the system), `on` or `off`.
+Either of the first two draws menus, sheets, dialogs and the panels over the view solid
+instead of glass; the third stops springs and the glass bend. The state reports the three
+settings, `view.system_display` (what the system asks, `null` where the platform has no such
+setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`).
+
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
 

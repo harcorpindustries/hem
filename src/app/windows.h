@@ -56,7 +56,7 @@ typedef struct HemWin {
     HemLayout layout;      /* its layout (st.layout points here) */
     struct nk_context ctx; /* its UI context (st.nk points here) */
     HemSlice slice;        /* its slice (st.slice points here) */
-    int nk_ready, ui_ready, slice_ready, v3d_ready, backdrop_ready;
+    int nk_ready, ui_ready, slice_ready, v3d_ready, backdrop_ready, glass_ready;
     HemWinEvent ev[HEM_WIN_EVENTS];
     int n_ev;
     int closing;            /* its close button was pressed: closed after this frame */

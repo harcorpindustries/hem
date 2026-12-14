@@ -1,6 +1,7 @@
 #include "app/ui_widgets.h"
 
 #include "app/a11y_ui.h"
+#include "app/glass.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "io/si_units.h"
@@ -33,6 +34,30 @@ static struct nk_vec2 g_press = {-1e9f, -1e9f}; /* where the left button last we
  * Esc clears it. Each window has its ring (HemUiFocus); g_fs is the one in use. */
 static HemUiFocus g_focus_none;
 static HemUiFocus *g_fs = &g_focus_none;
+
+static int g_glass_text;
+
+void hem_ui_glass_text(int on) {
+    g_glass_text = on && !hem_ui_glass_solid();
+}
+
+int hem_ui_on_glass(void) {
+    return g_glass_text;
+}
+
+unsigned hem_ui_text_color(unsigned hex) {
+    return g_glass_text && hex == HEM_COL_TEXT_DIM ? HEM_COL_TEXT : hex;
+}
+
+void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned hex) {
+    if (!g_glass_text || hex == HEM_COL_TITLE || hex == HEM_COL_TEXT || hex == HEM_COL_TEXT_DIM ||
+        hex == HEM_COL_ON_PRIMARY) {
+        return;
+    }
+    const float m = 0.15f * r.h;
+    nk_fill_rect(cv, nk_rect(r.x - 2.0f * m, r.y - m, r.w + 4.0f * m, r.h + 2.0f * m),
+                 hem_theme_radius(HEM_UI_R_XS) * (r.h / HEM_TYPE_BASE), hem_nk(HEM_COL_RAISED, 255));
+}
 
 void hem_ui_frame(double dt) {
     g_frame++;
@@ -287,7 +312,31 @@ int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, in
             pick = (selected + count - 1) % count;
         }
     }
-    const int v = nk_combo(ctx, items, count, selected, item_height, size);
+    /* nk_combo, with its list on glass (a popover: DESIGN.md, "Glass") */
+    int v = selected;
+    if (count > 0) {
+        const struct nk_vec2 sp = ctx->style.window.spacing;
+        const struct nk_vec2 wp = ctx->style.window.combo_padding;
+        const float most = (float)(count * item_height) + (float)(count + 2) * sp.y + 2.0f * wp.y;
+        size.y = size.y < most ? size.y : most;
+        nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+        const int open = nk_combo_begin_label(
+            ctx, selected >= 0 && selected < count ? items[selected] : "", size);
+        nk_style_pop_style_item(ctx);
+        if (open) {
+            hem_ui_glass(nk_window_get_canvas(ctx), nk_window_get_bounds(ctx),
+                         ctx->style.window.rounding, HEM_GLASS_SHADOW);
+            hem_ui_glass_text(1);
+            nk_layout_row_dynamic(ctx, (float)item_height, 1);
+            for (int i = 0; i < count; ++i) {
+                if (nk_combo_item_label(ctx, items[i], NK_TEXT_LEFT)) {
+                    v = i;
+                }
+            }
+            hem_ui_glass_text(0);
+            nk_combo_end(ctx);
+        }
+    }
     if (pick >= 0) {
         return pick;
     }
@@ -728,8 +777,13 @@ void hem_ui_note(struct nk_context *ctx, const char *text, unsigned color, float
     const struct nk_user_font *f = ctx->style.font;
     const float dot = 8.0f * scale, indent = 16.0f * scale;
     hem_ui_audit_status(text, color);
-    nk_fill_rect(cv, nk_rect(b.x, b.y + (f->height - dot) * 0.5f, dot, dot), dot * 0.5f,
-                 hem_nk(color, 255));
+    const struct nk_rect d = nk_rect(b.x, b.y + (f->height - dot) * 0.5f, dot, dot);
+    if (hem_ui_on_glass() && color != HEM_COL_TITLE) { /* a coloured mark on glass: a patch */
+        const float m = 3.0f * scale;
+        nk_fill_rect(cv, nk_rect(d.x - m, d.y - m, d.w + 2 * m, d.h + 2 * m), dot * 0.5f + m,
+                     hem_nk(HEM_COL_RAISED, 255));
+    }
+    nk_fill_rect(cv, d, dot * 0.5f, hem_nk(color, 255));
     draw_wrapped(cv, f, nk_rect(b.x + indent, b.y, b.w - indent, b.h), text,
                  hem_nk(HEM_COL_TEXT, 255));
 }
@@ -840,7 +894,10 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         an->on = (float)selected;
         an->init = 1;
     }
-    nk_fill_rect(cv, b, r, hem_nk(HEM_COL_WELL, 255));
+    const int glass = hem_ui_on_glass(); /* on a glass panel the glass is its track */
+    if (!glass) {
+        nk_fill_rect(cv, b, r, hem_nk(HEM_COL_WELL, 255));
+    }
     const float sw = b.w / (float)count;
     int hovered = -1;
     for (int i = 0; i < count; ++i) {
@@ -861,8 +918,10 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         const int n = (int)strlen(items[i]);
         const float tw = f->width(f->userdata, f->height, items[i], n);
         audit_fit(items[i], tw, sw);
-        const unsigned c =
-            i == selected ? HEM_COL_TITLE : (i == hovered ? HEM_COL_TEXT : HEM_COL_TEXT_DIM);
+        const unsigned c = i == selected ? HEM_COL_TITLE
+                           : i == hovered
+                               ? (glass ? HEM_COL_TITLE : HEM_COL_TEXT)
+                               : hem_ui_text_color(HEM_COL_TEXT_DIM);
         nk_draw_text(cv,
                      nk_rect(b.x + sw * (float)i + (sw - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f,
                              tw + 2, f->height),
@@ -1153,8 +1212,9 @@ float hem_ui_text_bottom(struct nk_command_buffer *cv, const struct nk_user_font
                          float bottom, const char *text, unsigned color) {
     const int n = (int)strlen(text);
     const float w = f->width(f->userdata, f->height, text, n);
-    nk_draw_text(cv, nk_rect(x, bottom - f->height, w + 2, f->height), text, n, f,
-                 nk_rgba(0, 0, 0, 0), hem_nk(color, 255));
+    const struct nk_rect r = nk_rect(x, bottom - f->height, w + 2, f->height);
+    hem_ui_text_patch(cv, r, color);
+    nk_draw_text(cv, r, text, n, f, nk_rgba(0, 0, 0, 0), hem_nk(hem_ui_text_color(color), 255));
     return w;
 }
 

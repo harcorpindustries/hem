@@ -6,6 +6,7 @@
 #ifndef HEM_APP_UI_RENDER_H
 #define HEM_APP_UI_RENDER_H
 
+#include "app/glass.h"
 #include "app/nk.h"
 #include "gpu/gpu_context.h"
 
@@ -38,6 +39,9 @@ typedef struct HemUiRenderer {
     WGPUBindGroup img_bind[HEM_UI_MAX_IMAGES];
     int img_w[HEM_UI_MAX_IMAGES], img_h[HEM_UI_MAX_IMAGES];
     int n_img;
+    /* the glass containers of the last converted frame, in drawing order (app/glass.h) */
+    HemGlassLayer glass[HEM_GLASS_MAX];
+    int n_glass;
 } HemUiRenderer;
 
 /** Bakes the embedded fonts (Inter UI, Inter title/caption, JetBrains Mono) at `px` pixels. */
@@ -51,6 +55,10 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
 /** Record draw calls into an open render pass. */
 void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
                           uint32_t fb_w, uint32_t fb_h);
+/** Only the indices [first, last) of the frame: the part between two glass containers. */
+void hem_ui_renderer_draw_range(HemUiRenderer *r, struct nk_context *ctx,
+                                WGPURenderPassEncoder pass, uint32_t fb_w, uint32_t fb_h,
+                                uint32_t first, uint32_t last);
 void hem_ui_renderer_destroy(HemUiRenderer *r);
 /** Upload an RGBA8 image (straight alpha) for nk_draw_image. Returns its nk_image (handle id
  *  > 0), or an image with id 0 (draw nothing) on failure. */

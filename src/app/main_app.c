@@ -66,6 +66,9 @@ typedef struct AppArgs {
     int a11y;                /* --a11y-test: walk the window with the keyboard and check it */
     int a11y_adapter_test;   /* --a11y-adapter-test: start the screen-reader adapter, ask it */
     int no_screen_reader;    /* --no-screen-reader: no accessibility tree this run */
+    int reduce_transparency; /* --reduce-transparency: glass drawn solid this run */
+    int increase_contrast;   /* --increase-contrast: the same, as Increase Contrast */
+    int reduce_motion;       /* --reduce-motion: no springs, no bend this run */
     int ui_size;             /* --ui-size PCT: the interface size for this run */
 } AppArgs;
 
@@ -79,6 +82,8 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
+        "                        as the system settings of these names, for this run\n"
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
@@ -228,6 +233,12 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--no-screen-reader") == 0) {
             a->no_screen_reader = 1;
+        } else if (strcmp(s, "--reduce-transparency") == 0) {
+            a->reduce_transparency = 1;
+        } else if (strcmp(s, "--increase-contrast") == 0) {
+            a->increase_contrast = 1;
+        } else if (strcmp(s, "--reduce-motion") == 0) {
+            a->reduce_motion = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
             if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) != 0) {
                 fprintf(stderr, "bad --ui-size (%d to %d)\n", HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX);
@@ -2263,14 +2274,45 @@ static void prepare_frame(App *app, float t) {
     }
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
+    /* glass containers: over the live field or 3D view, the stronger blur and no bend */
+    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
+    const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
+    app->w->glass_blur =
+        hem_glass_prepare(&app->w->glass, app->w->ui.glass, app->w->ui.n_glass,
+                          (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live, app->w->scale,
+                          hem_ui_glass_solid(), hem_ui_reduce_motion());
 }
 
-static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
-    hem_view3d_encode(&app->w->v3d, enc);
+/* Settings the user and the system choose for glass and motion, in effect this frame: the
+ * system's are read every two seconds (DESIGN.md, "OS preferences"). */
+static int display_pref(int mode, int os, int forced) {
+    if (forced || mode == HEM_PREF_ON) {
+        return 1;
+    }
+    return mode == HEM_PREF_OFF ? 0 : os > 0;
+}
+
+void hem_app_update_display(App *app) {
+    const double now = glfwGetTime();
+    if (app->os_prefs_at <= 0.0 || now - app->os_prefs_at > 2.0 || now < app->os_prefs_at) {
+        hem_os_prefs_read(&app->os_prefs);
+        app->os_prefs_at = now > 0.0 ? now : 1e-6;
+    }
+    const int rt = display_pref(app->prefs.reduce_transparency,
+                                app->os_prefs.reduce_transparency, app->force_reduce_transparency);
+    const int ic = display_pref(app->prefs.increase_contrast, app->os_prefs.increase_contrast,
+                                app->force_increase_contrast);
+    const int rm = display_pref(app->prefs.reduce_motion, app->os_prefs.reduce_motion,
+                                app->force_reduce_motion);
+    hem_ui_set_display(rt || ic, rm);
+}
+
+static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView target,
+                                        int clear) {
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-    ca.loadOp = WGPULoadOp_Clear;
+    ca.loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load;
     ca.storeOp = WGPUStoreOp_Store;
     ca.clearValue.r = hem_theme_channel(HEM_COL_BG, 16);
     ca.clearValue.g = hem_theme_channel(HEM_COL_BG, 8);
@@ -2279,7 +2321,39 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
     WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rp.colorAttachmentCount = 1;
     rp.colorAttachments = &ca;
-    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    return wgpuCommandEncoderBeginRenderPass(enc, &rp);
+}
+
+/* The UI on top of the views, in segments split at its glass containers: before each one, the
+ * frame so far is blurred (when glass isn't drawn solid), then the container is drawn, then
+ * what the window draws on it (DESIGN.md, "Glass"). */
+static WGPURenderPassEncoder encode_ui(App *app, WGPUCommandEncoder enc, WGPUTextureView dst,
+                                       WGPURenderPassEncoder pass) {
+    const uint32_t fw = (uint32_t)app->w->fb_w, fh = (uint32_t)app->w->fb_h;
+    HemUiRenderer *ui = &app->w->ui;
+    HemGlass *g = &app->w->glass;
+    uint32_t done = 0;
+    for (int i = 0; i < g->n; ++i) {
+        hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, ui->glass[i].elem);
+        done = ui->glass[i].elem;
+        if (g->blur[i]) {
+            wgpuRenderPassEncoderEnd(pass);
+            wgpuRenderPassEncoderRelease(pass);
+            hem_glass_blur(g, enc, i);
+            pass = begin_pass(enc, dst, 0);
+        }
+        hem_glass_draw(g, pass, i);
+    }
+    hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, UINT32_MAX);
+    return pass;
+}
+
+static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
+    hem_view3d_encode(&app->w->v3d, enc);
+    /* with glass to blur, the frame is drawn into the glass's copy and copied out at the end */
+    const int via = app->w->glass_blur && hem_glass_frame_view(&app->w->glass);
+    const WGPUTextureView dst = via ? hem_glass_frame_view(&app->w->glass) : target;
+    WGPURenderPassEncoder pass = begin_pass(enc, dst, 1);
     uint32_t sc[4];
     clamp_rect(app, app->w->r_view, sc);
     if (sc[2] > 0 && sc[3] > 0) {
@@ -2293,10 +2367,12 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
         }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h);
-    hem_ui_renderer_draw(&app->w->ui, app->w->nk, pass, (uint32_t)app->w->fb_w,
-                         (uint32_t)app->w->fb_h);
+    pass = encode_ui(app, enc, dst, pass);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
+    if (via) {
+        hem_glass_blit(&app->w->glass, enc, target);
+    }
 }
 
 static int present_frame(App *app) {
@@ -2627,6 +2703,29 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "effects", app->w->view.effects);
     cJSON_AddBoolToObject(v, "scroll_zoom", app->prefs.scroll_zoom);
     cJSON_AddNumberToObject(v, "interface_size", hem_ui_size_clamp(app->prefs.ui_size));
+    /* glass and motion (DESIGN.md, "OS preferences"): HEM's own settings, the system's, and
+     * what is in effect */
+    cJSON_AddStringToObject(v, "reduce_transparency",
+                            hem_pref_mode_name(app->prefs.reduce_transparency));
+    cJSON_AddStringToObject(v, "increase_contrast",
+                            hem_pref_mode_name(app->prefs.increase_contrast));
+    cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
+    {
+        cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
+        const HemOsPrefs *op = &app->os_prefs;
+        const int vals[3] = {op->reduce_transparency, op->increase_contrast, op->reduce_motion};
+        static const char *const keys[3] = {"reduce_transparency", "increase_contrast",
+                                            "reduce_motion"};
+        for (int k = 0; k < 3; ++k) {
+            if (vals[k] < 0) {
+                cJSON_AddNullToObject(sys, keys[k]); /* the platform has none, or can't say */
+            } else {
+                cJSON_AddBoolToObject(sys, keys[k], vals[k]);
+            }
+        }
+        cJSON_AddStringToObject(v, "glass", hem_ui_glass_solid() ? "solid" : "glass");
+        cJSON_AddStringToObject(v, "motion", hem_ui_reduce_motion() ? "reduced" : "full");
+    }
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
                             app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
@@ -3100,6 +3199,26 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             app->prefs.scroll_zoom = cJSON_IsTrue(sz);
             hem_prefs_save(&app->prefs);
         }
+        {
+            /* glass and motion: "system", "on" or "off" */
+            int *modes[3] = {&app->prefs.reduce_transparency, &app->prefs.increase_contrast,
+                             &app->prefs.reduce_motion};
+            static const char *const keys[3] = {"reduce_transparency", "increase_contrast",
+                                                "reduce_motion"};
+            int changed = 0;
+            for (int k = 0; k < 3; ++k) {
+                const int m = hem_pref_mode_from_name(
+                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, keys[k])));
+                if (m >= 0 && m != *modes[k]) {
+                    *modes[k] = m;
+                    changed = 1;
+                }
+            }
+            if (changed) {
+                hem_prefs_save(&app->prefs);
+                hem_app_update_display(app);
+            }
+        }
         const cJSON *uis = cJSON_GetObjectItemCaseSensitive(req, "interface_size");
         if (cJSON_IsNumber(uis)) { /* percent: text and controls, 100 to 200 */
             hem_app_set_ui_size(app, (int)(uis->valuedouble + 0.5));
@@ -3510,6 +3629,9 @@ static void window_close(App *app, int i, int redock) {
     if (w->backdrop_ready) {
         hem_backdrop_destroy(&app->w->backdrop);
     }
+    if (w->glass_ready) {
+        hem_glass_destroy(&app->w->glass);
+    }
     if (w->nk_ready) {
         nk_free(app->w->nk);
     }
@@ -3626,6 +3748,9 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     if (ok) {
         ok = w->backdrop_ready =
             hem_backdrop_init(&app->w->backdrop, &app->gpu, app->w->format) == 0;
+    }
+    if (ok) {
+        ok = w->glass_ready = hem_glass_init(&app->w->glass, &app->gpu, app->w->format) == 0;
     }
     if (ok) {
         ok = w->slice_ready = hem_slice_init(app->w->slice, &app->gpu, app->w->format) == 0;
@@ -4493,6 +4618,7 @@ int main(int argc, char **argv) {
     hem_brand_load(&app.brand, &app.w->ui, app.w->scale);
     nk_ready = nk_init_default(app.w->nk, &app.w->ui.font->handle);
     if (!nk_ready || hem_backdrop_init(&app.w->backdrop, &app.gpu, app.w->format) != 0 ||
+        hem_glass_init(&app.w->glass, &app.gpu, app.w->format) != 0 ||
         hem_slice_init(app.w->slice, &app.gpu, app.w->format) != 0 ||
         hem_timeline_init(&app.tl, &app.gpu) != 0 ||
         hem_view3d_init(&app.w->v3d, &app.gpu, app.w->format) != 0 ||
@@ -4509,6 +4635,9 @@ int main(int argc, char **argv) {
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
     }
+    app.force_reduce_transparency = args.reduce_transparency;
+    app.force_increase_contrast = args.increase_contrast;
+    app.force_reduce_motion = args.reduce_motion;
     {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
@@ -4948,6 +5077,7 @@ int main(int argc, char **argv) {
             static double last = 0.0;
             const double now = glfwGetTime();
             const double dt = frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0);
+            hem_app_update_display(&app); /* glass solid, reduced motion: this frame */
             hem_ui_frame(dt);
             hem_ui_focus_use(&app.w->focus, app.w->scale); /* the main window's ring */
             hem_timeline_update(&app.tl, dt, 30.0);
@@ -5134,6 +5264,7 @@ done:
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(app.w->slice);
     hem_backdrop_destroy(&app.w->backdrop);
+    hem_glass_destroy(&app.w->glass);
     if (nk_ready) {
         nk_free(app.w->nk);
     }

@@ -245,6 +245,7 @@ hem_set_warnings(hem-mcp)
 if(HEM_BUILD_APP)
   hem_embed_files(HEM_APP_EMBEDS
     shaders/ui.wgsl
+    shaders/glass.wgsl
     shaders/slice.wgsl
     shaders/slice_quad.wgsl
     shaders/record.wgsl
@@ -270,6 +271,7 @@ if(HEM_BUILD_APP)
     src/app/brand.c
     src/app/commands.c
     src/app/edit.c
+    src/app/glass.c
     src/app/history.c
     src/app/inspect.c
     src/app/logbuf.c
@@ -297,6 +299,7 @@ if(HEM_BUILD_APP)
     src/app/validation_sheet.c
     src/platform/file_dialog.c
     src/platform/gestures.c
+    src/platform/os_prefs.c
     src/platform/paths.c
     src/platform/surface_glfw.c
   )
@@ -342,6 +345,10 @@ if(HEM_BUILD_APP)
       file(WRITE ${CMAKE_BINARY_DIR}/hem_icon.rc "1 ICON \"${_hem_ico}\"\n")
       target_sources(hem PRIVATE ${CMAKE_BINARY_DIR}/hem_icon.rc)
     endif()
+  endif()
+  if(WIN32)
+    # the system's display settings (src/platform/os_prefs.c): registry and SystemParametersInfo
+    target_link_libraries(hem PRIVATE advapi32 user32)
   endif()
   if(APPLE)
     # the menus in the system menu bar (Objective-C runtime from C)

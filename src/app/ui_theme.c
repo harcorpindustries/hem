@@ -1,6 +1,7 @@
 #include "app/ui_theme.h"
 
 #include "app/a11y_ui.h"
+#include "app/ui_widgets.h"
 
 #include <string.h>
 
@@ -244,16 +245,34 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
 
 void hem_ui_label(struct nk_context *ctx, const char *text, unsigned hex, nk_flags align) {
     /* a label names the control drawn next to it for screen readers too */
-    hem_a11y_ui_label(ctx, text, nk_widget_bounds(ctx));
-    nk_label_colored(ctx, text, align, hem_nk(hex, 255));
+    const struct nk_rect b = nk_widget_bounds(ctx);
+    hem_a11y_ui_label(ctx, text, b);
+    if (hem_ui_on_glass()) { /* rule (a): a status colour on glass sits on a solid patch */
+        const struct nk_user_font *f = ctx->style.font;
+        const float w = f->width(f->userdata, f->height, text, (int)strlen(text));
+        hem_ui_text_patch(nk_window_get_canvas(ctx),
+                          nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w,
+                                  f->height),
+                          hex);
+    }
+    nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
 }
 
 void hem_ui_mono(struct nk_context *ctx, const char *text, unsigned hex, nk_flags align) {
-    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, text, nk_widget_bounds(ctx)); /* a value read out */
+    const struct nk_rect b = nk_widget_bounds(ctx);
+    hem_a11y_ui_add(ctx, HEM_A11Y_LABEL, text, b); /* a value read out */
     if (g_font_mono) {
         nk_style_push_font(ctx, g_font_mono);
     }
-    nk_label_colored(ctx, text, align, hem_nk(hex, 255));
+    if (hem_ui_on_glass()) {
+        const struct nk_user_font *f = ctx->style.font;
+        const float w = f->width(f->userdata, f->height, text, (int)strlen(text));
+        hem_ui_text_patch(nk_window_get_canvas(ctx),
+                          nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w,
+                                  f->height),
+                          hex);
+    }
+    nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
     if (g_font_mono) {
         nk_style_pop_font(ctx);
     }

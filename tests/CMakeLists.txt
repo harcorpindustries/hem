@@ -626,6 +626,17 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
   set_tests_properties(gui.smoke_about PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # glass drawn solid, as under the system's Reduce Transparency or Increase Contrast, and
+  # with Reduce Motion (DESIGN.md, "Glass", rule (c))
+  add_test(NAME gui.smoke_menu_solid
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu file:export
+                   --reduce-transparency --reduce-motion
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_solid.png)
+  add_test(NAME gui.smoke_about_solid
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about --increase-contrast
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_about_solid.png)
+  set_tests_properties(gui.smoke_menu_solid gui.smoke_about_solid PROPERTIES LABELS "gui"
+                       TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the Harcorp Industries lockup at 200 %: the welcome screen's header and the About sheet
   add_test(NAME gui.smoke_start_2x
            COMMAND hem --start --smoke-test 20 --size 1920x1080 --scale 2

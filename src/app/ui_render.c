@@ -246,7 +246,9 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
     nk_buffer_clear(&r->cmds);
     nk_buffer_clear(&r->verts);
     nk_buffer_clear(&r->idx);
+    hem_glass_record_begin(r->glass, &r->n_glass); /* where the glass containers fall */
     nk_convert(ctx, &r->cmds, &r->verts, &r->idx, &cfg);
+    hem_glass_record_end();
 
     const uint64_t vbytes = (nk_buffer_total(&r->verts) + 3u) & ~(uint64_t)3u;
     const uint64_t ibytes = (nk_buffer_total(&r->idx) + 3u) & ~(uint64_t)3u;
@@ -272,7 +274,13 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
 
 void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
                           uint32_t fb_w, uint32_t fb_h) {
-    if (nk_buffer_total(&r->idx) == 0) {
+    hem_ui_renderer_draw_range(r, ctx, pass, fb_w, fb_h, 0, UINT32_MAX);
+}
+
+void hem_ui_renderer_draw_range(HemUiRenderer *r, struct nk_context *ctx,
+                                WGPURenderPassEncoder pass, uint32_t fb_w, uint32_t fb_h,
+                                uint32_t first, uint32_t last) {
+    if (nk_buffer_total(&r->idx) == 0 || last <= first) {
         return;
     }
     wgpuRenderPassEncoderSetPipeline(pass, r->pipeline);
@@ -306,12 +314,18 @@ void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPa
         if (y1 > (float)fb_h) {
             y1 = (float)fb_h;
         }
-        if (x1 > x0 && y1 > y0) {
+        /* the part of this command inside [first, last) */
+        const uint32_t a = offset > first ? offset : first;
+        const uint32_t b = offset + cmd->elem_count < last ? offset + cmd->elem_count : last;
+        if (x1 > x0 && y1 > y0 && b > a) {
             wgpuRenderPassEncoderSetScissorRect(pass, (uint32_t)x0, (uint32_t)y0,
                                                 (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
-            wgpuRenderPassEncoderDrawIndexed(pass, cmd->elem_count, 1, offset, 0, 0);
+            wgpuRenderPassEncoderDrawIndexed(pass, b - a, 1, a, 0, 0);
         }
         offset += cmd->elem_count;
+        if (offset >= last) {
+            break;
+        }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, fb_w, fb_h);
 }

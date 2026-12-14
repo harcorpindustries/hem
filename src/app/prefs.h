@@ -20,6 +20,14 @@
 /** `pct` on the interface-size steps, within HEM_UI_SIZE_MIN..MAX. */
 int hem_ui_size_clamp(int pct);
 
+/** An accessibility display setting: follow the system's, or HEM's own on or off
+ *  (EN 301 549 clause 11.7: the user's preferences). DESIGN.md, "OS preferences". */
+enum { HEM_PREF_SYSTEM = 0, HEM_PREF_ON = 1, HEM_PREF_OFF = 2 };
+
+/** "system", "on" or "off" for a HEM_PREF_* value; -1 from the name when it is none of them. */
+const char *hem_pref_mode_name(int mode);
+int hem_pref_mode_from_name(const char *name);
+
 /** How a side column or the log is shown. */
 enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
 
@@ -64,6 +72,9 @@ typedef struct HemPrefs {
                                  panning the slice and orbiting the 3D view */
     int ui_size;              /* interface size, percent of the display's own scale
                                  (HEM_UI_SIZE_MIN..MAX): text and controls grow together */
+    int reduce_transparency;  /* HEM_PREF_*: glass drawn solid */
+    int increase_contrast;    /* HEM_PREF_*: glass drawn solid */
+    int reduce_motion;        /* HEM_PREF_*: no springs, no glass bend, no pulse */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */

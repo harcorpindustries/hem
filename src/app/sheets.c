@@ -100,8 +100,10 @@ struct nk_rect hem_sheet_card(App *app, float w, float h) {
     w = w > full.w - S(32) ? full.w - S(32) : w;
     h = h > full.h - S(32) ? full.h - S(32) : h;
     const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
-    /* a floating layer: the raised surface, no outline (glass with the glass renderer) */
-    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
+    /* a floating layer: glass over the scrim with the drop shadow, no outline; its text keeps
+     * to label and label-2, and anything else sits on a solid patch (DESIGN.md, "Glass") */
+    hem_ui_glass(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, HEM_GLASS_SHADOW);
+    hem_ui_glass_text(1);
     hem_ui_audit_overlay(c, HEM_UI_OVERLAY_MODAL);
     hem_a11y_ui_pane(app->w->nk, HEM_A11Y_DIALOG, NULL); /* a modal dialog for screen readers */
     g_card = c;
@@ -524,6 +526,26 @@ static void settings_toggle(App *app, const char *label, int *value, int save) {
     }
 }
 
+/* a display setting that follows the system's unless the user chooses (HEM_PREF_*) */
+static void settings_mode(App *app, const char *label, int *mode) {
+    struct nk_context *ctx = app->w->nk;
+    static const char *const modes[3] = {"Follow the system", "On", "Off"};
+    nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+    nk_layout_row_template_push_static(ctx, S(160));
+    nk_layout_row_template_push_dynamic(ctx);
+    nk_layout_row_template_end(ctx);
+    hem_ui_label(ctx, label, HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+    const float w = nk_widget_width(ctx);
+    const int cur = *mode >= HEM_PREF_SYSTEM && *mode <= HEM_PREF_OFF ? *mode : HEM_PREF_SYSTEM;
+    const int next = hem_ui_combo(ctx, modes, 3, cur, (int)S(HEM_UI_ROW),
+                                  nk_vec2(w, S(HEM_UI_ROW + 4) * 3 + S(12)));
+    if (next != cur) {
+        *mode = next;
+        hem_prefs_save(&app->prefs);
+        hem_app_update_display(app);
+    }
+}
+
 static void settings_page(App *app, int tab) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
@@ -604,6 +626,13 @@ static void settings_page(App *app, int tab) {
                          (int)S(HEM_UI_ROW), nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
         settings_note(app, "The Display menu and the Simulation panel's Display section have "
                            "these too.");
+        settings_mode(app, "Reduce transparency", &app->prefs.reduce_transparency);
+        settings_mode(app, "Increase contrast", &app->prefs.increase_contrast);
+        settings_mode(app, "Reduce motion", &app->prefs.reduce_motion);
+        settings_note(app, "Either of the first two draws menus, sheets and the panels over the "
+                           "view solid instead of glass. Reduce motion stops the springs and "
+                           "the glass bend. Follow the system uses the setting of the same name "
+                           "in the system's accessibility settings, where there is one.");
         break;
     }
     default: {
@@ -734,6 +763,7 @@ void hem_sheet_frame(App *app) {
         }
         backdrop_click(app, shown);
     }
+    hem_ui_glass_text(0);
     nk_end(ctx);
     nk_style_pop_vec2(ctx);
     nk_style_pop_style_item(ctx);

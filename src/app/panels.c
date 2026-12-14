@@ -3209,6 +3209,9 @@ static void view3d_overlay(App *app) {
         nk_layout_row_begin(ctx, NK_STATIC, tabs.h, 8);
         nk_layout_row_push(ctx, S(88));
         int xr = v3->xray;
+        /* a switch over the live view sits on a solid patch (DESIGN.md, "Glass", rule (a)) */
+        nk_fill_rect(nk_window_get_canvas(ctx), nk_widget_bounds(ctx),
+                     hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
         if (hem_ui_toggle(ctx, "X-ray", &xr, app->w->scale)) {
             v3->xray = xr;
         }
@@ -3352,8 +3355,8 @@ void hem_confirm_dialog(App *app) {
         nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_SCRIM, HEM_A_SCRIM));
         const float w = S(460), h = S(164);
         const struct nk_rect card = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
-        nk_fill_rect(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale,
-                     hem_nk(HEM_COL_RAISED, 255));
+        hem_ui_glass(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, HEM_GLASS_SHADOW);
+        hem_ui_glass_text(1);
         hem_ui_audit_overlay(card, HEM_UI_OVERLAY_MODAL);
         hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, NULL);
         const char *name = app->current_path;
@@ -3421,6 +3424,7 @@ void hem_confirm_dialog(App *app) {
         }
         nk_layout_space_end(ctx);
     }
+    hem_ui_glass_text(0);
     nk_end(ctx);
     nk_style_pop_vec2(ctx);
     nk_style_pop_style_item(ctx);

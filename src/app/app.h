@@ -24,6 +24,7 @@
 #include "app/volume.h"
 #include "io/click_queue.h"
 #include "io/scroll_input.h"
+#include "platform/os_prefs.h"
 #include "platform/surface_glfw.h"
 
 typedef struct HemRect {
@@ -47,6 +48,8 @@ typedef struct HemWindow {
     struct nk_context *nk;
     HemUiRenderer ui;
     HemBackdrop backdrop;
+    HemGlass glass;  /* glass for its containers (app/glass.h) */
+    int glass_blur;  /* this frame has glass to blur: it is drawn through glass's frame copy */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -145,6 +148,11 @@ typedef struct App {
     int scene_dirty;          /* in-memory scene edited since the grid was last built */
 
     HemPrefs prefs;                          /* recent files, start screen setting */
+    HemOsPrefs os_prefs;                     /* the system's display settings, last read */
+    double os_prefs_at;                      /* when (glfwGetTime) */
+    int force_reduce_transparency;           /* --reduce-transparency and the others: on for */
+    int force_increase_contrast;             /* this run, whatever the settings say */
+    int force_reduce_motion;
     int start_open;                          /* start screen covers the middle columns */
     int start_view;                          /* view to show after the pending load, + 1 */
     char examples_dir[1024];                 /* bundled examples, empty if not found */
@@ -269,6 +277,9 @@ void hem_app_toggle_focus(App *app);
 /** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 25 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
+/** Work out this frame's display settings (glass solid, reduced motion) from HEM's own
+ *  settings, the system's and the command line, and hand them to the widgets. */
+void hem_app_update_display(App *app);
 void hem_app_toggle_fullscreen(App *app);
 /** Cycle or set a panel's state: which 0 left, 1 right, 2 log; state HEM_PANEL_*. */
 void hem_app_set_panel(App *app, int which, int state);

@@ -58,6 +58,33 @@ static int pref_int(const char *line, const char *key, int *out) {
            hem_parse_int(line + n + 1, INT_MIN, INT_MAX, out) == 0;
 }
 
+const char *hem_pref_mode_name(int mode) {
+    return mode == HEM_PREF_ON ? "on" : (mode == HEM_PREF_OFF ? "off" : "system");
+}
+
+int hem_pref_mode_from_name(const char *name) {
+    if (!name) {
+        return -1;
+    }
+    if (strcmp(name, "system") == 0) {
+        return HEM_PREF_SYSTEM;
+    }
+    if (strcmp(name, "on") == 0) {
+        return HEM_PREF_ON;
+    }
+    return strcmp(name, "off") == 0 ? HEM_PREF_OFF : -1;
+}
+
+static int pref_mode(const char *line, const char *key, int *out) {
+    const size_t n = strlen(key);
+    if (strncmp(line, key, n) != 0 || line[n] != '=') {
+        return 0;
+    }
+    const int m = hem_pref_mode_from_name(line + n + 1);
+    *out = m < 0 ? HEM_PREF_SYSTEM : m;
+    return 1;
+}
+
 static int pref_float(const char *line, const char *key, float *out) {
     const size_t n = strlen(key);
     return strncmp(line, key, n) == 0 && line[n] == '=' &&
@@ -99,6 +126,10 @@ void hem_prefs_load(HemPrefs *p) {
             }
         } else if (pref_int(line, "folded", &iv) && iv >= 0) {
             p->folded = (unsigned)iv;
+        } else if (pref_mode(line, "reduce_transparency", &p->reduce_transparency) ||
+                   pref_mode(line, "increase_contrast", &p->increase_contrast) ||
+                   pref_mode(line, "reduce_motion", &p->reduce_motion)) {
+            continue;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
         } else if (pref_int(line, "ui_size", &iv)) {
@@ -157,6 +188,9 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "screen_reader=%d\n", p->screen_reader ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
     fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
+    fprintf(f, "reduce_transparency=%s\n", hem_pref_mode_name(p->reduce_transparency));
+    fprintf(f, "increase_contrast=%s\n", hem_pref_mode_name(p->increase_contrast));
+    fprintf(f, "reduce_motion=%s\n", hem_pref_mode_name(p->reduce_motion));
     fprintf(f, "folded=%u\n", p->folded);
     for (int i = 0; i < p->n_wins && i < HEM_PREFS_WINS; ++i) {
         fprintf(f, "window=%d,%d,%d,%d,%d,%d\n", p->wins[i][0], p->wins[i][1], p->wins[i][2],

@@ -42,6 +42,16 @@ typedef enum HemIcon {
 
 /** Quiet icon button at `r` in the current window (no layout cell): `HOVER` fill on hover,
  *  text colour icon, tooltip. Returns 1 when clicked. */
+/** Text drawn from here on sits on glass (DESIGN.md, "Glass", rule (a)): label-3 steps up to
+ *  label-2, and any other colour (a status, a dim mark) gets a small solid HEM_COL_RAISED patch
+ *  behind it. Set by the containers that draw glass; off when glass is drawn solid. */
+void hem_ui_glass_text(int on);
+int hem_ui_on_glass(void);
+/** The colour to draw text of colour `hex` in, here. */
+unsigned hem_ui_text_color(unsigned hex);
+/** Under text of colour `hex` drawn at r on glass, the solid patch rule (a) asks for. */
+void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned hex);
+
 int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *tooltip,
                    float scale);
 
