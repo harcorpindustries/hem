@@ -281,13 +281,9 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
                  NO_BG, hem_nk(col, 255));
 }
 
+/* the shared empty state: centred, and ended with an ellipsis in a narrow view */
 static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
-    const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : app->w->nk->style.font;
-    const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
-    text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
-    text_at(cv, app->w->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+    hem_ui_state(app->w->nk, area, HEM_UI_STATE_EMPTY, title, hint);
 }
 
 static void arrow(struct nk_command_buffer *cv, float x, float y, float dx, float dy, float w,

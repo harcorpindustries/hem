@@ -42,12 +42,26 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   instead of staying in the field, and the field is in the sheet's Tab order.
 - App: the Validation report sheet is a named modal dialog for screen readers, like the
   other sheets, and keeps the keyboard focus inside its card.
+- App: the slice view's axis length ("Y ^ 140 mm") no longer sits under the dim hint line
+  ("drag or two-finger scroll to pan") when the slice reaches up beside the header; it moves
+  below the header's lines.
+- App: the slice view's pointer readout stays wholly inside the view when it is wider than
+  the room on either side of the pointer (at 200 % its left part was cut off), and above the
+  pointer near the bottom edge.
+- App: empty states (the Probes panel's "No probes", the Sound and Flow views) end their
+  lines with an ellipsis in a narrow panel instead of being cut off at both edges, and the
+  Sound view's last time label ends at the plot's right edge instead of running out of the
+  view.
+- App: the keyboard focus ring of a control at the edge of its panel (the Log panel's
+  collapse button at 200 %) is drawn whole instead of being cut off by the panel's edge.
 - Tests: `hem --a11y-test` (`gui.a11y` and the other accessibility runs) opens every sheet,
   not only Settings: About HEM, Keyboard shortcuts, Validation report, both path prompts and
   Find a command. Each must have every control wholly on the screen, a Close or Cancel button
   that Tab reaches (the command palette: a search field with the cursor), and close with Esc
   with the focus back where it was; failures name the [WCAG 2.2](docs/standards.md#wcag)
-  success criterion.
+  success criterion. It also fails when two labels drawn on a view cover each other, when a
+  focus ring is cut off by its panel's edge, and when the "Discard this run?" dialog has no
+  Cancel button that Tab reaches.
 
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
      their older Markdown layout. -->

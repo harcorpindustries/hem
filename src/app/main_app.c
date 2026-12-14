@@ -3972,6 +3972,27 @@ static void a11y_check_targets(App *app, const HemUiFocus *ring) {
     printf("a11y: %d controls in view checked for size and overlap\n", n);
 }
 
+/* 1.4.4 at any size, nothing drawn over another: no two labels drawn straight on a view's
+ * canvas (captions, axis names, hints) cover each other. */
+static void a11y_check_texts(App *app) {
+    int bad = 0;
+    for (int i = 0; i < g_a11y_audit.n_texts; ++i) {
+        for (int j = i + 1; j < g_a11y_audit.n_texts; ++j) {
+            const HemA11yRect a = a11y_rect(app, g_a11y_audit.texts[i].r);
+            const HemA11yRect b = a11y_rect(app, g_a11y_audit.texts[j].r);
+            if (hem_a11y_collide(a, b)) {
+                a11y_fail("1.4.4 resize text: \"%s\" at (%.0f, %.0f) and \"%s\" at (%.0f, %.0f) "
+                          "are drawn over one another",
+                          g_a11y_audit.texts[i].text, (double)a.x, (double)a.y,
+                          g_a11y_audit.texts[j].text, (double)b.x, (double)b.y);
+                ++bad;
+            }
+        }
+    }
+    printf("a11y: %d labels on the views checked for overlap, %d overlap\n", g_a11y_audit.n_texts,
+           bad);
+}
+
 /* After a Tab: the control with the ring is the expected one, its ring is drawn, it is in
  * view (2.4.7, 2.4.11), nothing drawn over it hides it, and the order reads on (2.4.3). */
 /* 4.1.2 Name, Role, Value: every control drawn in view has a node in the accessibility tree,
@@ -4076,6 +4097,10 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     if (!it->drawn) {
         a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn", it->index,
                   (double)r.x, (double)r.y);
+    } else if (!it->ring_whole) {
+        a11y_fail("2.4.7 focus visible: control %d in %s at (%.0f, %.0f) has its ring cut off "
+                  "by the edge of its panel",
+                  it->index, it->panel, (double)r.x, (double)r.y);
     }
     if (!a11y_in_view(app, it)) {
         /* the whole control, not just part of it: 2.4.12 (AAA), above 2.4.11's "not entirely
@@ -4127,6 +4152,7 @@ static void a11y_before(App *app) {
     }
     g_a11y_audit.n = 0;
     g_a11y_audit.n_overlays = 0;
+    g_a11y_audit.n_texts = 0;
     g_a11y_audit.on = 1;
     hem_ui_audit_set(&g_a11y_audit);
     if (g_a11y.wait > 0) {
@@ -4196,6 +4222,7 @@ static void a11y_after(App *app, AppArgs *args) {
         }
         a11y_check_targets(app, main_ring);
         a11y_check_tree(app, main_ring);
+        a11y_check_texts(app);
         /* a notice stays up over the view while the ring goes round */
         hem_app_notice(app, HEM_COL_ACCENT, "Checking the keyboard focus");
         app->notice_until = glfwGetTime() + 3600.0;
@@ -4297,16 +4324,26 @@ static void a11y_after(App *app, AppArgs *args) {
             g_a11y.step = 8;
             break;
         }
+        a11y_check_targets(app, modal_ring);
         g_a11y.k = 0;
         g_a11y.have_prev = 0;
+        g_a11y.close_seen = 0;
         g_a11y.step = 7;
         break;
-    case 7:
+    case 7: {
         a11y_check_focus(app, modal_ring, 1);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        if (f) { /* the dialog has a visible way out, not only Esc */
+            g_a11y.close_seen |= strcmp(a11y_name_of(app, modal_ring, f->index), "Cancel") == 0;
+        }
         if (g_a11y.k == g_a11y.n_modal) {
+            if (!g_a11y.close_seen) {
+                a11y_fail("2.1.1 keyboard: Tab does not reach a Cancel button in the dialog");
+            }
             g_a11y.step = 8;
         }
         break;
+    }
     case 8:
         if (app->confirm_open) {
             a11y_fail("2.1.2 no keyboard trap: Esc did not cancel the dialog");

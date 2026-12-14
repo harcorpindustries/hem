@@ -2793,6 +2793,7 @@ static void overlay_text(struct nk_command_buffer *cv, const struct nk_user_font
     float tw = f->width(f->userdata, f->height, t, len);
     nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, nk_rgba(0, 0, 0, 0),
                  hem_nk(hex, a));
+    hem_ui_audit_text(nk_rect(x, y, tw, f->height), t); /* no two labels drawn over each other */
 }
 
 /* Colour bar of the field view's colour map (src/io/slice_image.c matches shaders/slice.wgsl
@@ -2915,9 +2916,11 @@ static void viewport_overlay(App *app) {
             snprintf(buf, sizeof buf, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
             overlay_text(cv, f, r.x + S(8), r.y + r.h - f->height - S(4), buf, HEM_COL_TEXT_DIM,
                          255);
+            /* the vertical length goes at the slice's top left once the header is placed: it
+             * moves below the header's lines when the slice reaches up beside them */
+            char v_label[48];
             hem_format_si(len_v, "m", 4, 1, len, sizeof len);
-            snprintf(buf, sizeof buf, "%c ^ %s", "XYZ"[va], len);
-            overlay_text(cv, f, r.x + S(8), r.y + S(4), buf, HEM_COL_TEXT_DIM, 255);
+            snprintf(v_label, sizeof v_label, "%c ^ %s", "XYZ"[va], len);
 
             /* TFSF box: dashed amber outline where the plane cuts it */
             if (g->tfsf) {
@@ -3027,6 +3030,17 @@ static void viewport_overlay(App *app) {
                 snprintf(buf, sizeof buf, "Zoom %.2fx", (double)app->w->zoom);
             }
             overlay_text(cv, f, hx, hy + f->height + S(2), buf, HEM_COL_TEXT_DIM, 255);
+            {
+                const float hint_w = f->width(f->userdata, f->height, buf, (int)strlen(buf));
+                const float head_right = hx + (head_w > hint_w ? head_w : hint_w);
+                const float head_bottom = hy + 2.0f * f->height + S(2);
+                const float lx = r.x + S(8);
+                float ly = r.y + S(4);
+                if (lx < head_right && ly < head_bottom) {
+                    ly = head_bottom + S(4);
+                }
+                overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
+            }
 
             /* crosshair + readout */
             if (app->w->cursor_u >= 0) {
@@ -3046,9 +3060,16 @@ static void viewport_overlay(App *app) {
                 snprintf(buf, sizeof buf, "%c %s  %c %s  %s %s", "XYZ"[ua], su, "XYZ"[va], sv,
                          k_comp_items[app->w->view.component], sval);
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
+                const float bh = f->height + S(8);
                 float bx = mx + S(14), by = my + S(14);
                 if (bx + bw > v.x + v.w) {
                     bx = mx - bw - S(14);
+                }
+                if (bx < v.x + S(4)) { /* wider than either side: keep the whole readout in view */
+                    bx = v.x + S(4);
+                }
+                if (by + bh > v.y + v.h) {
+                    by = my - bh - S(14);
                 }
                 nk_fill_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0, hem_nk(HEM_COL_BG, 225));
                 nk_stroke_rect(cv, nk_rect(bx, by, bw, f->height + S(8)), 0, 1.0f,

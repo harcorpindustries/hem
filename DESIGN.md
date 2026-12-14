@@ -507,6 +507,10 @@ Alignment rules:
 - **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
+  The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
+  lines when the slice reaches up beside them, and the pointer readout stays wholly inside
+  the view (left of the pointer near the right edge, above it near the bottom, against the
+  left edge when wider than either side).
 
 ## Windows, editors and workspaces
 
@@ -781,10 +785,16 @@ the right column, the log. Every command is also reachable
 without the pointer: the menus (F10, or Alt and a letter), the command palette (Cmd/Ctrl+K)
 and the context menu of the place under the pointer (Shift+F10 or the Menu key).
 
+The ring lies outside its control, so a control at the edge of its panel's area would lose
+part of it to that edge: `hem_ui_focus_target()` draws the ring with the area grown by the
+ring's width, and the accessibility check fails if a ring is still cut off.
+
 ### Empty, loading and error states (`hem_ui_state()`)
 
 A panel or view with nothing to show says why and what to do, centred in its area: a title
-in the title colour and one dim hint line (the hint is left out when the area is too low).
+in the title colour and one dim hint line (the hint is left out when the area is too low;
+in a narrow area each line ends in an ellipsis, and the whole text stays in the
+accessibility node). The Sound and Flow views use the same state.
 **Empty** says what is missing and how to add it ("No probes": "Insert > Probe, or Probe at
 the pointer on the slice"); **loading** is a title whose dots move ("Computing the far
 field", with its progress as the hint; "Recording"; "Sweep running"); an **error** has the
@@ -1491,7 +1501,10 @@ HEM, Keyboard shortcuts, Validation report, the Open and Save as path prompts, F
 command). In each sheet it checks that every control is wholly on the screen, Tabs once round
 from where the ring starts (it must reach a Close or Cancel button; the command palette's
 search field must have the cursor instead), and presses Esc, which must close the sheet and
-put the ring back where it was. Then it opens "Discard this run?" and Tabs through it. Any failure names the criterion, the control's
+put the ring back where it was. Then it opens "Discard this run?" and Tabs through it; it must
+reach Cancel. On the first frame it also checks that no two labels drawn straight on a view
+(captions, axis lengths, hints, readouts: `hem_ui_audit_text()`) cover each other, and every
+Tab stop checks that the ring is drawn whole. Any failure names the criterion, the control's
 place in the Tab order and where it is. Sizes are in logical pixels, which stand for CSS
 pixels.
 
