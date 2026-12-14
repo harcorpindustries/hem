@@ -54,7 +54,7 @@ typedef struct HemWindow {
     int scale_source_logged; /* the HEM_SCALE_* last logged, + 1 */
     int layout_class;        /* HEM_LAYOUT_* (main window; valid once layout_seen) */
     int layout_seen;
-    int compact_closed; /* columns compact closed (bit 0 left, bit 1 right): reopened when
+    int compact_closed; /* what compact closed (bit 0 left, 1 right, 2 the log): reopened when
                            the window widens again */
     int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
     HemSlice *slice;

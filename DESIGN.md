@@ -847,7 +847,7 @@ not freely available, and the clause number and the 16 / 20-22 minute values hav
 checked against it here.
 
 The layout follows the window's width in logical px, with 40 px of hysteresis at each
-breakpoint (`hem_layout_class`): **compact** under 1200 closes the open side columns to their
+breakpoint (`hem_layout_class`): **compact** under 1200 closes the open side columns (and, under 720 px tall, the log) to their
 strips (drawers), so the view keeps its room, and opens them again when the window widens;
 **regular** is the layout described above; **wide** from 2200 puts Simulation beside Probes
 at full height, so plots get the room rather than everything growing. Settings > General and

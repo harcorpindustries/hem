@@ -993,12 +993,19 @@ static void compute_layout(App *app) {
                     L->right = HEM_PANEL_COLLAPSED;
                     app->w->compact_closed |= 2;
                 }
+                if (L->log == HEM_PANEL_OPEN && H / s < 720.0f) { /* short too: the log */
+                    L->log = HEM_PANEL_COLLAPSED;
+                    app->w->compact_closed |= 4;
+                }
             } else if (prev == HEM_LAYOUT_COMPACT) {
                 if ((app->w->compact_closed & 1) && L->left == HEM_PANEL_COLLAPSED) {
                     L->left = HEM_PANEL_OPEN;
                 }
                 if ((app->w->compact_closed & 2) && L->right == HEM_PANEL_COLLAPSED) {
                     L->right = HEM_PANEL_OPEN;
+                }
+                if ((app->w->compact_closed & 4) && L->log == HEM_PANEL_COLLAPSED) {
+                    L->log = HEM_PANEL_OPEN;
                 }
                 app->w->compact_closed = 0;
             }
