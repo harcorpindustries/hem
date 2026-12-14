@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-14
+
 ### Added
 
 - MCP ([MCP 2026-07-28](docs/standards.md#mcp)): the whole app interface for agents, through
@@ -1600,7 +1602,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/harcorpindustries/hem/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0
