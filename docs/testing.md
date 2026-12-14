@@ -82,7 +82,7 @@ undefined behaviour, leaks and broken invariants (29119-4 error guessing, automa
 targets live in `tests/fuzz/`; each is a libFuzzer entry point (`LLVMFuzzerTestOneInput`).
 
 | Target | Parser | Seeds | Checks besides the sanitizers |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `fuzz_scene` | Scene documents, version 1 and 2 (`hem_scene_parse_json`) | `examples/`, `examples/world/` | A scene that loads is written out and loads again |
 | `fuzz_stl` | STL meshes, binary and ASCII (`hem_mesh_load_stl`, through a temporary file), then the voxeliser (`hem_mesh_contains`) at three scales | `examples/meshes/`, `corpus/stl/` | The triangle count matches |
 | `fuzz_wav` | WAV files: PCM 8 to 32 bit, float 32 and 64 bit, `WAVE_FORMAT_EXTENSIBLE`, odd-sized chunks (`ac_wav_read`) | `corpus/wav/` | Every sample is finite; a refused file returns nothing |
