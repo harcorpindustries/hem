@@ -1328,16 +1328,33 @@ app's icon and top-bar mark.
   ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_wordmark` draws it and gives screen
   readers one image named "Harcorp", the word it shows (Label in Name, WCAG 2.2 SC 2.5.3).
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
-  hairline, then the wordmark 16 px tall, centred on the band, shown only while it fits
-  before the buttons) and the **About** sheet (under a hairline: the wordmark 24 px tall,
-  then "HEM by Harcorp Industries", the copyright and a **harcorp.ai** link in the accent
-  colour). The welcome footer's copyright is a link to the site. Nowhere else in the app:
-  not on panels, not in the top bar. The sizes are the `HEM_UI_BRAND_*` tokens.
+  hairline, then the wordmark, centred on the band, before the buttons) and the **About**
+  sheet (under a hairline: the wordmark 24 px tall, then "HEM by Harcorp Industries", the
+  copyright and a **harcorp.ai** link in the accent colour). The welcome footer's copyright
+  is a link to the site. Nowhere else in the app: not on panels, not in the top bar.
+- **Size (responsive, `src/app/brand_fit.c`):** sized for a desktop screen seen from 50 to
+  70 cm, in logical px, so the display scale (100 % to 300 %) and the interface size (100 %
+  to 200 %) multiply it. The header's wordmark grows with the window: 16 px tall at 1280
+  logical px wide or less, 1 px more per 80 px, 20 px from 1600. At 96 px per inch 16 px is
+  4.2 mm, about 24 arcminutes at 60 cm (21 at 70 cm); 20 px is about 30. About keeps 24 px.
+  When room is short, the padding shrinks first (the gaps around the header's hairline from
+  20 and 16 px to 12 and 8), then the wordmark, never under `HEM_UI_BRAND_MIN_H` (16 px);
+  if even that does not fit it is left out, never clipped or drawn over anything. At HEM's
+  smallest window (1024 × 640) the header has room to spare. The sizes are the
+  `HEM_UI_BRAND_*` tokens; `unit.brand_fit` tests the rules.
 - **Rules:** white at full opacity on HEM's dark surfaces only (13.9:1 or more on every
   surface), proportions kept, clear space of at least half the wordmark's height (16 px above
-  and 12 px below it in About). The wordmark is baked at the exact pixel size of each place
-  for the display scale, again when it changes, by area averaging (the UI sampler has no
-  mipmaps), so it stays sharp at every scale up to 300 %.
+  and 12 px below it in About). The wordmark is baked at the exact pixel size it is drawn,
+  again whenever that size changes (window, display scale, interface size), by area
+  averaging (the UI sampler has no mipmaps), so it stays sharp. The embedded image is 147 px
+  tall, enough for About at 300 % display scale and 200 % interface size (144 px).
+- **Check:** `hem --brand-check` (with `--smoke-test`) checks the last frame: the wordmark
+  drawn, at least 16 logical px tall, wholly inside its room and the window, and over none of
+  the labels and buttons beside it, the size and overlap rules of `--a11y-test` applied to
+  the logo. CI runs it with the welcome and About screenshots at the smallest window,
+  1280 × 720, 1440 × 900, 1600 × 900, 1920 × 1080, 2560 × 1440 and 3840 × 2160, at 200 % and
+  300 %, and at 200 % interface size (`gui.smoke_start*`, `gui.smoke_about*`,
+  `gui.brand_*`).
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
   "*scene* [•]—HEM—Harcorp Industries": the scene first (macOS centres titles), a dot

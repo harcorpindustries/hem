@@ -188,24 +188,36 @@ static void start_header(App *app, float colw) {
         snprintf(ver, sizeof ver, "%s", hem_version_string());
         const float vy = bottom - (display->height - f->height) * 0.2f;
         const float vw = hem_ui_text_bottom(cv, f, x + nw + S(12), vy, ver, HEM_COL_TEXT_DIM);
+        hem_brand_near(&app->brand, HEM_BRAND_HEADER,
+                       nk_rect(x, bottom - display->height, nw, display->height));
+        hem_brand_near(&app->brand, HEM_BRAND_HEADER,
+                       nk_rect(x + nw + S(12), vy - f->height, vw, f->height));
         /* by the company: a hairline, then the HARCORP wordmark at full white, centred on the
-         * band, while it fits before the buttons */
-        const float bx = x + nw + S(12) + vw + S(20);
-        const float lw = hem_brand_wordmark_width(&app->brand, HEM_BRAND_HEADER, app->w->scale);
-        if (bx + S(1) + S(16) + lw <= b.x + b.w) {
+         * band. It grows with the window; when room is short the gaps shrink first, then the
+         * wordmark down to its least height, and below that it is left out (brand_fit.h) */
+        const float x0 = x + nw + S(12) + vw; /* the end of the version */
+        const HemBrandFit fit = hem_brand_fit(
+            hem_brand_header_h((float)app->w->fb_w / app->w->scale), HEM_UI_BRAND_MIN_H,
+            app->brand.wordmark_aspect, b.x + b.w - x0, HEM_UI_BRAND_GAP + HEM_UI_BRAND_PAD + 1.0f,
+            HEM_UI_BRAND_GAP_TIGHT + HEM_UI_BRAND_PAD_TIGHT + 1.0f, app->w->scale);
+        if (fit.show) {
+            const float bx = x0 + S(fit.tight ? HEM_UI_BRAND_GAP_TIGHT : HEM_UI_BRAND_GAP);
             const float cy = b.y + b.h * 0.5f;
-            const float lh = hem_brand_wordmark_height(HEM_BRAND_HEADER, app->w->scale);
             nk_stroke_line(cv, bx, cy - S(10), bx, cy + S(10), 1.0f, hem_nk(HEM_COL_PRESSED, 255));
-            hem_brand_draw_wordmark(ctx, &app->brand, HEM_BRAND_HEADER, bx + S(16), cy - lh * 0.5f,
-                                    app->w->scale);
+            hem_brand_draw_wordmark(
+                ctx, &app->brand, &app->w->ui, HEM_BRAND_HEADER,
+                bx + S(1) + S(fit.tight ? HEM_UI_BRAND_PAD_TIGHT : HEM_UI_BRAND_PAD),
+                cy - fit.h * 0.5f, fit.h, nk_rect(x0, b.y, b.x + b.w - x0, b.h));
         }
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
+    hem_brand_near(&app->brand, HEM_BRAND_HEADER, nk_widget_bounds(ctx));
     if (hem_ui_button(ctx, "Open scene\xe2\x80\xa6", HEM_ICON_LOAD, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->request_open_dialog = 1;
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_cont, by, w_cont, bh));
+    hem_brand_near(&app->brand, HEM_BRAND_HEADER, nk_widget_bounds(ctx));
     if (hem_ui_button(ctx, "Continue to editor", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->start_open = 0;

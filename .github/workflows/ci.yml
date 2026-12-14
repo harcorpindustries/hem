@@ -239,7 +239,7 @@ jobs:
         if: env.RUN == 'true' && matrix.gui
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
+        run: xvfb-run -a -s "-screen 0 3840x2160x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
@@ -254,6 +254,7 @@ jobs:
           name: smoke-screenshot-${{ matrix.name }}
           path: |
             build/smoke*.png
+            build/brand_*.png
             build/tour.mp4
             build/cvd/*.png
           if-no-files-found: warn

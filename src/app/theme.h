@@ -92,11 +92,18 @@ typedef struct HemRgba {
 #define HEM_UI_MENU_ROW  28.0f /* menu item */
 #define HEM_UI_ICON_GAP  8.0f  /* icon to text */
 
-/* the Harcorp wordmark (src/app/brand.c, assets/brand/README.md): HARCORP alone, its capitals
- * the full height of the image. Never under 16 px, twice the capitals of HEM's smallest text
- * (ISO 9241-303:2011 5.5.4, character height) */
-#define HEM_UI_BRAND_HEADER_H 16.0f /* welcome screen header: the wordmark's height */
-#define HEM_UI_BRAND_ABOUT_H  24.0f /* About sheet: the wordmark's height */
+/* the Harcorp wordmark (src/app/brand_fit.c, assets/brand/README.md): HARCORP alone, its
+ * capitals the full height of the image, sized for a desktop screen seen from 50 to 70 cm.
+ * Never under HEM_UI_BRAND_MIN_H, twice the capitals of HEM's smallest text (ISO
+ * 9241-303:2011 5.5.4, character height); when room is short the padding shrinks first */
+#define HEM_UI_BRAND_MIN_H        16.0f /* the least height, anywhere */
+#define HEM_UI_BRAND_HEADER_H     16.0f /* welcome header, window 1280 logical px wide or less */
+#define HEM_UI_BRAND_HEADER_MAX_H 20.0f /* ... 1600 or more (1 px per 80 px between) */
+#define HEM_UI_BRAND_ABOUT_H      24.0f /* About sheet */
+#define HEM_UI_BRAND_GAP          20.0f /* header: the version to the hairline */
+#define HEM_UI_BRAND_GAP_TIGHT    12.0f /* ... when room is short */
+#define HEM_UI_BRAND_PAD          16.0f /* header: the hairline to the wordmark */
+#define HEM_UI_BRAND_PAD_TIGHT    8.0f  /* ... when room is short */
 
 static inline float hem_theme_radius(float r) {
     if (r < 0.0f) {

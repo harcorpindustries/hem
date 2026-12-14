@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and stacked INDUSTRIES lockups and the Harcorp symbol images are removed. The company's
   name stays "Harcorp Industries" in text: the credit line, the copyright, the window title,
   `--version`, the licence and the package metadata.
+- Branding: the HARCORP wordmark is responsive in the app. The welcome header's wordmark
+  grows with the window (16 logical px tall up to 1280 px wide, 20 from 1600); both places
+  follow the display scale and the interface size, and are baked again at the exact pixel
+  size whenever that changes. When room is short the padding shrinks first, and the wordmark
+  never goes under 16 logical px: it is left out rather than clipped. `hem --brand-check`
+  checks its size, room and overlap on the last frame, and CI runs it from the smallest
+  window to 3840 × 2160, at 200 % and 300 % and at 200 % interface size (new `gui.brand_*`
+  tests and the unit test `unit.brand_fit`).
 
 ## [1.7.1] - 2026-12-14
 

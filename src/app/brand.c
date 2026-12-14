@@ -1,7 +1,6 @@
 #include "app/brand.h"
 
 #include "app/a11y_ui.h"
-#include "app/theme.h"
 #include "hem/hem.h"
 #include "embed/harcorp_wordmark_png.h"
 
@@ -29,9 +28,6 @@
 #elif defined(_MSC_VER)
 #pragma warning(pop)
 #endif
-
-/* The logical height of the wordmark at each place. */
-static const float k_height[HEM_BRAND_PLACES] = {HEM_UI_BRAND_HEADER_H, HEM_UI_BRAND_ABOUT_H};
 
 /* A decoded RGBA image (straight alpha). */
 typedef struct Pixels {
@@ -129,50 +125,63 @@ static struct nk_image bake(HemUiRenderer *r, int id, const Pixels *s, int w, in
     return img;
 }
 
-/* The wordmark's size in pixels at `place`: whole pixels, as it was baked. */
-static float wordmark_h(HemBrandPlace place, float scale) {
-    return roundf(k_height[place] * scale);
-}
-
-static float wordmark_w(const HemBrand *b, HemBrandPlace place, float scale) {
-    return roundf(wordmark_h(place, scale) * b->wordmark_aspect);
-}
-
 void hem_brand_load(HemBrand *b, HemUiRenderer *r, float scale) {
-    if (b->scale > 0.0f && fabsf(b->scale - scale) < 0.01f) {
-        return;
+    (void)r; /* images are baked into it at their first draw */
+    if (!b->src) {
+        const Pixels word = decode(hem_embed_harcorp_wordmark_png,
+                                   hem_embed_harcorp_wordmark_png_size, "the wordmark");
+        b->src = word.px;
+        b->src_w = word.w;
+        b->src_h = word.h;
+        /* if the image cannot be read, the artwork's own proportions (its 1035 x 147 viewBox) */
+        b->wordmark_aspect = word.h > 0 ? (float)word.w / (float)word.h : 1035.0f / 147.0f;
     }
-    Pixels word =
-        decode(hem_embed_harcorp_wordmark_png, hem_embed_harcorp_wordmark_png_size, "the wordmark");
-    /* if the image cannot be read, the artwork's own proportions (its 1035 x 147 viewBox) */
-    b->wordmark_aspect = word.h > 0 ? (float)word.w / (float)word.h : 1035.0f / 147.0f;
+    if (!(b->scale > 0.0f) || fabsf(b->scale - scale) >= 0.01f) {
+        for (int p = 0; p < HEM_BRAND_PLACES; ++p) {
+            b->baked_h[p] = 0; /* bake again at the next draw, at the new size */
+        }
+        b->scale = scale;
+    }
+}
+
+void hem_brand_free(HemBrand *b) {
+    stbi_image_free(b->src);
+    b->src = NULL;
+    b->src_w = b->src_h = 0;
+}
+
+void hem_brand_frame_begin(HemBrand *b) {
     for (int p = 0; p < HEM_BRAND_PLACES; ++p) {
-        const int h = (int)wordmark_h((HemBrandPlace)p, scale);
-        const int w = (int)wordmark_w(b, (HemBrandPlace)p, scale);
-        b->wordmark[p] = bake(r, b->wordmark[p].handle.id, &word, w, h);
+        b->drawn[p] = 0;
+        b->n_near[p] = 0;
     }
-    b->scale = scale;
-    stbi_image_free(word.px);
 }
 
-float hem_brand_wordmark_width(const HemBrand *b, HemBrandPlace place, float scale) {
-    return wordmark_w(b, place, scale);
+void hem_brand_near(HemBrand *b, HemBrandPlace place, struct nk_rect r) {
+    if (b->n_near[place] < HEM_BRAND_NEAR_MAX && r.w > 0.0f && r.h > 0.0f) {
+        b->near[place][b->n_near[place]++] = r;
+    }
 }
 
-float hem_brand_wordmark_height(HemBrandPlace place, float scale) {
-    return wordmark_h(place, scale);
-}
-
-float hem_brand_draw_wordmark(struct nk_context *ctx, const HemBrand *b, HemBrandPlace place,
-                              float x, float y, float scale) {
+float hem_brand_draw_wordmark(struct nk_context *ctx, HemBrand *b, HemUiRenderer *r,
+                              HemBrandPlace place, float x, float y, float fit_h,
+                              struct nk_rect room) {
     /* on whole pixels, so the image maps one to one onto the screen */
     x = roundf(x);
     y = roundf(y);
-    const float w = wordmark_w(b, place, scale), h = wordmark_h(place, scale);
+    const float h = roundf(fit_h), w = roundf(h * b->wordmark_aspect);
+    if (b->src && (int)h != b->baked_h[place]) {
+        const Pixels src = {b->src, b->src_w, b->src_h};
+        b->wordmark[place] = bake(r, b->wordmark[place].handle.id, &src, (int)w, (int)h);
+        b->baked_h[place] = (int)h;
+    }
     if (b->wordmark[place].handle.id > 0) {
         nk_draw_image(nk_window_get_canvas(ctx), nk_rect(x, y, w, h), &b->wordmark[place],
                       nk_rgba(255, 255, 255, 255));
     }
+    b->drawn[place] = 1;
+    b->at[place] = nk_rect(x, y, w, h);
+    b->room[place] = room;
     /* one image, named as it reads: the visible text is HARCORP (WCAG 2.2 SC 2.5.3) */
     hem_a11y_ui_image(ctx, nk_rect(x, y, w, h), HEM_BRAND_WORDMARK_NAME, NULL);
     return w;

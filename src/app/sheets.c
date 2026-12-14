@@ -195,53 +195,64 @@ static void shortcuts_sheet(App *app) {
 static void about_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const struct nk_rect c = hem_sheet_card(app, S(480), S(388));
+    const float pad = S(24), lx = c.x + pad, aw = c.w - 2.0f * pad; /* the content's edge */
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *display = &app->w->ui.font_display->handle;
     const float mark = S(40);
-    hem_ui_draw_mark(cv, c.x + S(24), c.y + S(24), mark, app->w->scale);
-    const float tx = c.x + S(24) + mark + S(16);
-    nk_draw_text(
-        cv, nk_rect(tx, c.y + S(24) + (mark - display->height) * 0.5f, S(200), display->height),
-        "HEM", 3, display, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+    hem_ui_draw_mark(cv, lx, c.y + pad, mark, app->w->scale);
+    const float tx = lx + mark + S(16);
+    nk_draw_text(cv,
+                 nk_rect(tx, c.y + pad + (mark - display->height) * 0.5f, S(200), display->height),
+                 "HEM", 3, display, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
     char buf[256];
-    float y = c.y + S(24) + mark + S(20);
+    float y = c.y + pad + mark + S(20);
     const float lh = f->height + S(8);
     snprintf(buf, sizeof buf, "Version %s (%s)", hem_version_string(), hem_git_sha());
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT);
+    hem_ui_text_bottom(cv, f, lx, y + f->height, buf, HEM_COL_TEXT);
     y += lh;
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, "Holonomic Estimation Machine",
-                       HEM_COL_TEXT_DIM);
+    hem_ui_text_bottom(cv, f, lx, y + f->height, "Holonomic Estimation Machine", HEM_COL_TEXT_DIM);
     y += lh;
     char adapter[124];
     hem_utf8_copy(adapter, sizeof adapter, app->gpu.adapter_name); /* whole characters only */
     snprintf(buf, sizeof buf, "%s \xc2\xb7 %s", adapter,
              hem_gpu_backend_name(app->gpu.backend_type));
-    hem_ui_fit_text(f, buf, sizeof buf, c.w - S(48));
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT_DIM);
+    hem_ui_fit_text(f, buf, sizeof buf, aw);
+    const float gw = hem_ui_text_bottom(cv, f, lx, y + f->height, buf, HEM_COL_TEXT_DIM);
+    hem_brand_near(&app->brand, HEM_BRAND_ABOUT, nk_rect(lx, y, gw, f->height));
     y += lh + S(12);
-    /* the company: the HARCORP wordmark (clear space half its height around it), the credit,
-     * its site and the copyright */
-    nk_stroke_line(cv, c.x + S(24), y, c.x + c.w - S(24), y, 1.0f, hem_nk(HEM_COL_PRESSED, 255));
+    /* the company: the HARCORP wordmark (clear space at least half its height around it), the
+     * credit, its site and the copyright. It keeps its size, or shrinks to its least height
+     * if the card is narrower than it (brand_fit.h) */
+    nk_stroke_line(cv, lx, y, c.x + c.w - pad, y, 1.0f, hem_nk(HEM_COL_PRESSED, 255));
     y += S(16);
-    hem_brand_draw_wordmark(ctx, &app->brand, HEM_BRAND_ABOUT, c.x + S(24), y, app->w->scale);
-    y += hem_brand_wordmark_height(HEM_BRAND_ABOUT, app->w->scale) + S(12);
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, HEM_BRAND_CREDIT, HEM_COL_TEXT);
+    const HemBrandFit fit =
+        hem_brand_fit(HEM_UI_BRAND_ABOUT_H, HEM_UI_BRAND_MIN_H, app->brand.wordmark_aspect, aw,
+                      0.0f, 0.0f, app->w->scale);
+    if (fit.show) {
+        hem_brand_draw_wordmark(ctx, &app->brand, &app->w->ui, HEM_BRAND_ABOUT, lx, y, fit.h,
+                                nk_rect(lx, c.y, aw, c.h));
+        y += fit.h + S(12);
+    }
+    float tw = hem_ui_text_bottom(cv, f, lx, y + f->height, HEM_BRAND_CREDIT, HEM_COL_TEXT);
+    hem_brand_near(&app->brand, HEM_BRAND_ABOUT, nk_rect(lx, y, tw, f->height));
     y += lh;
-    hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,
-                       "\xc2\xa9 2026 Harcorp Industries. All rights reserved.", HEM_COL_TEXT_DIM);
+    tw = hem_ui_text_bottom(cv, f, lx, y + f->height,
+                            "\xc2\xa9 2026 Harcorp Industries. All rights reserved.",
+                            HEM_COL_TEXT_DIM);
+    hem_brand_near(&app->brand, HEM_BRAND_ABOUT, nk_rect(lx, y, tw, f->height));
     y += lh;
     /* one layout space for the link and the button: a second one would start below the
      * first, which is the window's height, and put Close off the screen */
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    const float bh = S(32), by = c.y + c.h - pad - bh, bw = S(104);
     nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
-    nk_layout_space_push(ctx, nk_rect(c.x + S(24), y, S(160), f->height + S(4)));
+    nk_layout_space_push(ctx, nk_rect(lx, y, S(160), f->height + S(4)));
     if (hem_ui_link(ctx, "harcorp.ai", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
         if (hem_open_url(HEM_BRAND_URL) != 0) {
             HEM_WARN("cannot open a browser; Harcorp Industries is at %s", HEM_BRAND_URL);
         }
     }
-    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - pad - bw, by, bw, bh));
     if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                       app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;

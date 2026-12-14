@@ -45,22 +45,37 @@ rasterises the banner's and the social card's copy at its exact height the same 
 ### Size and where it goes
 
 HARCORP's capitals are the full height of the wordmark. Keep it **16 px tall or more** where
-it is shown, twice the capitals of HEM's smallest text. Character height is how
+it is shown (logical px in the app, the size it is seen at elsewhere), twice the capitals of
+HEM's smallest text. Character height is how
 [ISO 9241-303:2011](../../docs/standards.md#iso-9241-303) (clause 5.5.4) sets legibility,
 and [ISO 9241-125:2017](../../docs/standards.md#iso-9241-125) asks for type that reads at
-the viewing distance.
+the viewing distance. The sizes are for a desktop screen seen from 50 to 70 cm: 16 px at
+96 px per inch is 4.2 mm tall, about 24 arcminutes at 60 cm.
 
-| Place | Size (logical px) | Placement |
+| Place | Size | Placement |
 | --- | --- | --- |
-| Welcome screen header (app) | 16 tall, 113 wide | after HEM, its version and a hairline, centred on the header band |
-| About sheet (app) | 24 tall, 169 wide | under a hairline, above "HEM by Harcorp Industries" |
-| README banner (`hem_banner.png`, shown at 1280 × 400) | 24 tall | after "POWERED BY", on its baseline |
-| Social card (`hem_social.png`, 1280 × 640) | 24 tall | after "POWERED BY", on its baseline |
+| Welcome screen header (app) | 16 logical px tall in a window 1280 logical px wide or less, 1 px more per 80 px, 20 from 1600 | after HEM, its version and a hairline, centred on the header band |
+| About sheet (app) | 24 logical px tall | under a hairline, above "HEM by Harcorp Industries" |
+| README banner (`hem_banner.png`, 2560 × 800, shown at 1280 × 400) | 24 px tall as shown (48 px in the file) | after "POWERED BY", on its baseline |
+| Social card (`hem_social.png`, 1280 × 640) | 24 px tall | after "POWERED BY", on its baseline |
+
+**In the app** the wordmark is responsive (`src/app/brand_fit.c`): logical px times the
+display scale (100 % to 300 %) and the interface size (100 % to 200 %). When room is short
+the padding around it shrinks first, then the wordmark, never under 16 logical px; if even
+that does not fit it is left out, never clipped, squeezed or drawn over anything. The app
+bakes it at the exact pixel size it is drawn (`src/app/brand.c`), again whenever the window,
+the display scale or the interface size changes it, so it stays sharp. The embedded image is
+147 px tall, enough for the largest size, About at 300 % and 200 % (144 px). The sizes are
+the `HEM_UI_BRAND_*` tokens in `src/app/theme.h`; `hem --brand-check` checks them in CI at
+desktop window sizes from 1024 × 640 to 3840 × 2160.
+
+**The banner and the card** are fixed images at their own pixel sizes. The banner is drawn at
+twice the size it is shown (2560 × 800 for 1280 × 400), so it is sharp on high-density
+(Retina) screens, and its wordmark is rasterised from the SVG at its exact height (48 px),
+not scaled from a bitmap. The card is GitHub's 1280 × 640 social preview size.
 
 The installers (DMG, Windows setup, AppImage) and the docs show no Harcorp image; they name
-the company in text. The app bakes the wordmark at the exact pixel size of each place for
-the display scale (`src/app/brand.c`), so it stays sharp at 100 %, 150 %, 200 % and 300 %.
-The sizes are the `HEM_UI_BRAND_*` tokens in `src/app/theme.h`.
+the company in text.
 
 ### Rules
 

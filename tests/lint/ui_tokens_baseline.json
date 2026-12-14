@@ -13,8 +13,8 @@
     "particles_view.c": 9,
     "photons_view.c": 56,
     "results.c": 75,
-    "sheets.c": 119,
+    "sheets.c": 103,
     "sound_view.c": 44,
-    "start.c": 35
+    "start.c": 33
   }
 }
