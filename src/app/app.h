@@ -409,9 +409,18 @@ int hem_menu_insert_rows(const char **labels, int *kinds, int max);
  *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
 int hem_menu_native_install(App *app);
 
-/** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
+/** Sheets (src/app/sheets.c): draw the open one; Esc closes it, and so does a click on the
+ *  dimmed backdrop for the sheets hem_sheet_light_dismiss() names. */
 void hem_sheet_frame(App *app);
 void hem_sheet_open(App *app, HemSheet sheet);
+/** 1 when a click outside the card closes `sheet`: About, the shortcuts and the command
+ *  palette. Never Settings, the validation report or the path prompt. */
+int hem_sheet_light_dismiss(HemSheet sheet);
+/** Dim the window and draw a sheet's card, `w` x `h` (less on a small window); returns it. */
+struct nk_rect hem_sheet_card(App *app, float w, float h);
+/** Draw a sheet's title at the top of card `c` and name the dialog with it; returns the
+ *  title's bottom. */
+float hem_sheet_title(App *app, struct nk_rect c, const char *title);
 /* Help > Validation report (validation_sheet.c): drawn as a sheet; the worker is joined and
  * the results freed at exit. */
 void hem_validation_sheet(App *app);

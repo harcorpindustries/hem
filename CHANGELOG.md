@@ -26,6 +26,29 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   line: blank lines around headings, lists and tables, spaced table rows, fence
   languages, unspaced em dashes, and "for example" instead of "e.g.".
 
+### Fixed
+
+- App: Help > About HEM (and About in the macOS app menu) shows its **Close** button again.
+  The sheet laid the button out in a second layout space, which starts below the first one
+  (as tall as the window), so the button was off the screen and only Esc or another sheet
+  closed it. The harcorp.ai link and Close now share one layout space, like every other
+  sheet.
+- App: a click on the dimmed backdrop outside the card closes About HEM, Keyboard shortcuts
+  and Find a command, as platform interface guidelines
+  ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)) close informational
+  surfaces. Settings, the validation report and the Open / Save as path prompt still need
+  Close, Cancel or Esc.
+- App: Tab in the Open / Save as path prompt moves from the text field to its buttons
+  instead of staying in the field, and the field is in the sheet's Tab order.
+- App: the Validation report sheet is a named modal dialog for screen readers, like the
+  other sheets, and keeps the keyboard focus inside its card.
+- Tests: `hem --a11y-test` (`gui.a11y` and the other accessibility runs) opens every sheet,
+  not only Settings: About HEM, Keyboard shortcuts, Validation report, both path prompts and
+  Find a command. Each must have every control wholly on the screen, a Close or Cancel button
+  that Tab reaches (the command palette: a search field with the cursor), and close with Esc
+  with the focus back where it was; failures name the [WCAG 2.2](docs/standards.md#wcag)
+  success criterion.
+
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
      their older Markdown layout. -->
 <!-- markdownlint-disable MD022 MD032 MD034 -->
