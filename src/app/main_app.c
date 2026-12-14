@@ -3897,8 +3897,8 @@ static int brand_check(const App *app) {
             ++bad;
         }
         const HemA11yRect a = {r.x, r.y, r.w, r.h};
-        for (int i = 0; i < b->n_near[p]; ++i) {
-            const struct nk_rect n = b->near[p][i];
+        for (int i = 0; i < b->n_beside[p]; ++i) {
+            const struct nk_rect n = b->beside[p][i];
             if (brand_overlap(a, (HemA11yRect){n.x, n.y, n.w, n.h})) {
                 HEM_FAIL("brand: %s: the wordmark overlaps what is drawn at (%.0f, %.0f) "
                          "%.0f x %.0f px",
@@ -3909,7 +3909,7 @@ static int brand_check(const App *app) {
         printf("brand: %s: %.0f x %.0f px (%.1f logical px tall, least %.0f) at scale %.2f in a "
                "%d x %d window, %d neighbours, %s\n",
                where[p], (double)r.w, (double)r.h, (double)h, (double)HEM_UI_BRAND_MIN_H, (double)s,
-               app->w->fb_w, app->w->fb_h, b->n_near[p], bad ? "FAILED" : "ok");
+               app->w->fb_w, app->w->fb_h, b->n_beside[p], bad ? "FAILED" : "ok");
     }
     if (!drawn) {
         HEM_FAIL("brand: the wordmark was not drawn (no room for it at its least size)");

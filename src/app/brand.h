@@ -46,8 +46,8 @@ typedef struct HemBrand {
      * drawn, the room it was given and what was drawn next to it, in px */
     int drawn[HEM_BRAND_PLACES];
     struct nk_rect at[HEM_BRAND_PLACES], room[HEM_BRAND_PLACES];
-    struct nk_rect near[HEM_BRAND_PLACES][HEM_BRAND_NEAR_MAX];
-    int n_near[HEM_BRAND_PLACES];
+    struct nk_rect beside[HEM_BRAND_PLACES][HEM_BRAND_NEAR_MAX];
+    int n_beside[HEM_BRAND_PLACES];
 } HemBrand;
 
 /** Decode the embedded wordmark once (into `r`'s images as they are needed) and note the

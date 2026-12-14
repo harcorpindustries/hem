@@ -153,13 +153,13 @@ void hem_brand_free(HemBrand *b) {
 void hem_brand_frame_begin(HemBrand *b) {
     for (int p = 0; p < HEM_BRAND_PLACES; ++p) {
         b->drawn[p] = 0;
-        b->n_near[p] = 0;
+        b->n_beside[p] = 0;
     }
 }
 
 void hem_brand_near(HemBrand *b, HemBrandPlace place, struct nk_rect r) {
-    if (b->n_near[place] < HEM_BRAND_NEAR_MAX && r.w > 0.0f && r.h > 0.0f) {
-        b->near[place][b->n_near[place]++] = r;
+    if (b->n_beside[place] < HEM_BRAND_NEAR_MAX && r.w > 0.0f && r.h > 0.0f) {
+        b->beside[place][b->n_beside[place]++] = r;
     }
 }
 
