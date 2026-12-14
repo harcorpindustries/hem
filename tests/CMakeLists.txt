@@ -697,8 +697,10 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_settings_200
            COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:3
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings_200.png)
+  # 200 % in the smallest window the layout supports: 1024 x 640 logical px, so 2048 x 1280
+  # framebuffer px at 200 % (the window can't be made smaller at that size)
   add_test(NAME gui.a11y_small_200
-           COMMAND hem --a11y-test --smoke-steps 2 --size 1024x640 --ui-size 200)
+           COMMAND hem --a11y-test --smoke-steps 2 --size 2048x1280 --ui-size 200)
   set_tests_properties(gui.smoke_settings_200 gui.a11y_small_200 PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the Harcorp Industries lockup at 200 %: the welcome screen's header and the About sheet
