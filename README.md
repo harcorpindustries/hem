@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/hem_banner.png" alt="HEM: Holonomic Estimation Machine. Powered by Harcorp Industries." width="100%">
+  <img src="assets/brand/hem_banner.png" alt="HEM: Holonomic Estimation Machine. Powered by Harcorp." width="100%">
 </p>
 
 # HEM: Holonomic Estimation Machine

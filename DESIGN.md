@@ -33,7 +33,7 @@ them.
 | ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
 | ISO 9241-112 ([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
 | ISO 9241-125 ([ISO 9241-125:2017](docs/standards.md#iso-9241-125)) | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
-| ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)) | 2011, second edition; confirmed 2022 | Character height (clause 5.5.4): the least size of the Harcorp lockup ("Brand") |
+| ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)) | 2011, second edition; confirmed 2022 | Character height (clause 5.5.4): the least size of the HARCORP wordmark ("Brand") |
 | ISO 80000-1 and the SI Brochure | ISO 80000-1:2022; SI Brochure 9th edition, text version 4.01 (2026) | Numbers and units on screen ("Typography", writing rules) |
 | CIE 015 | 2018, Colorimetry, 4th edition | CIELAB and CIEDE2000 colour differences ("Field colormaps", "Plot traces") |
 | Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
@@ -1316,31 +1316,28 @@ from a single point; as physics it is an atom.
   the same drawing.
 - **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
 
-HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's mark and wordmark
-(`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
-(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
-top-bar mark.
+HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's logo in HEM is
+the **HARCORP wordmark** alone, with no symbol and no INDUSTRIES line (`assets/brand/`, see
+its README for the rules). It is embedded in the app and drawn as an image
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the
+app's icon and top-bar mark.
 
-- **Lockup:** the app draws the **one-line lockup** (`harcorp_wordmark_line.png`): HARCORP,
-  then INDUSTRIES on its baseline at half its height, in the artwork's own letters. The
-  stacked wordmark puts INDUSTRIES at a seventh of its height, about 2 px at the sizes the app
-  can give it; the one-line lockup keeps it at least 8 px, the capitals of HEM's smallest
-  text (character height, ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_lockup` draws the
-  mark and the wordmark together and gives screen readers one image named "Harcorp
-  Industries".
+- **Wordmark:** `harcorp_wordmark.png`, rasterised from `harcorp_wordmark.svg` by
+  `packaging/make_wordmark.py`. HARCORP's capitals are the image's full height, kept at
+  16 px or more, twice the capitals of HEM's smallest text (character height,
+  ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_wordmark` draws it and gives screen
+  readers one image named "Harcorp", the word it shows (Label in Name, WCAG 2.2 SC 2.5.3).
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
-  hairline, then the mark at 20 px and the wordmark 16 px tall, INDUSTRIES 8 px, shown only
-  while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
-  40 px and the wordmark 20 px tall, INDUSTRIES 10 px, then "HEM by Harcorp Industries", the
-  copyright and a **harcorp.ai** link in the accent colour). The welcome footer's copyright
-  is a link to the site. Nowhere else in the app: not on panels, not in the top bar. The
-  sizes are the `HEM_UI_BRAND_*` tokens.
-- **Rules:** white at full opacity on HEM's dark surfaces only (dimming made INDUSTRIES
-  harder to read), proportions kept, clear space of at least a quarter of the mark's height
-  (the gaps above are 8 to 12 px for 20 to 40 px marks). The mark and the wordmark are baked
-  at the exact pixel size of each place for the display scale, again when it changes, by
-  area averaging (the UI sampler has no mipmaps), so they stay sharp at every scale up to
-  300 %.
+  hairline, then the wordmark 16 px tall, centred on the band, shown only while it fits
+  before the buttons) and the **About** sheet (under a hairline: the wordmark 24 px tall,
+  then "HEM by Harcorp Industries", the copyright and a **harcorp.ai** link in the accent
+  colour). The welcome footer's copyright is a link to the site. Nowhere else in the app:
+  not on panels, not in the top bar. The sizes are the `HEM_UI_BRAND_*` tokens.
+- **Rules:** white at full opacity on HEM's dark surfaces only (13.9:1 or more on every
+  surface), proportions kept, clear space of at least half the wordmark's height (16 px above
+  and 12 px below it in About). The wordmark is baked at the exact pixel size of each place
+  for the display scale, again when it changes, by area averaging (the UI sampler has no
+  mipmaps), so it stays sharp at every scale up to 300 %.
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
   "*scene* [•]—HEM—Harcorp Industries": the scene first (macOS centres titles), a dot

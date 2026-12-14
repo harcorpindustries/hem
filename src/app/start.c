@@ -188,15 +188,16 @@ static void start_header(App *app, float colw) {
         snprintf(ver, sizeof ver, "%s", hem_version_string());
         const float vy = bottom - (display->height - f->height) * 0.2f;
         const float vw = hem_ui_text_bottom(cv, f, x + nw + S(12), vy, ver, HEM_COL_TEXT_DIM);
-        /* by the company: a hairline, then its lockup (the mark and the one-line wordmark, at
-         * full white so INDUSTRIES reads), while it fits before the buttons */
+        /* by the company: a hairline, then the HARCORP wordmark at full white, centred on the
+         * band, while it fits before the buttons */
         const float bx = x + nw + S(12) + vw + S(20);
-        const float lw = hem_brand_lockup_width(&app->brand, HEM_BRAND_HEADER, app->w->scale);
+        const float lw = hem_brand_wordmark_width(&app->brand, HEM_BRAND_HEADER, app->w->scale);
         if (bx + S(1) + S(16) + lw <= b.x + b.w) {
             const float cy = b.y + b.h * 0.5f;
+            const float lh = hem_brand_wordmark_height(HEM_BRAND_HEADER, app->w->scale);
             nk_stroke_line(cv, bx, cy - S(10), bx, cy + S(10), 1.0f, hem_nk(HEM_COL_PRESSED, 255));
-            hem_brand_draw_lockup(ctx, &app->brand, HEM_BRAND_HEADER, bx + S(16),
-                                  cy - S(HEM_UI_BRAND_HEADER_MARK) * 0.5f, app->w->scale);
+            hem_brand_draw_wordmark(ctx, &app->brand, HEM_BRAND_HEADER, bx + S(16), cy - lh * 0.5f,
+                                    app->w->scale);
         }
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));

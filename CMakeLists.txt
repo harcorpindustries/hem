@@ -254,8 +254,7 @@ if(HEM_BUILD_APP)
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
     "${HEM_INTER_DIR}/Inter-Medium.ttf"
-    assets/brand/harcorp_mark_256.png
-    assets/brand/harcorp_wordmark_line.png
+    assets/brand/harcorp_wordmark.png
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 

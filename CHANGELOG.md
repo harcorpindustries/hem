@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Branding: HEM's Harcorp logo is now the HARCORP wordmark alone, with no INDUSTRIES line and
+  no Harcorp symbol, in the welcome screen's header (16 px tall), the About sheet (24 px), the
+  README banner and the social card (24 px after "POWERED BY"). The artwork's vector source,
+  `assets/brand/harcorp_wordmark.svg`, is in the repository; `packaging/make_wordmark.py`
+  rasterises it the same way on every machine, and CI fails if the committed images differ
+  from it by a single pixel. HARCORP is as tall as before or taller, and screen readers name
+  the image "Harcorp", the word it shows (WCAG 2.2 SC 2.5.3, Label in Name). The one-line
+  and stacked INDUSTRIES lockups and the Harcorp symbol images are removed. The company's
+  name stays "Harcorp Industries" in text: the credit line, the copyright, the window title,
+  `--version`, the licence and the package metadata.
+
 ## [1.7.1] - 2026-12-14
 
 ### Added

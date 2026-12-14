@@ -220,12 +220,12 @@ static void about_sheet(App *app) {
     hem_ui_fit_text(f, buf, sizeof buf, c.w - S(48));
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, buf, HEM_COL_TEXT_DIM);
     y += lh + S(12);
-    /* the company: its lockup (clear space a quarter of the mark around it), the credit, its
-     * site and the copyright */
+    /* the company: the HARCORP wordmark (clear space half its height around it), the credit,
+     * its site and the copyright */
     nk_stroke_line(cv, c.x + S(24), y, c.x + c.w - S(24), y, 1.0f, hem_nk(HEM_COL_PRESSED, 255));
     y += S(16);
-    hem_brand_draw_lockup(ctx, &app->brand, HEM_BRAND_ABOUT, c.x + S(24), y, app->w->scale);
-    y += S(HEM_UI_BRAND_ABOUT_MARK) + S(12);
+    hem_brand_draw_wordmark(ctx, &app->brand, HEM_BRAND_ABOUT, c.x + S(24), y, app->w->scale);
+    y += hem_brand_wordmark_height(HEM_BRAND_ABOUT, app->w->scale) + S(12);
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, HEM_BRAND_CREDIT, HEM_COL_TEXT);
     y += lh;
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,

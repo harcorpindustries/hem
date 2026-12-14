@@ -50,7 +50,7 @@ jobs:
           is_docs() {
             case "$1" in
               docs/scene-format.md | docs/mcp.md | LICENSE | THIRD_PARTY_NOTICES.md) return 1 ;;
-              assets/brand/harcorp_mark_256.png | assets/brand/harcorp_wordmark_line.png) return 1 ;;
+              assets/brand/harcorp_wordmark.png | assets/brand/harcorp_wordmark.svg) return 1 ;;
               *.md | docs/* | assets/brand/* | LICENSE* | .vale.ini | .vale/*) return 0 ;;
               .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/pull_request_template.md) return 0 ;;
               .github/workflows/docs.yml | .github/workflows/standards-review.yml) return 0 ;;
@@ -562,7 +562,7 @@ jobs:
           echo "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e  inter.zip" | sha256sum -c -
           mkdir -p inter && unzip -q -o -j inter.zip "*/Inter-Regular.ttf" "*/Inter-Medium.ttf" "*/Inter-SemiBold.ttf" -d inter
           python3 packaging/make_brand.py inter build-brand
-      - name: Harcorp one-line lockup matches its script
+      - name: Harcorp wordmark matches its SVG
         if: success()
         run: |
           python3 packaging/make_wordmark.py build-wordmark
@@ -570,12 +570,12 @@ jobs:
           import sys
           from PIL import Image, ImageChops
           bad = 0
-          for n in ("harcorp_wordmark_line.png", "harcorp_wordmark_line_dark.png"):
+          for n in ("harcorp_wordmark.png", "harcorp_wordmark_dark.png"):
               a = Image.open("assets/brand/" + n).convert("RGBA")
               b = Image.open("build-wordmark/" + n).convert("RGBA")
               diff = max(hi for _, hi in ImageChops.difference(a, b).getextrema()) if a.size == b.size else 255
               print(f"{n}: {a.size} vs {b.size}, largest difference {diff}")
-              bad += diff > 2  # Pillow's filters may round a level apart between versions
+              bad += diff > 0  # rasterised in plain Python floating point: the same everywhere
           sys.exit(1 if bad else 0)
           EOF
       - name: Upload README banner and social card
