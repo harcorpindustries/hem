@@ -23,6 +23,27 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
   coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
   once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
+- MCP ([MCP 2026-07-28](docs/standards.md#mcp)): the whole app interface for agents, through
+  its accessibility tree (the tree screen readers get through
+  [AccessKit 0.24.0](docs/standards.md#accesskit)). On the app's agent link, `app_ui_tree`
+  returns the tree as JSON ([RFC 8259](docs/standards.md#json)): every panel, sheet, menu and
+  control with a stable id, role, name, value, description, states, actions and bounds in
+  logical pixels, the same facts [WCAG 2.2](docs/standards.md#wcag) SC 4.1.2 asks for. It
+  starts from any node or a named panel (`scene`, `simulation`, `log`, `menu`, `sheet`,
+  `view`, ...) or a view window, filters to what is visible, focused, interactive or changed
+  since a revision, and answers with a summary within stated caps that says how to page.
+  `app_ui_act` clicks, focuses, sets a value, steps, opens, closes or scrolls to one node
+  through the screen reader's own action path, and returns its new state; a stale id, a
+  disabled control, a control behind an open dialog and anything while the app asks the user
+  a question are refused with the reason. The resource `hem://ui/tree` tells subscribers when
+  the tree changes (at most four times a second). The tree is built while an agent reads it,
+  also with screen-reader support off, and not at all otherwise. A password-like field's
+  value and the link's token are never returned. Docs: docs/mcp.md "The UI tree",
+  docs/accessibility.md "The tree for agents", and the how-to guide "Drive the app through its
+  UI tree". Tests: `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree` and
+  `gui.agent_ui_tree_env`; the MCP fuzz target gains the new tools' argument shapes.
+- App: the log scale's range field in the Simulation panel has a name for screen readers
+  ("Log scale range").
 
 ### Changed
 
