@@ -79,6 +79,14 @@ Found by the new fuzzers; each crashing input is a regression file under
 - Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
   saved scene loads again (it was refused before).
 
+Found by the UI tree's end-to-end test (`gui.agent_ui_tree`):
+
+- App: a button, card or link that the pointer was not over was marked disabled for screen
+  readers and ignored their press, and Space or Enter on it with the focus ring did nothing
+  (Nuklear's "read-only" widget state only means the pointer is elsewhere). Only a disabled
+  widget is disabled now, so a screen reader, the keyboard and `app_ui_act` can press any
+  button, such as the Close button of Settings.
+
 ## [1.7.0] - 2026-12-14
 
 ### Added
