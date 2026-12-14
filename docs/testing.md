@@ -22,7 +22,7 @@ claims no certification. Requirements and the tests that verify them are traced 
 
 | Level or type | What it covers | CTest label | Where it runs |
 |---|---|---|---|
-| Unit and component | Functions and modules on the CPU: scene loading, checks, operators, schema, numerics, CPU solvers, MCP ([MCP 2025-11-25](standards.md#mcp)) tool handlers | `unit` | Every build job and the sanitizer jobs |
+| Unit and component | Functions and modules on the CPU: scene loading, checks, operators, schema, numerics, CPU solvers, MCP ([MCP 2026-07-28](standards.md#mcp)) tool handlers | `unit` | Every build job and the sanitizer jobs |
 | Integration | Modules coupled through the world runtime (EM to heat, heat to acoustics), the document with its operators and undo, CLI and MCP processes end to end | `unit` (process tests named `unit.cli_*`, `unit.mcp_smoke`) | Every build job |
 | GPU | GPU solvers against their CPU references and analytic cases | `gpu` | Every build job with a GPU or the software adapter |
 | System (GUI) | The app driven with scripted input under a virtual display: windows, menus, editors, shortcuts, screenshots | `gui` | `build (linux-gcc)`, `sanitize (app)` |

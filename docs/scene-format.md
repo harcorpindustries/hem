@@ -390,7 +390,7 @@ A DFT plane records a running DFT of `Ex`, `Ey`, `Ez` on one grid plane.
 Light seen as particles. The detector records the energy flux of the wave through its plane
 at one frequency and draws `photons` detection events from it: each photon lands at a place
 with probability proportional to the local flux. Run a scene and the events build up the
-pattern the wave predicts, one photon at a time (the app's **Photons** view, the MCP ([MCP 2025-11-25](standards.md#mcp))
+pattern the wave predicts, one photon at a time (the app's **Photons** view, the MCP ([MCP 2026-07-28](standards.md#mcp))
 `photons` tool and `hem-cli`'s `photons_<name>.csv`).
 
 | Key | Type | Required / default | Meaning and units | Constraints |

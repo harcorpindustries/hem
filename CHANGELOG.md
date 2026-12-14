@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
+  revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
+  the docs follow (released changelog sections keep the revision they shipped with).
+
 ## [1.7.0] - 2026-12-14
 
 ### Added
