@@ -35,6 +35,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   line: blank lines around headings, lists and tables, spaced table rows, fence
   languages, unspaced em dashes, and "for example" instead of "e.g.".
 
+### Fixed
+
+- Branding: the Harcorp Industries wordmark is readable everywhere it appears. The welcome
+  screen's header, the About sheet, the README banner and the social card now use a
+  one-line lockup (HARCORP, then INDUSTRIES on its baseline at half its height, in the
+  artwork's own letters, from the new `packaging/make_wordmark.py`). INDUSTRIES was 1.5 to
+  4 px tall; it's now 8 px in the header, 10 px in About and 12 px on the banner and card,
+  character height after ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)).
+  The header no longer dims it, the app bakes the mark and the wordmark at the exact pixel
+  size for the display scale (sharp at 100 % to 300 %, and again when the scale changes), and
+  screen readers read the lockup as one image named "Harcorp Industries". CI adds
+  screenshots of the welcome screen and About at 200 % and checks the lockup against its
+  script. `assets/brand/README.md` gives the minimum size of each lockup and which goes where;
+  the unused 48 px stacked wordmark is removed.
+
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
      their older Markdown layout. -->
 <!-- markdownlint-disable MD022 MD032 MD034 -->

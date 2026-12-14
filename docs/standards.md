@@ -1433,6 +1433,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** 9241-125
 - **Cite as:** ISO 9241-125:2017
 
+<a id="iso-9241-303"></a>
+
+### Character height on electronic displays
+
+- **Standard:** ISO 9241-303, *Ergonomics of human-system interaction—Part 303: Requirements for electronic visual displays*
+- **Edition:** 2011 (2nd edition; reviewed and confirmed 2022)
+- **Status:** reaffirmed
+- **Last checked:** 2026-12-14
+- **Clause:** 5.5.4 (character height, under 5.5 legibility and readability)
+- **Definition:** Requirements for legible text on electronic displays, among them the least character height, given as the angle the capitals subtend at the eye; HEM keeps the INDUSTRIES line of the Harcorp lockup at least 8 px tall, the capitals of its smallest text.
+- **Terms:** 9241-303
+- **Cite as:** ISO 9241-303:2011
+
 <a id="platform-hig"></a>
 
 ### Platform interface guidelines
