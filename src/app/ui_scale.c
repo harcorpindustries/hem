@@ -32,14 +32,14 @@ double hem_ui_cap_arcmin(double scale, double ppi) {
     if (ppi <= 0.0) {
         return 0.0;
     }
-    const double mm = HEM_TYPE_BASE * scale * HEM_UI_CAP_EM * 25.4 / ppi;
+    const double mm = HEM_TYPE_BASE * scale * HEM_UI_CAP_PER_PX * 25.4 / ppi;
     return 2.0 * atan(0.5 * mm / HEM_UI_VIEW_MM) * 180.0 / PI * 60.0;
 }
 
 /* the scale at which the base text's capital height subtends `arcmin` on a `ppi` display */
 static double scale_for_arcmin(double arcmin, double ppi) {
     const double mm = 2.0 * HEM_UI_VIEW_MM * tan(0.5 * arcmin / 60.0 * PI / 180.0);
-    return mm * ppi / 25.4 / (HEM_TYPE_BASE * HEM_UI_CAP_EM);
+    return mm * ppi / 25.4 / (HEM_TYPE_BASE * HEM_UI_CAP_PER_PX);
 }
 
 float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
@@ -75,7 +75,7 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
         s = os; /* nothing to check a smaller size against: not below the system's */
         floored = pct > 0;
     }
-    s = ceil(s * 8.0 - 1e-9) / 8.0; /* eighths, rounded up so the floors still hold */
+    s = ceil(s * 16.0 - 1e-9) / 16.0; /* sixteenths, rounded up so the floors still hold */
     if (s < 0.5) {
         s = 0.5;
     } else if (s > 6.0) {

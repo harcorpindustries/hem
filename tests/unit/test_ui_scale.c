@@ -58,10 +58,12 @@ static void test_auto(void) {
         printf("  %-30s %4.0f ppi: scale %.3f (x%.2f of the system's), capital %.1f'\n", k[i].name,
                info.ppi, sc, info.factor, info.cap_arcmin);
         CHECK(info.source == HEM_SCALE_PHYSICAL);
-        /* within Auto's bounds of the system's scale (an eighth for the rounding) */
-        CHECK(info.factor >= HEM_UI_AUTO_MIN - 1e-6 && info.factor <= HEM_UI_AUTO_MAX + 0.125);
+        /* within Auto's bounds of the system's scale (a sixteenth for the rounding), unless
+         * the 16' floor raised it */
+        CHECK(info.factor >= HEM_UI_AUTO_MIN - 1e-6);
+        CHECK(info.floored || info.factor <= HEM_UI_AUTO_MAX + 0.0625);
         CHECK(info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
-        CHECK(fmodf(sc * 8.0f, 1.0f) == 0.0f);
+        CHECK(fmodf(sc * 16.0f, 1.0f) == 0.0f);
     }
     /* a dense display where the system's scale is already large: Auto brings it toward 21' */
     const HemScreen big = screen(2560, 1600, 286, 179, 4.0f);

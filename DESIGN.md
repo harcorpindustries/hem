@@ -811,21 +811,36 @@ window (`gui.a11y_small`, `gui.a11y_fhd`, `gui.a11y_fhd2x`, `gui.a11y_small_200`
 The system's content scale is the starting point (`src/app/ui_scale.c`). On **Auto**, the
 default, HEM reads the window's monitor (`glfwGetMonitorPhysicalSize`, its video mode, and
 the content scale), works out the physical density, and fine-tunes the scale so the body
-text's capital height (Inter's 0.7275 em at the 14 px base) subtends about 21 minutes of arc
+text's capital height subtends about 21 minutes of arc
 at 600 mm ([ISO 9241-303:2011](docs/standards.md#iso-9241-303) character height, clause 5.5.4:
 16 minutes the least, 20 to 22 preferred; see the note below). The tuning stays within
--20 % and +25 % of the system's scale, so HEM still looks like the rest of the desktop. On a
-96 ppi monitor the target would need +36 %, and the bound holds it at +25 % (19.3 minutes of
-arc). The smaller bound is narrower because below -20 % a 24 px row on a common monitor gets
-under the 2.5.8 floor anyway. A chosen size (75 % to 200 %) replaces the tuning. Two floors
+-20 % and +25 % of the system's scale, so HEM still looks like the rest of the desktop. The
+smaller bound is narrower because below -20 % a 24 px row on a common monitor gets under the
+2.5.8 floor anyway. A chosen size (75 % to 200 %) replaces the tuning. Two floors
 hold over both: the capital never under 16 minutes of arc, and a 24 px row never under the
 physical size of 24 CSS reference pixels (0.0213° each) at 600 mm (WCAG 2.2 2.5.8). Where the
 monitor reports no size, or one that can't be right (0 mm, under 50 or over 600 ppi, pixels
 that aren't square: a projector or EDID junk), Auto keeps the system's scale, the log says
-so, and a chosen size can't go below the system's. The scale is rounded up to eighths so
+so, and a chosen size can't go below the system's. The scale is rounded up to sixteenths so
 fonts stay crisp. It is worked out again every frame from the monitor under the window's
 centre, so a window moved to another display, or a content-scale or monitor change, re-bakes
 the fonts and the brand images at once.
+
+The capital height is measured on the font as HEM draws it. Nuklear sizes a font with
+stb_truetype's `ScaleForPixelHeight`, so the 14 px base is ascender to descender (Inter 4.1:
+hhea 1984 + 494 = 2478 units), and the capital (OS/2 `sCapHeight` 1490) is 0.6013 of it:
+8.42 px at the 14 px base. At 600 mm that is under 16 minutes of arc at the system's scale on
+most desktop monitors, so Auto, and the floor, make HEM larger than it was:
+
+| Monitor | Density | Before (system scale) | Auto | Capital on Auto |
+| --- | --- | --- | --- | --- |
+| 24 in, 1920 × 1080 at 1x | 91.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
+| 27 in, 2560 × 1440 at 1x | 108.9 ppi | 11.2 minutes of arc | ×1.44 (the 16-minute floor) | 16.2 minutes of arc |
+| 13 in laptop, 2560 × 1600 at 2x | 227.4 ppi | 10.8 minutes of arc | ×1.50 (the floor) | 16.2 minutes of arc |
+| 32 in, 3840 × 2160 at 1.5x | 137.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
+| 32 in, 3840 × 2160 at 2x | 137.8 ppi | 17.8 minutes of arc | ×1.19 | 21.1 minutes of arc |
+
+`unit.ui_scale` prints these for each run.
 
 Note: the arcminute values are the ones HEM was asked to meet; the text of ISO 9241-303 is
 not freely available, and the clause number and the 16 / 20-22 minute values have not been

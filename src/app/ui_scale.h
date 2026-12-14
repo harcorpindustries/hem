@@ -14,13 +14,16 @@
 #ifndef HEM_APP_UI_SCALE_H
 #define HEM_APP_UI_SCALE_H
 
-#define HEM_UI_VIEW_MM       600.0  /* viewing distance (ISO 9241-303 design distance) */
-#define HEM_UI_ARCMIN_TARGET 21.0   /* capital height aimed at: 20 to 22 minutes of arc */
-#define HEM_UI_ARCMIN_MIN    16.0   /* never below */
-#define HEM_UI_CAP_EM        0.7275 /* Inter's capital height per em (1490 / 2048) */
-#define HEM_UI_AUTO_MIN      0.80   /* Auto stays within -20 % ... */
-#define HEM_UI_AUTO_MAX      1.25   /* ... and +25 % of the system's scale */
-#define HEM_UI_PPI_MIN       50.0   /* a density outside 50 to 600 ppi is not believed */
+#define HEM_UI_VIEW_MM       600.0 /* viewing distance (ISO 9241-303 design distance) */
+#define HEM_UI_ARCMIN_TARGET 21.0  /* capital height aimed at: 20 to 22 minutes of arc */
+#define HEM_UI_ARCMIN_MIN    16.0  /* never below */
+/* Inter's capital height per pixel of font size as HEM bakes it: Nuklear sizes a font by
+ * stb_truetype's ScaleForPixelHeight, so "14 px" is ascender to descender (hhea 1984 + 494 =
+ * 2478 units), and the capital (OS/2 sCapHeight 1490 units, Inter 4.1) is 1490 / 2478 of it */
+#define HEM_UI_CAP_PER_PX    0.6013
+#define HEM_UI_AUTO_MIN      0.80 /* Auto stays within -20 % ... */
+#define HEM_UI_AUTO_MAX      1.25 /* ... and +25 % of the system's scale */
+#define HEM_UI_PPI_MIN       50.0 /* a density outside 50 to 600 ppi is not believed */
 #define HEM_UI_PPI_MAX       600.0
 #define HEM_UI_REF_PX_DEG    0.0213 /* the CSS reference pixel's visual angle (degrees) */
 #define HEM_UI_TARGET_CSS_PX 24.0   /* WCAG 2.2 2.5.8 target size, CSS px */
@@ -53,7 +56,7 @@ typedef struct HemScaleInfo {
 double hem_screen_ppi(const HemScreen *scr, int *source);
 
 /** The UI scale for `scr` with interface size `pct` (0: Auto, else 75 to 200), rounded up to
- *  eighths so fonts stay crisp; never below the floors. `info` may be NULL. */
+ *  sixteenths so fonts stay crisp; never below the floors. `info` may be NULL. */
 float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info);
 
 /** The capital height of the base text at `scale` on a `ppi` display, minutes of arc. */
