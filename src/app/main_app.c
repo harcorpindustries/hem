@@ -989,7 +989,11 @@ static void compute_layout(App *app) {
                     L->left = HEM_PANEL_COLLAPSED;
                     app->w->compact_closed |= 1;
                 }
-                if (L->right == HEM_PANEL_OPEN) {
+                /* the right column (Simulation, the probe plot) stays when the view keeps its
+                 * least width beside it at its least width */
+                const float need =
+                    (2.0f * HEM_UI_GAP + STRIP_W + RIGHT_MIN + 2.0f * HEM_UI_GAP + VIEW_MIN);
+                if (L->right == HEM_PANEL_OPEN && W / s < need) {
                     L->right = HEM_PANEL_COLLAPSED;
                     app->w->compact_closed |= 2;
                 }
@@ -3535,12 +3539,42 @@ static GLFWmonitor *window_monitor(GLFWwindow *win) {
 
 /* What is known of the window's monitor: its mode, physical size and the system's scale.
  * HEM_SCREEN=WxH:MMWxMMH:SCALE stands in for the monitor (CI, where xvfb has none). */
+static int parse_screen(const char *env, HemScreen *scr, float *scale) {
+    char buf[96];
+    if (!env || strlen(env) >= sizeof buf) {
+        return -1;
+    }
+    snprintf(buf, sizeof buf, "%s", env);
+    char *a = buf, *b = strchr(a, ':'), *c = b ? strchr(b + 1, ':') : NULL;
+    if (!b || !c) {
+        return -1;
+    }
+    *b++ = '\0';
+    *c++ = '\0';
+    for (char *p = buf; *p; ++p) {
+        *p = *p == 'x' ? ',' : *p;
+    }
+    for (char *p = b; *p; ++p) {
+        *p = *p == 'x' ? ',' : *p;
+    }
+    int mode[2], mm[2];
+    if (hem_parse_ints(a, ',', 0, 100000, mode, 2) != 0 ||
+        hem_parse_ints(b, ',', 0, 100000, mm, 2) != 0 ||
+        hem_parse_float(c, 0.0f, 8.0f, scale) != 0) {
+        return -1;
+    }
+    scr->mode_w = mode[0];
+    scr->mode_h = mode[1];
+    scr->mm_w = mm[0];
+    scr->mm_h = mm[1];
+    return 0;
+}
+
 static HemScreen window_screen(App *app) {
     HemScreen scr = {system_scale(app), 0, 0, 0, 0, 0};
     const char *env = getenv("HEM_SCREEN"); // NOLINT(concurrency-mt-unsafe): read at start
     float es = 0.0f;
-    if (env &&
-        sscanf(env, "%dx%d:%dx%d:%f", &scr.mode_w, &scr.mode_h, &scr.mm_w, &scr.mm_h, &es) == 5) {
+    if (env && parse_screen(env, &scr, &es) == 0) {
         if (es > 0.0f && app->forced_scale <= 0.0f) {
             scr.os_scale = es;
         }
@@ -4354,9 +4388,12 @@ static void a11y_check_tree(App *app, const HemUiFocus *ring) {
     if (!field || !field->description[0]) {
         a11y_fail("1.1.1 non-text content: the field view has no description in words");
     }
-    if (!plot || !strstr(plot->description, "peak")) {
+    /* (a compact window may have closed the right column, plot and all, to a drawer: there
+     * is no plot on screen then, so nothing to describe) */
+    const int plot_shown = app->main_w.layout->right == HEM_PANEL_OPEN;
+    if (plot_shown && (!plot || !strstr(plot->description, "peak"))) {
         a11y_fail("1.1.1 non-text content: the probe plot has no summary with its peaks");
-    } else {
+    } else if (plot) {
         int cells = 0, table = 0;
         for (int k = 0; k < t->n; ++k) {
             if (t->nodes[k].role == HEM_A11Y_TABLE && t->nodes[k].parent == plot->id) {

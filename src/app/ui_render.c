@@ -27,8 +27,10 @@ static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010,
 static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
     struct nk_font_config cfg = nk_font_config(px);
     cfg.range = k_glyph_ranges;
-    cfg.oversample_h = 3;
-    cfg.oversample_v = 2;
+    /* small text is oversampled for smooth edges; large text (the 200 % and 3x sizes) doesn't
+     * need it, and oversampled it would outgrow the GPU's largest texture */
+    cfg.oversample_h = px >= 28.0f ? 1 : 3;
+    cfg.oversample_v = px >= 28.0f ? 1 : 2;
     cfg.pixel_snap = 0;
     return nk_font_atlas_add_from_memory(&r->atlas, (void *)data, (nk_size)size, px, &cfg);
 }
