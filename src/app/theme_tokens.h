@@ -97,13 +97,16 @@
 #define HEM_UI_GLASS_BEND_PX     6.0f  /* largest displacement of the bend */
 
 /* drop shadow: floating layers only ([x, y, blur, spread, alpha], logical px) */
-#define HEM_UI_SHADOW_1 {0.0f, 14.0f, 34.0f, -10.0f, 0.7f} /* the far layer */
-#define HEM_UI_SHADOW_2 {0.0f, 2.0f, 6.0f, 0.0f, 0.3f}     /* the near layer */
+#define HEM_UI_SHADOW_1                                                                            \
+    { 0.0f, 14.0f, 34.0f, -10.0f, 0.7f } /* the far layer */
+#define HEM_UI_SHADOW_2                                                                            \
+    { 0.0f, 2.0f, 6.0f, 0.0f, 0.3f } /* the near layer */
 
 /* motion (none under Reduce Motion) */
-#define HEM_UI_DUR         0.28f                      /* state changes */
-#define HEM_UI_DUR_FAST    0.12f                      /* a slider fill following the pointer */
-#define HEM_UI_EASE_SPRING {0.32f, 0.72f, 0.0f, 1.0f} /* cubic Bezier x1, y1, x2, y2 */
+#define HEM_UI_DUR      0.28f /* state changes */
+#define HEM_UI_DUR_FAST 0.12f /* a slider fill following the pointer */
+#define HEM_UI_EASE_SPRING                                                                         \
+    { 0.32f, 0.72f, 0.0f, 1.0f } /* cubic Bezier x1, y1, x2, y2 */
 
 /* focus ring */
 #define HEM_UI_FOCUS_W      3.0f /* ring width */
@@ -115,6 +118,7 @@
 
 /* the semantic set: the colour-vision gate keeps it CIEDE2000 >= 10 apart */
 #define HEM_COL_SEMANTIC_N 3
-#define HEM_COL_SEMANTIC   {HEM_COL_PRIMARY, HEM_COL_WARN, HEM_COL_ALERT}
+#define HEM_COL_SEMANTIC                                                                           \
+    { HEM_COL_PRIMARY, HEM_COL_WARN, HEM_COL_ALERT }
 
 #endif
