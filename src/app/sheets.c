@@ -557,10 +557,14 @@ static void settings_page(App *app, int tab) {
         settings_note(app, "Tells screen readers (VoiceOver, Narrator, NVDA, Orca) what is on "
                            "the screen. A change takes effect when HEM starts again.");
         {
-            /* text and controls together, 100 % to 200 % (View > Interface size) */
-            static const char *const sizes[] = {"100 %", "125 %", "150 %", "175 %", "200 %"};
+            /* text and controls together: Auto, or 75 % to 200 % (View > Interface size) */
+            static const char *const sizes[] = {"Auto",  "75 %",  "100 %", "125 %",
+                                                "150 %", "175 %", "200 %"};
             const int n = (int)(sizeof sizes / sizeof sizes[0]);
-            int cur = (hem_ui_size_clamp(app->prefs.ui_size) - HEM_UI_SIZE_MIN) / HEM_UI_SIZE_STEP;
+            const int cur = app->prefs.ui_size == HEM_UI_SIZE_AUTO
+                                ? 0
+                                : 1 + (hem_ui_size_clamp(app->prefs.ui_size) - HEM_UI_SIZE_MIN) /
+                                          HEM_UI_SIZE_STEP;
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
             nk_layout_row_template_push_static(ctx, S(160));
             nk_layout_row_template_push_dynamic(ctx);
@@ -570,10 +574,14 @@ static void settings_page(App *app, int tab) {
             const int next = hem_ui_combo(ctx, sizes, n, cur, (int)S(HEM_UI_ROW),
                                           nk_vec2(w, S(HEM_UI_ROW + 4) * (float)n + S(12)));
             if (next != cur) {
-                hem_app_set_ui_size(app, HEM_UI_SIZE_MIN + next * HEM_UI_SIZE_STEP);
+                hem_app_set_ui_size(app, next == 0
+                                             ? HEM_UI_SIZE_AUTO
+                                             : HEM_UI_SIZE_MIN + (next - 1) * HEM_UI_SIZE_STEP);
             }
-            settings_note(app, "Text and controls together, up to twice the size. " MOD "= and " MOD
-                               "- change it anywhere, " MOD "0 goes back.");
+            settings_note(app, "Auto starts from the system's display scale and fine-tunes it, "
+                               "within -20 % and +25 %, so text is a comfortable size for this "
+                               "screen at arm's length. " MOD "= and " MOD "- change it "
+                               "anywhere, " MOD "0 goes back to Auto.");
         }
         break;
     case 1:

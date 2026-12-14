@@ -687,7 +687,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_HEAD, 0, "Interface size", "", 0, 0);
         add(l, MI_ACTION, M_UI_LARGER, "Larger text and controls", MOD "=", 1, 0);
         add(l, MI_ACTION, M_UI_SMALLER, "Smaller text and controls", MOD "-", 1, 0);
-        add(l, MI_ACTION, M_UI_ACTUAL, "Actual size", MOD "0", 1, 0);
+        add(l, MI_ACTION, M_UI_ACTUAL, "Automatic size", MOD "0", 1, 0);
         break;
     case MENU_DISPLAY: /* how the field, and what moves in it, is drawn */
         add(l, MI_HEAD, 0, "Slice", "", 0, 0);
@@ -1232,14 +1232,14 @@ static void menu_do(App *app, int menu, int id) {
         app->prefs.scroll_zoom = !app->prefs.scroll_zoom;
         hem_prefs_save(&app->prefs);
         break;
-    case M_UI_LARGER: /* the interface size, in 25 % steps up to 200 % */
-        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+    case M_UI_LARGER: /* the interface size, in 25 % steps from 75 % up to 200 % */
+        hem_app_step_ui_size(app, 1);
         break;
     case M_UI_SMALLER:
-        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, -1);
         break;
     case M_UI_ACTUAL:
-        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
+        hem_app_step_ui_size(app, 0);
         break;
     case M_PREV_SLICE:
         app->w->view.index = app->w->view.index > 0 ? app->w->view.index - 1 : 0;

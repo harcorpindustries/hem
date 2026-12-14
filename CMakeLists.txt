@@ -294,6 +294,7 @@ if(HEM_BUILD_APP)
     src/app/volume.c
     src/app/tour.c
     src/app/ui_render.c
+    src/app/ui_scale.c
     src/app/ui_theme.c
     src/app/ui_widgets.c
     src/app/validation_sheet.c

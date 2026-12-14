@@ -19,6 +19,7 @@
 #include "app/timeline.h"
 #include "app/tour.h"
 #include "app/ui_render.h"
+#include "app/ui_scale.h"
 #include "app/ui_widgets.h"
 #include "app/view3d.h"
 #include "app/volume.h"
@@ -48,8 +49,14 @@ typedef struct HemWindow {
     struct nk_context *nk;
     HemUiRenderer ui;
     HemBackdrop backdrop;
-    HemGlass glass; /* glass for its containers (app/glass.h) */
-    int glass_blur; /* this frame has glass to blur: it is drawn through glass's frame copy */
+    HemGlass glass;          /* glass for its containers (app/glass.h) */
+    HemScaleInfo scale_info; /* how its scale was worked out (app/ui_scale.h) */
+    int scale_source_logged; /* the HEM_SCALE_* last logged, + 1 */
+    int layout_class;        /* HEM_LAYOUT_* (main window; valid once layout_seen) */
+    int layout_seen;
+    int compact_closed; /* columns compact closed (bit 0 left, bit 1 right): reopened when
+                           the window widens again */
+    int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -277,6 +284,10 @@ void hem_app_toggle_focus(App *app);
 /** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 25 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
+/** One step larger (+1) or smaller (-1) from the size in effect, or back to Auto (0). */
+void hem_app_step_ui_size(App *app, int dir);
+/** The interface size in effect, percent of the system's scale (Auto's included). */
+int hem_app_ui_size_now(const App *app);
 /** Work out this frame's display settings (glass solid, reduced motion) from HEM's own
  *  settings, the system's and the command line, and hand them to the widgets. */
 void hem_app_update_display(App *app);

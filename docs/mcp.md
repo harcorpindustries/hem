@@ -156,11 +156,15 @@ The view action's `colormap`, like the `colormap` argument of the picture tools,
 
 `app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
 vignette), `scroll_zoom` (trackpad scrolling zooms instead of panning) and `interface_size`
-(text and controls in percent, 100 to 200 in steps of 25: View > Interface size), `speed` sets
+(text and controls in percent of the system's display scale, 75 to 200 in steps of 25: View >
+Interface size; `interface_size_auto` true goes back to Auto), `speed` sets
 `auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),
 `layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
 restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
-The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size`, `speed`,
+The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size` (the size in
+effect), `view.interface_size_auto`, `view.display_size` (the scale, the system's scale, the
+monitor's density, the capital height in minutes of arc, whether a floor applied and the
+layout class), `speed`,
 `focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
 `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
 `view.flow` in the state.

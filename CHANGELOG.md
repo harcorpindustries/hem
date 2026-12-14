@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Adaptive size: text and controls are sized for the screen. Auto (the new default) starts
+  from the system's display scale and fine-tunes it within -20 % and +25 % so the body text's
+  capitals are about 21 minutes of arc tall at 600 mm
+  ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)), from the monitor's physical size,
+  and keeps the system's scale when the monitor reports none or an implausible one. A chosen
+  size now runs from 75 % to 200 %; whichever, the capital stays at 16 minutes of arc or more
+  and a row at the 24 CSS px target size or more ([WCAG 2.2](docs/standards.md#wcag) 2.5.8).
+  Moving the window to another monitor re-sizes it. Cmd/Ctrl+0 goes back to Auto; the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) view action takes `interface_size_auto` and
+  reports `view.display_size`. The layout follows the window's width with hysteresis:
+  compact windows close the side columns to drawers, wide ones put Simulation beside Probes.
+  `HEM_SCREEN` simulates a monitor; new tests `unit.ui_scale`, `gui.smoke_screen_*` and
+  `gui.a11y_size_*` (13 in laptop, 24, 27 and 32 in displays); requirements REQ-UI-008 and
+  REQ-UI-009. Prefs that had the old default 100 % read as Auto.
+
 - Components in the Harc Design System's form
   ([Harc Design System](docs/standards.md#harc-design)): destructive buttons (Reset, Delete,
   Don't save, Cancel sweep, Stop) are red-filled `#D70015` with white text from the start

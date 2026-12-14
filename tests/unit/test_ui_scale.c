@@ -1,0 +1,129 @@
+/*
+ * The adaptive interface size (src/app/ui_scale.c; DESIGN.md, "Adaptive size"): the density
+ * from a monitor's physical size, Auto's fine-tuning toward a 21 arcminute capital height at
+ * 600 mm within its bounds of the system's scale, the fallbacks when the size is missing or
+ * implausible, the floors (16 arcminutes, a 24 px row at least 24 CSS reference pixels), and
+ * the layout classes' hysteresis.
+ */
+#include "hem_test.h"
+
+#include "app/theme.h"
+#include "app/ui_scale.h"
+
+#include <math.h>
+#include <stdio.h>
+
+static HemScreen screen(int w, int h, int mm_w, int mm_h, float os) {
+    HemScreen s = {os, w, h, 0, mm_w, mm_h};
+    return s;
+}
+
+static void test_density(void) {
+    int src = -1;
+    const HemScreen d24 = screen(1920, 1080, 531, 299, 1.0f);
+    const double ppi = hem_screen_ppi(&d24, &src);
+    CHECK(src == HEM_SCALE_PHYSICAL);
+    CHECK(fabs(ppi - 91.8) < 0.5);
+    /* macOS reports points: physical = points x scale */
+    HemScreen mac = screen(1280, 800, 286, 179, 2.0f);
+    mac.mode_in_points = 1;
+    CHECK(fabs(hem_screen_ppi(&mac, &src) - 227.0) < 1.5 && src == HEM_SCALE_PHYSICAL);
+    /* missing, a size in cm, a projector, a non-square aspect */
+    const HemScreen none = screen(1920, 1080, 0, 0, 1.0f);
+    CHECK(hem_screen_ppi(&none, &src) == 0.0 && src == HEM_SCALE_NO_SIZE);
+    const HemScreen cm = screen(1920, 1080, 53, 30, 1.0f);
+    CHECK(hem_screen_ppi(&cm, &src) == 0.0 && src == HEM_SCALE_IMPLAUSIBLE);
+    const HemScreen proj = screen(1920, 1080, 2656, 1494, 1.0f);
+    CHECK(hem_screen_ppi(&proj, &src) == 0.0 && src == HEM_SCALE_IMPLAUSIBLE);
+    const HemScreen aspect = screen(1920, 1080, 160, 90 * 3, 1.0f);
+    CHECK(hem_screen_ppi(&aspect, &src) == 0.0 && src == HEM_SCALE_IMPLAUSIBLE);
+}
+
+static void test_auto(void) {
+    static const struct {
+        const char *name;
+        int w, h, mm_w, mm_h;
+        float os;
+    } k[] = {
+        {"13 in laptop 2560 x 1600 @2x", 2560, 1600, 286, 179, 2.0f},
+        {"24 in 1920 x 1080 @1x", 1920, 1080, 531, 299, 1.0f},
+        {"27 in 2560 x 1440 @1x", 2560, 1440, 597, 336, 1.0f},
+        {"32 in 3840 x 2160 @1.5x", 3840, 2160, 708, 399, 1.5f},
+        {"32 in 3840 x 2160 @2x", 3840, 2160, 708, 399, 2.0f},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; ++i) {
+        const HemScreen s = screen(k[i].w, k[i].h, k[i].mm_w, k[i].mm_h, k[i].os);
+        HemScaleInfo info;
+        const float sc = hem_ui_scale_compute(&s, 0, &info);
+        printf("  %-30s %4.0f ppi: scale %.3f (x%.2f of the system's), capital %.1f'\n", k[i].name,
+               info.ppi, sc, info.factor, info.cap_arcmin);
+        CHECK(info.source == HEM_SCALE_PHYSICAL);
+        /* within Auto's bounds of the system's scale (an eighth for the rounding) */
+        CHECK(info.factor >= HEM_UI_AUTO_MIN - 1e-6 && info.factor <= HEM_UI_AUTO_MAX + 0.125);
+        CHECK(info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+        CHECK(fmodf(sc * 8.0f, 1.0f) == 0.0f);
+    }
+    /* a dense display where the system's scale is already large: Auto brings it toward 21' */
+    const HemScreen big = screen(2560, 1600, 286, 179, 4.0f);
+    HemScaleInfo bi;
+    hem_ui_scale_compute(&big, 0, &bi);
+    CHECK(bi.factor < 1.0f);
+    CHECK(fabs(bi.cap_arcmin - HEM_UI_ARCMIN_TARGET) < 2.5);
+}
+
+static void test_fallback(void) {
+    /* no physical size: the system's scale, nothing finer */
+    const HemScreen none = screen(1920, 1080, 0, 0, 1.5f);
+    HemScaleInfo info;
+    CHECK(hem_ui_scale_compute(&none, 0, &info) == 1.5f);
+    CHECK(info.source == HEM_SCALE_NO_SIZE && info.ppi == 0.0f);
+    const HemScreen junk = screen(1920, 1080, 16, 9, 1.0f);
+    CHECK(hem_ui_scale_compute(&junk, 0, &info) == 1.0f && info.source == HEM_SCALE_IMPLAUSIBLE);
+    /* a chosen size: that share of the system's scale */
+    CHECK(hem_ui_scale_compute(&none, 200, NULL) == 3.0f);
+    /* below the system's scale without a density to check against: held at the system's */
+    CHECK(hem_ui_scale_compute(&none, 75, &info) == 1.5f && info.floored);
+}
+
+static void test_floors(void) {
+    /* 75 % on a 92 ppi monitor would put the capital under 16' and a row under 24 CSS px */
+    const HemScreen d24 = screen(1920, 1080, 531, 299, 1.0f);
+    HemScaleInfo info;
+    hem_ui_scale_compute(&d24, 75, &info);
+    CHECK(info.floored);
+    CHECK(info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+    const double row_mm = HEM_UI_ROW * info.scale * 25.4 / info.ppi;
+    const double ref_mm = HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM *
+                          tan(HEM_UI_REF_PX_DEG * 3.14159265358979323846 / 180.0);
+    CHECK(row_mm >= ref_mm - 1e-9);
+    /* 75 % on a dense laptop panel: allowed, the floors hold anyway */
+    const HemScreen lap = screen(2560, 1600, 286, 179, 2.0f);
+    hem_ui_scale_compute(&lap, 75, &info);
+    CHECK(info.scale >= 1.5f && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+}
+
+static void test_layout_class(void) {
+    CHECK(hem_layout_class(1000.0f, -1) == HEM_LAYOUT_COMPACT);
+    CHECK(hem_layout_class(1600.0f, -1) == HEM_LAYOUT_REGULAR);
+    CHECK(hem_layout_class(2560.0f, -1) == HEM_LAYOUT_WIDE);
+    /* hysteresis: a class holds within 40 px past its breakpoint */
+    CHECK(hem_layout_class(1220.0f, HEM_LAYOUT_COMPACT) == HEM_LAYOUT_COMPACT);
+    CHECK(hem_layout_class(1250.0f, HEM_LAYOUT_COMPACT) == HEM_LAYOUT_REGULAR);
+    CHECK(hem_layout_class(1180.0f, HEM_LAYOUT_REGULAR) == HEM_LAYOUT_REGULAR);
+    CHECK(hem_layout_class(1150.0f, HEM_LAYOUT_REGULAR) == HEM_LAYOUT_COMPACT);
+    CHECK(hem_layout_class(2220.0f, HEM_LAYOUT_REGULAR) == HEM_LAYOUT_REGULAR);
+    CHECK(hem_layout_class(2250.0f, HEM_LAYOUT_REGULAR) == HEM_LAYOUT_WIDE);
+    CHECK(hem_layout_class(2170.0f, HEM_LAYOUT_WIDE) == HEM_LAYOUT_WIDE);
+    CHECK(hem_layout_class(2150.0f, HEM_LAYOUT_WIDE) == HEM_LAYOUT_REGULAR);
+    /* a jump across both: no hysteresis to hold it */
+    CHECK(hem_layout_class(900.0f, HEM_LAYOUT_WIDE) == HEM_LAYOUT_COMPACT);
+}
+
+int main(void) {
+    RUN_TEST(test_density);
+    RUN_TEST(test_auto);
+    RUN_TEST(test_fallback);
+    RUN_TEST(test_floors);
+    RUN_TEST(test_layout_class);
+    return TEST_EXIT();
+}

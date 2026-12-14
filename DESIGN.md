@@ -806,6 +806,45 @@ hidden or overlapping controls at each of those sizes and at 200 % text in the s
 window (`gui.a11y_small`, `gui.a11y_1080`, `gui.a11y_2x`, `gui.a11y_small_200`; WCAG 2.2
 1.4.4 and 1.4.10).
 
+### Adaptive size
+
+The system's content scale is the starting point (`src/app/ui_scale.c`). On **Auto**, the
+default, HEM reads the window's monitor (`glfwGetMonitorPhysicalSize`, its video mode, and
+the content scale), works out the physical density, and fine-tunes the scale so the body
+text's capital height (Inter's 0.7275 em at the 14 px base) subtends about 21 minutes of arc
+at 600 mm ([ISO 9241-303:2011](docs/standards.md#iso-9241-303) character height, clause 5.5.4:
+16 minutes the least, 20 to 22 preferred; see the note below). The tuning stays within
+-20 % and +25 % of the system's scale, so HEM still looks like the rest of the desktop. On a
+96 ppi monitor the target would need +36 %, and the bound holds it at +25 % (19.3 minutes of
+arc). The smaller bound is narrower because below -20 % a 24 px row on a common monitor gets
+under the 2.5.8 floor anyway. A chosen size (75 % to 200 %) replaces the tuning. Two floors
+hold over both: the capital never under 16 minutes of arc, and a 24 px row never under the
+physical size of 24 CSS reference pixels (0.0213° each) at 600 mm (WCAG 2.2 2.5.8). Where the
+monitor reports no size, or one that can't be right (0 mm, under 50 or over 600 ppi, pixels
+that aren't square: a projector or EDID junk), Auto keeps the system's scale, the log says
+so, and a chosen size can't go below the system's. The scale is rounded up to eighths so
+fonts stay crisp. It is worked out again every frame from the monitor under the window's
+centre, so a window moved to another display, or a content-scale or monitor change, re-bakes
+the fonts and the brand images at once.
+
+Note: the arcminute values are the ones HEM was asked to meet; the text of ISO 9241-303 is
+not freely available, and the clause number and the 16 / 20-22 minute values have not been
+checked against it here.
+
+The layout follows the window's width in logical px, with 40 px of hysteresis at each
+breakpoint (`hem_layout_class`): **compact** under 1200 closes the open side columns to their
+strips (drawers), so the view keeps its room, and opens them again when the window widens;
+**regular** is the layout described above; **wide** from 2200 puts Simulation beside Probes
+at full height, so plots get the room rather than everything growing. Settings > General and
+View > Interface size choose the size; the MCP `app_control` view action reads and sets it
+(`interface_size`, `interface_size_auto`; the state's `view.display_size` explains it).
+
+CI simulates monitors with `HEM_SCREEN=WxH:MMWxMMH:SCALE`: a 13 in laptop (2560 × 1600 at
+2x), 24 in (1920 × 1080 at 1x), 27 in (2560 × 1440 at 1x) and 32 in (3840 × 2160 at 1.5x and
+2x) displays, each with a screenshot (`gui.smoke_screen_*`) and the keyboard walk at 200 %
+(`gui.a11y_size_*`); `unit.ui_scale` tests the density, Auto's bounds, the fallbacks, the
+floors and the hysteresis.
+
 ### Drop shadow
 
 Floating layers (menus, context menus, sheets, dialogs, popovers, tooltips, notices) take
@@ -1934,7 +1973,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+Q; Alt+F4 on Windows | Quit, or Exit on Windows (asks about unsaved changes) |
 | Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
 | Cmd/Ctrl+K | Find a command |
-| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (25 % steps, 100 % to 200 %), 100 % |
+| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (25 % steps, 75 % to 200 %), Auto |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |

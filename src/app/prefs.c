@@ -96,7 +96,7 @@ void hem_prefs_load(HemPrefs *p) {
     memset(p, 0, sizeof *p);
     p->read_only = ro;
     p->show_start = 1;
-    p->ui_size = HEM_UI_SIZE_MIN;
+    p->ui_size = HEM_UI_SIZE_AUTO;
     p->screen_reader = 1;
     hem_volume_settings_default(&p->volume);
     char path[4200];
@@ -132,8 +132,13 @@ void hem_prefs_load(HemPrefs *p) {
             continue;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
-        } else if (pref_int(line, "ui_size", &iv)) {
+        } else if (strcmp(line, "ui_scale=auto") == 0) {
+            p->ui_size = HEM_UI_SIZE_AUTO;
+        } else if (pref_int(line, "ui_scale", &iv)) {
             p->ui_size = hem_ui_size_clamp(iv);
+        } else if (pref_int(line, "ui_size", &iv)) {
+            /* before Auto (1.7): 100 was the default everyone had, so it reads as Auto */
+            p->ui_size = iv == 100 ? HEM_UI_SIZE_AUTO : hem_ui_size_clamp(iv);
         } else if (pref_float(line, "layout_left_w", &fv)) {
             L->left_w = fv;
         } else if (pref_float(line, "layout_right_w", &fv)) {
@@ -187,7 +192,11 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "show_start=%d\n", p->show_start ? 1 : 0);
     fprintf(f, "screen_reader=%d\n", p->screen_reader ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
-    fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
+    if (p->ui_size == HEM_UI_SIZE_AUTO) {
+        fprintf(f, "ui_scale=auto\n");
+    } else {
+        fprintf(f, "ui_scale=%d\n", hem_ui_size_clamp(p->ui_size));
+    }
     fprintf(f, "reduce_transparency=%s\n", hem_pref_mode_name(p->reduce_transparency));
     fprintf(f, "increase_contrast=%s\n", hem_pref_mode_name(p->increase_contrast));
     fprintf(f, "reduce_motion=%s\n", hem_pref_mode_name(p->reduce_motion));

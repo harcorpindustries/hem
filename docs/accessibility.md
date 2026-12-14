@@ -21,9 +21,24 @@ certifies this, and HEM claims no conformance.
 
 ## Interface size
 
+HEM sizes text and controls for the screen it is on. **Auto** (the default) starts from the
+system's display scale and fine-tunes it, by at most 20 % smaller or 25 % larger, so that
+capital letters of the body text are about 21 minutes of arc tall at a 600 mm viewing distance,
+the comfortable size of ISO 9241-303 ([ISO 9241-303:2011](standards.md#iso-9241-303)), worked out
+from the monitor's physical size. When the monitor doesn't report a believable size, Auto
+keeps the system's scale. Moving the window to another monitor sizes it for that one.
+
 **View > Interface size** (or **Cmd/Ctrl+=**, **Cmd/Ctrl+-** and **Cmd/Ctrl+0**) makes text and
-controls larger together, from 100 % to 200 % in 25 % steps. **Settings > General** has the same
-choice.
+controls larger or smaller together, from 75 % to 200 % of the system's scale in 25 % steps;
+**Cmd/Ctrl+0** goes back to Auto. **Settings > General** has the same choice. Whatever you
+choose, text never gets smaller than 16 minutes of arc and controls never smaller than the
+24 CSS pixel target of WCAG ([WCAG 2.2](standards.md#wcag)) 2.5.8, where the monitor's size is
+known.
+
+When the window is narrow (under 1200 logical pixels) the side columns close to their strips,
+which open as drawers, so the view keeps its room; they open again when the window widens.
+When it is wide (2200 and more), the Simulation and Probes panels sit side by side so the plots
+get the room.
 
 ## Screen readers
 

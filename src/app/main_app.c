@@ -240,7 +240,11 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
-            if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) != 0) {
+            if (strcmp(argv[i + 1], "auto") == 0) {
+                a->ui_size = -1; /* Auto for this run */
+                ++i;
+            } else if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) !=
+                       0) {
                 fprintf(stderr, "bad --ui-size (%d to %d)\n", HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX);
                 return -1;
             }
@@ -957,6 +961,8 @@ static void run_pending(App *app) {
 #define STACK_MIN       96.0f
 #define STRIP_W         36.0f
 #define STRIP_LOG       36.0f
+#define RIGHT_WIDE_DEF  (2.0f * RIGHT_DEF + HEM_UI_GAP) /* wide: Simulation beside Probes */
+#define RIGHT_WIDE_MAX  1000.0f
 #define SPLIT_LEFT_DEF  0.48f
 #define SPLIT_RIGHT_DEF 0.60f
 
@@ -969,6 +975,38 @@ static void compute_layout(App *app) {
     const float gap = HEM_UI_GAP * s;                           /* gap between floating panels */
     const float top = app->win_index ? 0.0f : HEM_UI_BAR_H * s; /* view windows: no top bar */
     HemLayout *L = app->w->layout;
+    /* the layout class by the window's width in logical px (DESIGN.md, "Adaptive size"), with
+     * hysteresis. Compact closes the open side columns to their 36 px strips, which open as
+     * drawers, so the view keeps its room; they open again when the window widens. Wide puts
+     * Simulation beside Probes, so plots get the room rather than everything growing. */
+    if (app->win_index == 0 && s > 0.0f) {
+        const int prev = app->w->layout_seen ? app->w->layout_class : -1;
+        const int cls = hem_layout_class(W / s, prev);
+        if (cls != prev) {
+            if (cls == HEM_LAYOUT_COMPACT) {
+                app->w->compact_closed = 0;
+                if (L->left == HEM_PANEL_OPEN) {
+                    L->left = HEM_PANEL_COLLAPSED;
+                    app->w->compact_closed |= 1;
+                }
+                if (L->right == HEM_PANEL_OPEN) {
+                    L->right = HEM_PANEL_COLLAPSED;
+                    app->w->compact_closed |= 2;
+                }
+            } else if (prev == HEM_LAYOUT_COMPACT) {
+                if ((app->w->compact_closed & 1) && L->left == HEM_PANEL_COLLAPSED) {
+                    L->left = HEM_PANEL_OPEN;
+                }
+                if ((app->w->compact_closed & 2) && L->right == HEM_PANEL_COLLAPSED) {
+                    L->right = HEM_PANEL_OPEN;
+                }
+                app->w->compact_closed = 0;
+            }
+            app->w->layout_class = cls;
+            app->w->layout_seen = 1;
+        }
+    }
+    const int wide = app->win_index == 0 && app->w->layout_class == HEM_LAYOUT_WIDE;
     /* Side columns at their saved widths (defaults 300 and 360), a collapsed one as a 36 px
      * strip, a hidden one gone (its rectangle stays at the edge with no width). When the
      * window is too narrow for the viewport's 480 px, open columns give way in proportion,
@@ -980,7 +1018,9 @@ static void compute_layout(App *app) {
     float right = L->right == HEM_PANEL_HIDDEN ? 0.0f
                   : L->right == HEM_PANEL_COLLAPSED
                       ? STRIP_W * s
-                      : clampf(L->right_w > 0 ? L->right_w : RIGHT_DEF, RIGHT_MIN, RIGHT_MAX) * s;
+                      : clampf(L->right_w > 0 ? L->right_w : (wide ? RIGHT_WIDE_DEF : RIGHT_DEF),
+                               RIGHT_MIN, wide ? RIGHT_WIDE_MAX : RIGHT_MAX) *
+                            s;
     const float lgap = left > 0.0f ? gap : 0.0f, rgap = right > 0.0f ? gap : 0.0f;
     const float min_view = VIEW_MIN * s;
     const float room = W - 2 * gap - lgap - rgap - min_view;
@@ -1028,8 +1068,15 @@ static void compute_layout(App *app) {
         const float avail = body_h - gap;
         const float th =
             clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
-        app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, th};
-        app->w->r_probes = (HemRect){app->w->r_right.x, body_y + th + gap, right, avail - th};
+        if (wide && right >= (2.0f * RIGHT_MIN + HEM_UI_GAP) * s) {
+            /* wide: side by side, each the column's full height */
+            const float half = (right - gap) * 0.5f;
+            app->w->r_sim = (HemRect){app->w->r_right.x, body_y, half, body_h};
+            app->w->r_probes = (HemRect){app->w->r_right.x + half + gap, body_y, half, body_h};
+        } else {
+            app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, th};
+            app->w->r_probes = (HemRect){app->w->r_right.x, body_y + th + gap, right, avail - th};
+        }
     }
 
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
@@ -1841,17 +1888,17 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         hem_sheet_open(app, HEM_SHEET_SETTINGS);
         return;
     }
-    /* interface size: Cmd/Ctrl + and - in 25 % steps, Cmd/Ctrl+0 back to 100 % */
+    /* interface size: Cmd/Ctrl + and - in 25 % steps, Cmd/Ctrl+0 back to Auto */
     if (ctrl && (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)) {
-        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, 1);
         return;
     }
     if (ctrl && (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)) {
-        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, -1);
         return;
     }
     if (ctrl && (key == GLFW_KEY_0 || key == GLFW_KEY_KP_0)) {
-        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
+        hem_app_step_ui_size(app, 0);
         return;
     }
     /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
@@ -2188,6 +2235,22 @@ static void poll_input(App *app) {
 }
 
 /* ------------------------------------------------------------------ rendering */
+
+/* A window moved to a display with another scale, or a display came or went: wake the loop,
+ * whose next frame works out the scale again (follow_display_scale) and re-bakes the fonts
+ * and the brand images when it changed. */
+static void on_content_scale(GLFWwindow *w, float x, float y) {
+    (void)w;
+    (void)x;
+    (void)y;
+    glfwPostEmptyEvent();
+}
+
+static void on_monitor(GLFWmonitor *m, int event) {
+    (void)m;
+    (void)event;
+    glfwPostEmptyEvent();
+}
 
 static void on_glfw_error(int code, const char *desc) {
     HEM_FAIL("glfw: error %d: %s", code, desc);
@@ -2700,7 +2763,27 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "smooth", app->w->view.smooth);
     cJSON_AddBoolToObject(v, "effects", app->w->view.effects);
     cJSON_AddBoolToObject(v, "scroll_zoom", app->prefs.scroll_zoom);
-    cJSON_AddNumberToObject(v, "interface_size", hem_ui_size_clamp(app->prefs.ui_size));
+    cJSON_AddNumberToObject(v, "interface_size", hem_app_ui_size_now(app));
+    cJSON_AddBoolToObject(v, "interface_size_auto", app->prefs.ui_size == HEM_UI_SIZE_AUTO);
+    {
+        /* how the size was worked out (DESIGN.md, "Adaptive size") */
+        static const char *const sources[3] = {"physical", "no_size", "implausible"};
+        static const char *const classes[3] = {"compact", "regular", "wide"};
+        const HemScaleInfo *si = &app->w->scale_info;
+        cJSON *ds = cJSON_AddObjectToObject(v, "display_size");
+        cJSON_AddNumberToObject(ds, "scale", si->scale);
+        cJSON_AddNumberToObject(ds, "system_scale",
+                                si->factor > 0.0f ? si->scale / si->factor : 0.0);
+        cJSON_AddNumberToObject(ds, "ppi", si->ppi);
+        cJSON_AddNumberToObject(ds, "capital_arcmin", si->cap_arcmin);
+        cJSON_AddStringToObject(ds, "source",
+                                sources[si->source >= 0 && si->source < 3 ? si->source : 1]);
+        cJSON_AddBoolToObject(ds, "floored", si->floored);
+        cJSON_AddStringToObject(
+            ds, "layout",
+            classes[app->w->layout_class >= 0 && app->w->layout_class < 3 ? app->w->layout_class
+                                                                          : 1]);
+    }
     /* glass and motion (DESIGN.md, "OS preferences"): HEM's own settings, the system's, and
      * what is in effect */
     cJSON_AddStringToObject(v, "reduce_transparency",
@@ -3218,8 +3301,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             }
         }
         const cJSON *uis = cJSON_GetObjectItemCaseSensitive(req, "interface_size");
-        if (cJSON_IsNumber(uis)) { /* percent: text and controls, 100 to 200 */
-            hem_app_set_ui_size(app, (int)(uis->valuedouble + 0.5));
+        if (cJSON_IsNumber(uis)) { /* percent: text and controls, 75 to 200 */
+            hem_app_set_ui_size(app, hem_ui_size_clamp((int)(uis->valuedouble + 0.5)));
+        }
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "interface_size_auto"))) {
+            hem_app_set_ui_size(app, HEM_UI_SIZE_AUTO);
         }
         const cJSON *shp = cJSON_GetObjectItemCaseSensitive(req, "show_particles");
         if (cJSON_IsBool(shp)) {
@@ -3408,7 +3494,8 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
 
 /* UI pixels per logical pixel. macOS reports Retina through the framebuffer (fb / window
  * size); Windows and X11 through the content scale with fb == window size. --scale wins. */
-static float display_scale(App *app) {
+/* The system's content scale for the window (framebuffer px per logical px); --scale wins. */
+static float system_scale(App *app) {
     if (app->forced_scale > 0.0f) {
         return app->forced_scale;
     }
@@ -3418,24 +3505,106 @@ static float display_scale(App *app) {
     if (cx > s) {
         s = cx;
     }
-    /* the interface size (View > Interface size): text and controls grow together, up to
-     * 200 % (WCAG 2.2 SC 1.4.4) */
-    if (app->prefs.ui_size > 0) {
-        s *= (float)hem_ui_size_clamp(app->prefs.ui_size) / 100.0f;
+    return s;
+}
+
+/* The monitor the window is mostly on: the one under its centre (else the primary). */
+static GLFWmonitor *window_monitor(GLFWwindow *win) {
+    int wx = 0, wy = 0, ww = 0, wh = 0, n = 0;
+    glfwGetWindowPos(win, &wx, &wy);
+    glfwGetWindowSize(win, &ww, &wh);
+    const int cx = wx + ww / 2, cy = wy + wh / 2;
+    GLFWmonitor **ms = glfwGetMonitors(&n);
+    for (int i = 0; i < n; ++i) {
+        const GLFWvidmode *vm = glfwGetVideoMode(ms[i]);
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(ms[i], &mx, &my);
+        if (vm && cx >= mx && cx < mx + vm->width && cy >= my && cy < my + vm->height) {
+            return ms[i];
+        }
     }
-    s = roundf(s * 4.0f) / 4.0f; /* 1, 1.25, 1.5, ...: fonts stay crisp */
-    return s < 1.0f ? 1.0f : (s > 4.0f ? 4.0f : s);
+    return glfwGetPrimaryMonitor();
+}
+
+/* What is known of the window's monitor: its mode, physical size and the system's scale.
+ * HEM_SCREEN=WxH:MMWxMMH:SCALE stands in for the monitor (CI, where xvfb has none). */
+static HemScreen window_screen(App *app) {
+    HemScreen scr = {system_scale(app), 0, 0, 0, 0, 0};
+    const char *env = getenv("HEM_SCREEN"); // NOLINT(concurrency-mt-unsafe): read at start
+    float es = 0.0f;
+    if (env &&
+        sscanf(env, "%dx%d:%dx%d:%f", &scr.mode_w, &scr.mode_h, &scr.mm_w, &scr.mm_h, &es) == 5) {
+        if (es > 0.0f && app->forced_scale <= 0.0f) {
+            scr.os_scale = es;
+        }
+        return scr;
+    }
+    GLFWmonitor *m = app->w->window ? window_monitor(app->w->window) : NULL;
+    const GLFWvidmode *vm = m ? glfwGetVideoMode(m) : NULL;
+    if (vm) {
+        scr.mode_w = vm->width;
+        scr.mode_h = vm->height;
+        glfwGetMonitorPhysicalSize(m, &scr.mm_w, &scr.mm_h);
+#ifdef __APPLE__
+        scr.mode_in_points = 1; /* macOS gives the mode in points */
+#endif
+    }
+    return scr;
+}
+
+/* The UI's scale: the system's, fine-tuned to the screen on Auto, or the size chosen, never
+ * below the floors (app/ui_scale.h; DESIGN.md, "Adaptive size"). */
+static float display_scale(App *app) {
+    const HemScreen scr = window_screen(app);
+    HemScaleInfo info;
+    const float s = hem_ui_scale_compute(&scr, app->prefs.ui_size, &info);
+    if (app->w->scale_source_logged != info.source + 1) {
+        app->w->scale_source_logged = info.source + 1;
+        if (info.source == HEM_SCALE_PHYSICAL) {
+            HEM_INFO("display: %.0f ppi, scale %.3f (x%.2f of the system's), capital %.1f'",
+                     (double)info.ppi, (double)s, (double)info.factor, (double)info.cap_arcmin);
+        } else {
+            HEM_INFO("display: %s physical size (%d x %d mm): the system's scale %.2f is used",
+                     info.source == HEM_SCALE_NO_SIZE ? "no" : "an implausible", scr.mm_w, scr.mm_h,
+                     (double)scr.os_scale);
+        }
+    }
+    app->w->scale_info = info;
+    return s;
+}
+
+int hem_app_ui_size_now(const App *app) {
+    const float f = app->w->scale_info.factor;
+    return f > 0.0f ? (int)lroundf(f * 100.0f) : 100;
+}
+
+void hem_app_step_ui_size(App *app, int dir) {
+    if (dir == 0) {
+        hem_app_set_ui_size(app, HEM_UI_SIZE_AUTO);
+        return;
+    }
+    /* from the size in effect (Auto's included) to the next 25 % step that way */
+    const int now = hem_app_ui_size_now(app);
+    const int base =
+        app->prefs.ui_size == HEM_UI_SIZE_AUTO
+            ? (dir > 0 ? (now / HEM_UI_SIZE_STEP) * HEM_UI_SIZE_STEP
+                       : ((now + HEM_UI_SIZE_STEP - 1) / HEM_UI_SIZE_STEP) * HEM_UI_SIZE_STEP)
+            : app->prefs.ui_size;
+    hem_app_set_ui_size(app, hem_ui_size_clamp(base + dir * HEM_UI_SIZE_STEP));
 }
 
 void hem_app_set_ui_size(App *app, int pct) {
-    const int v = hem_ui_size_clamp(pct);
-    if (v == hem_ui_size_clamp(app->prefs.ui_size)) {
-        app->prefs.ui_size = v;
+    const int v = pct == HEM_UI_SIZE_AUTO ? HEM_UI_SIZE_AUTO : hem_ui_size_clamp(pct);
+    if (v == app->prefs.ui_size) {
         return;
     }
     app->prefs.ui_size = v;
     hem_prefs_save(&app->prefs);
-    hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
+    if (v == HEM_UI_SIZE_AUTO) { /* the frame re-scales */
+        hem_app_notice(app, HEM_COL_ACCENT, "Interface size: Auto");
+    } else {
+        hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v);
+    }
 }
 
 /* Usable area of the primary display in screen coordinates (0 x 0 if unknown). */
@@ -3717,6 +3886,7 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     glfwSetScrollCallback(gw, win_on_scroll);
     glfwSetWindowCloseCallback(gw, win_on_close);
     glfwSetWindowFocusCallback(gw, win_on_focus);
+    glfwSetWindowContentScaleCallback(gw, on_content_scale);
     w->st.window = gw;
     /* screen readers: the window's own tree, hub and adapter */
     if (app->a11y_on) {
@@ -4580,6 +4750,8 @@ int main(int argc, char **argv) {
     }
     glfwSetWindowUserPointer(app.w->window, &app);
     glfwSetCharCallback(app.w->window, on_char);
+    glfwSetWindowContentScaleCallback(app.w->window, on_content_scale);
+    glfwSetMonitorCallback(on_monitor);
     glfwSetScrollCallback(app.w->window, on_scroll);
     glfwSetMouseButtonCallback(app.w->window, on_mouse_button);
     glfwSetKeyCallback(app.w->window, on_key);
@@ -4634,6 +4806,8 @@ int main(int argc, char **argv) {
     hem_prefs_load(&app.prefs);
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
+    } else if (args.ui_size < 0) {
+        app.prefs.ui_size = HEM_UI_SIZE_AUTO;
     }
     app.force_reduce_transparency = args.reduce_transparency;
     app.force_increase_contrast = args.increase_contrast;

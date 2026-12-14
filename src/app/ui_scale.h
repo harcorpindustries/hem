@@ -1,0 +1,71 @@
+/*
+ * The size of text and controls (DESIGN.md, "Adaptive size"). The operating system's content
+ * scale is the starting point. With the interface size on Auto, HEM fine-tunes it, within
+ * HEM_UI_AUTO_MIN..MAX of it, so the base text's capital height subtends about
+ * HEM_UI_ARCMIN_TARGET minutes of arc at HEM_UI_VIEW_MM, from the monitor's physical size.
+ * With a size chosen (75 to 200 %), that size of the system's scale is used. Either way two
+ * floors hold whenever the monitor's density is known: the capital height never falls below
+ * HEM_UI_ARCMIN_MIN, and a 24 px row never below the physical size of 24 CSS reference pixels
+ * (WCAG 2.2 2.5.8). Pure functions: unit.ui_scale tests them.
+ *
+ * The layout class (compact, regular, wide) from the window's width in logical px is here
+ * too, with hysteresis so a window resized across a breakpoint does not flicker.
+ */
+#ifndef HEM_APP_UI_SCALE_H
+#define HEM_APP_UI_SCALE_H
+
+#define HEM_UI_VIEW_MM       600.0  /* viewing distance (ISO 9241-303 design distance) */
+#define HEM_UI_ARCMIN_TARGET 21.0   /* capital height aimed at: 20 to 22 minutes of arc */
+#define HEM_UI_ARCMIN_MIN    16.0   /* never below */
+#define HEM_UI_CAP_EM        0.7275 /* Inter's capital height per em (1490 / 2048) */
+#define HEM_UI_AUTO_MIN      0.80   /* Auto stays within -20 % ... */
+#define HEM_UI_AUTO_MAX      1.25   /* ... and +25 % of the system's scale */
+#define HEM_UI_PPI_MIN       50.0   /* a density outside 50 to 600 ppi is not believed */
+#define HEM_UI_PPI_MAX       600.0
+#define HEM_UI_REF_PX_DEG    0.0213 /* the CSS reference pixel's visual angle (degrees) */
+#define HEM_UI_TARGET_CSS_PX 24.0   /* WCAG 2.2 2.5.8 target size, CSS px */
+
+/** What is known of the monitor the window is on. */
+typedef struct HemScreen {
+    float os_scale;     /* the system's content scale (framebuffer px per logical px) */
+    int mode_w, mode_h; /* its video mode */
+    int mode_in_points; /* 1 when the mode is in points (macOS): physical px = points x scale */
+    int mm_w, mm_h;     /* its physical size, 0 when not reported */
+} HemScreen;
+
+enum {
+    HEM_SCALE_PHYSICAL = 0, /* the density is known and believed */
+    HEM_SCALE_NO_SIZE,      /* the monitor reports no physical size */
+    HEM_SCALE_IMPLAUSIBLE   /* it reports one that can't be right (EDID junk, a projector) */
+};
+
+/** The result, and why. */
+typedef struct HemScaleInfo {
+    float scale;      /* framebuffer px per logical px for the UI */
+    float factor;     /* scale / os_scale */
+    float ppi;        /* the physical density used (0 when not known) */
+    float cap_arcmin; /* the base text's capital height in minutes of arc (0 when not known) */
+    int source;       /* HEM_SCALE_* */
+    int floored;      /* a floor raised the scale */
+} HemScaleInfo;
+
+/** Physical pixels per inch of `scr`, or 0 with *source set when unknown or implausible. */
+double hem_screen_ppi(const HemScreen *scr, int *source);
+
+/** The UI scale for `scr` with interface size `pct` (0: Auto, else 75 to 200), rounded up to
+ *  eighths so fonts stay crisp; never below the floors. `info` may be NULL. */
+float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info);
+
+/** The capital height of the base text at `scale` on a `ppi` display, minutes of arc. */
+double hem_ui_cap_arcmin(double scale, double ppi);
+
+/** Layout classes by window width in logical px. */
+enum { HEM_LAYOUT_COMPACT = 0, HEM_LAYOUT_REGULAR = 1, HEM_LAYOUT_WIDE = 2 };
+#define HEM_LAYOUT_COMPACT_BELOW 1200.0f /* compact under this width ... */
+#define HEM_LAYOUT_WIDE_FROM     2200.0f /* ... wide from this one */
+#define HEM_LAYOUT_HYSTERESIS    40.0f   /* a class holds until the width is this far past */
+
+/** The class for logical width `w`, given the class now (`prev`, -1 for none). */
+int hem_layout_class(float w, int prev);
+
+#endif

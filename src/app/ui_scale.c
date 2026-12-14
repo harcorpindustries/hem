@@ -1,0 +1,111 @@
+#include "app/ui_scale.h"
+
+#include "app/theme.h"
+
+#include <math.h>
+
+#define PI 3.14159265358979323846
+
+double hem_screen_ppi(const HemScreen *scr, int *source) {
+    int src = HEM_SCALE_NO_SIZE;
+    double ppi = 0.0;
+    if (scr && scr->mm_w > 0 && scr->mm_h > 0 && scr->mode_w > 0 && scr->mode_h > 0) {
+        const double k = scr->mode_in_points && scr->os_scale > 0.0f ? scr->os_scale : 1.0;
+        const double pw = scr->mode_w * k, ph = scr->mode_h * k;
+        const double dx = pw / (scr->mm_w / 25.4), dy = ph / (scr->mm_h / 25.4);
+        /* square pixels: the two directions agree to 15 %, or the size is EDID junk (a size
+         * in cm, an aspect ratio, a projector's nominal size) */
+        if (dx >= HEM_UI_PPI_MIN && dx <= HEM_UI_PPI_MAX && fabs(dx - dy) <= 0.15 * dx) {
+            ppi = 0.5 * (dx + dy);
+            src = HEM_SCALE_PHYSICAL;
+        } else {
+            src = HEM_SCALE_IMPLAUSIBLE;
+        }
+    }
+    if (source) {
+        *source = src;
+    }
+    return ppi;
+}
+
+double hem_ui_cap_arcmin(double scale, double ppi) {
+    if (ppi <= 0.0) {
+        return 0.0;
+    }
+    const double mm = HEM_TYPE_BASE * scale * HEM_UI_CAP_EM * 25.4 / ppi;
+    return 2.0 * atan(0.5 * mm / HEM_UI_VIEW_MM) * 180.0 / PI * 60.0;
+}
+
+/* the scale at which the base text's capital height subtends `arcmin` on a `ppi` display */
+static double scale_for_arcmin(double arcmin, double ppi) {
+    const double mm = 2.0 * HEM_UI_VIEW_MM * tan(0.5 * arcmin / 60.0 * PI / 180.0);
+    return mm * ppi / 25.4 / (HEM_TYPE_BASE * HEM_UI_CAP_EM);
+}
+
+float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
+    const double os = scr && scr->os_scale > 0.0f ? scr->os_scale : 1.0;
+    int source = HEM_SCALE_NO_SIZE;
+    const double ppi = hem_screen_ppi(scr, &source);
+    double s;
+    if (pct <= 0) {
+        /* Auto: the system's scale, fine-tuned toward the target angle within the bounds */
+        s = os;
+        if (ppi > 0.0) {
+            const double f = scale_for_arcmin(HEM_UI_ARCMIN_TARGET, ppi) / os;
+            s = os * (f < HEM_UI_AUTO_MIN ? HEM_UI_AUTO_MIN
+                                          : (f > HEM_UI_AUTO_MAX ? HEM_UI_AUTO_MAX : f));
+        }
+    } else {
+        s = os * pct / 100.0;
+    }
+    /* the floors: the smallest readable capital height, and a 24 px row at least the
+     * physical size of 24 CSS reference pixels at the viewing distance */
+    int floored = 0;
+    if (ppi > 0.0) {
+        const double text = scale_for_arcmin(HEM_UI_ARCMIN_MIN, ppi);
+        const double ref_mm =
+            HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM * tan(HEM_UI_REF_PX_DEG * PI / 180.0);
+        const double target = ref_mm * ppi / 25.4 / HEM_UI_ROW;
+        const double least = text > target ? text : target;
+        if (s < least) {
+            s = least;
+            floored = 1;
+        }
+    } else if (s < os) {
+        s = os; /* nothing to check a smaller size against: not below the system's */
+        floored = pct > 0;
+    }
+    s = ceil(s * 8.0 - 1e-9) / 8.0; /* eighths, rounded up so the floors still hold */
+    if (s < 0.5) {
+        s = 0.5;
+    } else if (s > 6.0) {
+        s = 6.0;
+    }
+    if (info) {
+        info->scale = (float)s;
+        info->factor = (float)(s / os);
+        info->ppi = (float)ppi;
+        info->cap_arcmin = (float)hem_ui_cap_arcmin(s, ppi);
+        info->source = source;
+        info->floored = floored;
+    }
+    return (float)s;
+}
+
+int hem_layout_class(float w, int prev) {
+    const float h = HEM_LAYOUT_HYSTERESIS;
+    if (prev == HEM_LAYOUT_COMPACT && w < HEM_LAYOUT_COMPACT_BELOW + h) {
+        return HEM_LAYOUT_COMPACT;
+    }
+    if (prev == HEM_LAYOUT_WIDE && w >= HEM_LAYOUT_WIDE_FROM - h) {
+        return HEM_LAYOUT_WIDE;
+    }
+    if (prev == HEM_LAYOUT_REGULAR && w >= HEM_LAYOUT_COMPACT_BELOW - h &&
+        w < HEM_LAYOUT_WIDE_FROM + h) {
+        return HEM_LAYOUT_REGULAR;
+    }
+    if (w < HEM_LAYOUT_COMPACT_BELOW) {
+        return HEM_LAYOUT_COMPACT;
+    }
+    return w >= HEM_LAYOUT_WIDE_FROM ? HEM_LAYOUT_WIDE : HEM_LAYOUT_REGULAR;
+}

@@ -99,6 +99,8 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow`, `gui.a11y_small`, `gui.a11y_1080`, `gui.a11y_2x`, `gui.a11y_small_200`, `gui.smoke_settings_200` |
 | REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
 | REQ-UI-006 | No surface, glass container, switch or control shall have a rim, border, outline or stroke; where a 3:1 boundary is needed, a solid fill shall give it. | Phase 12, DESIGN.md | T, I | `unit.no_rims`, `unit.design_tokens`, `unit.contrast` |
+| REQ-UI-008 | Text and controls shall be sized from the system's scale, fine-tuned on Auto toward a 21 arcminute capital height at 600 mm within -20 % and +25 %, never below 16 arcminutes or the 24 CSS px target size where the monitor's size is known, and re-sized when the window moves to another monitor; the size shall be settable in the app and over MCP. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.smoke_screen_*`, `gui.a11y_size_*` |
+| REQ-UI-009 | The layout shall follow the window's width (compact, regular, wide) with hysteresis, keeping the view's room in compact windows, and nothing shall clip or overlap at 200 % text. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.a11y_size_*`, `gui.a11y_small_200` |
 | REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
 
 ## Platform, quality and security

@@ -37,6 +37,8 @@ target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_contrast unit/test_contrast.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
+hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
+add_test(NAME unit.ui_scale COMMAND test_ui_scale)
 # accessibility checks without a window (focus ring, target size, order, interface size)
 hem_test_exe(test_a11y unit/test_a11y.c ${CMAKE_SOURCE_DIR}/src/app/a11y.c
              ${CMAKE_SOURCE_DIR}/src/app/prefs.c ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
@@ -251,7 +253,8 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y unit.a11y_tree
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.ui_scale unit.a11y
+                     unit.a11y_tree
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
@@ -661,6 +664,35 @@ if(HEM_BUILD_APP)
                          gui.smoke_about_${size} gui.a11y_${size} PROPERTIES LABELS "gui"
                          TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  # adaptive size on simulated monitors (HEM_SCREEN: mode, physical mm and the system's
+  # scale), each with its screenshot and the keyboard walk at 200 % text: a 13 in laptop, 24,
+  # 27 and 32 in desktops (DESIGN.md, "Adaptive size")
+  foreach(screen laptop13 desk24 desk27 desk32_15 desk32_2)
+    if(screen STREQUAL "laptop13")
+      set(_size 2560x1600)
+      set(_env "HEM_SCREEN=2560x1600:286x179:2")
+    elseif(screen STREQUAL "desk24")
+      set(_size 1920x1080)
+      set(_env "HEM_SCREEN=1920x1080:531x299:1")
+    elseif(screen STREQUAL "desk27")
+      set(_size 2560x1440)
+      set(_env "HEM_SCREEN=2560x1440:597x336:1")
+    elseif(screen STREQUAL "desk32_15")
+      set(_size 3840x2160)
+      set(_env "HEM_SCREEN=3840x2160:708x399:1.5")
+    else()
+      set(_size 3840x2160)
+      set(_env "HEM_SCREEN=3840x2160:708x399:2")
+    endif()
+    add_test(NAME gui.smoke_screen_${screen}
+             COMMAND hem --smoke-test 30 --smoke-steps 6 --size ${_size} --ui-size auto
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_screen_${screen}.png)
+    add_test(NAME gui.a11y_size_${screen}
+             COMMAND hem --a11y-test --smoke-steps 2 --size ${_size} --ui-size 200)
+    set_tests_properties(gui.smoke_screen_${screen} gui.a11y_size_${screen} PROPERTIES
+                         LABELS "gui" TIMEOUT 1800
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config;${_env}")
   endforeach()
   add_test(NAME gui.smoke_settings_200
            COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:3
