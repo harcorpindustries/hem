@@ -32,6 +32,8 @@ Found by the new fuzzers; each crashing input is a regression file under
   them was undefined behaviour.
 - STL meshes: a mesh with infinite or NaN vertices no longer converts an infinite ray
   coordinate to a grid index (undefined behaviour) when voxelised.
+- Scenes: a far-field or monitor frequency too large for a double (read as infinity) is
+  refused; it was accepted and then saved as `null`, which does not load.
 - Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
   saved scene loads again (it was refused before).
 

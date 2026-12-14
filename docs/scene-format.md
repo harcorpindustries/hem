@@ -383,7 +383,7 @@ A DFT plane records a running DFT of `Ex`, `Ey`, `Ez` on one grid plane.
 | `type` | string | `"dft_plane"` | `"dft_plane"` or `"photon_detector"`. | Any other string is an error. |
 | `normal` | string | required | Plane normal: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | |
 | `position` | number | required | Coordinate of the plane along the normal, m. | Within the domain extent on that axis. |
-| `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0`. |
+| `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0` and finite. |
 
 ### photon_detector
 
@@ -399,7 +399,7 @@ pattern the wave predicts, one photon at a time (the app's **Photons** view, the
 | `type` | string | required | `"photon_detector"`. | |
 | `normal` | string | required | Plane normal: `x`, `y` or `z`. | |
 | `position` | number | required | Coordinate of the plane along the normal, m. | Within the domain. Kept one cell away from the domain faces. |
-| `frequency` | number | required | Frequency of the light counted, Hz (`frequencies` with one value is also accepted). | `> 0`. The excitation must have energy there. |
+| `frequency` | number | required | Frequency of the light counted, Hz (`frequencies` with one value is also accepted). | `> 0` and finite. The excitation must have energy there. |
 | `photons` | number | `10000` | Detection events to draw. | 1 to 10,000,000. |
 | `seed` | number | `1` | Seed of the random draw; the same seed gives the same events. | 0 to 4294967295. |
 | `min`, `max` | vec3 | the plane inside the PML | Corners of the detector rectangle, m (the component along the normal is ignored). | Both or neither; `max > min` in the plane. |
@@ -439,7 +439,7 @@ cross section and needs a plane wave.
 | Key | Type | Required / default | Meaning and units | Constraints |
 |---|---|---|---|---|
 | `box` | object | required | Box with `min` and `max` (vec3, m), both required. | `max > min` on every axis. Must enclose the plane-wave TF/SF box. |
-| `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0`. |
+| `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0` and finite. |
 
 Constraints: a `plane_wave` must be present, because the RCS ([IEEE Std 686-2024](standards.md#rcs)) is normalised to it. The box lies
 in the scattered-field region, so it must enclose the TF/SF box; this is a usage rule and is

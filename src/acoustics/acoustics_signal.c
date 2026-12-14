@@ -180,14 +180,20 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
             const size_t want = (size_t)len;
             size_t cap = want < WAV_READ_STEP ? (want ? want : 1u) : WAV_READ_STEP;
             data = (unsigned char *)malloc(cap);
-            while (data && data_len < want) {
+            if (!data) {
+                (void)fclose(f); /* read only */
+                snprintf(err, n, "out of memory reading '%s'", path);
+                return -1;
+            }
+            while (data_len < want) {
                 if (data_len == cap) {
                     const size_t grown = want - cap > cap ? 2 * cap : want;
                     unsigned char *more = (unsigned char *)realloc(data, grown);
                     if (!more) {
                         free(data);
-                        data = NULL;
-                        break;
+                        (void)fclose(f); /* read only */
+                        snprintf(err, n, "out of memory reading '%s'", path);
+                        return -1;
                     }
                     data = more;
                     cap = grown;
@@ -197,11 +203,6 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
                 if (got == 0) {
                     break;
                 }
-            }
-            if (!data) {
-                (void)fclose(f); /* read only */
-                snprintf(err, n, "out of memory reading '%s'", path);
-                return -1;
             }
             break;
         } else if (len > 0x7FFFFFF0u || fseek(f, (long)len + (long)(len & 1u), SEEK_CUR) != 0) {
