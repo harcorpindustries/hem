@@ -159,16 +159,26 @@ try:
 
     # the Log scale switch of the Simulation panel (the Display section opened if folded)
     sim = whole("simulation")
-    sw = find(sim, lambda n: n.get("role") == "switch" and n.get("name") == "Log")
-    if sw is None:
-        show = find(sim, lambda n: n.get("role") == "button" and
-                    "display settings" in n.get("name", ""))
-        if show is not None:
-            act(show["id"], "click")
+    # a control scrolled out of its panel has no node (as for a screen reader), so fold the
+    # sections above it and open the Display section, through the tree, until it shows
+    def log_switch(tree):
+        return find(tree, lambda n: n.get("role") == "switch" and n.get("name") == "Log")
+
+    sw = log_switch(sim)
+    for label in ("display settings", "grid details"):
+        if sw is not None:
+            break
+        want = "Show the " if label == "display settings" else "Hide the "
+        btn = find(sim, lambda n: n.get("role") == "button" and
+                   n.get("name", "").startswith(want + label))
+        if btn is not None:
+            act(btn["id"], "click")
             sim = whole("simulation")
-            sw = find(sim, lambda n: n.get("role") == "switch" and n.get("name") == "Log")
+            sw = log_switch(sim)
     check(sw is not None, "found the Log switch in the Simulation panel")
     if sw is None:
+        print("  Simulation panel: %s" % [(n.get("role"), n.get("name"))
+                                         for n in walk(sim)], flush=True)
         raise RuntimeError("no Log switch")
     if "checked" in sw.get("states", []):  # start from linear
         act(sw["id"], "click")
