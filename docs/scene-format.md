@@ -402,7 +402,7 @@ pattern the wave predicts, one photon at a time (the app's **Photons** view, the
 | `frequency` | number | required | Frequency of the light counted, Hz (`frequencies` with one value is also accepted). | `> 0` and finite. The excitation must have energy there. |
 | `photons` | number | `10000` | Detection events to draw. | 1 to 10,000,000. |
 | `seed` | number | `1` | Seed of the random draw; the same seed gives the same events. | 0 to 4294967295. |
-| `min`, `max` | vec3 | the plane inside the PML | Corners of the detector rectangle, m (the component along the normal is ignored). | Both or neither; `max > min` in the plane. |
+| `min`, `max` | vec3 | the plane inside the PML | Corners of the detector rectangle, m (the component along the normal is ignored). | Both or neither; `max > min` in the plane; each coordinate within ±3.4 × 10³⁸ m (the detector keeps them in 32-bit floats). |
 
 How it works:
 

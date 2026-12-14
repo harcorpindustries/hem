@@ -845,10 +845,12 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
         }
         if (m->type == HEM_MONITOR_PHOTON_DETECTOR &&
             (m->nfreq != 1 || !(m->photons >= 1.0 && m->photons <= HEM_MAX_PHOTONS) ||
-             (m->has_rect && !(m->rect[1] > m->rect[0] && m->rect[3] > m->rect[2])))) {
+             (m->has_rect &&
+              !(m->rect[1] > m->rect[0] && m->rect[3] > m->rect[2] && isfinite(m->rect[0]) &&
+                isfinite(m->rect[1]) && isfinite(m->rect[2]) && isfinite(m->rect[3]))))) {
             set_err(err, err_size,
-                    "detector '%s': needs one frequency, 1 to %d photons and min < max", m->name,
-                    HEM_MAX_PHOTONS);
+                    "detector '%s': needs one frequency, 1 to %d photons and finite min < max",
+                    m->name, HEM_MAX_PHOTONS);
             return -1;
         }
         if (m->type != HEM_MONITOR_DFT_PLANE && m->type != HEM_MONITOR_PHOTON_DETECTOR) {
