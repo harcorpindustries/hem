@@ -12,6 +12,7 @@
 #include "hem/hem.h"
 #include "world/world_internal.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -709,7 +710,8 @@ static int ac_restore(void *st, const void *blob, size_t size) {
     /* the blob may sit at any alignment: copy, never cast */
     memcpy(head, src, sizeof head);
     if (head[0] != BLOB_VERSION || head[1] != (double)a->m.ncell || head[2] != (double)a->m.nface ||
-        head[7] != (double)a->cfg.nprobe || head[8] != (a->gpu ? 1.0 : 0.0) || !(head[6] > 0.0)) {
+        head[7] != (double)a->cfg.nprobe || head[8] != (a->gpu ? 1.0 : 0.0) || !(head[6] > 0.0) ||
+        !hem_ckpt_count_ok(head[3], (double)LONG_MAX)) {
         return -1;
     }
     /* the series' lengths are in the blob: walk it to check the size first */

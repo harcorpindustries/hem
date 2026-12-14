@@ -229,7 +229,8 @@ current properties, so the budget closes to the size of that change.
 `src/heat/heat_gpu.c` repeats it step for step in single precision, recording the heat kernels
 and the solver into one command stream and reading back one number every ten solver
 iterations. Runs are deterministic on a given device (reductions add in a fixed order), and a
-checkpoint restores a run bit for bit on either device.
+checkpoint restores a run bit for bit on either device. A checkpoint whose step count is not a
+whole number in range is refused.
 
 ## Limits
 

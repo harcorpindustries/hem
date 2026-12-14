@@ -206,7 +206,8 @@ source of the flow; it is zero in uniform flow (tested).
   launches sound both ways, kinetic + compression + dissipated stays constant to 3 % (without
   the compression energy it does not). The work of moving walls is not counted.
 - **Checkpoints**: the distributions, the macroscopic values, the series and the budgets; a
-  restored run continues bit for bit, on the CPU and on the GPU.
+  restored run continues bit for bit, on the CPU and on the GPU. A step count that is not a
+  whole number in range is refused.
 
 ## The projection solver
 

@@ -129,7 +129,10 @@ before changing anything, so a truncated, damaged or mismatched file is refused 
 left as it was (the tests truncate the file at thousands of lengths, change bytes everywhere and
 apply random mutations). Files are limited to 64 GiB. Compression is not done yet: the flags
 word is reserved for it. Every module that advances must implement `checkpoint` and `restore`;
-a restore blob may sit at any alignment, so modules copy from it rather than casting it.
+a restore blob may sit at any alignment, so modules copy from it rather than casting it, and
+check every count in it (steps, solves) is a whole number its integer type holds before
+converting it (`hem_ckpt_count_ok`); a blob that fails is refused like a damaged file. The
+loader and the heat and acoustics states are fuzzed (docs/testing.md, "Fuzzing").
 
 ## Option schemas and module kinds
 

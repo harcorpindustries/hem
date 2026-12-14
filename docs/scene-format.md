@@ -677,6 +677,9 @@ each kind of module documents its own further keys.
 | `kind` | string | The module: `em`, `heat`, ... (letters, digits, `_`, `-`). |
 | `region` | string | A region name, or `domain` (the default). |
 
+When an entry gives `name`, `kind` or `region` more than once, the first is read and a saved
+scene keeps only that one, so the file reads back the same.
+
 Module kinds and their own keys: `source` and `relaxation` (reference modules, docs/world.md)
 and `heat` (heat conduction: `scheme`, `initial_temperature`, `background`, `boundaries`,
 `sources`, `contacts`, `anisotropy`, ...; docs/physics/heat.md) and `acoustics` (linear

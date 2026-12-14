@@ -19,6 +19,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
   once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
 
+### Fixed
+
+Found by the new fuzzers; each crashing input is a regression file under
+`tests/fuzz/regressions/`.
+
+- WAV reading: a data chunk whose length field exceeds the file no longer reserves that much
+  memory up front (up to 4 GiB); the buffer grows with what is read. 64-bit float samples
+  beyond the 32-bit float range read as 0 instead of infinity.
+- Checkpoints: a heat or acoustics state (and, by the same check, fluid, electromagnetics and
+  particles) whose step or solve counts are not whole numbers in range is refused; converting
+  them was undefined behaviour.
+- STL meshes: a mesh with infinite or NaN vertices no longer converts an infinite ray
+  coordinate to a grid index (undefined behaviour) when voxelised.
+- Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
+  saved scene loads again (it was refused before).
+
 ## [1.7.0] - 2026-12-14
 
 ### Added
