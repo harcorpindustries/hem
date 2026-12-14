@@ -144,28 +144,6 @@ static float shortcut_column(App *app, float x, float y, float w, const Shortcut
     return y;
 }
 
-/* A right-aligned row of buttons along the bottom of the card. Returns the button clicked
- * (0-based) or -1. kinds[i] is a HemButtonKind. */
-static int buttons(App *app, struct nk_rect c, const char *const *labels, const int *kinds, int n) {
-    struct nk_context *ctx = app->w->nk;
-    const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
-    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
-    float bx = c.x + c.w - S(24);
-    int hit = -1;
-    nk_layout_space_begin(ctx, NK_STATIC, full.h, n);
-    for (int i = 0; i < n; ++i) {
-        bx -= bw;
-        nk_layout_space_push(ctx, nk_rect(bx, by, bw, bh));
-        if (hem_ui_button(ctx, labels[i], HEM_ICON_NONE, (HemButtonKind)kinds[i], HEM_COL_ACCENT,
-                          app->w->scale)) {
-            hit = i;
-        }
-        bx -= S(8);
-    }
-    nk_layout_space_end(ctx);
-    return hit;
-}
-
 static void shortcuts_sheet(App *app) {
     struct nk_context *ctx = app->w->nk;
     const int ng = (int)(sizeof k_general / sizeof k_general[0]);
@@ -256,19 +234,22 @@ static void about_sheet(App *app) {
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height,
                        "\xc2\xa9 2026 Harcorp Industries. All rights reserved.", HEM_COL_TEXT_DIM);
     y += lh;
-    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 1);
+    /* one layout space for the link and the button: a second one would start below the
+     * first, which is the window's height, and put Close off the screen */
+    const float bh = S(32), by = c.y + c.h - S(24) - bh, bw = S(104);
+    nk_layout_space_begin(ctx, NK_STATIC, (float)app->w->fb_h, 2);
     nk_layout_space_push(ctx, nk_rect(c.x + S(24), y, S(160), f->height + S(4)));
     if (hem_ui_link(ctx, "harcorp.ai", HEM_COL_ACCENT, NK_TEXT_LEFT)) {
         if (hem_open_url(HEM_BRAND_URL) != 0) {
             HEM_WARN("cannot open a browser; Harcorp Industries is at %s", HEM_BRAND_URL);
         }
     }
-    nk_layout_space_end(ctx);
-    static const char *const labels[1] = {"Close"};
-    static const int kinds[1] = {HEM_BTN_SECONDARY};
-    if (buttons(app, c, labels, kinds, 1) == 0) {
+    nk_layout_space_push(ctx, nk_rect(c.x + c.w - S(24) - bw, by, bw, bh));
+    if (hem_ui_button(ctx, "Close", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                      app->w->scale)) {
         app->sheet = HEM_SHEET_NONE;
     }
+    nk_layout_space_end(ctx);
 }
 
 static void path_sheet(App *app) {
