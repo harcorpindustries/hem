@@ -642,10 +642,10 @@ if(HEM_BUILD_APP)
                        TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # glass menus and sheets at desktop sizes: the smallest window (1024 x 640), 1920 x 1080 at
   # 1x and 2x, and 200 % text (WCAG 2.2 1.4.4, 1.4.10): nothing clipped or overlapping
-  foreach(size small 1080 2x)
+  foreach(size small fhd fhd2x)
     if(size STREQUAL "small")
       set(_args --size 1024x640)
-    elseif(size STREQUAL "1080")
+    elseif(size STREQUAL "fhd")
       set(_args --size 1920x1080)
     else()
       set(_args --size 1920x1080 --scale 2)
