@@ -273,7 +273,8 @@ static void test_caps(void) {
     cJSON *a = answer(t, NULL, &o);
     const cJSON *img = find(get(a, "tree"), "Probe signals");
     CHECK(img && !get(img, "children") && num(img, "more") == 1);
-    CHECK(cJSON_IsTrue(get(a, "truncated")) && strncmp(str(a, "hint"), "Cut at max_depth.", 17) == 0);
+    CHECK(cJSON_IsTrue(get(a, "truncated")) &&
+          strncmp(str(a, "hint"), "Cut at max_depth.", 17) == 0);
     CHECK(num(a, "shown") == count_nodes(get(a, "tree")));
     cJSON_Delete(a);
     /* four nodes: breadth first, so the window and both panels come before any control */
@@ -387,8 +388,8 @@ static void test_privacy_and_text(void) {
     cJSON_Delete(a);
     /* one node, as app_ui_act returns it */
     cJSON *one = hem_a11y_node_json(t, by_name(t, "Log"), NULL, &o);
-    CHECK(one && strcmp(str(one, "name"), "Log") == 0 && strcmp(str(one, "path"), "Simulation") == 0 &&
-          !get(one, "children"));
+    CHECK(one && strcmp(str(one, "name"), "Log") == 0 &&
+          strcmp(str(one, "path"), "Simulation") == 0 && !get(one, "children"));
     cJSON_Delete(one);
     free(t);
 }

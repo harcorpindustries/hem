@@ -53,7 +53,7 @@ typedef enum HemA11yFilter {
     HEM_A11Y_FILTER_CHANGED      /* nodes changed after a revision, as a list */
 } HemA11yFilter;
 
-#define HEM_A11Y_JSON_DEPTH       4   /* default depth below the root */
+#define HEM_A11Y_JSON_DEPTH       4 /* default depth below the root */
 #define HEM_A11Y_JSON_DEPTH_MAX   HEM_A11Y_MAX_DEPTH
 #define HEM_A11Y_JSON_NODES       150 /* default nodes per answer */
 #define HEM_A11Y_JSON_NODES_MAX   HEM_A11Y_MAX_NODES
@@ -62,15 +62,15 @@ typedef enum HemA11yFilter {
 #define HEM_A11Y_JSON_MAX_SECRETS 4
 
 typedef struct HemA11yJsonOpts {
-    uint64_t root;     /* the node to start from (0: the window) */
-    int filter;        /* HemA11yFilter */
-    int max_depth;     /* levels below the root (0: the default; capped) */
-    int max_nodes;     /* nodes in the answer (0: the default; capped) */
-    long long cursor;  /* the lists: entries to skip (a `next_cursor` from an earlier answer) */
-    uint64_t since;    /* HEM_A11Y_FILTER_CHANGED: the revision to compare with */
-    int include_text;  /* whole descriptions (else cut to HEM_A11Y_JSON_SHORT_TEXT bytes) */
-    float scale;       /* window pixels per logical pixel (0: 1) */
-    int window;        /* the window's index in the answer (-1: the main window) */
+    uint64_t root;    /* the node to start from (0: the window) */
+    int filter;       /* HemA11yFilter */
+    int max_depth;    /* levels below the root (0: the default; capped) */
+    int max_nodes;    /* nodes in the answer (0: the default; capped) */
+    long long cursor; /* the lists: entries to skip (a `next_cursor` from an earlier answer) */
+    uint64_t since;   /* HEM_A11Y_FILTER_CHANGED: the revision to compare with */
+    int include_text; /* whole descriptions (else cut to HEM_A11Y_JSON_SHORT_TEXT bytes) */
+    float scale;      /* window pixels per logical pixel (0: 1) */
+    int window;       /* the window's index in the answer (-1: the main window) */
     const char *secrets[HEM_A11Y_JSON_MAX_SECRETS]; /* text never returned (NULL: none) */
 } HemA11yJsonOpts;
 

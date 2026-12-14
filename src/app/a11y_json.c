@@ -59,8 +59,8 @@ static uint64_t node_sig(const HemA11yNode *o) {
     h = fnv_str(h, o->name);
     h = fnv_str(h, o->value);
     h = fnv_str(h, o->description);
-    const int st[9] = {o->toggled,  o->expanded, o->selected,      o->disabled, o->modal,
-                       o->live,     o->focused,  (int)o->actions, o->has_num};
+    const int st[9] = {o->toggled, o->expanded, o->selected,     o->disabled, o->modal,
+                       o->live,    o->focused,  (int)o->actions, o->has_num};
     h = fnv(h, st, sizeof st);
     const long r[4] = {px(o->x), px(o->y), px(o->w), px(o->h)};
     h = fnv(h, r, sizeof r);
@@ -328,7 +328,7 @@ uint64_t hem_a11y_json_root(const HemA11yTree *t, const char *root) {
         root = "Menu"; /* the menus are the system's (macOS): an open menu's pane, if any */
     }
     static const char *const alias[][2] = {
-        {"view", "Working area"}, {"top", "Top bar"}, {"status", "Top bar"},
+        {"view", "Working area"}, {"top", "Top bar"},     {"status", "Top bar"},
         {"agent", "Agent link"},  {"welcome", "Welcome"},
     };
     for (size_t i = 0; i < sizeof alias / sizeof alias[0]; ++i) {
@@ -743,8 +743,8 @@ static void list_answer(const Ctx *c, int r, int max_nodes, cJSON *res) {
         const HemA11yNode *f = hem_a11y_tree_find(t, t->focus);
         int chain[HEM_A11Y_MAX_DEPTH + 2];
         int k = 0;
-        for (int i = f ? (int)(f - t->nodes) : -1; i >= 0 && k < (int)(sizeof chain / sizeof *chain);
-             i = c->parent[i]) {
+        for (int i = f ? (int)(f - t->nodes) : -1;
+             i >= 0 && k < (int)(sizeof chain / sizeof *chain); i = c->parent[i]) {
             chain[k++] = i;
             if (i == r) {
                 break;
@@ -776,8 +776,9 @@ static void list_answer(const Ctx *c, int r, int max_nodes, cJSON *res) {
         char buf[32];
         snprintf(buf, sizeof buf, "%lld", next);
         cJSON_AddStringToObject(res, "next_cursor", buf);
-        cJSON_AddStringToObject(res, "hint", "More entries: call again with cursor set to "
-                                             "next_cursor.");
+        cJSON_AddStringToObject(res, "hint",
+                                "More entries: call again with cursor set to "
+                                "next_cursor.");
     }
     if (c->o->filter == HEM_A11Y_FILTER_CHANGED) {
         const HemA11yRevs *rv = c->revs;

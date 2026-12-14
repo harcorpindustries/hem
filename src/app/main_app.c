@@ -3273,6 +3273,7 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
         *out_size = size;
         return 0;
     }
+    case HEM_AGENT_UI: /* agent.c hands these to hem_app_agent_ui (agent_ui.c) */
     case HEM_AGENT_NONE:
         break;
     }

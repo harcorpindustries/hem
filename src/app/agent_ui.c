@@ -59,8 +59,8 @@ static int int_arg(const cJSON *req, const char *key, int lo, int hi, int *out, 
     if (!v || cJSON_IsNull(v)) {
         return 0;
     }
-    if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble) || v->valuedouble != floor(v->valuedouble) ||
-        v->valuedouble < lo || v->valuedouble > hi) {
+    if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble) ||
+        v->valuedouble != floor(v->valuedouble) || v->valuedouble < lo || v->valuedouble > hi) {
         snprintf(err, n, "%s must be a whole number from %d to %d", key, lo, hi);
         return -1;
     }
@@ -168,8 +168,7 @@ static char *print(cJSON *doc) {
     return s;
 }
 
-static int answer_tree(App *app, HemWindow *w, const UiArgs *a, char **out, char *err,
-                       size_t n) {
+static int answer_tree(App *app, HemWindow *w, const UiArgs *a, char **out, char *err, size_t n) {
     const HemA11yTree *t = hem_a11y_ui_tree(w->a11y_ui);
     HemA11yRevs *revs = hem_a11y_ui_revs(w->a11y_ui);
     if (!t) {
@@ -231,8 +230,8 @@ static int queue_action(App *app, HemWindow *w, const UiArgs *a, char *err, size
     const unsigned kind = hem_a11y_json_action(a->action);
     const int scroll = strcmp(a->action, "scroll_into_view") == 0;
     if (!(node->actions & kind) || (scroll && (!node->ring || node->ring_index <= 0))) {
-        snprintf(err, n, "the %s '%.80s' does not take %s (see its actions in app_ui_tree)",
-                 role, node->name, a->action);
+        snprintf(err, n, "the %s '%.80s' does not take %s (see its actions in app_ui_tree)", role,
+                 node->name, a->action);
         return -1;
     }
     HemA11yAction act;
@@ -243,8 +242,7 @@ static int queue_action(App *app, HemWindow *w, const UiArgs *a, char *err, size
         const cJSON *v = a->value;
         if (cJSON_IsString(v)) {
             if (strlen(v->valuestring) >= sizeof act.value) {
-                snprintf(err, n, "value is too long (at most %d bytes)",
-                         (int)sizeof act.value - 1);
+                snprintf(err, n, "value is too long (at most %d bytes)", (int)sizeof act.value - 1);
                 return -1;
             }
             snprintf(act.value, sizeof act.value, "%s", v->valuestring);
