@@ -363,6 +363,7 @@ WGPUTextureView hem_glass_frame_view(const HemGlass *g) {
 
 static void full_pass(HemGlass *g, WGPUCommandEncoder enc, WGPUTextureView target,
                       WGPURenderPipeline pipe, WGPUBindGroup bind, uint32_t slot) {
+    (void)g; /* every pass of one glass, for the reader */
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
