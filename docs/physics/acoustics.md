@@ -175,7 +175,7 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
 - **Operator** `acoustics.setup` (document undo, `op_call`, `batch`): an object (its region
   follows its bounds) or a region gets an acoustics module with its options, and
   `temperature_from` couples another module's temperature (`heat.T`) into it.
-- **MCP** ([MCP 2025-11-25](../standards.md#mcp)): `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
+- **MCP** ([MCP 2026-07-28](../standards.md#mcp)): `acoustics_setup`, `acoustics_report`, `acoustics_probe` (series and spectra, paged),
   `acoustics_map` (paged), `acoustics_room` (with Sabine and Eyring) and `acoustics_auralise`
   (docs/mcp.md). Every option is also a property path for `prop_get` / `prop_set`.
 - **CLI**: `hem-cli world scene.json` with `--acoustics KEY=VALUE` (every acoustics module),

@@ -28,7 +28,7 @@ per axis when the material is anisotropic) and `Q` the volumetric heat source (W
 ```
 
 Every key is described once in the option schema (`module.heat`, `heat.boundary`,
-`heat.source`, `heat.contact`, `heat.anisotropy`; MCP ([MCP 2025-11-25](../standards.md#mcp)) `world_schema` lists them with units,
+`heat.source`, `heat.contact`, `heat.anisotropy`; MCP ([MCP 2026-07-28](../standards.md#mcp)) `world_schema` lists them with units,
 ranges and defaults), so the app's editors, the MCP tools and the scene loader all check the
 same rules.
 

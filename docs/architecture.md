@@ -25,7 +25,7 @@ schema (`src/schema/options.h`) and the document (`src/doc/`).
 **Document (`src/doc/`).** The document is the scene in its JSON ([RFC 8259](standards.md#json)) form. Every change to it is an
 **operator**: a named action with parameters described by an option set. Operators run on a
 copy and replace the document only when they succeed, so a failure changes nothing. Each change
-is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP ([MCP 2025-11-25](standards.md#mcp)) tools,
+is one step of the **history**, stored as a pair of merge patches (RFC 7386). The MCP ([MCP 2026-07-28](standards.md#mcp)) tools,
 the app and scripts call the same operators by name (`op_list`, `op_call`, `batch`). An agent can
 therefore chain steps across domains in one transaction and undo it as one step.
 

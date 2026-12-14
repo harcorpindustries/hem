@@ -12,12 +12,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Fuzzing ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard) Fuzzing check):
   ClusterFuzzLite runs libFuzzer targets for the parsers of outside input: scene documents,
   STL meshes, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) files, world checkpoints,
-  MCP ([MCP 2025-11-25](docs/standards.md#mcp)) messages
+  MCP ([MCP 2026-07-28](docs/standards.md#mcp)) messages
   ([JSON-RPC 2.0](docs/standards.md#json-rpc)) and number parsing. They run with
   AddressSanitizer and UndefinedBehaviorSanitizer, about five minutes per target on every pull
   request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
   coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
   once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
+
+### Changed
+
+- Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
+  revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
+  the docs follow (released changelog sections keep the revision they shipped with).
 
 ### Fixed
 
@@ -33,7 +39,8 @@ Found by the new fuzzers; each crashing input is a regression file under
 - STL meshes: a mesh with infinite or NaN vertices no longer converts an infinite ray
   coordinate to a grid index (undefined behaviour) when voxelised.
 - Scenes: a far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) or monitor
-  frequency too large for a double (read as infinity) is refused; it was accepted and then saved as `null`, which does not load.
+  frequency too large for a double (read as infinity) is refused; it was accepted and then
+  saved as `null`, which does not load.
 - Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
   saved scene loads again (it was refused before).
 

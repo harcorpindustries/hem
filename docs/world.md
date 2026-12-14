@@ -141,7 +141,7 @@ the world's sets in `sets_world.c`): one option set
 per JSON ([RFC 8259](standards.md#json)) object of the scene format (material groups, `world`, `region`, `physics`, `coupling`,
 `output`) and one per module kind (`module.<kind>`), each option with its type, SI unit, range,
 default and meaning. The scene loader parses and checks material groups and known modules'
-options from these sets, the MCP ([MCP 2025-11-25](standards.md#mcp)) tools check edits against them and publish them
+options from these sets, the MCP ([MCP 2026-07-28](standards.md#mcp)) tools check edits against them and publish them
 (`world_schema`, `options_schema`), and the app's World pages and material and object
 editors are drawn from them, so a setting added in one place
 is available to people and agents alike. A CI test (`unit.mcp_world`) sets every option through
