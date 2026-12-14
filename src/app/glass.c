@@ -141,7 +141,7 @@ int hem_glass_init(HemGlass *g, HemGpu *gpu, WGPUTextureFormat format) {
     WGPUPipelineLayout layout = g->layout ? wgpuDeviceCreatePipelineLayout(gpu->device, &pl) : NULL;
     if (layout) {
         g->down = make_pipeline(g, mod, layout, "vs_full", "fs_down", 0);
-        g->blur = make_pipeline(g, mod, layout, "vs_full", "fs_blur", 0);
+        g->blur_pass = make_pipeline(g, mod, layout, "vs_full", "fs_blur", 0);
         g->blit = make_pipeline(g, mod, layout, "vs_full", "fs_blit", 0);
         g->glass = make_pipeline(g, mod, layout, "vs_glass", "fs_glass", 1);
         wgpuPipelineLayoutRelease(layout);
@@ -160,7 +160,7 @@ int hem_glass_init(HemGlass *g, HemGpu *gpu, WGPUTextureFormat format) {
     bd.size = (uint64_t)SLOTS * SLOT;
     bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     g->uniforms = wgpuDeviceCreateBuffer(gpu->device, &bd);
-    if (!g->layout || !g->down || !g->blur || !g->blit || !g->glass || !g->sampler ||
+    if (!g->layout || !g->down || !g->blur_pass || !g->blit || !g->glass || !g->sampler ||
         !g->uniforms) {
         HEM_FAIL("glass: pipeline creation failed");
         return -1;
@@ -221,7 +221,7 @@ void hem_glass_destroy(HemGlass *g) {
     if (g->sampler) {
         wgpuSamplerRelease(g->sampler);
     }
-    WGPURenderPipeline p[4] = {g->down, g->blur, g->blit, g->glass};
+    WGPURenderPipeline p[4] = {g->down, g->blur_pass, g->blit, g->glass};
     for (int i = 0; i < 4; ++i) {
         if (p[i]) {
             wgpuRenderPipelineRelease(p[i]);
@@ -391,8 +391,8 @@ void hem_glass_blur(HemGlass *g, WGPUCommandEncoder enc, int i) {
         full_pass(g, enc, g->level_view[k], g->down, g->level_bind[k - 1], 0);
     }
     /* the Gaussian, across then down */
-    full_pass(g, enc, g->temp_view[level], g->blur, g->level_bind[level], SLOT_H(i));
-    full_pass(g, enc, g->level_view[level], g->blur, g->temp_bind[level], SLOT_V(i));
+    full_pass(g, enc, g->temp_view[level], g->blur_pass, g->level_bind[level], SLOT_H(i));
+    full_pass(g, enc, g->level_view[level], g->blur_pass, g->temp_bind[level], SLOT_V(i));
 }
 
 void hem_glass_draw(HemGlass *g, WGPURenderPassEncoder pass, int i) {
