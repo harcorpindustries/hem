@@ -521,30 +521,35 @@ Alignment rules:
 
 ## Harc Design System (planned)
 
-**Status: planned.** This section is the target the UI moves to. Until the later pull
-requests land, `src/app/theme.h` and the sections above hold the values the app draws with.
-HEM adopts its company's house design system, the Harc Design System
+**Status: planned.** This section is the approved target the UI moves to. Until the later
+pull requests land, `src/app/theme.h` and the sections above hold the values the app draws
+with. HEM adopts its company's house design system, the Harc Design System
 ([Harc Design System](docs/standards.md#harc-design)), read at commit
-`1474c8fc7565ef9cb58cc512c746a5d469a8572a` on 2026-12-14. The machine-readable map is
-`docs/design/harc-tokens.json` ([JSON](docs/standards.md#json)): every Harc token HEM uses,
-the HEM token it becomes, the current and new values, the decision and its reason, and every
-contrast check with its result. A later pull request generates `theme.h` from that file, so
-the two can't drift apart.
+`1474c8fc7565ef9cb58cc512c746a5d469a8572a` and rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`
+on 2026-12-14 (the tokens did not change). The machine-readable map is
+`docs/design/harc-tokens.json` ([JSON](docs/standards.md#json)). It holds every Harc token HEM
+uses, the HEM token it becomes, the current and new values, the decision and its reason, the
+standard behind it, and every contrast check with its result. When the tokens change lands,
+`tools/design_tokens.py` generates the theme header from the map and recomputes every number
+in it, and CI fails if either drifts.
 
-Contrast follows [WCAG 2.2](docs/standards.md#wcag) relative luminance. Colours with alpha
-are composited in 8-bit sRGB, and glass is a 10 % white fill over the tint over the backdrop.
+Contrast is the [WCAG 2.2](docs/standards.md#wcag) relative-luminance ratio. HEM draws a Harc
+colour with alpha as its opaque value on the panel (`#FFFFFFAD` is drawn `#B4B4B5`), in 8-bit
+sRGB as the frame buffer holds it, and every ratio below is for the value actually drawn. Only
+the focus ring, the scrim and the fills on glass keep their alpha. A glass surface is the
+white fill over the black tint over the backdrop.
 
-### The rule: Harc first
+### The rule: Harc first, standards above Harc
 
 Harc is the primary choice. Wherever Harc's value or pattern passes every standard HEM
-follows, HEM takes it, even where HEM's current value also passes. A HEM value stays only
+follows, HEM takes it, even where HEM's current value also passes. Where Harc and a standard
+conflict, the standard wins; no compromise with a standard is accepted. A HEM value stays only
 where:
 
 - **(a)** Harc's value breaks a standard. The map names the criterion and the measured
   number.
-- **(b)** The user made an explicit exception: HEM's embedded Inter and JetBrains Mono, HEM's
-  sizes and form factor (14 px base text, the 24 / 20 / 28 px rows, the 4 px grid, the panel
-  layout), and no rim or border on glass, switches or anything else.
+- **(b)** The user made an exception: HEM's embedded Inter and JetBrains Mono at the 14 px
+  base, HEM's control sizes and row heights (24 / 20 / 28 px), and no rim or border anywhere.
 - **(c)** Harc has nothing to take: plot internals and data colours.
 
 Each token in the map carries a `decision`:
@@ -552,330 +557,422 @@ Each token in the map carries a `decision`:
 | Decision | Meaning |
 | --- | --- |
 | `harc` | Harc's value or pattern as it is |
-| `harc-adjusted` | Harc's look, with a value or its use changed to pass a standard; the reason gives the criterion and the numbers |
+| `harc-adjusted` | Harc's look, with a value or its use changed to pass a standard or an approved point; the reason gives the criterion and the numbers |
 | `hem-kept` | HEM's value stays, for reason (a), (b) or (c) |
+| `retired` | The token goes |
 
-Future changes follow the same rule: a new token or component starts from Harc, and leaving
-Harc needs reason (a), (b) or (c) written in the map.
+A new token or component starts from Harc, and leaving Harc needs reason (a), (b) or (c)
+written in the map.
+
+### The approved design
+
+| # | Rule | Standard behind it |
+| --- | --- | --- |
+| 1 | Monochrome chrome. The primary button, active tabs, on switches and selected items are white `#FFFFFF` with black text. One primary per view. | [ISO 9241-112:2025](docs/standards.md#iso-9241-112) (discriminability) |
+| 2 | Harc's neutrals: canvas `#0B0B0D`, surface `#15151A`, surface-2 `#1C1C1F`. Hover and pressed are Harc's lens fills (10, 14 and 20 % white). | Harc first |
+| 3 | Harc's text levels: label `#FFFFFF`, label-2 `#FFFFFFAD`, label-3 `#FFFFFF7A`. label-3 sits only on solid surfaces, never on glass or a fill. | WCAG 2.2 1.4.3 |
+| 4 | Selection is never shown by colour alone: a fill, a weight or indicator change, or a check mark. Selected-state indicators keep 3:1 or more. | WCAG 2.2 1.4.1, 1.4.11 |
+| 5 | Focus ring: 3 px, 70 % white, 2 px outside the control. | WCAG 2.2 2.4.7, 2.4.13 |
+| 6 | Red-filled buttons (`#D70015`, white text, 5.38:1) for destructive actions only. | WCAG 2.2 1.4.3; [ISO 9241-110:2020](docs/standards.md#iso-9241-110) (error tolerance) |
+| 7 | Status colours are red `#FF453A` (error) and orange `#FF9F0A` (warning) only, always with an icon and words. No green in the chrome: OK is a white check mark. The colour-vision gate stays. | WCAG 2.2 1.4.1; CIEDE2000 10 or more (CIE 015:2018) |
+| 8 | Glass on containers only (menus, sheets, popovers, panels over the viewport) under rules (a) to (e) below. | WCAG 2.2 1.4.3; [EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7; [ISO 9241-171:2025](docs/standards.md#iso-9241-171) |
+| 9 | No rim, border, edge, outline, inner highlight or stroke on glass, switches or any control. The off switch track is a solid fill. | WCAG 2.2 1.4.11, met by fill contrast |
+| 10 | Radii: controls 6 → 8 px; panels, menus and dialogs 8 → 12 px. | Harc first |
+| 11 | Drop shadows on floating layers only (menus, sheets, popovers, tooltips, notices). Docked panels, plots and the 3D view stay flat. | ISO 9241-112:2025 |
+| 12 | Motion: 0.28 s on the spring cubic-bezier(.32,.72,0,1); none under Reduce Motion. | WCAG 2.2 2.3.3; ISO 9241-171:2025 |
+| 13 | Harc's 4 px spacing grid (`--s-1` to `--s-10`, 4 to 40 px) with no visible size change. | ISO 9241-112:2025 |
+| 14 | Inter at the current 14 px base; Harc's 17 px type scale is not adopted. | User exception (b) |
+| 15 | HEM's control sizes and row heights stay; Harc's switch shape is drawn at HEM's row height. | WCAG 2.2 2.5.8 (met at 24 px) |
+| 16 | Data colours (colour maps, plot series, colour bars) are untouched. | CIE 015:2018; [Machado et al. 2009](docs/standards.md#cvd-simulation) |
+| 17 | No refraction over moving or live data. | ISO 9241-112:2025 (freedom from distraction) |
+| 18 | Links are white and underlined, not blue. | WCAG 2.2 1.4.1 |
+
+### No rims, no borders
+
+Nothing in HEM has a rim, border, edge, outline, inner highlight or stroke: not glass (menus,
+sheets, popovers, panels over the viewport), not switches, not any control. Harc's
+`--rim-edge` and `--rim-edge-active` are not adopted. A surface separates from what is behind
+it by tint, blur, fill and, on floating layers, the drop shadow only. Where WCAG 2.2 1.4.11
+needs a 3:1 boundary (a text field, a switch track, a slider track), the boundary is a solid
+fill with 3:1 contrast against its surface, never a line. Harc's own UX audit (finding F1)
+measures its control edges at 1.2 to 1.4:1; HEM answers it with the fill, not an edge.
+`HEM_COL_BORDER` is retired, with its three uses (the menu outline, the colour-bar frame and
+the particle legend frame). When the tokens change lands, `tests/lint/no_rims.py` fails a
+change that adopts a rim, border, edge or stroke token, or draws a stroke on glass or a switch.
 
 ### Tokens, old and new
 
-Alpha colours are written `#RRGGBBAA`. The map also gives each one composited on the panel
-(`new_opaque_on_surface`) for code that needs an opaque value.
+The map gives each Harc colour with alpha its drawn value (in brackets): the colour on the
+panel. Sizes are logical px.
 
-| HEM token | Now | Planned | Harc token | Decision |
+| HEM token | Now | New (drawn) | Harc token | Decision |
 | --- | --- | --- | --- | --- |
 | `HEM_COL_BG` | `#090B0A` | `#0B0B0D` | `--bg` | harc |
-| `HEM_COL_PANEL` | `#111514` | `#15151A` (solid fallback; docked glass over the canvas reads `#1D1D1E`) | `--surface` | harc |
-| `HEM_COL_RAISED` (new) | none | `#1C1C1F` | `--surface-2` | harc |
-| `HEM_COL_HEADER` | `#161B19` | `#FFFFFF1A` (`#2D2D31` on the panel) | `--lens-fill` | harc |
+| `HEM_COL_PANEL` | `#111514` | `#15151A` | `--surface` | harc |
+| `HEM_COL_RAISED` | new | `#1C1C1F` | `--surface-2` | harc |
+| `HEM_COL_WELL` | `#0C0F0E` | `#0B0B0D` | `--bg` | harc |
+| `HEM_COL_SCRIM` | `#0B0B0DAA` | `#0B0B0DAA` (alpha) | none | hem-kept |
+| `HEM_COL_BORDER` | `#1F2623` | retired | none | retired |
+| `HEM_COL_HEADER` | `#161B19` | `#FFFFFF1A` (`#2D2D31`) | `--lens-fill` | harc |
 | `HEM_COL_HOVER` | `#1D2421` | `#FFFFFF24` (`#36363A`) | `--lens-fill-strong` | harc |
 | `HEM_COL_PRESSED` | `#262E2A` | `#FFFFFF33` (`#444448`) | `--lens-fill-press` | harc |
-| `HEM_COL_BORDER` | `#1F2623` | retired | no borders | harc |
-| `HEM_COL_WELL` | `#0C0F0E` | `#0B0B0D` | `--bg` | harc |
+| `HEM_COL_GLASS_HOVER` | new | `#FFFFFF24` (alpha) | `--lens-fill-strong` | harc |
+| `HEM_COL_GLASS_PRESSED` | new | `#FFFFFF33` (alpha) | `--lens-fill-press` | harc |
+| `HEM_COL_FIELD` | `#161B19` | `#FFFFFF65` (`#727275`) | `--lens-fill` | harc-adjusted |
+| `HEM_COL_TOGGLE_OFF` | `#5C6862` | `#FFFFFF65` (`#727275`) | `--lens-fill-strong` | harc-adjusted |
+| `HEM_COL_TOGGLE_OFF_H` | `#6A7770` | `#FFFFFF80` (`#8A8A8D`) | none | harc-adjusted |
+| `HEM_COL_KNOB_OFF` | `#C9D2CD` | `#FFFFFF` | switch knob | harc |
+| `HEM_COL_SCROLL` | `#2A322E` | `#FFFFFF84` (`#8E8E91`) | scroll thumb | harc-adjusted |
+| `HEM_COL_SCROLL_HOVER` | `#37413C` | `#FFFFFFAD` (`#B4B4B5`) | none | harc-adjusted |
+| `HEM_COL_SCROLL_DRAG` | `#45514B` | `#FFFFFFAD` (`#B4B4B5`) | none | harc-adjusted |
 | `HEM_COL_TITLE` | `#E7EEEA` | `#FFFFFF` | `--label` | harc |
 | `HEM_COL_TEXT` | `#B9C6BF` | `#FFFFFFAD` (`#B4B4B5`) | `--label-2` | harc |
-| `HEM_COL_TEXT_DIM` | `#8B9791` | `#FFFFFF7A` (`#858588`) | `--label-3` | harc-adjusted |
-| `HEM_COL_PRIMARY` (new) | none | `#FFFFFF` | `--tint` | harc |
-| `HEM_COL_ON_PRIMARY` (new) | none | `#000000` | `--on-tint` | harc |
-| `HEM_COL_ACCENT` | `#5BFF8F` | `#FFFFFF` (an alias of `HEM_COL_PRIMARY`) | `--tint` | harc-adjusted |
-| `HEM_COL_GREEN` (new) | none | `#30D158`, reserved | `--green` | harc |
-| `HEM_COL_WARN` | `#FFB000` | `#FF9F0A` | `--orange` | harc |
-| `HEM_COL_ALERT` | `#FF5D54` | `#FF453A` | `--red` | harc-adjusted |
-| `HEM_COL_DANGER` (new) | none | `#D70015` | `--red-fill` | harc |
-| `HEM_COL_DANGER_HOVER` | `#3A1A18` | `#D70015` | `--red-fill` | harc |
-| `HEM_COL_DANGER_PRESS` | `#4A1F1C` | `#CA0014` (`--red-fill` at brightness 0.94) | `--red-fill` | harc |
+| `HEM_COL_TEXT_DIM` | `#8B9791` | `#FFFFFF7A` (`#858588`) | `--label-3` | harc |
+| `HEM_COL_LINK` | new | `#FFFFFF` | `--label` | harc-adjusted |
+| `HEM_COL_PRIMARY` | new | `#FFFFFF` | `--tint` | harc |
+| `HEM_COL_PRIMARY_HOVER` | new | `#EBEBEB` | `--tint at brightness(.92)` | harc |
+| `HEM_COL_PRIMARY_PRESS` | new | `#F0F0F0` | `--tint at brightness(.94)` | harc |
+| `HEM_COL_ON_PRIMARY` | new | `#000000` | `--on-tint` | harc |
+| `HEM_COL_ACCENT` | `#5BFF8F` | `#FFFFFF` | `--tint` | harc-adjusted |
+| `HEM_COL_WARN` | `#FFB000` | `#FF9F0A` | `--orange` | harc-adjusted |
+| `HEM_COL_ALERT` | `#FF5D54` | `#FF453A` | `--red` | harc |
+| `HEM_COL_DANGER` | new | `#D70015` | `--red-fill` | harc |
+| `HEM_COL_DANGER_HOVER` | `#3A1A18` | `#C60013` | `--red-fill at brightness(.92)` | harc |
+| `HEM_COL_DANGER_PRESS` | `#4A1F1C` | `#CA0014` | `--red-fill at brightness(.94)` | harc |
 | `HEM_COL_DANGER_TEXT` | `#FF7A70` | `#FFFFFF` | `--label` | harc |
-| `HEM_COL_LINK` (new) | none | `#0A84FF` | `--blue` | harc |
-| `HEM_COL_TOGGLE_OFF` | `#5C6862` | `#FFFFFF54` (`#626265`) | `--lens-fill-strong` | harc-adjusted |
-| `HEM_COL_TOGGLE_OFF_H` | `#6A7770` | `#FFFFFF66` (`#737376`) | none | harc-adjusted |
-| `HEM_COL_KNOB_OFF` | `#C9D2CD` | `#FFFFFF` | switch knob | harc |
-| `HEM_COL_FOCUS` (new) | `HEM_COL_ACCENT` | `#FFFFFFB3` | focus ring | harc |
-| `HEM_COL_SCROLL` | `#2A322E` | `#FFFFFF54` | scroll thumb | harc-adjusted |
-| `HEM_COL_SCROLL_HOVER` / `_DRAG` | `#37413C` / `#45514B` | `#FFFFFF80` | scroll thumb | harc |
-| `HEM_COL_GRID` / `_GRID_2` | `#1C2420` / `#27312C` | `#222222` / `#2F2F2F` (same luminance, no green cast) | none | hem-kept (c) |
-| `HEM_COL_PHOTON`, `_WHITE`, `_BLACK` | unchanged | unchanged | none | hem-kept (c) |
-| `HEM_UI_RADIUS_MAX` | 12 px | 12 px | the scale's cap | harc |
-| `HEM_UI_R0` | 0 px | 0 px | none | hem-kept (c) |
-| `HEM_UI_R_XS` (new) | none | 2 px: legend swatches, marks | `--r-xs` | harc |
-| `HEM_UI_R_THUMB` (new) | 3 px (sliders, scrollbars) | 4 px: thumbnails, small shapes | `--r-sm` | harc |
-| `HEM_UI_R_ICON` (new) | none | 6 px: icon tiles, icon-only buttons | `--r-md` | harc |
-| `HEM_UI_R_SM` | 6 px | 8 px: buttons, fields, combos, rows, tabs | `--r-btn-sm` | harc |
-| `HEM_UI_R_BTN` (new) | none | 10 px: buttons 28 px and taller | `--r-btn` | harc |
-| `HEM_UI_R_MD` | 8 px | 12 px: panels, the viewport card, menus | `--r-lg` | harc |
-| `HEM_UI_R_LG` | 8 px | 12 px: dialogs, sheets | `--r-xl` | harc |
-| `HEM_UI_R_FLOOR`, `HEM_UI_R_K` (new) | none | 2 px, 1 | `--r-floor`, `--k` | harc |
-| `HEM_UI_R_PILL` (new) | round shapes | height / 2 | `--r-pill` | harc |
-| `HEM_UI_LENS_TINT`, `HEM_UI_LENS_BLUR` (new) | none | 0.60, 6 px | `--lens-tint`, `--blur` | harc |
-| `HEM_UI_PAGE_TINT`, `HEM_UI_PAGE_BLUR` (new) | none | 0.82, 28 px | `--page-tint`, `--page-blur` | harc |
-| `HEM_UI_BEND`, `HEM_UI_FROST_SATURATE` (new) | none | blur 2 px, saturate 1.35, brightness 1.06; frost saturate 1.20 | the lens filter | harc |
-| `HEM_UI_SHADOW` (new) | none | two layers: y 14, blur 34, spread −10, 70 % black; y 2, blur 6, 30 % black | `--lens-shadow` | harc-adjusted |
-| `HEM_UI_DUR`, `HEM_UI_DUR_FAST` (new) | exponential easing | 0.28 s, 0.12 s | `--dur` | harc |
-| `HEM_UI_EASE_SPRING` (new) | exponential easing | cubic Bézier (0.32, 0.72, 0, 1) | `--ease-spring` | harc |
-| `HEM_UI_PRESS_SCALE` (new) | none | 0.96 | press feedback | harc |
-| `HEM_UI_FOCUS_W`, `HEM_UI_FOCUS_OFFSET` (new) | 2 px, 2 px | 3 px, 2 px | focus ring | harc |
-| `HEM_UI_UNIT`, `_GAP`, `_PAD_Y`, `_PAD_X` | 4, 8, 12, 16 px | the same | `--s-1` to `--s-4` | harc |
+| `HEM_COL_FOCUS` | `#5BFF8F` | `#FFFFFFB3` (alpha) | focus ring | harc |
+| `HEM_COL_SHADOW` | new | `#000000` | `--lens-shadow` | harc |
+| `HEM_COL_GRID` | `#1C2420` | `#222222` | none | hem-kept |
+| `HEM_COL_GRID_2` | `#27312C` | `#2F2F2F` | none | hem-kept |
+| `HEM_COL_PHOTON` | `#EBFFF0` | `#EBFFF0` | none | hem-kept |
+| `HEM_COL_WHITE` | `#FFFFFF` | `#FFFFFF` | none | hem-kept |
+| `HEM_COL_BLACK` | `#000000` | `#000000` | none | hem-kept |
+| `HEM_UI_RADIUS_MAX` | 12 | 12 px | `--r-lg` | harc |
+| `HEM_UI_R0` | 0 | 0 px | none | hem-kept |
+| `HEM_UI_R_XS` | new | 2 px | `--r-xs` | harc |
+| `HEM_UI_R_THUMB` | new | 4 px | `--r-sm` | harc |
+| `HEM_UI_R_ICON` | new | 6 px | `--r-md` | harc |
+| `HEM_UI_R_SM` | 6 | 8 px | `--r-btn-sm` | harc |
+| `HEM_UI_R_MD` | 8 | 12 px | `--r-lg` | harc |
+| `HEM_UI_R_LG` | 8 | 12 px | `--r-xl` | harc |
+| `HEM_UI_R_FLOOR` | new | 2 px | `--r-floor` | harc |
+| `HEM_UI_S1` | 4 | 4 px | `--s-1` | harc |
+| `HEM_UI_S2` | 8 | 8 px | `--s-2` | harc |
+| `HEM_UI_S3` | 12 | 12 px | `--s-3` | harc |
+| `HEM_UI_S4` | 16 | 16 px | `--s-4` | harc |
+| `HEM_UI_S5` | new | 20 px | `--s-5` | harc |
+| `HEM_UI_S6` | new | 24 px | `--s-6` | harc |
+| `HEM_UI_S8` | new | 32 px | `--s-8` | harc |
+| `HEM_UI_S10` | new | 40 px | `--s-10` | harc |
+| `HEM_UI_GLASS_TINT` | new | 0.82 alpha | `--page-tint` | harc-adjusted |
+| `HEM_UI_GLASS_FILL` | new | 0.1 alpha | `--lens-fill` | harc |
+| `HEM_UI_GLASS_BLUR_LIVE` | new | 28 px | `--page-blur` | harc |
+| `HEM_UI_GLASS_BLUR_STATIC` | new | 12 px | `--overlay-blur` | harc |
+| `HEM_UI_GLASS_BEND_W` | new | 12 px | the lens bend | harc |
+| `HEM_UI_GLASS_BEND_PX` | new | 6 px | the lens bend | harc |
+| `HEM_UI_SHADOW_1` | new | 0, 14, 34, -10, 0.7 shadow | `--lens-shadow` | harc |
+| `HEM_UI_SHADOW_2` | new | 0, 2, 6, 0, 0.3 shadow | `--lens-shadow` | harc |
+| `HEM_UI_DUR` | new | 0.28 s | `--dur` | harc |
+| `HEM_UI_DUR_FAST` | new | 0.12 s | slider | harc |
+| `HEM_UI_EASE_SPRING` | new | 0.32, 0.72, 0.0, 1.0 bezier | `--ease-spring` | harc |
+| `HEM_UI_FOCUS_W` | 2 | 3 px | focus ring | harc |
+| `HEM_UI_FOCUS_OFFSET` | 2 | 2 px | focus ring | harc |
+| `HEM_UI_SWITCH_W` | 28 | 28 px | none | hem-kept |
+| `HEM_UI_SWITCH_H` | 16 | 16 px | none | hem-kept |
 
 ### What stays HEM's
 
 - **Type.** Inter Regular and Medium for text and JetBrains Mono for numbers stay embedded
   (b): Harc's `system-ui` resolves to San Francisco, which can't be bundled. Harc's weight
-  600 maps to Inter Medium. The type sizes (`HEM_TYPE_*`, 14 px base) stay (b); Harc's
-  17 px body and its type scale are not adopted.
-- **Form factor.** Rows of 24, 20 and 28 px, the 72 px label column, the 44 px top bar,
-  the 28 px menu rows and the panel layout stay (b). Harc's 44, 52 and 34 px tap sizes and
-  48 px menu rows are not adopted; HEM already meets 2.5.8 Target size (minimum) at 24 px.
-  The switch stays 28 × 16 px and the slider thumb fits the 24 px row.
-- **No rim, no border.** `--rim-edge` and `--rim-edge-active` are not adopted (b).
+  600 maps to Inter Medium. The type sizes (`HEM_TYPE_*`, 14 px base) stay (b); Harc's 17 px
+  body and its type scale are not adopted.
+- **Form factor.** Rows of 24, 20 and 28 px, the 72 px label column, the 44 px top bar, the
+  28 px menu rows and the panel layout stay (b). Harc's 44, 52 and 34 px tap sizes are not
+  adopted; HEM already meets 2.5.8 Target size (minimum) at 24 px. The switch stays 28 × 16 px
+  and the slider thumb fits the 24 px row. Harc's 0.96 press scale is left out with them:
+  controls keep their size, and a press shows through the fill or brightness step.
 - **Data colours.** The trace colours, the Okabe–Ito species colours and every colour map
-  stay (c): they are tested for colour-vision deficiency
-  ([Machado et al. 2009](docs/standards.md#cvd-simulation)), and Harc has no data palette.
-  The traces keep 4.5:1 or more as legend text on the new panel and on docked glass
-  (lowest 5.34:1, violet on glass).
+  stay (c). Harc has no data palette, and these are tested for colour-vision deficiency
+  ([Machado et al. 2009](docs/standards.md#cvd-simulation)). The traces keep 4.5:1 or more
+  as legend text on the new panel (lowest 5.80:1, violet).
 
 `not_adopted` in the map lists every Harc token HEM leaves out, each with its reason.
 
 ### Glass
 
-Every container is glass. A glass surface has four layers, from the back:
+Glass goes on containers only: menus and submenus, context menus, sheets and dialogs,
+popovers (combo lists, tooltips, notices) and the panels over the viewport (the view tabs,
+the 3D view's bar, tour captions). Docked panels are solid `HEM_COL_PANEL` and flat. A glass
+surface has four layers, from the back:
 
-1. the backdrop, blurred, and bent at the rim where the bend is allowed;
-2. the tint: black at the setting's alpha;
-3. the fill: white at 10 %;
+1. the backdrop, blurred (and bent just inside the edge, where the bend is allowed);
+2. the tint: black at 82 % (`HEM_UI_GLASS_TINT`);
+3. the fill: white at 10 % (`HEM_UI_GLASS_FILL`);
 4. the content.
 
-There are two settings, and no third:
-
-| Setting | Tint | Blur | Bend | Used by |
+| Setting | Tint | Blur | Bend | Where |
 | --- | --- | --- | --- | --- |
-| Lens | 60 % black | 6 px | yes | Docked panels and bars over the static canvas |
-| Page | 82 % black | 28 px | no | Everything over the field view or 3D view, and every floating layer: menus, context menus, sheets, dialogs, tooltips, notices, the command palette |
+| Live | 82 % | 28 px (Harc's page setting) | no | any container that overlaps the live field view or 3D view |
+| Static | 82 % | 12 px (Harc's floating-layer blur) | yes | containers wholly over static chrome |
 
-Harc's third setting for floating layers (60 % black, 12 px) is not adopted (a): a menu or
-sheet can open over a white primary button or the field view, and over white it leaves
-label-2 at 3.06:1 and label at 4.59:1 (WCAG 2.2 1.4.3 needs 4.5:1). Harc itself sends a
-layer that is hard to read to the page setting.
-
-Glass never goes on: plots, colour bars, legend swatches, the field view and 3D view (data
-stays on a solid well), or controls inside a container (they stay flat). The outer shadow
-(`--lens-shadow`) lifts each container, but is not drawn onto a data well: darkening the
-field near a panel edge would read as lower values
-([ISO 9241-112:2025](docs/standards.md#iso-9241-112), discriminability).
+Harc's floating-layer tint (60 %) is not adopted (a): a menu can open over a white primary
+button or the field view, and over white it leaves label-2 at 3.06:1 and label at 4.59:1
+(WCAG 2.2 1.4.3 needs 4.5:1). Every container takes Harc's page tint. Harc's lens setting
+(60 %, 6 px) isn't used, because docked panels aren't glass.
 
 The five rules:
 
-1. **Over the field view, page setting and bright text only.** Surfaces over the live
-   simulation viewport use the page setting and carry only label (100 %) and label-2
-   (68 %) text. Dimmer or coloured text there, and a switch, sits on a small solid
-   `HEM_COL_RAISED` patch. Over a pure white backdrop, label is 9.92:1 and label-2 5.60:1;
-   label-3 (3.65:1), red (2.91:1) and blue (2.72:1) would fail without the patch. The
-   contrast test gains this worst-case white backdrop.
-2. **Data never sits on glass.** Plots, colour bars, legend swatches and the field view stay
-   on solid wells (`HEM_COL_WELL`).
-3. **OS preferences win.** Reduce Transparency and Increase Contrast turn all glass solid:
-   docked panels draw `HEM_COL_PANEL` and floating layers `HEM_COL_RAISED`. Reduce Motion
-   turns off the bend and every spring
-   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7, user preferences;
-   [ISO 9241-171:2025](docs/standards.md#iso-9241-171)).
-4. **Glass on containers only.** Controls inside stay flat: fills, no blur, no rim (Harc's
-   own rule). Inside a container nothing gets a box of its own.
-5. **Bend only over a still backdrop.** The rim bend runs only where what is behind is
-   static (docked panels over the canvas). Over moving data the page setting's stronger
-   blur is used instead, so nothing at the edge of view moves on its own
-   (ISO 9241-112:2025, freedom from distraction).
+- **(a) Over the live viewport: the page setting, and bright text only.** Surfaces over the
+  live simulation viewport use the page setting: 82 % tint, 28 px blur. Only label and
+  label-2 text sit on glass. Anything dimmer or coloured (label-3, orange, red, a status)
+  sits on a small solid `HEM_COL_RAISED` patch, and text on a fill on glass is label. Over a
+  pure white backdrop, label is 9.89:1 and label-2 4.78:1; label-3 (2.69:1) and red
+  (2.90:1) would fail without the patch. `unit.contrast` checks this worst case.
+- **(b) Data is never on glass.** Plots, colour bars, legend swatches and the field stay on
+  solid wells (`HEM_COL_WELL`).
+- **(c) The OS settings win.** Reduce Transparency or Increase Contrast makes every glass
+  surface solid `HEM_COL_RAISED`. Reduce Motion removes the bend and every spring
+  ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7, user preferences;
+  [ISO 9241-171:2025](docs/standards.md#iso-9241-171)).
+- **(d) Glass on containers only.** Controls inside stay flat: fills, no blur, no rim.
+  Controls that need a 3:1 boundary (fields, switches, sliders) sit only on solid surfaces
+  or in sheets and dialogs, whose scrim bounds the backdrop (see the contrast table).
+- **(e) The bend only over a still backdrop.** The refraction bend runs only where
+  everything behind the container is static. Over moving data the stronger 28 px blur is
+  used and nothing bends, so nothing at the edge of view moves on its own
+  ([ISO 9241-112:2025](docs/standards.md#iso-9241-112), freedom from distraction). The bend
+  moves backdrop pixels; it draws no line.
 
-Minimum tint for 4.5:1 over a pure white backdrop (10 % fill on top): label 60 %, label-2
-75 %, label-3 93 %, green 80 %, orange 81 %, red 95 %, blue 98 %. The page setting's 82 %
-covers label and label-2, which is why rule 1 limits the text.
+The least tint that keeps 4.5:1 over a pure white backdrop (10 % fill on top) is 59.5 % for
+label, 80.6 % for label-2 as drawn, 80.2 % for orange, 95.5 % for red and 97.9 % for label-3.
+82 % covers label and label-2, which is why rule (a) limits the text.
+
+### Drop shadow
+
+Floating layers (menus, context menus, sheets, dialogs, popovers, tooltips, notices) take
+Harc's `--lens-shadow`: two layers, y 14 px, blur 34 px, spread −10 px at 70 % black, and
+y 2 px, blur 6 px at 30 % black. Docked panels, the panels over the viewport, plots and the
+3D view stay flat. The shadow is never a line: it fades out from the layer's edge.
 
 ### Switch
 
-A 28 × 16 px pill (b) with no rim and no border:
+Harc's switch shape at HEM's size: a 28 × 16 px pill, no rim and no border.
 
 | Part | Off | On |
 | --- | --- | --- |
-| Track | `#FFFFFF54` (33 % white), `#FFFFFF66` on hover | `HEM_COL_PRIMARY` |
-| Knob | `#FFFFFF` | `HEM_COL_ON_PRIMARY` |
+| Track | `HEM_COL_TOGGLE_OFF` (`#FFFFFF65`, drawn `#727275`), `#8A8A8D` on hover | `HEM_COL_PRIMARY` (white) |
+| Knob | white | `HEM_COL_ON_PRIMARY` (black) |
 
-Harc's off-track (14 % white with a rim) is 1.51:1 on the panel; WCAG 2.2 1.4.11 needs 3:1
-for the track, so the off-track is a solid 33 % white, 3.00:1 on the panel, on docked glass
-and on `HEM_COL_RAISED`: the least that passes (harc-adjusted, (a)). The knob is 6.07:1 on
-the off-track and black on white when on. The knob slides with the spring and stretches
-while pressed, as in Harc. A whole row with a switch is one target.
+Harc's off track (14 % white with a rim) is 1.51:1 on the panel. WCAG 2.2 1.4.11 needs 3:1
+for the track, so the off track is a solid fill (harc-adjusted, (a)). Harc's 33 % drawn in 8
+bits is 2.99:1, just short. 40 % is the least fill that is 3:1 on the panel (3.79:1), on the
+raised surface (3.55:1) and on sheet glass over a white backdrop (3.03:1). The knob is 4.80:1
+on the off track and black on white (21:1) when on. The knob slides on the spring. A whole
+row with a switch is one target.
 
 ### Other components
 
-- **Buttons.** Primary: `HEM_COL_PRIMARY` fill with `HEM_COL_ON_PRIMARY` text (21:1),
-  brightness 0.92 on hover and 0.94 when pressed. Secondary: flat, no fill when idle, 10 %
-  on hover, 14 % when pressed. Danger: `HEM_COL_DANGER` fill with white text from the start
-  (5.38:1; 5.96:1 pressed), so a destructive action is red before the pointer reaches it.
-  Every button scales to 0.96 while pressed. Radius 8 px, or 10 px for buttons 28 px tall and
-  more. One primary button per panel, as now.
-- **Segmented control.** A 10 % fill track with a 14 % thumb inset 3 px, with the concentric
-  radius (outer radius minus inset, at least 2 px). Every label is label colour; the
-  selected one is Inter Medium. The thumb is 1.57:1 against the track, which is fine
-  because weight and the read-out name also mark the selection (1.4.11 asks for 3:1 only
-  where the shape is the only cue).
-- **Tabs** (Settings categories). Unselected label-3, selected label with a 3 px
-  `HEM_COL_PRIMARY` bar under it (18.20:1).
-- **Fields and combos.** 10 % fill, 14 % when hovered or focused, no rim. The focus ring shows
-  focus.
-- **Rows and lists.** Selected rows use the 14 % fill (Harc's fill for selected states);
-  20 % shows only while pressed. On a fill, dim text steps up to label-2, and a status
-  shows as a dot and a word: the red dot is 3.53:1 on the selected fill, 2.85:1 on the
-  pressed fill, which lasts only while the button is down.
-- **Slider and progress.** A pill track of 33 % white (Harc's 14 % is 1.51:1, below
-  1.4.11's 3:1, so the full range would not show), a `HEM_COL_PRIMARY` fill (6.07:1 on the
-  track) and a white round thumb sized to the row.
-- **Scroll thumbs.** 4 px wide, 8 px when hovered or dragged, fading in on scroll or hover.
-  Idle 33 % white (Harc's 28 % is 2.50:1; 33 % is 3.00:1), hovered and dragged 50 %. Under
-  Reduce Motion they appear at once.
-- **Menus, context menus, sheets, dialogs, tooltips, notices.** Page-setting glass, radius
-  12 px, no hairline. Rows keep HEM's 28 px height.
-- **Status tag.** An 8 px dot and a word, as now; the dot takes the state colour below.
-- **Badges.** `HEM_COL_DANGER` pill with white text.
-
-**State colours.** Harc keeps green in reserve and draws states in monochrome, with red for
-errors. HEM follows it: ready, paused, complete, an active toggle and the INFO log tag use
-`HEM_COL_PRIMARY`; running and warnings use orange; errors use red. Green
-(`HEM_COL_GREEN`) is adopted as a reserved token. Green as a state colour would fail HEM's
-colour-vision gate, which keeps every pair of the semantic set at least 10 apart in
-CIEDE2000: see "Colour vision" under the contrast tables.
+- **Buttons.** Primary: white fill with black text (21:1), `#EBEBEB` on hover and `#F0F0F0`
+  when pressed (Harc's brightness 0.92 and 0.94). One primary per view. Secondary: the 10 %
+  fill, 14 % on hover, 20 % when pressed, label-2 text that steps up to label. Destructive:
+  `HEM_COL_DANGER` fill with white text from the start (5.38:1; 6.16:1 hovered), for
+  destructive actions only. Radius 8 px.
+- **Selected items, active tabs and segments.** A white fill with black text and black icons,
+  so selection shows as a fill change of 18.20:1 against the panel (13.71:1 against the
+  segmented track), not as a colour alone. The selected segment and tab also take Inter
+  Medium.
+- **Check marks.** A selected menu item or option shows a white check mark.
+- **Text and value fields.** `HEM_COL_FIELD`, a 40 % white fill (3.79:1 on the panel), label
+  text (4.80:1), no rim. Harc's 10 % field is 1.33:1 on the panel, and WCAG 2.2 1.4.11 asks
+  that a field be told from its surface at 3:1. The focus ring shows focus.
+- **Combos.** As secondary buttons, with a chevron.
+- **Rows and lists.** Hover is the 14 % fill, and dim text on it steps up to label-2. A
+  status on a row is an icon and a word: on the hover fill the red icon is 3.53:1.
+- **Slider and progress.** A pill track of `HEM_COL_TOGGLE_OFF` (3.79:1), a white fill
+  (4.80:1 on the track) and a white round thumb sized to the row.
+- **Scroll thumbs.** `HEM_COL_SCROLL` (52 % white), `HEM_COL_SCROLL_HOVER` when hovered or
+  dragged: 3:1 or more on every surface a thumb sits on, glass over white included (Harc's
+  28 % is 2.49:1).
+- **Status.** Red `#FF453A` for errors and orange `#FF9F0A` for warnings, each always with
+  its icon (a cross in a circle, a warning triangle) and words. OK, ready and complete are a
+  white check mark and a word. Running is the orange dot, pulsing, with its word. Green is
+  gone from the chrome. On a selected (white) row, icons are black.
+- **Links.** White (`HEM_COL_LINK`) and underlined; the underline means colour isn't the only
+  cue (WCAG 2.2 1.4.1).
+- **Menus, context menus, sheets, dialogs, popovers.** Glass, radius 12 px, the drop shadow,
+  no outline. Rows keep HEM's 28 px height.
 
 ### Focus ring
 
-Harc's ring: 3 px wide, 2 px outside the control, `HEM_COL_FOCUS` (white at 70 %),
-following the control's radius plus the offset. It replaces HEM's 2 px accent ring.
+Harc's ring: 3 px wide, 2 px outside the control, white at 70 % (`HEM_COL_FOCUS`), following
+the control's radius plus the offset. It replaces HEM's 2 px green ring.
 
-- **2.4.13 Focus appearance (AAA).** The ring is thicker than the 2 px the criterion asks
-  for, and it is 5.77:1 or more against the pixels it replaces on every surface it can
-  sit on (9.31:1 on the panel).
-- **2.4.11 Focus not obscured (minimum).** Unchanged by the new look: the focused control
-  scrolls into view, and the ring, which reaches 5 px outside the control, stays inside the
-  panel's 16 px and 12 px padding.
-- Next to a white primary button the ring itself is 1.95:1 against the button, but the 2 px
-  offset leaves panel colour between them, and 2.4.13 compares the ring with the pixels it
-  replaces, so no pair fails.
+- **2.4.7 Focus visible and 2.4.13 Focus appearance.** The ring is thicker than the 2 px
+  2.4.13 asks for, and it is 3.27:1 or more against the pixels it replaces on every surface it
+  can sit on (9.29:1 on the panel; the least is a ring next to a text field).
+- **2.4.11 Focus not obscured (minimum).** Unchanged: the focused control scrolls into view,
+  and the ring, which reaches 5 px outside the control, stays inside the panel's 16 px and
+  12 px padding.
+- Next to a white primary button the ring is 1.96:1 against the button. 2.4.13 compares the
+  ring with the pixels it replaces, and the 2 px offset leaves panel colour between them, so
+  no pair fails.
 
 ### Motion
 
-Harc's motion replaces the exponential easing: state changes take 0.28 s on the spring curve
-cubic Bézier (0.32, 0.72, 0, 1); a slider fill follows the pointer in 0.12 s; buttons scale
-to 0.96 while pressed. Nothing blocks input while it animates, and first appearance still
-doesn't animate. The status dot of a running simulation still pulses.
+Harc's motion replaces the exponential easing. State changes take 0.28 s on the spring
+cubic-bezier(.32,.72,0,1), and a slider fill follows the pointer in 0.12 s. Nothing blocks
+input while it animates, and first appearance doesn't animate. The status dot of a running
+simulation still pulses. Under Reduce Motion every change is instant, the pulse stops, and the
+glass doesn't bend.
 
 ### OS preferences
 
 | Setting | macOS | Windows | Linux (GNOME) | Effect in HEM |
 | --- | --- | --- | --- | --- |
 | Reduce Transparency | Reduce transparency | Transparency effects off | none (HEM's own setting only) | All glass solid |
-| Increase Contrast | Increase contrast | Contrast themes | High Contrast | All glass solid |
-| Reduce Motion | Reduce motion | Animation effects off | Reduce animation | No bend, no spring, no press scale; changes are instant |
+| Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
+| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant |
 
-HEM reads them at start and when they change. Each also has a setting of HEM's own (on,
-off, or follow the system), so every platform has all three (EN 301 549 V4.1.1 clause 11.7).
-They are settings like any other, so the MCP ([MCP 2026-07-28](docs/standards.md#mcp))
-server can read and set them too.
+HEM reads them at start and when they change, where the platform allows. Each also has a
+setting of HEM's own (follow the system, on, or off), so every platform has all three
+(EN 301 549 V4.1.1 clause 11.7). They are settings like any other, so the
+[MCP 2026-07-28](docs/standards.md#mcp) server can read and set them too.
 
 ### Contrast
 
-Text against every surface, as a ratio to 1, by the WCAG 2.2 formula. A plain number passes
-4.5:1 and is used. A number in brackets passes but the pair is not used. `✗` marks a pair
-below 4.5:1, and every one of them is never drawn; the fix for each surface follows the
-table. `fill`, `fill-strong` and `fill-press` are the 10, 14 and 20 % fills on the panel.
-`glass-lens/bg` is a docked panel over the canvas; `glass-page/black` and
-`glass-page/white` are the page setting over black and white backdrops; `glass-lens/white`
-shows why floating layers don't use the lens setting.
+Text against every surface, as a ratio to 1. A plain number passes 4.5:1 and the pair is
+drawn. A number in brackets passes but the pair is never drawn. `✗` marks a pair below 4.5:1,
+and none of them is ever drawn; the rule that keeps each one out follows the table. `fill`,
+`fill-strong` and `fill-press` are the 10, 14 and 20 % fills on the panel, and `field` the
+40 % field. `glass/white` is glass over a pure white backdrop, the worst case for menus,
+popovers and panels over the field view. `glass-hover/white` and `glass-press/white` are
+rows on it. `sheet-glass/white` is the worst case for sheets and dialogs: glass over the
+scrim over white.
 
-| Surface | Hex | label | label-2 | label-3 | green | orange | red | blue | on-tint |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| bg | `#0B0B0D` | 19.66 | 9.13 | 4.97 | 9.73 | 9.57 | 5.77 | 5.39 | 1.07 ✗ |
-| surface | `#15151A` | 18.20 | 8.76 | 4.94 | 9.00 | 8.85 | 5.34 | 4.99 | 1.15 ✗ |
-| surface-2 | `#1C1C1F` | 17.00 | 8.39 | 4.84 | 8.41 | 8.27 | 4.99 | 4.66 | 1.24 ✗ |
-| well | `#0B0B0D` | 19.66 | 9.13 | 4.97 | 9.73 | 9.57 | 5.77 | 5.39 | 1.07 ✗ |
-| fill | `#2D2D31` | 13.73 | 7.19 | 4.39 ✗ | (6.79) | 6.68 | 4.03 ✗ | 3.77 ✗ | 1.53 ✗ |
-| fill-strong | `#36363A` | 12.02 | 6.50 | 4.08 ✗ | (5.95) | 5.85 | 3.53 ✗ | 3.30 ✗ | 1.75 ✗ |
-| fill-press | `#444448` | 9.72 | 5.51 | 3.61 ✗ | (4.81) | 4.73 | 2.85 ✗ | 2.67 ✗ | 2.16 ✗ |
-| glass-lens/bg | `#1D1D1E` | 16.76 | 8.31 | 4.82 | 8.29 | 8.15 | 4.92 | 4.60 | 1.25 ✗ |
-| glass-page/black | `#1A1A1A` | 17.49 | 8.55 | 4.89 | 8.65 | 8.51 | 5.14 | 4.80 | 1.20 ✗ |
-| glass-page/white | `#434343` | 9.92 | 5.60 | 3.65 ✗ | (4.91) | (4.83) | 2.91 ✗ | 2.72 ✗ | 2.12 ✗ |
-| glass-lens/white | `#757575` | (4.59) | 3.06 ✗ | 2.29 ✗ | 2.27 ✗ | 2.23 ✗ | 1.35 ✗ | 1.26 ✗ | (4.58) |
-| tint | `#FFFFFF` | 1.00 ✗ | 1.00 ✗ | 1.00 ✗ | 2.02 ✗ | 2.06 ✗ | 3.41 ✗ | 3.65 ✗ | 21.00 |
-| red-fill | `#D70015` | 5.38 | 2.93 ✗ | 1.96 ✗ | 2.66 ✗ | 2.62 ✗ | 1.58 ✗ | 1.48 ✗ | 3.90 ✗ |
+| Surface | Hex | label | label-2 | label-3 | orange | red | on-primary |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| bg | `#0B0B0D` | 19.66 | 9.49 | 5.34 | 9.57 | 5.77 | 1.07 ✗ |
+| surface | `#15151A` | 18.20 | 8.78 | 4.95 | 8.85 | 5.34 | 1.15 ✗ |
+| surface-2 | `#1C1C1F` | 17.00 | 8.21 | 4.62 | 8.27 | 4.99 | 1.24 ✗ |
+| well | `#0B0B0D` | 19.66 | 9.49 | 5.34 | 9.57 | 5.77 | 1.07 ✗ |
+| fill | `#2D2D31` | 13.71 | 6.62 | 3.73 ✗ | 6.67 | 4.03 ✗ | 1.53 ✗ |
+| fill-strong | `#36363A` | 12.03 | 5.81 | 3.27 ✗ | 5.85 | 3.53 ✗ | 1.75 ✗ |
+| fill-press | `#444448` | 9.69 | 4.68 | 2.63 ✗ | 4.72 | 2.85 ✗ | 2.17 ✗ |
+| field | `#727275` | 4.80 | 2.31 ✗ | 1.30 ✗ | 2.33 ✗ | 1.41 ✗ | 4.38 ✗ |
+| glass/black | `#1A1A1A` | 17.40 | 8.40 | (4.73) | (8.47) | (5.11) | 1.21 ✗ |
+| glass/canvas | `#1C1C1C` | 17.04 | 8.23 | (4.63) | (8.29) | (5.00) | 1.23 ✗ |
+| glass/white | `#434343` | 9.89 | 4.78 | 2.69 ✗ | (4.81) | 2.90 ✗ | 2.12 ✗ |
+| glass-hover/white | `#5E5E5E` | 6.48 | 3.13 ✗ | 1.76 ✗ | 3.15 ✗ | 1.90 ✗ | 3.24 ✗ |
+| glass-press/white | `#696969` | 5.49 | 2.65 ✗ | 1.49 ✗ | 2.67 ✗ | 1.61 ✗ | 3.83 ✗ |
+| sheet-glass/white | `#292929` | 14.55 | 7.02 | 3.95 ✗ | (7.08) | 4.27 ✗ | 1.44 ✗ |
+| primary | `#FFFFFF` | 1.00 ✗ | 2.07 ✗ | 3.68 ✗ | 2.06 ✗ | 3.41 ✗ | 21.00 |
+| primary-hover | `#EBEBEB` | 1.19 ✗ | 1.74 ✗ | 3.09 ✗ | 1.72 ✗ | 2.86 ✗ | 17.62 |
+| red-fill | `#D70015` | 5.38 | 2.60 ✗ | 1.46 ✗ | 2.62 ✗ | 1.58 ✗ | 3.90 ✗ |
+| red-fill-hover | `#C60013` | 6.16 | 2.97 ✗ | 1.67 ✗ | 3.00 ✗ | 1.81 ✗ | 3.41 ✗ |
 
-The fixes, each keeping Harc's look:
+What keeps the failing pairs out:
 
-- **Control fills.** Text on a fill is label or label-2. Dim text steps up to label-2 on
-  hover and selection (HEM already brightens hovered text), and a status shows as a dot and
-  a word in label colour, never as red or blue text. Green is reserved, so it never sits
-  on a fill.
-- **Page glass over the field view.** Rule 1: only label and label-2 on the glass, and
-  anything else on a solid `HEM_COL_RAISED` patch. Green and orange pass here but take the
-  patch too, so the rule stays one line.
-- **Lens glass over white.** Not used: floating layers and everything over the field view
-  take the page setting.
+- **Control fills.** Text on a fill is label, label-2 or orange; dim text steps up to label-2
+  on hover. A status on a row is an icon and a word, never red text.
+- **Fields.** Only label sits on a field.
+- **Glass.** Only label and label-2 sit on glass (rule (a)), and text on a fill on glass is
+  label. label-3, orange and red sit on a solid `HEM_COL_RAISED` patch: orange and red pass
+  on dark glass but take the patch too, so the rule stays one line.
 - **Primary and destructive fills.** Only black sits on the primary fill and only white on
   the destructive fill.
-- **On-tint.** Black text appears only on the primary fill.
 
-label-3 is 4.97, 4.94 and 4.84:1 on the canvas, panel and raised surface with its 8-bit
-alpha (`7A`, 47.8 %); with Harc's exact 48 % it is 4.99, 4.97 and 4.87:1.
+Non-text contrast (WCAG 2.2 1.4.11, and 2.4.13 for the ring):
 
-Non-text contrast (WCAG 2.2 1.4.11, and 2.4.13 for the ring), needing 3:1:
+| Check | Ratio | Needs | Result |
+| --- | --- | --- | --- |
+| Harc switch off track (14 %) on the panel | 1.51 | 3:1 | fails: not used |
+| Harc 33 % off track, drawn in 8 bits, on the panel | 2.99 | 3:1 | fails: not used |
+| switch off track on surface | 3.79 | 3:1 | pass |
+| switch off track on surface-2 | 3.55 | 3:1 | pass |
+| switch off track on sheet-glass/white | 3.03 | 3:1 | pass |
+| switch off track on glass over white (switches never sit there) | 2.06 | 3:1 | fails: not used |
+| switch knob (white) on the off track | 4.80 | 3:1 | pass |
+| switch on track (white) on surface | 18.20 | 3:1 | pass |
+| switch on track (white) on surface-2 | 17.00 | 3:1 | pass |
+| switch on track (white) on sheet-glass/white | 14.55 | 3:1 | pass |
+| switch knob (black) on the on track | 21.00 | 3:1 | pass |
+| text field fill on surface | 3.79 | 3:1 | pass |
+| text field fill on surface-2 | 3.55 | 3:1 | pass |
+| text field fill on sheet-glass/white | 3.03 | 3:1 | pass |
+| Harc field fill (10 %) on the panel | 1.33 | 3:1 | fails: not used |
+| slider and progress track on the panel | 3.79 | 3:1 | pass |
+| slider and progress fill (white) on the track | 4.80 | 3:1 | pass |
+| scroll thumb on surface | 5.57 | 3:1 | pass |
+| scroll thumb on surface-2 | 5.20 | 3:1 | pass |
+| scroll thumb on glass/white | 3.03 | 3:1 | pass |
+| scroll thumb on sheet-glass/white | 4.45 | 3:1 | pass |
+| Harc scroll thumb (28 %) on the panel | 2.49 | 3:1 | fails: not used |
+| selected item (white fill) on surface | 18.20 | 3:1 | pass |
+| selected item (white fill) on surface-2 | 17.00 | 3:1 | pass |
+| selected item (white fill) on glass/white | 9.89 | 3:1 | pass |
+| selected item (white fill) on glass/black | 17.40 | 3:1 | pass |
+| selected item (white fill) on sheet-glass/white | 14.55 | 3:1 | pass |
+| focus ring on bg | 9.70 | 3:1 | pass |
+| focus ring on surface | 9.29 | 3:1 | pass |
+| focus ring on surface-2 | 8.86 | 3:1 | pass |
+| focus ring on fill | 7.55 | 3:1 | pass |
+| focus ring on fill-press | 5.74 | 3:1 | pass |
+| focus ring on field | 3.27 | 3:1 | pass |
+| focus ring on glass/white | 5.85 | 3:1 | pass |
+| focus ring on glass/black | 9.07 | 3:1 | pass |
+| focus ring on sheet-glass/white | 7.91 | 3:1 | pass |
+| focus ring on well | 9.70 | 3:1 | pass |
+| focus ring next to a white primary button (2 px of surface between them) | 1.96 | 3:1 | fails: not used |
+| error icon (red) on surface | 5.34 | 3:1 | pass |
+| warning icon (orange) on surface | 8.85 | 3:1 | pass |
+| error icon (red) on surface-2 | 4.99 | 3:1 | pass |
+| warning icon (orange) on surface-2 | 8.27 | 3:1 | pass |
+| error icon (red) on fill-strong | 3.53 | 3:1 | pass |
+| warning icon (orange) on fill-strong | 5.85 | 3:1 | pass |
+| warning icon (orange) on a selected row (white): icons there are black | 2.06 | 3:1 | fails: not used |
+| icon (black) on a selected row (white) | 21.00 | 3:1 | pass |
+| OK check mark (white) on the panel | 18.20 | 3:1 | pass |
+| destructive fill on the panel | 3.38 | 3:1 | pass |
+| primary fill on the panel | 18.20 | 3:1 | pass |
+| active tab (white fill) on the segmented track | 13.71 | 3:1 | pass |
+| link underline (white) on the panel | 18.20 | 3:1 | pass |
 
-| Check | Ratio | Result |
-| --- | --- | --- |
-| Harc's switch off-track (14 % white) on the panel | 1.51 | fails: replaced by 33 % |
-| Harc's switch off-track on docked glass | 1.55 | fails: replaced by 33 % |
-| Switch off-track (33 %) on the panel, on docked glass, on the raised surface | 3.00 | pass |
-| Switch off-track on page glass over white | 2.54 | fails: the switch sits on the solid patch (rule 1) |
-| Switch off-track on the bare canvas | 2.92 | fails: switches never sit on the canvas |
-| Switch off-track, hovered (40 %), on the panel | 3.83 | pass |
-| Knob (white) on the off-track | 6.07 | pass |
-| On-track (white) on the panel | 18.20 | pass |
-| Knob (black) on the on-track | 21.00 | pass |
-| Harc's slider and progress track (14 %) on the panel | 1.51 | fails: replaced by 33 % |
-| Slider and progress track (33 %) on the panel | 3.00 | pass |
-| Slider and progress fill (white) on the track | 6.07 | pass |
-| Harc's scroll thumb (28 %) on the panel | 2.50 | fails: replaced by 33 % |
-| Scroll thumb (33 %), hovered (50 %), on the panel | 3.00, 5.32 | pass |
-| Focus ring on canvas, panel, raised surface | 9.73, 9.31, 8.89 | pass |
-| Focus ring on docked glass, page glass over white, the pressed fill | 8.81, 5.86, 5.77 | pass |
-| Focus ring against a white primary button | 1.95 | not a required pair: the 2 px offset separates them |
-| Red status dot on the panel, on the selected fill | 5.34, 3.53 | pass |
-| Red status dot on the pressed fill | 2.85 | fails: selected rows use the 14 % fill; 20 % is only shown while pressed |
-| Orange and white dots on the pressed fill | 4.73, 9.72 | pass |
-| Blue dot on the selected fill | 3.30 | pass |
-| Destructive and primary fills on the panel | 3.38, 18.20 | pass |
-| Segmented thumb on its track | 1.57 | not required: weight and name mark the selection |
-| Tab indicator on the panel | 18.20 | pass |
+| Set | Pair | Normal | Protanopia | Deuteranopia | Tritanopia |
+| --- | --- | --- | --- | --- | --- |
+| semantic | white / orange | 33.5 | 34.4 | 31.8 | 31.7 |
+| semantic | white / red | 41.4 | 43.3 | 35.0 | 44.5 |
+| semantic | orange / red | 30.8 | 22.0 | 11.7 | 16.9 |
+| with green (not adopted) | #30D158 / orange | 47.9 | 7.0 ✗ | 9.7 ✗ | 61.1 |
+| with green (not adopted) | #30D158 / red | 77.1 | 26.2 | 7.9 ✗ | 73.8 |
+| with green (not adopted) | orange / red | 30.8 | 22.0 | 11.7 | 16.9 |
+| before (HEM 1.7) | #5BFF8F / #FFB000 | 44.3 | 14.5 | 13.0 | 60.0 |
+| before (HEM 1.7) | #5BFF8F / #FF5D54 | 77.6 | 31.2 | 15.6 | 78.1 |
+| before (HEM 1.7) | #FFB000 / #FF5D54 | 36.4 | 23.0 | 13.8 | 17.8 |
 
 **Colour vision.** HEM's gate (`unit.colormap_cvd` and `tests/gui/cvd_screens.py`) keeps
-every pair of the semantic set at least 10 apart in CIEDE2000 for normal vision and the
-three simulated deficiencies. With green for ready, the set fails:
-
-| Pair | Normal | Protanopia | Deuteranopia | Tritanopia |
-| --- | --- | --- | --- | --- |
-| Green and orange | 47.9 | 7.0 ✗ | 9.7 ✗ | 61.1 |
-| Green and red | 77.1 | 26.2 | 7.9 ✗ | 73.8 |
-| Orange and red | 30.8 | 22.0 | 11.7 | 16.9 |
-| White and orange | 33.5 | 34.4 | 31.8 | 31.7 |
-| White and red | 41.4 | 43.3 | 35.0 | 44.5 |
-
-With primary white for ready, as Harc does it, every pair passes (lowest 11.7, orange and
-red for deuteranopia).
+every pair of the semantic set at least 10 apart in CIEDE2000 for normal vision and the three
+simulated deficiencies. The semantic set is now white (OK, ready, primary), orange and red;
+its lowest pair is orange and red for deuteranopia, at 11.7. Harc's green next to orange would
+fail (7.0 for protanopia, 9.7 for deuteranopia), which is a second reason it stays out of the
+chrome.
 
 ### Rollout
 
 1. This map and section (documentation only).
-2. `theme.h` generated from `docs/design/harc-tokens.json`, with the new colours, and
-   `unit.contrast` checking the used pairs above, the white-backdrop case included.
-3. The glass renderer with the two settings and the OS-preference fallbacks.
-4. Components: switch, segmented control, buttons, menus, sheets, focus ring, motion.
-5. CI before-and-after screenshots for approval.
+2. Tokens: the theme header generated from `docs/design/harc-tokens.json` by
+   `tools/design_tokens.py`, with a CI check that it is in step; the new colours, text
+   levels, radii and focus ring; `unit.contrast` and the colour-vision checks over every pair
+   in the map, the white-backdrop glass case included; `tests/lint/no_rims.py`.
+3. The glass renderer: blur, tint and fill for containers in WGSL, the bend only over a
+   still backdrop, and the Reduce Transparency, Increase Contrast and Reduce Motion
+   fallbacks (system and HEM's own settings, in the UI and over MCP).
+4. Components: buttons, switches, selection, status icons with words, links, the shadow on
+   floating layers, spring motion.
 
+Each of steps 2 to 4 carries before-and-after screenshots in its CI artifacts for approval.
 When step 2 lands, this section replaces the colour, shape and motion values above, and
-principles 1 (no shadows), 4 (8 px corners) and 6 (eased motion) are rewritten to match.
+principles 1 (no shadows), 3 (green, amber and red), 4 (8 px corners) and 6 (eased motion)
+are rewritten to match.
 
 ## Windows, editors and workspaces
 

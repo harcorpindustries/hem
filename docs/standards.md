@@ -1464,10 +1464,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 ### Harc Design System
 
 - **Standard:** no formal standard. Harc, *Harc Design System* (the company's house design system: tokens, the glass material, components and their rules), internal repository `Harc-Services/design-system`
-- **Edition:** commit `1474c8fc7565ef9cb58cc512c746a5d469a8572a` (read 2026-12-14)
+- **Edition:** commit `1474c8fc7565ef9cb58cc512c746a5d469a8572a` (read 2026-12-14; rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`, which adds a UX audit and leaves the tokens unchanged)
 - **Status:** no formal standard (internal house design system; private, no public edition)
 - **Last checked:** 2026-12-14
-- **Clause:** `tokens.css` (colour, material, shape, motion tokens); the Material, Accessibility, Shape, Motion and Controls pages
+- **Clause:** `tokens.css` (colour, material, shape, motion tokens); the Material, Accessibility, Shape, Motion and Controls pages; `UX-AUDIT.md` (finding F1, control edges)
 - **Definition:** The design system HEM's interface moves to; HEM takes its token values wherever they pass the standards HEM follows, and records each mapping in `docs/design/harc-tokens.json`.
 - **Terms:** Harc Design System
 - **Cite as:** Harc Design System
