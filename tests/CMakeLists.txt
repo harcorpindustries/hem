@@ -724,6 +724,12 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.tour_record PROPERTIES LABELS "gui" TIMEOUT 2400)
 endif()
 
+# ---------------------------------------------------------------- fuzz targets
+# the parsers of files and requests from outside (scenes, STL, WAV, checkpoints, MCP messages,
+# numbers): with the fuzzing engine in the ClusterFuzzLite build, else replaying their seed
+# corpus and regression inputs (label unit; docs/testing.md, "Fuzzing")
+add_subdirectory(fuzz)
+
 # ---------------------------------------------------------------- label check
 # CI selects tests by label (ctest -L unit / gpu / gui, the bench job runs "bench" and the
 # nightly workflow "nightly"): a test without one of those labels would be built but never

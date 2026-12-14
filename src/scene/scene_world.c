@@ -1065,10 +1065,14 @@ void hem_scene_world_write(cJSON *root, const HemScene *s) {
                 cJSON_Delete(o);
                 o = cJSON_CreateObject();
             }
-            /* the parsed fields win over whatever the stored text says */
-            cJSON_DeleteItemFromObjectCaseSensitive(o, "name");
-            cJSON_DeleteItemFromObjectCaseSensitive(o, "kind");
-            cJSON_DeleteItemFromObjectCaseSensitive(o, "region");
+            /* the parsed fields win over whatever the stored text says; a key given twice
+             * goes with every copy, or the one left would be read back instead */
+            static const char *const k_own[] = {"name", "kind", "region"};
+            for (size_t k = 0; k < sizeof k_own / sizeof k_own[0]; ++k) {
+                while (cJSON_GetObjectItemCaseSensitive(o, k_own[k])) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(o, k_own[k]);
+                }
+            }
             cJSON_AddStringToObject(o, "name", w->physics[i].name);
             cJSON_AddStringToObject(o, "kind", w->physics[i].kind);
             cJSON_AddStringToObject(o, "region", w->physics[i].region);

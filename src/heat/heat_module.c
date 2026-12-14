@@ -7,6 +7,7 @@
 #include "hem/hem.h"
 #include "world/world_internal.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -403,7 +404,8 @@ static int heat_restore(void *st, const void *blob, size_t size) {
     /* the blob may sit at any alignment: copy, never cast */
     const unsigned char *p = (const unsigned char *)blob;
     memcpy(head, p, sizeof head);
-    if (head[0] != BLOB_VERSION || head[1] != (double)nc) {
+    if (head[0] != BLOB_VERSION || head[1] != (double)nc ||
+        !hem_ckpt_count_ok(head[3], (double)LONG_MAX)) {
         return -1;
     }
     h->e_source = head[2];

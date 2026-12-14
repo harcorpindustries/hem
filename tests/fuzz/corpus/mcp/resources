@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"hem://docs/mcp"}}
+{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"hem://scene/nope"}}
+{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"hem://job/1"}}
+{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"hem://examples/../../etc/passwd"}}
+{"jsonrpc":"2.0","id":5,"method":"resources/subscribe","params":{"uri":"hem://scene/s1"}}
+{"jsonrpc":"2.0","id":6,"method":"resources/unsubscribe","params":{"uri":"hem://scene/s1"}}

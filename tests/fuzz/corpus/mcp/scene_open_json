@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scene_open","arguments":{"json":{"schema_version":1,"domain":{"min":-0.01,"max":0.01,"cell":0.002},"time":{"steps":5}},"include_json":true}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"scene_set","arguments":{"json":"{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":1,\"cell\":0.5},\"time\":{\"steps\":1}}"}}}

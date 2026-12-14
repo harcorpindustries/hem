@@ -8,6 +8,7 @@
 
 #include <cJSON.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -693,7 +694,11 @@ static int em_restore(void *st, const void *blob, size_t size) {
     double head[8];
     const unsigned char *p = (const unsigned char *)blob;
     memcpy(head, p, sizeof head);
-    if (head[0] != 1.0 || head[1] != (double)e->ncell || head[2] != (double)nobj) {
+    if (head[0] != 1.0 || head[1] != (double)e->ncell || head[2] != (double)nobj ||
+        !hem_ckpt_count_ok(head[3], (double)INT_MAX) ||
+        !hem_ckpt_count_ok(head[4], (double)INT_MAX) ||
+        !hem_ckpt_count_ok(head[5], (double)LONG_MAX) ||
+        !hem_ckpt_count_ok(head[7], (double)LONG_MAX)) {
         return -1;
     }
     e->solved = (int)head[3];

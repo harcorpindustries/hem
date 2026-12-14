@@ -1,0 +1,12 @@
+# Keywords of ASCII STL, for fuzz_stl.
+"solid"
+"facet normal"
+"outer loop"
+"vertex"
+"endloop"
+"endfacet"
+"endsolid"
+"1e38"
+"-1e38"
+"nan"
+"inf"

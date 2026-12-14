@@ -7,6 +7,7 @@
 
 #include "numerics/philox.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,6 +127,7 @@ static uint16_t rd16(const unsigned char *p) {
 }
 
 #define WAV_MAX_BYTES ((uint64_t)1 << 32) /* 4 GiB: the format's own limit */
+#define WAV_READ_STEP ((size_t)1 << 20)   /* first read of the data chunk: 1 MiB */
 
 int ac_wav_read(const char *path, int channel, float **samples, size_t *count, double *rate,
                 char *err, size_t n) {
@@ -173,13 +175,35 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
                 break; /* the pad byte of an odd-sized chunk */
             }
         } else if (memcmp(ch, "data", 4) == 0) {
-            data = (unsigned char *)malloc(len ? (size_t)len : 1u);
+            /* the buffer grows as the data arrives: a chunk length larger than the file
+             * reserves nothing, and a truncated file keeps what it has */
+            const size_t want = (size_t)len;
+            size_t cap = want < WAV_READ_STEP ? (want ? want : 1u) : WAV_READ_STEP;
+            data = (unsigned char *)malloc(cap);
             if (!data) {
                 (void)fclose(f); /* read only */
                 snprintf(err, n, "out of memory reading '%s'", path);
                 return -1;
             }
-            data_len = fread(data, 1, len, f); /* a truncated file keeps what it has */
+            while (data_len < want) {
+                if (data_len == cap) {
+                    const size_t grown = want - cap > cap ? 2 * cap : want;
+                    unsigned char *more = (unsigned char *)realloc(data, grown);
+                    if (!more) {
+                        free(data);
+                        (void)fclose(f); /* read only */
+                        snprintf(err, n, "out of memory reading '%s'", path);
+                        return -1;
+                    }
+                    data = more;
+                    cap = grown;
+                }
+                const size_t got = fread(data + data_len, 1, cap - data_len, f);
+                data_len += got;
+                if (got == 0) {
+                    break;
+                }
+            }
             break;
         } else if (len > 0x7FFFFFF0u || fseek(f, (long)len + (long)(len & 1u), SEEK_CUR) != 0) {
             break;
@@ -234,7 +258,9 @@ int ac_wav_read(const char *path, int channel, float **samples, size_t *count, d
         } else {
             v = (double)(int32_t)rd32(s) / 2147483648.0;
         }
-        out[i] = isfinite(v) ? (float)v : 0.0f;
+        /* NaN, infinity and 64-bit values beyond the float range (which would turn into
+         * infinity) read as 0 */
+        out[i] = isfinite(v) && fabs(v) <= FLT_MAX ? (float)v : 0.0f;
     }
     free(data);
     *samples = out;
