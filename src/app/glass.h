@@ -76,7 +76,7 @@ typedef struct HemGlass {
     uint32_t lw[HEM_GLASS_LEVELS], lh[HEM_GLASS_LEVELS];
     /* this frame */
     int n;
-    int blur[HEM_GLASS_MAX];  /* the layer is glass (not solid): it needs the blur passes */
+    int blur[HEM_GLASS_MAX];     /* the layer is glass (not solid): it needs the blur passes */
     int level_of[HEM_GLASS_MAX]; /* the blur level it samples */
     int any_blur;
 } HemGlass;
@@ -87,9 +87,8 @@ void hem_glass_destroy(HemGlass *g);
 /** Set up this frame's layers (uniforms, and the textures for a new size). `live` is the rect
  *  of the live field or 3D view (framebuffer px; w 0 when there is none), `scale` the
  *  display scale. Returns 1 when the frame must be drawn into the glass's frame copy. */
-int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t fb_w,
-                      uint32_t fb_h, const float live[4], float scale, int solid,
-                      int reduce_motion);
+int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t fb_w, uint32_t fb_h,
+                      const float live[4], float scale, int solid, int reduce_motion);
 /** The texture to draw the frame into when hem_glass_prepare() returned 1. */
 WGPUTextureView hem_glass_frame_view(const HemGlass *g);
 /** The blur passes for layer i, from the frame copy (between render passes). */

@@ -250,10 +250,9 @@ void hem_ui_label(struct nk_context *ctx, const char *text, unsigned hex, nk_fla
     if (hem_ui_on_glass()) { /* rule (a): a status colour on glass sits on a solid patch */
         const struct nk_user_font *f = ctx->style.font;
         const float w = f->width(f->userdata, f->height, text, (int)strlen(text));
-        hem_ui_text_patch(nk_window_get_canvas(ctx),
-                          nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w,
-                                  f->height),
-                          hex);
+        hem_ui_text_patch(
+            nk_window_get_canvas(ctx),
+            nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w, f->height), hex);
     }
     nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
 }
@@ -267,10 +266,9 @@ void hem_ui_mono(struct nk_context *ctx, const char *text, unsigned hex, nk_flag
     if (hem_ui_on_glass()) {
         const struct nk_user_font *f = ctx->style.font;
         const float w = f->width(f->userdata, f->height, text, (int)strlen(text));
-        hem_ui_text_patch(nk_window_get_canvas(ctx),
-                          nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w,
-                                  f->height),
-                          hex);
+        hem_ui_text_patch(
+            nk_window_get_canvas(ctx),
+            nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w, f->height), hex);
     }
     nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
     if (g_font_mono) {

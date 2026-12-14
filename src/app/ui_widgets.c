@@ -56,7 +56,8 @@ void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned 
     }
     const float m = 0.15f * r.h;
     nk_fill_rect(cv, nk_rect(r.x - 2.0f * m, r.y - m, r.w + 4.0f * m, r.h + 2.0f * m),
-                 hem_theme_radius(HEM_UI_R_XS) * (r.h / HEM_TYPE_BASE), hem_nk(HEM_COL_RAISED, 255));
+                 hem_theme_radius(HEM_UI_R_XS) * (r.h / HEM_TYPE_BASE),
+                 hem_nk(HEM_COL_RAISED, 255));
 }
 
 void hem_ui_frame(double dt) {
@@ -918,10 +919,9 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
         const int n = (int)strlen(items[i]);
         const float tw = f->width(f->userdata, f->height, items[i], n);
         audit_fit(items[i], tw, sw);
-        const unsigned c = i == selected ? HEM_COL_TITLE
-                           : i == hovered
-                               ? (glass ? HEM_COL_TITLE : HEM_COL_TEXT)
-                               : hem_ui_text_color(HEM_COL_TEXT_DIM);
+        const unsigned c = i == selected  ? HEM_COL_TITLE
+                           : i == hovered ? (glass ? HEM_COL_TITLE : HEM_COL_TEXT)
+                                          : hem_ui_text_color(HEM_COL_TEXT_DIM);
         nk_draw_text(cv,
                      nk_rect(b.x + sw * (float)i + (sw - tw) * 0.5f, b.y + (b.h - f->height) * 0.5f,
                              tw + 2, f->height),

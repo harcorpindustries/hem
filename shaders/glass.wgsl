@@ -87,7 +87,7 @@ fn vs_glass(@builtin(vertex_index) i: u32) -> GOut {
 }
 
 // signed distance from p to a rounded box (negative inside)
-fn box(p: vec2<f32>, centre: vec2<f32>, half_size: vec2<f32>, r: f32) -> f32 {
+fn sd_box(p: vec2<f32>, centre: vec2<f32>, half_size: vec2<f32>, r: f32) -> f32 {
     let rr = min(r, min(half_size.x, half_size.y));
     let q = abs(p - centre) - half_size + vec2<f32>(rr);
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - rr;
@@ -104,7 +104,7 @@ fn erfc_approx(x: f32) -> f32 {
 
 fn shadow_layer(p: vec2<f32>, centre: vec2<f32>, half_size: vec2<f32>, r: f32,
                 s: vec4<f32>) -> f32 {
-    let d = box(p, centre + vec2<f32>(0.0, s.x), half_size + vec2<f32>(s.z), max(r + s.z, 0.0));
+    let d = sd_box(p, centre + vec2<f32>(0.0, s.x), half_size + vec2<f32>(s.z), max(r + s.z, 0.0));
     let sigma = max(s.y * 0.5, 0.5);
     return s.w * 0.5 * erfc_approx(d / (sigma * 1.41421356));
 }
@@ -127,7 +127,7 @@ fn fs_glass(v: GOut) -> @location(0) vec4<f32> {
     let half_size = u.a.zw * 0.5;
     let centre = u.a.xy + half_size;
     let r = u.b.z;
-    let d = box(p, centre, half_size, r);
+    let d = sd_box(p, centre, half_size, r);
     let cover = clamp(0.5 - d, 0.0, 1.0);
     var shade = 0.0;
     if (u.g.x > 0.5) {
@@ -142,10 +142,10 @@ fn fs_glass(v: GOut) -> @location(0) vec4<f32> {
         var offset = vec2<f32>(0.0);
         if (u.c.w > 0.0 && d < 0.0) {
             let t = clamp(1.0 + d / max(u.c.z, 1.0), 0.0, 1.0);
-            let gx = box(p + vec2<f32>(1.0, 0.0), centre, half_size, r) -
-                     box(p - vec2<f32>(1.0, 0.0), centre, half_size, r);
-            let gy = box(p + vec2<f32>(0.0, 1.0), centre, half_size, r) -
-                     box(p - vec2<f32>(0.0, 1.0), centre, half_size, r);
+            let gx = sd_box(p + vec2<f32>(1.0, 0.0), centre, half_size, r) -
+                     sd_box(p - vec2<f32>(1.0, 0.0), centre, half_size, r);
+            let gy = sd_box(p + vec2<f32>(0.0, 1.0), centre, half_size, r) -
+                     sd_box(p - vec2<f32>(0.0, 1.0), centre, half_size, r);
             let g = vec2<f32>(gx, gy);
             let n = select(vec2<f32>(0.0), g / length(g), length(g) > 1e-4);
             offset = -n * u.c.w * t * t;

@@ -2277,10 +2277,9 @@ static void prepare_frame(App *app, float t) {
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
     const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
     const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
-    app->w->glass_blur =
-        hem_glass_prepare(&app->w->glass, app->w->ui.glass, app->w->ui.n_glass,
-                          (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live, app->w->scale,
-                          hem_ui_glass_solid(), hem_ui_reduce_motion());
+    app->w->glass_blur = hem_glass_prepare(
+        &app->w->glass, app->w->ui.glass, app->w->ui.n_glass, (uint32_t)app->w->fb_w,
+        (uint32_t)app->w->fb_h, live, app->w->scale, hem_ui_glass_solid(), hem_ui_reduce_motion());
 }
 
 /* Settings the user and the system choose for glass and motion, in effect this frame: the
@@ -2298,8 +2297,8 @@ void hem_app_update_display(App *app) {
         hem_os_prefs_read(&app->os_prefs);
         app->os_prefs_at = now > 0.0 ? now : 1e-6;
     }
-    const int rt = display_pref(app->prefs.reduce_transparency,
-                                app->os_prefs.reduce_transparency, app->force_reduce_transparency);
+    const int rt = display_pref(app->prefs.reduce_transparency, app->os_prefs.reduce_transparency,
+                                app->force_reduce_transparency);
     const int ic = display_pref(app->prefs.increase_contrast, app->os_prefs.increase_contrast,
                                 app->force_increase_contrast);
     const int rm = display_pref(app->prefs.reduce_motion, app->os_prefs.reduce_motion,
@@ -2307,8 +2306,7 @@ void hem_app_update_display(App *app) {
     hem_ui_set_display(rt || ic, rm);
 }
 
-static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView target,
-                                        int clear) {
+static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView target, int clear) {
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;

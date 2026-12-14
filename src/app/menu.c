@@ -1805,7 +1805,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         }
         /* on glass a disabled item is label-2 and an enabled one label (label-3 is never on
          * glass); on the solid fallback, label-3 and label-2 as elsewhere */
-        const unsigned col = !it->enabled       ? hem_ui_text_color(HEM_COL_TEXT_DIM)
+        const unsigned col = !it->enabled               ? hem_ui_text_color(HEM_COL_TEXT_DIM)
                              : lit || hem_ui_on_glass() ? HEM_COL_TITLE
                                                         : HEM_COL_TEXT;
         const float cy = y + g.item_h * 0.5f;
@@ -1825,10 +1825,9 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         float right = r.x + r.w - g.right_pad;
         if (it->kind == MI_SUB) {
             const float ax = right - S(4), s = S(4);
-            nk_fill_triangle(cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
-                             hem_nk(it->enabled ? HEM_COL_TEXT
-                                                : hem_ui_text_color(HEM_COL_TEXT_DIM),
-                                    255));
+            nk_fill_triangle(
+                cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
+                hem_nk(it->enabled ? HEM_COL_TEXT : hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             right -= g.arrow_w + S(8);
         }
         const float lw = right - (r.x + g.text_x);

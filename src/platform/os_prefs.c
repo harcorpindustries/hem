@@ -93,8 +93,8 @@ void hem_os_prefs_read(HemOsPrefs *out) {
     if (!read) {
         read = 1;
         cached.reduce_transparency = -1; /* GNOME has no such setting */
-        cached.increase_contrast = gsettings_bool("org.gnome.desktop.a11y.interface",
-                                                  "high-contrast");
+        cached.increase_contrast =
+            gsettings_bool("org.gnome.desktop.a11y.interface", "high-contrast");
         const int anim = gsettings_bool("org.gnome.desktop.interface", "enable-animations");
         cached.reduce_motion = anim < 0 ? -1 : !anim;
         /* a high-contrast GTK theme chosen by name counts too */

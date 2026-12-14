@@ -179,7 +179,7 @@ on the panel, given in brackets.
 | --- | --- | --- |
 | `HEM_COL_BG` | `#0B0B0D` | App background, the gaps between panels |
 | `HEM_COL_PANEL` | `#15151A` | Docked panels: solid and flat |
-| `HEM_COL_RAISED` | `#1C1C1F` | Menus, sheets and dialogs (until they become glass), solid patches on glass |
+| `HEM_COL_RAISED` | `#1C1C1F` | Solid patches on glass; menus, sheets and dialogs when glass is drawn solid |
 | `HEM_COL_HEADER` | `#FFFFFF1A` (`#2D2D31`) | Idle control fill: buttons, combos, segmented track |
 | `HEM_COL_HOVER` | `#FFFFFF24` (`#36363A`) | Control hover |
 | `HEM_COL_PRESSED` | `#FFFFFF33` (`#444448`) | Pressed control, the highlighted menu item |
@@ -537,10 +537,10 @@ Alignment rules:
 
 ## Harc Design System
 
-**Status: tokens adopted.** The colours, text levels, radii, spacing tokens and focus ring
-below are what the app draws with: `src/app/theme_tokens.h` is generated from the map. The
-glass renderer and the remaining components (rollout steps 3 and 4) are still to land; until
-then menus, sheets and dialogs are solid `HEM_COL_RAISED`. HEM adopts its company's house design system, the Harc Design System
+**Status: tokens and glass adopted.** The colours, text levels, radii, spacing tokens, focus
+ring, glass and drop shadow below are what the app draws with: `src/app/theme_tokens.h` is
+generated from the map, and `src/app/glass.c` with `shaders/glass.wgsl` draws the glass. The
+remaining components (rollout step 4) are still to land. HEM adopts its company's house design system, the Harc Design System
 ([Harc Design System](docs/standards.md#harc-design)), read at commit
 `1474c8fc7565ef9cb58cc512c746a5d469a8572a` and rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`
 on 2026-12-14 (the tokens did not change). The machine-readable map is
@@ -768,6 +768,25 @@ The least tint that keeps 4.5:1 over a pure white backdrop (10 % fill on top) is
 label, 80.6 % for label-2 as drawn, 80.2 % for orange, 95.5 % for red and 97.9 % for label-3.
 82 % covers label and label-2, which is why rule (a) limits the text.
 
+### How HEM draws glass
+
+A container asks for glass with `hem_ui_glass()` where it would have filled its background.
+The UI renderer records where in the frame's draw list each request falls, and the frame is
+drawn in segments: everything up to a container, then the frame so far is halved (one to
+four times, until the blur's sigma is at most 6 texels), blurred with a separable Gaussian
+(`shaders/glass.wgsl`), and drawn inside the container's rounded rectangle with the tint and
+fill composed in sRGB, as the contrast checks compose them; then the container's contents.
+With glass on screen the frame is drawn into a copy and copied to the window at the end. The
+bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
+no line.
+
+The containers that are glass today: menus and submenus, context menus, every sheet (About,
+Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
+changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
+solid for now. While a container is glass, `hem_ui_glass_text()` makes the text helpers keep
+rule (a): label-3 steps up to label-2, and a status colour or a coloured mark gets a small
+solid `HEM_COL_RAISED` patch. The 3D view's X-ray switch sits on a patch too.
+
 ### Drop shadow
 
 Floating layers (menus, context menus, sheets, dialogs, popovers, tooltips, notices) take
@@ -854,9 +873,13 @@ glass doesn't bend.
 | Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
 | Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant |
 
-HEM reads them at start and when they change, where the platform allows. Each also has a
-setting of HEM's own (follow the system, on, or off), so every platform has all three
-(EN 301 549 V4.1.1 clause 11.7). They are settings like any other, so the
+HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
+Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
+on Linux (`gsettings`, and a `HighContrast` GTK theme). Each also has a setting of HEM's own
+(Settings > Display: follow the system, on, or off), so every platform has all three
+(EN 301 549 V4.1.1 clause 11.7). `--reduce-transparency`, `--increase-contrast` and
+`--reduce-motion` turn one on for a run; `gui.smoke_menu_solid` and `gui.smoke_about_solid`
+take their screenshots that way. They are settings like any other, so the
 [MCP 2026-07-28](docs/standards.md#mcp) server can read and set them too.
 
 ### Contrast
@@ -1088,10 +1111,10 @@ so the work is done in one place in the main loop.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
-- **Menus:** a `RAISED` card 4 px below the bar with a 12 px radius and no outline (tone and
-  space keep it apart). 4 px padding, 28 px items, at least 208 px wide. A white check mark
+- **Menus:** a glass card ("Glass" below) 4 px below the bar with a 12 px radius, the drop
+  shadow and no outline. 4 px padding, 28 px items, at least 208 px wide. A white check mark
   or radio dot (6 px) sits in the 32 px left column; the label starts at 32 px; the shortcut
-  is right-aligned in dim text, label-2 on the highlighted item; a submenu shows a small
+  is right-aligned in dim text (label-2 on glass and on the highlighted item); a submenu shows a small
   triangle. The highlighted item fills `PRESSED` (`HOVER` for the item whose submenu is
   open), inset 4 px with an 8 px radius. Separators are 9 px of space, no line. **Group
   captions** are 28 px rows with the group's name in dim text at 12 px (not selectable; the
@@ -1185,7 +1208,7 @@ is the system's; the theme above applies to everything in the window.
 ### Sheets (`src/app/sheets.c`)
 
 Modal cards over the window dimmed with `HEM_COL_SCRIM` (the canvas at 67 %), like the "Save
-changes?" dialog: `RAISED` card, 12 px radius, no outline, 24 px padding, title in the title font, buttons 32 px
+changes?" dialog: a glass card with the drop shadow, 12 px radius, no outline, 24 px padding, title in the title font, buttons 32 px
 high and 104 px wide along the bottom right. Every sheet draws its card with
 `hem_sheet_card()` and its title with `hem_sheet_title()`, so each is a named modal dialog
 for screen readers and keeps the keyboard focus inside it.

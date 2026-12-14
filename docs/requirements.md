@@ -98,6 +98,8 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-003 | Keyboard focus shall move between a window's controls in order and be visible. | Phase 12 | T | `gui.smoke_focus` |
 | REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow` |
 | REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
+| REQ-UI-006 | No surface, glass container, switch or control shall have a rim, border, outline or stroke; where a 3:1 boundary is needed, a solid fill shall give it. | Phase 12, DESIGN.md | T, I | `unit.no_rims`, `unit.design_tokens`, `unit.contrast` |
+| REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
 
 ## Platform, quality and security
 

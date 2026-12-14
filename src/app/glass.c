@@ -70,8 +70,8 @@ typedef struct GlassU {
     float a[4], b[4], c[4], d[4], e[4], f[4], g[4];
 } GlassU;
 
-#define SLOT       256u
-#define SLOTS      (1 + 3 * HEM_GLASS_MAX)
+#define SLOT          256u
+#define SLOTS         (1 + 3 * HEM_GLASS_MAX)
 #define SLOT_GLASS(i) (1u + 3u * (uint32_t)(i))
 #define SLOT_H(i)     (2u + 3u * (uint32_t)(i))
 #define SLOT_V(i)     (3u + 3u * (uint32_t)(i))
@@ -275,8 +275,8 @@ static void ensure_textures(HemGlass *g, uint32_t w, uint32_t h) {
         const uint32_t lw = w >> (k + 1), lh = h >> (k + 1);
         g->lw[k] = lw ? lw : 1;
         g->lh[k] = lh ? lh : 1;
-        g->level[k] =
-            make_texture(g, g->lw[k], g->lh[k], "glass-level", &g->level_view[k], &g->level_bind[k]);
+        g->level[k] = make_texture(g, g->lw[k], g->lh[k], "glass-level", &g->level_view[k],
+                                   &g->level_bind[k]);
         g->temp[k] =
             make_texture(g, g->lw[k], g->lh[k], "glass-temp", &g->temp_view[k], &g->temp_bind[k]);
     }
@@ -296,9 +296,8 @@ static void set4(float v[4], float a, float b, float c, float d) {
     v[3] = d;
 }
 
-int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t fb_w,
-                      uint32_t fb_h, const float live[4], float scale, int solid,
-                      int reduce_motion) {
+int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t fb_w, uint32_t fb_h,
+                      const float live[4], float scale, int solid, int reduce_motion) {
     g->n = 0;
     g->any_blur = 0;
     if (!g->gpu || !g->uniforms || n <= 0 || fb_w == 0 || fb_h == 0) {
@@ -310,8 +309,8 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         return 0;
     }
     g->n = n > HEM_GLASS_MAX ? HEM_GLASS_MAX : n;
-    const int srgb =
-        g->format == WGPUTextureFormat_BGRA8UnormSrgb || g->format == WGPUTextureFormat_RGBA8UnormSrgb;
+    const int srgb = g->format == WGPUTextureFormat_BGRA8UnormSrgb ||
+                     g->format == WGPUTextureFormat_RGBA8UnormSrgb;
     static const float sh1[5] = HEM_UI_SHADOW_1, sh2[5] = HEM_UI_SHADOW_2;
     const float solid_rgb[3] = {(float)hem_theme_channel(HEM_COL_RAISED, 16),
                                 (float)hem_theme_channel(HEM_COL_RAISED, 8),
@@ -351,11 +350,9 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         GlassU h;
         memset(&h, 0, sizeof h);
         set4(h.a, 1.0f / (float)g->lw[level], 0.0f, sigma, taps);
-        wgpuQueueWriteBuffer(g->gpu->queue, g->uniforms, (uint64_t)SLOT_H(i) * SLOT, &h,
-                             sizeof h);
+        wgpuQueueWriteBuffer(g->gpu->queue, g->uniforms, (uint64_t)SLOT_H(i) * SLOT, &h, sizeof h);
         set4(h.a, 0.0f, 1.0f / (float)g->lh[level], sigma, taps);
-        wgpuQueueWriteBuffer(g->gpu->queue, g->uniforms, (uint64_t)SLOT_V(i) * SLOT, &h,
-                             sizeof h);
+        wgpuQueueWriteBuffer(g->gpu->queue, g->uniforms, (uint64_t)SLOT_V(i) * SLOT, &h, sizeof h);
     }
     return g->any_blur;
 }

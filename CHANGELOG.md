@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Glass: menus, context menus, sheets, dialogs, combo lists and the view tabs over the
+  viewport are glass, the Harc Design System's material
+  ([Harc Design System](docs/standards.md#harc-design)): the backdrop blurred (12 px over
+  static chrome, with a refraction bend inside the edge; 28 px and no bend over the live field
+  or 3D view), tinted 82 % black and lifted by a 10 % white fill, with no rim, edge or
+  outline. Floating layers get Harc's two-layer drop shadow. Text on glass keeps to label and
+  label-2, so it stays 4.5:1 over any backdrop ([WCAG 2.2](docs/standards.md#wcag) 1.4.3);
+  dimmer text steps up and status colours get a solid patch. The system's Reduce
+  Transparency and Increase Contrast make glass solid, and Reduce Motion removes the bend
+  ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7), read on macOS, Windows
+  and Linux (GNOME). Settings > Display has each as follow the system, on or off, the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view action reads and sets them,
+  and `--reduce-transparency`, `--increase-contrast` and `--reduce-motion` force one for a
+  run. New tests: `gui.smoke_menu_solid`, `gui.smoke_about_solid`; new requirements
+  REQ-UI-006 (no rims) and REQ-UI-007 (glass follows the display settings).
+
 ### Changed
 
 - Design: the app now draws with the Harc Design System tokens

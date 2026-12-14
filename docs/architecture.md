@@ -246,6 +246,12 @@ Rules: a physics module depends on the world runtime's interfaces and the GPU nu
 library, never on another physics module (couplings go through the world's fields). Front
 ends depend on `hem_core` only through its headers.
 
+The app's platform layer (`src/platform/`) holds what differs between macOS, Windows and Linux:
+paths, the file dialog, trackpad gestures, the macOS menu bar, and the system's accessibility
+display settings (`os_prefs.c`: Reduce Transparency, Increase Contrast and Reduce Motion, read
+from `NSWorkspace`, the registry and `SystemParametersInfo`, or `gsettings`), which decide
+whether the app's glass is drawn solid and whether it moves (DESIGN.md, "OS preferences").
+
 ### Runtime and coupling view
 
 One world step, with modules on different time steps (sub-cycling). Every exchange goes
