@@ -42,6 +42,12 @@ static HemUiFocus g_focus_none;
 static HemUiFocus *g_fs = &g_focus_none;
 
 static int g_glass_text;
+static float g_win_w, g_win_h;
+
+void hem_ui_set_window_size(float w, float h) {
+    g_win_w = w;
+    g_win_h = h;
+}
 
 void hem_ui_glass_text(int on) {
     g_glass_text = on && !hem_ui_glass_solid();
@@ -326,6 +332,16 @@ int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, in
         const struct nk_vec2 wp = ctx->style.window.combo_padding;
         const float most = (float)(count * item_height) + (float)(count + 2) * sp.y + 2.0f * wp.y;
         size.y = size.y < most ? size.y : most;
+        /* the list stays inside the window: near the bottom edge it gets shorter (and
+         * scrolls), keeping at least two rows */
+        if (g_win_h > 0.0f) {
+            const float below = g_win_h - (b.y + b.h) - 2.0f * sp.y - wp.y;
+            const float least = 2.0f * (float)item_height + 2.0f * wp.y;
+            size.y = size.y > below ? (below > least ? below : least) : size.y;
+        }
+        if (g_win_w > 0.0f && size.x > g_win_w - b.x) {
+            size.x = g_win_w - b.x > b.w ? g_win_w - b.x : b.w;
+        }
         nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
         const int open = nk_combo_begin_label(
             ctx, selected >= 0 && selected < count ? items[selected] : "", size);
