@@ -3,7 +3,8 @@
 This document describes the design of the HEM desktop app: who it is for and how it is
 designed and reviewed (human-centred design), and the rules, tokens and components that make
 up its look. The code is the source of truth. When the two disagree,
-fix whichever one is wrong, and keep this file in step with `src/app/theme.h`.
+fix whichever one is wrong, and keep this file in step with `src/app/theme.h` and the
+design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 
 ## Principles
 
@@ -11,10 +12,11 @@ fix whichever one is wrong, and keep this file in step with `src/app/theme.h`.
    or gradients. If a divider seems necessary, try more space first.
 2. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
    near-black so the colormapped slice and plot traces carry the attention.
-3. **Colour means state.** Green, amber and red are reserved for meaning (ready / active,
-   running / warning, error / unstable). They are never used just for decoration.
-4. **Soft but tight corners.** Corners are rounded, but never more than 8 px in the current
-   style. The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
+3. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
+   red are reserved for warnings and errors, always with an icon and words; OK and ready are
+   white. Colour is never used just for decoration.
+4. **Soft but tight corners.** Controls have 8 px corners, panels, menus and dialogs 12 px.
+   The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
 5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
    is set in JetBrains Mono so it doesn't jitter while it updates.
 6. **Calm motion.** Hover, press and selection changes ease in over a few frames. Only the
@@ -161,75 +163,86 @@ accessibility checks.
 
 ## Colour
 
-A move to the house design system, the Harc Design System
-([Harc Design System](docs/standards.md#harc-design)), is planned: "Harc Design System
-(planned)" below has the new values. Until it lands, the values in this section are the ones
-the app uses.
+HEM's colours follow the house design system, the Harc Design System
+([Harc Design System](docs/standards.md#harc-design)). "Harc Design System" below has every
+decision and its contrast checks.
 
-All colours are defined once, in `src/app/theme.h`. Don't put raw hex values in panel code.
-Use the `HEM_COL_*` tokens (the only exceptions are the small set of derived tones listed
-under "Derived tones" below).
+All colours are defined once, in the design-token map `docs/design/harc-tokens.json`, from
+which `tools/design_tokens.py` generates `src/app/theme_tokens.h` (included by
+`src/app/theme.h`); CI fails if the header drifts from the map. Don't put raw hex values in
+panel code. Use the `HEM_COL_*` tokens. A Harc colour with alpha is drawn as its opaque value
+on the panel, given in brackets.
 
 ### Surfaces
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `HEM_COL_BG` | `#090B0A` | App background, the gaps between panels, dark text on accent fills |
-| `HEM_COL_PANEL` | `#111514` | Panel surface (all floating panels) |
-| `HEM_COL_HEADER` | `#161B19` | Raised surface: inputs, idle buttons, sliders, combos |
-| `HEM_COL_HOVER` | `#1D2421` | Control hover, focused text field |
-| `HEM_COL_PRESSED` | `#262E2A` | Pressed control, selected list row, segmented indicator |
-| `HEM_COL_BORDER` | `#1F2623` | Hairline, only where a divider is unavoidable |
+| `HEM_COL_BG` | `#0B0B0D` | App background, the gaps between panels |
+| `HEM_COL_PANEL` | `#15151A` | Docked panels: solid and flat |
+| `HEM_COL_RAISED` | `#1C1C1F` | Menus, sheets and dialogs (until they become glass), solid patches on glass |
+| `HEM_COL_HEADER` | `#FFFFFF1A` (`#2D2D31`) | Idle control fill: buttons, combos, segmented track |
+| `HEM_COL_HOVER` | `#FFFFFF24` (`#36363A`) | Control hover |
+| `HEM_COL_PRESSED` | `#FFFFFF33` (`#444448`) | Pressed control, the highlighted menu item |
+| `HEM_COL_FIELD` | `#FFFFFF65` (`#727275`) | Text and value fields: a 3:1 fill, no rim |
+| `HEM_COL_SCRIM` | `#0B0B0D` at 67 % | Behind sheets and dialogs |
+
+Nothing has a border: `HEM_COL_BORDER` is retired ("No rims, no borders" below).
 
 ### Text
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `HEM_COL_TITLE` | `#E7EEEA` | Section titles, values, hovered or selected text |
-| `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
-| `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
+| `HEM_COL_TITLE` | `#FFFFFF` (label) | Section titles, values, hovered text, all text on fields and on glass fills |
+| `HEM_COL_TEXT` | `#FFFFFFAD` (`#B4B4B5`, label-2) | Body text, idle control labels |
+| `HEM_COL_TEXT_DIM` | `#FFFFFF7A` (`#858588`, label-3) | Secondary labels, units, hints: on solid surfaces only |
+| `HEM_COL_ON_PRIMARY` | `#000000` | Text and icons on the white primary fill and on selected items |
 
-Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
-`WARN` and `ALERT` used as text) is at least 4.5:1 on every surface (`BG`, `PANEL`, `HEADER`,
-`HOVER`, `PRESSED`): the lowest pair, dim text or alert red on a selected row, is 4.6:1. CI
-checks every pair (`unit.contrast`), so a palette change that breaks one fails the build.
-Hairlines (`BORDER`) are decorative and never the only thing that tells controls apart.
+Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA. Every text colour is at
+least 4.5:1 on every surface it is drawn on, and the map lists which pairs those are
+(`allowed_text`): label-3 only on solid surfaces (4.62:1 at the lowest, on the raised
+surface), never on a fill or glass, where it would fall to 3.73:1 or less; on a field only
+label (4.80:1). CI checks every pair of the map, drawn or not (`unit.contrast`), so a palette
+change that breaks one fails the build.
 
 ### Semantic
 
 | Token | Hex | Meaning |
 | --- | --- | --- |
-| `HEM_COL_ACCENT` | `#5BFF8F` | Primary action, active toggle, ready / complete, INFO log tag |
-| `HEM_COL_WARN` | `#FFB000` | Running, sources, TF/SF box, WARN log tag |
-| `HEM_COL_ALERT` | `#FF5D54` | Error, numerical instability, FAIL log tag |
+| `HEM_COL_PRIMARY` | `#FFFFFF` | The primary action, an active toggle, selected items and tabs, ready / complete, INFO log tag |
+| `HEM_COL_ACCENT` | `#FFFFFF` | The old accent, now the same as `HEM_COL_PRIMARY` |
+| `HEM_COL_WARN` | `#FF9F0A` | Running, warnings, sources, TF/SF box, WARN log tag |
+| `HEM_COL_ALERT` | `#FF453A` | Error, numerical instability, FAIL log tag |
+| `HEM_COL_DANGER` | `#D70015` | The fill of destructive buttons, with white text |
+| `HEM_COL_FOCUS` | `#FFFFFF` at 70 % | The focus ring |
 
 Colour never carries meaning alone: notes say "Error:" or "Warning:", and states have a
-word next to their dot.
+word next to their dot. There is no green in the chrome.
 
 Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
 
 | State | Colour |
 | --- | --- |
 | No scene | text dim |
-| Ready / Paused / Complete | accent |
+| Ready / Paused / Complete | primary (white) |
 | Running | warn (pulsing dot) |
 | Unstable / Error | alert |
 
 ### Derived tones
 
 These tones are used inside widgets and plots, never as a surface or for text. They are
-tokens in `theme.h` too:
+tokens too:
 
 | Token | Hex | Where |
 | --- | --- | --- |
-| `HEM_COL_WELL` | `#0C0F0E` | Recessed wells: viewport card, segmented-control track, plots |
-| `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#1C2420` / `#27312C` | Plot grid lines / axis and zero lines, well outlines |
-| `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
-| `HEM_COL_KNOB_OFF` | `#C9D2CD` | Toggle knob when off |
-| `HEM_COL_SCROLL` / `_HOVER` / `_DRAG` | `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag), menu scroll thumb |
-| `HEM_COL_DANGER_HOVER` / `_PRESS` / `_TEXT` | `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+| `HEM_COL_WELL` | `#0B0B0D` | Recessed wells: viewport card, segmented-control track, plots |
+| `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#222222` / `#2F2F2F` | Plot grid lines / axis and zero lines |
+| `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#727275` → `#8A8A8D` | Switch track when off (idle → hover), slider and progress track: 3.79:1 on the panel |
+| `HEM_COL_KNOB_OFF` | `#FFFFFF` | Switch knob when off |
+| `HEM_COL_SCROLL` / `_HOVER` / `_DRAG` | `#8E8E91` / `#B4B4B5` / `#B4B4B5` | Scrollbar thumb (idle / hover / drag), menu scroll thumb |
+| `HEM_COL_PRIMARY_HOVER` / `_PRESS` | `#EBEBEB` / `#F0F0F0` | The primary fill hovered / pressed |
+| `HEM_COL_DANGER_HOVER` / `_PRESS` / `_TEXT` | `#C60013` / `#CA0014` / `#FFFFFF` | Destructive fill hovered / pressed / its label |
 | `HEM_COL_PHOTON` | `#EBFFF0` | The newest photons on a detector |
-| `HEM_COL_WHITE` / `HEM_COL_BLACK` | `#FFFFFF` / `#000000` | Tint and shade targets of hover and press |
+| `HEM_COL_WHITE` / `HEM_COL_BLACK` | `#FFFFFF` / `#000000` | Tint and shade targets |
 
 ### Plot traces
 
@@ -302,15 +315,18 @@ right for all three.
 | Token | Radius | Use |
 | --- | --- | --- |
 | `HEM_UI_R0` | 0 px | Full-bleed areas |
-| `HEM_UI_R_SM` | 6 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
-| `HEM_UI_R_MD` | 8 px | Panels, the viewport card, popups |
-| `HEM_UI_R_LG` | 8 px | Dialogs |
+| `HEM_UI_R_XS` | 2 px | Legend swatches, small marks, progress bars |
+| `HEM_UI_R_THUMB` | 4 px | Thumbnails, small inner shapes |
+| `HEM_UI_R_ICON` | 6 px | Icon tiles |
+| `HEM_UI_R_SM` | 8 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
+| `HEM_UI_R_MD` | 12 px | Panels, the viewport card, menus, popups |
+| `HEM_UI_R_LG` | 12 px | Sheets and dialogs |
 | `HEM_UI_RADIUS_MAX` | 12 px | Hard cap; never exceeded |
 
-Small exceptions, all below the 6 px step: sliders and scrollbars use 3 px, progress bars
-2 px. Toggle tracks, toggle knobs and status dots are fully round (pills and circles), which
-is allowed because they are smaller than the cap. Every value is multiplied by the display
-scale, and nothing has a border (`border = 0` throughout `hem_theme_apply()`).
+The steps are Harc's. Sliders and scrollbars use 3 px. Toggle tracks, toggle knobs and status
+dots are fully round (pills and circles), which is allowed because they are smaller than the
+cap. Every value is multiplied by the display scale, and nothing has a border
+(`border = 0` throughout `hem_theme_apply()`, checked by `tests/lint/no_rims.py`).
 
 ## Typography
 
@@ -519,19 +535,21 @@ Alignment rules:
   view that covers none of the view's labels (the axis lengths, the header and the colour
   bar).
 
-## Harc Design System (planned)
+## Harc Design System
 
-**Status: planned.** This section is the approved target the UI moves to. Until the later
-pull requests land, `src/app/theme.h` and the sections above hold the values the app draws
-with. HEM adopts its company's house design system, the Harc Design System
+**Status: tokens adopted.** The colours, text levels, radii, spacing tokens and focus ring
+below are what the app draws with: `src/app/theme_tokens.h` is generated from the map. The
+glass renderer and the remaining components (rollout steps 3 and 4) are still to land; until
+then menus, sheets and dialogs are solid `HEM_COL_RAISED`. HEM adopts its company's house design system, the Harc Design System
 ([Harc Design System](docs/standards.md#harc-design)), read at commit
 `1474c8fc7565ef9cb58cc512c746a5d469a8572a` and rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`
 on 2026-12-14 (the tokens did not change). The machine-readable map is
 `docs/design/harc-tokens.json` ([JSON](docs/standards.md#json)). It holds every Harc token HEM
 uses, the HEM token it becomes, the current and new values, the decision and its reason, the
-standard behind it, and every contrast check with its result. When the tokens change lands,
-`tools/design_tokens.py` generates the theme header from the map and recomputes every number
-in it, and CI fails if either drifts.
+standard behind it, and every contrast check with its result. `tools/design_tokens.py` generates the
+theme header (`src/app/theme_tokens.h`) and the pairs `unit.contrast` checks
+(`tests/unit/theme_pairs.h`) from the map and recomputes every number in it; CI fails if
+either drifts.
 
 Contrast is the [WCAG 2.2](docs/standards.md#wcag) relative-luminance ratio. HEM draws a Harc
 colour with alpha as its opaque value on the panel (`#FFFFFFAD` is drawn `#B4B4B5`), in 8-bit
@@ -597,8 +615,11 @@ needs a 3:1 boundary (a text field, a switch track, a slider track), the boundar
 fill with 3:1 contrast against its surface, never a line. Harc's own UX audit (finding F1)
 measures its control edges at 1.2 to 1.4:1; HEM answers it with the fill, not an edge.
 `HEM_COL_BORDER` is retired, with its three uses (the menu outline, the colour-bar frame and
-the particle legend frame). When the tokens change lands, `tests/lint/no_rims.py` fails a
-change that adopts a rim, border, edge or stroke token, or draws a stroke on glass or a switch.
+the particle legend frame); the menu separators and the About sheet's rule became space.
+`tests/lint/no_rims.py` (`unit.no_rims`, and the format job) fails a change that adopts a
+rim, border, edge or stroke token, gives a Nuklear style a border, or draws an outline or a
+rule in a function that draws glass, a floating layer or a switch. The map's own check
+(`unit.design_tokens`) also refuses a map that adopts such a token.
 
 ### Tokens, old and new
 
@@ -970,9 +991,8 @@ chrome.
    floating layers, spring motion.
 
 Each of steps 2 to 4 carries before-and-after screenshots in its CI artifacts for approval.
-When step 2 lands, this section replaces the colour, shape and motion values above, and
-principles 1 (no shadows), 3 (green, amber and red), 4 (8 px corners) and 6 (eased motion)
-are rewritten to match.
+Step 2 replaced the colour and shape values above and principles 3 and 4. Principles 1 (no
+shadows) and 6 (eased motion) change with step 4.
 
 ## Windows, editors and workspaces
 
@@ -1068,16 +1088,14 @@ so the work is done in one place in the main loop.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
-- **Menus:** a `HEADER` card 4 px below the bar with an 8 px radius and a 1 px `BORDER`
-  hairline (the one place a popup edge is needed: it lies on panels of nearly the same
-  tone). 4 px padding, 28 px items, at least 208 px wide. A check mark (accent strokes) or
-  radio dot (6 px, accent) sits in the 32 px left column; the label starts at 32 px; the
-  shortcut is right-aligned in dim text; a submenu shows a small triangle. The highlighted
-  item fills `PRESSED` (`HOVER` for the item whose submenu is open), inset 4 px with a 6 px
-  radius. Separators are 9 px rows with a 1 px `PRESSED` line. **Group captions** are
-  28 px rows with the group's name in dim text at 12 px (not selectable; the keys skip
-  them), with a 1 px `PRESSED` line above every caption but the first. Disabled items are
-  dim and do nothing.
+- **Menus:** a `RAISED` card 4 px below the bar with a 12 px radius and no outline (tone and
+  space keep it apart). 4 px padding, 28 px items, at least 208 px wide. A white check mark
+  or radio dot (6 px) sits in the 32 px left column; the label starts at 32 px; the shortcut
+  is right-aligned in dim text, label-2 on the highlighted item; a submenu shows a small
+  triangle. The highlighted item fills `PRESSED` (`HOVER` for the item whose submenu is
+  open), inset 4 px with an 8 px radius. Separators are 9 px of space, no line. **Group
+  captions** are 28 px rows with the group's name in dim text at 12 px (not selectable; the
+  keys skip them). Disabled items are dim and do nothing.
 - **Submenus** open beside their item, or to the left when there is no room.
 - **Mouse:** a press on a title opens its menu and moving along the bar switches; releasing
   over an item picks it (press, drag, release works too). A press anywhere else closes the
@@ -1166,8 +1184,8 @@ is the system's; the theme above applies to everything in the window.
 
 ### Sheets (`src/app/sheets.c`)
 
-Modal cards over the window dimmed with `HEM_COL_BG` at 67 %, like the "Save changes?"
-dialog: `PANEL` card, 8 px radius, 24 px padding, title in the title font, buttons 32 px
+Modal cards over the window dimmed with `HEM_COL_SCRIM` (the canvas at 67 %), like the "Save
+changes?" dialog: `RAISED` card, 12 px radius, no outline, 24 px padding, title in the title font, buttons 32 px
 high and 104 px wide along the bottom right. Every sheet draws its card with
 `hem_sheet_card()` and its title with `hem_sheet_title()`, so each is a named modal dialog
 for screen readers and keeps the keyboard focus inside it.
@@ -1227,8 +1245,8 @@ outside, or the click that opened the sheet, never closes one.
 
 Every control takes the keyboard focus (`hem_ui_focus_widget()`): buttons, icon buttons,
 toggles, segmented controls, tree rows, the Settings categories, number and text fields
-(`hem_ui_focus_edit()`) and choices (`hem_ui_combo()`). Tab moves a **2 px accent ring**, 2 px
-outside the control and following its radius, to the next one in drawing order (Shift+Tab
+(`hem_ui_focus_edit()`) and choices (`hem_ui_combo()`). Tab moves a **3 px ring of 70 % white**
+(`HEM_COL_FOCUS`), 2 px outside the control and following its radius, to the next one in drawing order (Shift+Tab
 back); Space or Enter activates it: a button acts, a field takes the cursor (Enter again
 commits and leaves the ring on it), a choice moves to its next item. The ring only appears
 after Tab, so pointer use looks the same as before; a click anywhere or Esc removes it. Text

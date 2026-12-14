@@ -2839,7 +2839,6 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
         }
     }
     free(px);
-    nk_stroke_rect(cv, nk_rect(cbx, cby, cbw, cbh), 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
     if (app->w->view.log_scale) {
         snprintf(buf, sizeof buf, signed_map ? "\xc2\xb1%.0f dB" : "\xe2\x88\x92%.0f dB",
                  (double)app->w->view.log_db);
@@ -3350,11 +3349,11 @@ void hem_confirm_dialog(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "confirm", full, NK_WINDOW_NO_SCROLLBAR)) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-        nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
+        nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_SCRIM, HEM_A_SCRIM));
         const float w = S(460), h = S(164);
         const struct nk_rect card = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
         nk_fill_rect(cv, card, hem_theme_radius(HEM_UI_R_LG) * app->w->scale,
-                     hem_nk(HEM_COL_PANEL, 255));
+                     hem_nk(HEM_COL_RAISED, 255));
         hem_ui_audit_overlay(card, HEM_UI_OVERLAY_MODAL);
         hem_a11y_ui_pane(ctx, HEM_A11Y_DIALOG, NULL);
         const char *name = app->current_path;

@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Design: the app now draws with the Harc Design System tokens
+  ([Harc Design System](docs/standards.md#harc-design)). `src/app/theme_tokens.h` is generated
+  from `docs/design/harc-tokens.json` by `tools/design_tokens.py`, and CI checks it is in
+  step and recomputes every contrast number in the map. The chrome is monochrome: neutral
+  greys (`#0B0B0D`, `#15151A`, `#1C1C1F`), white text at three levels, a white primary
+  button with black text and white selected tabs; warnings are orange `#FF9F0A` and errors red
+  `#FF453A`; there is no green. Text and value fields and switch, slider and progress tracks
+  are a 40 % white fill (3:1 against the panel, WCAG ([WCAG 2.2](docs/standards.md#wcag))
+  1.4.11) with no rim. Controls have 8 px corners, panels, menus and dialogs 12 px. The focus
+  ring is 3 px of 70 % white, 2 px outside the control. Menus, sheets and dialogs are the
+  solid raised surface with no outline, and the menu separators, the About sheet's rule and
+  the colour bars' frames are gone. `unit.contrast` checks every text, surface and non-text
+  pair of the map, including glass over a white backdrop; `unit.colormap_cvd` checks the
+  white, orange and red semantic set; the new `unit.no_rims` fails a rim, border or outline
+  on glass, switches or controls.
 - Design (planned): HEM's interface is to move to the company's house design system, the
   Harc Design System ([Harc Design System](docs/standards.md#harc-design)), in the approved
   18-point form. This change documents the target only; the app still draws with the current

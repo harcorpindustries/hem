@@ -1,7 +1,8 @@
 /*
- * Design tokens: palette, derived tones, typography, shape and the layout grid. The single
- * source of truth for every colour, type size, radius and spacing used by the UI, viewport and
- * plots (DESIGN.md). unit.ui_tokens checks that the app's code uses them.
+ * Design tokens: typography, the layout grid and the data colours, plus the generated Harc
+ * tokens (theme_tokens.h: colours, radii, spacing, glass, shadow, motion, focus ring). The
+ * single source of truth for every colour, type size, radius and spacing used by the UI,
+ * viewport and plots (DESIGN.md). unit.ui_tokens checks that the app's code uses them.
  */
 #ifndef HEM_APP_THEME_H
 #define HEM_APP_THEME_H
@@ -14,37 +15,9 @@ typedef struct HemRgba {
     ((HemRgba){(unsigned char)(((hex) >> 16) & 0xFF), (unsigned char)(((hex) >> 8) & 0xFF),        \
                (unsigned char)((hex) & 0xFF), 255})
 
-/* palette (minimal / flat: surfaces separated by spacing and tone, not borders) */
-#define HEM_COL_BG       0x090B0A /* app background */
-#define HEM_COL_PANEL    0x111514 /* panel surface */
-#define HEM_COL_HEADER   0x161B19 /* raised surface: inputs, idle controls */
-#define HEM_COL_BORDER   0x1F2623 /* hairlines where a divider is still needed */
-#define HEM_COL_HOVER    0x1D2421 /* control hover */
-#define HEM_COL_PRESSED  0x262E2A /* control pressed / selected */
-#define HEM_COL_TITLE    0xE7EEEA /* titles and primary text */
-#define HEM_COL_ACCENT   0x5BFF8F /* green: primary actions, active state */
-#define HEM_COL_WARN     0xFFB000 /* amber: running, warnings */
-#define HEM_COL_ALERT    0xFF5D54 /* red: errors, instability (>= 4.5:1 on every surface) */
-#define HEM_COL_TEXT     0xB9C6BF /* body text */
-#define HEM_COL_TEXT_DIM 0x8B9791 /* secondary labels (>= 4.5:1 on every surface) */
-
-/* derived tones: used inside widgets and plots, not as surfaces or text (DESIGN.md, "Derived
- * tones") */
-#define HEM_COL_WELL         0x0C0F0E /* recessed wells: viewport card, plots, segmented track */
-#define HEM_COL_GRID         0x1C2420 /* plot grid lines */
-#define HEM_COL_GRID_2       0x27312C /* plot axis and zero lines, well outlines */
-#define HEM_COL_SCROLL       0x2A322E /* scrollbar thumb, idle */
-#define HEM_COL_SCROLL_HOVER 0x37413C /* ... hovered */
-#define HEM_COL_SCROLL_DRAG  0x45514B /* ... dragged; menu scroll thumb */
-#define HEM_COL_DANGER_HOVER 0x3A1A18 /* danger button fill, hovered */
-#define HEM_COL_DANGER_PRESS 0x4A1F1C /* ... pressed */
-#define HEM_COL_DANGER_TEXT  0xFF7A70 /* ... its label when hovered */
-#define HEM_COL_TOGGLE_OFF   0x5C6862 /* toggle track when off (3.2:1 on the panel) */
-#define HEM_COL_TOGGLE_OFF_H 0x6A7770 /* ... hovered */
-#define HEM_COL_KNOB_OFF     0xC9D2CD /* toggle knob when off */
-#define HEM_COL_PHOTON       0xEBFFF0 /* newest photons on a detector */
-#define HEM_COL_WHITE        0xFFFFFF /* tint target: slider and knob hover, button hover */
-#define HEM_COL_BLACK        0x000000 /* shade target: button press */
+/* colours, radii, the 4 px grid, glass, shadow, motion and the focus ring: generated from the
+ * Harc design-token map (docs/design/harc-tokens.json, tools/design_tokens.py) */
+#include "app/theme_tokens.h"
 
 /* typography (ISO 9241-112:2025 and 9241-125:2017: a few sizes, one face per role). The base
  * size in logical px, then each role as a multiple of it; all are multiplied by the display
@@ -63,18 +36,9 @@ typedef struct HemRgba {
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
  * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
  * 2008, "Color Universal Design"). Traces are also used as text: >= 4.5:1 on the panel. */
-#define HEM_TRACE_COUNT 6
-#define HEM_TRACE_COLORS                                                                           \
-    { 0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF }
-#define HEM_SPECIES_COLORS                                                                         \
-    { 0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00 }
-
-/* shape: radius never exceeds 12px; the minimal style uses at most 8px */
-#define HEM_UI_RADIUS_MAX 12.0f
-#define HEM_UI_R0         0.0f /* full-bleed areas */
-#define HEM_UI_R_SM       6.0f /* buttons, inputs, toggles */
-#define HEM_UI_R_MD       8.0f /* panels, cards, popups */
-#define HEM_UI_R_LG       8.0f /* dialogs */
+#define HEM_TRACE_COUNT    6
+#define HEM_TRACE_COLORS   {0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF}
+#define HEM_SPECIES_COLORS {0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00}
 
 /* layout grid (logical px; multiplied by the display scale). Everything sits on a 4 px base
  * unit: see "Spacing and layout" in DESIGN.md */

@@ -1743,10 +1743,9 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
     const Geo g = geo(app);
     int pressed_row = -1;
     hem_a11y_ui_pane(ctx, HEM_A11Y_MENU, NULL);
-    /* raised popup surface; a hairline keeps it apart from panels of nearly the same tone */
-    nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, hem_nk(HEM_COL_HEADER, 255));
-    nk_stroke_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, 1.0f,
-                   hem_nk(HEM_COL_BORDER, 255));
+    /* the raised surface, no outline: tone and spacing keep it apart (DESIGN.md, "No rims, no
+     * borders") */
+    nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
     /* a list taller than the window scrolls: clip to the card, and show where we are */
     const float content = list_height(app, l);
     nk_push_scissor(cv, nk_rect(r.x, r.y + 1, r.w, r.h - 2));
@@ -1759,19 +1758,11 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
     float y = r.y + g.pad - scroll;
     for (int i = 0; i < l->n; ++i) {
         const MItem *it = &l->it[i];
-        if (it->kind == MI_SEP) {
-            const float ly = floorf(y + g.sep_h * 0.5f) + 0.5f;
-            nk_stroke_line(cv, r.x + S(12), ly, r.x + r.w - S(12), ly, 1.0f,
-                           hem_nk(HEM_COL_PRESSED, 255));
+        if (it->kind == MI_SEP) { /* groups are kept apart by space, not a rule */
             y += g.sep_h;
             continue;
         }
-        if (it->kind == MI_HEAD) { /* a caption over its group, a rule above all but the first */
-            if (i > 0) {
-                const float ly = floorf(y) + 0.5f;
-                nk_stroke_line(cv, r.x + S(12), ly, r.x + r.w - S(12), ly, 1.0f,
-                               hem_nk(HEM_COL_PRESSED, 255));
-            }
+        if (it->kind == MI_HEAD) { /* a caption over its group */
             const int hn = (int)strlen(it->label);
             nk_draw_text(cv,
                          nk_rect(r.x + S(12), y + (g.item_h - f->height) * 0.5f + S(2),
@@ -1840,8 +1831,10 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         if (key[0]) {
             const int kn = (int)strlen(key);
             const float kw = f->width(f->userdata, f->height, key, kn);
+            /* label-3 is below 4.5:1 on a fill: on a lit row the shortcut steps up to label-2 */
             nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key, kn,
-                         f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+                         f, nk_rgba(0, 0, 0, 0),
+                         hem_nk(lit ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255));
             hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
         } else {
             hem_ui_fit_text(f, label, sizeof label, lw);

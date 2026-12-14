@@ -96,11 +96,12 @@ static struct nk_rect g_card;
 struct nk_rect hem_sheet_card(App *app, float w, float h) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_rect full = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
-    nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_BG, 170));
+    nk_fill_rect(cv, full, 0, hem_nk(HEM_COL_SCRIM, HEM_A_SCRIM));
     w = w > full.w - S(32) ? full.w - S(32) : w;
     h = h > full.h - S(32) ? full.h - S(32) : h;
     const struct nk_rect c = nk_rect((full.w - w) * 0.5f, (full.h - h) * 0.45f, w, h);
-    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_PANEL, 255));
+    /* a floating layer: the raised surface, no outline (glass with the glass renderer) */
+    nk_fill_rect(cv, c, hem_theme_radius(HEM_UI_R_LG) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
     hem_ui_audit_overlay(c, HEM_UI_OVERLAY_MODAL);
     hem_a11y_ui_pane(app->w->nk, HEM_A11Y_DIALOG, NULL); /* a modal dialog for screen readers */
     g_card = c;
@@ -222,8 +223,7 @@ static void about_sheet(App *app) {
     y += lh + S(12);
     /* the company: its lockup (clear space a quarter of the mark around it), the credit, its
      * site and the copyright */
-    nk_stroke_line(cv, c.x + S(24), y, c.x + c.w - S(24), y, 1.0f, hem_nk(HEM_COL_PRESSED, 255));
-    y += S(16);
+    y += S(16); /* space, not a rule, keeps the company apart */
     hem_brand_draw_lockup(ctx, &app->brand, HEM_BRAND_ABOUT, c.x + S(24), y, app->w->scale);
     y += S(HEM_UI_BRAND_ABOUT_MARK) + S(12);
     hem_ui_text_bottom(cv, f, c.x + S(24), y + f->height, HEM_BRAND_CREDIT, HEM_COL_TEXT);
@@ -465,11 +465,13 @@ static void palette_sheet(App *app) {
                          hem_nk(HEM_COL_ACCENT, 255));
         }
         float right = r.x + r.w - S(12);
+        /* label-3 is below 4.5:1 on a fill: on the chosen row dim text steps up to label-2 */
+        const int hot = i == app->palette_hot && cmd->enabled;
+        const unsigned dim = hot ? HEM_COL_TEXT : HEM_COL_TEXT_DIM;
         if (cmd->key[0]) {
             const int kn = (int)strlen(cmd->key);
             const float kw = m->width(m->userdata, m->height, cmd->key, kn);
-            hem_ui_text_bottom(cv, m, right - kw, cy + m->height * 0.5f, cmd->key,
-                               HEM_COL_TEXT_DIM);
+            hem_ui_text_bottom(cv, m, right - kw, cy + m->height * 0.5f, cmd->key, dim);
             right -= kw + S(24);
         }
         char text[160];
@@ -483,7 +485,7 @@ static void palette_sheet(App *app) {
         if (name != text) {
             char head[160];
             snprintf(head, sizeof head, "%.*s", (int)(name - text), text);
-            const float hw = hem_ui_text_bottom(cv, f, tx, by, head, HEM_COL_TEXT_DIM);
+            const float hw = hem_ui_text_bottom(cv, f, tx, by, head, dim);
             hem_ui_text_bottom(cv, f, tx + hw, by, name, name_col);
         } else {
             hem_ui_text_bottom(cv, f, tx, by, text, name_col);
@@ -631,12 +633,13 @@ static void settings_sheet(App *app) {
         const struct nk_rect r = nk_rect(c.x + S(16), top + row * (float)i, list_w, row);
         const int sel = app->settings_tab == i;
         const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, r);
+        /* the active tab is white with black text: a fill change of 17:1, not a colour alone */
         if (sel || hover) {
             nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                         hem_nk(sel ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
+                         hem_nk(sel ? HEM_COL_PRIMARY : HEM_COL_HOVER, 255));
         }
         hem_ui_text_bottom(cv, f, r.x + S(12), r.y + (row + f->height) * 0.5f, k_settings_tabs[i],
-                           sel || hover ? HEM_COL_TITLE : HEM_COL_TEXT);
+                           sel ? HEM_COL_ON_PRIMARY : (hover ? HEM_COL_TITLE : HEM_COL_TEXT));
         int pick = hem_ui_clicked(ctx, r) || hem_ui_focus_widget(ctx, r, S(6), app->w->scale);
         HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_TAB, k_settings_tabs[i], r);
         if (ak) {

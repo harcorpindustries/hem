@@ -3,8 +3,9 @@
  * gui.a11y_size, `hem --a11y-test`). Each follows the procedure of a WCAG 2.2 success
  * criterion; DESIGN.md ("Accessibility") maps them.
  *
- *   - 2.4.7 / 2.4.13 / 1.4.11: the focus ring (accent, 2 px) is at least 3:1 against every
- *     surface it can be drawn on, and so are the selection bar and the toggle track;
+ *   - 2.4.7 / 2.4.13 / 1.4.11: the focus ring (70 % white, 3 px, 2 px outside the control) is
+ *     at least 3:1 against every surface it can be drawn on, and so are the selected-item fill
+ *     and the switch track (unit.contrast checks every pair of the design-token map);
  *   - 2.5.8: the target-size rule, its spacing exception included;
  *   - 2.4.11: "entirely hidden" against overlays;
  *   - 2.4.3: the reading-order rule the Tab walk uses;
@@ -25,14 +26,26 @@ typedef struct Named {
 } Named;
 
 static const Named k_surfaces[] = {
-    {"BG", HEM_COL_BG},       {"PANEL", HEM_COL_PANEL},     {"HEADER", HEM_COL_HEADER},
-    {"HOVER", HEM_COL_HOVER}, {"PRESSED", HEM_COL_PRESSED},
+    {"BG", HEM_COL_BG},         {"PANEL", HEM_COL_PANEL}, {"RAISED", HEM_COL_RAISED},
+    {"HEADER", HEM_COL_HEADER}, {"HOVER", HEM_COL_HOVER}, {"PRESSED", HEM_COL_PRESSED},
+    {"FIELD", HEM_COL_FIELD},
 };
 #define N_SURFACES ((int)(sizeof k_surfaces / sizeof k_surfaces[0]))
 
-static void at_least(const char *what, unsigned fg, double min) {
+/* fg at alpha a over bg, 8 bits per channel */
+static unsigned over(unsigned fg, unsigned a, unsigned bg) {
+    unsigned out = 0;
+    for (int shift = 16; shift >= 0; shift -= 8) {
+        const unsigned f = (fg >> shift) & 0xFFu, b = (bg >> shift) & 0xFFu;
+        out |= ((f * a + b * (255u - a) + 127u) / 255u) << shift;
+    }
+    return out;
+}
+
+/* fg drawn at alpha a (255: opaque) on every surface: at least min against that surface */
+static void at_least(const char *what, unsigned fg, unsigned a, double min) {
     for (int s = 0; s < N_SURFACES; ++s) {
-        const double r = hem_a11y_contrast(fg, k_surfaces[s].hex);
+        const double r = hem_a11y_contrast(over(fg, a, k_surfaces[s].hex), k_surfaces[s].hex);
         if (r < min) {
             fprintf(stderr, "  %s on %s: %.2f:1, below %.1f:1\n", what, k_surfaces[s].name, r, min);
         }
@@ -46,19 +59,22 @@ static void test_contrast_formula(void) {
 }
 
 static void test_focus_visible(void) {
-    /* the ring is drawn in the accent colour, 2 px outside the control, on whatever surface
-     * is around it: at least 3:1 against each, so it is seen against what it replaces */
-    at_least("focus ring (ACCENT)", HEM_COL_ACCENT, HEM_A11Y_FOCUS_MIN);
-    /* a primary button is accent-filled: its ring sits on the surface around it, with a 2 px
-     * gap of that surface, so the ring never touches the fill */
+    /* the ring is 70 % white, 3 px wide and 2 px outside the control, on whatever surface is
+     * around it: at least 3:1 against each, so it is seen against what it replaces */
+    CHECK(HEM_UI_FOCUS_W >= 2.0f); /* 2.4.13: at least 2 px thick */
+    at_least("focus ring", HEM_COL_FOCUS, HEM_A_FOCUS, HEM_A11Y_FOCUS_MIN);
+    /* a primary button is white: its ring sits on the surface around it, with a 2 px gap of
+     * that surface, so the ring never touches the fill */
     printf("  focus ring: >= %.1f:1 on every surface\n", HEM_A11Y_FOCUS_MIN);
 }
 
 static void test_states_not_colour_only(void) {
-    /* the selected tree row has an accent bar; the switch's track on and off */
-    at_least("selection bar (ACCENT)", HEM_COL_ACCENT, 3.0);
-    CHECK(hem_a11y_contrast(HEM_COL_ACCENT, HEM_COL_PANEL) >= 3.0);
-    CHECK(hem_a11y_contrast(0x5C6862u, HEM_COL_PANEL) >= 3.0); /* toggle track, off */
+    /* a selected item is a white fill with black text; the switch's track on and off */
+    at_least("selected item (PRIMARY)", HEM_COL_PRIMARY, 255u, 3.0);
+    CHECK(hem_a11y_contrast(HEM_COL_ON_PRIMARY, HEM_COL_PRIMARY) >= 4.5);
+    CHECK(hem_a11y_contrast(HEM_COL_PRIMARY, HEM_COL_PANEL) >= 3.0);
+    CHECK(hem_a11y_contrast(HEM_COL_TOGGLE_OFF, HEM_COL_PANEL) >= 3.0); /* switch track, off */
+    CHECK(hem_a11y_contrast(HEM_COL_TOGGLE_OFF, HEM_COL_RAISED) >= 3.0);
 }
 
 static void test_target_size(void) {

@@ -200,17 +200,20 @@ int hem_ui_focus_target(struct nk_context *ctx, struct nk_rect ring, struct nk_r
              * ring's width */
             struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
             const struct nk_rect old = cv->clip;
-            const float g = 2.0f * scale, m = 4.0f * scale;
+            /* Harc's ring: HEM_UI_FOCUS_W wide, HEM_UI_FOCUS_OFFSET outside the control, white
+             * at 70 % (WCAG 2.2 2.4.7, 2.4.13); the stroke is centred half its width out */
+            const float g = HEM_UI_FOCUS_OFFSET * scale, w = HEM_UI_FOCUS_W * scale;
+            const float c = g + 0.5f * w, m = g + w + scale;
             const struct nk_rect wide =
                 nk_rect(old.x - m, old.y - m, old.w + 2.0f * m, old.h + 2.0f * m);
-            struct nk_rect outer = ring; /* the ring's outer edge: its gap plus half its width */
-            outer.x -= g + scale;
-            outer.y -= g + scale;
-            outer.w += 2.0f * (g + scale);
-            outer.h += 2.0f * (g + scale);
+            struct nk_rect outer = ring; /* the ring's outer edge: its gap plus its width */
+            outer.x -= g + w;
+            outer.y -= g + w;
+            outer.w += 2.0f * (g + w);
+            outer.h += 2.0f * (g + w);
             nk_push_scissor(cv, wide);
-            nk_stroke_rect(cv, nk_rect(ring.x - g, ring.y - g, ring.w + 2 * g, ring.h + 2 * g),
-                           radius + g, 2.0f * scale, hem_nk(HEM_COL_ACCENT, 255));
+            nk_stroke_rect(cv, nk_rect(ring.x - c, ring.y - c, ring.w + 2 * c, ring.h + 2 * c),
+                           radius + c, w, hem_nk(HEM_COL_FOCUS, HEM_A_FOCUS));
             nk_push_scissor(cv, old);
             drawn = 1;
             whole = outer.x >= wide.x - 0.5f && outer.y >= wide.y - 0.5f &&
@@ -599,9 +602,12 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
     const float r = hem_theme_radius(HEM_UI_R_SM) * scale;
     struct nk_color fill, text;
     if (kind == HEM_BTN_PRIMARY) {
-        fill = mix(hem_nk(accent, 255), hem_nk(HEM_COL_WHITE, 255), 0.14f * an->hover);
-        fill = mix(fill, hem_nk(HEM_COL_BLACK, 255), 0.18f * an->press);
-        text = hem_nk(HEM_COL_BG, 255);
+        /* monochrome: white with black on it, whatever the state (the state has its own tag
+         * with words); Harc's brightness steps on hover and press */
+        (void)accent;
+        fill = mix(hem_nk(HEM_COL_PRIMARY, 255), hem_nk(HEM_COL_PRIMARY_HOVER, 255), an->hover);
+        fill = mix(fill, hem_nk(HEM_COL_PRIMARY_PRESS, 255), an->press);
+        text = hem_nk(HEM_COL_ON_PRIMARY, 255);
     } else if (kind == HEM_BTN_DANGER) {
         fill = mix(hem_nk(HEM_COL_HEADER, 255), hem_nk(HEM_COL_DANGER_HOVER, 255), an->hover);
         fill = mix(fill, hem_nk(HEM_COL_DANGER_PRESS, 255), an->press);
@@ -780,8 +786,9 @@ int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_colo
                  nk_rgba(0, 0, 0, 0), tcol);
     y += tf->height + 4.0f * scale;
     if (body && body[0]) {
+        /* on the card's fill: label-2 (label-3 is below 4.5:1 on a fill) */
         draw_wrapped(cv, f, nk_rect(b.x + px, y, w, b.y + b.h - 12.0f * scale - y), body,
-                     hem_nk(HEM_COL_TEXT_DIM, 255));
+                     hem_nk(HEM_COL_TEXT, 255));
     }
     return clicked;
 }
@@ -906,11 +913,11 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     const struct nk_rect track = nk_rect(b.x, b.y + (b.h - th) * 0.5f, tw, th);
     const struct nk_color off =
         mix(hem_nk(HEM_COL_TOGGLE_OFF, 255), hem_nk(HEM_COL_TOGGLE_OFF_H, 255), an->hover);
-    nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_ACCENT, 255), an->on));
+    nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_PRIMARY, 255), an->on));
     const float k = th - 4.0f * scale;
     const float kx = track.x + 2.0f * scale + (tw - k - 4.0f * scale) * an->on;
     nk_fill_rect(cv, nk_rect(kx, track.y + 2.0f * scale, k, k), k * 0.5f,
-                 mix(hem_nk(HEM_COL_KNOB_OFF, 255), hem_nk(HEM_COL_BG, 255), an->on));
+                 mix(hem_nk(HEM_COL_KNOB_OFF, 255), hem_nk(HEM_COL_ON_PRIMARY, 255), an->on));
 
     const struct nk_user_font *f = ctx->style.font;
     const int n = (int)strlen(label);

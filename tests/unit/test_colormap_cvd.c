@@ -14,8 +14,9 @@
  *   for normal vision, and for cividis also for all three deficiencies;
  * - the diverging map gets lighter away from zero on both sides, and its two sides stay apart
  *   (CIEDE2000 >= 20 from a quarter of full scale on) for every kind of vision;
- * - every pair of trace colours and of species colours is at least 10 apart (CIEDE2000) for
- *   every kind of vision, and trace colours used as text keep 4.5:1 on the panel.
+ * - every pair of trace colours, of species colours and of the semantic set (primary white,
+ *   warning orange, error red: docs/design/harc-tokens.json) is at least 10 apart (CIEDE2000)
+ *   for every kind of vision, and trace colours used as text keep 4.5:1 on the panel.
  */
 #include "hem_test.h"
 
@@ -236,6 +237,9 @@ static void test_categorical(void) {
     static const unsigned species[6] = HEM_SPECIES_COLORS;
     check_palette("traces ", traces, HEM_TRACE_COUNT);
     check_palette("species", species, 6);
+    /* the semantic set of the design-token map: no green, so white, orange and red */
+    static const unsigned semantic[HEM_COL_SEMANTIC_N] = HEM_COL_SEMANTIC;
+    check_palette("semantic", semantic, HEM_COL_SEMANTIC_N);
     const double panel = luminance(HEM_COL_PANEL);
     for (int i = 0; i < HEM_TRACE_COUNT; ++i) {
         const double r = (luminance(traces[i]) + 0.05) / (panel + 0.05);

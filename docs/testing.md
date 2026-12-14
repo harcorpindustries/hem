@@ -61,7 +61,7 @@ cases, the test oracle (how a result is judged right) and the tests.
 | C API and SDK (`include/hem`, `src/api`) | Exported functions, struct layouts | Interface testing, ABI snapshots | Declared exports; recorded layouts | `unit.api`, `unit.abi`, `gpu.api`, SDK step |
 | CLI (`src/cli`) | Flags, outputs, refused inputs | Equivalence partitioning (valid and refused runs), scenario | Exit codes and output files | `unit.cli_*`, `gpu.cli_*` |
 | MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages, fuzzing) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke`, `fuzz.mcp` |
-| App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.menubar`, `unit.logbuf` |
+| App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.design_tokens`, `unit.no_rims`, `unit.menubar`, `unit.logbuf` |
 
 ## Coverage
 

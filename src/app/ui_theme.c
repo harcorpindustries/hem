@@ -11,6 +11,8 @@ struct nk_color hem_nk(unsigned hex, unsigned char alpha) {
 
 static const struct nk_user_font *g_font_title, *g_font_mono, *g_font_small;
 
+static const unsigned k_traces[HEM_TRACE_COUNT] = HEM_TRACE_COLORS;
+
 void hem_theme_set_fonts(const struct nk_user_font *title, const struct nk_user_font *mono,
                          const struct nk_user_font *small) {
     g_font_title = title;
@@ -35,26 +37,28 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     t[NK_COLOR_TEXT] = hem_nk(HEM_COL_TEXT, 255);
     t[NK_COLOR_WINDOW] = hem_nk(HEM_COL_PANEL, 255);
     t[NK_COLOR_HEADER] = hem_nk(HEM_COL_PANEL, 255);
-    t[NK_COLOR_BORDER] = hem_nk(HEM_COL_BORDER, 255);
+    t[NK_COLOR_BORDER] = hem_nk(HEM_COL_PANEL, 0); /* no borders, rims or outlines */
     t[NK_COLOR_BUTTON] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_BUTTON_HOVER] = hem_nk(HEM_COL_HOVER, 255);
     t[NK_COLOR_BUTTON_ACTIVE] = hem_nk(HEM_COL_PRESSED, 255);
     t[NK_COLOR_TOGGLE] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_TOGGLE_HOVER] = hem_nk(HEM_COL_HOVER, 255);
-    t[NK_COLOR_TOGGLE_CURSOR] = hem_nk(HEM_COL_ACCENT, 255);
+    t[NK_COLOR_TOGGLE_CURSOR] = hem_nk(HEM_COL_PRIMARY, 255);
     t[NK_COLOR_SELECT] = hem_nk(HEM_COL_PANEL, 255);
-    t[NK_COLOR_SELECT_ACTIVE] = hem_nk(HEM_COL_PRESSED, 255);
-    t[NK_COLOR_SLIDER] = hem_nk(HEM_COL_HEADER, 255);
+    t[NK_COLOR_SELECT_ACTIVE] = hem_nk(HEM_COL_PRIMARY, 255);
+    t[NK_COLOR_SLIDER] = hem_nk(HEM_COL_TOGGLE_OFF, 255);
     t[NK_COLOR_SLIDER_CURSOR] = hem_nk(HEM_COL_TITLE, 255);
     t[NK_COLOR_SLIDER_CURSOR_HOVER] = hem_nk(HEM_COL_WHITE, 255);
-    t[NK_COLOR_SLIDER_CURSOR_ACTIVE] = hem_nk(HEM_COL_ACCENT, 255);
-    t[NK_COLOR_PROPERTY] = hem_nk(HEM_COL_HEADER, 255);
-    t[NK_COLOR_EDIT] = hem_nk(HEM_COL_HEADER, 255);
-    t[NK_COLOR_EDIT_CURSOR] = hem_nk(HEM_COL_ACCENT, 255);
+    t[NK_COLOR_SLIDER_CURSOR_ACTIVE] = hem_nk(HEM_COL_PRIMARY, 255);
+    /* fields: a 3:1 fill (1.4.11) with label text, no rim */
+    t[NK_COLOR_PROPERTY] = hem_nk(HEM_COL_FIELD, 255);
+    t[NK_COLOR_EDIT] = hem_nk(HEM_COL_FIELD, 255);
+    t[NK_COLOR_EDIT_CURSOR] = hem_nk(HEM_COL_PRIMARY, 255);
     t[NK_COLOR_COMBO] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_CHART] = hem_nk(HEM_COL_WELL, 255);
-    t[NK_COLOR_CHART_COLOR] = hem_nk(HEM_COL_ACCENT, 255);
-    t[NK_COLOR_CHART_COLOR_HIGHLIGHT] = hem_nk(HEM_COL_WARN, 255);
+    /* a chart's line is data: the first trace colour (data colours are not the chrome's) */
+    t[NK_COLOR_CHART_COLOR] = hem_nk(k_traces[0], 255);
+    t[NK_COLOR_CHART_COLOR_HIGHLIGHT] = hem_nk(k_traces[1], 255);
     t[NK_COLOR_SCROLLBAR] = hem_nk(HEM_COL_PANEL, 0);
     t[NK_COLOR_SCROLLBAR_CURSOR] = hem_nk(HEM_COL_SCROLL, 255);
     t[NK_COLOR_SCROLLBAR_CURSOR_HOVER] = hem_nk(HEM_COL_SCROLL_HOVER, 255);
@@ -63,7 +67,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     t[NK_COLOR_KNOB] = hem_nk(HEM_COL_HEADER, 255);
     t[NK_COLOR_KNOB_CURSOR] = hem_nk(HEM_COL_TITLE, 255);
     t[NK_COLOR_KNOB_CURSOR_HOVER] = hem_nk(HEM_COL_WHITE, 255);
-    t[NK_COLOR_KNOB_CURSOR_ACTIVE] = hem_nk(HEM_COL_ACCENT, 255);
+    t[NK_COLOR_KNOB_CURSOR_ACTIVE] = hem_nk(HEM_COL_PRIMARY, 255);
     nk_style_from_table(ctx, t);
 
     struct nk_style *s = &ctx->style;
@@ -108,15 +112,16 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->selectable.normal = nk_style_item_color(none);
     s->selectable.hover = nk_style_item_color(hem_nk(HEM_COL_HOVER, 255));
     s->selectable.pressed = nk_style_item_color(hem_nk(HEM_COL_PRESSED, 255));
-    s->selectable.normal_active = nk_style_item_color(hem_nk(HEM_COL_PRESSED, 255));
-    s->selectable.hover_active = nk_style_item_color(hem_nk(HEM_COL_PRESSED, 255));
-    s->selectable.pressed_active = nk_style_item_color(hem_nk(HEM_COL_PRESSED, 255));
+    /* selected: white with black text, so selection is a fill change, not a colour alone */
+    s->selectable.normal_active = nk_style_item_color(hem_nk(HEM_COL_PRIMARY, 255));
+    s->selectable.hover_active = nk_style_item_color(hem_nk(HEM_COL_PRIMARY_HOVER, 255));
+    s->selectable.pressed_active = nk_style_item_color(hem_nk(HEM_COL_PRIMARY_PRESS, 255));
     s->selectable.text_normal = hem_nk(HEM_COL_TEXT, 255);
     s->selectable.text_hover = hem_nk(HEM_COL_TITLE, 255);
     s->selectable.text_pressed = hem_nk(HEM_COL_TITLE, 255);
-    s->selectable.text_normal_active = hem_nk(HEM_COL_TITLE, 255);
-    s->selectable.text_hover_active = hem_nk(HEM_COL_TITLE, 255);
-    s->selectable.text_pressed_active = hem_nk(HEM_COL_TITLE, 255);
+    s->selectable.text_normal_active = hem_nk(HEM_COL_ON_PRIMARY, 255);
+    s->selectable.text_hover_active = hem_nk(HEM_COL_ON_PRIMARY, 255);
+    s->selectable.text_pressed_active = hem_nk(HEM_COL_ON_PRIMARY, 255);
 
     s->slider.rounding = 3.0f * scale;
     s->slider.bar_height = 4.0f * scale;
@@ -124,29 +129,33 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->slider.normal = nk_style_item_color(none);
     s->slider.hover = nk_style_item_color(none);
     s->slider.active = nk_style_item_color(none);
-    s->slider.bar_normal = hem_nk(HEM_COL_HEADER, 255);
-    s->slider.bar_hover = hem_nk(HEM_COL_HOVER, 255);
-    s->slider.bar_active = hem_nk(HEM_COL_HOVER, 255);
-    s->slider.bar_filled = hem_nk(HEM_COL_ACCENT, 255);
+    s->slider.bar_normal = hem_nk(HEM_COL_TOGGLE_OFF, 255);
+    s->slider.bar_hover = hem_nk(HEM_COL_TOGGLE_OFF_H, 255);
+    s->slider.bar_active = hem_nk(HEM_COL_TOGGLE_OFF_H, 255);
+    s->slider.bar_filled = hem_nk(HEM_COL_PRIMARY, 255);
     s->slider.cursor_normal = nk_style_item_color(hem_nk(HEM_COL_TITLE, 255));
     s->slider.cursor_hover = nk_style_item_color(hem_nk(HEM_COL_WHITE, 255));
-    s->slider.cursor_active = nk_style_item_color(hem_nk(HEM_COL_ACCENT, 255));
+    s->slider.cursor_active = nk_style_item_color(hem_nk(HEM_COL_PRIMARY, 255));
 
-    s->progress.rounding = 2.0f * scale;
-    s->progress.cursor_rounding = 2.0f * scale;
+    s->progress.rounding = hem_theme_radius(HEM_UI_R_XS) * scale;
+    s->progress.cursor_rounding = hem_theme_radius(HEM_UI_R_XS) * scale;
     s->progress.border = 0.0f;
     s->progress.padding = nk_vec2(0, 0);
-    s->progress.normal = nk_style_item_color(hem_nk(HEM_COL_HEADER, 255));
-    s->progress.hover = nk_style_item_color(hem_nk(HEM_COL_HEADER, 255));
-    s->progress.active = nk_style_item_color(hem_nk(HEM_COL_HEADER, 255));
-    s->progress.cursor_normal = nk_style_item_color(hem_nk(HEM_COL_ACCENT, 255));
-    s->progress.cursor_hover = nk_style_item_color(hem_nk(HEM_COL_ACCENT, 255));
-    s->progress.cursor_active = nk_style_item_color(hem_nk(HEM_COL_ACCENT, 255));
+    s->progress.normal = nk_style_item_color(hem_nk(HEM_COL_TOGGLE_OFF, 255));
+    s->progress.hover = nk_style_item_color(hem_nk(HEM_COL_TOGGLE_OFF, 255));
+    s->progress.active = nk_style_item_color(hem_nk(HEM_COL_TOGGLE_OFF, 255));
+    s->progress.cursor_normal = nk_style_item_color(hem_nk(HEM_COL_PRIMARY, 255));
+    s->progress.cursor_hover = nk_style_item_color(hem_nk(HEM_COL_PRIMARY, 255));
+    s->progress.cursor_active = nk_style_item_color(hem_nk(HEM_COL_PRIMARY, 255));
 
     s->property.rounding = rs;
     s->property.border = 0.0f;
-    s->property.label_normal = hem_nk(HEM_COL_TEXT_DIM, 255);
-    s->property.label_hover = hem_nk(HEM_COL_TEXT, 255);
+    /* on the field fill only label text reaches 4.5:1 */
+    s->property.normal = nk_style_item_color(hem_nk(HEM_COL_FIELD, 255));
+    s->property.hover = nk_style_item_color(hem_nk(HEM_COL_FIELD, 255));
+    s->property.active = nk_style_item_color(hem_nk(HEM_COL_FIELD, 255));
+    s->property.label_normal = hem_nk(HEM_COL_TITLE, 255);
+    s->property.label_hover = hem_nk(HEM_COL_TITLE, 255);
     s->property.label_active = hem_nk(HEM_COL_TITLE, 255);
     s->property.edit.rounding = 0.0f;
     s->property.edit.border = 0.0f;
@@ -154,18 +163,27 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->property.inc_button.rounding = rs;
     s->property.dec_button.border = 0.0f;
     s->property.inc_button.border = 0.0f;
+    s->property.dec_button.text_normal = hem_nk(HEM_COL_TITLE, 255);
+    s->property.inc_button.text_normal = hem_nk(HEM_COL_TITLE, 255);
+    s->property.edit.text_normal = hem_nk(HEM_COL_TITLE, 255);
+    s->property.edit.text_hover = hem_nk(HEM_COL_TITLE, 255);
+    s->property.edit.text_active = hem_nk(HEM_COL_TITLE, 255);
     s->property.sym_left = NK_SYMBOL_MINUS;
     s->property.sym_right = NK_SYMBOL_PLUS;
 
     s->edit.rounding = rs;
     s->edit.border = 0.0f;
     s->edit.padding = nk_vec2(8 * scale, 4 * scale);
-    s->edit.text_normal = hem_nk(HEM_COL_TEXT, 255);
+    s->edit.text_normal = hem_nk(HEM_COL_TITLE, 255);
     s->edit.text_hover = hem_nk(HEM_COL_TITLE, 255);
     s->edit.text_active = hem_nk(HEM_COL_TITLE, 255);
-    s->edit.selected_normal = hem_nk(HEM_COL_ACCENT, 255);
-    s->edit.selected_text_normal = hem_nk(HEM_COL_BG, 255);
-    s->edit.active = nk_style_item_color(hem_nk(HEM_COL_HOVER, 255));
+    s->edit.selected_normal = hem_nk(HEM_COL_PRIMARY, 255);
+    s->edit.selected_hover = hem_nk(HEM_COL_PRIMARY, 255);
+    s->edit.selected_text_normal = hem_nk(HEM_COL_ON_PRIMARY, 255);
+    s->edit.selected_text_hover = hem_nk(HEM_COL_ON_PRIMARY, 255);
+    s->edit.normal = nk_style_item_color(hem_nk(HEM_COL_FIELD, 255));
+    s->edit.hover = nk_style_item_color(hem_nk(HEM_COL_FIELD, 255));
+    s->edit.active = nk_style_item_color(hem_nk(HEM_COL_FIELD, 255));
 
     s->chart.rounding = rs;
     s->chart.border = 0.0f;
@@ -200,8 +218,8 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->combo.label_normal = hem_nk(HEM_COL_TEXT, 255);
     s->combo.label_hover = hem_nk(HEM_COL_TITLE, 255);
     s->combo.label_active = hem_nk(HEM_COL_TITLE, 255);
-    s->combo.symbol_normal = hem_nk(HEM_COL_TEXT_DIM, 255);
-    s->combo.symbol_hover = hem_nk(HEM_COL_TEXT, 255);
+    s->combo.symbol_normal = hem_nk(HEM_COL_TEXT, 255); /* label-3 is below 4.5:1 on a fill */
+    s->combo.symbol_hover = hem_nk(HEM_COL_TITLE, 255);
     s->combo.button.normal = nk_style_item_color(none);
     s->combo.button.hover = nk_style_item_color(none);
     s->combo.button.active = nk_style_item_color(none);

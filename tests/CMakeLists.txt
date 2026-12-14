@@ -211,6 +211,18 @@ if(Python3_FOUND)
                    ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit.ui_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
 
+  # no rim, border or stroke on glass, switches or controls (DESIGN.md, "No rims, no borders")
+  add_test(NAME unit.no_rims
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/no_rims.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.no_rims PROPERTIES LABELS "unit" TIMEOUT 60)
+
+  # the design-token map's checks are its tokens' (tools/design_tokens.py)
+  add_test(NAME unit.design_tokens
+           COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/design_tokens.py check
+                   ${CMAKE_SOURCE_DIR}/docs/design/harc-tokens.json)
+  set_tests_properties(unit.design_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
+
   # numbers on screen go through the SI helpers (ISO 80000-1, SI Brochure)
   add_test(NAME unit.units_on_screen
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/units_on_screen.py

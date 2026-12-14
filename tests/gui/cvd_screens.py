@@ -4,8 +4,9 @@
 For every smoke*.png in <build dir>, this writes protanopia, deuteranopia and tritanopia
 versions to <out dir>, simulated with the severity-1.0 matrices of Machado, Oliveira and
 Fernandes (2009) on linear sRGB, for review in the CI artifact. It then checks the screen
-itself: within each group of the app's meaning-carrying colours in src/app/theme.h (the
-semantic accent, warning and alert colours; the trace colours; the species colours), every
+itself: within each group of the app's meaning-carrying colours in src/app/theme.h and the
+generated theme_tokens.h next to it (the semantic primary, warning and alert colours; the trace
+colours; the species colours), every
 pair that appears in a screenshot (at least 24 pixels each) stays at least 10 apart in
 CIEDE2000 (CIE 015:2018) for normal vision and for each deficiency. unit.colormap_cvd checks
 the same palettes and the colour maps directly; this makes sure what reaches the screen agrees.
@@ -91,15 +92,19 @@ def de2000(p, q):
 
 
 def theme_groups(theme_h):
-    """{group: {rgb tuple: name}} from theme.h"""
-    text = pathlib.Path(theme_h).read_text(encoding="utf-8")
+    """{group: {rgb tuple: name}} from theme.h and the generated theme_tokens.h"""
+    path = pathlib.Path(theme_h)
+    text = path.read_text(encoding="utf-8")
+    tokens = path.with_name("theme_tokens.h")
+    if tokens.exists():
+        text += tokens.read_text(encoding="utf-8")
 
     def rgb(h):
         v = int(h, 16)
         return (v >> 16) & 255, (v >> 8) & 255, v & 255
 
     groups = {"semantic": {}}
-    for name in ("ACCENT", "WARN", "ALERT"):
+    for name in ("PRIMARY", "WARN", "ALERT"):
         m = re.search(r"#define HEM_COL_%s\s+0x([0-9A-Fa-f]{6})" % name, text)
         groups["semantic"][rgb(m.group(1))] = name.lower()
     for macro, label in (("HEM_TRACE_COLORS", "trace"), ("HEM_SPECIES_COLORS", "species")):

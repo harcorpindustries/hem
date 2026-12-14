@@ -1,7 +1,7 @@
 {
-  "$comment": "HEM <- Harc Design System token map, schema 2. PLANNED: src/app/theme.h still holds the current values until the tokens change lands; from then on tools/design_tokens.py generates src/app/theme_tokens.h from this file and recomputes every number in 'checks' (CI fails on drift). DESIGN.md, 'Harc Design System', explains each decision.",
+  "$comment": "HEM <- Harc Design System token map, schema 2. The source of truth for HEM's colours, radii, spacing, glass, shadow, motion and focus ring: tools/design_tokens.py generates src/app/theme_tokens.h and tests/unit/theme_pairs.h from it and recomputes every number in 'checks'; CI fails on drift. DESIGN.md, 'Harc Design System', explains each decision.",
   "schema_version": 2,
-  "status": "planned",
+  "status": "tokens adopted; glass renderer and components to follow",
   "source": {
     "name": "Harc Design System",
     "repository": "Harc-Services/design-system (private, internal)",
@@ -249,34 +249,6 @@
       "role": "control pressed"
     },
     {
-      "hem": "HEM_COL_GLASS_HOVER",
-      "section": "control fills on glass (drawn with alpha)",
-      "harc": {
-        "name": "--lens-fill-strong",
-        "value": "rgba(255,255,255,.14)"
-      },
-      "value": "#FFFFFF24",
-      "draw": "alpha",
-      "current": null,
-      "decision": "harc",
-      "reason": "Harc is the primary choice and passes every check it takes part in.",
-      "role": "hover on glass: menu and popover rows"
-    },
-    {
-      "hem": "HEM_COL_GLASS_PRESSED",
-      "section": "control fills on glass (drawn with alpha)",
-      "harc": {
-        "name": "--lens-fill-press",
-        "value": "rgba(255,255,255,.20)"
-      },
-      "value": "#FFFFFF33",
-      "draw": "alpha",
-      "current": null,
-      "decision": "harc",
-      "reason": "Harc is the primary choice and passes every check it takes part in.",
-      "role": "pressed on glass"
-    },
-    {
       "hem": "HEM_COL_FIELD",
       "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
       "harc": {
@@ -368,6 +340,34 @@
       "role": "scroll thumb, dragged"
     },
     {
+      "hem": "HEM_COL_GLASS_HOVER",
+      "section": "control fills on glass (drawn with alpha)",
+      "harc": {
+        "name": "--lens-fill-strong",
+        "value": "rgba(255,255,255,.14)"
+      },
+      "value": "#FFFFFF24",
+      "draw": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "hover on glass: menu and popover rows"
+    },
+    {
+      "hem": "HEM_COL_GLASS_PRESSED",
+      "section": "control fills on glass (drawn with alpha)",
+      "harc": {
+        "name": "--lens-fill-press",
+        "value": "rgba(255,255,255,.20)"
+      },
+      "value": "#FFFFFF33",
+      "draw": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "pressed on glass"
+    },
+    {
       "hem": "HEM_COL_TITLE",
       "section": "text (Harc labels, drawn opaque)",
       "harc": {
@@ -406,7 +406,7 @@
       "current": "#8B9791",
       "decision": "harc",
       "reason": "Harc's value; where it goes is narrowed (approved point 3): it is below 4.5:1 on the control fills and on glass over a bright backdrop.",
-      "role": "label-3: units, hints; on solid surfaces only, never on glass or a fill"
+      "role": "label-3: units, hints; solid surfaces only"
     },
     {
       "hem": "HEM_COL_LINK",
@@ -433,7 +433,7 @@
       "current": null,
       "decision": "harc",
       "reason": "Harc is the primary choice and passes every check it takes part in.",
-      "role": "the one primary button per view, on switches, selected items, active tabs"
+      "role": "primary button, on switches, selected items, tabs"
     },
     {
       "hem": "HEM_COL_PRIMARY_HOVER",
