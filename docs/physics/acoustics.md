@@ -133,7 +133,7 @@ records its steps in batches (the sources' values, the maps' switches and their 
 uploaded once per batch, the probes read back once). `device: auto` uses the GPU from 32768
 cells. Checkpoints hold the whole state (fields, memory variables, CPML ([Roden and Gedney 2000](../standards.md#cpml)) and displacement
 memories, the maps' sums with their compensations, the probe series, the time step) and restore
-bit for bit on either device.
+bit for bit on either device; one whose step count is not a whole number in range is refused.
 
 ## Room acoustics and auralisation
 
@@ -184,7 +184,10 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
 
 ## Limits
 
-- WAV files are read with every seek checked; a truncated or damaged file is refused.
+- WAV files are read with every seek checked; a truncated or damaged file is refused. A data
+  chunk that claims more bytes than the file holds is read as far as the file goes (memory
+  grows with what is read, not with the claim). 64-bit float samples beyond the 32-bit float
+  range read as 0, like NaN and infinity.
 - Linear acoustics: small amplitudes, no flow (no convection of sound by a mean flow, no
   nonlinear steepening); solids are treated as fluids (longitudinal waves only), so shear waves
   and structural vibration need the structural module (Phase 5), through the coupling hook.

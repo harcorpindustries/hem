@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
   release). PLAN.md carries each requirement's ID where it comes from, and the
   traceability check now also fails when a requirement is missing from the plan.
+- Fuzzing ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard) Fuzzing check):
+  ClusterFuzzLite runs libFuzzer targets for the parsers of outside input: scene documents,
+  STL meshes, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) files, world checkpoints,
+  MCP ([MCP 2026-07-28](docs/standards.md#mcp)) messages
+  ([JSON-RPC 2.0](docs/standards.md#json-rpc)) and number parsing. They run with
+  AddressSanitizer and UndefinedBehaviorSanitizer, about five minutes per target on every pull
+  request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
+  coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
+  once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
 
 ### Changed
 
@@ -66,6 +75,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
      their older Markdown layout. -->
 <!-- markdownlint-disable MD022 MD032 MD034 -->
+
+### Fixed
+
+Found by the new fuzzers; each crashing input is a regression file under
+`tests/fuzz/regressions/`.
+
+- WAV reading: a data chunk whose length field exceeds the file no longer reserves that much
+  memory up front (up to 4 GiB); the buffer grows with what is read. 64-bit float samples
+  beyond the 32-bit float range read as 0 instead of infinity.
+- Checkpoints: a heat or acoustics state (and, by the same check, fluid, electromagnetics and
+  particles) whose step or solve counts are not whole numbers in range is refused; converting
+  them was undefined behaviour.
+- STL meshes: a mesh with infinite or NaN vertices no longer converts an infinite ray
+  coordinate to a grid index (undefined behaviour) when voxelised.
+- Scenes: a far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) or monitor
+  frequency too large for a double (read as infinity) is refused; it was accepted and then
+  saved as `null`, which does not load.
+- Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
+  saved scene loads again (it was refused before).
 
 ## [1.7.0] - 2026-12-14
 

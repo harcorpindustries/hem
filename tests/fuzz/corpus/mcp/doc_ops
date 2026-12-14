@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scene_new","arguments":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"op_list","arguments":{}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"op_call","arguments":{"op":"item.add","params":{"list":"probes","item":{"name":"p","component":"Ex","position":[0,0,0]}}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"prop_get","arguments":{"path":"time/steps"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"prop_set","arguments":{"path":"time/steps","value":20}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"entity_get","arguments":{"entity":"p"}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"batch","arguments":{"ops":[{"op":"property.set","params":{"path":"name","value":"x"}},{"op":"property.unset","params":{"path":"name"}}]}}}

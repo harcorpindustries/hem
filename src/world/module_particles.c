@@ -14,6 +14,7 @@
 
 #include <cJSON.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -447,7 +448,10 @@ static int part_restore(void *st, const void *blob, size_t size) {
     double head[8];
     const unsigned char *p = (const unsigned char *)blob;
     memcpy(head, p, sizeof head);
-    if (head[0] != 1.0 || head[1] != (double)e->ncell) {
+    if (head[0] != 1.0 || head[1] != (double)e->ncell ||
+        !hem_ckpt_count_ok(head[2], (double)INT_MAX) ||
+        !hem_ckpt_count_ok(head[3], (double)LONG_MAX) ||
+        !hem_ckpt_count_ok(head[5], (double)LONG_MAX)) {
         return -1;
     }
     e->runs = (int)head[2];
