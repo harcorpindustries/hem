@@ -1,7 +1,7 @@
 # HEM plan: a GPU world engine—physics, CAD, electronics, robotics, 3D content and film in one tool
 
 HEM today is a GPU 3D FDTD electromagnetic simulator with charged particles (PIC, [Birdsall and Langdon](docs/standards.md#pic)), photon
-detectors, far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and RCS ([IEEE Std 686-2024](docs/standards.md#rcs)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), a desktop app, a CLI, a C API and SDK, and an MCP ([MCP 2025-11-25](docs/standards.md#mcp))
+detectors, far field ([IEEE Std 145-2025](docs/standards.md#far-field)) and RCS ([IEEE Std 686-2024](docs/standards.md#rcs)), S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), a desktop app, a CLI, a C API and SDK, and an MCP ([MCP 2026-07-28](docs/standards.md#mcp))
 server. This plan takes it beyond electromagnetics: heat and thermodynamics, acoustics, air
 and water flow, structures, particle methods, chemistry and a real-world environment layer,
 all running on the GPU and coupled in one scene. Alongside the physics, HEM grows a full design suite—parametric CAD, schematic and PCB design, and 3D modelling, sculpting, texturing, rendering and animation—on the same document, so whatever is designed can be simulated without leaving the tool, and every feature is open to people in the app and to AI agents through MCP.

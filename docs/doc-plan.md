@@ -10,7 +10,7 @@ developing it) and 26513 ([ISO/IEC/IEEE 26513:2017](standards.md#iso-26513)):201
 | Audience | What they need | Main documents |
 | --- | --- | --- |
 | Users of the app | Get from install to a first result; then find how to do a task; understand what the physics means | README (install), a getting-started tutorial (planned), DESIGN.md (how the UI behaves), `docs/physics/` |
-| Agents and their operators (MCP ([MCP 2025-11-25](standards.md#mcp))) | Set up the server; know every tool, its inputs and limits; worked sessions | [docs/mcp.md](mcp.md) |
+| Agents and their operators (MCP ([MCP 2026-07-28](standards.md#mcp))) | Set up the server; know every tool, its inputs and limits; worked sessions | [docs/mcp.md](mcp.md) |
 | Automation users (`hem-cli`) | Flags, outputs, exit codes | README, `hem-cli --help` |
 | SDK integrators | The C API, its stability rules, examples | [docs/api.md](api.md), [docs/scene-format.md](scene-format.md) |
 | Contributors | How the code is organised, the process, the standards | [CONTRIBUTING.md](../CONTRIBUTING.md), [docs/architecture.md](architecture.md), [docs/testing.md](testing.md), [docs/requirements.md](requirements.md), [docs/standards.md](standards.md) |

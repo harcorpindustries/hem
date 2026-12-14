@@ -74,7 +74,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-SCN-001 | The loader shall accept every shipped example and refuse a document with a dangling reference, with a message naming it. | Phase 1.6 | T | `unit.scene`, `unit.scene_v2`, `unit.robust` |
 | REQ-SCN-002 | Scene schema version 1 shall only grow within 1.x: a scene valid in an earlier 1.x release shall load. | Shipped | T | `unit.scene` |
 | REQ-SCN-003 | Pre-run checks shall report problems in a scene before it runs. | Shipped | T | `unit.checks`, `gui.smoke_checks` |
-| REQ-OPT-001 | Every option shall be editable in the app and through MCP ([MCP 2025-11-25](standards.md#mcp)), and both shall change the scene in the same way. | UI/MCP parity rule | T | `unit.option_parity` |
+| REQ-OPT-001 | Every option shall be editable in the app and through MCP ([MCP 2026-07-28](standards.md#mcp)), and both shall change the scene in the same way. | UI/MCP parity rule | T | `unit.option_parity` |
 | REQ-OPT-002 | Every option shall state its type, SI unit ([SI Brochure 9th ed.](standards.md#si-units)), range and default. | Phase 1.5 | T | `unit.options` |
 
 ## Interfaces

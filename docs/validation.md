@@ -38,7 +38,7 @@ The same cases run everywhere:
   "Run quick checks" runs the quick level on a worker thread and writes the report to the
   settings folder (`validation/`). "Nightly reports" opens the nightly workflow, where the full
   report is an artifact.
-- **MCP** ([MCP 2025-11-25](standards.md#mcp)): `validation_list` returns the cases, the standards and editions as
+- **MCP** ([MCP 2026-07-28](standards.md#mcp)): `validation_list` returns the cases, the standards and editions as
   JSON ([RFC 8259](standards.md#json)).
   `validation_run` runs a case, a group or all of them (`level` quick or full, `gpu`,
   `report_dir`) and returns the results as JSON (docs/mcp.md).

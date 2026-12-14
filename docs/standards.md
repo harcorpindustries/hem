@@ -806,13 +806,13 @@ Rules:
 ### Model Context Protocol (MCP)
 
 - **Standard:** no formal standard. *Model Context Protocol Specification* (open specification, modelcontextprotocol.io)
-- **Edition:** revision 2025-11-25 (hem-mcp also accepts 2025-06-18, 2025-03-26 and 2024-11-05)
+- **Edition:** revision 2026-07-28, the current revision (stateless: per-request `_meta`, `server/discover`, `subscriptions/listen`). hem-mcp serves it alongside the handshake revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, chosen per request.
 - **Status:** no formal standard (open specification)
-- **Last checked:** 2026-12-10
+- **Last checked:** 2026-12-14
 - **Clause:** —
 - **Definition:** A JSON-RPC 2.0 protocol by which AI clients discover and call a server's tools, read its resources and use its prompts.
 - **Terms:** MCP, Model Context Protocol
-- **Cite as:** MCP 2025-11-25
+- **Cite as:** MCP 2026-07-28
 
 <a id="semver"></a>
 

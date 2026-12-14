@@ -64,7 +64,7 @@ cppcheck)` and `lint (clang-format)`. `build (macos-x64)`, `analyze (msvc)`, `be
   in about a minute. Documentation here means Markdown files, `docs/`, `assets/brand/`, the
   issue and pull request templates, licences and the docs workflows and their tools. Files that
   the build embeds or installs count as code: `docs/scene-format.md` and `docs/mcp.md` (served
-  by the [MCP 2025-11-25](docs/standards.md#mcp) server), the four brand images in the app, `LICENSE` and
+  by the [MCP 2026-07-28](docs/standards.md#mcp) server), the four brand images in the app, `LICENSE` and
   `THIRD_PARTY_NOTICES.md`. If you add a file to `hem_embed_files` or an SDK install rule, add
   it to that list in `ci.yml`. Pushes to `main` always run everything.
 - **Compiler cache.** The build, sanitize and tsan jobs compile through ccache (on Windows a
@@ -115,7 +115,7 @@ how they were checked.
 
 - **Functional suitability**: the change does what its requirement says; tests cover it.
 - **Performance efficiency**: no slowdown in the solver or the UI; the `bench` job compared.
-- **Compatibility**: the C API, the ABI and the scene format only grow; MCP ([MCP 2025-11-25](docs/standards.md#mcp)) and the app stay
+- **Compatibility**: the C API, the ABI and the scene format only grow; MCP ([MCP 2026-07-28](docs/standards.md#mcp)) and the app stay
   in step (`unit.option_parity`).
 - **Interaction capability** (usability and accessibility): DESIGN.md rules and its review
   checklist; keyboard access; contrast.

@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Standards registry: the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) entry moves to
+  revision 2026-07-28, which hem-mcp serves alongside the handshake revisions; citations in
+  the docs follow (released changelog sections keep the revision they shipped with).
 - CI: markdownlint now checks every rule except line length and emphasis style, and Vale
   fails a pull request on error-level findings (Google developer documentation style, with
   HEM's house-style exceptions recorded in `.vale.ini`). Every document was brought in
