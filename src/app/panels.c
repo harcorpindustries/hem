@@ -436,22 +436,21 @@ static void tree_row(App *app, int kind, int index, const char *text, unsigned c
     const struct nk_user_font *f = ctx->style.font;
     const int sel = kind > 0 && app->sel_kind == kind && app->sel_index == index;
     const int hover = kind > 0 && nk_input_is_mouse_hovering_rect(&ctx->input, b);
+    /* the selected row is white with black text: a fill 18:1 against the panel, so the
+     * selection is not shown by a colour alone (WCAG 2.2 1.4.1, 1.4.11) */
     if (sel || hover) {
         nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
-                     hem_nk(sel ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
-    }
-    if (sel) {
-        /* the selection is also an accent bar at the row's left edge: the row tones alone are
-         * below 3:1 apart (WCAG 2.2 SC 1.4.11) */
-        nk_fill_rect(cv, nk_rect(b.x, b.y + S(4), S(3), b.h - S(8)), S(1.5f),
-                     hem_nk(HEM_COL_ACCENT, 255));
+                     hem_nk(sel ? HEM_COL_PRIMARY : HEM_COL_HOVER, 255));
     }
     char buf[256];
     snprintf(buf, sizeof buf, "%s", text);
     const float room = b.w - S(TREE_TEXT_X) - S(8);
     const int cut = hem_ui_fit_text(f, buf, sizeof buf, room);
     hem_ui_text_bottom(cv, f, b.x + S(TREE_TEXT_X), b.y + (b.h + f->height) * 0.5f, buf,
-                       kind == 0 ? color : (sel || hover ? HEM_COL_TITLE : HEM_COL_TEXT));
+                       kind == 0 ? color
+                       : sel     ? HEM_COL_ON_PRIMARY
+                       : hover   ? HEM_COL_TITLE
+                                 : HEM_COL_TEXT);
     if (cut && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
         nk_tooltip(ctx, text);
     }

@@ -461,10 +461,10 @@ static void palette_sheet(App *app) {
         /* a dot for a setting that is on, the path with the command's own name brighter,
          * and its shortcut on the right */
         const float cy = y + row * 0.5f, by = cy + f->height * 0.5f;
-        if (cmd->checked) {
-            const float d = S(6);
-            nk_fill_rect(cv, nk_rect(r.x + S(10), cy - d * 0.5f, d, d), d * 0.5f,
-                         hem_nk(HEM_COL_ACCENT, 255));
+        if (cmd->checked) { /* a setting that is on: a white check mark */
+            const float cx = r.x + S(8);
+            const float pts[6] = {cx, cy, cx + S(3.5f), cy + S(3.5f), cx + S(10), cy - S(4)};
+            nk_stroke_polyline(cv, pts, 3, S(1.6f), hem_nk(HEM_COL_PRIMARY, 255));
         }
         float right = r.x + r.w - S(12);
         /* label-3 is below 4.5:1 on a fill: on the chosen row dim text steps up to label-2 */

@@ -8,8 +8,10 @@ design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 
 ## Principles
 
-1. **Minimal and flat.** Surfaces are separated by spacing and tone, not by borders, shadows
-   or gradients. If a divider seems necessary, try more space first.
+1. **Minimal and flat.** Surfaces are separated by spacing, tone, and on glass by tint and
+   blur, never by borders, rims or gradients. Only floating layers (menus, sheets, popovers)
+   cast a shadow; docked panels, plots and the 3D view stay flat. If a divider seems
+   necessary, try more space first.
 2. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
    near-black so the colormapped slice and plot traces carry the attention.
 3. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
@@ -19,7 +21,8 @@ design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
    The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
 5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
    is set in JetBrains Mono so it doesn't jitter while it updates.
-6. **Calm motion.** Hover, press and selection changes ease in over a few frames. Only the
+6. **Calm motion.** State changes move on Harc's spring (0.28 s), hover and press fade in a
+   few frames, and under Reduce Motion everything is instant. Only the
    status dot of a running simulation pulses, and nothing else moves on its own.
 
 ## Human-centred design
@@ -537,10 +540,9 @@ Alignment rules:
 
 ## Harc Design System
 
-**Status: tokens and glass adopted.** The colours, text levels, radii, spacing tokens, focus
-ring, glass and drop shadow below are what the app draws with: `src/app/theme_tokens.h` is
-generated from the map, and `src/app/glass.c` with `shaders/glass.wgsl` draws the glass. The
-remaining components (rollout step 4) are still to land. HEM adopts its company's house design system, the Harc Design System
+**Status: adopted.** The colours, text levels, radii, spacing tokens, focus ring, glass, drop
+shadow, components and motion below are what the app draws with: `src/app/theme_tokens.h` is
+generated from the map, and `src/app/glass.c` with `shaders/glass.wgsl` draws the glass. HEM adopts its company's house design system, the Harc Design System
 ([Harc Design System](docs/standards.md#harc-design)), read at commit
 `1474c8fc7565ef9cb58cc512c746a5d469a8572a` and rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`
 on 2026-12-14 (the tokens did not change). The machine-readable map is
@@ -1014,8 +1016,8 @@ chrome.
    floating layers, spring motion.
 
 Each of steps 2 to 4 carries before-and-after screenshots in its CI artifacts for approval.
-Step 2 replaced the colour and shape values above and principles 3 and 4. Principles 1 (no
-shadows) and 6 (eased motion) change with step 4.
+Step 2 replaced the colour and shape values above and principles 3 and 4; step 4 rewrote
+principles 1 and 6 and the component sections.
 
 ## Windows, editors and workspaces
 
@@ -1318,37 +1320,46 @@ title in the alert colour after "Error:", so the colour is never the only sign.
 
 | Kind | Idle | Hover | Press | Label |
 | --- | --- | --- | --- | --- |
-| Primary | accent fill | +14 % toward white | +18 % toward black | `HEM_COL_BG` |
+| Primary | `PRIMARY` (white) | `PRIMARY_HOVER` (`#EBEBEB`) | `PRIMARY_PRESS` (`#F0F0F0`) | `ON_PRIMARY` (black) |
 | Secondary | `HEADER` | `HOVER` | `PRESSED` | text → title |
-| Danger | `HEADER` | `#3A1A18` | `#4A1F1C` | text → `#FF7A70` |
+| Danger | `DANGER` (`#D70015`) | `DANGER_HOVER` (`#C60013`) | `DANGER_PRESS` (`#CA0014`) | white (5.38:1) |
 
-- There is **one primary button per panel**, at most. Today that is Run / Pause.
+- There is **one primary button per view**, at most. Today that is Run / Pause, white
+  whatever the run's state (the status tag says Running, in words and orange).
 - **Icons** are 10 px vector shapes drawn in the label colour, with a 7 px gap before any
   text. The set is play, pause, step, reset, load, reload, demo, minus, plus, save, export
   and home.
 - **Icon-only buttons** must have a tooltip that includes the shortcut key, for example, "Run (Space)".
-- **Destructive actions** (Reset) use Danger, so they only turn red once the pointer is on
-  them.
+- **Destructive actions** (Reset, Delete, Don't save, Cancel sweep, Stop) and only they use
+  Danger: red-filled with white text from the start, so the action is red before the pointer
+  reaches it.
 - **Clicks:** a button, toggle, segment, card or legend entry acts when the left button is
   released over it *and* was pressed on it (`hem_ui_clicked()`), so a drag that ends over a
   control (an orbit in 3D ending on Delete) does nothing.
 
 ### Segmented control (`hem_ui_segmented`)
 
-A recessed `#0C0F0E` track with a `PRESSED` indicator inset by 3 px that slides to the
-selected segment. The selected label is title colour, a hovered one is text colour, and the
-rest are dim. Use it for small exclusive sets such as the X / Y / Z plane picker.
+A recessed `WELL` track (on a glass panel, the glass itself) with a white indicator inset by
+3 px that slides to the selected segment on Harc's spring. The selected label is black on
+white, so the selection is a fill change of 13.71:1 against the track, not a colour alone; a
+hovered one is text colour, and the rest are dim. Use it for small exclusive sets such as the
+X / Y / Z plane picker.
 
 ### Toggle switch (`hem_ui_toggle`)
 
-A 28 × 16 px pill whose knob slides across and whose track blends from grey to accent. The
-knob turns dark when on. The label sits 9 px to the right and brightens on hover. Use
-toggles for on/off view settings instead of checkboxes.
+Harc's switch at HEM's size: a 28 × 16 px pill with no rim. Off, the track is the solid
+`TOGGLE_OFF` fill (3.79:1 on the panel) with a white knob; on, the track is white with a black
+knob. The knob slides on Harc's spring (instant under Reduce Motion). The label sits 8 px to
+the right and brightens on hover. Over the live 3D view a switch sits on a solid `RAISED`
+patch. Use switches for on/off view settings instead of checkboxes.
 
 ### Status tag (`hem_ui_tag`)
 
-An 8 px dot in the state colour followed by title-colour text. While the simulation is
-running, a soft halo pulses around the dot (sin at 4 rad/s).
+A status mark followed by title-colour words: an error is a red disc with a cross, a warning
+an orange triangle with a bar and a dot, OK, ready and complete a white check mark, anything
+else a dot. While the simulation is running the mark is an orange dot with a soft halo that
+pulses (sin at 4 rad/s), except under Reduce Motion. Notes (`hem_ui_note`) use the same
+marks. Colour is never the only cue: every mark has its words.
 
 ### Section title (`hem_ui_section`)
 
@@ -1361,9 +1372,9 @@ The scene tree is drawn by `tree_group()` and `tree_row()` in `src/app/panels.c`
 every label starts on one text column 16 px in from the panel padding: group headers put a
 dim triangle in those first 16 px and their label (`Objects  3`, dim, text on hover) on the
 column; rows ("Grid and time" and the items) put their text on the same column. Rows are
-24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
-uses `PRESSED` with title-colour text and a 3 px accent bar at its left edge (the row tones
-alone are under 3:1 apart). The tree follows the scene: **Grid and time**,
+24 px high and selectable with an 8 px radius: hover shows `HOVER`, and the selected row is
+white with black text (18.20:1 against the panel), so the selection is a fill change, not a
+colour alone. The tree follows the scene: **Grid and time**,
 **Boundaries** ("absorbing", "metal", "periodic" or "mixed"), **Materials**, **Objects**,
 **Sources** (the plane wave, ports, the S-parameter sweep while there are ports, point
 sources) and **Measurement** (probes, field monitors and photon detectors with their plane,
@@ -1856,16 +1867,21 @@ top-bar mark.
 Animation state is kept per widget in a small slot table keyed by window, label and
 position. `hem_ui_frame(dt)` advances it once per frame.
 
-Values ease exponentially toward their target: `v += (target − v) · (1 − e^(−rate·dt))`.
+State changes (a switch's knob, the segmented indicator) move on Harc's spring: 0.28 s
+(`HEM_UI_DUR`) along cubic-bezier(.32,.72,0,1) (`HEM_UI_EASE_SPRING`), restarting from where
+the value is when the target changes. Hover and press fade exponentially toward their target,
+`v += (target − v) · (1 − e^(−rate·dt))`:
 
-| Transition | Rate (1/s) | Settles in about |
+| Transition | Curve | Settles in about |
 | --- | --- | --- |
-| Hover in / out | 20 | 150 ms |
-| Press | 30 | 100 ms |
-| Toggle knob, segmented indicator | 22 | 140 ms |
+| Hover in / out | exponential, rate 20 / s | 150 ms |
+| Press | exponential, rate 30 / s | 100 ms |
+| Switch knob, segmented indicator | Harc's spring | 280 ms |
 
-Because the easing uses frame time, it behaves the same at any frame rate. First appearance
-never animates: toggles and segmented controls start at their current value.
+Because both use frame time, they behave the same at any frame rate. First appearance never
+animates: switches and segmented controls start at their current value. Under Reduce Motion
+(the system's or HEM's own setting, "OS preferences" above) every value jumps to its target,
+the running status stops pulsing and glass doesn't bend.
 
 **Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
 notice, drag or read in flight), frames continue for 1 s after the last input so easing and

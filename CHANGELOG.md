@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Components in the Harc Design System's form
+  ([Harc Design System](docs/standards.md#harc-design)): destructive buttons (Reset, Delete,
+  Don't save, Cancel sweep, Stop) are red-filled `#D70015` with white text from the start
+  (5.38:1); the selected scene-tree row and the selected segment are white with black text,
+  so a selection is a fill change, never a colour alone
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.1, 1.4.11); status tags and notes show a mark next
+  to their words (a red disc with a cross for errors, an orange triangle for warnings, a
+  white check mark for OK and ready); links are white and underlined; a setting that is on
+  in the command palette shows a white check mark. Switches and segmented controls move on
+  Harc's spring (0.28 s, cubic-bezier(.32,.72,0,1)); under Reduce Motion every change is
+  instant and the running status stops pulsing.
+
 - Glass: menus, context menus, sheets, dialogs, combo lists and the view tabs over the
   viewport are glass, the Harc Design System's material
   ([Harc Design System](docs/standards.md#harc-design)): the backdrop blurred (12 px over
