@@ -3386,6 +3386,9 @@ static void follow_display_scale(App *app) {
     app->w->scale = s;
     style_for_scale(app);
     set_size_limits(app);
+    if (app->win_index == 0) { /* the company lockup lives in the main window's renderer */
+        hem_brand_load(&app->brand, &app->w->ui, s);
+    }
 }
 
 /* ------------------------------------------------------------------ notices */

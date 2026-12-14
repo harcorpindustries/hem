@@ -3,9 +3,10 @@
 
 HEM: Holonomic Estimation Machine. The banner and the card use the app's own brand: the
 faceted lotus atom (geometry shared with make_icons.py), Inter, white on a flat near-black
-ground with one accent-green detail, and the Harcorp Industries wordmark as the "Powered by"
-credit. Requires Pillow and the Inter 4.1 static TTFs (the build fetches the same archive,
-pinned by SHA-256 in cmake/HemDeps.cmake).
+ground with one accent-green detail, and the Harcorp Industries one-line lockup
+(harcorp_wordmark_line.png, from make_wordmark.py) as the "Powered by" credit, 24 px tall at
+the size the images are shown so that INDUSTRIES is 12 px. Requires Pillow and the Inter 4.1
+static TTFs (the build fetches the same archive, pinned by SHA-256 in cmake/HemDeps.cmake).
 
 usage: make_brand.py INTER_TTF_DIR OUT_DIR
 writes: hem_banner.png (2560 x 800, shown at 1280 x 400) and hem_social.png (1280 x 640)
@@ -19,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_icons  # noqa: E402  (shared mark geometry)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORDMARK = os.path.join(ROOT, "assets", "brand", "harcorp_wordmark.png")
+WORDMARK = os.path.join(ROOT, "assets", "brand", "harcorp_wordmark_line.png")
 
 BG = (10, 10, 10)
 WHITE = (255, 255, 255)
@@ -28,6 +29,7 @@ TEXT = (185, 198, 191)       # HEM_COL_TEXT
 DIM = (127, 140, 133)        # HEM_COL_TEXT_DIM
 ACCENT = (91, 255, 143)      # HEM_COL_ACCENT
 GRID = (24, 28, 26)
+WORDMARK_H = 24  # the lockup's height where the image is shown 1:1 (INDUSTRIES is half of it)
 
 NAME = "HEM"
 FULL_NAME = "Holonomic Estimation Machine"
@@ -82,9 +84,14 @@ def watermark(img, cx, cy, size, alpha):
     img.alpha_composite(layer)
 
 
+def wordmark_w(height):
+    wm = Image.open(WORDMARK)
+    return round(wm.width * height / wm.height)
+
+
 def paste_wordmark(img, x, y, height):
     wm = Image.open(WORDMARK).convert("RGBA")
-    w = int(wm.width * height / wm.height)
+    w = wordmark_w(height)
     wm = wm.resize((w, height), Image.LANCZOS)
     img.alpha_composite(wm, (int(x), int(y)))
     return w
@@ -122,15 +129,15 @@ def banner(fonts, out):
     y += 52 * s
     d.text((tx, y), TAGLINE, font=f_tag, fill=TEXT + (255,), anchor="lt")
 
-    # footer: Powered by + the Harcorp wordmark, bottom right
-    wm_h = 22 * s
+    # footer: Powered by + the Harcorp lockup, bottom right, the label on the lockup's baseline
+    wm_h = WORDMARK_H * s
     label = "POWERED BY"
-    lw = text_w(d, label, f_small) + 2 * s * (len(label) - 1) * 0  # tracking drawn below
-    wm_w = int(Image.open(WORDMARK).width * wm_h / Image.open(WORDMARK).height)
+    lw = text_w(d, label, f_small)
+    wm_w = wordmark_w(wm_h)
     fx = W - 72 * s - wm_w
     fy = H - 56 * s - wm_h
     lx = fx - 16 * s - lw
-    d.text((lx, fy + wm_h / 2), label, font=f_small, fill=DIM + (255,), anchor="lm")
+    d.text((lx, fy + wm_h), label, font=f_small, fill=DIM + (255,), anchor="ls")
     paste_wordmark(img, fx, fy, wm_h)
 
     # a hairline frame, so the banner reads as a card on light GitHub themes too
@@ -181,16 +188,15 @@ def social(fonts, out):
     d.multiline_text((W / 2, 432), SHORT_TAGLINE, font=f_tag, fill=TEXT + (255,), anchor="ma",
                      align="center", spacing=8)
 
-    # footer
-    wm_h = 22
+    # footer: Powered by + the Harcorp lockup, centred, the label on the lockup's baseline
+    wm_h = WORDMARK_H
     label = "POWERED BY"
     lw = text_w(d, label, f_small)
-    wm = Image.open(WORDMARK)
-    wm_w = int(wm.width * wm_h / wm.height)
+    wm_w = wordmark_w(wm_h)
     total = lw + 14 + wm_w
     lx = (W - total) / 2
     fy = H - 64
-    d.text((lx, fy + wm_h / 2), label, font=f_small, fill=DIM + (255,), anchor="lm")
+    d.text((lx, fy + wm_h), label, font=f_small, fill=DIM + (255,), anchor="ls")
     paste_wordmark(img, lx + lw + 14, fy, wm_h)
     img.convert("RGB").save(os.path.join(out, "hem_social.png"), optimize=True)
 
