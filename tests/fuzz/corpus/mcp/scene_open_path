@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scene_open","arguments":{"path":"../outside.json"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mesh_info","arguments":{"path":"/etc/hostname"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"scene_open","arguments":{"example":"pec_cavity"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"examples","arguments":{}}}

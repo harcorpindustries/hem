@@ -23,3 +23,10 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
+  # the ClusterFuzzLite build image, pinned by digest (.clusterfuzzlite/Dockerfile)
+  - package-ecosystem: docker
+    directory: /.clusterfuzzlite
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

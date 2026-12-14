@@ -1,0 +1,52 @@
+name: ClusterFuzzLite PR
+
+# Fuzzing of the file and protocol parsers on every pull request that changes code
+# (docs/testing.md, "Fuzzing"): the targets of tests/fuzz, built by .clusterfuzzlite/build.sh,
+# run for about five minutes each with AddressSanitizer and with UndefinedBehaviorSanitizer,
+# starting from the corpus the daily batch run (cflite_batch.yml) keeps as an artifact. A crash
+# fails the job and its input is uploaded as an artifact: add it under
+# tests/fuzz/regressions/<target>/ with the fix.
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/fuzz/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - ".clusterfuzzlite/**"
+      - ".github/workflows/cflite_pr.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # the corpus and coverage of earlier runs are artifacts
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    concurrency:
+      group: cflite-pr-${{ matrix.sanitizer }}-${{ github.ref }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined]
+    steps:
+      - name: Build fuzzers (${{ matrix.sanitizer }})
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: c
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          sanitizer: ${{ matrix.sanitizer }}
+      - name: Run fuzzers (${{ matrix.sanitizer }})
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # in total, shared by the six targets: five minutes each
+          fuzz-seconds: 1800
+          mode: code-change
+          sanitizer: ${{ matrix.sanitizer }}

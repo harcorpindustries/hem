@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-14
+
 ### Added
 
 - Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
@@ -14,6 +16,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
   release). PLAN.md carries each requirement's ID where it comes from, and the
   traceability check now also fails when a requirement is missing from the plan.
+- Fuzzing ([OpenSSF Scorecard](docs/standards.md#openssf-scorecard) Fuzzing check):
+  ClusterFuzzLite runs libFuzzer targets for the parsers of outside input: scene documents,
+  STL meshes, WAV ([RIFF WAVE 1991](docs/standards.md#wav)) files, world checkpoints,
+  MCP ([MCP 2026-07-28](docs/standards.md#mcp)) messages
+  ([JSON-RPC 2.0](docs/standards.md#json-rpc)) and number parsing. They run with
+  AddressSanitizer and UndefinedBehaviorSanitizer, about five minutes per target on every pull
+  request that changes code (`cflite_pr.yml`) and an hour daily with corpus pruning and a
+  coverage report (`cflite_batch.yml`). Each target also replays its seeds and the inputs that
+  once crashed as the unit test `fuzz.<target>` (`tests/fuzz/`, docs/testing.md "Fuzzing").
 
 ### Changed
 
@@ -36,6 +47,76 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   HEM's house-style exceptions recorded in `.vale.ini`). Every document was brought in
   line: blank lines around headings, lists and tables, spaced table rows, fence
   languages, unspaced em dashes, and "for example" instead of "e.g.".
+
+### Fixed
+
+- Branding: the Harcorp Industries wordmark is readable everywhere it appears. The welcome
+  screen's header, the About sheet, the README banner and the social card now use a
+  one-line lockup (HARCORP, then INDUSTRIES on its baseline at half its height, in the
+  artwork's own letters, from the new `packaging/make_wordmark.py`). INDUSTRIES was 1.5 to
+  4 px tall; it's now 8 px in the header, 10 px in About and 12 px on the banner and card,
+  character height after ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)).
+  The header no longer dims it, the app bakes the mark and the wordmark at the exact pixel
+  size for the display scale (sharp at 100 % to 300 %, and again when the scale changes), and
+  screen readers read the lockup as one image named "Harcorp Industries". CI adds
+  screenshots of the welcome screen and About at 200 % and checks the lockup against its
+  script. `assets/brand/README.md` gives the minimum size of each lockup and which goes where;
+  the unused 48 px stacked wordmark is removed.
+
+Found by the new fuzzers; each crashing input is a regression file under
+`tests/fuzz/regressions/`.
+
+- WAV reading: a data chunk whose length field exceeds the file no longer reserves that much
+  memory up front (up to 4 GiB); the buffer grows with what is read. 64-bit float samples
+  beyond the 32-bit float range read as 0 instead of infinity.
+- Checkpoints: a heat or acoustics state (and, by the same check, fluid, electromagnetics and
+  particles) whose step or solve counts are not whole numbers in range is refused; converting
+  them was undefined behaviour.
+- STL meshes: a mesh with infinite or NaN vertices no longer converts an infinite ray
+  coordinate to a grid index (undefined behaviour) when voxelised.
+- Scenes: a far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) or monitor
+  frequency too large for a double (read as infinity) is refused; it was accepted and then
+  saved as `null`, which does not load.
+- Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
+  saved scene loads again (it was refused before).
+- Scenes: a photon detector whose `min` or `max` is beyond the 32-bit float range
+  (±3.4 × 10³⁸ m) is refused. It became infinite in the detector's rectangle and was
+  saved in a form that did not load again. Scenes built through the API are checked the same
+  way.
+- App: Help > About HEM (and About in the macOS app menu) shows its **Close** button again.
+  The sheet laid the button out in a second layout space, which starts below the first one
+  (as tall as the window), so the button was off the screen and only Esc or another sheet
+  closed it. The harcorp.ai link and Close now share one layout space, like every other
+  sheet.
+- App: a click on the dimmed backdrop outside the card closes About HEM, Keyboard shortcuts
+  and Find a command, as platform interface guidelines
+  ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)) close informational
+  surfaces. Settings, the validation report and the Open / Save as path prompt still need
+  Close, Cancel or Esc.
+- App: Tab in the Open / Save as path prompt moves from the text field to its buttons
+  instead of staying in the field, and the field is in the sheet's Tab order.
+- App: the Validation report sheet is a named modal dialog for screen readers, like the
+  other sheets, and keeps the keyboard focus inside its card.
+- App: the slice view's axis length ("Y ^ 140 mm") no longer sits under the dim hint line
+  ("drag or two-finger scroll to pan") when the slice reaches up beside the header; it moves
+  below the header's lines.
+- App: the slice view's pointer readout stays wholly inside the view (at 200 % its left part
+  was cut off) and keeps clear of the view's labels: it moves to another side of the pointer
+  instead of covering the axis lengths, the header or the colour bar.
+- App: empty states (the Probes panel's "No probes", the Sound and Flow views) end their
+  lines with an ellipsis in a narrow panel instead of being cut off at both edges, and the
+  Sound view's last time label ends at the plot's right edge instead of running out of the
+  view.
+- App: the keyboard focus ring of a control at the edge of its panel (the Log panel's
+  collapse button at 200 %) is drawn whole instead of being cut off by the panel's edge.
+- Tests: `hem --a11y-test` (`gui.a11y` and the other accessibility runs) opens every sheet,
+  not only Settings: About HEM, Keyboard shortcuts, Validation report, both path prompts and
+  Find a command. Each must have every control wholly on the screen, a Close or Cancel button
+  that Tab reaches (the command palette: a search field with the cursor), and close with Esc
+  with the focus back where it was; failures name the [WCAG 2.2](docs/standards.md#wcag)
+  success criterion. It also fails when two labels drawn on a view cover each other, when a
+  focus ring is cut off by its panel's edge, and when the "Discard this run?" dialog has no
+  Cancel button that Tab reaches.
 
 <!-- Released sections below are kept exactly as released (Keep a Changelog), including
      their older Markdown layout. -->
@@ -1477,7 +1558,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/harcorpindustries/hem/compare/v1.4.1...v1.5.0

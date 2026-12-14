@@ -382,10 +382,13 @@ static LineCache *line_for(HemMesh *m, double y, double z) {
     L->y = y;
     L->z = z;
     L->n = 0;
-    const int iy = (int)floor((y - m->by0) / m->bdy), iz = (int)floor((z - m->bz0) / m->bdz);
-    if (iy < 0 || iz < 0 || iy >= m->nb_y || iz >= m->nb_z) {
+    /* the bin of the line, checked before the conversion: a ray off the grid, or at an
+     * infinite or NaN coordinate (a mesh with such vertices), crosses nothing */
+    const double ty = (y - m->by0) / m->bdy, tz = (z - m->bz0) / m->bdz;
+    if (!(ty >= 0.0 && ty < (double)m->nb_y && tz >= 0.0 && tz < (double)m->nb_z)) {
         return L;
     }
+    const int iy = (int)ty, iz = (int)tz;
     const size_t b = (size_t)iz * (size_t)m->nb_y + (size_t)iy;
     for (uint32_t k = m->bin_start[b]; k < m->bin_start[b + 1]; ++k) {
         const double *v = &m->tri[(size_t)m->bin_tri[k] * 9];

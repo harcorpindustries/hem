@@ -136,13 +136,9 @@ static void text_at(struct nk_command_buffer *cv, const struct nk_user_font *f, 
                  NO_BG, hem_nk(col, 255));
 }
 
+/* the shared empty state: centred, and ended with an ellipsis in a narrow view */
 static void empty_state(App *app, struct nk_rect area, const char *title, const char *hint) {
-    struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
-    const struct nk_user_font *tf =
-        hem_theme_font_title() ? hem_theme_font_title() : app->w->nk->style.font;
-    const float cx = area.x + area.w * 0.5f, cy = area.y + area.h * 0.45f;
-    text_at(cv, tf, cx, cy, title, HEM_COL_TITLE, 1);
-    text_at(cv, app->w->nk->style.font, cx, cy + S(24), hint, HEM_COL_TEXT_DIM, 1);
+    hem_ui_state(app->w->nk, area, HEM_UI_STATE_EMPTY, title, hint);
 }
 
 /* A plot frame with its axes; returns the inner rectangle (l, t, r, b). */
@@ -194,7 +190,8 @@ static long time_plot(App *app, struct nk_rect b, const double *s, size_t n, dou
         const float x = l + (float)k / 5.0f * (r - l);
         nk_stroke_line(cv, x, t, x, bt, 1.0f, hem_nk(GRID, 255));
         hem_format_si(T * k / 5.0, "s", 3, 0, buf, sizeof buf);
-        text_at(cv, sf, x, bt + S(10), buf, HEM_COL_TEXT_DIM, 1);
+        /* the last time ends at the frame's right edge instead of running past the view */
+        text_at(cv, sf, x, bt + S(10), buf, HEM_COL_TEXT_DIM, k == 5 ? 2 : 1);
     }
     int cols = (int)(r - l);
     cols = cols > MAX_COLS ? MAX_COLS : (cols < 2 ? 2 : cols);

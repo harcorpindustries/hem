@@ -77,6 +77,14 @@ static void test_parse_errors(void) {
         "\"time\":{\"steps\":10},\"probes\":[{\"component\":\"Ex\",\"position\":[0.2,0,0]}]}";
     CHECK(hem_scene_parse_json(outside, &s, err, sizeof err) != 0);
     CHECK(strstr(err, "outside") != NULL);
+    /* a detector corner beyond single precision would be written back as non-finite */
+    const char *huge_rect =
+        "{\"schema_version\":1,\"domain\":{\"min\":0,\"max\":0.1,\"cell\":0.01},"
+        "\"time\":{\"steps\":10},\"monitors\":[{\"name\":\"screen\",\"type\":"
+        "\"photon_detector\",\"normal\":\"z\",\"position\":0.05,\"frequency\":5e9,"
+        "\"min\":[-1e125,-1,0],\"max\":1}]}";
+    CHECK(hem_scene_parse_json(huge_rect, &s, err, sizeof err) != 0);
+    CHECK(strstr(err, "screen") != NULL);
 }
 
 static void test_waveforms(void) {

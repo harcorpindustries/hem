@@ -196,6 +196,7 @@ typedef struct HemUiAuditItem {
     int index;                 /* its place in that ring's Tab order (1-based) */
     struct nk_rect hit, ring, clip;
     int focused, drawn; /* it had the ring; the ring was drawn */
+    int ring_whole;     /* the ring was drawn whole, not cut by its panel's edge */
     const char *panel;  /* the nk window (or group) it is in, for the report */
 } HemUiAuditItem;
 
@@ -212,6 +213,14 @@ typedef struct HemUiAuditOverlay {
 #define HEM_UI_AUDIT_MAX          2048
 #define HEM_UI_AUDIT_OVERLAYS_MAX 32
 #define HEM_UI_AUDIT_NOTES_MAX    16
+#define HEM_UI_AUDIT_TEXTS_MAX    128
+
+/* A label drawn straight on a canvas (the views' captions, axis names and hints), so the
+ * checks can find two drawn over one another. */
+typedef struct HemUiAuditText {
+    struct nk_rect r;
+    char text[48];
+} HemUiAuditText;
 
 typedef struct HemUiAudit {
     int on;
@@ -222,12 +231,17 @@ typedef struct HemUiAudit {
     int n_colour_only;                      /* alert-coloured status without the word "Error" */
     char notes[HEM_UI_AUDIT_NOTES_MAX][96]; /* the first problems, for the test's report */
     int n_notes;
+    /* this frame's labels on the views' canvases (cleared with n) */
+    HemUiAuditText texts[HEM_UI_AUDIT_TEXTS_MAX];
+    int n_texts;
 } HemUiAudit;
 
 /** The audit (NULL: off). Clear it before the frame it records. */
 HemUiAudit *hem_ui_audit(void);
 void hem_ui_audit_set(HemUiAudit *a);
 void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind);
+/** A label `text` drawn in `r` on a canvas. */
+void hem_ui_audit_text(struct nk_rect r, const char *text);
 /** A text shown in `color` that may carry a state: alert red needs the word "Error". */
 void hem_ui_audit_status(const char *text, unsigned color);
 

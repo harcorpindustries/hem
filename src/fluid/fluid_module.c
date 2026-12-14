@@ -14,6 +14,7 @@
 #include "platform/pool.h"
 #include "world/world_internal.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1078,7 +1079,7 @@ static int fl_restore(void *st, const void *blob, size_t size) {
         head[14] != m->units.dt || head[15] != (double)a->cfg.nprobe ||
         head[16] != (double)a->cfg.nforce || head[21] != (double)m->nd ||
         head[22] != (double)m->nwall || !(head[4] >= 0.0) || head[4] > (double)size ||
-        !(head[3] >= 0.0)) {
+        !hem_ckpt_count_ok(head[3], (double)LONG_MAX)) {
         return -1;
     }
     const size_t cnt = (size_t)head[4];

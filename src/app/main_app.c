@@ -1753,6 +1753,13 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
                                  : key == GLFW_KEY_DOWN    ? 1
                                  : key == GLFW_KEY_PAGE_UP ? -10
                                                            : 10;
+        } else if ((app->sheet == HEM_SHEET_OPEN_PATH || app->sheet == HEM_SHEET_SAVE_PATH) &&
+                   key == GLFW_KEY_TAB && hem_ui_text_editing(ctx)) {
+            /* the path prompt's field gives up the cursor to Tab, as a dialog's field does:
+             * the ring goes on from the field (its first stop) to the buttons */
+            app->sheet_focus = -1;
+            hem_ui_focus_set(&app->w->modal_focus, 1);
+            modal_focus_key(app, key, mods);
         } else if (app->sheet != HEM_SHEET_PALETTE && !hem_ui_text_editing(ctx)) {
             modal_focus_key(app, key, mods); /* Tab and Space / Enter in the sheet */
         }
@@ -3379,6 +3386,9 @@ static void follow_display_scale(App *app) {
     app->w->scale = s;
     style_for_scale(app);
     set_size_limits(app);
+    if (app->win_index == 0) { /* the company lockup lives in the main window's renderer */
+        hem_brand_load(&app->brand, &app->w->ui, s);
+    }
 }
 
 /* ------------------------------------------------------------------ notices */
@@ -3851,8 +3861,29 @@ static int run_a11y_adapter_test(int missing, int hold) {
 typedef struct A11yTest {
     int on;
     int step, wait, k, want, n_main, n_modal, saved_focus, fails, done, have_prev;
+    int sheet_i;    /* the sheet of k_a11y_sheets being checked */
+    int start;      /* the control with the ring when the sheet opened (0: none) */
+    int close_seen; /* Tab reached the sheet's Close or Cancel button */
     HemA11yRect prev;
 } A11yTest;
+
+/* Every sheet, opened in turn: each is checked for controls out of view, Tabbed round (it
+ * must reach a way to close it), and closed with Esc. */
+typedef struct A11ySheet {
+    HemSheet sheet;
+    const char *name;
+} A11ySheet;
+
+static const A11ySheet k_a11y_sheets[] = {
+    {HEM_SHEET_SETTINGS, "Settings"},
+    {HEM_SHEET_ABOUT, "About HEM"},
+    {HEM_SHEET_SHORTCUTS, "Keyboard shortcuts"},
+    {HEM_SHEET_VALIDATION, "Validation report"},
+    {HEM_SHEET_OPEN_PATH, "Open scene"},
+    {HEM_SHEET_SAVE_PATH, "Save scene as"},
+    {HEM_SHEET_PALETTE, "Find a command"},
+};
+#define A11Y_SHEETS ((int)(sizeof k_a11y_sheets / sizeof k_a11y_sheets[0]))
 
 static A11yTest g_a11y;
 static HemUiAudit g_a11y_audit; /* large: keep off the stack */
@@ -3896,6 +3927,17 @@ static const HemUiAuditItem *a11y_focused(const HemUiFocus *ring) {
     return NULL;
 }
 
+/* The name of control `index` of `ring` in the accessibility tree ("" when it has none). */
+static const char *a11y_name_of(const App *app, const HemUiFocus *ring, int index) {
+    const HemA11yTree *t = hem_a11y_ui_tree(app->main_w.a11y_ui);
+    for (int k = 0; t && k < t->n; ++k) {
+        if (t->nodes[k].ring == ring && t->nodes[k].ring_index == index) {
+            return t->nodes[k].name;
+        }
+    }
+    return "";
+}
+
 /* fully inside its panel's visible area and the window (1 px slack) */
 static int a11y_in_view(const App *app, const HemUiAuditItem *it) {
     const struct nk_rect h = it->hit, c = it->clip;
@@ -3931,6 +3973,27 @@ static void a11y_check_targets(App *app, const HemUiFocus *ring) {
         }
     }
     printf("a11y: %d controls in view checked for size and overlap\n", n);
+}
+
+/* 1.4.4 at any size, nothing drawn over another: no two labels drawn straight on a view's
+ * canvas (captions, axis names, hints) cover each other. */
+static void a11y_check_texts(App *app) {
+    int bad = 0;
+    for (int i = 0; i < g_a11y_audit.n_texts; ++i) {
+        for (int j = i + 1; j < g_a11y_audit.n_texts; ++j) {
+            const HemA11yRect a = a11y_rect(app, g_a11y_audit.texts[i].r);
+            const HemA11yRect b = a11y_rect(app, g_a11y_audit.texts[j].r);
+            if (hem_a11y_collide(a, b)) {
+                a11y_fail("1.4.4 resize text: \"%s\" at (%.0f, %.0f) and \"%s\" at (%.0f, %.0f) "
+                          "are drawn over one another",
+                          g_a11y_audit.texts[i].text, (double)a.x, (double)a.y,
+                          g_a11y_audit.texts[j].text, (double)b.x, (double)b.y);
+                ++bad;
+            }
+        }
+    }
+    printf("a11y: %d labels on the views checked for overlap, %d overlap\n", g_a11y_audit.n_texts,
+           bad);
 }
 
 /* After a Tab: the control with the ring is the expected one, its ring is drawn, it is in
@@ -4037,6 +4100,10 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     if (!it->drawn) {
         a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn", it->index,
                   (double)r.x, (double)r.y);
+    } else if (!it->ring_whole) {
+        a11y_fail("2.4.7 focus visible: control %d in %s at (%.0f, %.0f) has its ring cut off "
+                  "by the edge of its panel",
+                  it->index, it->panel, (double)r.x, (double)r.y);
     }
     if (!a11y_in_view(app, it)) {
         /* the whole control, not just part of it: 2.4.12 (AAA), above 2.4.11's "not entirely
@@ -4088,6 +4155,7 @@ static void a11y_before(App *app) {
     }
     g_a11y_audit.n = 0;
     g_a11y_audit.n_overlays = 0;
+    g_a11y_audit.n_texts = 0;
     g_a11y_audit.on = 1;
     hem_ui_audit_set(&g_a11y_audit);
     if (g_a11y.wait > 0) {
@@ -4095,10 +4163,11 @@ static void a11y_before(App *app) {
     }
     switch (g_a11y.step) {
     case 1: /* the main window, Tab by Tab, once round and back to the first */
-    case 4: /* the Settings sheet, Tab by Tab */
+    case 4: /* the open sheet, Tab by Tab from where its ring starts */
     case 7: /* the "Discard this run?" dialog */
         g_a11y.k++;
-        g_a11y.want = (g_a11y.k - 1) % (g_a11y.step == 1 ? g_a11y.n_main : g_a11y.n_modal) + 1;
+        g_a11y.want = g_a11y.step == 1 ? g_a11y.n_main : g_a11y.n_modal; /* the ring's length */
+        g_a11y.want = ((g_a11y.step == 4 ? g_a11y.start : 0) + g_a11y.k - 1) % g_a11y.want + 1;
         a11y_key(app, GLFW_KEY_TAB, 0);
         g_a11y.wait = 2; /* a frame to scroll it into view, one to look */
         break;
@@ -4110,7 +4179,7 @@ static void a11y_before(App *app) {
         break;
     case 3: /* a sheet opens over the panels */
         g_a11y.saved_focus = app->w->focus.focus;
-        hem_sheet_open(app, HEM_SHEET_SETTINGS);
+        hem_sheet_open(app, k_a11y_sheets[g_a11y.sheet_i].sheet);
         g_a11y.wait = 3;
         break;
     case 5: /* Esc closes it: the ring is back where it was */
@@ -4143,6 +4212,7 @@ static void a11y_after(App *app, AppArgs *args) {
         return;
     }
     const HemUiFocus *main_ring = &app->main_w.focus, *modal_ring = &app->main_w.modal_focus;
+    const char *sheet = k_a11y_sheets[g_a11y.sheet_i < A11Y_SHEETS ? g_a11y.sheet_i : 0].name;
     switch (g_a11y.step) {
     case 0:
         g_a11y.n_main = a11y_count(main_ring);
@@ -4155,6 +4225,7 @@ static void a11y_after(App *app, AppArgs *args) {
         }
         a11y_check_targets(app, main_ring);
         a11y_check_tree(app, main_ring);
+        a11y_check_texts(app);
         /* a notice stays up over the view while the ring goes round */
         hem_app_notice(app, HEM_COL_ACCENT, "Checking the keyboard focus");
         app->notice_until = glfwGetTime() + 3600.0;
@@ -4170,40 +4241,82 @@ static void a11y_after(App *app, AppArgs *args) {
         a11y_check_focus(app, main_ring, 0);
         g_a11y.step = 3;
         break;
-    case 3:
+    case 3: {
+        const HemSheet want = k_a11y_sheets[g_a11y.sheet_i].sheet;
         g_a11y.n_modal = a11y_count(modal_ring);
-        printf("a11y: %d controls in the Settings sheet\n", g_a11y.n_modal);
+        printf("a11y: %d controls in the %s sheet\n", g_a11y.n_modal, sheet);
+        g_a11y.step = 5; /* unless it can be Tabbed through: close it */
+        if (app->sheet != (int)want) {
+            a11y_fail("2.1.1 keyboard: the %s sheet did not open", sheet);
+            break;
+        }
         for (int i = 0; i < g_a11y_audit.n; ++i) {
             if (g_a11y_audit.items[i].ring_of == main_ring && g_a11y_audit.items[i].drawn) {
                 a11y_fail("2.4.11 focus not obscured: the panels' ring is drawn behind a sheet");
             }
         }
+        /* every control of the sheet wholly on the screen: none laid out past the card (a
+         * Close button drawn below the window can be neither seen nor clicked) */
+        for (int i = 0; i < g_a11y_audit.n; ++i) {
+            const HemUiAuditItem *it = &g_a11y_audit.items[i];
+            if (it->ring_of == modal_ring && !a11y_in_view(app, it)) {
+                const HemA11yRect r = a11y_rect(app, it->hit);
+                a11y_fail("2.4.12 focus not obscured (enhanced): control %d of the %s sheet at "
+                          "(%.0f, %.0f) %.0f x %.0f is not wholly in the window",
+                          it->index, sheet, (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+            }
+        }
+        if (want == HEM_SHEET_PALETTE) {
+            /* the search field has the cursor as the palette opens: typing needs no Tab, and
+             * Esc (checked next) closes it */
+            if (!hem_ui_text_editing(app->w->nk)) {
+                a11y_fail("2.1.1 keyboard: the %s sheet's search field does not have the "
+                          "keyboard focus",
+                          sheet);
+            }
+            break;
+        }
         if (g_a11y.n_modal < 1) {
-            a11y_fail("2.1.1 keyboard: the Settings sheet has no control that takes the focus");
-            g_a11y.step = 9;
+            a11y_fail("2.1.1 keyboard: the %s sheet has no control that takes the focus", sheet);
             break;
         }
         a11y_check_targets(app, modal_ring);
         a11y_check_tree(app, modal_ring);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        g_a11y.start = f ? f->index : 0; /* the path prompt's field has it on opening */
         g_a11y.k = 0;
         g_a11y.have_prev = 0;
+        g_a11y.close_seen = 0;
         g_a11y.step = 4;
         break;
-    case 4:
+    }
+    case 4: {
         a11y_check_focus(app, modal_ring, 1);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        if (f) {
+            const char *name = a11y_name_of(app, modal_ring, f->index);
+            g_a11y.close_seen |= strcmp(name, "Close") == 0 || strcmp(name, "Cancel") == 0;
+        }
         if (g_a11y.k == g_a11y.n_modal + 1) {
+            if (!g_a11y.close_seen) {
+                a11y_fail("2.1.1 keyboard: Tab does not reach a Close or Cancel button in the "
+                          "%s sheet",
+                          sheet);
+            }
             g_a11y.step = 5;
         }
         break;
+    }
     case 5:
         if (app->sheet != HEM_SHEET_NONE) {
-            a11y_fail("2.1.2 no keyboard trap: Esc did not close the sheet");
+            a11y_fail("2.1.2 no keyboard trap: Esc did not close the %s sheet", sheet);
+            app->sheet = HEM_SHEET_NONE;
         }
         if (app->w->focus.focus != g_a11y.saved_focus) {
-            a11y_fail("2.4.3 focus order: after the sheet closed the ring is on %d, not %d",
-                      app->w->focus.focus, g_a11y.saved_focus);
+            a11y_fail("2.4.3 focus order: after the %s sheet closed the ring is on %d, not %d",
+                      sheet, app->w->focus.focus, g_a11y.saved_focus);
         }
-        g_a11y.step = 6;
+        g_a11y.step = ++g_a11y.sheet_i < A11Y_SHEETS ? 3 : 6;
         break;
     case 6:
         g_a11y.n_modal = a11y_count(modal_ring);
@@ -4214,16 +4327,26 @@ static void a11y_after(App *app, AppArgs *args) {
             g_a11y.step = 8;
             break;
         }
+        a11y_check_targets(app, modal_ring);
         g_a11y.k = 0;
         g_a11y.have_prev = 0;
+        g_a11y.close_seen = 0;
         g_a11y.step = 7;
         break;
-    case 7:
+    case 7: {
         a11y_check_focus(app, modal_ring, 1);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        if (f) { /* the dialog has a visible way out, not only Esc */
+            g_a11y.close_seen |= strcmp(a11y_name_of(app, modal_ring, f->index), "Cancel") == 0;
+        }
         if (g_a11y.k == g_a11y.n_modal) {
+            if (!g_a11y.close_seen) {
+                a11y_fail("2.1.1 keyboard: Tab does not reach a Cancel button in the dialog");
+            }
             g_a11y.step = 8;
         }
         break;
+    }
     case 8:
         if (app->confirm_open) {
             a11y_fail("2.1.2 no keyboard trap: Esc did not cancel the dialog");

@@ -33,6 +33,7 @@ them.
 | ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
 | ISO 9241-112 ([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
 | ISO 9241-125 ([ISO 9241-125:2017](docs/standards.md#iso-9241-125)) | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
+| ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)) | 2011, second edition; confirmed 2022 | Character height (clause 5.5.4): the least size of the Harcorp lockup ("Brand") |
 | ISO 80000-1 and the SI Brochure | ISO 80000-1:2022; SI Brochure 9th edition, text version 4.01 (2026) | Numbers and units on screen ("Typography", writing rules) |
 | CIE 015 | 2018, Colorimetry, 4th edition | CIELAB and CIEDE2000 colour differences ("Field colormaps", "Plot traces") |
 | Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
@@ -512,6 +513,11 @@ Alignment rules:
 - **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
+  The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
+  lines when the slice reaches up beside them. The pointer readout goes below right of the
+  pointer, else below left, above right or above left: the first place wholly inside the
+  view that covers none of the view's labels (the axis lengths, the header and the colour
+  bar).
 
 ## Harc Design System (planned)
 
@@ -1065,13 +1071,32 @@ is the system's; the theme above applies to everything in the window.
 
 Modal cards over the window dimmed with `HEM_COL_BG` at 67 %, like the "Save changes?"
 dialog: `PANEL` card, 8 px radius, 24 px padding, title in the title font, buttons 32 px
-high and 104 px wide along the bottom right. Esc closes.
+high and 104 px wide along the bottom right. Every sheet draws its card with
+`hem_sheet_card()` and its title with `hem_sheet_title()`, so each is a named modal dialog
+for screen readers and keeps the keyboard focus inside it.
+
+Every way to close a sheet is visible: each one except the command palette has a **Close**
+or **Cancel** button that Tab reaches, and Esc closes any sheet, with the focus going back
+to where it was. A sheet draws all its controls in **one** Nuklear layout space as tall as
+the window: a second layout space starts below the first, so whatever it holds is off the
+screen (the About sheet's Close button was lost that way).
+
+A click on the dimmed backdrop, pressed and released outside the card, closes the sheets
+that only show things: About HEM, Keyboard shortcuts and Find a command. Platform interface
+guidelines ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)) close
+popovers, flyouts and similar informational surfaces this way ("light dismiss"), while a
+surface that holds input waits for an explicit choice. So Settings (a working card, even
+though its edits apply at once), the validation report (a run may be going) and the path
+prompt (a typed path) ignore a click outside; a press that starts inside the card and ends
+outside, or the click that opened the sheet, never closes one.
+`hem_sheet_light_dismiss()` names the sheets that close this way.
 
 - **Keyboard shortcuts** (F1, Help menu): two columns of rows 28 px high, each a key chip
   (`HEADER`, 6 px radius, mono title-colour text) on a 112 px column and the action in text
   colour.
 - **About HEM:** the 40 px mark, HEM in the display font, version and commit, the full
-  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved.",
+  then the harcorp.ai link and **Close** at the bottom right.
 - **Find a command** (Cmd/Ctrl+K, Help menu): a 640 px card with a search field at the
   top (focused, "Type to find a command" in dim text while empty) and ten 32 px rows of
   matches below. Every command of every menu and submenu is listed as its path,
@@ -1096,8 +1121,10 @@ high and 104 px wide along the bottom right. Esc closes.
   thread and writes the report to the settings folder; a **Nightly reports (full set)** link
   opens the nightly workflow; **Close** at the bottom right.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
-  (Linux without zenity or kdialog): one dim line, a text field focused on open, and
-  **Open** / **Save** (primary) and **Cancel**. Enter confirms.
+  (Linux without zenity or kdialog): one dim line, a text field focused on open (the cursor
+  and the focus ring both start there), and **Open** / **Save** (primary) and **Cancel**.
+  Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
+  system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
 
 ### Keyboard focus
 
@@ -1108,7 +1135,8 @@ outside the control and following its radius, to the next one in drawing order (
 back); Space or Enter activates it: a button acts, a field takes the cursor (Enter again
 commits and leaves the ring on it), a choice moves to its next item. The ring only appears
 after Tab, so pointer use looks the same as before; a click anywhere or Esc removes it. Text
-fields keep Tab for themselves while they are being edited.
+fields keep Tab for themselves while they are being edited, except the path prompt's field,
+which hands Tab on to its buttons like a field in a system dialog.
 
 Each window has its own ring (`HemUiFocus` in its `HemWindow`): Tab in a view window or a
 panel's window moves through that window's controls only. A sheet or dialog has a ring of its
@@ -1122,10 +1150,16 @@ the right column, the log. Every command is also reachable
 without the pointer: the menus (F10, or Alt and a letter), the command palette (Cmd/Ctrl+K)
 and the context menu of the place under the pointer (Shift+F10 or the Menu key).
 
+The ring lies outside its control, so a control at the edge of its panel's area would lose
+part of it to that edge: `hem_ui_focus_target()` draws the ring with the area grown by the
+ring's width, and the accessibility check fails if a ring is still cut off.
+
 ### Empty, loading and error states (`hem_ui_state()`)
 
 A panel or view with nothing to show says why and what to do, centred in its area: a title
-in the title colour and one dim hint line (the hint is left out when the area is too low).
+in the title colour and one dim hint line (the hint is left out when the area is too low;
+in a narrow area each line ends in an ellipsis, and the whole text stays in the
+accessibility node). The Sound and Flow views use the same state.
 **Empty** says what is missing and how to add it ("No probes": "Insert > Probe, or Probe at
 the pointer on the slice"); **loading** is a title whose dots move ("Computing the far
 field", with its progress as the hint; "Recording"; "Sweep running"); an **error** has the
@@ -1650,15 +1684,26 @@ HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's mark
 (`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
 top-bar mark.
 
+- **Lockup:** the app draws the **one-line lockup** (`harcorp_wordmark_line.png`): HARCORP,
+  then INDUSTRIES on its baseline at half its height, in the artwork's own letters. The
+  stacked wordmark puts INDUSTRIES at a seventh of its height, about 2 px at the sizes the app
+  can give it; the one-line lockup keeps it at least 8 px, the capitals of HEM's smallest
+  text (character height, ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_lockup` draws the
+  mark and the wordmark together and gives screen readers one image named "Harcorp
+  Industries".
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
-  hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only
+  hairline, then the mark at 20 px and the wordmark 16 px tall, INDUSTRIES 8 px, shown only
   while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
-  40 px and the wordmark 22 px tall, "HEM by Harcorp Industries", the copyright and a
-  **harcorp.ai** link in the accent colour). The welcome footer's copyright is a link to
-  the site. Nowhere else in the app: not on panels, not in the top bar.
-- **Rules:** white on HEM's dark surfaces only, proportions kept, clear space of at least a
-  quarter of the mark's height (the gaps above are 8 to 12 px for 20 to 40 px marks). The
-  64 px or 256 px mark and the 48 px or full wordmark are picked for the display scale.
+  40 px and the wordmark 20 px tall, INDUSTRIES 10 px, then "HEM by Harcorp Industries", the
+  copyright and a **harcorp.ai** link in the accent colour). The welcome footer's copyright
+  is a link to the site. Nowhere else in the app: not on panels, not in the top bar. The
+  sizes are the `HEM_UI_BRAND_*` tokens.
+- **Rules:** white at full opacity on HEM's dark surfaces only (dimming made INDUSTRIES
+  harder to read), proportions kept, clear space of at least a quarter of the mark's height
+  (the gaps above are 8 to 12 px for 20 to 40 px marks). The mark and the wordmark are baked
+  at the exact pixel size of each place for the display scale, again when it changes, by
+  area averaging (the UI sampler has no mipmaps), so they stay sharp at every scale up to
+  300 %.
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
   "*scene* [•]—HEM—Harcorp Industries": the scene first (macOS centres titles), a dot
@@ -1816,8 +1861,8 @@ certification.
 | 1.4.3 Contrast (minimum) | Every text colour is at least 4.5:1 on every surface (lowest 4.6:1) | `unit.contrast` |
 | 1.4.4 Resize text | View > Interface size takes text and controls to 200 %; nothing is cut off or drawn over another control | `gui.a11y_size` (200 % on 1920 x 1080), `unit.a11y` |
 | 1.4.11 Non-text contrast | Focus ring, selection bar and switch tracks are at least 3:1 on their surfaces | `unit.a11y` |
-| 2.1.1 Keyboard | Every control takes the focus (Tab), Space or Enter uses it; sheets, dialogs and the start screen too | `gui.a11y` (Tab round the window, a sheet, a dialog) |
-| 2.1.2 No keyboard trap | Tab goes round and back to the first control; Esc closes sheets and dialogs | `gui.a11y` |
+| 2.1.1 Keyboard | Every control takes the focus (Tab), Space or Enter uses it; sheets, dialogs and the start screen too | `gui.a11y` (Tab round the window, every sheet, a dialog) |
+| 2.1.2 No keyboard trap | Tab goes round and back to the first control; Esc closes every sheet and dialog, and each sheet but the command palette has a Close or Cancel button that Tab reaches | `gui.a11y` |
 | 2.4.3 Focus order | Tab follows reading order and stays in an open sheet; the ring comes back when it closes | `gui.a11y`, `unit.a11y` |
 | 2.4.7 Focus visible | A 2 px accent ring, 2 px outside the control | `gui.a11y` (drawn on every stop), `unit.a11y` (3:1) |
 | 2.4.11 Focus not obscured (minimum) | The focused control scrolls into view and no notice or sheet covers it | `gui.a11y` |
@@ -1827,8 +1872,15 @@ certification.
 
 `hem --a11y-test` drives the real window: after the scene settles it records every focusable
 control (`HemUiAudit` in `ui_widgets.h`), checks sizes and overlaps, then presses Tab once per
-control with a notice on screen, Shift+Tab, opens Settings and Tabs through it, presses Esc,
-opens "Discard this run?" and Tabs through it. Any failure names the criterion, the control's
+control with a notice on screen, Shift+Tab, then opens every sheet in turn (Settings, About
+HEM, Keyboard shortcuts, Validation report, the Open and Save as path prompts, Find a
+command). In each sheet it checks that every control is wholly on the screen, Tabs once round
+from where the ring starts (it must reach a Close or Cancel button; the command palette's
+search field must have the cursor instead), and presses Esc, which must close the sheet and
+put the ring back where it was. Then it opens "Discard this run?" and Tabs through it; it must
+reach Cancel. On the first frame it also checks that no two labels drawn straight on a view
+(captions, axis lengths, hints, readouts: `hem_ui_audit_text()`) cover each other, and every
+Tab stop checks that the ring is drawn whole. Any failure names the criterion, the control's
 place in the Tab order and where it is. Sizes are in logical pixels, which stand for CSS
 pixels.
 

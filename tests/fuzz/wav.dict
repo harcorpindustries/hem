@@ -1,0 +1,13 @@
+# Chunk ids and format codes of WAV files, for fuzz_wav.
+"RIFF"
+"WAVE"
+"fmt "
+"data"
+"fact"
+"LIST"
+"\x01\x00"
+"\x03\x00"
+"\xfe\xff"
+"\x10\x00\x00\x00"
+"\x12\x00\x00\x00"
+"\x28\x00\x00\x00"

@@ -75,6 +75,11 @@ const char *hem_environment_unit(const char *quantity, int *components);
 /* CRC-32 (IEEE 802.3, as zlib's crc32): start with crc = 0. */
 uint32_t hem_crc32(uint32_t crc, const void *data, size_t n);
 
+/* A count stored as a double in a checkpoint blob (steps, solves): 1 when `v` is a whole number
+ * in [0, max), with max the largest value of the integer type it goes back into (LONG_MAX,
+ * INT_MAX), so the conversion is defined; 0 for anything else (NaN, negative, too large). */
+int hem_ckpt_count_ok(double v, double max);
+
 /* Set the world's error message; returns -1. */
 int hem_world_fail(HemWorld *w, const char *fmt, ...) HEM_PRINTF_LIKE(2, 3);
 

@@ -4,7 +4,7 @@
     { "name": "heat",       "paths": ["src/heat/", "shaders/heat.wgsl", "shaders/heat_rays.wgsl"], "docs": ["docs/physics/heat.md"] },
     { "name": "acoustics",  "paths": ["src/acoustics/", "shaders/acoustics.wgsl"], "docs": ["docs/physics/acoustics.md"] },
     { "name": "thermo",     "paths": ["src/thermo/"], "docs": ["docs/physics/thermo.md"] },
-    { "name": "fluid",      "paths": ["src/fluid/", "shaders/fluid"], "docs": ["docs/physics/fluid.md"] },
+    { "name": "fluid",      "paths": ["src/fluid/", "shaders/fluid"], "docs": ["docs/physics/fluids.md"] },
     { "name": "particles",  "paths": ["src/particles/", "src/pic/"], "docs": ["docs/physics/particles.md", "docs/scene-format.md", "docs/world.md"] },
     { "name": "validation", "paths": ["src/validation/", "tests/validation/"], "docs": ["docs/validation.md"] },
     { "name": "fdtd",       "paths": ["src/fdtd/", "shaders/fdtd.wgsl"], "docs": ["docs/scene-format.md", "docs/numerics.md", "docs/api.md", "README.md"] },
@@ -18,6 +18,7 @@
     { "name": "cli",        "paths": ["src/cli/"], "docs": ["docs/cli.md", "README.md"] },
     { "name": "document",   "paths": ["src/doc/"], "docs": ["docs/architecture.md"] },
     { "name": "io",         "paths": ["src/io/"], "docs": ["docs/scene-format.md", "docs/api.md", "docs/architecture.md"] },
-    { "name": "core",       "paths": ["src/core/", "src/gpu/", "src/platform/"], "docs": ["docs/architecture.md", "README.md"] }
+    { "name": "core",       "paths": ["src/core/", "src/gpu/", "src/platform/"], "docs": ["docs/architecture.md", "README.md"] },
+    { "name": "fuzz",       "paths": ["tests/fuzz/", ".clusterfuzzlite/"], "docs": ["docs/testing.md"] }
   ]
 }

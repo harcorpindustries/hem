@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.7.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.7.1 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -19,6 +19,8 @@ option(HEM_SANITIZE "Build with AddressSanitizer + UBSan (GCC/Clang)" OFF)
 option(HEM_TSAN "Build with ThreadSanitizer (GCC/Clang; not with HEM_SANITIZE)" OFF)
 option(HEM_ANALYZE "MSVC: run the code analyser (/analyze) on first-party code" OFF)
 option(HEM_HARDEN "Build with hardening flags (stack protector, FORTIFY_SOURCE, CFG)" ON)
+option(HEM_FUZZ "Link the fuzz targets (tests/fuzz) with a fuzzing engine (ClusterFuzzLite)" OFF)
+set(HEM_FUZZ_ENGINE "-fsanitize=fuzzer" CACHE STRING "HEM_FUZZ: link flags of the fuzzing engine")
 set(HEM_WINDOWS_ICON "" CACHE FILEPATH "Windows: .ico embedded into hem.exe (packaging)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -253,9 +255,7 @@ if(HEM_BUILD_APP)
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
     "${HEM_INTER_DIR}/Inter-Medium.ttf"
     assets/brand/harcorp_mark_256.png
-    assets/brand/harcorp_mark_64.png
-    assets/brand/harcorp_wordmark.png
-    assets/brand/harcorp_wordmark_48.png
+    assets/brand/harcorp_wordmark_line.png
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 
@@ -355,4 +355,7 @@ endif()
 if(HEM_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+elseif(HEM_FUZZ)
+  # the ClusterFuzzLite build (.clusterfuzzlite/build.sh): the fuzz targets alone
+  add_subdirectory(tests/fuzz)
 endif()

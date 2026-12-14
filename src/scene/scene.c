@@ -796,8 +796,8 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             }
         }
         for (int f = 0; f < ff->nfreq; ++f) {
-            if (!(ff->freq[f] > 0.0)) {
-                set_err(err, err_size, "far_field: frequencies must be positive");
+            if (!(ff->freq[f] > 0.0) || !isfinite(ff->freq[f])) {
+                set_err(err, err_size, "far_field: frequencies must be positive and finite");
                 return -1;
             }
         }
@@ -837,17 +837,20 @@ int hem_scene_validate(const HemScene *s, char *err, size_t err_size) {
             return -1;
         }
         for (int f = 0; f < m->nfreq; ++f) {
-            if (!(m->freq[f] > 0.0)) {
-                set_err(err, err_size, "monitor '%s': frequencies must be positive", m->name);
+            if (!(m->freq[f] > 0.0) || !isfinite(m->freq[f])) {
+                set_err(err, err_size, "monitor '%s': frequencies must be positive and finite",
+                        m->name);
                 return -1;
             }
         }
         if (m->type == HEM_MONITOR_PHOTON_DETECTOR &&
             (m->nfreq != 1 || !(m->photons >= 1.0 && m->photons <= HEM_MAX_PHOTONS) ||
-             (m->has_rect && !(m->rect[1] > m->rect[0] && m->rect[3] > m->rect[2])))) {
+             (m->has_rect &&
+              !(m->rect[1] > m->rect[0] && m->rect[3] > m->rect[2] && isfinite(m->rect[0]) &&
+                isfinite(m->rect[1]) && isfinite(m->rect[2]) && isfinite(m->rect[3]))))) {
             set_err(err, err_size,
-                    "detector '%s': needs one frequency, 1 to %d photons and min < max", m->name,
-                    HEM_MAX_PHOTONS);
+                    "detector '%s': needs one frequency, 1 to %d photons and finite min < max",
+                    m->name, HEM_MAX_PHOTONS);
             return -1;
         }
         if (m->type != HEM_MONITOR_DFT_PLANE && m->type != HEM_MONITOR_PHOTON_DETECTOR) {

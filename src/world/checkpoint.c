@@ -22,6 +22,7 @@
 
 #include "world/world_internal.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -257,6 +258,10 @@ void hem_world_free(void *p) {
 }
 
 /* ------------------------------------------------------------------ reading */
+
+int hem_ckpt_count_ok(double v, double max) {
+    return v >= 0.0 && v < max && v == floor(v);
+}
 
 typedef struct Rd {
     const unsigned char *p;
