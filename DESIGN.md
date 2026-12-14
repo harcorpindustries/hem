@@ -1539,7 +1539,8 @@ pixels.
 
 The UI is drawn by the app (Nuklear on the GPU), so the system sees one window with nothing in
 it unless the app describes it. HEM builds an **accessibility tree** every frame from the same
-widget calls that draw the window, and hands it to the platform's accessibility interface
+widget calls that draw the window (while something reads it: screen-reader support is on, or
+an agent asked for the tree), and hands it to the platform's accessibility interface
 through [AccessKit 0.24.0](docs/standards.md#accesskit):
 [NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api), that
 is NSAccessibility (VoiceOver) on macOS, UI Automation (Narrator, NVDA, JAWS) on Windows and
@@ -1581,10 +1582,30 @@ AT-SPI (Orca) on Linux. User instructions are in
     time from beside the app (`cmake/AccessKit.cmake`, pinned and checksummed). Without it, the app logs a warning and runs on.
   - The switch is Settings > General > Screen reader support, `--no-screen-reader` or
     `HEM_SCREEN_READER=0`.
+- **Agents** read the same tree over the app's agent link: `app_ui_tree` returns it as data
+  and `app_ui_act` acts on a node (docs/mcp.md, "The UI tree"). Both go through the screen
+  reader's path, so the interface has one description and one way in for every assistive
+  client, human or not.
+  - `src/app/a11y_json.c` (plain data, `unit.a11y_json`) turns a window's tree into JSON with
+    text ids, the caps, filters and paging, and revisions: each node keeps the revision at
+    which it last changed, so an agent can ask for what changed since its last look.
+  - `src/app/agent_ui.c` serves the requests on the main thread. An action is queued like a
+    screen reader's and answered two frames later with the node's new state; one no widget
+    took is reported as refused. Controls behind a modal sheet or dialog are refused, as the
+    pointer is, and so is everything while the app asks the user a question.
+  - Every window (the main one and each view window) has a tree and a hub whether or not
+    screen-reader support is on; the tree is built only while a screen reader or an agent
+    reads it (an agent: for 30 s after its last request, or while it subscribes to
+    `hem://ui/tree`), so it costs nothing otherwise. Subscribers hear of changes at most four
+    times a second.
+  - A password-like field's value and the agent link's token are never in an answer.
+  - A control with no visible label of its own still gets a name: the log scale's range field
+    is "Log scale range" (`hem_a11y_ui_name_next()`), for screen readers and agents alike.
 
 | Requirement | What the app does | Test |
 | --- | --- | --- |
 | WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
+| The UI tree over MCP (agents) | `app_ui_tree` and `app_ui_act` read the tree and act through the screen reader's path, with screen-reader support off too | `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
 | WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
 | WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |
 | WCAG 2.2 SC 1.1.1 Non-text Content | The field and 3D views, the planes and every plot are described in words; plot data is a table | `gui.a11y` (the field view's description, the probe plot's summary and table) |

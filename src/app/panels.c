@@ -2343,6 +2343,7 @@ static void control_panel(App *app) {
         }
         /* a quantity field, so Tab reaches it like every other value (WCAG 2.2 SC 2.1.1) */
         double db = app->w->view.log_db;
+        hem_a11y_ui_name_next(ctx, "Log scale range"); /* its label is the switch's row */
         if (hem_ui_quantity(ctx, "log_db", &db, "dB", 10.0, 120.0)) {
             app->w->view.log_db = (float)db;
         }

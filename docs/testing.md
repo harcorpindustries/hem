@@ -60,8 +60,8 @@ cases, the test oracle (how a result is judged right) and the tests.
 | I/O and units (`src/io`) | CSV ([RFC 4180](standards.md#csv)), VTK ([Kitware VTK file formats](standards.md#vtk)), PNG ([PNG 3rd ed. (W3C 2025)](standards.md#png)), SI formatting, input queues | Equivalence partitioning, boundary values | Expected bytes or strings | `unit.si_units`, `unit.slice_image`, `unit.volume_map`, `unit.click_queue`, `unit.scroll_input` |
 | C API and SDK (`include/hem`, `src/api`) | Exported functions, struct layouts | Interface testing, ABI snapshots | Declared exports; recorded layouts | `unit.api`, `unit.abi`, `gpu.api`, SDK step |
 | CLI (`src/cli`) | Flags, outputs, refused inputs | Equivalence partitioning (valid and refused runs), scenario | Exit codes and output files | `unit.cli_*`, `gpu.cli_*` |
-| MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages, fuzzing) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke`, `fuzz.mcp` |
-| App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.brand_fit`, `unit.menubar`, `unit.logbuf` |
+| MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages, fuzzing) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke`, `unit.mcp_ui`, `fuzz.mcp` |
+| App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.brand_fit`, `unit.menubar`, `unit.logbuf`, `unit.a11y_json` |
 
 ## Coverage
 
@@ -92,7 +92,10 @@ targets live in `tests/fuzz/`; each is a libFuzzer entry point (`LLVMFuzzerTestO
 
 The MCP target calls only tools that answer from the session: scene editing, operators,
 checks, schemas and lists. It leaves out the tools that start a simulation, use the GPU or
-write files, and confines file paths to a scratch folder (the server's root). The HTTP
+write files, and confines file paths to a scratch folder (the server's root). It also calls
+`app_ui_tree` and reads `hem://ui/tree` with every argument shape (seeds `corpus/mcp/ui_tree`
+and `ui_act`): with no app behind the server, as for `hem-mcp`, they must be refused the same
+way whatever the arguments. `app_ui_act`, which acts on the app's window, stays out. The HTTP
 transport (`src/mcp/http.c`) reads its requests from a socket, so it is not fuzzed; the
 JSON-RPC handling behind it is.
 

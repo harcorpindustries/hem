@@ -3285,6 +3285,7 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
         *out_size = size;
         return 0;
     }
+    case HEM_AGENT_UI: /* agent.c hands these to hem_app_agent_ui (agent_ui.c) */
     case HEM_AGENT_NONE:
         break;
     }
@@ -3601,13 +3602,13 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     glfwSetWindowCloseCallback(gw, win_on_close);
     glfwSetWindowFocusCallback(gw, win_on_focus);
     w->st.window = gw;
-    /* screen readers: the window's own tree, hub and adapter */
-    if (app->a11y_on) {
-        w->hub = hem_a11y_hub_new();
-        w->st.a11y_ui = w->hub ? hem_a11y_ui_new(w->hub) : NULL;
-        if (w->st.a11y_ui && app->a11y_adapters) {
-            w->st.a11y = hem_a11y_adapter_new(gw, a11y_wake, w->hub);
-        }
+    /* screen readers: the window's own tree and hub (an agent may read the tree even with
+     * screen-reader support off; it is built only while something reads it), and the adapter
+     * while the support is on */
+    w->hub = hem_a11y_hub_new();
+    w->st.a11y_ui = w->hub ? hem_a11y_ui_new(w->hub) : NULL;
+    if (w->st.a11y_ui && app->a11y_on && app->a11y_adapters) {
+        w->st.a11y = hem_a11y_adapter_new(gw, a11y_wake, w->hub);
     }
     glfwShowWindow(gw);
     const int i = app->n_wins++;
@@ -3721,12 +3722,16 @@ static void window_frame(App *app, int i, const char *shot, float t) {
                          w->kind == HEM_WIN_VIEW ? view_mode_title(app->w->view_mode)
                                                  : hem_win_kind_title(w->kind),
                          "");
-            hem_a11y_ui_begin(app->w->a11y_ui, app->a11y_on && app->w->a11y_ui != NULL, wt,
+            const int tree = app->a11y_on || hem_agent_wants_ui(app);
+            hem_a11y_ui_begin(app->w->a11y_ui, tree && app->w->a11y_ui != NULL, wt,
                               (float)app->w->fb_w, (float)app->w->fb_h);
         }
         hem_panels_build_window(app, (int)w->kind);
-        if (hem_a11y_ui_end() && app->w->a11y) {
-            hem_a11y_adapter_update(app->w->a11y);
+        if (hem_a11y_ui_end()) {
+            hem_agent_ui_changed(app);
+            if (app->w->a11y) {
+                hem_a11y_adapter_update(app->w->a11y);
+            }
         }
         if (app->request_dock_current) {
             w->closing = 1;
@@ -5067,11 +5072,16 @@ int main(int argc, char **argv) {
         }
         a11y_before(&app);
         hem_brand_frame_begin(&app.brand);
-        hem_a11y_ui_begin(app.w->a11y_ui, app.a11y_on, title, (float)app.w->fb_w,
-                          (float)app.w->fb_h);
+        /* the tree: for screen readers (the switch, or the check), or while an agent reads it
+         * (app_ui_tree, hem://ui/tree); not built at all otherwise */
+        hem_a11y_ui_begin(app.w->a11y_ui, app.a11y_on || hem_agent_wants_ui(&app), title,
+                          (float)app.w->fb_w, (float)app.w->fb_h);
         hem_panels_build(&app);
-        if (hem_a11y_ui_end() && app.w->a11y) {
-            hem_a11y_adapter_update(app.w->a11y); /* only works while a screen reader listens */
+        if (hem_a11y_ui_end()) {
+            hem_agent_ui_changed(&app);
+            if (app.w->a11y) {
+                hem_a11y_adapter_update(app.w->a11y); /* only works while a screen reader listens */
+            }
         }
         a11y_after(&app, &args);
         if (args.brand_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1 &&
