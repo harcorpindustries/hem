@@ -1189,8 +1189,7 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
     nk_draw_text(nk_window_get_canvas(ctx),
                  nk_rect(x, b.y + (b.h - f->height) * 0.5f, tw + 2, f->height), text, n, f,
                  nk_rgba(0, 0, 0, 0), hem_nk(hover ? HEM_COL_TITLE : color, 255));
-    const int keyed =
-        hem_ui_focus_widget(ctx, hit, 0.0f, g_fs->scale) && st != NK_WIDGET_DISABLED;
+    const int keyed = hem_ui_focus_widget(ctx, hit, 0.0f, g_fs->scale) && st != NK_WIDGET_DISABLED;
     HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_LINK, text, hit);
     int pressed = 0;
     if (ak && st != NK_WIDGET_DISABLED) {
