@@ -50,6 +50,12 @@ if(TARGET hem_accesskit)
   hem_accesskit_copy(test_a11y_tree)
 endif()
 add_test(NAME unit.a11y_tree COMMAND test_a11y_tree)
+# the same tree as JSON for agents (MCP app_ui_tree): ids, filters, caps and paging, changes
+# since a revision, roots, secrets and long text
+hem_test_exe(test_a11y_json unit/test_a11y_json.c ${CMAKE_SOURCE_DIR}/src/app/a11y_json.c
+             ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c)
+target_link_libraries(test_a11y_json PRIVATE hem_cjson)
+add_test(NAME unit.a11y_json COMMAND test_a11y_json)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -189,6 +195,12 @@ hem_test_exe(test_mcp_modern unit/test_mcp_modern.c)
 target_link_libraries(test_mcp_modern PRIVATE hem_mcp)
 add_test(NAME unit.mcp_modern COMMAND test_mcp_modern ${CMAKE_BINARY_DIR}/mcp-modern-out)
 set_tests_properties(unit.mcp_modern PROPERTIES LABELS "unit" TIMEOUT 600)
+# the app's UI tree over MCP with a stand-in app: app_ui_tree / app_ui_act only with the app,
+# arguments passed on, the hem://ui/tree resource and its subscribers
+hem_test_exe(test_mcp_ui unit/test_mcp_ui.c)
+target_link_libraries(test_mcp_ui PRIVATE hem_mcp)
+add_test(NAME unit.mcp_ui COMMAND test_mcp_ui ${CMAKE_BINARY_DIR}/mcp-ui-out)
+set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
@@ -240,6 +252,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
                      unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y unit.a11y_tree
+                     unit.a11y_json
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
@@ -726,6 +739,16 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/smoke_agent.png)
     set_tests_properties(gui.smoke_agent PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the UI tree over MCP with screen-reader support off (the flag, then the environment
+    # variable): read it, act on a switch and a value field, open and close Settings
+    add_test(NAME gui.agent_ui_tree
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_ui_tree.py
+                     $<TARGET_FILE:hem> flag)
+    add_test(NAME gui.agent_ui_tree_env
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_ui_tree.py
+                     $<TARGET_FILE:hem> env)
+    set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
+                         TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

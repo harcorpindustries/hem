@@ -1075,6 +1075,22 @@ void mcp_notify_updated(McpServer *srv, const char *uri) {
     }
 }
 
+int mcp_server_watched(McpServer *srv, const char *uri) {
+    if (!srv || !uri) {
+        return 0;
+    }
+    hem_mutex_lock(&srv->lock);
+    const int hit = mcp_subscribed_locked(srv, uri);
+    hem_mutex_unlock(&srv->lock);
+    return hit;
+}
+
+void mcp_server_notify_updated(McpServer *srv, const char *uri) {
+    if (srv && uri) {
+        mcp_notify_updated(srv, uri);
+    }
+}
+
 void mcp_send_updated(McpServer *srv, const char *uri) {
     /* the streams that want it are held (busy) while their notification is sent */
     hem_mutex_lock(&srv->lock);

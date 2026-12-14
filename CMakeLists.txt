@@ -263,9 +263,11 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/a11y.c
     src/app/a11y_ak.c
+    src/app/a11y_json.c
     src/app/a11y_tree.c
     src/app/a11y_ui.c
     src/app/agent.c
+    src/app/agent_ui.c
     src/app/backdrop.c
     src/app/brand.c
     src/app/commands.c

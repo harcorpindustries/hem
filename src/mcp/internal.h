@@ -320,6 +320,8 @@ void mcp_send_json(McpServer *srv, McpChannel *ch, cJSON *msg); /* takes ownersh
 void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *message);
 
 /* resources (resources.c) */
+/** The app's UI tree (host only): its subscribers hear when the tree changes. */
+#define MCP_UI_TREE_URI "hem://ui/tree"
 cJSON *mcp_resources_list(McpServer *srv);
 cJSON *mcp_resource_templates(void);
 /** contents array for resources/read, or NULL with a message. */

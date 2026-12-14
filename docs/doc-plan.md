@@ -25,7 +25,7 @@ its kind:
 | Kind | Reader is | Pages |
 | --- | --- | --- |
 | Tutorial | Learning by doing | `docs/tutorials/`: a first simulation in the app, a first agent session over MCP |
-| How-to guide | Doing a task | `docs/how-to/` (export S-parameters ([Kurokawa 1965](standards.md#s-parameters)), run a world scene headless, verify a release), install and build in the README, setting up MCP, running the validation report, contributing |
+| How-to guide | Doing a task | `docs/how-to/` (export S-parameters ([Kurokawa 1965](standards.md#s-parameters)), run a world scene headless, verify a release, drive the app through its UI tree), install and build in the README, setting up MCP, running the validation report, contributing |
 | Reference | Looking something up | Scene format, C API, MCP tools, the design guide, accessibility, standards, requirements, coding standard, conformance, changelog |
 | Explanation | Understanding | Architecture, the world engine, numerics, the physics modules, validation, testing, secure development, the roadmap |
 
