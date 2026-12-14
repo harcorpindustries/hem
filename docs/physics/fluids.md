@@ -70,7 +70,7 @@ exact place. Where faces meet, the stronger condition wins (wall, velocity, pres
 symmetry).
 
 | Type | Faces | Surfaces | Method |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `wall` | yes | yes | bounce-back half way between cells; on surfaces with `interpolation: bouzidi` (the default) the wall sits where it really cuts each link (Bouzidi, Firdaouss and Lallemand 2001), so a cylinder is round and not a staircase. A `velocity` makes it slide (a lid, a belt); `angular_velocity` about `center` makes a body spin. |
 | `velocity` | yes | | an inlet: bounce-back of a wall moving at the inflow velocity, uniform or `parabolic` (fully developed laminar flow across the face's non-periodic axes), ramped up over `ramp_time` |
 | `pressure` | yes | | an outlet at a gauge pressure: the zero-gradient outflow's populations, then every population of the cell next to the face moved, all directions alike, to the face's density at the cell's velocity. Anti-bounce-back of the unknown populations, used before, reflected the outgoing non-equilibrium back into the box and made BGK blow up near tau 1/2 as vortices left (the cylinder example at Re 117). `sponge` (pressure and outflow faces) adds an absorbing layer where tau rises quadratically towards 1 at the face |
@@ -286,7 +286,7 @@ state lists them under `view.flow` with the module's quantities and the range sh
 Tolerances are fixed before the runs and are not loosened.
 
 | Case | Reference | Tolerance |
-|---|---|---|
+| --- | --- | --- |
 | plane Poiseuille, 16 cells (`unit.fluid`) | analytic parabola | TRT 1e-4 of the centre velocity (D3Q19, D3Q27); BGK and regularised 1 % |
 | plane Couette, 16 cells | analytic line | 1e-4 of the wall speed |
 | log wall function in the sublayer | the no-slip wall | 1e-10 of the wall speed |

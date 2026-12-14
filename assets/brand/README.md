@@ -8,7 +8,7 @@ point; seen as physics it is an atom. It stands for HEM's range, from a point to
 superstructure.
 
 | File | What | Use on |
-|------|------|--------|
+| --- | --- | --- |
 | `hem_icon.svg` | The app icon: the mark in white on a flat near-black tile | anywhere the app is represented |
 | `hem_mark.svg` | The mark alone, white | dark backgrounds |
 | `hem_mark_dark.svg` | The mark alone, near-black `#111514` | light backgrounds, print |
@@ -25,11 +25,11 @@ colour, white or near-black; keep the clear gaps between the pieces.
 
 ## Harcorp Industries
 
-HEM is developed by Harcorp Industries (https://harcorp.ai). These files are used by the app,
+HEM is developed by Harcorp Industries (<https://harcorp.ai>). These files are used by the app,
 the installers and the documentation.
 
 | File | What | Use on |
-|------|------|--------|
+| --- | --- | --- |
 | `harcorp_mark.svg` | The Harcorp mark (vector, white) | dark backgrounds, any size |
 | `harcorp_mark.png`, `harcorp_mark_256.png`, `harcorp_mark_64.png` | The mark as images | dark or light backgrounds |
 | `harcorp_wordmark.png`, `harcorp_wordmark_48.png` | "HARCORP INDUSTRIES" wordmark, white on transparent | dark backgrounds (the app) |

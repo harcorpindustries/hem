@@ -7,7 +7,7 @@ and ship as a patch release (for example 1.6.1). Older minor releases are not pa
 please update to the latest release.
 
 | Version | Supported |
-|---------|-----------|
+| --- | --- |
 | Latest 1.x minor | Yes |
 | Earlier 1.x minors | No |
 | 0.x | No |

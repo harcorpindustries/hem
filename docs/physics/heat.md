@@ -8,7 +8,9 @@ ambient and sky temperatures, and couplings bring heat sources from other module
 
 ## Equation
 
-    rho cp dT/dt = div(k grad T) + Q
+```text
+rho cp dT/dt = div(k grad T) + Q
+```
 
 with `rho` the density, `cp` the specific heat capacity ([ISO 80000-5:2019](../standards.md#thermodynamic-quantities)), `k` the conductivity (a different value
 per axis when the material is anisotropic) and `Q` the volumetric heat source (W/m³).
@@ -33,7 +35,7 @@ ranges and defaults), so the app's editors, the MCP tools and the scene loader a
 same rules.
 
 | Key | Default | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `scheme` | `backward_euler` | `explicit`, `backward_euler`, `crank_nicolson` or `steady` |
 | `initial_temperature` | 293.15 K | the temperature everywhere at the start, and the reference `T0` |
 | `background` | none | material of the cells no object covers (`air`, a scene material, ...); none: those cells take no part |
@@ -61,7 +63,7 @@ cells that take no part) or `all`. Later entries override earlier ones; faces no
 adiabatic.
 
 | `type` | Heat flow into the body through a face of area A |
-|---|---|
+| --- | --- |
 | `adiabatic`, `symmetry` | 0 |
 | `temperature` | `A (T_b - T) / (h/2k)`: the face is held at `temperature` |
 | `flux` | `A q''` (`flux` W/m², negative: out) |
@@ -118,7 +120,7 @@ into heat with a conservative transfer:
 The second coupling closes the loop: materials listed in the em module's `dependence` (tables
 of `eps_r` and `sigma` against temperature) take their values at each object's mean
 temperature, and the fields are solved again when it has moved by `temperature_update`
-(default 2 K) — a quasi-static loop, since the fields settle in nanoseconds and the
+(default 2 K)—a quasi-static loop, since the fields settle in nanoseconds and the
 temperature moves in seconds. With `"kind": "picard"` on the temperature coupling (and
 `direct` on the loss) the world repeats each window until the exchange settles.
 
@@ -173,7 +175,7 @@ relative to T0); only a steady state with phase change stays on the CPU.
 ## Tools
 
 | Where | How |
-|---|---|
+| --- | --- |
 | Document operators | `heat.setup` (an object or region, options, a coupled source: one undo step); every option by its path with `property.set` (`physics/heat/boundaries/0/h`) |
 | MCP | `heat_setup`; `world_open`, `world_run`; `heat_report` (temperatures, power, energy budget, last solve), `heat_probe` (T at points, paged), `world_field_read`, `world_status`; `world_schema` id `module.heat` |
 | Command line | `hem-cli world scene.json --heat-scheme crank_nicolson --heat KEY=VALUE --set PATH=VALUE --ambient K --probe heat.T@x,y,z` |
@@ -196,11 +198,11 @@ Finite volumes on the region's uniform grid, one temperature per cell centre.
 ### Time stepping
 
 | Scheme | Step | Order | Stability |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `explicit` | forward Euler | 1 | sub-steps at `safety` times `min C / sum(G)` (radiation evaluated at 1.25 times the hottest temperature) |
 | `backward_euler` | `(C/dt + J) d = L(theta)` | 1 | unconditional; no oscillation |
 | `crank_nicolson` | `(C/dt + J/2) d = L(theta)` | 2 | unconditional; sharp initial jumps decay with alternating sign |
-| `steady` | Newton: `J d = L(theta)` until `|d| <= newton_tolerance` | — | — |
+| `steady` | Newton: `J d = L(theta)` until `\|d\| <= newton_tolerance` | — | — |
 
 `L` is the net power into each cell and `J` its derivative (the conductances, plus the
 linearised radiation). The implicit schemes are linearly implicit: radiation is linearised
@@ -215,7 +217,9 @@ Every step adds the energy that crossed the boundary, computed with exactly the 
 scheme used (`dt (F_b(theta) − beta (G_b + h_r) d)`), to a per-cell compensated (Kahan) sum, and
 the source energy to a double. The budget
 
-    stored(t) − stored(0) = sources − lost
+```text
+stored(t) − stored(0) = sources − lost
+```
 
 then closes to the linear solver's tolerance (interior face fluxes cancel in pairs exactly).
 `world_status` reports it: `energy_in` is all source energy (own and coupled), `energy_lost`
@@ -252,7 +256,7 @@ CPU) check against analytic solutions. Tolerances are set from the measured disc
 error and are not loosened.
 
 | Case | Reference | Result |
-|---|---|---|
+| --- | --- | --- |
 | 1D slab, face raised 100 K, 20 s, 200 cells | `T = T_s + (T_i − T_s) erf(x / 2 sqrt(alpha t))` | max error: Crank–Nicolson 3.2e-3 K, backward Euler 1.7e-2 K, explicit 9.5e-4 K; second order in space |
 | Steady 3D cube, source, conductivity (1, 4, 9) k, faces at 300 K | triple sine series | centre error 0.17 % at 21³ cells, 0.61 % at 11³; second order |
 | Composite wall with a contact resistance | piecewise-linear exact solution | exact to the float storage of T |

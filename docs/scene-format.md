@@ -35,7 +35,7 @@ The loader reads the top-level keys in this order, so errors are reported in thi
 ## Top level
 
 | Key | Type | Required / default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `schema_version` | number | required | Format version: `1`, or `2` (see [version 2](#version-2-world-and-material-physics)). |
 | `name` | string | `"untitled"` | Scene title. |
 | `domain` | object | required | Grid extent and cell size. See [domain](#domain). |
@@ -58,7 +58,7 @@ The loader reads the top-level keys in this order, so errors are reported in thi
 ## domain
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `min` | vec3 | required | Lower corner of the domain, m. | `max > min` on every axis. |
 | `max` | vec3 | required | Upper corner of the domain, m. | |
 | `cell` | vec3 | required | Cell size `dx, dy, dz`, m. | Each `> 0`. At least 2 cells on every axis. |
@@ -73,7 +73,7 @@ material is PEC.
 ## time
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `steps` | number | one of `steps` / `duration` | Number of time steps. Truncated to an integer. | |
 | `duration` | number | one of `steps` / `duration` | Simulated time, s. Used when `steps` is absent or not positive. | |
 | `courant` | number | `0.99` | Fraction of the 3D CFL limit. | `0 < courant <= 1`. |
@@ -106,7 +106,7 @@ spectrum is not measured). An explicit number is used as given, so a value above
 Boundary kinds:
 
 | Value | Meaning |
-|---|---|
+| --- | --- |
 | `"pec"` | Perfect electric conductor wall. |
 | `"cpml"` | Convolutional PML absorber, added outside the domain. |
 | `"pml"` | Alias of `"cpml"`. |
@@ -139,7 +139,7 @@ Settings for the CFS-CPML (Roden and Gedney). They apply to every face set to `c
 block is accepted even when no face uses CPML.
 
 | Key | Type | Default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `cells` | number | `10` | Thickness in cells. Truncated to an integer. | `1` to `64`. |
 | `order` | number | `3` | Polynomial grading order `m`. | `>= 0`. |
 | `sigma_factor` | number | `1` | Scales `sigma_max = factor * 0.8 (m + 1) / (eta0 d)`. | `>= 0`. |
@@ -155,7 +155,7 @@ An array of material objects. Objects refer to materials by name.
 Every scene has two materials that are always present and need no definition:
 
 | Name | Meaning |
-|---|---|
+| --- | --- |
 | `vacuum` | `eps_r = 1`, `mu_r = 1`, lossless. Fills all space not covered by an object. |
 | `pec` | Perfect electric conductor. |
 
@@ -164,7 +164,7 @@ A user material may not reuse the names `vacuum` or `pec`; that is a duplicate-n
 ### Material keys
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | required | Unique, non-empty name. | No duplicates, including the built-ins. |
 | `eps_r` | number | `1` | Relative permittivity ([IEC 80000-6:2022](standards.md#em-quantities)). For a dispersive material this is `eps_inf`. | `> 0` (unless `pec`). |
 | `eps_inf` | number | none | Alias of `eps_r`, read only when `poles` is present. If both are given, `eps_inf` wins. | |
@@ -180,14 +180,14 @@ At most 255 materials in total, including the two built-ins.
 
 The relative permittivity of a dispersive material is (time convention `e^{jwt}`):
 
-```
+```text
 eps(w) = eps_inf + sum(poles) - j sigma / (w eps0)
 ```
 
 Each entry of `poles` is an object:
 
 | Key | Type | Required / default | Meaning and units |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `type` | string | required | `"lorentz"`, `"drude"` or `"debye"`. |
 | `delta_eps` | number | `0` | Permittivity change (Lorentz, Debye). |
 | `f0` | number | `0` | Lorentz resonance frequency, Hz. |
@@ -196,7 +196,7 @@ Each entry of `poles` is an object:
 | `tau` | number | `0` | Debye relaxation time, s. |
 
 | Pole | Term | Keys used |
-|---|---|---|
+| --- | --- | --- |
 | Lorentz | `delta_eps w0^2 / (w0^2 - w^2 + j w gamma)`, `w0 = 2 pi f0` | `delta_eps`, `f0`, `gamma` |
 | Drude | `wp^2 / (-w^2 + j w gamma)`, `wp = 2 pi fp` | `fp`, `gamma` |
 | Debye | `delta_eps / (1 + j w tau)` | `delta_eps`, `tau` |
@@ -218,7 +218,7 @@ for Drude poles, and `tau > 0` for Debye poles.
 An array of shapes. Every object has these common keys:
 
 | Key | Type | Required / default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `name` | string | `"object<i>"` | Name. `<i>` is the 0-based index in the array. Names need not be unique. |
 | `type` | string | required | `box`, `sphere`, `cylinder`, `mesh`, `wire` or `sheet`. |
 | `material` | string | required (see `sheet`) | Name of a built-in or user material. Must be defined in `materials` (or be built in). |
@@ -234,7 +234,7 @@ painting.
 ### box
 
 | Key | Type | Required / default | Meaning and units |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `min` | vec3 | required | Lower corner, m. |
 | `max` | vec3 | required | Upper corner, m. |
 
@@ -243,14 +243,14 @@ The box includes its faces.
 ### sphere
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `center` | vec3 | required | Centre, m. | |
 | `radius` | number | required | Radius, m. | `> 0`. |
 
 ### cylinder
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `center` | vec3 | required | Centre of the **base** disc, m. The cylinder extends from `center` to `center + height` along `axis`. | |
 | `radius` | number | required | Radius, m. | `> 0`. |
 | `height` | number | required | Length along the axis, m. | |
@@ -259,7 +259,7 @@ The box includes its faces.
 ### mesh (STL)
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `file` | string | required | Path to a binary or ASCII STL file. | Non-empty; the file must load. |
 | `scale` | number | `1` | Factor from file units to metres (for example `0.001` for mm). | `> 0`. |
 | `translate` | vec3 | `[0, 0, 0]` | Offset in metres, applied after scaling. | |
@@ -282,7 +282,7 @@ mesh must not overlap.
 A thin PEC wire along one grid axis, modelled below cell size.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `start` | vec3 | required | First end point, m. | `start` and `end` must differ along exactly one axis. |
 | `end` | vec3 | required | Second end point, m. | |
 | `radius` | number | required | Wire radius, m. | `> 0`, and below half the cell size on both axes across the wire. |
@@ -295,7 +295,7 @@ thicker conductors. Thin wires can also lower the stable Courant number; the sol
 A zero-thickness rectangle.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `min` | vec3 | required | Lower corner, m. | `min` and `max` equal along exactly one axis (the sheet normal). |
 | `max` | vec3 | required | Upper corner, m. | |
 | `sheet_resistance` | number | `0` | Surface resistance, ohm per square. `0` means use the material. | `>= 0`. |
@@ -310,7 +310,7 @@ An array of electric current elements. Each one is a Hertzian dipole one cell lo
 component.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"source<i>"` | Name; `<i>` is the 0-based index. | |
 | `type` | string | `"current"` | Source kind. Only `"current"` is supported. | Any other string is an error. |
 | `component` | string | required | Field component: `Ex`, `Ey` or `Ez`. | `Hx`, `Hy`, `Hz` parse but fail validation. |
@@ -325,7 +325,7 @@ second letter must be lower case.
 The `waveform` object is used by sources, `plane_wave` and ports.
 
 | Key | Type | Required / default | Meaning and units |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `type` | string | required | `gaussian`, `modulated_gaussian`, `ricker` or `sine`. |
 | `amplitude` | number | `1` | Peak value: A for current sources, V/m for the plane wave, V for ports. |
 | `f0` | number | `0` | Centre, peak or carrier frequency, Hz. |
@@ -334,7 +334,7 @@ The `waveform` object is used by sources, `plane_wave` and ports.
 | `delay` | number | `0` | Time offset `t0`, s. A value `<= 0` selects an automatic delay. |
 
 | Type | Signal | Required parameters | Automatic delay |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `gaussian` | `exp(-((t - t0) / tau)^2)`, -20 dB at `f_max` | `f_max > 0` | `4.5 tau` |
 | `modulated_gaussian` | Gaussian envelope times `sin(2 pi f0 (t - t0))`; -20 dB at `f0 +- bandwidth/2` | `f0 > 0`, `bandwidth > 0` | `4.5 tau` of the envelope |
 | `ricker` | Ricker wavelet with peak frequency `f0` | `f0 > 0` | `1.5 / f0` |
@@ -350,7 +350,7 @@ An axis-aligned plane wave injected through a total-field/scattered-field (TF/SF
 one plane wave per scene.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `direction` | string | required | Propagation direction: `+x`, `-x`, `+y`, `-y`, `+z`, `-z`. A bare `x`, `y` or `z` means the `+` direction. | The propagation axis must not be periodic. |
 | `polarization` | string | required | E-field axis: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | Must differ from the propagation axis. |
 | `box` | object | inset 4 cells from the domain | TF/SF box with `min` and `max` (vec3, m; both required if `box` is given). | `max > min` on every axis. |
@@ -365,7 +365,7 @@ spans the full period.
 An array of point probes that record one field component per time step.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"probe<i>"` | Name; `<i>` is the 0-based index. Names need not be unique. | |
 | `component` | string | required | `Ex`, `Ey`, `Ez`, `Hx`, `Hy` or `Hz` (first letter may be lower case). | |
 | `position` | vec3 | required | Location, m. | Inside the domain (faces included). |
@@ -378,7 +378,7 @@ detectors (`"photon_detector"`).
 A DFT plane records a running DFT of `Ex`, `Ey`, `Ez` on one grid plane.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"monitor<i>"` | Name; `<i>` is the 0-based index. | |
 | `type` | string | `"dft_plane"` | `"dft_plane"` or `"photon_detector"`. | Any other string is an error. |
 | `normal` | string | required | Plane normal: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | |
@@ -394,7 +394,7 @@ pattern the wave predicts, one photon at a time (the app's **Photons** view, the
 `photons` tool and `hem-cli`'s `photons_<name>.csv`).
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"monitor<i>"` | Name. | |
 | `type` | string | required | `"photon_detector"`. | |
 | `normal` | string | required | Plane normal: `x`, `y` or `z`. | |
@@ -437,7 +437,7 @@ A near-to-far-field transformation box, made of six DFT face monitors. It is use
 cross section and needs a plane wave.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `box` | object | required | Box with `min` and `max` (vec3, m), both required. | `max > min` on every axis. Must enclose the plane-wave TF/SF box. |
 | `frequencies` | number or array | required | One frequency, or an array of frequencies, Hz. | 1 to 8 values, each `> 0` and finite. |
 
@@ -453,7 +453,7 @@ internal resistance) spread over a rectangle of grid edges. Edges run along the 
 port voltage is the line integral of E along the axis, positive in the `+axis` direction.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"P<n>"` | Name; `<n>` is the **1-based** index. | |
 | `direction` | string | required | Port axis: `x`, `y` or `z`. A leading `+` or `-` is accepted and ignored. | |
 | `min` | vec3 | required | Lower corner of the port box, m. | `min <= max` on every axis, inside the domain. |
@@ -467,7 +467,7 @@ port voltage is the line integral of E along the axis, positive in the `+axis` d
 A linear S-parameter sweep. In a sweep each port is driven in turn.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `start` | number | required | First frequency, Hz. | `> 0`. |
 | `stop` | number | required | Last frequency, Hz. | `>= start`. |
 | `points` | number | required | Number of frequencies. Truncated to an integer. | A value `<= 0` disables the sweep. |
@@ -496,7 +496,7 @@ metal fraction (half or more of the cell's corners by weight), where the CPU ref
 the object's exact shape.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"species<n>"` | Name, referred to by particle sources. | Unique. |
 | `preset` | string | none | `electron`, `positron`, `proton` or `ion`; sets `charge` and `mass`. | |
 | `charge_state` | number | `1` | `ion`: charge in elementary charges (negative for anions). | Non-zero. |
@@ -510,7 +510,7 @@ The file stores `charge` and `mass` (the preset is not written back).
 ## particle_sources
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `name` | string | `"particles<n>"` | Name. | |
 | `type` | string | required | `beam`, `plasma` or `emission`. | |
 | `species` | string | required | Name of a species. | Must exist. |
@@ -520,7 +520,7 @@ disc (spread over one step of travel in front of it), so put the disc on a metal
 such as a cathode, or accept the charge that appears there.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `center` | vec3 | required | Centre of the disc, m. | Inside the domain. |
 | `radius` | number | `0` | Disc radius, m (0: a point). | `>= 0`. |
 | `direction` | string | required | Direction of travel, normal to the disc: `+x`, `-x`, `+y`, `-y`, `+z`, `-z`. | |
@@ -533,7 +533,7 @@ velocity distribution. The fields start at zero, which implies an immobile backg
 opposite charge: the plasma starts neutral.
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `box` | object | required | `{"min": vec3, "max": vec3}`, m; clipped to the domain. | `max > min`. |
 | `density` | number | required | Real particles per m³. | `> 0`. |
 | `temperature_ev` | number | `0` | Temperature, eV (0: cold). | `>= 0`. |
@@ -549,7 +549,7 @@ wall or object): the cathode then holds the opposite charge. The plane must lie 
 particles may be (half a cell or more from a PEC wall, outside the PML).
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `direction` | string | required | Normal of the plane and direction of emission: `+x` .. `-z`. | |
 | `position` | number | required | Position of the plane along its normal, m (rounded to the nearest node). | Inside the domain. |
 | `box` | object | the whole domain | `{"min": vec3, "max": vec3}`, m: the emitting rectangle on the two other axes. | `max > min` across. |
@@ -558,11 +558,11 @@ particles may be (half a cell or more from a PEC wall, outside the PML).
 ## particles
 
 | Key | Type | Required / default | Meaning and units | Constraints |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `max` | number | `1000000` | Most macro-particles alive at once; more are dropped (and counted). | 1 .. 10⁸. |
 | `seed` | number | `1` | Random seed for plasma loading and beam injection. | 0 .. 4294967295. |
 | `static_e` | vec3 | `0` | Uniform external E, V/m. Acts on the particles only, not part of the grid fields. | Finite. |
-| `static_b` | vec3 | `0` | Uniform external B, T (e.g. a focusing solenoid or a magnetron's field). Acts on the particles only. | Finite. |
+| `static_b` | vec3 | `0` | Uniform external B, T (for example, a focusing solenoid or a magnetron's field). Acts on the particles only. | Finite. |
 | `hold_voltage` | bool | `false` | Treat `static_e` as a voltage held by an ideal source between the end walls of its axis (the axis of its largest component): each step the source carries the mean particle current along that axis back, so the voltage across stays put. Without it the gap charges up like a capacitor as current crosses. For a diode between two PEC walls with periodic sides. | Needs `static_e`. |
 
 Results: `hem-cli run` writes `particles.csv` (totals over time and the charge each object
@@ -605,7 +605,7 @@ object `{"value": x}`, or a table against temperature
 held constant beyond the ends). A `"source"` key beside a value is allowed and ignored.
 
 | Group | Keys |
-|---|---|
+| --- | --- |
 | `thermal` | `density` (kg/m³), `conductivity` (W/(m K)), `heat_capacity` (J/(kg K)), `emissivity` (0–1): properties |
 | `fluid` | `eos` (`"incompressible"` or `"ideal_gas"`), `viscosity` (Pa s, property), `density` (property), `molar_mass` (kg/mol), `gamma`, `surface_tension` (N/m), `expansion` (1/K: volumetric thermal expansion of a liquid, for buoyancy) |
 | `mechanical` | `density`, `youngs_modulus` (Pa), `poisson_ratio`, `thermal_expansion` (1/K, linear), `yield_strength` (Pa): properties |
@@ -640,7 +640,7 @@ key). The saved file holds the resulting values, not the library reference. The 
 ### world
 
 | Key | Type | Default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `end_time` | number | not set | Simulated time to reach, s (≥ 0). |
 | `window` | number | chosen by the world | Synchronisation window between modules, s (≥ 0). |
 | `playback_rate` | number | 1 | Simulated seconds per second of playback (> 0). |
@@ -653,10 +653,11 @@ over a second of animation, and scrubbing either one moves the other.
 ### regions
 
 Boxes with their own grids, for modules that do not run on the electromagnetic domain. At most
+
 64. The name `domain` is reserved for the electromagnetic domain.
 
 | Key | Type | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `name` | string | Letters, digits, `_` or `-`; unique. |
 | `entity` | string | An object the region belongs to: its box is the object's bounds, and follows the object when it changes (then `min` and `max` are not given). |
 | `min`, `max` | vec3 | Extent, m; `max` > `min`. Required unless `entity` is given. |
@@ -672,7 +673,7 @@ The modules of the world. At most 64. The whole entry is kept as the module's co
 each kind of module documents its own further keys.
 
 | Key | Type | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `name` | string | Unique; fields are named `name.field`. |
 | `kind` | string | The module: `em`, `heat`, ... (letters, digits, `_`, `-`). |
 | `region` | string | A region name, or `domain` (the default). |
@@ -694,7 +695,7 @@ every key of every kind with its unit, range and default.
 How fields move between modules (docs/world.md). At most 128.
 
 | Key | Type | Default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `from`, `to` | string | required | `"module.field"`; two different modules of `physics`. |
 | `kind` | string | `direct` | `direct`, `time_averaged` or `picard`. |
 | `transfer` | string | `trilinear` | `trilinear` or `conservative` (keeps integrals of cell densities). |
@@ -708,7 +709,7 @@ How fields move between modules (docs/world.md). At most 128.
 At most 64. `file` is a relative path inside the output folder: no `..`, no root, no drive.
 
 | Key | Type | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `field` | string | `"module.field"` of a module in `physics`. |
 | `kind` | string | `series` (needs `at`, a vec3), `slice` (needs `axis` `x`/`y`/`z` and `position`) or `volume`. |
 | `every` | number | Interval, s (≥ 0; 0 = every window). |
@@ -720,7 +721,7 @@ The world's reference frames (docs/world.md), each placed in a parent defined be
 `parent`: the root). At most 63. Strict: unknown keys are errors.
 
 | Key | Type | Default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `name` | string | required | Unique; not `root`. |
 | `parent` | string | root | An earlier frame. |
 | `kind` | string | `fixed` | `fixed`, `rotating`, `moving` or `enu`. |
@@ -739,7 +740,7 @@ The world's reference frames (docs/world.md), each placed in a parent defined be
 What the modules see around them. Strict at every level.
 
 | Key | Contents |
-|---|---|
+| --- | --- |
 | `frame` | Frame the vectors and centres are given in (default: root). |
 | `gravity` | `model` (`none`, `uniform`, `point_mass`), `vector` (m/s²), `mu` (G M, m³/s²), `center` (m), `radius` (m), `j2`. |
 | `ambient` | `pressure` (Pa), `temperature` (K), `density` (kg/m³), `composition` (`{"N2": 0.78, ...}`, mole fractions adding up to at most 1). |
@@ -801,7 +802,7 @@ The smallest valid file needs only `schema_version`, `domain` and `time`.
 The `examples/` directory has complete scenes:
 
 | File | Shows |
-|---|---|
+| --- | --- |
 | `dipole_freespace.json` | Current source, CPML, probes. |
 | `dielectric_sphere.json` | User material, sphere, `duration`, PEC box. |
 | `pec_cavity.json` | PEC cavity, several current sources. |

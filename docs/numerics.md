@@ -7,7 +7,7 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 `tests/gpu/test_gpu_numerics.c`). These are internal interfaces, not part of the public SDK.
 
 | Piece | CPU | GPU (`shaders/numerics/linalg.wgsl`) |
-|---|---|---|
+| --- | --- | --- |
 | Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers) |
 | Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
 | Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |

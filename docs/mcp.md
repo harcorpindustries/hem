@@ -11,7 +11,7 @@ S-parameters ([Kurokawa 1965](standards.md#s-parameters)), and export files.
 `hem-mcp` ships with HEM:
 
 | Platform | Location |
-|----------|----------|
+| --- | --- |
 | macOS | `/Applications/HEM.app/Contents/MacOS/hem-mcp` |
 | Windows | `hem-mcp.exe` next to `hem.exe` (the installer puts both in `%LOCALAPPDATA%\Programs\HEM`) |
 | Linux | `hem-mcp` next to `hem` in the archive; `usr/bin/hem-mcp` inside the AppImage |
@@ -35,7 +35,7 @@ Most MCP clients take a configuration like this one:
 ### Options
 
 | Option | Meaning |
-|--------|---------|
+| --- | --- |
 | `--out-dir DIR` | Folder for result files and for relative paths. Default: `hem-results` in your home folder. |
 | `--root DIR` | Read and write files only below `DIR`. Default: anywhere the user can. |
 | `--backend auto\|gpu\|cpu` | Solver used by default. `auto` takes the GPU and falls back to the CPU reference solver. |
@@ -61,7 +61,7 @@ an environment variable (`HEM_MCP_MAX_CALLS`, ...), and is reported to the clien
 `rate_limit: "none"` and `pagination: "cursor"`):
 
 | Flag | Default | Limits |
-|---|---|---|
+| --- | --- | --- |
 | `--max-calls N` | 256 | tool calls in progress at once |
 | `--max-jobs N` | 1024 | jobs kept (`job_close` frees finished ones) |
 | `--max-file BYTES` | 1 GiB | bytes read from one file |
@@ -169,7 +169,7 @@ The commands of the app's context menus are tools too (app link only), each the 
 the menu item runs:
 
 | Tool | Does | Menu item |
-|------|------|-----------|
+| --- | --- | --- |
 | `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
 | `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
 | `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
@@ -188,7 +188,7 @@ the `panels`' states.
 
 ## How the tools fit together
 
-```
+```text
 examples / scene_open / scene_new        get a scene
 scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
@@ -318,7 +318,7 @@ its GPU memory until `job_close`.
   objects and material are at given points.
 - `run`, `sparams_run`, `particle_trace`, `device_info` and `selftest` take every solver
   option: `backend`
-  (auto, gpu, cpu), `fallback_adapter`, `gpu_validation`, `gpu_api` (vulkan, metal, dx12,
+  (auto, gpu, cpu), `fallback_adapter`, `gpu_validation`, `gpu_api` (`vulkan`, `metal`, `dx12`,
   gl) and `gpu_tiling` (true: the field updates go through workgroup memory; same results,
   speed depends on the GPU), `gpus` (a count, `"all"` or `"same:N"`: cut the grid into
   slabs over several GPUs, same results, particles need one GPU) and `halo` (ghost layers
@@ -393,7 +393,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
 - Acoustics (docs/physics/acoustics.md): `acoustics_setup` gives an object (a room, an
   enclosure) or a region an acoustics module with its options (background medium, boundaries,
   sources, probes, monitors, air absorption ([ISO 9613-1:1993](standards.md#air-absorption)), device; `world_schema` id `module.acoustics`) and
-  couples another module's temperature into it (`temperature_from`, e.g. `heat.T`) so the speed
+  couples another module's temperature into it (`temperature_from`, for example, `heat.T`) so the speed
   of sound follows `c(T)`, as one undo step: the operator `acoustics.setup`. Options stay
   editable with `prop_set` (`physics/acoustics/sources/0/frequency`). After `world_open` and
   `world_run`: `acoustics_report` (time step, sound speeds, temperatures, energy, probes,
@@ -436,7 +436,7 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
 
 ## Example session
 
-```
+```text
 examples                                  -> pec_cavity, dipole_freespace, ...
 scene_open {example: "dipole_freespace"}  -> scene s1
 scene_check                               -> no problems; 1.2 M nodes
@@ -451,18 +451,18 @@ export {kind: "fields_vti"}               -> file:///.../job1_fields.vti
 ## Resources and prompts
 
 | Resource | Contents |
-|----------|----------|
+| --- | --- |
 | `hem://docs/scene-format` | The scene format |
 | `hem://docs/mcp` | This guide |
 | `hem://examples/{name}` | An example scene |
 | `hem://scene/{id}` | An open scene |
-| `file:///{path}` | Any file, e.g. a result |
+| `file:///{path}` | Any file, for example, a result |
 
 Prompts: `antenna_design`, `rcs_study`, `debug_scene`, `material_sweep`, `beam_study`.
 
 A charged-particle session:
 
-```
+```text
 scene_new {size: 0.02, cell: 0.001, steps: 300}          -> scene s1
 item_add {list: "species", item: {name: "e", preset: "electron", weight: 1000}}
 item_add {list: "particle_sources", item: {type: "beam", species: "e",

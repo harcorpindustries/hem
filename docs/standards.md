@@ -49,6 +49,7 @@ Rules:
 ## Quantities and units
 
 <a id="si-units"></a>
+
 ### SI units
 
 - **Standard:** BIPM, *The International System of Units (SI)* (the SI Brochure)
@@ -61,9 +62,10 @@ Rules:
 - **Cite as:** SI Brochure 9th ed.
 
 <a id="iso-80000-1"></a>
+
 ### Quantities and units: general
 
-- **Standard:** ISO 80000-1, *Quantities and units — Part 1: General*
+- **Standard:** ISO 80000-1, *Quantities and units—Part 1: General*
 - **Edition:** ISO 80000-1:2022 (Edition 2)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -73,9 +75,10 @@ Rules:
 - **Cite as:** ISO 80000-1:2022
 
 <a id="space-time-quantities"></a>
+
 ### Space and time quantities
 
-- **Standard:** ISO 80000-3, *Quantities and units — Part 3: Space and time*
+- **Standard:** ISO 80000-3, *Quantities and units—Part 3: Space and time*
 - **Edition:** ISO 80000-3:2019 (Edition 2)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -85,9 +88,10 @@ Rules:
 - **Cite as:** ISO 80000-3:2019
 
 <a id="mechanics-quantities"></a>
+
 ### Mechanics quantities
 
-- **Standard:** ISO 80000-4, *Quantities and units — Part 4: Mechanics*
+- **Standard:** ISO 80000-4, *Quantities and units—Part 4: Mechanics*
 - **Edition:** ISO 80000-4:2019
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -97,9 +101,10 @@ Rules:
 - **Cite as:** ISO 80000-4:2019
 
 <a id="thermodynamic-quantities"></a>
+
 ### Thermodynamic quantities
 
-- **Standard:** ISO 80000-5, *Quantities and units — Part 5: Thermodynamics*
+- **Standard:** ISO 80000-5, *Quantities and units—Part 5: Thermodynamics*
 - **Edition:** ISO 80000-5:2019
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -109,9 +114,10 @@ Rules:
 - **Cite as:** ISO 80000-5:2019
 
 <a id="em-quantities"></a>
+
 ### Electromagnetic quantities
 
-- **Standard:** IEC 80000-6, *Quantities and units — Part 6: Electromagnetism*
+- **Standard:** IEC 80000-6, *Quantities and units—Part 6: Electromagnetism*
 - **Edition:** IEC 80000-6:2022 (Edition 2)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -121,9 +127,10 @@ Rules:
 - **Cite as:** IEC 80000-6:2022
 
 <a id="radiation-quantities"></a>
+
 ### Light and radiation quantities
 
-- **Standard:** ISO 80000-7, *Quantities and units — Part 7: Light and radiation*
+- **Standard:** ISO 80000-7, *Quantities and units—Part 7: Light and radiation*
 - **Edition:** ISO 80000-7:2019 (Edition 2)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -133,9 +140,10 @@ Rules:
 - **Cite as:** ISO 80000-7:2019
 
 <a id="emissivity"></a>
+
 ### Emissivity
 
-- **Standard:** ISO 80000-7, *Quantities and units — Part 7: Light and radiation*
+- **Standard:** ISO 80000-7, *Quantities and units—Part 7: Light and radiation*
 - **Edition:** ISO 80000-7:2019 (Edition 2)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -145,9 +153,10 @@ Rules:
 - **Cite as:** ISO 80000-7:2019
 
 <a id="acoustic-quantities"></a>
+
 ### Acoustic quantities
 
-- **Standard:** ISO 80000-8, *Quantities and units — Part 8: Acoustics*
+- **Standard:** ISO 80000-8, *Quantities and units—Part 8: Acoustics*
 - **Edition:** ISO 80000-8:2020 (Edition 2) with Amd 1:2025
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -157,6 +166,7 @@ Rules:
 - **Cite as:** ISO 80000-8:2020
 
 <a id="stefan-boltzmann"></a>
+
 ### Stefan–Boltzmann constant
 
 - **Standard:** CODATA Task Group on Fundamental Constants, *CODATA Recommended Values of the Fundamental Physical Constants: 2022* (Rev. Mod. Phys. 97, 025002, 2025)
@@ -171,6 +181,7 @@ Rules:
 ## Electromagnetics
 
 <a id="s-parameters"></a>
+
 ### S-parameters
 
 - **Standard:** no formal standard for the definition; K. Kurokawa, "Power waves and the scattering matrix", IEEE Trans. Microwave Theory Tech. 13(2), 194–202 (1965). File conventions: [Touchstone](#touchstone).
@@ -183,6 +194,7 @@ Rules:
 - **Cite as:** Kurokawa 1965
 
 <a id="touchstone"></a>
+
 ### Touchstone files
 
 - **Standard:** IBIS Open Forum, *Touchstone® File Format Specification*
@@ -195,6 +207,7 @@ Rules:
 - **Cite as:** Touchstone 2.1
 
 <a id="rcs"></a>
+
 ### Radar cross-section
 
 - **Standard:** IEEE Std 686, *IEEE Standard for Radar Definitions*
@@ -207,6 +220,7 @@ Rules:
 - **Cite as:** IEEE Std 686-2024
 
 <a id="far-field"></a>
+
 ### Far field and near-to-far-field transformation
 
 - **Standard:** IEEE Std 145, *IEEE Standard for Definitions of Terms for Antennas* (far-field region). The near-to-far-field transformation itself has no formal standard: A. Taflove and S. C. Hagness, *Computational Electrodynamics: The Finite-Difference Time-Domain Method*, 3rd ed., Artech House (2005), ch. 8.
@@ -219,6 +233,7 @@ Rules:
 - **Cite as:** IEEE Std 145-2025
 
 <a id="antenna-terms"></a>
+
 ### Antenna terms
 
 - **Standard:** IEEE Std 145, *IEEE Standard for Definitions of Terms for Antennas*
@@ -231,6 +246,7 @@ Rules:
 - **Cite as:** IEEE Std 145-2025
 
 <a id="propagation-terms"></a>
+
 ### Radio-wave propagation terms
 
 - **Standard:** IEEE Std 211, *IEEE Standard Definitions of Terms for Radio Wave Propagation*
@@ -243,6 +259,7 @@ Rules:
 - **Cite as:** IEEE Std 211-2018
 
 <a id="itu-r-propagation"></a>
+
 ### ITU-R propagation recommendations
 
 - **Standard:** ITU-R Recommendations, P series: P.525 (free-space attenuation), P.526 (diffraction), P.527 (electrical characteristics of the surface of the Earth), P.676 (attenuation by atmospheric gases), P.838 (rain attenuation model)
@@ -255,9 +272,10 @@ Rules:
 - **Cite as:** ITU-R P.525-5
 
 <a id="sar"></a>
+
 ### Specific absorption rate (SAR)
 
-- **Standard:** IEC/IEEE 62704-1, *Determining the peak spatial-average specific absorption rate (SAR) in the human body from wireless communications devices, 100 kHz to 10 GHz — Part 1: General requirements for using the finite-difference time-domain (FDTD) method for SAR calculations*
+- **Standard:** IEC/IEEE 62704-1, *Determining the peak spatial-average specific absorption rate (SAR) in the human body from wireless communications devices, 100 kHz to 10 GHz—Part 1: General requirements for using the finite-difference time-domain (FDTD) method for SAR calculations*
 - **Edition:** IEC/IEEE 62704-1:2026 (Edition 2.0, supersedes 2017)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -267,6 +285,7 @@ Rules:
 - **Cite as:** IEC/IEEE 62704-1:2026
 
 <a id="cem-validation"></a>
+
 ### Validation of computational electromagnetics and FSV
 
 - **Standard:** IEEE Std 1597.1, *IEEE Standard for Validation of Computational Electromagnetics Computer Modeling and Simulations*
@@ -279,6 +298,7 @@ Rules:
 - **Cite as:** IEEE Std 1597.1-2022
 
 <a id="cem-benchmarks"></a>
+
 ### Canonical CEM validation problems
 
 - **Standard:** IEEE Std 1597.2, *IEEE Recommended Practice for Validation of Computational Electromagnetics Computer Modeling and Simulations*
@@ -291,6 +311,7 @@ Rules:
 - **Cite as:** IEEE Std 1597.2-2010
 
 <a id="cpml"></a>
+
 ### CPML and PML absorbing boundaries
 
 - **Standard:** no formal standard. J.-P. Berenger, "A perfectly matched layer for the absorption of electromagnetic waves", J. Comput. Phys. 114, 185–200 (1994); J. A. Roden and S. D. Gedney, "Convolution PML (CPML): an efficient FDTD implementation of the CFS-PML for arbitrary media", Microw. Opt. Technol. Lett. 27(5), 334–339 (2000).
@@ -303,6 +324,7 @@ Rules:
 - **Cite as:** Roden and Gedney 2000
 
 <a id="pic"></a>
+
 ### Particle-in-cell (PIC)
 
 - **Standard:** no formal standard. C. K. Birdsall and A. B. Langdon, *Plasma Physics via Computer Simulation*, McGraw-Hill (1985; IOP reprint 1991).
@@ -315,6 +337,7 @@ Rules:
 - **Cite as:** Birdsall and Langdon
 
 <a id="child-langmuir"></a>
+
 ### Child–Langmuir law
 
 - **Standard:** no formal standard. C. D. Child, "Discharge from hot CaO", Phys. Rev. (Series I) 32, 492–511 (1911); I. Langmuir, "The effect of space charge and residual gases on thermionic currents in high vacuum", Phys. Rev. 2, 450–486 (1913).
@@ -329,6 +352,7 @@ Rules:
 ## Verification, validation and uncertainty
 
 <a id="vv-20"></a>
+
 ### Code verification, solution verification and validation (ASME V&V 20)
 
 - **Standard:** ASME V&V 20, *Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*; supplement ASME VVUQ 20.1, *Multivariate Metric for Validation*
@@ -341,6 +365,7 @@ Rules:
 - **Cite as:** ASME V&V 20-2009 (R2021)
 
 <a id="gci"></a>
+
 ### Grid convergence index (GCI)
 
 - **Standard:** no formal standard (adopted by ASME V&V 20). I. B. Celik, U. Ghia, P. J. Roache, C. J. Freitas, H. Coleman and P. E. Raad, "Procedure for estimation and reporting of uncertainty due to discretization in CFD applications", J. Fluids Eng. 130(7), 078001 (2008); P. J. Roache, J. Fluids Eng. 116, 405–413 (1994).
@@ -353,6 +378,7 @@ Rules:
 - **Cite as:** Celik et al. 2008
 
 <a id="vv-terminology"></a>
+
 ### V&V terminology
 
 - **Standard:** ASME VVUQ 1, *Verification, Validation, and Uncertainty Quantification Terminology in Computational Modeling and Simulation*
@@ -365,6 +391,7 @@ Rules:
 - **Cite as:** ASME VVUQ 1-2022
 
 <a id="vv-process"></a>
+
 ### V&V process and traceability
 
 - **Standard:** IEEE Std 1012, *IEEE Standard for System, Software, and Hardware Verification and Validation*
@@ -377,6 +404,7 @@ Rules:
 - **Cite as:** IEEE Std 1012-2024
 
 <a id="vv-10"></a>
+
 ### V&V in computational solid mechanics
 
 - **Standard:** ASME V&V 10, *Standard for Verification and Validation in Computational Solid Mechanics*; ASME V&V 10.1, *An Illustration of the Concepts of Verification and Validation in Computational Solid Mechanics*
@@ -389,6 +417,7 @@ Rules:
 - **Cite as:** ASME V&V 10-2019
 
 <a id="vv-40"></a>
+
 ### Credibility for medical-device models
 
 - **Standard:** ASME V&V 40, *Assessing Credibility of Computational Modeling through Verification and Validation: Application to Medical Devices*
@@ -401,6 +430,7 @@ Rules:
 - **Cite as:** ASME V&V 40-2018
 
 <a id="nasa-7009"></a>
+
 ### Models and simulations (NASA)
 
 - **Standard:** NASA-STD-7009, *Standard for Models and Simulations*
@@ -415,6 +445,7 @@ Rules:
 ## Thermodynamic properties
 
 <a id="iapws-if97"></a>
+
 ### IAPWS-IF97 (water and steam, industrial)
 
 - **Standard:** IAPWS R7-97(2012), *Revised Release on the IAPWS Industrial Formulation 1997 for the Thermodynamic Properties of Water and Steam*
@@ -427,6 +458,7 @@ Rules:
 - **Cite as:** IAPWS R7-97(2012)
 
 <a id="iapws-95"></a>
+
 ### IAPWS-95 (water, scientific)
 
 - **Standard:** IAPWS R6-95(2018), *Revised Release on the IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance for General and Scientific Use*
@@ -439,6 +471,7 @@ Rules:
 - **Cite as:** IAPWS R6-95(2018)
 
 <a id="ice-sublimation"></a>
+
 ### Sublimation pressure of ice
 
 - **Standard:** IAPWS R14-08(2011), *Revised Release on the Pressure along the Melting and Sublimation Curves of Ordinary Water Substance*
@@ -451,10 +484,11 @@ Rules:
 - **Cite as:** IAPWS R14-08(2011)
 
 <a id="psychrometrics"></a>
+
 ### Psychrometrics (moist air)
 
-- **Standard:** ASHRAE Handbook — Fundamentals, Chapter 1 "Psychrometrics"; formulation of R. W. Hyland and A. Wexler, "Formulations for the thermodynamic properties of the saturated phases of H₂O from 173.15 K to 473.15 K" and "... of dry air from 173.15 K to 473.15 K, and of saturated moist air from 173.15 K to 372.15 K, at pressures to 5 MPa", ASHRAE Trans. 89(2A), 500–519 and 520–535 (1983)
-- **Edition:** ASHRAE Handbook — Fundamentals 2025 (HEM's equations were taken from the 2017 chapter)
+- **Standard:** ASHRAE Handbook—Fundamentals, Chapter 1 "Psychrometrics"; formulation of R. W. Hyland and A. Wexler, "Formulations for the thermodynamic properties of the saturated phases of H₂O from 173.15 K to 473.15 K" and "... of dry air from 173.15 K to 473.15 K, and of saturated moist air from 173.15 K to 372.15 K, at pressures to 5 MPa", ASHRAE Trans. 89(2A), 500–519 and 520–535 (1983)
+- **Edition:** ASHRAE Handbook—Fundamentals 2025 (HEM's equations were taken from the 2017 chapter)
 - **Status:** current
 - **Last checked:** 2026-12-10
 - **Clause:** Chapter 1 (humidity ratio, relative humidity, dew point, thermodynamic wet bulb, enthalpy of moist air)
@@ -463,6 +497,7 @@ Rules:
 - **Cite as:** ASHRAE Fundamentals ch. 1
 
 <a id="peng-robinson"></a>
+
 ### Peng–Robinson equation of state
 
 - **Standard:** no formal standard. D.-Y. Peng and D. B. Robinson, "A new two-constant equation of state", Ind. Eng. Chem. Fundam. 15(1), 59–64 (1976).
@@ -475,6 +510,7 @@ Rules:
 - **Cite as:** Peng and Robinson 1976
 
 <a id="nist-data"></a>
+
 ### NIST reference data
 
 - **Standard:** NIST Standard Reference Data: REFPROP (SRD 23), Chemistry WebBook (SRD 69), NIST-JANAF Thermochemical Tables (4th ed., 1998), CODATA constants
@@ -489,9 +525,10 @@ Rules:
 ## Acoustics
 
 <a id="reverberation-time"></a>
+
 ### Reverberation time (T20, T30)
 
-- **Standard:** ISO 3382-1, *Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces*; ISO 3382-2, *— Part 2: Reverberation time in ordinary rooms*
+- **Standard:** ISO 3382-1, *Acoustics—Measurement of room acoustic parameters—Part 1: Performance spaces*; ISO 3382-2, *— Part 2: Reverberation time in ordinary rooms*
 - **Edition:** ISO 3382-1:2009; ISO 3382-2:2008 (confirmed 2022)
 - **Status:** current; ISO 3382-1 revision in progress (draft for Edition 2)
 - **Last checked:** 2026-12-10
@@ -501,9 +538,10 @@ Rules:
 - **Cite as:** ISO 3382-1:2009
 
 <a id="edt"></a>
+
 ### Early decay time (EDT)
 
-- **Standard:** ISO 3382-1, *Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces*
+- **Standard:** ISO 3382-1, *Acoustics—Measurement of room acoustic parameters—Part 1: Performance spaces*
 - **Edition:** ISO 3382-1:2009
 - **Status:** current; revision in progress
 - **Last checked:** 2026-12-10
@@ -513,9 +551,10 @@ Rules:
 - **Cite as:** ISO 3382-1:2009
 
 <a id="clarity"></a>
+
 ### Clarity (C50, C80)
 
-- **Standard:** ISO 3382-1, *Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces*
+- **Standard:** ISO 3382-1, *Acoustics—Measurement of room acoustic parameters—Part 1: Performance spaces*
 - **Edition:** ISO 3382-1:2009
 - **Status:** current; revision in progress
 - **Last checked:** 2026-12-10
@@ -525,9 +564,10 @@ Rules:
 - **Cite as:** ISO 3382-1:2009
 
 <a id="definition-d50"></a>
+
 ### Definition (D50)
 
-- **Standard:** ISO 3382-1, *Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces*
+- **Standard:** ISO 3382-1, *Acoustics—Measurement of room acoustic parameters—Part 1: Performance spaces*
 - **Edition:** ISO 3382-1:2009
 - **Status:** current; revision in progress
 - **Last checked:** 2026-12-10
@@ -537,9 +577,10 @@ Rules:
 - **Cite as:** ISO 3382-1:2009
 
 <a id="centre-time"></a>
+
 ### Centre time (Ts)
 
-- **Standard:** ISO 3382-1, *Acoustics — Measurement of room acoustic parameters — Part 1: Performance spaces*
+- **Standard:** ISO 3382-1, *Acoustics—Measurement of room acoustic parameters—Part 1: Performance spaces*
 - **Edition:** ISO 3382-1:2009
 - **Status:** current; revision in progress
 - **Last checked:** 2026-12-10
@@ -549,9 +590,10 @@ Rules:
 - **Cite as:** ISO 3382-1:2009
 
 <a id="octave-bands"></a>
+
 ### Octave and fractional-octave bands
 
-- **Standard:** IEC 61260-1, *Electroacoustics — Octave-band and fractional-octave-band filters — Part 1: Specifications*
+- **Standard:** IEC 61260-1, *Electroacoustics—Octave-band and fractional-octave-band filters—Part 1: Specifications*
 - **Edition:** IEC 61260-1:2014 (Edition 1.0)
 - **Status:** current (stability date 2026)
 - **Last checked:** 2026-12-10
@@ -561,9 +603,10 @@ Rules:
 - **Cite as:** IEC 61260-1:2014
 
 <a id="preferred-frequencies"></a>
+
 ### Preferred frequencies
 
-- **Standard:** ISO 266, *Acoustics — Preferred frequencies*
+- **Standard:** ISO 266, *Acoustics—Preferred frequencies*
 - **Edition:** ISO 266:1997 (Edition 2, confirmed 2023)
 - **Status:** reaffirmed
 - **Last checked:** 2026-12-10
@@ -573,9 +616,10 @@ Rules:
 - **Cite as:** ISO 266:1997
 
 <a id="sound-pressure-level"></a>
+
 ### Sound pressure level and reference values
 
-- **Standard:** ISO 1683, *Acoustics — Preferred reference values for acoustical and vibratory levels*; level quantities from ISO 80000-8
+- **Standard:** ISO 1683, *Acoustics—Preferred reference values for acoustical and vibratory levels*; level quantities from ISO 80000-8
 - **Edition:** ISO 1683:2015 (Edition 3, confirmed 2025)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -585,9 +629,10 @@ Rules:
 - **Cite as:** ISO 1683:2015
 
 <a id="sound-absorption"></a>
+
 ### Sound absorption coefficient
 
-- **Standard:** ISO 354, *Acoustics — Measurement of sound absorption in a reverberation room*
+- **Standard:** ISO 354, *Acoustics—Measurement of sound absorption in a reverberation room*
 - **Edition:** ISO 354:2003 (Edition 2, confirmed 2024)
 - **Status:** reaffirmed
 - **Last checked:** 2026-12-10
@@ -597,6 +642,7 @@ Rules:
 - **Cite as:** ISO 354:2003
 
 <a id="sabine-eyring"></a>
+
 ### Sabine and Eyring formulas
 
 - **Standard:** no formal standard (Sabine's formula is used by ISO 354). W. C. Sabine, *Collected Papers on Acoustics*, Harvard University Press (1922); C. F. Eyring, "Reverberation time in 'dead' rooms", J. Acoust. Soc. Am. 1, 217–241 (1930).
@@ -609,9 +655,10 @@ Rules:
 - **Cite as:** Sabine 1922, Eyring 1930
 
 <a id="air-absorption"></a>
+
 ### Air absorption
 
-- **Standard:** ISO 9613-1, *Acoustics — Attenuation of sound during propagation outdoors — Part 1: Calculation of the absorption of sound by the atmosphere*; outdoor propagation in ISO 9613-2
+- **Standard:** ISO 9613-1, *Acoustics—Attenuation of sound during propagation outdoors—Part 1: Calculation of the absorption of sound by the atmosphere*; outdoor propagation in ISO 9613-2
 - **Edition:** ISO 9613-1:1993 (confirmed); ISO 9613-2:2024 (Edition 2)
 - **Status:** reaffirmed (Part 1); current (Part 2)
 - **Last checked:** 2026-12-10
@@ -623,6 +670,7 @@ Rules:
 ## Other physics references (future phases)
 
 <a id="fluid-benchmarks"></a>
+
 ### Fluid benchmarks
 
 - **Standard:** no formal standard. U. Ghia, K. N. Ghia and C. T. Shin, J. Comput. Phys. 48, 387–411 (1982) (lid-driven cavity); M. Schäfer and S. Turek, "Benchmark computations of laminar flow around a cylinder", Notes Numer. Fluid Mech. 52 (1996); NASA Langley Turbulence Modeling Resource (online).
@@ -635,6 +683,7 @@ Rules:
 - **Cite as:** Ghia 1982; Schäfer–Turek 1996; NASA TMR
 
 <a id="nafems"></a>
+
 ### NAFEMS benchmarks
 
 - **Standard:** NAFEMS, *The Standard NAFEMS Benchmarks* (and later benchmark publications)
@@ -647,9 +696,10 @@ Rules:
 - **Cite as:** NAFEMS benchmarks
 
 <a id="optics-drawings"></a>
+
 ### Optics drawings and colorimetry
 
-- **Standard:** ISO 10110 series, *Optics and photonics — Preparation of drawings for optical elements and systems*; CIE 015, *Colorimetry*
+- **Standard:** ISO 10110 series, *Optics and photonics—Preparation of drawings for optical elements and systems*; CIE 015, *Colorimetry*
 - **Edition:** ISO 10110-1:2019 (other parts as current); CIE 015:2018 (4th edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -661,6 +711,7 @@ Rules:
 ## File formats and project conventions
 
 <a id="vtk"></a>
+
 ### VTK XML image data (.vti)
 
 - **Standard:** no formal standard. Kitware, *VTK File Formats* (VTK User's Guide and online documentation), XML `ImageData` format.
@@ -673,6 +724,7 @@ Rules:
 - **Cite as:** Kitware VTK file formats
 
 <a id="wav"></a>
+
 ### WAV (RIFF WAVE)
 
 - **Standard:** no formal standard. IBM and Microsoft, *Multimedia Programming Interface and Data Specifications 1.0* (1991) defines RIFF and WAVE; IETF RFC 2361, *WAVE and AVI Codec Registries* (1998, informational) lists the format tags.
@@ -680,11 +732,12 @@ Rules:
 - **Status:** no formal standard (vendor specification; RFC is informational)
 - **Last checked:** 2026-12-10
 - **Clause:** —
-- **Definition:** A RIFF container with a `fmt ` chunk (format tag, channels, rate, bits) and a `data` chunk of interleaved samples.
+- **Definition:** A RIFF container with a `"fmt "` chunk (format tag, channels, rate, bits) and a `data` chunk of interleaved samples.
 - **Terms:** WAV, WAVE, RIFF
 - **Cite as:** RIFF WAVE 1991
 
 <a id="png"></a>
+
 ### PNG
 
 - **Standard:** W3C, *Portable Network Graphics (PNG) Specification (Third Edition)*; also ISO/IEC 15948:2004 (second edition text)
@@ -697,6 +750,7 @@ Rules:
 - **Cite as:** PNG 3rd ed. (W3C 2025)
 
 <a id="csv"></a>
+
 ### CSV
 
 - **Standard:** IETF RFC 4180, *Common Format and MIME Type for Comma-Separated Values (CSV) Files*
@@ -709,6 +763,7 @@ Rules:
 - **Cite as:** RFC 4180
 
 <a id="json"></a>
+
 ### JSON
 
 - **Standard:** IETF RFC 8259 (STD 90), *The JavaScript Object Notation (JSON) Data Interchange Format*; Ecma ECMA-404, *The JSON Data Interchange Syntax*
@@ -721,9 +776,10 @@ Rules:
 - **Cite as:** RFC 8259
 
 <a id="gltf"></a>
+
 ### glTF 2.0
 
-- **Standard:** ISO/IEC 12113, *Information technology — Runtime 3D asset delivery format — Khronos glTF 2.0*; Khronos glTF 2.0 specification (living version)
+- **Standard:** ISO/IEC 12113, *Information technology—Runtime 3D asset delivery format—Khronos glTF 2.0*; Khronos glTF 2.0 specification (living version)
 - **Edition:** ISO/IEC 12113:2022 (Edition 1)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -733,9 +789,10 @@ Rules:
 - **Cite as:** ISO/IEC 12113:2022
 
 <a id="step"></a>
+
 ### STEP (ISO 10303)
 
-- **Standard:** ISO 10303, *Industrial automation systems and integration — Product data representation and exchange*; Part 21 (clear-text encoding), AP242 (managed model-based 3D engineering)
+- **Standard:** ISO 10303, *Industrial automation systems and integration—Product data representation and exchange*; Part 21 (clear-text encoding), AP242 (managed model-based 3D engineering)
 - **Edition:** ISO 10303-21:2016; ISO 10303-242 (latest edition published by ISO)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -745,6 +802,7 @@ Rules:
 - **Cite as:** ISO 10303
 
 <a id="mcp"></a>
+
 ### Model Context Protocol (MCP)
 
 - **Standard:** no formal standard. *Model Context Protocol Specification* (open specification, modelcontextprotocol.io)
@@ -757,6 +815,7 @@ Rules:
 - **Cite as:** MCP 2026-07-28
 
 <a id="semver"></a>
+
 ### Semantic Versioning
 
 - **Standard:** no formal standard. *Semantic Versioning 2.0.0* (semver.org)
@@ -769,6 +828,7 @@ Rules:
 - **Cite as:** Semantic Versioning 2.0.0
 
 <a id="keep-a-changelog"></a>
+
 ### Keep a Changelog
 
 - **Standard:** no formal standard. *Keep a Changelog* (keepachangelog.com)
@@ -785,9 +845,10 @@ Rules:
 These entries cover how HEM is built, tested and released. Where HEM does not follow the newest edition, the **Status** line says why.
 
 <a id="iso-12207"></a>
+
 ### Software life cycle processes
 
-- **Standard:** ISO/IEC/IEEE 12207, *Systems and software engineering — Software life cycle processes*
+- **Standard:** ISO/IEC/IEEE 12207, *Systems and software engineering—Software life cycle processes*
 - **Edition:** 2017
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -797,9 +858,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 12207:2017
 
 <a id="iso-25010"></a>
+
 ### Product quality model
 
-- **Standard:** ISO/IEC 25010, *Systems and software Quality Requirements and Evaluation (SQuaRE) — Product quality model*
+- **Standard:** ISO/IEC 25010, *Systems and software Quality Requirements and Evaluation (SQuaRE)—Product quality model*
 - **Edition:** 2023 (2nd edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -809,9 +871,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC 25010:2023
 
 <a id="iso-29119"></a>
+
 ### Software testing
 
-- **Standard:** ISO/IEC/IEEE 29119 series, *Software and systems engineering — Software testing*
+- **Standard:** ISO/IEC/IEEE 29119 series, *Software and systems engineering—Software testing*
 - **Edition:** Part 1:2022 (concepts), Part 2:2021 (processes), Part 3:2021 (documentation), Part 4:2021 (techniques)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -821,9 +884,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 29119
 
 <a id="iso-29148"></a>
+
 ### Requirements engineering
 
-- **Standard:** ISO/IEC/IEEE 29148, *Systems and software engineering — Life cycle processes — Requirements engineering*
+- **Standard:** ISO/IEC/IEEE 29148, *Systems and software engineering—Life cycle processes—Requirements engineering*
 - **Edition:** 2018 (2nd edition)
 - **Status:** revision in progress (ISO/IEC/IEEE DIS 29148, 2026; the 2018 edition applies until the new one is published)
 - **Last checked:** 2026-12-10
@@ -833,9 +897,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 29148:2018
 
 <a id="iso-42010"></a>
+
 ### Architecture description
 
-- **Standard:** ISO/IEC/IEEE 42010, *Software, systems and enterprise — Architecture description*
+- **Standard:** ISO/IEC/IEEE 42010, *Software, systems and enterprise—Architecture description*
 - **Edition:** 2022 (2nd edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -845,9 +910,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 42010:2022
 
 <a id="c-language"></a>
+
 ### C programming language
 
-- **Standard:** ISO/IEC 9899, *Programming languages — C*
+- **Standard:** ISO/IEC 9899, *Programming languages—C*
 - **Edition:** 9899:2024 (C23) is the latest; HEM is written in C11 (9899:2011)
 - **Status:** current (C23). Latest is not best here: HEM builds with warnings as errors on MSVC, gcc and clang, and MSVC supports C11 and C17 but not all of C23. Move when MSVC supports the C23 features HEM would use.
 - **Last checked:** 2026-12-10
@@ -857,6 +923,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC 9899:2011 (C11)
 
 <a id="sei-cert-c"></a>
+
 ### SEI CERT C Coding Standard
 
 - **Standard:** no formal standard. Carnegie Mellon University Software Engineering Institute, *SEI CERT C Coding Standard: Rules for Developing Safe, Reliable, and Secure Systems*
@@ -869,9 +936,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** SEI CERT C (2016)
 
 <a id="misra-c"></a>
+
 ### MISRA C
 
-- **Standard:** no formal standard. MISRA, *MISRA C:2025 — Guidelines for the use of the C language in critical systems*
+- **Standard:** no formal standard. MISRA, *MISRA C:2025—Guidelines for the use of the C language in critical systems*
 - **Edition:** MISRA C:2025 (March 2025)
 - **Status:** no formal standard (industry guideline); HEM uses it as guidance only. cppcheck's MISRA add-on checks the MISRA C:2012 rules and amendments, not every 2025 change.
 - **Last checked:** 2026-12-10
@@ -881,6 +949,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** MISRA C:2025
 
 <a id="cwe-top-25"></a>
+
 ### CWE Top 25
 
 - **Standard:** no formal standard. MITRE and CISA, *CWE Top 25 Most Dangerous Software Weaknesses*
@@ -893,6 +962,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** 2025 CWE Top 25
 
 <a id="ssdf"></a>
+
 ### Secure Software Development Framework (SSDF)
 
 - **Standard:** NIST SP 800-218, *Secure Software Development Framework (SSDF) Version 1.1*
@@ -905,6 +975,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** NIST SP 800-218 (SSDF 1.1)
 
 <a id="slsa"></a>
+
 ### SLSA
 
 - **Standard:** no formal standard. OpenSSF, *Supply-chain Levels for Software Artifacts (SLSA)*
@@ -917,6 +988,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** SLSA v1.2
 
 <a id="openssf-scorecard"></a>
+
 ### OpenSSF Scorecard
 
 - **Standard:** no formal standard. OpenSSF, *Scorecard*
@@ -929,6 +1001,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** OpenSSF Scorecard
 
 <a id="compiler-hardening"></a>
+
 ### Compiler options hardening
 
 - **Standard:** no formal standard. OpenSSF, *Compiler Options Hardening Guide for C and C++*
@@ -941,6 +1014,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** OpenSSF Compiler Options Hardening Guide
 
 <a id="cyclonedx"></a>
+
 ### CycloneDX software bill of materials
 
 - **Standard:** Ecma International, ECMA-424, *CycloneDX Bill of Materials Specification*
@@ -953,9 +1027,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ECMA-424 2nd ed. (CycloneDX 1.7)
 
 <a id="spdx"></a>
+
 ### SPDX
 
-- **Standard:** ISO/IEC 5962, *Information technology — SPDX Specification V2.2.1*
+- **Standard:** ISO/IEC 5962, *Information technology—SPDX Specification V2.2.1*
 - **Edition:** 5962:2021 (SPDX 2.2.1)
 - **Status:** revision in progress (ISO/IEC DIS 5962 for SPDX 3.0). HEM writes its SBOM in CycloneDX; docs/secure-development.md says why.
 - **Last checked:** 2026-12-10
@@ -965,6 +1040,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC 5962:2021
 
 <a id="cvss"></a>
+
 ### CVSS
 
 - **Standard:** no formal standard. FIRST, *Common Vulnerability Scoring System*
@@ -977,6 +1053,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** CVSS v4.0
 
 <a id="conventional-commits"></a>
+
 ### Conventional Commits
 
 - **Standard:** no formal standard. *Conventional Commits* (conventionalcommits.org)
@@ -989,6 +1066,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** Conventional Commits 1.0.0
 
 <a id="conventional-branch"></a>
+
 ### Conventional Branch
 
 - **Standard:** no formal standard. *Conventional Branch* (conventionalbranch.org)
@@ -1001,6 +1079,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** Conventional Branch 1.1.0
 
 <a id="github-flow"></a>
+
 ### GitHub Flow
 
 - **Standard:** no formal standard. GitHub, *GitHub flow* (GitHub Docs)
@@ -1013,6 +1092,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** GitHub Flow
 
 <a id="trunk-based-development"></a>
+
 ### Trunk-based development
 
 - **Standard:** no formal standard. P. Hammant, *Trunk Based Development* (trunkbaseddevelopment.com); DORA, *Capabilities: trunk-based development* (dora.dev)
@@ -1025,6 +1105,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** trunk-based development
 
 <a id="json-schema"></a>
+
 ### JSON Schema
 
 - **Standard:** no formal standard. *JSON Schema* (json-schema.org; IETF Internet-Draft)
@@ -1037,6 +1118,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** JSON Schema 2020-12
 
 <a id="json-rpc"></a>
+
 ### JSON-RPC
 
 - **Standard:** no formal standard. *JSON-RPC 2.0 Specification* (jsonrpc.org)
@@ -1049,9 +1131,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** JSON-RPC 2.0
 
 <a id="iso-8601"></a>
+
 ### Dates and times
 
-- **Standard:** ISO 8601-1, *Date and time — Representations for information interchange — Part 1: Basic rules*
+- **Standard:** ISO 8601-1, *Date and time—Representations for information interchange—Part 1: Basic rules*
 - **Edition:** 2019, with Amendment 1:2022
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1063,9 +1146,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 ## Documentation
 
 <a id="iso-26514"></a>
+
 ### Design and development of information for users
 
-- **Standard:** ISO/IEC/IEEE 26514, *Systems and software engineering — Design and development of information for users*
+- **Standard:** ISO/IEC/IEEE 26514, *Systems and software engineering—Design and development of information for users*
 - **Edition:** 2022 (2nd edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1075,9 +1159,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 26514:2022
 
 <a id="iso-26513"></a>
+
 ### Testing and reviewing information for users
 
-- **Standard:** ISO/IEC/IEEE 26513, *Systems and software engineering — Requirements for testers and reviewers of information for users*
+- **Standard:** ISO/IEC/IEEE 26513, *Systems and software engineering—Requirements for testers and reviewers of information for users*
 - **Edition:** 2017 (1st edition)
 - **Status:** revision in progress (2nd edition at final draft; the 2017 edition applies until it is published)
 - **Last checked:** 2026-12-10
@@ -1087,9 +1172,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 26513:2017
 
 <a id="iso-26511"></a>
+
 ### Managing information for users
 
-- **Standard:** ISO/IEC/IEEE 26511, *Systems and software engineering — Requirements for managers of information for users of systems, software, and services*
+- **Standard:** ISO/IEC/IEEE 26511, *Systems and software engineering—Requirements for managers of information for users of systems, software, and services*
 - **Edition:** 2018 (2nd edition), confirmed 2024
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1099,6 +1185,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO/IEC/IEEE 26511:2018
 
 <a id="diataxis"></a>
+
 ### Diátaxis
 
 - **Standard:** no formal standard. Daniele Procida, *Diátaxis* (diataxis.fr)
@@ -1111,9 +1198,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** Diátaxis
 
 <a id="iso-24495-1"></a>
+
 ### Plain language
 
-- **Standard:** ISO 24495-1, *Plain language — Part 1: Governing principles and guidelines*
+- **Standard:** ISO 24495-1, *Plain language—Part 1: Governing principles and guidelines*
 - **Edition:** 2023 (1st edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1123,6 +1211,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 24495-1:2023
 
 <a id="google-style"></a>
+
 ### Google developer documentation style guide
 
 - **Standard:** no formal standard. Google, *Google developer documentation style guide* (developers.google.com/style)
@@ -1135,6 +1224,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** Google developer documentation style guide
 
 <a id="asd-ste100"></a>
+
 ### Simplified Technical English
 
 - **Standard:** ASD-STE100, *Simplified Technical English* (ASD, the Aerospace, Security and Defence Industries Association of Europe)
@@ -1147,6 +1237,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ASD-STE100 Issue 9
 
 <a id="nist-sp-811"></a>
+
 ### NIST guide to the SI
 
 - **Standard:** NIST Special Publication 811, *Guide for the Use of the International System of Units (SI)*
@@ -1159,9 +1250,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** NIST SP 811 (2008)
 
 <a id="iso-690"></a>
+
 ### Bibliographic references
 
-- **Standard:** ISO 690, *Information and documentation — Guidelines for bibliographic references and citations to information resources*
+- **Standard:** ISO 690, *Information and documentation—Guidelines for bibliographic references and citations to information resources*
 - **Edition:** 2021 (4th edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1171,6 +1263,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 690:2021
 
 <a id="commonmark"></a>
+
 ### CommonMark and GitHub Flavored Markdown
 
 - **Standard:** no formal standard. *CommonMark Spec* (commonmark.org); GitHub, *GitHub Flavored Markdown Spec*
@@ -1185,6 +1278,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 ## User interface and accessibility
 
 <a id="wcag"></a>
+
 ### Web Content Accessibility Guidelines (WCAG)
 
 - **Standard:** W3C, *Web Content Accessibility Guidelines (WCAG) 2.2* (W3C Recommendation)
@@ -1197,6 +1291,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** WCAG 2.2
 
 <a id="en-301-549"></a>
+
 ### EN 301 549
 
 - **Standard:** ETSI, CEN and CENELEC, EN 301 549, *Accessibility requirements for ICT products and services*
@@ -1209,9 +1304,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** EN 301 549 V4.1.1
 
 <a id="iso-9241-171"></a>
+
 ### Software accessibility
 
-- **Standard:** ISO 9241-171, *Ergonomics of human-system interaction — Part 171: Software accessibility*
+- **Standard:** ISO 9241-171, *Ergonomics of human-system interaction—Part 171: Software accessibility*
 - **Edition:** 2025 (2nd edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1221,6 +1317,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 9241-171:2025
 
 <a id="wcag-3"></a>
+
 ### WCAG 3
 
 - **Standard:** W3C, *W3C Accessibility Guidelines (WCAG) 3.0* (Working Draft)
@@ -1233,6 +1330,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** WCAG 3.0 (Working Draft)
 
 <a id="wcag2ict"></a>
+
 ### WCAG for non-web software
 
 - **Standard:** W3C, *Guidance on Applying WCAG 2 to Non-Web Information and Communications Technologies (WCAG2ICT)* (W3C Group Note)
@@ -1245,6 +1343,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** WCAG2ICT (W3C Group Note)
 
 <a id="platform-accessibility-api"></a>
+
 ### Platform accessibility interfaces
 
 - **Standard:** no formal standard. Apple, *NSAccessibility* (AppKit documentation); Microsoft, *UI Automation* (Windows documentation); Linux Foundation and GNOME, *AT-SPI 2* (Assistive Technology Service Provider Interface, D-Bus specification)
@@ -1257,6 +1356,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** NSAccessibility, UI Automation, AT-SPI
 
 <a id="accesskit"></a>
+
 ### AccessKit
 
 - **Standard:** no formal standard. The AccessKit project, *AccessKit* and its C bindings (accesskit-c)
@@ -1269,9 +1369,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** AccessKit 0.24.0
 
 <a id="iso-9241-110"></a>
+
 ### Interaction principles
 
-- **Standard:** ISO 9241-110, *Ergonomics of human-system interaction — Part 110: Interaction principles*
+- **Standard:** ISO 9241-110, *Ergonomics of human-system interaction—Part 110: Interaction principles*
 - **Edition:** 2020
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1281,9 +1382,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 9241-110:2020
 
 <a id="iso-9241-210"></a>
+
 ### Human-centred design
 
-- **Standard:** ISO 9241-210, *Ergonomics of human-system interaction — Part 210: Human-centred design for interactive systems*
+- **Standard:** ISO 9241-210, *Ergonomics of human-system interaction—Part 210: Human-centred design for interactive systems*
 - **Edition:** 2019
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1293,9 +1395,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 9241-210:2019
 
 <a id="iso-9241-11"></a>
+
 ### Usability
 
-- **Standard:** ISO 9241-11, *Ergonomics of human-system interaction — Part 11: Usability: Definitions and concepts*
+- **Standard:** ISO 9241-11, *Ergonomics of human-system interaction—Part 11: Usability: Definitions and concepts*
 - **Edition:** 2018
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1305,9 +1408,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 9241-11:2018
 
 <a id="iso-9241-112"></a>
+
 ### Presentation of information
 
-- **Standard:** ISO 9241-112, *Ergonomics of human-system interaction — Part 112: Principles for the presentation of information*
+- **Standard:** ISO 9241-112, *Ergonomics of human-system interaction—Part 112: Principles for the presentation of information*
 - **Edition:** 2025 (2nd edition; replaced the 2017 edition)
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1317,9 +1421,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 9241-112:2025
 
 <a id="iso-9241-125"></a>
+
 ### Visual presentation
 
-- **Standard:** ISO 9241-125, *Ergonomics of human-system interaction — Part 125: Guidance on visual presentation of information*
+- **Standard:** ISO 9241-125, *Ergonomics of human-system interaction—Part 125: Guidance on visual presentation of information*
 - **Edition:** 2017
 - **Status:** current
 - **Last checked:** 2026-12-10
@@ -1329,6 +1434,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** ISO 9241-125:2017
 
 <a id="platform-hig"></a>
+
 ### Platform interface guidelines
 
 - **Standard:** no formal standard. Apple, *Human Interface Guidelines*; Microsoft, *Fluent 2 Design System*; GNOME, *GNOME Human Interface Guidelines*
@@ -1341,6 +1447,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** Apple HIG, Fluent 2, GNOME HIG
 
 <a id="colormaps"></a>
+
 ### Perceptually uniform colour maps
 
 - **Standard:** no formal standard. S. van der Walt and N. Smith, *mpl colormaps* (viridis, 2015); J. R. Nuñez, C. R. Anderton and R. S. Renslow, "Optimizing colormaps with consideration for color vision deficiency to enable accurate interpretation of scientific data", PLOS ONE 13(7), 2018 (cividis)
@@ -1353,9 +1460,10 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Cite as:** viridis (2015), cividis (Nuñez et al. 2018)
 
 <a id="cvd-simulation"></a>
+
 ### Colour-vision deficiency simulation
 
-- **Standard:** no formal standard. G. M. Machado, M. M. Oliveira and L. A. F. Fernandes, "A physiologically-based model for simulation of color vision deficiency", IEEE TVCG 15(6), 2009
+- **Standard:** no formal standard. Gustavo M. Machado, Manuel M. Oliveira and Leandro A. F. Fernandes, "A physiologically-based model for simulation of color vision deficiency", IEEE TVCG 15(6), 2009
 - **Edition:** —
 - **Status:** no formal standard (published work)
 - **Last checked:** 2026-12-10

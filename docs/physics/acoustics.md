@@ -80,7 +80,7 @@ entries override earlier ones. Faces not listed are rigid; a wall whose material
 `absorption` coefficient absorbs that much.
 
 | Type | Condition | Discretisation |
-|---|---|---|
+| --- | --- | --- |
 | `rigid`, `symmetry` | `v . n = 0` | the face's velocity is held at zero |
 | `soft` | `p = 0` (a free water surface, an antisymmetry plane) | the impedance below with `Z = 0` |
 | `impedance` | a locally reacting surface `Z(w) = R + i w M + K / (i w)` (resistance, mass and stiffness per area: porous layers, panel and membrane absorbers) | over the half cell between the cell centre and the wall, `rho du/dt = (2 / h)(p_c - p_w)` with `p_w = R u + M du/dt + K xi`, time-centred; the face's displacement `xi` is kept when `K > 0` |
@@ -91,7 +91,7 @@ entries override earlier ones. Faces not listed are rigid; a wall whose material
 ### Sources
 
 | Kind | What | Amplitude key | Discretisation |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `monopole` | a breathing point: volume flow `Q(t)` | `flow` (m³/s) | `p += dt K0 Q / V` in its cell, at the half step |
 | `dipole` | a point force `F(t)` along `axis` | `force` (N) | `v += dt F / (rho V)` on the face nearest the point |
 | `piston` | a disc of `radius` normal to `axis` moving with `u(t)`: a loudspeaker in a wall when it sits on a wall | `velocity` (m/s) | the faces whose centres are in the disc hold `u(t)` |
@@ -204,11 +204,11 @@ the metrics come from the band-filtered energy, so a gaussian works as well). Fr
 tolerances fixed from the physics and the discretisation, never loosened:
 
 | Case | Reference | Tolerance |
-|---|---|---|
+| --- | --- | --- |
 | Point source in free field (56³ cells of 1 cm, CPML, a gaussian 60 dB down at 2 kHz; probes 14 cells along an axis and 8 along a diagonal) | `p = rho Q'(t - r/c) / (4 pi r)` | 2 % of the peak |
 | Rectangular room 0.5 × 0.4 × 0.3 m, 2 cm cells, rigid: modes (1,0,0), (0,1,0), (1,1,0), (0,0,1), (0,1,1) | `f = (c/2) sqrt((l/Lx)^2 + (m/Ly)^2 + (n/Lz)^2)`; and the scheme's own dispersion relation `sin^2(w dt / 2) = (c dt)^2 sum sin^2(k_a h / 2) / h^2` | 0.3 %; 0.02 % |
-| Plane wave on an absorbing wall (absorption 0.5) and on a mass-spring-damper wall (resonant at 500 Hz), 200 Hz to 1 kHz | `|R| = |(Z - rho c) / (Z + rho c)|` | 0.02 |
-| Rigid and soft walls | `|R| = 1` | 0.005 |
+| Plane wave on an absorbing wall (absorption 0.5) and on a mass-spring-damper wall (resonant at 500 Hz), 200 Hz to 1 kHz | `\|R\| = \|(Z - rho c) / (Z + rho c)\|` | 0.02 |
+| Rigid and soft walls | `\|R\| = 1` | 0.005 |
 | Helmholtz resonator (10 cm cube, 2 × 2 × 4 cm neck, quarter model with symmetry planes, open field) | `f = (c / 2 pi) sqrt(S / (V L_eff))`, `L_eff = L + 1.7 r` | 5 % (the lumped model's own accuracy) |
 | A relaxation process (1 kHz, strength 0.1) on a plane wave, 300 Hz to 1.5 kHz | the exact dispersion relation | 3 % |
 | ISO 9613-1 at 20 °C, 50 % RH | the standard's 4.66 dB/km at 1 kHz; the relaxation processes against its formula, 125 Hz to 4 kHz | 0.05 dB/km; 1 % |

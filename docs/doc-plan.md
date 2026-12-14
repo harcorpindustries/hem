@@ -8,7 +8,7 @@ developing it) and 26513 ([ISO/IEC/IEEE 26513:2017](standards.md#iso-26513)):201
 ## Audiences
 
 | Audience | What they need | Main documents |
-|---|---|---|
+| --- | --- | --- |
 | Users of the app | Get from install to a first result; then find how to do a task; understand what the physics means | README (install), a getting-started tutorial (planned), DESIGN.md (how the UI behaves), `docs/physics/` |
 | Agents and their operators (MCP ([MCP 2026-07-28](standards.md#mcp))) | Set up the server; know every tool, its inputs and limits; worked sessions | [docs/mcp.md](mcp.md) |
 | Automation users (`hem-cli`) | Flags, outputs, exit codes | README, `hem-cli --help` |
@@ -19,23 +19,26 @@ developing it) and 26513 ([ISO/IEC/IEEE 26513:2017](standards.md#iso-26513)):201
 ## Structure
 
 The docs are organised by what the reader is doing, following Diátaxis (a published
-framework, no formal standard):
+framework, no formal standard). The index, [docs/README.md](README.md), lists every page under
+its kind:
 
-| Kind | Reader is | HEM documents today | Planned |
-|---|---|---|---|
-| Tutorial | Learning by doing | (none) | "Your first simulation" for the app, and one for agents over MCP |
-| How-to guide | Doing a task | Parts of docs/mcp.md (setting up), parts of README (install, building) | One page per common task: import a mesh, run a sweep, export S-parameters ([Kurokawa 1965](standards.md#s-parameters)), couple heat to EM |
-| Reference | Looking something up | docs/api.md, docs/scene-format.md, the tool list in docs/mcp.md, docs/standards.md | Split reference out of docs/mcp.md and DESIGN.md |
-| Explanation | Understanding | docs/architecture.md, docs/numerics.md, docs/world.md, `docs/physics/` | Keep reference tables out of explanation pages |
+| Kind | Reader is | Pages |
+| --- | --- | --- |
+| Tutorial | Learning by doing | `docs/tutorials/`: a first simulation in the app, a first agent session over MCP |
+| How-to guide | Doing a task | `docs/how-to/` (export S-parameters ([Kurokawa 1965](standards.md#s-parameters)), run a world scene headless, verify a release), install and build in the README, setting up MCP, running the validation report, contributing |
+| Reference | Looking something up | Scene format, C API, MCP tools, the design guide, accessibility, standards, requirements, coding standard, conformance, changelog |
+| Explanation | Understanding | Architecture, the world engine, numerics, the physics modules, validation, testing, secure development, the roadmap |
 
-The restructure that moves pages into these four kinds is the last step of the standards
-rollout, done after the citation pass so the two don't conflict.
+Each new page starts with a "Kind:" line. Pages that mix kinds today (docs/mcp.md: setting
+up and reference; DESIGN.md: rules and reference) keep their sections in that order: the task
+first, then the reference, so a reader doing the task can stop early.
 
 ## Writing rules
 
 - **Plain language** after ISO 24495-1:2023: the reader can find what they need, understand
   it and use it. Short sentences; the main point first.
-- **Style**: the Google developer documentation style guide, checked by Vale in CI. British
+- **Style**: the Google developer documentation style guide, checked by Vale in CI (errors
+  fail the check; warnings are shown for review). British
   spelling (colour, behaviour, metre) is HEM's house style and overrides the guide's US
   spelling.
 - **Procedures** use ASD-STE100 Issue 9 as guidance: one instruction per numbered step,
