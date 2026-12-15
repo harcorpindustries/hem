@@ -91,7 +91,7 @@ static int pref_float(const char *line, const char *key, float *out) {
            hem_parse_float(line + n + 1, -1e6f, 1e6f, out) == 0;
 }
 
-void hem_prefs_load(HemPrefs *p) {
+void hem_prefs_defaults(HemPrefs *p) {
     const int ro = p->read_only;
     memset(p, 0, sizeof *p);
     p->read_only = ro;
@@ -101,6 +101,10 @@ void hem_prefs_load(HemPrefs *p) {
     p->refraction_bend = 1;
     p->screen_reader = 1;
     hem_volume_settings_default(&p->volume);
+}
+
+void hem_prefs_load(HemPrefs *p) {
+    hem_prefs_defaults(p);
     char path[4200];
     if (prefs_file(path, sizeof path) != 0) {
         return;

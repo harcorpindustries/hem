@@ -96,9 +96,10 @@ static void usage(void) {
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
-        "  --size-slider-test    with --sheet settings:1: drag the Interface size slider, then\n"
-        "                        use the sheet's controls and Cmd/Ctrl + and -; fail if any\n"
-        "                        did not take effect (CI)\n"
+        "  --size-slider-test    open Settings > Appearance on the default settings (the saved\n"
+        "                        ones are not read or written), drag the Interface size\n"
+        "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
+        "                        exit, non-zero if any did not take effect (CI)\n"
         "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
@@ -351,6 +352,18 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             fprintf(stderr, "unknown option: %s\n", s);
             usage();
             return -1;
+        }
+    }
+    if (a->size_slider_test) {
+        /* self-contained: a smoke run of its own length with Settings > Appearance open, on
+         * default settings (the saved ones are neither read nor written), exiting non-zero on
+         * a problem */
+        if (a->smoke_frames <= 0) {
+            a->smoke_frames = 110;
+            a->smoke_steps = a->smoke_steps > 0 ? a->smoke_steps : 2;
+        }
+        if (!a->sheet) {
+            a->sheet = "settings:1";
         }
     }
     return 0;
@@ -2628,7 +2641,8 @@ static int size_slider_test(App *app) {
     } else if (f == 59) {
         button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
     } else if (f > 59 && f <= 69) {
-        const int to = sz1 + (90 - sz1) * (int)(f - 59) / 10;
+        const int goal = sz1 - 20 > HEM_UI_SIZE_MIN ? sz1 - 20 : HEM_UI_SIZE_MIN;
+        const int to = sz1 + (goal - sz1) * (int)(f - 59) / 10;
         fake_move(app, slider_x(app, to), s.y + 0.5 * s.h);
     } else if (f == 70) {
         button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
@@ -5826,7 +5840,11 @@ int main(int argc, char **argv) {
     app.log_follow = 1;
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
-    hem_prefs_load(&app.prefs);
+    if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
+        hem_prefs_defaults(&app.prefs);
+    } else {
+        hem_prefs_load(&app.prefs);
+    }
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
     } else if (args.ui_size < 0) {
