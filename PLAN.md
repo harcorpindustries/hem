@@ -534,7 +534,7 @@ reported per run so the saving is visible. Requirement IDs are added to
 
 ## Phase 12—Visualisation & UI/UX
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-001, REQ-UI-002, REQ-UI-003, REQ-UI-004.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-001, REQ-UI-002, REQ-UI-003, REQ-UI-004, REQ-UI-006.
 
 - **Multi-field view**: any field from any module as slice, volume, isosurface; several fields overlaid (temperature volume + EM isosurface + flow streamlines).
 - Vector fields: glyphs, streamlines/pathlines, line-integral convolution; particles for DEM/SPH/MPM/tracers; deformation shown magnified.
