@@ -139,13 +139,28 @@ static int panel_begin(App *app, const char *name, struct nk_rect r, nk_flags fl
 static void panel_end(App *app);
 
 /* The header floats over the view as glass, like the side panels (DESIGN.md, "Glass"). */
+static void status_end(App *app, int plain) {
+    if (plain) {
+        nk_end(app->w->nk);
+        nk_style_pop_style_item(app->w->nk);
+    } else {
+        panel_end(app);
+    }
+}
+
 static void status_bar(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     /* 8 px top and bottom: the 28 px menu titles fill the bar's height */
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_PAD_X), S(8)));
-    if (!panel_begin(app, "status", nkr(app->w->r_status), NK_WINDOW_NO_SCROLLBAR)) {
-        panel_end(app);
+    /* on the welcome page the menus are plain controls on the page: no bar, glass or solid */
+    const int plain = app->start_open;
+    if (plain) {
+        nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    }
+    if (!(plain ? nk_begin(ctx, "status", nkr(app->w->r_status), NK_WINDOW_NO_SCROLLBAR)
+                : panel_begin(app, "status", nkr(app->w->r_status), NK_WINDOW_NO_SCROLLBAR))) {
+        status_end(app, plain);
         nk_style_pop_vec2(ctx);
         return;
     }
@@ -292,7 +307,7 @@ static void status_bar(App *app) {
     }
     nk_layout_row_end(ctx);
     nk_style_pop_vec2(ctx); /* spacing */
-    panel_end(app);
+    status_end(app, plain);
     nk_style_pop_vec2(ctx); /* padding */
 }
 
@@ -4059,7 +4074,9 @@ static void log_area(App *app) {
 static void build_panels(App *app) {
     const HemLayout *L = app->w->layout;
     if (app->start_open) {
-        status_bar(app);
+        if (!app->native_menu) {
+            status_bar(app); /* the menus, as plain controls on the page */
+        }
         hem_start_screen(app);
         log_area(app);
         agent_card(app);
