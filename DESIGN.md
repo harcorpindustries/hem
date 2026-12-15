@@ -782,11 +782,12 @@ over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the whole bar is one glas
 switches on solid patches.
 
 **Panels over the view.** The view (the slice, the 3D view, the other tabs' backdrop) is drawn
-over the whole window below the header (`r_canvas`), and the left column (Scene, Properties,
-or its strip), the right column (Simulation with Grid and Display, Probes, or its strip) and
-the log (or its bar) float over it as live glass, like the timeline row: no solid background
+over the whole window (`r_canvas`), and the header (logo, status, clock; on macOS the system
+menu bar stays as it is), the left column (Scene, Properties, or its strip), the right column
+(Simulation with Grid and Display, Probes, or its strip) and the log (or its bar) float over
+it as live glass, like the timeline row: no solid background
 for the panel or the groups in it, the adaptive tint under the whole panel, text on glass.
-The view keeps a **safe area** (`r_view`), the part the panels leave clear: Fit, the axis
+The view keeps a **safe area** (`r_view`), the part the header and the panels leave clear: Fit, the axis
 views, the first view and the 3D camera's centre frame on it (a lens shift in
 `view_proj`, so the picture still fills the window), the slice is fitted in it, and every
 overlay (tabs, toolbar, timeline, colour bar, hint, notices) sits in it. Input over a panel
@@ -795,7 +796,8 @@ the view (orbit, pan, zoom, pick). The probe plot keeps its opaque well (`HEM_CO
 inside the glass, so its thin traces keep at least 6.27:1 whatever is behind the panel
 (`unit.contrast`, `test_glass_panels`, which also proves label-2 on panel glass over grey
 backdrops from black to white). Glass Off, Increase Contrast and Reduce Transparency draw every
-panel solid again. Collapsed columns float as glass strips; in a compact window the columns
+panel and the header solid again. `smoke_3d_toolbar_zoomed` shows the zoomed 3D view under
+the header, the toolbar and the panels. Collapsed columns float as glass strips; in a compact window the columns
 close to them as before.
 
 **Cost.** Blurring the panels every frame is the largest glass area HEM draws. Measured the way

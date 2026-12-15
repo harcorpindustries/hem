@@ -1108,10 +1108,9 @@ static void compute_layout(App *app) {
     app->w->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
     app->w->r_view =
         (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap, body_h};
-    /* the view is drawn under the panels to the window's edges below the header (DESIGN.md,
+    /* the view is drawn under the panels and the header to the window's edges (DESIGN.md,
      * "Glass"): they float over it; a view window has no panels */
-    app->w->r_canvas =
-        app->win_index ? app->w->r_view : (HemRect){0.0f, body_y - gap, W, H - (body_y - gap)};
+    app->w->r_canvas = app->win_index ? app->w->r_view : (HemRect){0.0f, 0.0f, W, H};
     /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
      * share, each at least 96 px */
     {
