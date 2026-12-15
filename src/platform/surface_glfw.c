@@ -35,6 +35,8 @@ WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window) {
     typedef id (*MsgSendId)(id, SEL);
     typedef void (*MsgSendBool)(id, SEL, BOOL);
     typedef void (*MsgSendObj)(id, SEL, id);
+    typedef id (*MsgSendStr)(id, SEL, const char *);
+    typedef void (*MsgSendLong)(id, SEL, long);
 
     id ns_window = glfwGetCocoaWindow(window);
     if (!ns_window) {
@@ -50,6 +52,15 @@ WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window) {
     }
     ((MsgSendBool)objc_msgSend)(view, sel_registerName("setWantsLayer:"), YES);
     ((MsgSendObj)objc_msgSend)(view, sel_registerName("setLayer:"), layer);
+    /* A resized window never stretches its last frame: the layer keeps it at its pixel size at
+     * the top left (kCAGravityTopLeft) until the next frame arrives, and the view asks to be
+     * drawn again during a live resize (NSViewLayerContentsRedrawDuringViewResize = 2), which
+     * reaches the app as GLFW's refresh callback. */
+    id gravity = ((MsgSendStr)objc_msgSend)((id)objc_getClass("NSString"),
+                                            sel_registerName("stringWithUTF8String:"), "topLeft");
+    ((MsgSendObj)objc_msgSend)(layer, sel_registerName("setContentsGravity:"), gravity);
+    ((MsgSendBool)objc_msgSend)(layer, sel_registerName("setNeedsDisplayOnBoundsChange:"), NO);
+    ((MsgSendLong)objc_msgSend)(view, sel_registerName("setLayerContentsRedrawPolicy:"), 2L);
 
     WGPUSurfaceSourceMetalLayer src = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
     src.layer = (void *)layer;
@@ -81,5 +92,67 @@ WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window) {
     }
     HEM_FAIL("surface: unsupported GLFW platform %d", platform);
     return NULL;
+#endif
+}
+
+#if defined(__APPLE__)
+/* The CAMetalLayer hem_glfw_create_surface put on the window's content view, or NULL. */
+static id metal_layer(GLFWwindow *window) {
+    typedef id (*MsgSendId)(id, SEL);
+    typedef BOOL (*MsgSendIsKind)(id, SEL, Class);
+    id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
+    id view =
+        ns_window ? ((MsgSendId)objc_msgSend)(ns_window, sel_registerName("contentView")) : NULL;
+    id layer = view ? ((MsgSendId)objc_msgSend)(view, sel_registerName("layer")) : NULL;
+    Class metal = objc_getClass("CAMetalLayer");
+    if (!layer || !metal ||
+        !((MsgSendIsKind)objc_msgSend)(layer, sel_registerName("isKindOfClass:"), metal)) {
+        return NULL;
+    }
+    return layer;
+}
+#endif
+
+int hem_glfw_in_live_resize(GLFWwindow *window) {
+#if defined(__APPLE__)
+    typedef BOOL (*MsgSendRetBool)(id, SEL);
+    id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
+    return ns_window && ((MsgSendRetBool)objc_msgSend)(ns_window, sel_registerName("inLiveResize"))
+               ? 1
+               : 0;
+#else
+    (void)window;
+    return 0;
+#endif
+}
+
+void hem_glfw_surface_transaction(GLFWwindow *window, int on, unsigned bg_rgb) {
+#if defined(__APPLE__)
+    typedef void (*MsgSendBool)(id, SEL, BOOL);
+    typedef void (*MsgSendPtr)(id, SEL, void *);
+    typedef void *(*MsgSendRetPtr)(id, SEL);
+    typedef id (*MsgSendRgba)(id, SEL, double, double, double, double);
+    id layer = metal_layer(window);
+    if (!layer) {
+        return;
+    }
+    /* wgpu reads presentsWithTransaction when it takes the next drawable: from then on each
+     * frame waits until it is scheduled and presents inside the current transaction */
+    ((MsgSendBool)objc_msgSend)(layer, sel_registerName("setPresentsWithTransaction:"),
+                                on ? YES : NO);
+    if (on) {
+        id color = ((MsgSendRgba)objc_msgSend)(
+            (id)objc_getClass("NSColor"), sel_registerName("colorWithSRGBRed:green:blue:alpha:"),
+            (double)((bg_rgb >> 16) & 0xFFu) / 255.0, (double)((bg_rgb >> 8) & 0xFFu) / 255.0,
+            (double)(bg_rgb & 0xFFu) / 255.0, 1.0);
+        void *cg = color ? ((MsgSendRetPtr)objc_msgSend)(color, sel_registerName("CGColor")) : NULL;
+        if (cg) {
+            ((MsgSendPtr)objc_msgSend)(layer, sel_registerName("setBackgroundColor:"), cg);
+        }
+    }
+#else
+    (void)window;
+    (void)on;
+    (void)bg_rgb;
 #endif
 }
