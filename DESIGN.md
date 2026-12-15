@@ -35,7 +35,7 @@ them.
 | ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
 | ISO 9241-112 ([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
 | ISO 9241-125 ([ISO 9241-125:2017](docs/standards.md#iso-9241-125)) | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
-| ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)) | 2011, second edition; confirmed 2022 | Character height (clause 5.5.4): the least size of the Harcorp lockup ("Brand") |
+| ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)) | 2011, second edition; confirmed 2022 | Character height (clause 5.5.4): the least size of the HARCORP wordmark ("Brand") |
 | ISO 80000-1 and the SI Brochure | ISO 80000-1:2022; SI Brochure 9th edition, text version 4.01 (2026) | Numbers and units on screen ("Typography", writing rules) |
 | CIE 015 | 2018, Colorimetry, 4th edition | CIELAB and CIEDE2000 colour differences ("Field colormaps", "Plot traces") |
 | Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
@@ -1794,31 +1794,45 @@ from a single point; as physics it is an atom.
   the same drawing.
 - **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
 
-HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's mark and wordmark
-(`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
-(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
-top-bar mark.
+HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's logo in HEM is
+the **HARCORP wordmark** alone, with no symbol and no INDUSTRIES line (`assets/brand/`, see
+its README for the rules). It is embedded in the app and drawn as an image
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the
+app's icon and top-bar mark.
 
-- **Lockup:** the app draws the **one-line lockup** (`harcorp_wordmark_line.png`): HARCORP,
-  then INDUSTRIES on its baseline at half its height, in the artwork's own letters. The
-  stacked wordmark puts INDUSTRIES at a seventh of its height, about 2 px at the sizes the app
-  can give it; the one-line lockup keeps it at least 8 px, the capitals of HEM's smallest
-  text (character height, ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_lockup` draws the
-  mark and the wordmark together and gives screen readers one image named "Harcorp
-  Industries".
+- **Wordmark:** `harcorp_wordmark.png`, rasterised from `harcorp_wordmark.svg` by
+  `packaging/make_wordmark.py`. HARCORP's capitals are the image's full height, kept at
+  16 px or more, twice the capitals of HEM's smallest text (character height,
+  ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_wordmark` draws it and gives screen
+  readers one image named "Harcorp", the word it shows (Label in Name, WCAG 2.2 SC 2.5.3).
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
-  hairline, then the mark at 20 px and the wordmark 16 px tall, INDUSTRIES 8 px, shown only
-  while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
-  40 px and the wordmark 20 px tall, INDUSTRIES 10 px, then "HEM by Harcorp Industries", the
+  hairline, then the wordmark, centred on the band, before the buttons) and the **About**
+  sheet (under a hairline: the wordmark 24 px tall, then "HEM by Harcorp Industries", the
   copyright and a **harcorp.ai** link in the accent colour). The welcome footer's copyright
-  is a link to the site. Nowhere else in the app: not on panels, not in the top bar. The
-  sizes are the `HEM_UI_BRAND_*` tokens.
-- **Rules:** white at full opacity on HEM's dark surfaces only (dimming made INDUSTRIES
-  harder to read), proportions kept, clear space of at least a quarter of the mark's height
-  (the gaps above are 8 to 12 px for 20 to 40 px marks). The mark and the wordmark are baked
-  at the exact pixel size of each place for the display scale, again when it changes, by
-  area averaging (the UI sampler has no mipmaps), so they stay sharp at every scale up to
-  300 %.
+  is a link to the site. Nowhere else in the app: not on panels, not in the top bar.
+- **Size (responsive, `src/app/brand_fit.c`):** sized for a desktop screen seen from 50 to
+  70 cm, in logical px, so the display scale (100 % to 300 %) and the interface size (100 %
+  to 200 %) multiply it. The header's wordmark grows with the window: 16 px tall at 1280
+  logical px wide or less, 1 px more per 80 px, 20 px from 1600. At 96 px per inch 16 px is
+  4.2 mm, about 24 arcminutes at 60 cm (21 at 70 cm); 20 px is about 30. About keeps 24 px.
+  When room is short, the padding shrinks first (the gaps around the header's hairline from
+  20 and 16 px to 12 and 8), then the wordmark, never under `HEM_UI_BRAND_MIN_H` (16 px);
+  if even that does not fit it is left out, never clipped or drawn over anything. At HEM's
+  smallest window (1024 × 640) the header has room to spare. The sizes are the
+  `HEM_UI_BRAND_*` tokens; `unit.brand_fit` tests the rules.
+- **Rules:** white at full opacity on HEM's dark surfaces only (13.9:1 or more on every
+  surface), proportions kept, clear space of at least half the wordmark's height (16 px above
+  and 12 px below it in About). The wordmark is baked at the exact pixel size it is drawn,
+  again whenever that size changes (window, display scale, interface size), by area
+  averaging (the UI sampler has no mipmaps), so it stays sharp. The embedded image is 147 px
+  tall, enough for About at 300 % display scale and 200 % interface size (144 px).
+- **Check:** `hem --brand-check` (with `--smoke-test`) checks the last frame: the wordmark
+  drawn, at least 16 logical px tall, wholly inside its room and the window, and over none of
+  the labels and buttons beside it, the size and overlap rules of `--a11y-test` applied to
+  the logo. CI runs it with the welcome and About screenshots at the smallest window,
+  1280 × 720, 1440 × 900, 1600 × 900, 1920 × 1080, 2560 × 1440 and 3840 × 2160, at 200 % and
+  300 %, and at 200 % interface size (`gui.smoke_start*`, `gui.smoke_about*`,
+  `gui.brand_*`).
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
   "*scene* [•]—HEM—Harcorp Industries": the scene first (macOS centres titles), a dot
@@ -2003,7 +2017,8 @@ pixels.
 
 The UI is drawn by the app (Nuklear on the GPU), so the system sees one window with nothing in
 it unless the app describes it. HEM builds an **accessibility tree** every frame from the same
-widget calls that draw the window, and hands it to the platform's accessibility interface
+widget calls that draw the window (while something reads it: screen-reader support is on, or
+an agent asked for the tree), and hands it to the platform's accessibility interface
 through [AccessKit 0.24.0](docs/standards.md#accesskit):
 [NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api), that
 is NSAccessibility (VoiceOver) on macOS, UI Automation (Narrator, NVDA, JAWS) on Windows and
@@ -2045,10 +2060,30 @@ AT-SPI (Orca) on Linux. User instructions are in
     time from beside the app (`cmake/AccessKit.cmake`, pinned and checksummed). Without it, the app logs a warning and runs on.
   - The switch is Settings > General > Screen reader support, `--no-screen-reader` or
     `HEM_SCREEN_READER=0`.
+- **Agents** read the same tree over the app's agent link: `app_ui_tree` returns it as data
+  and `app_ui_act` acts on a node (docs/mcp.md, "The UI tree"). Both go through the screen
+  reader's path, so the interface has one description and one way in for every assistive
+  client, human or not.
+  - `src/app/a11y_json.c` (plain data, `unit.a11y_json`) turns a window's tree into JSON with
+    text ids, the caps, filters and paging, and revisions: each node keeps the revision at
+    which it last changed, so an agent can ask for what changed since its last look.
+  - `src/app/agent_ui.c` serves the requests on the main thread. An action is queued like a
+    screen reader's and answered two frames later with the node's new state; one no widget
+    took is reported as refused. Controls behind a modal sheet or dialog are refused, as the
+    pointer is, and so is everything while the app asks the user a question.
+  - Every window (the main one and each view window) has a tree and a hub whether or not
+    screen-reader support is on; the tree is built only while a screen reader or an agent
+    reads it (an agent: for 30 s after its last request, or while it subscribes to
+    `hem://ui/tree`), so it costs nothing otherwise. Subscribers hear of changes at most four
+    times a second.
+  - A password-like field's value and the agent link's token are never in an answer.
+  - A control with no visible label of its own still gets a name: the log scale's range field
+    is "Log scale range" (`hem_a11y_ui_name_next()`), for screen readers and agents alike.
 
 | Requirement | What the app does | Test |
 | --- | --- | --- |
 | WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
+| The UI tree over MCP (agents) | `app_ui_tree` and `app_ui_act` read the tree and act through the screen reader's path, with screen-reader support off too | `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
 | WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
 | WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |
 | WCAG 2.2 SC 1.1.1 Non-text Content | The field and 3D views, the planes and every plot are described in words; plot data is a table | `gui.a11y` (the field view's description, the probe plot's summary and table) |

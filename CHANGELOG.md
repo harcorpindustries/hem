@@ -39,6 +39,61 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
   The standards registry gains the Harc Design System entry.
 
+## [1.8.0] - 2026-12-14
+
+### Added
+
+- MCP ([MCP 2026-07-28](docs/standards.md#mcp)): the whole app interface for agents, through
+  its accessibility tree (the tree screen readers get through
+  [AccessKit 0.24.0](docs/standards.md#accesskit)). On the app's agent link, `app_ui_tree`
+  returns the tree as JSON ([RFC 8259](docs/standards.md#json)): every panel, sheet, menu and
+  control with a stable id, role, name, value, description, states, actions and bounds in
+  logical pixels, the same facts [WCAG 2.2](docs/standards.md#wcag) SC 4.1.2 asks for. It
+  starts from any node or a named panel (`scene`, `simulation`, `log`, `menu`, `sheet`,
+  `view`, ...) or a view window, filters to what is visible, focused, interactive or changed
+  since a revision, and answers with a summary within stated caps that says how to page.
+  `app_ui_act` clicks, focuses, sets a value, steps, opens, closes or scrolls to one node
+  through the screen reader's own action path, and returns its new state; a stale id, a
+  disabled control, a control behind an open dialog and anything while the app asks the user
+  a question are refused with the reason. The resource `hem://ui/tree` tells subscribers when
+  the tree changes (at most four times a second). The tree is built while an agent reads it,
+  also with screen-reader support off, and not at all otherwise. A password-like field's
+  value and the link's token are never returned. Docs: docs/mcp.md "The UI tree",
+  docs/accessibility.md "The tree for agents", and the how-to guide "Drive the app through its
+  UI tree". Tests: `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree` and
+  `gui.agent_ui_tree_env`; the MCP fuzz target gains the new tools' argument shapes.
+- App: the log scale's range field in the Simulation panel has a name for screen readers
+  ("Log scale range").
+
+### Changed
+
+- Branding: HEM's Harcorp logo is now the HARCORP wordmark alone, with no INDUSTRIES line and
+  no Harcorp symbol, in the welcome screen's header (16 px tall), the About sheet (24 px), the
+  README banner and the social card (24 px after "POWERED BY"). The artwork's vector source,
+  `assets/brand/harcorp_wordmark.svg`, is in the repository; `packaging/make_wordmark.py`
+  rasterises it the same way on every machine, and CI fails if the committed images differ
+  from it by a single pixel. HARCORP is as tall as before or taller, and screen readers name
+  the image "Harcorp", the word it shows (WCAG 2.2 SC 2.5.3, Label in Name). The one-line
+  and stacked INDUSTRIES lockups and the Harcorp symbol images are removed. The company's
+  name stays "Harcorp Industries" in text: the credit line, the copyright, the window title,
+  `--version`, the licence and the package metadata.
+- Branding: the HARCORP wordmark is responsive in the app. The welcome header's wordmark
+  grows with the window (16 logical px tall up to 1280 px wide, 20 from 1600); both places
+  follow the display scale and the interface size, and are baked again at the exact pixel
+  size whenever that changes. When room is short the padding shrinks first, and the wordmark
+  never goes under 16 logical px: it is left out rather than clipped. `hem --brand-check`
+  checks its size, room and overlap on the last frame, and CI runs it from the smallest
+  window to 3840 × 2160, at 200 % and 300 % and at 200 % interface size (new `gui.brand_*`
+  tests and the unit test `unit.brand_fit`).
+
+### Fixed
+
+- App (found by the UI tree's end-to-end test, `gui.agent_ui_tree`): a button, card or link that the pointer was not over was marked disabled for screen
+  readers and ignored their press, and Space or Enter on it with the focus ring did nothing
+  (Nuklear's "read-only" widget state only means the pointer is elsewhere). Only a disabled
+  widget is disabled now, so a screen reader, the keyboard and `app_ui_act` can press any
+  button, such as the Close button of Settings.
+
 ## [1.7.1] - 2026-12-14
 
 ### Added
@@ -1579,7 +1634,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/harcorpindustries/hem/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0

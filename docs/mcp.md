@@ -186,6 +186,115 @@ pointer is `field_at`, Copy probe values is `probes`, Copy line / Copy all is `l
 app's state (`app_control` `status` and every answer above) also lists `hidden_objects` and
 the `panels`' states.
 
+### The UI tree (app link only)
+
+`app_ui_tree` and `app_ui_act` let an agent see and use the whole interface, as a screen
+reader does: every panel, sheet, menu and control is a node of the app's accessibility tree
+(the tree the app hands to [AccessKit 0.24.0](standards.md#accesskit), docs/accessibility.md
+"The tree for agents"). Each control that a screen reader can use, an agent can use, through
+the same path: the action goes into the screen reader's queue and the control carries it out
+on the next frame, exactly as a click or a key would. What has no control has no node, so the
+tree never reaches past the interface.
+
+The tree is built on demand: while an agent has read it in the last 30 s or watches
+`hem://ui/tree`, even with screen-reader support off (Settings > General, `--no-screen-reader`
+or `HEM_SCREEN_READER=0` turn off only the system's adapter). While nobody reads it, the app
+does not build it.
+
+`app_ui_tree` (read-only) answers with the tree as JSON ([RFC 8259](standards.md#json)):
+
+| Argument | Meaning |
+| --- | --- |
+| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
+| `window` | A view window's `index` (from `window_list`); the main window when absent (or `"main"`) |
+| `filter` | `visible` (the default): what is on screen, as a tree. `all`: every node, as a tree (nodes outside their panel carry `offscreen`). `focused`: the focused control and the nodes above it, a list. `interactive`: every node that takes an action, a list. `changed_since`: the nodes changed after revision `since`, a list, with `removed` ids |
+| `since` | With `changed_since`: the `revision` of an earlier answer |
+| `max_depth` | Levels below the root: default 4, at most 16 |
+| `max_nodes` | Nodes in the answer: default 150, at most 2048 |
+| `cursor` | The lists: the `next_cursor` of the previous page |
+| `include_text` | Whole descriptions (a plot's summary, the field view's description); otherwise each is cut to 120 bytes and marked `description_cut` |
+
+Each node has these fields; a field that does not apply is left out:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable from frame to frame: `n` and hex digits. It changes only when the control's panel, role or name does |
+| `role` | `window`, `pane`, `dialog`, `button`, `switch`, `radio_group`, `radio_button`, `text`, `combo_box`, `tree_item`, `link`, `label`, `status`, `heading`, `image`, `slider`, `menu_bar`, `menu`, `menu_item`, `check_menu_item`, `radio_menu_item`, `tab`, `table`, `row`, `cell`, `column_header` |
+| `name`, `value`, `description` | What a screen reader reads: the label, the text or choice, and the tooltip, shortcut, the reason a menu item is greyed out, or a picture described in words |
+| `number` | A value field's number in SI base units ([SI Brochure 9th ed.](standards.md#si-units)): `value`, `min`, `max`, `step` |
+| `states` | `focused`, `selected`, `checked` / `unchecked`, `expanded` / `collapsed`, `disabled`, `modal`, `offscreen`, `live_polite`, `live_assertive` |
+| `actions` | What `app_ui_act` takes on this node (none while it is disabled) |
+| `bounds` | `[x, y, width, height]` in logical pixels (the window's pixels over its scale) |
+| `rev` | The revision at which the node last changed |
+| `children`, `more` | The nodes under it, and how many more were left out by the caps |
+| `parent`, `path` | In the lists: the parent's id and the names above it (`Simulation > Display`) |
+
+The answer also has the tree's `revision` (one more each time the tree changes), the
+window's `title` and `size`, the `focus`, the open modal `dialog` if any, `shown` and `total`
+nodes, and `truncated`. The default answer is a summary that fits a model's context: the
+tree is taken breadth first, so the panels are always there before any control, and a node
+with `more` can be read in full with `root` set to its id. A `hint` says how to go on, and a
+list's `next_cursor` gives the next page. A password-like field's value is never returned
+(the node says `redacted`), nor is the agent link's token, wherever it shows.
+
+`app_ui_act` does one thing to one node: `click`, `focus`, `set_value` (`value`: text, or a
+number in SI base units for a value field), `increment`, `decrement`, `expand`, `collapse` or
+`scroll_into_view` (moves the focus there, which scrolls the control's panel). It answers once
+the control has acted, with the node's new state (`node`; `null` and `gone` true when the
+control went away, as a Close button does), the `focus` and the `revision`. It is refused,
+with the reason, when:
+
+- the id is not in the tree now (a stale id: read the tree again);
+- the control is disabled (the message gives the reason the app shows);
+- the control does not take that action (see its `actions`);
+- a modal dialog is open and the control is behind it: act inside the dialog (`root` `sheet`)
+  or close it first, as the user would have to;
+- the app waits for the user to answer a question (Save changes?, Discard this run?), the same
+  lock as `app_control`;
+- no control took the action when it reached the window (the control went away meanwhile).
+
+**Watching for changes.** The resource `hem://ui/tree` reads as `app_ui_tree`'s default
+answer. Subscribe to it (`subscriptions/listen` with `resourceSubscriptions`, or
+`resources/subscribe` on the earlier revisions) and the app sends
+`notifications/resources/updated` when any window's tree changes, at most four times a
+second, so an agent need not poll: on a notification, ask for `changed_since` the last
+`revision` it read.
+
+**Who can use it.** Like every app tool, both tools and the resource exist only on the app's
+agent link, which listens on 127.0.0.1 and needs the link's token. They are never offered by
+`hem-mcp`, over stdio or HTTP, which has no app behind it. Text fields can hold file paths and
+other things the user typed, so give the token only to agents you would let read the screen.
+
+An example: turn on the field's log scale from the Simulation panel, then set its range.
+
+```text
+app_ui_tree {root: "simulation", filter: "interactive"}
+  -> nodes: ..., {id: "n6c1f0e9a2b7d4c31", role: "switch", name: "Log",
+                  states: ["unchecked"], actions: ["focus", "click", "scroll_into_view"],
+                  path: "Simulation"}, ...
+app_ui_act {id: "n6c1f0e9a2b7d4c31", action: "click"}
+  -> done: true, node: {..., states: ["checked"]}, revision: 42
+app_ui_tree {filter: "changed_since", since: 41}
+  -> nodes: [the switch, {id: "n91d2...", role: "text", name: "Log scale range",
+             value: "60 dB", number: {value: 60, min: 10, max: 120}}]
+app_ui_act {id: "n91d2...", action: "set_value", value: 40}
+  -> node: {..., value: "40 dB", number: {value: 40, ...}}
+```
+
+And open Settings and close it again, with the tree alone:
+
+```text
+app_ui_tree {root: "menu"}                       -> the File menu item
+app_ui_act {id: <File>, action: "click"}         -> the menu opens
+app_ui_tree {filter: "interactive"}              -> "Settings…" in the open menu
+app_ui_act {id: <Settings…>, action: "click"}    -> dialog: the Settings sheet's id
+app_ui_tree {root: "sheet", max_depth: 8}        -> its tabs, switches and Close button
+app_ui_act {id: <Close>, action: "click"}        -> gone: true
+```
+
+A step-by-step guide is in
+[Drive the app through its UI tree](how-to/drive-the-app-through-the-ui-tree.md).
+
 ## How the tools fit together
 
 ```text
@@ -231,6 +340,8 @@ view_visibility, slice_set, probe_add_at, the context menus' commands (app link 
 timeline_seek, log_get, log_clear,
 panel_set
 window_open, window_close, window_list   the app's view and panel windows (app link only)
+app_ui_tree, app_ui_act                  the whole interface as its UI tree: read it, act on it
+                                         (app link only)
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use
@@ -456,6 +567,7 @@ export {kind: "fields_vti"}               -> file:///.../job1_fields.vti
 | `hem://docs/mcp` | This guide |
 | `hem://examples/{name}` | An example scene |
 | `hem://scene/{id}` | An open scene |
+| `hem://ui/tree` | The app's UI tree, as `app_ui_tree` answers by default; subscribe to hear when it changes (app link only) |
 | `file:///{path}` | Any file, for example, a result |
 
 Prompts: `antenna_design`, `rcs_study`, `debug_scene`, `material_sweep`, `beam_study`.

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.7.1 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.8.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -254,8 +254,7 @@ if(HEM_BUILD_APP)
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
     "${HEM_INTER_DIR}/Inter-Medium.ttf"
-    assets/brand/harcorp_mark_256.png
-    assets/brand/harcorp_wordmark_line.png
+    assets/brand/harcorp_wordmark.png
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 
@@ -263,11 +262,14 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/a11y.c
     src/app/a11y_ak.c
+    src/app/a11y_json.c
     src/app/a11y_tree.c
     src/app/a11y_ui.c
     src/app/agent.c
+    src/app/agent_ui.c
     src/app/backdrop.c
     src/app/brand.c
+    src/app/brand_fit.c
     src/app/commands.c
     src/app/edit.c
     src/app/history.c

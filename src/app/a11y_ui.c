@@ -1,5 +1,6 @@
 #include "app/a11y_ui.h"
 
+#include "app/a11y_json.h"
 #include "app/ui_widgets.h"
 #include "io/si_units.h"
 
@@ -11,11 +12,20 @@
 
 /* Two trees: the one being built and the last finished one (which the actions found their
  * targets in). Large: kept off the stack. */
-/* One per OS window: its two trees, what it last published and its hub. */
+/* One per OS window: its two trees, what it last published and its hub; for agents, the
+ * revisions of its tree and the actions no widget took. */
+#define MAX_DROPPED 16
 struct HemA11yUi {
     HemA11yTree *build, *done;
     uint64_t last_hash;
     HemA11yHub *hub;
+    HemA11yRevs *revs; /* made when an agent first reads the tree */
+    long builds;       /* trees finished */
+    struct {
+        uint64_t target;
+        long build;
+    } dropped[MAX_DROPPED];
+    int next_dropped;
 };
 
 static HemA11yUi *g_ui; /* the window being built */
@@ -69,12 +79,43 @@ void hem_a11y_ui_free(HemA11yUi *u) {
         }
         free(u->build);
         free(u->done);
+        hem_a11y_revs_free(u->revs);
         free(u);
     }
 }
 
 HemA11yHub *hem_a11y_ui_hub(const HemA11yUi *u) {
     return u ? u->hub : NULL;
+}
+
+/* An action for `target` that no widget took in tree `build`. */
+static void note_dropped(HemA11yUi *u, uint64_t target, long build) {
+    u->dropped[u->next_dropped].target = target;
+    u->dropped[u->next_dropped].build = build;
+    u->next_dropped = (u->next_dropped + 1) % MAX_DROPPED;
+}
+
+HemA11yRevs *hem_a11y_ui_revs(HemA11yUi *u) {
+    if (u && !u->revs) {
+        u->revs = hem_a11y_revs_new();
+        if (u->revs && u->done && u->builds > 0) {
+            hem_a11y_revs_update(u->revs, u->done);
+        }
+    }
+    return u ? u->revs : NULL;
+}
+
+long hem_a11y_ui_builds(const HemA11yUi *u) {
+    return u ? u->builds : 0;
+}
+
+int hem_a11y_ui_dropped(const HemA11yUi *u, uint64_t target, long build) {
+    for (int i = 0; u && i < MAX_DROPPED; ++i) {
+        if (u->dropped[i].target == target && u->dropped[i].build == build) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void hem_a11y_ui_begin(HemA11yUi *u, int on, const char *title, float w, float h) {
@@ -106,14 +147,19 @@ void hem_a11y_ui_begin(HemA11yUi *u, int on, const char *title, float w, float h
     for (int i = 0; i < n; ++i) {
         const HemA11yNode *t = hem_a11y_tree_find(g_done, acts[i].target);
         if (!t) {
+            note_dropped(u, acts[i].target, u->builds + 1);
             continue;
         }
         if (acts[i].kind == HEM_A11Y_ACT_FOCUS) {
             if (t->ring && t->ring_index > 0) {
                 hem_ui_focus_set((HemUiFocus *)t->ring, t->ring_index);
+            } else {
+                note_dropped(u, acts[i].target, u->builds + 1);
             }
         } else if (g_n_held < MAX_HELD) {
             g_held[g_n_held++] = acts[i];
+        } else {
+            note_dropped(u, acts[i].target, u->builds + 1);
         }
     }
     hem_a11y_tree_begin(g_build, title, w, h);
@@ -124,6 +170,11 @@ int hem_a11y_ui_end(void) {
         return 0;
     }
     hem_a11y_tree_end(g_build);
+    for (int i = 0; i < g_n_held; ++i) { /* no widget took these */
+        note_dropped(g_ui, g_held[i].target, g_ui->builds + 1);
+    }
+    g_n_held = 0;
+    g_ui->builds++;
     HemA11yTree *t = g_done;
     g_done = g_build;
     g_build = t;
@@ -131,6 +182,9 @@ int hem_a11y_ui_end(void) {
     g_ui->done = g_done;
     g_on = 0;
     const uint64_t h = hem_a11y_tree_hash(g_done);
+    if (g_ui->revs && (h != g_ui->last_hash || hem_a11y_revs_revision(g_ui->revs) == 0)) {
+        hem_a11y_revs_update(g_ui->revs, g_done);
+    }
     if (h == g_ui->last_hash) {
         return 0;
     }
