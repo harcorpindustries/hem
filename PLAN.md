@@ -536,12 +536,26 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    Animate and the rest); each is a saved layout of the same panels, and users can save their own.
 4. **Docking and split views.** Any panel to any edge, split viewports (3D beside a slice beside a
    chart), layouts saved per workspace, glass over the view as today.
+   **Panels in their own windows**, as browser developer tools do: every panel (inspector,
+   outliner, charts, log, jobs, probes) has "Open in new window" (button, context menu and
+   shortcut), and dragging its tab out of the window does the same; closing the window or
+   dragging it back docks it again. Each window follows its own screen's scale, so a panel
+   moved between a laptop and a monitor resizes itself; the arrangement is saved per workspace,
+   and a window whose screen is gone comes back onto a visible one. Windows stay live (selecting
+   in the view updates the inspector window at once). A window with no view behind it draws
+   its panels solid. Every window is in the accessibility tree, and MCP lists, opens, moves and
+   closes windows.
 5. **Pre-run check.** Before a run: memory, estimated time, cells and steps, and suggestions with
    one-click actions from Phase 9b (a cheaper solver, a symmetry plane, a graded grid). The
    "No issues" line grows into a health list where each issue has a fix.
-6. **Start screen and templates.** New-project gallery by domain (antenna, PCB trace, microwave
-   heating, room acoustics, airflow, coverage map) with thumbnails, what each shows and how long
-   it runs; recent projects; one-click examples; a short guided setup for first-time users.
+6. **Welcome screen.** Templates by domain (antenna, PCB trace, microwave heating, room
+   acoustics, airflow, coverage map) with a thumbnail, what each shows and its estimated run
+   time, plus Blank world and Open; recent projects with thumbnails, last opened and run status
+   (done, paused, failed); one-click examples; Learn (tutorials in the app, What's new); this
+   machine's GPU, memory and a "runs about N million cells comfortably" hint from Phase 9b; a
+   box to describe the simulation in words, which the agent builds visibly and undoably. It can
+   be turned off and reopened from File › Welcome, and works fully from the keyboard and with a
+   screen reader.
 7. **Jobs and comparisons.** A Jobs panel (queue, per-module progress, pause, resume, run in the
    cloud); sweeps as a table and chart with every row openable; any two runs compared as fields,
    plots and numbers.
@@ -552,9 +566,20 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    a visible undo history; the command palette also finds objects, settings and help pages; a
    "?" on every setting (Phase 14b); a Simple/Advanced switch that hides expert options until
    wanted.
+10. **Charts and probes to explore.** Every chart (probe traces, S-parameters, spectra,
+    far-field plots) zooms with scroll or pinch, pans by dragging, box-zooms with a modifier and
+    resets on double-click; hover shows exact values with units; clicks drop markers, and two
+    markers show the difference (Δt, Δf, ΔdB); legends toggle series; axes switch linear/log and
+    dB/linear; data exports as CSV, PNG or SVG. Double-click or "Open in new window" opens a
+    **detail window**: a large live chart with a marker table, peak and −3 dB finding,
+    averaging, the spectrum of a probe trace, and earlier runs or other probes overlaid.
+    Clicking a probe in the view or outliner highlights it and focuses its trace; the chart's time
+    cursor and the timeline follow each other. Charts have a keyboard cursor with a spoken
+    readout, and MCP reads every series and sets markers and ranges.
 
 Order: items 1 and 2 first (they are the foundation and make every later module cheaper to add),
-built together with the option schema docs of Phase 14b, then 5, 3, 4, 6, 7, 8 and 9.
+built together with the option schema docs of Phase 14b, then 5, 10, 3, 4 (with panels in
+their own windows), 6, 7, 8 and 9.
 
 ## Phase 13—Automation, scripting, optimisation
 
