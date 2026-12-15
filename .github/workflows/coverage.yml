@@ -61,6 +61,9 @@ jobs:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: ctest --test-dir build -L gpu --output-on-failure
       - name: GUI tests (xvfb, software adapter)
+        # the timing runs (slice drag, glass cost), the close-ups and the larger 3D walks are
+        # left to ci.yml: instrumented they would pass the job's 90 minutes, and they add no
+        # code the others don't reach
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
           # as in ci.yml: a monitor with no physical size, and an X screen as large as the
@@ -68,7 +71,8 @@ jobs:
           HEM_SCREEN: "3840x2160:0x0:1"
         run: >-
           xvfb-run -a -s "-screen 0 3840x2160x24"
-          ctest --test-dir build -L gui --output-on-failure -E "^gui\.(tour_record|perf_beam|perf_plasma)$"
+          ctest --test-dir build -L gui --output-on-failure
+          -E "^gui\.(tour_record|perf_beam|perf_plasma|slice_drag.*|glass_cost_.*|smoke_controls_.*|smoke_screen_.*_comfortable|a11y_3d_(1440|1536|1600|2048).*)$"
       - name: Report
         if: always()
         run: |
