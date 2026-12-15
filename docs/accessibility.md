@@ -25,8 +25,9 @@ At 100 %, the default, HEM is the size the system gives apps: the display scale 
 system's settings. **View > Interface size** and **Settings > Appearance** make text and
 controls larger or smaller together, from 75 % to 200 % in 5 % steps (the slider shows the
 value); **Cmd/Ctrl+=** and **Cmd/Ctrl+-** move it 5 % and **Cmd/Ctrl+0** goes back to 100 %.
-200 % is what WCAG ([WCAG 2.2](standards.md#wcag)) 1.4.4 asks text to reach. Controls never get
-smaller than the 24 CSS pixel target of WCAG 2.5.8, where the monitor's size is known.
+200 % is what WCAG ([WCAG 2.2](standards.md#wcag)) 1.4.4 asks text to reach. At 100 % controls
+are 24 logical pixels, the 24 CSS pixel target of WCAG 2.5.8. On a small screen the largest
+size is what still leaves the layout 960 x 540 points; the slider ends there and says so.
 
 **Comfortable for this screen** sizes text for reading at arm's length from the monitor's
 physical size: capital letters about 21 minutes of arc tall at 600 mm, after ISO 9241-303
