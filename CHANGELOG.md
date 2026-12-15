@@ -140,6 +140,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
   The standards registry gains the Harc Design System entry.
 
+### Fixed
+
+- The 3D view's bar no longer runs over the Simulation panel when the view is narrow: it is
+  clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
+  its switches without their words (names and tooltips kept). The accessibility walk now fails
+  if any control reaches out of its own area.
+- The 3D view's bar (X-ray, Slice, the volume, Fit, X, Y, Z) is on adaptive glass, so its
+  labels stay readable over a bright plate close up.
+- The 3D view's navigation hint no longer runs over the volume's colour-bar labels: the colour
+  bar sits in the timeline's band as on the slice, and the hint has a row of its own under it,
+  hidden when it doesn't fit. A GUI check fails if two labels on the 3D view overlap.
+
 ## [1.8.2] - 2026-12-15
 
 ### Fixed
@@ -161,15 +173,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
-- The 3D view's navigation hint no longer runs over the volume's colour-bar labels: the colour
-  bar sits in the timeline's band as on the slice, and the hint has a row of its own under it,
-  hidden when it doesn't fit. A GUI check fails if two labels on the 3D view overlap.
-- The 3D view's bar (X-ray, Slice, the volume, Fit, X, Y, Z) is on adaptive glass, so its
-  labels stay readable over a bright plate close up.
-- The 3D view's bar no longer runs over the Simulation panel when the view is narrow: it is
-  clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
-  its switches without their words (names and tooltips kept). The accessibility walk now fails
-  if any control reaches out of its own area.
 - App: a scene with thousands of point sources (a Rodin coil of 2638) no longer garbles the
   slice view. The UI was drawn with 16-bit vertex indices, so once a frame passed 65 535
   vertices the indices wrapped and joined unrelated vertices into large stray triangles and
