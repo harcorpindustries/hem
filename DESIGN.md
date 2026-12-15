@@ -17,8 +17,8 @@ design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 3. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
    red are reserved for warnings and errors, always with an icon and words; OK and ready are
    white. Colour is never used just for decoration.
-4. **Soft but tight corners.** Controls have 8 px corners, panels, menus and dialogs 12 px.
-   The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
+4. **Soft but tight corners.** No corner is rounder than 8 px at 1x, scaled with the
+   interface size (`HEM_UI_RADIUS_MAX`; see "Corner radii").
 5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
    is set in JetBrains Mono so it doesn't jitter while it updates.
 6. **Calm motion.** State changes move on Harc's spring (0.28 s), hover and press fade in a
@@ -322,9 +322,28 @@ right for all three.
 | `HEM_UI_R_THUMB` | 4 px | Thumbnails, small inner shapes |
 | `HEM_UI_R_ICON` | 6 px | Icon tiles |
 | `HEM_UI_R_SM` | 8 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
-| `HEM_UI_R_MD` | 12 px | Panels, the viewport card, menus, popups |
-| `HEM_UI_R_LG` | 12 px | Sheets and dialogs |
-| `HEM_UI_RADIUS_MAX` | 12 px | Hard cap; never exceeded |
+| `HEM_UI_R_MD` | 8 px | Panels, the viewport card, menus, popups |
+| `HEM_UI_R_LG` | 8 px | Sheets and dialogs |
+| `HEM_UI_RADIUS_MAX` | 8 px | Hard cap; never exceeded (a user exception to Harc's 12 px) |
+
+### Corner radii
+
+No component's corner radius is above 8 px at 1x; it scales with the interface size (16 px at
+200 %). That covers panels and glass containers, cards, sheets, menus, buttons, fields,
+segmented controls, the timeline row, chart backgrounds, tooltips and the slider knob. Only
+true circles stay round: status dots and round marks no larger than that. This is a user
+exception to Harc's larger radii (`--r-lg` and `--r-xl`, 12 px), of the same kind as Inter
+and no rims, recorded in the token map as `hem-kept` (b). It holds at three levels:
+
+- the tokens: every radius token is 8 px or less (`HEM_UI_RADIUS_MAX`, `HEM_UI_R_*`), and
+  `hem_theme_radius()` clamps to it;
+- the renderer: `hem_ui_convert()` holds every rounded rectangle to 8 px times the window's
+  scale and draws a circle larger than that as a square with that radius, and the glass
+  layers are held to the same cap, so glass masks and the shapes on them keep matching
+  corners (`hem_ui_set_radius_cap`, set per window);
+- the lint: `tests/lint/radius_cap.py` (`unit.radius_cap`, and the format job) fails a
+  radius token above 8, or a radius written as a number above 8 in `src/app`, and checks the
+  renderer and the glass still apply the cap.
 
 The steps are Harc's. Sliders and scrollbars use 3 px. Toggle tracks, toggle knobs and status
 dots are fully round (pills and circles), which is allowed because they are smaller than the
@@ -604,7 +623,7 @@ written in the map.
 | 7 | Status colours are red `#FF453A` (error) and orange `#FF9F0A` (warning) only, always with an icon and words. No green in the chrome: OK is a white check mark. The colour-vision gate stays. | WCAG 2.2 1.4.1; CIEDE2000 10 or more (CIE 015:2018) |
 | 8 | Glass on containers only (menus, sheets, popovers, panels over the viewport) under rules (a) to (e) below. | WCAG 2.2 1.4.3; [EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7; [ISO 9241-171:2025](docs/standards.md#iso-9241-171) |
 | 9 | No rim, border, edge, outline, inner highlight or stroke on glass, switches or any control. The off switch track is a solid fill. | WCAG 2.2 1.4.11, met by fill contrast |
-| 10 | Radii: controls 6 → 8 px; panels, menus and dialogs 8 → 12 px. | Harc first |
+| 10 | Radii: controls 6 → 8 px; panels, menus and dialogs stay 8 px (the user's 8 px cap replaces Harc's 12 px). | User exception |
 | 11 | Drop shadows on floating layers only (menus, sheets, popovers, tooltips, notices). The panels over the view, plots and the 3D view stay flat. | ISO 9241-112:2025 |
 | 12 | Motion: 0.28 s on the spring cubic-bezier(.32,.72,0,1); none under Reduce Motion. | WCAG 2.2 2.3.3; ISO 9241-171:2025 |
 | 13 | Harc's 4 px spacing grid (`--s-1` to `--s-10`, 4 to 40 px) with no visible size change. | ISO 9241-112:2025 |
@@ -677,14 +696,14 @@ panel. Sizes are logical px.
 | `HEM_COL_PHOTON` | `#EBFFF0` | `#EBFFF0` | none | hem-kept |
 | `HEM_COL_WHITE` | `#FFFFFF` | `#FFFFFF` | none | hem-kept |
 | `HEM_COL_BLACK` | `#000000` | `#000000` | none | hem-kept |
-| `HEM_UI_RADIUS_MAX` | 12 | 12 px | `--r-lg` | harc |
+| `HEM_UI_RADIUS_MAX` | 12 | 8 px | `--r-lg` | hem-kept (b): the user's 8 px cap |
 | `HEM_UI_R0` | 0 | 0 px | none | hem-kept |
 | `HEM_UI_R_XS` | new | 2 px | `--r-xs` | harc |
 | `HEM_UI_R_THUMB` | new | 4 px | `--r-sm` | harc |
 | `HEM_UI_R_ICON` | new | 6 px | `--r-md` | harc |
 | `HEM_UI_R_SM` | 6 | 8 px | `--r-btn-sm` | harc |
-| `HEM_UI_R_MD` | 8 | 12 px | `--r-lg` | harc |
-| `HEM_UI_R_LG` | 8 | 12 px | `--r-xl` | harc |
+| `HEM_UI_R_MD` | 8 | 8 px | `--r-lg` | hem-kept (b): the user's 8 px cap |
+| `HEM_UI_R_LG` | 8 | 8 px | `--r-xl` | hem-kept (b): the user's 8 px cap |
 | `HEM_UI_R_FLOOR` | new | 2 px | `--r-floor` | harc |
 | `HEM_UI_S1` | 4 | 4 px | `--s-1` | harc |
 | `HEM_UI_S2` | 8 | 8 px | `--s-2` | harc |
@@ -979,7 +998,7 @@ row with a switch is one target.
   gone from the chrome. On a selected (white) row, icons are black.
 - **Links.** White (`HEM_COL_LINK`) and underlined; the underline means colour isn't the only
   cue (WCAG 2.2 1.4.1).
-- **Menus, context menus, sheets, dialogs, popovers.** Glass, radius 12 px, the drop shadow,
+- **Menus, context menus, sheets, dialogs, popovers.** Glass, radius 8 px, the drop shadow,
   no outline. Rows keep HEM's 28 px height.
 
 ### Focus ring
@@ -1320,7 +1339,7 @@ so the work is done in one place in the main loop.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
-- **Menus:** a glass card ("Glass" below) 4 px below the bar with a 12 px radius, the drop
+- **Menus:** a glass card ("Glass" below) 4 px below the bar with an 8 px radius, the drop
   shadow and no outline. 4 px padding, 28 px items, at least 208 px wide. A white check mark
   or radio dot (6 px) sits in the 32 px left column; the label starts at 32 px; the shortcut
   is right-aligned in dim text (label-2 on glass and on the highlighted item); a submenu shows a small

@@ -112,6 +112,13 @@ void hem_vec_stroke_polygon(struct nk_command_buffer *cv, const float *pts, int 
                             struct nk_color c);
 void hem_vec_fill_polygon(struct nk_command_buffer *cv, const float *pts, int n, struct nk_color c);
 
+/** The largest corner radius any shape or glass layer is drawn with, in device px: HEM's
+ *  8 px (HEM_UI_RADIUS_MAX, a user exception to Harc's larger radii) times the window's scale.
+ *  A rounded rectangle's radius is held to it, and a circle larger than it is drawn as a
+ *  square with that radius: only circles no larger stay round (status dots, small marks). */
+void hem_ui_set_radius_cap(float px);
+float hem_ui_radius_cap(void);
+
 /** What nk_convert, the tessellating path this replaces, makes of the same frame with its
  *  22 segments per circle: vertices and draw commands, for comparison in the logs. */
 void hem_ui_nk_convert_counts(struct nk_context *ctx, struct nk_draw_null_texture tex_null,

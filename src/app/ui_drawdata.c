@@ -32,6 +32,18 @@ static int grow(void **p, size_t *cap, size_t used, size_t n, size_t size) {
     return 1;
 }
 
+/* ------------------------------------------------------------------ the radius cap */
+
+static float g_radius_cap = 8.0f;
+
+void hem_ui_set_radius_cap(float px) {
+    g_radius_cap = px > 0.0f ? px : 8.0f;
+}
+
+float hem_ui_radius_cap(void) {
+    return g_radius_cap;
+}
+
 /* ------------------------------------------------------------------ building */
 
 typedef struct Build {
@@ -130,7 +142,7 @@ static void rbox(Build *b, float x, float y, float w, float h, float r, float st
         return;
     }
     const float half = fminf(w, h) * 0.5f;
-    r = fminf(fmaxf(r, 0.0f), half);
+    r = fminf(fminf(fmaxf(r, 0.0f), half), g_radius_cap);
     const float pa[4] = {x + w * 0.5f, y + h * 0.5f, w * 0.5f, h * 0.5f};
     const float pb[4] = {r, stroke, 0.0f, 0.0f};
     shape(b, x, y, x + w, y + h, 1.0f + stroke * 0.5f, col, HEM_UI_K_RBOX, pa, pb);
@@ -138,6 +150,10 @@ static void rbox(Build *b, float x, float y, float w, float h, float r, float st
 
 static void circle(Build *b, float cx, float cy, float r, float stroke, struct nk_color col) {
     if (r <= 0.0f) {
+        return;
+    }
+    if (r > g_radius_cap + 0.01f) { /* too big to stay round: a square at the cap */
+        rbox(b, cx - r, cy - r, 2.0f * r, 2.0f * r, g_radius_cap, stroke, col);
         return;
     }
     const float pa[4] = {cx, cy, r, 0.0f};

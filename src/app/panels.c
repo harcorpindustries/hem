@@ -4158,9 +4158,11 @@ static void build_with_menus(App *app, void (*build)(App *, int), int kind) {
 }
 
 void hem_panels_build(App *app) {
+    hem_ui_set_radius_cap(HEM_UI_RADIUS_MAX * app->w->scale); /* this window's 8 px */
     build_with_menus(app, build_main, 0);
 }
 
 void hem_panels_build_window(App *app, int kind) {
+    hem_ui_set_radius_cap(HEM_UI_RADIUS_MAX * app->w->scale);
     build_with_menus(app, build_window, kind);
 }

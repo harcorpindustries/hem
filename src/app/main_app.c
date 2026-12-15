@@ -2409,6 +2409,7 @@ static void prepare_frame(App *app, float t) {
     } else {
         app->w->v3d.ready = 0;
     }
+    hem_ui_set_radius_cap(HEM_UI_RADIUS_MAX * app->w->scale); /* this window's 8 px */
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */

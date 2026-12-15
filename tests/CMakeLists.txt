@@ -233,6 +233,11 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/no_rims.py
                    ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit.no_rims PROPERTIES LABELS "unit" TIMEOUT 60)
+  # no corner radius above 8 px at 1x (DESIGN.md, "Corner radii")
+  add_test(NAME unit.radius_cap
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/radius_cap.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.radius_cap PROPERTIES LABELS "unit" TIMEOUT 60)
 
   # the design-token map's checks are its tokens' (tools/design_tokens.py)
   add_test(NAME unit.design_tokens

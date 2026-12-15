@@ -558,6 +558,7 @@ jobs:
           python3 tools/design_tokens.py check
           python3 tools/design_tokens.py check-header
           python3 tests/lint/no_rims.py .
+          python3 tests/lint/radius_cap.py .
       - name: Upload format patch
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

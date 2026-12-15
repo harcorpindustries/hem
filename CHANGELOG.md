@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- No corner is rounder than 8 px at 1x (scaled with the interface size): panels, glass, menus,
+  sheets and dialogs drop from 12 px to 8 px, and a circle larger than that, such as a big
+  slider knob, is drawn as a square with 8 px corners. Only status dots and small round marks
+  stay round. A user exception to the Harc design system's 12 px radii, held by the tokens,
+  the renderer and a new lint (`unit.radius_cap`).
 - Switches, slider handles, round buttons, icons and every other shape are drawn as exact vector
   shapes: each is one quad whose shader works out its edge from the shape's distance, so
   nothing shows facets at large sizes on high-density screens. Text keeps its glyph atlas.
