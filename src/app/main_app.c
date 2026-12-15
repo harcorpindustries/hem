@@ -82,7 +82,7 @@ typedef struct AppArgs {
     const char *resize_test;   /* --resize-test WxH,...: resize the window as a drag would (CI) */
     const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
     const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
-    int size_slider_test;    /* --size-slider-test: drag Settings' size slider, then use it */
+    int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
 } AppArgs;
 
 static void usage(void) {
@@ -2961,6 +2961,8 @@ static int timeline_shot(App *app, const char *path) {
 /* Close-ups of the controls drawn as vector shapes (DESIGN.md, "Rendering the interface"):
  * PREFIX_buttons.png (the Simulation panel's run buttons, progress and marks),
  * PREFIX_switches.png (the 3D toolbar's switches) and PREFIX_scrubber.png (the timeline). */
+static HemUiAudit g_draw_audit; /* (defined below, with the draw check) */
+
 static int controls_shot(App *app, const char *prefix) {
     uint32_t row = 0;
     uint8_t *px = capture_frame(app, &row);
@@ -2969,11 +2971,38 @@ static int controls_shot(App *app, const char *prefix) {
     }
     const float s = app->w->scale;
     const HemRect sim = app->w->r_sim;
-    const HemRect parts[3] = {
-        {sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)}, app->w->r_toolbar, app->w->r_timeline};
-    static const char *const names[3] = {"buttons", "switches", "scrubber"};
+    const HemRect parts[4] = {{sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)},
+                              app->w->r_toolbar,
+                              app->w->r_timeline,
+                              app->w->r_probes};
+    static const char *const names[4] = {"buttons", "switches", "scrubber", "probes"};
     int rc = 0;
-    for (int k = 0; k < 3; ++k) {
+    /* each coloured value on glass in the Probes panel lies inside its solid box, and the box
+     * ends at the plot's right edge, not past it (DESIGN.md, "Glass", rule (a)) */
+    hem_ui_audit_set(NULL);
+    const HemRect pr = app->w->r_probes, pl = app->w->r_plot;
+    int boxes = 0;
+    for (int i = 0; i < g_draw_audit.n_patches; ++i) {
+        const struct nk_rect t = g_draw_audit.patches[i].text, b = g_draw_audit.patches[i].box;
+        const float cx = b.x + 0.5f * b.w, cy = b.y + 0.5f * b.h;
+        if (!(cx >= pr.x && cx < pr.x + pr.w && cy >= pr.y && cy < pr.y + pr.h)) {
+            continue;
+        }
+        ++boxes;
+        const int inside = t.x >= b.x - 0.5f && t.y >= b.y - 0.5f &&
+                           t.x + t.w <= b.x + b.w + 0.5f && t.y + t.h <= b.y + b.h + 0.5f;
+        const int aligned = pl.w <= 0.0f || b.x + b.w <= pl.x + pl.w + 1.0f;
+        if (!inside || !aligned) {
+            HEM_FAIL("controls shot: a probe value's text (%.0f, %.0f, %.0f x %.0f) %s its box "
+                     "(%.0f, %.0f, %.0f x %.0f)%s",
+                     (double)t.x, (double)t.y, (double)t.w, (double)t.h,
+                     inside ? "is in" : "runs out of", (double)b.x, (double)b.y, (double)b.w,
+                     (double)b.h, aligned ? "" : ", which ends past the plot");
+            rc = -1;
+        }
+    }
+    HEM_INFO("controls shot: %d probe values checked in their boxes", boxes);
+    for (int k = 0; k < 4; ++k) {
         const HemRect r = parts[k];
         int x0 = (int)r.x, y0 = (int)r.y, x1 = (int)(r.x + r.w), y1 = (int)(r.y + r.h);
         x0 = x0 < 0 ? 0 : x0;
@@ -5011,6 +5040,7 @@ static void draw_check_begin(void) {
     g_draw_audit.n_overlays = 0;
     g_draw_audit.n_texts = 0;
     g_draw_audit.n_texts_lost = 0;
+    g_draw_audit.n_patches = 0;
     g_draw_audit.on = 1;
     hem_ui_audit_set(&g_draw_audit);
 }
@@ -6438,6 +6468,9 @@ int main(int argc, char **argv) {
             app.frame == args.smoke_frames / 2 && app.w->view_mode == 3) {
             app.w->view_mode = 0; /* as the V key does */
             HEM_INFO("draw check: from the 3D view to the slice at frame %ld", app.frame);
+        }
+        if (args.controls_shot && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1) {
+            draw_check_begin(); /* the controls shot reads the last frame's text boxes */
         }
         if (draw_last) {
             draw_check_begin();
