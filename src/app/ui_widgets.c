@@ -705,8 +705,10 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
         return 0;
     }
     const struct nk_input *in = &ctx->input;
-    const int enabled = st != NK_WIDGET_ROM;
-    const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
+    /* NK_WIDGET_ROM says only that the pointer is not over the widget: the keyboard and a
+     * screen reader still use it. Only a disabled widget is disabled. */
+    const int enabled = st != NK_WIDGET_DISABLED;
+    const int hover = st == NK_WIDGET_VALID && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
     const int clicked = hover && hem_ui_clicked(ctx, b);
     AnimSlot *an = anim_slot(ctx, tooltip ? tooltip : label, b);
@@ -869,8 +871,10 @@ int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_colo
         return 0;
     }
     const struct nk_input *in = &ctx->input;
-    const int enabled = st != NK_WIDGET_ROM;
-    const int hover = enabled && nk_input_is_mouse_hovering_rect(in, b);
+    /* NK_WIDGET_ROM says only that the pointer is not over the widget: the keyboard and a
+     * screen reader still use it. Only a disabled widget is disabled. */
+    const int enabled = st != NK_WIDGET_DISABLED;
+    const int hover = st == NK_WIDGET_VALID && nk_input_is_mouse_hovering_rect(in, b);
     const int down = hover && nk_input_is_mouse_down(in, NK_BUTTON_LEFT);
     int clicked = (hover && hem_ui_clicked(ctx, b)) ||
                   (hem_ui_focus_widget(ctx, b, radius, scale) && enabled);
@@ -1401,10 +1405,10 @@ int hem_ui_link(struct nk_context *ctx, const char *text, unsigned color, nk_fla
     const float lw = g_fs->scale > 1.0f ? g_fs->scale : 1.0f;
     const float uy = ty + f->height + (hover ? 2.0f : 1.0f) * lw;
     nk_stroke_line(cv, x, uy, x + tw, uy, hover ? 2.0f * lw : lw, hem_nk(HEM_COL_LINK, 255));
-    const int keyed = hem_ui_focus_widget(ctx, hit, 0.0f, g_fs->scale) && st != NK_WIDGET_ROM;
+    const int keyed = hem_ui_focus_widget(ctx, hit, 0.0f, g_fs->scale) && st != NK_WIDGET_DISABLED;
     HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_LINK, text, hit);
     int pressed = 0;
-    if (ak && st != NK_WIDGET_ROM) {
+    if (ak && st != NK_WIDGET_DISABLED) {
         ak->actions |= HEM_A11Y_ACT_CLICK;
         pressed = hem_a11y_ui_take(ak, HEM_A11Y_ACT_CLICK, NULL);
     }

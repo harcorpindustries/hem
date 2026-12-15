@@ -60,6 +60,12 @@ cJSON *mcp_resources_list(McpServer *srv) {
         snprintf(uri, sizeof uri, "hem://scene/%s", srv->host.id);
         add_resource(arr, uri, srv->host.id, "The scene open in the app", "current scene JSON",
                      "application/json");
+        if (srv->host.ui) {
+            add_resource(arr, MCP_UI_TREE_URI, "ui-tree", "The app's UI tree",
+                         "The visible accessibility tree of the app's main window, as "
+                         "app_ui_tree returns it by default; subscribe to hear when it changes",
+                         "application/json");
+        }
     }
     return res;
 }
@@ -109,6 +115,19 @@ cJSON *mcp_resource_read(McpServer *srv, const char *uri, char *err, size_t err_
     }
     McpResult r;
     memset(&r, 0, sizeof r);
+    if (strcmp(uri, MCP_UI_TREE_URI) == 0) {
+        if (!srv->has_host || !srv->host.ui) {
+            snprintf(err, err_size, "only available when the HEM app hosts the server");
+            return NULL;
+        }
+        char *text = srv->host.ui(srv->host.user, "{\"op\":\"tree\"}", err, err_size);
+        if (!text) {
+            return NULL;
+        }
+        cJSON *out = text_contents(uri, "application/json", text);
+        free(text);
+        return out;
+    }
     if (strncmp(uri, "hem://scene/", 12) == 0) {
         char id[64];
         char *json = mcp_scene_json(srv, uri + 12, id, &r);

@@ -108,11 +108,58 @@ running, the support costs almost nothing: the system asks for the tree only whe
 
 ### Not covered yet
 
+## The tree for agents
+
+The same tree is open to an AI agent connected to the app's agent link (Agent > Start link),
+through two tools of the Model Context Protocol ([MCP 2026-07-28](standards.md#mcp)):
+`app_ui_tree` reads it and `app_ui_act` acts on a node. An agent sees what a screen reader is
+told, and can do what a screen reader can do, by the same path: its action goes into the
+screen reader's queue, and the control carries it out on the next frame. A control that works
+with VoiceOver, Narrator or Orca works for the agent; nothing else does. The reference, with
+every field and example, is in [docs/mcp.md](mcp.md#the-ui-tree-app-link-only), and
+[a how-to guide](how-to/drive-the-app-through-the-ui-tree.md) walks through a session.
+
+What the agent gets:
+
+- **The tree as data** ([RFC 8259](standards.md#json) JSON): each node's id, role, name,
+  value, description, number and range, states, actions and bounds in logical pixels, the
+  same information WCAG 2.2 SC 4.1.2 Name, Role, Value asks for.
+- **Ids that stay put**: a node's id comes from its panel, role, name and place, so it is the
+  same from frame to frame and across calls.
+- **A summary first**: a few levels and at most 150 nodes unless the agent asks for more,
+  breadth first, with a count of what was left out under each node. Lists of the focused
+  control, of everything that takes an action, or of what changed since a revision, page
+  with a cursor.
+- **Changes**: every answer carries the tree's revision, and the resource `hem://ui/tree`
+  tells a subscribed agent when the tree changes, so it need not ask again and again.
+
+How it differs from the screen reader's side:
+
+- **It does not need screen-reader support.** With Settings > General > Screen reader
+  support off, `--no-screen-reader` or `HEM_SCREEN_READER=0`, the system's adapter does not
+  start, but the app still builds the tree while an agent reads it (and for 30 s after its
+  last request). While neither a screen reader nor an agent reads it, the app does not build
+  it.
+- **The same limits as a person at the window.** A control behind an open sheet or dialog
+  cannot be used until the dialog closes, a disabled control refuses with the reason the app
+  shows, and while the app asks the user a question (Save changes?) the agent waits.
+- **Private things stay private.** The tools exist only on the agent link, which listens on
+  this computer only and needs its token; `hem-mcp` on its own never offers them. A
+  password-like field's value and the link's token are never in an answer, and every string
+  is bounded.
+
 ## Testing
 
 Each pull request runs these checks in CI:
 
 - `unit.a11y_tree` checks the tree: roles, names, focus order and live updates.
+- `unit.a11y_json` checks the agents' view of it: stable ids, filters, caps and paging,
+  changes since a revision, and that secrets are left out. `unit.mcp_ui` checks that the
+  tools and the resource exist only on the app's link.
+- `gui.agent_ui_tree` and `gui.agent_ui_tree_env` start the app with screen-reader support
+  off (the flag, then the environment variable). An agent reads the tree, turns on the log
+  scale with its switch, sets the range field, and opens and closes Settings through the
+  tree alone.
 - `gui.a11y` and `gui.a11y_size` walk the real window with the keyboard. Every control in
   view must have a named node in the tree, and the screen reader's focus must follow the ring.
 - `hem --a11y-adapter-test` starts the platform's adapter on every runner and asks the

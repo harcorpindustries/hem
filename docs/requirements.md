@@ -88,6 +88,8 @@ The test approach is in [testing.md](testing.md).
 | REQ-MCP-001 | The MCP server shall expose every scene, run and result operation the app offers. | UI/MCP parity rule | T | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_doc`, `unit.option_parity` |
 | REQ-MCP-002 | Safety limits on the MCP server shall be configurable, and paging shall return every item. | Phase 13 | T | `unit.mcp_limits` |
 | REQ-MCP-003 | The MCP server shall run as a separate process over stdio and over HTTP bound to 127.0.0.1. | Shipped | T | `unit.mcp_smoke` |
+| REQ-MCP-004 | The app's agent link shall serve the app's accessibility tree (`app_ui_tree`, resource `hem://ui/tree`) with ids stable across frames, filters, answers within stated caps that say how to page, the nodes changed since a revision, and change notifications to subscribers, also with screen-reader support off. | Phase 13, UI/MCP parity rule | T | `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
+| REQ-MCP-005 | `app_ui_act` shall act on a node only through the screen reader's action path, return the node's new state, and refuse a stale id, a disabled control, an action the control does not take, a control behind a modal dialog, and any action while the app waits for the user to answer a question. | Phase 13, UI/MCP parity rule | T | `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
 
 ## App
 
@@ -112,3 +114,4 @@ The test approach is in [testing.md](testing.md).
 | REQ-QA-001 | The unit and GPU tests shall pass under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer. | Phase 14 | T | `ci:sanitize`, `ci:sanitize-app`, `ci:tsan` |
 | REQ-SEC-001 | Third-party components shall be pinned by version and SHA-256, and the configure step shall fail on a hash mismatch. | Phase 14 | I | Review of cmake/HemDeps.cmake and cmake/WgpuNative.cmake |
 | REQ-SEC-002 | The MCP HTTP transport shall refuse requests whose Origin is another site. | Phase 13 | T | `unit.mcp_smoke` |
+| REQ-SEC-003 | The UI tree tools and resource shall exist only when the app hosts the server, and no answer shall contain a password-like field's value or the agent link's token; every string in an answer shall be bounded. | Phase 13 | T | `unit.mcp_ui`, `unit.a11y_json`, `gui.agent_ui_tree` |
