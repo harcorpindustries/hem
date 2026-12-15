@@ -239,6 +239,12 @@ typedef struct HemUiAuditOverlay {
 #define HEM_UI_AUDIT_OVERLAYS_MAX 32
 #define HEM_UI_AUDIT_NOTES_MAX    16
 #define HEM_UI_AUDIT_TEXTS_MAX    128
+#define HEM_UI_AUDIT_PATCHES_MAX  64
+
+/* A status-coloured text on glass and the solid patch under it (rule (a)). */
+typedef struct HemUiAuditPatch {
+    struct nk_rect text, box;
+} HemUiAuditPatch;
 
 /* A label drawn straight on a canvas (the views' captions, axis names and hints), so the
  * checks can find two drawn over one another. */
@@ -260,6 +266,8 @@ typedef struct HemUiAudit {
     HemUiAuditText texts[HEM_UI_AUDIT_TEXTS_MAX];
     int n_texts;
     int n_texts_lost; /* labels past HEM_UI_AUDIT_TEXTS_MAX, not recorded */
+    HemUiAuditPatch patches[HEM_UI_AUDIT_PATCHES_MAX];
+    int n_patches;
 } HemUiAudit;
 
 /** The audit (NULL: off). Clear it before the frame it records. */
@@ -268,6 +276,10 @@ void hem_ui_audit_set(HemUiAudit *a);
 void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind);
 /** A label `text` drawn in `r` on a canvas. */
 void hem_ui_audit_text(struct nk_rect r, const char *text);
+/** Rule (a)'s patch is needed under text in `hex` on glass. */
+int hem_ui_text_patch_needed(unsigned hex);
+/** A status text drawn on a patch (`text` its rect): the checks find text outside its box. */
+void hem_ui_audit_patch(struct nk_rect text, unsigned hex);
 /** A text shown in `color` that may carry a state: alert red needs the word "Error". */
 void hem_ui_audit_status(const char *text, unsigned color);
 
