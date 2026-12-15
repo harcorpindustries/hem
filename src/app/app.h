@@ -6,6 +6,7 @@
 #include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
+#include "app/live_resize.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
 #include "app/particles_view.h"
@@ -97,6 +98,7 @@ typedef struct HemWindow {
     float point_value;
     HemLayout *layout; /* main: &App.prefs.layout (saved); a view window: its own */
     int ff_freq;
+    HemLiveMark live; /* the frame its resize callbacks last drew (live_resize.h) */
 } HemWindow;
 
 typedef struct App {
@@ -266,6 +268,12 @@ typedef struct App {
     int request_window_focus; /* bring view window i + 1 to the front; -1 the main window */
     int request_window_close; /* close view window i + 1 (a panel goes back) */
     int request_dock_current; /* the view window being drawn asked to be put back */
+
+    /* frames drawn from GLFW's size and refresh callbacks while a window is resized
+     * (live_resize.h, DESIGN.md "Resizing a window") */
+    HemLive live;
+    int live_callback; /* the frame being drawn is a callback's */
+    double t_ui_last;  /* glfwGetTime of the last frame's UI clock */
 
 } App;
 
