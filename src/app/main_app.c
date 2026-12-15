@@ -79,25 +79,9 @@ typedef struct AppArgs {
     double zoom3d;             /* --zoom3d STEPS: the 3D camera nearer by this many steps */
     int more3d;                /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
     const char *controls_shot; /* --controls-shot PREFIX: close-ups of the controls */
-    const char *window_shot; /* --window-screenshot FILE: its last frame */
-    int insert;              /* the item is added first (HemAddKind + 1) */
-    int a11y;                /* --a11y-test: walk the window with the keyboard and check it */
-    int a11y_adapter_test;   /* --a11y-adapter-test: start the screen-reader adapter, ask it */
-    int no_screen_reader;    /* --no-screen-reader: no accessibility tree this run */
-    int reduce_transparency; /* --reduce-transparency: glass drawn solid this run */
-    int increase_contrast;   /* --increase-contrast: the same, as Increase Contrast */
-    int reduce_motion;       /* --reduce-motion: no springs, no bend this run */
-    int drag_slice;          /* --drag-slice: a scripted Slice drag during a run, timed */
-    int no_drag_budget;      /* --no-drag-budget: without the drag's frame budget (to compare) */
-    int ui_size;             /* --ui-size PCT: the interface size for this run */
-    int brand_check;         /* --brand-check: check the wordmark's size and room (CI) */
-    int draw_check;          /* --draw-check: the UI's draw data and the views' labels (CI) */
-    int draw_stay;           /* --draw-check-here: ... without leaving the starting view */
-    double zoom3d;           /* --zoom3d STEPS: the 3D camera nearer by this many steps */
-    int more3d;              /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
-    const char *resize_test; /* --resize-test WxH,...: resize the window as a drag would (CI) */
-    const char *resize_shot; /* --resize-screenshot PREFIX: its first and last steps */
-    const char *layout_out;  /* --layout-out FILE: the main window's layout as JSON (CI) */
+    const char *resize_test;   /* --resize-test WxH,...: resize the window as a drag would (CI) */
+    const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
+    const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
 } AppArgs;
 
 static void usage(void) {
