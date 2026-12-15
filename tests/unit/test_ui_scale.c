@@ -95,21 +95,59 @@ static void test_fallback(void) {
 }
 
 static void test_floors(void) {
-    /* 75 % on a 92 ppi monitor would put a row under 24 CSS px */
+    /* a chosen size is the system's scale times the percentage, never floored: 75 % on a
+     * 92 ppi monitor is 0.75 (2.5.8's 24 CSS px are the system's logical px) */
     const HemScreen d24 = screen(1920, 1080, 531, 299, 1.0f);
     HemScaleInfo info;
-    hem_ui_scale_compute(&d24, 75, 0, &info);
-    CHECK(info.floored);
+    CHECK(hem_ui_scale_compute(&d24, 75, 0, &info) == 0.75f && !info.floored);
+    /* comfortable, 75 %: the floors hold there, the capital at 16' or more and a row at
+     * least 24 CSS reference pixels */
+    hem_ui_scale_compute(&d24, 75, 1, &info);
+    CHECK(info.floored && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
     const double row_mm = HEM_UI_ROW * info.scale * 25.4 / info.ppi;
     const double ref_mm = HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM *
                           tan(HEM_UI_REF_PX_DEG * 3.14159265358979323846 / 180.0);
     CHECK(row_mm >= ref_mm - 1e-4); /* (the scale is a float) */
-    /* comfortable, 75 %: the capital still at 16' or more */
-    hem_ui_scale_compute(&d24, 75, 1, &info);
-    CHECK(info.floored && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
     /* the platform's own size (100 %) is never raised by a floor */
     hem_ui_scale_compute(&d24, 100, 0, &info);
     CHECK(info.scale == 1.0f && !info.floored);
+}
+
+static void test_macbook(void) {
+    /* a 14 in MacBook Pro (M3 Pro): a 3024 x 1964 panel, 302 x 196 mm. macOS gives the mode in
+     * points; at the default "1512 x 982" the backing store is the panel, 254 px per inch */
+    HemScreen mbp = screen(1512, 982, 302, 196, 2.0f);
+    mbp.mode_in_points = 1;
+    mbp.work_w = 3024;
+    mbp.work_h = 1900;
+    int src = -1;
+    CHECK(fabs(hem_screen_ppi(&mbp, &src) - 254.3) < 1.0 && src == HEM_SCALE_PHYSICAL);
+    /* at "More Space", 1800 x 1169 points, HEM draws a 3600 x 2338 backing store that macOS
+     * scales down onto the panel: 304 of the px HEM draws per inch, which is what sizes them */
+    HemScreen more = screen(1800, 1169, 302, 196, 2.0f);
+    more.mode_in_points = 1;
+    more.work_w = 3600;
+    more.work_h = 2276;
+    CHECK(fabs(hem_screen_ppi(&more, &src) - 302.8) < 1.5);
+    /* every choice its own size: 75, 100 and 125 % are 1.5, 2.0 and 2.5, on both settings */
+    const HemScreen *both[2] = {&mbp, &more};
+    for (int k = 0; k < 2; ++k) {
+        HemScaleInfo i75, i100, i125;
+        const float s75 = hem_ui_scale_compute(both[k], 75, 0, &i75);
+        const float s100 = hem_ui_scale_compute(both[k], 100, 0, &i100);
+        const float s125 = hem_ui_scale_compute(both[k], 125, 0, &i125);
+        printf("  MacBook Pro 14 in (%s): 75 %% %.3f, 100 %% %.3f, 125 %% %.3f, at most %d %%\n",
+               k ? "More Space" : "default", s75, s100, s125, i100.max_pct);
+        CHECK(s75 == 1.5f && s100 == 2.0f && s125 == 2.5f);
+        CHECK(s75 < s100 && s100 < s125);
+        CHECK(i75.pct == 75 && i100.pct == 100 && i125.pct == 125);
+    }
+    /* the work area's end: 200 % on the default setting would leave 756 x 475 points, so the
+     * slider ends at the largest 5 % step that leaves 960 x 540 (155 %), and 200 % is held at
+     * the cap, which the size in effect reports (156 %) */
+    HemScaleInfo top;
+    hem_ui_scale_compute(&mbp, 200, 0, &top);
+    CHECK(top.capped && top.max_pct == 155 && top.pct >= top.max_pct && top.pct < 160);
 }
 
 static void test_work_area_cap(void) {
@@ -152,6 +190,7 @@ int main(void) {
     RUN_TEST(test_comfortable);
     RUN_TEST(test_fallback);
     RUN_TEST(test_floors);
+    RUN_TEST(test_macbook);
     RUN_TEST(test_work_area_cap);
     RUN_TEST(test_layout_class);
     return TEST_EXIT();

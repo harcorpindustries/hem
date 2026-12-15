@@ -57,15 +57,19 @@ typedef struct HemScaleInfo {
     int source;       /* HEM_SCALE_* */
     int floored;      /* a floor raised the scale */
     int capped;       /* the monitor's work area held it down */
+    int max_pct;      /* the largest interface size in 5 % steps the work area takes */
+    int pct;          /* the size in effect, in percent of the system's scale */
 } HemScaleInfo;
 
-/** Physical pixels per inch of `scr`, or 0 with *source set when unknown or implausible. */
+/** Framebuffer pixels per inch of `scr` (the pixels HEM draws: on macOS the backing store,
+ *  the mode in points times the scale, which a "More Space" setting draws larger than the
+ *  panel and scales down), or 0 with *source set when unknown or implausible. */
 double hem_screen_ppi(const HemScreen *scr, int *source);
 
 /** The UI scale for `scr` with interface size `pct` (75 to 200 % of the system's scale; 100
  *  is exactly the system's), and, with `comfortable`, the system's scale first fine-tuned
- *  toward HEM_UI_ARCMIN_TARGET (rounded up to sixteenths). Never below the floors, never
- *  past the work-area cap. `info` may be NULL. */
+ *  toward HEM_UI_ARCMIN_TARGET (rounded up to sixteenths) and held above the physical
+ *  floors. Never past the work-area cap. `info` may be NULL. */
 float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemScaleInfo *info);
 
 /** The capital height of the base text at `scale` on a `ppi` display, minutes of arc. */

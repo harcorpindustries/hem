@@ -3841,11 +3841,16 @@ static float display_scale(App *app) {
     HemScaleInfo info;
     const float s =
         hem_ui_scale_compute(&scr, app->prefs.ui_size, app->prefs.ui_comfortable, &info);
-    if (app->w->scale_source_logged != info.source + 1) {
+    /* logged when the monitor or the size in effect changes, so the log tells the truth */
+    if (app->w->scale_source_logged != info.source + 1 ||
+        fabsf(app->w->scale_info.scale - info.scale) > 0.001f) {
         app->w->scale_source_logged = info.source + 1;
         if (info.source == HEM_SCALE_PHYSICAL) {
-            HEM_INFO("display: %.0f ppi, scale %.3f (x%.2f of the system's), capital %.1f'",
-                     (double)info.ppi, (double)s, (double)info.factor, (double)info.cap_arcmin);
+            HEM_INFO("display: %.0f ppi, scale %.3f (x%.2f of the system's: %d %%%s), capital "
+                     "%.1f'",
+                     (double)info.ppi, (double)s, (double)info.factor, info.pct,
+                     info.capped ? ", the largest that fits this screen" : "",
+                     (double)info.cap_arcmin);
         } else {
             HEM_INFO("display: %s physical size (%d x %d mm): the system's scale %.2f is used",
                      info.source == HEM_SCALE_NO_SIZE ? "no" : "an implausible", scr.mm_w, scr.mm_h,
@@ -3870,13 +3875,32 @@ void hem_app_step_ui_size(App *app, int dir) {
 }
 
 void hem_app_set_ui_size(App *app, int pct) {
-    const int v = hem_ui_size_clamp(pct);
+    /* no further than the screen takes (the work-area cap, app/ui_scale.h): what is asked
+     * past it would not change anything, so it is held there and the notice says why */
+    const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN ? app->w->scale_info.max_pct
+                                                                   : HEM_UI_SIZE_MAX;
+    int v = hem_ui_size_clamp(pct);
+    const int held = v > most;
+    v = held ? hem_ui_size_clamp(most) : v;
     if (v == app->prefs.ui_size) {
+        if (held) {
+            hem_app_notice(app, HEM_COL_ACCENT,
+                           "Interface size %d %%, the largest that fits this "
+                           "screen",
+                           v);
+        }
         return;
     }
     app->prefs.ui_size = v;
     hem_prefs_save(&app->prefs);
-    hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
+    if (held) {
+        hem_app_notice(app, HEM_COL_ACCENT,
+                       "Interface size %d %%, the largest that fits this "
+                       "screen",
+                       v);
+    } else {
+        hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
+    }
 }
 
 /* Usable area of the primary display in screen coordinates (0 x 0 if unknown). */
