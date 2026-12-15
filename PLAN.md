@@ -500,6 +500,38 @@ reported per run so the saving is visible. Requirement IDs are added to
 - Ensembles & sweeps stored together; diff two runs.
 - Exports: CSV ([RFC 4180](docs/standards.md#csv)), Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) (today), WAV (acoustics), GeoTIFF/KML (coverage maps), glTF (animated geometry), images/video (MP4 via an optional encoder, else PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) sequences).
 
+## Phase 11b—HEM project files (.hem): save, resume and replay
+
+1. **One project file.** A `.hem` file holds the scene, materials, settings and workspace
+   layout, and optionally the run's state and its recording, so a project reopens exactly as it
+   was left. Save, Save As, autosave and crash recovery. Scene `.json` files still import and
+   export. The format is versioned with Semantic Versioning ([Semantic Versioning 2.0.0](docs/standards.md#semver)): every
+   later HEM opens older files, and a file from a newer HEM says which version it needs. It is
+   documented in `docs/hem-format.md`, and its media type, `application/vnd.harcorp.hem`, is
+   registered under [RFC 6838](docs/standards.md#media-types).
+2. **The container.** A header with the format version; a manifest in JSON
+   ([RFC 8259](docs/standards.md#json)); chunks compressed with Zstandard
+   ([RFC 8878](docs/standards.md#zstd)), each with a SHA-256 digest
+   ([FIPS 180-4](docs/standards.md#sha2)); field data as little-endian IEEE 754 binary32
+   ([IEEE 754-2019](docs/standards.md#ieee-754)). Chunks stream, so a large file opens
+   without reading all of it. It is the checkpoint format of Phase 1.8. Every reader has size
+   limits and is fuzzed (Phase 14).
+3. **Pause, quit and resume.** A paused or unfinished run saved with its state resumes later,
+   on the same or another machine, bit-identical to a run that was never stopped (tested in CI).
+4. **Replay a finished run.** The recording (chosen planes, volumes at a chosen interval,
+   every probe and output) is saved in the file, so a finished run replays and scrubs later
+   without running again. The recording budget (memory and disk) is shown before the run.
+5. **Compression.**
+   - Project state and run state are always lossless (byte shuffling, then Zstandard), so a
+     resumed run stays bit-identical.
+   - Recordings are lossless by default. An optional mode keeps each value within an absolute
+     error bound the user sets per field; the bound is stored in the file and shown on every
+     view and export of that data. It is never used for run state or for results that are
+     validated against a reference (S-parameters, far fields, probe signals used in reports).
+   - Live runs compress their recording as they go, on worker threads, and spill it to disk when
+     memory is short (Phase 9b).
+6. **Same everywhere.** Save, open, resume, replay and export from the app, the CLI and MCP.
+
 ## Phase 12—Visualisation & UI/UX
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-001, REQ-UI-002, REQ-UI-003, REQ-UI-004.
@@ -554,8 +586,9 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    (done, paused, failed); one-click examples; Learn (tutorials in the app, What's new); this
    machine's GPU, memory and a "runs about N million cells comfortably" hint from Phase 9b; a
    box to describe the simulation in words, which the agent builds visibly and undoably. It can
-   be turned off and reopened from File › Welcome, and works fully from the keyboard and with a
-   screen reader.
+   be turned off and reopened from File › Welcome Screen at any time (it is in the Help menu
+   today), and works fully from the keyboard and with a screen reader. File › New Window
+   (⌘⇧N, Ctrl+Shift+N) opens another HEM window with its own project.
 7. **Jobs and comparisons.** A Jobs panel (queue, per-module progress, pause, resume, run in the
    cloud); sweeps as a table and chart with every row openable; any two runs compared as fields,
    plots and numbers.
@@ -576,10 +609,22 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
     Clicking a probe in the view or outliner highlights it and focuses its trace; the chart's time
     cursor and the timeline follow each other. Charts have a keyboard cursor with a spoken
     readout, and MCP reads every series and sets markers and ranges.
+11. **Playback control.** Play and pause; one frame back or forward; go to a frame, step or time
+    by typing it; speed from 0.1× to 16× of recorded time, or a fixed rate in frames per second
+    (up to the display's refresh rate); loop between in and out points; markers on the timeline.
+    Keys: Space, ← and → for one frame, Shift with them for ten, and J, K and L. While a run is
+    live, the simulation's speed and the display rate are shown apart. The same controls are
+    in MCP.
+12. **Edit values where they are shown.** Every value on screen can be edited in place: in the
+    inspector, on labels in the view, chart axes and ranges, the timeline's numbers, and probe
+    and source positions by dragging their handles in the view. Fields understand units, and
+    every edit can be undone. A change a running simulation can take applies at once (display,
+    colour ranges, new probes to record); a change that needs a rebuild (grid, geometry,
+    materials) is marked as such and applies on Restart, with a prompt.
 
 Order: items 1 and 2 first (they are the foundation and make every later module cheaper to add),
-built together with the option schema docs of Phase 14b, then 5, 10, 3, 4 (with panels in
-their own windows), 6, 7, 8 and 9.
+built together with the option schema docs of Phase 14b, then 5, 10, 11, 12, 3, 4 (with panels
+in their own windows), 6, 7, 8 and 9.
 
 ## Phase 13—Automation, scripting, optimisation
 
@@ -651,6 +696,11 @@ an agent alike. Two boundaries cover everything that reaches HEM:
     MCP output carries units; commit messages and branch names follow the conventions; a word
     list for the public repository;
   - local pre-commit hooks run the fast checks before anything leaves the machine.
+- **No option breaks a standard.** Every option's allowed values come from its schema and stay
+  within the standards it follows; there is no "unsafe" or override switch to step outside them.
+  Options that trade accuracy for speed (a coarser grid, stopping early, a bounded-error
+  recording) stay within the standard's procedure and always show the resulting error estimate.
+  A CI check fails when an option has no bounds or no standard named.
 - **Honest limit**: HEM cannot control what an outside agent writes elsewhere; it guarantees that
   nothing that reaches the engine or the repository breaks the rules.
 
@@ -927,7 +977,7 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
-| after the design preview | Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| after the design preview | Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
 | then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
