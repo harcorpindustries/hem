@@ -1095,7 +1095,9 @@ squeezed. This holds for the main window and every view window, on every platfor
 - **HiDPI.** The surface takes the framebuffer's size, and the layout takes the content scale
   as everywhere else (`display_scale`).
 - **macOS.** The window's `CAMetalLayer` keeps its last frame at the top left
-  (`contentsGravity` top left) instead of scaling it, and its view asks to be redrawn during
+  (`contentsGravity` top left) instead of scaling it, so its `contentsScale` follows the
+  window's `backingScaleFactor` every frame (2 on Retina; a mismatch shows the interface
+  magnified and cropped). Its view asks to be redrawn during
   a live resize, which reaches the app as the refresh callback. While the edge is dragged
   (`NSWindow inLiveResize`), the layer presents inside Core Animation's transaction
   (`presentsWithTransaction`), so each frame lands together with the window's new edge.

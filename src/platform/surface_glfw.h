@@ -18,4 +18,9 @@ int hem_glfw_in_live_resize(GLFWwindow *window);
  *  for live resizes: it waits for the GPU to schedule each frame. Elsewhere it does nothing. */
 void hem_glfw_surface_transaction(GLFWwindow *window, int on, unsigned bg_rgb);
 
+/** macOS: keep the window's CAMetalLayer contentsScale equal to its backingScaleFactor, so a
+ *  frame shows at its real size on Retina and 1x displays alike; cheap, call once per frame.
+ *  Elsewhere it does nothing. */
+void hem_glfw_surface_sync_scale(GLFWwindow *window);
+
 #endif
