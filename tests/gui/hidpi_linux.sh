@@ -70,9 +70,15 @@ for pair in 192:2 144:1.5; do
     dpi=${pair%%:*}
     scale=${pair##*:}
     echo "== X11 (Xvfb, Xft.dpi $dpi)"
-    env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 3840x2160x24" \
-        bash -c 'echo "Xft.dpi: $1" | xrdb -nocpp -merge &&
-                 xrdb -query | grep -qx "Xft.dpi:[[:space:]]*$1" &&
+    # -noreset: Xvfb otherwise resets when its last client (xrdb) leaves, and the reset
+    # empties the resource database again
+    env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+        xvfb-run -a -s "-screen 0 3840x2160x24 -noreset" \
+        bash -c 'echo "Xft.dpi: $1" | xrdb -nocpp -merge
+                 if ! xrdb -query | grep -qx "Xft.dpi:[[:space:]]*$1"; then
+                     echo "FAIL Xft.dpi $1 is not in the resource database:"; xrdb -query
+                     exit 1
+                 fi
                  exec python3 "$2" "$3" "$4" --expect-scale "$5" --platform x11' \
         _ "$dpi" "$here/hidpi_layout.py" "$exe" "$out/x11-$dpi" "$scale" || status=1
 done
