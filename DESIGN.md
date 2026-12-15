@@ -729,24 +729,34 @@ the 3D view's bar, tour captions). Docked panels are solid `HEM_COL_PANEL` and f
 surface has four layers, from the back:
 
 1. the backdrop, blurred (and bent just inside the edge, where the bend is allowed);
-2. the tint: black at 82 % (`HEM_UI_GLASS_TINT`);
+2. the tint: black, from 60 % (`HEM_UI_GLASS_TINT_MIN`, Harc's floating-layer tint) to 82 %
+   (`HEM_UI_GLASS_TINT`, Harc's page tint), following the backdrop (below);
 3. the fill: white at 10 % (`HEM_UI_GLASS_FILL`);
 4. the content.
 
 | Setting | Tint | Blur | Bend | Where |
 | --- | --- | --- | --- | --- |
-| Live | 82 % | 28 px (Harc's page setting) | no | any container that overlaps the live field view or 3D view |
-| Static | 82 % | 12 px (Harc's floating-layer blur) | yes | containers wholly over static chrome |
+| Live | 60 to 82 % | 28 px (Harc's page setting) | no | any container that overlaps the live field view or 3D view |
+| Static | 60 to 82 % | 12 px (Harc's floating-layer blur) | yes | containers wholly over static chrome |
 
-Harc's floating-layer tint (60 %) is not adopted (a): a menu can open over a white primary
-button or the field view, and over white it leaves label-2 at 3.06:1 and label at 4.59:1
-(WCAG 2.2 1.4.3 needs 4.5:1). Every container takes Harc's page tint. Harc's lens setting
-(60 %, 6 px) isn't used, because docked panels aren't glass.
+**The adaptive tint.** Each frame, after a container's backdrop is blurred, one more pass
+reads the blurred backdrop under it at 32 × 32 points and keeps the brightest channel (sRGB),
+never a mean, so one bright spot can't break contrast. From it, `tint_for()` in
+`shaders/glass.wgsl` (the same sums as `hem_glass_tint_for()` in `src/app/glass_tint.c`) takes
+the lightest tint that keeps the glass grey dark enough for label-2 at 4.6:1 (4.5:1 and a
+margin for the 8-bit frame buffer), between 60 % and 82 %. Over a dark backdrop that is 60 %,
+Harc's floating tint; over a white one it is 80.7 %. A container that needs more tint gets it
+at once; one that can do with less eases toward it over about 150 ms (at once under Reduce
+Motion), so the text never drops under 4.5:1. `unit.contrast` proves the tint over every grey
+backdrop from black to white (a coloured backdrop whose brightest channel is the same is
+darker). Harc's lens setting (60 %, 6 px) isn't used, because docked panels aren't glass. CI
+takes screenshots of glass over the bright running field (`smoke_glass_field`), over the 3D
+view (`smoke_glass_3d`) and over dark chrome (`smoke_glass_dark`).
 
 The five rules:
 
-- **(a) Over the live viewport: the page setting, and bright text only.** Surfaces over the
-  live simulation viewport use the page setting: 82 % tint, 28 px blur. Only label and
+- **(a) Over the live viewport: the page blur, and bright text only.** Surfaces over the
+  live simulation viewport use the page setting's 28 px blur and the adaptive tint. Only label and
   label-2 text sit on glass. Anything dimmer or coloured (label-3, orange, red, a status)
   sits on a small solid `HEM_COL_RAISED` patch, and text on a fill on glass is label. Over a
   pure white backdrop, label is 9.89:1 and label-2 4.78:1; label-3 (2.69:1) and red
@@ -768,7 +778,8 @@ The five rules:
 
 The least tint that keeps 4.5:1 over a pure white backdrop (10 % fill on top) is 59.5 % for
 label, 80.6 % for label-2 as drawn, 80.2 % for orange, 95.5 % for red and 97.9 % for label-3.
-82 % covers label and label-2, which is why rule (a) limits the text.
+The adaptive tint covers label and label-2 (at most 80.7 %), which is why rule (a) limits the
+text.
 
 ### How HEM draws glass
 

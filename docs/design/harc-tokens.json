@@ -893,8 +893,22 @@
       "unit": "alpha",
       "current": null,
       "decision": "harc-adjusted",
-      "reason": "(a) Harc's page tint. Harc's 60 % overlay tint over a white backdrop leaves label-2 at 3.06:1 and label at 4.59:1 (WCAG 2.2 1.4.3); every glass container takes 82 %.",
-      "role": "black tint of every glass surface"
+      "reason": "(a) Harc's page tint, the most glass takes. Over a white backdrop label-2 needs 80.6 %; Harc's 60 % overlay tint there leaves label-2 at 3.06:1 (WCAG 2.2 1.4.3).",
+      "role": "the most tint: glass over a white backdrop"
+    },
+    {
+      "hem": "HEM_UI_GLASS_TINT_MIN",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "--overlay-tint",
+        "value": "rgba(0,0,0,.6)"
+      },
+      "value": 0.6,
+      "unit": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc's floating-layer tint, the least glass takes: over a dark backdrop it keeps label-2 above 4.5:1. The tint between it and HEM_UI_GLASS_TINT follows the brightest backdrop under each container (src/app/glass_tint.c).",
+      "role": "the least tint: glass over a dark backdrop"
     },
     {
       "hem": "HEM_UI_GLASS_FILL",
@@ -1956,11 +1970,6 @@
       "harc": "--blur, --lens-tint",
       "value": "6px, rgba(0,0,0,.6)",
       "reason": "Docked panels are solid, not glass (approved point 8); the lens setting is not used."
-    },
-    {
-      "harc": "--overlay-tint",
-      "value": "rgba(0,0,0,.6)",
-      "reason": "(a) Over a white backdrop label-2 is 3.06:1 and label 4.59:1 (WCAG 2.2 1.4.3). Every container takes --page-tint; --overlay-blur is kept for static backdrops."
     },
     {
       "harc": "--blue",

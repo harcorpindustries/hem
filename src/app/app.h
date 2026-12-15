@@ -57,6 +57,7 @@ typedef struct HemWindow {
     int compact_closed; /* what compact closed (bit 0 left, 1 right, 2 the log): reopened when
                            the window widens again */
     int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
+    double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;

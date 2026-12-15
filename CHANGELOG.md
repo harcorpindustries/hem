@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Adaptive glass tint: each frame the glass renderer reads the brightest backdrop under every
+  container (the largest channel of its blurred backdrop, never a mean) and takes the lightest
+  black tint, from Harc's 60 % to 82 %, that keeps label and label-2 text at 4.5:1
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.3) over it. More tint comes at once; less eases in
+  over about 150 ms, at once under Reduce Motion. `unit.contrast` proves the tint over every
+  backdrop; new screenshots `smoke_glass_field`, `smoke_glass_3d` and `smoke_glass_dark`.
 - Adaptive size: text and controls are sized for the screen. Auto (the new default) starts
   from the system's display scale and fine-tunes it within -20 % and +25 % so the body text's
   capitals are about 21 minutes of arc tall at 600 mm

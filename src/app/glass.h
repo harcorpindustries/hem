@@ -44,6 +44,10 @@ void hem_ui_glass(struct nk_command_buffer *cv, struct nk_rect r, float radius, 
 void hem_ui_set_display(int glass_solid, int reduce_motion);
 int hem_ui_glass_solid(void);
 int hem_ui_reduce_motion(void);
+/** The glass transparency bias: 0 the lightest contrast-safe tint, 1 the most (Settings >
+ *  Appearance). It never takes the tint under the safe one. */
+void hem_ui_set_glass_solidness(float s);
+float hem_ui_glass_solidness(void);
 
 /** A glass container recorded by the UI renderer: its rect and where it falls in the draw
  *  list (index count before it). */
@@ -62,8 +66,13 @@ void hem_glass_record_end(void);
 typedef struct HemGlass {
     HemGpu *gpu;
     WGPUTextureFormat format;
-    WGPUBindGroupLayout layout;
-    WGPURenderPipeline down, blur_pass, glass, blit;
+    WGPUBindGroupLayout layout, tint_layout;
+    WGPURenderPipeline down, blur_pass, glass, blit, measure;
+    WGPUTexture tint_tex[2]; /* the containers' tints: this frame's and the last */
+    WGPUTextureView tint_view[2];
+    WGPUBindGroup tint_bind[2];
+    int tint_cur;     /* the one this frame writes */
+    int tint_cleared; /* it was cleared this frame */
     WGPUSampler sampler;
     WGPUBuffer uniforms;
     uint32_t w, h; /* framebuffer size the textures were made for */
@@ -88,7 +97,8 @@ void hem_glass_destroy(HemGlass *g);
  *  of the live field or 3D view (framebuffer px; w 0 when there is none), `scale` the
  *  display scale. Returns 1 when the frame must be drawn into the glass's frame copy. */
 int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t fb_w, uint32_t fb_h,
-                      const float live[4], float scale, int solid, int reduce_motion);
+                      const float live[4], float scale, int solid, int reduce_motion, float dt,
+                      float solidness);
 /** The texture to draw the frame into when hem_glass_prepare() returned 1. */
 WGPUTextureView hem_glass_frame_view(const HemGlass *g);
 /** The blur passes for layer i, from the frame copy (between render passes). */

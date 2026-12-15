@@ -11,11 +11,15 @@ struct U {
     e: vec4<f32>,
     f: vec4<f32>,
     g: vec4<f32>,
+    h: vec4<f32>,
+    i: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var smp: sampler;
+// the tint each container uses, one texel per container (src/app/glass_tint.c)
+@group(1) @binding(0) var tints: texture_2d<f32>;
 
 struct Full {
     @builtin(position) pos: vec4<f32>,
@@ -67,7 +71,11 @@ fn fs_blit(v: Full) -> @location(0) vec4<f32> {
 // c: tint, fill, bend band width (px), bend displacement (px; 0 no bend)
 // d: solid colour rgb (sRGB-encoded 0..1); 1 when the target is an sRGB format
 // e, f: shadow layers: y offset, blur, spread (px), alpha
-// g: shadow on (1) or off; margin the quad covers around the rect (px)
+// g: shadow on (1) or off; margin the quad covers around the rect (px); the easing factor
+//    toward a lighter tint this frame (1: at once); the solidness bias (0..1)
+// h: the blur level's width and height (texels), framebuffer px per texel, the container's
+//    index in the tint texture
+// i: the greyest glass label-2 keeps 4.6:1 on (sRGB), the least and the most tint
 
 struct GOut {
     @builtin(position) pos: vec4<f32>,
@@ -121,6 +129,43 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
+// The tint for a backdrop whose brightest channel is m: the lightest that keeps the glass at
+// most i.x grey (as hem_glass_tint_for), between i.y and i.z, then biased toward i.z.
+fn tint_for(m: f32) -> f32 {
+    let f = u.c.y;
+    let b = clamp(m, 1e-4, 1.0);
+    let t = clamp(1.0 - (u.i.x - f) / ((1.0 - f) * b), u.i.y, u.i.z);
+    return t + (u.i.z - t) * clamp(u.g.w, 0.0, 1.0);
+}
+
+// One texel per container: the brightest backdrop under it (the largest sRGB channel of the
+// blurred backdrop over 32 x 32 points, never a mean), its tint, eased toward a lighter one
+// and jumping at once to a darker one, so the text never drops under 4.5:1.
+@fragment
+fn fs_measure(v: Full) -> @location(0) vec4<f32> {
+    let r0 = u.a.xy / u.h.z;
+    let r1 = (u.a.xy + u.a.zw) / u.h.z;
+    var m = 0.0;
+    for (var yi = 0; yi < 32; yi = yi + 1) {
+        for (var xi = 0; xi < 32; xi = xi + 1) {
+            let t = (vec2<f32>(f32(xi), f32(yi)) + vec2<f32>(0.5)) / 32.0;
+            let p = mix(r0, r1, t) / u.h.xy;
+            var c = textureSampleLevel(src, smp, p, 0.0).rgb;
+            if (u.d.w > 0.5) {
+                c = to_srgb(c);
+            }
+            m = max(m, max(c.r, max(c.g, c.b)));
+        }
+    }
+    let want = tint_for(m);
+    let prev = textureLoad(tints, vec2<i32>(i32(u.h.w), 0), 0).r;
+    var t = want;
+    if (want < prev) {
+        t = prev + (want - prev) * clamp(u.g.z, 0.0, 1.0);
+    }
+    return vec4<f32>(t, m, 0.0, 1.0);
+}
+
 @fragment
 fn fs_glass(v: GOut) -> @location(0) vec4<f32> {
     let p = v.pos.xy;
@@ -154,7 +199,10 @@ fn fs_glass(v: GOut) -> @location(0) vec4<f32> {
         if (u.d.w > 0.5) {
             back = to_srgb(back); // compose in sRGB, as the contrast checks do
         }
-        col = back * (1.0 - u.c.x);
+        // the measured tint (rounded up a step for the 8-bit store), within the bounds
+        let tint = clamp(textureLoad(tints, vec2<i32>(i32(u.h.w), 0), 0).r + 0.5 / 255.0,
+                         u.i.y, u.i.z);
+        col = back * (1.0 - tint);
         col = col * (1.0 - u.c.y) + vec3<f32>(u.c.y);
     }
     if (u.d.w > 0.5) {

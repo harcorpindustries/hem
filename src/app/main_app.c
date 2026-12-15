@@ -2356,9 +2356,14 @@ static void prepare_frame(App *app, float t) {
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
     const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
     const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
-    app->w->glass_blur = hem_glass_prepare(
-        &app->w->glass, app->w->ui.glass, app->w->ui.n_glass, (uint32_t)app->w->fb_w,
-        (uint32_t)app->w->fb_h, live, app->w->scale, hem_ui_glass_solid(), hem_ui_reduce_motion());
+    /* the time since this window's last frame eases the adaptive tint (glass_tint.h) */
+    const double now = glfwGetTime();
+    const float dt = app->w->glass_last > 0.0 ? (float)(now - app->w->glass_last) : 0.0f;
+    app->w->glass_last = now;
+    app->w->glass_blur = hem_glass_prepare(&app->w->glass, app->w->ui.glass, app->w->ui.n_glass,
+                                           (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
+                                           app->w->scale, hem_ui_glass_solid(),
+                                           hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
 }
 
 /* Settings the user and the system choose for glass and motion, in effect this frame: the

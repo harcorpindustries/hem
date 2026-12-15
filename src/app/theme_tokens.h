@@ -89,7 +89,8 @@
 #define HEM_UI_S10 40.0f /* s-10 */
 
 /* glass (containers only: DESIGN.md, "Glass") */
-#define HEM_UI_GLASS_TINT        0.82f /* black tint of every glass surface */
+#define HEM_UI_GLASS_TINT        0.82f /* the most tint: glass over a white backdrop */
+#define HEM_UI_GLASS_TINT_MIN    0.6f  /* the least tint: glass over a dark backdrop */
 #define HEM_UI_GLASS_FILL        0.1f  /* white fill on top of the tint */
 #define HEM_UI_GLASS_BLUR_LIVE   28.0f /* blur over the live field and 3D views (no bend) */
 #define HEM_UI_GLASS_BLUR_STATIC 12.0f /* blur over static chrome (the bend is allowed) */

@@ -35,7 +35,7 @@ add_test(NAME unit.click_queue COMMAND test_click_queue)
 hem_test_exe(test_options unit/test_options.c)
 target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
-hem_test_exe(test_contrast unit/test_contrast.c)
+hem_test_exe(test_contrast unit/test_contrast.c ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
 hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
 add_test(NAME unit.ui_scale COMMAND test_ui_scale)
@@ -647,6 +647,21 @@ if(HEM_BUILD_APP)
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # glass drawn solid, as under the system's Reduce Transparency or Increase Contrast, and
   # with Reduce Motion (DESIGN.md, "Glass", rule (c))
+  # the adaptive tint: glass over the bright running field, over the 3D view and over dark
+  # chrome (DESIGN.md, "Glass": the tint follows the brightest backdrop under each container)
+  add_test(NAME gui.smoke_glass_field
+           COMMAND hem --smoke-test 60 --smoke-steps 40 --size 1600x900 --context slice
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
+  add_test(NAME gui.smoke_glass_3d
+           COMMAND hem --smoke-test 60 --smoke-steps 20 --size 1600x900 --view 3d
+                   --menu display:component
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_3d.png)
+  add_test(NAME gui.smoke_glass_dark
+           COMMAND hem --smoke-test 30 --size 1600x900 --menu file
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_dark.png)
+  set_tests_properties(gui.smoke_glass_field gui.smoke_glass_3d gui.smoke_glass_dark PROPERTIES
+                       LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_menu_solid
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu file:export
                    --reduce-transparency --reduce-motion
