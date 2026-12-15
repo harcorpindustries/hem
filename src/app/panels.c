@@ -3790,7 +3790,8 @@ static void timeline_bar(App *app) {
         const float goto_lw = text_width(f, "Go to") + S(2);
         const float goto_w = goto_lw + within + text_width(m, probe) + S(24);
         const float time_w = text_width(m, tmax) + S(2);
-        const float speed_w = S(96);
+        const float speed_lw = text_width(f, "Speed") + S(2);
+        const float speed_w = speed_lw + within + S(96);
         const float inner = r.w - 2 * pad;
         const float least_scrub = S(120);
         int show_speed = 1, show_goto = 1, show_time = 1;
@@ -3811,7 +3812,7 @@ static void timeline_bar(App *app) {
         const float scrub_w = inner - used;
         const float row_h = S(28);
         const float cy = (h - row_h) * 0.5f; /* row offset inside the window */
-        nk_layout_space_begin(ctx, NK_STATIC, h, 10);
+        nk_layout_space_begin(ctx, NK_STATIC, h, 11);
         float x = pad;
         const int at = tl->reviewing ? tl->cursor : tl->count - 1;
         nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
@@ -3875,12 +3876,15 @@ static void timeline_bar(App *app) {
         }
         if (show_speed) {
             /* Speed: how fast the recording plays */
-            nk_layout_space_push(ctx, nk_rect(x, cy, speed_w, row_h));
+            nk_layout_space_push(ctx, nk_rect(x, cy, speed_lw, row_h));
+            hem_ui_label(ctx, "Speed", HEM_COL_TEXT, NK_TEXT_LEFT);
+            const float menu_w = speed_w - speed_lw - within;
+            nk_layout_space_push(ctx, nk_rect(x + speed_lw + within, cy, menu_w, row_h));
             const int sel =
                 tl->speed >= 0 && tl->speed < HEM_TL_SPEEDS ? tl->speed : HEM_TL_SPEED_1X;
             const int next =
                 hem_ui_combo(ctx, hem_timeline_speed_names, HEM_TL_SPEEDS, sel, (int)row_h,
-                             nk_vec2(speed_w, (row_h + S(4)) * (float)HEM_TL_SPEEDS + S(12)));
+                             nk_vec2(menu_w, (row_h + S(4)) * (float)HEM_TL_SPEEDS + S(12)));
             tl->speed = next;
             x += speed_w + within;
         }
