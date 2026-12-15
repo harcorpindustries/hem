@@ -2026,7 +2026,20 @@ static void oscilloscope(App *app, float height) {
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     /* plot well and graticule 10 x 8 in the plot tones of DESIGN.md (no outline) */
-    nk_fill_rect(cv, b, hem_theme_radius(HEM_UI_R_SM) * app->w->scale, hem_nk(HEM_COL_WELL, 255));
+    const float rad = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
+    nk_fill_rect(cv, b, rad, hem_nk(HEM_COL_WELL, 255));
+    /* the graticule, the traces and the cursors keep inside the well's rounded corners: they
+     * are clipped to the largest rectangle the rounded one holds, (1 - 1/sqrt 2) of the radius
+     * in from each edge */
+    const struct nk_rect clip_was = cv->clip;
+    {
+        const float in = ceilf(rad * 0.2929f);
+        const struct nk_rect inner = nk_rect(b.x + in, b.y + in, b.w - 2 * in, b.h - 2 * in);
+        const float x0 = fmaxf(inner.x, clip_was.x), y0 = fmaxf(inner.y, clip_was.y);
+        const float x1 = fminf(inner.x + inner.w, clip_was.x + clip_was.w);
+        const float y1 = fminf(inner.y + inner.h, clip_was.y + clip_was.h);
+        nk_push_scissor(cv, nk_rect(x0, y0, fmaxf(x1 - x0, 0.0f), fmaxf(y1 - y0, 0.0f)));
+    }
     for (int i = 1; i < 10; ++i) {
         float x = b.x + b.w * (float)i / 10.0f;
         nk_stroke_line(cv, x, b.y, x, b.y + b.h, 1.0f, hem_nk(HEM_COL_GRID, 255));
@@ -2037,6 +2050,7 @@ static void oscilloscope(App *app, float height) {
                        hem_nk(i == 4 ? HEM_COL_GRID_2 : HEM_COL_GRID, 255));
     }
     if (!sim->has_setup || !sim->setup.nprobe || sim->probe_upto < 2) {
+        nk_push_scissor(cv, clip_was);
         if (!sim->has_scene) {
             hem_ui_state(ctx, b, HEM_UI_STATE_EMPTY, "No scene", "Open a scene to record signals");
         } else if (!sim->has_setup) {
@@ -2142,6 +2156,7 @@ static void oscilloscope(App *app, float height) {
         nk_stroke_line(cv, rx, b.y, rx, b.y + b.h, 1.5f * app->w->scale,
                        hem_nk(HEM_COL_TITLE, 220));
     }
+    nk_push_scissor(cv, clip_was);
 }
 
 /* Pre-run checks under the run controls: "No issues" with the grid resolution when all is

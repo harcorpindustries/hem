@@ -84,7 +84,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   live glass, as the timeline does. Fit, the axis views, the first view and the slice frame
   the part the panels leave clear, so nothing starts under a panel; input over a panel goes to
   it and anywhere else to the view. The probe plot keeps its solid well. Glass Off, Increase
-  Contrast and Reduce Transparency draw the panels solid. The welcome screen has no header
+  Contrast and Reduce Transparency draw the panels solid. A coloured value on glass (a probe's
+  reading) sits wholly in its solid box, the box's edge on the chart's, and the probe plot's
+  grid and traces keep inside its rounded corners. The welcome screen has no header
   bar: its brand line and controls sit on the page.
 - Interface size: 100 % is again the size the system gives apps, exactly HEM 1.8's, and the
   default; the size is a slider from 75 % to 200 % in 5 % steps with its value shown
