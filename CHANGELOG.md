@@ -90,7 +90,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `interface_size_auto`). A size the screen can't fit is held at the largest that fits: the
   slider ends there and the setting, the notice and the log say so. Sizes under the physical
   floor are no longer raised to it outside the comfortable mode, so 75 %, 100 % and 125 % are
-  three sizes on a high-density laptop too.
+  three sizes on a high-density laptop too. After the slider was dragged, every control in the Settings sheet stopped
+  answering until it was closed and opened again (the size's notice left the sheet read-only);
+  the sheet now always takes the input, and Cmd/Ctrl + and - work with it open.
 - Timeline: one glass row on the 4 px grid, everything centred on it: Play, the scrubber (the
   remaining width), then the step and the time right-aligned in fixed monospace widths so
   the digits don't jitter, then Live; 8 px within a group and 16 px between groups. The
