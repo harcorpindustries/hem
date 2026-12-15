@@ -27,6 +27,26 @@ struct wl_display *glfwGetWaylandDisplay(void);
 struct wl_surface *glfwGetWaylandWindow(GLFWwindow *window);
 #endif
 
+#if defined(__APPLE__)
+/* The layer shows one drawable pixel per 1/contentsScale point. With kCAGravityTopLeft nothing
+ * rescales a frame to fit, so contentsScale must equal the window's backingScaleFactor (2 on a
+ * Retina display) or every frame shows magnified and cropped at the top left. */
+static void sync_layer_scale(id ns_window, id layer) {
+    typedef double (*MsgSendRetDouble)(id, SEL);
+    typedef void (*MsgSendDouble)(id, SEL, double);
+    if (!ns_window || !layer) {
+        return;
+    }
+    const double want =
+        ((MsgSendRetDouble)objc_msgSend)(ns_window, sel_registerName("backingScaleFactor"));
+    const double have =
+        ((MsgSendRetDouble)objc_msgSend)(layer, sel_registerName("contentsScale"));
+    if (want > 0.0 && (want - have > 1e-3 || have - want > 1e-3)) {
+        ((MsgSendDouble)objc_msgSend)(layer, sel_registerName("setContentsScale:"), want);
+    }
+}
+#endif
+
 WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window) {
     WGPUSurfaceDescriptor desc = WGPU_SURFACE_DESCRIPTOR_INIT;
     desc.label = (WGPUStringView){"hem-surface", WGPU_STRLEN};
@@ -61,6 +81,7 @@ WGPUSurface hem_glfw_create_surface(WGPUInstance instance, GLFWwindow *window) {
     ((MsgSendObj)objc_msgSend)(layer, sel_registerName("setContentsGravity:"), gravity);
     ((MsgSendBool)objc_msgSend)(layer, sel_registerName("setNeedsDisplayOnBoundsChange:"), NO);
     ((MsgSendLong)objc_msgSend)(view, sel_registerName("setLayerContentsRedrawPolicy:"), 2L);
+    sync_layer_scale(ns_window, layer);
 
     WGPUSurfaceSourceMetalLayer src = WGPU_SURFACE_SOURCE_METAL_LAYER_INIT;
     src.layer = (void *)layer;
@@ -154,5 +175,13 @@ void hem_glfw_surface_transaction(GLFWwindow *window, int on, unsigned bg_rgb) {
     (void)window;
     (void)on;
     (void)bg_rgb;
+#endif
+}
+
+void hem_glfw_surface_sync_scale(GLFWwindow *window) {
+#if defined(__APPLE__)
+    sync_layer_scale(window ? glfwGetCocoaWindow(window) : NULL, metal_layer(window));
+#else
+    (void)window;
 #endif
 }

@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
-## [1.8.2] - 2026-12-15
+### Fixed
+
+- macOS: windows on a Retina display show at their real size again. 1.8.2 pinned each frame to
+  the window's top left without telling the layer the display's pixel density, so the whole
+  interface showed at double size and was cut off at the right and bottom. The window's
+  CAMetalLayer now keeps `contentsScale` equal to the window's backing scale, also when the
+  window moves between displays.
+
+## [1.8.2] - 2026-12-15 [YANKED]
+
+Withdrawn: on Retina displays the interface shows at double size and is cut off. Use 1.8.1 or
+the next release.
 
 ### Fixed
 
