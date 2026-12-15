@@ -1016,8 +1016,11 @@ static float clampf(float v, float lo, float hi) {
 
 static void compute_layout(App *app) {
     const float s = app->w->scale, W = (float)app->w->fb_w, H = (float)app->w->fb_h;
-    const float gap = HEM_UI_GAP * s;                           /* gap between floating panels */
-    const float top = app->win_index ? 0.0f : HEM_UI_BAR_H * s; /* view windows: no top bar */
+    const float gap = HEM_UI_GAP * s; /* gap between floating panels */
+    /* view windows have no top bar; nor has the welcome page where the menus are the
+     * system's (its brand line is on the page itself) */
+    const float top =
+        app->win_index || (app->start_open && app->native_menu) ? 0.0f : HEM_UI_BAR_H * s;
     HemLayout *L = app->w->layout;
     /* the layout class by the window's width in logical px (DESIGN.md, "Adaptive size"), with
      * hysteresis. Compact closes the open side columns to their 36 px strips, which open as
