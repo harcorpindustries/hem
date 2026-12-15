@@ -115,6 +115,8 @@ void hem_ui_audit_text(struct nk_rect r, const char *text) {
         HemUiAuditText *t = &g_audit->texts[g_audit->n_texts++];
         t->r = r;
         snprintf(t->text, sizeof t->text, "%.47s", text ? text : "");
+    } else if (g_audit && r.w > 0.0f && r.h > 0.0f) {
+        g_audit->n_texts_lost++;
     }
 }
 
