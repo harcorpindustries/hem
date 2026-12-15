@@ -775,6 +775,58 @@ Rules:
 - **Terms:** JSON
 - **Cite as:** RFC 8259
 
+<a id="zstd"></a>
+
+### Zstandard
+
+- **Standard:** IETF RFC 8878, *Zstandard Compression and the 'application/zstd' Media Type*
+- **Edition:** RFC 8878 (2021)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** A lossless compression format of frames and blocks, with optional checksums and dictionaries; any level decodes with the same decoder.
+- **Terms:** Zstandard
+- **Cite as:** RFC 8878
+
+<a id="sha2"></a>
+
+### Secure Hash Standard (SHA-2)
+
+- **Standard:** NIST FIPS 180-4, *Secure Hash Standard (SHS)*
+- **Edition:** FIPS 180-4 (August 2015)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 6.2 (SHA-256)
+- **Definition:** The SHA-1 and SHA-2 hash functions; SHA-256 maps any message to a 256-bit digest.
+- **Terms:** FIPS 180-4
+- **Cite as:** FIPS 180-4
+
+<a id="ieee-754"></a>
+
+### Floating-point arithmetic
+
+- **Standard:** IEEE Std 754, *IEEE Standard for Floating-Point Arithmetic*
+- **Edition:** IEEE 754-2019
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 3.6 (interchange formats)
+- **Definition:** Binary and decimal floating-point formats and operations; binary32 is the 32-bit format with a 24-bit significand.
+- **Terms:** IEEE 754, binary32
+- **Cite as:** IEEE 754-2019
+
+<a id="media-types"></a>
+
+### Media type registration
+
+- **Standard:** IETF RFC 6838 (BCP 13), *Media Type Specifications and Registration Procedures*
+- **Edition:** RFC 6838 (2013)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 3.2 (vendor tree)
+- **Definition:** How media types are named and registered with IANA; the vendor tree `vnd.` is for products of a company.
+- **Terms:** RFC 6838
+- **Cite as:** RFC 6838
+
 <a id="gltf"></a>
 
 ### glTF 2.0
@@ -1289,6 +1341,32 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Testable success criteria at levels A, AA and AAA for perceivable, operable, understandable and robust interfaces; HEM's app follows the level AA criteria its tests cover.
 - **Terms:** WCAG
 - **Cite as:** WCAG 2.2
+
+<a id="uax9"></a>
+
+### Unicode Bidirectional Algorithm
+
+- **Standard:** Unicode Standard Annex #9, *Unicode Bidirectional Algorithm*
+- **Edition:** the revision for the Unicode version HEM ships with; pinned when right-to-left support is built
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** How text mixing left-to-right and right-to-left scripts (Arabic, Hebrew) is ordered for display.
+- **Terms:** UAX #9
+- **Cite as:** UAX #9
+
+<a id="cldr"></a>
+
+### Unicode Common Locale Data Repository
+
+- **Standard:** no formal standard. Unicode Consortium, *Common Locale Data Repository (CLDR)* and UTS #35, *Unicode Locale Data Markup Language*
+- **Edition:** the release current when localisation is built; pinned then
+- **Status:** no formal standard (consortium data and specification)
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** Locale data (number and date formats, decimal separators, plural rules, translations of language and region names) used by most software.
+- **Terms:** CLDR
+- **Cite as:** Unicode CLDR
 
 <a id="en-301-549"></a>
 
