@@ -13,10 +13,9 @@
 #define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
 /* interface size (View > Interface size, Settings > General), percent */
-#define HEM_UI_SIZE_AUTO 0 /* Auto: the system's scale, fine-tuned to the screen (ui_scale.h) */
 #define HEM_UI_SIZE_MIN  75
-#define HEM_UI_SIZE_MAX  200
-#define HEM_UI_SIZE_STEP 25
+#define HEM_UI_SIZE_MAX  200 /* WCAG 2.2 1.4.4: text to 200 % */
+#define HEM_UI_SIZE_STEP 5
 
 /** `pct` on the interface-size steps, within HEM_UI_SIZE_MIN..MAX. */
 int hem_ui_size_clamp(int pct);
@@ -71,8 +70,10 @@ typedef struct HemPrefs {
     unsigned folded;          /* panel sections folded closed: bit per HemFold (app.h) */
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */
-    int ui_size;              /* interface size: HEM_UI_SIZE_AUTO, or percent of the display's
-                                 own scale (HEM_UI_SIZE_MIN..MAX): text and controls together */
+    int ui_size;              /* interface size, percent of the display's own scale
+                                 (HEM_UI_SIZE_MIN..MAX; 100 the system's): text and controls */
+    int ui_comfortable;       /* "Comfortable for this screen": the scale fine-tuned to the
+                                 monitor's physical size first (ui_scale.h) */
     int reduce_transparency;  /* HEM_PREF_*: glass drawn solid */
     int increase_contrast;    /* HEM_PREF_*: glass drawn solid */
     int reduce_motion;        /* HEM_PREF_*: no springs, no glass bend, no pulse */

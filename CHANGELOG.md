@@ -71,6 +71,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Interface size: 100 % is again the size the system gives apps, exactly HEM 1.8's, and the
+  default; the size is a slider from 75 % to 200 % in 5 % steps with its value shown
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.4), and Cmd/Ctrl+= and - move it 5 % and Cmd/Ctrl+0
+  goes back to 100 %. While the slider is dragged the layout follows at once and the fonts are
+  baked again on release. Sizing text from the monitor's physical size is now an option,
+  "Comfortable for this screen", off by default (MCP `interface_size_comfortable` in place of
+  `interface_size_auto`). A size the window can't fit is held, and the setting says so.
 - Timeline: one glass row on the 4 px grid, everything centred on it: Play, the scrubber (the
   remaining width), then the step and the time right-aligned in fixed monospace widths so
   the digits don't jitter, then Live; 8 px within a group and 16 px between groups. The

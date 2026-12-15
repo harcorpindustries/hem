@@ -62,9 +62,11 @@ typedef struct HemScaleInfo {
 /** Physical pixels per inch of `scr`, or 0 with *source set when unknown or implausible. */
 double hem_screen_ppi(const HemScreen *scr, int *source);
 
-/** The UI scale for `scr` with interface size `pct` (0: Auto, else 75 to 200), rounded up to
- *  sixteenths so fonts stay crisp; never below the floors. `info` may be NULL. */
-float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info);
+/** The UI scale for `scr` with interface size `pct` (75 to 200 % of the system's scale; 100
+ *  is exactly the system's), and, with `comfortable`, the system's scale first fine-tuned
+ *  toward HEM_UI_ARCMIN_TARGET (rounded up to sixteenths). Never below the floors, never
+ *  past the work-area cap. `info` may be NULL. */
+float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemScaleInfo *info);
 
 /** The capital height of the base text at `scale` on a `ppi` display, minutes of arc. */
 double hem_ui_cap_arcmin(double scale, double ppi);

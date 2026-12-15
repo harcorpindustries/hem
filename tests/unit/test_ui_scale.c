@@ -1,9 +1,10 @@
 /*
- * The adaptive interface size (src/app/ui_scale.c; DESIGN.md, "Adaptive size"): the density
- * from a monitor's physical size, Auto's fine-tuning toward a 21 arcminute capital height at
- * 600 mm within its bounds of the system's scale, the fallbacks when the size is missing or
- * implausible, the floors (16 arcminutes, a 24 px row at least 24 CSS reference pixels), and
- * the layout classes' hysteresis.
+ * The interface size (src/app/ui_scale.c; DESIGN.md, "Interface size"): 100 % is exactly the
+ * system's scale; the 5 % steps; the density from a monitor's physical size; the comfortable
+ * mode's fine-tuning toward a 21 arcminute capital height at 600 mm within its bounds; the
+ * fallbacks when the size is missing or implausible; the floors (a 24 px row at least 24 CSS
+ * reference pixels; 16 arcminutes in the comfortable mode); the work-area cap; and the layout
+ * classes' hysteresis.
  */
 #include "hem_test.h"
 
@@ -39,7 +40,7 @@ static void test_density(void) {
     CHECK(hem_screen_ppi(&aspect, &src) == 0.0 && src == HEM_SCALE_IMPLAUSIBLE);
 }
 
-static void test_auto(void) {
+static void test_comfortable(void) {
     static const struct {
         const char *name;
         int w, h, mm_w, mm_h;
@@ -54,7 +55,10 @@ static void test_auto(void) {
     for (size_t i = 0; i < sizeof k / sizeof k[0]; ++i) {
         const HemScreen s = screen(k[i].w, k[i].h, k[i].mm_w, k[i].mm_h, k[i].os);
         HemScaleInfo info;
-        const float sc = hem_ui_scale_compute(&s, 0, &info);
+        /* 100 %: exactly the system's scale, as HEM 1.8 drew */
+        CHECK(hem_ui_scale_compute(&s, 100, 0, NULL) == k[i].os);
+        /* comfortable for this screen */
+        const float sc = hem_ui_scale_compute(&s, 100, 1, &info);
         printf("  %-30s %4.0f ppi: scale %.3f (x%.2f of the system's), capital %.1f'\n", k[i].name,
                info.ppi, sc, info.factor, info.cap_arcmin);
         CHECK(info.source == HEM_SCALE_PHYSICAL);
@@ -68,7 +72,7 @@ static void test_auto(void) {
     /* a dense display where the system's scale is already large: Auto brings it toward 21' */
     const HemScreen big = screen(2560, 1600, 286, 179, 4.0f);
     HemScaleInfo bi;
-    hem_ui_scale_compute(&big, 0, &bi);
+    hem_ui_scale_compute(&big, 100, 1, &bi);
     CHECK(bi.factor < 1.0f);
     CHECK(fabs(bi.cap_arcmin - HEM_UI_ARCMIN_TARGET) < 2.5);
 }
@@ -77,31 +81,35 @@ static void test_fallback(void) {
     /* no physical size: the system's scale, nothing finer */
     const HemScreen none = screen(1920, 1080, 0, 0, 1.5f);
     HemScaleInfo info;
-    CHECK(hem_ui_scale_compute(&none, 0, &info) == 1.5f);
+    CHECK(hem_ui_scale_compute(&none, 100, 1, &info) == 1.5f);
     CHECK(info.source == HEM_SCALE_NO_SIZE && info.ppi == 0.0f);
     const HemScreen junk = screen(1920, 1080, 16, 9, 1.0f);
-    CHECK(hem_ui_scale_compute(&junk, 0, &info) == 1.0f && info.source == HEM_SCALE_IMPLAUSIBLE);
+    CHECK(hem_ui_scale_compute(&junk, 100, 1, &info) == 1.0f &&
+          info.source == HEM_SCALE_IMPLAUSIBLE);
     /* a chosen size: that share of the system's scale */
-    CHECK(hem_ui_scale_compute(&none, 200, NULL) == 3.0f);
-    /* below the system's scale without a density to check against: held at the system's */
-    CHECK(hem_ui_scale_compute(&none, 75, &info) == 1.5f && info.floored);
+    CHECK(hem_ui_scale_compute(&none, 200, 0, NULL) == 3.0f);
+    /* every 5 % step, exactly */
+    CHECK(fabsf(hem_ui_scale_compute(&none, 115, 0, NULL) - 1.725f) < 1e-5f);
+    /* below the system's scale with no density to check: as asked */
+    CHECK(fabsf(hem_ui_scale_compute(&none, 75, 0, &info) - 1.125f) < 1e-5f && !info.floored);
 }
 
 static void test_floors(void) {
-    /* 75 % on a 92 ppi monitor would put the capital under 16' and a row under 24 CSS px */
+    /* 75 % on a 92 ppi monitor would put a row under 24 CSS px */
     const HemScreen d24 = screen(1920, 1080, 531, 299, 1.0f);
     HemScaleInfo info;
-    hem_ui_scale_compute(&d24, 75, &info);
+    hem_ui_scale_compute(&d24, 75, 0, &info);
     CHECK(info.floored);
-    CHECK(info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
     const double row_mm = HEM_UI_ROW * info.scale * 25.4 / info.ppi;
     const double ref_mm = HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM *
                           tan(HEM_UI_REF_PX_DEG * 3.14159265358979323846 / 180.0);
     CHECK(row_mm >= ref_mm - 1e-9);
-    /* 75 % on a dense laptop panel: allowed, the floors hold anyway */
-    const HemScreen lap = screen(2560, 1600, 286, 179, 2.0f);
-    hem_ui_scale_compute(&lap, 75, &info);
-    CHECK(info.scale >= 1.5f && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+    /* comfortable, 75 %: the capital still at 16' or more */
+    hem_ui_scale_compute(&d24, 75, 1, &info);
+    CHECK(info.floored && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+    /* the platform's own size (100 %) is never raised by a floor */
+    hem_ui_scale_compute(&d24, 100, 0, &info);
+    CHECK(info.scale == 1.0f && !info.floored);
 }
 
 static void test_work_area_cap(void) {
@@ -111,7 +119,7 @@ static void test_work_area_cap(void) {
     lap.work_w = 2560;
     lap.work_h = 1600;
     HemScaleInfo info;
-    const float s = hem_ui_scale_compute(&lap, 200, &info);
+    const float s = hem_ui_scale_compute(&lap, 200, 0, &info);
     CHECK(info.capped);
     CHECK(2560.0f / s >= (float)HEM_UI_LEAST_W && 1600.0f / s >= (float)HEM_UI_LEAST_H - 1.0f);
     CHECK(s < 4.0f);
@@ -119,7 +127,7 @@ static void test_work_area_cap(void) {
     HemScreen fhd = screen(1920, 1080, 0, 0, 1.0f);
     fhd.work_w = 1920;
     fhd.work_h = 1080;
-    CHECK(hem_ui_scale_compute(&fhd, 200, &info) == 2.0f && !info.capped);
+    CHECK(hem_ui_scale_compute(&fhd, 200, 0, &info) == 2.0f && !info.capped);
 }
 
 static void test_layout_class(void) {
@@ -141,7 +149,7 @@ static void test_layout_class(void) {
 
 int main(void) {
     RUN_TEST(test_density);
-    RUN_TEST(test_auto);
+    RUN_TEST(test_comfortable);
     RUN_TEST(test_fallback);
     RUN_TEST(test_floors);
     RUN_TEST(test_work_area_cap);

@@ -58,6 +58,7 @@ typedef struct HemWindow {
                            the window widens again */
     int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
     double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
+    double scale_changed_at; /* when its scale last changed (glfwGetTime): fonts wait */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -284,12 +285,12 @@ typedef enum HemSplit {
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
 void hem_app_toggle_focus(App *app);
-/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 25 %
+/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
-/** One step larger (+1) or smaller (-1) from the size in effect, or back to Auto (0). */
+/** One 5 % step larger (+1) or smaller (-1), or back to 100 % (0). */
 void hem_app_step_ui_size(App *app, int dir);
-/** The interface size in effect, percent of the system's scale (Auto's included). */
+/** The interface size in effect, percent of the system's scale (after the work-area cap). */
 int hem_app_ui_size_now(const App *app);
 /** Work out this frame's display settings (glass solid, reduced motion) from HEM's own
  *  settings, the system's and the command line, and hand them to the widgets. */

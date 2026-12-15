@@ -42,27 +42,28 @@ static double scale_for_arcmin(double arcmin, double ppi) {
     return mm * ppi / 25.4 / (HEM_TYPE_BASE * HEM_UI_CAP_PER_PX);
 }
 
-float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
+float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemScaleInfo *info) {
     const double os = scr && scr->os_scale > 0.0f ? scr->os_scale : 1.0;
     int source = HEM_SCALE_NO_SIZE;
     const double ppi = hem_screen_ppi(scr, &source);
-    double s;
     if (pct <= 0) {
-        /* Auto: the system's scale, fine-tuned toward the target angle within the bounds */
-        s = os;
-        if (ppi > 0.0) {
-            const double f = scale_for_arcmin(HEM_UI_ARCMIN_TARGET, ppi) / os;
-            s = os * (f < HEM_UI_AUTO_MIN ? HEM_UI_AUTO_MIN
-                                          : (f > HEM_UI_AUTO_MAX ? HEM_UI_AUTO_MAX : f));
-        }
-    } else {
-        s = os * pct / 100.0;
+        pct = 100;
     }
-    /* the floors: the smallest readable capital height, and a 24 px row at least the
-     * physical size of 24 CSS reference pixels at the viewing distance */
+    /* 100 % is the system's own scale, as the platforms size their apps (the size of HEM
+     * 1.8); "Comfortable for this screen" fine-tunes it toward the target angle first */
+    double base = os;
+    if (comfortable && ppi > 0.0) {
+        const double f = scale_for_arcmin(HEM_UI_ARCMIN_TARGET, ppi) / os;
+        base = os * (f < HEM_UI_AUTO_MIN ? HEM_UI_AUTO_MIN
+                                         : (f > HEM_UI_AUTO_MAX ? HEM_UI_AUTO_MAX : f));
+    }
+    double s = base * pct / 100.0;
+    /* the floors, where the monitor's density is known: a 24 px row never under the physical
+     * size of 24 CSS reference pixels at the viewing distance (WCAG 2.2 2.5.8); and, in the
+     * comfortable mode, the capital never under HEM_UI_ARCMIN_MIN */
     int floored = 0;
     if (ppi > 0.0) {
-        const double text = scale_for_arcmin(HEM_UI_ARCMIN_MIN, ppi);
+        const double text = comfortable ? scale_for_arcmin(HEM_UI_ARCMIN_MIN, ppi) : 0.0;
         const double ref_mm =
             HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM * tan(HEM_UI_REF_PX_DEG * PI / 180.0);
         const double target = ref_mm * ppi / 25.4 / HEM_UI_ROW;
@@ -71,11 +72,10 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, HemScaleInfo *info) {
             s = least;
             floored = 1;
         }
-    } else if (s < os) {
-        s = os; /* nothing to check a smaller size against: not below the system's */
-        floored = pct > 0;
     }
-    s = ceil(s * 16.0 - 1e-9) / 16.0; /* sixteenths, rounded up so the floors still hold */
+    if (comfortable) {
+        s = ceil(s * 16.0 - 1e-9) / 16.0; /* sixteenths, rounded up so the floors still hold */
+    }
     /* the layout needs HEM_UI_LEAST_W x _H logical px: on a monitor too small for the size
      * asked (200 % on a 13 in laptop at 2x), the largest scale that leaves it that much */
     int capped = 0;

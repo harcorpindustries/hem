@@ -747,11 +747,15 @@ if(HEM_BUILD_APP)
       set(_env "HEM_SCREEN=3840x2160:708x399:2")
     endif()
     add_test(NAME gui.smoke_screen_${screen}
-             COMMAND hem --smoke-test 30 --smoke-steps 6 --size ${_size} --ui-size auto
+             COMMAND hem --smoke-test 30 --smoke-steps 6 --size ${_size}
                      --screenshot ${CMAKE_BINARY_DIR}/smoke_screen_${screen}.png)
+    add_test(NAME gui.smoke_screen_${screen}_comfortable
+             COMMAND hem --smoke-test 30 --smoke-steps 6 --size ${_size} --ui-size comfortable
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_screen_${screen}_comfortable.png)
     add_test(NAME gui.a11y_size_${screen}
              COMMAND hem --a11y-test --smoke-steps 2 --size ${_size} --ui-size 200)
-    set_tests_properties(gui.smoke_screen_${screen} gui.a11y_size_${screen} PROPERTIES
+    set_tests_properties(gui.smoke_screen_${screen} gui.smoke_screen_${screen}_comfortable
+                         gui.a11y_size_${screen} PROPERTIES
                          LABELS "gui" TIMEOUT 1800
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config;${_env}")
   endforeach()

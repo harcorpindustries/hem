@@ -121,7 +121,7 @@ static void usage(void) {
         "                        the platform for its tree, then exit (CI); with missing,\n"
         "                        check the app runs on without the AccessKit library; with\n"
         "                        hold, stay up 60 s for a reader in another process\n"
-        "  --ui-size PCT         interface size for this run, 100 to 200 (View > Interface\n"
+        "  --ui-size PCT         interface size: 75 to 200, or comfortable (View > Interface\n"
         "                        size)\n"
         "  --brand-check         with --smoke-test: on the last frame, check the Harcorp\n"
         "                        wordmark's size, room and overlap, fail if wrong (CI)\n"
@@ -263,8 +263,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--no-drag-budget") == 0) {
             a->no_drag_budget = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
-            if (strcmp(argv[i + 1], "auto") == 0) {
-                a->ui_size = -1; /* Auto for this run */
+            if (strcmp(argv[i + 1], "comfortable") == 0) {
+                a->ui_size = -1; /* comfortable for this screen, this run */
                 ++i;
             } else if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) !=
                        0) {
@@ -2907,7 +2907,8 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "effects", app->w->view.effects);
     cJSON_AddBoolToObject(v, "scroll_zoom", app->prefs.scroll_zoom);
     cJSON_AddNumberToObject(v, "interface_size", hem_app_ui_size_now(app));
-    cJSON_AddBoolToObject(v, "interface_size_auto", app->prefs.ui_size == HEM_UI_SIZE_AUTO);
+    cJSON_AddNumberToObject(v, "interface_size_chosen", hem_ui_size_clamp(app->prefs.ui_size));
+    cJSON_AddBoolToObject(v, "interface_size_comfortable", app->prefs.ui_comfortable);
     {
         /* how the size was worked out (DESIGN.md, "Adaptive size") */
         static const char *const sources[3] = {"physical", "no_size", "implausible"};
@@ -3461,8 +3462,10 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         if (cJSON_IsNumber(uis)) { /* percent: text and controls, 75 to 200 */
             hem_app_set_ui_size(app, hem_ui_size_clamp((int)(uis->valuedouble + 0.5)));
         }
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "interface_size_auto"))) {
-            hem_app_set_ui_size(app, HEM_UI_SIZE_AUTO);
+        const cJSON *uic = cJSON_GetObjectItemCaseSensitive(req, "interface_size_comfortable");
+        if (cJSON_IsBool(uic) && cJSON_IsTrue(uic) != app->prefs.ui_comfortable) {
+            app->prefs.ui_comfortable = cJSON_IsTrue(uic);
+            hem_prefs_save(&app->prefs);
         }
         const cJSON *shp = cJSON_GetObjectItemCaseSensitive(req, "show_particles");
         if (cJSON_IsBool(shp)) {
@@ -3753,7 +3756,8 @@ static HemScreen window_screen(App *app) {
 static float display_scale(App *app) {
     const HemScreen scr = window_screen(app);
     HemScaleInfo info;
-    const float s = hem_ui_scale_compute(&scr, app->prefs.ui_size, &info);
+    const float s =
+        hem_ui_scale_compute(&scr, app->prefs.ui_size, app->prefs.ui_comfortable, &info);
     if (app->w->scale_source_logged != info.source + 1) {
         app->w->scale_source_logged = info.source + 1;
         if (info.source == HEM_SCALE_PHYSICAL) {
@@ -3776,31 +3780,20 @@ int hem_app_ui_size_now(const App *app) {
 
 void hem_app_step_ui_size(App *app, int dir) {
     if (dir == 0) {
-        hem_app_set_ui_size(app, HEM_UI_SIZE_AUTO);
+        hem_app_set_ui_size(app, 100); /* back to the system's own size */
         return;
     }
-    /* from the size in effect (Auto's included) to the next 25 % step that way */
-    const int now = hem_app_ui_size_now(app);
-    const int base =
-        app->prefs.ui_size == HEM_UI_SIZE_AUTO
-            ? (dir > 0 ? (now / HEM_UI_SIZE_STEP) * HEM_UI_SIZE_STEP
-                       : ((now + HEM_UI_SIZE_STEP - 1) / HEM_UI_SIZE_STEP) * HEM_UI_SIZE_STEP)
-            : app->prefs.ui_size;
-    hem_app_set_ui_size(app, hem_ui_size_clamp(base + dir * HEM_UI_SIZE_STEP));
+    hem_app_set_ui_size(app, hem_ui_size_clamp(app->prefs.ui_size + dir * HEM_UI_SIZE_STEP));
 }
 
 void hem_app_set_ui_size(App *app, int pct) {
-    const int v = pct == HEM_UI_SIZE_AUTO ? HEM_UI_SIZE_AUTO : hem_ui_size_clamp(pct);
+    const int v = hem_ui_size_clamp(pct);
     if (v == app->prefs.ui_size) {
         return;
     }
     app->prefs.ui_size = v;
     hem_prefs_save(&app->prefs);
-    if (v == HEM_UI_SIZE_AUTO) { /* the frame re-scales */
-        hem_app_notice(app, HEM_COL_ACCENT, "Interface size: Auto");
-    } else {
-        hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v);
-    }
+    hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
 }
 
 /* Usable area of the primary display in screen coordinates (0 x 0 if unknown). */
@@ -3858,18 +3851,29 @@ static void style_for_scale(App *app) {
  * fonts and resize everything that is sized in pixels. */
 static void follow_display_scale(App *app) {
     const float s = display_scale(app);
-    if (fabsf(s - app->w->scale) < 0.01f) {
+    const double now = glfwGetTime();
+    if (fabsf(s - app->w->scale) >= 0.01f) {
+        /* the layout follows at once (a drag on the size slider moves it live) */
+        HEM_INFO("display scale %.2f", (double)s);
+        app->w->scale = s;
+        app->w->scale_changed_at = now;
+        style_for_scale(app);
+        set_size_limits(app);
+    }
+    /* the fonts and the brand images are baked again only once the size rests: when the
+     * pointer is released, or, during a drag, after 0.25 s without a change; never every
+     * frame of a drag */
+    const float px = HEM_TYPE_BASE * app->w->scale;
+    const int down = app->w->nk && app->w->nk->input.mouse.buttons[NK_BUTTON_LEFT].down;
+    if (fabsf(px - app->w->ui.font_px) < 0.01f || (down && now - app->w->scale_changed_at < 0.25)) {
         return;
     }
-    if (hem_ui_renderer_set_font_size(&app->w->ui, HEM_TYPE_BASE * s) != 0) {
+    if (hem_ui_renderer_set_font_size(&app->w->ui, px) != 0) {
         return;
     }
-    HEM_INFO("display scale %.2f", (double)s);
-    app->w->scale = s;
     style_for_scale(app);
-    set_size_limits(app);
     if (app->win_index == 0) { /* the company lockup lives in the main window's renderer */
-        hem_brand_load(&app->brand, &app->w->ui, s);
+        hem_brand_load(&app->brand, &app->w->ui, app->w->scale);
     }
 }
 
@@ -5114,7 +5118,7 @@ int main(int argc, char **argv) {
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
     } else if (args.ui_size < 0) {
-        app.prefs.ui_size = HEM_UI_SIZE_AUTO;
+        app.prefs.ui_comfortable = 1;
     }
     app.force_reduce_transparency = args.reduce_transparency;
     app.force_increase_contrast = args.increase_contrast;

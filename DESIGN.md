@@ -817,33 +817,44 @@ hidden or overlapping controls at each of those sizes and at 200 % text in the s
 window the layout supports, 1024 × 640 logical px (`gui.a11y_small`, `gui.a11y_fhd`, `gui.a11y_fhd2x`, `gui.a11y_small_200`; WCAG 2.2
 1.4.4 and 1.4.10).
 
-### Adaptive size
+### Interface size
 
-The system's content scale is the starting point (`src/app/ui_scale.c`). On **Auto**, the
-default, HEM reads the window's monitor (`glfwGetMonitorPhysicalSize`, its video mode, and
-the content scale), works out the physical density, and fine-tunes the scale so the body
-text's capital height subtends about 21 minutes of arc
-at 600 mm ([ISO 9241-303:2011](docs/standards.md#iso-9241-303) character height, clause 5.5.4:
-16 minutes the least, 20 to 22 preferred; see the note below). The tuning stays within
--20 % and +25 % of the system's scale, so HEM still looks like the rest of the desktop. The
-smaller bound is narrower because below -20 % a 24 px row on a common monitor gets under the
-2.5.8 floor anyway. A chosen size (75 % to 200 %) replaces the tuning. Two floors
-hold over both: the capital never under 16 minutes of arc, and a 24 px row never under the
-physical size of 24 CSS reference pixels (0.0213° each) at 600 mm (WCAG 2.2 2.5.8). Where the
-monitor reports no size, or one that can't be right (0 mm, under 50 or over 600 ppi, pixels
-that aren't square: a projector or EDID junk), Auto keeps the system's scale, the log says
-so, and a chosen size can't go below the system's. The scale is rounded up to sixteenths so
-fonts stay crisp. It is worked out again every frame from the monitor under the window's
-centre, so a window moved to another display, or a content-scale or monitor change, re-bakes
-the fonts and the brand images at once.
+**100 % is the platform's size.** HEM's default is the system's own content scale, as each
+platform sizes its apps ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)): on a Mac the
+backing scale, on Windows and Linux the display scale. It is exactly the size of HEM 1.8. That
+size may be under the 16 minutes of arc ISO 9241-303
+([ISO 9241-303:2011](docs/standards.md#iso-9241-303) character height, clause 5.5.4) gives for
+a 600 mm viewing distance (see the table and the note below); the interface size makes it
+larger.
+
+**The interface size** (Settings > Appearance, View > Interface size) is a slider from 75 %
+to 200 % of the system's scale in 5 % steps, with its value shown; 200 % is what WCAG 2.2
+1.4.4 asks text to reach. Cmd/Ctrl+= and Cmd/Ctrl+- move it 5 %, Cmd/Ctrl+0 goes back to
+100 %. While the slider is dragged the layout follows at once; the fonts and the brand images
+are baked again when the pointer is released, or after 0.25 s without a change, never every
+frame. Nuklear's command buffer holds rectangles, lines, text and glass in whole device
+pixels, so edges stay crisp at any fractional scale. The size is saved in the prefs, is a
+named slider in the accessibility tree, and the MCP `app_control` view action reads and sets
+it (`interface_size`, a number from 75 to 200, rounded to its 5 % step).
+
+**Comfortable for this screen** (a switch under the slider, off by default) first fine-tunes
+the system's scale from the monitor's physical size (`src/app/ui_scale.c`:
+`glfwGetMonitorPhysicalSize`, its video mode and the content scale give the density) so the
+body text's capital height subtends about 21 minutes of arc at 600 mm, within -20 % and
++25 %, never under 16 minutes; the slider then applies on top. Where the monitor reports no
+size, or one that can't be right (0 mm, under 50 or over 600 ppi, pixels that aren't square:
+a projector or EDID junk), it keeps the system's scale and the log says so. In either mode a
+24 px row never falls under the physical size of 24 CSS reference pixels (0.0213° each) at
+600 mm (WCAG 2.2 2.5.8) where the density is known, which only a size under 100 % can reach.
+The scale is worked out again every frame from the monitor under the window's centre, so a
+window moved to another display follows it.
 
 The capital height is measured on the font as HEM draws it. Nuklear sizes a font with
 stb_truetype's `ScaleForPixelHeight`, so the 14 px base is ascender to descender (Inter 4.1:
 hhea 1984 + 494 = 2478 units), and the capital (OS/2 `sCapHeight` 1490) is 0.6013 of it:
-8.42 px at the 14 px base. At 600 mm that is under 16 minutes of arc at the system's scale on
-most desktop monitors, so Auto, and the floor, make HEM larger than it was:
+8.42 px at the 14 px base:
 
-| Monitor | Density | Before (system scale) | Auto | Capital on Auto |
+| Monitor | Density | At 100 % | Comfortable | Capital when comfortable |
 | --- | --- | --- | --- | --- |
 | 24 in, 1920 × 1080 at 1x | 91.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
 | 27 in, 2560 × 1440 at 1x | 108.9 ppi | 11.2 minutes of arc | ×1.44 (the 16-minute floor) | 16.2 minutes of arc |
@@ -855,15 +866,16 @@ most desktop monitors, so Auto, and the floor, make HEM larger than it was:
 
 One limit sits above the floors: the layout is proven down to 960 × 540 logical px
 (`gui.a11y_size`), so a scale that would leave the monitor's work area smaller than that is
-held at the largest that doesn't, and the state's `view.display_size.capped` says so. On a
-13 in laptop at 2x that is ×1.31 whether Auto or 200 % is asked for. Its capital is then 14.1
+held at the largest that doesn't, the state's `view.display_size.capped` says so, and so does
+a note under the slider. On a 13 in laptop at 2x that is ×1.31 whether comfortable or 200 %
+is asked for. Its capital is then 14.1
 minutes of arc at 600 mm, under the 16-minute floor; at the 500 mm a laptop is usually seen
 from it is 17.0. The screen is too small for both the floor at 600 mm and the layout, and the
 layout wins, so nothing is cut off.
 
 Note: the arcminute values are the ones HEM was asked to meet; the text of ISO 9241-303 is
 not freely available, and the clause number and the 16 / 20-22 minute values have not been
-checked against it here.
+checked against it here. They drive only the comfortable mode.
 
 The layout follows the window's width in logical px, with 40 px of hysteresis at each
 breakpoint (`hem_layout_class`): **compact** under 1200 closes the open left column (the right one too when the view would fall under 480 px beside it, and, under 720 px tall, the log) to their
@@ -871,13 +883,14 @@ strips (drawers), so the view keeps its room, and opens them again when the wind
 **regular** is the layout described above; **wide** from 2200 puts Simulation beside Probes
 at full height, so plots get the room rather than everything growing. Settings > Appearance and
 View > Interface size choose the size; the MCP `app_control` view action reads and sets it
-(`interface_size`, `interface_size_auto`; the state's `view.display_size` explains it).
+(`interface_size`, `interface_size_comfortable`; the state's `view.display_size` explains it).
 
 CI simulates monitors with `HEM_SCREEN=WxH:MMWxMMH:SCALE`: a 13 in laptop (2560 × 1600 at
 2x), 24 in (1920 × 1080 at 1x), 27 in (2560 × 1440 at 1x) and 32 in (3840 × 2160 at 1.5x and
-2x) displays, each with a screenshot (`gui.smoke_screen_*`) and the keyboard walk at 200 %
-(`gui.a11y_size_*`); `unit.ui_scale` tests the density, Auto's bounds, the fallbacks, the
-floors and the hysteresis.
+2x) displays, each with a screenshot at 100 % (`gui.smoke_screen_*`), one comfortable
+(`gui.smoke_screen_*_comfortable`) and the keyboard walk at 200 % (`gui.a11y_size_*`);
+`unit.ui_scale` tests 100 % against the system's scale, the 5 % steps, the density, the
+comfortable mode's bounds, the fallbacks, the floors, the cap and the hysteresis.
 
 ### Drop shadow
 
@@ -984,7 +997,8 @@ accessibility tree and each readable and settable over MCP (`app_control` view a
 
 | Setting | Values | MCP |
 | --- | --- | --- |
-| Interface size | Auto (default) or 75 % to 200 %; Cmd/Ctrl + − 0 | `interface_size`, `interface_size_auto` |
+| Interface size | a slider, 75 % to 200 % in 5 % steps (100 % the system's size, default); Cmd/Ctrl + − 0 | `interface_size` |
+| Comfortable for this screen | Off (default), On | `interface_size_comfortable` |
 | Glass | Auto (follows the system's Reduce Transparency), On, Off | `reduce_transparency` (`system`, `off`, `on`) |
 | Glass transparency | a slider from More solid to Most transparent (default) | `glass_transparency` (0 to 1) |
 | Increase contrast | Follow the system, On, Off | `increase_contrast` |
@@ -2089,7 +2103,7 @@ the same without the budget, for comparison.
 | Cmd/Ctrl+Q; Alt+F4 on Windows | Quit, or Exit on Windows (asks about unsaved changes) |
 | Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
 | Cmd/Ctrl+K | Find a command |
-| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (25 % steps, 75 % to 200 %), Auto |
+| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (5 % steps, 75 % to 200 %), 100 % |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
