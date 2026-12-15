@@ -20,6 +20,12 @@ typedef struct HemUiRenderer {
     WGPUBuffer uniforms;
     WGPUBuffer vbuf, ibuf;
     uint64_t vcap, icap;
+    uint64_t max_bytes; /* the device's largest buffer: the cap on vbuf and ibuf */
+    size_t drawable;    /* this frame's indices safe to draw (hem_ui_convert) */
+    /* draw data seen so far, for the log and `hem --draw-check` */
+    size_t last_vertices, peak_vertices, peak_indices;
+    long overflow_frames; /* frames whose draw data was not drawn whole */
+    int overflow_warned;
     WGPUTexture font_tex;
     WGPUTextureView font_view;
     WGPUSampler sampler;
