@@ -255,6 +255,10 @@ add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
 add_test(NAME unit.logbuf COMMAND test_logbuf)
 set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
+# frames drawn while a window is resized: never nested, only in the loop's wait, not at 0 x 0
+hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
+add_test(NAME unit.live_resize COMMAND test_live_resize)
+set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
 if(TARGET hem_nuklear)
   # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
   # the buffer cap drawn by whole commands
@@ -865,6 +869,14 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/many_sources.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
     set_tests_properties(gui.smoke_many_sources PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the window resized as a drag on its edge does: frames drawn only by the resize
+    # callbacks, each at the framebuffer's size, none inside another, the last one laid out
+    # as a fresh launch at that size (screenshots smoke_resize_<W>x<H>.png)
+    add_test(NAME gui.live_resize
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/live_resize.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
+    set_tests_properties(gui.live_resize PROPERTIES LABELS "gui" TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endif()
   add_test(NAME gui.tour_record
