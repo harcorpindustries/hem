@@ -155,6 +155,24 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
   its switches without their words (names and tooltips kept). The accessibility walk now fails
   if any control reaches out of its own area.
+
+- App: dragging a window's edge no longer squeezes or stretches the picture until the mouse
+  is let go. On macOS and Windows the system runs its own event loop during the drag, so the
+  frame loop drew nothing and macOS scaled the last frame to the new size. Every window now
+  has GLFW's framebuffer-size and window-refresh callbacks, which configure the surface at
+  the new framebuffer size and draw a whole frame at once: the UI and the view, laid out for
+  that size. These frames never nest, never step the solver, and skip a minimised window.
+  On macOS the Metal layer keeps old pixels at the top left instead of scaling them, and
+  presents in step with the window's edge while it is dragged. Tests: `unit.live_resize`
+  covers the rules. `gui.live_resize` drags the window through four sizes with the new
+  `hem --resize-test`. It checks that every frame has the framebuffer's size, that no frame
+  nests, and that the last frame's layout equals a fresh launch at that size (`--layout-out`,
+  screenshots `smoke_resize_<W>x<H>.png`).
+
+## [1.8.1] - 2026-12-15
+
+### Fixed
+
 - App: a scene with thousands of point sources (a Rodin coil of 2638) no longer garbles the
   slice view. The UI was drawn with 16-bit vertex indices, so once a frame passed 65 535
   vertices the indices wrapped and joined unrelated vertices into large stray triangles and
@@ -1769,7 +1787,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/harcorpindustries/hem/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
