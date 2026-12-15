@@ -40,6 +40,10 @@ typedef struct McpHostScene {
     char *(*control)(void *user, const char *request, char *err, size_t err_size);
     /* PNG of the app window (malloc'd, *size bytes) or NULL with a message */
     unsigned char *(*screenshot)(void *user, size_t *size, char *err, size_t err_size);
+    /* the app's UI tree (the screen readers' accessibility tree): `request` is a JSON object
+     * with op tree (read it) or act (act on a node) and the tool's arguments; returns the
+     * answer as JSON (malloc'd) or NULL with a message. May be NULL. */
+    char *(*ui)(void *user, const char *request, char *err, size_t err_size);
     void *user;
 } McpHostScene;
 
@@ -94,6 +98,13 @@ void mcp_server_handle(McpServer *srv, const char *message, McpChannel *ch);
 void mcp_server_cancel_all(McpServer *srv);
 /** Cancel every call and job, wait for their threads, free everything. */
 void mcp_server_destroy(McpServer *srv);
+
+/** 1 when a client watches resource `uri` (resources/subscribe, or a subscriptions/listen
+ *  stream of revision 2026-07-28). Any thread. */
+int mcp_server_watched(McpServer *srv, const char *uri);
+/** Tell the clients that watch `uri` that it changed (notifications/resources/updated). Any
+ *  thread. */
+void mcp_server_notify_updated(McpServer *srv, const char *uri);
 
 /** Cancel the calls and end the subscriptions/listen streams that answer on `ch` (an HTTP
  *  client closed its stream: from revision 2026-07-28 that cancels the request). */

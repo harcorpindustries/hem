@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_ui_act","arguments":{"id":"n1f3a9c0b2e4d6f80","action":"click"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"app_ui_act","arguments":{"id":"n2a","action":"set_value","value":"40 dB"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"app_ui_act","arguments":{"id":"n2a","action":"set_value","value":40}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"app_ui_act","arguments":{"id":"n2a","action":"scroll_into_view","window":1}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"app_ui_tree","arguments":{"filter":"visible"}}}

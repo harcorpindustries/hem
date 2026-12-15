@@ -11,9 +11,9 @@ folder.
 | Linux x86_64 | `.AppImage` (built with linuxdeploy at a pinned release), plus a `.tar.gz` |
 
 `make_icons.py` draws the application icon (Pillow) in every size the packages need.
-`make_wordmark.py` derives the one-line Harcorp Industries lockup from the stacked wordmark,
-and `make_brand.py` renders the README banner and the social card
-(see `assets/brand/README.md`). The packages carry no Harcorp image; they name the company
+`make_wordmark.py` rasterises the HARCORP wordmark from its SVG
+(`assets/brand/harcorp_wordmark.svg`), and `make_brand.py` renders the README banner and the
+social card (see `assets/brand/README.md`). The packages carry no Harcorp image; they name the company
 in text.
 
 ## Signing (optional)
