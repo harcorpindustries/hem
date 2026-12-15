@@ -77,6 +77,9 @@ typedef struct HemWindow {
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
+    HemRect r_canvas; /* where the view is drawn: the whole window under the header, with the
+                         side columns and the log floating over it as glass; r_view is its
+                         safe area, the part they leave clear (fit, framing, overlays) */
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
     int narrow_head, narrow_bottom;
     int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots

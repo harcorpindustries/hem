@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- The view fills the window below the header, and the side columns and the log float over it
+  as live glass, as the timeline does. Fit, the axis views, the first view and the slice frame
+  the part the panels leave clear, so nothing starts under a panel; input over a panel goes to
+  it and anywhere else to the view. The probe plot keeps its solid well. Glass Off, Increase
+  Contrast and Reduce Transparency draw the panels solid.
 - Interface size: 100 % is again the size the system gives apps, exactly HEM 1.8's, and the
   default; the size is a slider from 75 % to 200 % in 5 % steps with its value shown
   ([WCAG 2.2](docs/standards.md#wcag) 1.4.4), and Cmd/Ctrl+= and - move it 5 % and Cmd/Ctrl+0

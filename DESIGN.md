@@ -10,7 +10,7 @@ design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 
 1. **Minimal and flat.** Surfaces are separated by spacing, tone, and on glass by tint and
    blur, never by borders, rims or gradients. Only floating layers (menus, sheets, popovers)
-   cast a shadow; docked panels, plots and the 3D view stay flat. If a divider seems
+   cast a shadow; the panels over the view, plots and the 3D view stay flat. If a divider seems
    necessary, try more space first.
 2. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
    near-black so the colormapped slice and plot traces carry the attention.
@@ -181,7 +181,7 @@ on the panel, given in brackets.
 | Token | Hex | Use |
 | --- | --- | --- |
 | `HEM_COL_BG` | `#0B0B0D` | App background, the gaps between panels |
-| `HEM_COL_PANEL` | `#15151A` | Docked panels: solid and flat |
+| `HEM_COL_PANEL` | `#15151A` | Panels drawn solid (Glass Off, Increase Contrast, Reduce Transparency), view windows |
 | `HEM_COL_RAISED` | `#1C1C1F` | Solid patches on glass; menus, sheets and dialogs when glass is drawn solid |
 | `HEM_COL_HEADER` | `#FFFFFF1A` (`#2D2D31`) | Idle control fill: buttons, combos, segmented track |
 | `HEM_COL_HOVER` | `#FFFFFF24` (`#36363A`) | Control hover |
@@ -605,7 +605,7 @@ written in the map.
 | 8 | Glass on containers only (menus, sheets, popovers, panels over the viewport) under rules (a) to (e) below. | WCAG 2.2 1.4.3; [EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7; [ISO 9241-171:2025](docs/standards.md#iso-9241-171) |
 | 9 | No rim, border, edge, outline, inner highlight or stroke on glass, switches or any control. The off switch track is a solid fill. | WCAG 2.2 1.4.11, met by fill contrast |
 | 10 | Radii: controls 6 → 8 px; panels, menus and dialogs 8 → 12 px. | Harc first |
-| 11 | Drop shadows on floating layers only (menus, sheets, popovers, tooltips, notices). Docked panels, plots and the 3D view stay flat. | ISO 9241-112:2025 |
+| 11 | Drop shadows on floating layers only (menus, sheets, popovers, tooltips, notices). The panels over the view, plots and the 3D view stay flat. | ISO 9241-112:2025 |
 | 12 | Motion: 0.28 s on the spring cubic-bezier(.32,.72,0,1); none under Reduce Motion. | WCAG 2.2 2.3.3; ISO 9241-171:2025 |
 | 13 | Harc's 4 px spacing grid (`--s-1` to `--s-10`, 4 to 40 px) with no visible size change. | ISO 9241-112:2025 |
 | 14 | Inter at the current 14 px base; Harc's 17 px type scale is not adopted. | User exception (b) |
@@ -732,7 +732,7 @@ panel. Sizes are logical px.
 
 Glass goes on containers only: menus and submenus, context menus, sheets and dialogs,
 popovers (combo lists, tooltips, notices) and the panels over the viewport (the view tabs,
-the 3D view's bar, tour captions). Docked panels are solid `HEM_COL_PANEL` and flat. A glass
+the 3D view's bar, tour captions) and the panels that float over the view (below). A glass
 surface has four layers, from the back:
 
 1. the backdrop, blurred (and bent just inside the edge, where the bend is allowed);
@@ -756,11 +756,34 @@ Harc's floating tint; over a white one it is 80.7 %. A container that needs more
 at once; one that can do with less eases toward it over about 150 ms (at once under Reduce
 Motion), so the text never drops under 4.5:1. `unit.contrast` proves the tint over every grey
 backdrop from black to white (a coloured backdrop whose brightest channel is the same is
-darker). Harc's lens setting (60 %, 6 px) isn't used, because docked panels aren't glass. CI
+darker). Harc's lens setting (60 %, 6 px) isn't used. CI
 takes screenshots of glass over the bright running field (`smoke_glass_field`), over the 3D
 view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's bar
 over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the whole bar is one glass panel, its
 switches on solid patches.
+
+**Panels over the view.** The view (the slice, the 3D view, the other tabs' backdrop) is drawn
+over the whole window below the header (`r_canvas`), and the left column (Scene, Properties,
+or its strip), the right column (Simulation with Grid and Display, Probes, or its strip) and
+the log (or its bar) float over it as live glass, like the timeline row: no solid background
+for the panel or the groups in it, the adaptive tint under the whole panel, text on glass.
+The view keeps a **safe area** (`r_view`), the part the panels leave clear: Fit, the axis
+views, the first view and the 3D camera's centre frame on it (a lens shift in
+`view_proj`, so the picture still fills the window), the slice is fitted in it, and every
+overlay (tabs, toolbar, timeline, colour bar, hint, notices) sits in it. Input over a panel
+goes to the panel; anywhere else on the view, the gaps between panels included, it goes to
+the view (orbit, pan, zoom, pick). The probe plot keeps its opaque well (`HEM_COL_WELL`)
+inside the glass, so its thin traces keep at least 6.27:1 whatever is behind the panel
+(`unit.contrast`, `test_glass_panels`, which also proves label-2 on panel glass over grey
+backdrops from black to white). Glass Off, Increase Contrast and Reduce Transparency draw every
+panel solid again. Collapsed columns float as glass strips; in a compact window the columns
+close to them as before.
+
+**Cost.** Blurring the panels every frame is the largest glass area HEM draws. Measured the way
+`gui.slice_drag` measures a drag (`--drag-slice`: 1600 × 900, the solver on auto speed, so
+the frame stays near its budget and the cost shows as solver throughput), glass on against
+drawn solid, before and after the panels became glass. CI runs the same four cases
+(`gui.glass_cost_*`) and prints them; the numbers are in the pull request.
 
 The five rules:
 
@@ -905,7 +928,7 @@ comfortable mode's bounds, the fallbacks, the floors, the cap and the hysteresis
 
 Floating layers (menus, context menus, sheets, dialogs, popovers, tooltips, notices) take
 Harc's `--lens-shadow`: two layers, y 14 px, blur 34 px, spread −10 px at 70 % black, and
-y 2 px, blur 6 px at 30 % black. Docked panels, the panels over the viewport, plots and the
+y 2 px, blur 6 px at 30 % black. The side panels and the log, the panels over the viewport, plots and the
 3D view stay flat. The shadow is never a line: it fades out from the layer's edge.
 
 ### Switch

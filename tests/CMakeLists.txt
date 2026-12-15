@@ -706,6 +706,19 @@ if(HEM_BUILD_APP)
   # the _before run reports the same without the drag's frame budget, for comparison
   add_test(NAME gui.slice_drag
            COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  # the glass's frame cost: the same timing in the slice and the 3D view, glass on and drawn
+  # solid (DESIGN.md, "Glass", Cost)
+  add_test(NAME gui.glass_cost_slice COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  add_test(NAME gui.glass_cost_slice_solid
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --reduce-transparency)
+  add_test(NAME gui.glass_cost_3d
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --view 3d)
+  add_test(NAME gui.glass_cost_3d_solid
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --view 3d
+                   --reduce-transparency)
+  set_tests_properties(gui.glass_cost_slice gui.glass_cost_slice_solid gui.glass_cost_3d
+                       gui.glass_cost_3d_solid PROPERTIES LABELS "gui" TIMEOUT 1200
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.slice_drag_before
            COMMAND hem --smoke-test 260 --drag-slice --no-drag-budget --size 1600x900)
   set_tests_properties(gui.slice_drag gui.slice_drag_before PROPERTIES LABELS "gui" TIMEOUT 1200

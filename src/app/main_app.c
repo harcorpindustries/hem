@@ -1103,6 +1103,10 @@ static void compute_layout(App *app) {
     app->w->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
     app->w->r_view =
         (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap, body_h};
+    /* the view is drawn under the panels to the window's edges below the header (DESIGN.md,
+     * "Glass"): they float over it; a view window has no panels */
+    app->w->r_canvas =
+        app->win_index ? app->w->r_view : (HemRect){0.0f, body_y - gap, W, H - (body_y - gap)};
     /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
      * share, each at least 96 px */
     {
@@ -1380,10 +1384,22 @@ static int mouse_in_view(const App *app) {
     if (app->start_open || app->w->menu_open || app->sheet || app->confirm_open) {
         return 0;
     }
-    const HemRect v = app->w->r_view;
-    if (!(app->w->mouse_x >= v.x && app->w->mouse_x < v.x + v.w && app->w->mouse_y >= v.y &&
-          app->w->mouse_y < v.y + v.h)) {
+    /* anywhere on the drawn view that no floating panel covers: the panels take their own
+     * input, the gaps between them reach the view */
+    const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
+    const double mx = app->w->mouse_x, my = app->w->mouse_y;
+    if (!(mx >= v.x && mx < v.x + v.w && my >= v.y && my < v.y + v.h)) {
         return 0;
+    }
+    if (app->win_index == 0) {
+        const HemRect over[4] = {app->w->r_status, app->w->r_left, app->w->r_right, app->w->r_log};
+        for (int i = 0; i < 4; ++i) {
+            const HemRect p = over[i];
+            if (p.w > 0.0f && p.h > 0.0f && mx >= p.x && mx < p.x + p.w && my >= p.y &&
+                my < p.y + p.h) {
+                return 0;
+            }
+        }
     }
     const HemRect g = app->w->r_agent;
     if (app->agent_card && app->w->mouse_x >= g.x && app->w->mouse_x < g.x + g.w &&
@@ -2361,7 +2377,9 @@ static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
 
 /* Upload per-frame uniforms; must happen before encoding the pass. */
 static void prepare_frame(App *app, float t) {
-    const HemRect v = app->w->r_view;
+    /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
+    const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
+    const HemRect safe = app->w->r_view;
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;
@@ -2378,6 +2396,7 @@ static void prepare_frame(App *app, float t) {
                                   glfwGetTime() < app->w->nav_until ||
                                   app->sim.state == HEM_SIM_RUNNING;
         hem_app_hidden_sync(app); /* objects hidden by View > Hide / Isolate */
+        hem_view3d_set_safe(&app->w->v3d, safe.x, safe.y, safe.w, safe.h);
         hem_view3d_prepare(&app->w->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, app->w->slice,
                            &app->w->view, app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h,
@@ -2545,7 +2564,7 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
     const WGPUTextureView dst = via ? hem_glass_frame_view(&app->w->glass) : target;
     WGPURenderPassEncoder pass = begin_pass(enc, dst, 1);
     uint32_t sc[4];
-    clamp_rect(app, app->w->r_view, sc);
+    clamp_rect(app, app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view, sc);
     if (sc[2] > 0 && sc[3] > 0) {
         wgpuRenderPassEncoderSetScissorRect(pass, sc[0], sc[1], sc[2], sc[3]);
         hem_backdrop_draw(&app->w->backdrop, pass);

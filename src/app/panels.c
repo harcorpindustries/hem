@@ -1623,13 +1623,35 @@ static void properties(App *app) {
     }
 }
 
+/* The side columns, their strips and the log float over the view as glass (DESIGN.md,
+ * "Glass"): no solid background, for the window or the groups in it, while it is drawn;
+ * adaptive glass under the whole window; and text on glass. Glass Off, Increase Contrast and
+ * Reduce Transparency draw the glass solid. */
+static int panel_begin(App *app, const char *name, struct nk_rect r, nk_flags flags) {
+    struct nk_context *ctx = app->w->nk;
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    const int open = nk_begin(ctx, name, r, flags);
+    if (open) {
+        hem_ui_glass(nk_window_get_canvas(ctx), r, ctx->style.window.rounding, 0);
+        hem_ui_glass_text(1);
+    }
+    return open;
+}
+
+static void panel_end(App *app) {
+    struct nk_context *ctx = app->w->nk;
+    hem_ui_glass_text(0);
+    nk_end(ctx);
+    nk_style_pop_style_item(ctx);
+}
+
 static void world_tree(App *app);
 
 static void scene_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
-    if (!nk_begin(ctx, "scene", nkr(app->w->r_scene), NK_WINDOW_BORDER)) {
-        nk_end(ctx);
+    if (!panel_begin(app, "scene", nkr(app->w->r_scene), NK_WINDOW_BORDER)) {
+        panel_end(app);
         return;
     }
     if (section_button(app, "Scene", HEM_ICON_CHEVRON_LEFT,
@@ -1809,7 +1831,7 @@ static void scene_panel(App *app) {
         }
         hem_ui_combo_chevron(ctx, ib);
     }
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* The World group of the scene tree: the world model's settings and lists (kept as JSON in
@@ -1916,8 +1938,8 @@ static void props_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemSim *sim = &app->sim;
     const int locked = sim->sweep_active;
-    if (!nk_begin(ctx, "properties", nkr(app->w->r_props), NK_WINDOW_BORDER)) {
-        nk_end(ctx);
+    if (!panel_begin(app, "properties", nkr(app->w->r_props), NK_WINDOW_BORDER)) {
+        panel_end(app);
         return;
     }
     {
@@ -1939,7 +1961,7 @@ static void props_panel(App *app) {
         const float w = nk_window_get_content_region(ctx).w;
         nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, msg, w, app->w->scale), 1);
         hem_ui_note(ctx, msg, HEM_COL_WARN, app->w->scale);
-        nk_end(ctx);
+        panel_end(app);
         return;
     }
     if (app->sim.has_scene && hem_sel_can_delete(app->sel_kind)) {
@@ -1970,7 +1992,7 @@ static void props_panel(App *app) {
         }
     }
     properties(app);
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* -------------------------------------------------------------- control panel */
@@ -2183,8 +2205,8 @@ static void control_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     const float s = app->w->scale;
-    if (!nk_begin(ctx, "control", nkr(app->w->r_sim), NK_WINDOW_BORDER)) {
-        nk_end(ctx);
+    if (!panel_begin(app, "control", nkr(app->w->r_sim), NK_WINDOW_BORDER)) {
+        panel_end(app);
         return;
     }
     char buf[160];
@@ -2246,7 +2268,7 @@ static void control_panel(App *app) {
     /* Display: how the field is drawn (the Display menu has the same settings). Label column,
      * then the control, so every control starts at one x */
     if (!fold_section(app, "Display", HEM_FOLD_DISPLAY, "the display settings")) {
-        nk_end(ctx);
+        panel_end(app);
         return;
     }
     const float lw = S(HEM_UI_LABEL_W);
@@ -2360,7 +2382,7 @@ static void control_panel(App *app) {
         nk_spacing(ctx, 1);
     }
 
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* Particles: rows under the plot (count, kinetic and field energy, then the current each
@@ -2519,8 +2541,8 @@ static void probes_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     const float s = app->w->scale;
-    if (!nk_begin(ctx, "probes", nkr(app->w->r_probes), NK_WINDOW_BORDER)) {
-        nk_end(ctx);
+    if (!panel_begin(app, "probes", nkr(app->w->r_probes), NK_WINDOW_BORDER)) {
+        panel_end(app);
         return;
     }
     char buf[160];
@@ -2603,15 +2625,15 @@ static void probes_panel(App *app) {
     if (particle_rows(app) > 0) {
         particles_block(app);
     }
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* -------------------------------------------------------------- log panel */
 
 static void log_panel(App *app) {
     struct nk_context *ctx = app->w->nk;
-    if (!nk_begin(ctx, "log", nkr(app->w->r_log), NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
-        nk_end(ctx);
+    if (!panel_begin(app, "log", nkr(app->w->r_log), NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+        panel_end(app);
         return;
     }
     if (section_button(app, "Log", HEM_ICON_CHEVRON_DOWN, "Collapse the log (" MOD "3 hides it)")) {
@@ -2683,7 +2705,7 @@ static void log_panel(App *app) {
     if (hem_theme_font_mono()) {
         nk_style_pop_font(ctx);
     }
-    nk_end(ctx);
+    panel_end(app);
 }
 
 /* -------------------------------------------------------------- collapsed panels */
@@ -2692,7 +2714,7 @@ static void log_panel(App *app) {
 static void column_strip(App *app, const char *name, HemRect r, int which) {
     struct nk_context *ctx = app->w->nk;
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
-    if (nk_begin(ctx, name, nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
+    if (panel_begin(app, name, nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
         const float bs = S(HEM_UI_ROW);
         if (hem_ui_icon_at(ctx, nk_rect(r.x + (r.w - bs) * 0.5f, r.y + S(HEM_UI_PAD_Y), bs, bs),
                            which == 0 ? HEM_ICON_CHEVRON_RIGHT : HEM_ICON_CHEVRON_LEFT,
@@ -2701,7 +2723,7 @@ static void column_strip(App *app, const char *name, HemRect r, int which) {
             hem_app_set_panel(app, which, HEM_PANEL_OPEN);
         }
     }
-    nk_end(ctx);
+    panel_end(app);
     nk_style_pop_vec2(ctx);
 }
 
@@ -2710,7 +2732,7 @@ static void log_strip(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect r = app->w->r_log;
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_PAD_X), S(6)));
-    if (nk_begin(ctx, "log_strip", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
+    if (panel_begin(app, "log_strip", nkr(r), NK_WINDOW_NO_SCROLLBAR)) {
         nk_layout_row_template_begin(ctx, r.h - S(12));
         nk_layout_row_template_push_static(ctx, S(48));
         nk_layout_row_template_push_dynamic(ctx);
@@ -2739,7 +2761,7 @@ static void log_strip(App *app) {
             }
         }
     }
-    nk_end(ctx);
+    panel_end(app);
     nk_style_pop_vec2(ctx);
 }
 
