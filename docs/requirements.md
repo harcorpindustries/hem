@@ -104,6 +104,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-008 | Text and controls shall be drawn at the system's own scale at 100 %, settable from 75 % to 200 % in 5 % steps in the app and over MCP; an optional comfortable mode shall size them from the monitor's physical size; a 24 px row shall never fall under the 24 CSS px target size where the monitor's size is known; the size shall follow the window to another monitor. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.smoke_screen_*`, `gui.a11y_size_*` |
 | REQ-UI-009 | The layout shall follow the window's width (compact, regular, wide) with hysteresis, keeping the view's room in compact windows, and nothing shall clip or overlap at 200 % text. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.a11y_size_*`, `gui.a11y_small_200` |
 | REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
+| REQ-UI-010 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
 
 ## Platform, quality and security
 
