@@ -89,6 +89,8 @@ typedef struct HemPrefs {
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
 } HemPrefs;
 
+/** The defaults, without reading the saved file (`read_only` is kept). */
+void hem_prefs_defaults(HemPrefs *p);
 /** Defaults, then whatever the settings file holds. */
 void hem_prefs_load(HemPrefs *p);
 void hem_prefs_save(const HemPrefs *p);

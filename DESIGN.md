@@ -888,7 +888,9 @@ frame. A sheet is modal and always takes the input: Nuklear marks a window read-
 when another window was above it as it began (the size's notice comes up after the sheet), so
 the sheet clears that mark every frame, and `gui.size_slider` drags the slider, lets go, uses
 the Glass menu, drags it back and presses Cmd/Ctrl + and - with the sheet open (they work
-there too), failing if any of it does nothing. Nuklear's command buffer holds rectangles, lines, text and glass in whole device
+there too), failing if any of it does nothing. The test is self-contained: it opens the sheet
+itself, runs on the default settings without reading or writing the saved ones, and exits
+non-zero on a problem; `gui.size_slider_welcome` runs it over the welcome screen from 85 %. Nuklear's command buffer holds rectangles, lines, text and glass in whole device
 pixels, so edges stay crisp at any fractional scale. The size is saved in the prefs, is a
 named slider in the accessibility tree, and the MCP `app_control` view action reads and sets
 it (`interface_size`, a number from 75 to 200, rounded to its 5 % step).
