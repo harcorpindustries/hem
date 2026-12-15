@@ -1099,7 +1099,7 @@ int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, f
     if (st == NK_WIDGET_INVALID) {
         return 0;
     }
-    HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_SLIDER, name, b);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_SLIDER, name, b);
     if (ak) {
         ak->has_num = 1;
         ak->num = *v;
