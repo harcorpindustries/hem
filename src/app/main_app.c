@@ -2042,10 +2042,26 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     } else if (ctrl) {
         /* other Ctrl / Cmd chords are not shortcuts here */
     } else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) && timeline_shown(app)) {
-        /* step through the recorded frames */
+        /* step through the recorded frames; with Shift, ten at a time */
         const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
         app->tl.playing = 0;
-        hem_timeline_seek(&app->tl, at + (key == GLFW_KEY_LEFT ? -1 : 1));
+        hem_timeline_seek(&app->tl, at + (key == GLFW_KEY_LEFT ? -1 : 1) * (shift ? 10 : 1));
+    } else if ((key == GLFW_KEY_J || key == GLFW_KEY_K || key == GLFW_KEY_L) &&
+               timeline_shown(app)) {
+        /* J one frame back, K pause, L play (from the start when live or at the end) */
+        HemTimeline *tl = &app->tl;
+        if (key == GLFW_KEY_J) {
+            tl->playing = 0;
+            hem_timeline_seek(tl, (tl->reviewing ? tl->cursor : tl->count - 1) - 1);
+        } else if (key == GLFW_KEY_K) {
+            tl->playing = 0;
+        } else {
+            if (!tl->reviewing || tl->cursor >= tl->count - 1) {
+                hem_timeline_seek(tl, 0);
+            }
+            tl->playing = 1;
+            tl->play_acc = 0.0;
+        }
     } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
         hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
@@ -3107,6 +3123,15 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
     cJSON_AddNumberToObject(tl, "frame", app->tl.reviewing ? app->tl.cursor : -1);
     cJSON_AddBoolToObject(tl, "playing", app->tl.playing);
+    cJSON_AddStringToObject(
+        tl, "speed",
+        hem_timeline_speed_names[app->tl.speed >= 0 && app->tl.speed < HEM_TL_SPEEDS
+                                     ? app->tl.speed
+                                     : HEM_TL_SPEED_1X]);
+    if (app->tl.count > 0) {
+        const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
+        cJSON_AddNumberToObject(tl, "step", app->tl.step[at]);
+    }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
     if (sim->has_setup) {
@@ -3362,7 +3387,25 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *fr = cJSON_GetObjectItemCaseSensitive(req, "frame");
         const cJSON *fx = cJSON_GetObjectItemCaseSensitive(req, "fraction");
         const cJSON *pl = cJSON_GetObjectItemCaseSensitive(req, "play");
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
+        const cJSON *sp = cJSON_GetObjectItemCaseSensitive(req, "speed");
+        const cJSON *st = cJSON_GetObjectItemCaseSensitive(req, "step");
+        if (sp) {
+            int k = -1;
+            for (int i = 0; i < HEM_TL_SPEEDS && cJSON_IsString(sp); ++i) {
+                if (strcmp(sp->valuestring, hem_timeline_speed_names[i]) == 0) {
+                    k = i;
+                }
+            }
+            if (k < 0) {
+                rc = -1;
+                snprintf(err, err_size, "speed: one of 0.25x, 1x, 4x, 16x, 30 fps, 60 fps");
+            } else {
+                app->tl.speed = k;
+            }
+        }
+        if (rc != 0) {
+            /* (a bad speed: nothing else changes) */
+        } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
             hem_timeline_live(&app->tl);
         } else if (app->tl.count < 1) {
             rc = -1;
@@ -3371,6 +3414,14 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             hem_timeline_seek(&app->tl, fr->valueint);
         } else if (cJSON_IsNumber(fx)) {
             hem_timeline_seek(&app->tl, (int)lround(fx->valuedouble * (app->tl.count - 1)));
+        } else if (cJSON_IsNumber(st)) {
+            if (st->valuedouble < 0.0 || st->valuedouble > 4294967295.0) {
+                rc = -1;
+                snprintf(err, err_size, "step: a solver step, 0 or more");
+            } else { /* Go to: the recorded frame at or before that step */
+                hem_timeline_seek(&app->tl,
+                                  hem_timeline_frame_at_step(&app->tl, (uint32_t)st->valuedouble));
+            }
         }
         if (rc == 0 && cJSON_IsBool(pl)) {
             if (cJSON_IsTrue(pl) && !app->tl.reviewing) {
@@ -5713,7 +5764,7 @@ int main(int argc, char **argv) {
             hem_ui_frame(dt);
             hem_ui_focus_use(&app.w->focus, app.w->scale); /* the main window's ring */
             hem_ui_set_window_size((float)app.w->fb_w, (float)app.w->fb_h);
-            hem_timeline_update(&app.tl, dt, 30.0);
+            hem_timeline_update(&app.tl, dt, hem_timeline_fps(app.tl.speed));
             last = now;
         }
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {

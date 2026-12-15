@@ -594,6 +594,11 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
                          cy + 0.55f * s, c);
         nk_fill_rect(cv, nk_rect(cx + 0.32f * s, cy - 0.55f * s, 0.28f * s, 1.1f * s), 0, c);
         break;
+    case HEM_ICON_STEP_BACK:
+        nk_fill_triangle(cv, cx + 0.6f * s, cy - 0.55f * s, cx - 0.25f * s, cy, cx + 0.6f * s,
+                         cy + 0.55f * s, c);
+        nk_fill_rect(cv, nk_rect(cx - 0.6f * s, cy - 0.55f * s, 0.28f * s, 1.1f * s), 0, c);
+        break;
     case HEM_ICON_RESET:
     case HEM_ICON_RELOAD: {
         /* 300-degree arc with an arrow head */

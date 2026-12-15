@@ -1796,23 +1796,32 @@ with the recording when the view returns to its plane.
   when it fits on one line and hidden when narrow; with no colour bar the row takes the band's
   width. In a narrow viewport it moves above the colour bar and spans the width.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
-  one another (`--draw-check-here`). It shows once two frames exist. Left to right: an
-  icon-only Play / Pause button; 16 px; the scrubber, which takes the remaining width; 16 px;
-  the step and the time in JetBrains Mono, right-aligned in fixed widths (the widest step
-  and time of the run), 8 px apart, so the digits never jitter; 16 px; on the right a
-  **Live** status tag (white, pulsing while the solver runs) or, while replaying, a **Live**
-  button that returns to the current fields. The row is padded 8 px. When it is too narrow
-  for a 120 px scrubber, the step goes first, then the time; nothing overlaps.
+  one another (`--draw-check-here`). It shows once two frames exist. Left to right:
+  previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
+  the scrubber, which takes the remaining width; 16 px; **Go to** and a typed step field (the
+  recorded frame at or before that solver step is shown); the time in JetBrains Mono,
+  right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
+  menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
+  right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
+  **Live** button that returns to the current fields. The row is padded 8 px. When it is too
+  narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
+  overlaps.
+- **The full playback bar (to come):** the layout canvas's bar also has a loop region between
+  in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
+  an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
+  it, and the colour bar on its own chip above the bar. These are a follow-up.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
   the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
   slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
   screenshots of the row (`--timeline-shot`).
-- **Replaying:** the step and time turn warn coloured, and the probe plot gets a
-  title-coloured marker at the replayed step next to the warn line at the live step. Play
-  runs at 30 recorded frames per second and stops on the last frame; Play on the last frame
-  starts again from the first.
-- **Keys:** Left / Right step one recorded frame while the bar is on screen; Esc returns
-  to live.
+- **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
+  marker at the replayed step next to the warn line at the live step. Play runs at the chosen
+  speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
+  frame starts again from the first.
+- **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
+  ten; J one frame back, K pause, L play; Space runs or pauses the solver; Esc returns to
+  live. The MCP `timeline_seek` tool takes `step` (Go to), `speed` and `play`, and the state
+  reports `timeline.step` and `timeline.speed`.
 
 ### Agent link
 
@@ -2207,7 +2216,8 @@ the same without the budget, for comparison.
 | F2 | Rename the selection |
 | H, I | Hide (or show) the selected object, isolate it |
 | F1 | Keyboard shortcuts |
-| Left / Right | Step through the recorded frames |
+| Left / Right | Step through the recorded frames (Shift: ten at a time) |
+| J / K / L | One recorded frame back, pause, play the recording |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard

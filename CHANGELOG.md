@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The timeline row gains previous and next frame buttons around Play (now the white primary),
+  **Go to** with a typed step, and **Speed** (0.25x, 1x, 4x, 16x, 30 fps, 60 fps); Shift with
+  Left and Right steps ten frames, and J, K and L step back, pause and play. MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  `timeline_seek` takes `step`, `speed` and `play`.
 - Settings > Appearance: interface size, glass (Auto, On, Off), glass transparency (a slider
   that only biases the adaptive tint, never under 4.5:1), increase contrast, reduce motion and
   the refraction bend, with a live preview of glass over a sample gradient. Each is saved in the
