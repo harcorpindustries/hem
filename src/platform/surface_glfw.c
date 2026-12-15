@@ -39,8 +39,7 @@ static void sync_layer_scale(id ns_window, id layer) {
     }
     const double want =
         ((MsgSendRetDouble)objc_msgSend)(ns_window, sel_registerName("backingScaleFactor"));
-    const double have =
-        ((MsgSendRetDouble)objc_msgSend)(layer, sel_registerName("contentsScale"));
+    const double have = ((MsgSendRetDouble)objc_msgSend)(layer, sel_registerName("contentsScale"));
     if (want > 0.0 && (want - have > 1e-3 || have - want > 1e-3)) {
         ((MsgSendDouble)objc_msgSend)(layer, sel_registerName("setContentsScale:"), want);
     }
