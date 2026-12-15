@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 ### Added
 
 - Tests on high-density displays. CI now checks the layout of the main window, the welcome
-  screen and the Settings sheet on a 2x Wayland display (headless Weston), on X11 at 200 %
+  screen and the Settings sheet on a 2x Wayland display (Weston nested in Xvfb), on X11 at 200 %
   and 150 % and on Windows at 150 % and 175 % (the most a CI runner's display allows): the framebuffer matches the window size and
   scale, the interface takes the display's scale, and nothing lies outside the window.
   `hem --layout-out` also reports the platform, the window size, the content scale, the

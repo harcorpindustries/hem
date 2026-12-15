@@ -243,7 +243,7 @@ jobs:
 
       # High-density displays (docs/testing.md "HiDPI displays"): the same layout checks
       # as gui.hidpi_layout (1x above) on displays at 2x and 1.5x
-      - name: HiDPI displays, Linux (headless Wayland at scale 2, X11 at 200 % and 150 %)
+      - name: HiDPI displays, Linux (Wayland at scale 2, X11 at 200 % and 150 %)
         if: env.RUN == 'true' && matrix.gui
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"

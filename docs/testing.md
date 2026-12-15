@@ -157,7 +157,7 @@ window the layout is made for, each with `--layout-out` and `--screenshot`, and 
 | Where | Display | How the scale is set | Checks |
 | --- | --- | --- | --- |
 | `gui.hidpi_layout` in `build (linux-gcc)` | Xvfb, 1x | none | the UI scale follows the content scale (1) |
-| `build (linux-gcc)`, `tests/gui/hidpi_linux.sh` | Headless Weston 13 (pixman renderer), Wayland | output scale 2 (`--scale=2`) | scale 2, platform `wayland` |
+| `build (linux-gcc)`, `tests/gui/hidpi_linux.sh` | Weston 13 (pixman renderer) as a window in Xvfb (its X11 backend), Wayland | output scale 2 (`--scale=2`) | scale 2, platform `wayland` |
 | `build (linux-gcc)`, `tests/gui/hidpi_linux.sh` | Xvfb, X11 | `Xft.dpi` 192 and 144 in the resource database, which GLFW reads as the content scale | scale 2 and 1.5, platform `x11` |
 | `build (windows-msvc)` | The runner's display at 1920 x 1080, WARP | `.github/scripts/win_display_scale.ps1`: the display configuration API, as the Settings app sets the scale | 150 % and 175 %, platform `win32` |
 | `build (macos-arm64)`, `tests/gui/hidpi_mac.py` | The runner's display, 1x | none | `contentsScale == backingScaleFactor`, platform `cocoa` |
@@ -165,7 +165,10 @@ window the layout is made for, each with `--layout-out` and `--screenshot`, and 
 
 GLFW 3.4 is built with both Wayland and X11 on Linux and chooses Wayland when
 `XDG_SESSION_TYPE=wayland` and `WAYLAND_DISPLAY` are set; `hidpi_linux.sh` sets both and
-unsets `DISPLAY`. Windows cannot reach 200 % on a GitHub-hosted runner: the display offers
+unsets `DISPLAY`. Weston runs nested in Xvfb rather than on its headless backend because the
+headless backend offers no seat, and GLFW 3.4 then crashes in `glfwInit` (it asks a NULL
+`wl_seat` for its version); a desktop session always has a seat. The X11 runs start Xvfb
+with `-noreset`, or it would reset when `xrdb` disconnects and drop `Xft.dpi` again. Windows cannot reach 200 % on a GitHub-hosted runner: the display offers
 modes up to 1920 x 1080, where Windows allows 100 to 175 %, and a custom scale takes effect
 only after signing out. 175 % is the highest scale checked there; Wayland and X11 cover 2x.
 macOS runners have no Retina display, and macOS offers no way to give a window a backing
