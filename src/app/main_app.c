@@ -68,6 +68,7 @@ typedef struct AppArgs {
     int no_screen_reader;    /* --no-screen-reader: no accessibility tree this run */
     int ui_size;             /* --ui-size PCT: the interface size for this run */
     int brand_check;         /* --brand-check: check the wordmark's size and room (CI) */
+    int draw_check;          /* --draw-check: the UI's draw data and the views' labels (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -113,6 +114,9 @@ static void usage(void) {
         "                        size)\n"
         "  --brand-check         with --smoke-test: on the last frame, check the Harcorp\n"
         "                        wordmark's size, room and overlap, fail if wrong (CI)\n"
+        "  --draw-check          with --smoke-test: a run that starts in 3D switches to the\n"
+        "                        slice half way; fail if a frame's UI draw data did not fit\n"
+        "                        or labels on the view cover one another on the last frame (CI)\n"
         "  --verbose             debug logging\n",
         hem_version_string());
 }
@@ -217,6 +221,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->layout = argv[++i];
         } else if (strcmp(s, "--brand-check") == 0) {
             a->brand_check = 1;
+        } else if (strcmp(s, "--draw-check") == 0) {
+            a->draw_check = 1;
         } else if (strcmp(s, "--a11y-test") == 0) {
             a->a11y = 1;
             if (a->smoke_frames <= 0) {
@@ -4068,6 +4074,46 @@ static void a11y_check_texts(App *app) {
            bad);
 }
 
+/* `hem --draw-check` (gui.smoke_many_sources): on the last frame, no two labels drawn on the
+ * view cover each other, by the accessibility check's rule (1.4.4, a11y.h), and none went
+ * unchecked. */
+static HemUiAudit g_draw_audit; /* large: keep off the stack */
+
+static void draw_check_begin(void) {
+    g_draw_audit.n = 0;
+    g_draw_audit.n_overlays = 0;
+    g_draw_audit.n_texts = 0;
+    g_draw_audit.n_texts_lost = 0;
+    g_draw_audit.on = 1;
+    hem_ui_audit_set(&g_draw_audit);
+}
+
+static int draw_check_texts(const App *app) {
+    hem_ui_audit_set(NULL);
+    int bad = 0;
+    for (int i = 0; i < g_draw_audit.n_texts; ++i) {
+        for (int j = i + 1; j < g_draw_audit.n_texts; ++j) {
+            const HemA11yRect a = a11y_rect(app, g_draw_audit.texts[i].r);
+            const HemA11yRect b = a11y_rect(app, g_draw_audit.texts[j].r);
+            if (hem_a11y_collide(a, b)) {
+                HEM_FAIL("draw check: \"%s\" at (%.0f, %.0f) and \"%s\" at (%.0f, %.0f) are "
+                         "drawn over one another",
+                         g_draw_audit.texts[i].text, (double)a.x, (double)a.y,
+                         g_draw_audit.texts[j].text, (double)b.x, (double)b.y);
+                ++bad;
+            }
+        }
+    }
+    if (g_draw_audit.n_texts_lost > 0) {
+        HEM_FAIL("draw check: %d more labels than the check holds (%d)", g_draw_audit.n_texts_lost,
+                 HEM_UI_AUDIT_TEXTS_MAX);
+        ++bad;
+    }
+    printf("draw check: %d labels on the view checked for overlap, %d overlap\n",
+           g_draw_audit.n_texts + g_draw_audit.n_texts_lost, bad);
+    return bad;
+}
+
 /* After a Tab: the control with the ring is the expected one, its ring is drawn, it is in
  * view (2.4.7, 2.4.11), nothing drawn over it hides it, and the order reads on (2.4.3). */
 /* 4.1.2 Name, Role, Value: every control drawn in view has a node in the accessibility tree,
@@ -4543,6 +4589,7 @@ int main(int argc, char **argv) {
 
     int rc = 1;
     int brand_failed = 0;
+    int draw_failed = 0;
     int nk_ready = 0;
     HemGpuOptions opt;
     hem_gpu_options_from_env(&opt);
@@ -5070,6 +5117,16 @@ int main(int argc, char **argv) {
         if (app.w->view_mode == 3 && app.prefs.volume.mode != HEM_VOLUME_OFF) {
             hem_volume_update(&app.volume, &app.sim, &app.w->view, &app.prefs.volume);
         }
+        const int draw_last =
+            args.draw_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1;
+        if (args.draw_check && args.smoke_frames > 0 && app.frame == args.smoke_frames / 2 &&
+            app.w->view_mode == 3) {
+            app.w->view_mode = 0; /* as the V key does */
+            HEM_INFO("draw check: from the 3D view to the slice at frame %ld", app.frame);
+        }
+        if (draw_last) {
+            draw_check_begin();
+        }
         a11y_before(&app);
         hem_brand_frame_begin(&app.brand);
         /* the tree: for screen readers (the switch, or the check), or while an agent reads it
@@ -5087,6 +5144,9 @@ int main(int argc, char **argv) {
         if (args.brand_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1 &&
             brand_check(&app) > 0) {
             brand_failed = 1;
+        }
+        if (draw_last && draw_check_texts(&app) > 0) {
+            draw_failed = 1;
         }
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
         hem_sim_settle(&app.sim);
@@ -5175,6 +5235,25 @@ int main(int argc, char **argv) {
             if (args.screenshot && screenshot(&app, args.screenshot) != 0) {
                 rc = 1;
             }
+            if (args.draw_check) {
+                const HemUiRenderer *u = &app.w->ui;
+                HEM_INFO("draw check: at most %zu UI vertices (%zu indices) in a frame, %zu in "
+                         "the last; %ld frames not drawn whole",
+                         u->peak_vertices, u->peak_indices, u->last_vertices, u->overflow_frames);
+                HEM_INFO("draw check: the slice's %d sources and %d probes: %d glyphs near the "
+                         "plane, %d faint dots, %d names",
+                         app.sim.scene.n_sources, app.sim.scene.n_probes, app.w->slice_glyphs,
+                         app.w->slice_dots, app.w->slice_names);
+                if (u->overflow_frames > 0) {
+                    HEM_FAIL("draw check: %ld frames' UI draw data did not fit",
+                             u->overflow_frames);
+                    draw_failed = 1;
+                }
+                if (app.w->view_mode != 0) {
+                    HEM_FAIL("draw check: the run did not end on the slice view");
+                    draw_failed = 1;
+                }
+            }
         }
         nk_clear(app.w->nk);
         if (last) {
@@ -5188,6 +5267,9 @@ done:
     }
     if (brand_failed) {
         rc = 1; /* the wordmark was too small, cut off, over something or not drawn */
+    }
+    if (draw_failed) {
+        rc = 1; /* the UI's draw data overflowed, or labels on the view overlapped */
     }
     if (app.n_wins > 0) {
         windows_to_prefs(&app);
