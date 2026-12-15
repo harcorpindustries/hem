@@ -137,7 +137,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   bar sits in the timeline's band as on the slice, and the hint has a row of its own under it,
   hidden when it doesn't fit. A GUI check fails if two labels on the 3D view overlap.
 
-## [1.8.2] - 2026-12-15
 ## [1.8.3] - 2026-12-15
 
 ### Fixed
