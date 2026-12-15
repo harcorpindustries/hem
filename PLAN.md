@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -626,6 +626,52 @@ Order: items 1 and 2 first (they are the foundation and make every later module 
 built together with the option schema docs of Phase 14b, then 5, 10, 11, 12, 3, 4 (with panels
 in their own windows), 6, 7, 8 and 9.
 
+## Phase 12c—Future-ready foundations
+
+Decisions that are cheap now and expensive later. Items 1–4 shape the layout and architecture and
+are fixed with the Phase 12b design; items 5–9 are planned and built later.
+
+1. **One timeline for any axis.** The playback bar of Phase 12b item 11 scrubs whatever axis a
+   result has: time, frequency ("Go to 2.4 GHz"), a sweep's rows, an optimiser's iterations, a
+   convergence history. It hides when a result has none. Simulated time shows in readable units
+   from femtoseconds to hours. The bar opens into **lanes**, one per physics module, with its
+   steps, coupling exchanges and checkpoints marked, so modules on different time scales
+   (Phase 1.4) are visible together. The same timeline later carries keyframes for animation
+   (Phase C10), so HEM has one timeline, not several.
+2. **The interface is a client of the engine.** The app talks to the simulation engine only
+   through the same interface MCP uses (Phase 13), never through private calls. That gives runs
+   on another machine or in the cloud viewed from a laptop, several windows on one project, a
+   viewer in a browser later, and an agent that sees exactly what the person sees. A CI check
+   fails when UI code calls engine internals directly.
+3. **Design tokens by role.** Every colour, size, spacing, radius (at most 8 px, the user's
+   rule) and motion value is a named role ("panel background", "primary button", "control
+   radius"), never a raw value in code. That leaves room for a light theme (presentations,
+   printing), **Compact** and **Comfortable** densities, and a touch and pen mode with
+   44 px targets (WCAG 2.2 ([WCAG 2.2](docs/standards.md#wcag)) 2.5.5), with no redesign. The token lint
+   (`tests/lint/ui_tokens.py`) is extended to every new role.
+4. **Built for huge scenes.** The outliner draws only the rows on screen, groups, filters and
+   searches, and shows a repeated item as one pattern ("2638 sources, helix") that expands on
+   request. The inspector edits many selected items at once, showing mixed values as mixed.
+   Charts stay readable with many series: beyond about eight, series are told apart by
+   highlighting one at a time, not by colour alone. Budgets (frame time, memory) are tested in
+   CI with scenes of a million objects.
+5. **Ready for other languages.** No fixed-width labels; layouts take text up to twice as long;
+   right-to-left scripts per [UAX #9](docs/standards.md#uax9); number and date formats from
+   [Unicode CLDR](docs/standards.md#cldr) (SI units and symbols, per the [SI Brochure 9th ed.](docs/standards.md#si-units), stay as they are). All
+   strings live in message catalogues from the start.
+6. **Rules for plugin panels.** Plugin UI (Part F) is built only from HEM's components and the
+   option schema, so it inherits the look, accessibility, MCP access, units and the 8 px rule.
+   A plugin cannot draw its own controls except inside a sandboxed canvas panel.
+7. **Clear agent actions.** Everything an agent changes is labelled with "Agent" in the undo
+   history and the log, and can be undone. Anything that costs money (cloud runs), deletes
+   data or leaves the machine asks the person first, every time.
+8. **Notifications.** A notifications centre ("Run finished", "Sweep 4 of 12 done", "Cloud
+   job needs approval"), with optional system notifications, so long runs need no watching.
+   Each notification links to what it is about.
+9. **A screenshot test for every component.** Each component is checked at 75–200 % size,
+   in both densities and in every theme, against a reviewed reference, so the design stays
+   exact as HEM grows.
+
 ## Phase 13—Automation, scripting, optimisation
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
@@ -977,7 +1023,7 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
-| after the design preview | Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) as the base; Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
 | then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
