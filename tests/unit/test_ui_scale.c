@@ -103,7 +103,7 @@ static void test_floors(void) {
     const double row_mm = HEM_UI_ROW * info.scale * 25.4 / info.ppi;
     const double ref_mm = HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM *
                           tan(HEM_UI_REF_PX_DEG * 3.14159265358979323846 / 180.0);
-    CHECK(row_mm >= ref_mm - 1e-9);
+    CHECK(row_mm >= ref_mm - 1e-4); /* (the scale is a float) */
     /* comfortable, 75 %: the capital still at 16' or more */
     hem_ui_scale_compute(&d24, 75, 1, &info);
     CHECK(info.floored && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
