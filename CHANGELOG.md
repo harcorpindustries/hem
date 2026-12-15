@@ -131,6 +131,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
   The standards registry gains the Harc Design System entry.
 
+## [1.8.2] - 2026-12-15
+
+### Fixed
+
+- App: dragging a window's edge no longer squeezes or stretches the picture until the mouse
+  is let go. On macOS and Windows the system runs its own event loop during the drag, so the
+  frame loop drew nothing and macOS scaled the last frame to the new size. Every window now
+  has GLFW's framebuffer-size and window-refresh callbacks, which configure the surface at
+  the new framebuffer size and draw a whole frame at once: the UI and the view, laid out for
+  that size. These frames never nest, never step the solver, and skip a minimised window.
+  On macOS the Metal layer keeps old pixels at the top left instead of scaling them, and
+  presents in step with the window's edge while it is dragged. Tests: `unit.live_resize`
+  covers the rules. `gui.live_resize` drags the window through four sizes with the new
+  `hem --resize-test`. It checks that every frame has the framebuffer's size, that no frame
+  nests, and that the last frame's layout equals a fresh launch at that size (`--layout-out`,
+  screenshots `smoke_resize_<W>x<H>.png`).
+
+## [1.8.1] - 2026-12-15
+
 ### Fixed
 
 - The 3D view's navigation hint no longer runs over the volume's colour-bar labels: the colour
@@ -1756,7 +1775,9 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
+[1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/harcorpindustries/hem/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
