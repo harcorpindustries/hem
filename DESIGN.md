@@ -535,8 +535,8 @@ Alignment rules:
   The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
   lines when the slice reaches up beside them. The pointer readout goes below right of the
   pointer, else below left, above right or above left: the first place wholly inside the
-  view that covers none of the view's labels (the axis lengths, the header and the colour
-  bar).
+  view that covers none of the view's labels (the axis lengths, the header, the colour
+  bar and the marker names).
 
 ## Harc Design System
 
@@ -1169,6 +1169,14 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
 to match in `src/app/ui_theme.c`.
 
+Nuklear's output is drawn with 32-bit vertex indices (`NK_UINT_DRAW_INDEX` in
+`src/app/nk.h`, `WGPUIndexFormat_Uint32` in `src/app/ui_render.c`), so a frame can pass
+65 535 vertices without wrapping. `hem_ui_convert()` (`src/app/ui_drawdata.c`) checks each
+frame's `nk_convert` result and caps the vertex and index buffers at the device's largest
+buffer. A frame that fails to convert is not drawn. A frame over the cap draws its whole
+draw commands from the start that fit, and the rest is left out. Either way the log warns
+once. `unit.ui_drawdata` tests both without a GPU.
+
 ### Menu bar (`src/app/menu.c`)
 
 On Windows and Linux the menus are drawn in the top bar by the app itself; on macOS they are
@@ -1711,6 +1719,21 @@ right after a load or a fix.
   - TF/SF box and source markers: warn. A source marker pulses while it is radiating.
   - Probe markers: accent.
   - Info text: title colour at the top left, with a dim second line.
+- **View markers** (`slice_markers()` in `src/app/panels.c`): a source is a 12 px diamond,
+  a probe a 12 px ring (12 segments, not the 22 of large circles) with four ticks.
+  - Only markers on the plane, or one cell from it (at 47 % opacity), get a glyph. Markers
+    further off are 2 px dots at 27 % opacity with no name, at most one per 3 px bin, so a
+    scene with thousands of sources costs no more than the view's area.
+  - A marker on the plane is named right of its glyph, else left, above or below: the
+    first place wholly in the view that covers no other label (the axis lengths, the header,
+    the colour bar, TF/SF and the names already placed). A name with no clear place is
+    left out.
+  - With more than 40 markers on the plane (`HEM_VIEW_NAMES_MAX`), no names are drawn. The
+    pointer readout names the marker under the pointer (within 10 px) instead, after the
+    value: "X 3 mm  Y 4 mm  Ez +1.2 V/m  ·  w1234".
+  - The axis caption is drawn after the markers, so a glyph never covers it.
+  - All markers go into the overlay's one command buffer, so they reach the GPU in one draw
+    call.
 - The legacy **Effects** toggle (scanlines and vignette) is off by default.
 
 ### 3D view
@@ -1728,7 +1751,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   - The domain box is text colour at 55 %, and the PML outer box is text dim.
   - The TF/SF box is warn, and the far-field box is `#4FA3FF`.
   - The axis triad at the domain minimum uses X `#FF5C5C`, Y accent and Z `#4FA3FF`.
-- **Markers:** sources are warn octahedra, probes `#3DD6C6`, and ports warn boxes.
+- **Markers:** sources are warn octahedra, probes `#3DD6C6`, and ports warn boxes. They're
+  part of the scene's mesh, built again only when the scene changes, and have no names, so
+  thousands of them cost one draw call and no UI vertices.
 - **Field slice:** the live slice texture is drawn in place at 85 % opacity.
 - **Toolbar:** at the top left, with toggles for **X-ray** (30 % fills, no depth) and
   **Slice**, the **volume** button (112 px; reads Volume off / Cloud / Isosurface /

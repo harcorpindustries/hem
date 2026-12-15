@@ -2772,8 +2772,9 @@ static void focus_button(App *app) {
 
 /* -------------------------------------------------------------- viewport overlay */
 
+/* Where pos (a node of comp) is drawn on the slice, and how many cells it lies off the plane. */
 static int project(const App *app, const double pos[3], HemComponent comp, float *sx, float *sy,
-                   int *on_plane) {
+                   int *off_plane) {
     const HemFdtdSetup *g = &app->sim.setup;
     uint32_t ijk[3];
     hem_fdtd_node_for(g, comp, pos, ijk);
@@ -2793,7 +2794,7 @@ static int project(const App *app, const double pos[3], HemComponent comp, float
     const HemRect r = app->w->r_slice;
     *sx = r.x + ((float)ijk[ua] + 0.5f) / (float)w * r.w;
     *sy = r.y + r.h - ((float)ijk[va] + 0.5f) / (float)h * r.h;
-    *on_plane = (int)ijk[app->w->view.axis] == app->w->view.index;
+    *off_plane = abs((int)ijk[app->w->view.axis] - app->w->view.index);
     return 1;
 }
 
@@ -2812,6 +2813,160 @@ static void overlay_text(struct nk_command_buffer *cv, const struct nk_user_font
     nk_draw_text(cv, nk_rect(x, y, tw + 2, f->height), t, len, f, nk_rgba(0, 0, 0, 0),
                  hem_nk(hex, a));
     hem_ui_audit_text(nk_rect(x, y, tw, f->height), t); /* no two labels drawn over each other */
+}
+
+/* Sources and probes on the slice (DESIGN.md "View markers"). Only those on the plane or a
+ * cell from it get a glyph; those further off are faint dots, one per few-pixel bin so
+ * thousands of them cost no more than the view's area, and no name. Names are for markers on
+ * the plane, and only where they cover no other label; above HEM_VIEW_NAMES_MAX markers on the
+ * plane there are none, and the pointer's readout names the marker under it instead. */
+#define HEM_VIEW_NAMES_MAX 40
+#define HEM_VIEW_PLACED    (HEM_VIEW_NAMES_MAX + 8)
+#define HEM_VIEW_MARKER_R  6.0f  /* half a glyph's width */
+#define HEM_VIEW_NAME_GAP  3.0f  /* between a glyph and its name */
+#define HEM_VIEW_DOT       2.0f  /* a marker far off the plane */
+#define HEM_VIEW_DOT_BIN   3.0f  /* at most one dot per bin this wide */
+#define HEM_VIEW_HOVER_R   10.0f /* the readout names a glyph this near the pointer */
+
+typedef struct SliceMarkerName {
+    float x, y; /* the glyph's centre */
+    const char *name;
+    unsigned hex;
+} SliceMarkerName;
+
+typedef struct SliceMarkers {
+    SliceMarkerName names[HEM_VIEW_NAMES_MAX]; /* on the plane, in view: may get a name */
+    int n_names;
+    int n_on;          /* markers on the plane */
+    int n_near;        /* glyphs drawn (on the plane or a cell from it) */
+    int n_far;         /* further off, in view */
+    int n_dots;        /* faint dots drawn for them */
+    const char *hover; /* the glyph under the pointer */
+} SliceMarkers;
+
+static void slice_markers(App *app, struct nk_command_buffer *cv, SliceMarkers *m) {
+    /* a 12-sided reticle ring: a probe is small, 22 segments add vertices and no roundness */
+    static float ring[24];
+    static int ring_init;
+    if (!ring_init) {
+        for (int k = 0; k < 12; ++k) {
+            ring[2 * k] = cosf((float)k * 0.5235988f);
+            ring[2 * k + 1] = sinf((float)k * 0.5235988f);
+        }
+        ring_init = 1;
+    }
+    const HemScene *sc = &app->sim.scene;
+    const HemRect v = app->w->r_view;
+    const float q = S(HEM_VIEW_MARKER_R), bin = S(HEM_VIEW_DOT_BIN), dot = S(HEM_VIEW_DOT);
+    const float lw = S(1.2f), tick_in = S(2), tick_out = S(4); /* the reticle's strokes */
+    const int pulse = ((long)(hem_clock_seconds() * 3.0)) & 1;
+    const float mx = (float)app->w->mouse_x, my = (float)app->w->mouse_y;
+    float best = S(HEM_VIEW_HOVER_R) * S(HEM_VIEW_HOVER_R);
+    const int bins_w = (int)(v.w / bin) + 1, bins_h = (int)(v.h / bin) + 1;
+    unsigned char *seen = NULL;
+    memset(m, 0, sizeof *m);
+    const int n = sc->n_sources + sc->n_probes;
+    for (int k = 0; k < n; ++k) {
+        const int is_src = k < sc->n_sources;
+        const int i = is_src ? k : k - sc->n_sources;
+        const double *pos = is_src ? sc->sources[i].position : sc->probes[i].position;
+        const HemComponent comp = is_src ? sc->sources[i].component : sc->probes[i].component;
+        const unsigned hex = is_src ? HEM_COL_WARN : HEM_COL_ACCENT;
+        float x, y;
+        int off;
+        project(app, pos, comp, &x, &y, &off);
+        m->n_on += off == 0;
+        if (x < v.x - q || x > v.x + v.w + q || y < v.y - q || y > v.y + v.h + q) {
+            continue; /* panned or zoomed out of the view */
+        }
+        if (off > 1) {
+            m->n_far++;
+            const int bx = (int)((x - v.x) / bin), by = (int)((y - v.y) / bin);
+            if (bx < 0 || by < 0 || bx >= bins_w || by >= bins_h) {
+                continue;
+            }
+            if (!seen) {
+                seen = (unsigned char *)calloc((size_t)bins_w * (size_t)bins_h, 1);
+                if (!seen) {
+                    continue;
+                }
+            }
+            unsigned char *b = &seen[(size_t)by * (size_t)bins_w + (size_t)bx];
+            if (!*b) {
+                *b = 1;
+                m->n_dots++;
+                nk_fill_rect(cv, nk_rect(x - 0.5f * dot, y - 0.5f * dot, dot, dot), 0,
+                             hem_nk(hex, 70));
+            }
+            continue;
+        }
+        m->n_near++;
+        const unsigned char a = off ? 120 : (is_src && !pulse ? 150 : 255);
+        if (is_src) { /* amber diamond */
+            const float pts[8] = {x, y - q, x + q, y, x, y + q, x - q, y};
+            nk_stroke_polygon(cv, pts, 4, S(1.5f), hem_nk(hex, a));
+        } else { /* green reticle */
+            const struct nk_color c = hem_nk(hex, a);
+            float pts[24];
+            for (int j = 0; j < 12; ++j) {
+                pts[2 * j] = x + q * ring[2 * j];
+                pts[2 * j + 1] = y + q * ring[2 * j + 1];
+            }
+            nk_stroke_polygon(cv, pts, 12, lw, c);
+            nk_stroke_line(cv, x - q - tick_out, y, x - q + tick_in, y, lw, c);
+            nk_stroke_line(cv, x + q - tick_in, y, x + q + tick_out, y, lw, c);
+            nk_stroke_line(cv, x, y - q - tick_out, x, y - q + tick_in, lw, c);
+            nk_stroke_line(cv, x, y + q - tick_in, x, y + q + tick_out, lw, c);
+        }
+        const char *name = is_src ? sc->sources[i].name : sc->probes[i].name;
+        if (off == 0 && m->n_names < HEM_VIEW_NAMES_MAX) {
+            m->names[m->n_names++] = (SliceMarkerName){x, y, name, hex};
+        }
+        if (app->w->cursor_u >= 0) {
+            const float d2 = (x - mx) * (x - mx) + (y - my) * (y - my);
+            if (d2 < best) {
+                best = d2;
+                m->hover = name;
+            }
+        }
+    }
+    free(seen);
+}
+
+/* The names of the markers on the plane, each right, left, above or below its glyph where it
+ * stays in the view and covers none of the `placed` labels (the view's captions first).
+ * Returns how many were drawn. */
+static int slice_marker_names(App *app, struct nk_command_buffer *cv, const struct nk_user_font *f,
+                              const SliceMarkers *m, struct nk_rect *placed, int *n_placed) {
+    if (m->n_on > HEM_VIEW_NAMES_MAX) {
+        return 0; /* too many to read: the readout names the one under the pointer */
+    }
+    int drawn = 0;
+    const HemRect v = app->w->r_view;
+    const float q = S(HEM_VIEW_MARKER_R), gap = S(HEM_VIEW_NAME_GAP);
+    for (int i = 0; i < m->n_names && *n_placed < HEM_VIEW_PLACED; ++i) {
+        const SliceMarkerName *nm = &m->names[i];
+        const float tw = text_width(f, nm->name), th = f->height;
+        const struct nk_rect at[4] = {nk_rect(nm->x + q + gap, nm->y - th * 0.5f, tw, th),
+                                      nk_rect(nm->x - q - gap - tw, nm->y - th * 0.5f, tw, th),
+                                      nk_rect(nm->x - tw * 0.5f, nm->y - q - gap - th, tw, th),
+                                      nk_rect(nm->x - tw * 0.5f, nm->y + q + gap, tw, th)};
+        for (int k = 0; k < 4; ++k) {
+            const struct nk_rect r = at[k];
+            int clear =
+                r.x >= v.x && r.y >= v.y && r.x + r.w <= v.x + v.w && r.y + r.h <= v.y + v.h;
+            for (int j = 0; j < *n_placed && clear; ++j) {
+                clear = !rects_overlap(r, placed[j]);
+            }
+            if (clear) {
+                overlay_text(cv, f, r.x, r.y, nm->name, nm->hex, 255);
+                placed[(*n_placed)++] = r;
+                ++drawn;
+                break;
+            }
+        }
+    }
+    return drawn;
 }
 
 /* Colour bar of the field view's colour map (src/io/slice_image.c matches shaders/slice.wgsl
@@ -2930,21 +3085,15 @@ static void viewport_overlay(App *app) {
             char len[32], tk[32];
             hem_format_si(len_u, "m", 4, 1, len, sizeof len);
             hem_format_si(tick, "m", 3, 1, tk, sizeof tk);
-            char x_label[96];
-            snprintf(x_label, sizeof x_label, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
-            /* the view's own labels, which the pointer readout keeps clear of; the horizontal
-             * length is drawn once the header and the vertical length are placed, and only
-             * where it clears them (a small slice at a large text size has no room for both) */
-            struct nk_rect labels[4];
-            labels[0] = nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, x_label),
-                                f->height);
-            /* source names are drawn last too, where they clear the view's labels */
-            struct {
-                float x, y;
-                const char *name;
-                unsigned char a;
-            } names[32];
-            int n_names = 0;
+            snprintf(buf, sizeof buf, "%c -> %s  (ticks %s)", "XYZ"[ua], len, tk);
+            /* the view's own labels, which marker names and the pointer readout keep clear
+             * of; the axis caption is drawn after the markers, over them */
+            struct nk_rect labels[HEM_VIEW_PLACED];
+            int n_labels = 4;
+            char caption[sizeof buf];
+            snprintf(caption, sizeof caption, "%s", buf);
+            labels[0] =
+                nk_rect(r.x + S(8), r.y + r.h - f->height - S(4), text_width(f, buf), f->height);
             /* the vertical length goes at the slice's top left once the header is placed: it
              * moves below the header's lines when the slice reaches up beside them */
             char v_label[48];
@@ -2984,45 +3133,19 @@ static void viewport_overlay(App *app) {
                         nk_stroke_line(cv, x0, y, x0, ye, 1.0f, bc);
                         nk_stroke_line(cv, x1, y, x1, ye, 1.0f, bc);
                     }
-                    overlay_text(cv, f, x0 + S(4), y1 + S(2), "TF/SF", HEM_COL_WARN, 200);
+                    const struct nk_rect tl =
+                        nk_rect(x0 + S(4), y1 + S(2), text_width(f, "TF/SF"), f->height);
+                    overlay_text(cv, f, tl.x, tl.y, "TF/SF", HEM_COL_WARN, 200);
+                    labels[n_labels++] = tl;
                 }
             }
 
             /* charged particles near the plane, under the markers */
             hem_particles_draw_slice(app, cv);
 
-            /* sources: amber diamonds; probes: green reticles */
-            for (int i = 0; i < sim->scene.n_sources; ++i) {
-                float x, y;
-                int on;
-                project(app, sim->scene.sources[i].position, sim->scene.sources[i].component, &x,
-                        &y, &on);
-                const float q = S(6);
-                const float pts[8] = {x, y - q, x + q, y, x, y + q, x - q, y};
-                const int pulse = ((long)(hem_clock_seconds() * 3.0)) & 1;
-                nk_stroke_polygon(cv, pts, 4, S(1.5f),
-                                  hem_nk(HEM_COL_WARN, on ? (pulse ? 255 : 150) : 70));
-                if (n_names < 32) {
-                    names[n_names].x = x + q + S(3);
-                    names[n_names].y = y - f->height * 0.5f;
-                    names[n_names].name = sim->scene.sources[i].name;
-                    names[n_names].a = (unsigned char)(on ? 255 : 90);
-                    ++n_names;
-                }
-            }
-            for (int i = 0; i < sim->scene.n_probes; ++i) {
-                float x, y;
-                int on;
-                project(app, sim->scene.probes[i].position, sim->scene.probes[i].component, &x, &y,
-                        &on);
-                const float q = S(6);
-                const struct nk_color c = hem_nk(HEM_COL_ACCENT, on ? 255 : 80);
-                nk_stroke_circle(cv, nk_rect(x - q, y - q, 2 * q, 2 * q), S(1.2f), c);
-                nk_stroke_line(cv, x - q - S(4), y, x - q + S(2), y, S(1.2f), c);
-                nk_stroke_line(cv, x + q - S(2), y, x + q + S(4), y, S(1.2f), c);
-                nk_stroke_line(cv, x, y - q - S(4), x, y - q + S(2), S(1.2f), c);
-                nk_stroke_line(cv, x, y + q - S(2), x, y + q + S(4), S(1.2f), c);
-            }
+            /* sources (amber diamonds) and probes (green reticles) near the plane */
+            SliceMarkers markers;
+            slice_markers(app, cv, &markers);
 
             /* header line */
             char pos[32], rng[48];
@@ -3083,25 +3206,7 @@ static void viewport_overlay(App *app) {
                     overlay_text(cv, f, lx, ly, v_label, HEM_COL_TEXT_DIM, 255);
                 }
                 if (rects_overlap(labels[0], labels[1]) || rects_overlap(labels[0], labels[2])) {
-                    labels[0] = nk_rect(labels[0].x, labels[0].y, 0, 0);
-                } else {
-                    overlay_text(cv, f, labels[0].x, labels[0].y, x_label, HEM_COL_TEXT_DIM, 255);
-                }
-                /* each source's name where it clears the view's labels and the names before */
-                struct nk_rect placed[32];
-                int n_placed = 0;
-                for (int k = 0; k < n_names; ++k) {
-                    const struct nk_rect nr =
-                        nk_rect(names[k].x, names[k].y, text_width(f, names[k].name), f->height);
-                    int clear = !rects_overlap(nr, labels[0]) && !rects_overlap(nr, labels[1]) &&
-                                !rects_overlap(nr, labels[2]);
-                    for (int m = 0; clear && m < n_placed; ++m) {
-                        clear = !rects_overlap(nr, placed[m]);
-                    }
-                    if (clear) {
-                        overlay_text(cv, f, nr.x, nr.y, names[k].name, HEM_COL_WARN, names[k].a);
-                        placed[n_placed++] = nr;
-                    }
+                    labels[0] = nk_rect(labels[0].x, labels[0].y, 0, 0); /* not drawn */
                 }
             }
             {
@@ -3111,6 +3216,12 @@ static void viewport_overlay(App *app) {
                                     v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(12), cw,
                                     f->height + S(12));
             }
+            app->w->slice_names = slice_marker_names(app, cv, f, &markers, labels, &n_labels);
+            if (labels[0].w > 0.0f) { /* the caption where it clears the header (above) */
+                overlay_text(cv, f, labels[0].x, labels[0].y, caption, HEM_COL_TEXT_DIM, 255);
+            }
+            app->w->slice_glyphs = markers.n_near;
+            app->w->slice_dots = markers.n_dots;
 
             /* crosshair + readout */
             if (app->w->cursor_u >= 0) {
@@ -3127,8 +3238,9 @@ static void viewport_overlay(App *app) {
                 hem_format_si_signed(
                     app->w->slice->cursor_valid ? (double)app->w->slice->cursor_value : 0.0,
                     unit_for(app->w->view.component), 4, sval, sizeof sval);
-                snprintf(buf, sizeof buf, "%c %s  %c %s  %s %s", "XYZ"[ua], su, "XYZ"[va], sv,
-                         k_comp_items[app->w->view.component], sval);
+                snprintf(buf, sizeof buf, "%c %s  %c %s  %s %s%s%s", "XYZ"[ua], su, "XYZ"[va], sv,
+                         k_comp_items[app->w->view.component], sval,
+                         markers.hover ? "  \xc2\xb7  " : "", markers.hover ? markers.hover : "");
                 const float bw = f->width(f->userdata, f->height, buf, (int)strlen(buf)) + S(12);
                 const float bh = f->height + S(8);
                 /* below right of the pointer, else below left, above right, above left: the
@@ -3141,7 +3253,7 @@ static void viewport_overlay(App *app) {
                     tx = fminf(fmaxf(tx, v.x + S(4)), v.x + v.w - bw - S(4));
                     ty = fminf(fmaxf(ty, v.y + S(4)), v.y + v.h - bh - S(4));
                     int clear = 1;
-                    for (int j = 0; j < 4 && clear; ++j) {
+                    for (int j = 0; j < n_labels && clear; ++j) {
                         clear = !rects_overlap(nk_rect(tx, ty, bw, bh), labels[j]);
                     }
                     if (k == 0 || clear) {

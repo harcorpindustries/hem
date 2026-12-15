@@ -75,6 +75,8 @@ typedef struct HemWindow {
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
     int narrow_head, narrow_bottom;
+    int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots
+                                                  and names drawn (DESIGN.md "View markers") */
     int menu_open, menu_hot, menu_sub_hot, menu_sub, menu_keyboard, menu_alt_armed;
     HemRect menu_title[10];
     int menu_count;
