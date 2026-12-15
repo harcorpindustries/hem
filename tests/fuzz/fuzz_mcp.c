@@ -10,6 +10,11 @@
  * (scene editing, checks, schemas, lists) are called: a call to a tool that starts a
  * simulation, uses the GPU or writes files is left out, since those would measure the solver,
  * not the parser. Files are confined to a scratch folder (the server's --root).
+ *
+ * The app's UI tree (app_ui_tree, the resource hem://ui/tree) is called too: this server has
+ * no app behind it, as hem-mcp has none, so the calls must be refused the same way whatever
+ * their arguments. app_ui_act, which acts on the app's window, stays out like the other tools
+ * that change something outside the session.
  */
 #include "fuzz.h"
 
@@ -28,7 +33,7 @@ static const char *const k_tools[] = {
     "op_call",     "batch",          "prop_get",     "prop_set",         "entity_get",
     "undo",        "redo",           "history",      "job_status",       "job_list",
     "job_cancel",  "job_close",      "world_schema", "material_physics", "material_library",
-    "world_list",  "world_status",   "world_fields", "validation_list",
+    "world_list",  "world_status",   "world_fields", "validation_list",  "app_ui_tree",
 };
 
 typedef struct Sink {

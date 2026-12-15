@@ -2,7 +2,7 @@
  * The widgets' side of the accessibility tree (a11y_tree.h): while the main window is built,
  * each widget adds a node for itself here, under a pane for the panel (nk window) it is in,
  * and asks whether a screen reader pressed it, set its value or stepped it. Off (and free)
- * when the screen-reader switch is off.
+ * when nothing reads the tree: the screen-reader switch is off and no agent asks for it.
  */
 #ifndef HEM_APP_A11Y_UI_H
 #define HEM_APP_A11Y_UI_H
@@ -25,6 +25,14 @@ int hem_a11y_ui_end(void);
 int hem_a11y_ui_on(void);
 /** Window `u`'s last finished tree (tests and the accessibility check). */
 const HemA11yTree *hem_a11y_ui_tree(const HemA11yUi *u);
+
+/** For agents (MCP app_ui_tree, app_ui_act): the revisions of window `u`'s tree, kept from the
+ *  first call on (NULL when out of memory); how many trees it has finished; and whether an
+ *  action for `target` was taken by no widget in tree number `build` (a stale target, or a
+ *  control that ignores that action). */
+struct HemA11yRevs *hem_a11y_ui_revs(HemA11yUi *u);
+long hem_a11y_ui_builds(const HemA11yUi *u);
+int hem_a11y_ui_dropped(const HemA11yUi *u, uint64_t target, long build);
 
 /** Pause and resume recording (the view windows and anything outside the main window). */
 void hem_a11y_ui_pause(int paused);

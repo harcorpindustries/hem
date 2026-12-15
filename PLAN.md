@@ -459,11 +459,12 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 
 ## Phase 13—Automation, scripting, optimisation
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-SEC-002.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
 
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
 - **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls; safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
 - In-app agent link: same tools.
+- **The whole interface for agents** (v1.8.0): the app's accessibility tree, the one screen readers get, served on the agent link as `app_ui_tree` and the subscribable resource `hem://ui/tree` (stable ids, filters, bounded answers, changes since a revision; REQ-MCP-004), with `app_ui_act` acting on any control through the screen reader's own action path (REQ-MCP-005); only on the app's link, with secrets never returned (REQ-SEC-003).
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny—recommended).
 - **Optimisation & inverse design**: parameter sweeps, gradient-free optimisers (Nelder–Mead, CMA-ES), then **adjoint methods** (adjoint FDTD for EM inverse design, adjoint heat/flow) for gradient-based shape/topology optimisation.
 - Uncertainty quantification: Monte Carlo/Latin hypercube over material and geometry tolerances.

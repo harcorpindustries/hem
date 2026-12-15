@@ -50,7 +50,7 @@ jobs:
           is_docs() {
             case "$1" in
               docs/scene-format.md | docs/mcp.md | LICENSE | THIRD_PARTY_NOTICES.md) return 1 ;;
-              assets/brand/harcorp_mark_256.png | assets/brand/harcorp_wordmark_line.png) return 1 ;;
+              assets/brand/harcorp_wordmark.png | assets/brand/harcorp_wordmark.svg) return 1 ;;
               *.md | docs/* | assets/brand/* | LICENSE* | .vale.ini | .vale/*) return 0 ;;
               .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/pull_request_template.md) return 0 ;;
               .github/workflows/docs.yml | .github/workflows/standards-review.yml) return 0 ;;
@@ -239,7 +239,7 @@ jobs:
         if: env.RUN == 'true' && matrix.gui
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
+        run: xvfb-run -a -s "-screen 0 3840x2160x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
@@ -254,6 +254,7 @@ jobs:
           name: smoke-screenshot-${{ matrix.name }}
           path: |
             build/smoke*.png
+            build/brand_*.png
             build/tour.mp4
             build/cvd/*.png
           if-no-files-found: warn
@@ -396,7 +397,7 @@ jobs:
         run: >-
           xvfb-run -a -s "-screen 0 1920x1080x24"
           ctest --test-dir build -L gui --output-on-failure
-          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
+          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent|agent_ui_tree)$"
 
   tsan:
     name: tsan (threads)
@@ -430,7 +431,7 @@ jobs:
       - name: Threaded tests (MCP server, jobs, particles on the CPU, the app log)
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
-        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_modern|mcp_smoke|pic|pic_backends|core|logbuf)$"
+        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_modern|mcp_ui|mcp_smoke|pic|pic_backends|core|logbuf)$"
 
   analyze:
     name: analyze (clang-tidy, cppcheck)
@@ -569,7 +570,7 @@ jobs:
           echo "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e  inter.zip" | sha256sum -c -
           mkdir -p inter && unzip -q -o -j inter.zip "*/Inter-Regular.ttf" "*/Inter-Medium.ttf" "*/Inter-SemiBold.ttf" -d inter
           python3 packaging/make_brand.py inter build-brand
-      - name: Harcorp one-line lockup matches its script
+      - name: Harcorp wordmark matches its SVG
         if: success()
         run: |
           python3 packaging/make_wordmark.py build-wordmark
@@ -577,12 +578,12 @@ jobs:
           import sys
           from PIL import Image, ImageChops
           bad = 0
-          for n in ("harcorp_wordmark_line.png", "harcorp_wordmark_line_dark.png"):
+          for n in ("harcorp_wordmark.png", "harcorp_wordmark_dark.png"):
               a = Image.open("assets/brand/" + n).convert("RGBA")
               b = Image.open("build-wordmark/" + n).convert("RGBA")
               diff = max(hi for _, hi in ImageChops.difference(a, b).getextrema()) if a.size == b.size else 255
               print(f"{n}: {a.size} vs {b.size}, largest difference {diff}")
-              bad += diff > 2  # Pillow's filters may round a level apart between versions
+              bad += diff > 0  # rasterised in plain Python floating point: the same everywhere
           sys.exit(1 if bad else 0)
           EOF
       - name: Upload README banner and social card
