@@ -40,7 +40,15 @@ if [ ! -S "$runtime/$socket" ]; then
     exit 1
 fi
 echo "== Wayland (headless Weston $(weston --version 2>&1 | head -1), output scale 2)"
+# GLFW draws window decorations through libdecor when it is installed, and libdecor's GTK
+# plugin crashes (SIGSEGV after "gdk_seat_get_keyboard: assertion failed") on a compositor
+# without a seat, which the headless backend is. A desktop session always has one. An empty
+# plugin folder leaves libdecor without a plugin, so GLFW draws its own decorations; the
+# window, its framebuffer and its scale are the same either way.
+ls /usr/lib/*/libdecor/plugins-1 2> /dev/null || true
+no_plugins=$(mktemp -d)
 env -u DISPLAY XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" XDG_SESSION_TYPE=wayland \
+    LIBDECOR_PLUGIN_DIR="$no_plugins" \
     python3 "$here/hidpi_layout.py" "$exe" "$out/wayland-2x" --expect-scale 2 \
     --platform wayland || { status=1; tail -n 40 "$out/weston.log"; }
 kill "$weston_pid" 2> /dev/null || true
@@ -52,8 +60,9 @@ for pair in 192:2 144:1.5; do
     scale=${pair##*:}
     echo "== X11 (Xvfb, Xft.dpi $dpi)"
     env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 3840x2160x24" \
-        bash -c 'echo "Xft.dpi: $1" | xrdb -merge && exec python3 "$2" "$3" "$4" \
-                 --expect-scale "$5" --platform x11' \
+        bash -c 'echo "Xft.dpi: $1" | xrdb -nocpp -merge &&
+                 xrdb -query | grep -qx "Xft.dpi:[[:space:]]*$1" &&
+                 exec python3 "$2" "$3" "$4" --expect-scale "$5" --platform x11' \
         _ "$dpi" "$here/hidpi_layout.py" "$exe" "$out/x11-$dpi" "$scale" || status=1
 done
 

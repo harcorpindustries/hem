@@ -154,6 +154,8 @@ def run_screens(c, exe, out, size, expect_scale=None, platform=None, env_extra=N
         r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                            timeout=600, env=env)
         print(r.stdout[-4000:], flush=True)
+        with open(os.path.join(out, "hidpi_%s.log" % name), "w") as f:
+            f.write(r.stdout)  # kept with the layouts and screenshots (CI artifact)
         c.check(r.returncode == 0, "%s: hem exits 0 (exit %d)" % (name, r.returncode))
         if not c.check(os.path.exists(lay_path), "%s: the layout was written" % name):
             continue
