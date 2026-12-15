@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.8.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.8.2 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -277,6 +277,7 @@ if(HEM_BUILD_APP)
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
+    src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c
     src/app/panels.c
