@@ -1676,13 +1676,20 @@ Rebuilding the grid, resetting, or moving the plane while the solver runs starts
 recording. Looking at another plane of a paused or finished run keeps it: the bar comes back
 with the recording when the view returns to its plane.
 
-- **Bar:** a 40 px card on `HEM_COL_PANEL` at 92 % opacity along the bottom of the field
-  view, clear of the colour bar (in 3D it sits above the hint line). In a narrow viewport
-  it moves above the colour bar and spans the width. It shows once two
-  frames exist. Contents: an icon-only Play / Pause button, a slider over the recorded
-  frames, the step and time in mono, and on the right a **Live** status tag (accent, pulsing
-  while the solver runs) or, while replaying, a **Live** button that returns to the current
-  fields.
+- **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
+  the field view, everything vertically centred on it; the colour bar beside it is centred on
+  the same row (in 3D the row sits above the hint line). In a narrow viewport it moves above
+  the colour bar and spans the width. It shows once two frames exist. Left to right: an
+  icon-only Play / Pause button; 16 px; the scrubber, which takes the remaining width; 16 px;
+  the step and the time in JetBrains Mono, right-aligned in fixed widths (the widest step
+  and time of the run), 8 px apart, so the digits never jitter; 16 px; on the right a
+  **Live** status tag (white, pulsing while the solver runs) or, while replaying, a **Live**
+  button that returns to the current fields. The row is padded 8 px. When it is too narrow
+  for a 120 px scrubber, the step goes first, then the time; nothing overlaps.
+- **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
+  the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
+  slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
+  screenshots of the row (`--timeline-shot`).
 - **Replaying:** the step and time turn warn coloured, and the probe plot gets a
   title-coloured marker at the replayed step next to the warn line at the live step. Play
   runs at 30 recorded frames per second and stops on the last frame; Play on the last frame

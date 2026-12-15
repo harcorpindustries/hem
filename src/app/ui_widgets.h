@@ -146,6 +146,11 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
 
+/** A scrubber: one track thickness (4 px), the part played filled white, a round white thumb;
+ *  click or drag on it, or step it with the keys of a slider. `*v` in 0..max; 1 if it moved.
+ *  `name` names it for screen readers. */
+int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale);
+
 /** Clickable card: optional kicker line in `kicker_color`, a title, and a dim body that
  *  wraps onto as many lines as fit. Returns 1 when clicked. */
 int hem_ui_card(struct nk_context *ctx, const char *kicker, unsigned kicker_color,

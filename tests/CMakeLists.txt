@@ -499,6 +499,19 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_timeline.png)
   set_tests_properties(gui.smoke_timeline PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the timeline row close up: live, and reviewing a recorded frame, wide and narrow
+  add_test(NAME gui.smoke_timeline_row
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row.png)
+  add_test(NAME gui.smoke_timeline_row_review
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_review.png)
+  add_test(NAME gui.smoke_timeline_row_narrow
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_narrow.png)
+  set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
+                       gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the smallest window the layout is made for, and a 150 % display scale
   add_test(NAME gui.smoke_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640 --review 0.4

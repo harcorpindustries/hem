@@ -36,10 +36,11 @@
 #include "embed/demo_tactical_json.h"
 
 typedef struct AppArgs {
-    int smoke_frames;       /* > 0: run N frames then exit (CI) */
-    int smoke_steps;        /* fixed solver steps per frame in smoke mode */
-    const char *screenshot; /* PNG of the final frame in smoke mode */
-    const char *scene;      /* scene file to open */
+    int smoke_frames;          /* > 0: run N frames then exit (CI) */
+    int smoke_steps;           /* fixed solver steps per frame in smoke mode */
+    const char *screenshot;    /* PNG of the final frame in smoke mode */
+    const char *timeline_shot; /* --timeline-shot FILE: the timeline row and colour bar, close */
+    const char *scene;         /* scene file to open */
     int width, height;
     int view3d;         /* start in the 3D view (1) or the Photons view (2) */
     int plane;          /* --plane: slice normal 0..2 + 1, 0 = the default */
@@ -85,6 +86,7 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
         "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
@@ -179,6 +181,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                         : strcmp(argv[i], "sound") == 0   ? 3
                         : strcmp(argv[i], "flow") == 0    ? 4
                                                           : 0;
+        } else if (strcmp(s, "--timeline-shot") == 0 && i + 1 < argc) {
+            a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
@@ -2642,6 +2646,36 @@ static uint8_t *capture_frame(App *app, uint32_t *row_out) {
     wgpuTextureRelease(tex);
     *row_out = row;
     return px;
+}
+
+/* The timeline's row across the view's width, 8 px around it, as PNG (a close-up for review). */
+static int timeline_shot(App *app, const char *path) {
+    const HemRect t = app->w->r_timeline, v = app->w->r_view;
+    if (t.w <= 0.0f || t.h <= 0.0f) {
+        HEM_FAIL("timeline shot: no timeline on screen");
+        return -1;
+    }
+    uint32_t row = 0;
+    uint8_t *px = capture_frame(app, &row);
+    if (!px) {
+        return -1;
+    }
+    const float m = 8.0f * app->w->scale;
+    int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
+    y1 = y1 > app->w->fb_h ? app->w->fb_h : y1;
+    int rc = -1;
+    if (x1 > x0 && y1 > y0) {
+        rc = hem_write_png_rgba8(path, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0),
+                                 px + (size_t)y0 * row + (size_t)x0 * 4u, row);
+    }
+    free(px);
+    if (rc == 0) {
+        HEM_INFO("timeline shot: wrote %s (%dx%d)", path, x1 - x0, y1 - y0);
+    }
+    return rc;
 }
 
 /* Render the current frame offscreen and save it as PNG (smoke test). */
@@ -5650,6 +5684,9 @@ int main(int argc, char **argv) {
             }
             if (app.sim.state == HEM_SIM_UNSTABLE || app.sim.state == HEM_SIM_ERROR ||
                 !app.sim.has_solver) {
+                rc = 1;
+            }
+            if (args.timeline_shot && timeline_shot(&app, args.timeline_shot) != 0) {
                 rc = 1;
             }
             if (args.screenshot && screenshot(&app, args.screenshot) != 0) {

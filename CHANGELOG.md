@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Timeline: one glass row on the 4 px grid, everything centred on it: Play, the scrubber (the
+  remaining width), then the step and the time right-aligned in fixed monospace widths so
+  the digits don't jitter, then Live; 8 px within a group and 16 px between groups. The
+  scrubber has one 4 px track with the played part in white. The colour bar beside it is
+  centred on the same row. A narrow row drops the step, then the time, before anything
+  overlaps. New close-up screenshots `smoke_timeline_row`, `_review` and `_narrow`.
 - Smoother Slice slider during a run: while a control is dragged, the solver keeps to 4 ms of
   steps per frame at its measured rate, so the frame stays near 16 ms (the results are the
   same; only the pace changes, and it comes back on release), and the slice follows the slider

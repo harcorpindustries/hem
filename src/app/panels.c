@@ -3158,10 +3158,15 @@ static void viewport_overlay(App *app) {
                 overlay_text(cv, f, bx + S(6), by + S(4), buf, HEM_COL_ACCENT, 255);
             }
 
-            /* colour bar bottom right, its labels' bottom on the viewport's bottom inset */
+            /* colour bar bottom right: the bar and its labels centred on the timeline's row
+             * beside it (40 px above the bottom inset); with the timeline above it (narrow),
+             * its labels' bottom on the inset */
             const float cbw = S(180), cbh = S(8);
             const float cbx = v.x + v.w - cbw - S(HEM_UI_INSET);
-            const float cby = v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(4) - cbh;
+            const float block = cbh + S(4) + f->height;
+            const float cby = app->w->narrow_bottom
+                                  ? v.y + v.h - S(HEM_UI_INSET_Y) - block
+                                  : v.y + v.h - S(HEM_UI_INSET_Y) - 0.5f * S(40) - 0.5f * block;
             colour_bar(app, cv, f, cbx, cby, cbw, cbh, app->w->slice->display_range);
             /* the particles' energy (or species) legend above it (narrow: above the timeline,
              * which then sits over the colour bar) */
@@ -3512,17 +3517,44 @@ static void timeline_bar(App *app) {
     }
     app->w->r_timeline = (HemRect){r.x, r.y, r.w, r.h}; /* scrolling over it scrubs */
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
-    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(8), S(6)));
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "timeline", r, NK_WINDOW_NO_SCROLLBAR)) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-        nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale,
-                     hem_nk(HEM_COL_PANEL, 235));
-        nk_layout_row_template_begin(ctx, S(28));
-        nk_layout_row_template_push_static(ctx, S(28));
-        nk_layout_row_template_push_dynamic(ctx);
-        nk_layout_row_template_push_static(ctx, S(150));
-        nk_layout_row_template_push_static(ctx, S(84));
-        nk_layout_row_template_end(ctx);
+        /* a panel over the viewport: glass (DESIGN.md, "Glass") */
+        hem_ui_glass(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, 0);
+        hem_ui_glass_text(1);
+        /* one row on the 4 px grid, everything centred on it: play | scrubber | step, time,
+         * Live; 8 px within a group, 16 px between groups; the readouts right-aligned in fixed
+         * widths of the monospace digits, so they don't jitter. A narrow row drops the step,
+         * then the time, before anything would overlap */
+        const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
+        char probe[32], tmax[32];
+        snprintf(probe, sizeof probe, "%u", sim->setup.steps);
+        for (char *c = probe; *c; ++c) {
+            *c = '8';
+        }
+        hem_format_time(sim->setup.steps * sim->setup.dt, tmax, sizeof tmax);
+        const float pad = S(8), group = S(16), within = S(8);
+        const float play_w = S(28), live_w = S(64);
+        const float step_w = text_width(m, probe) + S(2), time_w = text_width(m, tmax) + S(2);
+        const float inner = r.w - 2 * pad;
+        const float least_scrub = S(120);
+        int show_step = 1, show_time = 1;
+        float used = play_w + group + group + live_w + step_w + within + time_w + within;
+        if (inner - used < least_scrub) {
+            show_step = 0;
+            used = play_w + group + group + live_w + time_w + within;
+        }
+        if (inner - used < least_scrub) {
+            show_time = 0;
+            used = play_w + group + group + live_w;
+        }
+        const float scrub_w = inner - used;
+        const float row_h = S(28);
+        const float cy = (h - row_h) * 0.5f; /* row offset inside the window */
+        nk_layout_space_begin(ctx, NK_STATIC, h, 6);
+        float x = pad;
+        nk_layout_space_push(ctx, nk_rect(x, cy, play_w, row_h));
         const int playing = tl->playing && tl->reviewing;
         if (hem_ui_icon_button(
                 ctx, playing ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
@@ -3538,19 +3570,30 @@ static void timeline_bar(App *app) {
                 tl->play_acc = 0.0;
             }
         }
+        x += play_w + group;
         int cur = tl->reviewing ? tl->cursor : tl->count - 1;
-        const int before = cur;
-        slider_node(ctx, "Recorded frame", &cur, 0, tl->count - 1, NULL);
-        nk_slider_int(ctx, 0, &cur, tl->count - 1, 1);
-        if (cur != before) {
+        nk_layout_space_push(ctx, nk_rect(x, cy, scrub_w, row_h));
+        if (hem_ui_scrubber(ctx, "Recorded frame", &cur, tl->count - 1, app->w->scale)) {
             tl->playing = 0;
             hem_timeline_seek(tl, cur);
         }
+        x += scrub_w + group;
         const uint32_t step = tl->reviewing ? tl->step[tl->cursor] : hem_sim_step_index(sim);
-        char buf[64], tt[32];
-        hem_format_time(step * sim->setup.dt, tt, sizeof tt);
-        snprintf(buf, sizeof buf, "%u  %s", step, tt);
-        hem_ui_mono(ctx, buf, tl->reviewing ? HEM_COL_WARN : HEM_COL_TEXT, NK_TEXT_RIGHT);
+        const unsigned rc = tl->reviewing ? HEM_COL_WARN : HEM_COL_TEXT;
+        char buf[32], tt[32];
+        if (show_step) {
+            snprintf(buf, sizeof buf, "%u", step);
+            nk_layout_space_push(ctx, nk_rect(x, cy, step_w, row_h));
+            hem_ui_mono(ctx, buf, rc, NK_TEXT_RIGHT);
+            x += step_w + within;
+        }
+        if (show_time) {
+            hem_format_time(step * sim->setup.dt, tt, sizeof tt);
+            nk_layout_space_push(ctx, nk_rect(x, cy, time_w, row_h));
+            hem_ui_mono(ctx, tt, rc, NK_TEXT_RIGHT);
+            x += time_w + within;
+        }
+        nk_layout_space_push(ctx, nk_rect(r.w - pad - live_w, cy, live_w, row_h));
         if (tl->reviewing) {
             if (hem_ui_button(ctx, "Live", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                               app->w->scale)) {
@@ -3559,6 +3602,8 @@ static void timeline_bar(App *app) {
         } else {
             hem_ui_tag(ctx, "Live", HEM_COL_ACCENT, sim->state == HEM_SIM_RUNNING, app->w->scale);
         }
+        nk_layout_space_end(ctx);
+        hem_ui_glass_text(0);
     }
     nk_end(ctx);
     nk_style_pop_vec2(ctx);

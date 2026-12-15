@@ -1086,6 +1086,63 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     return changed;
 }
 
+/* ------------------------------------------------------------------ scrubber */
+
+int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale) {
+    struct nk_rect b;
+    const enum nk_widget_layout_states st = nk_widget(&b, ctx);
+    const int old = *v;
+    if (max < 1) {
+        max = 1;
+    }
+    const int keyed = hem_ui_focus_widget(ctx, b, 2.0f * scale, scale);
+    if (st == NK_WIDGET_INVALID) {
+        return 0;
+    }
+    HemA11yNode *ak = hem_a11y_ui_add(ctx, HEM_A11Y_SLIDER, name, b);
+    if (ak) {
+        ak->has_num = 1;
+        ak->num = *v;
+        ak->num_min = 0;
+        ak->num_max = max;
+        ak->num_step = 1.0;
+        ak->actions |= HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT | HEM_A11Y_ACT_SET_VALUE;
+        HemA11yAction a;
+        if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_INCREMENT, NULL)) {
+            *v += 1;
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+            *v -= 1;
+        } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &a) && a.has_num) {
+            *v = (int)(a.num + 0.5);
+        }
+    }
+    if (keyed) {
+        *v += 1; /* Space / Enter: the next frame */
+    }
+    const float thumb = 12.0f * scale, track = 4.0f * scale;
+    const float x0 = b.x + 0.5f * thumb, x1 = b.x + b.w - 0.5f * thumb;
+    const struct nk_input *in = &ctx->input;
+    const int over = nk_input_is_mouse_hovering_rect(in, b);
+    const int held = in->mouse.buttons[NK_BUTTON_LEFT].down &&
+                     nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, b, nk_true);
+    if (held && x1 > x0) {
+        const float t = (in->mouse.pos.x - x0) / (x1 - x0);
+        *v = (int)floorf((t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t)) * (float)max + 0.5f);
+    }
+    *v = *v < 0 ? 0 : (*v > max ? max : *v);
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    const float cy = b.y + 0.5f * b.h;
+    const float tx = x0 + (x1 - x0) * (float)*v / (float)max;
+    /* one track, one thickness: the rest in the off-track fill, the part played in white */
+    nk_fill_rect(cv, nk_rect(x0, cy - 0.5f * track, x1 - x0, track), 0.5f * track,
+                 hem_nk(over || held ? HEM_COL_TOGGLE_OFF_H : HEM_COL_TOGGLE_OFF, 255));
+    nk_fill_rect(cv, nk_rect(x0, cy - 0.5f * track, tx - x0, track), 0.5f * track,
+                 hem_nk(HEM_COL_PRIMARY, 255));
+    nk_fill_circle(cv, nk_rect(tx - 0.5f * thumb, cy - 0.5f * thumb, thumb, thumb),
+                   hem_nk(HEM_COL_PRIMARY, 255));
+    return *v != old;
+}
+
 /* ------------------------------------------------------------------ status */
 
 /* A status mark next to its words (approved point 7: colour never alone): an error is a red
