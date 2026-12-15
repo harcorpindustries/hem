@@ -866,7 +866,11 @@ to 200 % of the system's scale in 5 % steps, with its value shown; 200 % is what
 1.4.4 asks text to reach. Cmd/Ctrl+= and Cmd/Ctrl+- move it 5 %, Cmd/Ctrl+0 goes back to
 100 %. While the slider is dragged the layout follows at once; the fonts and the brand images
 are baked again when the pointer is released, or after 0.25 s without a change, never every
-frame. Nuklear's command buffer holds rectangles, lines, text and glass in whole device
+frame. A sheet is modal and always takes the input: Nuklear marks a window read-only
+when another window was above it as it began (the size's notice comes up after the sheet), so
+the sheet clears that mark every frame, and `gui.size_slider` drags the slider, lets go, uses
+the Glass menu, drags it back and presses Cmd/Ctrl + and - with the sheet open (they work
+there too), failing if any of it does nothing. Nuklear's command buffer holds rectangles, lines, text and glass in whole device
 pixels, so edges stay crisp at any fractional scale. The size is saved in the prefs, is a
 named slider in the accessibility tree, and the MCP `app_control` view action reads and sets
 it (`interface_size`, a number from 75 to 200, rounded to its 5 % step).

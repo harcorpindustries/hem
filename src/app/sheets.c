@@ -666,6 +666,10 @@ static void settings_page(App *app, int tab) {
                 ak->num_max = most;
             }
             v = v > most ? most : v;
+            {
+                const struct nk_rect sb = nk_widget_bounds(ctx);
+                app->w->r_size_slider = (HemRect){sb.x, sb.y, sb.w, sb.h};
+            }
             nk_slider_int(ctx, HEM_UI_SIZE_MIN, &v, most, HEM_UI_SIZE_STEP);
             v = hem_ui_size_clamp(v);
             char pct[16];
@@ -700,6 +704,10 @@ static void settings_page(App *app, int tab) {
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Glass", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             const float w = nk_widget_width(ctx);
+            {
+                const struct nk_rect gb = nk_widget_bounds(ctx);
+                app->w->r_glass_combo = (HemRect){gb.x, gb.y, gb.w, gb.h};
+            }
             const int next = hem_ui_combo(ctx, glass, 3, cur, (int)S(HEM_UI_ROW),
                                           nk_vec2(w, S(HEM_UI_ROW + 4) * 3 + S(12)));
             if (next != cur) {
@@ -886,6 +894,15 @@ void hem_sheet_frame(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "sheet", full, NK_WINDOW_NO_SCROLLBAR)) {
         nk_window_set_focus(ctx, "sheet");
+        /* a sheet is modal: it always takes the input. Nuklear makes a window read-only when
+         * another window was above it as it began (a notice that came up after it, as the
+         * Interface size slider's does); the flag stayed after the sheet was brought back to
+         * the top, and every control in the sheet stopped answering */
+        struct nk_window *sw = ctx->current;
+        sw->flags &= ~(nk_flags)NK_WINDOW_ROM;
+        if (sw->layout) {
+            sw->layout->flags &= ~(nk_flags)NK_WINDOW_ROM;
+        }
         switch (shown) {
         case HEM_SHEET_SHORTCUTS:
             shortcuts_sheet(app);
