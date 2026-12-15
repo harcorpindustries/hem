@@ -1018,6 +1018,12 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
     set_tests_properties(gui.smoke_many_sources PROPERTIES LABELS "gui" TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the solver goes on while the system holds the frame loop (a menu of the menu bar open,
+    # on macOS a real one): hem --modal-run-test (DESIGN.md, "Frames during system loops")
+    add_test(NAME gui.modal_run
+             COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
+    set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the window resized as a drag on its edge does: frames drawn only by the resize
     # callbacks, each at the framebuffer's size, none inside another, the last one laid out
     # as a fresh launch at that size (screenshots smoke_resize_<W>x<H>.png)

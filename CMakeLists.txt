@@ -306,6 +306,7 @@ if(HEM_BUILD_APP)
     src/platform/file_dialog.c
     src/platform/gestures.c
     src/platform/os_prefs.c
+    src/platform/modal_tick.c
     src/platform/paths.c
     src/platform/surface_glfw.c
   )

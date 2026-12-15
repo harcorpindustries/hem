@@ -23,6 +23,7 @@
 #include "io/scroll_input.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
+#include "platform/modal_tick.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
 
@@ -84,6 +85,7 @@ typedef struct AppArgs {
     const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
     int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
+    int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -148,6 +150,9 @@ static void usage(void) {
         "  --more3d              open the 3D toolbar's More menu when it has one (screenshots)\n"
         "  --controls-shot P     with --smoke-test, in 3D: close-ups of the run buttons, the\n"
         "                        switches and the scrubber (P_buttons.png and so on)\n"
+        "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
+        "                        second as a menu of the menu bar does (on macOS a real one);\n"
+        "                        fail if the solver did not go on (CI)\n"
         "  --resize-test WxH,... with --smoke-test: at frame 20, resize the window through\n"
         "                        these sizes as a drag on its edge does, with frames drawn\n"
         "                        only by the resize callbacks; fail if a frame was drawn at\n"
@@ -277,6 +282,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                 fprintf(stderr, "bad --zoom3d (-40 to 40)\n");
                 return -1;
             }
+        } else if (strcmp(s, "--modal-run-test") == 0) {
+            a->modal_run_test = 1;
         } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
             a->resize_test = argv[++i];
         } else if (strcmp(s, "--resize-screenshot") == 0 && i + 1 < argc) {
@@ -5761,6 +5768,78 @@ static void live_redraw(App *app, GLFWwindow *gw, HemLiveCause cause) {
     hem_live_frame_end(&app->live);
     hem_live_drawn(&app->live, &hw->live, cause, hw->fb_w, hw->fb_h);
     app->t_active = glfwGetTime();
+    app->t_live_drawn = app->t_active;
+}
+
+/* The modal tick (platform/modal_tick.h): while the system runs a loop of its own (a menu of
+ * the menu bar held open, a window moved or resized, an open or save panel), the frame loop is
+ * held inside its wait for events and nothing steps the solver. The tick keeps coming then;
+ * when the loop has started no frame for 50 ms and a run is going on, it steps the solver as
+ * the loop does and draws the frame the live-resize way. It never nests in a frame and never
+ * acts while the loop runs. */
+static void modal_frame(App *app) {
+    hem_sim_frame(&app->sim);
+    hem_world_run_frame(&app->world);
+    hem_particles_update(&app->part, &app->sim,
+                         app->show_particles && (app->w->view_mode == 0 || app->w->view_mode == 3));
+    hem_timeline_capture(&app->tl, &app->sim, app->w->view.axis, app->w->view.index);
+    hem_slice_update(app->w->slice, &app->sim, &app->w->view, app->w->cursor_u, app->w->cursor_v,
+                     &app->tl);
+    if (app->w->view_mode == 3 && app->prefs.volume.mode != HEM_VOLUME_OFF) {
+        hem_volume_update(&app->volume, &app->sim, &app->w->view, &app->prefs.volume);
+    }
+    live_frame_main(app);
+}
+
+static void modal_tick(void *user) {
+    App *app = (App *)user;
+    const double now = glfwGetTime();
+    /* not while a window's edge is being dragged: those frames come from the resize callbacks,
+     * which keep the solver still so the picture follows the edge (DESIGN.md, "Resizing a
+     * window") */
+    if (!app->live.waiting || app->live.drawing || app->live.handling || app->w != &app->main_w ||
+        !app->w->configured || app->sim.state != HEM_SIM_RUNNING ||
+        now - app->t_loop_frame < 0.05 || now - app->t_live_drawn < 0.25) {
+        return;
+    }
+    hem_live_frame_begin(&app->live);
+    app->live_callback = 1;
+    modal_frame(app);
+    app->live_callback = 0;
+    hem_live_frame_end(&app->live);
+    app->modal_frames++;
+    app->t_active = glfwGetTime();
+}
+
+/* hem --modal-run-test (gui.modal_run): during a run, hold the frame loop for a second inside
+ * its wait as a system loop does (on macOS a real menu of the menu bar held open, elsewhere
+ * the loop held while only the tick comes) and check the solver went on. 0 when it did. */
+static int modal_run_test(App *app) {
+    const uint32_t before = hem_sim_step_index(&app->sim);
+    const long frames0 = app->modal_frames;
+    hem_live_wait_begin(&app->live);
+    const int menu = hem_modal_tick_track_menu("Simulation", 1.0) == 0;
+    if (!menu) {
+        /* no system menu here: the loop held, the tick called as the system's timer would */
+        const double t0 = glfwGetTime();
+        while (glfwGetTime() - t0 < 1.0) {
+            const double t = glfwGetTime();
+            while (glfwGetTime() - t < 1.0 / 60.0) {
+            }
+            modal_tick(app);
+        }
+    }
+    hem_live_wait_end(&app->live);
+    const uint32_t after = hem_sim_step_index(&app->sim);
+    const long drawn = app->modal_frames - frames0;
+    HEM_INFO("modal run test: step %u -> %u, %ld frames drawn while %s", before, after, drawn,
+             menu ? "the Simulation menu was held open" : "the loop was held");
+    if (after <= before || drawn <= 0) {
+        HEM_FAIL("modal run test: the solver %s while the loop was held",
+                 after <= before ? "stopped" : "stepped but nothing was drawn");
+        return 1;
+    }
+    return 0;
 }
 
 static void on_fb_size(GLFWwindow *w, int width, int height) {
@@ -5999,6 +6078,8 @@ int main(int argc, char **argv) {
      * loop (DESIGN.md "Resizing a window") */
     glfwSetFramebufferSizeCallback(app.w->window, on_fb_size);
     glfwSetWindowRefreshCallback(app.w->window, on_refresh);
+    /* the solver goes on while the system runs a loop of its own (a menu held open) */
+    hem_modal_tick_start(app.w->window, 1.0 / 60.0, modal_tick, &app);
     hem_scroll_classifier_init(&app.w->scroll_cls);
     {
         /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
@@ -6230,6 +6311,11 @@ int main(int argc, char **argv) {
     app.t_active = app.t_start;
     while (!glfwWindowShouldClose(app.w->window)) {
         poll_input(&app);
+        app.t_loop_frame = glfwGetTime();
+        if (args.modal_run_test && args.smoke_frames > 0 && app.frame == 30 &&
+            modal_run_test(&app) != 0) {
+            rc = 1;
+        }
         int fw, fh;
         glfwGetFramebufferSize(app.w->window, &fw, &fh);
         if (fw != app.w->fb_w || fh != app.w->fb_h) {
@@ -6786,6 +6872,7 @@ done:
         wgpuSurfaceRelease(app.w->surface);
     }
     hem_gpu_destroy(&app.gpu);
+    hem_modal_tick_stop();
     if (app.w->window) {
         glfwDestroyWindow(app.w->window);
     }
