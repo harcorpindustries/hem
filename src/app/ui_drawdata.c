@@ -52,8 +52,9 @@ HemUiDrawData hem_ui_convert(struct nk_context *ctx, struct nk_buffer *cmds,
     nk_buffer_clear(verts);
     nk_buffer_clear(idx);
     d.convert = nk_convert(ctx, cmds, verts, idx, cfg);
-    d.vertices = nk_buffer_total(verts) / sizeof(UiVertex);
-    d.indices = nk_buffer_total(idx) / sizeof(nk_draw_index);
+    /* what was written (`allocated`), not the capacity (nk_buffer_total) */
+    d.vertices = verts->allocated / sizeof(UiVertex);
+    d.indices = idx->allocated / sizeof(nk_draw_index);
     if (d.convert != NK_CONVERT_SUCCESS) {
         /* out of memory part way: what was written cannot be trusted, draw none of it */
         d.overflow = 1;
