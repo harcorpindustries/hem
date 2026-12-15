@@ -255,6 +255,14 @@ add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
 add_test(NAME unit.logbuf COMMAND test_logbuf)
 set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
+if(TARGET hem_nuklear)
+  # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
+  # the buffer cap drawn by whole commands
+  hem_test_exe(test_ui_drawdata unit/test_ui_drawdata.c ${CMAKE_SOURCE_DIR}/src/app/ui_drawdata.c)
+  target_link_libraries(test_ui_drawdata PRIVATE hem_nuklear)
+  add_test(NAME unit.ui_drawdata COMMAND test_ui_drawdata)
+  set_tests_properties(unit.ui_drawdata PROPERTIES LABELS "unit" TIMEOUT 120)
+endif()
 if(APPLE)
   # the system menu bar built from a menu model, without an event loop
   hem_test_exe(test_menubar unit/test_menubar.c ${CMAKE_SOURCE_DIR}/src/platform/menubar_macos.c)
@@ -851,6 +859,13 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> env)
     set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
                          TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # thousands of point sources (a Rodin coil, 2638 sources): 3D, then the XY slice; no
+    # frame's UI draw data overflows and no labels on the view overlap (hem --draw-check)
+    add_test(NAME gui.smoke_many_sources
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/many_sources.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
+    set_tests_properties(gui.smoke_many_sources PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

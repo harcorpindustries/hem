@@ -61,6 +61,27 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
   The standards registry gains the Harc Design System entry.
 
+### Fixed
+
+- App: a scene with thousands of point sources (a Rodin coil of 2638) no longer garbles the
+  slice view. The UI was drawn with 16-bit vertex indices, so once a frame passed 65 535
+  vertices the indices wrapped and joined unrelated vertices into large stray triangles and
+  stripes. It's now drawn with 32-bit indices. Each frame's `nk_convert` result is
+  checked, and the vertex and index buffers are capped at the device's largest buffer. A
+  frame that doesn't fit is drawn only as far as it fits, with one warning in the log, and
+  never as garbage.
+- App: the slice view draws sources and probes only on the plane or one cell from it.
+  Those further off are faint dots with no name, at most one per few pixels. A marker's
+  name is drawn only where it covers no other label, and the axis caption, header and
+  colour bar always stay clear. With more than 40 markers on the plane there are no names,
+  and the pointer readout names the marker under the pointer. Probe rings use 12 segments
+  instead of 22, and all markers reach the GPU in one draw call. The 3D view already drew
+  its markers as part of the scene's mesh with no names, and is unchanged. Tests:
+  `gui.smoke_many_sources` opens the coil in 3D, switches to the slice and checks with
+  the new `hem --draw-check` that no frame's draw data overflows and no labels overlap
+  (screenshot `smoke_many_sources.png`); `unit.ui_drawdata` converts 2638 markers past
+  65 535 vertices with every index in range.
+
 ## [1.8.0] - 2026-12-14
 
 ### Added

@@ -246,6 +246,7 @@ typedef struct HemUiAudit {
     /* this frame's labels on the views' canvases (cleared with n) */
     HemUiAuditText texts[HEM_UI_AUDIT_TEXTS_MAX];
     int n_texts;
+    int n_texts_lost; /* labels past HEM_UI_AUDIT_TEXTS_MAX, not recorded */
 } HemUiAudit;
 
 /** The audit (NULL: off). Clear it before the frame it records. */
