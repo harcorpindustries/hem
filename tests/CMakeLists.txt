@@ -821,6 +821,14 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
     set_tests_properties(gui.live_resize PROPERTIES LABELS "gui" TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the layout on the display at hand (1x under xvfb): framebuffer == window x scale, the
+    # UI scale is the display's, every area and UI window (the welcome screen and the
+    # Settings sheet too) inside the framebuffer; CI runs the same script on 2x and 1.5x
+    # displays (docs/testing.md "HiDPI displays")
+    add_test(NAME gui.hidpi_layout
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/hidpi_layout.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/hidpi-display)
+    set_tests_properties(gui.hidpi_layout PROPERTIES LABELS "gui" TIMEOUT 900)
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

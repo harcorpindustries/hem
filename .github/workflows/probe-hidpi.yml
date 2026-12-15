@@ -1,0 +1,30 @@
+name: probe-hidpi
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        res: ["0x0", "1920x1080", "2560x1600", "3840x2160"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: probe
+        shell: pwsh
+        run: |
+          $w, $h = "${{ matrix.res }}".Split('x')
+          foreach ($p in 150, 200) {
+            pwsh .github/scripts/win_display_scale.ps1 -Width $w -Height $h -Percent $p
+            Write-Host "exit $LASTEXITCODE"
+          }
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq weston > /dev/null
+          weston --version
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          weston --backend=headless --renderer=pixman --width=2560 --height=1600 --scale=2 --socket=hem-hidpi --idle-time=0 > w.log 2>&1 &
+          sleep 3; ls -la $XDG_RUNTIME_DIR; cat w.log
