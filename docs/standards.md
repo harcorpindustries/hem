@@ -775,6 +775,58 @@ Rules:
 - **Terms:** JSON
 - **Cite as:** RFC 8259
 
+<a id="zstd"></a>
+
+### Zstandard
+
+- **Standard:** IETF RFC 8878, *Zstandard Compression and the 'application/zstd' Media Type*
+- **Edition:** RFC 8878 (2021)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** A lossless compression format of frames and blocks, with optional checksums and dictionaries; any level decodes with the same decoder.
+- **Terms:** Zstandard
+- **Cite as:** RFC 8878
+
+<a id="sha2"></a>
+
+### Secure Hash Standard (SHA-2)
+
+- **Standard:** NIST FIPS 180-4, *Secure Hash Standard (SHS)*
+- **Edition:** FIPS 180-4 (August 2015)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 6.2 (SHA-256)
+- **Definition:** The SHA-1 and SHA-2 hash functions; SHA-256 maps any message to a 256-bit digest.
+- **Terms:** FIPS 180-4
+- **Cite as:** FIPS 180-4
+
+<a id="ieee-754"></a>
+
+### Floating-point arithmetic
+
+- **Standard:** IEEE Std 754, *IEEE Standard for Floating-Point Arithmetic*
+- **Edition:** IEEE 754-2019
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 3.6 (interchange formats)
+- **Definition:** Binary and decimal floating-point formats and operations; binary32 is the 32-bit format with a 24-bit significand.
+- **Terms:** IEEE 754, binary32
+- **Cite as:** IEEE 754-2019
+
+<a id="media-types"></a>
+
+### Media type registration
+
+- **Standard:** IETF RFC 6838 (BCP 13), *Media Type Specifications and Registration Procedures*
+- **Edition:** RFC 6838 (2013)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 3.2 (vendor tree)
+- **Definition:** How media types are named and registered with IANA; the vendor tree `vnd.` is for products of a company.
+- **Terms:** RFC 6838
+- **Cite as:** RFC 6838
+
 <a id="gltf"></a>
 
 ### glTF 2.0
