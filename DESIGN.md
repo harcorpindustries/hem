@@ -1721,8 +1721,12 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 
 `src/app/start.c`. It opens at launch when no scene file was given (the **Show at
 startup** toggle turns that off) and from File or Help > Welcome screen. It replaces the
-Scene, viewport and Simulation columns with one panel; the top bar (with its menus) and the
-log stay, so load errors remain visible.
+Scene, viewport and Simulation columns with one panel, and the log stays, so load errors
+remain visible. There is no separate header bar: the brand line (the mark, HEM, the version,
+the divider and the HARCORP wordmark) sits on the page at the top left, with its controls on
+the right as plain controls, no bar background, glass or solid, behind them. Where the menus
+are the system's (macOS) the top bar is not drawn and the page starts at the top; where HEM
+draws its own menus (Windows, Linux) they stay above the page as plain controls, with no bar.
 
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
