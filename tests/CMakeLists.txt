@@ -767,9 +767,13 @@ if(HEM_BUILD_APP)
   # pointer), let go, pick Off in the Glass menu, drag the slider back, then Cmd/Ctrl + and -
   # with the sheet open; each must take effect (hem --size-slider-test)
   add_test(NAME gui.size_slider
-           COMMAND hem --smoke-test 110 --smoke-steps 2 --size 1600x900 --sheet settings:1
-                   --size-slider-test --screenshot ${CMAKE_BINARY_DIR}/smoke_size_slider.png)
-  set_tests_properties(gui.size_slider PROPERTIES LABELS "gui" TIMEOUT 600
+           COMMAND hem --size-slider-test --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_size_slider.png)
+  # the same with the welcome screen behind the sheet, from a size other than 100 %
+  add_test(NAME gui.size_slider_welcome
+           COMMAND hem --start --ui-size 85 --size-slider-test --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_size_slider_welcome.png)
+  set_tests_properties(gui.size_slider gui.size_slider_welcome PROPERTIES LABELS "gui"
+                       TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_settings_200
            COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:1
