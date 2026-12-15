@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, automation and MCP, quality and security).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -514,6 +514,48 @@ reported per run so the saving is visible. Requirement IDs are added to
 - Keyboard focus/navigation for custom widgets (today's accessibility gap); Linux pinch if GLFW allows.
 - DESIGN.md updated with every new panel/pattern; screenshots from CI for review on every UI PR.
 
+## Phase 12b—The HEM experience: from an EM app to the universal tool
+
+HEM's layout grew from one EM solver: view tabs per EM result type (Slice, 3D, Far, S-par.,
+Phot., Sound, Flow) and fixed Simulation, Grid and Display panels. That does not scale to every
+physics module, the world layer and the design suite. This phase is the near-term path to the
+Phase C0 document model, workspaces and editors, in the order users feel it most. Every item keeps
+the design system in DESIGN.md (monochrome, rimless glass on containers, data never on glass),
+is editable in the app and through MCP, and is checked by CI screenshots and the a11y tests.
+
+1. **Outliner and inspector.** Left: one tree of everything in the world (geometry, materials,
+   sources, probes, monitors, regions, physics modules, couplings, outputs). Right: the properties
+   of whatever is selected, built from the option schema, so a material shows its EM, thermal and
+   mechanical groups and a module shows its solver options. Today's Simulation, Grid and Display
+   panels become the inspector of the "World" item; a new module adds groups, not panels.
+2. **One viewport with layers.** The result tabs become layers in one 3D view (EM slice,
+   temperature volume, flow streamlines, sound pressure per [ISO 80000-8:2020](docs/standards.md#acoustic-quantities), geometry), each with visibility, opacity
+   and colour map (Phase 12 multi-field view). Plot results (S-parameters, far-field polar plots,
+   probe traces, spectra) move into chart panels that dock beside the view, several at once.
+3. **Workspaces.** Model, Simulate and Results first, then the Phase C0 set (Design, Electronics,
+   Animate and the rest); each is a saved layout of the same panels, and users can save their own.
+4. **Docking and split views.** Any panel to any edge, split viewports (3D beside a slice beside a
+   chart), layouts saved per workspace, glass over the view as today.
+5. **Pre-run check.** Before a run: memory, estimated time, cells and steps, and suggestions with
+   one-click actions from Phase 9b (a cheaper solver, a symmetry plane, a graded grid). The
+   "No issues" line grows into a health list where each issue has a fix.
+6. **Start screen and templates.** New-project gallery by domain (antenna, PCB trace, microwave
+   heating, room acoustics, airflow, coverage map) with thumbnails, what each shows and how long
+   it runs; recent projects; one-click examples; a short guided setup for first-time users.
+7. **Jobs and comparisons.** A Jobs panel (queue, per-module progress, pause, resume, run in the
+   cloud); sweeps as a table and chart with every row openable; any two runs compared as fields,
+   plots and numbers.
+8. **The agent built in.** An agent panel that sets up scenes, explains results and compares runs
+   in plain language, through the same MCP tools and operators as everything else, so every
+   change it makes shows in the outliner and the undo history.
+9. **Smaller things that add up.** Unit-aware fields everywhere ("3 mm", "2.4 GHz", "25 °C");
+   a visible undo history; the command palette also finds objects, settings and help pages; a
+   "?" on every setting (Phase 14b); a Simple/Advanced switch that hides expert options until
+   wanted.
+
+Order: items 1 and 2 first (they are the foundation and make every later module cheaper to add),
+built together with the option schema docs of Phase 14b, then 5, 3, 4, 6, 7, 8 and 9.
+
 ## Phase 13—Automation, scripting, optimisation
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
@@ -543,6 +585,49 @@ reported per run so the saving is visible. Requirement IDs are added to
 - Sanitizers, TSan, cppcheck, clang-tidy, MSVC /analyze on all new code (as today); **fuzzing** of every parser (scene v2, GRIB/NetCDF/GeoTIFF readers, mesh importers, MCP JSON) in a CI fuzz job; size/count limits for all new inputs; untrusted data files never trusted.
 - Licence review of every new dependency (THIRD_PARTY_NOTICES), SHA-256-pinned downloads as today; data-set licences (terrain, building, material data) recorded.
 - Documentation per module: theory, numerics, limits, validation results, examples; `docs/` grows `physics/*.md`.
+
+## Phase 14b—Documentation (one source, everywhere)
+
+1. **One source for every option.** Each option is defined once in its option schema with
+   description, unit, range, default and the standard it follows. The tooltip, the "?" help in
+   the app, the reference page in `docs/` and the MCP tool description are generated from it, and
+   a CI check fails when any of them is missing or stale.
+2. **Help inside the app.** All of `docs/` ships inside HEM, so it works offline and matches the
+   installed version; F1 or "?" opens the page for what is in focus; the command palette searches
+   it.
+3. **Docs website.** Generated from the same files for every release, with a version picker.
+4. **Each physics module** gets theory, numerics and limits pages, and a validation page that CI
+   generates from the actual test results (tables and plots against the reference), so it shows
+   what the engine does today.
+5. **Tutorials in the app.** Each opens a real example scene with its steps beside it, and its
+   steps are checked in CI the way the GUI tests are.
+6. **What's new.** Shown once after an update, generated from the CHANGELOG.
+
+## Phase 14c—Standards everywhere, kept by people and by agents
+
+HEM keeps its rules as checks, not as guidance, because a check holds for a person, a script and
+an agent alike. Two boundaries cover everything that reaches HEM:
+
+- **Agents that use HEM** (the in-app agent and any MCP client):
+  - every MCP call goes through the same validators as the UI (units required and converted,
+    ranges, physical limits), so an agent cannot set what a person could not;
+  - every result carries its unit, method, the standard it follows, its validation status and
+    its uncertainty;
+  - a `hem://standards` resource serves the standards registry (docs/standards.md), and the
+    server instructions state HEM's rules;
+  - a report tool writes results with their citations, so summaries cite correctly;
+  - everything an agent changes appears in the outliner and the undo history.
+- **Agents and people who change the code:**
+  - `AGENTS.md` at the repository root (the vendor-neutral convention many coding agents read)
+    points to CONTRIBUTING.md, DESIGN.md, PLAN.md and the standards registry;
+  - every rule that matters is also a CI check; to the existing gates (citations, docs updated,
+    traceability, units on screen, design tokens, no rims, formatting, MISRA, fuzzing) add:
+    every option has its schema text, help page and MCP entry; generated docs are current; every
+    MCP output carries units; commit messages and branch names follow the conventions; a word
+    list for the public repository;
+  - local pre-commit hooks run the fast checks before anything leaves the machine.
+- **Honest limit**: HEM cannot control what an outside agent writes elsewhere; it guarantees that
+  nothing that reaches the engine or the repository breaks the rules.
 
 ## Part C—The design suite: CAD, electronics, and 3D content creation
 
@@ -817,7 +902,8 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
-| after the design preview | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
+| after the design preview | Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
