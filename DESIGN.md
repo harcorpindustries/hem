@@ -804,13 +804,13 @@ solid `HEM_COL_RAISED` patch. The 3D view's X-ray switch sits on a patch too.
 
 HEM keeps its desktop sizes (Inter at the 14 px base, 24 / 20 / 28 px rows). Every token is in
 logical px and is multiplied by the window's scale, which is the display's scale (100 to 300 %)
-times the interface size (Settings > General, up to 200 %): radii, spacing, the focus ring,
+times the interface size (Settings > Appearance, up to 200 %): radii, spacing, the focus ring,
 the solid patches on glass, the blur radius, the bend and the shadow's offsets, blur and
 spread. Glass and shadows therefore look the same on a 1x and a Retina display, and the
 proportions hold at every size. Menus and submenus open on the side that fits and are cut to
 the window, sheets shrink to the window less 16 px a side, and combo lists get shorter (and
 scroll) near the bottom edge, so no popover leaves the window. CI takes screenshots of a menu,
-Settings > Display and About at the smallest window (1024 × 640), at 1920 × 1080 at 1x and at
+Settings > Appearance and About at the smallest window (1024 × 640), at 1920 × 1080 at 1x and at
 2x (`gui.smoke_menu_*`, `gui.smoke_settings_*`, `gui.smoke_about_*`) and of Settings at 200 %
 text (`gui.smoke_settings_200`), and walks every sheet with the keyboard checking for clipped,
 hidden or overlapping controls at each of those sizes and at 200 % text in the smallest
@@ -869,7 +869,7 @@ The layout follows the window's width in logical px, with 40 px of hysteresis at
 breakpoint (`hem_layout_class`): **compact** under 1200 closes the open left column (the right one too when the view would fall under 480 px beside it, and, under 720 px tall, the log) to their
 strips (drawers), so the view keeps its room, and opens them again when the window widens;
 **regular** is the layout described above; **wide** from 2200 puts Simulation beside Probes
-at full height, so plots get the room rather than everything growing. Settings > General and
+at full height, so plots get the room rather than everything growing. Settings > Appearance and
 View > Interface size choose the size; the MCP `app_control` view action reads and sets it
 (`interface_size`, `interface_size_auto`; the state's `view.display_size` explains it).
 
@@ -971,11 +971,30 @@ glass doesn't bend.
 HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
 Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
 on Linux (`gsettings`, and a `HighContrast` GTK theme). Each also has a setting of HEM's own
-(Settings > Display: follow the system, on, or off), so every platform has all three
+(Settings > Appearance: follow the system, on, or off), so every platform has all three
 (EN 301 549 V4.1.1 clause 11.7). `--reduce-transparency`, `--increase-contrast` and
 `--reduce-motion` turn one on for a run; `gui.smoke_menu_solid` and `gui.smoke_about_solid`
 take their screenshots that way. They are settings like any other, so the
 [MCP 2026-07-28](docs/standards.md#mcp) server can read and set them too.
+
+### Settings > Appearance
+
+One tab holds how HEM looks, each saved in the prefs, each a named control in the
+accessibility tree and each readable and settable over MCP (`app_control` view action):
+
+| Setting | Values | MCP |
+| --- | --- | --- |
+| Interface size | Auto (default) or 75 % to 200 %; Cmd/Ctrl + − 0 | `interface_size`, `interface_size_auto` |
+| Glass | Auto (follows the system's Reduce Transparency), On, Off | `reduce_transparency` (`system`, `off`, `on`) |
+| Glass transparency | a slider from More solid to Most transparent (default) | `glass_transparency` (0 to 1) |
+| Increase contrast | Follow the system, On, Off | `increase_contrast` |
+| Reduce motion | Follow the system, On, Off | `reduce_motion` |
+| Refraction bend | On (default), Off; only ever over a still backdrop | `refraction_bend` |
+
+Glass transparency only biases the adaptive tint between the lightest contrast-safe tint
+(Most transparent) and 82 % (More solid): it can't take the glass under 4.5:1 for label-2. A
+preview at the foot of the tab shows a glass card over a sample gradient, an illustration, so
+the rule that data is never on glass is untouched.
 
 ### Contrast
 

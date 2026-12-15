@@ -2388,6 +2388,8 @@ void hem_app_update_display(App *app) {
     const int rm = display_pref(app->prefs.reduce_motion, app->os_prefs.reduce_motion,
                                 app->force_reduce_motion);
     hem_ui_set_display(rt || ic, rm);
+    hem_ui_set_glass_solidness(1.0f - app->prefs.glass_transparency);
+    hem_ui_set_bend(app->prefs.refraction_bend);
 }
 
 static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView target, int clear) {
@@ -2813,6 +2815,8 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "increase_contrast",
                             hem_pref_mode_name(app->prefs.increase_contrast));
     cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
+    cJSON_AddNumberToObject(v, "glass_transparency", app->prefs.glass_transparency);
+    cJSON_AddBoolToObject(v, "refraction_bend", app->prefs.refraction_bend);
     {
         cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
         const HemOsPrefs *op = &app->os_prefs;
@@ -3316,6 +3320,17 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                     *modes[k] = m;
                     changed = 1;
                 }
+            }
+            const cJSON *gt = cJSON_GetObjectItemCaseSensitive(req, "glass_transparency");
+            if (cJSON_IsNumber(gt)) { /* 0 the most solid .. 1 the lightest safe tint */
+                const double x = gt->valuedouble;
+                app->prefs.glass_transparency = (float)(x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x));
+                changed = 1;
+            }
+            const cJSON *rb = cJSON_GetObjectItemCaseSensitive(req, "refraction_bend");
+            if (cJSON_IsBool(rb)) {
+                app->prefs.refraction_bend = cJSON_IsTrue(rb);
+                changed = 1;
             }
             if (changed) {
                 hem_prefs_save(&app->prefs);

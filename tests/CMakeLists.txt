@@ -592,7 +592,7 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
   # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
   add_test(NAME gui.smoke_settings
-           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:2
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
   foreach(item plane_wave port monitor photon_detector far_field)
     add_test(NAME gui.smoke_edit_${item}
@@ -685,7 +685,7 @@ if(HEM_BUILD_APP)
              COMMAND hem --smoke-test 30 --smoke-steps 6 ${_args} --menu file:export
                      --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_${size}.png)
     add_test(NAME gui.smoke_settings_${size}
-             COMMAND hem --smoke-test 20 ${_args} --sheet settings:3
+             COMMAND hem --smoke-test 20 ${_args} --sheet settings:1
                      --screenshot ${CMAKE_BINARY_DIR}/smoke_settings_${size}.png)
     add_test(NAME gui.smoke_about_${size}
              COMMAND hem --smoke-test 20 ${_args} --sheet about
@@ -726,7 +726,7 @@ if(HEM_BUILD_APP)
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config;${_env}")
   endforeach()
   add_test(NAME gui.smoke_settings_200
-           COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:3
+           COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:1
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings_200.png)
   # 200 % in the smallest window the layout supports: 1024 x 640 logical px, so 2048 x 1280
   # framebuffer px at 200 % (the window can't be made smaller at that size)

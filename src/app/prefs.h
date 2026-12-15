@@ -76,6 +76,8 @@ typedef struct HemPrefs {
     int reduce_transparency;  /* HEM_PREF_*: glass drawn solid */
     int increase_contrast;    /* HEM_PREF_*: glass drawn solid */
     int reduce_motion;        /* HEM_PREF_*: no springs, no glass bend, no pulse */
+    float glass_transparency; /* 1 the lightest contrast-safe glass tint, 0 the most solid */
+    int refraction_bend;      /* glass bends what is behind it (over static backdrops only) */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */

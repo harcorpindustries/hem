@@ -47,6 +47,9 @@ int hem_ui_reduce_motion(void);
 /** The glass transparency bias: 0 the lightest contrast-safe tint, 1 the most (Settings >
  *  Appearance). It never takes the tint under the safe one. */
 void hem_ui_set_glass_solidness(float s);
+/** The refraction bend (Settings > Appearance): off draws no bend anywhere. */
+void hem_ui_set_bend(int on);
+int hem_ui_bend(void);
 float hem_ui_glass_solidness(void);
 
 /** A glass container recorded by the UI renderer: its rect and where it falls in the draw

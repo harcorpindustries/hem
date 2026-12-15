@@ -170,12 +170,15 @@ layout class), `speed`,
 `view.flow` in the state.
 
 Glass and motion follow the system's accessibility settings unless the user overrides them
-(Settings > Display; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
+(Settings > Appearance; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
 `increase_contrast` and `reduce_motion`, each `system` (follow the system), `on` or `off`.
 Either of the first two draws menus, sheets, dialogs and the panels over the view solid
 instead of glass; the third stops springs and the glass bend. The state reports the three
 settings, `view.system_display` (what the system asks, `null` where the platform has no such
-setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`).
+setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`). It also
+takes `glass_transparency` (0 the most solid glass, 1 the lightest tint that keeps text at
+4.5:1, never past it) and `refraction_bend` (true or false), Settings > Appearance's other two
+settings, reported under the same names.
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:

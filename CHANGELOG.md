@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Settings > Appearance: interface size, glass (Auto, On, Off), glass transparency (a slider
+  that only biases the adaptive tint, never under 4.5:1), increase contrast, reduce motion and
+  the refraction bend, with a live preview of glass over a sample gradient. Each is saved in the
+  prefs, is a named control for screen readers and is read and set over MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `glass_transparency` and `refraction_bend` join
+  the `app_control` view action. The glass and motion settings move here from Display, and
+  the interface size from General.
 - Adaptive glass tint: each frame the glass renderer reads the brightest backdrop under every
   container (the largest channel of its blurred backdrop, never a mean) and takes the lightest
   black tint, from Harc's 60 % to 82 %, that keeps label and label-2 text at 4.5:1
@@ -52,7 +59,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   dimmer text steps up and status colours get a solid patch. The system's Reduce
   Transparency and Increase Contrast make glass solid, and Reduce Motion removes the bend
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7), read on macOS, Windows
-  and Linux (GNOME). Settings > Display has each as follow the system, on or off, the MCP
+  and Linux (GNOME). Settings > Appearance has each as follow the system, on or off, the MCP
   ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view action reads and sets them,
   and `--reduce-transparency`, `--increase-contrast` and `--reduce-motion` force one for a
   run. Every glass size (blur, bend, shadow, patches) scales with the display and the

@@ -30,7 +30,7 @@ keeps the system's scale. Moving the window to another monitor sizes it for that
 
 **View > Interface size** (or **Cmd/Ctrl+=**, **Cmd/Ctrl+-** and **Cmd/Ctrl+0**) makes text and
 controls larger or smaller together, from 75 % to 200 % of the system's scale in 25 % steps;
-**Cmd/Ctrl+0** goes back to Auto. **Settings > General** has the same choice. Whatever you
+**Cmd/Ctrl+0** goes back to Auto. **Settings > Appearance** has the same choice. Whatever you
 choose, text never gets smaller than 16 minutes of arc and controls never smaller than the
 24 CSS pixel target of WCAG ([WCAG 2.2](standards.md#wcag)) 2.5.8, where the monitor's size is
 known.
