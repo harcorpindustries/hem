@@ -139,8 +139,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - The 3D view's bar (X-ray, Slice, the volume, Fit, X, Y, Z) is on adaptive glass, so its
   labels stay readable over a bright plate close up.
 - The 3D view's navigation hint no longer runs over the volume's colour-bar labels: the colour
-  bar sits in the timeline's band as on the slice, and the hint has a row of its own under it,
-  hidden when it doesn't fit. A GUI check fails if two labels on the 3D view overlap.
+  bar sits in the timeline's band as on the slice, and the hint line is gone, so the view keeps
+  that space; the gestures are in Help > Keyboard shortcuts and the command palette, under
+  Navigate. A GUI check fails if two labels on the 3D view overlap.
 
 ## [1.8.3] - 2026-12-15
 

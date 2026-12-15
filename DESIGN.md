@@ -456,8 +456,7 @@ Alignment rules:
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
 - **Overlays share edges.** The field header, the 3D toolbar and the view tabs share the
-  top row (12 px down, 28 px high); the colour bar, the timeline and the 3D hint share the
-  bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
+  top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
 ```text
@@ -1770,9 +1769,11 @@ with the recording when the view returns to its plane.
   the field view, everything vertically centred on it; the colour bar beside it is centred on
   the same row. The row and the colour bar share this bottom band and nothing else is drawn in
   it: in 3D the volume's colour bar (when a volume is shown) sits in the band like the slice's,
-  its title over it, and the navigation hint has a row of its own under the band, shown only
-  when it fits on one line and hidden when narrow; with no colour bar the row takes the band's
-  width. In a narrow viewport it moves above the colour bar and spans the width.
+  its title over it; with no colour bar the row takes the band's width. The 3D view draws no
+  navigation hint line (the user's decision, so the view keeps that space): the gestures are
+  in Help > Keyboard shortcuts and the command palette, under Navigate (orbit, pan, zoom,
+  select, fit), so keyboard and screen-reader users still find them
+  ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). In a narrow viewport it moves above the colour bar and spans the width.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
   one another (`--draw-check-here`). It shows once two frames exist. Left to right: an
   icon-only Play / Pause button; 16 px; the scrubber, which takes the remaining width; 16 px;
@@ -2253,7 +2254,8 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   whole recording across the bar, at least 6 px per frame.
 - **View > Trackpad scroll zooms:** for those who prefer it, trackpad scrolling zooms like a
   wheel again (kept in the settings file as `scroll_zoom`).
-- The hint lines in the slice header and under the 3D view name the current gestures.
+- The hint line in the slice header names the current gestures; the 3D view has none. Help >
+  Keyboard shortcuts lists them all, and the command palette finds them under Navigate.
 
 ## Accessibility
 

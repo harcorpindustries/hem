@@ -2080,6 +2080,24 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
             }
         }
     }
+    /* the view's navigation, findable by its words: the view no longer draws a hint line, so
+     * the palette lists each gesture (WCAG 2.2 3.3.2); picking one opens the shortcuts list */
+    static const char *const nav[][2] = {
+        {"Orbit the 3D view, pan the slice", "Drag or two fingers"},
+        {"Pan the view", "Shift+drag"},
+        {"Zoom about the pointer", "Pinch or " MOD "scroll"},
+        {"Select an object in the 3D view", "Click"},
+        {"Fit the view", "F"},
+    };
+    for (size_t k = 0; k < sizeof nav / sizeof nav[0] && n < max; ++k) {
+        HemCommand *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->menu = MENU_HELP;
+        c->id = M_SHORTCUTS;
+        c->enabled = 1;
+        snprintf(c->path, sizeof c->path, "Navigate" PATH_SEP "%s", nav[k][0]);
+        snprintf(c->key, sizeof c->key, "%s", nav[k][1]);
+    }
     return n;
 }
 

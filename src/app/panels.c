@@ -3023,22 +3023,8 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
 }
 
 /* The view's bottom band (DESIGN.md, "Timeline"): the timeline row and the colour bar beside
- * it share one band and nothing else is drawn in it. In 3D the navigation hint has a row of
- * its own under the band, shown only when it fits on one line and the band is not stacked
- * (narrow). */
-static const char *view3d_hint(const App *app) {
-    return app->prefs.scroll_zoom
-               ? "Drag: orbit    Shift+drag: pan    Scroll: zoom    Click: select    F: fit"
-               : "Drag or two fingers: orbit    Shift: pan    Pinch: zoom    Click: select    F: "
-                 "fit";
-}
-
-static int view3d_hint_on(App *app) {
-    const HemRect v = app->w->r_view;
-    const struct nk_user_font *f = app->w->nk->style.font;
-    return app->w->view_mode == 3 && !app->w->narrow_bottom &&
-           text_width(f, view3d_hint(app)) <= v.w - 2 * S(HEM_UI_INSET);
-}
+ * it share one band and nothing else is drawn in it. The view draws no navigation hint: the
+ * gestures are in Help > Keyboard shortcuts and the command palette (Navigate). */
 
 /* the view has a colour bar: the field slice always, the 3D view when its volume is shown */
 static int view_legend_on(const App *app) {
@@ -3049,8 +3035,7 @@ static int view_legend_on(const App *app) {
 /* the bottom of the band */
 static float view_band_bottom(App *app) {
     const HemRect v = app->w->r_view;
-    const float bottom = v.y + v.h - S(HEM_UI_INSET_Y);
-    return view3d_hint_on(app) ? bottom - S(HEM_UI_ROW_KV + HEM_UI_GAP) : bottom;
+    return v.y + v.h - S(HEM_UI_INSET_Y);
 }
 
 /* the colour bar's top, centred on the timeline's 40 px row beside it; stacked under the
@@ -3559,21 +3544,6 @@ static void view3d_overlay(App *app) {
             }
         }
         nk_end(ctx);
-    }
-    if (!app->tour.active) {
-        /* its own row under the timeline's band, or not at all (view3d_hint_on) */
-        const struct nk_rect hr =
-            nk_rect(v.x + S(HEM_UI_INSET), v.y + v.h - S(HEM_UI_INSET_Y + HEM_UI_ROW_KV),
-                    v.w - 2 * S(HEM_UI_INSET), S(HEM_UI_ROW_KV));
-        if (view3d_hint_on(app)) {
-            if (nk_begin(ctx, "view3dhint", hr,
-                         NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT | NK_WINDOW_BACKGROUND)) {
-                const struct nk_user_font *f = ctx->style.font;
-                overlay_text(nk_window_get_canvas(ctx), f, hr.x, hr.y + 0.5f * (hr.h - f->height),
-                             view3d_hint(app), HEM_COL_TEXT_DIM, 255);
-            }
-            nk_end(ctx);
-        }
     }
     if (!app->sim.has_scene) {
         if (nk_begin(ctx, "view3dempty", nkr(v),
