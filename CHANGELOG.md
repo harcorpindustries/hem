@@ -112,7 +112,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
   The standards registry gains the Harc Design System entry.
 
-## [1.8.2] - 2026-12-15
 ## [1.8.3] - 2026-12-15
 
 ### Fixed
