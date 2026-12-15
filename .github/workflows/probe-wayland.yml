@@ -28,3 +28,23 @@ jobs:
           done
           WAYLAND_DEBUG=1 HEM_CONFIG_DIR=$(mktemp -d) LIBDECOR_PLUGIN_DIR=/nonexistent build/hem --smoke-test 24 --smoke-steps 2 --size 1024x640 2>&1 | tail -60
           cat w.log
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target hem --parallel
+      - name: HiDPI 150 / 175
+        shell: pwsh
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: |
+          foreach ($p in 150, 175) {
+            pwsh .github/scripts/win_display_scale.ps1 -Width 1920 -Height 1080 -Percent $p
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tests/gui/hidpi_layout.py build/Release/hem.exe "build/hidpi/win-$p" `
+              --expect-scale ($p / 100) --platform win32
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
