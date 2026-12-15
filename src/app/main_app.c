@@ -82,6 +82,7 @@ typedef struct AppArgs {
     const char *resize_test;   /* --resize-test WxH,...: resize the window as a drag would (CI) */
     const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
     const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
+    int size_slider_test;    /* --size-slider-test: drag Settings' size slider, then use it */
 } AppArgs;
 
 static void usage(void) {
@@ -96,6 +97,9 @@ static void usage(void) {
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
+        "  --size-slider-test    with --sheet settings:1: drag the Interface size slider, then\n"
+        "                        use the sheet's controls and Cmd/Ctrl + and -; fail if any\n"
+        "                        did not take effect (CI)\n"
         "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
@@ -297,6 +301,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--size-slider-test") == 0) {
+            a->size_slider_test = 1;
         } else if (strcmp(s, "--drag-slice") == 0) {
             a->drag_slice = 1;
         } else if (strcmp(s, "--no-drag-budget") == 0) {
@@ -1659,6 +1665,10 @@ static void on_smart_zoom(void *user) {
 static void update_mouse(App *app) {
     double x, y;
     glfwGetCursorPos(app->w->window, &x, &y);
+    if (app->w->mouse_fake) { /* a scripted pointer (--size-slider-test) */
+        x = app->w->fake_x;
+        y = app->w->fake_y;
+    }
     const double sx = app->w->win_w > 0 ? (double)app->w->fb_w / app->w->win_w : 1.0;
     const double sy = app->w->win_h > 0 ? (double)app->w->fb_h / app->w->win_h : 1.0;
     app->w->mouse_x = x * sx;
@@ -1881,6 +1891,21 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         }
         return;
     }
+    if (app->sheet && ctrl && !hem_ui_text_editing(ctx)) {
+        /* the interface size, with a sheet open too (the Appearance sheet shows it) */
+        if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD) {
+            hem_app_step_ui_size(app, 1);
+            return;
+        }
+        if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT) {
+            hem_app_step_ui_size(app, -1);
+            return;
+        }
+        if (key == GLFW_KEY_0 || key == GLFW_KEY_KP_0) {
+            hem_app_step_ui_size(app, 0);
+            return;
+        }
+    }
     if (app->sheet) { /* sheets: Esc closes; the path prompt's field takes the rest */
         if (app->sheet == HEM_SHEET_PALETTE) { /* arrows choose, Enter runs, the field types */
             if (key == GLFW_KEY_DOWN || key == GLFW_KEY_UP) {
@@ -1986,7 +2011,7 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         hem_sheet_open(app, HEM_SHEET_SETTINGS);
         return;
     }
-    /* interface size: Cmd/Ctrl + and - in 25 % steps, Cmd/Ctrl+0 back to Auto */
+    /* interface size: Cmd/Ctrl + and - in 5 % steps, Cmd/Ctrl+0 back to 100 % */
     if (ctrl && (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)) {
         hem_app_step_ui_size(app, 1);
         return;
@@ -2548,6 +2573,129 @@ static void drag_time(App *app, const AppArgs *args, int last, int *rc) {
         HEM_FAIL("slice drag: p95 frame time %.1f ms while dragging (running %.1f ms)", d95, b95);
         *rc = 1;
     }
+}
+
+/* hem --size-slider-test (gui.size_slider, with --sheet settings:1): the pointer, scripted,
+ * drags the Interface size slider in Settings > Appearance and lets go, then opens the Glass
+ * menu and picks Off, drags the slider back, and presses Cmd/Ctrl + and - with the sheet
+ * open. Each must take effect: after a drag that rescales the window under the pointer,
+ * the sheet's controls keep working. Returns the failures, once, at the end. */
+static void fake_move(App *app, double fx, double fy) {
+    const double sx = app->w->win_w > 0 ? (double)app->w->fb_w / app->w->win_w : 1.0;
+    const double sy = app->w->win_h > 0 ? (double)app->w->fb_h / app->w->win_h : 1.0;
+    app->w->mouse_fake = 1;
+    app->w->fake_x = fx / sx;
+    app->w->fake_y = fy / sy;
+}
+
+static double slider_x(const App *app, int pct) {
+    /* Nuklear's slider: the value runs across the bounds less the cursor's width */
+    const HemRect r = app->w->r_size_slider;
+    const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN ? app->w->scale_info.max_pct
+                                                                   : HEM_UI_SIZE_MAX;
+    const double cur = app->w->nk->style.slider.cursor_size.x;
+    const double t = (double)(pct - HEM_UI_SIZE_MIN) / (double)(most - HEM_UI_SIZE_MIN);
+    return r.x + 0.5 * cur + t * (r.w - cur);
+}
+
+static int size_slider_test(App *app) {
+    static int fails, done, sz0, sz1, up, down, glass0;
+    const long f = app->frame;
+    const HemRect s = app->w->r_size_slider, g = app->w->r_glass_combo;
+    if (done || f < 15) {
+        return 0;
+    }
+    /* drag 1: from the handle at the size now to 130 %, through the rescale it causes */
+    if (f == 15) {
+        sz0 = app->prefs.ui_size;
+        glass0 = app->prefs.reduce_transparency;
+        fake_move(app, slider_x(app, sz0), s.y + 0.5 * s.h);
+    } else if (f == 16) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f > 16 && f <= 26) {
+        const int to = sz0 + (130 - sz0) * (int)(f - 16) / 10;
+        fake_move(app, slider_x(app, to), s.y + 0.5 * s.h);
+    } else if (f == 27) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 40) {
+        sz1 = app->prefs.ui_size;
+        up = sz1;
+        if (!(sz1 > sz0)) {
+            HEM_FAIL("size slider test: the first drag left the size at %d %%", sz1);
+            ++fails;
+        }
+        /* then the Glass menu: open it */
+        fake_move(app, g.x + 0.5 * g.w, g.y + 0.5 * g.h);
+    } else if (f == 41) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f == 42) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 48) {
+        /* the third item, Off: the list opens under the field, one row per item */
+        const struct nk_style *st = &app->w->nk->style;
+        const double row = HEM_UI_ROW * app->w->scale, gap = st->window.spacing.y;
+        const double y0 = g.y + g.h + st->window.combo_padding.y + gap;
+        fake_move(app, g.x + 0.5 * g.w, y0 + 2.0 * (row + gap) + 0.5 * row);
+    } else if (f == 49) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f == 50) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 58) {
+        if (app->prefs.reduce_transparency == glass0 ||
+            app->prefs.reduce_transparency != HEM_PREF_ON) {
+            HEM_FAIL("size slider test: the Glass menu did not take Off after the drag");
+            ++fails;
+        }
+        fake_move(app, slider_x(app, app->prefs.ui_size), s.y + 0.5 * s.h);
+    } else if (f == 59) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f > 59 && f <= 69) {
+        const int to = sz1 + (90 - sz1) * (int)(f - 59) / 10;
+        fake_move(app, slider_x(app, to), s.y + 0.5 * s.h);
+    } else if (f == 70) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 84) {
+        if (!(app->prefs.ui_size < sz1)) {
+            HEM_FAIL("size slider test: the second drag left the size at %d %%",
+                     app->prefs.ui_size);
+            ++fails;
+        }
+        sz1 = app->prefs.ui_size;
+        down = sz1;
+#ifdef __APPLE__
+        const int mod = GLFW_MOD_SUPER;
+#else
+        const int mod = GLFW_MOD_CONTROL;
+#endif
+        key_input(app, GLFW_KEY_EQUAL, 0, GLFW_PRESS, mod);
+        key_input(app, GLFW_KEY_EQUAL, 0, GLFW_RELEASE, mod);
+    } else if (f == 90) {
+        if (app->prefs.ui_size != sz1 + HEM_UI_SIZE_STEP) {
+            HEM_FAIL("size slider test: Cmd/Ctrl + with the sheet open gave %d %% (from %d %%)",
+                     app->prefs.ui_size, sz1);
+            ++fails;
+        }
+#ifdef __APPLE__
+        const int mod = GLFW_MOD_SUPER;
+#else
+        const int mod = GLFW_MOD_CONTROL;
+#endif
+        key_input(app, GLFW_KEY_MINUS, 0, GLFW_PRESS, mod);
+        key_input(app, GLFW_KEY_MINUS, 0, GLFW_RELEASE, mod);
+    } else if (f == 96) {
+        if (app->prefs.ui_size != sz1) {
+            HEM_FAIL("size slider test: Cmd/Ctrl - with the sheet open gave %d %%",
+                     app->prefs.ui_size);
+            ++fails;
+        }
+        done = 1;
+        app->w->mouse_fake = 0;
+        HEM_INFO("size slider test: %d %% -> %d %% by dragging, the Glass menu, back to %d %%, "
+                 "Cmd/Ctrl + and -: %d problem(s)",
+                 sz0, up, down, fails);
+        return fails > 0 ? fails : (app->sheet == HEM_SHEET_SETTINGS ? 0 : 1);
+    }
+    return 0;
 }
 
 /* Settings the user and the system choose for glass and motion, in effect this frame: the
@@ -6307,6 +6455,9 @@ int main(int argc, char **argv) {
                              &app.tl);
         }
         a11y_after(&app, &args);
+        if (args.size_slider_test && size_slider_test(&app) > 0) {
+            rc = 1;
+        }
         if (args.layout_out && !args.resize_test && args.smoke_frames > 0 &&
             app.frame == HEM_RESIZE_FRAME - 1 && write_layout(&app, args.layout_out) != 0) {
             rc = 1; /* the layout a fresh launch has where --resize-test ends */
