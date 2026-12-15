@@ -567,7 +567,8 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
 3. **Workspaces.** Model, Simulate and Results first, then the Phase C0 set (Design, Electronics,
    Animate and the rest); each is a saved layout of the same panels, and users can save their own.
 4. **Docking and split views.** Any panel to any edge, split viewports (3D beside a slice beside a
-   chart), layouts saved per workspace, glass over the view as today.
+   chart), layouts saved per workspace, glass over the view as today. The top header is glass
+   as well, with the view running under it.
    **Panels in their own windows**, as browser developer tools do: every panel (inspector,
    outliner, charts, log, jobs, probes) has "Open in new window" (button, context menu and
    shortcut), and dragging its tab out of the window does the same; closing the window or
@@ -587,9 +588,11 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
    one click; Learn (tutorials in the app, What's new); this machine's GPU, memory and a "runs
    about N million cells comfortably" hint from Phase 9b. The box to describe a simulation in
    words appears only while an agent is connected over MCP; without one it is not shown. The
-   whole screen is on glass over a slow animated field in the background (the welcome screen
-   only), which stops under Reduce motion and when the window is in the background, and costs
-   little GPU time. It can be turned off and reopened from File › Welcome Screen at any time (it
+   whole screen, header included, is on glass over a bright, slow animated background (the
+   welcome screen only): soft light drifting on cycles of 20 s or more, with no flashing at all
+   (WCAG 2.2 success criterion 2.3.1), a visible control to pause it (2.2.2), stopped under Reduce
+   motion and while the window is in the background, and text held at 4.5:1 or more by the
+   adaptive glass tint. It costs little GPU time. It can be turned off and reopened from File › Welcome Screen at any time (it
    is in the Help menu today), and works fully from the keyboard and with a screen reader.
    File › New Window (⌘⇧N, Ctrl+Shift+N) opens another HEM window with its own project.
 7. **Jobs and comparisons.** A Jobs panel (queue, per-module progress, pause, resume, run in the
@@ -719,6 +722,14 @@ the engine running as its own process is the same work.
 
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
 - **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls; safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
+- **Agents can do everything a person can.** Beyond the scene and results: load and unload
+  physics modules and plugins (Phase 12d); open, move, dock and close windows, panels and
+  workspaces; change layouts, density, size and appearance; drive playback (go to, speed, loop,
+  markers) on any axis; save, open, resume and replay projects; and run every operator in the
+  registry. Each new feature reaches MCP through the operator registry and option schema, never
+  by hand, so the parity check (REQ-MCP-001) covers it automatically. The only confirmations
+  are the ones the person sets; by default, spending money, deleting data and sending data off
+  the machine (Phase 12c item 7).
 - In-app agent link: same tools.
 - **The whole interface for agents** (v1.8.0): the app's accessibility tree, the one screen readers get, served on the agent link as `app_ui_tree` and the subscribable resource `hem://ui/tree` (stable ids, filters, bounded answers, changes since a revision; REQ-MCP-004), with `app_ui_act` acting on any control through the screen reader's own action path (REQ-MCP-005); only on the app's link, with secrets never returned (REQ-SEC-003).
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny—recommended).
