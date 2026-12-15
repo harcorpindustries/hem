@@ -145,6 +145,48 @@ static int t_app_screenshot(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* The UI tree: the request goes to the app with `op` set; the app checks every argument (it
+ * reads the tree on its own thread, where the arguments are applied). */
+static int ui_call(McpCall *c, const char *op, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    if (!srv->has_host || !srv->host.ui) {
+        return mcp_fail(r, "only available when the HEM app hosts the server");
+    }
+    if (args && !cJSON_IsObject(args)) {
+        return mcp_fail(r, "arguments must be an object");
+    }
+    cJSON *req = args ? cJSON_Duplicate(args, 1) : cJSON_CreateObject();
+    if (!req) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(req, "op");
+    cJSON_AddStringToObject(req, "op", op);
+    char *text = cJSON_PrintUnformatted(req);
+    cJSON_Delete(req);
+    char err[512] = "";
+    char *answer = text ? srv->host.ui(srv->host.user, text, err, sizeof err) : NULL;
+    free(text);
+    if (!answer) {
+        return mcp_fail(r, "%s", err[0] ? err : "the app did not answer");
+    }
+    cJSON *doc = cJSON_Parse(answer);
+    free(answer);
+    if (!doc) {
+        return mcp_fail(r, "bad answer from the app");
+    }
+    cJSON_Delete(r->data);
+    r->data = doc;
+    return 0;
+}
+
+static int t_app_ui_tree(McpCall *c, const cJSON *args, McpResult *r) {
+    return ui_call(c, "tree", args, r);
+}
+
+static int t_app_ui_act(McpCall *c, const cJSON *args, McpResult *r) {
+    return ui_call(c, "act", args, r);
+}
+
 const McpTool mcp_tools_app[] = {
     {"app_control", "Drive the app",
      "Control the HEM app the user is watching. Actions: status; run (start or resume; edits "
@@ -272,5 +314,47 @@ const McpTool mcp_tools_app[] = {
      "The app's state, whose windows lists the open view and panel windows (index, kind, and "
      "mode for a view).",
      "{'type':'object','properties':{}}", MCP_HOST_ONLY | MCP_READ_ONLY, t_window_list},
+    {"app_ui_tree", "Read the app's UI tree",
+     "The app's interface as a screen reader gets it (its accessibility tree): every panel, "
+     "sheet, menu and control with a stable id, role, name, value, description, states "
+     "(focused, selected, checked, expanded, disabled, modal, offscreen), the actions it takes "
+     "and its bounds in logical pixels. Built on demand, also with screen-reader support off. "
+     "root: a node id, or a name: window, scene, properties, simulation, probes, log, view, "
+     "timeline, results, top, menu, sheet (the dialog in front) or any panel's or control's "
+     "name. window: a view window's index (window_list), default the main window. filter: "
+     "visible (default, a tree), all (a tree), focused (the focused control and the nodes "
+     "above it), interactive (every node that takes an action, a list), changed_since (what "
+     "changed after revision since, a list, with the ids removed). The default answer is a "
+     "summary: max_depth (default 4, at most 16) levels and max_nodes (default 150, at most "
+     "2048), breadth first; a node with more has that many children left out (call again with "
+     "root set to it), and lists page with cursor / next_cursor. include_text gives whole "
+     "descriptions (else cut to 120 bytes). Every answer has the tree's revision; the "
+     "resource hem://ui/tree tells subscribers when it changes. Act on a node with "
+     "app_ui_act.",
+     "{'type':'object','properties':{'root':{'type':'string','maxLength':95},"
+     "'window':{'type':['integer','string']},"
+     "'filter':{'type':'string','enum':['visible','all','focused','interactive',"
+     "'changed_since']},"
+     "'since':{'type':'integer','minimum':0},"
+     "'max_depth':{'type':'integer','minimum':1,'maximum':16},"
+     "'max_nodes':{'type':'integer','minimum':1,'maximum':2048},"
+     "'cursor':{'type':['string','integer']},'include_text':{'type':'boolean'}}}",
+     MCP_HOST_ONLY | MCP_READ_ONLY | MCP_IDEMPOTENT, t_app_ui_tree},
+    {"app_ui_act", "Act on a UI control",
+     "Do one thing to a node of the app's UI tree (from app_ui_tree), through the same path a "
+     "screen reader uses, so the app does exactly what the control does when the user uses "
+     "it: click, focus, set_value (value: text, or a number in SI base units for a value "
+     "field), increment, decrement, expand, collapse, scroll_into_view (moves the focus there, "
+     "which scrolls its panel). Refused, with the reason, for an id not in the tree now, a "
+     "disabled control, an action the control does not take, a control behind an open dialog "
+     "(act inside the dialog or close it), and while the app waits for the user to answer a "
+     "question. Returns the node's state after the action (node null and gone true when it "
+     "went away, as a Close button does), the focus and the tree's revision.",
+     "{'type':'object','properties':{'id':{'type':'string','maxLength':17},"
+     "'action':{'type':'string','enum':['click','focus','set_value','increment','decrement',"
+     "'expand','collapse','scroll_into_view']},"
+     "'value':{'type':['string','number'],'maxLength':159},"
+     "'window':{'type':['integer','string']}},'required':['id','action']}",
+     MCP_HOST_ONLY | MCP_DESTRUCTIVE, t_app_ui_act},
 };
 const int mcp_tools_app_count = (int)(sizeof mcp_tools_app / sizeof mcp_tools_app[0]);

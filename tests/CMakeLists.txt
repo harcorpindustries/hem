@@ -37,6 +37,9 @@ target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_contrast unit/test_contrast.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
+# the HARCORP wordmark's sizing: never under its least height, padding shrinks first
+hem_test_exe(test_brand_fit unit/test_brand_fit.c ${CMAKE_SOURCE_DIR}/src/app/brand_fit.c)
+add_test(NAME unit.brand_fit COMMAND test_brand_fit)
 # accessibility checks without a window (focus ring, target size, order, interface size)
 hem_test_exe(test_a11y unit/test_a11y.c ${CMAKE_SOURCE_DIR}/src/app/a11y.c
              ${CMAKE_SOURCE_DIR}/src/app/prefs.c ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
@@ -50,6 +53,12 @@ if(TARGET hem_accesskit)
   hem_accesskit_copy(test_a11y_tree)
 endif()
 add_test(NAME unit.a11y_tree COMMAND test_a11y_tree)
+# the same tree as JSON for agents (MCP app_ui_tree): ids, filters, caps and paging, changes
+# since a revision, roots, secrets and long text
+hem_test_exe(test_a11y_json unit/test_a11y_json.c ${CMAKE_SOURCE_DIR}/src/app/a11y_json.c
+             ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c)
+target_link_libraries(test_a11y_json PRIVATE hem_cjson)
+add_test(NAME unit.a11y_json COMMAND test_a11y_json)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -189,6 +198,12 @@ hem_test_exe(test_mcp_modern unit/test_mcp_modern.c)
 target_link_libraries(test_mcp_modern PRIVATE hem_mcp)
 add_test(NAME unit.mcp_modern COMMAND test_mcp_modern ${CMAKE_BINARY_DIR}/mcp-modern-out)
 set_tests_properties(unit.mcp_modern PROPERTIES LABELS "unit" TIMEOUT 600)
+# the app's UI tree over MCP with a stand-in app: app_ui_tree / app_ui_act only with the app,
+# arguments passed on, the hem://ui/tree resource and its subscribers
+hem_test_exe(test_mcp_ui unit/test_mcp_ui.c)
+target_link_libraries(test_mcp_ui PRIVATE hem_mcp)
+add_test(NAME unit.mcp_ui COMMAND test_mcp_ui ${CMAKE_BINARY_DIR}/mcp-ui-out)
+set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
@@ -239,7 +254,9 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y unit.a11y_tree
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.brand_fit
+                     unit.a11y unit.a11y_tree
+                     unit.a11y_json
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
@@ -521,7 +538,7 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_checks PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start
-           COMMAND hem --start --smoke-test 20 --size 1600x900
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
@@ -610,21 +627,62 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_validation PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_about
-           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
   set_tests_properties(gui.smoke_about PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
-  # the Harcorp Industries lockup at 200 %: the welcome screen's header and the About sheet
+  # the HARCORP wordmark at 200 %: the welcome screen's header and the About sheet
   add_test(NAME gui.smoke_start_2x
-           COMMAND hem --start --smoke-test 20 --size 1920x1080 --scale 2
+           COMMAND hem --start --smoke-test 20 --size 1920x1080 --scale 2 --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_2x.png)
   add_test(NAME gui.smoke_about_2x
-           COMMAND hem --smoke-test 20 --size 1920x1080 --scale 2 --sheet about
+           COMMAND hem --smoke-test 20 --size 1920x1080 --scale 2 --sheet about --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_about_2x.png)
   set_tests_properties(gui.smoke_start_2x gui.smoke_about_2x PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the HARCORP wordmark at other desktop sizes, display scales and the largest text size:
+  # each run checks its size (never under 16 logical px), room and overlap (--brand-check)
+  add_test(NAME gui.brand_start_720
+           COMMAND hem --start --size 1280x720 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_720.png)
+  add_test(NAME gui.brand_start_900
+           COMMAND hem --start --size 1440x900 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_900.png)
+  add_test(NAME gui.brand_start_1440
+           COMMAND hem --start --size 2560x1440 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_1440.png)
+  add_test(NAME gui.brand_start_2160
+           COMMAND hem --start --size 3840x2160 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_2160.png)
+  add_test(NAME gui.brand_start_min_2x
+           COMMAND hem --start --size 2048x1280 --scale 2 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_min_2x.png)
+  add_test(NAME gui.brand_start_3x
+           COMMAND hem --start --size 3840x2160 --scale 3 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_3x.png)
+  add_test(NAME gui.brand_start_text200
+           COMMAND hem --start --size 1920x1080 --ui-size 200 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_text200.png)
+  add_test(NAME gui.brand_about_720
+           COMMAND hem --sheet about --size 1280x720 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_720.png)
+  add_test(NAME gui.brand_about_2160
+           COMMAND hem --sheet about --size 3840x2160 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_2160.png)
+  add_test(NAME gui.brand_about_3x
+           COMMAND hem --sheet about --size 3840x2160 --scale 3 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_3x.png)
+  add_test(NAME gui.brand_about_text200
+           COMMAND hem --sheet about --size 1920x1080 --ui-size 200 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_text200.png)
+  set_tests_properties(gui.brand_start_720 gui.brand_start_900 gui.brand_start_1440
+                       gui.brand_start_2160 gui.brand_start_min_2x gui.brand_start_3x
+                       gui.brand_start_text200 gui.brand_about_720 gui.brand_about_2160
+                       gui.brand_about_3x gui.brand_about_text200
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start_narrow
-           COMMAND hem --start --smoke-test 20 --size 1024x640
+           COMMAND hem --start --smoke-test 20 --size 1024x640 --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)
   # a 600 nm domain with 5 nm cells: rulers, readouts and editors in nm, THz and fs
   add_test(NAME gui.smoke_nano
@@ -726,6 +784,16 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/smoke_agent.png)
     set_tests_properties(gui.smoke_agent PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the UI tree over MCP with screen-reader support off (the flag, then the environment
+    # variable): read it, act on a switch and a value field, open and close Settings
+    add_test(NAME gui.agent_ui_tree
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_ui_tree.py
+                     $<TARGET_FILE:hem> flag)
+    add_test(NAME gui.agent_ui_tree_env
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_ui_tree.py
+                     $<TARGET_FILE:hem> env)
+    set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
+                         TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4
