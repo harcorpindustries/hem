@@ -1368,8 +1368,9 @@ draw commands from the start that fit, and the rest is left out. Either way the 
 once. `unit.ui_drawdata` tests these without a GPU, and that the edges are exact: along
 circles, rounded corners and round caps the edge the coverage draws is within 1/4 px of the
 true curve at every size, and curves and arcs stay within their tolerance.
-`gui.smoke_controls_*` takes close-ups of the run buttons, the switches and the scrubber at
-75 %, 100 %, 150 % and 200 %.
+`gui.smoke_controls_*` takes close-ups of the run buttons, the switches, the scrubber and the
+Probes panel at 75 %, 100 %, 150 % and 200 %, and fails if a probe's coloured value runs out
+of its solid box or the box ends past the plot's edge.
 
 ### Menu bar (`src/app/menu.c`)
 
