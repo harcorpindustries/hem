@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, geometry, data, visualisation and UI, automation and MCP, quality and security).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, automation and MCP, quality and security).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -427,6 +427,63 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Interactive mode: coarse grid + temporal upsampling for live preview, then the same scene at full accuracy.
 - Performance regression tracking per module in the bench workflow; published cells/second per GPU type.
 
+## Phase 9b—Scale on modest hardware (large runs on any machine, given time)
+
+Goal: a simulation that is too big or too slow for the machine still runs, and runs correctly,
+when the user gives it time. Memory is the hard limit: a slow machine only takes longer, while a
+grid larger than memory cannot run at all. Everything here is built once in the shared engine, so
+it serves every physics module and the world layer, and it works the same on macOS, Windows and
+Linux through wgpu (Metal, Direct3D 12, Vulkan). Precision stays 32-bit (Phase 1.9): extra
+precision is added only where a test shows it changes the answer.
+
+In order of work:
+
+1. **Stop on convergence.** Runs that settle or ring down stop when the result has converged,
+   not after a fixed step count: energy decay, monitored quantities and frequency-domain results
+   are watched, and a ringing signal is extrapolated (Prony and matrix-pencil fits) with its error
+   estimate shown. Often 2–10× fewer steps. Applies to every time-stepping module.
+2. **Out-of-core streaming.** The grid lives in system memory or on disk and streams through the
+   GPU in slabs; each slab advances several steps while it is resident (temporal blocking), so
+   transfers are paid once per several steps. Any grid size runs; it only takes longer. This
+   matters most on discrete GPUs with 4–12 GB of memory; Apple silicon already shares system memory
+   with the GPU. Results must be bit-identical to an in-memory run.
+3. **Pause, resume and the run queue.** Long runs are checkpointed on a schedule (Phase 1.8),
+   survive sleep, quit and reboot, and resume from the app, CLI and MCP. A queue runs jobs in turn
+   overnight. Background mode lowers priority and follows the operating system's thermal and power
+   state (battery, low-power mode), using each platform's own interfaces.
+4. **Fewer cells for the same answer.**
+   - Graded (non-uniform) Cartesian grids: fine cells only near small features.
+   - Subgridding and block-structured refinement (with Phase 9 AMR) for local detail.
+   - Symmetry planes for every module: a half, quarter or eighth of a symmetric problem.
+   - Periodic unit cells (today for EM) for every module that supports them.
+   - Compact material storage: a small material index per cell and per-material tables instead
+     of per-cell coefficients.
+   - Outputs written while the run goes and kept to what was asked for.
+5. **Fewer steps for the same answer.**
+   - Local time stepping: fine cells take small steps and coarse cells large ones.
+   - Optional unconditionally stable schemes (ADI-FDTD for EM; implicit heat and flow
+     solvers already planned) where tiny cells force tiny steps, with their accuracy cost stated.
+   - Coarse-then-fine runs with Richardson extrapolation (Celik et al. 2008, [grid convergence](docs/standards.md#gci))
+     to estimate the fine answer and its error from cheaper grids.
+6. **The right solver for the problem.** Electrically small, low-frequency problems (a coil far
+   smaller than its wavelength) use the quasi-static EM solvers of Phase 8b instead of
+   full-wave time stepping: one solve instead of thousands of steps. A single frequency can use a
+   frequency-domain solve. The app suggests the cheaper solver when a scene qualifies, and never
+   switches without the user's choice.
+7. **More machines when one is not enough.** CPU cores join or replace a weak GPU (the CPU path
+   used for reference tests today, made fast); several GPUs in one machine (Phase 0.4); "Run in the
+   cloud" from the app, sending the scene and a checkpoint to an approved cloud GPU and bringing the
+   results back; several of the user's own machines on a network (Phase 9 cluster runs).
+8. **Surrogates, later and with care.** Reduced-order models and learned surrogates for sweeps
+   and optimisation (Phase 13), always checked against full runs and never the default.
+
+Every item is an option in the app and through MCP, the same as every other option. Each has a
+validation test against an ordinary in-memory, fixed-step run: bit-identical where the method is
+exact (streaming, checkpoints, symmetry), or within a stated tolerance where it is not (graded
+grids, early stop, extrapolation). The tests run on every CI platform, and memory and time are
+reported per run so the saving is visible. Requirement IDs are added to
+[docs/requirements.md](docs/requirements.md) as each item is built.
+
 ---
 
 ## Phase 10—Geometry & meshing
@@ -760,6 +817,7 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
+| after the design preview | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.
