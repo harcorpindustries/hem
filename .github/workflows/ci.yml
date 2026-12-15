@@ -251,14 +251,17 @@ jobs:
           sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
           tests/gui/hidpi_linux.sh build/hem build/hidpi
 
-      - name: HiDPI displays, Windows (150 % and 200 %)
+      # The runner's display goes up to 1920 x 1080, where Windows offers 100 to 175 %; 200 %
+      # would need a larger display or a custom scale (which needs signing out), so 175 % is
+      # the highest checked (docs/testing.md "HiDPI displays").
+      - name: HiDPI displays, Windows (150 % and 175 %)
         if: env.RUN == 'true' && runner.os == 'Windows'
         shell: pwsh
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: |
-          foreach ($p in 150, 200) {
-            pwsh .github/scripts/win_display_scale.ps1 -Width 2560 -Height 1600 -Percent $p
+          foreach ($p in 150, 175) {
+            pwsh .github/scripts/win_display_scale.ps1 -Width 1920 -Height 1080 -Percent $p
             if ($LASTEXITCODE -ne 0) { exit 1 }
             python tests/gui/hidpi_layout.py build/Release/hem.exe "build/hidpi/win-$p" `
               --expect-scale ($p / 100) --platform win32

@@ -1,7 +1,7 @@
 # Set the primary display of a Windows CI runner to a resolution and a display scale (DPI),
 # for the HiDPI layout test (docs/testing.md "HiDPI displays").
 #
-#   pwsh .github/scripts/win_display_scale.ps1 -Width 2560 -Height 1600 -Percent 150
+#   pwsh .github/scripts/win_display_scale.ps1 -Width 1920 -Height 1080 -Percent 150
 #
 # The resolution goes through ChangeDisplaySettingsEx; the scale through the display
 # configuration API (DisplayConfigGetDeviceInfo / DisplayConfigSetDeviceInfo with the source
@@ -10,6 +10,10 @@
 # resolution allows (Settings > Display > Scale), so the script prints the modes and the
 # scale range it finds and fails, saying why, when the asked scale is out of reach. It never
 # pretends: the test that follows reads the scale back from the app's own window.
+#
+# On GitHub's windows-latest runners (December 2026) the display starts at 1024 x 768
+# (100 to 125 %) and offers modes up to 1920 x 1080 (100 to 175 %); larger modes are
+# refused (DISP_CHANGE_BADMODE), so 200 % is out of reach there.
 param(
     [int]$Width = 0,
     [int]$Height = 0,
