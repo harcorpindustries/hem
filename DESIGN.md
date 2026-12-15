@@ -896,9 +896,14 @@ the system's scale from the monitor's physical size (`src/app/ui_scale.c`:
 body text's capital height subtends about 21 minutes of arc at 600 mm, within -20 % and
 +25 %, never under 16 minutes; the slider then applies on top. Where the monitor reports no
 size, or one that can't be right (0 mm, under 50 or over 600 ppi, pixels that aren't square:
-a projector or EDID junk), it keeps the system's scale and the log says so. In either mode a
-24 px row never falls under the physical size of 24 CSS reference pixels (0.0213° each) at
-600 mm (WCAG 2.2 2.5.8) where the density is known, which only a size under 100 % can reach.
+a projector or EDID junk), it keeps the system's scale and the log says so. In this mode only,
+a 24 px row is also held at the physical size of 24 CSS reference pixels (0.0213° each) at
+600 mm or more. Without it, a chosen size is the system's scale times the percentage and
+nothing else: WCAG 2.2 2.5.8's 24 CSS px target is met at the system's scale, because a CSS
+pixel is the system's logical pixel, and HEM's controls are 24 logical px at 100 %.
+The density is of the pixels HEM draws: on macOS the mode in points times the scale, which
+under a "More Space" setting is a backing store larger than the panel that the system scales
+down (a 14 in MacBook Pro: 254 px per inch at its default, 304 at "More Space").
 The scale is worked out again every frame from the monitor under the window's centre, so a
 window moved to another display follows it.
 
@@ -919,8 +924,9 @@ hhea 1984 + 494 = 2478 units), and the capital (OS/2 `sCapHeight` 1490) is 0.601
 
 One limit sits above the floors: the layout is proven down to 960 × 540 logical px
 (`gui.a11y_size`), so a scale that would leave the monitor's work area smaller than that is
-held at the largest that doesn't, the state's `view.display_size.capped` says so, and so does
-a note under the slider. On a 13 in laptop at 2x that is ×1.31 whether comfortable or 200 %
+held at the largest that doesn't, and the slider ends at the largest 5 % step that fits, shows
+the size in effect and says why ("155 %, the largest that fits this screen"), as do the
+notice and the log; the state's `view.display_size.capped` says so too. On a 13 in laptop at 2x that is ×1.31 whether comfortable or 200 %
 is asked for. Its capital is then 14.1
 minutes of arc at 600 mm, under the 16-minute floor; at the 500 mm a laptop is usually seen
 from it is 17.0. The screen is too small for both the floor at 600 mm and the layout, and the

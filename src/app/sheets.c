@@ -657,21 +657,31 @@ static void settings_page(App *app, int tab) {
                     v = (int)(act.num + 0.5);
                 }
             }
-            nk_slider_int(ctx, HEM_UI_SIZE_MIN, &v, HEM_UI_SIZE_MAX, HEM_UI_SIZE_STEP);
+            /* the slider ends at the largest size the screen takes, and shows the size in
+             * effect */
+            const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN
+                                 ? app->w->scale_info.max_pct
+                                 : HEM_UI_SIZE_MAX;
+            if (ak) {
+                ak->num_max = most;
+            }
+            v = v > most ? most : v;
+            nk_slider_int(ctx, HEM_UI_SIZE_MIN, &v, most, HEM_UI_SIZE_STEP);
             v = hem_ui_size_clamp(v);
             char pct[16];
-            snprintf(pct, sizeof pct, "%d %%", v);
+            snprintf(pct, sizeof pct, "%d %%",
+                     app->w->scale_info.capped ? hem_app_ui_size_now(app) : v);
             hem_ui_mono(ctx, pct, HEM_COL_TITLE, NK_TEXT_LEFT); /* clear of the scrollbar */
             if (v != was) {
                 hem_app_set_ui_size(app, v);
             }
             settings_toggle(app, "Comfortable for this screen", &app->prefs.ui_comfortable, 1);
-            if (app->w->scale_info.capped) {
-                char held[160];
+            if (app->w->scale_info.capped || most < HEM_UI_SIZE_MAX) {
+                char held[200];
                 snprintf(held, sizeof held,
-                         "Held at %d %%: the window has no room for more (the layout needs "
-                         "960 x 540 points).",
-                         hem_app_ui_size_now(app));
+                         "%d %% is the largest that fits this screen: the layout needs 960 x 540 "
+                         "points.",
+                         app->w->scale_info.capped ? hem_app_ui_size_now(app) : most);
                 settings_note(app, held);
             }
             settings_note(app, "100 % is the size the system gives apps. Comfortable for this "
