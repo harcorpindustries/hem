@@ -84,8 +84,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   shapes: each is one quad whose shader works out its edge from the shape's distance, so
   nothing shows facets at large sizes on high-density screens. Text keeps its glyph atlas.
   Icons are vector paths at any size. The glass has the same corners as the shapes on it.
-- The view fills the window below the header, and the side columns and the log float over it
-  as live glass, as the timeline does. Fit, the axis views, the first view and the slice frame
+- The view fills the window, and the header, the side columns and the log float over it as
+  live glass, as the timeline does. Fit, the axis views, the first view and the slice frame
   the part the panels leave clear, so nothing starts under a panel; input over a panel goes to
   it and anywhere else to the view. The probe plot keeps its solid well. Glass Off, Increase
   Contrast and Reduce Transparency draw the panels solid.

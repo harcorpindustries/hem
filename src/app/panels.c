@@ -135,13 +135,17 @@ static const char *state_title(HemSimState st) {
     return "";
 }
 
+static int panel_begin(App *app, const char *name, struct nk_rect r, nk_flags flags);
+static void panel_end(App *app);
+
+/* The header floats over the view as glass, like the side panels (DESIGN.md, "Glass"). */
 static void status_bar(App *app) {
     struct nk_context *ctx = app->w->nk;
     HemSim *sim = &app->sim;
     /* 8 px top and bottom: the 28 px menu titles fill the bar's height */
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_PAD_X), S(8)));
-    if (!nk_begin(ctx, "status", nkr(app->w->r_status), NK_WINDOW_NO_SCROLLBAR)) {
-        nk_end(ctx);
+    if (!panel_begin(app, "status", nkr(app->w->r_status), NK_WINDOW_NO_SCROLLBAR)) {
+        panel_end(app);
         nk_style_pop_vec2(ctx);
         return;
     }
@@ -288,7 +292,7 @@ static void status_bar(App *app) {
     }
     nk_layout_row_end(ctx);
     nk_style_pop_vec2(ctx); /* spacing */
-    nk_end(ctx);
+    panel_end(app);
     nk_style_pop_vec2(ctx); /* padding */
 }
 
