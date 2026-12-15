@@ -62,22 +62,23 @@ typedef struct AppArgs {
     int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
     const char *select; /* --select KIND[:INDEX] or --insert KIND: an item for Properties */
     const char *window; /* --window KIND[:VIEW]: open a view window (screenshots) */
-    const char *window_shot; /* --window-screenshot FILE: its last frame */
-    int insert;              /* the item is added first (HemAddKind + 1) */
-    int a11y;                /* --a11y-test: walk the window with the keyboard and check it */
-    int a11y_adapter_test;   /* --a11y-adapter-test: start the screen-reader adapter, ask it */
-    int no_screen_reader;    /* --no-screen-reader: no accessibility tree this run */
-    int reduce_transparency; /* --reduce-transparency: glass drawn solid this run */
-    int increase_contrast;   /* --increase-contrast: the same, as Increase Contrast */
-    int reduce_motion;       /* --reduce-motion: no springs, no bend this run */
-    int drag_slice;          /* --drag-slice: a scripted Slice drag during a run, timed */
-    int no_drag_budget;      /* --no-drag-budget: without the drag's frame budget (to compare) */
-    int ui_size;             /* --ui-size PCT: the interface size for this run */
-    int brand_check;         /* --brand-check: check the wordmark's size and room (CI) */
-    int draw_check;          /* --draw-check: the UI's draw data and the views' labels (CI) */
-    int draw_stay;           /* --draw-check-here: ... without leaving the starting view */
-    double zoom3d;           /* --zoom3d STEPS: the 3D camera nearer by this many steps */
-    int more3d;              /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
+    const char *window_shot;   /* --window-screenshot FILE: its last frame */
+    int insert;                /* the item is added first (HemAddKind + 1) */
+    int a11y;                  /* --a11y-test: walk the window with the keyboard and check it */
+    int a11y_adapter_test;     /* --a11y-adapter-test: start the screen-reader adapter, ask it */
+    int no_screen_reader;      /* --no-screen-reader: no accessibility tree this run */
+    int reduce_transparency;   /* --reduce-transparency: glass drawn solid this run */
+    int increase_contrast;     /* --increase-contrast: the same, as Increase Contrast */
+    int reduce_motion;         /* --reduce-motion: no springs, no bend this run */
+    int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
+    int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
+    int ui_size;               /* --ui-size PCT: the interface size for this run */
+    int brand_check;           /* --brand-check: check the wordmark's size and room (CI) */
+    int draw_check;            /* --draw-check: the UI's draw data and the views' labels (CI) */
+    int draw_stay;             /* --draw-check-here: ... without leaving the starting view */
+    double zoom3d;             /* --zoom3d STEPS: the 3D camera nearer by this many steps */
+    int more3d;                /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
+    const char *controls_shot; /* --controls-shot PREFIX: close-ups of the controls */
 } AppArgs;
 
 static void usage(void) {
@@ -134,6 +135,8 @@ static void usage(void) {
         "  --draw-check-here     ... staying in the view the run starts in\n"
         "  --zoom3d STEPS        the 3D camera this many zoom steps nearer (screenshots)\n"
         "  --more3d              open the 3D toolbar's More menu when it has one (screenshots)\n"
+        "  --controls-shot P     with --smoke-test, in 3D: close-ups of the run buttons, the\n"
+        "                        switches and the scrubber (P_buttons.png and so on)\n"
         "  --verbose             debug logging\n",
         hem_version_string());
 }
@@ -245,6 +248,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(s, "--draw-check-here") == 0) {
             a->draw_check = 1;
             a->draw_stay = 1;
+        } else if (strcmp(s, "--controls-shot") == 0 && i + 1 < argc) {
+            a->controls_shot = argv[++i];
         } else if (strcmp(s, "--more3d") == 0) {
             a->more3d = 1;
         } else if (strcmp(s, "--zoom3d") == 0 && i + 1 < argc) {
@@ -2716,6 +2721,46 @@ static int timeline_shot(App *app, const char *path) {
     if (rc == 0) {
         HEM_INFO("timeline shot: wrote %s (%dx%d)", path, x1 - x0, y1 - y0);
     }
+    return rc;
+}
+
+/* Close-ups of the controls drawn as vector shapes (DESIGN.md, "Rendering the interface"):
+ * PREFIX_buttons.png (the Simulation panel's run buttons, progress and marks),
+ * PREFIX_switches.png (the 3D toolbar's switches) and PREFIX_scrubber.png (the timeline). */
+static int controls_shot(App *app, const char *prefix) {
+    uint32_t row = 0;
+    uint8_t *px = capture_frame(app, &row);
+    if (!px) {
+        return -1;
+    }
+    const float s = app->w->scale;
+    const HemRect sim = app->w->r_sim;
+    const HemRect parts[3] = {
+        {sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)}, app->w->r_toolbar, app->w->r_timeline};
+    static const char *const names[3] = {"buttons", "switches", "scrubber"};
+    int rc = 0;
+    for (int k = 0; k < 3; ++k) {
+        const HemRect r = parts[k];
+        int x0 = (int)r.x, y0 = (int)r.y, x1 = (int)(r.x + r.w), y1 = (int)(r.y + r.h);
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
+        y1 = y1 > app->w->fb_h ? app->w->fb_h : y1;
+        if (x1 <= x0 || y1 <= y0) {
+            HEM_FAIL("controls shot: no %s on screen", names[k]);
+            rc = -1;
+            continue;
+        }
+        char path[1024];
+        snprintf(path, sizeof path, "%s_%s.png", prefix, names[k]);
+        if (hem_write_png_rgba8(path, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0),
+                                px + (size_t)y0 * row + (size_t)x0 * 4u, row) != 0) {
+            rc = -1;
+        } else {
+            HEM_INFO("controls shot: wrote %s (%dx%d)", path, x1 - x0, y1 - y0);
+        }
+    }
+    free(px);
     return rc;
 }
 
@@ -5730,6 +5775,7 @@ int main(int argc, char **argv) {
         }
         if (draw_last) {
             draw_check_begin();
+            app.w->ui.compare = 1; /* and what the tessellating path would have made of it */
         }
         a11y_before(&app);
         hem_brand_frame_begin(&app.brand);
@@ -5852,11 +5898,19 @@ int main(int argc, char **argv) {
             if (args.screenshot && screenshot(&app, args.screenshot) != 0) {
                 rc = 1;
             }
+            if (args.controls_shot && controls_shot(&app, args.controls_shot) != 0) {
+                rc = 1;
+            }
             if (args.draw_check) {
                 const HemUiRenderer *u = &app.w->ui;
                 HEM_INFO("draw check: at most %zu UI vertices (%zu indices) in a frame, %zu in "
                          "the last; %ld frames not drawn whole",
                          u->peak_vertices, u->peak_indices, u->last_vertices, u->overflow_frames);
+                HEM_INFO("draw check: the last frame: %zu vertices, %zu shapes and glyphs, %zu "
+                         "draw calls (at most %zu); nk_convert would make %zu vertices, %zu draw "
+                         "calls",
+                         u->last_vertices, u->last_primitives, u->last_commands, u->peak_commands,
+                         u->nk_vertices, u->nk_commands);
                 HEM_INFO("draw check: the slice's %d sources and %d probes: %d glyphs near the "
                          "plane, %d faint dots, %d names",
                          app.sim.scene.n_sources, app.sim.scene.n_probes, app.w->slice_glyphs,

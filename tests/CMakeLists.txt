@@ -545,6 +545,15 @@ if(HEM_BUILD_APP)
     set_tests_properties(gui.a11y_3d_${_size}_${_pct} PROPERTIES LABELS "gui" TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endforeach()
+  # the controls as vector shapes, close up, at 75 % to 200 % (DESIGN.md, "Rendering the
+  # interface"): the run buttons, the switches, the scrubber
+  foreach(pct 75 100 150 200)
+    add_test(NAME gui.smoke_controls_${pct}
+             COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1920x1080 --view 3d
+                     --ui-size ${pct} --controls-shot ${CMAKE_BINARY_DIR}/smoke_controls_${pct})
+    set_tests_properties(gui.smoke_controls_${pct} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
   add_test(NAME gui.smoke_3d_toolbar_more
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)

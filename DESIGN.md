@@ -1245,13 +1245,52 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
 to match in `src/app/ui_theme.c`.
 
-Nuklear's output is drawn with 32-bit vertex indices (`NK_UINT_DRAW_INDEX` in
-`src/app/nk.h`, `WGPUIndexFormat_Uint32` in `src/app/ui_render.c`), so a frame can pass
-65 535 vertices without wrapping. `hem_ui_convert()` (`src/app/ui_drawdata.c`) checks each
-frame's `nk_convert` result and caps the vertex and index buffers at the device's largest
-buffer. A frame that fails to convert is not drawn. A frame over the cap draws its whole
+### Rendering the interface
+
+Shapes are drawn as exact vector shapes, not tessellated polygons. `hem_ui_convert()`
+(`src/app/ui_drawdata.c`) walks Nuklear's command list itself (`nk_foreach`) in place of
+`nk_convert`, which cut a circle into 22 segments (more than 1/4 px off past a 24 px radius,
+the facets seen on switches, handles and round buttons at large sizes on Retina) and added a
+1 px fringe for antialiasing. Each primitive becomes one quad whose fragment shader
+(`shaders/ui.wgsl`) evaluates its exact signed distance and covers the pixel from the distance
+over its screen-space derivative (`fwidth`):
+
+| Nuklear command | Drawn as |
+| --- | --- |
+| rectangle, rounded rectangle (filled or stroked) | a rounded box, its radius per shape |
+| circle (filled or stroked) | a circle |
+| line | a segment of its thickness, square ends |
+| polyline, polygon outline, triangle outline | segments with round joins and ends |
+| triangle, polygon (filled) | triangles, soft on the outline and hard where they meet |
+| curve, arc | straight pieces within 0.2 px (`HEM_UI_TESS_TOL`) at the device's size, then as above |
+| text, image | the glyph atlas or the image, as before |
+
+Nuklear keeps positions, thicknesses and radii in whole px. That suits rectangles, whose
+edges stay on device pixels at any fractional scale; for round things it would make a small
+circle, a switch's moving knob or an icon's arc wobble, so `ui_widgets.c` draws circles,
+lines, triangles and paths through `hem_vec_*` (same arguments as Nuklear's), which carry
+floats through the command buffer. The icons (play, pause, step, reset, undo, the chevrons,
+the check mark and the rest) are vector paths: lines, triangles and circles as shapes, and
+their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
+same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
+whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
+clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
+the last frame of a run is 6 604 vertices (1 651 quads) in 18 draw calls, where `nk_convert`
+made 9 498 vertices in 17; with the Rodin coil's 2 638 sources it is 11 160 in 18, against
+17 036 in 17 (`hem --draw-check`, which logs both). Scissor rectangles are kept per call.
+
+The output is drawn with 32-bit vertex indices (`NK_UINT_DRAW_INDEX` in `src/app/nk.h`,
+`WGPUIndexFormat_Uint32` in `src/app/ui_render.c`), so a frame can pass 65 535 vertices
+without wrapping, and the vertex and index buffers are capped at the device's largest
+buffer. A frame that runs out of memory is not drawn. A frame over the cap draws its whole
 draw commands from the start that fit, and the rest is left out. Either way the log warns
-once. `unit.ui_drawdata` tests both without a GPU.
+once. `unit.ui_drawdata` tests these without a GPU, and that the edges are exact: along
+circles, rounded corners and round caps the edge the coverage draws is within 1/4 px of the
+true curve at every size, and curves and arcs stay within their tolerance.
+`gui.smoke_controls_*` takes close-ups of the run buttons, the switches and the scrubber at
+75 %, 100 %, 150 % and 200 %.
 
 ### Menu bar (`src/app/menu.c`)
 

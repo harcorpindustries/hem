@@ -68,7 +68,9 @@ void hem_ui_glass(struct nk_command_buffer *cv, struct nk_rect r, float radius, 
     if (!cv || r.w <= 0.0f || r.h <= 0.0f) {
         return;
     }
-    const int q = (int)lroundf(fminf(fmaxf(radius, 0.0f), 1000.0f) * 4.0f);
+    /* whole px, as Nuklear keeps a rectangle's rounding, so the glass and the shapes drawn on
+     * it have the same corners */
+    const int q = (int)floorf(fminf(fmaxf(radius, 0.0f), 1000.0f)) * 4;
     nk_push_custom(cv, r, record, nk_handle_id((q << 8) | (flags & 0xFF)));
 }
 
