@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -583,12 +583,15 @@ is editable in the app and through MCP, and is checked by CI screenshots and the
 6. **Welcome screen.** Templates by domain (antenna, PCB trace, microwave heating, room
    acoustics, airflow, coverage map) with a thumbnail, what each shows and its estimated run
    time, plus Blank world and Open; recent projects with thumbnails, last opened and run status
-   (done, paused, failed); one-click examples; Learn (tutorials in the app, What's new); this
-   machine's GPU, memory and a "runs about N million cells comfortably" hint from Phase 9b; a
-   box to describe the simulation in words, which the agent builds visibly and undoably. It can
-   be turned off and reopened from File › Welcome Screen at any time (it is in the Help menu
-   today), and works fully from the keyboard and with a screen reader. File › New Window
-   (⌘⇧N, Ctrl+Shift+N) opens another HEM window with its own project.
+   (done, paused, failed) and one-click Resume, Replay or Open; examples that open and run in
+   one click; Learn (tutorials in the app, What's new); this machine's GPU, memory and a "runs
+   about N million cells comfortably" hint from Phase 9b. The box to describe a simulation in
+   words appears only while an agent is connected over MCP; without one it is not shown. The
+   whole screen is on glass over a slow animated field in the background (the welcome screen
+   only), which stops under Reduce motion and when the window is in the background, and costs
+   little GPU time. It can be turned off and reopened from File › Welcome Screen at any time (it
+   is in the Help menu today), and works fully from the keyboard and with a screen reader.
+   File › New Window (⌘⇧N, Ctrl+Shift+N) opens another HEM window with its own project.
 7. **Jobs and comparisons.** A Jobs panel (queue, per-module progress, pause, resume, run in the
    cloud); sweeps as a table and chart with every row openable; any two runs compared as fields,
    plots and numbers.
@@ -671,6 +674,44 @@ are fixed with the Phase 12b design; items 5–9 are planned and built later.
 9. **A screenshot test for every component.** Each component is checked at 75–200 % size,
    in both densities and in every theme, against a reviewed reference, so the design stays
    exact as HEM grows.
+
+## Phase 12d—Modular, fast and reliable in every condition
+
+The two product qualities of [ISO/IEC 25010:2023](docs/standards.md#iso-25010) this phase
+serves are performance efficiency and reliability. It is built with Phase 12c item 2, since
+the engine running as its own process is the same work.
+
+**Load only what is used**
+
+1. **Physics modules load when a scene needs them** and unload when it no longer does (EM,
+   heat, acoustics, fluids and the rest), through the module interface of Phase 1.3; third-party
+   plugins (Part F) use the same mechanism.
+2. **GPU work on first use.** Shaders, pipelines and buffers for a view or solver are created
+   when first needed and cached on disk, so a start compiles nothing it does not use and later
+   starts are immediate.
+3. **Panels and data are lazy.** A panel builds its contents when it opens; recordings, results
+   and terrain stream from the `.hem` file (Phase 11b) and from disk (Phase 9b) instead of
+   loading whole.
+4. **Budgets, checked in CI:** start to welcome screen under 1 s; every frame under 16 ms at
+   60 Hz on the reference machines; idle memory under a fixed limit that grows only with what is
+   open. A change that breaks a budget fails CI.
+
+**Reliable when things go wrong**
+
+5. **The engine runs in its own process.** A solver crash or GPU reset leaves the window open
+   and the project safe, and the run resumes from its last checkpoint.
+6. **GPU loss recovery.** When the driver resets the GPU (sleep, a display change, a driver
+   update), HEM recreates its GPU state and carries on instead of freezing.
+7. **Autosave and crash recovery** through the `.hem` file (Phase 11b).
+8. **Low memory and disk.** HEM warns early, streams to disk, and refuses a run it cannot finish
+   instead of failing halfway; a full disk never corrupts a saved file (write, verify, then
+   replace).
+9. **The window never blocks.** File reading and writing, saving, loading and shader compiling
+   run off the UI thread; the window redraws during live resize at the new size (v1.8.2) and
+   stays responsive while anything runs.
+10. **Tested under bad conditions.** CI injects a lost GPU mid-run, low memory, a full disk, a
+    killed engine process, slow storage, and sleep and wake, and checks that HEM recovers
+    without losing work.
 
 ## Phase 13—Automation, scripting, optimisation
 
@@ -1023,7 +1064,7 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
-| after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) as the base; Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) with Phase 12d (modular, fast and reliable) as the base; Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
 | then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
