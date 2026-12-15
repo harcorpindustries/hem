@@ -2018,6 +2018,17 @@ reads settle, then the app waits for the next event and draws once a second for 
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
 
+**Dragging during a run.** While a control is dragged (the Slice slider, a splitter, the
+view), the solver's steps per frame are held to 4 ms of solver time at the measured rate
+(`HEM_SIM_DRAG_BUDGET`), so the frame stays near 16 ms; auto speed doesn't learn from those
+frames, and the usual pace comes back on release. The run's results are the same; only its
+pace changes. When the Slice slider moves the plane while the panels are built, the slice is
+updated again in the same frame, so the handle, the readout and the image always show the
+same cell (the slider moves a whole cell at a time). `gui.slice_drag` times a scripted drag
+during a run against the same run undisturbed and fails when the drag's 95th-percentile
+frame time is over 33 ms and 1.5 times the undisturbed one; `gui.slice_drag_before` reports
+the same without the budget, for comparison.
+
 ## Keyboard
 
 | Key | Action |

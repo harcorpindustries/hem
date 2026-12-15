@@ -69,6 +69,8 @@ typedef struct AppArgs {
     int reduce_transparency; /* --reduce-transparency: glass drawn solid this run */
     int increase_contrast;   /* --increase-contrast: the same, as Increase Contrast */
     int reduce_motion;       /* --reduce-motion: no springs, no bend this run */
+    int drag_slice;          /* --drag-slice: a scripted Slice drag during a run, timed */
+    int no_drag_budget;      /* --no-drag-budget: without the drag's frame budget (to compare) */
     int ui_size;             /* --ui-size PCT: the interface size for this run */
     int brand_check;         /* --brand-check: check the wordmark's size and room (CI) */
 } AppArgs;
@@ -83,6 +85,8 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
+        "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
         "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
         "                        as the system settings of these names, for this run\n"
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
@@ -244,6 +248,10 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--drag-slice") == 0) {
+            a->drag_slice = 1;
+        } else if (strcmp(s, "--no-drag-budget") == 0) {
+            a->no_drag_budget = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
             if (strcmp(argv[i + 1], "auto") == 0) {
                 a->ui_size = -1; /* Auto for this run */
@@ -2364,6 +2372,78 @@ static void prepare_frame(App *app, float t) {
                                            (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
                                            app->w->scale, hem_ui_glass_solid(),
                                            hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
+}
+
+/* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
+ * same run without the drag. Frames [DRAG_BASE0, DRAG_BASE1) are the baseline, [DRAG_0,
+ * DRAG_1) the drag, which moves the slice a cell each frame, back and forth, as a pointer on
+ * the slider would. The run fails when the drag's 95th-percentile frame time is over 33 ms
+ * and over 1.5 times the baseline's (software GPUs make absolute times noisy). */
+#define DRAG_BASE0 40
+#define DRAG_BASE1 120
+#define DRAG_0     130
+#define DRAG_1     250
+#define DRAG_N     (DRAG_1 - DRAG_0)
+static double g_drag_t[DRAG_1];
+
+static int drag_script_active(const App *app, const AppArgs *args) {
+    return args->drag_slice && app->frame >= DRAG_0 && app->frame < DRAG_1;
+}
+
+static void drag_script(App *app, const AppArgs *args) {
+    if (!drag_script_active(app, args) || !app->sim.has_setup) {
+        return;
+    }
+    const HemFdtdSetup *g = &app->sim.setup;
+    const int ax = app->w->view.axis;
+    const int n = (int)(ax == 0 ? g->nx : (ax == 1 ? g->ny : g->nz));
+    const int k = (int)(app->frame - DRAG_0) % (2 * (n > 1 ? n - 1 : 1));
+    app->w->view.index = k < n ? k : 2 * (n - 1) - k; /* snapped to cells, as the slider is */
+}
+
+static int cmp_double(const void *a, const void *b) {
+    const double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static double pct(double *v, int n, double p) {
+    qsort(v, (size_t)n, sizeof *v, cmp_double);
+    const int i = (int)(p * (double)(n - 1) + 0.5);
+    return v[i < 0 ? 0 : (i >= n ? n - 1 : i)];
+}
+
+static void drag_time(App *app, const AppArgs *args, int last, int *rc) {
+    if (!args->drag_slice) {
+        return;
+    }
+    static double t_prev = -1.0;
+    const double now = glfwGetTime();
+    if (t_prev >= 0.0 && app->frame > 0 && app->frame <= DRAG_1) {
+        g_drag_t[app->frame - 1] = (now - t_prev) * 1000.0;
+    }
+    t_prev = now;
+    if (!last) {
+        return;
+    }
+    if (app->frame < DRAG_1) {
+        HEM_FAIL("slice drag: run --smoke-test with at least %d frames", DRAG_1);
+        *rc = 1;
+        return;
+    }
+    double base[DRAG_BASE1 - DRAG_BASE0], drag[DRAG_N];
+    memcpy(base, g_drag_t + DRAG_BASE0, sizeof base);
+    memcpy(drag, g_drag_t + DRAG_0, sizeof drag);
+    const int nb = DRAG_BASE1 - DRAG_BASE0;
+    const double b50 = pct(base, nb, 0.5), b95 = pct(base, nb, 0.95);
+    const double d50 = pct(drag, DRAG_N, 0.5), d95 = pct(drag, DRAG_N, 0.95);
+    HEM_INFO("slice drag%s: running %.1f ms median, %.1f ms p95; dragging %.1f ms median, "
+             "%.1f ms p95 (%d steps per frame, %.0f Mcell/s)",
+             args->no_drag_budget ? " (no frame budget)" : "", b50, b95, d50, d95,
+             app->sim.steps_per_frame, app->sim.rate_mcells);
+    if (!args->no_drag_budget && d95 > 33.0 && d95 > 1.5 * b95) {
+        HEM_FAIL("slice drag: p95 frame time %.1f ms while dragging (running %.1f ms)", d95, b95);
+        *rc = 1;
+    }
 }
 
 /* Settings the user and the system choose for glass and motion, in effect this frame: the
@@ -5102,7 +5182,12 @@ int main(int argc, char **argv) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
     }
 
-    if (args.smoke_frames > 0) {
+    if (args.smoke_frames > 0 && args.drag_slice) {
+        app.sim.auto_speed = 1; /* the drag test runs at the app's own pace */
+        if (app.sim.state == HEM_SIM_READY) {
+            hem_sim_toggle_run(&app.sim);
+        }
+    } else if (args.smoke_frames > 0) {
         app.sim.auto_speed = 0;
         app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
         app.pv.anim_s = 0.0; /* the photon build-up is shown complete in screenshots */
@@ -5386,6 +5471,13 @@ int main(int argc, char **argv) {
         if (app.tour.active) {
             tour_done = hem_tour_update(&app, frame_dt > 0.0 ? frame_dt : 1.0 / 60.0);
         }
+        {
+            /* a drag in progress (any control: a slider, a splitter, the view): the solver
+             * keeps to the drag's frame budget (sim.h) */
+            const int down = app.w->nk->input.mouse.buttons[NK_BUTTON_LEFT].down != 0;
+            app.sim.throttle = !args.no_drag_budget && (down || drag_script_active(&app, &args));
+        }
+        drag_script(&app, &args);
         hem_sim_frame(&app.sim);
         hem_world_run_frame(&app.world);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
@@ -5454,7 +5546,16 @@ int main(int argc, char **argv) {
          * (app_ui_tree, hem://ui/tree); not built at all otherwise */
         hem_a11y_ui_begin(app.w->a11y_ui, app.a11y_on || hem_agent_wants_ui(&app), title,
                           (float)app.w->fb_w, (float)app.w->fb_h);
+        const int index_drawn = app.w->view.index, axis_drawn = app.w->view.axis;
         hem_panels_build(&app);
+        if (!args.no_drag_budget &&
+            (app.w->view.index != index_drawn || app.w->view.axis != axis_drawn)) {
+            /* the slider moved the plane while the panels were built: the slice follows in
+             * this frame, not the next, so handle and image agree (nothing here waits on a
+             * readback: the update only records GPU work) */
+            hem_slice_update(app.w->slice, &app.sim, &app.w->view, app.w->cursor_u, app.w->cursor_v,
+                             &app.tl);
+        }
         if (hem_a11y_ui_end()) {
             hem_agent_ui_changed(&app);
             if (app.w->a11y) {
@@ -5538,6 +5639,7 @@ int main(int argc, char **argv) {
             }
         }
         const int last = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
+        drag_time(&app, &args, last, &rc);
         if (last) {
             HEM_INFO("smoke: %ld frames, step %u, state %s", app.frame,
                      hem_sim_step_index(&app.sim), hem_sim_state_name(app.sim.state));

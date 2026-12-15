@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Smoother Slice slider during a run: while a control is dragged, the solver keeps to 4 ms of
+  steps per frame at its measured rate, so the frame stays near 16 ms (the results are the
+  same; only the pace changes, and it comes back on release), and the slice follows the slider
+  in the same frame instead of the next. `gui.slice_drag` times a scripted drag during a run
+  and fails when the drag's 95th-percentile frame time is over 33 ms and 1.5 times the
+  undisturbed run's.
 - Combos: the large solid triangle at the end of every combo (Field, Colour map, the interface
   size, Insert and the others) is a small chevron in label-2, the size of the panel headers'
   chevrons and scaled with the interface (6.62:1 on the control fill,

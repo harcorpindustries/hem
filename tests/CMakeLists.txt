@@ -649,6 +649,15 @@ if(HEM_BUILD_APP)
   # with Reduce Motion (DESIGN.md, "Glass", rule (c))
   # the adaptive tint: glass over the bright running field, over the 3D view and over dark
   # chrome (DESIGN.md, "Glass": the tint follows the brightest backdrop under each container)
+  # a Slice drag during a run: frame times against the same run without the drag; fails when
+  # the drag's p95 is over 33 ms and 1.5 times the running baseline (main_app.c, drag_time);
+  # the _before run reports the same without the drag's frame budget, for comparison
+  add_test(NAME gui.slice_drag
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  add_test(NAME gui.slice_drag_before
+           COMMAND hem --smoke-test 260 --drag-slice --no-drag-budget --size 1600x900)
+  set_tests_properties(gui.slice_drag gui.slice_drag_before PROPERTIES LABELS "gui" TIMEOUT 1200
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_glass_field
            COMMAND hem --smoke-test 60 --smoke-steps 40 --size 1600x900 --context slice
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
