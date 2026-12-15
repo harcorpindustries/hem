@@ -1,0 +1,30 @@
+name: probe-wayland
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  wayland:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb weston gdb > /dev/null
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null
+          cmake --build build --target hem --parallel 4 > /dev/null
+      - name: run under gdb on headless weston
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          weston --backend=headless --renderer=pixman --width=2560 --height=1600 --scale=2 --socket=hem-hidpi --idle-time=0 > w.log 2>&1 &
+          sleep 3
+          export WAYLAND_DISPLAY=hem-hidpi XDG_SESSION_TYPE=wayland; unset DISPLAY
+          vulkaninfo --summary 2>&1 | head -40 || true
+          for d in "" "$(mktemp -d)"; do
+            echo "=== LIBDECOR_PLUGIN_DIR=$d"
+            LIBDECOR_PLUGIN_DIR=$d HEM_CONFIG_DIR=$(mktemp -d) gdb -batch -ex run -ex bt -ex "info threads" -ex "thread apply all bt 8" --args build/hem --smoke-test 24 --smoke-steps 2 --size 1024x640 --verbose 2>&1 | tail -150
+          done
+          WAYLAND_DEBUG=1 HEM_CONFIG_DIR=$(mktemp -d) LIBDECOR_PLUGIN_DIR=/nonexistent build/hem --smoke-test 24 --smoke-steps 2 --size 1024x640 2>&1 | tail -60
+          cat w.log
