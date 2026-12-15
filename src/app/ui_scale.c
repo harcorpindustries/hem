@@ -58,12 +58,15 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemSc
                                          : (f > HEM_UI_AUTO_MAX ? HEM_UI_AUTO_MAX : f));
     }
     double s = base * pct / 100.0;
-    /* the floors, where the monitor's density is known: a 24 px row never under the physical
-     * size of 24 CSS reference pixels at the viewing distance (WCAG 2.2 2.5.8); and, in the
-     * comfortable mode, the capital never under HEM_UI_ARCMIN_MIN */
+    /* the physical floors, in the comfortable mode only, where the monitor's density is known:
+     * the capital never under HEM_UI_ARCMIN_MIN, and a 24 px row never under the physical size
+     * of 24 CSS reference pixels at the viewing distance. The chosen size is the system's
+     * scale times the percentage, nothing else: at 100 % HEM is the size the platform gives
+     * apps, and WCAG 2.2 2.5.8's 24 CSS px are met there, a CSS px being the system's logical
+     * px */
     int floored = 0;
-    if (ppi > 0.0) {
-        const double text = comfortable ? scale_for_arcmin(HEM_UI_ARCMIN_MIN, ppi) : 0.0;
+    if (comfortable && ppi > 0.0) {
+        const double text = scale_for_arcmin(HEM_UI_ARCMIN_MIN, ppi);
         const double ref_mm =
             HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM * tan(HEM_UI_REF_PX_DEG * PI / 180.0);
         const double target = ref_mm * ppi / 25.4 / HEM_UI_ROW;
@@ -78,10 +81,15 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemSc
     }
     /* the layout needs HEM_UI_LEAST_W x _H logical px: on a monitor too small for the size
      * asked (200 % on a 13 in laptop at 2x), the largest scale that leaves it that much */
-    int capped = 0;
+    int capped = 0, max_pct = 200;
     if (scr && scr->work_w > 0 && scr->work_h > 0) {
         const double cw = scr->work_w / HEM_UI_LEAST_W, ch = scr->work_h / HEM_UI_LEAST_H;
         const double cap = floor((cw < ch ? cw : ch) * 16.0 + 1e-9) / 16.0;
+        if (cap >= 1.0) {
+            /* the largest size in 5 % steps the work area takes: the slider's end */
+            const int m = (int)floor(cap / base * 100.0 / 5.0 + 1e-9) * 5;
+            max_pct = m < 75 ? 75 : (m > 200 ? 200 : m);
+        }
         if (s > cap && cap >= 1.0) {
             s = cap;
             capped = 1;
@@ -100,6 +108,8 @@ float hem_ui_scale_compute(const HemScreen *scr, int pct, int comfortable, HemSc
         info->source = source;
         info->floored = floored;
         info->capped = capped;
+        info->max_pct = max_pct;
+        info->pct = (int)lround(s / os * 100.0);
     }
     return (float)s;
 }
