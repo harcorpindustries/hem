@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Fixed
+
+- App: dragging a window's edge no longer squeezes or stretches the picture until the mouse
+  is let go. On macOS and Windows the system runs its own event loop during the drag, so the
+  frame loop drew nothing and macOS scaled the last frame to the new size. Every window now
+  has GLFW's framebuffer-size and window-refresh callbacks, which configure the surface at
+  the new framebuffer size and draw a whole frame at once: the UI and the view, laid out for
+  that size. These frames never nest, never step the solver, and skip a minimised window.
+  On macOS the Metal layer keeps old pixels at the top left instead of scaling them, and
+  presents in step with the window's edge while it is dragged. Tests: `unit.live_resize`
+  covers the rules. `gui.live_resize` drags the window through four sizes with the new
+  `hem --resize-test`. It checks that every frame has the framebuffer's size, that no frame
+  nests, and that the last frame's layout equals a fresh launch at that size (`--layout-out`,
+  screenshots `smoke_resize_<W>x<H>.png`).
+
 ## [1.8.1] - 2026-12-15
 
 ### Fixed

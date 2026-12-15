@@ -62,6 +62,7 @@ cases, the test oracle (how a result is judged right) and the tests.
 | CLI (`src/cli`) | Flags, outputs, refused inputs | Equivalence partitioning (valid and refused runs), scenario | Exit codes and output files | `unit.cli_*`, `gpu.cli_*` |
 | MCP server (`src/mcp`) | Protocol, every tool, limits, paging, HTTP transport | Interface testing per tool, boundary values (limits), error guessing (malformed messages, fuzzing) | Expected JSON results and errors | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_limits`, `unit.mcp_doc`, `unit.mcp_smoke`, `unit.mcp_ui`, `fuzz.mcp` |
 | App (`src/app`) | Windows, menus, editors, shortcuts, focus, contrast, views | Scenario (scripted sessions), use-case testing, checklist (DESIGN.md) | Screenshot and log checks; contrast ratios | `gui.*`, `unit.contrast`, `unit.brand_fit`, `unit.menubar`, `unit.logbuf`, `unit.a11y_json`, `unit.ui_drawdata` |
+| Window resizing (`src/app/live_resize.c`, `src/platform/surface_glfw.c`) | Frames drawn from the resize callbacks: never nested, only in the loop's wait for events, not at 0 x 0, one frame per size | State transition (wait, frame, input handler), boundary values (0 x 0, the same size again), scenario (a scripted drag through four sizes) | Every presented frame has the framebuffer's size; no nested frame; the last frame's layout equals a fresh launch's at that size; screenshots `smoke_resize_<W>x<H>.png` at the first and last sizes | `unit.live_resize`, `gui.live_resize` |
 
 ## Coverage
 

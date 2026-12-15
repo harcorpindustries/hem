@@ -274,6 +274,7 @@ if(HEM_BUILD_APP)
     src/app/edit.c
     src/app/history.c
     src/app/inspect.c
+    src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c
     src/app/panels.c
