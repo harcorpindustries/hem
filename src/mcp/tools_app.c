@@ -294,11 +294,12 @@ const McpTool mcp_tools_app[] = {
      "Replay from the start), frame or fraction picks one, step goes to the recorded frame at "
      "or before that solver step (the timeline's Go to), live true goes back to the live "
      "fields (Back to live), play starts or stops playback, speed sets how fast it plays (the "
-     "timeline's Speed: 0.25x, 1x, 4x or 16x of 30 frames a second, or 30 fps, 60 fps). "
+     "timeline's Speed: 0.25x, 1x, 4x or 16x of 30 frames a second, or 30 fps, 60 fps), "
+     "recorded_plane true puts the slice back on the recorded plane (Show recorded plane). "
      "Returns the app's state (timeline.step, timeline.speed).",
      "{'type':'object','properties':{'start':{'type':'boolean'},'frame':{'type':'integer'},"
      "'fraction':{'type':'number'},'step':{'type':'integer','minimum':0},"
-     "'live':{'type':'boolean'},'play':{'type':'boolean'},"
+     "'live':{'type':'boolean'},'play':{'type':'boolean'},'recorded_plane':{'type':'boolean'},"
      "'speed':{'type':'string','enum':['0.25x','1x','4x','16x','30 fps','60 fps']}}}",
      MCP_HOST_ONLY, t_timeline_seek},
     {"log_get", "Read the app's log",

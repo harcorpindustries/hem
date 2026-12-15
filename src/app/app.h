@@ -305,6 +305,11 @@ void hem_app_toggle_focus(App *app);
 /** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
+/** The slice shows another plane than the one the timeline recorded. */
+int hem_app_off_recorded_plane(const App *app);
+/** The slice back on the recorded plane (the playback bar's Recorded plane, Simulation >
+ *  Show recorded plane, MCP timeline_seek recorded_plane). */
+void hem_app_show_recorded_plane(App *app);
 /** One 5 % step larger (+1) or smaller (-1), or back to 100 % (0). */
 void hem_app_step_ui_size(App *app, int dir);
 /** The interface size in effect, percent of the system's scale (after the work-area cap). */

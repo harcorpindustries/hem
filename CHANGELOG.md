@@ -153,6 +153,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- After a run, the playback bar no longer disappears when the slice shows another plane than
+  the recorded one: it is shown whenever there is a recording, in the slice and the 3D view, and
+  offers **Recorded plane** (also Simulation > Show recorded plane and MCP `timeline_seek`
+  `recorded_plane`) to go back to it.
 - The 3D view's bar no longer runs over the Simulation panel when the view is narrow: it is
   clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
   its switches without their words (names and tooltips kept). The accessibility walk now fails

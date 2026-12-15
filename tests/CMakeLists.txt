@@ -563,6 +563,12 @@ if(HEM_BUILD_APP)
     set_tests_properties(gui.smoke_controls_${pct} PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   endforeach()
+  # the playback bar after a run: in 3D, the slice, 3D, the slice, on another plane (with
+  # Recorded plane) and back; the switches don't move the plane (hem --timeline-views-test)
+  add_test(NAME gui.timeline_views
+           COMMAND hem --smoke-test 100 --smoke-steps 60 --size 1600x900 --timeline-views-test)
+  set_tests_properties(gui.timeline_views PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_3d_toolbar_more
            COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)
