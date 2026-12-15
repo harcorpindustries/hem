@@ -295,8 +295,9 @@ The app's windows present through a WebGPU surface on each platform's window
 (`src/platform/surface_glfw.c`: a `CAMetalLayer` on macOS, an `HWND` on Windows, X11 or
 Wayland on Linux). While a window is resized, frames are drawn from GLFW's resize callbacks
 inside the system's own event loop. On macOS the layer keeps old pixels at the top left
-instead of stretching them, and presents in step with the window's edge during a live
-resize (DESIGN.md "Resizing a window").
+instead of stretching them, with its `contentsScale` kept equal to the window's backing
+scale so frames show at their real size on Retina displays, and presents in step with the
+window's edge during a live resize (DESIGN.md "Resizing a window").
 
 Shaders are WGSL, compiled by wgpu-native for each backend; they must also compile through
 D3D's FXC, so they never write a vector component at a run-time index. Every GPU solver has
