@@ -78,6 +78,9 @@ typedef struct AppArgs {
     int draw_stay;           /* --draw-check-here: ... without leaving the starting view */
     double zoom3d;           /* --zoom3d STEPS: the 3D camera nearer by this many steps */
     int more3d;              /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
+    const char *resize_test; /* --resize-test WxH,...: resize the window as a drag would (CI) */
+    const char *resize_shot; /* --resize-screenshot PREFIX: its first and last steps */
+    const char *layout_out;  /* --layout-out FILE: the main window's layout as JSON (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -134,6 +137,15 @@ static void usage(void) {
         "  --draw-check-here     ... staying in the view the run starts in\n"
         "  --zoom3d STEPS        the 3D camera this many zoom steps nearer (screenshots)\n"
         "  --more3d              open the 3D toolbar's More menu when it has one (screenshots)\n"
+        "  --resize-test WxH,... with --smoke-test: at frame 20, resize the window through\n"
+        "                        these sizes as a drag on its edge does, with frames drawn\n"
+        "                        only by the resize callbacks; fail if a frame was drawn at\n"
+        "                        the wrong size or inside another frame (CI)\n"
+        "  --resize-screenshot P with --resize-test: write P_WxH.png at the first and last\n"
+        "                        sizes, from the frames drawn during the resize\n"
+        "  --layout-out FILE     with --smoke-test: write the main window's layout as JSON,\n"
+        "                        of frame 19, or with --resize-test of the last frame drawn\n"
+        "                        during the resize (CI)\n"
         "  --verbose             debug logging\n",
         hem_version_string());
 }
@@ -252,6 +264,12 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                 fprintf(stderr, "bad --zoom3d (-40 to 40)\n");
                 return -1;
             }
+        } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
+            a->resize_test = argv[++i];
+        } else if (strcmp(s, "--resize-screenshot") == 0 && i + 1 < argc) {
+            a->resize_shot = argv[++i];
+        } else if (strcmp(s, "--layout-out") == 0 && i + 1 < argc) {
+            a->layout_out = argv[++i];
         } else if (strcmp(s, "--a11y-test") == 0) {
             a->a11y = 1;
             if (a->smoke_frames <= 0) {
@@ -1700,8 +1718,13 @@ static void button_input(App *app, int button, int action, int mods) {
     }
 }
 
+/* The app's own input handlers: a resize they cause (full screen, say) is drawn by the loop's
+ * next frame, not by a callback in the middle of the handler (live_resize.h). */
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
-    button_input(app_from(w), button, action, mods);
+    App *app = app_from(w);
+    hem_live_handler_begin(&app->live);
+    button_input(app, button, action, mods);
+    hem_live_handler_end(&app->live);
 }
 
 static void on_focus(GLFWwindow *w, int focused) {
@@ -1744,9 +1767,11 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
     App *app = app_from(w);
     if (count > 0) {
         HEM_INFO("scene dropped: %s", paths[0]);
+        hem_live_handler_begin(&app->live);
         if (may_discard(app, HEM_PENDING_LOAD, paths[0])) {
             load_path(app, paths[0]);
         }
+        hem_live_handler_end(&app->live);
     }
 }
 
@@ -2073,7 +2098,10 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
 }
 
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
-    key_input(app_from(w), key, scancode, action, mods);
+    App *app = app_from(w);
+    hem_live_handler_begin(&app->live);
+    key_input(app, key, scancode, action, mods);
+    hem_live_handler_end(&app->live);
 }
 
 /* ------------------------------------------------------------------ view windows' input */
@@ -2277,10 +2305,17 @@ static void input_finish(App *app) {
     hem_ui_input(ctx);
 }
 
+static void resize_test_run(App *app);
+
+/* The frame's events. While the loop waits for them, the resize callbacks may draw whole
+ * frames (live_resize.h): the OS's own loop for a drag on the window's edge runs in here. */
 static void poll_input(App *app) {
     nk_input_begin(app->w->nk);
     app->w->scroll_px_y = 0.0;
+    hem_live_wait_begin(&app->live);
     wait_or_poll(app);
+    resize_test_run(app); /* --resize-test: a drag, scripted, inside the same wait */
+    hem_live_wait_end(&app->live);
     input_finish(app);
 }
 
@@ -2376,7 +2411,7 @@ static void prepare_frame(App *app, float t) {
         app->w->v3d.volume_set = app->prefs.volume;
         app->w->v3d.interacting = app->w->orbiting || app->w->panning ||
                                   glfwGetTime() < app->w->nav_until ||
-                                  app->sim.state == HEM_SIM_RUNNING;
+                                  app->sim.state == HEM_SIM_RUNNING || app->live_callback;
         hem_app_hidden_sync(app); /* objects hidden by View > Hide / Isolate */
         hem_view3d_prepare(&app->w->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, app->w->slice,
@@ -2565,6 +2600,27 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
     }
 }
 
+/* hem --resize-test (CI, DESIGN.md "Resizing a window"): at frame HEM_RESIZE_FRAME, inside
+ * the loop's wait for events, the window goes through the given sizes as a drag on its edge
+ * would take it, and only the resize callbacks draw. Every frame presented while the test
+ * runs is checked against the window's framebuffer size. */
+#define HEM_RESIZE_STEPS 8
+#define HEM_RESIZE_FRAME 20
+typedef struct ResizeTest {
+    int n;                           /* sizes to go through (0: no test) */
+    int size[HEM_RESIZE_STEPS][2];   /* window sizes, in the window system's units */
+    int step;                        /* the step being drawn: 0 .. n - 1, n the last refresh */
+    int done, failed;                /* the resize ran; something was wrong */
+    int poked;                       /* a frame was asked for inside a frame (refused) */
+    int shot_done[HEM_RESIZE_STEPS]; /* the steps' screenshots are written */
+    long presented, wrong;           /* frames presented while the test ran, at a wrong size */
+    const char *shot;                /* --resize-screenshot PREFIX */
+    const char *layout;              /* --layout-out FILE */
+    int draw_check;                  /* --draw-check: also on the last frame of the resize */
+} ResizeTest;
+
+static ResizeTest g_rt = {.step = -1};
+
 static int present_frame(App *app) {
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(app->w->surface, &st);
@@ -2588,13 +2644,24 @@ static int present_frame(App *app) {
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
             }
-            if (app->win_index == 0) {
-                glfwWaitEventsTimeout(0.016);
+            if (app->win_index == 0 && !app->live_callback) {
+                glfwWaitEventsTimeout(0.016); /* never inside a resize callback's frame */
             }
             return 0;
         }
         HEM_FAIL("surface: get current texture failed (%d)", (int)st.status);
         return -1;
+    }
+    if (g_rt.n > 0) {
+        /* the frame is the window's size now: not stretched, not cut */
+        int fw = 0, fh = 0;
+        glfwGetFramebufferSize(app->w->window, &fw, &fh);
+        const uint32_t tw = wgpuTextureGetWidth(st.texture), th = wgpuTextureGetHeight(st.texture);
+        ++g_rt.presented;
+        if ((int)tw != fw || (int)th != fh) {
+            ++g_rt.wrong;
+            HEM_FAIL("resize test: a %ux%u frame presented in a %dx%d framebuffer", tw, th, fw, fh);
+        }
     }
     WGPUTextureView view = wgpuTextureCreateView(st.texture, NULL);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(app->gpu.device, NULL);
@@ -3998,6 +4065,9 @@ static void windows_to_prefs(App *app) {
 
 /* Close view window i: its GPU resources, its OS window; a panel goes back to the main
  * window when `redock`. */
+static void win_on_fb_size(GLFWwindow *w, int width, int height);
+static void win_on_refresh(GLFWwindow *w);
+
 static void window_close(App *app, int i, int redock) {
     if (i < 0 || i >= app->n_wins) {
         return;
@@ -4103,6 +4173,9 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     glfwSetWindowCloseCallback(gw, win_on_close);
     glfwSetWindowFocusCallback(gw, win_on_focus);
     glfwSetWindowContentScaleCallback(gw, on_content_scale);
+    glfwSetFramebufferSizeCallback(gw, win_on_fb_size); /* drawn while it is resized */
+    glfwSetWindowRefreshCallback(gw, win_on_refresh);
+    hem_live_mark_init(&w->st.live);
     w->st.window = gw;
     /* screen readers: the window's own tree and hub (an agent may read the tree even with
      * screen-reader support off; it is built only while something reads it), and the adapter
@@ -4180,9 +4253,19 @@ static void window_toggle(App *app, HemWinKind kind, int view_mode) {
     }
 }
 
+/* A window's layer presents inside Core Animation's transaction only while it is resized
+ * live (macOS; nothing elsewhere): App.w's window, on or off. */
+static void live_transaction(App *app, int on) {
+    if (app->w->live.transaction != on) {
+        hem_glfw_surface_transaction(app->w->window, on, HEM_COL_BG);
+        app->w->live.transaction = on;
+    }
+}
+
 /* One frame of view window i: its input, layout, contents and picture (written to `shot`
- * when given). */
-static void window_frame(App *app, int i, const char *shot, float t) {
+ * when given). `light`: a frame drawn while the window is resized (live_resize.h), which
+ * keeps the field pictures it has instead of updating them from the solver. */
+static void window_frame(App *app, int i, const char *shot, float t, int light) {
     HemWin *w = app->wins[i];
     const int main_mode = w->st.view_mode; /* the main window's, before the swap */
     win_enter(app, i);
@@ -4202,14 +4285,15 @@ static void window_frame(App *app, int i, const char *shot, float t) {
         configure_surface(app);
     }
     follow_display_scale(app);
+    live_transaction(app, light && hem_glfw_in_live_resize(app->w->window));
     if (app->w->configured) {
         if (w->kind == HEM_WIN_VIEW) {
             compute_layout(app);
-            if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+            if (!light && (app->w->view_mode == 0 || app->w->view_mode == 3)) {
                 hem_slice_update(app->w->slice, &app->sim, &app->w->view, app->w->cursor_u,
                                  app->w->cursor_v, &app->tl);
             }
-            if (app->w->view_mode == 3 && main_mode != 3 &&
+            if (!light && app->w->view_mode == 3 && main_mode != 3 &&
                 app->prefs.volume.mode != HEM_VOLUME_OFF) {
                 hem_volume_update(&app->volume, &app->sim, &app->w->view, &app->prefs.volume);
             }
@@ -5075,11 +5159,368 @@ static void a11y_after(App *app, AppArgs *args) {
     }
 }
 
+/* ------------------------------------------------------------------ live resize */
+
+/* While the user drags a window's edge, macOS and Windows run their own event loop inside
+ * glfwPollEvents and the frame loop stops; the system would stretch the last frame. GLFW's
+ * framebuffer-size and window-refresh callbacks draw whole frames at the new size instead,
+ * when live_resize.h says it is safe (DESIGN.md "Resizing a window"). */
+
+static char g_main_title[128]; /* the main window's name in its accessibility tree */
+
+/* The UI's clock for a frame (animations, the focus ring's frame). Returns the time step. */
+static double ui_clock(App *app, double fixed_dt) {
+    const double now = glfwGetTime();
+    const double dt =
+        fixed_dt > 0.0 ? fixed_dt : (app->t_ui_last > 0.0 ? now - app->t_ui_last : 1.0 / 60.0);
+    hem_app_update_display(app); /* glass solid, reduced motion: this frame */
+    hem_ui_frame(dt);
+    hem_ui_focus_use(&app->w->focus, app->w->scale); /* the main window's ring */
+    hem_ui_set_window_size((float)app->w->fb_w, (float)app->w->fb_h);
+    app->t_ui_last = now;
+    return dt;
+}
+
+/* The main window's UI for this frame: panels, menus and sheets, with its accessibility tree
+ * (for screen readers, or while an agent reads it: app_ui_tree, hem://ui/tree; not built at
+ * all otherwise). */
+static void build_main_ui(App *app) {
+    hem_brand_frame_begin(&app->brand);
+    hem_a11y_ui_begin(app->w->a11y_ui, app->a11y_on || hem_agent_wants_ui(app), g_main_title,
+                      (float)app->w->fb_w, (float)app->w->fb_h);
+    hem_panels_build(app);
+    if (hem_a11y_ui_end()) {
+        hem_agent_ui_changed(app);
+        if (app->w->a11y) {
+            hem_a11y_adapter_update(app->w->a11y); /* only works while a screen reader listens */
+        }
+    }
+}
+
+static void json_name(FILE *f, const char *s) {
+    for (; *s; ++s) {
+        if (*s == '"' || *s == '\\') {
+            fputc('\\', f);
+        }
+        if ((unsigned char)*s >= 0x20) {
+            fputc(*s, f);
+        }
+    }
+}
+
+/* --layout-out: App.w's layout as JSON: its framebuffer, scale, the areas compute_layout
+ * gave and the bounds of every UI window built this frame. */
+static int write_layout(const App *app, const char *path) {
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        HEM_FAIL("layout: cannot write %s", path);
+        return -1;
+    }
+    const HemWindow *w = app->w;
+    const struct {
+        const char *name;
+        HemRect r;
+    } rects[] = {
+        {"status", w->r_status},     {"left", w->r_left},     {"right", w->r_right},
+        {"log", w->r_log},           {"view", w->r_view},     {"slice", w->r_slice},
+        {"timeline", w->r_timeline}, {"scene", w->r_scene},   {"props", w->r_props},
+        {"sim", w->r_sim},           {"probes", w->r_probes}, {"agent", w->r_agent},
+    };
+    fprintf(f, "{\n  \"framebuffer\": [%d, %d],\n  \"scale\": %.3f,\n  \"rects\": {", w->fb_w,
+            w->fb_h, (double)w->scale);
+    for (size_t k = 0; k < sizeof rects / sizeof rects[0]; ++k) {
+        const HemRect r = rects[k].r;
+        fprintf(f, "%s\n    \"%s\": [%.2f, %.2f, %.2f, %.2f]", k ? "," : "", rects[k].name,
+                (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+    }
+    fprintf(f, "\n  },\n  \"windows\": [");
+    int n = 0;
+    for (const struct nk_window *win = w->nk->begin; win; win = win->next) {
+        if (win->seq != w->nk->seq || (win->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED))) {
+            continue; /* not built this frame, or not shown */
+        }
+        fprintf(f, "%s\n    {\"name\": \"", n++ ? "," : "");
+        json_name(f, win->name_string);
+        fprintf(f, "\", \"bounds\": [%.2f, %.2f, %.2f, %.2f]}", (double)win->bounds.x,
+                (double)win->bounds.y, (double)win->bounds.w, (double)win->bounds.h);
+    }
+    fprintf(f, "\n  ]\n}\n");
+    if (fclose(f) != 0) {
+        HEM_FAIL("layout: cannot write %s", path);
+        return -1;
+    }
+    HEM_INFO("layout: wrote %s (%dx%d, %d UI windows)", path, w->fb_w, w->fb_h, n);
+    return 0;
+}
+
+static void live_redraw(App *app, GLFWwindow *gw, HemLiveCause cause);
+
+/* --resize-test: what the frames drawn during the resize leave behind (screenshots of the
+ * first and last sizes, the last frame's layout). */
+static void live_test_outputs(App *app) {
+    const int k = g_rt.step;
+    if (g_rt.shot && k < g_rt.n && (k == 0 || k == g_rt.n - 1) && !g_rt.shot_done[k]) {
+        char path[1100];
+        snprintf(path, sizeof path, "%s_%dx%d.png", g_rt.shot, app->w->fb_w, app->w->fb_h);
+        g_rt.shot_done[k] = 1;
+        if (screenshot(app, path) != 0) {
+            HEM_FAIL("resize test: cannot write %s", path);
+            g_rt.failed = 1;
+        }
+    }
+    if (g_rt.layout && k == g_rt.n && write_layout(app, g_rt.layout) != 0) {
+        g_rt.failed = 1;
+    }
+}
+
+/* A whole frame of the main window from a resize callback, inside the loop's wait for events:
+ * the input so far, the layout at the new size, the UI and the view as they are. The solver,
+ * the world, the timeline and the field pictures wait for the loop; the 3D view draws as it
+ * does while it is turned (prepare_frame). */
+static void live_frame_main(App *app) {
+    input_finish(app); /* the wait's events so far are this frame's */
+    int fw, fh;
+    glfwGetFramebufferSize(app->w->window, &fw, &fh);
+    if (fw != app->w->fb_w || fh != app->w->fb_h) {
+        configure_surface(app);
+    }
+    follow_display_scale(app);
+    live_transaction(app, hem_glfw_in_live_resize(app->w->window));
+    if (app->w->configured) {
+        compute_layout(app);
+        ui_clock(app, 0.0);
+        const int last = g_rt.n > 0 && g_rt.step == g_rt.n;
+        if (last && g_rt.draw_check) {
+            draw_check_begin();
+        }
+        build_main_ui(app);
+        if (last && g_rt.draw_check && draw_check_texts(app) > 0) {
+            g_rt.failed = 1;
+        }
+        if (g_rt.step >= 0 && !g_rt.poked) {
+            /* the test: a callback inside this frame must be refused, never drawn */
+            g_rt.poked = 1;
+            live_redraw(app, app->w->window, HEM_LIVE_CAUSE_REFRESH);
+        }
+        prepare_frame(app, (float)(glfwGetTime() - app->t_start));
+        if (present_frame(app) == 0 && g_rt.step >= 0) {
+            live_test_outputs(app);
+        }
+    }
+    nk_clear(app->w->nk);
+    nk_input_begin(app->w->nk); /* the wait goes on: its next events are the next frame's */
+    app->w->scroll_px_y = 0.0;
+}
+
+/* A window's framebuffer changed size, or the system asked for its contents: draw it now, at
+ * the size it has, when that is safe; otherwise the loop's next frame draws it. */
+static void live_redraw(App *app, GLFWwindow *gw, HemLiveCause cause) {
+    int i = -1;
+    if (gw != app->main_w.window) {
+        for (i = 0; i < app->n_wins && app->wins[i]->st.window != gw; ++i) {
+        }
+        if (i >= app->n_wins) {
+            return; /* a view window being made or closed */
+        }
+    }
+    HemWindow *hw = i < 0 ? &app->main_w : &app->wins[i]->st;
+    int fw = 0, fh = 0;
+    glfwGetFramebufferSize(gw, &fw, &fh);
+    const HemLiveAction a = hem_live_ask(&app->live, &hw->live, fw, fh);
+    HEM_DEBUG("live resize: %s %dx%d in window %d: %s",
+              cause == HEM_LIVE_CAUSE_SIZE ? "size" : "refresh", fw, fh, i + 1,
+              hem_live_action_name(a));
+    if (a == HEM_LIVE_BUSY || a == HEM_LIVE_DEFER) {
+        app->t_active = glfwGetTime(); /* the loop draws the new size next, without idling */
+        return;
+    }
+    if (a != HEM_LIVE_DRAW || app->w != &app->main_w || !hw->surface) {
+        return;
+    }
+    hem_live_frame_begin(&app->live);
+    app->live_callback = 1;
+    if (i < 0) {
+        live_frame_main(app);
+    } else {
+        window_frame(app, i, NULL, (float)(glfwGetTime() - app->t_start), 1);
+    }
+    app->live_callback = 0;
+    hem_live_frame_end(&app->live);
+    hem_live_drawn(&app->live, &hw->live, cause, hw->fb_w, hw->fb_h);
+    app->t_active = glfwGetTime();
+}
+
+static void on_fb_size(GLFWwindow *w, int width, int height) {
+    (void)width;
+    (void)height;
+    live_redraw(app_from(w), w, HEM_LIVE_CAUSE_SIZE);
+}
+
+static void on_refresh(GLFWwindow *w) {
+    live_redraw(app_from(w), w, HEM_LIVE_CAUSE_REFRESH);
+}
+
+static void win_on_fb_size(GLFWwindow *w, int width, int height) {
+    (void)width;
+    (void)height;
+    HemWin *hw = win_from(w);
+    if (hw && hw->app) {
+        live_redraw(hw->app, w, HEM_LIVE_CAUSE_SIZE);
+    }
+}
+
+static void win_on_refresh(GLFWwindow *w) {
+    HemWin *hw = win_from(w);
+    if (hw && hw->app) {
+        live_redraw(hw->app, w, HEM_LIVE_CAUSE_REFRESH);
+    }
+}
+
+/* hem --resize-test: the drag on the window's edge, scripted (see ResizeTest). It runs inside
+ * the loop's wait for events, as the OS's own loop for a drag does, so only the callbacks
+ * draw. Odd steps ask for a refresh before the size event arrives (on Windows a WM_PAINT, on
+ * macOS updateLayer, can come first), even steps after it (then the frame is current and is
+ * not drawn twice). The last step lets go and asks for a refresh in a later wait, as when the
+ * window is uncovered: a whole frame at the size it has. */
+static void resize_test_run(App *app) {
+    if (g_rt.n <= 0 || g_rt.done || app->frame != HEM_RESIZE_FRAME) {
+        return;
+    }
+    g_rt.done = 1;
+    GLFWwindow *gw = app->main_w.window;
+    const uint32_t steps_before = hem_sim_step_index(&app->sim);
+    for (int k = 0; k <= g_rt.n; ++k) {
+        g_rt.step = k;
+        if (k == g_rt.n) {
+            hem_live_wait_end(&app->live);
+            hem_live_wait_begin(&app->live);
+            live_redraw(app, gw, HEM_LIVE_CAUSE_REFRESH);
+        } else {
+            const int want_w = g_rt.size[k][0], want_h = g_rt.size[k][1];
+            glfwSetWindowSize(gw, want_w, want_h);
+            if (k % 2 == 1) {
+                live_redraw(app, gw, HEM_LIVE_CAUSE_REFRESH);
+            }
+            const double t0 = glfwGetTime();
+            for (;;) {
+                glfwWaitEventsTimeout(0.01); /* the system's loop hands out the events */
+                int ww, wh, fw, fh;
+                glfwGetWindowSize(gw, &ww, &wh);
+                glfwGetFramebufferSize(gw, &fw, &fh);
+                const HemLiveMark *m = &app->main_w.live;
+                if (ww == want_w && wh == want_h && m->wait == app->live.wait && m->w == fw &&
+                    m->h == fh) {
+                    break;
+                }
+                if (glfwGetTime() - t0 > 5.0) {
+                    HEM_FAIL("resize test: %dx%d asked, the window is %dx%d after 5 s", want_w,
+                             want_h, ww, wh);
+                    g_rt.failed = 1;
+                    break;
+                }
+            }
+            if (k % 2 == 0) {
+                live_redraw(app, gw, HEM_LIVE_CAUSE_REFRESH);
+            }
+        }
+        int fw, fh;
+        glfwGetFramebufferSize(gw, &fw, &fh);
+        const HemLiveMark *m = &app->main_w.live;
+        if (m->wait != app->live.wait || m->w != fw || m->h != fh) {
+            HEM_FAIL("resize test: step %d: no frame was drawn at %dx%d", k, fw, fh);
+            g_rt.failed = 1;
+        } else {
+            HEM_INFO("resize test: step %d: a frame drawn at %dx%d", k, fw, fh);
+        }
+    }
+    g_rt.step = -1;
+    if (hem_sim_step_index(&app->sim) != steps_before) {
+        HEM_FAIL("resize test: the solver stepped while the window was resized");
+        g_rt.failed = 1;
+    }
+}
+
+/* --resize-test, at the end of the run: did every frame come at the right size, from the
+ * right path, and none inside another? Returns the number of problems. */
+static int resize_test_report(const App *app) {
+    const HemLive *l = &app->live;
+    HEM_INFO("resize test: %d sizes; frames drawn: %ld by size changes, %ld by refreshes; "
+             "callbacks refused: %ld inside a frame, %ld left to the loop, %ld minimised, %ld "
+             "already current; %ld nested; %ld frames presented, %ld at a wrong size",
+             g_rt.n, l->drawn[HEM_LIVE_CAUSE_SIZE], l->drawn[HEM_LIVE_CAUSE_REFRESH],
+             l->asked[HEM_LIVE_BUSY], l->asked[HEM_LIVE_DEFER], l->asked[HEM_LIVE_MINIMISED],
+             l->asked[HEM_LIVE_CURRENT], l->nested, g_rt.presented, g_rt.wrong);
+    int bad = g_rt.failed;
+    if (!g_rt.done) {
+        HEM_FAIL("resize test: the run ended before frame %d", HEM_RESIZE_FRAME);
+        ++bad;
+    }
+    if (l->nested > 0) {
+        HEM_FAIL("resize test: %ld frames were drawn inside another frame", l->nested);
+        ++bad;
+    }
+    if (g_rt.wrong > 0) {
+        ++bad;
+    }
+    if (g_rt.presented == 0) {
+        HEM_FAIL("resize test: no frame reached the screen (is the window hidden or covered?)");
+        ++bad;
+    }
+    if (!g_rt.poked || l->asked[HEM_LIVE_BUSY] == 0) {
+        HEM_FAIL("resize test: a callback inside a frame was not refused");
+        ++bad;
+    }
+    if (l->drawn[HEM_LIVE_CAUSE_SIZE] + l->drawn[HEM_LIVE_CAUSE_REFRESH] < g_rt.n + 1) {
+        HEM_FAIL("resize test: fewer frames drawn than sizes");
+        ++bad;
+    }
+    if (l->drawn[HEM_LIVE_CAUSE_REFRESH] == 0) {
+        HEM_FAIL("resize test: the refresh callback drew no frame");
+        ++bad;
+    }
+    if (l->asked[HEM_LIVE_CURRENT] == 0) {
+        HEM_FAIL("resize test: a refresh at a size already drawn was not recognised");
+        ++bad;
+    }
+    return bad;
+}
+
+/* --resize-test WxH,WxH,...: the sizes. */
+static int resize_test_parse(const char *spec) {
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", spec);
+    g_rt.n = 0;
+    for (char *tok = buf; tok && *tok;) {
+        char *comma = strchr(tok, ',');
+        if (comma) {
+            *comma = '\0';
+        }
+        if (g_rt.n >= HEM_RESIZE_STEPS ||
+            hem_parse_ints(tok, 'x', 1, 32768, g_rt.size[g_rt.n], 2) != 0) {
+            return -1;
+        }
+        ++g_rt.n;
+        tok = comma ? comma + 1 : NULL;
+    }
+    return g_rt.n > 0 ? 0 : -1;
+}
+
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
         return 2;
     }
+    if (args.resize_test &&
+        (resize_test_parse(args.resize_test) != 0 || args.smoke_frames <= HEM_RESIZE_FRAME)) {
+        fprintf(stderr,
+                "bad --resize-test (WxH,WxH,... up to %d sizes, with --smoke-test over "
+                "%d frames)\n",
+                HEM_RESIZE_STEPS, HEM_RESIZE_FRAME);
+        return 2;
+    }
+    g_rt.shot = args.resize_shot;
+    g_rt.layout = args.resize_test ? args.layout_out : NULL;
+    g_rt.draw_check = args.draw_check;
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
     app.w = &app.main_w;
@@ -5091,6 +5532,8 @@ int main(int argc, char **argv) {
     hem_sound_init(&app.sv);
     hem_flow_init(&app.fv);
     hem_particles_init(&app.part);
+    hem_live_init(&app.live);
+    hem_live_mark_init(&app.main_w.live);
     Recorder rec;
     memset(&rec, 0, sizeof rec);
     hem_logbuf_attach(&app.log);
@@ -5121,6 +5564,7 @@ int main(int argc, char **argv) {
     app.forced_scale = (float)args.scale;
     char title[128];
     snprintf(title, sizeof title, "HEM %s", hem_version_string());
+    snprintf(g_main_title, sizeof g_main_title, "%s", title);
     app.w->window = glfwCreateWindow(args.width, args.height, title, NULL, NULL);
     glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE); /* view windows show at once */
     if (!app.w->window) {
@@ -5138,6 +5582,10 @@ int main(int argc, char **argv) {
     glfwSetWindowCloseCallback(app.w->window, on_close);
     glfwSetWindowFocusCallback(app.w->window, on_focus);
     glfwSetWindowPosCallback(app.w->window, on_moved);
+    /* a drag on the window's edge: whole frames at the new size, from inside the system's own
+     * loop (DESIGN.md "Resizing a window") */
+    glfwSetFramebufferSizeCallback(app.w->window, on_fb_size);
+    glfwSetWindowRefreshCallback(app.w->window, on_refresh);
     hem_scroll_classifier_init(&app.w->scroll_cls);
     {
         /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
@@ -5633,6 +6081,7 @@ int main(int argc, char **argv) {
             app.sim.throttle = !args.no_drag_budget && (down || drag_script_active(&app, &args));
         }
         drag_script(&app, &args);
+        hem_live_frame_begin(&app.live); /* no resize callback draws inside this frame */
         hem_sim_frame(&app.sim);
         hem_world_run_frame(&app.world);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
@@ -5640,17 +6089,7 @@ int main(int argc, char **argv) {
                              app.show_particles &&
                                  (app.w->view_mode == 0 || app.w->view_mode == 3));
         compute_layout(&app);
-        {
-            static double last = 0.0;
-            const double now = glfwGetTime();
-            const double dt = frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0);
-            hem_app_update_display(&app); /* glass solid, reduced motion: this frame */
-            hem_ui_frame(dt);
-            hem_ui_focus_use(&app.w->focus, app.w->scale); /* the main window's ring */
-            hem_ui_set_window_size((float)app.w->fb_w, (float)app.w->fb_h);
-            hem_timeline_update(&app.tl, dt, 30.0);
-            last = now;
-        }
+        hem_timeline_update(&app.tl, ui_clock(&app, frame_dt), 30.0);
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
         }
@@ -5713,13 +6152,8 @@ int main(int argc, char **argv) {
             draw_check_begin();
         }
         a11y_before(&app);
-        hem_brand_frame_begin(&app.brand);
-        /* the tree: for screen readers (the switch, or the check), or while an agent reads it
-         * (app_ui_tree, hem://ui/tree); not built at all otherwise */
-        hem_a11y_ui_begin(app.w->a11y_ui, app.a11y_on || hem_agent_wants_ui(&app), title,
-                          (float)app.w->fb_w, (float)app.w->fb_h);
         const int index_drawn = app.w->view.index, axis_drawn = app.w->view.axis;
-        hem_panels_build(&app);
+        build_main_ui(&app);
         if (!args.no_drag_budget &&
             (app.w->view.index != index_drawn || app.w->view.axis != axis_drawn)) {
             /* the slider moved the plane while the panels were built: the slice follows in
@@ -5728,13 +6162,11 @@ int main(int argc, char **argv) {
             hem_slice_update(app.w->slice, &app.sim, &app.w->view, app.w->cursor_u, app.w->cursor_v,
                              &app.tl);
         }
-        if (hem_a11y_ui_end()) {
-            hem_agent_ui_changed(&app);
-            if (app.w->a11y) {
-                hem_a11y_adapter_update(app.w->a11y); /* only works while a screen reader listens */
-            }
-        }
         a11y_after(&app, &args);
+        if (args.layout_out && !args.resize_test && args.smoke_frames > 0 &&
+            app.frame == HEM_RESIZE_FRAME - 1 && write_layout(&app, args.layout_out) != 0) {
+            rc = 1; /* the layout a fresh launch has where --resize-test ends */
+        }
         if (args.brand_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1 &&
             brand_check(&app) > 0) {
             brand_failed = 1;
@@ -5745,8 +6177,10 @@ int main(int argc, char **argv) {
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
         hem_sim_settle(&app.sim);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
+        live_transaction(&app, 0); /* the loop's frames present as usual */
         if (present_frame(&app) != 0) {
             rc = 1;
+            hem_live_frame_end(&app.live);
             nk_clear(app.w->nk);
             break;
         }
@@ -5756,7 +6190,7 @@ int main(int argc, char **argv) {
             const int final = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
             for (int i = 0; i < app.n_wins; ++i) {
                 window_frame(&app, i, final && i == 0 ? args.window_shot : NULL,
-                             (float)(glfwGetTime() - app.t_start));
+                             (float)(glfwGetTime() - app.t_start), 0);
             }
             for (int i = app.n_wins - 1; i >= 0; --i) {
                 if (app.wins[i]->closing) {
@@ -5764,6 +6198,7 @@ int main(int argc, char **argv) {
                 }
             }
         }
+        hem_live_frame_end(&app.live);
         if (app.request_screenshot > 0 && --app.request_screenshot == 0) {
             /* File > Export > Screenshot, frames after the menu closed */
             char shot[1100];
@@ -5832,6 +6267,9 @@ int main(int argc, char **argv) {
             }
             if (args.screenshot && screenshot(&app, args.screenshot) != 0) {
                 rc = 1;
+            }
+            if (g_rt.n > 0 && resize_test_report(&app) > 0) {
+                rc = 1; /* a frame at a wrong size, nested, or a path that did not draw */
             }
             if (args.draw_check) {
                 const HemUiRenderer *u = &app.w->ui;
