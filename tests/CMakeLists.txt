@@ -821,6 +821,14 @@ if(HEM_BUILD_APP)
                          LABELS "gui" TIMEOUT 1800
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config;${_env}")
   endforeach()
+  # Settings > Appearance: drag the Interface size slider (the window rescales under the
+  # pointer), let go, pick Off in the Glass menu, drag the slider back, then Cmd/Ctrl + and -
+  # with the sheet open; each must take effect (hem --size-slider-test)
+  add_test(NAME gui.size_slider
+           COMMAND hem --smoke-test 110 --smoke-steps 2 --size 1600x900 --sheet settings:1
+                   --size-slider-test --screenshot ${CMAKE_BINARY_DIR}/smoke_size_slider.png)
+  set_tests_properties(gui.size_slider PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_settings_200
            COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:1
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings_200.png)
