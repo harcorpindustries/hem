@@ -4107,6 +4107,7 @@ static void window_toggle(App *app, HemWinKind kind, int view_mode) {
 /* A window's layer presents inside Core Animation's transaction only while it is resized
  * live (macOS; nothing elsewhere): App.w's window, on or off. */
 static void live_transaction(App *app, int on) {
+    hem_glfw_surface_sync_scale(app->w->window); /* Retina: frames at their real size */
     if (app->w->live.transaction != on) {
         hem_glfw_surface_transaction(app->w->window, on, HEM_COL_BG);
         app->w->live.transaction = on;
