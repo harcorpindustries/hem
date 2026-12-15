@@ -3740,10 +3740,13 @@ void hem_confirm_dialog(App *app) {
 static void timeline_bar(App *app) {
     HemTimeline *tl = &app->tl;
     HemSim *sim = &app->sim;
-    if (tl->count < 2 || !sim->has_setup || tl->axis != app->w->view.axis ||
-        tl->index != app->w->view.index) {
+    /* shown whenever there is a recording, in the slice and the 3D view; on another plane
+     * than the recorded one it stays usable (probes, charts and particles follow it) and offers
+     * to go back to that plane */
+    if (tl->count < 2 || !sim->has_setup) {
         return;
     }
+    const int off_plane = hem_app_off_recorded_plane(app);
     struct nk_context *ctx = app->w->nk;
     const HemRect v = app->w->r_view;
     const float h = S(40);
@@ -3795,9 +3798,10 @@ static void timeline_bar(App *app) {
         const float speed_w = speed_lw + within + S(96);
         const float inner = r.w - 2 * pad;
         const float least_scrub = S(120);
+        const float plane_w = text_width(f, "Recorded plane") + S(24);
         int show_speed = 1, show_goto = 1, show_time = 1;
-        float used =
-            nav_w + group + group + goto_w + within + time_w + within + speed_w + within + live_w;
+        float used = nav_w + group + group + goto_w + within + time_w + within + speed_w + within +
+                     live_w + (off_plane ? plane_w + within : 0.0f);
         if (inner - used < least_scrub) {
             show_speed = 0;
             used -= speed_w + within;
@@ -3813,7 +3817,7 @@ static void timeline_bar(App *app) {
         const float scrub_w = inner - used;
         const float row_h = S(28);
         const float cy = (h - row_h) * 0.5f; /* row offset inside the window */
-        nk_layout_space_begin(ctx, NK_STATIC, h, 11);
+        nk_layout_space_begin(ctx, NK_STATIC, h, 12);
         float x = pad;
         const int at = tl->reviewing ? tl->cursor : tl->count - 1;
         nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
@@ -3888,6 +3892,15 @@ static void timeline_bar(App *app) {
                              nk_vec2(menu_w, (row_h + S(4)) * (float)HEM_TL_SPEEDS + S(12)));
             tl->speed = next;
             x += speed_w + within;
+        }
+        if (off_plane) {
+            /* the slice is on another plane: back to the recorded one */
+            nk_layout_space_push(
+                ctx, nk_rect(r.w - pad - live_w - within - plane_w, cy, plane_w, row_h));
+            if (hem_ui_button(ctx, "Recorded plane", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                              HEM_COL_ACCENT, app->w->scale)) {
+                hem_app_show_recorded_plane(app);
+            }
         }
         nk_layout_space_push(ctx, nk_rect(r.w - pad - live_w, cy, live_w, row_h));
         if (tl->reviewing) {

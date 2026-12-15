@@ -83,6 +83,7 @@ typedef struct AppArgs {
     const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
     const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
     int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
+    int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
 } AppArgs;
 
 static void usage(void) {
@@ -97,6 +98,8 @@ static void usage(void) {
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
+        "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
+        "                        the plane and come back; fail if the playback bar goes (CI)\n"
         "  --size-slider-test    open Settings > Appearance on the default settings (the saved\n"
         "                        ones are not read or written), drag the Interface size\n"
         "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
@@ -302,6 +305,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--timeline-views-test") == 0) {
+            a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
             a->size_slider_test = 1;
         } else if (strcmp(s, "--drag-slice") == 0) {
@@ -1486,10 +1491,10 @@ static void on_char(GLFWwindow *w, unsigned int cp) {
     nk_input_unicode(app_from(w)->w->nk, cp);
 }
 
-/* The timeline bar is on screen: a field or 3D view of the recorded plane. */
+/* The timeline bar is on screen: a field or 3D view with a recording, on the recorded plane
+ * or not (the bar's Recorded plane goes back to it). */
 static int timeline_shown(const App *app) {
-    return app->tl.count > 1 && (app->w->view_mode == 0 || app->w->view_mode == 3) &&
-           app->tl.axis == app->w->view.axis && app->tl.index == app->w->view.index;
+    return app->tl.count > 1 && (app->w->view_mode == 0 || app->w->view_mode == 3);
 }
 
 static int in_rect(HemRect r, double x, double y) {
@@ -2712,6 +2717,62 @@ static int size_slider_test(App *app) {
     return 0;
 }
 
+/* hem --timeline-views-test (gui.timeline_views): run the scene to its end, then go 3D, slice,
+ * 3D, slice, ten frames each; the playback bar must be on screen in every one, and the slice
+ * plane must not move. Returns the failures on the last frame. */
+static int timeline_views_test(App *app, int frames) {
+    static int fails, axis0 = -1, index0 = -1;
+    const long f = app->frame, start = frames - 65;
+    if (f < start) {
+        return 0;
+    }
+    if (f == start) {
+        if (app->sim.state == HEM_SIM_RUNNING || app->tl.count < 2) {
+            HEM_FAIL("timeline views test: the run had not ended with a recording by frame %ld "
+                     "(%d frames recorded)",
+                     f, app->tl.count);
+            ++fails;
+        }
+        axis0 = app->w->view.axis;
+        index0 = app->w->view.index;
+    }
+    /* 0 3D, 1 slice, 2 3D, 3 slice, 4 another plane, 5 Show recorded plane */
+    const int k = (int)((f - start) / 10), at = (int)((f - start) % 10);
+    if (k < 4 && at == 0) {
+        app->w->view_mode = (k % 2 == 0) ? 3 : 0; /* as the V key does */
+    } else if (k == 4 && at == 0) {
+        app->w->view.index = index0 > 5 ? index0 - 5 : index0 + 5;
+    } else if (k == 5 && at == 0) {
+        hem_app_show_recorded_plane(app);
+    }
+    if (k < 6 && at == 8) {
+        const HemRect t = app->w->r_timeline;
+        if (t.w <= 0.0f || t.h <= 0.0f) {
+            HEM_FAIL("timeline views test: no playback bar in the %s view%s (step %u)",
+                     app->w->view_mode == 3 ? "3D" : "slice", k == 4 ? " on another plane" : "",
+                     hem_sim_step_index(&app->sim));
+            ++fails;
+        }
+        const int moved = app->w->view.axis != axis0 || app->w->view.index != index0;
+        if (k != 4 && moved) {
+            HEM_FAIL("timeline views test: the slice plane is %c %d, not the recorded %c %d",
+                     "xyz"[app->w->view.axis], app -> w -> view.index, "xyz"[axis0], index0);
+            ++fails;
+        }
+        if (k == 4 && !hem_app_off_recorded_plane(app)) {
+            HEM_FAIL("timeline views test: another plane is not told from the recorded one");
+            ++fails;
+        }
+    }
+    if (f == frames - 1) {
+        HEM_INFO("timeline views test: 3D, slice, 3D, slice, another plane and back after the "
+                 "run: %d problem(s)",
+                 fails);
+        return fails;
+    }
+    return 0;
+}
+
 /* Settings the user and the system choose for glass and motion, in effect this frame: the
  * system's are read every two seconds (DESIGN.md, "OS preferences"). */
 static int display_pref(int mode, int os, int forced) {
@@ -3383,6 +3444,7 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
     cJSON_AddNumberToObject(tl, "frame", app->tl.reviewing ? app->tl.cursor : -1);
     cJSON_AddBoolToObject(tl, "playing", app->tl.playing);
+    cJSON_AddBoolToObject(tl, "on_recorded_plane", !hem_app_off_recorded_plane(app));
     cJSON_AddStringToObject(
         tl, "speed",
         hem_timeline_speed_names[app->tl.speed >= 0 && app->tl.speed < HEM_TL_SPEEDS
@@ -3662,6 +3724,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             } else {
                 app->tl.speed = k;
             }
+        }
+        if (rc == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "recorded_plane"))) {
+            hem_app_show_recorded_plane(app); /* the bar's Recorded plane */
         }
         if (rc != 0) {
             /* (a bad speed: nothing else changes) */
@@ -4181,6 +4246,19 @@ void hem_app_step_ui_size(App *app, int dir) {
         return;
     }
     hem_app_set_ui_size(app, hem_ui_size_clamp(app->prefs.ui_size + dir * HEM_UI_SIZE_STEP));
+}
+
+int hem_app_off_recorded_plane(const App *app) {
+    return app->tl.count > 1 && app->tl.axis >= 0 &&
+           (app->tl.axis != app->w->view.axis || app->tl.index != app->w->view.index);
+}
+
+void hem_app_show_recorded_plane(App *app) {
+    if (app->tl.count < 1 || app->tl.axis < 0) {
+        return;
+    }
+    app->w->view.axis = app->tl.axis;
+    app->w->view.index = app->tl.index;
 }
 
 void hem_app_set_ui_size(App *app, int pct) {
@@ -6507,6 +6585,9 @@ int main(int argc, char **argv) {
         }
         a11y_after(&app, &args);
         if (args.size_slider_test && size_slider_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.timeline_views_test && timeline_views_test(&app, args.smoke_frames) > 0) {
             rc = 1;
         }
         if (args.layout_out && !args.resize_test && args.smoke_frames > 0 &&

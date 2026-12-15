@@ -1875,6 +1875,13 @@ with the recording when the view returns to its plane.
   **Live** button that returns to the current fields. The row is padded 8 px. When it is too
   narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
   overlaps.
+- **Everywhere a run is shown:** the bar is on screen whenever there is a recording, in the
+  slice and the 3D view, on the recorded plane or not. On another plane it stays usable (the
+  probe plot, charts and particles follow the scrubber) and shows **Recorded plane**, which puts
+  the slice back on the plane it recorded (also Simulation > Show recorded plane, the command
+  palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
+  moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
+  slice, to another plane and back, and fails if the bar goes away.
 - **The full playback bar (to come):** the layout canvas's bar also has a loop region between
   in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
   an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
