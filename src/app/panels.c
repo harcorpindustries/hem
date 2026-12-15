@@ -3212,9 +3212,9 @@ static void viewport_overlay(App *app) {
             {
                 /* the colour bar and its range under it (drawn below) */
                 const float cw = S(180);
+                /* (the whole timeline row's height: the bar is centred on it) */
                 labels[3] = nk_rect(v.x + v.w - cw - S(HEM_UI_INSET),
-                                    v.y + v.h - S(HEM_UI_INSET_Y) - f->height - S(12), cw,
-                                    f->height + S(12));
+                                    v.y + v.h - S(HEM_UI_INSET_Y) - S(40), cw, S(40));
             }
             app->w->slice_names = slice_marker_names(app, cv, f, &markers, labels, &n_labels);
             if (labels[0].w > 0.0f) { /* the caption where it clears the header (above) */
