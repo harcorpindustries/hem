@@ -61,9 +61,25 @@ unsigned hem_ui_text_color(unsigned hex) {
     return g_glass_text && hex == HEM_COL_TEXT_DIM ? HEM_COL_TEXT : hex;
 }
 
+int hem_ui_text_patch_needed(unsigned hex) {
+    return g_glass_text && hex != HEM_COL_TITLE && hex != HEM_COL_TEXT && hex != HEM_COL_TEXT_DIM &&
+           hex != HEM_COL_ON_PRIMARY;
+}
+
+void hem_ui_audit_patch(struct nk_rect text, unsigned hex) {
+    (void)hex;
+    HemUiAudit *a = hem_ui_audit();
+    if (a && a->on && a->n_patches < HEM_UI_AUDIT_PATCHES_MAX) {
+        const float m = 0.15f * text.h;
+        a->patches[a->n_patches].text = text;
+        a->patches[a->n_patches].box =
+            nk_rect(text.x - 2.0f * m, text.y - m, text.w + 4.0f * m, text.h + 2.0f * m);
+        a->n_patches++;
+    }
+}
+
 void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned hex) {
-    if (!g_glass_text || hex == HEM_COL_TITLE || hex == HEM_COL_TEXT || hex == HEM_COL_TEXT_DIM ||
-        hex == HEM_COL_ON_PRIMARY) {
+    if (!hem_ui_text_patch_needed(hex)) {
         return;
     }
     const float m = 0.15f * r.h;
