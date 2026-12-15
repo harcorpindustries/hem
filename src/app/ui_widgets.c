@@ -301,6 +301,19 @@ int hem_ui_focus_next(struct nk_context *ctx) {
     return hem_ui_focus_widget(ctx, b, hem_theme_radius(HEM_UI_R_SM) * s, s);
 }
 
+static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, float cy, float s,
+                      struct nk_color c, float scale);
+
+void hem_ui_combo_chevron(struct nk_context *ctx, struct nk_rect b) {
+    /* a small chevron in label-2 (6.62:1 on the control fill), the size of the panel headers'
+     * chevrons, in place of Nuklear's triangle (DESIGN.md, "Inputs, sliders, combos") */
+    const float scale = g_fs->scale > 0.0f ? g_fs->scale : 1.0f;
+    const int hover = nk_input_is_mouse_hovering_rect(&ctx->input, b);
+    draw_icon(nk_window_get_canvas(ctx), HEM_ICON_CHEVRON_DOWN, b.x + b.w - 0.5f * b.h,
+              b.y + 0.5f * b.h, 10.0f * scale, hem_nk(hover ? HEM_COL_TITLE : HEM_COL_TEXT, 255),
+              scale);
+}
+
 int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, int selected,
                  int item_height, struct nk_vec2 size) {
     const struct nk_rect b = nk_widget_bounds(ctx);
@@ -359,6 +372,7 @@ int hem_ui_combo(struct nk_context *ctx, const char *const *items, int count, in
             hem_ui_glass_text(0);
             nk_combo_end(ctx);
         }
+        hem_ui_combo_chevron(ctx, b);
     }
     if (pick >= 0) {
         return pick;

@@ -219,6 +219,11 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->combo.label_normal = hem_nk(HEM_COL_TEXT, 255);
     s->combo.label_hover = hem_nk(HEM_COL_TITLE, 255);
     s->combo.label_active = hem_nk(HEM_COL_TITLE, 255);
+    /* no triangle: hem_ui_combo_chevron() draws a small chevron (Nuklear's own chevron
+     * symbol strokes at the border width, which is 0 here) */
+    s->combo.sym_normal = NK_SYMBOL_NONE;
+    s->combo.sym_hover = NK_SYMBOL_NONE;
+    s->combo.sym_active = NK_SYMBOL_NONE;
     s->combo.symbol_normal = hem_nk(HEM_COL_TEXT, 255); /* label-3 is below 4.5:1 on a fill */
     s->combo.symbol_hover = hem_nk(HEM_COL_TITLE, 255);
     s->combo.button.normal = nk_style_item_color(none);

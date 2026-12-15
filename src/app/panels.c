@@ -1782,8 +1782,16 @@ static void scene_panel(App *app) {
         const int n = hem_menu_insert_rows(labels, kinds, 32);
         nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
         const float w = nk_widget_width(ctx);
-        if (nk_combo_begin_symbol_label(ctx, "Insert", NK_SYMBOL_PLUS,
-                                        nk_vec2(w, S(HEM_UI_ROW + 8) * (float)n + S(12)))) {
+        const struct nk_rect ib = nk_widget_bounds(ctx);
+        /* its list on glass, like every combo's (DESIGN.md, "Glass") */
+        nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+        const int open = nk_combo_begin_symbol_label(
+            ctx, "Insert", NK_SYMBOL_PLUS, nk_vec2(w, S(HEM_UI_ROW + 8) * (float)n + S(12)));
+        nk_style_pop_style_item(ctx);
+        if (open) {
+            hem_ui_glass(nk_window_get_canvas(ctx), nk_window_get_bounds(ctx),
+                         ctx->style.window.rounding, HEM_GLASS_SHADOW);
+            hem_ui_glass_text(1);
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
             for (int i = 0; i < n; ++i) {
                 if (kinds[i] == -2) {
@@ -1796,8 +1804,10 @@ static void scene_panel(App *app) {
                     }
                 }
             }
+            hem_ui_glass_text(0);
             nk_combo_end(ctx);
         }
+        hem_ui_combo_chevron(ctx, ib);
     }
     nk_end(ctx);
 }

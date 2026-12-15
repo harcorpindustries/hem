@@ -906,7 +906,10 @@ row with a switch is one target.
 - **Text and value fields.** `HEM_COL_FIELD`, a 40 % white fill (3.79:1 on the panel), label
   text (4.80:1), no rim. Harc's 10 % field is 1.33:1 on the panel, and WCAG 2.2 1.4.11 asks
   that a field be told from its surface at 3:1. The focus ring shows focus.
-- **Combos.** As secondary buttons, with a chevron.
+- **Combos.** As secondary buttons, with a small chevron (10 px wide at 1x, scaled with the
+  interface, 1.6 px strokes, the size of the panel headers' chevrons) in label-2: 6.62:1 on the
+  control fill and 5.81:1 on the hover fill, where it brightens to label. Their lists, the
+  Insert list included, are glass.
 - **Rows and lists.** Hover is the 14 % fill, and dim text on it steps up to label-2. A
   status on a row is an icon and a word: on the hover fill the red icon is 3.53:1.
 - **Slider and progress.** A pill track of `HEM_COL_TOGGLE_OFF` (3.79:1), a white fill
@@ -1061,6 +1064,8 @@ Non-text contrast (WCAG 2.2 1.4.11, and 2.4.13 for the ring):
 | primary fill on the panel | 18.20 | 3:1 | pass |
 | active tab (white fill) on the segmented track | 13.71 | 3:1 | pass |
 | link underline (white) on the panel | 18.20 | 3:1 | pass |
+| combo chevron (label-2) on the control fill | 6.62 | 3:1 | pass |
+| combo chevron (label-2) on the hover fill | 5.81 | 3:1 | pass |
 
 | Set | Pair | Normal | Protanopia | Deuteranopia | Tritanopia |
 | --- | --- | --- | --- | --- | --- |
@@ -1465,8 +1470,9 @@ cathodes their direction).
 
 ### Inputs, sliders, combos
 
-- **Inputs and combos:** filled `HEADER` with no border. A focused field turns `HOVER`, its
-  caret is accent, and selected text is dark on accent.
+- **Inputs and combos:** fields are filled `FIELD` and combos `HEADER`, with no border. A
+  field's caret is white, and selected text is black on white. A combo ends in a small
+  label-2 chevron (`hem_ui_combo_chevron`), not Nuklear's triangle.
 - **Sliders:** a 4 px bar that fills in accent, with a 14 px title-colour knob that turns
   white on hover and accent while dragged.
 

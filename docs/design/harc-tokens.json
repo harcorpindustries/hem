@@ -1774,6 +1774,22 @@
       "min": 3.0,
       "criterion": "WCAG 2.2 1.4.1 (the underline)",
       "used": true
+    },
+    {
+      "check": "combo chevron (label-2) on the control fill",
+      "fg": "HEM_COL_TEXT",
+      "bg": "fill",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "combo chevron (label-2) on the hover fill",
+      "fg": "HEM_COL_TEXT",
+      "bg": "fill-strong",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
     }
   ],
   "cvd": {
@@ -3208,6 +3224,20 @@
       {
         "check": "link underline (white) on the panel",
         "ratio": 18.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "combo chevron (label-2) on the control fill",
+        "ratio": 6.62,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "combo chevron (label-2) on the hover fill",
+        "ratio": 5.81,
         "min": 3.0,
         "result": "pass",
         "used": true

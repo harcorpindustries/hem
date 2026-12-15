@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- Combos: the large solid triangle at the end of every combo (Field, Colour map, the interface
+  size, Insert and the others) is a small chevron in label-2, the size of the panel headers'
+  chevrons and scaled with the interface (6.62:1 on the control fill,
+  [WCAG 2.2](docs/standards.md#wcag) 1.4.11); the Insert list is glass like the other combo
+  lists.
 - Design: the app now draws with the Harc Design System tokens
   ([Harc Design System](docs/standards.md#harc-design)). `src/app/theme_tokens.h` is generated
   from `docs/design/harc-tokens.json` by `tools/design_tokens.py`, and CI checks it is in

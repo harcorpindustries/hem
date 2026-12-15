@@ -183,6 +183,8 @@ static const HemThemePair k_theme_nontext_pairs[] = {
     {"active tab (white fill) on the segmented track", HEM_COL_PRIMARY, HEM_COL_HEADER, 3.0, 13.71,
      1},
     {"link underline (white) on the panel", HEM_COL_LINK, HEM_COL_PANEL, 3.0, 18.2, 1},
+    {"combo chevron (label-2) on the control fill", HEM_COL_TEXT, HEM_COL_HEADER, 3.0, 6.62, 1},
+    {"combo chevron (label-2) on the hover fill", HEM_COL_TEXT, HEM_COL_HOVER, 3.0, 5.81, 1},
 };
 
 #endif
