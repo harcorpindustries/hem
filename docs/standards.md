@@ -1342,6 +1342,32 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** WCAG
 - **Cite as:** WCAG 2.2
 
+<a id="uax9"></a>
+
+### Unicode Bidirectional Algorithm
+
+- **Standard:** Unicode Standard Annex #9, *Unicode Bidirectional Algorithm*
+- **Edition:** the revision for the Unicode version HEM ships with; pinned when right-to-left support is built
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** How text mixing left-to-right and right-to-left scripts (Arabic, Hebrew) is ordered for display.
+- **Terms:** UAX #9
+- **Cite as:** UAX #9
+
+<a id="cldr"></a>
+
+### Unicode Common Locale Data Repository
+
+- **Standard:** no formal standard. Unicode Consortium, *Common Locale Data Repository (CLDR)* and UTS #35, *Unicode Locale Data Markup Language*
+- **Edition:** the release current when localisation is built; pinned then
+- **Status:** no formal standard (consortium data and specification)
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** Locale data (number and date formats, decimal separators, plural rules, translations of language and region names) used by most software.
+- **Terms:** CLDR
+- **Cite as:** Unicode CLDR
+
 <a id="en-301-549"></a>
 
 ### EN 301 549
