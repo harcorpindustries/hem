@@ -156,6 +156,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   its switches without their words (names and tooltips kept). The accessibility walk now fails
   if any control reaches out of its own area.
 
+## [1.8.2] - 2026-12-15
+
+### Fixed
+
 - App: dragging a window's edge no longer squeezes or stretches the picture until the mouse
   is let go. On macOS and Windows the system runs its own event loop during the drag, so the
   frame loop drew nothing and macOS scaled the last frame to the new size. Every window now
@@ -1787,7 +1791,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/harcorpindustries/hem/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
