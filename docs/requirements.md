@@ -100,6 +100,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-003 | Keyboard focus shall move between a window's controls in order and be visible. | Phase 12 | T | `gui.smoke_focus` |
 | REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow` |
 | REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
+| REQ-UI-006 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
 
 ## Platform, quality and security
 

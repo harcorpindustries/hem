@@ -29,7 +29,7 @@ HEM is not a bundle of separate programs. CAD, electronics, robotics, 3D content
 
 - **Foundations**: Phase 0 (GPU speed), Phase 1 (multiphysics core) and Phase C0 (the one document model, operators, workspaces), designed together as one core so the universal-tool architecture above holds from the first line.
 - **Physics**: Phases 2–8e (heat, acoustics, fluids, structures, particles, environments and celestial bodies, chemistry, gravity, optics, quantum to subatomic).
-- **Platform**: Phases 9–14 (scale, geometry, data, visualisation and UI, automation and MCP, quality and security).
+- **Platform**: Phases 9–14 (scale, scale on modest hardware (9b), geometry, data, visualisation and UI, the HEM experience (12b), future-ready foundations (12c), modular, fast and reliable (12d), automation and MCP, quality and security, documentation (14b), standards kept by people and agents (14c)).
 - **Design suite (Part C)**: Phases C1–C14 (CAD, electronics, 3D content creation, rendering, animation, VFX, compositing, assets, collaboration).
 - **Robotics (Part D)**: Phases D1–D3 (robot modelling and dynamics, physically simulated sensors, control, planning, autonomy and learning).
 - **Film, video and media (Part E)**: Phases E1–E4 (characters, film production pipeline, professional video editing, 2D and print).
@@ -427,6 +427,63 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Interactive mode: coarse grid + temporal upsampling for live preview, then the same scene at full accuracy.
 - Performance regression tracking per module in the bench workflow; published cells/second per GPU type.
 
+## Phase 9b—Scale on modest hardware (large runs on any machine, given time)
+
+Goal: a simulation that is too big or too slow for the machine still runs, and runs correctly,
+when the user gives it time. Memory is the hard limit: a slow machine only takes longer, while a
+grid larger than memory cannot run at all. Everything here is built once in the shared engine, so
+it serves every physics module and the world layer, and it works the same on macOS, Windows and
+Linux through wgpu (Metal, Direct3D 12, Vulkan). Precision stays 32-bit (Phase 1.9): extra
+precision is added only where a test shows it changes the answer.
+
+In order of work:
+
+1. **Stop on convergence.** Runs that settle or ring down stop when the result has converged,
+   not after a fixed step count: energy decay, monitored quantities and frequency-domain results
+   are watched, and a ringing signal is extrapolated (Prony and matrix-pencil fits) with its error
+   estimate shown. Often 2–10× fewer steps. Applies to every time-stepping module.
+2. **Out-of-core streaming.** The grid lives in system memory or on disk and streams through the
+   GPU in slabs; each slab advances several steps while it is resident (temporal blocking), so
+   transfers are paid once per several steps. Any grid size runs; it only takes longer. This
+   matters most on discrete GPUs with 4–12 GB of memory; Apple silicon already shares system memory
+   with the GPU. Results must be bit-identical to an in-memory run.
+3. **Pause, resume and the run queue.** Long runs are checkpointed on a schedule (Phase 1.8),
+   survive sleep, quit and reboot, and resume from the app, CLI and MCP. A queue runs jobs in turn
+   overnight. Background mode lowers priority and follows the operating system's thermal and power
+   state (battery, low-power mode), using each platform's own interfaces.
+4. **Fewer cells for the same answer.**
+   - Graded (non-uniform) Cartesian grids: fine cells only near small features.
+   - Subgridding and block-structured refinement (with Phase 9 AMR) for local detail.
+   - Symmetry planes for every module: a half, quarter or eighth of a symmetric problem.
+   - Periodic unit cells (today for EM) for every module that supports them.
+   - Compact material storage: a small material index per cell and per-material tables instead
+     of per-cell coefficients.
+   - Outputs written while the run goes and kept to what was asked for.
+5. **Fewer steps for the same answer.**
+   - Local time stepping: fine cells take small steps and coarse cells large ones.
+   - Optional unconditionally stable schemes (ADI-FDTD for EM; implicit heat and flow
+     solvers already planned) where tiny cells force tiny steps, with their accuracy cost stated.
+   - Coarse-then-fine runs with Richardson extrapolation (Celik et al. 2008, [grid convergence](docs/standards.md#gci))
+     to estimate the fine answer and its error from cheaper grids.
+6. **The right solver for the problem.** Electrically small, low-frequency problems (a coil far
+   smaller than its wavelength) use the quasi-static EM solvers of Phase 8b instead of
+   full-wave time stepping: one solve instead of thousands of steps. A single frequency can use a
+   frequency-domain solve. The app suggests the cheaper solver when a scene qualifies, and never
+   switches without the user's choice.
+7. **More machines when one is not enough.** CPU cores join or replace a weak GPU (the CPU path
+   used for reference tests today, made fast); several GPUs in one machine (Phase 0.4); "Run in the
+   cloud" from the app, sending the scene and a checkpoint to an approved cloud GPU and bringing the
+   results back; several of the user's own machines on a network (Phase 9 cluster runs).
+8. **Surrogates, later and with care.** Reduced-order models and learned surrogates for sweeps
+   and optimisation (Phase 13), always checked against full runs and never the default.
+
+Every item is an option in the app and through MCP, the same as every other option. Each has a
+validation test against an ordinary in-memory, fixed-step run: bit-identical where the method is
+exact (streaming, checkpoints, symmetry), or within a stated tolerance where it is not (graded
+grids, early stop, extrapolation). The tests run on every CI platform, and memory and time are
+reported per run so the saving is visible. Requirement IDs are added to
+[docs/requirements.md](docs/requirements.md) as each item is built.
+
 ---
 
 ## Phase 10—Geometry & meshing
@@ -443,9 +500,41 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Ensembles & sweeps stored together; diff two runs.
 - Exports: CSV ([RFC 4180](docs/standards.md#csv)), Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) (today), WAV (acoustics), GeoTIFF/KML (coverage maps), glTF (animated geometry), images/video (MP4 via an optional encoder, else PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) sequences).
 
+## Phase 11b—HEM project files (.hem): save, resume and replay
+
+1. **One project file.** A `.hem` file holds the scene, materials, settings and workspace
+   layout, and optionally the run's state and its recording, so a project reopens exactly as it
+   was left. Save, Save As, autosave and crash recovery. Scene `.json` files still import and
+   export. The format is versioned with Semantic Versioning ([Semantic Versioning 2.0.0](docs/standards.md#semver)): every
+   later HEM opens older files, and a file from a newer HEM says which version it needs. It is
+   documented in `docs/hem-format.md`, and its media type, `application/vnd.harcorp.hem`, is
+   registered under [RFC 6838](docs/standards.md#media-types).
+2. **The container.** A header with the format version; a manifest in JSON
+   ([RFC 8259](docs/standards.md#json)); chunks compressed with Zstandard
+   ([RFC 8878](docs/standards.md#zstd)), each with a SHA-256 digest
+   ([FIPS 180-4](docs/standards.md#sha2)); field data as little-endian IEEE 754 binary32
+   ([IEEE 754-2019](docs/standards.md#ieee-754)). Chunks stream, so a large file opens
+   without reading all of it. It is the checkpoint format of Phase 1.8. Every reader has size
+   limits and is fuzzed (Phase 14).
+3. **Pause, quit and resume.** A paused or unfinished run saved with its state resumes later,
+   on the same or another machine, bit-identical to a run that was never stopped (tested in CI).
+4. **Replay a finished run.** The recording (chosen planes, volumes at a chosen interval,
+   every probe and output) is saved in the file, so a finished run replays and scrubs later
+   without running again. The recording budget (memory and disk) is shown before the run.
+5. **Compression.**
+   - Project state and run state are always lossless (byte shuffling, then Zstandard), so a
+     resumed run stays bit-identical.
+   - Recordings are lossless by default. An optional mode keeps each value within an absolute
+     error bound the user sets per field; the bound is stored in the file and shown on every
+     view and export of that data. It is never used for run state or for results that are
+     validated against a reference (S-parameters, far fields, probe signals used in reports).
+   - Live runs compress their recording as they go, on worker threads, and spill it to disk when
+     memory is short (Phase 9b).
+6. **Same everywhere.** Save, open, resume, replay and export from the app, the CLI and MCP.
+
 ## Phase 12—Visualisation & UI/UX
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-001, REQ-UI-002, REQ-UI-003, REQ-UI-004.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-UI-001, REQ-UI-002, REQ-UI-003, REQ-UI-004, REQ-UI-006.
 
 - **Multi-field view**: any field from any module as slice, volume, isosurface; several fields overlaid (temperature volume + EM isosurface + flow streamlines).
 - Vector fields: glyphs, streamlines/pathlines, line-integral convolution; particles for DEM/SPH/MPM/tracers; deformation shown magnified.
@@ -457,12 +546,190 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Keyboard focus/navigation for custom widgets (today's accessibility gap); Linux pinch if GLFW allows.
 - DESIGN.md updated with every new panel/pattern; screenshots from CI for review on every UI PR.
 
+## Phase 12b—The HEM experience: from an EM app to the universal tool
+
+HEM's layout grew from one EM solver: view tabs per EM result type (Slice, 3D, Far, S-par.,
+Phot., Sound, Flow) and fixed Simulation, Grid and Display panels. That does not scale to every
+physics module, the world layer and the design suite. This phase is the near-term path to the
+Phase C0 document model, workspaces and editors, in the order users feel it most. Every item keeps
+the design system in DESIGN.md (monochrome, rimless glass on containers, data never on glass),
+is editable in the app and through MCP, and is checked by CI screenshots and the a11y tests.
+
+1. **Outliner and inspector.** Left: one tree of everything in the world (geometry, materials,
+   sources, probes, monitors, regions, physics modules, couplings, outputs). Right: the properties
+   of whatever is selected, built from the option schema, so a material shows its EM, thermal and
+   mechanical groups and a module shows its solver options. Today's Simulation, Grid and Display
+   panels become the inspector of the "World" item; a new module adds groups, not panels.
+2. **One viewport with layers.** The result tabs become layers in one 3D view (EM slice,
+   temperature volume, flow streamlines, sound pressure per [ISO 80000-8:2020](docs/standards.md#acoustic-quantities), geometry), each with visibility, opacity
+   and colour map (Phase 12 multi-field view). Plot results (S-parameters, far-field polar plots,
+   probe traces, spectra) move into chart panels that dock beside the view, several at once.
+3. **Workspaces.** Model, Simulate and Results first, then the Phase C0 set (Design, Electronics,
+   Animate and the rest); each is a saved layout of the same panels, and users can save their own.
+4. **Docking and split views.** Any panel to any edge, split viewports (3D beside a slice beside a
+   chart), layouts saved per workspace, glass over the view as today. The top header is glass
+   as well, with the view running under it.
+   **Panels in their own windows**, as browser developer tools do: every panel (inspector,
+   outliner, charts, log, jobs, probes) has "Open in new window" (button, context menu and
+   shortcut), and dragging its tab out of the window does the same; closing the window or
+   dragging it back docks it again. Each window follows its own screen's scale, so a panel
+   moved between a laptop and a monitor resizes itself; the arrangement is saved per workspace,
+   and a window whose screen is gone comes back onto a visible one. Windows stay live (selecting
+   in the view updates the inspector window at once). A window with no view behind it draws
+   its panels solid. Every window is in the accessibility tree, and MCP lists, opens, moves and
+   closes windows.
+5. **Pre-run check.** Before a run: memory, estimated time, cells and steps, and suggestions with
+   one-click actions from Phase 9b (a cheaper solver, a symmetry plane, a graded grid). The
+   "No issues" line grows into a health list where each issue has a fix.
+6. **Welcome screen.** Templates by domain (antenna, PCB trace, microwave heating, room
+   acoustics, airflow, coverage map) with a thumbnail, what each shows and its estimated run
+   time, plus Blank world and Open; recent projects with thumbnails, last opened and run status
+   (done, paused, failed) and one-click Resume, Replay or Open; examples that open and run in
+   one click; Learn (tutorials in the app, What's new); this machine's GPU, memory and a "runs
+   about N million cells comfortably" hint from Phase 9b. The box to describe a simulation in
+   words appears only while an agent is connected over MCP; without one it is not shown. The
+   whole screen, header included, is on glass over a bright, slow animated background (the
+   welcome screen only): soft light drifting on cycles of 20 s or more, with no flashing at all
+   (WCAG 2.2 success criterion 2.3.1), a visible control to pause it (2.2.2), stopped under Reduce
+   motion and while the window is in the background, and text held at 4.5:1 or more by the
+   adaptive glass tint. It costs little GPU time. It can be turned off and reopened from File › Welcome Screen at any time (it
+   is in the Help menu today), and works fully from the keyboard and with a screen reader.
+   File › New Window (⌘⇧N, Ctrl+Shift+N) opens another HEM window with its own project.
+7. **Jobs and comparisons.** A Jobs panel (queue, per-module progress, pause, resume, run in the
+   cloud); sweeps as a table and chart with every row openable; any two runs compared as fields,
+   plots and numbers.
+8. **The agent built in.** An agent panel that sets up scenes, explains results and compares runs
+   in plain language, through the same MCP tools and operators as everything else, so every
+   change it makes shows in the outliner and the undo history.
+9. **Smaller things that add up.** Unit-aware fields everywhere ("3 mm", "2.4 GHz", "25 °C");
+   a visible undo history; the command palette also finds objects, settings and help pages; a
+   "?" on every setting (Phase 14b); a Simple/Advanced switch that hides expert options until
+   wanted.
+10. **Charts and probes to explore.** Every chart (probe traces, S-parameters, spectra,
+    far-field plots) zooms with scroll or pinch, pans by dragging, box-zooms with a modifier and
+    resets on double-click; hover shows exact values with units; clicks drop markers, and two
+    markers show the difference (Δt, Δf, ΔdB); legends toggle series; axes switch linear/log and
+    dB/linear; data exports as CSV, PNG or SVG. Double-click or "Open in new window" opens a
+    **detail window**: a large live chart with a marker table, peak and −3 dB finding,
+    averaging, the spectrum of a probe trace, and earlier runs or other probes overlaid.
+    Clicking a probe in the view or outliner highlights it and focuses its trace; the chart's time
+    cursor and the timeline follow each other. Charts have a keyboard cursor with a spoken
+    readout, and MCP reads every series and sets markers and ranges.
+11. **Playback control.** Play and pause; one frame back or forward; go to a frame, step or time
+    by typing it; speed from 0.1× to 16× of recorded time, or a fixed rate in frames per second
+    (up to the display's refresh rate); loop between in and out points; markers on the timeline.
+    Keys: Space, ← and → for one frame, Shift with them for ten, and J, K and L. While a run is
+    live, the simulation's speed and the display rate are shown apart. The same controls are
+    in MCP.
+12. **Edit values where they are shown.** Every value on screen can be edited in place: in the
+    inspector, on labels in the view, chart axes and ranges, the timeline's numbers, and probe
+    and source positions by dragging their handles in the view. Fields understand units, and
+    every edit can be undone. A change a running simulation can take applies at once (display,
+    colour ranges, new probes to record); a change that needs a rebuild (grid, geometry,
+    materials) is marked as such and applies on Restart, with a prompt.
+
+Order: items 1 and 2 first (they are the foundation and make every later module cheaper to add),
+built together with the option schema docs of Phase 14b, then 5, 10, 11, 12, 3, 4 (with panels
+in their own windows), 6, 7, 8 and 9.
+
+## Phase 12c—Future-ready foundations
+
+Decisions that are cheap now and expensive later. Items 1–4 shape the layout and architecture and
+are fixed with the Phase 12b design; items 5–9 are planned and built later.
+
+1. **One timeline for any axis.** The playback bar of Phase 12b item 11 scrubs whatever axis a
+   result has: time, frequency ("Go to 2.4 GHz"), a sweep's rows, an optimiser's iterations, a
+   convergence history. It hides when a result has none. Simulated time shows in readable units
+   from femtoseconds to hours. The bar opens into **lanes**, one per physics module, with its
+   steps, coupling exchanges and checkpoints marked, so modules on different time scales
+   (Phase 1.4) are visible together. The same timeline later carries keyframes for animation
+   (Phase C10), so HEM has one timeline, not several.
+2. **The interface is a client of the engine.** The app talks to the simulation engine only
+   through the same interface MCP uses (Phase 13), never through private calls. That gives runs
+   on another machine or in the cloud viewed from a laptop, several windows on one project, a
+   viewer in a browser later, and an agent that sees exactly what the person sees. A CI check
+   fails when UI code calls engine internals directly.
+3. **Design tokens by role.** Every colour, size, spacing, radius (at most 8 px, the user's
+   rule) and motion value is a named role ("panel background", "primary button", "control
+   radius"), never a raw value in code. That leaves room for a light theme (presentations,
+   printing), **Compact** and **Comfortable** densities, and a touch and pen mode with
+   44 px targets (WCAG 2.2 ([WCAG 2.2](docs/standards.md#wcag)) 2.5.5), with no redesign. The token lint
+   (`tests/lint/ui_tokens.py`) is extended to every new role.
+4. **Built for huge scenes.** The outliner draws only the rows on screen, groups, filters and
+   searches, and shows a repeated item as one pattern ("2638 sources, helix") that expands on
+   request. The inspector edits many selected items at once, showing mixed values as mixed.
+   Charts stay readable with many series: beyond about eight, series are told apart by
+   highlighting one at a time, not by colour alone. Budgets (frame time, memory) are tested in
+   CI with scenes of a million objects.
+5. **Ready for other languages.** No fixed-width labels; layouts take text up to twice as long;
+   right-to-left scripts per [UAX #9](docs/standards.md#uax9); number and date formats from
+   [Unicode CLDR](docs/standards.md#cldr) (SI units and symbols, per the [SI Brochure 9th ed.](docs/standards.md#si-units), stay as they are). All
+   strings live in message catalogues from the start.
+6. **Rules for plugin panels.** Plugin UI (Part F) is built only from HEM's components and the
+   option schema, so it inherits the look, accessibility, MCP access, units and the 8 px rule.
+   A plugin cannot draw its own controls except inside a sandboxed canvas panel.
+7. **Clear agent actions.** Everything an agent changes is labelled with "Agent" in the undo
+   history and the log, and can be undone. Anything that costs money (cloud runs), deletes
+   data or leaves the machine asks the person first, every time.
+8. **Notifications.** A notifications centre ("Run finished", "Sweep 4 of 12 done", "Cloud
+   job needs approval"), with optional system notifications, so long runs need no watching.
+   Each notification links to what it is about.
+9. **A screenshot test for every component.** Each component is checked at 75–200 % size,
+   in both densities and in every theme, against a reviewed reference, so the design stays
+   exact as HEM grows.
+
+## Phase 12d—Modular, fast and reliable in every condition
+
+The two product qualities of [ISO/IEC 25010:2023](docs/standards.md#iso-25010) this phase
+serves are performance efficiency and reliability. It is built with Phase 12c item 2, since
+the engine running as its own process is the same work.
+
+**Load only what is used**
+
+1. **Physics modules load when a scene needs them** and unload when it no longer does (EM,
+   heat, acoustics, fluids and the rest), through the module interface of Phase 1.3; third-party
+   plugins (Part F) use the same mechanism.
+2. **GPU work on first use.** Shaders, pipelines and buffers for a view or solver are created
+   when first needed and cached on disk, so a start compiles nothing it does not use and later
+   starts are immediate.
+3. **Panels and data are lazy.** A panel builds its contents when it opens; recordings, results
+   and terrain stream from the `.hem` file (Phase 11b) and from disk (Phase 9b) instead of
+   loading whole.
+4. **Budgets, checked in CI:** start to welcome screen under 1 s; every frame under 16 ms at
+   60 Hz on the reference machines; idle memory under a fixed limit that grows only with what is
+   open. A change that breaks a budget fails CI.
+
+**Reliable when things go wrong**
+
+5. **The engine runs in its own process.** A solver crash or GPU reset leaves the window open
+   and the project safe, and the run resumes from its last checkpoint.
+6. **GPU loss recovery.** When the driver resets the GPU (sleep, a display change, a driver
+   update), HEM recreates its GPU state and carries on instead of freezing.
+7. **Autosave and crash recovery** through the `.hem` file (Phase 11b).
+8. **Low memory and disk.** HEM warns early, streams to disk, and refuses a run it cannot finish
+   instead of failing halfway; a full disk never corrupts a saved file (write, verify, then
+   replace).
+9. **The window never blocks.** File reading and writing, saving, loading and shader compiling
+   run off the UI thread; the window redraws during live resize at the new size (v1.8.2) and
+   stays responsive while anything runs.
+10. **Tested under bad conditions.** CI injects a lost GPU mid-run, low memory, a full disk, a
+    killed engine process, slow storage, and sleep and wake, and checks that HEM recovers
+    without losing work.
+
 ## Phase 13—Automation, scripting, optimisation
 
 *Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-MCP-002, REQ-MCP-004, REQ-MCP-005, REQ-SEC-002, REQ-SEC-003.
 
 - CLI: `hem-cli run world.json`, per-module flags, sweeps, checkpoints, `--gpus`.
 - **MCP (full parity, a rule)**: every option of every module, generated from the option schema, readable and writable by agents; tools to create/edit/delete every scene item, region, material and coupling; run/pause/step/checkpoint/restore; read any field, slice, probe, monitor or result; drive the views (camera, slice, volume settings) and export images; run sweeps, optimisations and validations; inspect the energy budget, logs and errors. Resources for the material library, the option schemas and the scene format. No rate limiting of tool calls; safety limits only where they protect the machine, configurable and reported to clients; a CI check that nothing in the app or C API is missing from MCP. The design suite's MCP surface is described at the end of Part C.
+- **Agents can do everything a person can.** Beyond the scene and results: load and unload
+  physics modules and plugins (Phase 12d); open, move, dock and close windows, panels and
+  workspaces; change layouts, density, size and appearance; drive playback (go to, speed, loop,
+  markers) on any axis; save, open, resume and replay projects; and run every operator in the
+  registry. Each new feature reaches MCP through the operator registry and option schema, never
+  by hand, so the parity check (REQ-MCP-001) covers it automatically. The only confirmations
+  are the ones the person sets; by default, spending money, deleting data and sending data off
+  the machine (Phase 12c item 7).
 - In-app agent link: same tools.
 - **The whole interface for agents** (v1.8.0): the app's accessibility tree, the one screen readers get, served on the agent link as `app_ui_tree` and the subscribable resource `hem://ui/tree` (stable ids, filters, bounded answers, changes since a revision; REQ-MCP-004), with `app_ui_act` acting on any control through the screen reader's own action path (REQ-MCP-005); only on the app's link, with secrets never returned (REQ-SEC-003).
 - Python bindings (ctypes/cffi over the C SDK, shipped as a wheel built in CI) and a small embedded scripting option for in-app automation (decision: Lua is pure C and tiny—recommended).
@@ -486,6 +753,54 @@ Each item is a module on the same core, coupled upward to continuum physics. Som
 - Sanitizers, TSan, cppcheck, clang-tidy, MSVC /analyze on all new code (as today); **fuzzing** of every parser (scene v2, GRIB/NetCDF/GeoTIFF readers, mesh importers, MCP JSON) in a CI fuzz job; size/count limits for all new inputs; untrusted data files never trusted.
 - Licence review of every new dependency (THIRD_PARTY_NOTICES), SHA-256-pinned downloads as today; data-set licences (terrain, building, material data) recorded.
 - Documentation per module: theory, numerics, limits, validation results, examples; `docs/` grows `physics/*.md`.
+
+## Phase 14b—Documentation (one source, everywhere)
+
+1. **One source for every option.** Each option is defined once in its option schema with
+   description, unit, range, default and the standard it follows. The tooltip, the "?" help in
+   the app, the reference page in `docs/` and the MCP tool description are generated from it, and
+   a CI check fails when any of them is missing or stale.
+2. **Help inside the app.** All of `docs/` ships inside HEM, so it works offline and matches the
+   installed version; F1 or "?" opens the page for what is in focus; the command palette searches
+   it.
+3. **Docs website.** Generated from the same files for every release, with a version picker.
+4. **Each physics module** gets theory, numerics and limits pages, and a validation page that CI
+   generates from the actual test results (tables and plots against the reference), so it shows
+   what the engine does today.
+5. **Tutorials in the app.** Each opens a real example scene with its steps beside it, and its
+   steps are checked in CI the way the GUI tests are.
+6. **What's new.** Shown once after an update, generated from the CHANGELOG.
+
+## Phase 14c—Standards everywhere, kept by people and by agents
+
+HEM keeps its rules as checks, not as guidance, because a check holds for a person, a script and
+an agent alike. Two boundaries cover everything that reaches HEM:
+
+- **Agents that use HEM** (the in-app agent and any MCP client):
+  - every MCP call goes through the same validators as the UI (units required and converted,
+    ranges, physical limits), so an agent cannot set what a person could not;
+  - every result carries its unit, method, the standard it follows, its validation status and
+    its uncertainty;
+  - a `hem://standards` resource serves the standards registry (docs/standards.md), and the
+    server instructions state HEM's rules;
+  - a report tool writes results with their citations, so summaries cite correctly;
+  - everything an agent changes appears in the outliner and the undo history.
+- **Agents and people who change the code:**
+  - `AGENTS.md` at the repository root (the vendor-neutral convention many coding agents read)
+    points to CONTRIBUTING.md, DESIGN.md, PLAN.md and the standards registry;
+  - every rule that matters is also a CI check; to the existing gates (citations, docs updated,
+    traceability, units on screen, design tokens, no rims, formatting, MISRA, fuzzing) add:
+    every option has its schema text, help page and MCP entry; generated docs are current; every
+    MCP output carries units; commit messages and branch names follow the conventions; a word
+    list for the public repository;
+  - local pre-commit hooks run the fast checks before anything leaves the machine.
+- **No option breaks a standard.** Every option's allowed values come from its schema and stay
+  within the standards it follows; there is no "unsafe" or override switch to step outside them.
+  Options that trade accuracy for speed (a coarser grid, stopping early, a bounded-error
+  recording) stay within the standard's procedure and always show the resulting error estimate.
+  A CI check fails when an option has no bounds or no standard named.
+- **Honest limit**: HEM cannot control what an outside agent writes elsewhere; it guarantees that
+  nothing that reaches the engine or the repository breaks the rules.
 
 ## Part C—The design suite: CAD, electronics, and 3D content creation
 
@@ -760,6 +1075,8 @@ SemVer stays 1.x as long as nothing breaks (everything here is additive).
 | robotics track | D1–D3, after Phase 5 (bodies) and C3 (assemblies); sensors grow with rendering, optics, acoustics and EM |
 | film track | E1–E4, after C6–C11; video editing (E3) can start early since it depends mostly on C0 |
 | plugin track | F1 starts with 1.6 (the module and operator interfaces are the plugin interfaces); F2 follows once third parties use it |
+| after the design preview | Phase 12c items 1–4 (one timeline for any axis, interface as a client of the engine, design tokens by role, huge scenes) with Phase 12d (modular, fast and reliable) as the base; Phase 11b project files (save, resume, replay, compression); Phase 12b items 1–2 (outliner and inspector, viewport layers) with Phase 14b option-schema docs and Phase 14c checks |
+| then | Phase 9b: stop on convergence, out-of-core streaming, pause/resume and the run queue first |
 | later | Phases 8, 9–13 by priority; 2.0 only if a breaking change becomes unavoidable |
 
 Each release: version bump PR, CHANGELOG, tag, all platforms built and packaged in CI, then checked on real hardware.

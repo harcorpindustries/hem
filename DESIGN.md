@@ -1022,6 +1022,53 @@ keeps only how it looks (its own view, camera, layout and input in its `HemWindo
 the document, selection, history and run. Open windows and where they are come back at the next
 start; closing the main window closes them all.
 
+### Resizing a window (`src/app/live_resize.c`, `src/platform/surface_glfw.c`)
+
+While the user drags a window's edge, the picture follows the edge: every frame is the whole
+window, laid out for the size it has at that moment, never the last frame stretched or
+squeezed. This holds for the main window and every view window, on every platform.
+
+- **Why it needs care.** On macOS and Windows a drag on the edge runs the system's own event
+  loop inside `glfwPollEvents`, so the frame loop does not run until the mouse is let go.
+  Without frames, macOS scales the old picture to the new size and Windows leaves it stale.
+- **Frames from the callbacks.** Each window has GLFW's framebuffer-size and window-refresh
+  callbacks. Inside them the app configures the surface at the framebuffer's size and draws a
+  whole frame at once: the input so far, the layout (`compute_layout`), the UI and the view.
+  The main window and the view windows draw the way the frame loop draws them
+  (`build_main_ui`, `window_frame`).
+- **The rules** (`live_resize.h`, `unit.live_resize`):
+  - a callback that arrives while a frame is being drawn is refused, so frames never nest;
+  - callbacks draw only inside the frame loop's wait for events, and never inside the app's
+    own key, mouse or drop handlers (a key that switches to full screen resizes the window
+    halfway through its handler). Elsewhere they leave the new size to the loop's next
+    frame, which comes at once, without an idle wait;
+  - a minimised window (a 0 x 0 framebuffer) is neither configured nor drawn;
+  - a size change and the refresh that follows it draw one frame, not two.
+- **Light frames, still correct.** A frame drawn from a callback never steps the solver or
+  the world, never advances the timeline, and keeps the field pictures it has (the slice and
+  the volume) instead of reading the field again. The solver goes on in the frame loop when
+  the drag ends. The 3D view draws as it does while it is turned. Everything that depends on
+  the size is current: the layout, the panels, the fonts (moving to a display with another
+  scale re-bakes them) and the view's targets.
+- **HiDPI.** The surface takes the framebuffer's size, and the layout takes the content scale
+  as everywhere else (`display_scale`).
+- **macOS.** The window's `CAMetalLayer` keeps its last frame at the top left
+  (`contentsGravity` top left) instead of scaling it, and its view asks to be redrawn during
+  a live resize, which reaches the app as the refresh callback. While the edge is dragged
+  (`NSWindow inLiveResize`), the layer presents inside Core Animation's transaction
+  (`presentsWithTransaction`), so each frame lands together with the window's new edge.
+  Any area no frame has reached yet shows the app's background colour. Outside a live resize
+  frames present as usual. The Objective-C stays in `src/platform/surface_glfw.c`.
+- **Windows.** The same callbacks run inside the system's size loop (`WM_SIZE`, `WM_PAINT`).
+- **Linux.** X11 and Wayland have no such loop: the callbacks draw during the frame loop's
+  own wait, and the result is the same.
+
+`gui.live_resize` resizes the main window through four sizes inside one wait, as a drag
+does. It checks that every frame presented has the framebuffer's size, that no frame is
+drawn inside another, that a callback inside a frame is refused, and that the solver did not
+step. It also checks that the last frame's layout equals a fresh launch's at that size
+(`hem --resize-test`, `--layout-out`).
+
 ### Editors and workspaces (structure for later)
 
 HEM's scope grows towards one document that is modelled, wired, shaded, animated, rendered
