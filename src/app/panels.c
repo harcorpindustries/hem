@@ -2028,6 +2028,7 @@ static void oscilloscope(App *app, float height) {
     /* plot well and graticule 10 x 8 in the plot tones of DESIGN.md (no outline) */
     const float rad = hem_theme_radius(HEM_UI_R_SM) * app->w->scale;
     nk_fill_rect(cv, b, rad, hem_nk(HEM_COL_WELL, 255));
+    app->w->r_plot = (HemRect){b.x, b.y, b.w, b.h};
     /* the graticule, the traces and the cursors keep inside the well's rounded corners: they
      * are clipped to the largest rectangle the rounded one holds, (1 - 1/sqrt 2) of the radius
      * in from each edge */
