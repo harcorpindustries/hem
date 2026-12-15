@@ -102,6 +102,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
 | REQ-UI-006 | No surface, glass container, switch or control shall have a rim, border, outline or stroke; where a 3:1 boundary is needed, a solid fill shall give it. | Phase 12, DESIGN.md | T, I | `unit.no_rims`, `unit.design_tokens`, `unit.contrast` |
 | REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
+| REQ-UI-010 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
 
 ## Platform, quality and security
 
