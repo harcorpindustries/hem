@@ -679,6 +679,13 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
         }
         break;
     }
+    case HEM_ICON_MORE:
+        for (int i = -1; i <= 1; ++i) {
+            const float d = 0.26f * s;
+            nk_fill_circle(cv, nk_rect(cx + (float)i * 0.6f * s - 0.5f * d, cy - 0.5f * d, d, d),
+                           c);
+        }
+        break;
     case HEM_ICON_NONE:
         break;
     }
@@ -1027,7 +1034,8 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 
 /* ------------------------------------------------------------------ toggle switch */
 
-int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale) {
+static int toggle_impl(struct nk_context *ctx, const char *label, int *value, float scale,
+                       int show_label) {
     struct nk_rect b;
     const float fw = 28.0f * scale, fh = 16.0f * scale; /* the ring goes round the switch */
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
@@ -1077,6 +1085,12 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
     nk_fill_rect(cv, nk_rect(kx, track.y + 2.0f * scale, k, k), k * 0.5f,
                  mix(hem_nk(HEM_COL_KNOB_OFF, 255), hem_nk(HEM_COL_ON_PRIMARY, 255), an->on));
 
+    if (!show_label) {
+        if (hover && !nk_input_is_mouse_down(in, NK_BUTTON_LEFT)) {
+            nk_tooltip(ctx, label);
+        }
+        return changed;
+    }
     const struct nk_user_font *f = ctx->style.font;
     const int n = (int)strlen(label);
     const float lw = f->width(f->userdata, f->height, label, n);
@@ -1086,6 +1100,14 @@ int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float s
         label, n, f, nk_rgba(0, 0, 0, 0),
         mix(hem_nk(HEM_COL_TEXT, 255), hem_nk(HEM_COL_TITLE, 255), an->hover));
     return changed;
+}
+
+int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale) {
+    return toggle_impl(ctx, label, value, scale, 1);
+}
+
+int hem_ui_toggle_compact(struct nk_context *ctx, const char *label, int *value, float scale) {
+    return toggle_impl(ctx, label, value, scale, 0);
 }
 
 /* ------------------------------------------------------------------ scrubber */

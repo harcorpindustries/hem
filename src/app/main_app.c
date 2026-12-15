@@ -75,6 +75,9 @@ typedef struct AppArgs {
     int ui_size;             /* --ui-size PCT: the interface size for this run */
     int brand_check;         /* --brand-check: check the wordmark's size and room (CI) */
     int draw_check;          /* --draw-check: the UI's draw data and the views' labels (CI) */
+    int draw_stay;           /* --draw-check-here: ... without leaving the starting view */
+    double zoom3d;           /* --zoom3d STEPS: the 3D camera nearer by this many steps */
+    int more3d;              /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
 } AppArgs;
 
 static void usage(void) {
@@ -128,6 +131,9 @@ static void usage(void) {
         "  --draw-check          with --smoke-test: a run that starts in 3D switches to the\n"
         "                        slice half way; fail if a frame's UI draw data did not fit\n"
         "                        or labels on the view cover one another on the last frame (CI)\n"
+        "  --draw-check-here     ... staying in the view the run starts in\n"
+        "  --zoom3d STEPS        the 3D camera this many zoom steps nearer (screenshots)\n"
+        "  --more3d              open the 3D toolbar's More menu when it has one (screenshots)\n"
         "  --verbose             debug logging\n",
         hem_version_string());
 }
@@ -236,6 +242,16 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->brand_check = 1;
         } else if (strcmp(s, "--draw-check") == 0) {
             a->draw_check = 1;
+        } else if (strcmp(s, "--draw-check-here") == 0) {
+            a->draw_check = 1;
+            a->draw_stay = 1;
+        } else if (strcmp(s, "--more3d") == 0) {
+            a->more3d = 1;
+        } else if (strcmp(s, "--zoom3d") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], -40.0, 40.0, &a->zoom3d) != 0) {
+                fprintf(stderr, "bad --zoom3d (-40 to 40)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--a11y-test") == 0) {
             a->a11y = 1;
             if (a->smoke_frames <= 0) {
@@ -4508,6 +4524,59 @@ static int a11y_in_view(const App *app, const HemUiAuditItem *it) {
            h.y >= -1.0f && h.x + h.w <= W + 1.0f && h.y + h.h <= H + 1.0f;
 }
 
+/* 1.4.4 and 1.4.10 at any size: a control stays in its own area. The areas are the header,
+ * the side columns, the log, the view's toolbar and timeline, then the view; a control's
+ * area is the first of these its centre is in, it must lie wholly inside it (1 px slack),
+ * and it must not reach into any other area listed before the view (a toolbar button over
+ * the Simulation panel fails). */
+static void a11y_check_regions(App *app, const HemUiFocus *ring) {
+    const HemRect areas[] = {app->w->r_status,  app->w->r_left,     app->w->r_right, app->w->r_log,
+                             app->w->r_toolbar, app->w->r_timeline, app->w->r_view};
+    static const char *const names[] = {"header",  "left column", "right column", "log",
+                                        "toolbar", "timeline",    "view"};
+    const int n_areas = (int)(sizeof areas / sizeof areas[0]);
+    int bad = 0, n = 0;
+    for (int i = 0; i < g_a11y_audit.n; ++i) {
+        const HemUiAuditItem *it = &g_a11y_audit.items[i];
+        if (it->ring_of != ring || !a11y_in_view(app, it)) {
+            continue;
+        }
+        ++n;
+        const struct nk_rect h = it->hit;
+        const float cx = h.x + 0.5f * h.w, cy = h.y + 0.5f * h.h;
+        int home = -1;
+        for (int k = 0; k < n_areas && home < 0; ++k) {
+            const HemRect r = areas[k];
+            if (r.w > 0.0f && r.h > 0.0f && cx >= r.x && cx < r.x + r.w && cy >= r.y &&
+                cy < r.y + r.h) {
+                home = k;
+            }
+        }
+        if (home < 0) {
+            continue; /* the window's own chrome outside every area */
+        }
+        const HemRect r = areas[home];
+        const int out = h.x < r.x - 1.0f || h.y < r.y - 1.0f || h.x + h.w > r.x + r.w + 1.0f ||
+                        h.y + h.h > r.y + r.h + 1.0f;
+        int into = -1;
+        for (int k = 0; k < n_areas - 1 && into < 0; ++k) {
+            const HemRect o = areas[k];
+            if (k != home && o.w > 0.0f && o.h > 0.0f && h.x < o.x + o.w - 1.0f &&
+                o.x < h.x + h.w - 1.0f && h.y < o.y + o.h - 1.0f && o.y < h.y + h.h - 1.0f) {
+                into = k;
+            }
+        }
+        if (out || into >= 0) {
+            const HemA11yRect ar = a11y_rect(app, h);
+            a11y_fail("1.4.10 reflow: control %d (%s) at (%.0f, %.0f) %s the %s", it->index,
+                      it->panel ? it->panel : "?", (double)ar.x, (double)ar.y,
+                      into >= 0 ? "reaches into" : "runs out of", names[into >= 0 ? into : home]);
+            ++bad;
+        }
+    }
+    printf("a11y: %d controls checked to stay in their areas, %d do not\n", n, bad);
+}
+
 /* 2.5.8 target size, and controls drawn over one another (1.4.4 at a larger size) */
 static void a11y_check_targets(App *app, const HemUiFocus *ring) {
     static HemA11yRect t[HEM_UI_AUDIT_MAX];
@@ -4828,6 +4897,7 @@ static void a11y_after(App *app, AppArgs *args) {
             break;
         }
         a11y_check_targets(app, main_ring);
+        a11y_check_regions(app, main_ring);
         a11y_check_tree(app, main_ring);
         a11y_check_texts(app);
         /* a notice stays up over the view while the ring goes round */
@@ -5627,8 +5697,15 @@ int main(int argc, char **argv) {
         }
         const int draw_last =
             args.draw_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1;
-        if (args.draw_check && args.smoke_frames > 0 && app.frame == args.smoke_frames / 2 &&
-            app.w->view_mode == 3) {
+        if (args.more3d && app.frame == 1) {
+            app.w->more3d_open = 1;
+        }
+        if (args.zoom3d != 0.0 && app.frame == 1 && app.sim.has_scene) {
+            hem_view3d_reset_camera(&app.w->v3d, &app.sim.scene);
+            hem_view3d_zoom(&app.w->v3d, args.zoom3d);
+        }
+        if (args.draw_check && !args.draw_stay && args.smoke_frames > 0 &&
+            app.frame == args.smoke_frames / 2 && app.w->view_mode == 3) {
             app.w->view_mode = 0; /* as the V key does */
             HEM_INFO("draw check: from the 3D view to the slice at frame %ld", app.frame);
         }
@@ -5770,7 +5847,7 @@ int main(int argc, char **argv) {
                              u->overflow_frames);
                     draw_failed = 1;
                 }
-                if (app.w->view_mode != 0) {
+                if (app.w->view_mode != 0 && !args.draw_stay) {
                     HEM_FAIL("draw check: the run did not end on the slice view");
                     draw_failed = 1;
                 }

@@ -59,6 +59,8 @@ typedef struct HemWindow {
     int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
     double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
     double scale_changed_at; /* when its scale last changed (glfwGetTime): fonts wait */
+    int more3d_open;         /* the 3D toolbar's overflow menu is open */
+    HemRect r_toolbar;       /* the view's toolbar as drawn (clipped to the view), or empty */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;

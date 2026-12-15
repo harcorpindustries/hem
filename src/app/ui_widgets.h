@@ -37,7 +37,8 @@ typedef enum HemIcon {
     HEM_ICON_CHEVRON_UP,
     HEM_ICON_CHEVRON_DOWN,
     HEM_ICON_MAXIMISE, /* four corners pointing out */
-    HEM_ICON_RESTORE   /* four corners pointing in */
+    HEM_ICON_RESTORE,  /* four corners pointing in */
+    HEM_ICON_MORE      /* three dots: an overflow menu */
 } HemIcon;
 
 /** Quiet icon button at `r` in the current window (no layout cell): `HOVER` fill on hover,
@@ -145,6 +146,9 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
+/** The switch alone, for a toolbar short of room: `label` stays its accessible name and
+ *  becomes its tooltip. */
+int hem_ui_toggle_compact(struct nk_context *ctx, const char *label, int *value, float scale);
 
 /** A scrubber: one track thickness (4 px), the part played filled white, a round white thumb;
  *  click or drag on it, or step it with the keys of a slider. `*v` in 0..max; 1 if it moved.

@@ -520,6 +520,37 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
                        gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the 3D view's bottom band: the timeline, the volume's colour bar and its labels, and the
+  # navigation hint on its own row never drawn over one another (hem --draw-check-here); and
+  # the toolbar's glass over a PEC plate close up
+  add_test(NAME gui.overlap_3d
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --volume iso
+                   --draw-check-here --screenshot ${CMAKE_BINARY_DIR}/smoke_overlap_3d.png)
+  add_test(NAME gui.overlap_3d_narrow
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 900x700 --view 3d --volume iso
+                   --draw-check-here --screenshot ${CMAKE_BINARY_DIR}/smoke_overlap_3d_narrow.png)
+  add_test(NAME gui.smoke_3d_toolbar_zoomed
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --zoom3d 9
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_zoomed.png)
+  # the 3D toolbar never reaches out of the view (a11y_check_regions): narrow windows and
+  # interface sizes from 75 % to 200 %, where it folds Fit and X, Y, Z into its More menu and
+  # then its switches to the switch alone; and that menu open
+  foreach(case 1024x640:75 1024x640:100 1280x800:100 1440x900:125 1536x960:150
+               1600x900:175 2048x1280:200)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _pct)
+    add_test(NAME gui.a11y_3d_${_size}_${_pct}
+             COMMAND hem --a11y-test --smoke-steps 2 --view 3d --size ${_size} --ui-size ${_pct})
+    set_tests_properties(gui.a11y_3d_${_size}_${_pct} PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  add_test(NAME gui.smoke_3d_toolbar_more
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)
+  set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
+                       gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the smallest window the layout is made for, and a 150 % display scale
   add_test(NAME gui.smoke_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640 --review 0.4

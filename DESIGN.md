@@ -532,6 +532,13 @@ Alignment rules:
 - **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
+  The 3D toolbar is responsive and never wider than the view (its window is clipped to it):
+  when the whole row doesn't fit, Fit and X, Y, Z move into a More menu (three dots; a glass
+  popover of ordinary buttons, so Tab and screen readers reach them; MCP is unchanged), and
+  when that doesn't fit either the X-ray and Slice switches drop their words, which stay their
+  accessible names and become their tooltips. The accessibility walk fails if a control's
+  rectangle runs out of its own area (header, columns, log, toolbar, timeline, view) or into
+  another (`a11y_check_regions`; `gui.a11y_3d_*` at narrow windows and 75 % to 200 %).
   The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
   lines when the slice reaches up beside them. The pointer readout goes below right of the
   pointer, else below left, above right or above left: the first place wholly inside the
@@ -751,7 +758,9 @@ Motion), so the text never drops under 4.5:1. `unit.contrast` proves the tint ov
 backdrop from black to white (a coloured backdrop whose brightest channel is the same is
 darker). Harc's lens setting (60 %, 6 px) isn't used, because docked panels aren't glass. CI
 takes screenshots of glass over the bright running field (`smoke_glass_field`), over the 3D
-view (`smoke_glass_3d`) and over dark chrome (`smoke_glass_dark`).
+view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's bar
+over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the whole bar is one glass panel, its
+switches on solid patches.
 
 The five rules:
 
@@ -1700,8 +1709,13 @@ with the recording when the view returns to its plane.
 
 - **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
   the field view, everything vertically centred on it; the colour bar beside it is centred on
-  the same row (in 3D the row sits above the hint line). In a narrow viewport it moves above
-  the colour bar and spans the width. It shows once two frames exist. Left to right: an
+  the same row. The row and the colour bar share this bottom band and nothing else is drawn in
+  it: in 3D the volume's colour bar (when a volume is shown) sits in the band like the slice's,
+  its title over it, and the navigation hint has a row of its own under the band, shown only
+  when it fits on one line and hidden when narrow; with no colour bar the row takes the band's
+  width. In a narrow viewport it moves above the colour bar and spans the width.
+  `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
+  one another (`--draw-check-here`). It shows once two frames exist. Left to right: an
   icon-only Play / Pause button; 16 px; the scrubber, which takes the remaining width; 16 px;
   the step and the time in JetBrains Mono, right-aligned in fixed widths (the widest step
   and time of the run), 8 px apart, so the digits never jitter; 16 px; on the right a
