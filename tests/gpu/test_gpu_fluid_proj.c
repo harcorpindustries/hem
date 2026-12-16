@@ -10,6 +10,10 @@
  *   - natural convection at Ra 1e5 on the GPU against de Vahl Davis (1983)
  *   - repeated runs and checkpoint / restore bit for bit on the GPU
  *
+ * usage: test_gpu_fluid_proj [--fast]   (--fast, every pull request: the GPU against the CPU and
+ * the checkpoints; the cavity and the convection, thousands of steps each, run nightly on the
+ * software adapters)
+ *
  * Tolerances are those of the lattice Boltzmann GPU cases (gpu.fluid): velocity 1e-3 of its
  * peak, temperature 1e-3 K, scalar 1e-4 of its peak, forces 1e-3; not to be loosened.
  */
@@ -250,11 +254,14 @@ static void test_checkpoint(void) {
     hem_world_destroy(c);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    const int fast = argc > 1 && strcmp(argv[1], "--fast") == 0;
     RUN_TEST(test_cpu_gpu);
     RUN_TEST(test_checkpoint);
-    RUN_TEST(test_cavity);
-    RUN_TEST(test_convection);
+    if (!fast) {
+        RUN_TEST(test_cavity);
+        RUN_TEST(test_convection);
+    }
     return TEST_EXIT();
 }

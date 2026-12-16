@@ -61,7 +61,7 @@ The test approach is in [testing.md](testing.md).
 | --- | --- | --- | --- | --- |
 | REQ-FLD-001 | The incompressible projection solver shall match plane Poiseuille and Couette flow, the lid-driven cavity of Ghia et al. (1982) and flow past a cylinder at Re 100 within the tolerances stated in its tests. | Phase 4.2, 4.6 | T | `unit.fluid_proj`, `unit.fluid_proj_heat` |
 | REQ-FLD-002 | The projection solver shall carry heat with Boussinesq buoyancy and passive scalars, conserve them to round-off, and match natural convection in a square cavity of de Vahl Davis (1983) and conjugate heat transfer with a heat module within the tolerances stated in its tests. | Phase 4.2, 4.4, 4.5, 4.6 | T | `unit.fluid_proj_heat` |
-| REQ-FLD-004 | The projection solver shall run on the GPU with the shared numerics' multigrid-preconditioned pressure solve and agree with its CPU reference, and that solve with its CPU reference, within the tolerances stated in their tests. | Phase 1.9, 4.2 | T | `gpu.fluid_proj`, `gpu.numerics`, `unit.numerics` |
+| REQ-FLD-004 | The projection solver shall run on the GPU with the shared numerics' multigrid-preconditioned pressure solve and agree with its CPU reference, and that solve with its CPU reference, within the tolerances stated in their tests. | Phase 1.9, 4.2 | T | `gpu.fluid_proj`, `gpu.fluid_proj_full`, `gpu.numerics`, `unit.numerics` |
 | REQ-FLD-003 | Each fluid region shall choose its own solver, and the projection and lattice Boltzmann solvers shall agree on the same problem within the cross-check tolerances stated in their tests. | Phase 4.2, 4.6 | T | `unit.fluid_proj`, `unit.fluid_proj_heat`, `unit.cli_fluid_two_solvers` |
 
 ## World runtime and document
