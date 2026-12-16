@@ -64,6 +64,7 @@ static void usage(void) {
            "                   (the V&V report, docs/validation.md; validate --help)\n"
            "       hem-cli project info <project.hem> [--verify] [--json]\n"
            "       hem-cli project save <scene.json|project.hem> -o <project.hem> [--level N]\n"
+           "                   [--reference-meshes] (mesh files are embedded unless given)\n"
            "       hem-cli project export-scene <project.hem> -o <scene.json>\n"
            "       hem-cli project export-recording <project.hem> [--out-dir DIR]\n"
            "                   [--component Ex|Ey|Ez|Hx|Hy|Hz|E|H] [--format png|csv]\n"
@@ -1651,7 +1652,7 @@ static int project_info_cmd(const char *path, int verify, int as_json) {
 
 /* project save: a scene file becomes a project; a project is written again (its settings
  * and layout kept) */
-static int project_save_cmd(const char *in, const char *out, int level) {
+static int project_save_cmd(const char *in, const char *out, int level, int reference_meshes) {
     char err[1024] = "";
     HemProject pr;
     hem_project_init(&pr);
@@ -1677,6 +1678,7 @@ static int project_save_cmd(const char *in, const char *out, int level) {
         }
     }
     snprintf(pr.info.saved_by, sizeof pr.info.saved_by, "cli");
+    pr.reference_meshes = reference_meshes;
     HemFileWriter *w = hem_project_begin(out, &pr, NULL, err, sizeof err);
     hem_file_writer_level(w, level);
     const int rc = w ? hem_project_finish(w, &pr.info, err, sizeof err) : -1;
@@ -1846,13 +1848,15 @@ static int cmd_project(int argc, char **argv) {
     }
     const char *what = argv[0], *in = NULL, *out = NULL, *comp = "E", *format = "png";
     const char *out_dir = ".";
-    int verify = 0, as_json = 0, level = 3;
+    int verify = 0, as_json = 0, level = 3, reference_meshes = 0;
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
         if (strcmp(a, "-o") == 0 && i + 1 < argc) {
             out = argv[++i];
         } else if (strcmp(a, "--verify") == 0) {
             verify = 1;
+        } else if (strcmp(a, "--reference-meshes") == 0) {
+            reference_meshes = 1;
         } else if (strcmp(a, "--out-dir") == 0 && i + 1 < argc) {
             out_dir = argv[++i];
         } else if (strcmp(a, "--component") == 0 && i + 1 < argc) {
@@ -1888,7 +1892,7 @@ static int cmd_project(int argc, char **argv) {
         return 2;
     }
     if (strcmp(what, "save") == 0) {
-        return project_save_cmd(in, out, level);
+        return project_save_cmd(in, out, level, reference_meshes);
     }
     if (strcmp(what, "export-scene") == 0) {
         return project_export_cmd(in, out);

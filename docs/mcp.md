@@ -416,6 +416,8 @@ their input schemas come from `options_schema` too.
   scenes) and `level` (Zstandard ([RFC 8878](standards.md#zstd)) compression, 1 to 19,
   default 3). The file is written next to its target and checked before it replaces it,
   so a failed save never damages the old project. The answer has the project's information.
+- `project_save` embeds the mesh files the scene names unless `meshes` is `reference`, so the
+  project opens on any machine.
 - `project_open` opens a project as a new scene (`id` names it). Its settings and layout are
   kept with the scene and written back by the next `project_save`, so a project made in the
   app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the

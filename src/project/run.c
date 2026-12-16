@@ -20,11 +20,9 @@ int hem_project_scene_digest(const HemScene *s, char hex[65]) {
         hex[0] = '\0';
         return -1;
     }
-    unsigned char d[HEM_SHA256_BYTES];
-    hem_sha256(text, strlen(text), d);
+    const int rc = hem_project_scene_digest_json(text, hex);
     free(text);
-    hem_sha256_hex(d, hex);
-    return 0;
+    return rc;
 }
 
 int hem_project_put_state(HemFileWriter *w, const char *prefix, const HemState *st, char *err,

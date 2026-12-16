@@ -147,7 +147,7 @@ add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
 # projects: round trips, settings and layout checked by their option sets, the MCP tools
 hem_test_exe(test_project unit/test_project.c)
 target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
-add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR})
+add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.project PROPERTIES FIXTURES_SETUP project_recording)
 # hem-cli replays a project's recording as pictures and values (the project unit.project leaves)
 add_test(NAME unit.cli_export_recording

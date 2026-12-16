@@ -154,6 +154,10 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
     pr.scene = json;
     pr.settings = settings ? cJSON_Parse(settings) : NULL;
     pr.layout = layout ? cJSON_Parse(layout) : NULL;
+    {
+        const char *mm = mcp_arg_str(args, "meshes");
+        pr.reference_meshes = mm && strcmp(mm, "reference") == 0;
+    }
     HemScene s;
     char err[1024] = "";
     cJSON *run_info = NULL;

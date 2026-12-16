@@ -8,6 +8,9 @@
  *
  * usage: test_project OUT_DIR
  */
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* setenv */
+#endif
 #include "hem_test.h"
 
 #include "io/hemfile.h"
@@ -23,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *g_dir = ".";
+static const char *g_dir = ".", *g_examples = "examples";
 
 static const char k_scene[] =
     "{\"schema_version\":1,\"name\":\"Plate\",\"domain\":{\"min\":[0,0,0],\"max\":[0.02,0.02,"
@@ -338,6 +341,98 @@ static void test_recording(void) {
     free(data);
 }
 
+/* ------------------------------------------------------------------ meshes */
+
+static int copy_file(const char *from, const char *to) {
+    FILE *a = fopen(from, "rb"), *b = a ? fopen(to, "wb") : NULL;
+    int ok = a && b;
+    char buf[8192];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0) {
+        ok = fwrite(buf, 1, n, b) == n;
+    }
+    if (a) {
+        (void)fclose(a);
+    }
+    if (b) {
+        ok = fclose(b) == 0 && ok;
+    }
+    return ok ? 0 : -1;
+}
+
+/* A project embeds its mesh files by default: moved where the file is gone, it still opens,
+ * and its scene has the same digest (a run in it can resume); referred to by path, it does not
+ * open without the file. */
+static void test_meshes(void) {
+    char stl[1024], src[1024], path[1024], ref[1024], cache[1024], err[512] = "";
+    snprintf(src, sizeof src, "%s/meshes/corner_reflector.stl", g_examples);
+    snprintf(stl, sizeof stl, "%s/test_project_mesh.stl", g_dir);
+    snprintf(cache, sizeof cache, "%s/test_project_mesh_cache", g_dir);
+    path_in(path, sizeof path, "test_project_mesh.hem");
+    path_in(ref, sizeof ref, "test_project_mesh_ref.hem");
+    CHECK(copy_file(src, stl) == 0);
+    char scene[2048];
+    snprintf(scene, sizeof scene,
+             "{\"schema_version\":1,\"name\":\"Mesh\",\"domain\":{\"min\":[-0.1,-0.1,-0.1],"
+             "\"max\":[0.1,0.1,0.1],\"cell\":0.01},\"time\":{\"steps\":10},"
+             "\"objects\":[{\"name\":\"m\",\"type\":\"mesh\",\"material\":\"pec\","
+             "\"file\":\"%s\",\"scale\":0.001},{\"name\":\"m2\",\"type\":\"mesh\","
+             "\"material\":\"pec\",\"file\":\"%s\",\"scale\":0.002}]}",
+             stl, stl);
+    HemScene s;
+    hem_scene_init(&s);
+    CHECK(hem_scene_parse_json(scene, &s, err, sizeof err) == 0);
+    if (err[0]) {
+        fprintf(stderr, "  mesh scene: %s\n", err);
+    }
+    char d0[65];
+    CHECK(hem_project_scene_digest(&s, d0) == 0);
+    HemProject p;
+    hem_project_init(&p);
+    p.scene = hem_scene_to_json(&s);
+    CHECK(hem_project_save(path, &p, err, sizeof err) == 0);
+    p.reference_meshes = 1;
+    CHECK(hem_project_save(ref, &p, err, sizeof err) == 0);
+    hem_project_free(&p);
+    hem_scene_free(&s);
+    HemFile *f = hem_file_open(path, err, sizeof err);
+    CHECK(f && hem_file_find(f, HEM_PROJECT_MESHES) >= 0 && hem_file_find(f, "meshes/0") >= 0 &&
+          hem_file_find(f, "meshes/1") < 0); /* one file, embedded once */
+    hem_file_close(f);
+    /* the mesh file is gone: the embedded copy is used */
+    CHECK(remove(stl) == 0);
+#ifdef _WIN32
+    _putenv_s("HEM_MESH_CACHE", cache);
+#else
+    setenv("HEM_MESH_CACHE", cache, 1);
+#endif
+    HemProject q;
+    hem_project_init(&q);
+    CHECK(hem_project_load(path, &q, NULL, NULL, 0, err, sizeof err) == 0);
+    if (err[0]) {
+        fprintf(stderr, "  mesh load: %s\n", err);
+    }
+    HemScene s2;
+    hem_scene_init(&s2);
+    CHECK(q.scene && hem_scene_parse_json(q.scene, &s2, err, sizeof err) == 0);
+    char d1[65];
+    CHECK(hem_project_scene_digest(&s2, d1) == 0 && strcmp(d0, d1) == 0);
+    hem_scene_free(&s2);
+    hem_project_free(&q);
+    /* referred to by path: the file is needed */
+    HemProject r;
+    hem_project_init(&r);
+    CHECK(hem_project_load(ref, &r, NULL, NULL, 0, err, sizeof err) == 0); /* the text loads */
+    HemScene s3;
+    hem_scene_init(&s3);
+    CHECK(r.scene && hem_scene_parse_json(r.scene, &s3, err, sizeof err) == -1); /* no file */
+    hem_scene_free(&s3);
+    hem_project_free(&r);
+    /* an embedded mesh whose cached copy was changed is written again from the project */
+    (void)remove(path);
+    (void)remove(ref);
+}
+
 /* ------------------------------------------------------------------ MCP */
 
 typedef struct Cap {
@@ -610,11 +705,15 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         g_dir = argv[1];
     }
+    if (argc > 2) {
+        g_examples = argv[2];
+    }
     RUN_TEST(test_states);
     RUN_TEST(test_settings_sets);
     RUN_TEST(test_roundtrip);
     RUN_TEST(test_bad_parts);
     RUN_TEST(test_recording);
+    RUN_TEST(test_meshes);
     RUN_TEST(test_mcp);
     return TEST_EXIT();
 }

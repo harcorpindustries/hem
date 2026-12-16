@@ -3719,6 +3719,12 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             } else {
                 const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
                 const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
+                const int keep_ref = app->prefs.reference_meshes;
+                const char *mm =
+                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "meshes"));
+                if (mm) {
+                    app->prefs.reference_meshes = strcmp(mm, "reference") == 0;
+                }
                 const int rec = rq ? cJSON_IsTrue(rq) : app->prefs.save_recording;
                 /* this save's bounds (else the Settings' ones) */
                 const double keep_e = app->prefs.rec_error_e, keep_h = app->prefs.rec_error_h;
@@ -3734,6 +3740,7 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                                   err, err_size);
                 app->prefs.rec_error_e = keep_e;
                 app->prefs.rec_error_h = keep_h;
+                app->prefs.reference_meshes = keep_ref;
             }
         } else {
             const char *mode = hem_option_string(set, req, "mode");
@@ -5335,6 +5342,7 @@ static int project_write(App *app, const char *p, int run, int recording, int le
     int wins[HEM_PREFS_WINS][6];
     const int nw = windows_now(app, wins, HEM_PREFS_WINS);
     pr.layout = hem_app_layout_capture(app, (const int(*)[6])wins, nw);
+    pr.reference_meshes = app->prefs.reference_meshes;
     project_info_now(app, &pr.info);
     if (autosave) {
         pr.info.autosave = 1;
