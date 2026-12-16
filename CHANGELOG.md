@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   While it is the only thing moving, the app draws 15 frames a second and no more, and goes
   idle as before once it is still. New tests `gui.smoke_start_glass`,
   `gui.smoke_start_reduced`, `gui.idle_welcome` and `gui.idle_welcome_reduced`.
+### Changed
+
+- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
+  are drawn only over the texels it reaches instead of the whole frame at every level, giving
+  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
+  code short. The screenshots are unchanged.
 
 ## [1.9.0] - 2026-12-16
 
