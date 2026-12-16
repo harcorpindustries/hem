@@ -172,7 +172,8 @@ target_link_libraries(test_resume PRIVATE hem_cjson)
 add_test(NAME unit.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR})
 set_tests_properties(unit.resume PROPERTIES LABELS "unit" TIMEOUT 900)
 add_test(NAME gpu.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR} gpu)
-set_tests_properties(gpu.resume PROPERTIES LABELS "gpu" TIMEOUT 900)
+# software GPUs on CI runners take most of half an hour for every world module
+set_tests_properties(gpu.resume PROPERTIES LABELS "gpu" TIMEOUT 2700)
 add_test(NAME unit.cli_resume
          COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
                  -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_resume
