@@ -235,7 +235,7 @@ void hem_sim_settle(HemSim *sim) {
     if (dt > 0.0) {
         const double rate = (double)sim->setup.n * n / dt * 1e-6;
         sim->rate_mcells = sim->rate_mcells > 0.0 ? 0.8 * sim->rate_mcells + 0.2 * rate : rate;
-        if (sim->auto_speed) {
+        if (sim->auto_speed && !sim->throttle) {
             /* aim for ~12 ms of solver time per frame */
             double target = (double)n * 0.012 / dt;
             int next = (int)(0.7 * sim->steps_per_frame + 0.3 * target);
@@ -432,7 +432,14 @@ void hem_sim_frame(HemSim *sim) {
         return;
     }
     if (sim->state == HEM_SIM_RUNNING) {
-        run_steps(sim, (uint32_t)sim->steps_per_frame);
+        uint32_t n = (uint32_t)sim->steps_per_frame;
+        if (sim->throttle && sim->rate_mcells > 0.0 && sim->setup.n > 0) {
+            /* a drag: the steps that fit the drag budget at the measured rate, at least one */
+            const double fit = sim->rate_mcells * 1e6 * HEM_SIM_DRAG_BUDGET / (double)sim->setup.n;
+            const uint32_t cap = fit < 1.0 ? 1u : (fit > 2000.0 ? 2000u : (uint32_t)fit);
+            n = n < cap ? n : cap;
+        }
+        run_steps(sim, n);
     }
     hem_gpu_pump(sim->gpu);
     pump_probes(sim);

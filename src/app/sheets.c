@@ -626,31 +626,72 @@ static void settings_page(App *app, int tab) {
     }
     case PAGE_APPEARANCE: {
         {
-            /* text and controls together: Auto, or 75 % to 200 % (View > Interface size) */
-            static const char *const sizes[] = {"Auto",  "75 %",  "100 %", "125 %",
-                                                "150 %", "175 %", "200 %"};
-            const int n = (int)(sizeof sizes / sizeof sizes[0]);
-            const int cur = app->prefs.ui_size == HEM_UI_SIZE_AUTO
-                                ? 0
-                                : 1 + (hem_ui_size_clamp(app->prefs.ui_size) - HEM_UI_SIZE_MIN) /
-                                          HEM_UI_SIZE_STEP;
+            /* text and controls together, 75 % to 200 % of the system's own size in 5 % steps
+             * (WCAG 2.2 1.4.4 asks for 200 %); the layout follows the handle live, the fonts are
+             * baked again once it rests (follow_display_scale) */
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
             nk_layout_row_template_push_static(ctx, S(160));
             nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_push_static(ctx, S(72));
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Interface size", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
-            const float w = nk_widget_width(ctx);
-            const int next = hem_ui_combo(ctx, sizes, n, cur, (int)S(HEM_UI_ROW),
-                                          nk_vec2(w, S(HEM_UI_ROW + 4) * (float)n + S(12)));
-            if (next != cur) {
-                hem_app_set_ui_size(app, next == 0
-                                             ? HEM_UI_SIZE_AUTO
-                                             : HEM_UI_SIZE_MIN + (next - 1) * HEM_UI_SIZE_STEP);
+            int v = hem_ui_size_clamp(app->prefs.ui_size);
+            const int was = v;
+            HemA11yNode *ak =
+                hem_a11y_ui_add(ctx, HEM_A11Y_SLIDER, "Interface size", nk_widget_bounds(ctx));
+            if (ak) {
+                ak->has_num = 1;
+                ak->num = v;
+                ak->num_min = HEM_UI_SIZE_MIN;
+                ak->num_max = HEM_UI_SIZE_MAX;
+                ak->num_step = HEM_UI_SIZE_STEP;
+                snprintf(ak->value, sizeof ak->value, "%d %%", v);
+                ak->actions |=
+                    HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT | HEM_A11Y_ACT_SET_VALUE;
+                HemA11yAction act;
+                if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_INCREMENT, NULL)) {
+                    v += HEM_UI_SIZE_STEP;
+                } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+                    v -= HEM_UI_SIZE_STEP;
+                } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &act) && act.has_num) {
+                    v = (int)(act.num + 0.5);
+                }
             }
-            settings_note(app, "Auto starts from the system's display scale and fine-tunes it, "
-                               "within -20 % and +25 %, so text is a comfortable size for this "
-                               "screen at arm's length. " MOD "= and " MOD "- change it "
-                               "anywhere, " MOD "0 goes back to Auto.");
+            /* the slider ends at the largest size the screen takes, and shows the size in
+             * effect */
+            const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN
+                                 ? app->w->scale_info.max_pct
+                                 : HEM_UI_SIZE_MAX;
+            if (ak) {
+                ak->num_max = most;
+            }
+            v = v > most ? most : v;
+            {
+                const struct nk_rect sb = nk_widget_bounds(ctx);
+                app->w->r_size_slider = (HemRect){sb.x, sb.y, sb.w, sb.h};
+            }
+            nk_slider_int(ctx, HEM_UI_SIZE_MIN, &v, most, HEM_UI_SIZE_STEP);
+            v = hem_ui_size_clamp(v);
+            char pct[16];
+            snprintf(pct, sizeof pct, "%d %%",
+                     app->w->scale_info.capped ? hem_app_ui_size_now(app) : v);
+            hem_ui_mono(ctx, pct, HEM_COL_TITLE, NK_TEXT_LEFT); /* clear of the scrollbar */
+            if (v != was) {
+                hem_app_set_ui_size(app, v);
+            }
+            settings_toggle(app, "Comfortable for this screen", &app->prefs.ui_comfortable, 1);
+            if (app->w->scale_info.capped || most < HEM_UI_SIZE_MAX) {
+                char held[200];
+                snprintf(held, sizeof held,
+                         "%d %% is the largest that fits this screen: the layout needs 960 x 540 "
+                         "points.",
+                         app->w->scale_info.capped ? hem_app_ui_size_now(app) : most);
+                settings_note(app, held);
+            }
+            settings_note(app, "100 % is the size the system gives apps. Comfortable for this "
+                               "screen first sizes text for reading at arm's length from the "
+                               "screen's physical size. " MOD "= and " MOD "- change the size "
+                               "in 5 % steps anywhere, " MOD "0 goes back to 100 %.");
         }
         {
             /* Glass: Auto follows the system's Reduce Transparency (the same setting) */
@@ -663,6 +704,10 @@ static void settings_page(App *app, int tab) {
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Glass", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             const float w = nk_widget_width(ctx);
+            {
+                const struct nk_rect gb = nk_widget_bounds(ctx);
+                app->w->r_glass_combo = (HemRect){gb.x, gb.y, gb.w, gb.h};
+            }
             const int next = hem_ui_combo(ctx, glass, 3, cur, (int)S(HEM_UI_ROW),
                                           nk_vec2(w, S(HEM_UI_ROW + 4) * 3 + S(12)));
             if (next != cur) {
@@ -849,6 +894,15 @@ void hem_sheet_frame(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "sheet", full, NK_WINDOW_NO_SCROLLBAR)) {
         nk_window_set_focus(ctx, "sheet");
+        /* a sheet is modal: it always takes the input. Nuklear makes a window read-only when
+         * another window was above it as it began (a notice that came up after it, as the
+         * Interface size slider's does); the flag stayed after the sheet was brought back to
+         * the top, and every control in the sheet stopped answering */
+        struct nk_window *sw = ctx->current;
+        sw->flags &= ~(nk_flags)NK_WINDOW_ROM;
+        if (sw->layout) {
+            sw->layout->flags &= ~(nk_flags)NK_WINDOW_ROM;
+        }
         switch (shown) {
         case HEM_SHEET_SHORTCUTS:
             shortcuts_sheet(app);
