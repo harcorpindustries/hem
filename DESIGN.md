@@ -1876,8 +1876,16 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
   Each has a dim kicker naming the category (accent for the built-in demo), a title and a
   wrapped dim description. A card loads its example and opens the view that suits it
   (S-parameters for port examples, 3D for the STL mesh).
-- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards with the file
-  name as title and the folder as body; files that no longer exist are hidden. Tips are
+- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards; files that no
+  longer exist are hidden. A scene file's card has its name as title and its folder as body.
+  A project's card says what it is from its manifest alone (no chunk is read): its title, a
+  kicker with the run's state in words ("Not run", "Paused at step 400 of 1000", "Done",
+  "Failed: …"; paused in the warning colour, failed in the alert colour, the others dim) and
+  its file and folder as body. Under a project that kept its run or its recording, one row
+  of up to three buttons goes straight back into it: **Resume** (primary: opens it and the
+  run goes on; only for a run that is not done or failed), **Replay** (the recording plays
+  from the first frame) and **Open** (as saved; so does a click on the card). Each button's
+  name for screen readers includes the project's title ("Resume Patch antenna"). Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
   secondary button. No border, no shadow.

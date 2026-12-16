@@ -5,6 +5,7 @@
  * errors are seen.
  */
 #include "app/app.h"
+#include "project/project.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -13,6 +14,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define S(x) ((x) * app->w->scale)
@@ -97,9 +99,48 @@ void hem_start_show(App *app) {
     if (!app->examples_dir[0]) {
         (void)hem_path_examples_dir(app->examples_dir, sizeof app->examples_dir);
     }
+    if (!app->recent_info) {
+        app->recent_info = (HemProjectInfo *)calloc(HEM_RECENT_MAX, sizeof(HemProjectInfo));
+    }
     for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
         app->recent_ok[i] = (unsigned char)hem_path_is_file(app->prefs.recent[i]);
+        /* a project says what it is from its manifest alone: no chunk is read */
+        char err[256];
+        app->recent_project[i] =
+            app->recent_ok[i] && app->recent_info && hem_project_is_file(app->prefs.recent[i]) &&
+            hem_project_peek(app->prefs.recent[i], &app->recent_info[i], err, sizeof err) == 0;
     }
+}
+
+/* "Paused at step 400 of 1000", "Done", "Failed: ...", "New" (`info` of a project); the
+ * colour that goes with the word (status colours always come with words). */
+static const char *recent_state(const HemProjectInfo *info, char *buf, size_t n, unsigned *color) {
+    *color = HEM_COL_TEXT_DIM;
+    switch (info->state) {
+    case HEM_PROJECT_DONE:
+        *color = HEM_COL_TEXT;
+        snprintf(buf, n, "Done");
+        break;
+    case HEM_PROJECT_FAILED:
+        *color = HEM_COL_ALERT;
+        snprintf(buf, n, "Failed%s%.80s", info->error[0] ? ": " : "", info->error);
+        break;
+    case HEM_PROJECT_PAUSED:
+    case HEM_PROJECT_RUNNING:
+        *color = HEM_COL_WARN;
+        if (info->steps > 0) {
+            snprintf(buf, n, "Paused at step %ld of %ld", info->step, info->steps);
+        } else if (info->end_time > 0.0) {
+            snprintf(buf, n, "Paused at %.0f %%", 100.0 * info->time / info->end_time);
+        } else {
+            snprintf(buf, n, "Paused");
+        }
+        break;
+    default:
+        snprintf(buf, n, "Not run");
+        break;
+    }
+    return buf;
 }
 
 static int example_available(const App *app, const StartExample *e) {
@@ -313,7 +354,14 @@ void hem_start_screen(App *app) {
     const float ex_h = row_h + gap + ceilf((float)n_ex / (float)cols) * (card_h + gap) + S(8);
     const int n_tips = (int)(sizeof k_tips / sizeof k_tips[0]);
     const int n_recent = app->prefs.n_recent > 0 ? app->prefs.n_recent : 1;
-    const float side_h = 2 * (row_h + gap) + (float)n_recent * (S(60) + gap) + S(16) +
+    /* a project with a run or a recording to go back to has a row of actions under its card */
+    int n_actions = 0;
+    for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX && app->recent_info; ++i) {
+        n_actions += app->recent_project[i] &&
+                     (app->recent_info[i].has_run || app->recent_info[i].has_recording);
+    }
+    const float side_h = 2 * (row_h + gap) + (float)n_recent * (S(60) + gap) +
+                         (float)n_actions * (S(HEM_UI_ROW) + gap) + S(16) +
                          (float)n_tips * (S(HEM_UI_ROW) + gap) + S(8);
     nk_layout_row_template_begin(ctx, fmaxf(ex_h, side_h));
     nk_layout_row_template_push_dynamic(ctx);
@@ -351,15 +399,61 @@ void hem_start_screen(App *app) {
             const char *name = base_name(path);
             char folder[1024];
             snprintf(folder, sizeof folder, "%.*s", (int)(name - path), path);
+            const HemProjectInfo *info =
+                app->recent_project[i] && app->recent_info ? &app->recent_info[i] : NULL;
+            char state[160], body[1200];
+            unsigned state_color = HEM_COL_TEXT_DIM;
+            if (info) {
+                /* the project: its title, what its run did, and its file */
+                recent_state(info, state, sizeof state, &state_color);
+                snprintf(body, sizeof body, "%s \xc2\xb7 %s", name, folder);
+            }
             nk_layout_row_dynamic(ctx, S(60), 1);
-            if (hem_ui_card(ctx, NULL, 0, name, folder, app->w->scale)) {
+            if (hem_ui_card(ctx, info ? state : NULL, state_color,
+                            info && info->title[0] ? info->title : name, info ? body : folder,
+                            app->w->scale)) {
+                app->load_mode = 0;
                 request_load(app, path);
+            }
+            if (info && (info->has_run || info->has_recording)) {
+                /* one click back into it: Resume (the run goes on), Replay (the recording
+                 * plays), Open (as saved); each named for its project for screen readers */
+                nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 3);
+                char label[200];
+                const char *who = info->title[0] ? info->title : name;
+                const int can_resume = info->has_run && info->state != HEM_PROJECT_DONE &&
+                                       info->state != HEM_PROJECT_FAILED;
+                if (can_resume) {
+                    snprintf(label, sizeof label, "Resume %s", who);
+                    if (hem_ui_button_named(ctx, "Resume", label, HEM_BTN_PRIMARY, app->w->scale)) {
+                        app->load_mode = 1;
+                        request_load(app, path);
+                    }
+                } else {
+                    nk_spacing(ctx, 1);
+                }
+                if (info->has_recording) {
+                    snprintf(label, sizeof label, "Replay %s", who);
+                    if (hem_ui_button_named(ctx, "Replay", label, HEM_BTN_SECONDARY,
+                                            app->w->scale)) {
+                        app->load_mode = 2;
+                        request_load(app, path);
+                    }
+                } else {
+                    nk_spacing(ctx, 1);
+                }
+                snprintf(label, sizeof label, "Open %s", who);
+                if (hem_ui_button_named(ctx, "Open", label, HEM_BTN_SECONDARY, app->w->scale)) {
+                    app->load_mode = 0;
+                    request_load(app, path);
+                }
             }
             ++shown;
         }
         if (!shown) {
             nk_layout_row_dynamic(ctx, S(HEM_UI_ROW), 1);
-            hem_ui_label(ctx, "Scenes you open will appear here.", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            hem_ui_label(ctx, "Projects and scenes you open will appear here.", HEM_COL_TEXT_DIM,
+                         NK_TEXT_LEFT);
         }
         spacer(ctx, S(8));
         hem_ui_section(ctx, "Tips", app->w->scale);

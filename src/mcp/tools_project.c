@@ -515,6 +515,10 @@ static int t_project_recovery(McpCall *c, const cJSON *args, McpResult *r) {
     return via_app(c->srv, "recovery", args, r);
 }
 
+static int t_project_recent(McpCall *c, const cJSON *args, McpResult *r) {
+    return via_app(c->srv, "recent", args, r);
+}
+
 static int t_project_autosave(McpCall *c, const cJSON *args, McpResult *r) {
     return via_app(c->srv, "autosave", args, r);
 }
@@ -568,6 +572,14 @@ const McpTool mcp_tools_project[] = {
      "{'type':'object','properties':{'op':{'type':'string','enum':['list','recover','discard']},"
      "'path':{'type':'string'},'discard_unsaved':{'type':'boolean'}}}",
      MCP_HOST_ONLY | MCP_FILES | MCP_DESTRUCTIVE, t_project_recovery},
+    {"project_recent", "Recent projects",
+     "The app's recent projects and scenes, as its welcome screen lists them (app link only): "
+     "each path, whether it still exists, and for a project its title, run state (new, "
+     "running, paused, done, failed), progress, whether its run and recording are kept, and "
+     "the actions it offers (resume, replay, open: project_open with that mode and scene "
+     "app).",
+     "{'type':'object','properties':{}}", MCP_HOST_ONLY | MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_project_recent},
     {"project_autosave", "Autosave",
      "Autosave in the app (app link only; Settings > Projects): minutes between autosaves "
      "(0: off), now true to autosave at once. Autosaves go to the app's recovery folder, apart "

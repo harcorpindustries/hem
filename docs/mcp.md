@@ -442,6 +442,10 @@ their input schemas come from `options_schema` too.
   that did not close left, and recovers or discards the copy the app offered at start (or
   the one at `path`). `app_control` takes the same as the actions `autosave` and
   `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- `project_recent` (app link) lists the app's recent projects and scenes as its welcome
+  screen shows them: for a project its title, state, progress, whether its run and recording
+  are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
+  with that `mode` and `scene` `app`. `app_control` has it as the action `recent`.
 - On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
   the app's File > Save as and File > Open, with the same results; `project_open` is refused
   while the app has unsaved changes unless `discard_unsaved` is true. `app_control`

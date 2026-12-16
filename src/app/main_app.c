@@ -840,7 +840,9 @@ static void load_path(App *app, const char *path) {
     snprintf(p, sizeof p, "%s", path); /* path may be app->path_edit itself */
     if (hem_project_is_file(p)) {
         char err[512];
-        if (project_open(app, p, 0, err, sizeof err) != 0) {
+        const int mode = app->load_mode;
+        app->load_mode = 0;
+        if (project_open(app, p, mode, err, sizeof err) != 0) {
             hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
             app->start_view = 0;
         }
@@ -3572,6 +3574,36 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "recent") == 0) {
+        /* the welcome screen's recent projects and scenes, with what each project says about
+         * itself (state, progress, run and recording kept) */
+        cJSON *o = cJSON_CreateObject();
+        cJSON *arr = cJSON_AddArrayToObject(o, "recent");
+        for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
+            const char *rp = app->prefs.recent[i];
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "path", rp);
+            const int exists = hem_path_is_file(rp);
+            cJSON_AddBoolToObject(e, "exists", exists);
+            HemProjectInfo info;
+            char why[256];
+            if (exists && hem_project_is_file(rp) &&
+                hem_project_peek(rp, &info, why, sizeof why) == 0) {
+                cJSON_AddItemToObject(e, "project", hem_project_info_json(&info));
+                cJSON *acts = cJSON_AddArrayToObject(e, "actions");
+                if (info.has_run && info.state != HEM_PROJECT_DONE &&
+                    info.state != HEM_PROJECT_FAILED) {
+                    cJSON_AddItemToArray(acts, cJSON_CreateString("resume"));
+                }
+                if (info.has_recording) {
+                    cJSON_AddItemToArray(acts, cJSON_CreateString("replay"));
+                }
+                cJSON_AddItemToArray(acts, cJSON_CreateString("open"));
+            }
+            cJSON_AddItemToArray(arr, e);
+        }
+        answer = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
     } else if (strcmp(a, "autosave") == 0) {
         /* Settings > Projects > Autosave: minutes (0 off); now true autosaves at once */
         const cJSON *mn = cJSON_GetObjectItemCaseSensitive(req, "minutes");
@@ -7725,6 +7757,8 @@ done:
     }
     hem_agent_stop(&app);
     recovery_end(&app);
+    free(app.recent_info);
+    app.recent_info = NULL;
     hem_a11y_adapter_free(app.main_w.a11y);
     app.main_w.a11y = NULL;
     hem_a11y_ui_free(app.main_w.a11y_ui);

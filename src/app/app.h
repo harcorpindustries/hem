@@ -182,6 +182,11 @@ typedef struct App {
     int start_view;                          /* view to show after the pending load, + 1 */
     char examples_dir[1024];                 /* bundled examples, empty if not found */
     unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
+    /* the welcome screen's recent projects: what each says about itself (read from its
+     * manifest when the screen opens), and whether it is one */
+    struct HemProjectInfo *recent_info; /* [HEM_RECENT_MAX] */
+    unsigned char recent_project[HEM_RECENT_MAX];
+    int load_mode; /* the next load_path of a project: 0 open, 1 resume, 2 replay */
 
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */

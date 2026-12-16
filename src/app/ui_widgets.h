@@ -136,6 +136,10 @@ void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind ki
 /** Button with optional icon. `accent` is the palette colour (0xRRGGBB) of the style. */
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
                   unsigned accent, float scale);
+/** A text button whose name for screen readers differs from its label (several "Resume"
+ *  buttons, each "Resume <project>"). */
+int hem_ui_button_named(struct nk_context *ctx, const char *label, const char *name,
+                        HemButtonKind kind, float scale);
 
 /** Square icon-only button with a tooltip on hover. */
 int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,

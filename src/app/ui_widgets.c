@@ -757,7 +757,7 @@ int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const
 /* ------------------------------------------------------------------ button */
 
 static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
-                       unsigned accent, const char *tooltip, float scale) {
+                       unsigned accent, const char *tooltip, const char *name, float scale) {
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
     if (st == NK_WIDGET_INVALID) {
@@ -820,7 +820,11 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
         nk_tooltip(ctx, tooltip);
     }
     const int keyed = hem_ui_focus_widget(ctx, b, r, scale) && enabled;
-    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON, label[0] ? label : tooltip, b);
+    HemA11yNode *ak = hem_a11y_ui_control(ctx, HEM_A11Y_BUTTON,
+                                          name       ? name
+                                          : label[0] ? label
+                                                     : tooltip,
+                                          b);
     int pressed = 0;
     if (ak) {
         ak->disabled = !enabled;
@@ -834,12 +838,17 @@ static int button_impl(struct nk_context *ctx, const char *label, HemIcon icon, 
 
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
                   unsigned accent, float scale) {
-    return button_impl(ctx, label, icon, kind, accent, NULL, scale);
+    return button_impl(ctx, label, icon, kind, accent, NULL, NULL, scale);
+}
+
+int hem_ui_button_named(struct nk_context *ctx, const char *label, const char *name,
+                        HemButtonKind kind, float scale) {
+    return button_impl(ctx, label, HEM_ICON_NONE, kind, HEM_COL_ACCENT, NULL, name, scale);
 }
 
 int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,
                        const char *tooltip, float scale) {
-    return button_impl(ctx, "", icon, kind, accent, tooltip, scale);
+    return button_impl(ctx, "", icon, kind, accent, tooltip, NULL, scale);
 }
 
 /* ------------------------------------------------------------------ card */

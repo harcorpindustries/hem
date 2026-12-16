@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   ([MCP 2026-07-28](docs/standards.md#mcp)) `project_autosave` and `project_recovery` (app
   link), `app_control` actions `autosave` and `recovery`, and `hem-cli run --autosave MIN`
   (the project is saved as the run goes). Tests `unit.recovery` and `unit.cli_resume`.
+- The welcome screen's recent projects say what each is, read from its manifest alone: its
+  title and its run's state ("Not run", "Paused at step 400 of 1000", "Done", "Failed: …"),
+  and offer one click back into it: Resume (the run goes on), Replay (the recording plays)
+  and Open, each named with the project's title for screen readers. MCP `project_recent` (app
+  link) and the `app_control` action `recent` list the same, with the actions each offers.
 
 ## [1.9.0] - 2026-12-16
 
