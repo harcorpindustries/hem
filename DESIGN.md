@@ -1838,7 +1838,8 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   says what the timeline will record of the plane on view before the run starts ("Recording:
   600 frames of 101 × 101, 147 MB on the GPU, about 70 MB saved"), with "(not saved)" when
   Settings > Projects does not keep the recording, and the saved size within a bound when one
-  is set, so the memory and the file's size are known before they are spent.
+  is set, so the memory and the file's size are known before they are spent. The note goes
+  once the run starts (step 0 only), so it takes no room from the panel while it runs.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.

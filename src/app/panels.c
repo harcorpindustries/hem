@@ -2197,9 +2197,10 @@ static void checks_block(App *app) {
         }
     }
     const float w = nk_window_get_content_region(ctx).w;
-    if (sim->has_setup) {
+    if (sim->has_setup && hem_sim_step_index(sim) == 0) {
         /* the recording budget before the run (Phase 11b): frames of the plane on view, their
-         * GPU memory, and about what a saved project keeps of them */
+         * GPU memory, and about what a saved project keeps of them; gone once the run starts,
+         * so it takes no room from the panel while it runs */
         uint32_t pw = 0, ph = 0;
         hem_slice_dims(&sim->setup, app->w->view.axis, &pw, &ph);
         const uint64_t frame = 2ull * ((3ull * pw * ph * 4u + 255u) / 256u * 256u);
