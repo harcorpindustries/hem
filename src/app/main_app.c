@@ -100,6 +100,8 @@ static void usage(void) {
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
         "  --glass-check         with --screenshot: fail unless the glass drawn over each\n"
         "                        container's region matches the whole-frame blur\n"
+        "  --glass-whole         blur the whole frame for every glass container, as HEM 1.9\n"
+        "                        did (to time the two)\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
         "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
@@ -181,8 +183,9 @@ static int want_native_menu(const AppArgs *a) {
 #endif
 }
 
-/* --glass-check (glass_check() below) */
-static int g_glass_check;
+/* --glass-check (glass_check() below); --glass-whole: every glass pass over the whole frame,
+ * as before the regions (to time the two on one machine) */
+static int g_glass_check, g_glass_whole;
 
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
@@ -230,6 +233,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->screenshot = argv[++i];
         } else if (strcmp(s, "--glass-check") == 0) {
             g_glass_check = 1;
+        } else if (strcmp(s, "--glass-whole") == 0) {
+            g_glass_whole = 1;
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
             int wh[2];
             if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
@@ -2533,6 +2538,7 @@ static void prepare_frame(App *app, float t) {
                                            (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
                                            app->w->scale, hem_ui_glass_solid(),
                                            hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
+    app->w->glass.whole = g_glass_whole;
 }
 
 /* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
@@ -3136,10 +3142,11 @@ static int glass_check(App *app, const uint8_t *px, uint32_t row) {
     for (int i = 0; i < g->n; ++i) {
         layers += g->blur[i];
     }
+    const int was = g->whole;
     g->whole = 1;
     uint32_t row2 = 0;
     uint8_t *ref = capture_frame(app, &row2);
-    g->whole = 0;
+    g->whole = was;
     if (!ref || row2 != row) {
         free(ref);
         HEM_FAIL("glass check: cannot draw the frame again");

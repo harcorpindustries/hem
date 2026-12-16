@@ -857,7 +857,12 @@ frames both ways in a model of the shader, with every texel outside the regions 
 and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
 screenshot's frame again with every pass over the whole frame and fails if one pixel differs
 (`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
-CI).
+CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
+drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
+the running slice, glass against solid on lavapipe: the glass's share of a frame went from
+60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
+68.0 ms to 21.8 ms.
 
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
