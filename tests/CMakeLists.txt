@@ -233,6 +233,11 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/no_rims.py
                    ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit.no_rims PROPERTIES LABELS "unit" TIMEOUT 60)
+  # no corner radius above 8 px at 1x (DESIGN.md, "Corner radii")
+  add_test(NAME unit.radius_cap
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/radius_cap.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.radius_cap PROPERTIES LABELS "unit" TIMEOUT 60)
 
   # the design-token map's checks are its tokens' (tools/design_tokens.py)
   add_test(NAME unit.design_tokens
@@ -524,6 +529,52 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
                        gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the 3D view's bottom band: the timeline, the volume's colour bar and its labels, and the
+  # navigation hint on its own row never drawn over one another (hem --draw-check-here); and
+  # the toolbar's glass over a PEC plate close up
+  add_test(NAME gui.overlap_3d
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --volume iso
+                   --draw-check-here --screenshot ${CMAKE_BINARY_DIR}/smoke_overlap_3d.png)
+  add_test(NAME gui.overlap_3d_narrow
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 900x700 --view 3d --volume iso
+                   --draw-check-here --screenshot ${CMAKE_BINARY_DIR}/smoke_overlap_3d_narrow.png)
+  add_test(NAME gui.smoke_3d_toolbar_zoomed
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --zoom3d 9
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_zoomed.png)
+  # the 3D toolbar never reaches out of the view (a11y_check_regions): narrow windows and
+  # interface sizes from 75 % to 200 %, where it folds Fit and X, Y, Z into its More menu and
+  # then its switches to the switch alone; and that menu open
+  foreach(case 1024x640:75 1024x640:100 1280x800:100 1440x900:125 1536x960:150
+               1600x900:175 2048x1280:200)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _pct)
+    add_test(NAME gui.a11y_3d_${_size}_${_pct}
+             COMMAND hem --a11y-test --smoke-steps 2 --view 3d --size ${_size} --ui-size ${_pct})
+    set_tests_properties(gui.a11y_3d_${_size}_${_pct} PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  # the controls as vector shapes, close up, at 75 % to 200 % (DESIGN.md, "Rendering the
+  # interface"): the run buttons, the switches, the scrubber
+  foreach(pct 75 100 150 200)
+    add_test(NAME gui.smoke_controls_${pct}
+             COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1920x1080 --view 3d
+                     --ui-size ${pct} --controls-shot ${CMAKE_BINARY_DIR}/smoke_controls_${pct})
+    set_tests_properties(gui.smoke_controls_${pct} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  # the playback bar after a run: in 3D, the slice, 3D, the slice, on another plane (with
+  # Recorded plane) and back; the switches don't move the plane (hem --timeline-views-test)
+  add_test(NAME gui.timeline_views
+           COMMAND hem --smoke-test 100 --smoke-steps 60 --size 1600x900 --timeline-views-test)
+  set_tests_properties(gui.timeline_views PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  add_test(NAME gui.smoke_3d_toolbar_more
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)
+  set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
+                       gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the smallest window the layout is made for, and a 150 % display scale
   add_test(NAME gui.smoke_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640 --review 0.4
@@ -679,6 +730,19 @@ if(HEM_BUILD_APP)
   # the _before run reports the same without the drag's frame budget, for comparison
   add_test(NAME gui.slice_drag
            COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  # the glass's frame cost: the same timing in the slice and the 3D view, glass on and drawn
+  # solid (DESIGN.md, "Glass", Cost)
+  add_test(NAME gui.glass_cost_slice COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  add_test(NAME gui.glass_cost_slice_solid
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --reduce-transparency)
+  add_test(NAME gui.glass_cost_3d
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --view 3d)
+  add_test(NAME gui.glass_cost_3d_solid
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --view 3d
+                   --reduce-transparency)
+  set_tests_properties(gui.glass_cost_slice gui.glass_cost_slice_solid gui.glass_cost_3d
+                       gui.glass_cost_3d_solid PROPERTIES LABELS "gui" TIMEOUT 1200
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.slice_drag_before
            COMMAND hem --smoke-test 260 --drag-slice --no-drag-budget --size 1600x900)
   set_tests_properties(gui.slice_drag gui.slice_drag_before PROPERTIES LABELS "gui" TIMEOUT 1200
@@ -954,6 +1018,12 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
     set_tests_properties(gui.smoke_many_sources PROPERTIES LABELS "gui" TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the solver goes on while the system holds the frame loop (a menu of the menu bar open,
+    # on macOS a real one): hem --modal-run-test (DESIGN.md, "Frames during system loops")
+    add_test(NAME gui.modal_run
+             COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
+    set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the window resized as a drag on its edge does: frames drawn only by the resize
     # callbacks, each at the framebuffer's size, none inside another, the last one laid out
     # as a fresh launch at that size (screenshots smoke_resize_<W>x<H>.png)
@@ -962,6 +1032,14 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
     set_tests_properties(gui.live_resize PROPERTIES LABELS "gui" TIMEOUT 900
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the layout on the display at hand (1x under xvfb): framebuffer == window x scale, the
+    # UI scale is the display's, every area and UI window (the welcome screen and the
+    # Settings sheet too) inside the framebuffer; CI runs the same script on 2x and 1.5x
+    # displays (docs/testing.md "HiDPI displays")
+    add_test(NAME gui.hidpi_layout
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/hidpi_layout.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/hidpi-display)
+    set_tests_properties(gui.hidpi_layout PROPERTIES LABELS "gui" TIMEOUT 900)
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4
