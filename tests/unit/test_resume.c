@@ -211,6 +211,13 @@ static char *on_device(const char *json) {
             cJSON_DeleteItemFromObjectCaseSensitive(m, "device");
             cJSON_AddStringToObject(m, "device", g_gpu ? "gpu" : "cpu");
         }
+        /* single precision on the GPU stops near a relative residual of 1e-6 (the heat
+         * option's own note): a tighter tolerance only runs every solve to its iteration cap */
+        const cJSON *tol = cJSON_GetObjectItemCaseSensitive(m, "tolerance");
+        if (g_gpu && kind && strcmp(kind, "heat") == 0 && cJSON_IsNumber(tol) &&
+            tol->valuedouble < 1e-6) {
+            cJSON_ReplaceItemInObjectCaseSensitive(m, "tolerance", cJSON_CreateNumber(1e-6));
+        }
     }
     char *out = cJSON_PrintUnformatted(doc);
     cJSON_Delete(doc);
@@ -250,6 +257,7 @@ static int windows(HemWorld *w, double dt, int n) {
 }
 
 static void world_case(const char *name, const char *json_in, double dt, int n, int k) {
+    fprintf(stderr, "  world %s: %d windows vs %d + save + %d ...\n", name, n, k, n - k);
     char *json = on_device(json_in);
     char err[1024] = "", path[1024];
     snprintf(path, sizeof path, "%s/resume_world_%s.hem", g_out, name);
@@ -419,6 +427,8 @@ int main(int argc, char **argv) {
         g_out = argv[2];
     }
     g_gpu = argc > 3 && strcmp(argv[3], "gpu") == 0;
+    /* each case's result line reaches the log even when a later case is cut short */
+    (void)setvbuf(stdout, NULL, _IONBF, 0);
     RUN_TEST(test_em);
     RUN_TEST(test_world);
     return TEST_EXIT();
