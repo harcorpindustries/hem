@@ -37,6 +37,10 @@ target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_contrast unit/test_contrast.c ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
+# the welcome screen's background: the page's text at 4.5:1 over every frame, no flashing
+hem_test_exe(test_welcome_bg unit/test_welcome_bg.c ${CMAKE_SOURCE_DIR}/src/app/welcome_bg.c
+             ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
+add_test(NAME unit.welcome_bg COMMAND test_welcome_bg)
 hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
 add_test(NAME unit.ui_scale COMMAND test_ui_scale)
 # the HARCORP wordmark's sizing: never under its least height, padding shrinks first
@@ -289,7 +293,8 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.ui_scale unit.brand_fit
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.welcome_bg
+                     unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json
                      unit.colormap_cvd
@@ -641,6 +646,22 @@ if(HEM_BUILD_APP)
            COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the welcome screen's background under the page's glass (DESIGN.md, "Start screen"): its
+  # lights halfway through their drift, and the same page held still under Reduce Motion; then
+  # the frames drawn while it moves (at most 15 a second) and while it is still (idle)
+  add_test(NAME gui.smoke_start_glass
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --welcome-time 16
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_glass.png)
+  add_test(NAME gui.smoke_start_reduced
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --reduce-motion
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_reduced.png)
+  add_test(NAME gui.idle_welcome
+           COMMAND hem --start --idle-test 3 --welcome-motion --size 1600x900)
+  add_test(NAME gui.idle_welcome_reduced
+           COMMAND hem --start --idle-test 3 --welcome-motion --reduce-motion --size 1600x900)
+  set_tests_properties(gui.smoke_start_glass gui.smoke_start_reduced gui.idle_welcome
+                       gui.idle_welcome_reduced PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # menus and sheets: File with its Export submenu, Display with Component at the smallest
   # window, Insert, View and Display (group captions), the keyboard shortcuts sheet and the

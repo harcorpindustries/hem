@@ -4102,13 +4102,67 @@ static void log_area(App *app) {
     }
 }
 
+/* The welcome screen's background (app/welcome_bg.h): its Pause button, shown while the
+ * background is (WCAG 2.2 2.2.2), sized for the longer of its two names so it never jumps. */
+static const char k_bg_pause[] = "Pause background", k_bg_play[] = "Play background";
+
+int hem_start_bg_shown(const App *app) {
+    return app->start_open && app->win_index == 0 && !hem_ui_glass_solid();
+}
+
+float hem_start_bg_button_width(App *app) {
+    if (!hem_start_bg_shown(app)) {
+        return 0.0f;
+    }
+    const struct nk_user_font *f = app->w->nk->style.font;
+    const float tw = f->width(f->userdata, f->height, k_bg_pause, (int)strlen(k_bg_pause));
+    return ceilf(tw + S(2 * HEM_UI_PAD_X + HEM_UI_ROW)); /* padding, icon and its gap */
+}
+
+void hem_start_bg_button(App *app) {
+    /* paused also when the system or HEM's Reduce motion holds it still: then the button
+     * offers Play, which turns the setting on again for when motion is allowed */
+    const int on = app->prefs.welcome_motion;
+    if (hem_ui_button(app->w->nk, on ? k_bg_pause : k_bg_play, on ? HEM_ICON_PAUSE : HEM_ICON_PLAY,
+                      HEM_BTN_SECONDARY, HEM_COL_ACCENT, app->w->scale)) {
+        app->prefs.welcome_motion = !on;
+        hem_prefs_save(&app->prefs);
+    }
+}
+
+/* The welcome page on glass: one glass layer over the whole window, under the menus (where
+ * HEM draws them) and the page, so the background shows through it blurred and tinted and the
+ * page's text keeps 4.5:1 (DESIGN.md, "Start screen"). Glass drawn solid keeps the solid page. */
+static int welcome_page_glass(App *app) {
+    if (!hem_start_bg_shown(app)) {
+        return 0;
+    }
+    struct nk_context *ctx = app->w->nk;
+    const struct nk_rect r = nk_rect(0, 0, (float)app->w->fb_w, (float)app->w->fb_h);
+    nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
+    if (nk_begin(ctx, "welcome_glass", r,
+                 NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_NO_INPUT)) {
+        hem_ui_glass(nk_window_get_canvas(ctx), r, HEM_UI_R0, 0);
+    }
+    nk_end(ctx);
+    return 1;
+}
+
 static void build_panels(App *app) {
     const HemLayout *L = app->w->layout;
     if (app->start_open) {
+        const int glass = welcome_page_glass(app); /* leaves the page's background hidden */
+        if (glass) {
+            hem_ui_glass_text(1);
+        }
         if (!app->native_menu) {
             status_bar(app); /* the menus, as plain controls on the page */
         }
         hem_start_screen(app);
+        if (glass) {
+            hem_ui_glass_text(0);
+            nk_style_pop_style_item(app->w->nk);
+        }
         log_area(app);
         agent_card(app);
         return;

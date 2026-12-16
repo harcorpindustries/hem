@@ -1043,7 +1043,7 @@ glass doesn't bend.
 | --- | --- | --- | --- | --- |
 | Reduce Transparency | Reduce transparency | Transparency effects off | none (HEM's own setting only) | All glass solid |
 | Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
-| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant |
+| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant; the welcome background holds still |
 
 HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
 Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
@@ -1068,6 +1068,7 @@ accessibility tree and each readable and settable over MCP (`app_control` view a
 | Increase contrast | Follow the system, On, Off | `increase_contrast` |
 | Reduce motion | Follow the system, On, Off | `reduce_motion` |
 | Refraction bend | On (default), Off; only ever over a still backdrop | `refraction_bend` |
+| Moving welcome background | On (default), Off; the welcome screen's Pause background does the same | `welcome_motion` |
 
 Glass transparency only biases the adaptive tint between the lightest contrast-safe tint
 (Most transparent) and 82 % (More solid): it can't take the glass under 4.5:1 for label-2. A
@@ -1816,16 +1817,17 @@ startup** toggle turns that off) and from File or Help > Welcome screen. It repl
 Scene, viewport and Simulation columns with one panel, and the log stays, so load errors
 remain visible. There is no separate header bar: the brand line (the mark, HEM, the version,
 the divider and the HARCORP wordmark) sits on the page at the top left, with its controls on
-the right as plain controls, no bar background, glass or solid, behind them. Where the menus
+the right as plain controls, no bar background behind them: they share the page's one glass
+layer (Background, below). Where the menus
 are the system's (macOS) the top bar is not drawn and the page starts at the top; where HEM
 draws its own menus (Windows, Linux) they stay above the page as plain controls, with no bar.
 
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene…**
-    (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
-    centred in the band.
+    and the version in dim text on the same baseline; on the right **Pause background**
+    (secondary, while the background is shown), **Open scene…** (primary, 152 px) and
+    **Continue to editor** (secondary, 168 px), 32 px high and centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
     ×1.22), then examples on the left and a 320 px side column on the right.
   - **Footer (24 px):** dim "HEM version (commit) · GPU · backend" (cut with an ellipsis
@@ -1841,7 +1843,50 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
   name as title and the folder as body; files that no longer exist are hidden. Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
-  secondary button. No border, no shadow.
+  secondary button. No border, no shadow. The fill is solid, so a card's text keeps its
+  contrast whatever the background does.
+- **Background** (`src/app/welcome_bg.c`, `shaders/backdrop.wgsl`; PLAN.md Phase 12b item 6):
+  the whole page, the brand line and HEM's own menus included, sits on one glass layer over a
+  bright, slow background, as in the approved mock-ups: a dark sky (`HEM_COL_WELCOME_TOP` to
+  `HEM_COL_WELCOME_BASE`), three soft lights (warm upper left, cool right, deep at the bottom;
+  `HEM_COL_WELCOME_*` and their `HEM_A_WELCOME_*` opacities in `theme.h`) drifting and
+  breathing on 32, 40 and 36 s cycles, and two faint ripples (rings `HEM_UI_WELCOME_RING_GAP`
+  apart, at most 5 % white) growing and fading on a 20 s cycle (the mock-ups' 16 s, lengthened
+  to the plan's 20 s or more). It is decoration: no meaning rides on its colours, and no data
+  is drawn on it.
+  - **Contrast** ([WCAG 2.2](docs/standards.md#wcag) 1.4.3). The page's glass takes its
+    adaptive tint from the brightest channel of the background under it, so label and
+    label-2 keep 4.5:1 over every frame; label-3 steps up to label-2 on the page
+    (`hem_ui_glass_text`), coloured text keeps its solid patch (rule (a)), and cards and
+    buttons are solid fills. `unit.welcome_bg` computes the background on the CPU with the
+    shader's sums over a 48 × 27 grid every 0.5 s for 400 s, at 1x and 2x, and checks label
+    and label-2 on the glass at every point (lowest 11.21:1 and 5.41:1).
+  - **No flashing** (2.3.1). Every cycle is 20 s or longer, and no point's relative luminance
+    changes by 0.1 within a third of a second even before the glass blurs it (the largest
+    change is 0.027; `unit.welcome_bg`).
+  - **Pause** (2.2.2). **Pause background** in the header (a secondary button with the pause
+    icon, before **Open scene…**; **Play background** when paused) stops it where it is; it
+    is in the Tab order, a named button for screen readers, and the same setting as
+    Settings > Appearance > Moving welcome background and MCP `app_control` view
+    `welcome_motion` (saved in the prefs).
+  - **When it moves.** Only while the welcome screen is open on the main window, the window
+    has the focus, glass is drawn and motion is not reduced (the system's setting or HEM's
+    own), and it isn't paused. Otherwise it holds still where it was (and with glass drawn
+    solid the page is solid `HEM_COL_PANEL` as before, the background not drawn at all).
+    The state's `view.welcome_background` is `moving`, `still` or `hidden`.
+  - **Cost.** While the background is the only thing that moves, the app draws
+    `HEM_WELCOME_FPS` (15) frames a second and waits for input between them, instead of
+    drawing at the display's rate; still, it goes idle as before. A light's edge moves about
+    1 px a frame and the page's glass blurs it by 28 px, so 15 frames look smooth. The
+    background is one full-window triangle of a few dozen arithmetic operations a pixel, and
+    the page glass is one blur (the live setting, 28 px, with no bend: rule (e)). Over a
+    moving background the glass is the live kind; held still, it is static and may bend.
+    `gui.idle_welcome` counts the frames drawn in 3 s with it moving (at most 18 a second)
+    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4). Measured on an M3 Pro at
+    2x, 1600 × 900 logical px, over 10 s: moving, 13.9 frames a second and 0.19 s of CPU a
+    second for the whole app; held still (Reduce Motion), 1 frame a second and 0.12 s.
+  - **Screenshots.** `gui.smoke_start_glass` (`--welcome-time 16`: the lights halfway) and
+    `gui.smoke_start_reduced` (Reduce Motion: the same page, still).
 - **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
   work, other shortcuts are ignored while it is open.
 - **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
@@ -2293,11 +2338,13 @@ the value is when the target changes. Hover and press fade exponentially toward 
 Because both use frame time, they behave the same at any frame rate. First appearance never
 animates: switches and segmented controls start at their current value. Under Reduce Motion
 (the system's or HEM's own setting, "OS preferences" above) every value jumps to its target,
-the running status stops pulsing and glass doesn't bend.
+the running status stops pulsing, glass doesn't bend and the welcome screen's background
+holds still.
 
 **Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
 notice, drag or read in flight), frames continue for 1 s after the last input so easing and
 reads settle, then the app waits for the next event and draws once a second for the clock.
+The welcome screen's moving background alone draws 15 frames a second ("Start screen").
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
 
