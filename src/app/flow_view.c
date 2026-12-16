@@ -520,7 +520,10 @@ static void side_bar_draw(App *app, struct nk_rect b, const Plane *pl) {
         row(cv, sf, b, &y, "Pressure", t);
     }
     if (r.compressible) {
-        snprintf(t, sizeof t, "%.4g to %.4g kg/m\xc2\xb3", r.rho_min, r.rho_max);
+        char d0[32], d1[32];
+        hem_format_number(r.rho_min, 4, d0, sizeof d0);
+        hem_format_number(r.rho_max, 4, d1, sizeof d1);
+        snprintf(t, sizeof t, "%s to %s kg/m\xc2\xb3", d0, d1);
         row(cv, sf, b, &y, "Density", t);
         hem_format_si(r.sound_speed, "m/s", 4, 0, v, sizeof v);
         row(cv, sf, b, &y, "Sound speed", v);

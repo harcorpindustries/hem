@@ -36,6 +36,7 @@ typedef struct Fl {
     FlProj *proj;    /* solver projection */
     FlProjGpu *pgpu; /* its GPU twin, when it runs there */
     FlComp *comp;    /* solver compressible */
+    FlCompGpu *cgpu; /* its GPU twin, when it runs there */
     double *pg;      /* compressible: gauge pressure per cell (Pa) */
     double *mach;    /* compressible: Mach number per cell */
     int f_mach;
@@ -92,6 +93,7 @@ static void fl_destroy(void *state) {
     fl_gpu_destroy(a->gpu);
     fl_proj_gpu_destroy(a->pgpu);
     fl_proj_destroy(a->proj);
+    fl_comp_gpu_destroy(a->cgpu);
     fl_comp_destroy(a->comp);
     free(a->pg);
     free(a->mach);
@@ -629,10 +631,7 @@ static int start_gpu(Fl *a, char *err, size_t n) {
         return 0; /* the projection's GPU starts with the solver (start_proj) */
     }
     if (a->cfg.solver == FL_SOLVER_COMPRESSIBLE) {
-        if (a->cfg.device == FL_DEVICE_GPU) {
-            HEM_WARN("fluid: the compressible solver runs on the CPU");
-        }
-        return 0;
+        return 0; /* its GPU starts with the solver (start_comp_gpu) */
     }
     const int want = a->cfg.device == FL_DEVICE_GPU ||
                      (a->cfg.device == FL_DEVICE_AUTO && a->m.ncell >= GPU_AUTO_CELLS);
@@ -779,6 +778,23 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         }
         fl_comp_init(a->comp);
         fl_comp_write(a->comp, a->st.mac[a->st.cur], a->pg, a->mach);
+        const int want = a->cfg.device == FL_DEVICE_GPU ||
+                         (a->cfg.device == FL_DEVICE_AUTO && a->m.ncell >= GPU_AUTO_CELLS);
+        if (want) {
+            char e2[256] = "";
+            a->cgpu = fl_comp_gpu_create(&a->m, a->comp, e2, sizeof e2);
+            if (!a->cgpu && a->cfg.device == FL_DEVICE_GPU) {
+                snprintf(err, n, "device gpu: %s", e2);
+                return -1;
+            }
+            if (!a->cgpu) {
+                HEM_INFO("fluid: %s; running on the CPU", e2);
+            } else if (fl_comp_gpu_upload(a->cgpu) != 0 ||
+                       fl_comp_gpu_upload_fields(a->cgpu) != 0) {
+                snprintf(err, n, "GPU upload failed");
+                return -1;
+            }
+        }
     }
     if (a->cfg.solver == FL_SOLVER_PROJECTION) {
         a->proj = fl_proj_create(&a->m, a->cfg.p_tolerance, a->cfg.p_iterations,
@@ -913,7 +929,7 @@ static int comp_steps(Fl *a, double end, long *taken, char *err, size_t n) {
     int rc = 0;
     for (;;) {
         const double t = fl_comp_time(a->comp);
-        const double dt = fl_comp_next_dt(a->comp);
+        const double dt = a->cgpu ? fl_comp_gpu_next_dt(a->cgpu) : fl_comp_next_dt(a->comp);
         if (!(dt > 0.0)) {
             snprintf(a->fail, sizeof a->fail,
                      "fluid: the compressible flow became unstable at t = %.6g s: %s", t,
@@ -926,7 +942,8 @@ static int comp_steps(Fl *a, double end, long *taken, char *err, size_t n) {
         if (t + dt > end * (1.0 + 1e-12) + 1e-300) {
             break;
         }
-        if (fl_comp_step(a->comp, dt, a->wheat) != 0) {
+        if (a->cgpu ? fl_comp_gpu_step(a->cgpu, dt) != 0
+                    : fl_comp_step(a->comp, dt, a->wheat) != 0) {
             snprintf(a->fail, sizeof a->fail,
                      "fluid: the compressible flow failed at t = %.6g s: %s", t,
                      fl_comp_error(a->comp));
@@ -939,6 +956,11 @@ static int comp_steps(Fl *a, double end, long *taken, char *err, size_t n) {
         const double tn = fl_comp_time(a->comp);
         const int due = si > 0.0 ? floor(tn / si + 1e-9) > floor(t / si + 1e-9) : 1;
         if (due && (np || nf)) {
+            if (a->cgpu && fl_comp_gpu_download(a->cgpu) != 0) {
+                snprintf(err, n, "GPU read failed");
+                rc = -1;
+                break;
+            }
             fl_comp_write(a->comp, mac, a->pg, a->mach);
             for (size_t k = 0; k < np; ++k) {
                 fl_probe_values(&a->m, mac, (int)k, pv + 4 * k);
@@ -953,6 +975,12 @@ static int comp_steps(Fl *a, double end, long *taken, char *err, size_t n) {
             }
             append_sample(a, a->steps, pv, fv);
         }
+    }
+    if (rc == 0 && a->cgpu &&
+        (fl_comp_gpu_download(a->cgpu) != 0 ||
+         fl_comp_gpu_take_wall_heat(a->cgpu, a->wheat) != 0)) {
+        snprintf(err, n, "GPU read failed");
+        rc = -1;
     }
     fl_comp_write(a->comp, mac, a->pg, a->mach);
     free(pv);
@@ -1130,6 +1158,9 @@ static int fl_accept(void *st, HemWorld *w, int field) {
     if (a->pgpu) {
         return fl_proj_gpu_upload_fields(a->pgpu);
     }
+    if (a->cgpu) {
+        return fl_comp_gpu_upload_fields(a->cgpu);
+    }
     return a->gpu ? fl_gpu_upload_fields(a->gpu, &a->m) : 0;
 }
 
@@ -1260,7 +1291,7 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
     b[14] = a->m.units.dt;
     b[15] = (double)a->cfg.nprobe;
     b[16] = (double)a->cfg.nforce;
-    b[17] = a->gpu || a->pgpu ? 1.0 : 0.0;
+    b[17] = a->gpu || a->pgpu || a->cgpu ? 1.0 : 0.0;
     b[18] = a->heat_total;
     b[19] = a->heat_win;
     b[20] = a->heat_win_t;
@@ -1378,6 +1409,10 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     if (a->comp) {
         fl_comp_unpack(a->comp, a->st.f[0]);
         fl_comp_write(a->comp, a->st.mac[0], a->pg, a->mach);
+        if (a->cgpu &&
+            (fl_comp_gpu_upload(a->cgpu) != 0 || fl_comp_gpu_upload_fields(a->cgpu) != 0)) {
+            return -1;
+        }
     }
     if (a->gpu) {
         if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0 ||
@@ -1610,7 +1645,7 @@ int fl_module_report(void *state, FlReport *out) {
     out->heat_to_walls = a->heat_win_t > 0.0 ? a->heat_win / a->heat_win_t : 0.0;
     out->heat_to_walls_total = a->heat_total;
     out->thermal_energy = a->eth;
-    out->on_gpu = a->gpu != NULL || a->pgpu != NULL;
+    out->on_gpu = a->gpu != NULL || a->pgpu != NULL || a->cgpu != NULL;
     if (a->comp) {
         out->compressible = 1;
         out->mach_max = 0.0;

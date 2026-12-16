@@ -489,6 +489,12 @@ add_test(NAME gpu.fluid_proj COMMAND test_gpu_fluid_proj --fast)
 set_tests_properties(gpu.fluid_proj PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.fluid_proj_full COMMAND test_gpu_fluid_proj)
 set_tests_properties(gpu.fluid_proj_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
+# the compressible solver on the GPU against the CPU reference; Sod on the GPU; conservation;
+# checkpoints bit for bit
+hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
+target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
+add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
+set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)

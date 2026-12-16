@@ -309,7 +309,11 @@ once it is in.
 `solver: compressible` solves the compressible Euler equations (`equations: euler`) or
 Navier-Stokes equations (`navier_stokes`, the default: viscous stresses with Stokes's
 hypothesis and Fourier conduction) of a calorically perfect ideal gas by finite volumes on the
-region's cells (`src/fluid/fluid_comp.c`, on the CPU in double precision).
+region's cells: on the CPU in double precision (`src/fluid/fluid_comp.c`, the reference) and on
+the GPU in single precision (`src/fluid/fluid_comp_gpu.c`, `shaders/fluid_comp.wgsl`, kernel for
+kernel the CPU's, in the same dimensionless units so every value stays near one), chosen by
+`device` (`auto`: the GPU from 32768 cells). The GPU reads back one number per 256 cells each
+step, the fastest wave, to choose the step as the CPU does.
 
 - **Unknowns**: each cell's density, momentum and total energy `E = p / (gamma - 1) + rho
   |u|^2 / 2`, and `rho phi` of each passive scalar. Each face's flux leaves one cell and enters
@@ -349,8 +353,8 @@ region's cells (`src/fluid/fluid_comp.c`, on the CPU in double precision).
   energy and momentum, `gamma` and the sound speed. Gravity acts through `body_force` (the full
   buoyancy of the density); `thermal: boussinesq` and turbulence models are refused with a
   message.
-- Not yet: the GPU (the compressible solver runs on the CPU), real-gas and liquid equations of
-  state, temperature-dependent viscosity and turbulence models.
+- Not yet: real-gas and liquid equations of state, temperature-dependent viscosity and
+  turbulence models.
 
 ### Validation
 
@@ -364,6 +368,18 @@ region's cells (`src/fluid/fluid_comp.c`, on the CPU in double precision).
 | Couette flow at Mach 0.1 (Navier-Stokes), 16 cells | the exact line | 1 % of the wall speed |
 | a blast in a periodic box, and in a closed box with a body | conservation | mass and energy 1e-12; momentum 1e-12 (periodic) |
 | checkpoints and repeated runs (an inlet, an outlet, a hot wall, a body, a scalar, sources) | the uninterrupted run | bit for bit |
+| GPU against CPU (`gpu.fluid_comp`), the same fixed step: an inlet, an outlet, a hot and a moving wall, a body, WENO5, Navier-Stokes, a scalar and sources | the CPU reference | density 1e-4; velocity 1e-3 of its peak; temperature 1e-2 K; scalar 1e-3 of its peak; force 1e-3 |
+| Sod's shock tube on the GPU, 200 cells | the exact solution | L1 density error below 0.006 kg/m^2 |
+| a blast in a closed box on the GPU | conservation | mass and energy 1e-5 (single precision) |
+| checkpoints and repeated runs on the GPU | the uninterrupted run | bit for bit |
+
+Results (December 2026): Sod L1 density error 0.0028 (MUSCL, HLLC), 0.0024 (WENO5), 0.0043
+(minmod, HLL), 0.0035 (MC, Rusanov, SSP-RK2) and 0.0133 (first order) kg/m², the star pressure and
+velocity within 0.1 %, the shock within 1 cell; observed orders 1.98 (MUSCL) and 4.61 (WENO5);
+sound at 343.25 m/s against 343.23 m/s; Couette 1.3e-5 of the wall speed; mass, energy and
+momentum kept to 2.4e-14 or better. GPU (Apple M3 Pro, Metal): within 2.1e-6 of the CPU's
+density, 3.1e-6 of its peak speed, 8.5e-4 K, 1.1e-6 of the scalar, 1.6e-6 of the force; Sod
+0.0028; mass and energy to 5e-8; checkpoints bit for bit.
 
 Examples: `examples/world/fluid_shock_tube.json` (Sod's tube in air, 200 cells) and
 `examples/world/fluid_blast.json` (a 10 bar blast in a street with a concrete pillar, WENO5, the

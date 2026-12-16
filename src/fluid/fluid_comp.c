@@ -474,7 +474,7 @@ static FlTBc wall_of(const FlComp *C, const long x[3], int a, int d, int kind, d
     return t;
 }
 
-/* Cell gradients of u, v, w and T / T0 (12 per cell: d(var)/dx_b at 4 var + b), central, with
+/* Cell gradients of u, v, w and T / T0 (12 per cell: d(var)/dx_b at 3 var + b), central, with
  * the walls' ghost values (no slip, the held or the cell's temperature). */
 static void gradients(FlComp *C) {
     const size_t nv = (size_t)C->nv;
@@ -532,7 +532,7 @@ static void gradients(FlComp *C) {
                         }
                     }
                     for (int c = 0; c < 4; ++c) {
-                        g[4 * c + b] = h > 0.0 ? (val[1][c] - val[0][c]) / h : 0.0;
+                        g[3 * c + b] = h > 0.0 ? (val[1][c] - val[0][c]) / h : 0.0;
                     }
                 }
             }
@@ -550,7 +550,7 @@ static void viscous_flux(const FlComp *C, int a, const double *wl, const double 
     const double vr[4] = {wr[1], wr[2], wr[3], temp_of(C, wr)};
     for (int c = 0; c < 3; ++c) {
         for (int b = 0; b < 3; ++b) {
-            grad[c][b] = b == a ? (vr[c] - vl[c]) / h : 0.5 * (gl[4 * c + b] + gr[4 * c + b]);
+            grad[c][b] = b == a ? (vr[c] - vl[c]) / h : 0.5 * (gl[3 * c + b] + gr[3 * c + b]);
         }
     }
     const double div = grad[0][0] + grad[1][1] + grad[2][2];
@@ -1029,8 +1029,12 @@ int fl_comp_step(FlComp *C, double dt_si, double *acc) {
                            : stages == 2 ? 0.5
                                          : 1.0;
         rhs(C, U, L, acc ? C->wheat : NULL, dt * wgt);
+        /* a U0 + b (U + dt L) with a = 1 - b, written so the weights sum to one exactly in
+         * any precision (in single precision 1/3 + 2/3 rounds above one, and the totals would
+         * grow by that each step) */
+        (void)av;
         for (size_t i = 0; i < N; ++i) {
-            U[i] = av * U0[i] + bv * (U[i] + dt * L[i]);
+            U[i] = U0[i] + bv * (U[i] + dt * L[i] - U0[i]);
         }
     }
     C->t = t_start + dt;
@@ -1107,10 +1111,10 @@ void fl_comp_write(FlComp *C, double *mac, double *pg, double *mach) {
         double diss = 0.0;
         if (C->viscous) {
             const double *g = C->G + 12u * q;
-            const double div = g[0] + g[5] + g[10];
+            const double div = g[0] + g[4] + g[8];
             for (int c = 0; c < 3; ++c) {
                 for (int b = 0; b < 3; ++b) {
-                    const double sc = 0.5 * (g[4 * c + b] + g[4 * b + c]);
+                    const double sc = 0.5 * (g[3 * c + b] + g[3 * b + c]);
                     diss += 2.0 * C->mu * sc * sc;
                 }
             }
@@ -1222,4 +1226,37 @@ double *fl_comp_state(FlComp *C, int *nv) {
 
 void fl_comp_set_time(FlComp *C, double t_si) {
     C->t = t_si * C->c0 / C->dx;
+}
+
+void fl_comp_view(FlComp *C, FlCompView *v) {
+    memset(v, 0, sizeof *v);
+    memcpy(v->n, C->n, sizeof v->n);
+    memcpy(v->per, C->per, sizeof v->per);
+    v->nc = C->nc;
+    v->nv = C->nv;
+    v->ns = C->ns;
+    v->gamma = C->gamma;
+    v->rho0 = C->rho0;
+    v->c0 = C->c0;
+    v->p0 = C->p0;
+    v->t0 = C->t0;
+    v->dx = C->dx;
+    v->mu = C->mu;
+    v->kappa = C->kappa;
+    memcpy(v->dif, C->dif, sizeof v->dif);
+    memcpy(v->g, C->g, sizeof v->g);
+    v->viscous = C->viscous;
+    v->recon = (int)C->recon;
+    v->limiter = (int)C->limiter;
+    v->riemann = (int)C->riemann;
+    v->rk = (int)C->rk;
+    v->cfl = C->cfl;
+    v->fixed_dt = C->fixed_dt;
+    v->dims = C->dims;
+    v->U = C->U;
+    v->esrc = C->esrc;
+    v->ssrc = C->ssrc;
+    v->t = &C->t;
+    v->cfg = C->cfg;
+    v->setup = C->s;
 }

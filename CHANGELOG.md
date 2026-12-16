@@ -18,7 +18,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   walls, bodies, forces, probes, planes, scalars, sources and checkpoints as for the other
   solvers; new options `equations`, `reconstruction`, `limiter`, `riemann`,
   `time_integration`, `pressure` in `initial`; a `name.mach` field, a Mach number quantity in
-  the Flow view and a `compressible` block in `fluid_report`. Validated in `unit.fluid_comp`:
+  the Flow view and a `compressible` block in `fluid_report`. It runs on the CPU (double
+  precision) and on the GPU (single precision, the same dimensionless algorithm; `gpu.fluid_comp`
+  checks it against the CPU, Sod on the GPU, conservation and checkpoints). Validated in
+  `unit.fluid_comp`:
   Sod's shock tube against the exact Riemann solution, observed orders of MUSCL and WENO5, the
   speed of sound in air against the thermodynamics library, compressible Couette flow and
   conservation to 1e-12. Examples `examples/world/fluid_shock_tube.json` and

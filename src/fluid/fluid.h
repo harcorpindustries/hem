@@ -698,6 +698,41 @@ void fl_comp_unpack(FlComp *c, const double *src);
 /* The conserved values (nv per cell, cell after cell, dimensionless), for the GPU. */
 double *fl_comp_state(FlComp *c, int *nv);
 
+/* The compressible solver's dimensionless set-up and state, for its GPU twin. */
+typedef struct FlCompView {
+    uint32_t n[3];
+    int per[3];
+    size_t nc;
+    int nv, ns, dims;
+    double gamma, rho0, c0, p0, t0, dx;
+    double mu, kappa, dif[FL_MAX_SCALARS], g[3];
+    int viscous, recon, limiter, riemann, rk;
+    double cfl, fixed_dt;
+    double *U;
+    const double *esrc, *ssrc;
+    double *t;
+    const FlConfig *cfg;
+    const FlSetup *setup;
+} FlCompView;
+void fl_comp_view(FlComp *c, FlCompView *v);
+
+typedef struct FlCompGpu FlCompGpu;
+/* The compressible solver on the GPU (shaders/fluid_comp.wgsl), in single precision, kernel for
+ * kernel the CPU reference; it shares the CPU solver's clock and state on upload and download.
+ * NULL with a message when there is no GPU. */
+FlCompGpu *fl_comp_gpu_create(const FlModel *m, FlComp *c, char *err, size_t err_size);
+void fl_comp_gpu_destroy(FlCompGpu *g);
+int fl_comp_gpu_upload(FlCompGpu *g);   /* the CPU solver's state to the GPU */
+int fl_comp_gpu_download(FlCompGpu *g); /* and back */
+/* The next step (s), as fl_comp_next_dt (one read per step). */
+double fl_comp_gpu_next_dt(FlCompGpu *g);
+/* One step of dt (s); the wall heat stays on the GPU until taken. 0, or -1. */
+int fl_comp_gpu_step(FlCompGpu *g, double dt);
+/* The heat into each wall cell since the last take (J), added to acc and zeroed. */
+int fl_comp_gpu_take_wall_heat(FlCompGpu *g, double *acc);
+/* The coupled wall temperatures from the model. */
+int fl_comp_gpu_upload_fields(FlCompGpu *g);
+
 /* The state of module `module` of a world when it is a fluid module (its name in *name). */
 void *fl_world_module(HemWorld *w, int module, const char **name);
 
