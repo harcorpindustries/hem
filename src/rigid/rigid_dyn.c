@@ -1098,15 +1098,33 @@ static void kick(RbWorld *rw, double h, const double *g) {
     }
 }
 
+static int ensure_scratch(RbWorld *rw) {
+    const size_t nb = (size_t)(rw->nbody ? rw->nbody : 1);
+    if (!rw->scratch) {
+        rw->scratch = (double *)calloc(nb * SCR_SIZE, sizeof(double));
+        rw->g0 = (double *)calloc(3 * nb, sizeof(double));
+        rw->g1 = (double *)calloc(3 * nb, sizeof(double));
+    }
+    return rw->scratch && rw->g0 && rw->g1 ? 0 : -1;
+}
+
+int rb_project_joints(RbWorld *rw) {
+    if (ensure_scratch(rw) != 0) {
+        return -1;
+    }
+    const double tol = rw->cfg->joint_tol / rw->cfg->dt;
+    for (int it = 0; it < rw->cfg->joint_iter && rw->njoint > 0; ++it) {
+        if (joints_velocity(rw) <= tol) {
+            break;
+        }
+    }
+    return 0;
+}
+
 int rb_step(RbWorld *rw, double dt, RbGravityFn gravity, void *ctx) {
     const int nb = rw->nbody;
-    if (!rw->scratch) {
-        rw->scratch = (double *)calloc((size_t)(nb ? nb : 1) * SCR_SIZE, sizeof(double));
-        rw->g0 = (double *)calloc(3 * (size_t)(nb ? nb : 1), sizeof(double));
-        rw->g1 = (double *)calloc(3 * (size_t)(nb ? nb : 1), sizeof(double));
-        if (!rw->scratch || !rw->g0 || !rw->g1) {
-            return -1;
-        }
+    if (ensure_scratch(rw) != 0) {
+        return -1;
     }
     memset(rw->scratch, 0, (size_t)(nb ? nb : 1) * SCR_SIZE * sizeof(double));
     for (int i = 0; i < nb; ++i) {
@@ -1252,10 +1270,11 @@ int rb_contains(const RbWorld *rw, const RbSetup *s, const RbBody *b, const doub
         const HemGridSpec *g = &s->grid;
         long idx[3];
         for (int k = 0; k < 3; ++k) {
-            idx[k] = (long)floor((l[k] - g->origin[k]) / g->cell[k]) - o->b0[k];
-            if (idx[k] < 0 || idx[k] >= o->bn[k]) {
+            const double c = floor((l[k] - g->origin[k]) / g->cell[k]) - (double)o->b0[k];
+            if (!(c >= 0.0) || !(c < (double)o->bn[k])) {
                 return 0;
             }
+            idx[k] = (long)c;
         }
         return o->bits && o->bits[(size_t)(idx[0] + o->bn[0] * (idx[1] + o->bn[1] * idx[2]))];
     }

@@ -251,6 +251,9 @@ double rb_extent(const RbSetup *s, const RbBody *b);
  * new positions. */
 typedef void (*RbGravityFn)(void *ctx, const RbWorld *rw, double *g);
 int rb_step(RbWorld *rw, double dt, RbGravityFn gravity, void *ctx);
+/* Make the velocities agree with the joints (the part a joint forbids removed), as at the
+ * start of a run. 0, or -1 when out of memory. */
+int rb_project_joints(RbWorld *rw);
 /* Contacts at the current positions (into rw->con). */
 int rb_collide(RbWorld *rw);
 /* Joint errors now: largest position (m) and axis (rad) error. */

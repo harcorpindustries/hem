@@ -289,14 +289,13 @@ static double material_density(const HemScene *sc, const char *name) {
 static int voxelise(RbObject *o, const HemShape *sh, const HemGridSpec *g) {
     long i0[3], i1[3];
     for (int a = 0; a < 3; ++a) {
-        i0[a] = (long)floor((o->lo[a] - g->origin[a]) / g->cell[a] - 0.5);
-        i1[a] = (long)ceil((o->hi[a] - g->origin[a]) / g->cell[a] - 0.5);
-        if (i0[a] < 0) {
-            i0[a] = 0;
-        }
-        if (i1[a] > (long)g->n[a] - 1) {
-            i1[a] = (long)g->n[a] - 1;
-        }
+        /* clamped to the grid before converting (an object may lie far outside it) */
+        const double top = (double)g->n[a] - 1.0;
+        const double l = floor((o->lo[a] - g->origin[a]) / g->cell[a] - 0.5);
+        const double h = ceil((o->hi[a] - g->origin[a]) / g->cell[a] - 0.5);
+        const int in = l <= top && h >= 0.0;
+        i0[a] = in ? (long)fmax(l, 0.0) : 0;
+        i1[a] = in ? (long)fmin(h, top) : -1;
         o->b0[a] = i0[a];
         o->bn[a] = i1[a] >= i0[a] ? i1[a] - i0[a] + 1 : 0;
     }
@@ -780,9 +779,9 @@ void rb_world_free(RbWorld *rw) {
 static void collision_shape(const RbObject *o, RbCollide want, const double com[3], RbBody *b) {
     RbCollide c = want;
     if (c == RB_COLLIDE_AUTO) {
-        c = o->kind == RB_SHAPE_SPHERE     ? RB_COLLIDE_SPHERE
-            : o->kind == RB_SHAPE_CYLINDER ? RB_COLLIDE_CYLINDER
-                                           : RB_COLLIDE_BOX;
+        c = o->kind == RB_SHAPE_SPHERE
+                ? RB_COLLIDE_SPHERE
+                : (o->kind == RB_SHAPE_CYLINDER ? RB_COLLIDE_CYLINDER : RB_COLLIDE_BOX);
     }
     b->shape = c;
     double mid[3], half[3];

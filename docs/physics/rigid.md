@@ -91,7 +91,9 @@ up. Lie-group methods of higher order exist; this one was chosen because it is e
 **Joints** ([Bender and Schmitt 2006](../standards.md#rigid-contact)). A `ball` joint keeps a
 point of a body on a point of another body or of the world (three constraints); a `hinge`
 also keeps an axis of each aligned (two more), leaving the rotation about it. Both are given by
-where they are at the start (`anchor`, `axis`). In step 3 the module predicts where each joint's
+where they are at the start (`anchor`, `axis`); starting velocities that a joint forbids (a
+hinged rod given a spin about its own centre) are removed before the run, and the energy at the
+start is taken after that. In step 3 the module predicts where each joint's
 bodies would be after the drift, measures the joint's error there, and applies the impulse that
 removes it to first order (a 3 × 3 or 5 × 5 solve per joint), repeating over all joints until
 every error is below `joint_tolerance` (1e-10 m and rad by default, `joint_iterations` passes at
@@ -190,7 +192,7 @@ and never loosened:
 | Rigid pendulum: a 500 mm steel rod on a hinge, 0.02 rad, `dt` = 0.1 ms | `2 pi sqrt(I / (m g d))` and the exact period `4 sqrt(I / (m g d)) K(sin(theta0 / 2))` ([complete elliptic integral](../standards.md#elliptic-integrals)) | `theta0^2/16` + 1e-5; 1e-5 | 2.50e-5 (the amplitude's own `theta0^2/16`); −1.2e-8 |
 | The same at 2.5 rad (143°), on a hinge and on a ball joint | the elliptic integral | 1e-4; energy 1e-6; joint 1e-9 m | −3.7e-8 on both; energy 1.2e-7; joint 2.8e-11 m |
 | Double pendulum (two hinged rods, released horizontal), 2 s | energy kept, joints held | 1e-5 of `m g l`; 1e-9 | 1.4e-7; 1.0e-10 |
-| Free box 0.1 × 0.2 × 0.3 m spun at 10 rad/s about each axis, 8 s | `|L|` and energy kept; the intermediate axis turns over, the others stay | `|L|` 1e-12, energy 1e-4; the spin reaches −0.99; stays above 0.999 | `|L|` 3e-15, energy 4.9e-8 (intermediate), 5e-13 (others); the spin reaches −1.000; the others stay at 1.0000 |
+| Free box 0.1 × 0.2 × 0.3 m spun at 10 rad/s about each axis, 8 s | the size of `L` and energy kept; the intermediate axis turns over, the others stay | the size of `L` 1e-12, energy 1e-4; the spin reaches −0.99; stays above 0.999 | the size of `L` 3e-15, energy 4.9e-8 (intermediate), 5e-13 (others); the spin reaches −1.000; the others stay at 1.0000 |
 | Symmetric top: a disc spinning at 20 rad/s with a wobble | body-frame precession `(I3 − I1) / I1 w3` | 1e-4 | −3.1e-5 |
 | A ball (e = 0.8) dropped 1 m onto the ground; a ball (e = 0.6) dropped 0.8 m onto a fixed box | apexes `e^2n h` | twice one step's fall plus the slop (1.1e-3 m) | 0.64043, 0.41013, 0.26265 m against 0.64, 0.4096, 0.26214 (5e-4 m at most); 0.28816 against 0.288 m |
 | A box sliding at 2 m/s on the ground, `mu` = 0.3 | stops after `v^2 / (2 mu g)`, then rests | 1e-3; 1e-6 m/s | 2.1e-8; 2e-16 m/s |

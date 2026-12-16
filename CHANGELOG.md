@@ -47,7 +47,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   forces and torques from a force density (N/m³) another module couples in. It publishes
   `body_id` and `velocity` on its region's cells, records each body's motion and energy, keeps an
   energy budget and checkpoints bit for bit; every option is in the shared schema
-  (`module.rigid`, `rigid.body`, `rigid.joint`). Validated in CI against a projectile's
+  (`module.rigid`, `rigid.body`, `rigid.joint`), and the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) tools `rigid_report` and
+  `rigid_series` give the bodies, joints, energy budget and each body's motion. Validated in CI against a projectile's
   parabola, a hinged and a ball-jointed pendulum (small-amplitude period and the
   [complete elliptic integral](docs/standards.md#elliptic-integrals)), free tops (the
   [Dzhanibekov](docs/standards.md#tennis-racket) flip, a symmetric top's precession), bounce

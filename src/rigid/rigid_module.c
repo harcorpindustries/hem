@@ -154,13 +154,18 @@ static void rasterise(Rb *a) {
         const RbBody *b = &a->rw.body[bi];
         const double ext = rb_extent(a->setup, b);
         long lo[3], hi[3];
+        int outside = 0;
         for (int k = 0; k < 3; ++k) {
-            const double l = (b->x[k] - ext - g->origin[k]) / g->cell[k] - 0.5;
-            const double h = (b->x[k] + ext - g->origin[k]) / g->cell[k] - 0.5;
-            lo[k] = l < 0.0 ? 0 : (long)ceil(l);
-            hi[k] = h >= (double)g->n[k] - 1.0 ? (long)g->n[k] - 1 : (long)floor(h);
+            /* cells whose centres the body's sphere may reach (clamped before converting: a
+             * body may be far away) */
+            const double top = (double)g->n[k] - 1.0;
+            const double l = ceil((b->x[k] - ext - g->origin[k]) / g->cell[k] - 0.5);
+            const double h = floor((b->x[k] + ext - g->origin[k]) / g->cell[k] - 0.5);
+            outside |= !(l <= top) || !(h >= 0.0);
+            lo[k] = outside ? 0 : (long)fmax(l, 0.0);
+            hi[k] = outside ? -1 : (long)fmin(h, top);
         }
-        if (hi[0] < lo[0] || hi[1] < lo[1] || hi[2] < lo[2]) {
+        if (outside) {
             continue;
         }
         double w[3];
@@ -341,6 +346,11 @@ static int rb_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         return -1;
     }
     a->have_world = 1;
+    /* starting velocities a joint forbids are removed before the energy is taken */
+    if (rb_project_joints(&a->rw) != 0) {
+        snprintf(err, n, "out of memory");
+        return -1;
+    }
     a->ser = (Series *)calloc(a->rw.nbody ? (size_t)a->rw.nbody : 1, sizeof(Series));
     if (!a->ser) {
         snprintf(err, n, "out of memory");
