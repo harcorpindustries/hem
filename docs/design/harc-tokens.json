@@ -25,7 +25,7 @@
       "design-system/src/docs/pages/Controls.tsx"
     ]
   },
-  "rule": "Harc is the primary choice wherever it passes every standard HEM follows. A HEM value stays only where (a) Harc's breaks a standard (criterion and number given), (b) the user made an exception (embedded Inter and JetBrains Mono at the 14 px base, HEM's control sizes and row heights, no rim or border anywhere), or (c) Harc has nothing to take (plot internals, data colours). Where Harc and a standard conflict, the standard wins.",
+  "rule": "Harc is the primary choice wherever it passes every standard HEM follows. A HEM value stays only where (a) Harc's breaks a standard (criterion and number given), (b) the user made an exception (embedded Inter and JetBrains Mono at the 14 px base, HEM's control sizes and row heights, no rim or border anywhere, no corner radius above 8 px), or (c) Harc has nothing to take (plot internals, data colours). Where Harc and a standard conflict, the standard wins.",
   "decisions": {
     "harc": "Harc's value or pattern as is.",
     "harc-adjusted": "Harc's look with a value or its use changed to pass a standard or an approved point; the reason names it and gives the numbers.",
@@ -654,12 +654,12 @@
         "name": "--r-lg",
         "value": "12px"
       },
-      "value": 12,
+      "value": 8,
       "unit": "px",
       "current": 12,
-      "decision": "harc",
-      "reason": "Harc is the primary choice and passes every check it takes part in.",
-      "role": "hard cap"
+      "decision": "hem-kept",
+      "reason": "(b) User exception (review round 1): no corner radius above 8 px at 1x, scaled with the interface size, for every component (panels, glass, cards, sheets, menus, buttons, fields, segments, the timeline row, chart backgrounds, tooltips, the slider knob); only true circles of 8 px or less stay round. Harc's 12 px is not adopted.",
+      "role": "hard cap (user exception: 8 px)"
     },
     {
       "hem": "HEM_UI_R0",
@@ -735,11 +735,11 @@
         "name": "--r-lg",
         "value": "12px"
       },
-      "value": 12,
+      "value": 8,
       "unit": "px",
       "current": 8,
-      "decision": "harc",
-      "reason": "Approved point 10.",
+      "decision": "hem-kept",
+      "reason": "(b) User exception (review round 1): no corner radius above 8 px at 1x, scaled with the interface size, for every component (panels, glass, cards, sheets, menus, buttons, fields, segments, the timeline row, chart backgrounds, tooltips, the slider knob); only true circles of 8 px or less stay round. Harc's 12 px is not adopted.",
       "role": "panels, cards, menus, popovers"
     },
     {
@@ -749,11 +749,11 @@
         "name": "--r-xl",
         "value": "12px"
       },
-      "value": 12,
+      "value": 8,
       "unit": "px",
       "current": 8,
-      "decision": "harc",
-      "reason": "Approved point 10.",
+      "decision": "hem-kept",
+      "reason": "(b) User exception (review round 1): no corner radius above 8 px at 1x, scaled with the interface size, for every component (panels, glass, cards, sheets, menus, buttons, fields, segments, the timeline row, chart backgrounds, tooltips, the slider knob); only true circles of 8 px or less stay round. Harc's 12 px is not adopted.",
       "role": "sheets and dialogs"
     },
     {

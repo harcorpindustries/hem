@@ -3,6 +3,7 @@
 #include "app/a11y_ui.h"
 #include "app/glass.h"
 #include "app/theme.h"
+#include "app/ui_drawdata.h"
 #include "app/ui_theme.h"
 #include "io/si_units.h"
 #include "io/text_safe.h"
@@ -11,6 +12,17 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+/* Round shapes, lines, triangles and paths at float precision, so knobs, handles, chevrons,
+ * marks and icons are exact vector shapes at any size (app/ui_drawdata.h); rectangles keep
+ * Nuklear's whole pixels, so their edges stay on device pixels. */
+#define nk_fill_circle     hem_vec_fill_circle
+#define nk_stroke_circle   hem_vec_stroke_circle
+#define nk_stroke_line     hem_vec_stroke_line
+#define nk_fill_triangle   hem_vec_fill_triangle
+#define nk_stroke_polyline hem_vec_stroke_polyline
+#define nk_stroke_polygon  hem_vec_stroke_polygon
+#define nk_fill_polygon    hem_vec_fill_polygon
 
 /* ------------------------------------------------------------------ animation state */
 
@@ -61,9 +73,25 @@ unsigned hem_ui_text_color(unsigned hex) {
     return g_glass_text && hex == HEM_COL_TEXT_DIM ? HEM_COL_TEXT : hex;
 }
 
+int hem_ui_text_patch_needed(unsigned hex) {
+    return g_glass_text && hex != HEM_COL_TITLE && hex != HEM_COL_TEXT && hex != HEM_COL_TEXT_DIM &&
+           hex != HEM_COL_ON_PRIMARY;
+}
+
+void hem_ui_audit_patch(struct nk_rect text, unsigned hex) {
+    (void)hex;
+    HemUiAudit *a = hem_ui_audit();
+    if (a && a->on && a->n_patches < HEM_UI_AUDIT_PATCHES_MAX) {
+        const float m = 0.15f * text.h;
+        a->patches[a->n_patches].text = text;
+        a->patches[a->n_patches].box =
+            nk_rect(text.x - 2.0f * m, text.y - m, text.w + 4.0f * m, text.h + 2.0f * m);
+        a->n_patches++;
+    }
+}
+
 void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned hex) {
-    if (!g_glass_text || hex == HEM_COL_TITLE || hex == HEM_COL_TEXT || hex == HEM_COL_TEXT_DIM ||
-        hex == HEM_COL_ON_PRIMARY) {
+    if (!hem_ui_text_patch_needed(hex)) {
         return;
     }
     const float m = 0.15f * r.h;
@@ -549,6 +577,20 @@ static struct nk_color mix(struct nk_color a, struct nk_color b, float t) {
 
 /* ------------------------------------------------------------------ drawing helpers */
 
+/* an icon's arc from a0 to a1 radians (y down), cut at the device's size into pieces within
+ * HEM_UI_TESS_TOL px of it, each drawn with an exact edge (app/ui_drawdata.h): a vector path
+ * at any size, never a scaled picture. Returns its points in pts (at most max). */
+static int icon_arc(float cx, float cy, float r, float a0, float a1, float *pts, int max) {
+    int n = hem_ui_arc_pieces(r, a1 - a0, HEM_UI_TESS_TOL);
+    n = n + 1 > max ? max - 1 : n;
+    for (int i = 0; i <= n; ++i) {
+        const float a = a0 + (a1 - a0) * (float)i / (float)n;
+        pts[2 * i] = cx + r * cosf(a);
+        pts[2 * i + 1] = cy + r * sinf(a);
+    }
+    return n + 1;
+}
+
 static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, float cy, float s,
                       struct nk_color c, float scale) {
     const float lw = 1.6f * scale;
@@ -568,17 +610,17 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
                          cy + 0.55f * s, c);
         nk_fill_rect(cv, nk_rect(cx + 0.32f * s, cy - 0.55f * s, 0.28f * s, 1.1f * s), 0, c);
         break;
+    case HEM_ICON_STEP_BACK:
+        nk_fill_triangle(cv, cx + 0.6f * s, cy - 0.55f * s, cx - 0.25f * s, cy, cx + 0.6f * s,
+                         cy + 0.55f * s, c);
+        nk_fill_rect(cv, nk_rect(cx - 0.6f * s, cy - 0.55f * s, 0.28f * s, 1.1f * s), 0, c);
+        break;
     case HEM_ICON_RESET:
     case HEM_ICON_RELOAD: {
         /* 300-degree arc with an arrow head */
-        float pts[2 * 14];
-        int n = 0;
-        for (int i = 0; i < 14; ++i) {
-            const float a = (float)(0.35 + 5.2 * i / 13.0);
-            pts[n++] = cx + 0.6f * s * cosf(a);
-            pts[n++] = cy - 0.6f * s * sinf(a);
-        }
-        nk_stroke_polyline(cv, pts, 14, lw, c);
+        float pts[2 * 128];
+        const int n = icon_arc(cx, cy, 0.6f * s, -0.35f, -5.55f, pts, 128);
+        nk_stroke_polyline(cv, pts, n, lw, c);
         const float ex = pts[0], ey = pts[1];
         nk_fill_triangle(cv, ex - 0.35f * s, ey - 0.05f * s, ex + 0.3f * s, ey - 0.05f * s, ex,
                          ey + 0.4f * s, c);
@@ -635,13 +677,9 @@ static void draw_icon(struct nk_command_buffer *cv, HemIcon icon, float cx, floa
     case HEM_ICON_REDO: {
         /* half-circle arc over the top, arrow head at the start end pointing down */
         const float m = icon == HEM_ICON_UNDO ? 1.0f : -1.0f;
-        float pts[2 * 12];
-        for (int i = 0; i < 12; ++i) {
-            const float a = (float)(3.14159265 * i / 11.0);
-            pts[2 * i] = cx + m * 0.55f * s * cosf(a);
-            pts[2 * i + 1] = cy + 0.3f * s - 0.55f * s * sinf(a);
-        }
-        nk_stroke_polyline(cv, pts, 12, lw, c);
+        float pts[2 * 128];
+        const int n = icon_arc(cx, cy + 0.3f * s, 0.55f * s, -3.14159265f, 0.0f, pts, 128);
+        nk_stroke_polyline(cv, pts, n, lw, c);
         const float ex = cx - m * 0.55f * s, ey = cy + 0.3f * s;
         nk_fill_triangle(cv, ex - 0.32f * s, ey - 0.05f * s, ex + 0.32f * s, ey - 0.05f * s, ex,
                          ey + 0.4f * s, c);
@@ -1082,8 +1120,9 @@ static int toggle_impl(struct nk_context *ctx, const char *label, int *value, fl
     nk_fill_rect(cv, track, th * 0.5f, mix(off, hem_nk(HEM_COL_PRIMARY, 255), an->on));
     const float k = th - 4.0f * scale;
     const float kx = track.x + 2.0f * scale + (tw - k - 4.0f * scale) * an->on;
-    nk_fill_rect(cv, nk_rect(kx, track.y + 2.0f * scale, k, k), k * 0.5f,
-                 mix(hem_nk(HEM_COL_KNOB_OFF, 255), hem_nk(HEM_COL_ON_PRIMARY, 255), an->on));
+    /* the knob is a circle at float precision: it glides, it doesn't step a pixel at a time */
+    nk_fill_circle(cv, nk_rect(kx, track.y + 2.0f * scale, k, k),
+                   mix(hem_nk(HEM_COL_KNOB_OFF, 255), hem_nk(HEM_COL_ON_PRIMARY, 255), an->on));
 
     if (!show_label) {
         if (hover && !nk_input_is_mouse_down(in, NK_BUTTON_LEFT)) {

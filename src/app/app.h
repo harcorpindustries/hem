@@ -78,9 +78,13 @@ typedef struct HemWindow {
     int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
     double fake_x, fake_y;
     HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
+    HemRect r_plot;                       /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
+    HemRect r_canvas; /* where the view is drawn: the whole window under the header, with the
+                         side columns and the log floating over it as glass; r_view is its
+                         safe area, the part they leave clear (fit, framing, overlays) */
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
     int narrow_head, narrow_bottom;
     int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots
@@ -138,8 +142,11 @@ typedef struct App {
     double t_start;
     long frame;
     /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
-    int idle_ok;     /* 0: always draw frames (smoke tests, tour, recording) */
-    double t_active; /* glfwGetTime of the last input or wake-up */
+    int idle_ok;         /* 0: always draw frames (smoke tests, tour, recording) */
+    double t_active;     /* glfwGetTime of the last input or wake-up */
+    double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
+    long modal_frames;   /* frames drawn by the modal tick while the loop was held */
+    double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;
@@ -301,6 +308,11 @@ void hem_app_toggle_focus(App *app);
 /** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
+/** The slice shows another plane than the one the timeline recorded. */
+int hem_app_off_recorded_plane(const App *app);
+/** The slice back on the recorded plane (the playback bar's Recorded plane, Simulation >
+ *  Show recorded plane, MCP timeline_seek recorded_plane). */
+void hem_app_show_recorded_plane(App *app);
 /** One 5 % step larger (+1) or smaller (-1), or back to 100 % (0). */
 void hem_app_step_ui_size(App *app, int dir);
 /** The interface size in effect, percent of the system's scale (after the work-area cap). */

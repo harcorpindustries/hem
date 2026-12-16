@@ -632,7 +632,7 @@ static void settings_page(App *app, int tab) {
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
             nk_layout_row_template_push_static(ctx, S(160));
             nk_layout_row_template_push_dynamic(ctx);
-            nk_layout_row_template_push_static(ctx, S(56));
+            nk_layout_row_template_push_static(ctx, S(72));
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Interface size", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             int v = hem_ui_size_clamp(app->prefs.ui_size);
@@ -675,7 +675,7 @@ static void settings_page(App *app, int tab) {
             char pct[16];
             snprintf(pct, sizeof pct, "%d %%",
                      app->w->scale_info.capped ? hem_app_ui_size_now(app) : v);
-            hem_ui_mono(ctx, pct, HEM_COL_TITLE, NK_TEXT_RIGHT);
+            hem_ui_mono(ctx, pct, HEM_COL_TITLE, NK_TEXT_LEFT); /* clear of the scrollbar */
             if (v != was) {
                 hem_app_set_ui_size(app, v);
             }
