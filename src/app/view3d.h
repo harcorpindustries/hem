@@ -66,6 +66,8 @@ typedef struct HemView3D {
     /* last frame (for picking) */
     double eye[3], fwd[3], right[3], up[3];
     float vx, vy, vw, vh; /* viewport rectangle in framebuffer pixels */
+    float sx, sy, sw, sh; /* the safe area inside it, clear of the panels floating over it: the
+                             camera frames and centres on it (sw <= 0: the whole viewport) */
     int ready;            /* offscreen image is valid for this frame */
 } HemView3D;
 
@@ -83,6 +85,10 @@ void hem_view3d_reset_camera(HemView3D *v, const HemScene *scene);
 void hem_view3d_look_along(HemView3D *v, int axis);
 void hem_view3d_orbit(HemView3D *v, double dx_px, double dy_px);
 void hem_view3d_pan(HemView3D *v, double dx_px, double dy_px);
+/** The safe area (framebuffer px) the camera frames and centres on, inside the viewport the
+ *  view is drawn into: a lens shift, so the view fills the window under glass panels while
+ *  Fit, the axis views and the first view use only the uncovered part. */
+void hem_view3d_set_safe(HemView3D *v, float x, float y, float w, float h);
 void hem_view3d_zoom(HemView3D *v, double steps);
 /** Upload geometry and uniforms for this frame. `setup` may be NULL (no PML / slice). */
 void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup *setup,

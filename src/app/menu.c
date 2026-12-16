@@ -143,6 +143,7 @@ enum {
     M_COPY_VALUE,
     M_COPY_PROBES,
     M_TL_START,
+    M_TL_PLANE,
     M_TL_LIVE,
     M_LOG_COPY_LINE,
     M_LOG_COPY_ALL,
@@ -389,6 +390,7 @@ static void add_copy_rows(App *app, MList *l) {
 static void add_timeline_rows(App *app, MList *l) {
     add(l, MI_ACTION, M_TL_START, "Replay from the start", "", app->tl.count > 0, 0);
     add(l, MI_ACTION, M_TL_LIVE, "Back to live", "Esc", app->tl.reviewing, 0);
+    add(l, MI_ACTION, M_TL_PLANE, "Show recorded plane", "", hem_app_off_recorded_plane(app), 0);
 }
 
 static void add_log_rows(App *app, MList *l) {
@@ -1330,6 +1332,9 @@ static void menu_do(App *app, int menu, int id) {
     case M_TL_LIVE:
         hem_timeline_live(&app->tl);
         break;
+    case M_TL_PLANE:
+        hem_app_show_recorded_plane(app);
+        break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
         hem_app_copy_log(app,
                          app->ctx_log_line >= 0 ? app->ctx_log_line : (int)app->log_view.count - 1);
@@ -2079,6 +2084,24 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
                 }
             }
         }
+    }
+    /* the view's navigation, findable by its words: the view no longer draws a hint line, so
+     * the palette lists each gesture (WCAG 2.2 3.3.2); picking one opens the shortcuts list */
+    static const char *const nav[][2] = {
+        {"Orbit the 3D view, pan the slice", "Drag or two fingers"},
+        {"Pan the view", "Shift+drag"},
+        {"Zoom about the pointer", "Pinch or " MOD "scroll"},
+        {"Select an object in the 3D view", "Click"},
+        {"Fit the view", "F"},
+    };
+    for (size_t k = 0; k < sizeof nav / sizeof nav[0] && n < max; ++k) {
+        HemCommand *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->menu = MENU_HELP;
+        c->id = M_SHORTCUTS;
+        c->enabled = 1;
+        snprintf(c->path, sizeof c->path, "Navigate" PATH_SEP "%s", nav[k][0]);
+        snprintf(c->key, sizeof c->key, "%s", nav[k][1]);
     }
     return n;
 }
