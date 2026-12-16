@@ -205,7 +205,8 @@ int hem_project_get_meshes(HemFile *f, char **scene_json, char *err, size_t n) {
     const int nf = doc ? mesh_objects(doc, files, MAX_MESHES) : 0;
     int done = 0;
     const cJSON *e;
-    cJSON_ArrayForEach(e, rc == 0 ? index : NULL) {
+    const cJSON *list = rc == 0 ? index : (const cJSON *)NULL;
+    cJSON_ArrayForEach(e, list) {
         const char *file = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "file"));
         const char *chunk = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "chunk"));
         const char *hex = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "sha256"));
