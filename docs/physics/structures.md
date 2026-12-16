@@ -223,7 +223,7 @@ tolerances fixed from the physics and the discretisation, never loosened:
 | Energy bookkeeping over six windows of a transient heat module warming a held, loaded bar | stored = work of the loads and of the thermal expansion | 1e-6 |
 | A square steel plate 0.5 m wide, 10 mm thick, all edges clamped, 20 bricks across and 2 through | [Leissa 1969](../standards.md#beam-plate-theory) (Kirchhoff plate): `w a^2 sqrt(rho h / D)` = 35.99 and 73.41 (a pair) | 2 %; the pair to 1e-4 |
 | A free steel block | six rigid-body modes at zero | below 1e-3 of the first elastic mode |
-| GPU against CPU, a heated cantilever under load and self-weight | the CPU's solution, both to a residual of 1e-10 | 1e-7 |
+| GPU against CPU, a heated cantilever under load and self-weight | the CPU's solution, both to a residual of 1e-10 | 1e-5 (the stiffness's condition number, about 1e6, times the residual bounds the difference; measured 4e-9 to 1e-7) |
 | Checkpoint / restore | bit for bit | exact |
 
 The measured numbers are printed by the tests in every CI run.

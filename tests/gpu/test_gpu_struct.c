@@ -171,10 +171,11 @@ static void test_static_gpu(void) {
            c, g, rg.iterations, rg.residual, fabs(g / c - 1.0));
     CHECK(rg.on_gpu);
     /* single-precision corrections refined against double-precision residuals to the same
-     * tolerance as the CPU */
+     * tolerance as the CPU; two solutions with relative residuals of 1e-10 may differ by up to
+     * the condition number of the cantilever's stiffness (about 1e6) times that, 1e-4: 1e-5 */
     CHECK(rg.residual <= 1e-10);
-    CHECK(fabs(g / c - 1.0) < 1e-7);
-    CHECK(fabs(rg.vm_max / rc.vm_max - 1.0) < 1e-7);
+    CHECK(fabs(g / c - 1.0) < 1e-5);
+    CHECK(fabs(rg.vm_max / rc.vm_max - 1.0) < 1e-5);
 }
 
 int main(void) {

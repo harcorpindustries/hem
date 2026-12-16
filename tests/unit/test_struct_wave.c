@@ -423,8 +423,32 @@ static void test_examples(const char *dir) {
     for (size_t i = 0; dir && i < sizeof names / sizeof names[0]; ++i) {
         char path[1024], err[1024] = "";
         snprintf(path, sizeof path, "%s/world/%s", dir, names[i]);
+        /* on the CPU: unit tests keep leak checking, which a GPU driver's allocations defeat
+         * (gpu.struct covers the GPU) */
+        char *text = NULL;
+        FILE *fp = fopen(path, "rb");
+        long len = 0;
+        if (fp && fseek(fp, 0, SEEK_END) == 0 && (len = ftell(fp)) > 0 &&
+            fseek(fp, 0, SEEK_SET) == 0) {
+            text = (char *)calloc((size_t)len + 64, 1);
+            if (text && fread(text, 1, (size_t)len, fp) != (size_t)len) {
+                free(text);
+                text = NULL;
+            }
+        }
+        if (fp) {
+            fclose(fp);
+        }
+        char *kind = text ? strstr(text, "\"kind\": \"struct\",") : NULL;
+        if (kind) {
+            const char *ins = " \"device\": \"cpu\",";
+            const size_t at = (size_t)(kind - text) + strlen("\"kind\": \"struct\",");
+            memmove(text + at + strlen(ins), text + at, strlen(text + at) + 1);
+            memcpy(text + at, ins, strlen(ins));
+        }
         HemScene s;
-        int ok = hem_scene_load_json(path, &s, err, sizeof err) == 0;
+        int ok = kind && hem_scene_parse_json(text, &s, err, sizeof err) == 0;
+        free(text);
         HemWorld *w = ok ? hem_world_from_scene(&s, err, sizeof err) : NULL;
         if (ok) {
             hem_scene_free(&s);
