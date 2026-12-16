@@ -98,6 +98,8 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --glass-check         with --screenshot: fail unless the glass drawn over each\n"
+        "                        container's region matches the whole-frame blur\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
         "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
@@ -179,6 +181,9 @@ static int want_native_menu(const AppArgs *a) {
 #endif
 }
 
+/* --glass-check (glass_check() below) */
+static int g_glass_check;
+
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
     a->width = 1600;
@@ -223,6 +228,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
+        } else if (strcmp(s, "--glass-check") == 0) {
+            g_glass_check = 1;
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
             int wh[2];
             if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
@@ -3119,12 +3126,61 @@ static int controls_shot(App *app, const char *prefix) {
     return rc;
 }
 
+/* --glass-check: the frame drawn again with every glass pass over the whole of its level, as
+ * before the passes were cut to each container's region (src/app/glass_region.h), must be the
+ * same to the bit (DESIGN.md, "How HEM draws glass") */
+
+static int glass_check(App *app, const uint8_t *px, uint32_t row) {
+    HemGlass *g = &app->w->glass;
+    int layers = 0;
+    for (int i = 0; i < g->n; ++i) {
+        layers += g->blur[i];
+    }
+    g->whole = 1;
+    uint32_t row2 = 0;
+    uint8_t *ref = capture_frame(app, &row2);
+    g->whole = 0;
+    if (!ref || row2 != row) {
+        free(ref);
+        HEM_FAIL("glass check: cannot draw the frame again");
+        return -1;
+    }
+    const uint32_t w = (uint32_t)app->w->fb_w, h = (uint32_t)app->w->fb_h;
+    size_t differ = 0;
+    int worst = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint8_t *a = px + (size_t)y * row, *b = ref + (size_t)y * row;
+        for (uint32_t x = 0; x < w; ++x) {
+            int d = 0;
+            for (int c = 0; c < 4; ++c) {
+                const int e = abs((int)a[4 * x + c] - (int)b[4 * x + c]);
+                d = e > d ? e : d;
+            }
+            differ += d > 0;
+            worst = d > worst ? d : worst;
+        }
+    }
+    free(ref);
+    if (differ) {
+        HEM_FAIL("glass check: %zu of %u pixels differ from the whole-frame blur (at most %d)",
+                 differ, w * h, worst);
+        return -1;
+    }
+    HEM_INFO("glass check: %d blurred layer(s), every one of %u pixels the same as the "
+             "whole-frame blur",
+             layers, w * h);
+    return 0;
+}
+
 /* Render the current frame offscreen and save it as PNG (smoke test). */
 static int screenshot(App *app, const char *path) {
     uint32_t row = 0;
     uint8_t *px = capture_frame(app, &row);
     int rc = px ? hem_write_png_rgba8(path, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, px, row)
                 : -1;
+    if (rc == 0 && g_glass_check && glass_check(app, px, row) != 0) {
+        rc = -1;
+    }
     free(px);
     if (rc == 0) {
         HEM_INFO("screenshot: wrote %s (%dx%d)", path, app->w->fb_w, app->w->fb_h);

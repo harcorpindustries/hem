@@ -845,6 +845,20 @@ With glass on screen the frame is drawn into a copy and copied to the window at 
 bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
 no line.
 
+Each container's passes are drawn only over the texels it reaches (`src/app/glass_region.c`):
+the Gaussian's second pass over the texels its rectangle samples (and one more on each side
+for the antialiased edge and the sampler), the first pass over those grown by the taps, and
+each halving over what the level below it reads. A pass costs its texels on a software
+rasterizer (lavapipe on Linux and WARP on Windows, which CI's GUI tests use), and blurring
+the whole frame at every level for every container was most of a frame there: a menu or a
+sheet over static chrome is blurred at half size with 37 taps a pass. Inside the container
+the texels are the same numbers the whole-frame passes gave. `unit.glass_region` blurs random
+frames both ways in a model of the shader, with every texel outside the regions not a number,
+and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
+screenshot's frame again with every pass over the whole frame and fails if one pixel differs
+(`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
+CI).
+
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
 changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
@@ -1386,6 +1400,10 @@ the check mark and the rest) are vector paths: lines, triangles and circles as s
 their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
 same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
 whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+A software rasterizer runs every branch of the fragment shader for every pixel, so each
+kind's code is kept short: text and images return before the distance is taken, and the
+triangle's three edges are worked out without an array or a loop.
 
 Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
 clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
