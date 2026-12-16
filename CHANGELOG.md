@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The timeline gets a loop and markers. I and O set the loop's in and out point at the frame
+  on screen (Shift clears them); playback then goes round the loop. M adds a marker and
+  Shift+M removes it; Up and Down go to the previous and next one. On the track the loop is
+  the track twice as thick between two white ticks and a marker is a white diamond above it,
+  so shape, not colour, tells them apart ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). Every
+  command is in the bar's new **Loop and markers** button (keyboard and screen-reader
+  reachable), the timeline's context menu, Simulation > Loop and markers and Go to marker, and
+  the command palette. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `timeline_seek` takes
+  `loop_in`, `loop_out`, `clear_loop`, `add_marker`, `remove_marker`, `clear_markers` and
+  `marker`, and the state reports `timeline.loop` and `timeline.markers`. New tests
+  `unit.timeline_marks` and `gui.smoke_timeline_row_marks`.
 - The `.hem` project container (Phase 11b, first part): a versioned header, chunks compressed
   with Zstandard ([RFC 8878](docs/standards.md#zstd)) and checked by SHA-256
   ([FIPS 180-4](docs/standards.md#sha2)), binary32 ([IEEE 754-2019](docs/standards.md#ieee-754))
@@ -58,6 +69,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `project_recording`, and `hem-cli project export-recording` (PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) or CSV ([RFC 4180](docs/standards.md#csv)) frames, probes,
   recording.json). Tests `unit.project`, `unit.hemfile` (bounded round trip) and
   `unit.cli_export_recording`.
+
+### Fixed
+
+- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
+  integer atomics (it was a float added by compare-and-swap, whose result depended on the
+  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
+  bit; the resume test found it.
 
 ## [1.9.0] - 2026-12-16
 
@@ -207,10 +225,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
-- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
-  integer atomics (it was a float added by compare-and-swap, whose result depended on the
-  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
-  bit; the resume test found it.
 - After a run, the playback bar no longer disappears when the slice shows another plane than
   the recorded one: it is shown whenever there is a recording, in the slice and the 3D view, and
   offers **Recorded plane** (also Simulation > Show recorded plane and MCP `timeline_seek`

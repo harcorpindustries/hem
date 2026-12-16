@@ -54,6 +54,7 @@ typedef struct AppArgs {
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
+    int timeline_marks; /* smoke mode: a loop over 25..75 % and markers at 10, 50 and 90 % */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
@@ -104,6 +105,7 @@ static void usage(void) {
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
         "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
+        "  --timeline-marks      with --smoke-test: a loop and three markers on the timeline\n"
         "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
         "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
         "                        the plane and come back; fail if the playback bar goes (CI)\n"
@@ -224,6 +226,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                         : strcmp(argv[i], "sound") == 0   ? 3
                         : strcmp(argv[i], "flow") == 0    ? 4
                                                           : 0;
+        } else if (strcmp(s, "--timeline-marks") == 0) {
+            a->timeline_marks = 1;
         } else if (strcmp(s, "--timeline-shot") == 0 && i + 1 < argc) {
             a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
@@ -2183,12 +2187,28 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         } else if (key == GLFW_KEY_K) {
             tl->playing = 0;
         } else {
-            if (!tl->reviewing || tl->cursor >= tl->count - 1) {
-                hem_timeline_seek(tl, 0);
-            }
-            tl->playing = 1;
-            tl->play_acc = 0.0;
+            hem_timeline_play(tl);
         }
+    } else if ((key == GLFW_KEY_I || key == GLFW_KEY_O) && timeline_shown(app) &&
+               (shift || key == GLFW_KEY_O || app->sel_kind != HEM_SEL_OBJECT)) {
+        /* the loop's in and out points at the frame on screen; Shift clears one (I with an
+         * object selected stays Isolate) */
+        HemTimeline *tl = &app->tl;
+        if (key == GLFW_KEY_I) {
+            if (shift) {
+                hem_tl_clear_in(&tl->marks);
+            } else {
+                hem_timeline_set_in_here(tl);
+            }
+        } else if (shift) {
+            hem_tl_clear_out(&tl->marks);
+        } else {
+            hem_timeline_set_out_here(tl);
+        }
+    } else if (key == GLFW_KEY_M && timeline_shown(app)) {
+        hem_timeline_marker_here(&app->tl, !shift); /* M adds a marker, Shift+M removes it */
+    } else if ((key == GLFW_KEY_UP || key == GLFW_KEY_DOWN) && timeline_shown(app)) {
+        hem_timeline_go_marker(&app->tl, key == GLFW_KEY_DOWN ? 1 : -1); /* the previous, next */
     } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
         hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
@@ -3521,6 +3541,33 @@ static char *agent_state(App *app) {
         const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
         cJSON_AddNumberToObject(tl, "step", app->tl.step[at]);
     }
+    {
+        /* the loop (steps of recorded frames, null when unset; first_frame and last_frame
+         * are what playback loops over) and the markers, ascending */
+        const HemTlMarks *mk = &app->tl.marks;
+        cJSON *loop = cJSON_AddObjectToObject(tl, "loop");
+        if (mk->has_in) {
+            cJSON_AddNumberToObject(loop, "in", mk->in);
+        } else {
+            cJSON_AddNullToObject(loop, "in");
+        }
+        if (mk->has_out) {
+            cJSON_AddNumberToObject(loop, "out", mk->out);
+        } else {
+            cJSON_AddNullToObject(loop, "out");
+        }
+        int first = 0, last = 0;
+        const int on = hem_tl_loop_frames(mk, app->tl.step, app->tl.count, &first, &last);
+        cJSON_AddBoolToObject(loop, "on", on);
+        if (on) {
+            cJSON_AddNumberToObject(loop, "first_frame", first);
+            cJSON_AddNumberToObject(loop, "last_frame", last);
+        }
+        cJSON *marks = cJSON_AddArrayToObject(tl, "markers");
+        for (int i = 0; i < mk->n; ++i) {
+            cJSON_AddItemToArray(marks, cJSON_CreateNumber(mk->marker[i]));
+        }
+    }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
     if (sim->has_setup) {
@@ -3551,6 +3598,86 @@ static int unsaved_work(App *app) {
     }
     hem_history_track(&app->hist, &app->sim.scene);
     return hem_history_unsaved(&app->hist);
+}
+
+/* MCP timeline_seek's loop and markers (the bar's Loop and markers menu): loop_in and
+ * loop_out set a point at the recorded frame at or before a solver step, -1 clears it;
+ * clear_loop clears both; add_marker and remove_marker take a solver step, clear_markers
+ * drops them all; marker "next" or "previous" shows the next or previous one from the frame
+ * on screen (after any frame, fraction or step in the same request). 0, or -1 with `err`. */
+static int timeline_marks_request(App *app, const cJSON *req, int navigate, char *err,
+                                  size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    if (navigate) {
+        const cJSON *mk = cJSON_GetObjectItemCaseSensitive(req, "marker");
+        if (!mk) {
+            return 0;
+        }
+        const char *dir = cJSON_GetStringValue(mk);
+        if (!dir || (strcmp(dir, "next") != 0 && strcmp(dir, "previous") != 0)) {
+            snprintf(err, err_size, "marker: next or previous");
+            return -1;
+        }
+        if (!hem_timeline_go_marker(tl, strcmp(dir, "next") == 0 ? 1 : -1)) {
+            snprintf(err, err_size, "no marker %s the frame on screen",
+                     strcmp(dir, "next") == 0 ? "after" : "before");
+            return -1;
+        }
+        return 0;
+    }
+    static const char *const keys[] = {"loop_in", "loop_out", "add_marker", "remove_marker"};
+    uint32_t at[4] = {0, 0, 0, 0};
+    int set[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(req, keys[k]);
+        if (!v) {
+            continue;
+        }
+        const double lo = k < 2 ? -1.0 : 0.0;
+        if (!cJSON_IsNumber(v) || v->valuedouble < lo || v->valuedouble > 4294967295.0 ||
+            v->valuedouble != floor(v->valuedouble)) {
+            snprintf(err, err_size, "%s: a solver step, 0 or more%s", keys[k],
+                     k < 2 ? " (-1 clears it)" : "");
+            return -1;
+        }
+        if (v->valuedouble >= 0.0 && tl->count < 1) {
+            snprintf(err, err_size, "%s: nothing recorded yet: run first", keys[k]);
+            return -1;
+        }
+        set[k] = v->valuedouble < 0.0 ? -1 : 1;
+        at[k] = set[k] > 0 ? hem_timeline_snap(tl, (uint32_t)v->valuedouble) : 0;
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_loop"))) {
+        hem_tl_clear_loop(&tl->marks);
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_markers"))) {
+        tl->marks.n = 0;
+    }
+    if (set[0] < 0) {
+        hem_tl_clear_in(&tl->marks);
+    }
+    if (set[1] < 0) {
+        hem_tl_clear_out(&tl->marks);
+    }
+    if (set[0] > 0 && set[1] > 0 && at[0] > at[1]) {
+        snprintf(err, err_size, "loop_in is after loop_out");
+        return -1;
+    }
+    if (set[0] > 0) {
+        hem_tl_set_in(&tl->marks, at[0]);
+    }
+    if (set[1] > 0) {
+        hem_tl_set_out(&tl->marks, at[1]);
+    }
+    if (set[3] > 0 && hem_tl_marker_remove(&tl->marks, at[3]) != 0) {
+        snprintf(err, err_size, "remove_marker: no marker at step %u", at[3]);
+        return -1;
+    }
+    if (set[2] > 0 && hem_tl_marker_add(&tl->marks, at[2]) < 0) {
+        snprintf(err, err_size, "add_marker: at most %d markers", HEM_TL_MAX_MARKERS);
+        return -1;
+    }
+    return 0;
 }
 
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
@@ -3872,11 +3999,17 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         if (rc == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "recorded_plane"))) {
             hem_app_show_recorded_plane(app); /* the bar's Recorded plane */
         }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 0, err, err_size);
+        }
+        const int marks_only = !fr && !fx && !st && !pl &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "live") &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "marker");
         if (rc != 0) {
             /* (a bad speed: nothing else changes) */
         } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
             hem_timeline_live(&app->tl);
-        } else if (app->tl.count < 1) {
+        } else if (app->tl.count < 1 && !marks_only) {
             rc = -1;
             snprintf(err, err_size, "nothing recorded yet: run first");
         } else if (cJSON_IsNumber(fr)) {
@@ -3892,11 +4025,15 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                                   hem_timeline_frame_at_step(&app->tl, (uint32_t)st->valuedouble));
             }
         }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 1, err, err_size);
+        }
         if (rc == 0 && cJSON_IsBool(pl)) {
-            if (cJSON_IsTrue(pl) && !app->tl.reviewing) {
-                hem_timeline_seek(&app->tl, 0);
+            if (cJSON_IsTrue(pl)) {
+                hem_timeline_play(&app->tl); /* within the loop when one is set */
+            } else {
+                app->tl.playing = 0;
             }
-            app->tl.playing = cJSON_IsTrue(pl);
         }
     } else if (strcmp(a, "apply") == 0) {
         /* Edit > Apply edits: the grid is rebuilt from the scene as edited */
@@ -7210,6 +7347,15 @@ int main(int argc, char **argv) {
         hem_timeline_update(&app.tl, ui_clock(&app, frame_dt), hem_timeline_fps(app.tl.speed));
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
+        }
+        if (args.smoke_frames > 0 && args.timeline_marks && app.frame == args.smoke_frames - 8 &&
+            app.tl.count > 1) {
+            const int last = app.tl.count - 1;
+            hem_tl_set_in(&app.tl.marks, app.tl.step[last / 4]);
+            hem_tl_set_out(&app.tl.marks, app.tl.step[3 * last / 4]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 10]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 2]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[9 * last / 10]);
         }
         if (args.gesture && args.smoke_frames > 0) {
             smoke_gesture(&app, app.frame - (args.smoke_frames - 24));

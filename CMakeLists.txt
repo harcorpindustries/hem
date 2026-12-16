@@ -303,6 +303,7 @@ if(HEM_BUILD_APP)
     src/app/slice.c
     src/app/start.c
     src/app/timeline.c
+    src/app/timeline_marks.c
     src/app/view3d.c
     src/app/volume.c
     src/app/tour.c

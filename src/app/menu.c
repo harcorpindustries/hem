@@ -15,6 +15,7 @@
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
+#include "io/si_units.h"
 #include "io/text_safe.h"
 #include "platform/menubar.h"
 #include "platform/paths.h"
@@ -146,6 +147,16 @@ enum {
     M_TL_START,
     M_TL_PLANE,
     M_TL_LIVE,
+    M_TL_IN, /* the loop and markers, at the frame on screen */
+    M_TL_OUT,
+    M_TL_CLEAR_IN,
+    M_TL_CLEAR_OUT,
+    M_TL_CLEAR_LOOP,
+    M_TL_MARK_ADD,
+    M_TL_MARK_REMOVE,
+    M_TL_MARK_PREV,
+    M_TL_MARK_NEXT,
+    M_TL_MARK_CLEAR,
     M_LOG_COPY_LINE,
     M_LOG_COPY_ALL,
     M_LOG_CLEAR,
@@ -189,7 +200,8 @@ enum {
     M_DOCK = 1301,         /* a panel window: put the panel back in the main window */
     M_SOUND_PROBE0 = 1400, /* the Sound view shows probe k */
     M_FLOW_QTY0 = 1500,    /* the Flow view shows quantity k */
-    M_FLOW_AXIS0 = 1600    /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
+    M_FLOW_AXIS0 = 1600,   /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
+    M_TL_MARKER0 = 1700    /* the timeline shows marker k (Go to marker) */
 };
 
 enum {
@@ -207,7 +219,9 @@ enum {
     SUB_COLLAPSE,
     SUB_LOG,
     SUB_NEWVIEW,
-    SUB_WINDOWS
+    SUB_WINDOWS,
+    SUB_TL_LOOP,   /* Simulation > Loop and markers */
+    SUB_TL_MARKERS /* ... > Go to marker */
 };
 
 static float g_scroll_main, g_scroll_sub; /* px the open menu and submenu are scrolled */
@@ -394,6 +408,34 @@ static void add_timeline_rows(App *app, MList *l) {
     add(l, MI_ACTION, M_TL_PLANE, "Show recorded plane", "", hem_app_off_recorded_plane(app), 0);
 }
 
+/* The loop and the markers (DESIGN.md, "Timeline"): in the Simulation menu's Loop and markers,
+ * the timeline's context menu and the bar's Loop and markers button. */
+static void add_loop_rows(App *app, MList *l, int with_markers_sub) {
+    const HemTimeline *tl = &app->tl;
+    const int rec = tl->count > 1;
+    const int at = hem_timeline_at(tl);
+    const HemTlMarks *m = &tl->marks;
+    add(l, MI_ACTION, M_TL_IN, "Set loop in", "I", rec, 0);
+    add(l, MI_ACTION, M_TL_OUT, "Set loop out", "O", rec, 0);
+    add(l, MI_ACTION, M_TL_CLEAR_IN, "Clear loop in", "Shift+I", rec && m->has_in, 0);
+    add(l, MI_ACTION, M_TL_CLEAR_OUT, "Clear loop out", "Shift+O", rec && m->has_out, 0);
+    add(l, MI_ACTION, M_TL_CLEAR_LOOP, "Clear loop", "", rec && hem_tl_loop_on(m), 0);
+    sep(l);
+    const int here = rec && at >= 0 && hem_tl_marker_at(m, tl->step[at]);
+    add(l, MI_ACTION, M_TL_MARK_ADD, "Add marker", "M", rec && !here && m->n < HEM_TL_MAX_MARKERS,
+        0);
+    add(l, MI_ACTION, M_TL_MARK_REMOVE, "Remove marker", "Shift+M", here, 0);
+    uint32_t to;
+    add(l, MI_ACTION, M_TL_MARK_PREV, "Previous marker", "Up",
+        rec && at >= 0 && hem_tl_marker_near(m, tl->step[at], -1, &to), 0);
+    add(l, MI_ACTION, M_TL_MARK_NEXT, "Next marker", "Down",
+        rec && at >= 0 && hem_tl_marker_near(m, tl->step[at], 1, &to), 0);
+    if (with_markers_sub) {
+        add(l, MI_SUB, SUB_TL_MARKERS, "Go to marker", "", rec && m->n > 0, 0);
+    }
+    add(l, MI_ACTION, M_TL_MARK_CLEAR, "Clear markers", "", rec && m->n > 0, 0);
+}
+
 static void add_log_rows(App *app, MList *l) {
     add(l, MI_ACTION, M_LOG_COPY_LINE, "Copy line", "", app->log_view.count > 0, 0);
     add(l, MI_ACTION, M_LOG_COPY_ALL, "Copy all", "", app->log_view.count > 0, 0);
@@ -567,6 +609,8 @@ static void context_items(App *app, MList *l) {
         add(l, MI_ACTION, M_RESET, "Reset fields", "R", sim->has_setup, 0);
         sep(l);
         add_timeline_rows(app, l);
+        sep(l);
+        add_loop_rows(app, l, 1);
         break;
     }
     case HEM_CTX_LOG:
@@ -648,6 +692,9 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_ACTION, M_STEP, "Step once", ".", scene && !running, 0);
         add(l, MI_ACTION, M_RESET, "Reset fields", "R", sim->has_setup, 0);
         add_timeline_rows(app, l);
+        add(l, MI_SUB, SUB_TL_LOOP, "Loop and markers", "", app->tl.count > 1, 0);
+        add(l, MI_SUB, SUB_TL_MARKERS, "Go to marker", "", app->tl.count > 1 && app->tl.marks.n > 0,
+            0);
         sep(l);
         add(l, MI_ACTION, M_SWEEP, locked ? "Cancel S-parameter sweep" : "Run S-parameter sweep",
             "", scene && sim->scene.n_ports > 0, 0);
@@ -823,6 +870,18 @@ static void sub_items(App *app, int sub, MList *l) {
         }
         break;
     }
+    case SUB_TL_LOOP: /* (a submenu holds no submenu: Go to marker is beside it) */
+        add_loop_rows(app, l, 0);
+        break;
+    case SUB_TL_MARKERS:
+        for (int i = 0; i < app->tl.marks.n; ++i) {
+            char label[64], t[32];
+            const uint32_t step = app->tl.marks.marker[i];
+            hem_format_time(app->sim.has_setup ? step * app->sim.setup.dt : 0.0, t, sizeof t);
+            snprintf(label, sizeof label, "Step %u \xc2\xb7 %s", step, t);
+            add(l, MI_ACTION, M_TL_MARKER0 + i, label, "", 1, 0);
+        }
+        break;
     case SUB_SPEED:
         for (int i = 0; i < N_SPF; ++i) {
             char label[32];
@@ -923,6 +982,15 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_TL_MARKER0) {
+        const int k = id - M_TL_MARKER0;
+        if (k < app->tl.marks.n) {
+            app->tl.playing = 0;
+            hem_timeline_seek(&app->tl,
+                              hem_timeline_frame_at_step(&app->tl, app->tl.marks.marker[k]));
+        }
+        return;
+    }
     if (id >= M_FLOW_AXIS0) {
         app->fv.axis = id - M_FLOW_AXIS0 > 2 ? -1 : id - M_FLOW_AXIS0;
         app->fv.position = NAN; /* the middle of the new plane */
@@ -1339,6 +1407,34 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_TL_PLANE:
         hem_app_show_recorded_plane(app);
+        break;
+    case M_TL_IN:
+        hem_timeline_set_in_here(&app->tl);
+        break;
+    case M_TL_OUT:
+        hem_timeline_set_out_here(&app->tl);
+        break;
+    case M_TL_CLEAR_IN:
+        hem_tl_clear_in(&app->tl.marks);
+        break;
+    case M_TL_CLEAR_OUT:
+        hem_tl_clear_out(&app->tl.marks);
+        break;
+    case M_TL_CLEAR_LOOP:
+        hem_tl_clear_loop(&app->tl.marks);
+        break;
+    case M_TL_MARK_ADD:
+        hem_timeline_marker_here(&app->tl, 1);
+        break;
+    case M_TL_MARK_REMOVE:
+        hem_timeline_marker_here(&app->tl, 0);
+        break;
+    case M_TL_MARK_PREV:
+    case M_TL_MARK_NEXT:
+        hem_timeline_go_marker(&app->tl, id == M_TL_MARK_NEXT ? 1 : -1);
+        break;
+    case M_TL_MARK_CLEAR:
+        app->tl.marks.n = 0;
         break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
         hem_app_copy_log(app,
