@@ -219,6 +219,11 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->combo.label_normal = hem_nk(HEM_COL_TEXT, 255);
     s->combo.label_hover = hem_nk(HEM_COL_TITLE, 255);
     s->combo.label_active = hem_nk(HEM_COL_TITLE, 255);
+    /* no triangle: hem_ui_combo_chevron() draws a small chevron (Nuklear's own chevron
+     * symbol strokes at the border width, which is 0 here) */
+    s->combo.sym_normal = NK_SYMBOL_NONE;
+    s->combo.sym_hover = NK_SYMBOL_NONE;
+    s->combo.sym_active = NK_SYMBOL_NONE;
     s->combo.symbol_normal = hem_nk(HEM_COL_TEXT, 255); /* label-3 is below 4.5:1 on a fill */
     s->combo.symbol_hover = hem_nk(HEM_COL_TITLE, 255);
     s->combo.button.normal = nk_style_item_color(none);
@@ -243,16 +248,46 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
                  n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
 }
 
+/* Rule (a): a status colour on glass sits on a solid patch. The patch holds the whole text
+ * (a value with its unit) with equal padding, on the side the text is aligned to: the text is
+ * drawn inset by the padding, so the patch's outer edge is the widget's (the chart's edge in
+ * the Probes panel), at every interface size. 1 when it drew the label. */
+static int patched_label(struct nk_context *ctx, struct nk_rect b, const char *text, unsigned hex,
+                         nk_flags align) {
+    if (!hem_ui_on_glass() || !hem_ui_text_patch_needed(hex)) {
+        return 0;
+    }
+    struct nk_rect w;
+    if (nk_widget(&w, ctx) == NK_WIDGET_INVALID) {
+        return 1;
+    }
+    (void)b;
+    const struct nk_user_font *f = ctx->style.font;
+    const int n = (int)strlen(text);
+    const float m = 0.15f * f->height, pad = 2.0f * m;
+    float tw = f->width(f->userdata, f->height, text, n);
+    tw = tw < w.w - 2.0f * pad ? tw : w.w - 2.0f * pad;
+    float x = w.x + pad;
+    if (align & NK_TEXT_ALIGN_RIGHT) {
+        x = w.x + w.w - pad - tw;
+    } else if (align & NK_TEXT_ALIGN_CENTERED) {
+        x = w.x + 0.5f * (w.w - tw);
+    }
+    const struct nk_rect t = nk_rect(x, w.y + 0.5f * (w.h - f->height), tw, f->height);
+    struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    hem_ui_text_patch(cv, t, hex);
+    nk_draw_text(cv, nk_rect(t.x, t.y, t.w + 1.0f, t.h), text, n, f, nk_rgba(0, 0, 0, 0),
+                 hem_nk(hem_ui_text_color(hex), 255));
+    hem_ui_audit_patch(t, hex);
+    return 1;
+}
+
 void hem_ui_label(struct nk_context *ctx, const char *text, unsigned hex, nk_flags align) {
     /* a label names the control drawn next to it for screen readers too */
     const struct nk_rect b = nk_widget_bounds(ctx);
     hem_a11y_ui_label(ctx, text, b);
-    if (hem_ui_on_glass()) { /* rule (a): a status colour on glass sits on a solid patch */
-        const struct nk_user_font *f = ctx->style.font;
-        const float w = f->width(f->userdata, f->height, text, (int)strlen(text));
-        hem_ui_text_patch(
-            nk_window_get_canvas(ctx),
-            nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w, f->height), hex);
+    if (patched_label(ctx, b, text, hex, align)) {
+        return;
     }
     nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
 }
@@ -263,14 +298,9 @@ void hem_ui_mono(struct nk_context *ctx, const char *text, unsigned hex, nk_flag
     if (g_font_mono) {
         nk_style_push_font(ctx, g_font_mono);
     }
-    if (hem_ui_on_glass()) {
-        const struct nk_user_font *f = ctx->style.font;
-        const float w = f->width(f->userdata, f->height, text, (int)strlen(text));
-        hem_ui_text_patch(
-            nk_window_get_canvas(ctx),
-            nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, w < b.w ? w : b.w, f->height), hex);
+    if (!patched_label(ctx, b, text, hex, align)) {
+        nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
     }
-    nk_label_colored(ctx, text, align, hem_nk(hem_ui_text_color(hex), 255));
     if (g_font_mono) {
         nk_style_pop_font(ctx);
     }

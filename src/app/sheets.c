@@ -518,8 +518,11 @@ static void palette_sheet(App *app) {
 
 /* ------------------------------------------------------------ settings */
 
-static const char *const k_settings_tabs[] = {"General", "Navigation", "Simulation", "Display",
-                                              "Device"};
+static const char *const k_settings_tabs[] = {"General",    "Appearance", "Navigation",
+                                              "Simulation", "Display",    "Device"};
+/* the page of each tab (Appearance came after the others were numbered) */
+#define PAGE_APPEARANCE 10
+static const int k_settings_page[] = {0, PAGE_APPEARANCE, 1, 2, 3, 4};
 #define N_SETTINGS_TABS ((int)(sizeof k_settings_tabs / sizeof k_settings_tabs[0]))
 
 static void settings_note(App *app, const char *text) {
@@ -567,25 +570,6 @@ static void settings_page(App *app, int tab) {
         settings_toggle(app, "Screen reader support", &app->prefs.screen_reader, 1);
         settings_note(app, "Tells screen readers (VoiceOver, Narrator, NVDA, Orca) what is on "
                            "the screen. A change takes effect when HEM starts again.");
-        {
-            /* text and controls together, 100 % to 200 % (View > Interface size) */
-            static const char *const sizes[] = {"100 %", "125 %", "150 %", "175 %", "200 %"};
-            const int n = (int)(sizeof sizes / sizeof sizes[0]);
-            int cur = (hem_ui_size_clamp(app->prefs.ui_size) - HEM_UI_SIZE_MIN) / HEM_UI_SIZE_STEP;
-            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
-            nk_layout_row_template_push_dynamic(ctx);
-            nk_layout_row_template_end(ctx);
-            hem_ui_label(ctx, "Interface size", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
-            const float w = nk_widget_width(ctx);
-            const int next = hem_ui_combo(ctx, sizes, n, cur, (int)S(HEM_UI_ROW),
-                                          nk_vec2(w, S(HEM_UI_ROW + 4) * (float)n + S(12)));
-            if (next != cur) {
-                hem_app_set_ui_size(app, HEM_UI_SIZE_MIN + next * HEM_UI_SIZE_STEP);
-            }
-            settings_note(app, "Text and controls together, up to twice the size. " MOD "= and " MOD
-                               "- change it anywhere, " MOD "0 goes back.");
-        }
         break;
     case 1:
         settings_toggle(app, "Trackpad scroll zooms", &app->prefs.scroll_zoom, 1);
@@ -637,13 +621,173 @@ static void settings_page(App *app, int tab) {
                          (int)S(HEM_UI_ROW), nk_vec2(w, S(HEM_UI_ROW + 4) * 4 + S(12)));
         settings_note(app, "The Display menu and the Simulation panel's Display section have "
                            "these too.");
-        settings_mode(app, "Reduce transparency", &app->prefs.reduce_transparency);
+        settings_note(app, "Glass, contrast and motion are under Appearance.");
+        break;
+    }
+    case PAGE_APPEARANCE: {
+        {
+            /* text and controls together, 75 % to 200 % of the system's own size in 5 % steps
+             * (WCAG 2.2 1.4.4 asks for 200 %); the layout follows the handle live, the fonts are
+             * baked again once it rests (follow_display_scale) */
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_push_static(ctx, S(72));
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Interface size", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            int v = hem_ui_size_clamp(app->prefs.ui_size);
+            const int was = v;
+            HemA11yNode *ak =
+                hem_a11y_ui_add(ctx, HEM_A11Y_SLIDER, "Interface size", nk_widget_bounds(ctx));
+            if (ak) {
+                ak->has_num = 1;
+                ak->num = v;
+                ak->num_min = HEM_UI_SIZE_MIN;
+                ak->num_max = HEM_UI_SIZE_MAX;
+                ak->num_step = HEM_UI_SIZE_STEP;
+                snprintf(ak->value, sizeof ak->value, "%d %%", v);
+                ak->actions |=
+                    HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT | HEM_A11Y_ACT_SET_VALUE;
+                HemA11yAction act;
+                if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_INCREMENT, NULL)) {
+                    v += HEM_UI_SIZE_STEP;
+                } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+                    v -= HEM_UI_SIZE_STEP;
+                } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &act) && act.has_num) {
+                    v = (int)(act.num + 0.5);
+                }
+            }
+            /* the slider ends at the largest size the screen takes, and shows the size in
+             * effect */
+            const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN
+                                 ? app->w->scale_info.max_pct
+                                 : HEM_UI_SIZE_MAX;
+            if (ak) {
+                ak->num_max = most;
+            }
+            v = v > most ? most : v;
+            {
+                const struct nk_rect sb = nk_widget_bounds(ctx);
+                app->w->r_size_slider = (HemRect){sb.x, sb.y, sb.w, sb.h};
+            }
+            nk_slider_int(ctx, HEM_UI_SIZE_MIN, &v, most, HEM_UI_SIZE_STEP);
+            v = hem_ui_size_clamp(v);
+            char pct[16];
+            snprintf(pct, sizeof pct, "%d %%",
+                     app->w->scale_info.capped ? hem_app_ui_size_now(app) : v);
+            hem_ui_mono(ctx, pct, HEM_COL_TITLE, NK_TEXT_LEFT); /* clear of the scrollbar */
+            if (v != was) {
+                hem_app_set_ui_size(app, v);
+            }
+            settings_toggle(app, "Comfortable for this screen", &app->prefs.ui_comfortable, 1);
+            if (app->w->scale_info.capped || most < HEM_UI_SIZE_MAX) {
+                char held[200];
+                snprintf(held, sizeof held,
+                         "%d %% is the largest that fits this screen: the layout needs 960 x 540 "
+                         "points.",
+                         app->w->scale_info.capped ? hem_app_ui_size_now(app) : most);
+                settings_note(app, held);
+            }
+            settings_note(app, "100 % is the size the system gives apps. Comfortable for this "
+                               "screen first sizes text for reading at arm's length from the "
+                               "screen's physical size. " MOD "= and " MOD "- change the size "
+                               "in 5 % steps anywhere, " MOD "0 goes back to 100 %.");
+        }
+        {
+            /* Glass: Auto follows the system's Reduce Transparency (the same setting) */
+            static const char *const glass[3] = {"Auto", "On", "Off"};
+            int *rt = &app->prefs.reduce_transparency;
+            const int cur = *rt == HEM_PREF_ON ? 2 : (*rt == HEM_PREF_OFF ? 1 : 0);
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Glass", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float w = nk_widget_width(ctx);
+            {
+                const struct nk_rect gb = nk_widget_bounds(ctx);
+                app->w->r_glass_combo = (HemRect){gb.x, gb.y, gb.w, gb.h};
+            }
+            const int next = hem_ui_combo(ctx, glass, 3, cur, (int)S(HEM_UI_ROW),
+                                          nk_vec2(w, S(HEM_UI_ROW + 4) * 3 + S(12)));
+            if (next != cur) {
+                *rt = next == 0 ? HEM_PREF_SYSTEM : (next == 1 ? HEM_PREF_OFF : HEM_PREF_ON);
+                hem_prefs_save(&app->prefs);
+                hem_app_update_display(app);
+            }
+        }
+        {
+            /* how transparent: a bias inside the contrast-safe range, never past 4.5:1 */
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_static(ctx, S(80));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_push_static(ctx, S(112));
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Glass transparency", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            hem_ui_label(ctx, "More solid", HEM_COL_TEXT_DIM, NK_TEXT_RIGHT);
+            int v = (int)(app->prefs.glass_transparency * 20.0f + 0.5f);
+            const int was = v;
+            HemA11yNode *ak =
+                hem_a11y_ui_add(ctx, HEM_A11Y_SLIDER, "Glass transparency", nk_widget_bounds(ctx));
+            if (ak) {
+                ak->has_num = 1;
+                ak->num = v;
+                ak->num_min = 0;
+                ak->num_max = 20;
+                ak->num_step = 1.0;
+                snprintf(ak->value, sizeof ak->value, "%d %%", v * 5);
+                ak->actions |=
+                    HEM_A11Y_ACT_INCREMENT | HEM_A11Y_ACT_DECREMENT | HEM_A11Y_ACT_SET_VALUE;
+                HemA11yAction act;
+                if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_INCREMENT, NULL)) {
+                    v = v < 20 ? v + 1 : 20;
+                } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_DECREMENT, NULL)) {
+                    v = v > 0 ? v - 1 : 0;
+                } else if (hem_a11y_ui_take(ak, HEM_A11Y_ACT_SET_VALUE, &act) && act.has_num) {
+                    v = (int)(act.num + 0.5);
+                    v = v < 0 ? 0 : (v > 20 ? 20 : v);
+                }
+            }
+            nk_slider_int(ctx, 0, &v, 20, 1);
+            hem_ui_label(ctx, "Most transparent", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            if (v != was) {
+                app->prefs.glass_transparency = (float)v / 20.0f;
+                hem_prefs_save(&app->prefs);
+                hem_app_update_display(app);
+            }
+        }
         settings_mode(app, "Increase contrast", &app->prefs.increase_contrast);
         settings_mode(app, "Reduce motion", &app->prefs.reduce_motion);
-        settings_note(app, "Either of the first two draws menus, sheets and the panels over the "
-                           "view solid instead of glass. Reduce motion stops the springs and "
-                           "the glass bend. Follow the system uses the setting of the same name "
-                           "in the system's accessibility settings, where there is one.");
+        settings_toggle(app, "Refraction bend", &app->prefs.refraction_bend, 1);
+        settings_note(app, "Glass and Increase contrast draw menus, sheets and the panels over "
+                           "the view solid when they ask for it; Auto and Follow the system use "
+                           "the system's setting of the same name. However transparent, glass "
+                           "keeps text at 4.5:1 over what is behind it. The bend shows only "
+                           "over a still background, and not under Reduce motion.");
+        {
+            /* a preview: glass over a sample gradient (an illustration, not data) */
+            nk_layout_row_dynamic(ctx, S(88), 1);
+            struct nk_rect pb;
+            if (nk_widget(&pb, ctx) != NK_WIDGET_INVALID) {
+                struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+                const struct nk_color c0 = nk_rgb(0x44, 0x01, 0x54), c1 = nk_rgb(0x21, 0x91, 0x8C);
+                const struct nk_color c2 = nk_rgb(0xFD, 0xE7, 0x25);
+                nk_fill_rect_multi_color(cv, nk_rect(pb.x, pb.y, pb.w * 0.5f, pb.h), c0, c1, c1,
+                                         c0);
+                nk_fill_rect_multi_color(cv, nk_rect(pb.x + pb.w * 0.5f, pb.y, pb.w * 0.5f, pb.h),
+                                         c1, c2, c2, c1);
+                const struct nk_rect gc =
+                    nk_rect(pb.x + S(24), pb.y + S(12), pb.w - S(48), pb.h - S(24));
+                hem_ui_glass(cv, gc, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, 0);
+                const struct nk_user_font *f = ctx->style.font;
+                hem_ui_text_bottom(cv, f, gc.x + S(16), gc.y + S(8) + f->height, "Preview",
+                                   HEM_COL_TITLE);
+                hem_ui_text_bottom(cv, f, gc.x + S(16), gc.y + S(14) + 2.0f * f->height,
+                                   "Glass keeps label and label-2 text at 4.5:1", HEM_COL_TEXT);
+                hem_a11y_ui_add(ctx, HEM_A11Y_IMAGE, "Preview of glass over a gradient", pb);
+            }
+        }
         break;
     }
     default: {
@@ -697,7 +841,8 @@ static void settings_sheet(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.group_padding, nk_vec2(0, 0));
     if (nk_group_begin(ctx, "settings_page", 0)) {
         settings_page(app,
-                      ((app->settings_tab % N_SETTINGS_TABS) + N_SETTINGS_TABS) % N_SETTINGS_TABS);
+                      k_settings_page[((app->settings_tab % N_SETTINGS_TABS) + N_SETTINGS_TABS) %
+                                      N_SETTINGS_TABS]);
         nk_group_end(ctx);
     }
     nk_style_pop_vec2(ctx);
@@ -749,6 +894,15 @@ void hem_sheet_frame(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "sheet", full, NK_WINDOW_NO_SCROLLBAR)) {
         nk_window_set_focus(ctx, "sheet");
+        /* a sheet is modal: it always takes the input. Nuklear makes a window read-only when
+         * another window was above it as it began (a notice that came up after it, as the
+         * Interface size slider's does); the flag stayed after the sheet was brought back to
+         * the top, and every control in the sheet stopped answering */
+        struct nk_window *sw = ctx->current;
+        sw->flags &= ~(nk_flags)NK_WINDOW_ROM;
+        if (sw->layout) {
+            sw->layout->flags &= ~(nk_flags)NK_WINDOW_ROM;
+        }
         switch (shown) {
         case HEM_SHEET_SHORTCUTS:
             shortcuts_sheet(app);

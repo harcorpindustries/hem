@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The timeline row gains previous and next frame buttons around Play (now the white primary),
+  **Go to** with a typed step, and **Speed** (0.25x, 1x, 4x, 16x, 30 fps, 60 fps); Shift with
+  Left and Right steps ten frames, and J, K and L step back, pause and play. MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  `timeline_seek` takes `step`, `speed` and `play`.
+- Settings > Appearance: interface size, glass (Auto, On, Off), glass transparency (a slider
+  that only biases the adaptive tint, never under 4.5:1), increase contrast, reduce motion and
+  the refraction bend, with a live preview of glass over a sample gradient. Each is saved in the
+  prefs, is a named control for screen readers and is read and set over MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `glass_transparency` and `refraction_bend` join
+  the `app_control` view action. The glass and motion settings move here from Display, and
+  the interface size from General.
+- Adaptive glass tint: each frame the glass renderer reads the brightest backdrop under every
+  container (the largest channel of its blurred backdrop, never a mean) and takes the lightest
+  black tint, from Harc's 60 % to 82 %, that keeps label and label-2 text at 4.5:1
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.3) over it. More tint comes at once; less eases in
+  over about 150 ms, at once under Reduce Motion. `unit.contrast` proves the tint over every
+  backdrop; new screenshots `smoke_glass_field`, `smoke_glass_3d` and `smoke_glass_dark`.
+- Adaptive size: text and controls are sized for the screen. Auto (the new default) starts
+  from the system's display scale and fine-tunes it within -20 % and +25 % so the body text's
+  capitals are about 21 minutes of arc tall at 600 mm
+  ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)), from the monitor's physical size,
+  and keeps the system's scale when the monitor reports none or an implausible one. A chosen
+  size now runs from 75 % to 200 %; whichever, the capital stays at 16 minutes of arc or more
+  and a row at the 24 CSS px target size or more ([WCAG 2.2](docs/standards.md#wcag) 2.5.8).
+  Moving the window to another monitor re-sizes it. Cmd/Ctrl+0 goes back to Auto; the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) view action takes `interface_size_auto` and
+  reports `view.display_size`. The layout follows the window's width with hysteresis:
+  compact windows close the side columns to drawers, wide ones put Simulation beside Probes.
+  `HEM_SCREEN` simulates a monitor; new tests `unit.ui_scale`, `gui.smoke_screen_*` and
+  `gui.a11y_size_*` (13 in laptop, 24, 27 and 32 in displays); requirements REQ-UI-008 and
+  REQ-UI-009. Prefs that had the old default 100 % read as Auto.
+
 - Components in the Harc Design System's form
   ([Harc Design System](docs/standards.md#harc-design)): destructive buttons (Reset, Delete,
   Don't save, Cancel sweep, Stop) are red-filled `#D70015` with white text from the start
@@ -31,7 +63,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   dimmer text steps up and status colours get a solid patch. The system's Reduce
   Transparency and Increase Contrast make glass solid, and Reduce Motion removes the bend
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7), read on macOS, Windows
-  and Linux (GNOME). Settings > Display has each as follow the system, on or off, the MCP
+  and Linux (GNOME). Settings > Appearance has each as follow the system, on or off, the MCP
   ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view action reads and sets them,
   and `--reduce-transparency`, `--increase-contrast` and `--reduce-motion` force one for a
   run. Every glass size (blur, bend, shadow, patches) scales with the display and the
@@ -43,6 +75,52 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- No corner is rounder than 8 px at 1x (scaled with the interface size): panels, glass, menus,
+  sheets and dialogs drop from 12 px to 8 px, and a circle larger than that, such as a big
+  slider knob, is drawn as a square with 8 px corners. Only status dots and small round marks
+  stay round. A user exception to the Harc design system's 12 px radii, held by the tokens,
+  the renderer and a new lint (`unit.radius_cap`).
+- Switches, slider handles, round buttons, icons and every other shape are drawn as exact vector
+  shapes: each is one quad whose shader works out its edge from the shape's distance, so
+  nothing shows facets at large sizes on high-density screens. Text keeps its glyph atlas.
+  Icons are vector paths at any size. The glass has the same corners as the shapes on it.
+- The view fills the window, and the header, the side columns and the log float over it as
+  live glass, as the timeline does. Fit, the axis views, the first view and the slice frame
+  the part the panels leave clear, so nothing starts under a panel; input over a panel goes to
+  it and anywhere else to the view. The probe plot keeps its solid well. Glass Off, Increase
+  Contrast and Reduce Transparency draw the panels solid. A coloured value on glass (a probe's
+  reading) sits wholly in its solid box, the box's edge on the chart's, and the probe plot's
+  grid and traces keep inside its rounded corners. The welcome screen has no header
+  bar: its brand line and controls sit on the page.
+- Interface size: 100 % is again the size the system gives apps, exactly HEM 1.8's, and the
+  default; the size is a slider from 75 % to 200 % in 5 % steps with its value shown
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.4), and Cmd/Ctrl+= and - move it 5 % and Cmd/Ctrl+0
+  goes back to 100 %. While the slider is dragged the layout follows at once and the fonts are
+  baked again on release. Sizing text from the monitor's physical size is now an option,
+  "Comfortable for this screen", off by default (MCP `interface_size_comfortable` in place of
+  `interface_size_auto`). A size the screen can't fit is held at the largest that fits: the
+  slider ends there and the setting, the notice and the log say so. Sizes under the physical
+  floor are no longer raised to it outside the comfortable mode, so 75 %, 100 % and 125 % are
+  three sizes on a high-density laptop too. After the slider was dragged, every control in the Settings sheet stopped
+  answering until it was closed and opened again (the size's notice left the sheet read-only);
+  the sheet now always takes the input, and Cmd/Ctrl + and - work with it open.
+- Timeline: one glass row on the 4 px grid, everything centred on it: Play, the scrubber (the
+  remaining width), then the step and the time right-aligned in fixed monospace widths so
+  the digits don't jitter, then Live; 8 px within a group and 16 px between groups. The
+  scrubber has one 4 px track with the played part in white. The colour bar beside it is
+  centred on the same row. A narrow row drops the step, then the time, before anything
+  overlaps. New close-up screenshots `smoke_timeline_row`, `_review` and `_narrow`.
+- Smoother Slice slider during a run: while a control is dragged, the solver keeps to 4 ms of
+  steps per frame at its measured rate, so the frame stays near 16 ms (the results are the
+  same; only the pace changes, and it comes back on release), and the slice follows the slider
+  in the same frame instead of the next. `gui.slice_drag` times a scripted drag during a run
+  and fails when the drag's 95th-percentile frame time is over 33 ms and 1.5 times the
+  undisturbed run's.
+- Combos: the large solid triangle at the end of every combo (Field, Colour map, the interface
+  size, Insert and the others) is a small chevron in label-2, the size of the panel headers'
+  chevrons and scaled with the interface (6.62:1 on the control fill,
+  [WCAG 2.2](docs/standards.md#wcag) 1.4.11); the Insert list is glass like the other combo
+  lists.
 - Design: the app now draws with the Harc Design System tokens
   ([Harc Design System](docs/standards.md#harc-design)). `src/app/theme_tokens.h` is generated
   from `docs/design/harc-tokens.json` by `tools/design_tokens.py`, and CI checks it is in
@@ -72,6 +150,47 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   its five rules, the OS preference fallbacks
   ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
   The standards registry gains the Harc Design System entry.
+
+### Fixed
+
+- After a run, the playback bar no longer disappears when the slice shows another plane than
+  the recorded one: it is shown whenever there is a recording, in the slice and the 3D view, and
+  offers **Recorded plane** (also Simulation > Show recorded plane and MCP `timeline_seek`
+  `recorded_plane`) to go back to it.
+- The 3D view's bar no longer runs over the Simulation panel when the view is narrow: it is
+  clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
+  its switches without their words (names and tooltips kept). The accessibility walk now fails
+  if any control reaches out of its own area.
+- The 3D view's bar (X-ray, Slice, the volume, Fit, X, Y, Z) is on adaptive glass, so its
+  labels stay readable over a bright plate close up.
+- The 3D view's navigation hint no longer runs over the volume's colour-bar labels: the colour
+  bar sits in the timeline's band as on the slice, and the hint line is gone, so the view keeps
+  that space; the gestures are in Help > Keyboard shortcuts and the command palette, under
+  Navigate. A GUI check fails if two labels on the 3D view overlap.
+
+## [1.8.4] - 2026-12-16
+
+### Added
+
+- Tests on high-density displays. CI now checks the layout of the main window, the welcome
+  screen and the Settings sheet on a 2x Wayland display (Weston nested in Xvfb), on X11 at 200 %
+  and 150 % and on Windows at 150 % and 175 % (the most a CI runner's display allows): the framebuffer matches the window size and
+  scale, the interface takes the display's scale, and nothing lies outside the window.
+  `hem --layout-out` also reports the platform, the window size, the content scale, the
+  display's work area and, on macOS, the window's backing scale and the layer's
+  `contentsScale`. `tests/gui/hidpi_mac.py` checks that those two agree; it runs on macOS
+  CI and by hand on a Retina Mac before each release, which would have caught the 1.8.2
+  regression.
+
+### Fixed
+
+- App: a run no longer pauses while a menu of the menu bar is open, a window is moved or an
+  open or save panel is up (while a window's edge is dragged it still waits, so the picture
+  follows the edge). The system runs its own event loop then, and
+  the frame loop that steps the solver waited for it; a timer that loop runs too (macOS: a
+  run-loop timer in the common modes; Windows: a window timer, acted on only inside those loops) now steps the solver and draws
+  the frame while the loop is held. `gui.modal_run` holds the loop during a run (on macOS with
+  the Simulation menu open) and checks the solver went on.
 
 ## [1.8.3] - 2026-12-15
 
@@ -1721,7 +1840,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.4...HEAD
+[1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1

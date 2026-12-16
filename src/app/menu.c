@@ -143,6 +143,7 @@ enum {
     M_COPY_VALUE,
     M_COPY_PROBES,
     M_TL_START,
+    M_TL_PLANE,
     M_TL_LIVE,
     M_LOG_COPY_LINE,
     M_LOG_COPY_ALL,
@@ -389,6 +390,7 @@ static void add_copy_rows(App *app, MList *l) {
 static void add_timeline_rows(App *app, MList *l) {
     add(l, MI_ACTION, M_TL_START, "Replay from the start", "", app->tl.count > 0, 0);
     add(l, MI_ACTION, M_TL_LIVE, "Back to live", "Esc", app->tl.reviewing, 0);
+    add(l, MI_ACTION, M_TL_PLANE, "Show recorded plane", "", hem_app_off_recorded_plane(app), 0);
 }
 
 static void add_log_rows(App *app, MList *l) {
@@ -687,7 +689,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_HEAD, 0, "Interface size", "", 0, 0);
         add(l, MI_ACTION, M_UI_LARGER, "Larger text and controls", MOD "=", 1, 0);
         add(l, MI_ACTION, M_UI_SMALLER, "Smaller text and controls", MOD "-", 1, 0);
-        add(l, MI_ACTION, M_UI_ACTUAL, "Actual size", MOD "0", 1, 0);
+        add(l, MI_ACTION, M_UI_ACTUAL, "Automatic size", MOD "0", 1, 0);
         break;
     case MENU_DISPLAY: /* how the field, and what moves in it, is drawn */
         add(l, MI_HEAD, 0, "Slice", "", 0, 0);
@@ -1232,14 +1234,14 @@ static void menu_do(App *app, int menu, int id) {
         app->prefs.scroll_zoom = !app->prefs.scroll_zoom;
         hem_prefs_save(&app->prefs);
         break;
-    case M_UI_LARGER: /* the interface size, in 25 % steps up to 200 % */
-        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+    case M_UI_LARGER: /* the interface size, in 25 % steps from 75 % up to 200 % */
+        hem_app_step_ui_size(app, 1);
         break;
     case M_UI_SMALLER:
-        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, -1);
         break;
     case M_UI_ACTUAL:
-        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
+        hem_app_step_ui_size(app, 0);
         break;
     case M_PREV_SLICE:
         app->w->view.index = app->w->view.index > 0 ? app->w->view.index - 1 : 0;
@@ -1329,6 +1331,9 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_TL_LIVE:
         hem_timeline_live(&app->tl);
+        break;
+    case M_TL_PLANE:
+        hem_app_show_recorded_plane(app);
         break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
         hem_app_copy_log(app,
@@ -2079,6 +2084,24 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
                 }
             }
         }
+    }
+    /* the view's navigation, findable by its words: the view no longer draws a hint line, so
+     * the palette lists each gesture (WCAG 2.2 3.3.2); picking one opens the shortcuts list */
+    static const char *const nav[][2] = {
+        {"Orbit the 3D view, pan the slice", "Drag or two fingers"},
+        {"Pan the view", "Shift+drag"},
+        {"Zoom about the pointer", "Pinch or " MOD "scroll"},
+        {"Select an object in the 3D view", "Click"},
+        {"Fit the view", "F"},
+    };
+    for (size_t k = 0; k < sizeof nav / sizeof nav[0] && n < max; ++k) {
+        HemCommand *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->menu = MENU_HELP;
+        c->id = M_SHORTCUTS;
+        c->enabled = 1;
+        snprintf(c->path, sizeof c->path, "Navigate" PATH_SEP "%s", nav[k][0]);
+        snprintf(c->key, sizeof c->key, "%s", nav[k][1]);
     }
     return n;
 }

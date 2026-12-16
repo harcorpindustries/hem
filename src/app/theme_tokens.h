@@ -68,15 +68,15 @@
 #define HEM_COL_BLACK  0x000000 /* shade target */
 
 /* radius (logical px; never above HEM_UI_RADIUS_MAX) */
-#define HEM_UI_RADIUS_MAX 12.0f /* hard cap */
-#define HEM_UI_R0         0.0f  /* full-bleed areas */
-#define HEM_UI_R_XS       2.0f  /* legend swatches, small marks, progress bars */
-#define HEM_UI_R_THUMB    4.0f  /* thumbnails, small inner shapes */
-#define HEM_UI_R_ICON     6.0f  /* icon tiles, icon-only buttons */
-#define HEM_UI_R_SM       8.0f  /* controls: buttons, fields, combos, rows, tabs, segments */
-#define HEM_UI_R_MD       12.0f /* panels, cards, menus, popovers */
-#define HEM_UI_R_LG       12.0f /* sheets and dialogs */
-#define HEM_UI_R_FLOOR    2.0f  /* the least inner radius of a nested shape (concentric rule) */
+#define HEM_UI_RADIUS_MAX 8.0f /* hard cap (user exception: 8 px) */
+#define HEM_UI_R0         0.0f /* full-bleed areas */
+#define HEM_UI_R_XS       2.0f /* legend swatches, small marks, progress bars */
+#define HEM_UI_R_THUMB    4.0f /* thumbnails, small inner shapes */
+#define HEM_UI_R_ICON     6.0f /* icon tiles, icon-only buttons */
+#define HEM_UI_R_SM       8.0f /* controls: buttons, fields, combos, rows, tabs, segments */
+#define HEM_UI_R_MD       8.0f /* panels, cards, menus, popovers */
+#define HEM_UI_R_LG       8.0f /* sheets and dialogs */
+#define HEM_UI_R_FLOOR    2.0f /* the least inner radius of a nested shape (concentric rule) */
 
 /* spacing: Harc's 4 px grid (logical px) */
 #define HEM_UI_S1  4.0f  /* s-1 */
@@ -89,7 +89,8 @@
 #define HEM_UI_S10 40.0f /* s-10 */
 
 /* glass (containers only: DESIGN.md, "Glass") */
-#define HEM_UI_GLASS_TINT        0.82f /* black tint of every glass surface */
+#define HEM_UI_GLASS_TINT        0.82f /* the most tint: glass over a white backdrop */
+#define HEM_UI_GLASS_TINT_MIN    0.6f  /* the least tint: glass over a dark backdrop */
 #define HEM_UI_GLASS_FILL        0.1f  /* white fill on top of the tint */
 #define HEM_UI_GLASS_BLUR_LIVE   28.0f /* blur over the live field and 3D views (no bend) */
 #define HEM_UI_GLASS_BLUR_STATIC 12.0f /* blur over static chrome (the bend is allowed) */

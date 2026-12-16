@@ -91,14 +91,20 @@ static int pref_float(const char *line, const char *key, float *out) {
            hem_parse_float(line + n + 1, -1e6f, 1e6f, out) == 0;
 }
 
-void hem_prefs_load(HemPrefs *p) {
+void hem_prefs_defaults(HemPrefs *p) {
     const int ro = p->read_only;
     memset(p, 0, sizeof *p);
     p->read_only = ro;
     p->show_start = 1;
-    p->ui_size = HEM_UI_SIZE_MIN;
+    p->ui_size = 100;
+    p->glass_transparency = 1.0f;
+    p->refraction_bend = 1;
     p->screen_reader = 1;
     hem_volume_settings_default(&p->volume);
+}
+
+void hem_prefs_load(HemPrefs *p) {
+    hem_prefs_defaults(p);
     char path[4200];
     if (prefs_file(path, sizeof path) != 0) {
         return;
@@ -132,8 +138,14 @@ void hem_prefs_load(HemPrefs *p) {
             continue;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
+        } else if (pref_float(line, "glass_transparency", &fv)) {
+            p->glass_transparency = fv < 0.0f ? 0.0f : (fv > 1.0f ? 1.0f : fv);
+        } else if (pref_int(line, "refraction_bend", &iv)) {
+            p->refraction_bend = iv != 0;
+        } else if (pref_int(line, "ui_comfortable", &iv)) {
+            p->ui_comfortable = iv != 0;
         } else if (pref_int(line, "ui_size", &iv)) {
-            p->ui_size = hem_ui_size_clamp(iv);
+            p->ui_size = hem_ui_size_clamp(iv); /* (a preview's ui_scale= key is not read) */
         } else if (pref_float(line, "layout_left_w", &fv)) {
             L->left_w = fv;
         } else if (pref_float(line, "layout_right_w", &fv)) {
@@ -188,9 +200,12 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "screen_reader=%d\n", p->screen_reader ? 1 : 0);
     fprintf(f, "scroll_zoom=%d\n", p->scroll_zoom ? 1 : 0);
     fprintf(f, "ui_size=%d\n", hem_ui_size_clamp(p->ui_size));
+    fprintf(f, "ui_comfortable=%d\n", p->ui_comfortable ? 1 : 0);
     fprintf(f, "reduce_transparency=%s\n", hem_pref_mode_name(p->reduce_transparency));
     fprintf(f, "increase_contrast=%s\n", hem_pref_mode_name(p->increase_contrast));
     fprintf(f, "reduce_motion=%s\n", hem_pref_mode_name(p->reduce_motion));
+    fprintf(f, "glass_transparency=%.2f\n", (double)p->glass_transparency);
+    fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);
     for (int i = 0; i < p->n_wins && i < HEM_PREFS_WINS; ++i) {
         fprintf(f, "window=%d,%d,%d,%d,%d,%d\n", p->wins[i][0], p->wins[i][1], p->wins[i][2],
