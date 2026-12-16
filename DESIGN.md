@@ -1268,13 +1268,24 @@ squeezed. This holds for the main window and every view window, on every platfor
   the size is current: the layout, the panels, the fonts (moving to a display with another
   scale re-bakes them) and the view's targets.
 - **HiDPI.** The surface takes the framebuffer's size, and the layout takes the content scale
-  as everywhere else (`display_scale`).
+  as everywhere else (`display_scale`). `--layout-out` writes what a check on a high-density
+  display needs besides the layout: the GLFW platform, the window's size in screen
+  coordinates, the content scale, the primary display's work area and, on macOS, the
+  window's `backingScaleFactor` and the layer's `contentsScale` (`null` elsewhere).
+  `tests/gui/hidpi_layout.py` reads it for the main window, the welcome screen and the
+  Settings sheet: the framebuffer is the window size times its pixels per screen coordinate
+  (the scale on macOS and Wayland, 1 on Windows and X11, where the window grows instead),
+  the UI scale is the display's, and every area and UI window lies inside the framebuffer.
+  CI runs it at 1x, on Wayland at scale 2, on X11 at 200 % and 150 % and on Windows at
+  150 % and 175 %; `tests/gui/hidpi_mac.py` adds `contentsScale == backingScaleFactor` and
+  is run by hand on a Retina Mac before each release (docs/testing.md "HiDPI displays").
 - **macOS.** The window's `CAMetalLayer` keeps its last frame at the top left
   (`contentsGravity` top left) instead of scaling it, so its `contentsScale` follows the
   window's `backingScaleFactor` every frame (2 on Retina; a mismatch shows the interface
   magnified and cropped). Its view asks to be redrawn during
   a live resize, which reaches the app as the refresh callback. While the edge is dragged
   (`NSWindow inLiveResize`), the layer presents inside Core Animation's transaction
+
   (`presentsWithTransaction`), so each frame lands together with the window's new edge.
   Any area no frame has reached yet shows the app's background colour. Outside a live resize
   frames present as usual. The Objective-C stays in `src/platform/surface_glfw.c`.
@@ -1287,6 +1298,26 @@ does. It checks that every frame presented has the framebuffer's size, that no f
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
 (`hem --resize-test`, `--layout-out`).
+
+### Frames during system loops (`src/platform/modal_tick.c`)
+
+A run never waits for the user to close a menu. While a menu of the system menu bar is open,
+or a window is moved or resized, or an open or save panel is up, macOS and Windows run their
+own event loop inside `glfwPollEvents`, and the frame loop, which steps the solver, would stop
+until it returns. A tick the system's loop runs as well keeps it going: on macOS a CFRunLoop
+timer in the common modes (menu tracking and live resize included), on Windows a window timer
+whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of those loops or a
+dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
+and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
+loops. Every 1/60 s, when
+a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
+the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
+and draws the frame the way a resize callback does (`live_frame_main`), never inside another
+frame. While a window's edge is being dragged the resize callbacks draw instead and the solver
+waits, as "Resizing a window" describes; moving a window, an open menu and the panels keep it
+running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second during a run, on
+macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
+was drawn.
 
 ### Editors and workspaces (structure for later)
 
@@ -1865,23 +1896,39 @@ with the recording when the view returns to its plane.
   select, fit), so keyboard and screen-reader users still find them
   ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). In a narrow viewport it moves above the colour bar and spans the width.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
-  one another (`--draw-check-here`). It shows once two frames exist. Left to right: an
-  icon-only Play / Pause button; 16 px; the scrubber, which takes the remaining width; 16 px;
-  the step and the time in JetBrains Mono, right-aligned in fixed widths (the widest step
-  and time of the run), 8 px apart, so the digits never jitter; 16 px; on the right a
-  **Live** status tag (white, pulsing while the solver runs) or, while replaying, a **Live**
-  button that returns to the current fields. The row is padded 8 px. When it is too narrow
-  for a 120 px scrubber, the step goes first, then the time; nothing overlaps.
+  one another (`--draw-check-here`). It shows once two frames exist. Left to right:
+  previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
+  the scrubber, which takes the remaining width; 16 px; **Go to** and a typed step field (the
+  recorded frame at or before that solver step is shown); the time in JetBrains Mono,
+  right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
+  menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
+  right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
+  **Live** button that returns to the current fields. The row is padded 8 px. When it is too
+  narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
+  overlaps.
+- **Everywhere a run is shown:** the bar is on screen whenever there is a recording, in the
+  slice and the 3D view, on the recorded plane or not. On another plane it stays usable (the
+  probe plot, charts and particles follow the scrubber) and shows **Recorded plane**, which puts
+  the slice back on the plane it recorded (also Simulation > Show recorded plane, the command
+  palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
+  moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
+  slice, to another plane and back, and fails if the bar goes away.
+- **The full playback bar (to come):** the layout canvas's bar also has a loop region between
+  in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
+  an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
+  it, and the colour bar on its own chip above the bar. These are a follow-up.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
   the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
   slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
   screenshots of the row (`--timeline-shot`).
-- **Replaying:** the step and time turn warn coloured, and the probe plot gets a
-  title-coloured marker at the replayed step next to the warn line at the live step. Play
-  runs at 30 recorded frames per second and stops on the last frame; Play on the last frame
-  starts again from the first.
-- **Keys:** Left / Right step one recorded frame while the bar is on screen; Esc returns
-  to live.
+- **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
+  marker at the replayed step next to the warn line at the live step. Play runs at the chosen
+  speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
+  frame starts again from the first.
+- **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
+  ten; J one frame back, K pause, L play; Space runs or pauses the solver; Esc returns to
+  live. The MCP `timeline_seek` tool takes `step` (Go to), `speed` and `play`, and the state
+  reports `timeline.step` and `timeline.speed`.
 
 ### Agent link
 
@@ -2276,7 +2323,8 @@ the same without the budget, for comparison.
 | F2 | Rename the selection |
 | H, I | Hide (or show) the selected object, isolate it |
 | F1 | Keyboard shortcuts |
-| Left / Right | Step through the recorded frames |
+| Left / Right | Step through the recorded frames (Shift: ten at a time) |
+| J / K / L | One recorded frame back, pause, play the recording |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard

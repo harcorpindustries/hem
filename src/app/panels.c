@@ -3740,10 +3740,13 @@ void hem_confirm_dialog(App *app) {
 static void timeline_bar(App *app) {
     HemTimeline *tl = &app->tl;
     HemSim *sim = &app->sim;
-    if (tl->count < 2 || !sim->has_setup || tl->axis != app->w->view.axis ||
-        tl->index != app->w->view.index) {
+    /* shown whenever there is a recording, in the slice and the 3D view; on another plane
+     * than the recorded one it stays usable (probes, charts and particles follow it) and offers
+     * to go back to that plane */
+    if (tl->count < 2 || !sim->has_setup) {
         return;
     }
+    const int off_plane = hem_app_off_recorded_plane(app);
     struct nk_context *ctx = app->w->nk;
     const HemRect v = app->w->r_view;
     const float h = S(40);
@@ -3773,10 +3776,11 @@ static void timeline_bar(App *app) {
         /* a panel over the viewport: glass (DESIGN.md, "Glass") */
         hem_ui_glass(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, 0);
         hem_ui_glass_text(1);
-        /* one row on the 4 px grid, everything centred on it: play | scrubber | step, time,
-         * Live; 8 px within a group, 16 px between groups; the readouts right-aligned in fixed
-         * widths of the monospace digits, so they don't jitter. A narrow row drops the step,
-         * then the time, before anything would overlap */
+        /* one row on the 4 px grid, everything centred on it (DESIGN.md, "Timeline"): previous
+         * frame, Play / Pause (the one white primary), next frame | scrubber | Go to and its
+         * step field, the time, Speed | Live; 8 px within a group, 16 px between groups. The
+         * readouts are fixed widths of the monospace digits, so they don't jitter. A narrow row
+         * drops Speed, then Go to, then the time, before anything would overlap */
         const struct nk_user_font *m = hem_theme_font_mono() ? hem_theme_font_mono() : f;
         char probe[32], tmax[32];
         snprintf(probe, sizeof probe, "%u", sim->setup.steps);
@@ -3785,31 +3789,49 @@ static void timeline_bar(App *app) {
         }
         hem_format_time(sim->setup.steps * sim->setup.dt, tmax, sizeof tmax);
         const float pad = S(8), group = S(16), within = S(8);
-        const float play_w = S(28), live_w = S(64);
-        const float step_w = text_width(m, probe) + S(2), time_w = text_width(m, tmax) + S(2);
+        const float btn = S(28), live_w = S(64);
+        const float nav_w = 3 * btn + 2 * within;
+        const float goto_lw = text_width(f, "Go to") + S(2);
+        const float goto_w = goto_lw + within + text_width(m, probe) + S(24);
+        const float time_w = text_width(m, tmax) + S(2);
+        const float speed_lw = text_width(f, "Speed") + S(2);
+        const float speed_w = speed_lw + within + S(96);
         const float inner = r.w - 2 * pad;
         const float least_scrub = S(120);
-        int show_step = 1, show_time = 1;
-        float used = play_w + group + group + live_w + step_w + within + time_w + within;
+        const float plane_w = text_width(f, "Recorded plane") + S(24);
+        int show_speed = 1, show_goto = 1, show_time = 1;
+        float used = nav_w + group + group + goto_w + within + time_w + within + speed_w + within +
+                     live_w + (off_plane ? plane_w + within : 0.0f);
         if (inner - used < least_scrub) {
-            show_step = 0;
-            used = play_w + group + group + live_w + time_w + within;
+            show_speed = 0;
+            used -= speed_w + within;
+        }
+        if (inner - used < least_scrub) {
+            show_goto = 0;
+            used -= goto_w + within;
         }
         if (inner - used < least_scrub) {
             show_time = 0;
-            used = play_w + group + group + live_w;
+            used -= time_w + within;
         }
         const float scrub_w = inner - used;
         const float row_h = S(28);
         const float cy = (h - row_h) * 0.5f; /* row offset inside the window */
-        nk_layout_space_begin(ctx, NK_STATIC, h, 6);
+        nk_layout_space_begin(ctx, NK_STATIC, h, 12);
         float x = pad;
-        nk_layout_space_push(ctx, nk_rect(x, cy, play_w, row_h));
+        const int at = tl->reviewing ? tl->cursor : tl->count - 1;
+        nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
+        if (hem_ui_icon_button(ctx, HEM_ICON_STEP_BACK, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                               "Previous frame (Left, J)", app->w->scale)) {
+            tl->playing = 0;
+            hem_timeline_seek(tl, at - 1);
+        }
+        x += btn + within;
+        nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
         const int playing = tl->playing && tl->reviewing;
         if (hem_ui_icon_button(
-                ctx, playing ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                playing ? "Pause playback" : "Play the recording (Left / Right step)",
-                app->w->scale)) {
+                ctx, playing ? HEM_ICON_PAUSE : HEM_ICON_PLAY, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                playing ? "Pause playback (K)" : "Play the recording (L)", app->w->scale)) {
             if (playing) {
                 tl->playing = 0;
             } else {
@@ -3820,7 +3842,14 @@ static void timeline_bar(App *app) {
                 tl->play_acc = 0.0;
             }
         }
-        x += play_w + group;
+        x += btn + within;
+        nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
+        if (hem_ui_icon_button(ctx, HEM_ICON_STEP, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
+                               "Next frame (Right)", app->w->scale)) {
+            tl->playing = 0;
+            hem_timeline_seek(tl, at + 1);
+        }
+        x += btn + group;
         int cur = tl->reviewing ? tl->cursor : tl->count - 1;
         nk_layout_space_push(ctx, nk_rect(x, cy, scrub_w, row_h));
         if (hem_ui_scrubber(ctx, "Recorded frame", &cur, tl->count - 1, app->w->scale)) {
@@ -3830,18 +3859,48 @@ static void timeline_bar(App *app) {
         x += scrub_w + group;
         const uint32_t step = tl->reviewing ? tl->step[tl->cursor] : hem_sim_step_index(sim);
         const unsigned rc = tl->reviewing ? HEM_COL_WARN : HEM_COL_TEXT;
-        char buf[32], tt[32];
-        if (show_step) {
-            snprintf(buf, sizeof buf, "%u", step);
-            nk_layout_space_push(ctx, nk_rect(x, cy, step_w, row_h));
-            hem_ui_mono(ctx, buf, rc, NK_TEXT_RIGHT);
-            x += step_w + within;
+        char tt[32];
+        if (show_goto) {
+            /* Go to: a typed solver step; the recorded frame at or before it is shown */
+            nk_layout_space_push(ctx, nk_rect(x, cy, goto_lw, row_h));
+            hem_ui_label(ctx, "Go to", HEM_COL_TEXT, NK_TEXT_LEFT);
+            nk_layout_space_push(
+                ctx, nk_rect(x + goto_lw + within, cy, goto_w - goto_lw - within, row_h));
+            double want = (double)step;
+            if (hem_ui_quantity(ctx, "timeline_goto", &want, "", 0.0, (double)sim->setup.steps)) {
+                tl->playing = 0;
+                hem_timeline_seek(tl, hem_timeline_frame_at_step(tl, (uint32_t)(want + 0.5)));
+            }
+            x += goto_w + within;
         }
         if (show_time) {
             hem_format_time(step * sim->setup.dt, tt, sizeof tt);
             nk_layout_space_push(ctx, nk_rect(x, cy, time_w, row_h));
             hem_ui_mono(ctx, tt, rc, NK_TEXT_RIGHT);
             x += time_w + within;
+        }
+        if (show_speed) {
+            /* Speed: how fast the recording plays */
+            nk_layout_space_push(ctx, nk_rect(x, cy, speed_lw, row_h));
+            hem_ui_label(ctx, "Speed", HEM_COL_TEXT, NK_TEXT_LEFT);
+            const float menu_w = speed_w - speed_lw - within;
+            nk_layout_space_push(ctx, nk_rect(x + speed_lw + within, cy, menu_w, row_h));
+            const int sel =
+                tl->speed >= 0 && tl->speed < HEM_TL_SPEEDS ? tl->speed : HEM_TL_SPEED_1X;
+            const int next =
+                hem_ui_combo(ctx, hem_timeline_speed_names, HEM_TL_SPEEDS, sel, (int)row_h,
+                             nk_vec2(menu_w, (row_h + S(4)) * (float)HEM_TL_SPEEDS + S(12)));
+            tl->speed = next;
+            x += speed_w + within;
+        }
+        if (off_plane) {
+            /* the slice is on another plane: back to the recorded one */
+            nk_layout_space_push(
+                ctx, nk_rect(r.w - pad - live_w - within - plane_w, cy, plane_w, row_h));
+            if (hem_ui_button(ctx, "Recorded plane", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                              HEM_COL_ACCENT, app->w->scale)) {
+                hem_app_show_recorded_plane(app);
+            }
         }
         nk_layout_space_push(ctx, nk_rect(r.w - pad - live_w, cy, live_w, row_h));
         if (tl->reviewing) {

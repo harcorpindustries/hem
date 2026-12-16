@@ -143,6 +143,7 @@ enum {
     M_COPY_VALUE,
     M_COPY_PROBES,
     M_TL_START,
+    M_TL_PLANE,
     M_TL_LIVE,
     M_LOG_COPY_LINE,
     M_LOG_COPY_ALL,
@@ -389,6 +390,7 @@ static void add_copy_rows(App *app, MList *l) {
 static void add_timeline_rows(App *app, MList *l) {
     add(l, MI_ACTION, M_TL_START, "Replay from the start", "", app->tl.count > 0, 0);
     add(l, MI_ACTION, M_TL_LIVE, "Back to live", "Esc", app->tl.reviewing, 0);
+    add(l, MI_ACTION, M_TL_PLANE, "Show recorded plane", "", hem_app_off_recorded_plane(app), 0);
 }
 
 static void add_log_rows(App *app, MList *l) {
@@ -1329,6 +1331,9 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_TL_LIVE:
         hem_timeline_live(&app->tl);
+        break;
+    case M_TL_PLANE:
+        hem_app_show_recorded_plane(app);
         break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
         hem_app_copy_log(app,
