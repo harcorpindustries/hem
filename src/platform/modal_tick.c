@@ -98,16 +98,33 @@ int hem_modal_tick_track_menu(const char *title, double seconds) {
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 #include <windows.h>
+#include <string.h>
 
 static HWND g_hwnd;
 static UINT_PTR g_id;
+
+/* Whether the system runs a loop of its own on this thread: a menu open, a window moved or
+ * resized, or a dialog the window owns (the open and save panels). Outside these the frame
+ * loop dispatches WM_TIMER itself from glfwPollEvents, and a tick there could keep it from
+ * returning: with frames slower than the timer, a new WM_TIMER is always due. */
+static int system_loop_running(void) {
+    GUITHREADINFO gti;
+    memset(&gti, 0, sizeof gti);
+    gti.cbSize = sizeof gti;
+    if (GetGUIThreadInfo(GetCurrentThreadId(), &gti) &&
+        (gti.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE | GUI_INMOVESIZE))) {
+        return 1;
+    }
+    const HWND active = GetActiveWindow();
+    return active && active != g_hwnd && GetWindow(active, GW_OWNER) == g_hwnd;
+}
 
 static VOID CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
     (void)hwnd;
     (void)msg;
     (void)id;
     (void)time;
-    if (g_fn) {
+    if (g_fn && system_loop_running()) {
         g_fn(g_user);
     }
 }

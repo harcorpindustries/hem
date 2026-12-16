@@ -609,7 +609,10 @@ or a window is moved or resized, or an open or save panel is up, macOS and Windo
 own event loop inside `glfwPollEvents`, and the frame loop, which steps the solver, would stop
 until it returns. A tick the system's loop runs as well keeps it going: on macOS a CFRunLoop
 timer in the common modes (menu tracking and live resize included), on Windows a window timer
-whose `WM_TIMER` the menu and size loops dispatch; Linux has no such loops. Every 1/60 s, when
+whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of those loops or a
+dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
+and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
+loops. Every 1/60 s, when
 a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
 the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
 and draws the frame the way a resize callback does (`live_frame_main`), never inside another

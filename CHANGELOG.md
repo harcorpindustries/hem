@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   open or save panel is up (while a window's edge is dragged it still waits, so the picture
   follows the edge). The system runs its own event loop then, and
   the frame loop that steps the solver waited for it; a timer that loop runs too (macOS: a
-  run-loop timer in the common modes; Windows: a window timer) now steps the solver and draws
+  run-loop timer in the common modes; Windows: a window timer, acted on only inside those loops) now steps the solver and draws
   the frame while the loop is held. `gui.modal_run` holds the loop during a run (on macOS with
   the Simulation menu open) and checks the solver went on.
 
