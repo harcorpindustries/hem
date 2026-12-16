@@ -64,7 +64,8 @@ typedef struct HemPicGpu {
     uint32_t *chunk_cnt;  /* particles made on the host per batch entry (batch + 1) */
     uint32_t abs_off;     /* first absorbed counter in the state buffer */
     uint32_t free_off;    /* first free-stack entry */
-    uint64_t heat_off;    /* first word of the wall heat (one float per node) */
+    uint64_t heat_off;    /* first word of the wall heat (two words per node: 64-bit fixed point) */
+    double heat_unit;     /* J per unit of the wall heat */
     uint32_t head_words;  /* state words read back after each batch */
     uint64_t hw, free_n;  /* slots in use and free slots, as of the last read */
     uint64_t hold_items;  /* edges in the held-voltage region (0: none) */
