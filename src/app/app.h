@@ -255,12 +255,19 @@ typedef struct App {
 
     /* viewport layout of this frame: overlays share these (compute_layout) */
 
-    int request_new;         /* File > New scene */
-    int request_quit;        /* File > Quit */
-    int request_screenshot;  /* frames until the screenshot export (menu gone) */
-    int request_fix_all;     /* Edit > Fixes > Apply all */
-    int request_load_direct; /* path prompt: load path_edit (already confirmed) */
-    int request_save_path;   /* path prompt: save to sheet_path */
+    int request_new;          /* File > New scene */
+    int request_quit;         /* File > Quit */
+    int request_screenshot;   /* frames until the screenshot export (menu gone) */
+    int request_fix_all;      /* Edit > Fixes > Apply all */
+    int request_load_direct;  /* path prompt: load path_edit (already confirmed) */
+    int request_save_path;    /* path prompt: save to sheet_path */
+    int request_export_scene; /* File > Export > Scene (.json) */
+
+    /* projects (.hem; src/project, app/project_state.h) */
+    char project_created[32]; /* the open project's creation time, kept when it is saved */
+    int pending_wins[6][6];   /* windows a project's layout lists: kind, view, x, y, w, h */
+    int n_pending_wins;
+    int request_wins_restore; /* close the open windows and open pending_wins */
 
     /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
     char palette_query[96]; /* what was typed */

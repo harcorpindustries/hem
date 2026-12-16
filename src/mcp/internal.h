@@ -86,6 +86,11 @@ extern const McpTool mcp_tools_particles[];
 extern const int mcp_tools_particles_count;
 extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
+/** A tool's input schema as JSON (caller deletes): written out, or made from an option set
+ *  ("@<set id>|<extra properties>"). NULL when it does not parse. */
+cJSON *mcp_tool_schema(const McpTool *t);
+extern const McpTool mcp_tools_project[];
+extern const int mcp_tools_project_count;
 extern const McpTool mcp_tools_acoustics[];
 extern const int mcp_tools_acoustics_count;
 extern const McpTool mcp_tools_fluid[];
@@ -115,6 +120,10 @@ typedef struct McpScene {
     int dirty;
     int host;                   /* backed by the hosting app */
     struct HemDocHistory *hist; /* undo history (doc/doc.h), made on the first edit */
+    /* opened from a project (.hem): its settings and layout (JSON text or NULL), kept and
+     * written back by project_save; and the project's creation time */
+    char *project_settings, *project_layout;
+    char project_created[32];
 } McpScene;
 
 typedef enum McpJobState {
@@ -229,6 +238,27 @@ struct McpServer {
 int mcp_scene_read(McpServer *srv, const char *id, HemScene *out, char resolved[64], McpResult *r);
 /** Normalised JSON of a scene (malloc'd). */
 char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResult *r);
+/** Open a new scene `doc` (checked by the scene loader) under `id` (NULL or "": the next free
+ *  one), with `path` as its file (NULL: none). Returns the stored scene (caller deletes), or
+ *  NULL with r failed. */
+cJSON *mcp_scene_add(McpServer *srv, const char *id, cJSON *doc, const char *path,
+                     char resolved[64], McpResult *r);
+/** Open the project at `abs` (a checked path) as a new scene `id` (tools_project.c); fills r
+ *  as scene_open does, plus the project's info. 0, or -1. */
+int mcp_project_open_into(McpCall *c, const char *abs, const char *id, const cJSON *args,
+                          McpResult *r);
+/** Keep a project's settings and layout (JSON text, NULL: none) and creation time with scene
+ *  `id`; and read them back (copies to free, "" when none), with the scene's file. */
+void mcp_scene_set_project(McpServer *srv, const char *id, const char *settings, const char *layout,
+                           const char *created);
+int mcp_scene_get_project(McpServer *srv, const char *id, char **settings, char **layout,
+                          char created[32], char path[MCP_PATH_MAX]);
+/** The scene was saved to `path` (it becomes its file; not dirty any more). */
+void mcp_scene_saved(McpServer *srv, const char *id, const char *path);
+/** Free a scene's own memory (not the entry). */
+void mcp_scene_free(McpScene *sc);
+/** 1 when scene `id` is the hosting app's. */
+int mcp_scene_is_host(McpServer *srv, const char *id);
 
 /** Read-modify-store of a scene document: `edit` changes the parsed document (0, or fails r),
  *  then the scene loader checks and normalises it. `list` names the list whose edited item

@@ -11,6 +11,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/project_state.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -26,6 +27,8 @@
 #include "platform/modal_tick.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
+#include "project/project.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <math.h>
@@ -526,13 +529,39 @@ static void apply_edits(App *app) {
 static void load_path(App *app, const char *path);
 
 static int save_as_dialog(App *app);
+static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
+                        size_t err_size);
 
-/* Save to `path`, which becomes the scene's file. 0 when saved. */
+/* `path` ends with ".json" (any case): a scene file rather than a project */
+static int is_json_path(const char *path) {
+    const size_t n = strlen(path);
+    if (n < 5) {
+        return 0;
+    }
+    char e[6];
+    for (int i = 0; i < 5; ++i) {
+        const char c = path[n - 5 + (size_t)i];
+        e[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    e[5] = '\0';
+    return strcmp(e, ".json") == 0;
+}
+
+/* Save to `path`, which becomes the scene's file: a project (.hem), or the scene alone when
+ * the path ends with .json. 0 when saved. */
 static int save_to(App *app, const char *path) {
     HemSim *sim = &app->sim;
     char p[sizeof app->current_path];
     snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
     char err[512];
+    if (!is_json_path(p)) {
+        if (project_save(app, p, 1, 1, 3, err, sizeof err) != 0) {
+            HEM_FAIL("save: %s", err);
+            hem_app_notice(app, HEM_COL_ALERT, "Not saved: %s", err);
+            return -1;
+        }
+        return 0;
+    }
     if (hem_scene_save_json(&sim->scene, p, err, sizeof err) != 0) {
         HEM_FAIL("save: %s", err);
         return -1;
@@ -540,6 +569,7 @@ static int save_to(App *app, const char *path) {
     snprintf(sim->source, sizeof sim->source, "%s", p);
     snprintf(app->current_path, sizeof app->current_path, "%s", p);
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    app->project_created[0] = '\0';
     hem_history_track(&app->hist, &sim->scene);
     hem_history_mark_saved(&app->hist);
     hem_prefs_add_recent(&app->prefs, p);
@@ -562,7 +592,8 @@ static int save_scene(App *app) {
 
 static void open_dialog(App *app) {
     char path[sizeof app->path_edit];
-    const HemDialogResult r = hem_dialog_open_json("Open scene", path, sizeof path);
+    const HemDialogResult r =
+        hem_dialog_open_types("Open", "hem;json", "HEM projects and scenes", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         load_path(app, path);
     } else if (r == HEM_DIALOG_UNAVAILABLE) {
@@ -600,10 +631,16 @@ static int save_as_dialog(App *app) {
         while (j > 0 && name[j - 1] == '_') {
             --j;
         }
-        snprintf(name + j, sizeof name - j, "%s", j ? ".json" : "scene.json");
+        snprintf(name + j, sizeof name - j, "%s", j ? ".hem" : "project.hem");
+    }
+    /* a scene file's name becomes the project's: plate.json -> plate.hem */
+    const size_t nl = strlen(name);
+    if (is_json_path(name) && nl - 5 + 5 < sizeof name) {
+        memcpy(name + nl - 5, ".hem", 5);
     }
     char path[sizeof app->path_edit];
-    const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
+    const HemDialogResult r =
+        hem_dialog_save_file("Save project as", name, "hem", "HEM projects", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         return save_to(app, path);
     }
@@ -788,9 +825,19 @@ static void load_new(App *app) {
     }
 }
 
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
+
 static void load_path(App *app, const char *path) {
     char p[sizeof app->path_edit];
     snprintf(p, sizeof p, "%s", path); /* path may be app->path_edit itself */
+    if (hem_project_is_file(p)) {
+        char err[512];
+        if (project_open(app, p, 0, err, sizeof err) != 0) {
+            hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
+            app->start_view = 0;
+        }
+        return;
+    }
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
     if (hem_sim_load_file(&app->sim, p) == 0) {
         hem_prefs_add_recent(&app->prefs, p);
@@ -3513,6 +3560,68 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "project_save") == 0 || strcmp(a, "project_open") == 0) {
+        /* File > Save, Save as, Open (MCP project_save, project_open): the parameters are the
+         * option sets op.project.save and op.project.open */
+        const int save = strcmp(a, "project_save") == 0;
+        const HemOptionSet *set = hem_option_set_find(save ? "op.project.save" : "op.project.open");
+        const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+        char target[sizeof app->current_path];
+        snprintf(target, sizeof target, "%s", path && path[0] ? path : app->current_path);
+        if (!set || hem_option_check(set, req, a, err, err_size) != 0) {
+            rc = -1;
+        } else if (save) {
+            if (!target[0]) {
+                rc = -1;
+                snprintf(err, err_size, "give a path: the scene has no project file yet");
+            } else if (is_json_path(target)) {
+                rc = -1;
+                snprintf(err, err_size, "a project is a .hem file (scene_save writes .json)");
+            } else {
+                rc = project_save(app, target, 1, 1, (int)hem_option_number(set, req, "level"), err,
+                                  err_size);
+            }
+        } else {
+            const char *mode = hem_option_string(set, req, "mode");
+            const int m = mode && strcmp(mode, "resume") == 0   ? 1
+                          : mode && strcmp(mode, "replay") == 0 ? 2
+                                                                : 0;
+            const int discard =
+                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "discard_unsaved"));
+            if (!path || !path[0]) {
+                rc = -1;
+                snprintf(err, err_size, "give the path of the project or scene to open");
+            } else if (unsaved_work(app) && !discard) {
+                rc = -1;
+                snprintf(err, err_size,
+                         "the open scene has unsaved changes: save it first, or pass "
+                         "discard_unsaved true");
+            } else if (hem_project_is_file(path)) {
+                rc = project_open(app, path, m, err, err_size);
+            } else if (m != 0) {
+                rc = -1;
+                snprintf(err, err_size, "only a project (.hem) can resume or replay");
+            } else {
+                load_path(app, path);
+                if (strcmp(app->current_path, path) != 0) {
+                    rc = -1;
+                    snprintf(err, err_size, "%s",
+                             app->sim.error[0] ? app->sim.error : "not opened");
+                }
+            }
+        }
+        if (rc == 0) {
+            HemProjectInfo info;
+            char why[256];
+            if (!is_json_path(app->current_path) &&
+                hem_project_peek(app->current_path, &info, why, sizeof why) == 0) {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "path", app->current_path);
+                cJSON_AddItemToObject(o, "project", hem_project_info_json(&info));
+                answer = cJSON_PrintUnformatted(o);
+                cJSON_Delete(o);
+            }
+        }
     } else if (strcmp(a, "log") == 0) {
         /* the log panel's lines, oldest first (the last `last` of them) */
         const cJSON *last = cJSON_GetObjectItemCaseSensitive(req, "last");
@@ -4667,6 +4776,186 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
 }
 
 /* Window > ...: a panel window toggles (open, or put back); a working area always opens. */
+/* ------------------------------------------------------------------ projects (.hem) */
+
+/* The open windows as a layout lists them (kind, view, x, y, width, height). */
+static int windows_now(const App *app, int (*wins)[6], int max) {
+    int n = 0;
+    for (int i = 0; i < app->n_wins && n < max; ++i) {
+        const HemWin *w = app->wins[i];
+        wins[n][0] = (int)w->kind;
+        wins[n][1] = w->st.view_mode;
+        glfwGetWindowPos(w->st.window, &wins[n][2], &wins[n][3]);
+        glfwGetWindowSize(w->st.window, &wins[n][4], &wins[n][5]);
+        ++n;
+    }
+    return n;
+}
+
+/* Where the run stands, as a project records it. */
+static void project_info_now(const App *app, HemProjectInfo *info) {
+    const HemSim *sim = &app->sim;
+    memset(info, 0, sizeof *info);
+    snprintf(info->title, sizeof info->title, "%s", sim->has_scene ? sim->scene.name : "");
+    snprintf(info->saved_by, sizeof info->saved_by, "app");
+    if (sim->has_setup) {
+        info->step = (long)hem_sim_step_index(sim);
+        info->steps = (long)sim->setup.steps;
+    }
+    if (app->world.w) {
+        info->time = hem_world_run_time(&app->world);
+        info->end_time = app->world.end_time;
+    }
+    switch (sim->state) {
+    case HEM_SIM_DONE:
+        info->state = HEM_PROJECT_DONE;
+        break;
+    case HEM_SIM_UNSTABLE:
+    case HEM_SIM_ERROR:
+        info->state = HEM_PROJECT_FAILED;
+        snprintf(info->error, sizeof info->error, "%s",
+                 sim->error[0] ? sim->error : "the run became unstable");
+        break;
+    default:
+        info->state = info->step > 0 ? HEM_PROJECT_PAUSED : HEM_PROJECT_NEW;
+        break;
+    }
+    if (app->world.state == HEM_WR_ERROR) {
+        info->state = HEM_PROJECT_FAILED;
+        snprintf(info->error, sizeof info->error, "%s", app->world.error);
+    }
+}
+
+/* Save the open scene, the view settings and the layout as a project at `path`, which becomes
+ * the scene's file. `run` and `recording`: what else to keep (Phase 11b; the run's state and
+ * recording join in later parts). 0, or -1 with the reason. */
+static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
+                        size_t err_size) {
+    HemSim *sim = &app->sim;
+    (void)run;
+    (void)recording;
+    if (!sim->has_scene) {
+        snprintf(err, err_size, "there is no scene to save");
+        return -1;
+    }
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
+    HemProject pr;
+    hem_project_init(&pr);
+    pr.scene = hem_scene_to_json(&sim->scene);
+    pr.settings = hem_app_settings_capture(app);
+    int wins[HEM_PREFS_WINS][6];
+    const int nw = windows_now(app, wins, HEM_PREFS_WINS);
+    pr.layout = hem_app_layout_capture(app, (const int(*)[6])wins, nw);
+    project_info_now(app, &pr.info);
+    HemFileWriter *w =
+        pr.scene && pr.settings && pr.layout
+            ? hem_project_begin(p, &pr, app->project_created[0] ? app->project_created : NULL, err,
+                                err_size)
+            : NULL;
+    if (!pr.scene || !pr.settings || !pr.layout) {
+        snprintf(err, err_size, "out of memory");
+    }
+    hem_file_writer_level(w, level);
+    const int rc = w ? hem_project_finish(w, &pr.info, err, err_size) : -1;
+    hem_project_free(&pr);
+    if (rc != 0) {
+        return -1;
+    }
+    if (!app->project_created[0]) {
+        HemProjectInfo back;
+        char why[256];
+        if (hem_project_peek(p, &back, why, sizeof why) == 0) {
+            snprintf(app->project_created, sizeof app->project_created, "%s", back.created);
+        }
+    }
+    snprintf(sim->source, sizeof sim->source, "%s", p);
+    snprintf(app->current_path, sizeof app->current_path, "%s", p);
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    hem_history_track(&app->hist, &sim->scene);
+    hem_history_mark_saved(&app->hist);
+    hem_prefs_add_recent(&app->prefs, p);
+    HEM_INFO("project saved to %s", p);
+    hem_app_notice(app, HEM_COL_ACCENT, "Saved %s", p);
+    return 0;
+}
+
+/* Open a project: its scene, then its settings and layout (windows on the next frame).
+ * `mode`: 0 open (1 resume and 2 replay join in later parts of Phase 11b). 0, or -1 with the
+ * reason (the open scene is kept). */
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size) {
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
+    (void)mode;
+    HemProject pr;
+    char warning[512] = "";
+    if (hem_project_load(p, &pr, NULL, warning, sizeof warning, err, err_size) != 0) {
+        HEM_FAIL("open: %s: %s", p, err);
+        return -1;
+    }
+    if (hem_sim_load_text_in(&app->sim, pr.scene, p) != 0) {
+        snprintf(err, err_size, "%s", app->sim.error);
+        hem_project_free(&pr);
+        return -1;
+    }
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    loaded(app);
+    snprintf(app->project_created, sizeof app->project_created, "%s", pr.info.created);
+    if (pr.settings) {
+        hem_app_settings_apply(app, pr.settings);
+    }
+    if (pr.layout) {
+        app->n_pending_wins = hem_app_layout_apply(app, pr.layout, app->pending_wins, 6);
+        app->request_wins_restore = 1;
+        const int focus = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pr.layout, "focus"));
+        if (focus != app->focus) {
+            hem_app_toggle_focus(app);
+        }
+    }
+    if (!hem_app_selection_valid(app)) {
+        app->sel_kind = 0;
+    }
+    if (warning[0]) {
+        HEM_WARN("open %s: %s", p, warning);
+    }
+    hem_prefs_add_recent(&app->prefs, p);
+    HEM_INFO("project %s opened (%s, %s)", p, pr.info.title, hem_project_state_name(pr.info.state));
+    hem_project_free(&pr);
+    return 0;
+}
+
+/* File > Export > Scene (.json): the scene alone, for other tools and older HEM; the open
+ * file stays the scene's file. */
+static void export_scene(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    char path[sizeof app->path_edit];
+    char name[160];
+    snprintf(name, sizeof name, "%s.json", sim->scene.name[0] ? sim->scene.name : "scene");
+    for (char *q = name; *q; ++q) {
+        if (*q == '/' || *q == '\\' || *q == ':') {
+            *q = '_';
+        }
+    }
+    const HemDialogResult r = hem_dialog_save_json("Export scene", name, path, sizeof path);
+    if (r == HEM_DIALOG_UNAVAILABLE) {
+        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog)");
+        return;
+    }
+    if (r != HEM_DIALOG_OK) {
+        return;
+    }
+    char err[512];
+    if (hem_scene_save_json(&sim->scene, path, err, sizeof err) != 0) {
+        HEM_FAIL("export: %s", err);
+        return;
+    }
+    HEM_INFO("scene exported to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Scene written to %s", path);
+}
+
 static void window_toggle(App *app, HemWinKind kind, int view_mode) {
     if (kind != HEM_WIN_VIEW) {
         for (int i = 0; i < app->n_wins; ++i) {
@@ -6591,6 +6880,24 @@ int main(int argc, char **argv) {
             while (app.n_wins > 0) {
                 window_close(&app, app.n_wins - 1, 1);
             }
+        }
+        if (app.request_wins_restore) {
+            /* an opened project's windows: those open now close, its own open */
+            app.request_wins_restore = 0;
+            while (app.n_wins > 0) {
+                window_close(&app, app.n_wins - 1, 1);
+            }
+            for (int i = 0; i < app.n_pending_wins && i < 6; ++i) {
+                const int *v = app.pending_wins[i];
+                if (v[0] >= 0 && v[0] < HEM_WIN_KINDS) {
+                    (void)window_open(&app, (HemWinKind)v[0], v[1], v + 2);
+                }
+            }
+            app.n_pending_wins = 0;
+        }
+        if (app.request_export_scene) {
+            app.request_export_scene = 0;
+            export_scene(&app);
         }
         if (app.request_window_close) {
             const int k = app.request_window_close - 1;

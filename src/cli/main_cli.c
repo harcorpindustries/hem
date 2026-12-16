@@ -11,6 +11,10 @@
 #include "fluid/fluid.h"
 #include "io/parse_num.h"
 #include "io/text_safe.h"
+#include "project/project.h"
+#include "scene/scene_json.h"
+
+#include <cJSON.h>
 
 #include <limits.h>
 #include <math.h>
@@ -50,7 +54,12 @@ static void usage(void) {
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
            "                   [--load-checkpoint F] [--save-checkpoint F]\n"
            "       hem-cli validate [--case ID]... [--report DIR] [--quick] [--gpu] [--list]\n"
-           "                   (the V&V report, docs/validation.md; validate --help)\n\n"
+           "                   (the V&V report, docs/validation.md; validate --help)\n"
+           "       hem-cli project info <project.hem> [--verify] [--json]\n"
+           "       hem-cli project save <scene.json|project.hem> -o <project.hem> [--level N]\n"
+           "       hem-cli project export-scene <project.hem> -o <scene.json>\n"
+           "                   (.hem project files, docs/hem-format.md; run, sparams and world\n"
+           "                   also take a project in place of a scene)\n\n"
            "options:\n"
            "  --version        print version and exit\n"
            "  --gpu-info       print the selected GPU adapter and limits\n"
@@ -302,6 +311,20 @@ static int arg_double(const char *cmd, const char *flag, const char *v, double l
     return 0;
 }
 
+/* A scene file, or a project's scene (relative mesh paths from the project's folder). */
+static int load_scene_any(const char *path, HemScene *scene, char *err, size_t n) {
+    if (!hem_project_is_file(path)) {
+        return hem_scene_load_json(path, scene, err, n);
+    }
+    HemProject pr;
+    if (hem_project_load(path, &pr, NULL, NULL, 0, err, n) != 0) {
+        return -1;
+    }
+    const int rc = hem_scene_parse_json_in(pr.scene, path, scene, err, n);
+    hem_project_free(&pr);
+    return rc;
+}
+
 static int cmd_run(int argc, char **argv) {
     const char *scene_path = NULL;
     const char *out_path = "probes.csv";
@@ -384,7 +407,7 @@ static int cmd_run(int argc, char **argv) {
 
     char err[512];
     HemScene scene;
-    if (hem_scene_load_json(scene_path, &scene, err, sizeof err) != 0) {
+    if (load_scene_any(scene_path, &scene, err, sizeof err) != 0) {
         HEM_FAIL("scene: %s", err);
         return 1;
     }
@@ -565,7 +588,7 @@ static int cmd_sparams(int argc, char **argv) {
     }
     char err[512];
     HemScene scene;
-    if (hem_scene_load_json(scene_path, &scene, err, sizeof err) != 0) {
+    if (load_scene_any(scene_path, &scene, err, sizeof err) != 0) {
         HEM_FAIL("scene: %s", err);
         return 1;
     }
@@ -639,6 +662,23 @@ static char *read_text(const char *path) {
     (void)fclose(f); /* read only */
     buf[len] = '\0';
     return buf;
+}
+
+/* The scene text of a scene file or of a project (.hem; its scene.json), malloc'd. */
+static char *read_scene_text(const char *path) {
+    if (!hem_project_is_file(path)) {
+        return read_text(path);
+    }
+    HemProject pr;
+    char err[512];
+    if (hem_project_load(path, &pr, NULL, NULL, 0, err, sizeof err) != 0) {
+        HEM_FAIL("%s: %s", path, err);
+        return NULL;
+    }
+    char *text = pr.scene;
+    pr.scene = NULL;
+    hem_project_free(&pr);
+    return text;
 }
 
 /* Set path = value in the scene text (replaced); 0 on success. */
@@ -1123,7 +1163,7 @@ static int cmd_world(int argc, char **argv) {
         fprintf(stderr, "world: missing scene file\n");
         return 2;
     }
-    char *json = read_text(scene_path);
+    char *json = read_scene_text(scene_path);
     if (!json) {
         HEM_FAIL("world: cannot read %s", scene_path);
         return 1;
@@ -1273,6 +1313,182 @@ static int cmd_world(int argc, char **argv) {
     return rc == 0 ? 0 : 1;
 }
 
+/* ------------------------------------------------------------------ projects (.hem) */
+
+static int project_info_cmd(const char *path, int verify, int as_json) {
+    char err[1024] = "";
+    HemFile *f = hem_file_open(path, err, sizeof err);
+    HemProjectInfo info;
+    if (!f || hem_project_info(f, &info, err, sizeof err) != 0) {
+        HEM_FAIL("%s: %s", path, err);
+        hem_file_close(f);
+        return 1;
+    }
+    int rc = 0;
+    const int checked = verify ? hem_file_verify(f, err, sizeof err) == 0 : -1;
+    if (checked == 0) {
+        rc = 1;
+    }
+    if (as_json) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "file", path);
+        cJSON_AddNumberToObject(o, "bytes", (double)hem_file_size(f));
+        cJSON_AddItemToObject(o, "project", hem_project_info_json(&info));
+        cJSON *arr = cJSON_AddArrayToObject(o, "chunks");
+        for (int i = 0; i < hem_file_chunk_count(f); ++i) {
+            const HemFileChunk *c = hem_file_chunk(f, i);
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "name", c->name);
+            cJSON_AddNumberToObject(e, "size", (double)c->size);
+            cJSON_AddNumberToObject(e, "stored", (double)c->stored);
+            cJSON_AddItemToArray(arr, e);
+        }
+        if (checked >= 0) {
+            cJSON_AddBoolToObject(o, "verified", checked == 1);
+            if (checked == 0) {
+                cJSON_AddStringToObject(o, "problem", err);
+            }
+        }
+        char *text = cJSON_Print(o);
+        cJSON_Delete(o);
+        if (text) {
+            printf("%s\n", text);
+        }
+        cJSON_free(text);
+    } else {
+        printf("%s\n  title     %s\n  state     %s%s%s\n", path, info.title,
+               hem_project_state_name(info.state), info.error[0] ? ": " : "", info.error);
+        if (info.steps > 0) {
+            printf("  steps     %ld of %ld\n", info.step, info.steps);
+        }
+        if (info.end_time > 0.0 || info.time > 0.0) {
+            printf("  time      %g s of %g s\n", info.time, info.end_time);
+        }
+        printf("  run state %s, recording %s\n", info.has_run ? "kept" : "none",
+               info.has_recording ? "kept" : "none");
+        printf("  format    %d.%d.%d, written by %s (%s), created %s, saved %s\n", info.version[0],
+               info.version[1], info.version[2], info.writer,
+               info.saved_by[0] ? info.saved_by : "?", info.created, info.modified);
+        for (int i = 0; i < hem_file_chunk_count(f); ++i) {
+            const HemFileChunk *c = hem_file_chunk(f, i);
+            printf("  %-28s %12llu bytes (%llu stored)\n", c->name, (unsigned long long)c->size,
+                   (unsigned long long)c->stored);
+        }
+        if (checked == 1) {
+            printf("  every chunk checks\n");
+        } else if (checked == 0) {
+            printf("  DAMAGED: %s\n", err);
+        }
+    }
+    hem_file_close(f);
+    return rc;
+}
+
+/* project save: a scene file becomes a project; a project is written again (its settings
+ * and layout kept) */
+static int project_save_cmd(const char *in, const char *out, int level) {
+    char err[1024] = "";
+    HemProject pr;
+    hem_project_init(&pr);
+    if (hem_project_is_file(in)) {
+        if (hem_project_load(in, &pr, NULL, NULL, 0, err, sizeof err) != 0) {
+            HEM_FAIL("%s: %s", in, err);
+            return 1;
+        }
+        pr.info.has_run = pr.info.has_recording = 0; /* only what is copied */
+        pr.info.autosave = 0;
+    } else {
+        HemScene s;
+        if (hem_scene_load_json(in, &s, err, sizeof err) != 0) {
+            HEM_FAIL("%s: %s", in, err);
+            return 1;
+        }
+        pr.scene = hem_scene_to_json(&s);
+        snprintf(pr.info.title, sizeof pr.info.title, "%s", s.name);
+        hem_scene_free(&s);
+        if (!pr.scene) {
+            HEM_FAIL("out of memory");
+            return 1;
+        }
+    }
+    snprintf(pr.info.saved_by, sizeof pr.info.saved_by, "cli");
+    HemFileWriter *w = hem_project_begin(out, &pr, NULL, err, sizeof err);
+    hem_file_writer_level(w, level);
+    const int rc = w ? hem_project_finish(w, &pr.info, err, sizeof err) : -1;
+    hem_project_free(&pr);
+    if (rc != 0) {
+        HEM_FAIL("%s: %s", out, err);
+        return 1;
+    }
+    HEM_INFO("project saved to %s", out);
+    return 0;
+}
+
+static int project_export_cmd(const char *in, const char *out) {
+    char err[1024] = "";
+    HemScene s;
+    if (load_scene_any(in, &s, err, sizeof err) != 0) {
+        HEM_FAIL("%s: %s", in, err);
+        return 1;
+    }
+    const int rc = hem_scene_save_json(&s, out, err, sizeof err);
+    hem_scene_free(&s);
+    if (rc != 0) {
+        HEM_FAIL("%s: %s", out, err);
+        return 1;
+    }
+    HEM_INFO("scene written to %s", out);
+    return 0;
+}
+
+static int cmd_project(int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "project: give info, save or export-scene and a file\n");
+        return 2;
+    }
+    const char *what = argv[0], *in = NULL, *out = NULL;
+    int verify = 0, as_json = 0, level = 3;
+    for (int i = 1; i < argc; ++i) {
+        const char *a = argv[i];
+        if (strcmp(a, "-o") == 0 && i + 1 < argc) {
+            out = argv[++i];
+        } else if (strcmp(a, "--verify") == 0) {
+            verify = 1;
+        } else if (strcmp(a, "--json") == 0) {
+            as_json = 1;
+        } else if (strcmp(a, "--level") == 0 && i + 1 < argc) {
+            if (hem_parse_int(argv[++i], 1, 19, &level) != 0) {
+                fprintf(stderr, "project: --level is 1 to 19\n");
+                return 2;
+            }
+        } else if (a[0] != '-' && !in) {
+            in = a;
+        } else {
+            fprintf(stderr, "project: unknown argument '%s'\n", a);
+            return 2;
+        }
+    }
+    if (!in) {
+        fprintf(stderr, "project: missing file\n");
+        return 2;
+    }
+    if (strcmp(what, "info") == 0) {
+        return project_info_cmd(in, verify, as_json);
+    }
+    if (!out) {
+        fprintf(stderr, "project %s: give the output file with -o\n", what);
+        return 2;
+    }
+    if (strcmp(what, "save") == 0) {
+        return project_save_cmd(in, out, level);
+    }
+    if (strcmp(what, "export-scene") == 0) {
+        return project_export_cmd(in, out);
+    }
+    fprintf(stderr, "project: unknown command '%s' (info, save, export-scene)\n", what);
+    return 2;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "world") == 0) {
         return cmd_world(argc - 2, argv + 2);
@@ -1285,6 +1501,9 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && strcmp(argv[1], "validate") == 0) {
         return cli_validate(argc - 2, argv + 2);
+    }
+    if (argc >= 2 && strcmp(argv[1], "project") == 0) {
+        return cmd_project(argc - 2, argv + 2);
     }
     int want_info = 0;
     int want_selftest = 0;

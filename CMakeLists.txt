@@ -141,6 +141,8 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/project/project.c
+  src/project/project_options.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -201,7 +203,7 @@ hem_set_warnings(hem_validation)
 add_executable(hem-cli src/cli/main_cli.c src/cli/cli_validate.c)
 hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hem-cli PRIVATE hem_core hem_validation)
+target_link_libraries(hem-cli PRIVATE hem_core hem_validation hem_cjson)
 hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- MCP server
@@ -291,6 +293,7 @@ if(HEM_BUILD_APP)
     src/app/sound_view.c
     src/app/flow_view.c
     src/app/world_run.c
+    src/app/project_state.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c

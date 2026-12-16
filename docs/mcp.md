@@ -316,6 +316,7 @@ A step-by-step guide is in
 
 ```text
 examples / scene_open / scene_new        get a scene
+project_open, project_save, project_info .hem projects: the scene with its settings and layout
 scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
@@ -400,6 +401,32 @@ as it was.
   compatibility, and the reply carries `warnings`: one message per ignored key, with the same
   reason (`outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is
   ignored`).
+
+### Projects
+
+A project (`.hem`, [docs/hem-format.md](hem-format.md)) holds a scene with its materials, the
+app's view settings and workspace layout, and (as later parts of Phase 11b add them) the
+run's state and its recording. The parameters of `project_save` and `project_open` are the
+option sets `op.project.save` and `op.project.open`, the ones the app's File menu uses, so
+their input schemas come from `options_schema` too.
+
+- `project_save` writes a scene as a project: `path` (default: the project's own file, else
+  `<scene id>.hem` in the output folder; a `.json` path is refused, `scene_save` writes
+  scenes) and `level` (Zstandard ([RFC 8878](standards.md#zstd)) compression, 1 to 19,
+  default 3). The file is written next to its target and checked before it replaces it,
+  so a failed save never damages the old project. The answer has the project's information.
+- `project_open` opens a project as a new scene (`id` names it). Its settings and layout are
+  kept with the scene and written back by the next `project_save`, so a project made in the
+  app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the
+  same.
+- `project_info` reads what a project file says about itself without opening it: title, run
+  state (`new`, `running`, `paused`, `done`, `failed`), steps or simulated time done, the HEM
+  that wrote it, and every chunk with its size. `settings` true adds its settings and layout;
+  `verify` true reads every chunk and checks its SHA-256 digest ([FIPS 180-4](standards.md#sha2)).
+- On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
+  the app's File > Save as and File > Open, with the same results; `project_open` is refused
+  while the app has unsaved changes unless `discard_unsaved` is true. `app_control`
+  takes them as the actions `project_save` and `project_open` with the same arguments.
 
 ### Jobs
 

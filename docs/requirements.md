@@ -75,6 +75,8 @@ The test approach is in [testing.md](testing.md).
 | REQ-PRJ-002 | The reader shall treat every file as untrusted: it shall apply the stated size and count limits before allocating, refuse a damaged, truncated, overlapping or non-finite chunk with a message, and never return data other than what was written. | Phase 11b, Phase 14 | T | `unit.hemfile`, `fuzz.hemfile` |
 | REQ-PRJ-003 | Every later HEM shall open a file of an earlier format version, and a file that needs a newer HEM shall be refused with the format version it needs and the HEM that wrote it. | Phase 11b | T | `unit.hemfile` |
 | REQ-PRJ-004 | Saving shall never leave a damaged file at the target path: the file shall be written beside it, flushed to the disk, read back and checked, and only then renamed over it. | Phase 11b, Phase 12d | T | `unit.hemfile` |
+| REQ-PRJ-005 | A project shall hold the scene with its materials, the view settings and the workspace layout, and reopen with each of them as saved; settings or a layout that do not pass their option sets shall be left out with a warning while the scene still opens. | Phase 11b | T | `unit.project`, `unit.project_app` |
+| REQ-PRJ-006 | Saving and opening a project shall be available in the app, in `hem-cli` and through MCP ([MCP 2026-07-28](standards.md#mcp)) with the same parameters, taken from one option set per action; scene `.json` files shall still open and export. | Phase 11b, UI/MCP parity rule | T | `unit.project`, `unit.project_app`, `unit.cli_project` |
 
 ## Scene format and option schema
 

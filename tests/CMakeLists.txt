@@ -144,6 +144,18 @@ add_test(NAME unit.entity COMMAND test_entity)
 hem_test_exe(test_hemfile unit/test_hemfile.c)
 target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
 add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
+# projects: round trips, settings and layout checked by their option sets, the MCP tools
+hem_test_exe(test_project unit/test_project.c)
+target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR})
+if(TARGET hem_nuklear)
+  # the app writes and reads every project setting its option sets describe
+  hem_test_exe(test_project_app unit/test_project_app.c
+               ${CMAKE_SOURCE_DIR}/src/app/project_state.c)
+  target_link_libraries(test_project_app PRIVATE hem_nuklear glfw hem_cjson)
+  add_test(NAME unit.project_app COMMAND test_project_app)
+  set_tests_properties(unit.project_app PROPERTIES LABELS "unit" TIMEOUT 60)
+endif()
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
@@ -288,6 +300,7 @@ endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
+                     unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
                      unit.dft_decim unit.options unit.decomp unit.contrast unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
@@ -499,6 +512,14 @@ add_test(NAME unit.cli_run_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --cpu --steps 200
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_cpu.csv)
 set_tests_properties(unit.cli_run_cpu PROPERTIES LABELS "unit")
+# hem-cli projects: a scene saved as a project, inspected and checked, its scene exported,
+# and run from the project (docs/hem-format.md)
+add_test(NAME unit.cli_project
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DSCENE=${CMAKE_SOURCE_DIR}/examples/pec_cavity.json
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_project
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_project.cmake)
+set_tests_properties(unit.cli_project PROPERTIES LABELS "unit" TIMEOUT 300)
 
 # ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)

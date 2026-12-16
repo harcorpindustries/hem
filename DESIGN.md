@@ -1419,7 +1419,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -1583,6 +1583,7 @@ outside, or the click that opened the sheet, never closes one.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
   (Linux without zenity or kdialog): one dim line, a text field focused on open (the cursor
   and the focus ring both start there), and **Open** / **Save** (primary) and **Cancel**.
+  A typed path that ends with `.json` saves the scene file; any other saves a project.
   Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
   system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
 
@@ -1793,6 +1794,20 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   ellipsis when long) and its tree. If no file has been chosen yet, Save behaves like Save
   as. Save always writes the scene's own file (the one it was loaded from or last saved
   to); Reload reads it again. Exports are named after the scene's file too.
+- **Projects (`.hem`, docs/hem-format.md):** Save as writes a project: the scene with its
+  materials, the view settings (view, slice, camera, volume, run speed, particles, the Flow
+  and Sound views, the selection, hidden objects) and the workspace layout (column sizes,
+  collapsed panels, focus, view and panel windows). Open takes a project or a scene file
+  (`.json`, imported as before); a project reopens as it was left, its windows included.
+  A scene opened from a `.json` file is saved back to that file by Save, so a scene file is
+  never turned into something else unasked; Save as offers the same name with `.hem`, and
+  File > Export > Scene (.json)… writes the scene alone without changing the open file. A
+  project's settings or layout that do not pass their option sets (`project.settings`,
+  `project.layout`) are left out with a warning in the log; the scene still opens. Saving
+  goes through a `.part` file that is checked before it replaces the old project, so a full
+  disk or a crash never damages it; a failed save says why in a notice. The parameters of
+  Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
+  `project_save` and `project_open` take too.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.

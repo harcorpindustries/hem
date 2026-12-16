@@ -1,0 +1,431 @@
+/*
+ * Projects (.hem; src/project, docs/hem-format.md "Project contents"): a project round-trips
+ * its scene, settings, layout, thumbnail and info; settings and layout that do not pass their
+ * option sets are dropped with a warning while the project still opens; a project without a
+ * scene is refused; the MCP tools project_save, project_open and project_info do the same
+ * through the server (their input schemas come from the option sets op.project.save and
+ * op.project.open, the ones the app's File menu uses), and scene_open opens a project too.
+ *
+ * usage: test_project OUT_DIR
+ */
+#include "hem_test.h"
+
+#include "io/hemfile.h"
+#include "mcp/mcp.h"
+#include "platform/thread.h"
+#include "project/project.h"
+#include "schema/options.h"
+
+#include <cJSON.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *g_dir = ".";
+
+static const char k_scene[] =
+    "{\"schema_version\":1,\"name\":\"Plate\",\"domain\":{\"min\":[0,0,0],\"max\":[0.02,0.02,"
+    "0.02],\"cell\":0.002},\"time\":{\"steps\":40},\"boundaries\":\"cpml\","
+    "\"sources\":[{\"name\":\"s\",\"position\":[0.01,0.01,0.01],\"component\":\"Ez\","
+    "\"waveform\":{\"type\":\"gaussian\",\"f0\":3e9,\"bandwidth\":2e9}}],"
+    "\"probes\":[{\"name\":\"p\",\"position\":[0.012,0.01,0.01],\"component\":\"Ez\"}]}";
+
+static const char k_settings[] =
+    "{\"view\":\"3d\",\"slice\":{\"axis\":\"x\",\"index\":4,\"component\":\"Hy\",\"colormap\":"
+    "\"cividis\",\"auto_range\":false,\"range\":0.5,\"log_scale\":true,\"log_db\":50,"
+    "\"materials\":true,\"pml\":false,\"effects\":false,\"smooth\":true,\"zoom\":2,"
+    "\"pan_x\":0.1,\"pan_y\":-0.2},\"camera\":{\"target\":[0.01,0.01,0.01],\"yaw\":0.5,"
+    "\"pitch\":0.3,\"distance\":0.1},\"volume\":{\"mode\":\"iso\",\"threshold\":0.3,\"opacity\":"
+    "0.4,\"iso_level_db\":6,\"iso_level2_db\":12,\"quality\":\"high\"},\"run\":{\"auto_speed\":"
+    "false,\"steps_per_frame\":8},\"particles\":{\"show\":true,\"color\":\"species\",\"slab\":2},"
+    "\"flow\":{\"quantity\":\"speed\",\"axis\":\"z\",\"position\":0.01,\"arrows\":true,"
+    "\"range\":[0,1]},\"sound\":{\"probe\":0,\"show\":\"spectrum\",\"log_time\":true},"
+    "\"selection\":{\"kind\":2,\"index\":0},\"hidden_objects\":[\"plate\"]}";
+
+static const char k_layout[] =
+    "{\"left_width\":300,\"right_width\":320,\"log_height\":120,\"split_left\":0.5,"
+    "\"split_right\":0.6,\"left\":\"open\",\"right\":\"collapsed\",\"log\":\"hidden\","
+    "\"focus\":false,\"windows\":[{\"kind\":\"view\",\"mode\":\"3d\",\"x\":40,\"y\":50,"
+    "\"width\":800,\"height\":600}]}";
+
+static void path_in(char *out, size_t n, const char *name) {
+    snprintf(out, n, "%s/%s", g_dir, name);
+}
+
+static void fill(HemProject *p) {
+    hem_project_init(p);
+    p->scene = (char *)malloc(sizeof k_scene);
+    memcpy(p->scene, k_scene, sizeof k_scene);
+    p->settings = cJSON_Parse(k_settings);
+    p->layout = cJSON_Parse(k_layout);
+    p->thumbnail = (unsigned char *)malloc(8);
+    memcpy(p->thumbnail, "\x89PNG\r\n\x1a\n", 8);
+    p->thumbnail_size = 8;
+    snprintf(p->info.title, sizeof p->info.title, "Plate");
+    p->info.state = HEM_PROJECT_PAUSED;
+    p->info.step = 12;
+    p->info.steps = 40;
+    snprintf(p->info.saved_by, sizeof p->info.saved_by, "app");
+}
+
+static void test_states(void) {
+    for (int s = 0; s < HEM_PROJECT_STATE_COUNT; ++s) {
+        CHECK(hem_project_state_from_name(hem_project_state_name((HemProjectState)s)) == s);
+    }
+    CHECK(hem_project_state_from_name("sleeping") == -1);
+    CHECK(strcmp(hem_project_state_name(HEM_PROJECT_FAILED), "failed") == 0);
+}
+
+static void test_settings_sets(void) {
+    char err[256];
+    cJSON *s = cJSON_Parse(k_settings);
+    CHECK(hem_project_check_settings(s, err, sizeof err) == 0);
+    cJSON_Delete(s);
+    cJSON *l = cJSON_Parse(k_layout);
+    CHECK(hem_project_check_layout(l, err, sizeof err) == 0);
+    cJSON_Delete(l);
+    const char *bad_settings[] = {
+        "{\"view\":\"cinema\"}",           "{\"slice\":{\"axis\":\"w\"}}",
+        "{\"slice\":{\"zoom\":0}}",        "{\"slice\":{\"index\":-1}}",
+        "{\"volume\":{\"opacity\":2}}",    "{\"run\":{\"steps_per_frame\":0}}",
+        "{\"hidden_objects\":\"plate\"}",  "{\"hidden_objects\":[\"a b\"]}",
+        "{\"hidden_objects\":[1]}",        "{\"flow\":{\"range\":[1]}}",
+        "{\"camera\":{\"target\":[0,0]}}", "[]",
+    };
+    for (size_t i = 0; i < sizeof bad_settings / sizeof bad_settings[0]; ++i) {
+        cJSON *j = cJSON_Parse(bad_settings[i]);
+        err[0] = '\0';
+        CHECK(hem_project_check_settings(j, err, sizeof err) == -1 && err[0]);
+        cJSON_Delete(j);
+    }
+    const char *bad_layout[] = {
+        "{\"left\":\"floating\"}",
+        "{\"split_left\":2}",
+        "{\"windows\":[{\"mode\":\"3d\"}]}",
+        "{\"windows\":[{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":"
+        "\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"}]}",
+    };
+    for (size_t i = 0; i < sizeof bad_layout / sizeof bad_layout[0]; ++i) {
+        cJSON *j = cJSON_Parse(bad_layout[i]);
+        CHECK(hem_project_check_layout(j, err, sizeof err) == -1);
+        cJSON_Delete(j);
+    }
+    /* unknown keys are ignored (a newer HEM may add settings) */
+    cJSON *j = cJSON_Parse("{\"view\":\"field\",\"from_the_future\":1}");
+    CHECK(hem_project_check_settings(j, err, sizeof err) == 0);
+    cJSON_Delete(j);
+}
+
+static void test_roundtrip(void) {
+    char path[1024], err[512] = "", warn[512] = "";
+    path_in(path, sizeof path, "test_project.hem");
+    (void)remove(path);
+    HemProject p;
+    fill(&p);
+    CHECK(hem_project_save(path, &p, err, sizeof err) == 0);
+    CHECK(hem_project_is_file(path));
+    HemProject q;
+    HemFile *f = NULL;
+    CHECK(hem_project_load(path, &q, &f, warn, sizeof warn, err, sizeof err) == 0);
+    CHECK(f != NULL && !warn[0]);
+    CHECK(q.scene && strcmp(q.scene, k_scene) == 0);
+    CHECK(cJSON_Compare(q.settings, p.settings, 1));
+    CHECK(cJSON_Compare(q.layout, p.layout, 1));
+    CHECK(q.thumbnail_size == 8 && memcmp(q.thumbnail, p.thumbnail, 8) == 0);
+    CHECK(strcmp(q.info.title, "Plate") == 0 && q.info.state == HEM_PROJECT_PAUSED &&
+          q.info.step == 12 && q.info.steps == 40 && strcmp(q.info.saved_by, "app") == 0);
+    CHECK(q.info.version[0] == HEM_FILE_MAJOR && strncmp(q.info.writer, "HEM ", 4) == 0);
+    CHECK(hem_file_verify(f, err, sizeof err) == 0);
+    hem_file_close(f);
+    HemProjectInfo info;
+    CHECK(hem_project_peek(path, &info, err, sizeof err) == 0 && info.state == HEM_PROJECT_PAUSED);
+    cJSON *ij = hem_project_info_json(&info);
+    CHECK(ij && strcmp(cJSON_GetObjectItem(ij, "state")->valuestring, "paused") == 0);
+    cJSON_Delete(ij);
+    /* saving again keeps the creation time it is given */
+    HemFileWriter *w = hem_project_begin(path, &p, "2021-05-06T07:08:09Z", err, sizeof err);
+    CHECK(w && hem_project_finish(w, &p.info, err, sizeof err) == 0);
+    CHECK(hem_project_peek(path, &info, err, sizeof err) == 0 &&
+          strcmp(info.created, "2021-05-06T07:08:09Z") == 0);
+    hem_project_free(&q);
+    hem_project_free(&p);
+    /* a scene file is not a project */
+    char scene[1024];
+    path_in(scene, sizeof scene, "test_project_scene.json");
+    FILE *fp = fopen(scene, "wb");
+    if (fp) {
+        fputs(k_scene, fp);
+        CHECK(fclose(fp) == 0);
+    }
+    CHECK(!hem_project_is_file(scene));
+    CHECK(hem_project_load(scene, &q, NULL, NULL, 0, err, sizeof err) == -1);
+    (void)remove(scene);
+    (void)remove(path);
+}
+
+static void test_bad_parts(void) {
+    char err[512] = "", warn[512] = "";
+    /* settings and layout that fail their sets are dropped, the project still opens */
+    HemProject p;
+    fill(&p);
+    cJSON_Delete(p.settings);
+    p.settings = cJSON_Parse("{\"view\":\"cinema\"}");
+    cJSON_Delete(p.layout);
+    p.layout = cJSON_Parse("{\"left\":1}");
+    HemFileWriter *w = hem_project_begin_memory(&p, err, sizeof err);
+    void *data = NULL;
+    size_t size = 0;
+    cJSON *meta = cJSON_CreateObject();
+    CHECK(w && hem_file_writer_take(w, meta, &data, &size, err, sizeof err) == 0);
+    cJSON_Delete(meta);
+    HemFile *f = hem_file_open_memory(data, size, err, sizeof err);
+    HemProject q;
+    CHECK(f && hem_project_read(f, &q, warn, sizeof warn, err, sizeof err) == 0);
+    CHECK(!q.settings && !q.layout && q.scene);
+    CHECK(strstr(warn, "settings.json ignored") && strstr(warn, "layout.json ignored"));
+    hem_project_free(&q);
+    hem_file_close(f);
+    free(data);
+    hem_project_free(&p);
+    /* no scene: not a project */
+    w = hem_file_writer_memory();
+    CHECK(hem_file_add_json(w, "settings.json", "{}", 0, err, sizeof err) == 0);
+    CHECK(hem_file_writer_take(w, NULL, &data, &size, err, sizeof err) == 0);
+    f = hem_file_open_memory(data, size, err, sizeof err);
+    CHECK(f && hem_project_read(f, &q, warn, sizeof warn, err, sizeof err) == -1);
+    CHECK(strstr(err, "no scene") != NULL);
+    hem_file_close(f);
+    free(data);
+    /* nothing to save */
+    hem_project_init(&p);
+    CHECK(hem_project_begin_memory(&p, err, sizeof err) == NULL);
+    /* hostile meta: values out of range or of the wrong type read as nothing */
+    w = hem_file_writer_memory();
+    CHECK(hem_file_add_json(w, "scene.json", k_scene, 1, err, sizeof err) == 0);
+    meta = cJSON_Parse("{\"title\":7,\"state\":\"sleeping\",\"step\":-5,\"steps\":1e300,"
+                       "\"time\":\"soon\",\"has_run\":1}");
+    CHECK(hem_file_writer_take(w, meta, &data, &size, err, sizeof err) == 0);
+    cJSON_Delete(meta);
+    f = hem_file_open_memory(data, size, err, sizeof err);
+    HemProjectInfo info;
+    CHECK(f && hem_project_info(f, &info, err, sizeof err) == 0);
+    CHECK(info.title[0] == '\0' && info.state == HEM_PROJECT_NEW && info.step == 0 &&
+          info.steps == 0 && info.time == 0.0 && !info.has_run);
+    hem_file_close(f);
+    free(data);
+}
+
+/* ------------------------------------------------------------------ MCP */
+
+typedef struct Cap {
+    McpChannel ch;
+    HemMutex lock;
+    HemCond cond;
+    cJSON *msgs;
+} Cap;
+
+static void cap_send(McpChannel *ch, const char *json) {
+    Cap *c = (Cap *)ch;
+    cJSON *m = cJSON_Parse(json);
+    hem_mutex_lock(&c->lock);
+    if (m) {
+        cJSON_AddItemToArray(c->msgs, m);
+    }
+    hem_cond_broadcast(&c->cond);
+    hem_mutex_unlock(&c->lock);
+}
+
+static int g_id = 1;
+
+static cJSON *request(McpServer *srv, Cap *c, const char *method, cJSON *params) {
+    cJSON *msg = cJSON_CreateObject();
+    const int id = ++g_id;
+    cJSON_AddStringToObject(msg, "jsonrpc", "2.0");
+    cJSON_AddNumberToObject(msg, "id", id);
+    cJSON_AddStringToObject(msg, "method", method);
+    cJSON_AddItemToObject(msg, "params", params ? params : cJSON_CreateObject());
+    char *text = cJSON_PrintUnformatted(msg);
+    cJSON_Delete(msg);
+    mcp_server_handle(srv, text, &c->ch);
+    free(text);
+    const double end = hem_clock_seconds() + 120.0;
+    cJSON *found = NULL;
+    hem_mutex_lock(&c->lock);
+    while (!found && hem_clock_seconds() < end) {
+        for (cJSON *m = c->msgs->child; m; m = m->next) {
+            const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "id");
+            if (cJSON_IsNumber(mid) && mid->valueint == id) {
+                found = cJSON_DetachItemViaPointer(c->msgs, m);
+                break;
+            }
+        }
+        if (!found) {
+            hem_cond_wait(&c->cond, &c->lock, 200);
+        }
+    }
+    hem_mutex_unlock(&c->lock);
+    return found;
+}
+
+/* tools/call; returns the response (caller deletes) and its structured content in *data */
+static cJSON *call(McpServer *srv, Cap *c, const char *tool, const char *args, int expect_ok,
+                   const cJSON **data) {
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "name", tool);
+    cJSON_AddItemToObject(p, "arguments", cJSON_Parse(args));
+    cJSON *r = request(srv, c, "tools/call", p);
+    const cJSON *res = cJSON_GetObjectItemCaseSensitive(r, "result");
+    const int failed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "isError"));
+    if (failed == expect_ok) {
+        char *s = cJSON_PrintUnformatted(r);
+        fprintf(stderr, "%s %s: %.600s\n", tool, expect_ok ? "failed" : "did not fail", s);
+        free(s);
+    }
+    CHECK(res && failed != expect_ok);
+    *data = cJSON_GetObjectItemCaseSensitive(res, "structuredContent");
+    return r;
+}
+
+static void test_mcp(void) {
+    Cap c;
+    memset(&c, 0, sizeof c);
+    c.ch.send = cap_send;
+    hem_mutex_init(&c.lock);
+    hem_cond_init(&c.cond);
+    c.msgs = cJSON_CreateArray();
+    McpConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.out_dir = g_dir;
+    cfg.backend = HEM_BACKEND_CPU;
+    cfg.max_jobs = 1;
+    McpServer *srv = mcp_server_create(&cfg, &c.ch);
+    CHECK(srv != NULL);
+    if (!srv) {
+        return;
+    }
+    /* the tools' input schemas are the option sets' */
+    cJSON *list = request(srv, &c, "tools/list", NULL);
+    const cJSON *tools =
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(list, "result"), "tools");
+    int found = 0;
+    const cJSON *t;
+    cJSON_ArrayForEach(t, tools) {
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "name"));
+        const cJSON *props = cJSON_GetObjectItemCaseSensitive(
+            cJSON_GetObjectItemCaseSensitive(t, "inputSchema"), "properties");
+        const char *set = name && strcmp(name, "project_save") == 0   ? "op.project.save"
+                          : name && strcmp(name, "project_open") == 0 ? "op.project.open"
+                                                                      : NULL;
+        if (!set) {
+            continue;
+        }
+        ++found;
+        const HemOptionSet *s = hem_option_set_find(set);
+        for (int k = 0; s && k < s->count; ++k) {
+            CHECK(cJSON_GetObjectItemCaseSensitive(props, s->options[k].key) != NULL);
+        }
+        CHECK(cJSON_GetObjectItemCaseSensitive(props, "scene") != NULL);
+    }
+    CHECK(found == 2);
+    cJSON_Delete(list);
+
+    char path[1024], args[2048];
+    path_in(path, sizeof path, "test_project_mcp.hem");
+    (void)remove(path);
+    const cJSON *d = NULL;
+    cJSON *r = NULL;
+    /* a scene from JSON, saved as a project, opened again */
+    cJSON *open = cJSON_CreateObject();
+    cJSON_AddStringToObject(open, "id", "plate");
+    cJSON_AddItemToObject(open, "json", cJSON_Parse(k_scene));
+    char *open_args = cJSON_PrintUnformatted(open);
+    cJSON_Delete(open);
+    r = call(srv, &c, "scene_open", open_args, 1, &d);
+    free(open_args);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"scene\":\"plate\",\"path\":\"%s\",\"level\":9}", path);
+    r = call(srv, &c, "project_save", args, 1, &d);
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "file")), path) == 0);
+    CHECK(d && strcmp(cJSON_GetStringValue(
+                          cJSON_GetObjectItem(cJSON_GetObjectItem(d, "project"), "saved_by")),
+                      "mcp") == 0);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"scene\":\"plate\",\"path\":\"%s\",\"level\":40}", path);
+    r = call(srv, &c, "project_save", args, 0, &d); /* level out of its option's range */
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"scene\":\"plate\",\"path\":\"%s/x.json\"}", g_dir);
+    r = call(srv, &c, "project_save", args, 0, &d); /* a project is .hem */
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"id\":\"again\"}", path);
+    r = call(srv, &c, "project_open", args, 1, &d);
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "scene")), "again") == 0);
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "name")), "Plate") == 0);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"mode\":\"rewind\"}", path);
+    r = call(srv, &c, "project_open", args, 0, &d); /* not one of the mode's choices */
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"id\":\"third\"}", path);
+    r = call(srv, &c, "scene_open", args, 1, &d); /* scene_open takes a project too */
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "scene")), "third") == 0);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"verify\":true,\"settings\":true}", path);
+    r = call(srv, &c, "project_info", args, 1, &d);
+    CHECK(d && cJSON_IsTrue(cJSON_GetObjectItem(d, "verified")));
+    CHECK(d && cJSON_GetArraySize(cJSON_GetObjectItem(d, "chunks")) >= 1);
+    cJSON_Delete(r);
+
+    /* settings and layout of a project opened through MCP survive its project_save */
+    char app_path[1024];
+    path_in(app_path, sizeof app_path, "test_project_app.hem");
+    HemProject p;
+    fill(&p);
+    char err[512];
+    CHECK(hem_project_save(app_path, &p, err, sizeof err) == 0);
+    hem_project_free(&p);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"id\":\"fromapp\"}", app_path);
+    r = call(srv, &c, "project_open", args, 1, &d);
+    CHECK(d && cJSON_IsTrue(cJSON_GetObjectItem(d, "has_settings")) &&
+          cJSON_IsTrue(cJSON_GetObjectItem(d, "has_layout")));
+    cJSON_Delete(r);
+    r = call(srv, &c, "project_save", "{\"scene\":\"fromapp\"}", 1, &d); /* its own file */
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "file")), app_path) == 0);
+    cJSON_Delete(r);
+    HemProject q;
+    char warn[256] = "";
+    CHECK(hem_project_load(app_path, &q, NULL, warn, sizeof warn, err, sizeof err) == 0);
+    cJSON *ks = cJSON_Parse(k_settings), *kl = cJSON_Parse(k_layout);
+    CHECK(cJSON_Compare(q.settings, ks, 1) && cJSON_Compare(q.layout, kl, 1));
+    cJSON_Delete(ks);
+    cJSON_Delete(kl);
+    hem_project_free(&q);
+    /* a damaged file is refused with a message */
+    FILE *fp = fopen(app_path, "r+b");
+    if (fp) {
+        CHECK(fseek(fp, 40, SEEK_SET) == 0);
+        CHECK(fputc(0x5A, fp) != EOF);
+        CHECK(fclose(fp) == 0);
+    }
+    snprintf(args, sizeof args, "{\"path\":\"%s\"}", app_path);
+    r = call(srv, &c, "project_open", args, 0, &d);
+    cJSON_Delete(r);
+
+    mcp_server_destroy(srv);
+    cJSON_Delete(c.msgs);
+    hem_cond_destroy(&c.cond);
+    hem_mutex_destroy(&c.lock);
+    (void)remove(path);
+    (void)remove(app_path);
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1) {
+        g_dir = argv[1];
+    }
+    RUN_TEST(test_states);
+    RUN_TEST(test_settings_sets);
+    RUN_TEST(test_roundtrip);
+    RUN_TEST(test_bad_parts);
+    RUN_TEST(test_mcp);
+    return TEST_EXIT();
+}

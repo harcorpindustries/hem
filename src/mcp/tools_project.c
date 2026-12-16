@@ -1,0 +1,308 @@
+/*
+ * MCP tools for projects (.hem; src/project, docs/hem-format.md): project_save, project_open
+ * and project_info. Their parameters are the option sets op.project.save and op.project.open,
+ * the same the app's File menu and hem-cli use. On the app's own scene ("app") they act through
+ * the app, exactly as File > Save and File > Open do there.
+ */
+#include "mcp/internal.h"
+#include "project/project.h"
+#include "schema/options.h"
+
+#include <cJSON.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The app does it: the request goes to its control with the same arguments. */
+static int via_app(McpServer *srv, const char *action, const cJSON *args, McpResult *r) {
+    cJSON *req = cJSON_Duplicate(args, 1);
+    if (!req) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(req, "action");
+    cJSON_DeleteItemFromObjectCaseSensitive(req, "scene");
+    cJSON_AddStringToObject(req, "action", action);
+    char *text = cJSON_PrintUnformatted(req);
+    cJSON_Delete(req);
+    char err[1024] = "";
+    char *out = text ? srv->host.control(srv->host.user, text, err, sizeof err) : NULL;
+    free(text);
+    if (!out) {
+        return mcp_fail(r, "%s", err[0] ? err : "the app did not answer");
+    }
+    cJSON *ans = cJSON_Parse(out);
+    free(out);
+    if (!ans) {
+        return mcp_fail(r, "the app's answer is not JSON");
+    }
+    cJSON_AddStringToObject(r->data, "scene", srv->host.id);
+    for (cJSON *it = ans->child; it;) {
+        cJSON *next = it->next;
+        cJSON_AddItemToObject(r->data, it->string, cJSON_DetachItemViaPointer(ans, it));
+        it = next;
+    }
+    cJSON_Delete(ans);
+    return 0;
+}
+
+static int check_args(const char *set_id, const cJSON *args, McpResult *r) {
+    const HemOptionSet *set = hem_option_set_find(set_id);
+    char err[512];
+    if (!set) {
+        return mcp_fail(r, "no option set %s", set_id);
+    }
+    if (hem_option_check(set, args, "arguments", err, sizeof err) != 0) {
+        return mcp_fail(r, "%s", err);
+    }
+    return 0;
+}
+
+static int ends_with_ci(const char *s, const char *tail) {
+    const size_t n = strlen(s), t = strlen(tail);
+    if (n < t) {
+        return 0;
+    }
+    for (size_t i = 0; i < t; ++i) {
+        char c = s[n - t + i];
+        c = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        if (c != tail[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ project_save */
+
+static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    if (check_args("op.project.save", args, r) != 0) {
+        return -1;
+    }
+    const char *sid = mcp_arg_str(args, "scene");
+    if (mcp_scene_is_host(srv, sid)) {
+        return via_app(srv, "project_save", args, r);
+    }
+    char id[64];
+    char *json = mcp_scene_json(srv, sid, id, r);
+    if (!json) {
+        return -1;
+    }
+    char *settings = NULL, *layout = NULL, created[32], own[MCP_PATH_MAX];
+    (void)mcp_scene_get_project(srv, id, &settings, &layout, created, own);
+    const char *path = mcp_arg_str(args, "path");
+    char abs[MCP_PATH_MAX] = "";
+    int rc = 0;
+    if (path && path[0]) {
+        rc = mcp_out_path(srv, path, NULL, abs, sizeof abs, r);
+    } else if (own[0] && !ends_with_ci(own, ".json")) {
+        rc = mcp_path(srv, own, abs, sizeof abs, r);
+    } else {
+        char name[96];
+        snprintf(name, sizeof name, "%s.hem", id);
+        rc = mcp_out_path(srv, NULL, name, abs, sizeof abs, r);
+    }
+    if (rc == 0 && ends_with_ci(abs, ".json")) {
+        rc = mcp_fail(r, "a project is a .hem file (scene_save writes the scene as .json)");
+    }
+    HemProject pr;
+    hem_project_init(&pr);
+    pr.scene = json;
+    pr.settings = settings ? cJSON_Parse(settings) : NULL;
+    pr.layout = layout ? cJSON_Parse(layout) : NULL;
+    HemScene s;
+    char err[1024] = "";
+    if (rc == 0 && hem_scene_parse_json(json, &s, err, sizeof err) == 0) {
+        snprintf(pr.info.title, sizeof pr.info.title, "%s", s.name);
+        hem_scene_free(&s);
+    }
+    snprintf(pr.info.saved_by, sizeof pr.info.saved_by, "mcp");
+    if (rc == 0) {
+        HemFileWriter *w =
+            hem_project_begin(abs, &pr, created[0] ? created : NULL, err, sizeof err);
+        hem_file_writer_level(
+            w, (int)hem_option_number(hem_option_set_find("op.project.save"), args, "level"));
+        rc = w && hem_project_finish(w, &pr.info, err, sizeof err) == 0
+                 ? 0
+                 : mcp_fail(r, "%s", err[0] ? err : "not saved");
+    }
+    hem_project_free(&pr);
+    if (rc != 0) {
+        free(settings);
+        free(layout);
+        return -1;
+    }
+    HemProjectInfo info;
+    if (hem_project_peek(abs, &info, err, sizeof err) == 0) {
+        /* the settings and layout stay with the scene; the creation time is the file's now */
+        mcp_scene_set_project(srv, id, settings, layout, info.created);
+        cJSON_AddItemToObject(r->data, "project", hem_project_info_json(&info));
+    }
+    free(settings);
+    free(layout);
+    mcp_scene_saved(srv, id, abs);
+    cJSON_AddStringToObject(r->data, "scene", id);
+    cJSON_AddStringToObject(r->data, "file", abs);
+    mcp_add_file_link(r, abs, HEM_FILE_MEDIA_TYPE, "HEM project");
+    return 0;
+}
+
+/* ------------------------------------------------------------------ project_open */
+
+int mcp_project_open_into(McpCall *c, const char *abs, const char *id, const cJSON *args,
+                          McpResult *r) {
+    McpServer *srv = c->srv;
+    (void)args;
+    HemProject pr;
+    char warning[512] = "", err[1024] = "";
+    if (hem_project_load(abs, &pr, NULL, warning, sizeof warning, err, sizeof err) != 0) {
+        return mcp_fail(r, "%s", err);
+    }
+    cJSON *doc = cJSON_Parse(pr.scene);
+    if (!doc) {
+        hem_project_free(&pr);
+        return mcp_fail(r, "the project's scene is not valid JSON");
+    }
+    char resolved[64];
+    cJSON *out = mcp_scene_add(srv, id, doc, abs, resolved, r);
+    cJSON_Delete(doc);
+    if (!out) {
+        hem_project_free(&pr);
+        return -1;
+    }
+    char *st = pr.settings ? cJSON_PrintUnformatted(pr.settings) : NULL;
+    char *ly = pr.layout ? cJSON_PrintUnformatted(pr.layout) : NULL;
+    mcp_scene_set_project(srv, resolved, st, ly, pr.info.created);
+    cJSON_free(st);
+    cJSON_free(ly);
+    cJSON_AddStringToObject(r->data, "scene", resolved);
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(out, "name");
+    if (cJSON_IsString(name)) {
+        cJSON_AddStringToObject(r->data, "name", name->valuestring);
+    }
+    cJSON_AddStringToObject(r->data, "file", abs);
+    cJSON_AddItemToObject(r->data, "project", hem_project_info_json(&pr.info));
+    cJSON_AddBoolToObject(r->data, "has_settings", pr.settings != NULL);
+    cJSON_AddBoolToObject(r->data, "has_layout", pr.layout != NULL);
+    if (warning[0]) {
+        cJSON_AddStringToObject(r->data, "warning", warning);
+    }
+    cJSON_Delete(out);
+    hem_project_free(&pr);
+    return 0;
+}
+
+static int t_project_open(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    if (check_args("op.project.open", args, r) != 0) {
+        return -1;
+    }
+    const char *sid = mcp_arg_str(args, "scene");
+    if (srv->has_host && sid && strcmp(sid, srv->host.id) == 0) {
+        return via_app(srv, "project_open", args, r);
+    }
+    char abs[MCP_PATH_MAX];
+    if (mcp_path(srv, mcp_arg_str(args, "path"), abs, sizeof abs, r) != 0) {
+        return -1;
+    }
+    if (!hem_project_is_file(abs)) {
+        return mcp_fail(r, "'%s' is not a HEM project (scene_open opens .json scenes)", abs);
+    }
+    return mcp_project_open_into(c, abs, mcp_arg_str(args, "id"), args, r);
+}
+
+/* ------------------------------------------------------------------ project_info */
+
+static int t_project_info(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    char abs[MCP_PATH_MAX];
+    if (mcp_path(srv, mcp_arg_str(args, "path"), abs, sizeof abs, r) != 0) {
+        return -1;
+    }
+    char err[1024] = "";
+    HemFile *f = hem_file_open(abs, err, sizeof err);
+    if (!f) {
+        return mcp_fail(r, "%s", err);
+    }
+    HemProjectInfo info;
+    if (hem_project_info(f, &info, err, sizeof err) != 0) {
+        hem_file_close(f);
+        return mcp_fail(r, "%s", err);
+    }
+    cJSON_AddStringToObject(r->data, "file", abs);
+    cJSON_AddNumberToObject(r->data, "bytes", (double)hem_file_size(f));
+    cJSON_AddItemToObject(r->data, "project", hem_project_info_json(&info));
+    cJSON *chunks = cJSON_AddArrayToObject(r->data, "chunks");
+    for (int i = 0; i < hem_file_chunk_count(f); ++i) {
+        const HemFileChunk *ch = hem_file_chunk(f, i);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", ch->name);
+        cJSON_AddStringToObject(o, "dtype", ch->usable ? hem_file_dtype_name(ch->dtype) : "?");
+        cJSON_AddNumberToObject(o, "size", (double)ch->size);
+        cJSON_AddNumberToObject(o, "stored", (double)ch->stored);
+        cJSON_AddBoolToObject(o, "required", ch->required != 0);
+        if (ch->attrs) {
+            cJSON_AddItemToObject(o, "attrs", cJSON_Duplicate(ch->attrs, 1));
+        }
+        cJSON_AddItemToArray(chunks, o);
+    }
+    if (mcp_arg_bool(args, "settings", 0)) {
+        HemProject pr;
+        char warning[512] = "";
+        if (hem_project_read(f, &pr, warning, sizeof warning, err, sizeof err) == 0) {
+            if (pr.settings) {
+                cJSON_AddItemToObject(r->data, "settings", cJSON_Duplicate(pr.settings, 1));
+            }
+            if (pr.layout) {
+                cJSON_AddItemToObject(r->data, "layout", cJSON_Duplicate(pr.layout, 1));
+            }
+            if (warning[0]) {
+                cJSON_AddStringToObject(r->data, "warning", warning);
+            }
+            hem_project_free(&pr);
+        }
+    }
+    int rc = 0;
+    if (mcp_arg_bool(args, "verify", 0)) {
+        const int ok = hem_file_verify(f, err, sizeof err) == 0;
+        cJSON_AddBoolToObject(r->data, "verified", ok);
+        if (!ok) {
+            cJSON_AddStringToObject(r->data, "problem", err);
+        }
+    }
+    hem_file_close(f);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ the tools */
+
+const McpTool mcp_tools_project[] = {
+    {"project_save", "Save project",
+     "Save a scene as a HEM project (.hem): the scene with its materials, and, for a project "
+     "opened from a file or the app's own, its view settings and workspace layout. Written "
+     "safely: the old file is replaced only once the new one has been checked. Without path: "
+     "the project's own file, else <scene id>.hem in the output folder. On the app's scene "
+     "(scene 'app') this is the app's File > Save (as).",
+     "@op.project.save|{'scene':{'type':'string','description':'Scene id (default: the most "
+     "recent; app: the app's)'}}",
+     MCP_FILES, t_project_save},
+    {"project_open", "Open project",
+     "Open a HEM project (.hem) as a new scene, with its settings and layout kept for the next "
+     "project_save. With scene 'app', the app opens it as File > Open does (refused while the "
+     "app has unsaved changes unless discard_unsaved is true).",
+     "@op.project.open|{'scene':{'type':'string','description':'app: open it in the app'},"
+     "'id':{'type':'string','description':'Id for the new scene'},'discard_unsaved':{'type':"
+     "'boolean','description':'App only: open even though the app has unsaved changes'}}",
+     MCP_FILES, t_project_open},
+    {"project_info", "Project information",
+     "What a HEM project file holds without opening it: its title, run state (new, running, "
+     "paused, done, failed), how far the run got, the HEM that wrote it, and every chunk with "
+     "its size. settings true adds its settings and layout; verify true reads and checks every "
+     "chunk's digest.",
+     "{'type':'object','properties':{'path':{'type':'string'},'settings':{'type':'boolean'},"
+     "'verify':{'type':'boolean'}},'required':['path']}",
+     MCP_FILES | MCP_READ_ONLY | MCP_IDEMPOTENT, t_project_info},
+};
+
+const int mcp_tools_project_count = (int)(sizeof mcp_tools_project / sizeof mcp_tools_project[0]);

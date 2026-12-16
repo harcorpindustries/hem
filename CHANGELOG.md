@@ -21,6 +21,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   type `application/vnd.harcorp.hem` ([RFC 6838](docs/standards.md#media-types)); tested by
   `unit.hemfile` and the new `hemfile` fuzz target. Zstandard 1.6.0 (BSD-3-Clause) joins the
   pinned dependencies.
+- Projects: File > Save and Save as… (Cmd/Ctrl+S, Cmd/Ctrl+Shift+S) write a `.hem` project
+  with the scene and its materials, the view settings (view, slice, 3D camera, volume, run
+  speed, particles, Flow and Sound views, selection, hidden objects) and the workspace layout
+  (columns, panels, focus, view and panel windows); File > Open… takes a project or a scene
+  file, and a project reopens as it was left. A scene opened from `.json` is still saved to
+  its own file by Save, and File > Export > Scene (.json)… writes the scene alone. The same
+  in `hem-cli project save | info | export-scene` (and `run`, `sparams` and `world` take a
+  project) and in MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `project_save`,
+  `project_open` and `project_info` (`scene_open` opens projects too; on the app's scene
+  they act through the app, also as `app_control` actions). The parameters of Save and Open
+  are the option sets `op.project.save` and `op.project.open`, from which MCP's input
+  schemas are now made, and a project's settings and layout are checked against
+  `project.settings` and `project.layout`. New tests `unit.project`, `unit.project_app` and
+  `unit.cli_project`.
 
 ## [1.9.0] - 2026-12-16
 

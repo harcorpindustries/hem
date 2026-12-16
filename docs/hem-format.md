@@ -132,6 +132,47 @@ failed or abandoned write removes the `.part` file.
 
 ## Project contents
 
-The chunks a project holds are added by the project layer and listed here as they are
-introduced. Chunk names a reader does not know are skipped, unless they are marked
-`required`.
+The project layer (`src/project/project.c`) decides which chunks a project has. The app, the
+MCP ([MCP 2026-07-28](standards.md#mcp)) server and `hem-cli` all save and open projects through it. Chunk names a reader does not
+know are skipped, unless they are marked `required`.
+
+| Chunk | Kind | Required | Contents |
+| --- | --- | --- | --- |
+| `scene.json` | `json` | yes | The scene document: the same JSON as a scene file ([docs/scene-format.md](scene-format.md)), materials included. Mesh files are referenced by path, resolved against the project's folder |
+| `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
+| `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
+| `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
+
+The settings and layout belong to the app. `hem-cli` and the MCP server keep them unchanged
+when they save a project they opened. A reader checks them against their option sets (the
+same sets `options_schema` lists for agents); one that does not pass is left out with a
+warning, and the project opens without it.
+
+The manifest's `meta` object says what the project is without opening a chunk, so a list
+of recent projects can show it at once:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `title` | string | The scene's name |
+| `state` | string | `new` (never run, or reset), `running` (saved during a run), `paused` (stopped part way), `done` (ran to its end) or `failed` |
+| `error` | string | Why it failed |
+| `step`, `steps` | integer | Electromagnetic run: steps done, and in all |
+| `time`, `end_time` | number | World run: simulated seconds done, and to run |
+| `has_run` | boolean | The file holds the run's state, so it can resume |
+| `has_recording` | boolean | The file holds a recording, so it can replay |
+| `autosave` | boolean | Written by autosave or crash recovery rather than by Save |
+| `saved_by` | string | `app`, `cli` or `mcp` |
+
+Every value is checked when it is read: a wrong type or a value out of range reads as absent.
+
+## Saving and opening
+
+| Action | App | `hem-cli` | MCP |
+| --- | --- | --- | --- |
+| Save a project | File > Save, Save as… (Cmd/Ctrl+S, Cmd/Ctrl+Shift+S) | `project save SCENE -o FILE.hem` | `project_save` |
+| Open a project or scene | File > Open… (Cmd/Ctrl+O), Open recent | `run`, `sparams` and `world` take a project in place of a scene | `project_open`, `scene_open` |
+| Export the scene alone | File > Export > Scene (.json)… | `project export-scene FILE.hem -o scene.json` | `scene_save` |
+| Inspect a project | the welcome screen's recent projects | `project info FILE.hem [--verify] [--json]` | `project_info` |
+
+The parameters of Save and Open are the option sets `op.project.save` (path and compression
+level) and `op.project.open` (path and mode), shared by the app, `hem-cli` and MCP.

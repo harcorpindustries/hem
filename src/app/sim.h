@@ -79,6 +79,9 @@ void hem_sim_destroy(HemSim *sim);
 
 int hem_sim_load_file(HemSim *sim, const char *path);
 int hem_sim_load_text(HemSim *sim, const char *json, const char *label);
+/** Load scene text that came from `file` (a project): relative mesh paths resolve against its
+ *  folder, and the file is the source shown. */
+int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file);
 /** Re-discretise the (edited) in-memory scene and restart. On failure the previous grid
  *  is kept and the message is left in sim->error. */
 int hem_sim_apply(HemSim *sim);
