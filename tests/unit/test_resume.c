@@ -107,8 +107,9 @@ static int load_example(const char *name, long steps, HemScene *s, char **text) 
 
 static void em_case(const char *example, long n, long k) {
     HemScene s, s2;
-    hem_scene_init(&s);
-    hem_scene_init(&s2);
+    /* zeroed, not initialised: the loaders initialise them (an init here would leak) */
+    memset(&s, 0, sizeof s);
+    memset(&s2, 0, sizeof s2);
     char *text = NULL;
     CHECK(load_example(example, n, &s, &text) == 0);
     if (!text) {
@@ -253,9 +254,9 @@ static void world_case(const char *name, const char *json_in, double dt, int n, 
     char err[1024] = "", path[1024];
     snprintf(path, sizeof path, "%s/resume_world_%s.hem", g_out, name);
     HemScene sa, sb, sc;
-    hem_scene_init(&sa);
-    hem_scene_init(&sb);
-    hem_scene_init(&sc);
+    memset(&sa, 0, sizeof sa); /* the loaders initialise them */
+    memset(&sb, 0, sizeof sb);
+    memset(&sc, 0, sizeof sc);
     HemWorld *a = json ? build(json, NULL, &sa) : NULL;
     HemWorld *b = json ? build(json, NULL, &sb) : NULL;
     CHECK(a && b);
