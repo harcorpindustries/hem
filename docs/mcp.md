@@ -437,6 +437,11 @@ their input schemas come from `options_schema` too.
   `step`, that frame's component as a picture and its range (`values` true adds the numbers,
   each within the bound); `probes` true adds every probe's series. In the app,
   `project_open` with mode `replay` loads the recording and plays it.
+- Autosave and crash recovery (app link only): `project_autosave` sets the minutes between
+  autosaves (0 off) or autosaves `now`; `project_recovery` lists (`op` `list`) what a session
+  that did not close left, and recovers or discards the copy the app offered at start (or
+  the one at `path`). `app_control` takes the same as the actions `autosave` and
+  `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
 - On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
   the app's File > Save as and File > Open, with the same results; `project_open` is refused
   while the app has unsaved changes unless `discard_unsaved` is true. `app_control`

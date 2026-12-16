@@ -177,6 +177,7 @@ static cJSON *meta_json(const HemProjectInfo *in) {
     cJSON_AddBoolToObject(m, "has_recording", in->has_recording != 0);
     cJSON_AddBoolToObject(m, "autosave", in->autosave != 0);
     put_str(m, "saved_by", in->saved_by);
+    put_str(m, "origin", in->origin);
     return m;
 }
 
@@ -226,6 +227,7 @@ int hem_project_info(HemFile *f, HemProjectInfo *info, char *err, size_t n) {
     info->has_recording = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "has_recording"));
     info->autosave = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "autosave"));
     copy_str(info->saved_by, sizeof info->saved_by, m, "saved_by");
+    copy_str(info->origin, sizeof info->origin, m, "origin");
     snprintf(info->created, sizeof info->created, "%s", hem_file_created(f));
     snprintf(info->modified, sizeof info->modified, "%s", hem_file_modified(f));
     snprintf(info->writer, sizeof info->writer, "%s", hem_file_writer_name(f));

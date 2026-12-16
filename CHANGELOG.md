@@ -58,6 +58,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `project_recording`, and `hem-cli project export-recording` (PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) or CSV ([RFC 4180](docs/standards.md#csv)) frames, probes,
   recording.json). Tests `unit.project`, `unit.hemfile` (bounded round trip) and
   `unit.cli_export_recording`.
+- Autosave and crash recovery: Settings > Projects > Autosave (off, or every 1 to 15
+  minutes; 5 by default) keeps a copy of changed work, its run included, in the recovery
+  folder, one per running HEM beside a lock with its process id. After a session that did
+  not close, the next start asks "Recover unsaved work?" (Recover, Discard, Not now); the
+  recovered work is unsaved and belongs to its own file. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `project_autosave` and `project_recovery` (app
+  link), `app_control` actions `autosave` and `recovery`, and `hem-cli run --autosave MIN`
+  (the project is saved as the run goes). Tests `unit.recovery` and `unit.cli_resume`.
 
 ## [1.9.0] - 2026-12-16
 

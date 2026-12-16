@@ -58,6 +58,7 @@ typedef struct HemProjectInfo {
     int has_recording;     /* the file holds a recording (it can replay) */
     int autosave;          /* written by autosave or crash recovery, not by Save */
     char saved_by[16];     /* "app", "cli" or "mcp" */
+    char origin[1024];     /* autosave: the file the work belongs to ("" when it has none) */
     /* from the manifest */
     char created[32], modified[32];
     char writer[96];

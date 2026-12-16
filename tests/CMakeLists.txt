@@ -178,6 +178,13 @@ add_test(NAME unit.cli_resume
                  -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_resume
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_resume.cmake)
 set_tests_properties(unit.cli_resume PROPERTIES LABELS "unit" TIMEOUT 600)
+# crash recovery: which autosaved projects a start offers to recover
+hem_test_exe(test_recovery unit/test_recovery.c ${CMAKE_SOURCE_DIR}/src/app/recovery.c
+             ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
+add_test(NAME unit.recovery COMMAND ${CMAKE_COMMAND} -E env --
+         $<TARGET_FILE:test_recovery> ${CMAKE_BINARY_DIR}/recovery-test)
+set_tests_properties(unit.recovery PROPERTIES LABELS "unit" TIMEOUT 60)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/recovery-test)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)

@@ -102,6 +102,7 @@ void hem_prefs_defaults(HemPrefs *p) {
     p->screen_reader = 1;
     p->save_run = 1;
     p->save_recording = 1;
+    p->autosave_minutes = 5;
     hem_volume_settings_default(&p->volume);
 }
 
@@ -142,6 +143,9 @@ void hem_prefs_load(HemPrefs *p) {
             p->scroll_zoom = line[12] == '1';
         } else if (strncmp(line, "save_run=", 9) == 0) {
             p->save_run = line[9] != '0';
+        } else if (strncmp(line, "autosave_minutes=", 17) == 0) {
+            int m = 5;
+            p->autosave_minutes = hem_parse_int(line + 17, 0, 60, &m) == 0 ? m : 5;
         } else if (strncmp(line, "save_recording=", 15) == 0) {
             p->save_recording = line[15] != '0';
         } else if (strncmp(line, "rec_error_e=", 12) == 0) {
@@ -217,6 +221,7 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "increase_contrast=%s\n", hem_pref_mode_name(p->increase_contrast));
     fprintf(f, "reduce_motion=%s\n", hem_pref_mode_name(p->reduce_motion));
     fprintf(f, "glass_transparency=%.2f\n", (double)p->glass_transparency);
+    fprintf(f, "autosave_minutes=%d\n", p->autosave_minutes);
     fprintf(f, "save_run=%d\nsave_recording=%d\n", p->save_run ? 1 : 0, p->save_recording ? 1 : 0);
     fprintf(f, "rec_error_e=%.17g\nrec_error_h=%.17g\n", p->rec_error_e, p->rec_error_h);
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);

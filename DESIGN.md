@@ -1813,6 +1813,16 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   scene was changed after its run was saved opens without the run, with a warning in the
   log. MCP's `project_open` with mode `resume` (and `app_control`'s `project_open` action)
   opens and runs on at once.
+- **Autosave and crash recovery:** Settings > Projects > Autosave (Off, every 1, 2, 5, 10 or
+  15 minutes; 5 by default) keeps a copy of the work, its run included, in the recovery
+  folder of the settings folder, apart from the user's files: only when the scene or the run
+  changed since the last save or autosave, and never during a sweep. Each running HEM writes
+  its own copy beside a lock file with its process id and removes both when it closes
+  normally. At the next start, a copy whose session is no longer running opens the
+  "Recover unsaved work?" card (the confirmation card: **Recover** primary, **Discard**
+  danger, **Not now** secondary). Recover opens it as unsaved work that belongs to its own
+  file, so Save writes there; Discard deletes the copy; Not now keeps it for the next start.
+  Scripted runs (smoke tests, the tour) neither autosave nor offer recovery.
 - **The recording in a project:** Save also keeps the timeline's frames and every probe, so a
   finished run replays and scrubs without running again; Open loads them into the timeline
   on the recorded plane (mode `replay` plays them from the first frame). Settings >

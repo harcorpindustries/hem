@@ -793,6 +793,34 @@ static void settings_page(App *app, int tab) {
     }
     case PAGE_PROJECTS: {
         /* what File > Save keeps: the parameters of op.project.save (MCP project_save) */
+        {
+            static const char *const every[6] = {"Off",
+                                                 "Every minute",
+                                                 "Every 2 minutes",
+                                                 "Every 5 minutes",
+                                                 "Every 10 minutes",
+                                                 "Every 15 minutes"};
+            static const int minutes[6] = {0, 1, 2, 5, 10, 15};
+            int cur = 3;
+            for (int i = 0; i < 6; ++i) {
+                cur = minutes[i] == app->prefs.autosave_minutes ? i : cur;
+            }
+            nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_dynamic(ctx);
+            nk_layout_row_template_end(ctx);
+            hem_ui_label(ctx, "Autosave", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+            const float aw = nk_widget_width(ctx);
+            const int next = hem_ui_combo(ctx, every, 6, cur, (int)S(HEM_UI_ROW),
+                                          nk_vec2(aw, S(HEM_UI_ROW + 4) * 6 + S(12)));
+            if (next != cur) {
+                app->prefs.autosave_minutes = minutes[next];
+                hem_prefs_save(&app->prefs);
+            }
+            settings_note(app, "Autosave keeps a copy of your work, its run included, apart from "
+                               "your files. If HEM closes without saving, the next start offers "
+                               "to recover it.");
+        }
         settings_toggle(app, "Keep the run when saving", &app->prefs.save_run, 1);
         settings_note(app, "A project saved with its run opens paused where it stopped and goes "
                            "on bit for bit, as if it had never stopped.");

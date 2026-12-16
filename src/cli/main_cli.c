@@ -45,6 +45,7 @@ static void usage(void) {
            "usage: hem-cli [options]\n"
            "       hem-cli run <scene.json|project.hem> [-o probes.csv] [--cpu] [--steps N]\n"
            "                   [--stop-at K] [--save-project F.hem] [--resume] [--level N]\n"
+           "                   [--autosave MIN]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
            "                   [--gpus N|all|same:N] [--halo K]\n"
@@ -90,6 +91,8 @@ static void usage(void) {
            "  --save-project F save the scene and the run's state as a project after the run\n"
            "  --resume         continue the run a project holds (bit for bit, on the backend\n"
            "                   that saved it)\n"
+           "  --autosave MIN   also save the project every MIN minutes while running, so a\n"
+           "                   crash loses at most that much (with --save-project)\n"
            "  --gpu-tiling on|off  field updates through workgroup memory (default off;\n"
            "                   same results, speed depends on the GPU)\n"
            "  --gpus N|all|same:N  cut the grid into slabs over N GPUs (all: every GPU;\n"
@@ -452,6 +455,7 @@ static int cmd_run(int argc, char **argv) {
     long stop_at = 0;         /* stop after this step (the scene keeps its length) */
     const char *save_project = NULL;
     int resume = 0, level = 3;
+    double autosave_min = 0.0; /* minutes between autosaves of the project (0: none) */
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
@@ -468,6 +472,11 @@ static int cmd_run(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "--resume") == 0) {
             resume = 1;
+        } else if (strcmp(argv[i], "--autosave") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 1440.0, &autosave_min) != 0) {
+                fprintf(stderr, "run: --autosave needs minutes (0 to 1440)\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--cpu") == 0) {
             use_cpu = 1;
         } else if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
@@ -589,7 +598,14 @@ static int cmd_run(int argc, char **argv) {
     const double t0 = hem_clock_seconds();
     long next = 0;
     int rc = 0;
-    if (!has_particles && limit == info.steps && !resume) {
+    if (autosave_min > 0.0 && !save_project) {
+        fprintf(stderr, "run: --autosave needs --save-project (where to keep the run)\n");
+        hem_solver_destroy(sv);
+        hem_scene_free(&scene);
+        return 2;
+    }
+    double saved_at = hem_clock_seconds();
+    if (!has_particles && limit == info.steps && !resume && autosave_min <= 0.0) {
         rc = hem_solver_run(sv, report_progress, &next) == 0 ? 0 : 1;
     } else if (!has_particles) {
         while (rc == 0 && hem_solver_steps_done(sv) < limit) {
@@ -597,6 +613,12 @@ static int cmd_run(int argc, char **argv) {
             const long done = hem_solver_step(sv, left < 1000 ? left : 1000);
             rc = done < 0 ? 1 : 0;
             report_progress(done, info.steps, &next);
+            /* autosave: the run so far, so a crash loses at most this much */
+            if (rc == 0 && autosave_min > 0.0 && done < limit &&
+                hem_clock_seconds() - saved_at >= 60.0 * autosave_min) {
+                rc = save_run_project(save_project, scene_path, &scene, sv, level) == 0 ? 0 : 1;
+                saved_at = hem_clock_seconds();
+            }
         }
     } else {
         /* step in blocks so the particle totals can be written about 1000 times a run */

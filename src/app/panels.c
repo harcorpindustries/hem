@@ -3683,8 +3683,11 @@ void hem_confirm_dialog(App *app) {
             }
         }
         const int reset = app->confirm_kind == HEM_CONFIRM_RESET;
+        const int recover = app->confirm_kind == HEM_CONFIRM_RECOVER;
         char title[160];
-        if (reset) {
+        if (recover) {
+            snprintf(title, sizeof title, "Recover unsaved work?");
+        } else if (reset) {
             snprintf(title, sizeof title, "Discard the run at step %u?",
                      hem_sim_step_index(&app->sim));
         } else if (name[0]) {
@@ -3697,7 +3700,8 @@ void hem_confirm_dialog(App *app) {
         const struct nk_user_font *f = ctx->style.font;
         nk_draw_text(cv, nk_rect(card.x + S(24), card.y + S(24), w - S(48), tf->height), title,
                      (int)strlen(title), tf, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
-        const char *body = !reset ? "Your edits are lost if you don't save them."
+        const char *body = recover  ? "HEM closed before your last changes were saved."
+                           : !reset ? "Your edits are lost if you don't save them."
                            : app->scene_dirty
                                ? "Edits are applied; the fields restart from zero."
                                : "Fields, probe traces and recording restart from zero.";
@@ -3709,7 +3713,20 @@ void hem_confirm_dialog(App *app) {
         const float bh = S(30), by = card.y + h - S(24) - bh;
         float bx = card.x + w - S(24);
         const float bw[3] = {S(96), S(108), S(96)};
-        if (reset) { /* Discard (danger) and Cancel */
+        if (recover) { /* Recover (primary), Discard (danger) and Not now */
+            bx -= bw[0];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
+            if (hem_ui_button(ctx, "Recover", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                              app->w->scale)) {
+                app->confirm_choice = 1;
+            }
+            bx -= S(8) + bw[1];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+            if (hem_ui_button(ctx, "Discard", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                              app->w->scale)) {
+                app->confirm_choice = 2;
+            }
+        } else if (reset) { /* Discard (danger) and Cancel */
             bx -= bw[1];
             nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
             const char *go = app->pending == HEM_PENDING_RESET  ? "Reset"
@@ -3735,8 +3752,8 @@ void hem_confirm_dialog(App *app) {
         }
         bx -= S(8) + bw[2];
         nk_layout_space_push(ctx, nk_rect(bx, by, bw[2], bh));
-        if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                          app->w->scale)) {
+        if (hem_ui_button(ctx, recover ? "Not now" : "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                          HEM_COL_ACCENT, app->w->scale)) {
             app->confirm_choice = 3;
         }
         nk_layout_space_end(ctx);

@@ -159,7 +159,10 @@ MCP's input schemas for `project_save` and `project_open` are made from those se
 state reaches a project as named parts (`src/io/run_state.h`): each solver (CPU, GPU, several
 GPUs, particles on either) hands over every array that changes as it runs and takes them back
 after checking every part against its own setup, so a refused resume changes nothing; the
-world hands over its checkpoint.
+world hands over its checkpoint. Autosave and crash recovery use the platform layer's recovery
+folder (`hem_path_recovery_dir`), process ids and directory listing (`src/platform/paths.h`):
+each app session writes its own autosave beside a lock with its process id, and a start offers
+the copies whose sessions are no longer running.
 
 Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)), and
 cividis is offered too; both are perceptually uniform and readable with colour-vision

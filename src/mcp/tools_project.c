@@ -509,6 +509,16 @@ static int t_project_recording(McpCall *c, const cJSON *args, McpResult *r) {
     return rc;
 }
 
+/* ------------------------------------------------------------------ project_recovery */
+
+static int t_project_recovery(McpCall *c, const cJSON *args, McpResult *r) {
+    return via_app(c->srv, "recovery", args, r);
+}
+
+static int t_project_autosave(McpCall *c, const cJSON *args, McpResult *r) {
+    return via_app(c->srv, "autosave", args, r);
+}
+
 /* ------------------------------------------------------------------ the tools */
 
 const McpTool mcp_tools_project[] = {
@@ -549,6 +559,22 @@ const McpTool mcp_tools_project[] = {
      "['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},'values':{'type':'boolean'},'picture':{'type':"
      "'boolean'},'probes':{'type':'boolean'}},'required':['path']}",
      MCP_FILES | MCP_READ_ONLY | MCP_IDEMPOTENT, t_project_recording},
+    {"project_recovery", "Recover unsaved work",
+     "Crash recovery in the app (app link only): op list shows the autosaved projects a "
+     "session that did not close left (title, state, when), recover opens the one the app "
+     "offered at start (or the one at path) as unsaved work that belongs to its own file, "
+     "discard removes it. Recover is refused while the app has unsaved changes unless "
+     "discard_unsaved is true.",
+     "{'type':'object','properties':{'op':{'type':'string','enum':['list','recover','discard']},"
+     "'path':{'type':'string'},'discard_unsaved':{'type':'boolean'}}}",
+     MCP_HOST_ONLY | MCP_FILES | MCP_DESTRUCTIVE, t_project_recovery},
+    {"project_autosave", "Autosave",
+     "Autosave in the app (app link only; Settings > Projects): minutes between autosaves "
+     "(0: off), now true to autosave at once. Autosaves go to the app's recovery folder, apart "
+     "from the user's files, and are offered back after a crash.",
+     "{'type':'object','properties':{'minutes':{'type':'integer','minimum':0,'maximum':60},"
+     "'now':{'type':'boolean'}}}",
+     MCP_HOST_ONLY | MCP_FILES, t_project_autosave},
     {"project_info", "Project information",
      "What a HEM project file holds without opening it: its title, run state (new, running, "
      "paused, done, failed), how far the run got, the HEM that wrote it, and every chunk with "

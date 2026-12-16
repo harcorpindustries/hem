@@ -269,6 +269,17 @@ typedef struct App {
     int n_pending_wins;
     int request_wins_restore; /* close the open windows and open pending_wins */
 
+    /* autosave and crash recovery (app/recovery.h) */
+    char autosave_path[1024]; /* this session's recovery project ("": none) */
+    char autosave_lock[1024]; /* its lock */
+    double autosave_at;       /* glfwGetTime of the last autosave or change of what is saved */
+    long autosave_step;       /* solver step at the last autosave */
+    double autosave_wtime;    /* world time then */
+    char *autosave_scene;     /* the scene as last autosaved (or saved) */
+    char recover_path[1024];  /* a recovery project waiting for the user's answer */
+    char recover_lock[1024];
+    int recover_scanned; /* recovery projects were looked for at this start */
+
     /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
     char palette_query[96]; /* what was typed */
     int palette_hot;        /* highlighted match, -1 none */
@@ -498,7 +509,8 @@ int hem_open_url(const char *url);
 /** What the confirmation dialog asks. */
 typedef enum HemConfirmKind {
     HEM_CONFIRM_SAVE = 0, /* "Save changes?": Save / Don't save / Cancel */
-    HEM_CONFIRM_RESET     /* "Discard this run?": Reset / Cancel */
+    HEM_CONFIRM_RESET,    /* "Discard this run?": Reset / Cancel */
+    HEM_CONFIRM_RECOVER   /* "Recover unsaved work?": Recover / Discard / Not now */
 } HemConfirmKind;
 
 /** Actions that discard the current scene (or run) and so ask first. */
