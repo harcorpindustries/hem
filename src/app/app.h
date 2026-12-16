@@ -20,11 +20,13 @@
 #include "app/timeline.h"
 #include "app/tour.h"
 #include "app/ui_render.h"
+#include "app/ui_scale.h"
 #include "app/ui_widgets.h"
 #include "app/view3d.h"
 #include "app/volume.h"
 #include "io/click_queue.h"
 #include "io/scroll_input.h"
+#include "platform/os_prefs.h"
 #include "platform/surface_glfw.h"
 
 typedef struct HemRect {
@@ -48,6 +50,18 @@ typedef struct HemWindow {
     struct nk_context *nk;
     HemUiRenderer ui;
     HemBackdrop backdrop;
+    HemGlass glass;          /* glass for its containers (app/glass.h) */
+    HemScaleInfo scale_info; /* how its scale was worked out (app/ui_scale.h) */
+    int scale_source_logged; /* the HEM_SCALE_* last logged, + 1 */
+    int layout_class;        /* HEM_LAYOUT_* (main window; valid once layout_seen) */
+    int layout_seen;
+    int compact_closed; /* what compact closed (bit 0 left, 1 right, 2 the log): reopened when
+                           the window widens again */
+    int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
+    double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
+    double scale_changed_at; /* when its scale last changed (glfwGetTime): fonts wait */
+    int more3d_open;         /* the 3D toolbar's overflow menu is open */
+    HemRect r_toolbar;       /* the view's toolbar as drawn (clipped to the view), or empty */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -61,9 +75,16 @@ typedef struct HemWindow {
     int pinch;
     double press_x, press_y, orbit_travel;
     double mouse_x, mouse_y;
+    int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
+    double fake_x, fake_y;
+    HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
+    HemRect r_plot;                       /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
+    HemRect r_canvas; /* where the view is drawn: the whole window under the header, with the
+                         side columns and the log floating over it as glass; r_view is its
+                         safe area, the part they leave clear (fit, framing, overlays) */
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
     int narrow_head, narrow_bottom;
     int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots
@@ -121,8 +142,11 @@ typedef struct App {
     double t_start;
     long frame;
     /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
-    int idle_ok;     /* 0: always draw frames (smoke tests, tour, recording) */
-    double t_active; /* glfwGetTime of the last input or wake-up */
+    int idle_ok;         /* 0: always draw frames (smoke tests, tour, recording) */
+    double t_active;     /* glfwGetTime of the last input or wake-up */
+    double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
+    long modal_frames;   /* frames drawn by the modal tick while the loop was held */
+    double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;
@@ -148,7 +172,12 @@ typedef struct App {
     int particle_slab;        /* slice: cells across the slab shown around the plane (0 all) */
     int scene_dirty;          /* in-memory scene edited since the grid was last built */
 
-    HemPrefs prefs;                          /* recent files, start screen setting */
+    HemPrefs prefs;                /* recent files, start screen setting */
+    HemOsPrefs os_prefs;           /* the system's display settings, last read */
+    double os_prefs_at;            /* when (glfwGetTime) */
+    int force_reduce_transparency; /* --reduce-transparency and the others: on for */
+    int force_increase_contrast;   /* this run, whatever the settings say */
+    int force_reduce_motion;
     int start_open;                          /* start screen covers the middle columns */
     int start_view;                          /* view to show after the pending load, + 1 */
     char examples_dir[1024];                 /* bundled examples, empty if not found */
@@ -276,9 +305,21 @@ typedef enum HemSplit {
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
 void hem_app_toggle_focus(App *app);
-/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 25 %
+/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
+/** The slice shows another plane than the one the timeline recorded. */
+int hem_app_off_recorded_plane(const App *app);
+/** The slice back on the recorded plane (the playback bar's Recorded plane, Simulation >
+ *  Show recorded plane, MCP timeline_seek recorded_plane). */
+void hem_app_show_recorded_plane(App *app);
+/** One 5 % step larger (+1) or smaller (-1), or back to 100 % (0). */
+void hem_app_step_ui_size(App *app, int dir);
+/** The interface size in effect, percent of the system's scale (after the work-area cap). */
+int hem_app_ui_size_now(const App *app);
+/** Work out this frame's display settings (glass solid, reduced motion) from HEM's own
+ *  settings, the system's and the command line, and hand them to the widgets. */
+void hem_app_update_display(App *app);
 void hem_app_toggle_fullscreen(App *app);
 /** Cycle or set a panel's state: which 0 left, 1 right, 2 log; state HEM_PANEL_*. */
 void hem_app_set_panel(App *app, int which, int state);

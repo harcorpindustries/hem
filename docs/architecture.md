@@ -246,6 +246,12 @@ Rules: a physics module depends on the world runtime's interfaces and the GPU nu
 library, never on another physics module (couplings go through the world's fields). Front
 ends depend on `hem_core` only through its headers.
 
+The app's platform layer (`src/platform/`) holds what differs between macOS, Windows and Linux:
+paths, the file dialog, trackpad gestures, the macOS menu bar, and the system's accessibility
+display settings (`os_prefs.c`: Reduce Transparency, Increase Contrast and Reduce Motion, read
+from `NSWorkspace`, the registry and `SystemParametersInfo`, or `gsettings`), which decide
+whether the app's glass is drawn solid and whether it moves (DESIGN.md, "OS preferences").
+
 ### Runtime and coupling view
 
 One world step, with modules on different time steps (sub-cycling). Every exchange goes
@@ -292,6 +298,12 @@ inside the system's own event loop. On macOS the layer keeps old pixels at the t
 instead of stretching them, with its `contentsScale` kept equal to the window's backing
 scale so frames show at their real size on Retina displays, and presents in step with the
 window's edge during a live resize (DESIGN.md "Resizing a window").
+`hem_glfw_surface_scales` reads both scales back for `--layout-out`, so the HiDPI checks
+(docs/testing.md "HiDPI displays") can compare them. A menu held open, a window
+moved or an open or save panel also runs the system's own loop: a timer that loop runs too
+(`src/platform/modal_tick.c`: a CFRunLoop timer in the common modes on macOS, a window timer
+on Windows) steps the solver and draws the frame while the frame loop is held, so a run never
+waits for a menu (DESIGN.md "Frames during system loops").
 
 Shaders are WGSL, compiled by wgpu-native for each backend; they must also compile through
 D3D's FXC, so they never write a vector component at a run-time index. Every GPU solver has

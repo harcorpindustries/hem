@@ -86,8 +86,13 @@ void hem_results_tabs(App *app) {
         static const int tab_of[7] = {0, 2, 3, 1, 4, 5, 6};
         nk_layout_row_dynamic(ctx, h, 1);
         hem_a11y_ui_name_next(ctx, "View");
+        /* a panel over the viewport: glass, no shadow (DESIGN.md, "Glass") */
+        hem_ui_glass(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                     0);
+        hem_ui_glass_text(1);
         const int tab = hem_ui_segmented(ctx, t.w < S(560) ? short_items : items, 7,
                                          tab_of[app->w->view_mode % 7], app->w->scale);
+        hem_ui_glass_text(0);
         app->w->view_mode = mode_of[tab];
     }
     nk_end(ctx);

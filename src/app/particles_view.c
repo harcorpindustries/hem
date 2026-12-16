@@ -398,7 +398,6 @@ float hem_particles_draw_legend(App *app, struct nk_command_buffer *cv,
         nk_fill_rect(cv, nk_rect(lx + lw * (float)i / RAMP, y, lw / RAMP + 1, bh), 0,
                      hem_nk(hem_particles_ramp((double)i / (RAMP - 1)), 255));
     }
-    nk_stroke_rect(cv, nk_rect(lx, y, lw, bh), 0, 1.0f, hem_nk(HEM_COL_BORDER, 255));
     hem_format_si(v->ev_lo, "eV", 3, 1, lo, sizeof lo);
     hem_format_si(v->ev_hi, "eV", 3, 1, hi, sizeof hi);
     text_at(cv, f, lx, y + bh + S(4), lo, HEM_COL_TEXT_DIM);

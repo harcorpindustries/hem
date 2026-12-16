@@ -98,9 +98,13 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-001 | Text shall meet a contrast ratio of at least 4.60:1 against its background in every theme. | Phase 12, DESIGN.md | T | `unit.contrast` |
 | REQ-UI-002 | Every command shall be reachable from the menus, the command palette and, where listed in DESIGN.md, a keyboard shortcut. | Phase 12 | T | `gui.smoke_menu*`, `gui.smoke_palette*`, `gui.smoke_shortcuts`, `unit.menubar` |
 | REQ-UI-003 | Keyboard focus shall move between a window's controls in order and be visible. | Phase 12 | T | `gui.smoke_focus` |
-| REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow` |
+| REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow`, `gui.a11y_small`, `gui.a11y_fhd`, `gui.a11y_fhd2x`, `gui.a11y_small_200`, `gui.smoke_settings_200` |
 | REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
-| REQ-UI-006 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
+| REQ-UI-006 | No surface, glass container, switch or control shall have a rim, border, outline or stroke; where a 3:1 boundary is needed, a solid fill shall give it. | Phase 12, DESIGN.md | T, I | `unit.no_rims`, `unit.design_tokens`, `unit.contrast` |
+| REQ-UI-008 | Text and controls shall be drawn at the system's own scale at 100 %, and at the system's scale times the chosen percentage from 75 % to 200 % in 5 % steps, set in the app and over MCP; an optional comfortable mode shall size them from the monitor's physical size, never under the physical floors; where the screen is too small for a size, the largest that fits shall be used and shown; the size shall follow the window to another monitor. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.smoke_screen_*`, `gui.a11y_size_*` |
+| REQ-UI-009 | The layout shall follow the window's width (compact, regular, wide) with hysteresis, keeping the view's room in compact windows, and nothing shall clip or overlap at 200 % text. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.a11y_size_*`, `gui.a11y_small_200` |
+| REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
+| REQ-UI-010 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
 
 ## Platform, quality and security
 

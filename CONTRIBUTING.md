@@ -168,6 +168,10 @@ every pull request's branch name in CI; Dependabot's `dependabot/...` branches a
 
 **Releases** are tagged `vX.Y.Z` after [Semantic Versioning 2.0.0](docs/standards.md#semver).
 The release workflow builds the packages, the SBOM and the provenance from the tag.
+Before tagging, run the HiDPI check on a Retina Mac against the build that will ship
+(`python3 tests/gui/hidpi_mac.py /path/to/HEM.app out --expect-scale 2`) and tag only if it
+passes. CI's macOS runners have 1x displays only, so this is the one check of the app on a
+Retina display (docs/testing.md "HiDPI displays").
 
 **Stacked pull requests.** When one change needs another that is not merged yet, its pull
 request is based on the other's branch. Keep stacks to three or four deep at most. When the

@@ -204,8 +204,18 @@ const McpTool mcp_tools_app[] = {
      "volume_opacity (per cell, 0..1), iso_level_db and iso_level2_db (isosurfaces in dB "
      "below the range; iso_level2_db 0 turns the second off), volume_quality low / medium / "
      "high, xray, effects (scanlines and vignette), scroll_zoom (trackpad scrolling zooms), "
-     "interface_size (text and controls in percent, 100 to 200 in steps of 25: View > "
-     "Interface size), "
+     "interface_size (text and controls in percent of the system's display scale, 75 to 200 "
+     "in steps of 5; 100 is the system's own size: View > Interface size), "
+     "interface_size_comfortable (true: the system's scale first fine-tuned to the screen's "
+     "physical size; the state's view.display_size says how, and view.interface_size the "
+     "size in effect after the window's limit), "
+     "reduce_transparency, increase_contrast and reduce_motion (system / on / off: follow the "
+     "system's setting or override it; Settings > Appearance; either of the first two draws "
+     "menus, sheets and the panels over the view solid instead of glass, the third stops "
+     "springs and the glass bend; the state's view.glass, view.motion and view.system_display "
+     "say what is in effect and what the system asks), glass_transparency (0 the most solid "
+     "glass .. 1 the lightest tint that keeps text at 4.5:1; never past that) and "
+     "refraction_bend (Settings > Appearance), "
      "and the Flow view's flow_quantity (speed / ux / uy / uz / p / vorticity / rho / T / "
      "lighthill / wall_heat or a scalar's name; the state's view.flow.quantities lists them), "
      "flow_axis x / y / z / auto (the thinnest axis), flow_position (m along it, null the "
@@ -222,7 +232,13 @@ const McpTool mcp_tools_app[] = {
      "apply',"
      "'revert']},'steps':{'type':'integer'},"
      "'effects':{'type':'boolean'},'scroll_zoom':{'type':'boolean'},"
-     "'interface_size':{'type':'integer','minimum':100,'maximum':200},"
+     "'interface_size':{'type':'integer','minimum':75,'maximum':200},"
+     "'interface_size_comfortable':{'type':'boolean'},"
+     "'reduce_transparency':{'type':'string','enum':['system','on','off']},"
+     "'increase_contrast':{'type':'string','enum':['system','on','off']},"
+     "'reduce_motion':{'type':'string','enum':['system','on','off']},"
+     "'glass_transparency':{'type':'number','minimum':0,'maximum':1},"
+     "'refraction_bend':{'type':'boolean'},"
      "'auto_speed':{'type':'boolean'},'steps_per_frame':{'type':'integer'},"
      "'focus':{'type':'boolean'},'fullscreen':{'type':'boolean'},'reset':{'type':'boolean'},"
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
@@ -275,10 +291,16 @@ const McpTool mcp_tools_app[] = {
      MCP_HOST_ONLY, t_probe_add_at},
     {"timeline_seek", "Replay or go live",
      "Move the app's timeline: start true replays from the first recorded frame (Simulation > "
-     "Replay from the start), frame or fraction picks one, live true goes back to the live "
-     "fields (Back to live). Returns the app's state.",
+     "Replay from the start), frame or fraction picks one, step goes to the recorded frame at "
+     "or before that solver step (the timeline's Go to), live true goes back to the live "
+     "fields (Back to live), play starts or stops playback, speed sets how fast it plays (the "
+     "timeline's Speed: 0.25x, 1x, 4x or 16x of 30 frames a second, or 30 fps, 60 fps), "
+     "recorded_plane true puts the slice back on the recorded plane (Show recorded plane). "
+     "Returns the app's state (timeline.step, timeline.speed).",
      "{'type':'object','properties':{'start':{'type':'boolean'},'frame':{'type':'integer'},"
-     "'fraction':{'type':'number'},'live':{'type':'boolean'}}}",
+     "'fraction':{'type':'number'},'step':{'type':'integer','minimum':0},"
+     "'live':{'type':'boolean'},'play':{'type':'boolean'},'recorded_plane':{'type':'boolean'},"
+     "'speed':{'type':'string','enum':['0.25x','1x','4x','16x','30 fps','60 fps']}}}",
      MCP_HOST_ONLY, t_timeline_seek},
     {"log_get", "Read the app's log",
      "The lines of the app's log panel, oldest first: time (s), level and text; last limits "
