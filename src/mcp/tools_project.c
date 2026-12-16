@@ -285,7 +285,7 @@ const McpTool mcp_tools_project[] = {
      "the project's own file, else <scene id>.hem in the output folder. On the app's scene "
      "(scene 'app') this is the app's File > Save (as).",
      "@op.project.save|{'scene':{'type':'string','description':'Scene id (default: the most "
-     "recent; app: the app's)'}}",
+     "recent; app: the scene open in the app)'}}",
      MCP_FILES, t_project_save},
     {"project_open", "Open project",
      "Open a HEM project (.hem) as a new scene, with its settings and layout kept for the next "
