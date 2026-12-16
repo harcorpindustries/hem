@@ -356,6 +356,14 @@ Validated in CI by `unit.fluid_proj_heat` with the lattice Boltzmann cases' tole
 | flow past a cylinder, Re 100, D = 10 cells (staircase) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
 | checkpoints and repeated runs with heat and a scalar | the uninterrupted run | bit for bit |
 
+Results in CI (December 2026): Couette 5.7e-7 of the wall speed; conduction exact to the
+float fields; the puff's amount kept to 2e-15 (central), its values within [0, 0.70] (van
+Leer); natural convection Nu 1.1186 at Ra 1e3 (0.06 % from 1.118) and 2.2529 at Ra 1e4 on Mars
+(0.44 % from 2.243); the lattice Boltzmann solver's Nu 0.23 % below and its centre-line velocity
+within 1.24 % of its peak; the copper plate Nu 2.2528 and 8.816e-4 W through the coupling (0.56 %
+from Nu); the cylinder St 0.1746, mean Cd 1.215 (10 % below 1.35: the staircase cylinder with
+D = 10 cells) and mean Cl -0.0005.
+
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
