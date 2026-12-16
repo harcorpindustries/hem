@@ -121,8 +121,11 @@ typedef struct App {
     double t_start;
     long frame;
     /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
-    int idle_ok;     /* 0: always draw frames (smoke tests, tour, recording) */
-    double t_active; /* glfwGetTime of the last input or wake-up */
+    int idle_ok;         /* 0: always draw frames (smoke tests, tour, recording) */
+    double t_active;     /* glfwGetTime of the last input or wake-up */
+    double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
+    long modal_frames;   /* frames drawn by the modal tick while the loop was held */
+    double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;

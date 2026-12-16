@@ -588,6 +588,7 @@ squeezed. This holds for the main window and every view window, on every platfor
   magnified and cropped). Its view asks to be redrawn during
   a live resize, which reaches the app as the refresh callback. While the edge is dragged
   (`NSWindow inLiveResize`), the layer presents inside Core Animation's transaction
+
   (`presentsWithTransaction`), so each frame lands together with the window's new edge.
   Any area no frame has reached yet shows the app's background colour. Outside a live resize
   frames present as usual. The Objective-C stays in `src/platform/surface_glfw.c`.
@@ -600,6 +601,26 @@ does. It checks that every frame presented has the framebuffer's size, that no f
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
 (`hem --resize-test`, `--layout-out`).
+
+### Frames during system loops (`src/platform/modal_tick.c`)
+
+A run never waits for the user to close a menu. While a menu of the system menu bar is open,
+or a window is moved or resized, or an open or save panel is up, macOS and Windows run their
+own event loop inside `glfwPollEvents`, and the frame loop, which steps the solver, would stop
+until it returns. A tick the system's loop runs as well keeps it going: on macOS a CFRunLoop
+timer in the common modes (menu tracking and live resize included), on Windows a window timer
+whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of those loops or a
+dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
+and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
+loops. Every 1/60 s, when
+a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
+the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
+and draws the frame the way a resize callback does (`live_frame_main`), never inside another
+frame. While a window's edge is being dragged the resize callbacks draw instead and the solver
+waits, as "Resizing a window" describes; moving a window, an open menu and the panels keep it
+running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second during a run, on
+macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
+was drawn.
 
 ### Editors and workspaces (structure for later)
 
