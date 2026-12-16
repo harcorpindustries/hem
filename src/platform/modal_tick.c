@@ -2,8 +2,10 @@
 
 #include <stddef.h>
 
+#if defined(__APPLE__) || defined(_WIN32)
 static HemModalTickFn g_fn;
 static void *g_user;
+#endif
 
 #if defined(__APPLE__)
 
