@@ -222,11 +222,16 @@ if(Python3_FOUND)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 if(Python3_FOUND)
-  # the app's drawing code uses the design tokens of theme.h (ISO 9241-112, 9241-125)
+  # every colour, radius, size and type size the app draws is a token by role (ISO 9241-112,
+  # 9241-125; PLAN.md Phase 12c item 3)
   add_test(NAME unit.ui_tokens
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py
                    ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit.ui_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
+  # ... and the check itself fails on the literals it is meant to catch
+  add_test(NAME unit.ui_tokens_self_test
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py --self-test)
+  set_tests_properties(unit.ui_tokens_self_test PROPERTIES LABELS "unit" TIMEOUT 60)
 
   # no rim, border or stroke on glass, switches or controls (DESIGN.md, "No rims, no borders")
   add_test(NAME unit.no_rims

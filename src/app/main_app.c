@@ -1039,25 +1039,8 @@ static void run_pending(App *app) {
 
 /* ------------------------------------------------------------------ layout */
 
-/* Layout limits (logical px). Columns: default, smallest and largest width; the log's
- * height; the stacked panels' smallest height; a collapsed column or log. */
-#define LEFT_DEF        300.0f
-#define LEFT_MIN        220.0f
-#define LEFT_MAX        640.0f
-#define RIGHT_DEF       360.0f
-#define RIGHT_MIN       260.0f
-#define RIGHT_MAX       720.0f
-#define LOG_DEF         132.0f
-#define LOG_MIN         64.0f
-#define VIEW_MIN        480.0f
-#define BODY_MIN        240.0f
-#define STACK_MIN       96.0f
-#define STRIP_W         36.0f
-#define STRIP_LOG       36.0f
-#define RIGHT_WIDE_DEF  (2.0f * RIGHT_DEF + HEM_UI_GAP) /* wide: Simulation beside Probes */
-#define RIGHT_WIDE_MAX  1000.0f
-#define SPLIT_LEFT_DEF  0.48f
-#define SPLIT_RIGHT_DEF 0.60f
+/* Layout limits: the HEM_UI_LEFT_*, _RIGHT_*, _LOG_*, _VIEW_MIN, _BODY_MIN, _STACK_MIN and
+ * _STRIP_* tokens of theme_roles.h (columns, the log, the stacked panels, a collapsed column). */
 
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -1087,8 +1070,8 @@ static void compute_layout(App *app) {
                 }
                 /* the right column (Simulation, the probe plot) stays when the view keeps its
                  * least width beside it at its least width */
-                const float need =
-                    (2.0f * HEM_UI_GAP + STRIP_W + RIGHT_MIN + 2.0f * HEM_UI_GAP + VIEW_MIN);
+                const float need = (2.0f * HEM_UI_GAP + HEM_UI_STRIP_W + HEM_UI_RIGHT_MIN +
+                                    2.0f * HEM_UI_GAP + HEM_UI_VIEW_MIN);
                 if (L->right == HEM_PANEL_OPEN && W / s < need) {
                     L->right = HEM_PANEL_COLLAPSED;
                     app->w->compact_closed |= 2;
@@ -1120,16 +1103,19 @@ static void compute_layout(App *app) {
      * down to their smallest width; the saved widths are kept for when it grows again. */
     float left = L->left == HEM_PANEL_HIDDEN ? 0.0f
                  : L->left == HEM_PANEL_COLLAPSED
-                     ? STRIP_W * s
-                     : clampf(L->left_w > 0 ? L->left_w : LEFT_DEF, LEFT_MIN, LEFT_MAX) * s;
+                     ? HEM_UI_STRIP_W * s
+                     : clampf(L->left_w > 0 ? L->left_w : HEM_UI_LEFT_DEF, HEM_UI_LEFT_MIN,
+                              HEM_UI_LEFT_MAX) *
+                           s;
     float right = L->right == HEM_PANEL_HIDDEN ? 0.0f
                   : L->right == HEM_PANEL_COLLAPSED
-                      ? STRIP_W * s
-                      : clampf(L->right_w > 0 ? L->right_w : (wide ? RIGHT_WIDE_DEF : RIGHT_DEF),
-                               RIGHT_MIN, wide ? RIGHT_WIDE_MAX : RIGHT_MAX) *
+                      ? HEM_UI_STRIP_W * s
+                      : clampf(L->right_w > 0 ? L->right_w
+                                              : (wide ? HEM_UI_RIGHT_WIDE_DEF : HEM_UI_RIGHT_DEF),
+                               HEM_UI_RIGHT_MIN, wide ? HEM_UI_RIGHT_WIDE_MAX : HEM_UI_RIGHT_MAX) *
                             s;
     const float lgap = left > 0.0f ? gap : 0.0f, rgap = right > 0.0f ? gap : 0.0f;
-    const float min_view = VIEW_MIN * s;
+    const float min_view = HEM_UI_VIEW_MIN * s;
     const float room = W - 2 * gap - lgap - rgap - min_view;
     const int lopen = L->left == HEM_PANEL_OPEN, ropen = L->right == HEM_PANEL_OPEN;
     if (left + right > room && (lopen || ropen)) {
@@ -1137,20 +1123,21 @@ static void compute_layout(App *app) {
         const float k =
             fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
         if (lopen) {
-            left = fmaxf(left * k, LEFT_MIN * s);
+            left = fmaxf(left * k, HEM_UI_LEFT_MIN * s);
         }
         if (ropen) {
-            right = fmaxf(right * k, RIGHT_MIN * s);
+            right = fmaxf(right * k, HEM_UI_RIGHT_MIN * s);
         }
     }
     /* the log: saved height (default 132), at most what leaves the body 240 px */
-    float log_h = L->log == HEM_PANEL_HIDDEN ? 0.0f
-                  : L->log == HEM_PANEL_COLLAPSED
-                      ? STRIP_LOG * s
-                      : clampf(L->log_h > 0 ? L->log_h : LOG_DEF, LOG_MIN, 4000.0f) * s;
-    const float max_log = H - (gap + top + gap) - gap - BODY_MIN * s - gap;
+    float log_h =
+        L->log == HEM_PANEL_HIDDEN ? 0.0f
+        : L->log == HEM_PANEL_COLLAPSED
+            ? HEM_UI_STRIP_LOG * s
+            : clampf(L->log_h > 0 ? L->log_h : HEM_UI_LOG_DEF, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX) * s;
+    const float max_log = H - (gap + top + gap) - gap - HEM_UI_BODY_MIN * s - gap;
     if (L->log == HEM_PANEL_OPEN && log_h > max_log) {
-        log_h = fmaxf(max_log, LOG_MIN * s);
+        log_h = fmaxf(max_log, HEM_UI_LOG_MIN * s);
     }
     const float body_y = top > 0.0f ? gap + top + gap : gap;
     const float body_h = H - body_y - gap - log_h - (log_h > 0.0f ? gap : 0.0f);
@@ -1166,19 +1153,19 @@ static void compute_layout(App *app) {
     /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
      * share, each at least 96 px */
     {
-        const float sl = L->split_left > 0.0f ? L->split_left : SPLIT_LEFT_DEF;
+        const float sl = L->split_left > 0.0f ? L->split_left : HEM_UI_SPLIT_LEFT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        const float th = clampf(avail * sl, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
         app->w->r_scene = (HemRect){app->w->r_left.x, body_y, left, th};
         app->w->r_props = (HemRect){app->w->r_left.x, body_y + th + gap, left, avail - th};
     }
     {
-        const float sr = L->split_right > 0.0f ? L->split_right : SPLIT_RIGHT_DEF;
+        const float sr = L->split_right > 0.0f ? L->split_right : HEM_UI_SPLIT_RIGHT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
-        if (wide && right >= (2.0f * RIGHT_MIN + HEM_UI_GAP) * s) {
+        const float th = clampf(avail * sr, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
+        if (wide && right >= (2.0f * HEM_UI_RIGHT_MIN + HEM_UI_GAP) * s) {
             /* wide: side by side, each the column's full height */
             const float half = (right - gap) * 0.5f;
             app->w->r_sim = (HemRect){app->w->r_right.x, body_y, half, body_h};
@@ -1192,8 +1179,9 @@ static void compute_layout(App *app) {
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
      * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
     const float vw = app->w->r_view.w;
-    app->w->narrow_head = vw < 760.0f * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (180.0f + 2 * HEM_UI_GAP) * s < 320.0f * s;
+    app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
+    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
+                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1206,21 +1194,23 @@ static void compute_layout(App *app) {
     const double d[3] = {g->dx, g->dy, g->dz};
     const int ua = app->w->view.axis == 0 ? 1 : 0, va = app->w->view.axis == 2 ? 1 : 2;
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
-    const float margin = 48.0f * s; /* left and right: ticks and their labels */
+    const float margin = HEM_UI_SLICE_MARGIN * s; /* left and right: ticks and their labels */
     const HemRect v = app->w->r_view;
-    const float fh = app->w->nk->style.font ? app->w->nk->style.font->height : 16.0f * s;
+    const float fh =
+        app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
     /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
      * the tabs then the header under them; bottom band: the colour bar with the timeline
      * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
      * covers it at zoom 1. */
-    const float tabs_band = (HEM_UI_INSET_Y + 28.0f) * s;
-    const float above = app->w->narrow_head
-                            ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
-                            : tabs_band + fh + 12.0f * s;
-    const float colour_bar = (8.0f + 4.0f) * s + fh;
-    const float below = app->w->narrow_bottom
-                            ? (HEM_UI_INSET_Y + HEM_UI_GAP + 40.0f + 12.0f) * s + colour_bar
-                            : (HEM_UI_INSET_Y + 40.0f + 12.0f) * s;
+    const float tabs_band = (HEM_UI_INSET_Y + HEM_UI_VIEW_TABS_H) * s;
+    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
+                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
+                                            : tabs_band + fh + HEM_UI_S3 * s;
+    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float below =
+        app->w->narrow_bottom
+            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
+            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -1341,13 +1331,13 @@ static void splitter_drag(App *app) {
     const float avail = app->w->r_left.h - HEM_UI_GAP * s;
     switch (app->w->split_drag) {
     case HEM_SPLIT_LEFT:
-        L->left_w = clampf(a->left_w + dx, LEFT_MIN, LEFT_MAX);
+        L->left_w = clampf(a->left_w + dx, HEM_UI_LEFT_MIN, HEM_UI_LEFT_MAX);
         break;
     case HEM_SPLIT_RIGHT:
-        L->right_w = clampf(a->right_w - dx, RIGHT_MIN, RIGHT_MAX);
+        L->right_w = clampf(a->right_w - dx, HEM_UI_RIGHT_MIN, HEM_UI_RIGHT_MAX);
         break;
     case HEM_SPLIT_LOG:
-        L->log_h = clampf(a->log_h - dy, LOG_MIN, 4000.0f);
+        L->log_h = clampf(a->log_h - dy, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX);
         break;
     case HEM_SPLIT_LEFT_INNER:
         if (avail > 0.0f) {
@@ -1756,7 +1746,7 @@ static void button_input(App *app, int button, int action, int mods) {
             app->w->orbit_travel = 0.0;
         } else if (action == GLFW_RELEASE && app->w->orbiting) {
             app->w->orbiting = 0;
-            if (app->w->orbit_travel < 4.0 * app->w->scale && app->sim.has_scene) {
+            if (app->w->orbit_travel < HEM_UI_DRAG_SLOP * app->w->scale && app->sim.has_scene) {
                 /* a click, not a drag: select what is under the pointer */
                 const HemPick pk = hem_view3d_pick(&app->w->v3d, &app->sim.scene, app->w->mouse_x,
                                                    app->w->mouse_y);
@@ -2365,7 +2355,7 @@ static void input_finish(App *app) {
         const double dx = app->w->mouse_x - app->w->pan_last_x,
                      dy = app->w->mouse_y - app->w->pan_last_y;
         app->w->orbit_travel += fabs(dx) + fabs(dy);
-        if (app->w->orbit_travel >= 4.0 * app->w->scale) {
+        if (app->w->orbit_travel >= HEM_UI_DRAG_SLOP * app->w->scale) {
             hem_view3d_orbit(&app->w->v3d, dx / app->w->scale, dy / app->w->scale);
         }
         app->w->pan_last_x = app->w->mouse_x;
@@ -3032,7 +3022,7 @@ static int timeline_shot(App *app, const char *path) {
     if (!px) {
         return -1;
     }
-    const float m = 8.0f * app->w->scale;
+    const float m = HEM_UI_S2 * app->w->scale;
     int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
@@ -3063,10 +3053,11 @@ static int controls_shot(App *app, const char *prefix) {
     }
     const float s = app->w->scale;
     const HemRect sim = app->w->r_sim;
-    const HemRect parts[4] = {{sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)},
-                              app->w->r_toolbar,
-                              app->w->r_timeline,
-                              app->w->r_probes};
+    const HemRect parts[4] = {
+        {sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)}, /* token-lint: ok: a test's crop */
+        app->w->r_toolbar,
+        app->w->r_timeline,
+        app->w->r_probes};
     static const char *const names[4] = {"buttons", "switches", "scrubber", "probes"};
     int rc = 0;
     /* each coloured value on glass in the Probes panel lies inside its solid box, and the box
@@ -4353,7 +4344,7 @@ static void fit_window_to_display(App *app) {
 static void style_for_scale(App *app) {
     nk_style_set_font(app->w->nk, &app->w->ui.font->handle);
     hem_theme_apply(app->w->nk, app->w->scale);
-    app->w->backdrop.radius = 8.0f * app->w->scale;
+    app->w->backdrop.radius = HEM_UI_R_BACKDROP * app->w->scale;
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }

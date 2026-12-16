@@ -439,6 +439,7 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         const int shadow = (l->flags & HEM_GLASS_SHADOW) != 0;
         set4(u.e, sh1[1] * scale, sh1[2] * scale, sh1[3] * scale, sh1[4]);
         set4(u.f, sh2[1] * scale, sh2[2] * scale, sh2[3] * scale, sh2[4]);
+        /* the shadow's reach: its offset and 1.5 blur radii (token-lint: ok: a factor) */
         const float margin = shadow ? (sh1[1] + 1.5f * sh1[2]) * scale : 1.0f;
         set4(u.g, shadow ? 1.0f : 0.0f, margin, ease, solidness);
         set4(u.h, (float)g->lw[level], (float)g->lh[level], (float)(2 << level), (float)i);

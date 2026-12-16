@@ -19,6 +19,9 @@ typedef struct HemRgba {
  * Harc design-token map (docs/design/harc-tokens.json, tools/design_tokens.py) */
 #include "app/theme_tokens.h"
 
+/* the components' sizes, opacities and data colours, by role */
+#include "app/theme_roles.h"
+
 /* typography (ISO 9241-112:2025 and 9241-125:2017: a few sizes, one face per role). The base
  * size in logical px, then each role as a multiple of it; all are multiplied by the display
  * scale. DESIGN.md, "Typography" */
@@ -36,11 +39,9 @@ typedef struct HemRgba {
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
  * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
  * 2008, "Color Universal Design"). Traces are also used as text: >= 4.5:1 on the panel. */
-#define HEM_TRACE_COUNT 6
-#define HEM_TRACE_COLORS                                                                           \
-    { 0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF }
-#define HEM_SPECIES_COLORS                                                                         \
-    { 0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00 }
+#define HEM_TRACE_COUNT    6
+#define HEM_TRACE_COLORS   {0x5BFF8F, 0xFFB000, 0x7FC8FF, 0xFF5E9C, 0xC9D9CE, 0x9C7BFF}
+#define HEM_SPECIES_COLORS {0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00}
 
 /* layout grid (logical px; multiplied by the display scale). Everything sits on a 4 px base
  * unit: see "Spacing and layout" in DESIGN.md */
