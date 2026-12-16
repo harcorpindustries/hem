@@ -511,7 +511,7 @@ static void gradients(FlComp *C) {
                         }
                         const FlFaceType ft = kind >= 2 ? C->m->face[kind - 2].type : FL_FACE_WALL;
                         if (ft == FL_FACE_WALL) {
-                            double uw[3], tw, qw;
+                            double uw[3] = {0.0, 0.0, 0.0}, tw = 0.0, qw = 0.0;
                             const FlTBc t = wall_of(C, x, b, d, kind, uw, &tw, &qw);
                             for (int c = 0; c < 3; ++c) {
                                 val[side][c] = uw[c];
@@ -642,7 +642,7 @@ static void face_fluxes(FlComp *C, int a, double *L, double *acc, double dt) {
                         const int side = lf ? 1 : -1;
                         const long *fx = lf ? lx : x;
                         const int kind = box ? 2 + 2 * a + (lf ? 1 : 0) : 1;
-                        double uw[3], tw, qw;
+                        double uw[3] = {0.0, 0.0, 0.0}, tw = 0.0, qw = 0.0;
                         const FlTBc t = ft == FL_FACE_WALL
                                             ? wall_of(C, fx, a, side, kind, uw, &tw, &qw)
                                             : FL_TBC_ZERO_FLUX;
