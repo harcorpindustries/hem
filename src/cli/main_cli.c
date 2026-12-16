@@ -9,7 +9,9 @@
 #include "acoustics/acoustics_room.h"
 #include "cli/cli_validate.h"
 #include "fluid/fluid.h"
+#include "io/image_png.h"
 #include "io/parse_num.h"
+#include "io/slice_image.h"
 #include "io/text_safe.h"
 #include "api/solver_state.h"
 #include "io/run_state.h"
@@ -62,6 +64,8 @@ static void usage(void) {
            "       hem-cli project info <project.hem> [--verify] [--json]\n"
            "       hem-cli project save <scene.json|project.hem> -o <project.hem> [--level N]\n"
            "       hem-cli project export-scene <project.hem> -o <scene.json>\n"
+           "       hem-cli project export-recording <project.hem> [--out-dir DIR]\n"
+           "                   [--component Ex|Ey|Ez|Hx|Hy|Hz|E|H] [--format png|csv]\n"
            "                   (.hem project files, docs/hem-format.md; run, sparams and world\n"
            "                   also take a project in place of a scene)\n\n"
            "options:\n"
@@ -1680,12 +1684,146 @@ static int project_export_cmd(const char *in, const char *out) {
     return 0;
 }
 
+/* project export-recording: every recorded frame as a picture (PNG, one colour scale for all
+ * frames) or values (CSV), the probes as CSV, and recording.json with the plane and the
+ * error bounds */
+static int project_export_recording(const char *in, const char *dir, const char *comp_name,
+                                    const char *format) {
+    char err[1024] = "";
+    HemFile *f = hem_file_open(in, err, sizeof err);
+    HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
+    const int got = f ? hem_project_recording(f, &ri, err, sizeof err) : -1;
+    if (got != 0) {
+        HEM_FAIL("%s: %s", in, got == 1 ? "the project holds no recording" : err);
+        hem_file_close(f);
+        return 1;
+    }
+    const int comp = hem_recording_component_from_name(comp_name);
+    const int png = strcmp(format, "png") == 0;
+    if (comp < 0 || (!png && strcmp(format, "csv") != 0)) {
+        fprintf(stderr, "project export-recording: --component Ex..Hz, E or H; --format png "
+                        "or csv\n");
+        hem_recording_info_free(&ri);
+        hem_file_close(f);
+        return 2;
+    }
+    const double bound = comp == 6 || (comp >= 0 && comp < 3) ? ri.bound_e : ri.bound_h;
+    const char *unit = comp == 6 || comp < 3 ? "V/m" : "A/m";
+    const size_t plane = (size_t)ri.width * ri.height;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    float *v = (float *)malloc(plane * sizeof(float));
+    int rc = e && h && v ? 0 : 1;
+    /* one colour scale for every picture: the largest value of any frame */
+    float range = 0.0f;
+    for (int i = 0; png && rc == 0 && i < ri.count; ++i) {
+        rc = hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0 ? 0 : 1;
+        hem_recording_component(e, h, plane, comp, v);
+        for (size_t k = 0; rc == 0 && k < plane; ++k) {
+            range = fabsf(v[k]) > range ? fabsf(v[k]) : range;
+        }
+    }
+    char path[1200];
+    for (int i = 0; rc == 0 && i < ri.count; ++i) {
+        rc = hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0 ? 0 : 1;
+        if (rc != 0) {
+            break;
+        }
+        hem_recording_component(e, h, plane, comp, v);
+        if (png) {
+            HemSliceStyle st;
+            memset(&st, 0, sizeof st);
+            st.cmap = HEM_IMAGE_CMAP_AUTO;
+            st.is_signed = comp < 6;
+            st.range = range > 0.0f ? range : 1.0f;
+            st.scale = 1;
+            uint8_t *rgba = NULL;
+            snprintf(path, sizeof path, "%s/frame_%06u.png", dir, ri.steps[i]);
+            rc = hem_slice_to_rgba(v, (int)ri.width, (int)ri.height, &st, &rgba) >= 0.0f &&
+                         hem_write_png_rgba8(path, ri.width, ri.height, rgba, ri.width * 4u) == 0
+                     ? 0
+                     : 1;
+            free(rgba);
+        } else {
+            snprintf(path, sizeof path, "%s/frame_%06u.csv", dir, ri.steps[i]);
+            FILE *o = fopen(path, "w");
+            if (!o) {
+                rc = 1;
+                break;
+            }
+            fprintf(o, "# %s at step %u (t = %.9g s), plane %c = node %d, %u x %u", comp_name,
+                    ri.steps[i], ri.steps[i] * ri.dt, 'x' + ri.axis, ri.index, ri.width, ri.height);
+            if (bound > 0.0) {
+                fprintf(o, ", every value within %g %s of the run's", bound, unit);
+            }
+            fprintf(o, "\nu,v,%s_%s\n", comp_name, unit);
+            for (uint32_t y = 0; y < ri.height; ++y) {
+                for (uint32_t x = 0; x < ri.width; ++x) {
+                    fprintf(o, "%u,%u,%.9g\n", x, y, (double)v[(size_t)y * ri.width + x]);
+                }
+            }
+            rc = fclose(o) == 0 ? 0 : 1;
+        }
+    }
+    if (rc == 0) {
+        snprintf(path, sizeof path, "%s/recording.json", dir);
+        FILE *o = fopen(path, "w");
+        rc = o ? 0 : 1;
+        if (o) {
+            fprintf(o,
+                    "{\"frames\": %d, \"plane\": {\"axis\": \"%c\", \"index\": %d, "
+                    "\"width\": %u, \"height\": %u}, \"component\": \"%s\", \"unit\": "
+                    "\"%s\", \"error_bound\": %.17g, \"colour_range\": %.9g, \"dt\": %.17g}\n",
+                    ri.count, 'x' + ri.axis, ri.index, ri.width, ri.height, comp_name, unit, bound,
+                    (double)range, ri.dt);
+            rc = fclose(o) == 0 ? 0 : 1;
+        }
+    }
+    if (rc == 0 && ri.nprobe && ri.probe_steps) {
+        float *p = (float *)malloc((size_t)ri.nprobe * ri.probe_steps * sizeof(float));
+        if (p && hem_project_read_rec_probes(f, &ri, p, err, sizeof err) == 0) {
+            snprintf(path, sizeof path, "%s/probes.csv", dir);
+            FILE *o = fopen(path, "w");
+            if (o) {
+                fprintf(o, "step,time_s");
+                for (uint32_t k = 0; k < ri.nprobe; ++k) {
+                    fprintf(o, ",probe%u", k);
+                }
+                fprintf(o, "\n");
+                for (uint32_t s = 0; s < ri.probe_steps; ++s) {
+                    fprintf(o, "%u,%.9g", s, s * ri.dt);
+                    for (uint32_t k = 0; k < ri.nprobe; ++k) {
+                        fprintf(o, ",%.9g", (double)p[(size_t)s * ri.nprobe + k]);
+                    }
+                    fprintf(o, "\n");
+                }
+                rc = fclose(o) == 0 ? 0 : 1;
+            }
+        }
+        free(p);
+    }
+    if (rc != 0) {
+        HEM_FAIL("project export-recording: %s", err[0] ? err : "cannot write the frames");
+    } else {
+        HEM_INFO("project export-recording: %d frames of %s to %s%s", ri.count, comp_name, dir,
+                 bound > 0.0 ? " (within the recording's error bound, see recording.json)" : "");
+    }
+    free(e);
+    free(h);
+    free(v);
+    hem_recording_info_free(&ri);
+    hem_file_close(f);
+    return rc;
+}
+
 static int cmd_project(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "project: give info, save or export-scene and a file\n");
         return 2;
     }
-    const char *what = argv[0], *in = NULL, *out = NULL;
+    const char *what = argv[0], *in = NULL, *out = NULL, *comp = "E", *format = "png";
+    const char *out_dir = ".";
     int verify = 0, as_json = 0, level = 3;
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
@@ -1693,6 +1831,12 @@ static int cmd_project(int argc, char **argv) {
             out = argv[++i];
         } else if (strcmp(a, "--verify") == 0) {
             verify = 1;
+        } else if (strcmp(a, "--out-dir") == 0 && i + 1 < argc) {
+            out_dir = argv[++i];
+        } else if (strcmp(a, "--component") == 0 && i + 1 < argc) {
+            comp = argv[++i];
+        } else if (strcmp(a, "--format") == 0 && i + 1 < argc) {
+            format = argv[++i];
         } else if (strcmp(a, "--json") == 0) {
             as_json = 1;
         } else if (strcmp(a, "--level") == 0 && i + 1 < argc) {
@@ -1714,6 +1858,9 @@ static int cmd_project(int argc, char **argv) {
     if (strcmp(what, "info") == 0) {
         return project_info_cmd(in, verify, as_json);
     }
+    if (strcmp(what, "export-recording") == 0) {
+        return project_export_recording(in, out_dir, comp, format);
+    }
     if (!out) {
         fprintf(stderr, "project %s: give the output file with -o\n", what);
         return 2;
@@ -1724,7 +1871,10 @@ static int cmd_project(int argc, char **argv) {
     if (strcmp(what, "export-scene") == 0) {
         return project_export_cmd(in, out);
     }
-    fprintf(stderr, "project: unknown command '%s' (info, save, export-scene)\n", what);
+    fprintf(stderr,
+            "project: unknown command '%s' (info, save, export-scene, "
+            "export-recording)\n",
+            what);
     return 2;
 }
 

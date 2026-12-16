@@ -53,7 +53,7 @@ Each chunk entry:
 | --- | --- | --- |
 | `name` | string | Unique in the file; 1 to 128 bytes of `A–Z a–z 0–9 . _ -` and `/`, where `/` separates path segments, no segment is empty, `.` or `..`, and the name does not start or end with `/` |
 | `dtype` | string | `bytes` (opaque), `json` (UTF-8 JSON text) or `f32` (little-endian IEEE 754 ([IEEE 754-2019](standards.md#ieee-754)) binary32 values, every one finite) |
-| `filter` | string | `none`, or `shuffle4`: the bytes of 4-byte values grouped by significance before compression (all first bytes, then all second bytes, and so on); lossless |
+| `filter` | string | `none`; `shuffle4`: the bytes of 4-byte values grouped by significance before compression (all first bytes, then all second bytes, and so on), lossless; or `quant`: binary32 values kept within an absolute error bound `e` (recordings only, never by default): each value `v` is stored as the 32-bit integer `q = floor(v / (2e) + 1/2)`, shuffled, and read back as the binary32 nearest to `q · 2e`, so it is within `e` of `v` (plus the binary32 rounding of the result). The bound is the entry's `attrs.error_bound` (required, `1e-30` to `1e30`) |
 | `codec` | string | `zstd` (one Zstandard frame with its content size), or `none` (the bytes as they are, for data that is already compressed) |
 | `offset` | integer | Where the chunk's bytes start |
 | `stored` | integer | How many bytes it takes in the file |
@@ -63,7 +63,7 @@ Each chunk entry:
 | `attrs` | object | Optional: what the project layer records with the chunk (its shape, unit, time) |
 
 The digest covers the data after decoding, so it checks the compression, the filter and the
-storage together. Binary32 values are little-endian on every machine; a reader on a
+storage together; for `quant` it is the digest of the values as they read back. Binary32 values are little-endian on every machine; a reader on a
 big-endian machine swaps them.
 
 ## Limits
@@ -129,6 +129,10 @@ failed or abandoned write removes the `.part` file.
   space, so their exponent bytes repeat and compress well.
 - Project state and run state are always stored losslessly. Data that is already compressed
   (a PNG thumbnail) is stored as is.
+- Recordings are lossless by default. Optionally, the electric and magnetic fields of a
+  recording are kept within an absolute bound each (`quant`); the bound is stored with every
+  frame and shown wherever the frame is shown or exported. It is never used for the run's
+  state, for probes, or for any result checked against a reference.
 
 ## Project contents
 
@@ -145,6 +149,10 @@ know are skipped, unless they are marked `required`.
 | `run/state.json` | `json` | yes | What the run is: `scene_sha256` (the SHA-256 ([FIPS 180-4](standards.md#sha2)) of the scene it ran, as normalised JSON), `em` (`backend` `cpu`, `gpu` or `multi_gpu`, `step`, `steps`) and `world` (`time`) |
 | `run/em/<part>` | `f32` (shuffled) or `bytes` | yes | The time-domain electromagnetic solver's state: `step` and `counter`; the fields `E` and `H`; the absorbing layers' `psi_e`, `psi_h`; the plane wave's `inc_e`, `inc_h`; dispersive materials' `disp_p`, `disp_dp`; `port_v`, `dft` and `probes`; and, with charged particles, `pic/...` (positions and momenta in binary64, species, carries, collected charge, wall heat, counters and the random-number state; on the GPU its buffers and counters) |
 | `run/world` | `bytes` | yes | The world's checkpoint ([docs/world.md](world.md#checkpoints)): its time, every module's state, every field and every coupling |
+| `recording/index.json` | `json` | no | The recorded plane (`axis`, `index`, `width`, `height`), `steps` (the solver step of each frame, increasing), `interval`, `dt`, `error_bound_e` and `error_bound_h` (0: exact), `materials`, and `probes` (`count`, `steps`) |
+| `recording/e/<frame>`, `recording/h/<frame>` | `f32` (shuffled, or `quant` within the bound) | no | Each frame's Ex, Ey, Ez and Hx, Hy, Hz on the plane, `width` × `height` values each |
+| `recording/materials` | `bytes` | no | The plane's material indices (32-bit) |
+| `recording/probes` | `f32` | no | Every probe at every recorded step, step by step, always exact |
 
 The settings and layout belong to the app. `hem-cli` and the MCP server keep them unchanged
 when they save a project they opened. A reader checks them against their option sets (the
@@ -167,6 +175,22 @@ of recent projects can show it at once:
 | `saved_by` | string | `app`, `cli` or `mcp` |
 
 Every value is checked when it is read: a wrong type or a value out of range reads as absent.
+
+### Replaying a recording
+
+A project saved with its recording (Save's `recording`, on by default) replays and scrubs
+without running again: the timeline's frames (all six field components on the recorded
+plane) and every probe. Opening a project loads its recording into the timeline; mode
+`replay` plays it from the first frame. A recording is exact unless Save is given an error
+bound for the electric field (`recording_error_e`, V/m) or the magnetic field
+(`recording_error_h`, A/m); then every value is within it, the bound is stored with every
+frame, and it is shown wherever the frame is: beside the app's colour bar ("Recorded within
+±…"), in MCP `project_recording` answers, and in the files `hem-cli project
+export-recording` writes. The run's state and the probes are always exact.
+
+The index is checked when it is read: the plane's size, increasing whole steps, at most
+100,000 frames, bounds from 0 to 1e30, and every frame it names present with exactly the
+plane's size.
 
 ### Resuming a run
 
@@ -196,7 +220,9 @@ keeps the scene and the state `failed`.
 | Inspect a project | the welcome screen's recent projects | `project info FILE.hem [--verify] [--json]` | `project_info` |
 | Save a run to resume | File > Save (the run is kept unless the scene has edits not applied) | `run --stop-at K --save-project F.hem`, `world --save-project F.hem` | `project_save` with `job` or `world` |
 | Resume a run | File > Open (paused), then Run; mode `resume` in MCP | `run F.hem --resume`, `world F.hem --resume` | `project_open` with mode `resume`, then `job_continue` or `world_run` |
+| Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem [--component C] [--format png|csv]` | `project_recording`; `project_open` with mode `replay` in the app |
 
 The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
-the run, compression level) and `op.project.open` (path, and mode `open` or `resume`), shared
-by the app, `hem-cli` and MCP.
+the run and the recording, the recording's error bounds, compression level) and
+`op.project.open` (path, and mode `open`, `resume` or `replay`), shared by the app (File >
+Save and Settings > Projects), `hem-cli` and MCP.

@@ -4,7 +4,9 @@
  * the same the app's File menu and hem-cli use. On the app's own scene ("app") they act through
  * the app, exactly as File > Save and File > Open do there.
  */
+#include "io/image_png.h"
 #include "io/run_state.h"
+#include "io/slice_image.h"
 #include "mcp/internal.h"
 #include "project/project.h"
 #include "schema/options.h"
@@ -387,6 +389,126 @@ static int t_project_info(McpCall *c, const cJSON *args, McpResult *r) {
     return rc;
 }
 
+/* ------------------------------------------------------------------ project_recording */
+
+static int t_project_recording(McpCall *c, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    char abs[MCP_PATH_MAX];
+    if (mcp_path(srv, mcp_arg_str(args, "path"), abs, sizeof abs, r) != 0) {
+        return -1;
+    }
+    char err[1024] = "";
+    HemFile *f = hem_file_open(abs, err, sizeof err);
+    if (!f) {
+        return mcp_fail(r, "%s", err);
+    }
+    HemRecordingInfo ri;
+    const int got = hem_project_recording(f, &ri, err, sizeof err);
+    if (got != 0) {
+        hem_file_close(f);
+        return mcp_fail(r, "%s", got == 1 ? "the project holds no recording" : err);
+    }
+    static const char *const axes[3] = {"x", "y", "z"};
+    cJSON_AddStringToObject(r->data, "file", abs);
+    cJSON_AddNumberToObject(r->data, "frames", ri.count);
+    cJSON *pl = cJSON_AddObjectToObject(r->data, "plane");
+    cJSON_AddStringToObject(pl, "axis", axes[ri.axis]);
+    cJSON_AddNumberToObject(pl, "index", ri.index);
+    cJSON_AddNumberToObject(pl, "width", ri.width);
+    cJSON_AddNumberToObject(pl, "height", ri.height);
+    cJSON_AddNumberToObject(r->data, "dt_s", ri.dt);
+    cJSON_AddNumberToObject(r->data, "error_bound_e", ri.bound_e);
+    cJSON_AddNumberToObject(r->data, "error_bound_h", ri.bound_h);
+    {
+        cJSON *steps = cJSON_AddArrayToObject(r->data, "steps");
+        for (int i = 0; steps && i < ri.count; ++i) {
+            cJSON_AddItemToArray(steps, cJSON_CreateNumber(ri.steps[i]));
+        }
+    }
+    int rc = 0;
+    double fi = -1.0, st = -1.0;
+    if (mcp_arg_num(args, "frame", &fi, r) < 0 || mcp_arg_num(args, "step", &st, r) < 0) {
+        rc = -1;
+    }
+    int frame = -1;
+    if (rc == 0 && st >= 0.0) {
+        frame = hem_recording_frame_at(&ri, st > 4e9 ? 4000000000u : (uint32_t)st);
+    } else if (rc == 0 && fi >= 0.0) {
+        frame = mcp_clamp_int(fi, 0, ri.count - 1);
+    }
+    const char *cname = mcp_arg_str(args, "component");
+    const int comp = hem_recording_component_from_name(cname ? cname : "E");
+    if (rc == 0 && frame >= 0 && comp < 0) {
+        rc = mcp_fail(r, "component is Ex, Ey, Ez, Hx, Hy, Hz, E or H");
+    }
+    if (rc == 0 && frame >= 0) {
+        const size_t plane = (size_t)ri.width * ri.height;
+        float *e = (float *)malloc(3 * plane * sizeof(float));
+        float *h = (float *)malloc(3 * plane * sizeof(float));
+        float *v = (float *)malloc(plane * sizeof(float));
+        if (!e || !h || !v || hem_project_read_frame(f, &ri, frame, e, h, err, sizeof err) != 0) {
+            rc = mcp_fail(r, "%s", err[0] ? err : "out of memory");
+        } else {
+            hem_recording_component(e, h, plane, comp, v);
+            const double bound = comp == 6 || comp < 3 ? ri.bound_e : ri.bound_h;
+            cJSON *fo = cJSON_AddObjectToObject(r->data, "frame");
+            cJSON_AddNumberToObject(fo, "index", frame);
+            cJSON_AddNumberToObject(fo, "step", ri.steps[frame]);
+            cJSON_AddNumberToObject(fo, "time_s", ri.steps[frame] * ri.dt);
+            cJSON_AddStringToObject(fo, "component", cname ? cname : "E");
+            cJSON_AddStringToObject(fo, "unit", comp == 6 || comp < 3 ? "V/m" : "A/m");
+            cJSON_AddNumberToObject(fo, "error_bound", bound);
+            float lo = v[0], hi = v[0];
+            for (size_t k = 1; k < plane; ++k) {
+                lo = v[k] < lo ? v[k] : lo;
+                hi = v[k] > hi ? v[k] : hi;
+            }
+            cJSON_AddNumberToObject(fo, "min", lo);
+            cJSON_AddNumberToObject(fo, "max", hi);
+            if (mcp_arg_bool(args, "values", 0)) {
+                mcp_add_series(fo, "values", v, plane, 1, 0);
+            }
+            if (mcp_arg_bool(args, "picture", 1)) {
+                HemSliceStyle sty;
+                memset(&sty, 0, sizeof sty);
+                sty.cmap = HEM_IMAGE_CMAP_AUTO;
+                sty.is_signed = comp < 6;
+                sty.scale = 1;
+                uint8_t *rgba = NULL;
+                size_t png_size = 0;
+                if (hem_slice_to_rgba(v, (int)ri.width, (int)ri.height, &sty, &rgba) >= 0.0f) {
+                    uint8_t *png =
+                        hem_encode_png_rgba8(ri.width, ri.height, rgba, ri.width * 4u, &png_size);
+                    if (png) {
+                        mcp_add_png(r, png, png_size);
+                    }
+                    free(png);
+                }
+                free(rgba);
+            }
+        }
+        free(e);
+        free(h);
+        free(v);
+    }
+    if (rc == 0 && mcp_arg_bool(args, "probes", 0) && ri.nprobe && ri.probe_steps) {
+        float *p = (float *)malloc((size_t)ri.nprobe * ri.probe_steps * sizeof(float));
+        if (p && hem_project_read_rec_probes(f, &ri, p, err, sizeof err) == 0) {
+            cJSON *arr = cJSON_AddArrayToObject(r->data, "probes");
+            for (uint32_t k = 0; k < ri.nprobe; ++k) {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "index", k);
+                mcp_add_series(o, "values", p + k, ri.probe_steps, ri.nprobe, 2000);
+                cJSON_AddItemToArray(arr, o);
+            }
+        }
+        free(p);
+    }
+    hem_recording_info_free(&ri);
+    hem_file_close(f);
+    return rc;
+}
+
 /* ------------------------------------------------------------------ the tools */
 
 const McpTool mcp_tools_project[] = {
@@ -416,6 +538,17 @@ const McpTool mcp_tools_project[] = {
      "'id':{'type':'string','description':'Id for the new scene'},'discard_unsaved':{'type':"
      "'boolean','description':'App only: open even though the app has unsaved changes'}}",
      MCP_FILES, t_project_open},
+    {"project_recording", "Project recording",
+     "Replay a project's recording without running it again: the recorded plane, the solver "
+     "step of every frame, and the error bounds it was kept within (0: exact). With frame (an "
+     "index) or step (the frame at or before that solver step), that frame's component (Ex, "
+     "Ey, Ez, Hx, Hy, Hz, E or H; default E) as a picture and its range, values true adds the "
+     "numbers; probes true adds every probe's series (thinned to 2000 points).",
+     "{'type':'object','properties':{'path':{'type':'string'},'frame':{'type':'integer',"
+     "'minimum':0},'step':{'type':'integer','minimum':0},'component':{'type':'string','enum':"
+     "['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},'values':{'type':'boolean'},'picture':{'type':"
+     "'boolean'},'probes':{'type':'boolean'}},'required':['path']}",
+     MCP_FILES | MCP_READ_ONLY | MCP_IDEMPOTENT, t_project_recording},
     {"project_info", "Project information",
      "What a HEM project file holds without opening it: its title, run state (new, running, "
      "paused, done, failed), how far the run got, the HEM that wrote it, and every chunk with "

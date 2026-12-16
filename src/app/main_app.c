@@ -557,7 +557,8 @@ static int save_to(App *app, const char *path) {
     snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
     char err[512];
     if (!is_json_path(p)) {
-        if (project_save(app, p, 1, 1, 3, err, sizeof err) != 0) {
+        if (project_save(app, p, app->prefs.save_run, app->prefs.save_recording, 3, err,
+                         sizeof err) != 0) {
             HEM_FAIL("save: %s", err);
             hem_app_notice(app, HEM_COL_ALERT, "Not saved: %s", err);
             return -1;
@@ -3580,9 +3581,23 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 rc = -1;
                 snprintf(err, err_size, "a project is a .hem file (scene_save writes .json)");
             } else {
+                const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
                 const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
-                rc = project_save(app, target, run, 1, (int)hem_option_number(set, req, "level"),
+                const int rec = rq ? cJSON_IsTrue(rq) : app->prefs.save_recording;
+                /* this save's bounds (else the Settings' ones) */
+                const double keep_e = app->prefs.rec_error_e, keep_h = app->prefs.rec_error_h;
+                const cJSON *re = cJSON_GetObjectItemCaseSensitive(req, "recording_error_e");
+                const cJSON *rh = cJSON_GetObjectItemCaseSensitive(req, "recording_error_h");
+                if (cJSON_IsNumber(re)) {
+                    app->prefs.rec_error_e = re->valuedouble;
+                }
+                if (cJSON_IsNumber(rh)) {
+                    app->prefs.rec_error_h = rh->valuedouble;
+                }
+                rc = project_save(app, target, run, rec, (int)hem_option_number(set, req, "level"),
                                   err, err_size);
+                app->prefs.rec_error_e = keep_e;
+                app->prefs.rec_error_h = keep_h;
             }
         } else {
             const char *mode = hem_option_string(set, req, "mode");
@@ -4873,6 +4888,132 @@ static int project_put_run(App *app, HemFileWriter *w, char *err, size_t err_siz
     return rc != 0 ? -1 : added;
 }
 
+/* Add the timeline's recording and the probes to a project being written: 1 when added, 0 when
+ * there is none, -1 when writing failed. */
+static int project_put_recording(App *app, HemFileWriter *w, char *err, size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (!sim->has_setup || tl->count < 1 || tl->axis < 0 || tl->generation != sim->generation) {
+        return 0;
+    }
+    hem_sim_settle(sim);
+    const size_t plane = (size_t)tl->w * tl->h;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    uint32_t *mat = (uint32_t *)malloc(plane * sizeof(uint32_t));
+    int rc = e && h && mat ? 0 : -1;
+    if (rc != 0) {
+        snprintf(err, err_size, "out of memory saving the recording");
+    }
+    const double be = app->prefs.rec_error_e, bh = app->prefs.rec_error_h;
+    for (int i = 0; i < tl->count && rc == 0; ++i) {
+        if (hem_timeline_read_frame(tl, i, e, h) != 0) {
+            snprintf(err, err_size, "reading recorded frame %d from the GPU failed", i);
+            rc = -1;
+        } else {
+            rc = hem_project_put_frame(w, i, e, h, plane, be, bh, err, err_size);
+        }
+    }
+    HemRecordingInfo info;
+    memset(&info, 0, sizeof info);
+    info.axis = tl->axis;
+    info.index = tl->index;
+    info.width = tl->w;
+    info.height = tl->h;
+    info.count = tl->count;
+    info.steps = tl->step;
+    info.interval = tl->interval;
+    info.dt = sim->setup.dt;
+    info.bound_e = be;
+    info.bound_h = bh;
+    info.nprobe = sim->setup.nprobe;
+    info.probe_steps = sim->probe_upto;
+    if (rc == 0) {
+        const int have_mat = hem_timeline_read_materials(tl, mat) == 0;
+        rc = hem_project_put_recording(w, &info, have_mat ? mat : NULL,
+                                       sim->probe_upto && sim->probe_hist ? sim->probe_hist : NULL,
+                                       err, err_size);
+    }
+    free(e);
+    free(h);
+    free(mat);
+    return rc == 0 ? 1 : -1;
+}
+
+/* Take a project's recording back into the timeline (and the probes, when the run did not
+ * bring them); `replay`: play it from the first frame. */
+static void project_get_recording(App *app, HemFile *f, const char *path, int replay) {
+    HemRecordingInfo ri;
+    char err[512] = "";
+    const int got = hem_project_recording(f, &ri, err, sizeof err);
+    if (got != 0) {
+        if (got < 0) {
+            HEM_WARN("open %s: the recording is not opened: %s", path, err);
+        }
+        if (replay) {
+            hem_app_notice(app, HEM_COL_WARN, "%s holds no recording to replay", path);
+        }
+        return;
+    }
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (hem_timeline_load_begin(tl, sim, ri.axis, ri.index, ri.interval) != 0 ||
+        tl->w != ri.width || tl->h != ri.height) {
+        HEM_WARN("open %s: the recording does not fit this scene's grid", path);
+        hem_timeline_clear(tl);
+        hem_recording_info_free(&ri);
+        return;
+    }
+    const size_t plane = (size_t)ri.width * ri.height;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    int ok = e && h;
+    for (int i = 0; ok && i < ri.count && i < tl->cap; ++i) {
+        ok = hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0 &&
+             hem_timeline_load_frame(tl, ri.steps[i], e, h) == 0;
+    }
+    free(e);
+    free(h);
+    if (ok && ri.has_materials) {
+        uint32_t *mat = (uint32_t *)malloc(plane * sizeof(uint32_t));
+        if (mat && hem_project_read_rec_materials(f, &ri, mat, err, sizeof err) == 0) {
+            hem_timeline_load_materials(tl, mat);
+        }
+        free(mat);
+    }
+    if (!ok) {
+        HEM_WARN("open %s: the recording is not opened: %s", path, err[0] ? err : "out of memory");
+        hem_timeline_clear(tl);
+        hem_recording_info_free(&ri);
+        return;
+    }
+    tl->bound_e = ri.bound_e;
+    tl->bound_h = ri.bound_h;
+    /* the probes, when the run did not bring them back */
+    if (sim->probe_upto == 0 && sim->probe_hist && ri.nprobe == sim->setup.nprobe &&
+        ri.probe_steps > 0 && ri.probe_steps <= sim->setup.steps &&
+        hem_project_read_rec_probes(f, &ri, sim->probe_hist, err, sizeof err) == 0) {
+        sim->probe_upto = ri.probe_steps;
+    }
+    /* the view on the recorded plane */
+    app->main_w.view.axis = ri.axis;
+    app->main_w.view.index = ri.index;
+    if (ri.bound_e > 0.0 || ri.bound_h > 0.0) {
+        HEM_INFO("open %s: the recording keeps E within %g V/m and H within %g A/m", path,
+                 ri.bound_e, ri.bound_h);
+    }
+    if (replay) {
+        if (app->main_w.view_mode != 0 && app->main_w.view_mode != 3) {
+            app->main_w.view_mode = 0;
+        }
+        hem_timeline_seek(tl, 0);
+        tl->playing = 1;
+        tl->play_acc = 0.0;
+    }
+    HEM_INFO("open %s: %d recorded frames", path, tl->count);
+    hem_recording_info_free(&ri);
+}
+
 /* Take a project's run back: the solver paused at its step (or done), the world at its time. */
 static void project_get_run(App *app, HemFile *f, const char *path) {
     char err[512] = "";
@@ -4919,7 +5060,6 @@ static void project_get_run(App *app, HemFile *f, const char *path) {
 static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
                         size_t err_size) {
     HemSim *sim = &app->sim;
-    (void)recording;
     if (!sim->has_scene) {
         snprintf(err, err_size, "there is no scene to save");
         return -1;
@@ -4948,6 +5088,11 @@ static int project_save(App *app, const char *path, int run, int recording, int 
         const int kept = project_put_run(app, w, err, err_size);
         rc = kept < 0 ? -1 : 0;
         pr.info.has_run = kept > 0;
+    }
+    if (rc == 0 && recording) {
+        const int kept = project_put_recording(app, w, err, err_size);
+        rc = kept < 0 ? -1 : 0;
+        pr.info.has_recording = kept > 0;
     }
     if (rc == 0) {
         rc = hem_project_finish(w, &pr.info, err, err_size);
@@ -4999,6 +5144,7 @@ static int project_open(App *app, const char *path, int mode, char *err, size_t 
     loaded(app);
     snprintf(app->project_created, sizeof app->project_created, "%s", pr.info.created);
     project_get_run(app, f, p);
+    project_get_recording(app, f, p, mode == 2);
     hem_file_close(f);
     if (mode == 1) {
         /* Resume: the run goes on where it stopped */

@@ -148,6 +148,15 @@ add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
 hem_test_exe(test_project unit/test_project.c)
 target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
 add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.project PROPERTIES FIXTURES_SETUP project_recording)
+# hem-cli replays a project's recording as pictures and values (the project unit.project leaves)
+add_test(NAME unit.cli_export_recording
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DIN=${CMAKE_BINARY_DIR}/test_project_rec.hem
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_recording
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_export_recording.cmake)
+set_tests_properties(unit.cli_export_recording PROPERTIES LABELS "unit" TIMEOUT 120
+                     FIXTURES_REQUIRED project_recording)
 if(TARGET hem_nuklear)
   # the app writes and reads every project setting its option sets describe
   hem_test_exe(test_project_app unit/test_project_app.c

@@ -3077,6 +3077,17 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
     }
     overlay_text(cv, f, cbx + cbw - f->width(f->userdata, f->height, buf, (int)strlen(buf)),
                  cby + cbh + S(4), buf, HEM_COL_TEXT_DIM, 255);
+    /* a recording kept within an error bound says so wherever it is shown (Phase 11b) */
+    const HemTimeline *tl = &app->tl;
+    const int comp = app->w->view.component;
+    const int magnetic = comp == 3 || comp == 4 || comp == 5 || comp == 7;
+    const double bound = magnetic ? tl->bound_h : tl->bound_e;
+    if (tl->reviewing && tl->from_file && bound > 0.0) {
+        char q[48];
+        hem_format_si(bound, magnetic ? "A/m" : "V/m", 3, 1, q, sizeof q);
+        snprintf(buf, sizeof buf, "Recorded within \xc2\xb1%s", q);
+        overlay_text(cv, f, cbx, cby - f->height - S(4), buf, HEM_COL_TEXT_DIM, 255);
+    }
 }
 
 /* The view's bottom band (DESIGN.md, "Timeline"): the timeline row and the colour bar beside

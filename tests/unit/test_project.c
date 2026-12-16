@@ -18,6 +18,7 @@
 
 #include <cJSON.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -215,6 +216,124 @@ static void test_bad_parts(void) {
     CHECK(f && hem_project_info(f, &info, err, sizeof err) == 0);
     CHECK(info.title[0] == '\0' && info.state == HEM_PROJECT_NEW && info.step == 0 &&
           info.steps == 0 && info.time == 0.0 && !info.has_run);
+    hem_file_close(f);
+    free(data);
+}
+
+/* ------------------------------------------------------------------ the recording */
+
+/* A project with a recording of 5 frames on a 7 x 4 plane (E exact or within `be`, H within
+ * `bh`) and 2 probes over 30 steps; left at OUT/<name> for unit.cli_export_recording. */
+static void write_recording(const char *name, double be, double bh, float *frames_e,
+                            float *frames_h, float *probes) {
+    char path[1024], err[512] = "";
+    path_in(path, sizeof path, name);
+    HemProject p;
+    fill(&p);
+    HemFileWriter *w = hem_project_begin(path, &p, NULL, err, sizeof err);
+    CHECK(w != NULL);
+    const size_t plane = 28;
+    uint32_t steps[5] = {0, 7, 14, 21, 28};
+    for (int i = 0; w && i < 5; ++i) {
+        for (size_t k = 0; k < 3 * plane; ++k) {
+            frames_e[(size_t)i * 3 * plane + k] =
+                (float)(sin(0.1 * (double)(k + 31u * (size_t)i)) * 120.0);
+            frames_h[(size_t)i * 3 * plane + k] =
+                (float)(cos(0.07 * (double)(k + 17u * (size_t)i)) * 0.3);
+        }
+        CHECK(hem_project_put_frame(w, i, frames_e + (size_t)i * 3 * plane,
+                                    frames_h + (size_t)i * 3 * plane, plane, be, bh, err,
+                                    sizeof err) == 0);
+    }
+    for (int k = 0; k < 60; ++k) {
+        probes[k] = (float)k * 0.25f - 3.0f;
+    }
+    uint32_t mat[28];
+    for (int k = 0; k < 28; ++k) {
+        mat[k] = (uint32_t)(k % 3);
+    }
+    HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
+    ri.axis = 2;
+    ri.index = 3;
+    ri.width = 7;
+    ri.height = 4;
+    ri.count = 5;
+    ri.steps = steps;
+    ri.interval = 7;
+    ri.dt = 1e-12;
+    ri.bound_e = be;
+    ri.bound_h = bh;
+    ri.nprobe = 2;
+    ri.probe_steps = 30;
+    CHECK(w && hem_project_put_recording(w, &ri, mat, probes, err, sizeof err) == 0);
+    p.info.has_recording = 1;
+    CHECK(w && hem_project_finish(w, &p.info, err, sizeof err) == 0);
+    if (err[0]) {
+        fprintf(stderr, "  recording: %s\n", err);
+    }
+    hem_project_free(&p);
+}
+
+static void test_recording(void) {
+    static float fe[5 * 84], fh[5 * 84], pr[60];
+    write_recording("test_project_rec.hem", 0.0, 1e-4, fe, fh, pr);
+    char path[1024], err[512] = "";
+    path_in(path, sizeof path, "test_project_rec.hem");
+    HemFile *f = hem_file_open(path, err, sizeof err);
+    HemRecordingInfo ri;
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == 0);
+    CHECK(ri.count == 5 && ri.width == 7 && ri.height == 4 && ri.axis == 2 && ri.index == 3 &&
+          ri.steps[4] == 28 && ri.bound_e == 0.0 && ri.bound_h == 1e-4 && ri.nprobe == 2 &&
+          ri.probe_steps == 30 && ri.has_materials);
+    CHECK(hem_recording_frame_at(&ri, 15) == 2 && hem_recording_frame_at(&ri, 0) == 0);
+    float e[84], h[84];
+    double worst_h = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        CHECK(hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0);
+        CHECK(memcmp(e, fe + (size_t)i * 84, sizeof e) == 0); /* exact: bit for bit */
+        for (int k = 0; k < 84; ++k) {
+            const double d = fabs((double)h[k] - (double)fh[(size_t)i * 84 + (size_t)k]);
+            worst_h = d > worst_h ? d : worst_h;
+        }
+    }
+    CHECK(worst_h <= 1e-4 + 1e-7);
+    float pb[60];
+    CHECK(hem_project_read_rec_probes(f, &ri, pb, err, sizeof err) == 0 &&
+          memcmp(pb, pr, sizeof pb) == 0);
+    uint32_t mat[28];
+    CHECK(hem_project_read_rec_materials(f, &ri, mat, err, sizeof err) == 0 && mat[5] == 2);
+    float mag[28];
+    hem_recording_component(e, h, 28, 6, mag);
+    CHECK(mag[0] >= 0.0f && hem_recording_component_from_name("Hy") == 4 &&
+          hem_recording_component_from_name("B") == -1);
+    hem_recording_info_free(&ri);
+    hem_file_close(f);
+    /* a frame the index names but the file lacks is refused */
+    HemFileWriter *w = hem_file_writer_memory();
+    CHECK(hem_file_add_json(w, "scene.json", k_scene, 1, err, sizeof err) == 0);
+    CHECK(hem_file_add_json(w, HEM_PROJECT_REC_INDEX,
+                            "{\"axis\":\"z\",\"index\":0,\"width\":2,\"height\":2,"
+                            "\"interval\":1,\"dt\":1,\"error_bound_e\":0,\"error_bound_h\":0,"
+                            "\"steps\":[0,1]}",
+                            0, err, sizeof err) == 0);
+    void *data = NULL;
+    size_t size = 0;
+    CHECK(hem_file_writer_take(w, NULL, &data, &size, err, sizeof err) == 0);
+    f = hem_file_open_memory(data, size, err, sizeof err);
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == -1 && strstr(err, "frame 0"));
+    hem_file_close(f);
+    free(data);
+    /* steps that go back are refused */
+    w = hem_file_writer_memory();
+    CHECK(hem_file_add_json(w, HEM_PROJECT_REC_INDEX,
+                            "{\"axis\":\"z\",\"index\":0,\"width\":2,\"height\":2,"
+                            "\"interval\":1,\"dt\":1,\"error_bound_e\":0,\"error_bound_h\":0,"
+                            "\"steps\":[3,1]}",
+                            0, err, sizeof err) == 0);
+    CHECK(hem_file_writer_take(w, NULL, &data, &size, err, sizeof err) == 0);
+    f = hem_file_open_memory(data, size, err, sizeof err);
+    CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == -1);
     hem_file_close(f);
     free(data);
 }
@@ -454,6 +573,25 @@ static void test_mcp(void) {
            pa && pb && cJSON_Compare(pa, pb, 1) ? "bit-identical" : "DIFFERENT");
     cJSON_Delete(ra);
     cJSON_Delete(rb);
+    /* a project's recording through MCP: frames, a picture, the bound, the probes */
+    char rec_path[1024];
+    path_in(rec_path, sizeof rec_path, "test_project_rec.hem");
+    snprintf(args, sizeof args,
+             "{\"path\":\"%s\",\"step\":15,\"component\":\"Hy\",\"values\":true,"
+             "\"probes\":true}",
+             rec_path);
+    r = call(srv, &c, "project_recording", args, 1, &d);
+    const cJSON *fo = d ? cJSON_GetObjectItem(d, "frame") : NULL;
+    CHECK(d && cJSON_GetObjectItem(d, "frames")->valueint == 5);
+    CHECK(fo && cJSON_GetObjectItem(fo, "index")->valueint == 2 &&
+          cJSON_GetObjectItem(fo, "error_bound")->valuedouble == 1e-4 &&
+          cJSON_GetArraySize(cJSON_GetObjectItem(fo, "values")) == 28);
+    CHECK(d && cJSON_GetArraySize(cJSON_GetObjectItem(d, "probes")) == 2);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"frame\":0}", path);
+    r = call(srv, &c, "project_recording", args, 0, &d); /* a project without one */
+    cJSON_Delete(r);
+
     /* resume refuses a project without a run */
     snprintf(args, sizeof args, "{\"path\":\"%s\",\"mode\":\"resume\"}", path);
     r = call(srv, &c, "project_open", args, 0, &d);
@@ -476,6 +614,7 @@ int main(int argc, char **argv) {
     RUN_TEST(test_settings_sets);
     RUN_TEST(test_roundtrip);
     RUN_TEST(test_bad_parts);
+    RUN_TEST(test_recording);
     RUN_TEST(test_mcp);
     return TEST_EXIT();
 }

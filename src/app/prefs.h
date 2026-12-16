@@ -84,6 +84,10 @@ typedef struct HemPrefs {
     int n_wins;                        /* view windows open at the last exit */
     int wins[HEM_PREFS_WINS][6];       /* each: kind, view mode, x, y, width, height */
     int read_only;                     /* scripted runs (smoke, tour): never write */
+    /* Settings > Projects: what Save keeps (op.project.save: run, recording,
+     * recording_error_e, recording_error_h) */
+    int save_run, save_recording;
+    double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
     /* names of the objects hidden in the views */
     int n_hidden;
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];

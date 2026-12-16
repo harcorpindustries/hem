@@ -145,6 +145,7 @@ set(HEM_CORE_SOURCES
   src/project/project.c
   src/project/project_options.c
   src/project/run.c
+  src/project/recording.c
 )
 
 # the CPU solver runs its loops on a thread pool

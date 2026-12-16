@@ -317,6 +317,7 @@ A step-by-step guide is in
 ```text
 examples / scene_open / scene_new        get a scene
 project_open, project_save, project_info .hem projects: the scene with its settings and layout
+project_recording                        replay a project's recording: frames, pictures, probes
 scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
@@ -429,6 +430,13 @@ their input schemas come from `options_schema` too.
   (`job_continue` runs it on) and / or an open world (`world_run`), bit for bit as a run that
   never stopped. It is refused when the project holds no run, when the scene changed after
   the run was saved, or when the job's backend is not the one that saved it.
+- Recordings: `project_save` keeps the app's recording unless `recording` is false;
+  `recording_error_e` (V/m) and `recording_error_h` (A/m) keep it within those bounds instead
+  of exactly (never the run or the probes). `project_recording` replays a project's recording
+  without running it: the plane, the step of every frame and the bounds; with `frame` or
+  `step`, that frame's component as a picture and its range (`values` true adds the numbers,
+  each within the bound); `probes` true adds every probe's series. In the app,
+  `project_open` with mode `replay` loads the recording and plays it.
 - On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
   the app's File > Save as and File > Open, with the same results; `project_open` is refused
   while the app has unsaved changes unless `discard_unsaved` is true. `app_control`

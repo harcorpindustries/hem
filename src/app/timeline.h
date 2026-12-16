@@ -39,6 +39,11 @@ typedef struct HemTimeline {
     int playing; /* playing recorded frames forward */
     double play_acc;
     int speed; /* HEM_TL_SPEED_*: how fast playback goes */
+
+    /* a recording opened from a project (Phase 11b): kept while the run is not running, and
+     * the error bounds it was saved with (0: exact) */
+    int from_file;
+    double bound_e, bound_h; /* V/m, A/m */
 } HemTimeline;
 
 /* playback speeds (the timeline's Speed menu, MCP timeline_seek speed): multiples of the
@@ -63,5 +68,19 @@ void hem_timeline_update(HemTimeline *t, double dt, double fps);
 void hem_timeline_seek(HemTimeline *t, int i);
 /** Back to the live fields. */
 void hem_timeline_live(HemTimeline *t);
+
+/* Projects (src/project): a recording saved and opened again. A frame is six planes of w * h
+ * floats: Ex, Ey, Ez in `e`, Hx, Hy, Hz in `h`. */
+/** Read recorded frame i (waits for the GPU). 0, or -1. */
+int hem_timeline_read_frame(HemTimeline *t, int i, float *e, float *h);
+/** Read the recorded plane's materials (w * h material indices). 0, or -1. */
+int hem_timeline_read_materials(HemTimeline *t, uint32_t *mat);
+/** Start a recording from a file: plane (axis, index) of the run's grid, every `interval`
+ *  steps. 0, or -1 when it does not fit (the plane is not on this grid, or too large). */
+int hem_timeline_load_begin(HemTimeline *t, const HemSim *sim, int axis, int index,
+                            uint32_t interval);
+/** Append frame of step `step` (after the last one); 0, or -1 when full or out of order. */
+int hem_timeline_load_frame(HemTimeline *t, uint32_t step, const float *e, const float *h);
+void hem_timeline_load_materials(HemTimeline *t, const uint32_t *mat);
 
 #endif

@@ -177,6 +177,64 @@ int hem_project_put_run_info(HemFileWriter *w, const struct cJSON *info, char *e
                              size_t err_size);
 struct cJSON *hem_project_get_run_info(HemFile *f, char *err, size_t err_size);
 
+/* ------------------------------------------------------------------ the recording (recording.c)
+ *
+ *   recording/index.json   the recorded plane (axis, index, width, height), the solver step of
+ *                          every frame, the time step, the error bounds (0: exact), and the
+ *                          probes' extent
+ *   recording/e/<frame>    Ex, Ey, Ez on the plane (binary32; within error_bound_e if > 0)
+ *   recording/h/<frame>    Hx, Hy, Hz on the plane (within error_bound_h if > 0)
+ *   recording/materials    the plane's material indices (u32)
+ *   recording/probes       every probe at every step recorded (binary32, always exact)
+ */
+#define HEM_PROJECT_REC_INDEX      "recording/index.json"
+#define HEM_PROJECT_REC_MATERIALS  "recording/materials"
+#define HEM_PROJECT_REC_PROBES     "recording/probes"
+#define HEM_PROJECT_REC_MAX_FRAMES 100000
+#define HEM_PROJECT_REC_MAX_PLANE  ((uint64_t)1 << 26) /* nodes in the plane */
+
+typedef struct HemRecordingInfo {
+    int axis;                /* plane normal 0..2 */
+    int index;               /* node along it */
+    uint32_t width, height;  /* the plane */
+    int count;               /* frames */
+    uint32_t *steps;         /* [count] solver step of each frame (malloc'd) */
+    uint32_t interval;       /* steps between frames as recorded */
+    double dt;               /* s per step */
+    double bound_e, bound_h; /* absolute error bounds, V/m and A/m (0: exact) */
+    int has_materials;
+    uint32_t nprobe, probe_steps; /* probes recorded: how many, and steps of each */
+} HemRecordingInfo;
+
+void hem_recording_info_free(HemRecordingInfo *info);
+/** Write one frame (3 * width * height floats each of E and H) as frame `i`, within the
+ *  bounds (0: exact). 0, or -1 with the reason. */
+int hem_project_put_frame(HemFileWriter *w, int i, const float *e, const float *h, size_t plane,
+                          double bound_e, double bound_h, char *err, size_t err_size);
+/** Write the index (after the frames), the materials (may be NULL) and the probes (may be
+ *  NULL: nprobe * probe_steps floats). 0, or -1 with the reason. */
+int hem_project_put_recording(HemFileWriter *w, const HemRecordingInfo *info, const uint32_t *mat,
+                              const float *probes, char *err, size_t err_size);
+/** Read and check the index: 0 (info filled), 1 when the project has no recording, -1 with the
+ *  reason. Every frame the index names must be in the file with its size. */
+int hem_project_recording(HemFile *f, HemRecordingInfo *info, char *err, size_t err_size);
+/** Read frame `i` (3 * width * height floats each). 0, or -1 with the reason. */
+int hem_project_read_frame(HemFile *f, const HemRecordingInfo *info, int i, float *e, float *h,
+                           char *err, size_t err_size);
+/** Read the materials (width * height) or the probes (nprobe * probe_steps). 0, or -1. */
+int hem_project_read_rec_materials(HemFile *f, const HemRecordingInfo *info, uint32_t *mat,
+                                   char *err, size_t err_size);
+int hem_project_read_rec_probes(HemFile *f, const HemRecordingInfo *info, float *probes, char *err,
+                                size_t err_size);
+
+/** One quantity of a frame on the plane (`plane` = width * height values into `out`):
+ *  `component` 0..5 Ex..Hz, 6 |E|, 7 |H|; -1 from an unknown name ("Ex".."Hz", "E", "H"). */
+void hem_recording_component(const float *e, const float *h, size_t plane, int component,
+                             float *out);
+int hem_recording_component_from_name(const char *name);
+/** Index of the recorded frame at or before solver step `step` (0 when none is). */
+int hem_recording_frame_at(const HemRecordingInfo *info, uint32_t step);
+
 /** The project option sets (src/project/project_options.c), for the schema registry. */
 const struct HemOptionSet *hem_project_option_sets(int *count);
 

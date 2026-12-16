@@ -47,6 +47,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   changed scene, another backend or a part that does not fit is refused with the reason.
   New tests `unit.resume`, `gpu.resume` and `unit.cli_resume` run N steps against K, save,
   reopen and N - K, and compare bit for bit.
+- Replay without running again: a project keeps the run's recording (the timeline's frames,
+  all six field components on the recorded plane, and every probe). Opening it loads the
+  recording into the timeline; MCP `project_open` mode `replay` plays it. Recordings are
+  exact by default; Settings > Projects (and `project_save`'s `recording_error_e` and
+  `recording_error_h`) can keep them within an absolute error bound per field, stored with
+  every frame (the container's new `quant` filter) and shown above the colour bar, in MCP
+  answers and in exported files; never for the run or the probes. New: Settings >
+  Projects (keep the run, keep the recording, recording precision), MCP
+  `project_recording`, and `hem-cli project export-recording` (PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) or CSV ([RFC 4180](docs/standards.md#csv)) frames, probes,
+  recording.json). Tests `unit.project`, `unit.hemfile` (bounded round trip) and
+  `unit.cli_export_recording`.
 
 ## [1.9.0] - 2026-12-16
 

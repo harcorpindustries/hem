@@ -518,11 +518,12 @@ static void palette_sheet(App *app) {
 
 /* ------------------------------------------------------------ settings */
 
-static const char *const k_settings_tabs[] = {"General",    "Appearance", "Navigation",
-                                              "Simulation", "Display",    "Device"};
-/* the page of each tab (Appearance came after the others were numbered) */
+static const char *const k_settings_tabs[] = {"General",  "Appearance", "Navigation", "Simulation",
+                                              "Projects", "Display",    "Device"};
+/* the page of each tab (Appearance and Projects came after the others were numbered) */
 #define PAGE_APPEARANCE 10
-static const int k_settings_page[] = {0, PAGE_APPEARANCE, 1, 2, 3, 4};
+#define PAGE_PROJECTS   11
+static const int k_settings_page[] = {0, PAGE_APPEARANCE, 1, 2, PAGE_PROJECTS, 3, 4};
 #define N_SETTINGS_TABS ((int)(sizeof k_settings_tabs / sizeof k_settings_tabs[0]))
 
 static void settings_note(App *app, const char *text) {
@@ -788,6 +789,51 @@ static void settings_page(App *app, int tab) {
                 hem_a11y_ui_add(ctx, HEM_A11Y_IMAGE, "Preview of glass over a gradient", pb);
             }
         }
+        break;
+    }
+    case PAGE_PROJECTS: {
+        /* what File > Save keeps: the parameters of op.project.save (MCP project_save) */
+        settings_toggle(app, "Keep the run when saving", &app->prefs.save_run, 1);
+        settings_note(app, "A project saved with its run opens paused where it stopped and goes "
+                           "on bit for bit, as if it had never stopped.");
+        settings_toggle(app, "Keep the recording when saving", &app->prefs.save_recording, 1);
+        settings_note(app, "The timeline's frames and every probe, so a finished run replays "
+                           "and scrubs without running again.");
+        static const char *const prec[2] = {"Exact (lossless)", "Within an error bound"};
+        const int bounded = app->prefs.rec_error_e > 0.0 || app->prefs.rec_error_h > 0.0;
+        nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+        nk_layout_row_template_push_static(ctx, S(160));
+        nk_layout_row_template_push_dynamic(ctx);
+        nk_layout_row_template_end(ctx);
+        hem_ui_label(ctx, "Recording", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+        const float pw = nk_widget_width(ctx);
+        const int nb = hem_ui_combo(ctx, prec, 2, bounded, (int)S(HEM_UI_ROW),
+                                    nk_vec2(pw, S(HEM_UI_ROW + 4) * 2 + S(12)));
+        if (nb != bounded) {
+            app->prefs.rec_error_e = nb ? 1e-3 : 0.0;
+            app->prefs.rec_error_h = nb ? 1e-6 : 0.0;
+            hem_prefs_save(&app->prefs);
+        }
+        if (nb) {
+            const char *labels[2] = {"Electric field within", "Magnetic field within"};
+            double *v[2] = {&app->prefs.rec_error_e, &app->prefs.rec_error_h};
+            const char *units[2] = {"V/m", "A/m"};
+            const char *ids[2] = {"rec_error_e", "rec_error_h"};
+            for (int k = 0; k < 2; ++k) {
+                nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+                nk_layout_row_template_push_static(ctx, S(160));
+                nk_layout_row_template_push_dynamic(ctx);
+                nk_layout_row_template_end(ctx);
+                hem_ui_label(ctx, labels[k], HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
+                if (hem_ui_quantity(ctx, ids[k], v[k], units[k], 1e-30, 1e30)) {
+                    hem_prefs_save(&app->prefs);
+                }
+            }
+        }
+        settings_note(app, "Exact keeps every value as it was. An error bound makes a recording "
+                           "smaller: every value of it stays within the bound, which is saved "
+                           "with it and shown wherever it is replayed or exported. The run "
+                           "itself and the probes are always exact.");
         break;
     }
     default: {

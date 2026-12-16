@@ -1419,7 +1419,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open… (projects and scenes), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -1812,7 +1812,14 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   says so), during an S-parameter sweep, or after the run went unstable. A project whose
   scene was changed after its run was saved opens without the run, with a warning in the
   log. MCP's `project_open` with mode `resume` (and `app_control`'s `project_open` action)
-  opens and runs on at once. The parameters of
+  opens and runs on at once.
+- **The recording in a project:** Save also keeps the timeline's frames and every probe, so a
+  finished run replays and scrubs without running again; Open loads them into the timeline
+  on the recorded plane (mode `replay` plays them from the first frame). Settings >
+  Projects holds what Save keeps: Keep the run, Keep the recording, and Recording: Exact
+  (lossless) or Within an error bound, with the electric and magnetic bounds as quantity
+  fields. A recording kept within a bound says so above the colour bar while it is replayed
+  ("Recorded within ±1 mV/m"), so the bound is shown wherever its frames are. The parameters of
   Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
   `project_save` and `project_open` take too.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on

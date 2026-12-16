@@ -68,6 +68,8 @@ void hem_timeline_destroy(HemTimeline *t) {
 }
 
 void hem_timeline_clear(HemTimeline *t) {
+    t->from_file = 0;
+    t->bound_e = t->bound_h = 0.0;
     t->count = 0;
     t->next_step = 0;
     t->axis = -1;
@@ -100,9 +102,11 @@ static int prepare(HemTimeline *t, const HemSim *sim, int axis, int index) {
         WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
         bd.label = hem_sv("timeline-frames");
         bd.size = need;
-        bd.usage = WGPUBufferUsage_Storage;
+        /* read back and written for projects (Phase 11b) */
+        bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
         t->frames = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
         bd.label = hem_sv("timeline-materials");
+        bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
         bd.size = align_up((uint64_t)w * h * sizeof(uint32_t)) + 4 * ALIGN;
         t->mat = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
         if (!t->frames || !t->mat) {
@@ -134,6 +138,9 @@ void hem_timeline_capture(HemTimeline *t, HemSim *sim, int axis, int index) {
         return;
     }
     const uint32_t step = hem_sim_step_index(sim);
+    if (t->from_file && sim->state != HEM_SIM_RUNNING) {
+        return; /* a recording from a project stays until the run goes on */
+    }
     const int moved = t->axis != axis || t->index != index;
     const int rebuilt = t->generation != sim->generation;
     const int rewound = t->count > 0 && step < t->step[t->count - 1];
@@ -257,5 +264,84 @@ void hem_timeline_update(HemTimeline *t, double dt, double fps) {
             break;
         }
         t->cursor++;
+    }
+}
+
+/* ------------------------------------------------------------------ projects */
+
+/* Copy `bytes` at `offset` of `src` to the host through a mapped buffer (waits). */
+static int read_back(HemTimeline *t, WGPUBuffer src, uint64_t offset, uint64_t bytes, void *dst) {
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.label = hem_sv("timeline-readback");
+    bd.size = (bytes + 3u) & ~(uint64_t)3u;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer staging = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
+    if (!staging) {
+        return -1;
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(t->gpu->device, NULL);
+    wgpuCommandEncoderCopyBufferToBuffer(enc, src, offset, staging, 0, bd.size);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+    wgpuQueueSubmit(t->gpu->queue, 1, &cmd);
+    const int rc = hem_gpu_map_read(t->gpu, staging, 0, (size_t)bytes, dst);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    wgpuBufferRelease(staging);
+    return rc;
+}
+
+int hem_timeline_read_frame(HemTimeline *t, int i, float *e, float *h) {
+    if (i < 0 || i >= t->count || !t->frames) {
+        return -1;
+    }
+    const uint64_t plane3 = 3ull * t->w * t->h * sizeof(float);
+    const uint64_t at = (uint64_t)i * t->stride;
+    return read_back(t, t->frames, at, plane3, e) == 0 &&
+                   read_back(t, t->frames, at + t->e_bytes, plane3, h) == 0
+               ? 0
+               : -1;
+}
+
+int hem_timeline_read_materials(HemTimeline *t, uint32_t *mat) {
+    if (!t->mat || t->count == 0) {
+        return -1;
+    }
+    return read_back(t, t->mat, 0, (uint64_t)t->w * t->h * sizeof(uint32_t), mat);
+}
+
+int hem_timeline_load_begin(HemTimeline *t, const HemSim *sim, int axis, int index,
+                            uint32_t interval) {
+    if (!t->pipe || !sim->has_setup || axis < 0 || axis > 2) {
+        return -1;
+    }
+    const uint32_t n[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
+    if (index < 0 || (uint32_t)index >= n[axis]) {
+        return -1;
+    }
+    hem_timeline_clear(t);
+    if (prepare(t, sim, axis, index) != 0) {
+        return -1;
+    }
+    t->interval = interval > 0 ? interval : 1;
+    t->from_file = 1;
+    return 0;
+}
+
+int hem_timeline_load_frame(HemTimeline *t, uint32_t step, const float *e, const float *h) {
+    if (t->count >= t->cap || (t->count > 0 && step <= t->step[t->count - 1])) {
+        return -1;
+    }
+    const size_t plane3 = 3u * (size_t)t->w * t->h * sizeof(float);
+    const uint64_t at = (uint64_t)t->count * t->stride;
+    wgpuQueueWriteBuffer(t->gpu->queue, t->frames, at, e, plane3);
+    wgpuQueueWriteBuffer(t->gpu->queue, t->frames, at + t->e_bytes, h, plane3);
+    t->step[t->count++] = step;
+    t->next_step = step + t->interval;
+    return 0;
+}
+
+void hem_timeline_load_materials(HemTimeline *t, const uint32_t *mat) {
+    if (t->mat) {
+        wgpuQueueWriteBuffer(t->gpu->queue, t->mat, 0, mat, (size_t)t->w * t->h * sizeof(uint32_t));
     }
 }
