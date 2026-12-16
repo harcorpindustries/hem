@@ -81,7 +81,6 @@ const H_STRIDE: u32 = 52u;
 const H_NMAC: u32 = 53u;
 const H_FORCE: u32 = 54u;  // 3 floats
 const H_DV: u32 = 57u;
-const H_PRES: u32 = 58u;   // A offset of the pressure
 const H_HASGRAV: u32 = 59u;
 const H_HASGSRC: u32 = 60u;
 const H_HASWALLT: u32 = 61u;
@@ -417,17 +416,18 @@ fn pj_rhs_less(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     }
 }
 
-// p += the correction (B)
+// p (A) += the correction (B)
 @compute @workgroup_size(256)
 fn pj_p_add(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
             @builtin(local_invocation_index) li: u32) {
     let q = flat(wg, nw, li);
     if (q < h(H_NC)) {
-        aset(h(H_PRES) + q, select(af(h(H_PRES) + q) + bf(q), 0.0, solid(q)));
+        aset(q, select(af(q) + bf(q), 0.0, solid(q)));
     }
 }
 
-fn pres(q: u32) -> f32 { return af(h(H_PRES) + q); }
+// the pressure: B is the pressure buffer in the kernels that read it
+fn pres(q: u32) -> f32 { return bf(q); }
 
 // u = u* - grad p on the free and the open faces
 @compute @workgroup_size(256)
