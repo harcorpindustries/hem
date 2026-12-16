@@ -225,7 +225,7 @@ int hem_project_get_meshes(HemFile *f, char **scene_json, char *err, size_t n) {
             size_t size = 0;
             unsigned char *data =
                 (unsigned char *)hem_file_read_alloc(f, ci, MAX_MESH_FILE, &size, err, n);
-            unsigned char d[HEM_SHA256_BYTES];
+            unsigned char d[HEM_SHA256_BYTES] = {0};
             if (data) {
                 hem_sha256(data, size, d);
             }
