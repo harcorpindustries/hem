@@ -15,3 +15,7 @@ CMakeUserPresets.json
 *.swp
 .DS_Store
 Thumbs.db
+
+# Python bytecode (never committed: OpenSSF Scorecard Binary-Artifacts)
+__pycache__/
+*.py[cod]
