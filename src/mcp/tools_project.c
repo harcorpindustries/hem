@@ -303,8 +303,8 @@ static int t_project_open(McpCall *c, const cJSON *args, McpResult *r) {
     }
     /* resume: the run comes back as a paused job (job_continue runs it on) and / or an open
      * world (world_run, world_step) */
-    char sid[64];
-    snprintf(sid, sizeof sid, "%s",
+    char opened[64];
+    snprintf(opened, sizeof opened, "%s",
              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r->data, "scene")));
     char err[1024] = "";
     HemFile *f = hem_file_open(abs, err, sizeof err);
@@ -314,10 +314,10 @@ static int t_project_open(McpCall *c, const cJSON *args, McpResult *r) {
         rc = mcp_fail(r, "the project holds no run to resume%s%s", err[0] ? ": " : "", err);
     }
     if (rc == 0 && cJSON_GetObjectItemCaseSensitive(info, "em")) {
-        rc = mcp_job_resume(c, sid, args, f, info, r);
+        rc = mcp_job_resume(c, opened, args, f, info, r);
     }
     if (rc == 0 && cJSON_GetObjectItemCaseSensitive(info, "world")) {
-        rc = mcp_world_resume(c, sid, f, info, r);
+        rc = mcp_world_resume(c, opened, f, info, r);
     }
     cJSON_Delete(info);
     hem_file_close(f);

@@ -1124,6 +1124,7 @@ static int gpu_parts(const HemFdtdGpu *g, GpuPart *out) {
 
 int hem_fdtd_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
     GpuPart parts[16];
+    memset(parts, 0, sizeof parts);
     const int np = gpu_parts(g, parts);
     const uint64_t step = g->step;
     hem_state_put_u64(st, prefix, "step", &step, 1);
@@ -1165,6 +1166,7 @@ int hem_fdtd_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
 int hem_fdtd_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix, char *err,
                            size_t en) {
     GpuPart parts[16];
+    memset(parts, 0, sizeof parts);
     const int np = gpu_parts(g, parts);
     uint64_t step = 0;
     if (hem_state_get_u64(st, prefix, "step", &step, 1, err, en) != 0 ||

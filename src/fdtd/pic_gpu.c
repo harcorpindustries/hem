@@ -670,6 +670,7 @@ int hem_pic_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
     hem_state_put_f64(st, prefix, "gpu_collected", pg->collected,
                       (size_t)(ps->nshapes > 0 ? ps->nshapes : 1));
     PicPart parts[8];
+    memset(parts, 0, sizeof parts);
     const int np = pic_parts(g, pg->hw, parts);
     for (int i = 0; i < np && !st->oom; ++i) {
         if (!parts[i].bytes) {
@@ -702,6 +703,7 @@ int hem_pic_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix,
     }
     const size_t ncol = (size_t)(ps->nshapes > 0 ? ps->nshapes : 1);
     PicPart parts[8];
+    memset(parts, 0, sizeof parts);
     const int np = pic_parts(g, counts[0], parts);
     for (int i = 0; i < np; ++i) {
         if (parts[i].bytes &&

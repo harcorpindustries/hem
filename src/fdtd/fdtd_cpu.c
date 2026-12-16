@@ -112,6 +112,7 @@ static int cpu_parts(const HemFdtdCpu *cpu, CpuPart *out) {
 
 int hem_fdtd_cpu_state_get(const HemFdtdCpu *cpu, HemState *st, const char *prefix) {
     CpuPart parts[16];
+    memset(parts, 0, sizeof parts);
     const int np = cpu_parts(cpu, parts);
     const uint64_t step = cpu->step;
     hem_state_put_u64(st, prefix, "step", &step, 1);
@@ -131,6 +132,7 @@ int hem_fdtd_cpu_state_get(const HemFdtdCpu *cpu, HemState *st, const char *pref
 int hem_fdtd_cpu_state_set(HemFdtdCpu *cpu, const HemState *st, const char *prefix, char *err,
                            size_t en) {
     CpuPart parts[16];
+    memset(parts, 0, sizeof parts);
     const int np = cpu_parts(cpu, parts);
     uint64_t step = 0;
     if (hem_state_get_u64(st, prefix, "step", &step, 1, err, en) != 0) {
