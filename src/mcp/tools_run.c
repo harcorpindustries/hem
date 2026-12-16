@@ -2,8 +2,11 @@
  * Run tools: simulations and S-parameter sweeps as jobs on worker threads, with progress,
  * pausing at a step, continuing, cancelling and waiting; GPU device queries.
  */
+#include "api/solver_state.h"
 #include "io/parse_num.h"
+#include "io/run_state.h"
 #include "mcp/internal.h"
+#include "project/project.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -650,6 +653,98 @@ static int finish_call(McpCall *c, McpJob *job, const cJSON *args, McpResult *r)
     describe(job, r->data);
     hem_mutex_unlock(&job->lock);
     return 0;
+}
+
+/* ------------------------------------------------------------------ projects */
+
+int mcp_job_save_state(McpCall *c, const cJSON *args, HemState *st, char **scene_json,
+                       char *backend, size_t backend_size, long *step, long *steps, McpResult *r) {
+    McpJob *job = mcp_job_acquire(c, args, r);
+    if (!job) {
+        return -1;
+    }
+    const int state = job->state;
+    if (job->kind != MCP_JOB_RUN || !job->sv ||
+        (state != MCP_JOB_PAUSED && state != MCP_JOB_DONE && state != MCP_JOB_CANCELLED)) {
+        mcp_job_release(job);
+        return mcp_fail(r,
+                        "job %d is %s; only a run that is paused, done or cancelled can be "
+                        "saved (job_cancel or run with steps pauses one)",
+                        job->id, mcp_job_state_name(state));
+    }
+    char err[1024] = "";
+    hem_state_init(st);
+    int rc = hem_solver_state_get(job->sv, st, err, sizeof err);
+    if (rc == 0 && !hem_state_finite(st)) {
+        rc = -1;
+        snprintf(err, sizeof err, "the run is not finite (it went unstable)");
+    }
+    *scene_json = rc == 0 ? hem_scene_to_json(&job->scene) : NULL;
+    snprintf(backend, backend_size, "%s", hem_solver_state_backend(job->sv));
+    *step = hem_solver_steps_done(job->sv);
+    *steps = job->total;
+    mcp_job_release(job);
+    if (rc != 0 || !*scene_json) {
+        hem_state_free(st);
+        free(*scene_json);
+        *scene_json = NULL;
+        return mcp_fail(r, "%s", err[0] ? err : "out of memory");
+    }
+    return 0;
+}
+
+int mcp_job_resume(McpCall *c, const char *scene_id, const cJSON *args, HemFile *f,
+                   const cJSON *info, McpResult *r) {
+    cJSON *a = cJSON_Duplicate(args, 1);
+    if (!a) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(a, "scene");
+    cJSON_AddStringToObject(a, "scene", scene_id);
+    McpJob *job = new_job(c, a, MCP_JOB_RUN, r);
+    cJSON_Delete(a);
+    if (!job) {
+        return -1;
+    }
+    char err[1024] = "";
+    hem_mutex_lock(&job->lock);
+    int rc = hem_project_check_scene(info, &job->scene, err, sizeof err);
+    HemSolver *sv = NULL;
+    HemState st;
+    hem_state_init(&st);
+    if (rc == 0) {
+        sv = hem_solver_create(&job->scene, &job->opt, err, sizeof err);
+        rc = sv ? 0 : -1;
+    }
+    if (rc == 0) {
+        const int got =
+            hem_project_get_em(f, info, hem_solver_state_backend(sv), &st, err, sizeof err);
+        rc = got == 0 ? hem_solver_state_set(sv, &st, err, sizeof err) : -1;
+    }
+    hem_state_free(&st);
+    hem_mutex_lock(&c->srv->lock);
+    if (rc == 0) {
+        job->sv = sv;
+        hem_solver_get_info(sv, &job->info);
+        job->total = job->info.steps;
+        job->done = hem_solver_steps_done(sv);
+        job->stop_at = job->done;
+        job->state = job->done >= job->total ? MCP_JOB_DONE : MCP_JOB_PAUSED;
+        job->t_start = hem_clock_seconds();
+    } else {
+        job->state = MCP_JOB_FAILED;
+        snprintf(job->error, sizeof job->error, "%s", err);
+    }
+    hem_mutex_unlock(&c->srv->lock);
+    if (rc == 0) {
+        mcp_particles_record(job, 1);
+        cJSON_AddNumberToObject(r->data, "job", job->id);
+        describe(job, cJSON_AddObjectToObject(r->data, "run"));
+    } else if (sv) {
+        hem_solver_destroy(sv);
+    }
+    hem_mutex_unlock(&job->lock);
+    return rc == 0 ? 0 : mcp_fail(r, "the run cannot resume: %s", err);
 }
 
 static int t_run(McpCall *c, const cJSON *args, McpResult *r) {

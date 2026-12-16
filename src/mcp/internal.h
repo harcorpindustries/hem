@@ -311,6 +311,25 @@ void mcp_jobs_free(McpServer *srv);
 /** Solver options from the backend, fallback_adapter, gpu_validation and gpu_api arguments. */
 int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r);
 
+/** Projects (tools_run.c): the state of a run job (args.job) that is paused, done or
+ *  cancelled, with the scene it ran (malloc'd JSON), its backend and progress; and a new
+ *  paused job of scene `scene_id` resumed from a project's run. 0, or -1 with r filled. */
+struct HemState;
+struct HemFile;
+int mcp_job_save_state(McpCall *c, const cJSON *args, struct HemState *st, char **scene_json,
+                       char *backend, size_t backend_size, long *step, long *steps, McpResult *r);
+int mcp_job_resume(McpCall *c, const char *scene_id, const cJSON *args, struct HemFile *f,
+                   const cJSON *info, McpResult *r);
+
+/** Projects (tools_world.c): put world args.world into a project being written (w may be
+ *  NULL: only the scene and times), with the scene it was built from; and a new world of scene
+ *  `scene_id` resumed from a project's run. 0, or -1 with r filled. */
+struct HemFileWriter;
+int mcp_world_save_state(McpCall *c, const cJSON *args, struct HemFileWriter *w, cJSON *info,
+                         char **scene_json, double *time, double *end_time, McpResult *r);
+int mcp_world_resume(McpCall *c, const char *scene_id, struct HemFile *f, const cJSON *info,
+                     McpResult *r);
+
 /* particles (tools_particles.c) */
 /** Record the particle totals of a job that holds a solver (call with job->lock held). With
  *  `force` 0 a row is added at most every 0.25 s of clock time. */

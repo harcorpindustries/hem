@@ -3,6 +3,7 @@
 #include "fdtd/dft_decim.h"
 #include "hem/hem.h"
 #include "io/parse_num.h"
+#include "io/run_state.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -414,10 +415,12 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
                                st | WGPUBufferUsage_CopySrc, NULL);
     g->prof = make_buffer_from(gpu, "fdtd-pml-prof", s->pml_prof,
                                2ull * (s->nx + s->ny + s->nz) * 16u, st);
-    g->psi_e = make_buffer(gpu, "fdtd-psi-e", s->psi_count * 4u, st, NULL);
-    g->psi_h = make_buffer(gpu, "fdtd-psi-h", s->psi_count * 4u, st, NULL);
-    g->inc_e = make_buffer(gpu, "fdtd-inc-e", (uint64_t)s->inc_len * 4u, st, NULL);
-    g->inc_h = make_buffer(gpu, "fdtd-inc-h", (uint64_t)s->inc_len * 4u, st, NULL);
+    /* state arrays are read back for checkpoints (CopySrc) */
+    const WGPUBufferUsage sts = st | WGPUBufferUsage_CopySrc;
+    g->psi_e = make_buffer(gpu, "fdtd-psi-e", s->psi_count * 4u, sts, NULL);
+    g->psi_h = make_buffer(gpu, "fdtd-psi-h", s->psi_count * 4u, sts, NULL);
+    g->inc_e = make_buffer(gpu, "fdtd-inc-e", (uint64_t)s->inc_len * 4u, sts, NULL);
+    g->inc_h = make_buffer(gpu, "fdtd-inc-h", (uint64_t)s->inc_len * 4u, sts, NULL);
     g->inc_wave = make_buffer_from(gpu, "fdtd-inc-wave", s->inc_wave,
                                    s->inc_wave ? (uint64_t)s->steps * 4u : 0u, st);
     g->dft = make_buffer(gpu, "fdtd-dft", s->dft_count * 4u, st | WGPUBufferUsage_CopySrc, NULL);
@@ -426,8 +429,8 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->pole_tab =
         make_buffer_from(gpu, "fdtd-pole-tab", s->pole_tab,
                          s->pole_tab ? (uint64_t)s->n_coef * HEM_MAX_POLES * 16u : 0u, st);
-    g->disp_p = make_buffer(gpu, "fdtd-disp-p", (uint64_t)s->ndisp * 8u * 4u, st, NULL);
-    g->disp_dp = make_buffer(gpu, "fdtd-disp-dp", (uint64_t)s->ndisp * 4u, st, NULL);
+    g->disp_p = make_buffer(gpu, "fdtd-disp-p", (uint64_t)s->ndisp * 8u * 4u, sts, NULL);
+    g->disp_dp = make_buffer(gpu, "fdtd-disp-dp", (uint64_t)s->ndisp * 4u, sts, NULL);
     {
         uint32_t tab[HEM_MAX_PORTS * 4];
         memset(tab, 0, sizeof tab);
@@ -445,7 +448,7 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s) {
     g->conf = make_buffer_from(gpu, "fdtd-conformal", s->conf,
                                (uint64_t)s->nconf * HEM_CONF_STRIDE * 4u, st);
     uint32_t zero[4] = {0, 0, 0, 0};
-    g->counter = make_buffer_from(gpu, "fdtd-counter", zero, sizeof zero, st);
+    g->counter = make_buffer_from(gpu, "fdtd-counter", zero, sizeof zero, sts);
     if (phasor_table(g) != 0) {
         gpu_fail(g, "out of memory");
         hem_fdtd_gpu_destroy(g);
@@ -1087,4 +1090,123 @@ void hem_fdtd_gpu_destroy(HemFdtdGpu *g) {
     memcpy(error, g->error, sizeof error); /* the reason outlives the cleanup */
     memset(g, 0, sizeof *g);
     memcpy(g->error, error, sizeof error);
+}
+
+/* ------------------------------------------------------------------ run state */
+
+typedef struct GpuPart {
+    const char *name;
+    WGPUBuffer b;
+    uint64_t floats;
+} GpuPart;
+
+/* the field arrays that change as the solver runs, named as the CPU solver names them */
+static int gpu_parts(const HemFdtdGpu *g, GpuPart *out) {
+    const HemFdtdSetup *s = g->s;
+    const GpuPart parts[] = {
+        {"E", g->E, 3ull * s->n},
+        {"H", g->H, 3ull * s->n},
+        {"psi_e", g->psi_e, s->psi_count},
+        {"psi_h", g->psi_h, s->psi_count},
+        {"inc_e", g->inc_e, s->tfsf ? s->inc_len : 0u},
+        {"inc_h", g->inc_h, s->tfsf ? s->inc_len : 0u},
+        {"disp_p", g->disp_p, (uint64_t)s->ndisp * 2u * HEM_MAX_POLES},
+        {"disp_dp", g->disp_dp, s->ndisp},
+        {"port_v", g->port_v, (uint64_t)s->steps * s->nport},
+        {"dft", g->dft, s->dft_count},
+        {"probes", g->probe_out, (uint64_t)s->steps * s->nprobe},
+    };
+    memcpy(out, parts, sizeof parts);
+    return (int)(sizeof parts / sizeof parts[0]);
+}
+
+#define STATE_PIECE ((uint64_t)64 << 20) /* bytes read or written at a time */
+
+int hem_fdtd_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
+    GpuPart parts[16];
+    const int np = gpu_parts(g, parts);
+    const uint64_t step = g->step;
+    hem_state_put_u64(st, prefix, "step", &step, 1);
+    uint32_t counter[4];
+    if (hem_fdtd_gpu_read(g, g->counter, 0, sizeof counter, counter) != 0) {
+        return -1;
+    }
+    hem_state_put(st, prefix, "counter", 0, counter, sizeof counter);
+    for (int i = 0; i < np && !st->oom; ++i) {
+        if (!parts[i].floats) {
+            continue;
+        }
+        if (hem_state_put(st, prefix, parts[i].name, 1, NULL, parts[i].floats * 4u) != 0) {
+            break;
+        }
+        unsigned char *dst = (unsigned char *)st->part[st->n - 1].data;
+        for (uint64_t at = 0; at < parts[i].floats * 4u; at += STATE_PIECE) {
+            const uint64_t left = parts[i].floats * 4u - at;
+            if (hem_fdtd_gpu_read(g, parts[i].b, at, left < STATE_PIECE ? left : STATE_PIECE,
+                                  dst + at) != 0) {
+                return -1;
+            }
+        }
+    }
+    if (g->pic && !st->oom) {
+        char pre[64];
+        snprintf(pre, sizeof pre, "%spic/", prefix);
+        if (hem_pic_gpu_state_get(g, st, pre) != 0) {
+            return -1;
+        }
+    }
+    if (st->oom) {
+        snprintf(g->error, sizeof g->error, "out of memory saving the run's state");
+        return -1;
+    }
+    return 0;
+}
+
+int hem_fdtd_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix, char *err,
+                           size_t en) {
+    GpuPart parts[16];
+    const int np = gpu_parts(g, parts);
+    uint64_t step = 0;
+    if (hem_state_get_u64(st, prefix, "step", &step, 1, err, en) != 0 ||
+        hem_state_check(st, prefix, "counter", 0, 16, err, en) != 0) {
+        return -1;
+    }
+    if (step > g->s->steps) {
+        snprintf(err, en, "the saved run is at step %llu, past this scene's %u steps",
+                 (unsigned long long)step, g->s->steps);
+        return -1;
+    }
+    for (int i = 0; i < np; ++i) {
+        if (parts[i].floats &&
+            hem_state_check(st, prefix, parts[i].name, 1, parts[i].floats * 4u, err, en) != 0) {
+            return -1;
+        }
+    }
+    if (g->pic) {
+        char pre[64];
+        snprintf(pre, sizeof pre, "%spic/", prefix);
+        if (hem_pic_gpu_state_set(g, st, pre, err, en) != 0) {
+            return -1;
+        }
+    }
+    for (int i = 0; i < np; ++i) {
+        if (!parts[i].floats) {
+            continue;
+        }
+        const unsigned char *src =
+            (const unsigned char *)hem_state_find(st, prefix, parts[i].name)->data;
+        for (uint64_t at = 0; at < parts[i].floats * 4u; at += STATE_PIECE) {
+            const uint64_t left = parts[i].floats * 4u - at;
+            wgpuQueueWriteBuffer(g->gpu->queue, parts[i].b, at, src + at,
+                                 (size_t)(left < STATE_PIECE ? left : STATE_PIECE));
+        }
+    }
+    wgpuQueueWriteBuffer(g->gpu->queue, g->counter, 0, hem_state_find(st, prefix, "counter")->data,
+                         16);
+    g->step = (uint32_t)step;
+    if (check_device(g) != 0) {
+        snprintf(err, en, "%s", g->error);
+        return -1;
+    }
+    return 0;
 }

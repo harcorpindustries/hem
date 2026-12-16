@@ -11,6 +11,8 @@
 #include "fluid/fluid.h"
 #include "io/parse_num.h"
 #include "io/text_safe.h"
+#include "api/solver_state.h"
+#include "io/run_state.h"
 #include "project/project.h"
 #include "scene/scene_json.h"
 
@@ -39,7 +41,8 @@ static void file_safe(const char *name, char *out, size_t size) {
 static void usage(void) {
     printf("HEM headless runner %s\n\n"
            "usage: hem-cli [options]\n"
-           "       hem-cli run <scene.json> [-o probes.csv] [--cpu] [--steps N]\n"
+           "       hem-cli run <scene.json|project.hem> [-o probes.csv] [--cpu] [--steps N]\n"
+           "                   [--stop-at K] [--save-project F.hem] [--resume] [--level N]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
            "                   [--gpus N|all|same:N] [--halo K]\n"
@@ -53,6 +56,7 @@ static void usage(void) {
            "                   [--fluid KEY=VALUE]... [--fl-device D] [--fl-series FILE.csv]\n"
            "                   [--probe FIELD@X,Y,Z]... [-o probes.csv]\n"
            "                   [--load-checkpoint F] [--save-checkpoint F]\n"
+           "                   [--save-project F.hem] [--resume]\n"
            "       hem-cli validate [--case ID]... [--report DIR] [--quick] [--gpu] [--list]\n"
            "                   (the V&V report, docs/validation.md; validate --help)\n"
            "       hem-cli project info <project.hem> [--verify] [--json]\n"
@@ -77,6 +81,11 @@ static void usage(void) {
            "  (scenes with particles also get particles.csv and collected.csv in --out-dir)\n"
            "  --dft-decimation N|auto  DFT monitors accumulate every N steps (1: every step;\n"
            "                   auto: from the sources' spectrum, the default)\n"
+           "  --stop-at K      stop after step K (the scene keeps its length; with\n"
+           "                   --save-project the run can resume later)\n"
+           "  --save-project F save the scene and the run's state as a project after the run\n"
+           "  --resume         continue the run a project holds (bit for bit, on the backend\n"
+           "                   that saved it)\n"
            "  --gpu-tiling on|off  field updates through workgroup memory (default off;\n"
            "                   same results, speed depends on the GPU)\n"
            "  --gpus N|all|same:N  cut the grid into slabs over N GPUs (all: every GPU;\n"
@@ -113,7 +122,9 @@ static void usage(void) {
            "                   is printed after every run\n"
            "  --probe F@X,Y,Z  write field F at a point every --every seconds (default: every\n"
            "                   window) to -o FILE (default world_probes.csv)\n"
-           "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n\n"
+           "  --load-checkpoint F / --save-checkpoint F  resume from / save the whole state\n"
+           "  --save-project F save the scene and the world's state as a project (.hem)\n"
+           "  --resume         continue the world run the project given as the scene holds\n\n"
            "environment:\n"
            "  HEM_FORCE_FALLBACK_ADAPTER=1   prefer a software adapter\n"
            "  HEM_GPU_BACKEND=vulkan|metal|dx12|gl\n"
@@ -325,6 +336,104 @@ static int load_scene_any(const char *path, HemScene *scene, char *err, size_t n
     return rc;
 }
 
+/* Save `scene` and the solver's state as a project at `out`; the settings and layout of the
+ * project it came from (`in`, when that is one) are kept. 0, or -1. */
+static int save_run_project(const char *out, const char *in, const HemScene *scene, HemSolver *sv,
+                            int level) {
+    char err[1024] = "";
+    HemProject pr;
+    hem_project_init(&pr);
+    if (in && hem_project_is_file(in)) {
+        char warn[256];
+        if (hem_project_load(in, &pr, NULL, warn, sizeof warn, err, sizeof err) != 0) {
+            hem_project_init(&pr);
+        }
+        free(pr.scene);
+        pr.scene = NULL;
+    }
+    memset(&pr.info, 0, sizeof pr.info);
+    pr.scene = hem_scene_to_json(scene);
+    HemSolverInfo si;
+    hem_solver_get_info(sv, &si);
+    const long done = hem_solver_steps_done(sv);
+    snprintf(pr.info.title, sizeof pr.info.title, "%s", scene->name);
+    snprintf(pr.info.saved_by, sizeof pr.info.saved_by, "cli");
+    pr.info.step = done;
+    pr.info.steps = si.steps;
+    pr.info.state = done >= si.steps ? HEM_PROJECT_DONE : HEM_PROJECT_PAUSED;
+    pr.info.has_run = 1;
+    HemState st;
+    hem_state_init(&st);
+    cJSON *info = hem_project_run_info_new(scene);
+    HemFileWriter *w = pr.scene && info && hem_solver_state_get(sv, &st, err, sizeof err) == 0
+                           ? hem_project_begin(out, &pr, NULL, err, sizeof err)
+                           : NULL;
+    hem_file_writer_level(w, level);
+    int rc = w ? 0 : -1;
+    if (rc == 0) {
+        rc = hem_project_put_em(w, info, &st, hem_solver_state_backend(sv), done, si.steps, err,
+                                sizeof err);
+    }
+    if (rc == 0) {
+        rc = hem_project_put_run_info(w, info, err, sizeof err);
+    }
+    if (rc == 0) {
+        rc = hem_project_finish(w, &pr.info, err, sizeof err);
+    } else {
+        hem_file_writer_abort(w);
+    }
+    hem_state_free(&st);
+    cJSON_Delete(info);
+    hem_project_free(&pr);
+    if (rc != 0) {
+        HEM_FAIL("run: project not saved: %s", err[0] ? err : "out of memory");
+        return -1;
+    }
+    HEM_INFO("run: project saved to %s at step %ld of %ld", out, done, si.steps);
+    return 0;
+}
+
+/* Take the run state of project `path` back into `sv` (built from the project's scene). */
+static int resume_run(const char *path, const HemScene *scene, HemSolver *sv) {
+    char err[1024] = "";
+    HemFile *f = hem_project_is_file(path) ? hem_file_open(path, err, sizeof err) : NULL;
+    if (!f) {
+        HEM_FAIL("run: --resume needs a project (.hem) with a run: %s",
+                 err[0] ? err : "not a project");
+        return -1;
+    }
+    cJSON *info = hem_project_get_run_info(f, err, sizeof err);
+    HemState st;
+    hem_state_init(&st);
+    int rc = info ? 0 : -1;
+    if (!info && !err[0]) {
+        snprintf(err, sizeof err, "the project holds no run to resume");
+    }
+    if (rc == 0) {
+        rc = hem_project_check_scene(info, scene, err, sizeof err);
+    }
+    if (rc == 0) {
+        const int got =
+            hem_project_get_em(f, info, hem_solver_state_backend(sv), &st, err, sizeof err);
+        if (got == 1) {
+            snprintf(err, sizeof err, "the project's run has no electromagnetic state");
+        }
+        rc = got == 0 ? 0 : -1;
+    }
+    if (rc == 0) {
+        rc = hem_solver_state_set(sv, &st, err, sizeof err);
+    }
+    hem_state_free(&st);
+    cJSON_Delete(info);
+    hem_file_close(f);
+    if (rc != 0) {
+        HEM_FAIL("run: cannot resume: %s", err);
+        return -1;
+    }
+    HEM_INFO("run: resumed at step %ld", hem_solver_steps_done(sv));
+    return 0;
+}
+
 static int cmd_run(int argc, char **argv) {
     const char *scene_path = NULL;
     const char *out_path = "probes.csv";
@@ -336,9 +445,25 @@ static int cmd_run(int argc, char **argv) {
     long dft_decimation = -1; /* -1: as the scene says */
     int tiling = 0;           /* 0: HEM_GPU_TILING, 1: on, 2: off */
     int gpus = 0, halo = 0;   /* 0: HEM_GPUS / HEM_HALO */
+    long stop_at = 0;         /* stop after this step (the scene keeps its length) */
+    const char *save_project = NULL;
+    int resume = 0, level = 3;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
+        } else if (strcmp(argv[i], "--stop-at") == 0 && i + 1 < argc) {
+            if (arg_long("run", "--stop-at", argv[++i], 1, LONG_MAX, &stop_at) != 0) {
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--save-project") == 0 && i + 1 < argc) {
+            save_project = argv[++i];
+        } else if (strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
+            if (hem_parse_int(argv[++i], 1, 19, &level) != 0) {
+                fprintf(stderr, "run: --level is 1 to 19\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--resume") == 0) {
+            resume = 1;
         } else if (strcmp(argv[i], "--cpu") == 0) {
             use_cpu = 1;
         } else if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
@@ -450,12 +575,25 @@ static int cmd_run(int argc, char **argv) {
     const int n_monitors = info.n_monitors;
     const int n_detectors = info.n_detectors;
     const int has_particles = hem_scene_has_particles(&scene);
+    if (resume && resume_run(scene_path, &scene, sv) != 0) {
+        hem_solver_destroy(sv);
+        hem_scene_free(&scene);
+        return 1;
+    }
+    const long limit = stop_at > 0 && stop_at < info.steps ? stop_at : info.steps;
 
     const double t0 = hem_clock_seconds();
     long next = 0;
     int rc = 0;
-    if (!has_particles) {
+    if (!has_particles && limit == info.steps && !resume) {
         rc = hem_solver_run(sv, report_progress, &next) == 0 ? 0 : 1;
+    } else if (!has_particles) {
+        while (rc == 0 && hem_solver_steps_done(sv) < limit) {
+            const long left = limit - hem_solver_steps_done(sv);
+            const long done = hem_solver_step(sv, left < 1000 ? left : 1000);
+            rc = done < 0 ? 1 : 0;
+            report_progress(done, info.steps, &next);
+        }
     } else {
         /* step in blocks so the particle totals can be written about 1000 times a run */
         ParticleOut po;
@@ -468,9 +606,12 @@ static int cmd_run(int argc, char **argv) {
         if (rc == 0) {
             particle_out_row(&po, sv, &scene, info.dt);
         }
-        while (rc == 0 && hem_solver_steps_done(sv) < info.steps) {
+        while (rc == 0 && hem_solver_steps_done(sv) < limit) {
             const long before = hem_solver_steps_done(sv);
             long n = every - before % every;
+            if (n > limit - before) {
+                n = limit - before;
+            }
             if (particle_dump > 0) {
                 const long to_dump = particle_dump - before % particle_dump;
                 n = to_dump < n ? to_dump : n;
@@ -497,6 +638,10 @@ static int cmd_run(int argc, char **argv) {
             HEM_INFO("run: wrote %s/particles.csv and %s/collected.csv%s", out_dir, out_dir,
                      particle_dump > 0 ? " and particle_dump.csv" : "");
         }
+    }
+    if (rc == 0 && save_project &&
+        save_run_project(save_project, scene_path, &scene, sv, level) != 0) {
+        rc = 1;
     }
     hem_scene_free(&scene);
     const double elapsed = hem_clock_seconds() - t0;
@@ -1077,6 +1222,8 @@ static void print_fields(HemWorld *w) {
 /* Run a scene's world: hem-cli world scene.json [options]. */
 static int cmd_world(int argc, char **argv) {
     const char *scene_path = NULL, *csv = "world_probes.csv", *load = NULL, *save = NULL;
+    const char *save_project = NULL;
+    int resume = 0;
     double until = 0.0, window = 0.0, every = 0.0;
     CliProbe probes[CLI_MAX_PROBES];
     int nprobes = 0;
@@ -1109,6 +1256,10 @@ static int cmd_world(int argc, char **argv) {
             load = argv[++i];
         } else if (strcmp(a, "--save-checkpoint") == 0 && more) {
             save = argv[++i];
+        } else if (strcmp(a, "--save-project") == 0 && more) {
+            save_project = argv[++i];
+        } else if (strcmp(a, "--resume") == 0) {
+            resume = 1;
         } else if (strcmp(a, "--probe") == 0 && more) {
             if (nprobes == CLI_MAX_PROBES || parse_probe(argv[++i], &probes[nprobes]) != 0) {
                 fprintf(stderr, "world: --probe FIELD@X,Y,Z (at most %d)\n", CLI_MAX_PROBES);
@@ -1219,18 +1370,61 @@ static int cmd_world(int argc, char **argv) {
         until = scene.world ? scene.world->end_time : 0.0;
     }
     HemWorld *w = hem_world_build(&scene, err, sizeof err);
+    /* what a project of this run needs once the scene is gone */
+    char *scene_text = save_project ? hem_scene_to_json(&scene) : NULL;
+    char scene_name[96];
+    snprintf(scene_name, sizeof scene_name, "%s", scene.name);
+    cJSON *run_info = (save_project || resume) ? hem_project_run_info_new(&scene) : NULL;
     hem_scene_free(&scene);
     if (!w) {
         HEM_FAIL("world: %s", err);
+        free(scene_text);
+        cJSON_Delete(run_info);
         return 1;
+    }
+    if (resume) {
+        HemFile *f =
+            hem_project_is_file(scene_path) ? hem_file_open(scene_path, err, sizeof err) : NULL;
+        cJSON *saved = f ? hem_project_get_run_info(f, err, sizeof err) : NULL;
+        const char *want =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(saved, "scene_sha256"));
+        const char *have =
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run_info, "scene_sha256"));
+        int ok = saved && want && have && strcmp(want, have) == 0;
+        if (saved && !ok) {
+            snprintf(err, sizeof err, "the scene was changed after the run was saved");
+        } else if (!saved && !err[0]) {
+            snprintf(err, sizeof err, "the project holds no run to resume");
+        }
+        if (ok) {
+            const int got = hem_project_get_world(f, saved, w, err, sizeof err);
+            if (got == 1) {
+                snprintf(err, sizeof err, "the project's run has no world state");
+            }
+            ok = got == 0;
+        }
+        cJSON_Delete(saved);
+        hem_file_close(f);
+        if (!ok) {
+            HEM_FAIL("world: cannot resume: %s", err);
+            free(scene_text);
+            cJSON_Delete(run_info);
+            hem_world_destroy(w);
+            return 1;
+        }
+        HEM_INFO("world: resumed at t = %g s", hem_world_time(w));
     }
     if (!(window > 0.0) || !(until > 0.0)) {
         HEM_FAIL("world: give --window and --until (or world.window and world.end_time)");
+        free(scene_text);
+        cJSON_Delete(run_info);
         hem_world_destroy(w);
         return 1;
     }
     if (load && hem_world_load(w, load) != 0) {
         HEM_FAIL("world: %s", hem_world_error(w));
+        free(scene_text);
+        cJSON_Delete(run_info);
         hem_world_destroy(w);
         return 1;
     }
@@ -1238,6 +1432,8 @@ static int cmd_world(int argc, char **argv) {
         probes[p].index = hem_world_find_field(w, probes[p].field);
         if (probes[p].index < 0) {
             HEM_FAIL("world: no field '%s'", probes[p].field);
+            free(scene_text);
+            cJSON_Delete(run_info);
             hem_world_destroy(w);
             return 1;
         }
@@ -1245,6 +1441,8 @@ static int cmd_world(int argc, char **argv) {
     FILE *out = nprobes ? fopen(csv, "w") : NULL;
     if (nprobes && !out) {
         HEM_FAIL("world: cannot write %s", csv);
+        free(scene_text);
+        cJSON_Delete(run_info);
         hem_world_destroy(w);
         return 1;
     }
@@ -1309,6 +1507,47 @@ static int cmd_world(int argc, char **argv) {
         HEM_FAIL("world: %s", hem_world_error(w));
         rc = -1;
     }
+    if (rc == 0 && save_project) {
+        HemProject pr;
+        hem_project_init(&pr);
+        if (hem_project_is_file(scene_path)) {
+            char warn[256];
+            if (hem_project_load(scene_path, &pr, NULL, warn, sizeof warn, err, sizeof err) != 0) {
+                hem_project_init(&pr);
+            }
+            free(pr.scene);
+            memset(&pr.info, 0, sizeof pr.info);
+        }
+        pr.scene = scene_text;
+        scene_text = NULL;
+        snprintf(pr.info.title, sizeof pr.info.title, "%s", scene_name);
+        snprintf(pr.info.saved_by, sizeof pr.info.saved_by, "cli");
+        pr.info.time = hem_world_time(w);
+        pr.info.end_time = until;
+        pr.info.state =
+            pr.info.time >= until * (1.0 - 1e-12) ? HEM_PROJECT_DONE : HEM_PROJECT_PAUSED;
+        pr.info.has_run = 1;
+        HemFileWriter *wr = pr.scene && run_info
+                                ? hem_project_begin(save_project, &pr, NULL, err, sizeof err)
+                                : NULL;
+        rc = wr ? hem_project_put_world(wr, run_info, w, err, sizeof err) : -1;
+        if (rc == 0) {
+            rc = hem_project_put_run_info(wr, run_info, err, sizeof err);
+        }
+        if (rc == 0) {
+            rc = hem_project_finish(wr, &pr.info, err, sizeof err);
+        } else {
+            hem_file_writer_abort(wr);
+        }
+        hem_project_free(&pr);
+        if (rc != 0) {
+            HEM_FAIL("world: project not saved: %s", err[0] ? err : "out of memory");
+        } else {
+            HEM_INFO("world: project saved to %s at t = %g s", save_project, hem_world_time(w));
+        }
+    }
+    free(scene_text);
+    cJSON_Delete(run_info);
     hem_world_destroy(w);
     return rc == 0 ? 0 : 1;
 }

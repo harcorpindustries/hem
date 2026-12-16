@@ -35,6 +35,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   schemas are now made, and a project's settings and layout are checked against
   `project.settings` and `project.layout`. New tests `unit.project`, `unit.project_app` and
   `unit.cli_project`.
+- Resume a run bit for bit: a project keeps the run's state (Save's `run`, on by default),
+  losslessly; opening it brings the run back paused where it stopped, and it then goes on
+  exactly as a run that never stopped. This covers the time-domain solver on the CPU, the GPU
+  and several GPUs (fields, absorbing layers, plane waves, dispersive materials, ports,
+  monitors, probes, charged particles and their random-number state) and every world module
+  (em, heat, acoustics, fluid, particles, source, relaxation). `hem-cli run --stop-at K
+  --save-project F.hem` and `run F.hem --resume`, `hem-cli world --save-project / --resume`,
+  and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `project_save` with `job` or `world` and
+  `project_open` with mode `resume` (a paused job for `job_continue`, an open world). A
+  changed scene, another backend or a part that does not fit is refused with the reason.
+  New tests `unit.resume`, `gpu.resume` and `unit.cli_resume` run N steps against K, save,
+  reopen and N - K, and compare bit for bit.
 
 ## [1.9.0] - 2026-12-16
 

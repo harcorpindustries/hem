@@ -116,6 +116,67 @@ struct cJSON *hem_project_info_json(const HemProjectInfo *info);
 int hem_project_check_settings(const struct cJSON *settings, char *err, size_t err_size);
 int hem_project_check_layout(const struct cJSON *layout, char *err, size_t err_size);
 
+/* ------------------------------------------------------------------ the run's state (run.c)
+ *
+ *   run/state.json  what the run is: engine (em, world, or both), backend, step and steps,
+ *                   world time, and the SHA-256 of the scene it ran (a resume is refused when
+ *                   the scene was changed since)
+ *   run/em/<part>   the electromagnetic solver's state: fields (binary32, shuffled), particles
+ *                   and counters (bytes)
+ *   run/world       the world's checkpoint (src/world/checkpoint.c), every module included
+ */
+
+struct HemState;
+struct HemScene;
+
+#define HEM_PROJECT_RUN_INFO  "run/state.json"
+#define HEM_PROJECT_RUN_EM    "run/em/"
+#define HEM_PROJECT_RUN_WORLD "run/world"
+
+/** The digest of a scene as it runs (its normalised JSON), as 64 hexadecimal digits. */
+int hem_project_scene_digest(const struct HemScene *s, char hex[65]);
+/** Add a solver state's parts as chunks `prefix` + name (binary32 parts shuffled and checked
+ *  finite: a run that has gone unstable cannot be saved). 0, or -1 with the reason. */
+int hem_project_put_state(HemFileWriter *w, const char *prefix, const struct HemState *st,
+                          char *err, size_t err_size);
+/** Read every chunk under `prefix` into `st` (names without the prefix), refusing more than
+ *  `max_bytes` in all. 0, or -1 with the reason. */
+int hem_project_get_state(HemFile *f, const char *prefix, struct HemState *st, uint64_t max_bytes,
+                          char *err, size_t err_size);
+/* The run of a project as its front ends save and resume it. A run is described by
+ * run/state.json: {"scene_sha256", "em": {"backend", "step", "steps"}, "world": {"time"}}.
+ * Saving: hem_project_run_info_new(), then hem_project_put_em() and/or
+ * hem_project_put_world(), then hem_project_put_run_info(). Resuming:
+ * hem_project_get_run_info(), hem_project_check_scene(), then hem_project_get_em() (into a
+ * state the solver takes back) and/or hem_project_get_world(). */
+struct HemWorld;
+/** A new run description for `scene` (its digest). NULL when out of memory. */
+struct cJSON *hem_project_run_info_new(const struct HemScene *scene);
+/** The scene to resume on is the one the run was saved from. 0, or -1 with the reason. */
+int hem_project_check_scene(const struct cJSON *info, const struct HemScene *scene, char *err,
+                            size_t err_size);
+/** The electromagnetic solver's state, saved from `backend` ("cpu", "gpu", "multi_gpu") at
+ *  `step` of `steps`. 0, or -1 with the reason. */
+int hem_project_put_em(HemFileWriter *w, struct cJSON *info, const struct HemState *st,
+                       const char *backend, long step, long steps, char *err, size_t err_size);
+/** Read the saved electromagnetic state for a solver on `backend` (refused when it was saved
+ *  on another one: resuming is bit for bit only on the backend that saved it). 0; 1 when the
+ *  project has no electromagnetic run; -1 with the reason. */
+int hem_project_get_em(HemFile *f, const struct cJSON *info, const char *backend,
+                       struct HemState *st, char *err, size_t err_size);
+/** The world's checkpoint (every module, field and coupling). 0, or -1 with the reason. */
+int hem_project_put_world(HemFileWriter *w, struct cJSON *info, struct HemWorld *world, char *err,
+                          size_t err_size);
+/** Load the saved world into `world`, built from the same scene. 0; 1 when the project has no
+ *  world run; -1 with the reason. */
+int hem_project_get_world(HemFile *f, const struct cJSON *info, struct HemWorld *world, char *err,
+                          size_t err_size);
+/** Write run/state.json (an object) and read it back (NULL when the file has none, with
+ *  `err` set when it is there but not valid). */
+int hem_project_put_run_info(HemFileWriter *w, const struct cJSON *info, char *err,
+                             size_t err_size);
+struct cJSON *hem_project_get_run_info(HemFile *f, char *err, size_t err_size);
+
 /** The project option sets (src/project/project_options.c), for the schema registry. */
 const struct HemOptionSet *hem_project_option_sets(int *count);
 

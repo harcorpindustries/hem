@@ -1805,7 +1805,14 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   project's settings or layout that do not pass their option sets (`project.settings`,
   `project.layout`) are left out with a warning in the log; the scene still opens. Saving
   goes through a `.part` file that is checked before it replaces the old project, so a full
-  disk or a crash never damages it; a failed save says why in a notice. The parameters of
+  disk or a crash never damages it; a failed save says why in a notice.
+- **The run in a project:** Save keeps the run's state (the solver and the world), so Open
+  brings the run back paused where it stopped and Run (Space) goes on, bit for bit as if it
+  had never stopped. It is not kept while the scene has edits that are not applied (the log
+  says so), during an S-parameter sweep, or after the run went unstable. A project whose
+  scene was changed after its run was saved opens without the run, with a warning in the
+  log. MCP's `project_open` with mode `resume` (and `app_control`'s `project_open` action)
+  opens and runs on at once. The parameters of
   Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
   `project_save` and `project_open` take too.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on

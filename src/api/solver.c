@@ -18,6 +18,8 @@
 #include "io/out_csv.h"
 #include "io/out_vti.h"
 #include "io/parse_num.h"
+#include "io/run_state.h"
+#include "api/solver_state.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -1498,5 +1500,60 @@ int hem_device_selftest(const HemSolverOptions *opt, char *err, size_t err_size)
         set_err(err, err_size, "GPU self-test produced wrong results");
     }
     hem_gpu_destroy(&gpu);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ run state (solver_state.h) */
+
+const char *hem_solver_state_backend(const HemSolver *sv) {
+    return sv->multi ? "multi_gpu" : sv->backend == HEM_BACKEND_GPU ? "gpu" : "cpu";
+}
+
+int hem_solver_state_get(HemSolver *sv, HemState *st, char *err, size_t n) {
+    if (!sv) {
+        snprintf(err, n, "no solver");
+        return -1;
+    }
+    if (sv->e2) {
+        snprintf(err, n, "the run is averaging E^2; save it once that is done");
+        return -1;
+    }
+    int rc;
+    if (sv->multi) {
+        rc = hem_fdtd_multi_state_get(sv->multi, st, "");
+        if (rc != 0) {
+            snprintf(err, n, "%s", sv->multi->error);
+        }
+    } else if (sv->backend == HEM_BACKEND_GPU) {
+        rc = hem_fdtd_gpu_state_get(&sv->g, st, "");
+        if (rc != 0) {
+            snprintf(err, n, "%s", sv->g.error[0] ? sv->g.error : "GPU readback failed");
+        }
+    } else {
+        rc = hem_fdtd_cpu_state_get(&sv->cpu, st, "");
+        if (rc != 0) {
+            snprintf(err, n, "out of memory saving the run's state");
+        }
+    }
+    return rc;
+}
+
+int hem_solver_state_set(HemSolver *sv, const HemState *st, char *err, size_t n) {
+    if (!sv) {
+        snprintf(err, n, "no solver");
+        return -1;
+    }
+    int rc;
+    if (sv->multi) {
+        rc = hem_fdtd_multi_state_set(sv->multi, st, "", err, n);
+    } else if (sv->backend == HEM_BACKEND_GPU) {
+        rc = hem_fdtd_gpu_state_set(&sv->g, st, "", err, n);
+        if (rc == 0) {
+            hem_gpu_wait_idle(sv->gpu_ptr);
+        }
+    } else {
+        rc = hem_fdtd_cpu_state_set(&sv->cpu, st, "", err, n);
+    }
+    sv->dft_step = -1; /* cached reads belong to the old state */
     return rc;
 }

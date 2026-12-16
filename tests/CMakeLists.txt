@@ -156,6 +156,19 @@ if(TARGET hem_nuklear)
   add_test(NAME unit.project_app COMMAND test_project_app)
   set_tests_properties(unit.project_app PROPERTIES LABELS "unit" TIMEOUT 60)
 endif()
+# resume bit for bit through a project file: every engine and world module, on the CPU
+# (unit.resume) and the GPU (gpu.resume); and through hem-cli (unit.cli_resume)
+hem_test_exe(test_resume unit/test_resume.c)
+target_link_libraries(test_resume PRIVATE hem_cjson)
+add_test(NAME unit.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.resume PROPERTIES LABELS "unit" TIMEOUT 900)
+add_test(NAME gpu.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR} gpu)
+set_tests_properties(gpu.resume PROPERTIES LABELS "gpu" TIMEOUT 900)
+add_test(NAME unit.cli_resume
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_resume
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_resume.cmake)
+set_tests_properties(unit.cli_resume PROPERTIES LABELS "unit" TIMEOUT 600)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)

@@ -20,11 +20,14 @@
  *   and are added up on the host in double precision (the GPU's 32-bit counters restart).
  */
 #include "fdtd/fdtd_gpu.h"
+#include "io/run_state.h"
 #include "fdtd/pic.h"
 
 #include "hem/hem.h"
 
+#include <limits.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -122,6 +125,7 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
     /* after the free stack: the wall heat, one float per node (J, added with compare-and-swap) */
     pg->heat_off = (uint64_t)pg->free_off + cap;
     const uint64_t state_words = pg->heat_off + (uint64_t)s->n;
+    pg->state_words = state_words;
     if (cap > 0xFFFFFFF0ull || state_words > 0xFFFFFFFFull || ps->emit_cells > 0xFFFFFFFFull ||
         hem_fdtd_gpu_check_size(g, "the particle store", cap * 16u) != 0 ||
         hem_fdtd_gpu_check_size(g, "the particle state", state_words * 4u) != 0 ||
@@ -205,15 +209,19 @@ int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod) {
     pg->params = hem_fdtd_gpu_buffer(gpu, "pic-params", sizeof p, WGPUBufferUsage_Uniform, &p);
     pg->px = hem_fdtd_gpu_buffer(gpu, "pic-x", cap * 16u, st | WGPUBufferUsage_CopySrc, NULL);
     pg->pu = hem_fdtd_gpu_buffer(gpu, "pic-u", cap * 16u, st | WGPUBufferUsage_CopySrc, NULL);
-    pg->ph = hem_fdtd_gpu_buffer(gpu, "pic-h", cap * 16u, st, NULL);
+    /* every buffer that changes is read back for checkpoints (CopySrc) */
+    pg->ph = hem_fdtd_gpu_buffer(gpu, "pic-h", cap * 16u, st | WGPUBufferUsage_CopySrc, NULL);
     if (hem_fdtd_gpu_check_size(g, "the particle current", 6ull * s->n * 4u) != 0) {
         return -1;
     }
-    pg->pj = hem_fdtd_gpu_buffer(gpu, "pic-j", 6ull * s->n * 4u, st, NULL);
+    pg->pj =
+        hem_fdtd_gpu_buffer(gpu, "pic-j", 6ull * s->n * 4u, st | WGPUBufferUsage_CopySrc, NULL);
     pg->state =
         hem_fdtd_gpu_buffer(gpu, "pic-state", state_words * 4u, st | WGPUBufferUsage_CopySrc, NULL);
-    pg->args = hem_fdtd_gpu_buffer(gpu, "pic-args", 16u, st | WGPUBufferUsage_Indirect, NULL);
-    pg->carry = hem_fdtd_gpu_buffer(gpu, "pic-carry", ps->emit_cells * 4u, st, NULL);
+    pg->args = hem_fdtd_gpu_buffer(gpu, "pic-args", 16u,
+                                   st | WGPUBufferUsage_Indirect | WGPUBufferUsage_CopySrc, NULL);
+    pg->carry = hem_fdtd_gpu_buffer(gpu, "pic-carry", ps->emit_cells * 4u,
+                                    st | WGPUBufferUsage_CopySrc, NULL);
     {
         const uint64_t words = npec ? (s->n + 1u) / 2u : 4u;
         uint32_t *pec = (uint32_t *)calloc((size_t)words, sizeof(uint32_t));
@@ -622,4 +630,120 @@ int hem_fdtd_gpu_pic_wall_heat(HemFdtdGpu *g, double *out, int reset) {
     }
     free(raw);
     return rc;
+}
+
+/* ------------------------------------------------------------------ run state */
+
+/* buffers saved whole: name, buffer, bytes */
+typedef struct PicPart {
+    const char *name;
+    WGPUBuffer b;
+    uint64_t bytes;
+} PicPart;
+
+static int pic_parts(const HemFdtdGpu *g, uint64_t slots, PicPart *out) {
+    const HemPicGpu *pg = g->pic;
+    const PicPart parts[] = {
+        {"gpu_x", pg->px, slots * 16u},
+        {"gpu_u", pg->pu, slots * 16u},
+        {"gpu_h", pg->ph, slots * 16u},
+        {"gpu_j", pg->pj, 6ull * g->s->n * 4u},
+        {"gpu_state", pg->state, pg->state_words * 4u},
+        {"gpu_args", pg->args, 16u},
+        {"gpu_carry", pg->carry, g->s->pic->emit_cells * 4u},
+    };
+    memcpy(out, parts, sizeof parts);
+    return (int)(sizeof parts / sizeof parts[0]);
+}
+
+int hem_pic_gpu_state_get(HemFdtdGpu *g, HemState *st, const char *prefix) {
+    HemPicGpu *pg = g->pic;
+    const HemPicSetup *ps = g->s->pic;
+    const uint64_t counts[6] = {pg->hw,
+                                pg->free_n,
+                                (uint64_t)pg->removed,
+                                (uint64_t)pg->dropped,
+                                (uint64_t)pg->emitted,
+                                (uint64_t)pg->saturated};
+    hem_state_put_u64(st, prefix, "gpu_counts", counts, 6);
+    hem_state_put_f64(st, prefix, "gpu_escaped", &pg->escaped, 1);
+    hem_state_put_f64(st, prefix, "gpu_collected", pg->collected,
+                      (size_t)(ps->nshapes > 0 ? ps->nshapes : 1));
+    PicPart parts[8];
+    const int np = pic_parts(g, pg->hw, parts);
+    for (int i = 0; i < np && !st->oom; ++i) {
+        if (!parts[i].bytes) {
+            continue;
+        }
+        if (hem_state_put(st, prefix, parts[i].name, 0, NULL, parts[i].bytes) != 0 ||
+            hem_fdtd_gpu_read(g, parts[i].b, 0, parts[i].bytes, st->part[st->n - 1].data) != 0) {
+            return -1;
+        }
+    }
+    /* the host store: beam injection, emission carries, the random-number state */
+    char pre[96];
+    snprintf(pre, sizeof pre, "%shost/", prefix);
+    return st->oom || hem_pic_state_get(pg->host, st, pre) != 0 ? -1 : 0;
+}
+
+int hem_pic_gpu_state_set(HemFdtdGpu *g, const HemState *st, const char *prefix, char *err,
+                          size_t en) {
+    HemPicGpu *pg = g->pic;
+    const HemPicSetup *ps = g->s->pic;
+    uint64_t counts[6];
+    if (hem_state_get_u64(st, prefix, "gpu_counts", counts, 6, err, en) != 0) {
+        return -1;
+    }
+    if (counts[0] > (uint64_t)ps->max || counts[1] > counts[0] || counts[2] > (uint64_t)LONG_MAX ||
+        counts[3] > (uint64_t)LONG_MAX || counts[4] > (uint64_t)LONG_MAX ||
+        counts[5] > (uint64_t)LONG_MAX) {
+        snprintf(err, en, "the saved run's particle counts do not fit this scene");
+        return -1;
+    }
+    const size_t ncol = (size_t)(ps->nshapes > 0 ? ps->nshapes : 1);
+    PicPart parts[8];
+    const int np = pic_parts(g, counts[0], parts);
+    for (int i = 0; i < np; ++i) {
+        if (parts[i].bytes &&
+            hem_state_check(st, prefix, parts[i].name, 0, (size_t)parts[i].bytes, err, en) != 0) {
+            return -1;
+        }
+    }
+    if (hem_state_check(st, prefix, "gpu_escaped", 0, 8, err, en) != 0 ||
+        hem_state_check(st, prefix, "gpu_collected", 0, 8 * ncol, err, en) != 0) {
+        return -1;
+    }
+    /* positions and momenta of the slots in use must be finite (a NaN would spread through
+     * the current); the GPU checks every index against its buffers itself */
+    const HemStatePart *px = hem_state_find(st, prefix, "gpu_x");
+    const HemStatePart *pu = hem_state_find(st, prefix, "gpu_u");
+    const float *xs = px ? (const float *)px->data : NULL;
+    const float *us = pu ? (const float *)pu->data : NULL;
+    for (uint64_t i = 0; xs && us && i < 4u * counts[0]; ++i) {
+        if (!isfinite(xs[i]) || !isfinite(us[i])) {
+            snprintf(err, en, "the saved run has a particle that is not finite");
+            return -1;
+        }
+    }
+    char pre[96];
+    snprintf(pre, sizeof pre, "%shost/", prefix);
+    if (hem_pic_state_set(pg->host, st, pre, err, en) != 0) {
+        return -1;
+    }
+    for (int i = 0; i < np; ++i) {
+        if (parts[i].bytes) {
+            wgpuQueueWriteBuffer(g->gpu->queue, parts[i].b, 0,
+                                 hem_state_find(st, prefix, parts[i].name)->data,
+                                 (size_t)parts[i].bytes);
+        }
+    }
+    pg->hw = counts[0];
+    pg->free_n = counts[1];
+    pg->removed = (long)counts[2];
+    pg->dropped = (long)counts[3];
+    pg->emitted = (long)counts[4];
+    pg->saturated = (long)counts[5];
+    (void)hem_state_get_f64(st, prefix, "gpu_escaped", &pg->escaped, 1, err, en);
+    (void)hem_state_get_f64(st, prefix, "gpu_collected", pg->collected, ncol, err, en);
+    return 0;
 }

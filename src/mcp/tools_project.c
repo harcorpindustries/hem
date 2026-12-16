@@ -4,6 +4,7 @@
  * the same the app's File menu and hem-cli use. On the app's own scene ("app") they act through
  * the app, exactly as File > Save and File > Open do there.
  */
+#include "io/run_state.h"
 #include "mcp/internal.h"
 #include "project/project.h"
 #include "schema/options.h"
@@ -89,6 +90,46 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
     if (!json) {
         return -1;
     }
+    /* a run to keep: a job's solver and / or an open world; the project's scene is then the
+     * one they ran, so the run resumes on exactly that scene */
+    const int with_job = cJSON_GetObjectItemCaseSensitive(args, "job") != NULL;
+    const int with_world = cJSON_GetObjectItemCaseSensitive(args, "world") != NULL;
+    HemState em_state;
+    hem_state_init(&em_state);
+    char backend[32] = "";
+    long step = 0, steps = 0;
+    double wtime = 0.0, wend = 0.0;
+    if (with_job || with_world) {
+        char *run_scene = NULL, *world_scene = NULL;
+        if (with_job && mcp_job_save_state(c, args, &em_state, &run_scene, backend, sizeof backend,
+                                           &step, &steps, r) != 0) {
+            free(json);
+            return -1;
+        }
+        if (with_world &&
+            mcp_world_save_state(c, args, NULL, NULL, &world_scene, &wtime, &wend, r) != 0) {
+            free(run_scene);
+            free(json);
+            hem_state_free(&em_state);
+            return -1;
+        }
+        if (run_scene && world_scene && strcmp(run_scene, world_scene) != 0) {
+            free(run_scene);
+            free(world_scene);
+            free(json);
+            hem_state_free(&em_state);
+            return mcp_fail(r, "the job and the world ran different scenes: save them apart");
+        }
+        free(json);
+        json = run_scene ? run_scene : world_scene;
+        if (run_scene) {
+            free(world_scene);
+        }
+        if (!json) {
+            hem_state_free(&em_state);
+            return mcp_fail(r, "out of memory");
+        }
+    }
     char *settings = NULL, *layout = NULL, created[32], own[MCP_PATH_MAX];
     (void)mcp_scene_get_project(srv, id, &settings, &layout, created, own);
     const char *path = mcp_arg_str(args, "path");
@@ -113,20 +154,64 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
     pr.layout = layout ? cJSON_Parse(layout) : NULL;
     HemScene s;
     char err[1024] = "";
+    cJSON *run_info = NULL;
     if (rc == 0 && hem_scene_parse_json(json, &s, err, sizeof err) == 0) {
         snprintf(pr.info.title, sizeof pr.info.title, "%s", s.name);
+        if (with_job || with_world) {
+            run_info = hem_project_run_info_new(&s);
+        }
         hem_scene_free(&s);
     }
     snprintf(pr.info.saved_by, sizeof pr.info.saved_by, "mcp");
+    if (with_job) {
+        pr.info.step = step;
+        pr.info.steps = steps;
+    }
+    if (with_world) {
+        pr.info.time = wtime;
+        pr.info.end_time = wend;
+    }
+    if (with_job || with_world) {
+        const int done = (!with_job || step >= steps) &&
+                         (!with_world || (wend > 0.0 && wtime >= wend * (1.0 - 1e-12)));
+        pr.info.state = done ? HEM_PROJECT_DONE : HEM_PROJECT_PAUSED;
+        pr.info.has_run = 1;
+    }
     if (rc == 0) {
         HemFileWriter *w =
             hem_project_begin(abs, &pr, created[0] ? created : NULL, err, sizeof err);
         hem_file_writer_level(
             w, (int)hem_option_number(hem_option_set_find("op.project.save"), args, "level"));
-        rc = w && hem_project_finish(w, &pr.info, err, sizeof err) == 0
-                 ? 0
-                 : mcp_fail(r, "%s", err[0] ? err : "not saved");
+        rc = w ? 0 : -1;
+        if (rc == 0 && (with_job || with_world) && !run_info) {
+            snprintf(err, sizeof err, "the run's scene does not load");
+            rc = -1;
+        }
+        if (rc == 0 && with_job) {
+            rc = hem_project_put_em(w, run_info, &em_state, backend, step, steps, err, sizeof err);
+        }
+        if (rc == 0 && with_world) {
+            double t = 0.0, e = 0.0;
+            McpResult rw = *r;
+            rc = mcp_world_save_state(c, args, w, run_info, NULL, &t, &e, &rw);
+            if (rc != 0) {
+                snprintf(err, sizeof err, "%s", rw.error);
+            }
+        }
+        if (rc == 0 && run_info) {
+            rc = hem_project_put_run_info(w, run_info, err, sizeof err);
+        }
+        if (rc == 0) {
+            rc = hem_project_finish(w, &pr.info, err, sizeof err);
+        } else {
+            hem_file_writer_abort(w);
+        }
+        if (rc != 0) {
+            rc = mcp_fail(r, "%s", err[0] ? err : "not saved");
+        }
     }
+    cJSON_Delete(run_info);
+    hem_state_free(&em_state);
     hem_project_free(&pr);
     if (rc != 0) {
         free(settings);
@@ -209,7 +294,34 @@ static int t_project_open(McpCall *c, const cJSON *args, McpResult *r) {
     if (!hem_project_is_file(abs)) {
         return mcp_fail(r, "'%s' is not a HEM project (scene_open opens .json scenes)", abs);
     }
-    return mcp_project_open_into(c, abs, mcp_arg_str(args, "id"), args, r);
+    if (mcp_project_open_into(c, abs, mcp_arg_str(args, "id"), args, r) != 0) {
+        return -1;
+    }
+    const char *mode = mcp_arg_str(args, "mode");
+    if (!mode || strcmp(mode, "resume") != 0) {
+        return 0;
+    }
+    /* resume: the run comes back as a paused job (job_continue runs it on) and / or an open
+     * world (world_run, world_step) */
+    char sid[64];
+    snprintf(sid, sizeof sid, "%s",
+             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r->data, "scene")));
+    char err[1024] = "";
+    HemFile *f = hem_file_open(abs, err, sizeof err);
+    cJSON *info = f ? hem_project_get_run_info(f, err, sizeof err) : NULL;
+    int rc = 0;
+    if (!info) {
+        rc = mcp_fail(r, "the project holds no run to resume%s%s", err[0] ? ": " : "", err);
+    }
+    if (rc == 0 && cJSON_GetObjectItemCaseSensitive(info, "em")) {
+        rc = mcp_job_resume(c, sid, args, f, info, r);
+    }
+    if (rc == 0 && cJSON_GetObjectItemCaseSensitive(info, "world")) {
+        rc = mcp_world_resume(c, sid, f, info, r);
+    }
+    cJSON_Delete(info);
+    hem_file_close(f);
+    return rc;
 }
 
 /* ------------------------------------------------------------------ project_info */
@@ -280,17 +392,26 @@ static int t_project_info(McpCall *c, const cJSON *args, McpResult *r) {
 const McpTool mcp_tools_project[] = {
     {"project_save", "Save project",
      "Save a scene as a HEM project (.hem): the scene with its materials, and, for a project "
-     "opened from a file or the app's own, its view settings and workspace layout. Written "
-     "safely: the old file is replaced only once the new one has been checked. Without path: "
-     "the project's own file, else <scene id>.hem in the output folder. On the app's scene "
-     "(scene 'app') this is the app's File > Save (as).",
+     "opened from a file or the app's own, its view settings and workspace layout; with job "
+     "and / or world, the run's state too, so project_open with mode resume continues it bit "
+     "for bit. Written safely: the old file is replaced only once the new one has been "
+     "checked. Without path: the project's own file, else <scene id>.hem in the output "
+     "folder. On the app's scene (scene 'app') this is the app's File > Save (as), its run "
+     "kept unless run is false.",
      "@op.project.save|{'scene':{'type':'string','description':'Scene id (default: the most "
-     "recent; app: the scene open in the app)'}}",
+     "recent; app: the scene open in the app)'},'job':{'type':'integer','description':'Keep the "
+     "state of this "
+     "run job (paused, done or cancelled), so it resumes bit for bit; the scene saved is then "
+     "the one the job ran'},'world':{'type':'integer','description':'Keep the state of "
+     "this open world (every module), likewise'}}",
      MCP_FILES, t_project_save},
     {"project_open", "Open project",
      "Open a HEM project (.hem) as a new scene, with its settings and layout kept for the next "
-     "project_save. With scene 'app', the app opens it as File > Open does (refused while the "
-     "app has unsaved changes unless discard_unsaved is true).",
+     "project_save. mode resume also brings its run back where it stopped: a paused job "
+     "(job_continue runs it on, bit for bit as if it had never stopped) and / or an open "
+     "world (world_run). With scene 'app', the app opens it as File > Open does, its run "
+     "paused where it stopped, or running on with resume (refused while the app has unsaved "
+     "changes unless discard_unsaved is true).",
      "@op.project.open|{'scene':{'type':'string','description':'app: open it in the app'},"
      "'id':{'type':'string','description':'Id for the new scene'},'discard_unsaved':{'type':"
      "'boolean','description':'App only: open even though the app has unsaved changes'}}",

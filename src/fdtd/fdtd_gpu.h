@@ -60,14 +60,15 @@ typedef struct HemPicGpu {
     uint64_t inj_cap; /* vec4 entries the injection buffer holds */
     WGPUComputePipeline pipe[HEM_PK_COUNT];
     WGPUBindGroup bind0[HEM_PK_COUNT], bind1[HEM_PK_COUNT];
-    struct HemPic *host; /* host store: beam injection state, particles waiting to go up */
-    uint32_t *chunk_cnt; /* particles made on the host per batch entry (batch + 1) */
-    uint32_t abs_off;    /* first absorbed counter in the state buffer */
-    uint32_t free_off;   /* first free-stack entry */
-    uint64_t heat_off;   /* first word of the wall heat (one float per node) */
-    uint32_t head_words; /* state words read back after each batch */
-    uint64_t hw, free_n; /* slots in use and free slots, as of the last read */
-    uint64_t hold_items; /* edges in the held-voltage region (0: none) */
+    struct HemPic *host;  /* host store: beam injection state, particles waiting to go up */
+    uint32_t *chunk_cnt;  /* particles made on the host per batch entry (batch + 1) */
+    uint32_t abs_off;     /* first absorbed counter in the state buffer */
+    uint32_t free_off;    /* first free-stack entry */
+    uint64_t heat_off;    /* first word of the wall heat (one float per node) */
+    uint32_t head_words;  /* state words read back after each batch */
+    uint64_t hw, free_n;  /* slots in use and free slots, as of the last read */
+    uint64_t hold_items;  /* edges in the held-voltage region (0: none) */
+    uint64_t state_words; /* words in the state buffer */
     long removed, dropped, emitted;
     long saturated;    /* current deposits clamped to the fixed-point range */
     double escaped;    /* C */
@@ -117,6 +118,15 @@ int hem_fdtd_gpu_init(HemFdtdGpu *g, HemGpu *gpu, const HemFdtdSetup *s);
 /** Encode and submit up to `nsteps` steps (clamped to the total). Does not wait. -1 when the
  *  device reported an error or was lost (reason in g->error): the results are not valid. */
 int hem_fdtd_gpu_run(HemFdtdGpu *g, uint32_t nsteps);
+struct HemState;
+/** The run's state for a checkpoint (io/run_state.h; parts named as the CPU solver's): waits
+ *  for the GPU and reads every array that changes as it runs, and the particles. -1 with the
+ *  reason in g->error. */
+int hem_fdtd_gpu_state_get(HemFdtdGpu *g, struct HemState *st, const char *prefix);
+/** Upload a saved state; every part is checked against this setup first, so a refused state
+ *  changes nothing. 0, or -1 with a message. */
+int hem_fdtd_gpu_state_set(HemFdtdGpu *g, const struct HemState *st, const char *prefix, char *err,
+                           size_t err_size);
 /** Wait for the GPU, then copy probe samples [steps * nprobe] into `out`. */
 int hem_fdtd_gpu_read_probes(HemFdtdGpu *g, float *out);
 /** Wait for the GPU, then copy E and H (3n floats each) into host arrays. */
@@ -207,6 +217,9 @@ WGPUBindGroup hem_fdtd_gpu_bind(HemFdtdGpu *g, WGPUComputePipeline pipe, uint32_
 int hem_fdtd_gpu_read(HemFdtdGpu *g, WGPUBuffer src, uint64_t offset, uint64_t bytes, void *dst);
 /* particle hooks called by fdtd_gpu.c */
 int hem_pic_gpu_init(HemFdtdGpu *g, WGPUShaderModule mod);
+int hem_pic_gpu_state_get(HemFdtdGpu *g, struct HemState *st, const char *prefix);
+int hem_pic_gpu_state_set(HemFdtdGpu *g, const struct HemState *st, const char *prefix, char *err,
+                          size_t err_size);
 void hem_pic_gpu_destroy(HemFdtdGpu *g);
 /** Upload the host-made particles of the next `chunk` steps. 0, or -1 (reason in g->error). */
 int hem_pic_gpu_prepare(HemFdtdGpu *g, uint32_t chunk);

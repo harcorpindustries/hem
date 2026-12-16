@@ -414,6 +414,52 @@ static void test_mcp(void) {
     r = call(srv, &c, "project_open", args, 0, &d);
     cJSON_Delete(r);
 
+    /* a run job paused at step 15, saved with its state, resumed as a new paused job and run
+     * to the end, gives the probes of a run that never stopped, bit for bit */
+    char run_path[1024];
+    path_in(run_path, sizeof run_path, "test_project_run.hem");
+    r = call(srv, &c, "run", "{\"scene\":\"plate\",\"steps\":15}", 1, &d);
+    const int job1 = d ? cJSON_GetObjectItem(d, "job")->valueint : 0;
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "state")), "paused") == 0);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"scene\":\"plate\",\"job\":%d,\"path\":\"%s\"}", job1, run_path);
+    r = call(srv, &c, "project_save", args, 1, &d);
+    const cJSON *pj = d ? cJSON_GetObjectItem(d, "project") : NULL;
+    CHECK(pj && cJSON_IsTrue(cJSON_GetObjectItem(pj, "has_run")) &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(pj, "state")), "paused") == 0 &&
+          cJSON_GetObjectItem(pj, "step")->valueint == 15);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"mode\":\"resume\",\"id\":\"res\"}", run_path);
+    r = call(srv, &c, "project_open", args, 1, &d);
+    const cJSON *jr = d ? cJSON_GetObjectItem(d, "job") : NULL;
+    const int job2 = cJSON_IsNumber(jr) ? jr->valueint : 0;
+    CHECK(job2 > 0);
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"job\":%d}", job2);
+    r = call(srv, &c, "job_continue", args, 1, &d);
+    CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "state")), "done") == 0);
+    cJSON_Delete(r);
+    r = call(srv, &c, "run", "{\"scene\":\"plate\"}", 1, &d);
+    const int job3 = d ? cJSON_GetObjectItem(d, "job")->valueint : 0;
+    cJSON_Delete(r);
+    snprintf(args, sizeof args, "{\"job\":%d}", job2);
+    cJSON *ra = call(srv, &c, "probes", args, 1, &d);
+    const cJSON *pa = d ? cJSON_GetObjectItem(d, "probes") : NULL;
+    snprintf(args, sizeof args, "{\"job\":%d}", job3);
+    const cJSON *d3 = NULL;
+    cJSON *rb = call(srv, &c, "probes", args, 1, &d3);
+    const cJSON *pb = d3 ? cJSON_GetObjectItem(d3, "probes") : NULL;
+    CHECK(pa && pb && cJSON_GetArraySize(pa) > 0 && cJSON_Compare(pa, pb, 1));
+    printf("  MCP: job paused at 15, saved, resumed, run to 40: probes %s\n",
+           pa && pb && cJSON_Compare(pa, pb, 1) ? "bit-identical" : "DIFFERENT");
+    cJSON_Delete(ra);
+    cJSON_Delete(rb);
+    /* resume refuses a project without a run */
+    snprintf(args, sizeof args, "{\"path\":\"%s\",\"mode\":\"resume\"}", path);
+    r = call(srv, &c, "project_open", args, 0, &d);
+    cJSON_Delete(r);
+    (void)remove(run_path);
+
     mcp_server_destroy(srv);
     cJSON_Delete(c.msgs);
     hem_cond_destroy(&c.cond);

@@ -25,6 +25,10 @@
 static const HemOption k_save[] = {
     P("path", HEM_OPT_STRING, "", 0, 4095, 0.0, NULL, NULL,
       "Where to save the project (.hem). Empty: the project's own file.", NULL),
+    P("run", HEM_OPT_BOOL, "", 0, 0, 1.0, NULL, NULL,
+      "Keep the run's state, so it resumes from where it stopped, bit for bit.", NULL),
+    P("run", HEM_OPT_BOOL, "", 0, 0, 1.0, NULL, NULL,
+      "Keep the run's state, so it resumes from where it stopped, bit for bit.", NULL),
     P("level", HEM_OPT_INTEGER, "1", 1, 19, 3.0, NULL, NULL,
       "Zstandard compression level: higher is smaller and slower to save (any level opens "
       "equally fast).",
@@ -34,7 +38,9 @@ static const HemOption k_save[] = {
 static const HemOption k_open[] = {
     PR("path", HEM_OPT_STRING, "", 0, 4095, 0.0, NULL, NULL,
        "The project (.hem) or scene (.json) to open."),
-    P("mode", HEM_OPT_ENUM, "", 0, 0, 0.0, "open", "open", "open: the project as it was saved.",
+    P("mode", HEM_OPT_ENUM, "", 0, 0, 0.0, "open", "open|resume",
+      "open: the project as it was saved, its run paused where it stopped; resume: the same, "
+      "and the run goes on.",
       NULL),
 };
 

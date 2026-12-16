@@ -423,6 +423,12 @@ their input schemas come from `options_schema` too.
   state (`new`, `running`, `paused`, `done`, `failed`), steps or simulated time done, the HEM
   that wrote it, and every chunk with its size. `settings` true adds its settings and layout;
   `verify` true reads every chunk and checks its SHA-256 digest ([FIPS 180-4](standards.md#sha2)).
+- Runs: `project_save` with `job` (a run job that is paused, done or cancelled) and / or
+  `world` (an open world) keeps their state, so the project can resume; the scene saved is
+  the one they ran. `project_open` with `mode` `resume` brings the run back: a paused job
+  (`job_continue` runs it on) and / or an open world (`world_run`), bit for bit as a run that
+  never stopped. It is refused when the project holds no run, when the scene changed after
+  the run was saved, or when the job's backend is not the one that saved it.
 - On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
   the app's File > Save as and File > Open, with the same results; `project_open` is refused
   while the app has unsaved changes unless `discard_unsaved` is true. `app_control`

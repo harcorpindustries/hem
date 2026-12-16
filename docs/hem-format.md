@@ -142,6 +142,9 @@ know are skipped, unless they are marked `required`.
 | `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
 | `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
 | `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
+| `run/state.json` | `json` | yes | What the run is: `scene_sha256` (the SHA-256 ([FIPS 180-4](standards.md#sha2)) of the scene it ran, as normalised JSON), `em` (`backend` `cpu`, `gpu` or `multi_gpu`, `step`, `steps`) and `world` (`time`) |
+| `run/em/<part>` | `f32` (shuffled) or `bytes` | yes | The time-domain electromagnetic solver's state: `step` and `counter`; the fields `E` and `H`; the absorbing layers' `psi_e`, `psi_h`; the plane wave's `inc_e`, `inc_h`; dispersive materials' `disp_p`, `disp_dp`; `port_v`, `dft` and `probes`; and, with charged particles, `pic/...` (positions and momenta in binary64, species, carries, collected charge, wall heat, counters and the random-number state; on the GPU its buffers and counters) |
+| `run/world` | `bytes` | yes | The world's checkpoint ([docs/world.md](world.md#checkpoints)): its time, every module's state, every field and every coupling |
 
 The settings and layout belong to the app. `hem-cli` and the MCP server keep them unchanged
 when they save a project they opened. A reader checks them against their option sets (the
@@ -165,6 +168,24 @@ of recent projects can show it at once:
 
 Every value is checked when it is read: a wrong type or a value out of range reads as absent.
 
+### Resuming a run
+
+A project saved during or after a run keeps the run's state (Save's `run` parameter, on by
+default), losslessly: binary32 fields are stored exactly, and nothing is rounded. Opening it
+brings the run back paused where it stopped (resume mode goes on at once), and the run then
+continues bit for bit as a run that never stopped: every field, memory, probe, particle and
+random-number state is the same. CI checks this for every engine and world module, on the
+CPU and the GPU (`unit.resume`, `gpu.resume`), through `hem-cli` (`unit.cli_resume`) and MCP
+(`unit.project`).
+
+A resume is refused, with the reason, when the scene was changed after the run was saved
+(its digest differs), when the run was saved on another backend (a CPU run resumes on the
+CPU, a GPU run on the GPU; another GPU continues the same run but is not guaranteed to
+round as the first one did), or when a part does not fit the scene's grid, particle store or
+modules. Every part is checked before anything changes, so a refused resume leaves the open
+run as it was. A run whose fields went unstable (NaN or infinity) is not saved; the project
+keeps the scene and the state `failed`.
+
 ## Saving and opening
 
 | Action | App | `hem-cli` | MCP |
@@ -173,6 +194,9 @@ Every value is checked when it is read: a wrong type or a value out of range rea
 | Open a project or scene | File > Open… (Cmd/Ctrl+O), Open recent | `run`, `sparams` and `world` take a project in place of a scene | `project_open`, `scene_open` |
 | Export the scene alone | File > Export > Scene (.json)… | `project export-scene FILE.hem -o scene.json` | `scene_save` |
 | Inspect a project | the welcome screen's recent projects | `project info FILE.hem [--verify] [--json]` | `project_info` |
+| Save a run to resume | File > Save (the run is kept unless the scene has edits not applied) | `run --stop-at K --save-project F.hem`, `world --save-project F.hem` | `project_save` with `job` or `world` |
+| Resume a run | File > Open (paused), then Run; mode `resume` in MCP | `run F.hem --resume`, `world F.hem --resume` | `project_open` with mode `resume`, then `job_continue` or `world_run` |
 
-The parameters of Save and Open are the option sets `op.project.save` (path and compression
-level) and `op.project.open` (path and mode), shared by the app, `hem-cli` and MCP.
+The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
+the run, compression level) and `op.project.open` (path, and mode `open` or `resume`), shared
+by the app, `hem-cli` and MCP.

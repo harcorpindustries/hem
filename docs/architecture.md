@@ -155,7 +155,11 @@ settings and layout, later the run's state and recording) and is the one path th
 the app, `hem-cli` and the MCP server save and open projects. The parameters of those actions
 are option sets of the one schema (`op.project.save`, `op.project.open`), and the settings
 and layout a project keeps are checked against theirs (`project.settings`, `project.layout`);
-MCP's input schemas for `project_save` and `project_open` are made from those sets.
+MCP's input schemas for `project_save` and `project_open` are made from those sets. A run's
+state reaches a project as named parts (`src/io/run_state.h`): each solver (CPU, GPU, several
+GPUs, particles on either) hands over every array that changes as it runs and takes them back
+after checking every part against its own setup, so a refused resume changes nothing; the
+world hands over its checkpoint.
 
 Field images are coloured by `src/io/slice_image.h`. Magnitudes default to viridis ([viridis (2015), cividis (Nuñez et al. 2018)](standards.md#colormaps)), and
 cividis is offered too; both are perceptually uniform and readable with colour-vision

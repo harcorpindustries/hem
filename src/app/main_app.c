@@ -28,6 +28,7 @@
 #include "platform/modal_tick.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
+#include "io/run_state.h"
 #include "project/project.h"
 #include "schema/options.h"
 
@@ -3579,8 +3580,9 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                 rc = -1;
                 snprintf(err, err_size, "a project is a .hem file (scene_save writes .json)");
             } else {
-                rc = project_save(app, target, 1, 1, (int)hem_option_number(set, req, "level"), err,
-                                  err_size);
+                const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
+                rc = project_save(app, target, run, 1, (int)hem_option_number(set, req, "level"),
+                                  err, err_size);
             }
         } else {
             const char *mode = hem_option_string(set, req, "mode");
@@ -4827,13 +4829,96 @@ static void project_info_now(const App *app, HemProjectInfo *info) {
     }
 }
 
+/* Add the run's state (the electromagnetic solver and the world) to a project being written,
+ * when there is one to keep: 1 when added, 0 when there is none or it cannot be kept (with a
+ * warning), -1 when writing failed. */
+static int project_put_run(App *app, HemFileWriter *w, char *err, size_t err_size) {
+    HemSim *sim = &app->sim;
+    if (app->scene_dirty) {
+        HEM_WARN("save: the run is not kept: the scene has edits that are not applied yet");
+        return 0;
+    }
+    const int em = sim->has_solver && hem_sim_step_index(sim) > 0;
+    const int world = app->world.w && hem_world_time(app->world.w) > 0.0;
+    if (!em && !world) {
+        return 0;
+    }
+    cJSON *info = hem_project_run_info_new(&sim->scene);
+    if (!info) {
+        snprintf(err, err_size, "out of memory");
+        return -1;
+    }
+    int added = 0, rc = 0;
+    if (em) {
+        HemState st;
+        hem_state_init(&st);
+        char why[256] = "";
+        if (hem_sim_state_get(sim, &st, why, sizeof why) != 0 || !hem_state_finite(&st)) {
+            HEM_WARN("save: the run is not kept: %s", why[0] ? why : "it is not finite");
+        } else {
+            rc = hem_project_put_em(w, info, &st, "gpu", (long)hem_sim_step_index(sim),
+                                    (long)sim->setup.steps, err, err_size);
+            added = rc == 0;
+        }
+        hem_state_free(&st);
+    }
+    if (rc == 0 && world) {
+        rc = hem_project_put_world(w, info, app->world.w, err, err_size);
+        added |= rc == 0;
+    }
+    if (rc == 0 && added) {
+        rc = hem_project_put_run_info(w, info, err, err_size);
+    }
+    cJSON_Delete(info);
+    return rc != 0 ? -1 : added;
+}
+
+/* Take a project's run back: the solver paused at its step (or done), the world at its time. */
+static void project_get_run(App *app, HemFile *f, const char *path) {
+    char err[512] = "";
+    cJSON *info = hem_project_get_run_info(f, err, sizeof err);
+    if (!info) {
+        if (err[0]) {
+            HEM_WARN("open %s: the run is not resumed: %s", path, err);
+        }
+        return;
+    }
+    if (hem_project_check_scene(info, &app->sim.scene, err, sizeof err) != 0) {
+        HEM_WARN("open %s: %s", path, err);
+        cJSON_Delete(info);
+        return;
+    }
+    HemState st;
+    const int em = hem_project_get_em(f, info, "gpu", &st, err, sizeof err);
+    if (em == 0 && hem_sim_state_set(&app->sim, &st, err, sizeof err) == 0) {
+        HEM_INFO("open %s: the run is back at step %u of %u", path, hem_sim_step_index(&app->sim),
+                 app->sim.setup.steps);
+    } else if (em != 1) {
+        HEM_WARN("open %s: the run is not resumed: %s", path, err);
+    }
+    hem_state_free(&st);
+    if (app->world.w) {
+        const int wr = hem_project_get_world(f, info, app->world.w, err, sizeof err);
+        if (wr == 0) {
+            const double t = hem_world_time(app->world.w);
+            app->world.state = app->world.end_time > 0.0 && t >= app->world.end_time * (1.0 - 1e-12)
+                                   ? HEM_WR_DONE
+                                   : HEM_WR_PAUSED;
+            ++app->world.serial;
+            HEM_INFO("open %s: the world is back at t = %g s", path, t);
+        } else if (wr != 1) {
+            HEM_WARN("open %s: the world is not resumed: %s", path, err);
+        }
+    }
+    cJSON_Delete(info);
+}
+
 /* Save the open scene, the view settings and the layout as a project at `path`, which becomes
- * the scene's file. `run` and `recording`: what else to keep (Phase 11b; the run's state and
- * recording join in later parts). 0, or -1 with the reason. */
+ * the scene's file; with `run`, the run's state too, so it resumes bit for bit. `recording`:
+ * the run's recording (a later part of Phase 11b). 0, or -1 with the reason. */
 static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
                         size_t err_size) {
     HemSim *sim = &app->sim;
-    (void)run;
     (void)recording;
     if (!sim->has_scene) {
         snprintf(err, err_size, "there is no scene to save");
@@ -4858,7 +4943,17 @@ static int project_save(App *app, const char *path, int run, int recording, int 
         snprintf(err, err_size, "out of memory");
     }
     hem_file_writer_level(w, level);
-    const int rc = w ? hem_project_finish(w, &pr.info, err, err_size) : -1;
+    int rc = w ? 0 : -1;
+    if (rc == 0 && run) {
+        const int kept = project_put_run(app, w, err, err_size);
+        rc = kept < 0 ? -1 : 0;
+        pr.info.has_run = kept > 0;
+    }
+    if (rc == 0) {
+        rc = hem_project_finish(w, &pr.info, err, err_size);
+    } else {
+        hem_file_writer_abort(w);
+    }
     hem_project_free(&pr);
     if (rc != 0) {
         return -1;
@@ -4881,27 +4976,42 @@ static int project_save(App *app, const char *path, int run, int recording, int 
     return 0;
 }
 
-/* Open a project: its scene, then its settings and layout (windows on the next frame).
- * `mode`: 0 open (1 resume and 2 replay join in later parts of Phase 11b). 0, or -1 with the
- * reason (the open scene is kept). */
+/* Open a project: its scene, its run paused where it stopped, then its settings and layout
+ * (windows on the next frame). `mode`: 0 open, 1 resume (the run goes on at once; 2 replay
+ * joins in a later part of Phase 11b). 0, or -1 with the reason (the open scene is kept). */
 static int project_open(App *app, const char *path, int mode, char *err, size_t err_size) {
     char p[sizeof app->current_path];
     snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
-    (void)mode;
     HemProject pr;
+    HemFile *f = NULL;
     char warning[512] = "";
-    if (hem_project_load(p, &pr, NULL, warning, sizeof warning, err, err_size) != 0) {
+    if (hem_project_load(p, &pr, &f, warning, sizeof warning, err, err_size) != 0) {
         HEM_FAIL("open: %s: %s", p, err);
         return -1;
     }
     if (hem_sim_load_text_in(&app->sim, pr.scene, p) != 0) {
         snprintf(err, err_size, "%s", app->sim.error);
+        hem_file_close(f);
         hem_project_free(&pr);
         return -1;
     }
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
     loaded(app);
     snprintf(app->project_created, sizeof app->project_created, "%s", pr.info.created);
+    project_get_run(app, f, p);
+    hem_file_close(f);
+    if (mode == 1) {
+        /* Resume: the run goes on where it stopped */
+        if (app->sim.state == HEM_SIM_PAUSED) {
+            app->sim.state = HEM_SIM_RUNNING;
+        }
+        if (app->world.state == HEM_WR_PAUSED) {
+            app->world.state = HEM_WR_RUNNING;
+        }
+        if (!pr.info.has_run) {
+            hem_app_notice(app, HEM_COL_WARN, "%s holds no run to resume; it opened as saved", p);
+        }
+    }
     if (pr.settings) {
         hem_app_settings_apply(app, pr.settings);
     }
