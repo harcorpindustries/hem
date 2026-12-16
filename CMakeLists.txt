@@ -299,6 +299,8 @@ if(HEM_BUILD_APP)
     src/app/photons_view.c
     src/app/sound_view.c
     src/app/flow_view.c
+    src/app/struct_model.c
+    src/app/struct_view.c
     src/app/world_run.c
     src/app/prefs.c
     src/app/sim.c

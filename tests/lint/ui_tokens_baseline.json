@@ -15,6 +15,7 @@
     "results.c": 75,
     "sheets.c": 103,
     "sound_view.c": 44,
-    "start.c": 33
+    "start.c": 33,
+    "struct_view.c": 43
   }
 }

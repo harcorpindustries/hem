@@ -169,7 +169,12 @@ monitor's density, the capital height in minutes of arc, whether a floor applied
 layout class), `speed`,
 `focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
 `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
-`view.flow` in the state.
+`view.flow` in the state. The Structures view (view mode `structures`) takes `struct_quantity`,
+`struct_axis`, `struct_position`, `struct_range`, `struct_deformed`, `struct_magnification` (0
+automatic) and `struct_mode`, the mode a modal analysis shows: it sets the scene's `mode_shown`,
+an edit that `undo` takes back. The state reports them under `view.structures` with the module,
+its analysis, its report, the natural frequencies and the mode shown
+(docs/physics/structures.md, "In the app").
 
 Glass and motion follow the system's accessibility settings unless the user overrides them
 (Settings > Appearance; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
@@ -193,7 +198,7 @@ the menu item runs:
 | `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane) | Simulation > Replay from the start, Back to live, the timeline's Go to and Speed |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
-| `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
+| `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d`, `photons`, `sound`, `flow` or `structures`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
 | `window_close` | the window at `index`, or `all` true | the window's close button, View > Put everything back |
 | `window_list` | the app's state; `windows` lists the open ones (index, kind, mode) | View > Open windows |
 | `panel_set` | `panel` `scene`, `simulation` or `log` to `state` `open`, `collapsed` or `hidden` | View > Collapse, Scene panel, Simulation panel, Log |

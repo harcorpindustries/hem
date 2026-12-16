@@ -36,6 +36,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Validated against Timoshenko beam theory (a cantilever), [Leissa 1969](docs/standards.md#beam-plate-theory)
   (clamped plate modes), the thermal expansion of a bar, self-weight, and a heated cantilever
   bent by a heat module through a coupling.
+- App: the **Structures** view (View ▸ Structures, `--view structures`) shows the `struct`
+  module's results on a plane of cells: the displacement or a component, the von Mises stress,
+  a stress component or the yield ratio, with a colour bar in its unit, on the deformed shape
+  with an automatic or typed magnification over the undeformed plane; a side bar with the
+  module's report (analysis, energy, steps or solves, the largest displacement and von Mises
+  stress) and a modal analysis's natural frequencies; a **Mode** picker that sets the scene's
+  `mode_shown`, so the mode shown is undone like any edit and the module redraws it without
+  solving again (`sm_module_show_mode`); a plane export (`_struct.csv`). Every control is in
+  the accessibility tree and the same settings are on the agent link (`app_control` view
+  `struct_quantity`, `struct_axis`, `struct_position`, `struct_range`, `struct_deformed`,
+  `struct_magnification`, `struct_mode`; `view.structures` in the state; `window_open` mode
+  `structures`). Examples: a steel bracket with a hole under a tip load, and the modes of a
+  clamped plate.
 - Shared numerics: matrix-free preconditioned conjugate gradients for operators a module
   supplies, on the CPU (`numerics/krylov.h`) and the GPU (`hem_gpu_pcg_*`).
 - Materials v2 mechanical group: `loss_factor` and `shear_loss_factor` (damping `1/Q`); the

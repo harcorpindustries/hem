@@ -7,6 +7,7 @@
 #include "app/app.h"
 #include "app/flow_view.h"
 #include "app/sound_view.h"
+#include "app/struct_view.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
@@ -61,7 +62,7 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 
 HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->w->r_view;
-    float w = S(600);
+    float w = S(680); /* eight tabs */
     if (w > v.w - 2 * S(HEM_UI_INSET)) {
         w = v.w - 2 * S(HEM_UI_INSET); /* narrow viewport: the tabs shrink (shorter labels) */
     }
@@ -77,21 +78,21 @@ void hem_results_tabs(App *app) {
     nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(0, 0));
     if (nk_begin(ctx, "viewtabs", r, NK_WINDOW_NO_SCROLLBAR)) {
         /* tab order vs. view_mode: Slice 0, 3D 3, Far field 1, S-parameters 2, Photons 4,
-         * Sound 5, Flow 6 */
-        static const char *const items[7] = {"Slice",   "3D",    "Far field", "S-parameters",
-                                             "Photons", "Sound", "Flow"};
-        static const char *const short_items[7] = {"Slice", "3D",    "Far", "S-par.",
-                                                   "Phot.", "Sound", "Flow"};
-        static const int mode_of[7] = {0, 3, 1, 2, 4, 5, 6};
-        static const int tab_of[7] = {0, 2, 3, 1, 4, 5, 6};
+         * Sound 5, Flow 6, Structures 7 */
+        static const char *const items[8] = {"Slice",   "3D",    "Far field", "S-parameters",
+                                             "Photons", "Sound", "Flow",      "Structures"};
+        static const char *const short_items[8] = {"Slice", "3D",    "Far",  "S-par.",
+                                                   "Phot.", "Sound", "Flow", "Struct."};
+        static const int mode_of[8] = {0, 3, 1, 2, 4, 5, 6, 7};
+        static const int tab_of[8] = {0, 2, 3, 1, 4, 5, 6, 7};
         nk_layout_row_dynamic(ctx, h, 1);
         hem_a11y_ui_name_next(ctx, "View");
         /* a panel over the viewport: glass, no shadow (DESIGN.md, "Glass") */
         hem_ui_glass(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                      0);
         hem_ui_glass_text(1);
-        const int tab = hem_ui_segmented(ctx, t.w < S(560) ? short_items : items, 7,
-                                         tab_of[app->w->view_mode % 7], app->w->scale);
+        const int tab = hem_ui_segmented(ctx, t.w < S(640) ? short_items : items, 8,
+                                         tab_of[app->w->view_mode % 8], app->w->scale);
         hem_ui_glass_text(0);
         app->w->view_mode = mode_of[tab];
     }
@@ -721,6 +722,7 @@ void hem_results_view(App *app) {
                     : app->w->view_mode == 4 ? "Photons"
                     : app->w->view_mode == 5 ? "Sound"
                     : app->w->view_mode == 6 ? "Flow"
+                    : app->w->view_mode == 7 ? "Structures"
                                              : "S-parameters",
                     HEM_COL_TITLE, 0);
         }
@@ -733,6 +735,8 @@ void hem_results_view(App *app) {
             hem_sound_draw(app, area);
         } else if (app->w->view_mode == 6) {
             hem_flow_draw(app, area);
+        } else if (app->w->view_mode == 7) {
+            hem_struct_draw(app, area);
         } else {
             sparams_view(app, area);
         }

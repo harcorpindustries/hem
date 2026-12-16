@@ -112,6 +112,13 @@ hem_test_exe(test_struct_static unit/test_struct_static.c)
 target_link_libraries(test_struct_static PRIVATE hem_cjson)
 add_test(NAME unit.struct_static COMMAND test_struct_static)
 set_tests_properties(unit.struct_static PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the app's Structures view: its model (quantities, plane, magnification, the mode shown
+# through the document and the undo history) on the example scenes it is shown with
+hem_test_exe(test_struct_view unit/test_struct_view.c ${CMAKE_SOURCE_DIR}/src/app/struct_model.c
+             ${CMAKE_SOURCE_DIR}/src/app/inspect.c ${CMAKE_SOURCE_DIR}/src/app/history.c)
+target_link_libraries(test_struct_view PRIVATE hem_cjson)
+add_test(NAME unit.struct_view COMMAND test_struct_view ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.struct_view PROPERTIES LABELS "unit" TIMEOUT 600)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -640,6 +647,19 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_flow gui.smoke_flow_narrow PROPERTIES LABELS "gui"
                        TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # structures: the bracket's statics on its deformed shape with the report; the plate's
+  # modes (the frequency list and the mode picker) in the smallest window
+  add_test(NAME gui.smoke_struct
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_bracket.json --view structures
+                   --smoke-test 60 --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_struct.png)
+  add_test(NAME gui.smoke_struct_modes_narrow
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json --view structures
+                   --smoke-test 60 --size 1024x640
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_struct_modes_narrow.png)
+  set_tests_properties(gui.smoke_struct gui.smoke_struct_modes_narrow PROPERTIES LABELS "gui"
+                       TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_checks
            COMMAND hem ${CMAKE_CURRENT_SOURCE_DIR}/gui/needs_fixes.json --smoke-test 20
                    --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_checks.png)
@@ -989,11 +1009,16 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --view flow
                    --a11y-test --size 1600x900
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_flow.png)
+  # ... over the Structures view's controls (a modal analysis: the mode picker too)
+  add_test(NAME gui.a11y_struct
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json --view structures
+                   --a11y-test --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_struct.png)
   # with a 3D view in a window of its own: that window's tree (4.1.2) and its 3D in words
   add_test(NAME gui.a11y_window
            COMMAND hem --a11y-test --smoke-steps 2 --size 1600x900 --window view:3d
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_a11y_window.png)
-  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow gui.a11y_window PROPERTIES LABELS "gui" TIMEOUT 900
+  set_tests_properties(gui.a11y gui.a11y_size gui.a11y_flow gui.a11y_struct gui.a11y_window PROPERTIES LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   set_tests_properties(gui.smoke_menu gui.smoke_menu_narrow gui.smoke_menu_insert
                        gui.smoke_menu_view gui.smoke_menu_display gui.smoke_context_object
@@ -1018,6 +1043,15 @@ if(HEM_BUILD_APP)
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_smoke.py
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/smoke_agent.png)
     set_tests_properties(gui.smoke_agent PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the Structures view over the agent link (UI and MCP parity): its settings and the mode
+    # shown through app_control (the mode an undoable edit of the scene), its controls in the
+    # UI tree, a control used through app_ui_act
+    add_test(NAME gui.agent_struct
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_struct.py
+                     $<TARGET_FILE:hem> ${CMAKE_SOURCE_DIR}/examples/world/struct_plate_modes.json
+                     ${CMAKE_BINARY_DIR}/smoke_agent_struct.png)
+    set_tests_properties(gui.agent_struct PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
     # the UI tree over MCP with screen-reader support off (the flag, then the environment
     # variable): read it, act on a switch and a value field, open and close Settings

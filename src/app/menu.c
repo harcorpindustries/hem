@@ -15,9 +15,11 @@
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
+#include "io/si_units.h"
 #include "io/text_safe.h"
 #include "platform/menubar.h"
 #include "platform/paths.h"
+#include "struct/struct.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -170,6 +172,11 @@ enum {
     M_EXP_FLOW,
     M_FLOW_ARROWS,
     M_FLOW_RANGE_AUTO,
+    M_VIEW_STRUCT,
+    M_EXP_STRUCT,
+    M_STRUCT_DEFORMED,
+    M_STRUCT_MAG_AUTO,
+    M_STRUCT_RANGE_AUTO,
     /* ranges */
     M_RECENT0 = 100,
     M_EXAMPLE0 = 200,
@@ -188,7 +195,10 @@ enum {
     M_DOCK = 1301,         /* a panel window: put the panel back in the main window */
     M_SOUND_PROBE0 = 1400, /* the Sound view shows probe k */
     M_FLOW_QTY0 = 1500,    /* the Flow view shows quantity k */
-    M_FLOW_AXIS0 = 1600    /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
+    M_FLOW_AXIS0 = 1600,   /* the Flow view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
+    M_STRUCT_QTY0 = 1700,  /* the Structures view shows quantity k */
+    M_STRUCT_AXIS0 = 1800, /* the Structures view's plane: + 0 x, 1 y, 2 z, 3 the thinnest */
+    M_STRUCT_MODE0 = 1900  /* the Structures view shows mode k + 1 (the scene's mode_shown) */
 };
 
 enum {
@@ -547,6 +557,42 @@ static void context_items(App *app, MList *l) {
                 app->sim.has_scene, 0);
             add(l, MI_ACTION, M_WORLD_BUILD, "Rebuild world", "", app->sim.has_scene, 0);
         }
+        if (mode == 7) {
+            void *st = hem_struct_module_state(app);
+            add(l, MI_ACTION, M_EXP_STRUCT, "Structures plane (.csv)", "", st != NULL, 0);
+            add(l, MI_HEAD, 0, "Show", "", 0, 0);
+            for (int k = 0; k < hem_struct_qty_count(); ++k) {
+                add(l, MI_RADIO, M_STRUCT_QTY0 + k, hem_struct_qty(k)->label, "", 1,
+                    strcmp(app->stv.quantity, hem_struct_qty(k)->key) == 0);
+            }
+            add(l, MI_CHECK, M_STRUCT_DEFORMED, "Deformed shape", "", 1, app->stv.deformed);
+            add(l, MI_ACTION, M_STRUCT_MAG_AUTO, "Automatic deformation scale", "",
+                app->stv.magnification > 0.0, 0);
+            add(l, MI_ACTION, M_STRUCT_RANGE_AUTO, "Automatic colour range", "",
+                app->stv.range[1] > app->stv.range[0], 0);
+            add(l, MI_HEAD, 0, "Plane", "", 0, 0);
+            add(l, MI_RADIO, M_STRUCT_AXIS0 + 3, "Thinnest axis", "", 1, app->stv.axis < 0);
+            add(l, MI_RADIO, M_STRUCT_AXIS0 + 0, "Across x", "", 1, app->stv.axis == 0);
+            add(l, MI_RADIO, M_STRUCT_AXIS0 + 1, "Across y", "", 1, app->stv.axis == 1);
+            add(l, MI_RADIO, M_STRUCT_AXIS0 + 2, "Across z", "", 1, app->stv.axis == 2);
+            int nm = 0;
+            const double *f = st ? sm_module_frequencies(st, &nm) : NULL;
+            if (f && nm > 0) {
+                const int shown = sm_module_config(st)->mode_shown;
+                add(l, MI_HEAD, 0, "Mode shown", "", 0, 0);
+                for (int k = 0; k < nm && k < HEM_STV_MODES; ++k) {
+                    char fr[32], label[64];
+                    hem_format_si(f[k], "Hz", 4, 0, fr, sizeof fr);
+                    snprintf(label, sizeof label, "Mode %d  \xc2\xb7  %s", k + 1, fr);
+                    add(l, MI_RADIO, M_STRUCT_MODE0 + k, label, "", 1, shown == k + 1);
+                }
+            }
+            add(l, MI_HEAD, 0, "World", "", 0, 0);
+            add(l, MI_ACTION, M_WORLD_RUN,
+                app->world.state == HEM_WR_RUNNING ? "Pause world" : "Run world", "",
+                app->sim.has_scene, 0);
+            add(l, MI_ACTION, M_WORLD_BUILD, "Rebuild world", "", app->sim.has_scene, 0);
+        }
         if (mode >= 0) {
             add(l, MI_HEAD, 0, "Working area", "", 0, 0);
             add(l, MI_RADIO, M_VIEW_SLICE, "Slice", "", 1, mode == 0);
@@ -556,6 +602,7 @@ static void context_items(App *app, MList *l) {
             add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, mode == 4);
             add(l, MI_RADIO, M_VIEW_SOUND, "Sound", "", 1, mode == 5);
             add(l, MI_RADIO, M_VIEW_FLOW, "Flow", "", 1, mode == 6);
+            add(l, MI_RADIO, M_VIEW_STRUCT, "Structures", "", 1, mode == 7);
         }
         break;
     }
@@ -668,6 +715,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_RADIO, M_VIEW_PHOTONS, "Photons", "", 1, app->w->view_mode == 4);
         add(l, MI_RADIO, M_VIEW_SOUND, "Sound", "", 1, app->w->view_mode == 5);
         add(l, MI_RADIO, M_VIEW_FLOW, "Flow", "", 1, app->w->view_mode == 6);
+        add(l, MI_RADIO, M_VIEW_STRUCT, "Structures", "", 1, app->w->view_mode == 7);
         add(l, MI_ACTION, M_FIT, "Fit view", "F", 1, 0);
         add(l, MI_HEAD, 0, "Objects", "", 0, 0);
         add_visibility_rows(app, l);
@@ -767,6 +815,8 @@ static void sub_items(App *app, int sub, MList *l) {
             app->world.state != HEM_WR_NONE, 0);
         add(l, MI_ACTION, M_EXP_FLOW, "Flow plane (.csv)", "", hem_flow_module_name(app) != NULL,
             0);
+        add(l, MI_ACTION, M_EXP_STRUCT, "Structures plane (.csv)", "",
+            hem_struct_module_name(app) != NULL, 0);
         sep(l);
         add(l, MI_ACTION, M_EXP_SHOT, "Screenshot (.png)", "", 1, 0);
         break;
@@ -782,10 +832,10 @@ static void sub_items(App *app, int sub, MList *l) {
         add_log_rows(app, l);
         break;
     case SUB_NEWVIEW: {
-        static const int modes[7] = {0, 3, 1, 2, 4, 5, 6};
-        static const char *const labels[7] = {"Slice",   "3D",    "Far field", "S-parameters",
-                                              "Photons", "Sound", "Flow"};
-        for (int k = 0; k < 7; ++k) {
+        static const int modes[8] = {0, 3, 1, 2, 4, 5, 6, 7};
+        static const char *const labels[8] = {"Slice",   "3D",    "Far field", "S-parameters",
+                                              "Photons", "Sound", "Flow",      "Structures"};
+        for (int k = 0; k < 8; ++k) {
             add(l, MI_ACTION, M_WINVIEW0 + modes[k], labels[k], "", 1, 0);
         }
         break;
@@ -794,12 +844,13 @@ static void sub_items(App *app, int sub, MList *l) {
         add(l, MI_ACTION, M_WINMAIN, "Main window", "", 1, 0);
         for (int i = 0; i < app->n_wins; ++i) {
             const HemWin *w = app->wins[i];
-            static const char *const modes[7] = {"Slice",   "Far field", "S-parameters", "3D",
-                                                 "Photons", "Sound",     "Flow"};
+            static const char *const modes[8] = {"Slice", "Far field", "S-parameters",
+                                                 "3D",    "Photons",   "Sound",
+                                                 "Flow",  "Structures"};
             char label[64];
             if (w->kind == HEM_WIN_VIEW) {
                 snprintf(label, sizeof label, "View %d  \xc2\xb7  %s", i + 1,
-                         w->st.view_mode >= 0 && w->st.view_mode < 7 ? modes[w->st.view_mode] : "");
+                         w->st.view_mode >= 0 && w->st.view_mode < 8 ? modes[w->st.view_mode] : "");
             } else {
                 snprintf(label, sizeof label, "%s", hem_win_kind_title(w->kind));
             }
@@ -921,6 +972,25 @@ static void fit_view(App *app) {
 
 static void menu_do(App *app, int menu, int id) {
     HemSim *sim = &app->sim;
+    if (id >= M_STRUCT_MODE0) {
+        char err[256] = "";
+        if (hem_struct_pick_mode(app, id - M_STRUCT_MODE0 + 1, err, sizeof err) != 0) {
+            hem_app_notice(app, HEM_COL_WARN, "%s", err);
+        }
+        return;
+    }
+    if (id >= M_STRUCT_AXIS0) {
+        app->stv.axis = id - M_STRUCT_AXIS0 > 2 ? -1 : id - M_STRUCT_AXIS0;
+        app->stv.position = NAN; /* the middle of the new plane */
+        return;
+    }
+    if (id >= M_STRUCT_QTY0) {
+        const HemStructQty *q = hem_struct_qty(id - M_STRUCT_QTY0);
+        if (q) {
+            snprintf(app->stv.quantity, sizeof app->stv.quantity, "%s", q->key);
+        }
+        return;
+    }
     if (id >= M_FLOW_AXIS0) {
         app->fv.axis = id - M_FLOW_AXIS0 > 2 ? -1 : id - M_FLOW_AXIS0;
         app->fv.position = NAN; /* the middle of the new plane */
@@ -1157,6 +1227,24 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_EXP_FLOW:
         app->request_export_flow = 1;
+        break;
+    case M_VIEW_STRUCT:
+        app->w->view_mode = 7;
+        if (app->world.state == HEM_WR_READY) {
+            app->request_world_run = 1; /* elastic waves show while they run */
+        }
+        break;
+    case M_EXP_STRUCT:
+        app->request_export_stv = 1;
+        break;
+    case M_STRUCT_DEFORMED:
+        app->stv.deformed = !app->stv.deformed;
+        break;
+    case M_STRUCT_MAG_AUTO:
+        app->stv.magnification = 0.0;
+        break;
+    case M_STRUCT_RANGE_AUTO:
+        app->stv.range[0] = app->stv.range[1] = 0.0;
         break;
     case M_FLOW_ARROWS:
         app->fv.arrows = !app->fv.arrows;
@@ -2146,8 +2234,7 @@ static int context_at(const App *app, float x, float y, int tree) {
     }
     if (inside(app->w->r_view, x, y)) {
         const int mode = app->w->view_mode;
-        return mode == 1 || mode == 2 || mode == 4 || mode == 5 || mode == 6 ? HEM_CTX_PLOT
-                                                                             : HEM_CTX_VIEW;
+        return mode == 1 || mode == 2 || mode >= 4 ? HEM_CTX_PLOT : HEM_CTX_VIEW;
     }
     if (inside(app->w->r_scene, x, y) && tree) {
         return HEM_CTX_TREE;

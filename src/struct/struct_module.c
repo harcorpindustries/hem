@@ -1030,6 +1030,23 @@ const SmModes *sm_module_modes(void *state) {
     return a && a->have_modes ? &a->modes : NULL;
 }
 
+int sm_module_show_mode(void *state, int mode) {
+    Sm *a = (Sm *)state;
+    if (!a || !a->have_modes || mode < 1 || mode > a->modes.count) {
+        return -1;
+    }
+    if (a->cfg.mode_shown != mode) {
+        a->cfg.mode_shown = mode;
+        modal_fields(a);
+    }
+    return 0;
+}
+
+const int *sm_module_cell_materials(void *state) {
+    const Sm *a = (const Sm *)state;
+    return a && a->setup ? a->setup->cell_mat : NULL;
+}
+
 void *sm_world_module(HemWorld *w, int module, const char **name) {
     if (!w || module < 0 || module >= w->nmodules || w->module[module].cls.create != sm_create) {
         return NULL;

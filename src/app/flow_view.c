@@ -251,6 +251,10 @@ static unsigned diverging(double t) {
     return out;
 }
 
+unsigned hem_flow_colormap(int sgn, double t) {
+    return sgn ? diverging(t) : viridis(t);
+}
+
 static unsigned colour(int sgn, double v, double lo, double hi) {
     const double t = hi > lo ? (v - lo) / (hi - lo) : 0.5;
     return sgn ? diverging(t) : viridis(t);
