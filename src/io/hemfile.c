@@ -269,8 +269,15 @@ void hem_file_time_now(char out[32]) {
         memset(&tm, 0, sizeof tm);
     }
 #endif
-    (void)snprintf(out, 32, "%04d-%02d-%02dT%02d:%02d:%02dZ", tm.tm_year + 1900, tm.tm_mon + 1,
-                   tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    /* every field held to its digits, so the text is always 20 characters */
+    const unsigned year = (unsigned)(tm.tm_year + 1900) % 10000u;
+    const unsigned mon = (unsigned)(tm.tm_mon + 1) % 100u, day = (unsigned)tm.tm_mday % 100u;
+    const unsigned hour = (unsigned)tm.tm_hour % 100u, min = (unsigned)tm.tm_min % 100u;
+    const unsigned sec = (unsigned)tm.tm_sec % 100u;
+    char buf[64];
+    (void)snprintf(buf, sizeof buf, "%04u-%02u-%02uT%02u:%02u:%02uZ", year, mon, day, hour, min,
+                   sec);
+    memcpy(out, buf, 21);
 }
 
 int hem_file_time_ok(const char *s) {
