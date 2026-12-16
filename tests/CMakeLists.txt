@@ -466,6 +466,12 @@ add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
 # core it takes loses touch with GitHub (macos-x64 did, twice)
 set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800
                                           ENVIRONMENT "HEM_THREADS=2")
+# the projection solver on the GPU against the CPU reference; the cavity (Ghia) and natural
+# convection at Ra 1e5 (de Vahl Davis) on the GPU; checkpoints bit for bit
+hem_test_exe(test_gpu_fluid_proj gpu/test_gpu_fluid_proj.c)
+target_link_libraries(test_gpu_fluid_proj PRIVATE hem_cjson)
+add_test(NAME gpu.fluid_proj COMMAND test_gpu_fluid_proj)
+set_tests_properties(gpu.fluid_proj PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)

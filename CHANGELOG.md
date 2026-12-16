@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Numerics: multigrid-preconditioned conjugate gradients for masked variable-coefficient
+  7-point operators (`hem_stencil7_mgpcg`, `hem_gpu_stencil_mgpcg`): coarse levels by Galerkin
+  aggregation, so bodies and holes are masked exactly on every level; singular (pure Neumann)
+  operators solved orthogonally to the constants; the GPU runs the CPU's levels and cycle with
+  every scalar on the GPU. The projection solver's pressure uses it (it was its own copy).
+- Fluid: the projection solver runs on the GPU (`device: gpu`, or `auto` from 32768 cells),
+  kernel for kernel the CPU reference, with heat, scalars, records and checkpoints; the
+  pressure is solved as a correction of the step before's. `gpu.fluid_proj` checks it against
+  the CPU, the cavity against Ghia et al. (1982) and natural convection at Ra 1e5 against
+  de Vahl Davis (1983) on the GPU, and checkpoints bit for bit (REQ-FLD-004).
 - Fluid: the projection solver (`solver: projection`, Phase 4.2) carries heat and passive
   scalars by finite volumes, with Boussinesq buoyancy from the environment's gravity, the same
   wall, inlet and outlet conditions, sources, initial conditions and coupled walls (conjugate

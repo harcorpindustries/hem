@@ -252,7 +252,7 @@ Standards followed: [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) for code
 
 ### 4.2 Incompressible Navier–Stokes (finite volume on a MAC grid)
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-FLD-001, REQ-FLD-002, REQ-FLD-003.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-FLD-001, REQ-FLD-002, REQ-FLD-003, REQ-FLD-004.
 
 - Projection method with the GPU multigrid pressure solve. Better than LBM for low-Mach, low-speed, very viscous or long-time problems; second solver for cross-checking LBM.
 

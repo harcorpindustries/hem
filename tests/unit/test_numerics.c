@@ -7,8 +7,10 @@
 
 #include "numerics/philox.h"
 #include "numerics/poisson.h"
+#include "stencil_cases.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -250,6 +252,66 @@ static void test_transfer(void) {
     free(u);
 }
 
+/* Multigrid-preconditioned CG on masked operators (a hole, unequal weights, Neumann or
+ * Dirichlet walls, a periodic axis): it agrees with Jacobi-preconditioned CG, and its iterations
+ * hardly grow with the grid (the point of multigrid). */
+static void stencil_mg_case(uint32_t n, uint32_t nz, int dirichlet, int *iters) {
+    StencilCase c;
+    *iters = -1;
+    if (sc_build(&c, n, n, nz, dirichlet, nz > 1) != 0) {
+        CHECK(0);
+        return;
+    }
+    char err[256] = "";
+    HemStencilMg *mg = hem_stencil7_mg_create(&c.op, err, sizeof err);
+    CHECK(mg != NULL);
+    double *x = (double *)calloc(c.n, sizeof(double));
+    double *y = (double *)calloc(c.n, sizeof(double));
+    double *jc = (double *)malloc(4 * c.n * sizeof(double));
+    if (mg && x && y && jc) {
+        CHECK(hem_stencil7_mg_singular(mg) == !dirichlet);
+        HemSolveStats s;
+        CHECK(hem_stencil7_mgpcg(mg, c.b, x, 1e-10, 200, &s) == 0);
+        *iters = s.iterations;
+        /* the reference: Jacobi-preconditioned CG (cells outside take diag 1, b 0) */
+        memcpy(jc, c.coef, 4 * c.n * sizeof(double));
+        for (size_t q = 0; q < c.n; ++q) {
+            jc[4 * q] = jc[4 * q] > 0.0 ? jc[4 * q] : 1.0;
+        }
+        HemStencil7 op = c.op;
+        op.coef = jc;
+        HemSolveStats sj;
+        CHECK(hem_stencil7_pcg(&op, c.b, y, 1e-12, 100000, &sj) == 0);
+        const double d = sc_diff(&c, x, y, !dirichlet);
+        printf("  %u x %u x %u, %s: %d MGPCG iterations (%d levels), Jacobi-PCG %d; differ by "
+               "%.2e\n",
+               n, n, nz, dirichlet ? "Dirichlet face" : "Neumann (singular)", s.iterations,
+               hem_stencil7_mg_levels(mg), sj.iterations, d);
+        CHECK(d < 1e-8);
+    }
+    free(x);
+    free(y);
+    free(jc);
+    hem_stencil7_mg_destroy(mg);
+    sc_free(&c);
+}
+
+static void test_stencil_mg(void) {
+    for (int dir = 0; dir < 2; ++dir) {
+        int it[3];
+        const uint32_t sizes[3] = {16, 32, 64};
+        for (int g = 0; g < 3; ++g) {
+            stencil_mg_case(sizes[g], 1, dir, &it[g]);
+        }
+        /* to 1e-10 in a few tens of iterations however fine: at most 40, and the 64 grid takes
+         * at most twice the 16 grid's */
+        CHECK(it[2] > 0 && it[2] <= 40 && it[2] <= 2 * it[0]);
+    }
+    int it3 = 0;
+    stencil_mg_case(24, 8, 0, &it3);
+    CHECK(it3 > 0 && it3 <= 40);
+}
+
 int main(void) {
     RUN_TEST(test_philox_kat);
     RUN_TEST(test_philox_uniform);
@@ -258,5 +320,6 @@ int main(void) {
     RUN_TEST(test_levels_and_edges);
     RUN_TEST(test_solvers_agree);
     RUN_TEST(test_convergence_mg);
+    RUN_TEST(test_stencil_mg);
     return TEST_EXIT();
 }

@@ -218,7 +218,10 @@ source of the flow; it is zero in uniform flow (tested).
 `solver: projection` solves the incompressible Navier-Stokes equations on a staggered (MAC)
 grid (Harlow and Welch 1965) on the same cells, with the same boundaries, probes, planes,
 forces, fields and budgets, as a cross-check of the lattice Boltzmann results and for flows
-where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c`).
+where compressibility errors matter. It runs on the CPU in double precision
+(`src/fluid/fluid_proj.c`, the reference) and on the GPU in single precision
+(`src/fluid/fluid_proj_gpu.c`, `shaders/fluid_proj.wgsl`, kernel for kernel the CPU's), chosen by
+`device` as for the lattice Boltzmann solver (`auto`: the GPU from 32768 cells).
 
 - Unknowns: the normal velocity on each cell face, the pressure at cell centres.
 - A step: the advection (conservative, central) and viscous terms by second-order
@@ -227,7 +230,9 @@ where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c
   pressure and outflow faces hold their pressure half a cell away: Dirichlet); then
   `u = u* - grad p`. The divergence left is the pressure solve's residual (`pressure_tolerance`,
   1e-9 by default).
-- The pressure solve is conjugate gradients preconditioned by one multigrid V-cycle (MGPCG).
+- The pressure solve is conjugate gradients preconditioned by one multigrid V-cycle (MGPCG),
+  the shared numerics' `hem_stencil7_mgpcg` on the CPU and `hem_gpu_stencil_mgpcg` on the GPU
+  (docs/numerics.md).
   Coarse levels are Galerkin products `P^T A P` of 2 x 2 x 2 aggregates, so every level is
   symmetric and masked exactly like the fine one whatever the bodies' shapes, and the smoother
   (damped Jacobi, the same before and after) keeps the V-cycle a symmetric preconditioner. The
@@ -238,8 +243,12 @@ where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c
   stops the run with a message.
 - Walls lie on cell faces (bodies are staircases of cells); tangential velocity sees them
   through the ghost value `2 u_wall - u`. One cell across an axis makes the run 2D along it.
-- Not yet: turbulence models, interpolated (curved) walls, wall functions and the GPU
-  (turbulence is refused with a message; curved surfaces are staircases).
+- On the GPU the pressure is found as a correction of the step before's: the right side
+  `b - A p` is solved from zero and added, so the solve's residual is relative to the step's
+  change. Single precision measures a relative residual to about 1e-6, so the GPU solves to
+  `max(pressure_tolerance, 1e-5)` of it; the report's divergence shows what remains.
+- Not yet: turbulence models, interpolated (curved) walls and wall functions (turbulence is
+  refused with a message; curved surfaces are staircases).
 
 ### Heat, buoyancy and scalars
 
@@ -355,6 +364,10 @@ Validated in CI by `unit.fluid_proj_heat` with the lattice Boltzmann cases' tole
 | a copper plate in a heat module heats the cavity | de Vahl Davis, Ra 1e4 | Nu within 3 %; heat through the coupling within 5 % |
 | flow past a cylinder, Re 100, D = 10 cells (staircase) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
 | checkpoints and repeated runs with heat and a scalar | the uninterrupted run | bit for bit |
+| GPU against CPU (`gpu.fluid_proj`): an inlet, an outlet, a moving wall, symmetry, two bodies, Boussinesq heat, a scalar, sources, a force and a probe | the CPU reference | velocity 1e-3 of its peak; temperature 1e-3 K; scalar 1e-4 of its peak; force and probe series 1e-3 |
+| the lid-driven cavity at Re 100, 64 x 64, on the GPU | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed |
+| natural convection at Ra 1e5, 64 x 64, on the GPU | de Vahl Davis (1983) | Nu within 3 % of 4.519 |
+| checkpoints and repeated runs on the GPU | the uninterrupted run | bit for bit |
 
 ## Examples
 

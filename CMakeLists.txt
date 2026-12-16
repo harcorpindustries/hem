@@ -42,6 +42,7 @@ hem_embed_files(HEM_SHADER_HEADERS
   shaders/heat_rays.wgsl
   shaders/acoustics.wgsl
   shaders/lbm.wgsl
+  shaders/fluid_proj.wgsl
   data/materials/library.json
 )
 # the material library's names as a constant table
@@ -104,6 +105,7 @@ set(HEM_CORE_SOURCES
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/numerics/stencil.c
+  src/numerics/stencil_mg.c
   src/heat/heat_options.c
   src/heat/heat_setup.c
   src/heat/heat_cpu.c
@@ -121,6 +123,7 @@ set(HEM_CORE_SOURCES
   src/fluid/fluid_setup.c
   src/fluid/fluid_cpu.c
   src/fluid/fluid_proj.c
+  src/fluid/fluid_proj_gpu.c
   src/fluid/fluid_gpu.c
   src/fluid/fluid_module.c
   src/fluid/fluid_ops.c

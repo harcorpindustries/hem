@@ -567,6 +567,9 @@ int fl_proj_step(FlProj *p, double *mac);
  * walls, Dirichlet at open faces) by MGPCG from x. 0 converged, 1 not, -1 failure. */
 int fl_proj_poisson(FlProj *p, const double *rhs, double *x);
 int fl_proj_iterations(const FlProj *p, double *residual);
+/* The pressure operator's coefficients (4 per cell, numerics/stencil.h) and its multigrid. */
+struct HemStencilMg;
+const double *fl_proj_operator(const FlProj *p, const struct HemStencilMg **mg);
 double fl_proj_divergence(const FlProj *p);
 /* Force on the walls of force definition k, lattice units (pressure and viscous shear). */
 void fl_proj_force(FlProj *p, int k, double out[3]);
@@ -579,6 +582,57 @@ void fl_proj_pack_fields(const FlProj *p, double *dst);
 void fl_proj_unpack_fields(FlProj *p, const double *src);
 /* Add the heat (J) carried into each wall cell since the last call to acc[0 .. nwall). */
 void fl_proj_take_wall_heat(FlProj *p, double *acc);
+
+/* The projection solver's arrays, for its GPU twin (fluid_proj_gpu.c), which keeps its state in
+ * step with them on upload and download. */
+typedef struct FlProjView {
+    uint32_t n[3], nf[3];
+    int per[3];
+    size_t nc, fcount[3];
+    double *u[3], *ro[3], *p;
+    const uint8_t *fix[3];
+    const double *nu;
+    int nd;
+    double *phi[FL_MAX_FIELDS], *so[FL_MAX_FIELDS];
+    const double *dif[FL_MAX_FIELDS];
+    int scheme;
+    int *have_old;
+    double *t;
+    double tol;
+    int max_iter;
+    int *last_iter;
+    double *last_res;
+    const double *coef;
+    const struct HemStencilMg *mg;
+} FlProjView;
+void fl_proj_view(FlProj *p, FlProjView *v);
+/* The macroscopic values from the solver's state (after a download). */
+void fl_proj_refresh_mac(FlProj *p, double *mac);
+
+typedef struct FlProjGpu FlProjGpu;
+/* The projection solver on the GPU: kernels for the momentum, the heat and scalars, the
+ * projection and the records (shaders/fluid_proj.wgsl), the pressure correction by the shared
+ * numerics' multigrid-preconditioned conjugate gradients, in single precision. NULL with a
+ * message when there is no GPU. */
+FlProjGpu *fl_proj_gpu_create(const FlModel *m, FlProj *p, char *err, size_t err_size);
+void fl_proj_gpu_destroy(FlProjGpu *g);
+const char *fl_proj_gpu_adapter(const FlProjGpu *g);
+/* The CPU solver's state to the GPU, and back. */
+int fl_proj_gpu_upload(FlProjGpu *g);
+int fl_proj_gpu_download(FlProjGpu *g);
+/* Floats recorded per sample (4 per probe, 3 per force definition) and rows per call. */
+uint32_t fl_proj_gpu_stride(const FlProjGpu *g);
+uint32_t fl_proj_gpu_batch_cap(const FlProjGpu *g);
+/* `steps` steps; sample[s] != 0 records after step s into the next row of rec. 0, 1 when a
+ * pressure solve stopped short of its tolerance, -1 on failure (with a message). */
+int fl_proj_gpu_run(FlProjGpu *g, int steps, const uint8_t *sample, float *rec, int *rows,
+                    char *err, size_t err_size);
+/* The latest macroscopic values (FL_NMAC * ncell floats). */
+int fl_proj_gpu_get_mac(FlProjGpu *g, float *mac);
+/* The heat carried into the wall cells since the last call, added to acc (J), then zeroed. */
+int fl_proj_gpu_take_wall_heat(FlProjGpu *g, double *acc);
+/* Gravity and coupled wall temperatures from the model. */
+int fl_proj_gpu_upload_fields(FlProjGpu *g);
 
 /* The state of module `module` of a world when it is a fluid module (its name in *name). */
 void *fl_world_module(HemWorld *w, int module, const char **name);

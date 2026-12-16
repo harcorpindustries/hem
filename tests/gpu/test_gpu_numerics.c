@@ -9,6 +9,7 @@
 #include "numerics/gpu_num.h"
 #include "numerics/philox.h"
 #include "numerics/poisson.h"
+#include "stencil_cases.h"
 #include "world/transfer.h"
 
 #include <math.h>
@@ -352,6 +353,63 @@ static HemGridSpec grid3(double o, double c, unsigned n) {
     return g;
 }
 
+/* Multigrid-preconditioned CG on the GPU against the CPU reference on masked operators. */
+static void stencil_mg_gpu(HemGpuNum *num, uint32_t n, uint32_t nz, int dirichlet) {
+    StencilCase c;
+    if (sc_build(&c, n, n, nz, dirichlet, nz > 1) != 0) {
+        CHECK(0);
+        return;
+    }
+    char err[256] = "";
+    HemStencilMg *mg = hem_stencil7_mg_create(&c.op, err, sizeof err);
+    WGPUBuffer coef = hem_gpu_num_buffer(num, "mg-test-coef", 4u * c.n * 4u);
+    HemGpuStencil *st =
+        coef ? hem_gpu_stencil_create(num, c.op.n, c.op.periodic, coef, err, sizeof err) : NULL;
+    double *x = (double *)calloc(c.n, sizeof(double));
+    double *y = (double *)calloc(c.n, sizeof(double));
+    float *f = (float *)calloc(c.n, sizeof(float));
+    CHECK(mg && st && x && y && f);
+    if (mg && st && x && y && f) {
+        HemSolveStats sc, sg;
+        CHECK(hem_stencil7_mgpcg(mg, c.b, x, 1e-10, 200, &sc) == 0);
+        CHECK(hem_gpu_stencil_multigrid(st, mg, err, sizeof err) == 0);
+        for (size_t q = 0; q < c.n; ++q) {
+            f[q] = (float)c.b[q];
+        }
+        CHECK(hem_gpu_num_upload(num, hem_gpu_stencil_b(st), 0, f, c.n * 4u) == 0);
+        /* single precision: the residual can be measured down to about 1e-6 */
+        const int rc = hem_gpu_stencil_mgpcg(st, 1, 1e-5, 100, &sg);
+        CHECK(hem_gpu_num_download(num, hem_gpu_stencil_x(st), 0, f, c.n * 4u) == 0);
+        for (size_t q = 0; q < c.n; ++q) {
+            y[q] = f[q];
+        }
+        const double d = sc_diff(&c, y, x, !dirichlet);
+        printf("  GPU %u x %u x %u, %s: %d iterations to %.2e (CPU %d); differs from the CPU by "
+               "%.2e\n",
+               n, n, nz, dirichlet ? "Dirichlet face" : "Neumann", sg.iterations, sg.rel_residual,
+               sc.iterations, d);
+        CHECK(rc == 0);
+        CHECK(sg.iterations <= 40);
+        CHECK(d < 1e-4);
+    }
+    free(x);
+    free(y);
+    free(f);
+    hem_gpu_stencil_destroy(st);
+    if (coef) {
+        hem_gpu_num_forget(num, coef);
+        wgpuBufferRelease(coef);
+    }
+    hem_stencil7_mg_destroy(mg);
+    sc_free(&c);
+}
+
+static void test_stencil_mg(HemGpuNum *num) {
+    stencil_mg_gpu(num, 64, 1, 0);
+    stencil_mg_gpu(num, 64, 1, 1);
+    stencil_mg_gpu(num, 24, 8, 0);
+}
+
 static void test_transfer(HemGpuNum *num) {
     const HemGridSpec fine = grid3(0.23, 0.05, 16), coarse = grid3(0.0, 0.1, 12);
     const HemGridSpec far = grid3(1000.23, 0.05, 16), farc = grid3(1000.0, 0.1, 12);
@@ -389,6 +447,7 @@ int main(void) {
         RUN_TEST_ARG(test_solvers, num);
         RUN_TEST_ARG(test_mg_convergence, num);
         RUN_TEST_ARG(test_transfer, num);
+        RUN_TEST_ARG(test_stencil_mg, num);
         CHECK(hem_gpu_num_error(num) == NULL);
         hem_gpu_num_destroy(num);
     }

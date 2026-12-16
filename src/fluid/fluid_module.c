@@ -33,8 +33,9 @@ typedef struct Fl {
     int have_model;
     FlState st;
     FlGpu *gpu;
-    FlProj *proj; /* solver projection */
-    int synced;   /* the CPU state matches the GPU's */
+    FlProj *proj;    /* solver projection */
+    FlProjGpu *pgpu; /* its GPU twin, when it runs there */
+    int synced;      /* the CPU state matches the GPU's */
     HemPool *pool;
     long steps;
     long every; /* steps between samples */
@@ -85,6 +86,7 @@ static void fl_destroy(void *state) {
         return;
     }
     fl_gpu_destroy(a->gpu);
+    fl_proj_gpu_destroy(a->pgpu);
     fl_proj_destroy(a->proj);
     hem_pool_destroy(a->pool);
     fl_state_free(&a->st);
@@ -186,6 +188,14 @@ static int fl_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
 }
 
 static int pull_state(Fl *a) {
+    if (a->pgpu && !a->synced) {
+        if (fl_proj_gpu_download(a->pgpu) != 0) {
+            return -1;
+        }
+        fl_proj_refresh_mac(a->proj, a->st.mac[a->st.cur]);
+        a->synced = 1;
+        return 0;
+    }
     if (!a->gpu || a->synced) {
         return 0;
     }
@@ -202,9 +212,10 @@ static int fetch_mac(Fl *a) {
         return 0;
     }
     const size_t nm = (size_t)FL_NMAC(&a->m) * a->m.ncell;
-    if (a->gpu && !a->synced) {
+    if ((a->gpu || a->pgpu) && !a->synced) {
         float *f = (float *)malloc((nm ? nm : 1) * sizeof(float));
-        if (!f || fl_gpu_get_mac(a->gpu, &a->m, f) != 0) {
+        if (!f ||
+            (a->gpu ? fl_gpu_get_mac(a->gpu, &a->m, f) : fl_proj_gpu_get_mac(a->pgpu, f)) != 0) {
             free(f);
             return -1;
         }
@@ -586,10 +597,7 @@ static int start_gpu(Fl *a, char *err, size_t n) {
     fl_gpu_destroy(a->gpu);
     a->gpu = NULL;
     if (a->cfg.solver == FL_SOLVER_PROJECTION) {
-        if (a->cfg.device == FL_DEVICE_GPU) {
-            HEM_WARN("fluid: the projection solver runs on the CPU");
-        }
-        return 0;
+        return 0; /* the projection's GPU starts with the solver (start_proj) */
     }
     const int want = a->cfg.device == FL_DEVICE_GPU ||
                      (a->cfg.device == FL_DEVICE_AUTO && a->m.ncell >= GPU_AUTO_CELLS);
@@ -607,6 +615,31 @@ static int start_gpu(Fl *a, char *err, size_t n) {
         return 0;
     }
     if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0) {
+        snprintf(err, n, "GPU upload failed");
+        return -1;
+    }
+    a->synced = 1;
+    return 0;
+}
+
+/* The projection solver on the GPU when the device asks for it (or auto on a large grid). */
+static int start_proj_gpu(Fl *a, char *err, size_t n) {
+    const int want = a->cfg.device == FL_DEVICE_GPU ||
+                     (a->cfg.device == FL_DEVICE_AUTO && a->m.ncell >= GPU_AUTO_CELLS);
+    if (!want) {
+        return 0;
+    }
+    char e2[256] = "";
+    a->pgpu = fl_proj_gpu_create(&a->m, a->proj, e2, sizeof e2);
+    if (!a->pgpu && a->cfg.device == FL_DEVICE_GPU) {
+        snprintf(err, n, "device gpu: %s", e2);
+        return -1;
+    }
+    if (!a->pgpu) {
+        HEM_INFO("fluid: %s; running on the CPU", e2);
+        return 0;
+    }
+    if (fl_proj_gpu_upload(a->pgpu) != 0 || fl_proj_gpu_upload_fields(a->pgpu) != 0) {
         snprintf(err, n, "GPU upload failed");
         return -1;
     }
@@ -707,6 +740,9 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
             return -1;
         }
         fl_proj_init(a->proj, a->st.mac[a->st.cur]);
+        if (start_proj_gpu(a, err, n) != 0) {
+            return -1;
+        }
     }
     if (fetch_mac(a) != 0) {
         snprintf(err, n, "GPU read failed");
@@ -806,8 +842,61 @@ static int cpu_steps(Fl *a, long count) {
     return 0;
 }
 
+/* The projection solver's steps on the GPU, in batches, with the records. */
+static int proj_gpu_steps(Fl *a, long count, char *err, size_t n) {
+    const uint32_t cap = fl_proj_gpu_batch_cap(a->pgpu), stride = fl_proj_gpu_stride(a->pgpu);
+    const size_t np = (size_t)a->cfg.nprobe, nf = (size_t)a->cfg.nforce;
+    float *rec = (float *)calloc((size_t)cap * (stride ? stride : 1), sizeof(float));
+    uint8_t *smp = (uint8_t *)calloc(cap, 1);
+    double *pv = (double *)calloc(4 * (np ? np : 1) + 3 * (nf ? nf : 1), sizeof(double));
+    long *at = (long *)calloc(cap, sizeof(long));
+    int rc = rec && smp && pv && at ? 0 : -1;
+    if (rc) {
+        snprintf(err, n, "out of memory");
+    }
+    double *fv = pv ? pv + 4 * (np ? np : 1) : NULL;
+    while (rc == 0 && count > 0) {
+        const int steps = count > (long)cap ? (int)cap : (int)count;
+        int want = 0;
+        for (int s = 0; s < steps; ++s) {
+            const long after = a->steps + s + 1;
+            smp[s] = (uint8_t)(after % a->every == 0 && (np || nf));
+            if (smp[s]) {
+                at[want++] = after;
+            }
+        }
+        int rows = 0;
+        rc = fl_proj_gpu_run(a->pgpu, steps, smp, rec, &rows, err, n) < 0 ? -1 : 0;
+        for (int r = 0; rc == 0 && r < rows && r < want; ++r) {
+            const float *row = rec + (size_t)r * stride;
+            for (size_t k = 0; k < 4 * np; ++k) {
+                pv[k] = row[k];
+            }
+            for (size_t k = 0; k < 3 * nf; ++k) {
+                fv[k] = row[4 * np + k];
+            }
+            append_sample(a, at[r], pv, fv);
+        }
+        a->steps += steps;
+        count -= steps;
+    }
+    if (rc == 0 && a->m.nwall > 0 && fl_proj_gpu_take_wall_heat(a->pgpu, a->wheat) != 0) {
+        snprintf(err, n, "GPU read failed");
+        rc = -1;
+    }
+    a->synced = 0;
+    free(rec);
+    free(smp);
+    free(pv);
+    free(at);
+    return rc;
+}
+
 /* The projection solver's steps, with the samples of the probes and forces. */
 static int proj_steps(Fl *a, long count, char *err, size_t n) {
+    if (a->pgpu) {
+        return proj_gpu_steps(a, count, err, n);
+    }
     const size_t np = (size_t)a->cfg.nprobe, nf = (size_t)a->cfg.nforce;
     double *pv = (double *)calloc(4 * (np ? np : 1) + 3 * (nf ? nf : 1), sizeof(double));
     if (!pv) {
@@ -920,6 +1009,9 @@ static int fl_accept(void *st, HemWorld *w, int field) {
         read_wall_temperature(a);
     } else {
         return 0;
+    }
+    if (a->pgpu) {
+        return fl_proj_gpu_upload_fields(a->pgpu);
     }
     return a->gpu ? fl_gpu_upload_fields(a->gpu, &a->m) : 0;
 }
@@ -1034,7 +1126,7 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
     b[14] = a->m.units.dt;
     b[15] = (double)a->cfg.nprobe;
     b[16] = (double)a->cfg.nforce;
-    b[17] = a->gpu ? 1.0 : 0.0;
+    b[17] = a->gpu || a->pgpu ? 1.0 : 0.0;
     b[18] = a->heat_total;
     b[19] = a->heat_win;
     b[20] = a->heat_win_t;
@@ -1142,6 +1234,12 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     if (a->proj) {
         fl_proj_unpack_fields(a->proj, a->st.g[0]);
         fl_proj_unpack(a->proj, a->st.f[0], a->st.mac[0]);
+        if (a->pgpu) {
+            if (fl_proj_gpu_upload(a->pgpu) != 0 || fl_proj_gpu_upload_fields(a->pgpu) != 0) {
+                return -1;
+            }
+            a->synced = 1;
+        }
     }
     if (a->gpu) {
         if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0 ||
@@ -1353,6 +1451,9 @@ int fl_module_report(void *state, FlReport *out) {
     out->mass_inflow = a->mass_in;
     out->kinetic_energy = a->ke;
     if (a->proj) {
+        if (pull_state(a) != 0) {
+            return -1;
+        }
         out->pressure_iterations = fl_proj_iterations(a->proj, &out->pressure_residual);
         out->divergence = fl_proj_divergence(a->proj);
     }
@@ -1367,7 +1468,7 @@ int fl_module_report(void *state, FlReport *out) {
     out->heat_to_walls = a->heat_win_t > 0.0 ? a->heat_win / a->heat_win_t : 0.0;
     out->heat_to_walls_total = a->heat_total;
     out->thermal_energy = a->eth;
-    out->on_gpu = a->gpu != NULL;
+    out->on_gpu = a->gpu != NULL || a->pgpu != NULL;
     out->active = m->active;
     out->nforce = a->cfg.nforce;
     out->nplane = a->cfg.nplane;

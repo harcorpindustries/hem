@@ -14,6 +14,7 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
+| Multigrid-preconditioned conjugate gradients for the same operators: coarse levels by Galerkin aggregation of 2 x 2 x 2 cells, one V-cycle of damped Jacobi; masked cells and singular (pure Neumann) operators | `stencil_mg.c` (double) | `hem_gpu_stencil_multigrid`, `hem_gpu_stencil_mgpcg` (float; the cycle, the means and every scalar on the GPU, one readback per four iterations) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`) | — | the shared parameter block and bindings |
 
 ## Poisson solves
@@ -53,3 +54,30 @@ conduction builds it from face conductances and capacities (docs/physics/heat.md
 density pressure projection and electrostatics with a permittivity ([IEC 80000-6:2022](standards.md#em-quantities)) map take the same form.
 The GPU solver reads the coefficients from a buffer the module owns and may rewrite between
 solves, and solves into buffers the module fills and reads with its own kernels.
+
+### Multigrid for masked operators
+
+Jacobi-preconditioned conjugate gradients need more iterations the finer the grid. The pressure
+of incompressible flow needs a solver whose iterations hardly grow: `hem_stencil7_mgpcg`
+preconditions conjugate gradients with one multigrid V-cycle. Its levels are built once from the
+operator (`hem_stencil7_mg_create`):
+
+- **Galerkin aggregation**: each coarse cell is an aggregate of 2 x 2 x 2 fine cells, the
+  restriction sums their residuals and the prolongation adds the coarse correction to each, and
+  the coarse operator is the product `P^T A P`. Every level is therefore symmetric and masked
+  exactly like the fine one whatever the shape of the cells that take part (a body in a flow,
+  a hole), with no geometric rule for walls. Cells with a zero diagonal take no part.
+- **Smoother**: damped Jacobi (0.8), two sweeps before and two after the coarse correction, sixty
+  on the coarsest level: the V-cycle is a symmetric preconditioner, so conjugate gradients
+  converge.
+- **Singular operators**: when no cell holds more on its diagonal than its weights (pure
+  Neumann walls, the pressure of a closed box), the problem is solved orthogonally to the
+  constants: the right side, the residuals and every coarse right side have their mean over the
+  cells that take part removed.
+
+`unit.numerics` checks it against Jacobi-preconditioned conjugate gradients on masked boxes with
+unequal weights along the axes, Neumann and Dirichlet walls and a periodic axis (to 1e-8), and
+that its iterations to 1e-10 stay at or below 40 and at most double from 16 to 64 cells.
+`gpu.numerics` checks the GPU version against the CPU reference (to 1e-4, in at most 40
+iterations to a relative residual of 1e-5). The GPU uploads the CPU's levels, so both run the
+same cycle; its scalars, means and vectors stay on the GPU.

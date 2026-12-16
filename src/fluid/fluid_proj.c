@@ -10,7 +10,8 @@
  *      carry no flux (homogeneous Neumann), pressure faces hold p (Dirichlet half a cell away);
  *   3. u = u* - grad p, so the discrete divergence is zero to the solver's tolerance.
  * The Poisson problem is solved by conjugate gradients preconditioned with one multigrid
- * V-cycle (MGPCG). The coarse levels are the Galerkin products P^T A P with piecewise-constant
+ * V-cycle (MGPCG, the shared numerics' hem_stencil7_mgpcg; the GPU runs the same cycle). The
+ * coarse levels are the Galerkin products P^T A P with piecewise-constant
  * aggregation of 2 x 2 x 2 cells (P^T is the restriction, P the prolongation), so the operator
  * of every level is symmetric and masked exactly like the fine one, whatever the shape of the
  * bodies; the smoother is damped Jacobi, the same before and after the coarse correction, so the
@@ -31,29 +32,14 @@
  */
 #include "fluid/fluid.h"
 
+#include "numerics/stencil.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MG_MAX_LEVELS 14
-#define MG_PRE        2
-#define MG_POST       2
-#define MG_OMEGA      0.8
-#define MG_COARSE_IT  60
-
 static const double k_pi = 3.14159265358979323846;
-
-typedef struct MgLevel {
-    uint32_t n[3];
-    size_t nc;
-    int per[3];
-    double *w[3]; /* weight of the +a face of each cell (to its +a neighbour), 0: none */
-    double *dw;   /* Dirichlet weight of each cell */
-    double *diag;
-    uint8_t *on; /* the cell is an unknown */
-    double *x, *b, *r, *t;
-} MgLevel;
 
 struct FlProj {
     const FlModel *m;
@@ -69,10 +55,9 @@ struct FlProj {
     double tol;
     int max_iter, last_iter;
     double last_res;
-    double t; /* steps taken */
-    MgLevel lev[MG_MAX_LEVELS];
-    int nlev;
-    double *pz, *pp, *pq; /* PCG vectors on the fine level */
+    double t;         /* steps taken */
+    double *coef;     /* the pressure operator: 4 per cell (numerics/stencil.h) */
+    HemStencilMg *mg; /* its multigrid levels */
     /* heat and scalars (the model's advection-diffusion fields, temperature first) */
     int nd;
     int scheme;                                    /* FlAdvection */
@@ -176,20 +161,6 @@ static double vel(const FlProj *P, int a, long x[3], int b, int side, double sel
 
 /* ------------------------------------------------------------------ setup */
 
-static void free_level(MgLevel *L) {
-    for (int a = 0; a < 3; ++a) {
-        free(L->w[a]);
-    }
-    free(L->dw);
-    free(L->diag);
-    free(L->on);
-    free(L->x);
-    free(L->b);
-    free(L->r);
-    free(L->t);
-    memset(L, 0, sizeof *L);
-}
-
 void fl_proj_destroy(FlProj *P) {
     if (!P) {
         return;
@@ -205,9 +176,8 @@ void fl_proj_destroy(FlProj *P) {
     free(P->div);
     free(P->uc);
     free(P->nu);
-    free(P->pz);
-    free(P->pp);
-    free(P->pq);
+    free(P->coef);
+    hem_stencil7_mg_destroy(P->mg);
     for (int k = 0; k < FL_MAX_FIELDS; ++k) {
         free(P->phi[k]);
         free(P->sr[k]);
@@ -219,65 +189,16 @@ void fl_proj_destroy(FlProj *P) {
     }
     free(P->wall_of);
     free(P->wheat);
-    for (int l = 0; l < P->nlev; ++l) {
-        free_level(&P->lev[l]);
-    }
     free(P);
 }
 
-static int alloc_level(MgLevel *L) {
-    const size_t n = L->nc ? L->nc : 1;
-    for (int a = 0; a < 3; ++a) {
-        L->w[a] = (double *)calloc(n, sizeof(double));
-    }
-    L->dw = (double *)calloc(n, sizeof(double));
-    L->diag = (double *)calloc(n, sizeof(double));
-    L->on = (uint8_t *)calloc(n, 1);
-    L->x = (double *)calloc(n, sizeof(double));
-    L->b = (double *)calloc(n, sizeof(double));
-    L->r = (double *)calloc(n, sizeof(double));
-    L->t = (double *)calloc(n, sizeof(double));
-    return L->w[0] && L->w[1] && L->w[2] && L->dw && L->diag && L->on && L->x && L->b && L->r &&
-                   L->t
-               ? 0
-               : -1;
-}
-
-static size_t lidx(const MgLevel *L, long i, long j, long k) {
-    return (size_t)i + (size_t)L->n[0] * ((size_t)j + (size_t)L->n[1] * (size_t)k);
-}
-
-static void level_diag(MgLevel *L) {
-    for (size_t q = 0; q < L->nc; ++q) {
-        L->diag[q] = L->dw[q];
-    }
-    for (long k = 0; k < (long)L->n[2]; ++k) {
-        for (long j = 0; j < (long)L->n[1]; ++j) {
-            for (long i = 0; i < (long)L->n[0]; ++i) {
-                const long x[3] = {i, j, k};
-                const size_t q = lidx(L, i, j, k);
-                for (int a = 0; a < 3; ++a) {
-                    if (L->w[a][q] == 0.0) {
-                        continue;
-                    }
-                    long y[3] = {x[0], x[1], x[2]};
-                    y[a] = (y[a] + 1) % (long)L->n[a];
-                    L->diag[q] += L->w[a][q];
-                    L->diag[lidx(L, y[0], y[1], y[2])] += L->w[a][q];
-                }
-            }
-        }
-    }
-}
-
-/* The fine level from the model: unit weights between fluid cells across faces that momentum
- * updates, Dirichlet weight 2 on pressure and outflow faces. */
-static int build_fine(FlProj *P) {
-    MgLevel *L = &P->lev[0];
-    memcpy(L->n, P->n, sizeof L->n);
-    memcpy(L->per, P->per, sizeof L->per);
-    L->nc = P->nc;
-    if (alloc_level(L) != 0) {
+/* The pressure operator A = -Laplacian on the fluid cells, as numerics/stencil.h's
+ * coefficients: unit weights across faces that momentum updates, Dirichlet weight 2 on pressure
+ * and outflow faces; cells of bodies take no part (diag 0). */
+static int build_operator(FlProj *P, char *err, size_t n) {
+    P->coef = (double *)calloc(4 * (P->nc ? P->nc : 1), sizeof(double));
+    if (!P->coef) {
+        snprintf(err, n, "out of memory for the projection solver");
         return -1;
     }
     for (long k = 0; k < (long)P->n[2]; ++k) {
@@ -288,12 +209,10 @@ static int build_fine(FlProj *P) {
                 if (solid(P, q)) {
                     continue;
                 }
-                L->on[q] = 1;
                 for (int a = 0; a < 3; ++a) {
                     if (P->n[a] == 1) {
                         continue; /* a single cell across: the pressure cannot vary along it */
                     }
-                    /* the +a face */
                     long f[3] = {x[0], x[1], x[2]};
                     f[a] = x[a] + 1;
                     if (x[a] + 1 >= (long)P->n[a]) {
@@ -301,61 +220,33 @@ static int build_fine(FlProj *P) {
                             f[a] = 0;
                         } else {
                             if (open_face(P->m->face[2 * a + 1].type)) {
-                                L->dw[q] += 2.0;
+                                P->coef[4 * q] += 2.0;
                             }
                             f[a] = -1;
                         }
                     }
-                    if (f[a] >= 0 && P->n[a] > 1 && P->fix[a][fidx(P, a, f)] == 0) {
-                        L->w[a][q] = 1.0;
+                    if (f[a] >= 0 && P->fix[a][fidx(P, a, f)] == 0) {
+                        long y[3] = {x[0], x[1], x[2]};
+                        y[a] = f[a] == 0 ? 0 : x[a] + 1;
+                        P->coef[4 * q + 1 + (size_t)a] = 1.0;
+                        P->coef[4 * q] += 1.0;
+                        P->coef[4 * cidx(P, y[0], y[1], y[2])] += 1.0;
                     }
-                    /* the -a box face */
                     if (x[a] == 0 && !P->per[a] && open_face(P->m->face[2 * a].type)) {
-                        L->dw[q] += 2.0;
+                        P->coef[4 * q] += 2.0;
                     }
                 }
             }
         }
     }
-    level_diag(L);
-    return 0;
-}
-
-/* Coarse level l + 1 = P^T A_l P with cells aggregated two by two along every axis. */
-static int build_coarse(FlProj *P, int l) {
-    const MgLevel *F = &P->lev[l];
-    MgLevel *C = &P->lev[l + 1];
-    for (int a = 0; a < 3; ++a) {
-        C->n[a] = (F->n[a] + 1) / 2;
-        C->per[a] = F->per[a];
-    }
-    C->nc = (size_t)C->n[0] * C->n[1] * C->n[2];
-    if (alloc_level(C) != 0) {
-        return -1;
-    }
-    for (long k = 0; k < (long)F->n[2]; ++k) {
-        for (long j = 0; j < (long)F->n[1]; ++j) {
-            for (long i = 0; i < (long)F->n[0]; ++i) {
-                const size_t q = lidx(F, i, j, k);
-                const long X[3] = {i / 2, j / 2, k / 2};
-                const size_t Q = lidx(C, X[0], X[1], X[2]);
-                C->on[Q] |= F->on[q];
-                C->dw[Q] += F->dw[q];
-                const long x[3] = {i, j, k};
-                for (int a = 0; a < 3; ++a) {
-                    if (F->w[a][q] == 0.0) {
-                        continue;
-                    }
-                    const long nb = (x[a] + 1) % (long)F->n[a];
-                    if (nb / 2 != X[a]) { /* the face crosses to the next aggregate */
-                        C->w[a][Q] += F->w[a][q];
-                    }
-                }
-            }
-        }
-    }
-    level_diag(C);
-    return 0;
+    HemStencil7 op;
+    memset(&op, 0, sizeof op);
+    memcpy(op.n, P->n, sizeof op.n);
+    op.periodic = (unsigned)(P->per[0] | P->per[1] << 1 | P->per[2] << 2);
+    op.coef = P->coef;
+    op.offdiag = 1.0;
+    P->mg = hem_stencil7_mg_create(&op, err, n);
+    return P->mg ? 0 : -1;
 }
 
 /* The fields' arrays: values, right sides, diffusivities (lattice units, from the model's
@@ -430,10 +321,7 @@ FlProj *fl_proj_create(const FlModel *m, double tol, int max_iter, int scheme, c
     P->div = (double *)calloc(nc, sizeof(double));
     P->uc = (double *)calloc(3 * nc, sizeof(double));
     P->nu = (double *)calloc(nc, sizeof(double));
-    P->pz = (double *)calloc(nc, sizeof(double));
-    P->pp = (double *)calloc(nc, sizeof(double));
-    P->pq = (double *)calloc(nc, sizeof(double));
-    bad |= !P->p || !P->div || !P->uc || !P->nu || !P->pz || !P->pp || !P->pq;
+    bad |= !P->p || !P->div || !P->uc || !P->nu;
     bad |= fields_init(P) != 0;
     if (bad) {
         fl_proj_destroy(P);
@@ -475,23 +363,9 @@ FlProj *fl_proj_create(const FlModel *m, double tol, int max_iter, int scheme, c
             }
         }
     }
-    P->nlev = 1;
-    if (build_fine(P) != 0) {
+    if (build_operator(P, err, n) != 0) {
         fl_proj_destroy(P);
-        snprintf(err, n, "out of memory for the projection solver");
         return NULL;
-    }
-    while (P->nlev < MG_MAX_LEVELS) {
-        const MgLevel *L = &P->lev[P->nlev - 1];
-        if (L->nc <= 8 || (L->n[0] <= 1 && L->n[1] <= 1 && L->n[2] <= 1)) {
-            break;
-        }
-        if (build_coarse(P, P->nlev - 1) != 0) {
-            fl_proj_destroy(P);
-            snprintf(err, n, "out of memory for the projection solver");
-            return NULL;
-        }
-        ++P->nlev;
     }
     return P;
 }
@@ -840,189 +714,21 @@ static void scalars_step(FlProj *P) {
     }
 }
 
-/* ------------------------------------------------------------------ multigrid */
-
-static void level_apply(const MgLevel *L, const double *x, double *y) {
-    for (size_t q = 0; q < L->nc; ++q) {
-        y[q] = L->on[q] ? L->diag[q] * x[q] : 0.0;
-    }
-    for (long k = 0; k < (long)L->n[2]; ++k) {
-        for (long j = 0; j < (long)L->n[1]; ++j) {
-            for (long i = 0; i < (long)L->n[0]; ++i) {
-                const long X[3] = {i, j, k};
-                const size_t q = lidx(L, i, j, k);
-                for (int a = 0; a < 3; ++a) {
-                    const double w = L->w[a][q];
-                    if (w == 0.0) {
-                        continue;
-                    }
-                    long Y[3] = {X[0], X[1], X[2]};
-                    Y[a] = (Y[a] + 1) % (long)L->n[a];
-                    const size_t r = lidx(L, Y[0], Y[1], Y[2]);
-                    y[q] -= w * x[r];
-                    y[r] -= w * x[q];
-                }
-            }
-        }
-    }
-}
-
-static void jacobi(MgLevel *L, int sweeps) {
-    for (int s = 0; s < sweeps; ++s) {
-        level_apply(L, L->x, L->t);
-        for (size_t q = 0; q < L->nc; ++q) {
-            if (L->on[q] && L->diag[q] > 0.0) {
-                L->x[q] += MG_OMEGA * (L->b[q] - L->t[q]) / L->diag[q];
-            }
-        }
-    }
-}
-
-/* Remove the mean over the unknowns when the level has no Dirichlet face (the operator's null
- * space is the constants). */
-static void level_mean_free(const MgLevel *L, double *v, int singular) {
-    if (!singular) {
-        return;
-    }
-    double s = 0.0;
-    size_t c = 0;
-    for (size_t q = 0; q < L->nc; ++q) {
-        if (L->on[q]) {
-            s += v[q];
-            ++c;
-        }
-    }
-    const double mean = c ? s / (double)c : 0.0;
-    for (size_t q = 0; q < L->nc; ++q) {
-        v[q] = L->on[q] ? v[q] - mean : 0.0;
-    }
-}
-
-static void vcycle(FlProj *P, int l, int singular) {
-    MgLevel *L = &P->lev[l];
-    if (l == P->nlev - 1) {
-        jacobi(L, MG_COARSE_IT);
-        return;
-    }
-    jacobi(L, MG_PRE);
-    level_apply(L, L->x, L->t);
-    for (size_t q = 0; q < L->nc; ++q) {
-        L->r[q] = L->on[q] ? L->b[q] - L->t[q] : 0.0;
-    }
-    MgLevel *C = &P->lev[l + 1];
-    memset(C->b, 0, C->nc * sizeof(double));
-    memset(C->x, 0, C->nc * sizeof(double));
-    for (long k = 0; k < (long)L->n[2]; ++k) {
-        for (long j = 0; j < (long)L->n[1]; ++j) {
-            for (long i = 0; i < (long)L->n[0]; ++i) {
-                C->b[lidx(C, i / 2, j / 2, k / 2)] += L->r[lidx(L, i, j, k)];
-            }
-        }
-    }
-    level_mean_free(C, C->b, singular);
-    vcycle(P, l + 1, singular);
-    for (long k = 0; k < (long)L->n[2]; ++k) {
-        for (long j = 0; j < (long)L->n[1]; ++j) {
-            for (long i = 0; i < (long)L->n[0]; ++i) {
-                const size_t q = lidx(L, i, j, k);
-                if (L->on[q]) {
-                    L->x[q] += C->x[lidx(C, i / 2, j / 2, k / 2)];
-                }
-            }
-        }
-    }
-    jacobi(L, MG_POST);
-}
-
-/* z = M r: one V-cycle from zero. */
-static void precondition(FlProj *P, const double *r, double *z, int singular) {
-    MgLevel *L = &P->lev[0];
-    memcpy(L->b, r, L->nc * sizeof(double));
-    memset(L->x, 0, L->nc * sizeof(double));
-    vcycle(P, 0, singular);
-    memcpy(z, L->x, L->nc * sizeof(double));
-    level_mean_free(L, z, singular);
-}
-
-static double dot_on(const MgLevel *L, const double *a, const double *b) {
-    double s = 0.0;
-    for (size_t q = 0; q < L->nc; ++q) {
-        if (L->on[q]) {
-            s += a[q] * b[q];
-        }
-    }
-    return s;
-}
+/* ------------------------------------------------------------------ the pressure solve */
 
 int fl_proj_poisson(FlProj *P, const double *rhs, double *x) {
-    MgLevel *L = &P->lev[0];
-    int singular = 1;
-    for (size_t q = 0; q < L->nc && singular; ++q) {
-        singular = !(L->on[q] && L->dw[q] > 0.0);
+    HemSolveStats st;
+    const int rc = hem_stencil7_mgpcg(P->mg, rhs, x, P->tol, P->max_iter, &st);
+    P->last_iter = st.iterations;
+    P->last_res = st.rel_residual;
+    return rc;
+}
+
+const double *fl_proj_operator(const FlProj *P, const HemStencilMg **mg) {
+    if (mg) {
+        *mg = P->mg;
     }
-    double *r = L->r, *z = P->pz, *p = P->pp, *Ap = P->pq;
-    /* the right side, compatible when singular */
-    double *b = L->t; /* scratch until the first V-cycle */
-    double bn = 0.0;
-    for (size_t q = 0; q < L->nc; ++q) {
-        b[q] = L->on[q] ? rhs[q] : 0.0;
-    }
-    level_mean_free(L, b, singular);
-    bn = sqrt(dot_on(L, b, b));
-    level_apply(L, x, Ap);
-    for (size_t q = 0; q < L->nc; ++q) {
-        r[q] = L->on[q] ? b[q] - Ap[q] : 0.0;
-    }
-    level_mean_free(L, r, singular);
-    double rn = sqrt(dot_on(L, r, r));
-    P->last_iter = 0;
-    P->last_res = bn > 0.0 ? rn / bn : 0.0;
-    if (bn == 0.0 || rn <= P->tol * bn) {
-        level_mean_free(L, x, singular);
-        return 0;
-    }
-    /* the V-cycle uses L->r and L->t: keep r apart */
-    double *rr = (double *)malloc(L->nc * sizeof(double));
-    if (!rr) {
-        return -1;
-    }
-    memcpy(rr, r, L->nc * sizeof(double));
-    precondition(P, rr, z, singular);
-    memcpy(p, z, L->nc * sizeof(double));
-    double rz = dot_on(L, rr, z);
-    int it = 0;
-    for (; it < P->max_iter; ++it) {
-        level_apply(L, p, Ap);
-        const double pAp = dot_on(L, p, Ap);
-        if (!(pAp > 0.0)) {
-            break;
-        }
-        const double alpha = rz / pAp;
-        for (size_t q = 0; q < L->nc; ++q) {
-            if (L->on[q]) {
-                x[q] += alpha * p[q];
-                rr[q] -= alpha * Ap[q];
-            }
-        }
-        level_mean_free(L, rr, singular);
-        rn = sqrt(dot_on(L, rr, rr));
-        if (rn <= P->tol * bn) {
-            ++it;
-            break;
-        }
-        precondition(P, rr, z, singular);
-        const double rz2 = dot_on(L, rr, z);
-        const double beta = rz2 / rz;
-        rz = rz2;
-        for (size_t q = 0; q < L->nc; ++q) {
-            p[q] = L->on[q] ? z[q] + beta * p[q] : 0.0;
-        }
-    }
-    free(rr);
-    level_mean_free(L, x, singular);
-    P->last_iter = it;
-    P->last_res = rn / bn;
-    return rn <= P->tol * bn ? 0 : 1;
+    return P->coef;
 }
 
 /* ------------------------------------------------------------------ steps */
@@ -1381,4 +1087,39 @@ void fl_proj_unpack(FlProj *P, const double *src, double *mac) {
     if (mac) {
         write_mac(P, mac);
     }
+}
+
+void fl_proj_view(FlProj *P, FlProjView *v) {
+    memset(v, 0, sizeof *v);
+    memcpy(v->n, P->n, sizeof v->n);
+    memcpy(v->nf, P->nf, sizeof v->nf);
+    memcpy(v->per, P->per, sizeof v->per);
+    v->nc = P->nc;
+    for (int a = 0; a < 3; ++a) {
+        v->fcount[a] = P->fcount[a];
+        v->u[a] = P->u[a];
+        v->ro[a] = P->ro[a];
+        v->fix[a] = P->fix[a];
+    }
+    v->p = P->p;
+    v->nu = P->nu;
+    v->nd = P->nd;
+    for (int k = 0; k < P->nd; ++k) {
+        v->phi[k] = P->phi[k];
+        v->so[k] = P->so[k];
+        v->dif[k] = P->dif[k];
+    }
+    v->scheme = P->scheme;
+    v->have_old = &P->have_old;
+    v->t = &P->t;
+    v->tol = P->tol;
+    v->max_iter = P->max_iter;
+    v->last_iter = &P->last_iter;
+    v->last_res = &P->last_res;
+    v->coef = P->coef;
+    v->mg = P->mg;
+}
+
+void fl_proj_refresh_mac(FlProj *P, double *mac) {
+    write_mac(P, mac);
 }

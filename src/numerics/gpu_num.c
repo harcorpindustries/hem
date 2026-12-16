@@ -39,15 +39,21 @@ enum {
     K_ST_APPLY,
     K_ST_PRECOND,
     K_VSUB,
+    K_MG_APPLY,
+    K_MG_JACOBI,
+    K_MG_RESTRICT,
+    K_MG_PROLONG,
+    K_MG_DEMEAN,
     K_COUNT
 };
 
 static const char *const k_entry[K_COUNT] = {
-    "lap_apply",     "residual", "rbgs",   "jacobi",       "restrict_fw",   "prolong_add",
-    "vzero",         "vcopy",    "vsum",   "vsumsq",       "vdot",          "finalize",
-    "axpy",          "xpby",     "scopy",  "scan_block",   "scan_add",      "scan_total",
-    "scatter_index", "rng_fill", "flag01", "transfer_tri", "transfer_cons", "st7_apply",
-    "st7_precond",   "vsub"};
+    "lap_apply",     "residual", "rbgs",     "jacobi",       "restrict_fw",   "prolong_add",
+    "vzero",         "vcopy",    "vsum",     "vsumsq",       "vdot",          "finalize",
+    "axpy",          "xpby",     "scopy",    "scan_block",   "scan_add",      "scan_total",
+    "scatter_index", "rng_fill", "flag01",   "transfer_tri", "transfer_cons", "st7_apply",
+    "st7_precond",   "vsub",     "mg_apply", "mg_jacobi",    "mg_restrict",   "mg_prolong",
+    "mg_demean"};
 
 #define GROUP        256u
 #define SLOTS        2048u /* parameter slots per submit */
@@ -773,7 +779,7 @@ struct HemGpuPoisson {
     double fnorm;
 };
 
-enum { SL_RZ = 0, SL_PQ = 1, SL_RZN = 2 };
+enum { SL_RZ = 0, SL_PQ = 1, SL_RZN = 2, SL_MEAN = 3 };
 
 static Params params_grid(const HemGrid3 *g) {
     Params p;
@@ -1081,7 +1087,15 @@ struct HemGpuStencil {
     unsigned periodic;
     WGPUBuffer coef; /* the caller's */
     WGPUBuffer x, b, r, z, p, q;
+    /* multigrid levels (hem_gpu_stencil_multigrid) */
+    int mg_nlev, mg_singular;
+    WGPUBuffer mg_coef;
+    WGPUBuffer mg_x[HEM_MG_MAX_LEVELS], mg_bt[HEM_MG_MAX_LEVELS];
+    uint32_t mg_off[HEM_MG_MAX_LEVELS], mg_count[HEM_MG_MAX_LEVELS];
+    uint32_t mg_dims[HEM_MG_MAX_LEVELS][3], mg_active[HEM_MG_MAX_LEVELS];
 };
+
+static void mg_release(HemGpuStencil *st);
 
 static Params st_params(const HemGpuStencil *st, double offdiag) {
     Params p;
@@ -1137,6 +1151,7 @@ void hem_gpu_stencil_destroy(HemGpuStencil *st) {
     if (!st) {
         return;
     }
+    mg_release(st);
     WGPUBuffer bs[6] = {st->x, st->b, st->r, st->z, st->p, st->q};
     for (int i = 0; i < 6; ++i) {
         if (bs[i]) {
@@ -1274,6 +1289,313 @@ int hem_gpu_stencil_solve(HemGpuStencil *st, double offdiag, int zero_x, double 
             sv.rel_residual = sqrt(tt) / bnorm;
             rc = sv.rel_residual <= rel_tol ? 0 : 1;
         }
+    }
+    if (rc >= 0 && hem_gpu_num_flush(num) != 0) {
+        rc = -1;
+    }
+    sv.converged = rc == 0;
+    if (stats) {
+        *stats = sv;
+    }
+    return rc;
+}
+
+/* ------------------------------------------------------------------ multigrid preconditioning
+ * The levels of a HemStencilMg (numerics/stencil.h) on the GPU: their coefficients in one buffer,
+ * x and bt (b, then the scratch t) per level; one V-cycle with damped Jacobi, the same as the CPU
+ * reference's, preconditions the conjugate gradients. Everything stays on the GPU: a singular
+ * operator's means are summed into scalar slots and removed by a kernel. */
+
+#define MG_PRE       2
+#define MG_POST      2
+#define MG_OMEGA     0.8f
+#define MG_COARSE_IT 60
+
+static void mg_release(HemGpuStencil *st) {
+    for (int l = 0; l < st->mg_nlev; ++l) {
+        WGPUBuffer bs[2] = {st->mg_x[l], st->mg_bt[l]};
+        for (int i = 0; i < 2; ++i) {
+            if (bs[i]) {
+                hem_gpu_num_forget(st->num, bs[i]);
+                wgpuBufferRelease(bs[i]);
+            }
+        }
+        st->mg_x[l] = st->mg_bt[l] = NULL;
+    }
+    if (st->mg_coef) {
+        hem_gpu_num_forget(st->num, st->mg_coef);
+        wgpuBufferRelease(st->mg_coef);
+        st->mg_coef = NULL;
+    }
+    st->mg_nlev = 0;
+}
+
+int hem_gpu_stencil_multigrid(HemGpuStencil *st, const HemStencilMg *mg, char *err,
+                              size_t err_size) {
+    mg_release(st);
+    const int nlev = hem_stencil7_mg_levels(mg);
+    uint64_t words = 0;
+    uint32_t n0[3];
+    size_t act = 0;
+    hem_stencil7_mg_coef(mg, 0, n0, &act);
+    if (n0[0] != st->dims[0] || n0[1] != st->dims[1] || n0[2] != st->dims[2]) {
+        snprintf(err, err_size, "multigrid: its grid is not the stencil's");
+        return -1;
+    }
+    for (int l = 0; l < nlev; ++l) {
+        uint32_t n[3];
+        hem_stencil7_mg_coef(mg, l, n, &act);
+        st->mg_off[l] = (uint32_t)words;
+        st->mg_count[l] = n[0] * n[1] * n[2];
+        memcpy(st->mg_dims[l], n, sizeof n);
+        st->mg_active[l] = (uint32_t)act;
+        words += 4u * (uint64_t)st->mg_count[l];
+    }
+    float *host = (float *)malloc((size_t)words * sizeof(float));
+    st->mg_coef = hem_gpu_num_buffer(st->num, "mg-coef", words * 4u);
+    int rc = host && st->mg_coef ? 0 : -1;
+    for (int l = 0; rc == 0 && l < nlev; ++l) {
+        uint32_t n[3];
+        const double *c = hem_stencil7_mg_coef(mg, l, n, NULL);
+        for (uint64_t i = 0; i < 4u * (uint64_t)st->mg_count[l]; ++i) {
+            host[st->mg_off[l] + i] = (float)c[i];
+        }
+        st->mg_x[l] = hem_gpu_num_buffer(st->num, "mg-x", (uint64_t)st->mg_count[l] * 4u);
+        st->mg_bt[l] = hem_gpu_num_buffer(st->num, "mg-bt", (uint64_t)st->mg_count[l] * 8u);
+        st->mg_nlev = l + 1;
+        rc = st->mg_x[l] && st->mg_bt[l] ? 0 : -1;
+    }
+    if (rc == 0) {
+        rc = hem_gpu_num_upload(st->num, st->mg_coef, 0, host, words * 4u);
+    }
+    free(host);
+    if (rc != 0) {
+        mg_release(st);
+        snprintf(err, err_size, "multigrid: GPU buffers failed");
+        return -1;
+    }
+    st->mg_singular = hem_stencil7_mg_singular(mg);
+    return 0;
+}
+
+static Params mg_params(const HemGpuStencil *st, int l) {
+    Params p;
+    memset(&p, 0, sizeof p);
+    p.nx = st->mg_dims[l][0];
+    p.ny = st->mg_dims[l][1];
+    p.nz = st->mg_dims[l][2];
+    p.n = st->mg_count[l];
+    p.u2 = st->periodic;
+    p.u3 = st->mg_off[l];
+    p.omega = 1.0f;
+    return p;
+}
+
+/* v -= its mean over the level's active cells (singular operators only); recorded */
+static int mg_demean(HemGpuStencil *st, int l, WGPUBuffer v) {
+    if (!st->mg_singular || st->mg_active[l] == 0) {
+        return 0;
+    }
+    HemGpuNum *num = st->num;
+    const uint32_t n = st->mg_count[l];
+    const uint32_t g = groups_of(n);
+    Params p = params_n(n);
+    p.u1 = S_SCALARS;
+    Params f = params_n(0);
+    f.u0 = SL_MEAN;
+    f.u1 = S_SCALARS;
+    f.u2 = g;
+    Params d = mg_params(st, l);
+    d.u0 = SL_MEAN;
+    d.omega = (float)(1.0 / (double)st->mg_active[l]);
+    if (dispatch(num, K_SUM, v, NULL, NULL, &p, n) != 0 ||
+        dispatch(num, K_FINAL, NULL, NULL, NULL, &f, 1) != 0) {
+        return -1;
+    }
+    return dispatch(num, K_MG_DEMEAN, v, NULL, st->mg_coef, &d, n);
+}
+
+static int mg_smooth(HemGpuStencil *st, int l, int sweeps) {
+    Params p = mg_params(st, l);
+    for (int s = 0; s < sweeps; ++s) {
+        if (dispatch(st->num, K_MG_APPLY, st->mg_x[l], st->mg_bt[l], st->mg_coef, &p,
+                     st->mg_count[l]) != 0) {
+            return -1;
+        }
+        Params j = p;
+        j.omega = MG_OMEGA;
+        if (dispatch(st->num, K_MG_JACOBI, st->mg_x[l], st->mg_bt[l], st->mg_coef, &j,
+                     st->mg_count[l]) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int mg_vcycle(HemGpuStencil *st, int l) {
+    if (l == st->mg_nlev - 1) {
+        return mg_smooth(st, l, MG_COARSE_IT);
+    }
+    HemGpuNum *num = st->num;
+    if (mg_smooth(st, l, MG_PRE) != 0) {
+        return -1;
+    }
+    Params a = mg_params(st, l);
+    if (dispatch(num, K_MG_APPLY, st->mg_x[l], st->mg_bt[l], st->mg_coef, &a, st->mg_count[l]) !=
+        0) {
+        return -1;
+    }
+    Params r = mg_params(st, l);
+    r.cx = st->mg_dims[l + 1][0];
+    r.cy = st->mg_dims[l + 1][1];
+    r.cz = st->mg_dims[l + 1][2];
+    r.u0 = st->mg_count[l];
+    r.n = st->mg_count[l + 1];
+    if (dispatch(num, K_MG_RESTRICT, st->mg_bt[l], st->mg_bt[l + 1], st->mg_coef, &r,
+                 st->mg_count[l + 1]) != 0 ||
+        hem_gpu_num_zero(num, st->mg_x[l + 1], st->mg_count[l + 1]) != 0 ||
+        mg_demean(st, l + 1, st->mg_bt[l + 1]) != 0 || mg_vcycle(st, l + 1) != 0) {
+        return -1;
+    }
+    Params pr = mg_params(st, l);
+    pr.cx = r.cx;
+    pr.cy = r.cy;
+    pr.cz = r.cz;
+    if (dispatch(num, K_MG_PROLONG, st->mg_x[l], st->mg_x[l + 1], st->mg_coef, &pr,
+                 st->mg_count[l]) != 0) {
+        return -1;
+    }
+    return mg_smooth(st, l, MG_POST);
+}
+
+/* z = M r: one V-cycle from zero; recorded */
+static int mg_precondition(HemGpuStencil *st) {
+    HemGpuNum *num = st->num;
+    if (hem_gpu_num_copy(num, st->r, st->mg_bt[0], st->n) != 0 ||
+        hem_gpu_num_zero(num, st->mg_x[0], st->n) != 0 || mg_vcycle(st, 0) != 0 ||
+        hem_gpu_num_copy(num, st->mg_x[0], st->z, st->n) != 0) {
+        return -1;
+    }
+    return mg_demean(st, 0, st->z);
+}
+
+/* q = A v with the multigrid's fine coefficients */
+static int mg_fine_apply(HemGpuStencil *st, WGPUBuffer v, WGPUBuffer out) {
+    Params a = mg_params(st, 0);
+    return dispatch(st->num, K_ST_APPLY, v, out, st->mg_coef, &a, st->n);
+}
+
+static int mg_residual(HemGpuStencil *st) {
+    Params v = params_n(st->n);
+    if (mg_fine_apply(st, st->x, st->q) != 0 ||
+        dispatch(st->num, K_VSUB, st->r, st->b, st->q, &v, st->n) != 0) {
+        return -1;
+    }
+    return mg_demean(st, 0, st->r);
+}
+
+static int mg_restart(HemGpuStencil *st) {
+    if (mg_precondition(st) != 0 || hem_gpu_num_copy(st->num, st->z, st->p, st->n) != 0) {
+        return -1;
+    }
+    return dot_to_slot(st->num, st->r, st->z, st->n, SL_RZ);
+}
+
+static int mg_iteration(HemGpuStencil *st) {
+    HemGpuNum *num = st->num;
+    const uint32_t n = st->n;
+    Params v = params_n(n), cp = params_n(0);
+    Params ax = v, xp = v;
+    ax.u0 = SL_RZ;
+    ax.u1 = SL_PQ;
+    xp.u0 = SL_RZN;
+    xp.u1 = SL_RZ;
+    cp.u0 = SL_RZ;
+    cp.u1 = SL_RZN;
+    if (mg_fine_apply(st, st->p, st->q) != 0 || dot_to_slot(num, st->p, st->q, n, SL_PQ) != 0) {
+        return -1;
+    }
+    ax.omega = 1.0f;
+    if (dispatch(num, K_AXPY, st->x, st->p, NULL, &ax, n) != 0) {
+        return -1;
+    }
+    ax.omega = -1.0f;
+    if (dispatch(num, K_AXPY, st->r, st->q, NULL, &ax, n) != 0 || mg_demean(st, 0, st->r) != 0 ||
+        mg_precondition(st) != 0 || dot_to_slot(num, st->r, st->z, n, SL_RZN) != 0 ||
+        dispatch(num, K_XPBY, st->p, st->z, NULL, &xp, n) != 0 ||
+        dispatch(num, K_SCOPY, NULL, NULL, NULL, &cp, 1) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int hem_gpu_stencil_mgpcg(HemGpuStencil *st, int zero_x, double rel_tol, int max_iter,
+                          HemSolveStats *stats) {
+    HemGpuNum *num = st->num;
+    HemSolveStats sv = {0, 0.0, 0};
+    const uint32_t n = st->n;
+    int rc = num->failed || max_iter < 0 || st->mg_nlev == 0 ? -1 : 1;
+    double bb = 0.0;
+    if (rc == 1 && zero_x && hem_gpu_num_zero(num, st->x, n) != 0) {
+        rc = -1;
+    }
+    if (rc == 1 && mg_demean(st, 0, st->b) != 0) {
+        rc = -1;
+    }
+    if (rc == 1 && hem_gpu_num_sumsq(num, st->b, n, &bb) != 0) {
+        rc = -1;
+    }
+    const double bnorm = sqrt(bb);
+    if (rc == 1 && bnorm == 0.0) {
+        rc = hem_gpu_num_zero(num, st->x, n) != 0 ? -1 : 0;
+    }
+    if (rc == 1 && (mg_residual(st) != 0 || mg_restart(st) != 0)) {
+        rc = -1;
+    }
+    const int check = 4;
+    for (int it = 0; rc == 1 && it < max_iter; ++it) {
+        if (mg_iteration(st) != 0) {
+            rc = -1;
+            break;
+        }
+        sv.iterations = it + 1;
+        if ((it + 1) % check != 0 && it + 1 != max_iter) {
+            continue;
+        }
+        double rr = 0.0;
+        if (hem_gpu_num_sumsq(num, st->r, n, &rr) != 0) {
+            rc = -1;
+            break;
+        }
+        if (sqrt(rr) > rel_tol * bnorm) {
+            continue;
+        }
+        double tt = 0.0;
+        if (mg_residual(st) != 0 || hem_gpu_num_sumsq(num, st->r, n, &tt) != 0) {
+            rc = -1;
+            break;
+        }
+        sv.rel_residual = sqrt(tt) / bnorm;
+        if (sv.rel_residual <= rel_tol) {
+            rc = 0;
+            break;
+        }
+        if (mg_restart(st) != 0) {
+            rc = -1;
+            break;
+        }
+    }
+    if (rc == 1) {
+        double tt = 0.0;
+        if (mg_residual(st) != 0 || hem_gpu_num_sumsq(num, st->r, n, &tt) != 0) {
+            rc = -1;
+        } else {
+            sv.rel_residual = sqrt(tt) / bnorm;
+            rc = sv.rel_residual <= rel_tol ? 0 : 1;
+        }
+    }
+    if (rc >= 0 && mg_demean(st, 0, st->x) != 0) {
+        rc = -1;
     }
     if (rc >= 0 && hem_gpu_num_flush(num) != 0) {
         rc = -1;
