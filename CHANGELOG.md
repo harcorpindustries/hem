@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The timeline row gains previous and next frame buttons around Play (now the white primary),
+  **Go to** with a typed step, and **Speed** (0.25x, 1x, 4x, 16x, 30 fps, 60 fps); Shift with
+  Left and Right steps ten frames, and J, K and L step back, pause and play. MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  `timeline_seek` takes `step`, `speed` and `play`.
 - Settings > Appearance: interface size, glass (Auto, On, Off), glass transparency (a slider
   that only biases the adaptive tint, never under 4.5:1), increase contrast, reduce motion and
   the refraction bend, with a live preview of glass over a sample gradient. Each is saved in the
@@ -71,6 +75,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
+- No corner is rounder than 8 px at 1x (scaled with the interface size): panels, glass, menus,
+  sheets and dialogs drop from 12 px to 8 px, and a circle larger than that, such as a big
+  slider knob, is drawn as a square with 8 px corners. Only status dots and small round marks
+  stay round. A user exception to the Harc design system's 12 px radii, held by the tokens,
+  the renderer and a new lint (`unit.radius_cap`).
 - Switches, slider handles, round buttons, icons and every other shape are drawn as exact vector
   shapes: each is one quad whose shader works out its edge from the shape's distance, so
   nothing shows facets at large sizes on high-density screens. Text keeps its glyph atlas.
@@ -144,6 +153,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- After a run, the playback bar no longer disappears when the slice shows another plane than
+  the recorded one: it is shown whenever there is a recording, in the slice and the 3D view, and
+  offers **Recorded plane** (also Simulation > Show recorded plane and MCP `timeline_seek`
+  `recorded_plane`) to go back to it.
 - The 3D view's bar no longer runs over the Simulation panel when the view is narrow: it is
   clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
   its switches without their words (names and tooltips kept). The accessibility walk now fails
@@ -154,6 +167,30 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   bar sits in the timeline's band as on the slice, and the hint line is gone, so the view keeps
   that space; the gestures are in Help > Keyboard shortcuts and the command palette, under
   Navigate. A GUI check fails if two labels on the 3D view overlap.
+
+## [1.8.4] - 2026-12-16
+
+### Added
+
+- Tests on high-density displays. CI now checks the layout of the main window, the welcome
+  screen and the Settings sheet on a 2x Wayland display (Weston nested in Xvfb), on X11 at 200 %
+  and 150 % and on Windows at 150 % and 175 % (the most a CI runner's display allows): the framebuffer matches the window size and
+  scale, the interface takes the display's scale, and nothing lies outside the window.
+  `hem --layout-out` also reports the platform, the window size, the content scale, the
+  display's work area and, on macOS, the window's backing scale and the layer's
+  `contentsScale`. `tests/gui/hidpi_mac.py` checks that those two agree; it runs on macOS
+  CI and by hand on a Retina Mac before each release, which would have caught the 1.8.2
+  regression.
+
+### Fixed
+
+- App: a run no longer pauses while a menu of the menu bar is open, a window is moved or an
+  open or save panel is up (while a window's edge is dragged it still waits, so the picture
+  follows the edge). The system runs its own event loop then, and
+  the frame loop that steps the solver waited for it; a timer that loop runs too (macOS: a
+  run-loop timer in the common modes; Windows: a window timer, acted on only inside those loops) now steps the solver and draws
+  the frame while the loop is held. `gui.modal_run` holds the loop during a run (on macOS with
+  the Simulation menu open) and checks the solver went on.
 
 ## [1.8.3] - 2026-12-15
 
@@ -1803,7 +1840,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.4...HEAD
+[1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1

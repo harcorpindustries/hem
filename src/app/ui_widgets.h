@@ -21,6 +21,7 @@ typedef enum HemIcon {
     HEM_ICON_PLAY,
     HEM_ICON_PAUSE,
     HEM_ICON_STEP,
+    HEM_ICON_STEP_BACK, /* the step mirrored: one frame back */
     HEM_ICON_RESET,
     HEM_ICON_LOAD,
     HEM_ICON_RELOAD,
