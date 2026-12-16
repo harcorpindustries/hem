@@ -87,7 +87,7 @@ targets live in `tests/fuzz/`; each is a libFuzzer entry point (`LLVMFuzzerTestO
 | --- | --- | --- | --- |
 | `fuzz_scene` | Scene documents, version 1 and 2 (`hem_scene_parse_json`) | `examples/`, `examples/world/` | A scene that loads is written out and loads again |
 | `fuzz_stl` | STL meshes, binary and ASCII (`hem_mesh_load_stl`, through a temporary file), then the voxeliser (`hem_mesh_contains`) at three scales | `examples/meshes/`, `corpus/stl/` | The triangle count matches |
-| `fuzz_wav` | WAV files: PCM 8 to 32 bit, float 32 and 64 bit, `WAVE_FORMAT_EXTENSIBLE`, odd-sized chunks (`ac_wav_read`) | `corpus/wav/` | Every sample is finite; a refused file returns nothing |
+| `fuzz_wav` | WAV files: PCM 8 to 32 bit, float 32 and 64 bit, `WAVE_FORMAT_EXTENSIBLE`, odd-sized chunks (`hem_wav_read`, `src/numerics/signal.c`, shared by the wave modules) | `corpus/wav/` | Every sample is finite; a refused file returns nothing |
 | `fuzz_checkpoint` | World checkpoints and the heat and acoustics states in them (`hem_world_load_memory`), with the checksums recomputed so inputs get past them | `corpus/checkpoint/` (the world's own checkpoint, edited) | |
 | `fuzz_mcp` | MCP JSON-RPC ([JSON-RPC 2.0](standards.md#json-rpc)) messages, one per line, on a fresh server (`mcp_server_handle`): the handshake revisions and revision 2026-07-28, batches, malformed messages, resources, prompts and the session tools | `corpus/mcp/` | |
 | `fuzz_parse_num` | Strict number parsing (`hem_parse_*`) | `corpus/parse_num/` | A value accepted is in range; a refused call leaves its output alone |

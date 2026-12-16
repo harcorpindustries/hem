@@ -69,17 +69,15 @@ typedef enum AcSourceKind {
 
 /* The signals are the shared ones (numerics/signal.h). */
 typedef HemSignalKind AcSignal;
-enum {
-    AC_SIG_GAUSSIAN = HEM_SIG_GAUSSIAN,
-    AC_SIG_GAUSSIAN_DERIVATIVE = HEM_SIG_GAUSSIAN_DERIVATIVE,
-    AC_SIG_RICKER = HEM_SIG_RICKER,
-    AC_SIG_SINE = HEM_SIG_SINE,
-    AC_SIG_TONE_BURST = HEM_SIG_TONE_BURST,
-    AC_SIG_CHIRP = HEM_SIG_CHIRP,
-    AC_SIG_IMPULSE = HEM_SIG_IMPULSE,
-    AC_SIG_NOISE = HEM_SIG_NOISE,
-    AC_SIG_WAV = HEM_SIG_WAV
-};
+#define AC_SIG_GAUSSIAN            HEM_SIG_GAUSSIAN
+#define AC_SIG_GAUSSIAN_DERIVATIVE HEM_SIG_GAUSSIAN_DERIVATIVE
+#define AC_SIG_RICKER              HEM_SIG_RICKER
+#define AC_SIG_SINE                HEM_SIG_SINE
+#define AC_SIG_TONE_BURST          HEM_SIG_TONE_BURST
+#define AC_SIG_CHIRP               HEM_SIG_CHIRP
+#define AC_SIG_IMPULSE             HEM_SIG_IMPULSE
+#define AC_SIG_NOISE               HEM_SIG_NOISE
+#define AC_SIG_WAV                 HEM_SIG_WAV
 
 /* One boundary condition, resolved. */
 typedef struct AcBoundary {

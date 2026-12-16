@@ -699,7 +699,7 @@ Rules:
 
 ### Constant-Q attenuation by standard linear solids
 
-- **Standard:** no formal standard. H. Emmerich and M. Korn, "Incorporation of attenuation into time-domain computations of seismic wave fields", Geophysics 52(9), 1252–1264 (1987); J. O. A. Robertsson, J. O. Blanch and W. W. Symes, "Viscoelastic finite-difference modeling", Geophysics 59(9), 1444–1456 (1994).
+- **Standard:** no formal standard. H. Emmerich and M. Korn, "Incorporation of attenuation into time-domain computations of seismic wave fields", Geophysics 52(9), 1252–1264 (1987); J. O. A. Robertsson, J. O. Blanch and William W. Symes, "Viscoelastic finite-difference modeling", Geophysics 59(9), 1444–1456 (1994).
 - **Edition:** 1987 and 1994 papers
 - **Status:** no formal standard
 - **Last checked:** 2026-12-16
