@@ -842,8 +842,26 @@ void hem_view3d_orbit(HemView3D *v, double dx, double dy) {
     v->pitch = fmax(-1.55, fmin(1.55, v->pitch));
 }
 
+void hem_view3d_set_safe(HemView3D *v, float x, float y, float w, float h) {
+    v->sx = x;
+    v->sy = y;
+    v->sw = w;
+    v->sh = h;
+}
+
+/* the safe area, or the whole viewport */
+static void safe_rect(const HemView3D *v, double r[4]) {
+    const int ok = v->sw > 1.0f && v->sh > 1.0f;
+    r[0] = ok ? v->sx : v->vx;
+    r[1] = ok ? v->sy : v->vy;
+    r[2] = ok ? v->sw : v->vw;
+    r[3] = ok ? v->sh : v->vh;
+}
+
 void hem_view3d_pan(HemView3D *v, double dx, double dy) {
-    const double s = 2.0 * v->dist * tan(0.5 * v->fov) / (v->vh > 1.0f ? v->vh : 1.0f);
+    double sr[4];
+    safe_rect(v, sr);
+    const double s = 2.0 * v->dist * tan(0.5 * v->fov) / (sr[3] > 1.0 ? sr[3] : 1.0);
     for (int a = 0; a < 3; ++a) {
         v->target[a] += (-v->right[a] * dx + v->up[a] * dy) * s;
     }
@@ -868,8 +886,17 @@ static void camera_basis(HemView3D *v) {
     v_norm(v->up);
 }
 
-/* column-major view-projection (WebGPU depth 0..1) */
-static void view_proj(const HemView3D *v, double aspect, float out[16]) {
+/* column-major view-projection (WebGPU depth 0..1), framed on the safe area: the field of
+ * view spans the safe area's height and its centre is the safe area's centre, then a lens
+ * shift and scale carry that onto the whole viewport the view is drawn into */
+static void view_proj(const HemView3D *v, float out[16]) {
+    double sr[4];
+    safe_rect(v, sr);
+    const double fw = v->vw > 1.0f ? v->vw : 1.0, fh = v->vh > 1.0f ? v->vh : 1.0;
+    const double aspect = sr[2] / sr[3];
+    const double kx = sr[2] / fw, ky = sr[3] / fh;
+    const double ox = 2.0 * ((sr[0] + 0.5 * sr[2]) - (v->vx + 0.5 * fw)) / fw;
+    const double oy = -2.0 * ((sr[1] + 0.5 * sr[3]) - (v->vy + 0.5 * fh)) / fh;
     const double nearp = 0.01 * v->dist, farp = 20.0 * v->dist + 4.0 * v->extent;
     const double f = 1.0 / tan(0.5 * v->fov);
     double V[16] = {0};
@@ -883,8 +910,10 @@ static void view_proj(const HemView3D *v, double aspect, float out[16]) {
     V[14] = v_dot(v->fwd, v->eye);
     V[15] = 1.0;
     double P[16] = {0};
-    P[0] = f / aspect;
-    P[5] = f;
+    P[0] = f / aspect * kx;
+    P[5] = f * ky;
+    P[8] = -ox; /* x_clip += ox * w_clip, with w_clip = -z_view */
+    P[9] = -oy;
     P[10] = farp / (nearp - farp);
     P[11] = -1.0;
     P[14] = nearp * farp / (nearp - farp);
@@ -1034,7 +1063,7 @@ void hem_view3d_prepare(HemView3D *v, const HemScene *scene, const HemFdtdSetup 
     camera_basis(v);
     Uniforms U;
     memset(&U, 0, sizeof U);
-    view_proj(v, (double)w / (double)h, U.mvp);
+    view_proj(v, U.mvp);
     if (!mat4_inverse(U.mvp, v->inv_vp)) {
         memset(v->inv_vp, 0, sizeof v->inv_vp);
     }
@@ -1328,16 +1357,18 @@ HemPick hem_view3d_pick(const HemView3D *v, const HemScene *scene, double px, do
     if (!scene || v->vw < 2.0f || v->vh < 2.0f) {
         return best;
     }
-    const double nx = (px - v->vx) / v->vw * 2.0 - 1.0;
-    const double ny = 1.0 - (py - v->vy) / v->vh * 2.0;
-    const double th = tan(0.5 * v->fov), aspect = (double)v->vw / (double)v->vh;
+    double sr[4];
+    safe_rect(v, sr); /* the camera is framed on the safe area (view_proj) */
+    const double nx = (px - sr[0]) / sr[2] * 2.0 - 1.0;
+    const double ny = 1.0 - (py - sr[1]) / sr[3] * 2.0;
+    const double th = tan(0.5 * v->fov), aspect = sr[2] / sr[3];
     double d[3];
     for (int a = 0; a < 3; ++a) {
         d[a] = v->fwd[a] + nx * th * aspect * v->right[a] + ny * th * v->up[a];
     }
     v_norm(d);
     /* pick tolerance: a few pixels at the target distance */
-    const double tol = V3D_PICK_PX * 2.0 * v->dist * th / v->vh;
+    const double tol = V3D_PICK_PX * 2.0 * v->dist * th / sr[3];
     const double ms = 0.012 * scene_extent(scene);
     double tbest = DBL_MAX, tvac = DBL_MAX;
     HemPick vac = {0, 0};

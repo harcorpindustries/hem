@@ -2,6 +2,7 @@
 
 #include "app/glass_tint.h"
 #include "app/theme.h"
+#include "app/ui_drawdata.h"
 #include "hem/hem.h"
 
 #include <math.h>
@@ -13,6 +14,16 @@
 
 static int g_solid, g_reduce_motion;
 static float g_solidness;
+
+static int g_bend = 1;
+
+void hem_ui_set_bend(int on) {
+    g_bend = on != 0;
+}
+
+int hem_ui_bend(void) {
+    return g_bend;
+}
 
 void hem_ui_set_glass_solidness(float s) {
     g_solidness = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
@@ -58,7 +69,9 @@ void hem_ui_glass(struct nk_command_buffer *cv, struct nk_rect r, float radius, 
     if (!cv || r.w <= 0.0f || r.h <= 0.0f) {
         return;
     }
-    const int q = (int)lroundf(fminf(fmaxf(radius, 0.0f), 1000.0f) * 4.0f);
+    /* whole px, as Nuklear keeps a rectangle's rounding, so the glass and the shapes drawn on
+     * it have the same corners */
+    const int q = (int)floorf(fminf(fmaxf(radius, 0.0f), hem_ui_radius_cap())) * 4;
     nk_push_custom(cv, r, record, nk_handle_id((q << 8) | (flags & 0xFF)));
 }
 
@@ -405,7 +418,7 @@ int hem_glass_prepare(HemGlass *g, const HemGlassLayer *layers, int n, uint32_t 
         /* rule (e): the stronger blur and no bend over the live view; rule (c): no bend
          * under Reduce Motion */
         const float blur_px = (moving ? HEM_UI_GLASS_BLUR_LIVE : HEM_UI_GLASS_BLUR_STATIC) * scale;
-        const float bend = moving || reduce_motion ? 0.0f : HEM_UI_GLASS_BEND_PX * scale;
+        const float bend = moving || reduce_motion || !g_bend ? 0.0f : HEM_UI_GLASS_BEND_PX * scale;
         g->blur[i] = !solid;
         g->any_blur |= g->blur[i];
         /* the blur level: halve until sigma is at most 6 texels */

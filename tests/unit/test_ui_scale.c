@@ -1,9 +1,10 @@
 /*
- * The adaptive interface size (src/app/ui_scale.c; DESIGN.md, "Adaptive size"): the density
- * from a monitor's physical size, Auto's fine-tuning toward a 21 arcminute capital height at
- * 600 mm within its bounds of the system's scale, the fallbacks when the size is missing or
- * implausible, the floors (16 arcminutes, a 24 px row at least 24 CSS reference pixels), and
- * the layout classes' hysteresis.
+ * The interface size (src/app/ui_scale.c; DESIGN.md, "Interface size"): 100 % is exactly the
+ * system's scale; the 5 % steps; the density from a monitor's physical size; the comfortable
+ * mode's fine-tuning toward a 21 arcminute capital height at 600 mm within its bounds; the
+ * fallbacks when the size is missing or implausible; the floors (a 24 px row at least 24 CSS
+ * reference pixels; 16 arcminutes in the comfortable mode); the work-area cap; and the layout
+ * classes' hysteresis.
  */
 #include "hem_test.h"
 
@@ -39,7 +40,7 @@ static void test_density(void) {
     CHECK(hem_screen_ppi(&aspect, &src) == 0.0 && src == HEM_SCALE_IMPLAUSIBLE);
 }
 
-static void test_auto(void) {
+static void test_comfortable(void) {
     static const struct {
         const char *name;
         int w, h, mm_w, mm_h;
@@ -54,7 +55,10 @@ static void test_auto(void) {
     for (size_t i = 0; i < sizeof k / sizeof k[0]; ++i) {
         const HemScreen s = screen(k[i].w, k[i].h, k[i].mm_w, k[i].mm_h, k[i].os);
         HemScaleInfo info;
-        const float sc = hem_ui_scale_compute(&s, 0, &info);
+        /* 100 %: exactly the system's scale, as HEM 1.8 drew */
+        CHECK(hem_ui_scale_compute(&s, 100, 0, NULL) == k[i].os);
+        /* comfortable for this screen */
+        const float sc = hem_ui_scale_compute(&s, 100, 1, &info);
         printf("  %-30s %4.0f ppi: scale %.3f (x%.2f of the system's), capital %.1f'\n", k[i].name,
                info.ppi, sc, info.factor, info.cap_arcmin);
         CHECK(info.source == HEM_SCALE_PHYSICAL);
@@ -68,7 +72,7 @@ static void test_auto(void) {
     /* a dense display where the system's scale is already large: Auto brings it toward 21' */
     const HemScreen big = screen(2560, 1600, 286, 179, 4.0f);
     HemScaleInfo bi;
-    hem_ui_scale_compute(&big, 0, &bi);
+    hem_ui_scale_compute(&big, 100, 1, &bi);
     CHECK(bi.factor < 1.0f);
     CHECK(fabs(bi.cap_arcmin - HEM_UI_ARCMIN_TARGET) < 2.5);
 }
@@ -77,31 +81,73 @@ static void test_fallback(void) {
     /* no physical size: the system's scale, nothing finer */
     const HemScreen none = screen(1920, 1080, 0, 0, 1.5f);
     HemScaleInfo info;
-    CHECK(hem_ui_scale_compute(&none, 0, &info) == 1.5f);
+    CHECK(hem_ui_scale_compute(&none, 100, 1, &info) == 1.5f);
     CHECK(info.source == HEM_SCALE_NO_SIZE && info.ppi == 0.0f);
     const HemScreen junk = screen(1920, 1080, 16, 9, 1.0f);
-    CHECK(hem_ui_scale_compute(&junk, 0, &info) == 1.0f && info.source == HEM_SCALE_IMPLAUSIBLE);
+    CHECK(hem_ui_scale_compute(&junk, 100, 1, &info) == 1.0f &&
+          info.source == HEM_SCALE_IMPLAUSIBLE);
     /* a chosen size: that share of the system's scale */
-    CHECK(hem_ui_scale_compute(&none, 200, NULL) == 3.0f);
-    /* below the system's scale without a density to check against: held at the system's */
-    CHECK(hem_ui_scale_compute(&none, 75, &info) == 1.5f && info.floored);
+    CHECK(hem_ui_scale_compute(&none, 200, 0, NULL) == 3.0f);
+    /* every 5 % step, exactly */
+    CHECK(fabsf(hem_ui_scale_compute(&none, 115, 0, NULL) - 1.725f) < 1e-5f);
+    /* below the system's scale with no density to check: as asked */
+    CHECK(fabsf(hem_ui_scale_compute(&none, 75, 0, &info) - 1.125f) < 1e-5f && !info.floored);
 }
 
 static void test_floors(void) {
-    /* 75 % on a 92 ppi monitor would put the capital under 16' and a row under 24 CSS px */
+    /* a chosen size is the system's scale times the percentage, never floored: 75 % on a
+     * 92 ppi monitor is 0.75 (2.5.8's 24 CSS px are the system's logical px) */
     const HemScreen d24 = screen(1920, 1080, 531, 299, 1.0f);
     HemScaleInfo info;
-    hem_ui_scale_compute(&d24, 75, &info);
-    CHECK(info.floored);
-    CHECK(info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+    CHECK(hem_ui_scale_compute(&d24, 75, 0, &info) == 0.75f && !info.floored);
+    /* comfortable, 75 %: the floors hold there, the capital at 16' or more and a row at
+     * least 24 CSS reference pixels */
+    hem_ui_scale_compute(&d24, 75, 1, &info);
+    CHECK(info.floored && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
     const double row_mm = HEM_UI_ROW * info.scale * 25.4 / info.ppi;
     const double ref_mm = HEM_UI_TARGET_CSS_PX * HEM_UI_VIEW_MM *
                           tan(HEM_UI_REF_PX_DEG * 3.14159265358979323846 / 180.0);
-    CHECK(row_mm >= ref_mm - 1e-9);
-    /* 75 % on a dense laptop panel: allowed, the floors hold anyway */
-    const HemScreen lap = screen(2560, 1600, 286, 179, 2.0f);
-    hem_ui_scale_compute(&lap, 75, &info);
-    CHECK(info.scale >= 1.5f && info.cap_arcmin >= HEM_UI_ARCMIN_MIN);
+    CHECK(row_mm >= ref_mm - 1e-4); /* (the scale is a float) */
+    /* the platform's own size (100 %) is never raised by a floor */
+    hem_ui_scale_compute(&d24, 100, 0, &info);
+    CHECK(info.scale == 1.0f && !info.floored);
+}
+
+static void test_macbook(void) {
+    /* a 14 in MacBook Pro (M3 Pro): a 3024 x 1964 panel, 302 x 196 mm. macOS gives the mode in
+     * points; at the default "1512 x 982" the backing store is the panel, 254 px per inch */
+    HemScreen mbp = screen(1512, 982, 302, 196, 2.0f);
+    mbp.mode_in_points = 1;
+    mbp.work_w = 3024;
+    mbp.work_h = 1900;
+    int src = -1;
+    CHECK(fabs(hem_screen_ppi(&mbp, &src) - 254.3) < 1.0 && src == HEM_SCALE_PHYSICAL);
+    /* at "More Space", 1800 x 1169 points, HEM draws a 3600 x 2338 backing store that macOS
+     * scales down onto the panel: 304 of the px HEM draws per inch, which is what sizes them */
+    HemScreen more = screen(1800, 1169, 302, 196, 2.0f);
+    more.mode_in_points = 1;
+    more.work_w = 3600;
+    more.work_h = 2276;
+    CHECK(fabs(hem_screen_ppi(&more, &src) - 302.8) < 1.5);
+    /* every choice its own size: 75, 100 and 125 % are 1.5, 2.0 and 2.5, on both settings */
+    const HemScreen *both[2] = {&mbp, &more};
+    for (int k = 0; k < 2; ++k) {
+        HemScaleInfo i75, i100, i125;
+        const float s75 = hem_ui_scale_compute(both[k], 75, 0, &i75);
+        const float s100 = hem_ui_scale_compute(both[k], 100, 0, &i100);
+        const float s125 = hem_ui_scale_compute(both[k], 125, 0, &i125);
+        printf("  MacBook Pro 14 in (%s): 75 %% %.3f, 100 %% %.3f, 125 %% %.3f, at most %d %%\n",
+               k ? "More Space" : "default", s75, s100, s125, i100.max_pct);
+        CHECK(s75 == 1.5f && s100 == 2.0f && s125 == 2.5f);
+        CHECK(s75 < s100 && s100 < s125);
+        CHECK(i75.pct == 75 && i100.pct == 100 && i125.pct == 125);
+    }
+    /* the work area's end: 200 % on the default setting would leave 756 x 475 points, so the
+     * slider ends at the largest 5 % step that leaves 960 x 540 (155 %), and 200 % is held at
+     * the cap, which the size in effect reports (156 %) */
+    HemScaleInfo top;
+    hem_ui_scale_compute(&mbp, 200, 0, &top);
+    CHECK(top.capped && top.max_pct == 155 && top.pct >= top.max_pct && top.pct < 160);
 }
 
 static void test_work_area_cap(void) {
@@ -111,7 +157,7 @@ static void test_work_area_cap(void) {
     lap.work_w = 2560;
     lap.work_h = 1600;
     HemScaleInfo info;
-    const float s = hem_ui_scale_compute(&lap, 200, &info);
+    const float s = hem_ui_scale_compute(&lap, 200, 0, &info);
     CHECK(info.capped);
     CHECK(2560.0f / s >= (float)HEM_UI_LEAST_W && 1600.0f / s >= (float)HEM_UI_LEAST_H - 1.0f);
     CHECK(s < 4.0f);
@@ -119,7 +165,7 @@ static void test_work_area_cap(void) {
     HemScreen fhd = screen(1920, 1080, 0, 0, 1.0f);
     fhd.work_w = 1920;
     fhd.work_h = 1080;
-    CHECK(hem_ui_scale_compute(&fhd, 200, &info) == 2.0f && !info.capped);
+    CHECK(hem_ui_scale_compute(&fhd, 200, 0, &info) == 2.0f && !info.capped);
 }
 
 static void test_layout_class(void) {
@@ -141,9 +187,10 @@ static void test_layout_class(void) {
 
 int main(void) {
     RUN_TEST(test_density);
-    RUN_TEST(test_auto);
+    RUN_TEST(test_comfortable);
     RUN_TEST(test_fallback);
     RUN_TEST(test_floors);
+    RUN_TEST(test_macbook);
     RUN_TEST(test_work_area_cap);
     RUN_TEST(test_layout_class);
     return TEST_EXIT();

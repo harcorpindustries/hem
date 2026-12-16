@@ -38,7 +38,17 @@ typedef struct HemTimeline {
     int cursor;
     int playing; /* playing recorded frames forward */
     double play_acc;
+    int speed; /* HEM_TL_SPEED_*: how fast playback goes */
 } HemTimeline;
+
+/* playback speeds (the timeline's Speed menu, MCP timeline_seek speed): multiples of the
+ * 30 recorded frames a second of 1x, or a fixed rate */
+enum { HEM_TL_SPEEDS = 6, HEM_TL_SPEED_1X = 1 };
+extern const char *const hem_timeline_speed_names[HEM_TL_SPEEDS];
+/** Frames a second at speed `speed`. */
+double hem_timeline_fps(int speed);
+/** The recorded frame for solver step `step`: the last one at or before it (0 if none). */
+int hem_timeline_frame_at_step(const HemTimeline *t, uint32_t step);
 
 int hem_timeline_init(HemTimeline *t, HemGpu *gpu);
 void hem_timeline_destroy(HemTimeline *t);
