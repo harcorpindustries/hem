@@ -458,7 +458,7 @@ static void test_meshes(void) {
              "\"material\":\"pec\",\"file\":\"%s\",\"scale\":0.002}]}",
              stl, stl);
     HemScene s;
-    hem_scene_init(&s);
+    memset(&s, 0, sizeof s); /* the parser initialises it */
     CHECK(hem_scene_parse_json(scene, &s, err, sizeof err) == 0);
     if (err[0]) {
         fprintf(stderr, "  mesh scene: %s\n", err);
@@ -491,7 +491,7 @@ static void test_meshes(void) {
         fprintf(stderr, "  mesh load: %s\n", err);
     }
     HemScene s2;
-    hem_scene_init(&s2);
+    memset(&s2, 0, sizeof s2); /* the parser initialises it */
     CHECK(q.scene && hem_scene_parse_json(q.scene, &s2, err, sizeof err) == 0);
     char d1[65];
     CHECK(hem_project_scene_digest(&s2, d1) == 0 && strcmp(d0, d1) == 0);
@@ -502,7 +502,7 @@ static void test_meshes(void) {
     hem_project_init(&r);
     CHECK(hem_project_load(ref, &r, NULL, NULL, 0, err, sizeof err) == 0); /* the text loads */
     HemScene s3;
-    hem_scene_init(&s3);
+    memset(&s3, 0, sizeof s3); /* the parser initialises it */
     CHECK(r.scene && hem_scene_parse_json(r.scene, &s3, err, sizeof err) == -1); /* no file */
     hem_scene_free(&s3);
     hem_project_free(&r);
