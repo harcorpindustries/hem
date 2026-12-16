@@ -387,7 +387,7 @@ static void side_bar(App *app, struct nk_rect b, void *st, const char *mname) {
         return;
     }
     g_say = app->w->nk;
-    char v[64], t[96];
+    char v[160], t[96];
     float y = b.y + S(14);
     text_at(cv, app->w->nk->style.font, b.x + S(10), y, mname, HEM_COL_TITLE, 0);
     y += S(22);
