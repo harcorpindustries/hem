@@ -3736,10 +3736,22 @@ void hem_confirm_dialog(App *app) {
     nk_style_pop_style_item(ctx);
 }
 
+/* The bar's Loop and markers button opens the timeline's context menu on the frame after its
+ * click, so the release that pressed it can't also pick the menu item under the pointer. */
+static struct {
+    const void *win; /* the window whose button was pressed, or NULL */
+    float x, y;
+    int keyboard;
+} g_tl_menu;
+
 /* Timeline under the field view: play the recorded frames, scrub, or go back to live. */
 static void timeline_bar(App *app) {
     HemTimeline *tl = &app->tl;
     HemSim *sim = &app->sim;
+    if (g_tl_menu.win == (const void *)app->w) {
+        g_tl_menu.win = NULL;
+        hem_menu_context_open(app, HEM_CTX_TIMELINE, g_tl_menu.x, g_tl_menu.y, g_tl_menu.keyboard);
+    }
     /* shown whenever there is a recording, in the slice and the 3D view; on another plane
      * than the recorded one it stays usable (probes, charts and particles follow it) and offers
      * to go back to that plane */
@@ -3869,8 +3881,12 @@ static void timeline_bar(App *app) {
         nk_layout_space_push(ctx, nk_rect(x, cy, btn, row_h));
         if (hem_ui_icon_button(ctx, HEM_ICON_MORE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
                                "Loop and markers (I, O, M)", app->w->scale)) {
-            hem_menu_context_open(app, HEM_CTX_TIMELINE, r.x + x, r.y + cy + row_h,
-                                  hem_ui_focus_active());
+            /* from the button's top: a menu ends there when it opens upward, as it does from
+             * the bar along the view's bottom */
+            g_tl_menu.win = (const void *)app->w;
+            g_tl_menu.x = r.x + x;
+            g_tl_menu.y = r.y + cy;
+            g_tl_menu.keyboard = hem_ui_focus_active();
         }
         x += btn + group;
         const uint32_t step = tl->reviewing ? tl->step[tl->cursor] : hem_sim_step_index(sim);
