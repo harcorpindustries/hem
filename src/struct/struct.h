@@ -400,6 +400,9 @@ double sm_module_face_mean(void *state, int axis, double at, int c);
 double sm_module_mean_stress(void *state, int c);
 const double *sm_module_frequencies(void *state, int *count);
 const SmModes *sm_module_modes(void *state);
+/* Modal analysis: show mode `mode` (1-based) in the fields now, as option mode_shown does at
+ * the start. 0, or -1 (no modes, or out of range). */
+int sm_module_show_mode(void *state, int mode);
 int sm_module_probe_find(void *state, const char *name);
 /* A probe's samples: 6 per sample (velocity x y z, displacement x y z), sample i at (i + 1) dt. */
 const double *sm_module_probe_series(void *state, int probe, size_t *count, double *dt);

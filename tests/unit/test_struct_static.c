@@ -444,9 +444,53 @@ static void test_checkpoint(void) {
     hem_world_destroy(b);
 }
 
+/* The example scenes load and solve: the bracket on its wall bends down under its loads, and
+ * its modes come out positive and ascending. */
+static void test_examples(const char *dir) {
+    static const char *const names[] = {"struct_bracket.json", "struct_bracket_modes.json"};
+    for (size_t i = 0; dir && i < sizeof names / sizeof names[0]; ++i) {
+        char path[1024], err[1024] = "";
+        snprintf(path, sizeof path, "%s/world/%s", dir, names[i]);
+        HemScene s;
+        int ok = hem_scene_load_json(path, &s, err, sizeof err) == 0;
+        HemWorld *w = ok ? hem_world_from_scene(&s, err, sizeof err) : NULL;
+        if (ok) {
+            hem_scene_free(&s);
+        }
+        if (w && hem_world_step(w, 1.0) != 0) {
+            snprintf(err, sizeof err, "%s", hem_world_error(w));
+            hem_world_destroy(w);
+            w = NULL;
+        }
+        void *st = w ? sm_state(w, "bracket") : NULL;
+        SmReport r;
+        memset(&r, 0, sizeof r);
+        ok = st && sm_module_report(st, &r) == 0;
+        if (ok && r.analysis == SM_STATIC) {
+            const double tip = sm_module_face_mean(st, 0, 0.15, 2);
+            printf("  example %s: %d solid cells, tip %.4g mm, von Mises up to %.4g MPa, %d "
+                   "iterations\n",
+                   names[i], r.active, 1e3 * tip, r.vm_max / 1e6, r.iterations);
+            CHECK(tip < 0.0 && r.vm_max > 0.0 && r.residual <= 1e-8);
+        } else if (ok) {
+            int count = 0;
+            const double *f = sm_module_frequencies(st, &count);
+            printf("  example %s: %d solid cells, %d modes from %.5g Hz to %.5g Hz\n", names[i],
+                   r.active, count, f && count ? f[0] : 0.0, f && count ? f[count - 1] : 0.0);
+            CHECK(f && count == 6 && f[0] > 0.0);
+            for (int k = 1; f && k < count; ++k) {
+                CHECK(f[k] >= f[k - 1]);
+            }
+        } else {
+            printf("  example %s: %s\n", names[i], err);
+        }
+        CHECK(ok);
+        hem_world_destroy(w);
+    }
+}
+
 int main(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
+    test_examples(argc > 1 ? argv[1] : NULL);
     RUN_TEST(test_element);
     RUN_TEST(test_uniaxial);
     RUN_TEST(test_gravity);
