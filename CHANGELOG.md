@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- The `.hem` project container (Phase 11b, first part): a versioned header, chunks compressed
+  with Zstandard ([RFC 8878](docs/standards.md#zstd)) and checked by SHA-256
+  ([FIPS 180-4](docs/standards.md#sha2)), binary32 ([IEEE 754-2019](docs/standards.md#ieee-754))
+  arrays byte-shuffled before compression, and a JSON ([RFC 8259](docs/standards.md#json))
+  manifest found from a fixed trailer, so a large file opens without reading its chunks. The
+  reader treats every file as untrusted (size and count limits, every offset, name and digest
+  checked, non-finite values refused) and says which format and HEM a newer file needs; the
+  writer saves through a `.part` file that is flushed, read back and checked before it
+  replaces the target. Specified in [docs/hem-format.md](docs/hem-format.md) with the media
+  type `application/vnd.harcorp.hem` ([RFC 6838](docs/standards.md#media-types)); tested by
+  `unit.hemfile` and the new `hemfile` fuzz target. Zstandard 1.6.0 (BSD-3-Clause) joins the
+  pinned dependencies.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added

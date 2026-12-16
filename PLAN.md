@@ -502,6 +502,8 @@ reported per run so the saving is visible. Requirement IDs are added to
 
 ## Phase 11b—HEM project files (.hem): save, resume and replay
 
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-PRJ-001, REQ-PRJ-002, REQ-PRJ-003, REQ-PRJ-004.
+
 1. **One project file.** A `.hem` file holds the scene, materials, settings and workspace
    layout, and optionally the run's state and its recording, so a project reopens exactly as it
    was left. Save, Save As, autosave and crash recovery. Scene `.json` files still import and

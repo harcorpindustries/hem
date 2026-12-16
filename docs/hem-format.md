@@ -1,0 +1,137 @@
+# HEM project file format (.hem)
+
+A `.hem` file holds one HEM project: the scene, its materials, settings and workspace layout,
+and optionally the state of a run and its recording, so a project reopens exactly as it was
+left. This page specifies the container (the bytes on disk) and the contents of a project.
+The reader is `src/io/hemfile.c`; the project layer that fills it is described under
+[Project contents](#project-contents).
+
+- **Media type:** `application/vnd.harcorp.hem`, a vendor-tree name after
+  [RFC 6838](standards.md#media-types) (clause 3.2). Registration with IANA is planned; until then the name is
+  used as is.
+- **File extension:** `.hem`.
+- **Format version:** 1.0.0. The version follows
+  [Semantic Versioning 2.0.0](standards.md#semver): a new minor version only adds things older readers may skip,
+  and a new major version is not readable by older HEM. Every later HEM opens every older file;
+  a file that needs a newer HEM says which format and which HEM wrote it.
+
+## Layout
+
+All integers are little-endian. Offsets are from the start of the file.
+
+| Part | Bytes | Contents |
+| --- | --- | --- |
+| Header | 16 | Signature `89 48 45 4D 0D 0A 1A 0A` (`\x89HEM\r\n\x1A\n`), then `u16` major, `u16` minor, `u16` patch of the format version, then `u16` flags (0) |
+| Chunks | any | Each chunk's bytes, back to back, in the order they were written |
+| Manifest | any | The manifest's JSON ([RFC 8259](standards.md#json)) text as one Zstandard ([RFC 8878](standards.md#zstd)) frame |
+| Trailer | 64 | `u64` manifest offset, `u64` manifest bytes in the file, `u64` manifest bytes decoded, the SHA-256 digest ([FIPS 180-4](standards.md#sha2)) of the decoded manifest (32 bytes), then the signature `48 45 4D 2D 45 4E 44 1A` (`HEM-END\x1A`) |
+
+The signature's first byte has the high bit set and it holds a CR LF pair and a Ctrl-Z, as the
+PNG ([PNG 3rd ed. (W3C 2025)](standards.md#png)) signature does, so a file damaged by a text-mode transfer is recognised at once.
+A reader finds the manifest from the trailer, so it can open a file of any size by reading
+its first 16 and last 64 bytes and the manifest; chunks are read only when they are needed.
+
+## Manifest
+
+The manifest is a JSON object:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `media_type` | string | `application/vnd.harcorp.hem` |
+| `version` | string | The format version, `MAJOR.MINOR.PATCH`; must equal the header's |
+| `requires` | string | The oldest format version a reader must support to read this file |
+| `writer` | string | The program that wrote the file, as `HEM 1.10.0` |
+| `created`, `modified` | string | When the project was first saved and when this file was written, as ISO 8601 ([ISO 8601-1:2019](standards.md#iso-8601)) UTC times of the form `YYYY-MM-DDThh:mm:ssZ` |
+| `chunks` | array | One entry per chunk (below) |
+| `meta` | object | Optional: what the project layer keeps about the file without reading chunks (state, title, times; see [Project contents](#project-contents)) |
+
+Unknown keys are ignored, so a newer minor version can add keys.
+
+Each chunk entry:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | Unique in the file; 1 to 128 bytes of `A–Z a–z 0–9 . _ -` and `/`, where `/` separates path segments, no segment is empty, `.` or `..`, and the name does not start or end with `/` |
+| `dtype` | string | `bytes` (opaque), `json` (UTF-8 JSON text) or `f32` (little-endian IEEE 754 ([IEEE 754-2019](standards.md#ieee-754)) binary32 values, every one finite) |
+| `filter` | string | `none`, or `shuffle4`: the bytes of 4-byte values grouped by significance before compression (all first bytes, then all second bytes, and so on); lossless |
+| `codec` | string | `zstd` (one Zstandard frame with its content size), or `none` (the bytes as they are, for data that is already compressed) |
+| `offset` | integer | Where the chunk's bytes start |
+| `stored` | integer | How many bytes it takes in the file |
+| `size` | integer | How many bytes it has once decoded (and unfiltered) |
+| `sha256` | string | The SHA-256 digest of the decoded, unfiltered bytes, as 64 lowercase hexadecimal digits |
+| `required` | boolean | Optional, default `false`: a reader that does not know this chunk's `dtype`, `filter` or `codec` must refuse the file. A chunk that is not required is skipped by such a reader |
+| `attrs` | object | Optional: what the project layer records with the chunk (its shape, unit, time) |
+
+The digest covers the data after decoding, so it checks the compression, the filter and the
+storage together. Binary32 values are little-endian on every machine; a reader on a
+big-endian machine swaps them.
+
+## Limits
+
+Every reader applies these limits and refuses a file that breaks one, before it allocates
+memory for it:
+
+| Limit | Value |
+| --- | --- |
+| File size | 1 TiB |
+| Decoded size of one chunk | 64 GiB |
+| Chunks in a file | 65,536 |
+| Decoded manifest | 16 MiB |
+| Chunk name | 128 bytes |
+| Zstandard window | 128 MiB (window log 27) |
+| A JSON chunk, read whole | 64 MiB |
+
+A caller that reads a chunk into memory gives its own limit as well (the project layer uses
+the size its scene implies).
+
+## Reading untrusted files
+
+A `.hem` file may come from anyone, so the reader treats every byte as untrusted:
+
+1. The signature, version and flags of the header are checked. A file of a newer major
+   version is refused with the version it has.
+2. The trailer must end with its signature and point at a manifest that lies between the
+   header and the trailer and is no larger than the limit.
+3. The manifest is decoded into a buffer of exactly the size the trailer gives, and its digest
+   must match. It must be one JSON object with no NUL byte.
+4. Its `media_type`, `version` (equal to the header's) and `requires` are checked: a file that
+   requires a newer format is refused with the format it needs and the HEM that wrote it.
+   `created` and `modified` must be valid times.
+5. Every chunk entry is checked: a valid and unique name, known kinds (or not required), whole
+   integers for the offsets and sizes, a 64-digit digest, and an extent inside the chunk area
+   that overlaps no other chunk. A stored-as-is chunk has `stored` equal to `size`; binary32
+   and shuffled chunks have sizes that are multiples of 4.
+6. A chunk is decoded only when it is read, into a buffer of exactly `size` bytes: a frame that
+   would decode to more is refused, and so is one that decodes to less or has bytes after its
+   end. Its digest must match, and binary32 data must hold no NaN or infinity.
+
+Each refusal says what is wrong. Nothing in the file can make the reader write outside its
+buffers, allocate past the limits, or return data other than what was written: a change that
+does not change the data (such as a Zstandard window size) reads back the same values, and
+every other change is refused. `unit.hemfile` checks every one-byte change and every
+truncation of a sample file, and the `hemfile` fuzz target ([Fuzzing](testing.md#fuzzing))
+runs the reader on generated and mutated files.
+
+## Writing safely
+
+A file is written to `<name>.part` beside the target. When every chunk is written, the
+manifest and trailer follow, the file is flushed to the disk (`fsync`, or `_commit` on
+Windows), read back and checked chunk by chunk, and only then renamed over the target (an
+atomic rename; `MoveFileEx` with write-through on Windows). A full disk, a crash or a power
+cut while saving therefore leaves the previous file as it was, never a damaged one. A
+failed or abandoned write removes the `.part` file.
+
+## Compression
+
+- Chunks are compressed with Zstandard at level 3 unless the writer asks for another level
+  (1 to 19). Any level decodes with the same decoder.
+- Binary32 arrays are shuffled (`shuffle4`) before compression: field values change slowly in
+  space, so their exponent bytes repeat and compress well.
+- Project state and run state are always stored losslessly. Data that is already compressed
+  (a PNG thumbnail) is stored as is.
+
+## Project contents
+
+The chunks a project holds are added by the project layer and listed here as they are
+introduced. Chunk names a reader does not know are skipped, unless they are marked
+`required`.

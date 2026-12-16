@@ -67,6 +67,15 @@ The test approach is in [testing.md](testing.md).
 | REQ-DOC-002 | Undo shall restore the document exactly as it was before the edit, and a batch shall undo as one step. | Phase C0 | T | `unit.history`, `unit.doc` |
 | REQ-DOC-003 | Removing or renaming an entity shall update or remove everything that refers to it. | Phase C0 | T | `unit.entity` |
 
+## Project files
+
+| ID | Requirement | Source | Verification | Tests |
+| --- | --- | --- | --- | --- |
+| REQ-PRJ-001 | The `.hem` container shall store every chunk losslessly, compressed with Zstandard ([RFC 8878](standards.md#zstd)) and checked by its SHA-256 digest ([FIPS 180-4](standards.md#sha2)), and read back exactly the bytes and binary32 ([IEEE 754-2019](standards.md#ieee-754)) values written. | Phase 11b | T | `unit.hemfile` |
+| REQ-PRJ-002 | The reader shall treat every file as untrusted: it shall apply the stated size and count limits before allocating, refuse a damaged, truncated, overlapping or non-finite chunk with a message, and never return data other than what was written. | Phase 11b, Phase 14 | T | `unit.hemfile`, `fuzz.hemfile` |
+| REQ-PRJ-003 | Every later HEM shall open a file of an earlier format version, and a file that needs a newer HEM shall be refused with the format version it needs and the HEM that wrote it. | Phase 11b | T | `unit.hemfile` |
+| REQ-PRJ-004 | Saving shall never leave a damaged file at the target path: the file shall be written beside it, flushed to the disk, read back and checked, and only then renamed over it. | Phase 11b, Phase 12d | T | `unit.hemfile` |
+
 ## Scene format and option schema
 
 | ID | Requirement | Source | Verification | Tests |

@@ -91,6 +91,8 @@ set(HEM_CORE_SOURCES
   src/io/out_csv.c
   src/io/out_vti.c
   src/io/si_units.c
+  src/io/sha256.c
+  src/io/hemfile.c
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
@@ -152,7 +154,7 @@ target_include_directories(hem_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
 target_compile_definitions(hem_core PUBLIC HEM_STATIC)
-target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson)
+target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson hem_zstd)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
