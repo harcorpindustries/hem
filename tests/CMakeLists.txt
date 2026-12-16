@@ -270,6 +270,10 @@ set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
 add_test(NAME unit.live_resize COMMAND test_live_resize)
 set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
+# the timeline's loop and markers: points, markers and playback over recorded frames
+hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
+add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
+set_tests_properties(unit.timeline_marks PROPERTIES LABELS "unit" TIMEOUT 60)
 if(TARGET hem_nuklear)
   # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
   # the buffer cap drawn by whole commands
@@ -530,7 +534,13 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_timeline_row_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640
                    --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_narrow.png)
+  # the loop (25 to 75 %) and three markers on the track, replaying at 40 %
+  add_test(NAME gui.smoke_timeline_row_marks
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
+                   --timeline-marks
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_marks.png)
   set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
+                       gui.smoke_timeline_row_marks
                        gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the 3D view's bottom band: the timeline, the volume's colour bar and its labels, and the
