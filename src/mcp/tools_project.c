@@ -407,6 +407,7 @@ static int t_project_recording(McpCall *c, const cJSON *args, McpResult *r) {
         return mcp_fail(r, "%s", err);
     }
     HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
     const int got = hem_project_recording(f, &ri, err, sizeof err);
     if (got != 0) {
         hem_file_close(f);

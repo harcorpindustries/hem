@@ -257,6 +257,7 @@ static void write_recording(const char *name, double be, double bh, float *frame
     }
     HemRecordingInfo ri;
     memset(&ri, 0, sizeof ri);
+    memset(&ri, 0, sizeof ri);
     ri.axis = 2;
     ri.index = 3;
     ri.width = 7;
@@ -285,6 +286,7 @@ static void test_recording(void) {
     path_in(path, sizeof path, "test_project_rec.hem");
     HemFile *f = hem_file_open(path, err, sizeof err);
     HemRecordingInfo ri;
+    memset(&ri, 0, sizeof ri);
     CHECK(f && hem_project_recording(f, &ri, err, sizeof err) == 0);
     CHECK(ri.count == 5 && ri.width == 7 && ri.height == 4 && ri.axis == 2 && ri.index == 3 &&
           ri.steps[4] == 28 && ri.bound_e == 0.0 && ri.bound_h == 1e-4 && ri.nprobe == 2 &&
