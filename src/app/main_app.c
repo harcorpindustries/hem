@@ -5638,8 +5638,10 @@ static void json_name(FILE *f, const char *s) {
     }
 }
 
-/* --layout-out: App.w's layout as JSON: its framebuffer, scale, the areas compute_layout
- * gave and the bounds of every UI window built this frame. */
+/* --layout-out: App.w's layout as JSON: the GLFW platform, the window's size and content
+ * scale, the primary display's work area, on macOS its backingScaleFactor and the CAMetalLayer's
+ * contentsScale, the framebuffer, the UI scale, the areas compute_layout gave and the bounds of
+ * every UI window built this frame. */
 static int write_layout(const App *app, const char *path) {
     FILE *f = fopen(path, "w");
     if (!f) {
@@ -5656,8 +5658,47 @@ static int write_layout(const App *app, const char *path) {
         {"timeline", w->r_timeline}, {"scene", w->r_scene},   {"props", w->r_props},
         {"sim", w->r_sim},           {"probes", w->r_probes}, {"agent", w->r_agent},
     };
-    fprintf(f, "{\n  \"framebuffer\": [%d, %d],\n  \"scale\": %.3f,\n  \"rects\": {", w->fb_w,
-            w->fb_h, (double)w->scale);
+    /* what the HiDPI checks (tests/gui/hidpi_*.py) compare: the window in screen coordinates,
+     * the content scale the system reports and, on macOS, the scale of the window's backing
+     * store and of the CAMetalLayer that shows its frames */
+    static const struct {
+        int id;
+        const char *name;
+    } platforms[] = {{GLFW_PLATFORM_COCOA, "cocoa"},
+                     {GLFW_PLATFORM_WIN32, "win32"},
+                     {GLFW_PLATFORM_WAYLAND, "wayland"},
+                     {GLFW_PLATFORM_X11, "x11"},
+                     {GLFW_PLATFORM_NULL, "null"}};
+    const int platform = glfwGetPlatform();
+    const char *platform_name = "unknown";
+    for (size_t k = 0; k < sizeof platforms / sizeof platforms[0]; ++k) {
+        if (platforms[k].id == platform) {
+            platform_name = platforms[k].name;
+        }
+    }
+    int win_w = 0, win_h = 0;
+    float cx = 1.0f, cy = 1.0f;
+    double backing = 0.0, contents = 0.0;
+    glfwGetWindowSize(w->window, &win_w, &win_h);
+    glfwGetWindowContentScale(w->window, &cx, &cy);
+    const int have_layer = hem_glfw_surface_scales(w->window, &backing, &contents) == 0;
+    int wa_x = 0, wa_y = 0, wa_w = 0, wa_h = 0; /* the primary display's usable area */
+    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    if (monitor) {
+        glfwGetMonitorWorkarea(monitor, &wa_x, &wa_y, &wa_w, &wa_h);
+    }
+    fprintf(f, "{\n  \"platform\": \"%s\",\n  \"window\": [%d, %d],\n", platform_name, win_w,
+            win_h);
+    fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
+    fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
+    if (have_layer) {
+        fprintf(f, "  \"backing_scale_factor\": %.3f,\n  \"contents_scale\": %.3f,\n", backing,
+                contents);
+    } else {
+        fprintf(f, "  \"backing_scale_factor\": null,\n  \"contents_scale\": null,\n");
+    }
+    fprintf(f, "  \"framebuffer\": [%d, %d],\n  \"scale\": %.3f,\n  \"rects\": {", w->fb_w, w->fb_h,
+            (double)w->scale);
     for (size_t k = 0; k < sizeof rects / sizeof rects[0]; ++k) {
         const HemRect r = rects[k].r;
         fprintf(f, "%s\n    \"%s\": [%.2f, %.2f, %.2f, %.2f]", k ? "," : "", rects[k].name,

@@ -167,11 +167,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   bar sits in the timeline's band as on the slice, and the hint line is gone, so the view keeps
   that space; the gestures are in Help > Keyboard shortcuts and the command palette, under
   Navigate. A GUI check fails if two labels on the 3D view overlap.
+
+## [1.8.4] - 2026-12-16
+
+### Added
+
+- Tests on high-density displays. CI now checks the layout of the main window, the welcome
+  screen and the Settings sheet on a 2x Wayland display (Weston nested in Xvfb), on X11 at 200 %
+  and 150 % and on Windows at 150 % and 175 % (the most a CI runner's display allows): the framebuffer matches the window size and
+  scale, the interface takes the display's scale, and nothing lies outside the window.
+  `hem --layout-out` also reports the platform, the window size, the content scale, the
+  display's work area and, on macOS, the window's backing scale and the layer's
+  `contentsScale`. `tests/gui/hidpi_mac.py` checks that those two agree; it runs on macOS
+  CI and by hand on a Retina Mac before each release, which would have caught the 1.8.2
+  regression.
+
+### Fixed
+
 - App: a run no longer pauses while a menu of the menu bar is open, a window is moved or an
   open or save panel is up (while a window's edge is dragged it still waits, so the picture
   follows the edge). The system runs its own event loop then, and
   the frame loop that steps the solver waited for it; a timer that loop runs too (macOS: a
-  run-loop timer in the common modes; Windows: a window timer) now steps the solver and draws
+  run-loop timer in the common modes; Windows: a window timer, acted on only inside those loops) now steps the solver and draws
   the frame while the loop is held. `gui.modal_run` holds the loop during a run (on macOS with
   the Simulation menu open) and checks the solver went on.
 
@@ -1823,7 +1840,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.4...HEAD
+[1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1

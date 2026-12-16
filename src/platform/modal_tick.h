@@ -8,7 +8,8 @@
  * This tick is a timer the system's loop runs too: on macOS a CFRunLoop timer in the common
  * modes (the menu-tracking and resize modes included), on Windows a window timer, whose
  * message the menu and size loops dispatch. The app's callback decides whether to do
- * anything: it only steps and draws when the frame loop is stuck in such a loop. Elsewhere
+ * anything: it only steps and draws when the frame loop is stuck in such a loop (on Windows the
+ * tick also checks the system runs one, since the frame loop dispatches WM_TIMER too). Elsewhere
  * (Linux, where GLFW has no such loops) it never fires.
  */
 #ifndef HEM_PLATFORM_MODAL_TICK_H
