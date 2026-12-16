@@ -163,7 +163,7 @@ static void em_case(const char *example, long n, long k) {
     CHECK(c && hem_project_get_em(f, ri, hem_solver_state_backend(c), &sc, err, sizeof err) == 0);
     CHECK(c && hem_solver_state_set(c, &sc, err, sizeof err) == 0);
     CHECK(c && hem_solver_steps_done(c) == k);
-    CHECK(c && hem_solver_step(c, n - k) == n - k);
+    CHECK(c && hem_solver_step(c, n - k) == n); /* steps done in all */
     HemState sd;
     hem_state_init(&sd);
     CHECK(c && hem_solver_state_get(c, &sd, err, sizeof err) == 0);

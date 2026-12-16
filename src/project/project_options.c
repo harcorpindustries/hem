@@ -27,8 +27,6 @@ static const HemOption k_save[] = {
       "Where to save the project (.hem). Empty: the project's own file.", NULL),
     P("run", HEM_OPT_BOOL, "", 0, 0, 1.0, NULL, NULL,
       "Keep the run's state, so it resumes from where it stopped, bit for bit.", NULL),
-    P("run", HEM_OPT_BOOL, "", 0, 0, 1.0, NULL, NULL,
-      "Keep the run's state, so it resumes from where it stopped, bit for bit.", NULL),
     P("level", HEM_OPT_INTEGER, "1", 1, 19, 3.0, NULL, NULL,
       "Zstandard compression level: higher is smaller and slower to save (any level opens "
       "equally fast).",
