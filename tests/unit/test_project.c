@@ -103,8 +103,8 @@ static void test_settings_sets(void) {
         "{\"left\":\"floating\"}",
         "{\"split_left\":2}",
         "{\"windows\":[{\"mode\":\"3d\"}]}",
-        "{\"windows\":[{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":"
-        "\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"}]}",
+        ("{\"windows\":[{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":"
+         "\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"},{\"kind\":\"view\"}]}"),
     };
     for (size_t i = 0; i < sizeof bad_layout / sizeof bad_layout[0]; ++i) {
         cJSON *j = cJSON_Parse(bad_layout[i]);
