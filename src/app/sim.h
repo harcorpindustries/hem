@@ -40,6 +40,9 @@ typedef struct HemSim {
 
     int auto_speed;
     int steps_per_frame;
+    /* a control is being dragged: steps this frame are held to HEM_SIM_DRAG_BUDGET of solver
+     * time, so the frame stays near 16 ms; the run's results are the same, only its pace */
+    int throttle;
     double rate_mcells; /* measured Mcell-updates/s */
     /* steps submitted but not yet waited for: the GPU solves while the app builds the frame,
      * and hem_sim_settle() waits for them before the frame is drawn */
@@ -67,8 +70,9 @@ typedef struct HemSim {
     int completed_pending; /* a run just finished; post-processing due */
 } HemSim;
 
-#define HEM_FF_POINTS 91
-#define HEM_FF_CUTS   4
+#define HEM_FF_POINTS       91
+#define HEM_SIM_DRAG_BUDGET 0.004 /* s of solver time per frame while a control is dragged */
+#define HEM_FF_CUTS         4
 
 void hem_sim_init(HemSim *sim, HemGpu *gpu);
 void hem_sim_destroy(HemSim *sim);

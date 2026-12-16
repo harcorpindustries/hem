@@ -21,6 +21,7 @@ typedef enum HemIcon {
     HEM_ICON_PLAY,
     HEM_ICON_PAUSE,
     HEM_ICON_STEP,
+    HEM_ICON_STEP_BACK, /* the step mirrored: one frame back */
     HEM_ICON_RESET,
     HEM_ICON_LOAD,
     HEM_ICON_RELOAD,
@@ -37,7 +38,8 @@ typedef enum HemIcon {
     HEM_ICON_CHEVRON_UP,
     HEM_ICON_CHEVRON_DOWN,
     HEM_ICON_MAXIMISE, /* four corners pointing out */
-    HEM_ICON_RESTORE   /* four corners pointing in */
+    HEM_ICON_RESTORE,  /* four corners pointing in */
+    HEM_ICON_MORE      /* three dots: an overflow menu */
 } HemIcon;
 
 /** Quiet icon button at `r` in the current window (no layout cell): `HOVER` fill on hover,
@@ -145,6 +147,14 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
+/** The switch alone, for a toolbar short of room: `label` stays its accessible name and
+ *  becomes its tooltip. */
+int hem_ui_toggle_compact(struct nk_context *ctx, const char *label, int *value, float scale);
+
+/** A scrubber: one track thickness (4 px), the part played filled white, a round white thumb;
+ *  click or drag on it, or step it with the keys of a slider. `*v` in 0..max; 1 if it moved.
+ *  `name` names it for screen readers. */
+int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale);
 
 /** Clickable card: optional kicker line in `kicker_color`, a title, and a dim body that
  *  wraps onto as many lines as fit. Returns 1 when clicked. */
@@ -229,6 +239,12 @@ typedef struct HemUiAuditOverlay {
 #define HEM_UI_AUDIT_OVERLAYS_MAX 32
 #define HEM_UI_AUDIT_NOTES_MAX    16
 #define HEM_UI_AUDIT_TEXTS_MAX    128
+#define HEM_UI_AUDIT_PATCHES_MAX  64
+
+/* A status-coloured text on glass and the solid patch under it (rule (a)). */
+typedef struct HemUiAuditPatch {
+    struct nk_rect text, box;
+} HemUiAuditPatch;
 
 /* A label drawn straight on a canvas (the views' captions, axis names and hints), so the
  * checks can find two drawn over one another. */
@@ -250,6 +266,8 @@ typedef struct HemUiAudit {
     HemUiAuditText texts[HEM_UI_AUDIT_TEXTS_MAX];
     int n_texts;
     int n_texts_lost; /* labels past HEM_UI_AUDIT_TEXTS_MAX, not recorded */
+    HemUiAuditPatch patches[HEM_UI_AUDIT_PATCHES_MAX];
+    int n_patches;
 } HemUiAudit;
 
 /** The audit (NULL: off). Clear it before the frame it records. */
@@ -258,6 +276,10 @@ void hem_ui_audit_set(HemUiAudit *a);
 void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind);
 /** A label `text` drawn in `r` on a canvas. */
 void hem_ui_audit_text(struct nk_rect r, const char *text);
+/** Rule (a)'s patch is needed under text in `hex` on glass. */
+int hem_ui_text_patch_needed(unsigned hex);
+/** A status text drawn on a patch (`text` its rect): the checks find text outside its box. */
+void hem_ui_audit_patch(struct nk_rect text, unsigned hex);
 /** A text shown in `color` that may carry a state: alert red needs the word "Error". */
 void hem_ui_audit_status(const char *text, unsigned color);
 
