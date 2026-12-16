@@ -401,7 +401,7 @@ void hem_start_screen(App *app) {
             snprintf(folder, sizeof folder, "%.*s", (int)(name - path), path);
             const HemProjectInfo *info =
                 app->recent_project[i] && app->recent_info ? &app->recent_info[i] : NULL;
-            char state[160], body[1200];
+            char state[160] = "", body[1200] = "";
             unsigned state_color = HEM_COL_TEXT_DIM;
             if (info) {
                 /* the project: its title, what its run did, and its file */
