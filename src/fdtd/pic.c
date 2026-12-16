@@ -751,11 +751,13 @@ int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *e
             return -1;
         }
     }
-    memcpy(p->x, x, 24 * n);
-    memcpy(p->u, u, 24 * n);
+    if (n > 0) { /* no particles: the arrays may not exist yet */
+        memcpy(p->x, x, 24 * n);
+        memcpy(p->u, u, 24 * n);
+        memcpy(p->sp, sp, n);
+    }
     free(x);
     free(u);
-    memcpy(p->sp, sp, n);
     (void)hem_state_get_f32(st, prefix, "hold", p->hold, 3 * n, err, en);
     (void)hem_state_get_f64(st, prefix, "carry", p->carry, at_least1((uint64_t)ps->nsrc), err, en);
     (void)hem_state_get_f64(st, prefix, "emit_carry", p->ecarry, at_least1(ps->emit_cells), err,
