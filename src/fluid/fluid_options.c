@@ -36,11 +36,13 @@ static const HemOption k_fluid[] = {
       "The flow solver: lbm (the lattice Boltzmann method: weakly compressible, explicit and "
       "local, the fastest on GPUs) or projection (incompressible Navier-Stokes on a staggered "
       "grid, the pressure from a multigrid-preconditioned conjugate-gradient solve each step; "
-      "on the CPU; walls on cell faces; a cross-check of the lattice Boltzmann results).",
+      "heat, buoyancy and scalars by finite volumes; on the CPU; walls on cell faces; a "
+      "cross-check of the lattice Boltzmann results).",
       0, NULL),
     OW("solver=projection", "cfl", HEM_OPT_NUMBER, "1", 0.01, 0.5, 1, 0, 0.25, NULL, NULL,
        "Courant number of the velocity scale: the time step is the smaller of cfl dx / U and "
-       "the viscous limit dx^2 / (4 d nu) (d: the axes with more than one cell).", ADV, NULL),
+       "the diffusion limit dx^2 / (4 d D) (d: the axes with more than one cell, D the largest "
+       "of the viscosity and the heat and scalar diffusivities).", ADV, NULL),
     OW("solver=projection", "pressure_tolerance", HEM_OPT_NUMBER, "1", 1e-14, 1e-3, 1, 0, 1e-9,
        NULL, NULL,
        "Relative residual the pressure solve reaches every step (the divergence left in the "
@@ -48,6 +50,12 @@ static const HemOption k_fluid[] = {
     OW("solver=projection", "pressure_iterations", HEM_OPT_INTEGER, "", 1, 100000, 0, 0, 500,
        NULL, NULL, "Most preconditioned conjugate-gradient iterations of a pressure solve.", ADV,
        NULL),
+    OW("solver=projection", "advection", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "van_leer",
+       "van_leer|central",
+       "How heat and scalars are carried between cells: van_leer (second order where smooth, "
+       "limited so no new highs or lows appear: smoke and plumes stay positive) or central "
+       "(second order everywhere, may ripple at sharp fronts). Both conserve the amount exactly.",
+       ADV, NULL),
     O("background", HEM_OPT_STRING, "", 0, 47, 0, 0, 0.0, "environment", NULL,
       "What fills cells no object covers: 'environment' (the environment's ambient gas at its "
       "pressure, temperature and composition, so the air of Mars just works; dry air at 1 atm "

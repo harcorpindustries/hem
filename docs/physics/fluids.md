@@ -7,10 +7,14 @@ group flows and any other is a solid wall, and the environment gives the ambient
 composition, pressure and temperature), so the air of Mars or a nitrogen glovebox needs no
 settings of its own.
 
-The solver is the **lattice Boltzmann method** (LBM): explicit, local and memory-bound, the best
-fit for GPUs, on the same kind of voxel grid as the electromagnetic and acoustic solvers. A
-second, incompressible finite-volume solver for cross-checks, free-surface flow and compressible
-flow follow in later releases (`solver` will name them).
+The default solver is the **lattice Boltzmann method** (LBM): explicit, local and memory-bound,
+the best fit for GPUs, on the same kind of voxel grid as the electromagnetic and acoustic
+solvers. `solver: projection` is a second, incompressible finite-volume solver on a staggered
+grid with the same boundaries, heat, buoyancy and scalars, for low-speed, very viscous and long
+runs and to cross-check the lattice Boltzmann results ("The projection solver" below). Each
+fluid module runs on its own region, so one scene can hold several regions, each with its own
+solver (`examples/world/fluid_convection_two_solvers.json`). Free-surface flow follows in a
+later release.
 
 ## Equations
 
@@ -234,7 +238,32 @@ where compressibility errors matter. It runs on the CPU (`src/fluid/fluid_proj.c
   stops the run with a message.
 - Walls lie on cell faces (bodies are staircases of cells); tangential velocity sees them
   through the ghost value `2 u_wall - u`. One cell across an axis makes the run 2D along it.
-- Not yet: heat and scalars, turbulence models and the GPU (refused with a message).
+- Not yet: turbulence models, interpolated (curved) walls, wall functions and the GPU
+  (turbulence is refused with a message; curved surfaces are staircases).
+
+### Heat, buoyancy and scalars
+
+`thermal` and `scalars` mean the same as for the lattice Boltzmann solver (the options, the
+walls' and faces' conditions, sources, initial conditions, coupled walls and the budget are
+shared), solved by finite volumes on the cells:
+
+- **Fluxes on faces**: on each face between two fluid cells the flux of a field `phi` is
+  `u_f phi_f - D_f (phi_hi - phi_lo)`, with `u_f` the face's normal velocity after the
+  projection (divergence-free) and `D_f` the harmonic mean of the two cells' diffusivities, so
+  what leaves one cell enters the other and the amount is conserved to round-off (tested to
+  1e-12). The face value `phi_f` is van Leer's limited upwind-biased value
+  (`advection: van_leer`, the default: second order where the field is smooth, no new highs or
+  lows, so smoke stays between its inflow and zero) or the mean of the two cells
+  (`advection: central`: second order everywhere, with ripples at sharp fronts).
+- **Walls**: a held temperature or scalar value sits half a cell away (`2 D (value - phi)`), a
+  heat flux enters as given, insulated walls pass nothing; coupled walls take the solid cell's
+  temperature, and the heat each face carries is added to that cell's `name.wall_heat`, exactly
+  what crossed. Inlets carry their `inlet_temperature` and scalars in, open faces carry the
+  cell's value out (zero gradient).
+- **Buoyancy**: `-beta (T - T0) g` on each face from its two cells (the environment's gravity at
+  each cell, or the fixed vector), in the momentum's right side.
+- **Time**: the same second-order Adams-Bashforth step as the momentum, with the explicit
+  diffusion limit `dx^2 / (4 d D)` of the largest diffusivity in the time step.
 
 ### Verification and validation
 
@@ -312,6 +341,21 @@ Tolerances are fixed before the runs and are not loosened.
 | checkpoints with heat and scalars | the uninterrupted run | bit for bit (CPU and GPU) |
 | gas transport | Incropera et al., table A.4; CRC | air viscosity 1 %, conductivity 3 %; CO2 3 % and 6 %; argon 3 % |
 
+Validated in CI by `unit.fluid_proj_heat` with the lattice Boltzmann cases' tolerances:
+
+| Case | Reference | Tolerance |
+| --- | --- | --- |
+| plane Couette, 16 cells | the exact line | 1e-4 of the wall speed |
+| conduction between two temperatures, and from a heat flux | the exact lines | 1e-4 of the span |
+| a puff of a scalar in uniform flow (central) | its moments | amount 1e-12; speed 1e-6; spread 0.5 % of the diffusivity |
+| a puff of a scalar in uniform flow (van Leer) | conservation, no new extrema | amount 1e-12; values within [0, 1] to 1e-12; speed 1 % |
+| heat and scalar sources | the amounts put in | 1e-9 |
+| natural convection, 48 x 48 | de Vahl Davis (1983) | Nu within 3 % at Ra 1e3 (Earth) and 1e4 (Mars, from the environment) |
+| natural convection, Ra 1e4, 48 x 48 | the lattice Boltzmann solver on the same grid | Nu within 2 %; centre-line velocity within 3 % of its peak |
+| a copper plate in a heat module heats the cavity | de Vahl Davis, Ra 1e4 | Nu within 3 %; heat through the coupling within 5 % |
+| flow past a cylinder, Re 100, D = 10 cells (staircase) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
+| checkpoints and repeated runs with heat and a scalar | the uninterrupted run | bit for bit |
+
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
@@ -323,6 +367,9 @@ Tolerances are fixed before the runs and are not loosened.
   about 24 to 30 D / U, with or without the outlet's layer, and TRT at the velocity inlet after
   about 48 D / U (measured in CI). Near tau 1/2 with open faces, use BGK or finer cells.
 - `examples/world/fluid_cavity.json`: the lid-driven cavity at Re 100.
+- `examples/world/fluid_convection_two_solvers.json`: natural convection of air in two square
+  cavities side by side (Ra about 7.6e3), one by the lattice Boltzmann method and one by
+  projection, for comparing the two on the same physics in one run.
 - `examples/world/fluid_mars_wind.json`: an 8 m/s wind over a boulder on Mars, with WALE
   turbulence and a log-law wall function on the ground.
 - `examples/world/fluid_heated_plate.json`: a heat module's aluminium plate with a 20 W heater

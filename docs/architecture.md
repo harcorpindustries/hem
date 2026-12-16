@@ -214,6 +214,7 @@ flowchart TB
     em["electromagnetics, PIC<br/>src/fdtd"]
     heat["heat<br/>src/heat"]
     ac["acoustics<br/>src/acoustics"]
+    fl["fluid flow<br/>src/fluid"]
     thermo["thermodynamic properties<br/>src/thermo"]
     num["GPU numerics<br/>src/numerics"]
     gpu["GPU context<br/>src/gpu"]
@@ -233,10 +234,13 @@ flowchart TB
   world --> em
   world --> heat
   world --> ac
+  world --> fl
   heat --> thermo
+  fl --> thermo
   em --> num
   heat --> num
   ac --> num
+  fl --> num
   num --> gpu
   em --> gpu
   world --> io
@@ -334,3 +338,4 @@ runner has no GPU.
 | WebGPU through wgpu-native | One shader language and API for Metal, D3D12 and Vulkan | Vulkan only, CUDA |
 | Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |
 | Document as JSON with operators and merge-patch history | One undo for app, MCP and scripts; diffable | Custom binary model |
+| Flow solvers as choices of one `fluid` module (`solver: lbm` or `projection`), one per region | The same geometry, materials, boundaries, heat, scalars, couplings, reports, Flow view and MCP tools whichever solver runs; regions with different solvers cross-check each other in one scene | A module per solver (each would repeat the boundaries, reports and UI) |

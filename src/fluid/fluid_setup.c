@@ -574,6 +574,9 @@ int fl_config_parse(const FlSetup *s, FlConfig *cfg, char *err, size_t n) {
     }
     cfg->device = (FlDevice)enum_index(hem_option_string(set, c, "device"), "auto|cpu|gpu");
     cfg->solver = (FlSolver)enum_index(hem_option_string(set, c, "solver"), "lbm|projection");
+    cfg->advection = enum_index(hem_option_string(set, c, "advection"), "van_leer|central") == 1
+                         ? FL_ADVECTION_CENTRAL
+                         : FL_ADVECTION_VAN_LEER;
     cfg->cfl = hem_option_number(set, c, "cfl");
     cfg->p_tolerance = hem_option_number(set, c, "pressure_tolerance");
     cfg->p_iterations = (int)hem_option_number(set, c, "pressure_iterations");
@@ -1101,6 +1104,29 @@ static double speed_scale(const FlSetup *s, const FlConfig *cfg) {
     return u;
 }
 
+/* What heat needs of the fluids present (used[i]: material i has a cell; ref: the reference
+ * fluid): their conductivity and heat capacity, and for buoyancy the reference's expansion. */
+static int thermal_needs(const FlSetup *s, const FlConfig *cfg, const char *used, int ref,
+                         char *err, size_t n) {
+    for (int i = 0; i < s->nmat && cfg->thermal != FL_THERMAL_NONE; ++i) {
+        const FlMaterial *mt = &s->mat[i];
+        if (used[i] && (!(mt->k > 0.0) || !(mt->cp > 0.0))) {
+            return ferr(err, n,
+                        "fluid: heat needs the conductivity and heat capacity of '%s' (its "
+                        "thermal group)",
+                        mt->name);
+        }
+    }
+    if (cfg->thermal == FL_THERMAL_BOUSSINESQ && !(cfg->expansion > 0.0) && !s->mat[ref].gas &&
+        !(s->mat[ref].beta > 0.0)) {
+        return ferr(err, n,
+                    "fluid: buoyancy needs the thermal expansion of '%s': give its fluid group an "
+                    "expansion, or the module an expansion",
+                    s->mat[ref].name);
+    }
+    return 0;
+}
+
 int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err, size_t n) {
     memset(u, 0, sizeof *u);
     const HemGridSpec *g = &s->grid;
@@ -1153,11 +1179,6 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
     const double cs = sqrt(FL_CS2);
     double dt;
     if (cfg->solver == FL_SOLVER_PROJECTION) {
-        if (cfg->thermal != FL_THERMAL_NONE || cfg->nscalar > 0) {
-            return ferr(err, n,
-                        "fluid: the projection solver carries no heat or scalars yet; use "
-                        "solver lbm for them");
-        }
         if (cfg->turbulence != FL_LES_NONE) {
             return ferr(err, n,
                         "fluid: the projection solver has no turbulence model yet; use solver "
@@ -1168,7 +1189,18 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
             dims += g->n[a] > 1;
         }
         dims = dims ? dims : 1;
-        const double dt_visc = dx * dx / (4.0 * (double)dims * nu_max);
+        /* the explicit diffusion limit of the fastest diffuser: momentum, heat or a scalar */
+        double d_max = nu_max;
+        for (int i = 0; i < s->nmat && cfg->thermal != FL_THERMAL_NONE; ++i) {
+            const FlMaterial *mt = &s->mat[i];
+            if (used[i] && mt->k > 0.0 && mt->cp > 0.0) {
+                d_max = fmax(d_max, mt->k / (mt->rho * mt->cp));
+            }
+        }
+        for (int k = 0; k < cfg->nscalar; ++k) {
+            d_max = fmax(d_max, cfg->scalar[k].diffusivity);
+        }
+        const double dt_visc = dx * dx / (4.0 * (double)dims * d_max);
         if (cfg->time_step > 0.0) {
             dt = cfg->time_step;
         } else {
@@ -1181,8 +1213,9 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
         }
         if (dt > dt_visc * (1.0 + 1e-9)) {
             return ferr(err, n,
-                        "fluid: the time step %.4g s is above the projection solver's viscous "
-                        "limit dx^2 / (4 d nu) = %.4g s (explicit Adams-Bashforth); leave "
+                        "fluid: the time step %.4g s is above the projection solver's diffusion "
+                        "limit dx^2 / (4 d D) = %.4g s (D the largest of the viscosity and the "
+                        "heat and scalar diffusivities; explicit Adams-Bashforth); leave "
                         "time_step 0",
                         dt, dt_visc);
         }
@@ -1191,7 +1224,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
         u->tau0 = 0.5 + 3.0 * s->mat[ref].nu * dt / (dx * dx);
         u->t0 = cfg->temperature;
         u->rhocp0 = s->mat[ref].rho * s->mat[ref].cp;
-        return 0;
+        return thermal_needs(s, cfg, used, ref, err, n);
     }
     if (cfg->time_step > 0.0) {
         dt = cfg->time_step;
@@ -1253,10 +1286,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
         }
         const FlMaterial *mt = &s->mat[i];
         if (!(mt->k > 0.0) || !(mt->cp > 0.0)) {
-            return ferr(err, n,
-                        "fluid: heat needs the conductivity and heat capacity of '%s' (its "
-                        "thermal group)",
-                        mt->name);
+            break; /* thermal_needs says what is missing */
         }
         const double alpha = mt->k / (mt->rho * mt->cp);
         const double tg = 0.5 + 4.0 * alpha * dt / (dx * dx);
@@ -1278,14 +1308,7 @@ int fl_choose_units(const FlSetup *s, const FlConfig *cfg, FlUnits *u, char *err
                         cfg->scalar[k].name, U * dx / cfg->scalar[k].diffusivity, tg, tlimit);
         }
     }
-    if (cfg->thermal == FL_THERMAL_BOUSSINESQ && !(cfg->expansion > 0.0) && !s->mat[ref].gas &&
-        !(s->mat[ref].beta > 0.0)) {
-        return ferr(err, n,
-                    "fluid: buoyancy needs the thermal expansion of '%s': give its fluid group an "
-                    "expansion, or the module an expansion",
-                    s->mat[ref].name);
-    }
-    return 0;
+    return thermal_needs(s, cfg, used, ref, err, n);
 }
 
 /* ------------------------------------------------------------------ the model */

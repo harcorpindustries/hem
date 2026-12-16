@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "name": "Natural convection by two solvers side by side",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "environment": {
+    "gravity": { "model": "uniform", "vector": [0, -9.80665, 0] },
+    "ambient": { "pressure": 101325, "temperature": 300 }
+  },
+  "world": { "window": 0.25, "end_time": 12 },
+  "regions": [
+    { "name": "lbm_cavity", "min": [0, 0, 0], "max": [0.02, 0.02, 0.0005], "cell": 0.0005 },
+    { "name": "fv_cavity", "min": [0.03, 0, 0], "max": [0.05, 0.02, 0.0005], "cell": 0.0005 }
+  ],
+  "physics": [
+    { "name": "lbm", "kind": "fluid", "region": "lbm_cavity", "solver": "lbm",
+      "thermal": "boussinesq", "temperature": 300, "velocity_scale": 0.08,
+      "boundaries": [
+        { "where": "xmin", "type": "wall", "thermal": "temperature", "temperature": 305 },
+        { "where": "xmax", "type": "wall", "thermal": "temperature", "temperature": 295 },
+        { "where": "zmin", "type": "periodic" },
+        { "where": "zmax", "type": "periodic" }
+      ],
+      "probes": [ { "name": "rising", "position": [0.002, 0.01, 0.00025] } ],
+      "planes": [ { "name": "mid", "axis": "y", "position": 0.01 } ] },
+    { "name": "fv", "kind": "fluid", "region": "fv_cavity", "solver": "projection",
+      "thermal": "boussinesq", "temperature": 300, "velocity_scale": 0.08,
+      "boundaries": [
+        { "where": "xmin", "type": "wall", "thermal": "temperature", "temperature": 305 },
+        { "where": "xmax", "type": "wall", "thermal": "temperature", "temperature": 295 },
+        { "where": "zmin", "type": "periodic" },
+        { "where": "zmax", "type": "periodic" }
+      ],
+      "probes": [ { "name": "rising", "position": [0.032, 0.01, 0.00025] } ],
+      "planes": [ { "name": "mid", "axis": "y", "position": 0.01 } ] }
+  ]
+}

@@ -58,6 +58,9 @@ typedef enum FlDevice { FL_DEVICE_AUTO = 0, FL_DEVICE_CPU, FL_DEVICE_GPU } FlDev
 /* The flow solver: lattice Boltzmann (weakly compressible) or incompressible projection on a
  * staggered grid (fluid_proj.c). */
 typedef enum FlSolver { FL_SOLVER_LBM = 0, FL_SOLVER_PROJECTION } FlSolver;
+/* How the projection solver advects heat and scalars: central (second order, not bounded) or
+ * van Leer's limited upwind-biased values (second order where smooth, no new extrema). */
+typedef enum FlAdvection { FL_ADVECTION_VAN_LEER = 0, FL_ADVECTION_CENTRAL } FlAdvection;
 
 /* Conditions of the faces of the box, in order of precedence where faces meet (an edge between
  * a wall and an inlet is a wall). */
@@ -240,9 +243,10 @@ typedef struct FlInitDef {
 /* Options resolved: what the model and the steppers read. */
 typedef struct FlConfig {
     FlSolver solver;
-    double cfl;         /* projection: Courant number of the velocity scale */
-    double p_tolerance; /* projection: relative residual of the pressure solve */
-    int p_iterations;   /* projection: most preconditioned CG iterations per step */
+    double cfl;            /* projection: Courant number of the velocity scale */
+    double p_tolerance;    /* projection: relative residual of the pressure solve */
+    int p_iterations;      /* projection: most preconditioned CG iterations per step */
+    FlAdvection advection; /* projection: of heat and scalars */
     FlDevice device;
     FlLattice lattice;
     FlCollision collision;
@@ -551,7 +555,8 @@ double fl_module_temperature_at(void *state, const double p[3]);
 typedef struct FlProj FlProj;
 /* The solver of a model (its faces, masks and multigrid levels); tol and max_iter for the
  * pressure solve. NULL with a message. */
-FlProj *fl_proj_create(const FlModel *m, double tol, int max_iter, char *err, size_t err_size);
+FlProj *fl_proj_create(const FlModel *m, double tol, int max_iter, int advection, char *err,
+                       size_t err_size);
 void fl_proj_destroy(FlProj *p);
 /* Face velocities from the cell-centred ones of mac (lattice units). */
 void fl_proj_init(FlProj *p, const double *mac);
@@ -568,6 +573,12 @@ void fl_proj_force(FlProj *p, int k, double out[3]);
 size_t fl_proj_state_size(const FlProj *p);
 void fl_proj_pack(const FlProj *p, double *dst);
 void fl_proj_unpack(FlProj *p, const double *src, double *mac);
+/* The heat and scalar fields with their previous right sides (doubles), for checkpoints. */
+size_t fl_proj_fields_size(const FlProj *p);
+void fl_proj_pack_fields(const FlProj *p, double *dst);
+void fl_proj_unpack_fields(FlProj *p, const double *src);
+/* Add the heat (J) carried into each wall cell since the last call to acc[0 .. nwall). */
+void fl_proj_take_wall_heat(FlProj *p, double *acc);
 
 /* The state of module `module` of a world when it is a fluid module (its name in *name). */
 void *fl_world_module(HemWorld *w, int module, const char **name);

@@ -55,6 +55,14 @@ The test approach is in [testing.md](testing.md).
 | REQ-AC-002 | Room-acoustic parameters shall be computed from impulse responses following the procedure of ISO 3382-1. | Phase 3 | T | `unit.acoustics_room` |
 | REQ-TH-001 | Water and steam properties shall match the IAPWS verification values for the regions implemented. | Phase 2.5 | T | `unit.thermo` |
 
+## Fluids
+
+| ID | Requirement | Source | Verification | Tests |
+| --- | --- | --- | --- | --- |
+| REQ-FLD-001 | The incompressible projection solver shall match plane Poiseuille and Couette flow, the lid-driven cavity of Ghia et al. (1982) and flow past a cylinder at Re 100 within the tolerances stated in its tests. | Phase 4.2, 4.6 | T | `unit.fluid_proj`, `unit.fluid_proj_heat` |
+| REQ-FLD-002 | The projection solver shall carry heat with Boussinesq buoyancy and passive scalars, conserve them to round-off, and match natural convection in a square cavity of de Vahl Davis (1983) and conjugate heat transfer with a heat module within the tolerances stated in its tests. | Phase 4.2, 4.4, 4.5, 4.6 | T | `unit.fluid_proj_heat` |
+| REQ-FLD-003 | Each fluid region shall choose its own solver, and the projection and lattice Boltzmann solvers shall agree on the same problem within the cross-check tolerances stated in their tests. | Phase 4.2, 4.6 | T | `unit.fluid_proj`, `unit.fluid_proj_heat`, `unit.cli_fluid_two_solvers` |
+
 ## World runtime and document
 
 | ID | Requirement | Source | Verification | Tests |

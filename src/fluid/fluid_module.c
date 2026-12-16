@@ -696,11 +696,13 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
         return -1;
     }
     if (a->cfg.solver == FL_SOLVER_PROJECTION) {
-        a->proj = fl_proj_create(&a->m, a->cfg.p_tolerance, a->cfg.p_iterations, err, n);
+        a->proj = fl_proj_create(&a->m, a->cfg.p_tolerance, a->cfg.p_iterations,
+                                 (int)a->cfg.advection, err, n);
         if (!a->proj) {
             return -1;
         }
-        if (fl_proj_state_size(a->proj) > (size_t)a->m.q * a->m.ncell) {
+        if (fl_proj_state_size(a->proj) > (size_t)a->m.q * a->m.ncell ||
+            fl_proj_fields_size(a->proj) > (size_t)a->m.nd * FL_TQ * a->m.ncell) {
             snprintf(err, n, "fluid: the projection state does not fit the checkpoint buffer");
             return -1;
         }
@@ -820,6 +822,7 @@ static int proj_steps(Fl *a, long count, char *err, size_t n) {
             snprintf(err, n, "out of memory");
             return -1;
         }
+        fl_proj_take_wall_heat(a->proj, a->wheat);
         ++a->steps;
         if (a->steps % a->every == 0 && (np || nf)) {
             for (size_t k = 0; k < np; ++k) {
@@ -1001,8 +1004,10 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
         return -1;
     }
     if (a->proj) {
-        /* the projection solver keeps no distributions: its faces ride in their buffer */
+        /* the projection solver keeps no distributions: its faces ride in their buffer, its
+         * heat and scalars in the advection-diffusion distributions' */
         fl_proj_pack(a->proj, a->st.f[a->st.cur]);
+        fl_proj_pack_fields(a->proj, a->st.g[a->st.cur]);
     }
     const FlModel *m = &a->m;
     const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_NMAC(m) * m->ncell;
@@ -1135,6 +1140,7 @@ static int fl_restore(void *st, const void *blob, size_t size) {
     a->nser = cnt;
     a->dropped = 0;
     if (a->proj) {
+        fl_proj_unpack_fields(a->proj, a->st.g[0]);
         fl_proj_unpack(a->proj, a->st.f[0], a->st.mac[0]);
     }
     if (a->gpu) {

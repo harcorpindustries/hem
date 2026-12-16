@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Fluid: the projection solver (`solver: projection`, Phase 4.2) carries heat and passive
+  scalars by finite volumes, with Boussinesq buoyancy from the environment's gravity, the same
+  wall, inlet and outlet conditions, sources, initial conditions and coupled walls (conjugate
+  heat transfer with a heat module) as the lattice Boltzmann solver; each face's flux leaves
+  one cell and enters the next, so heat and scalars are conserved to round-off. New option
+  `advection` (`van_leer`, limited and bounded, or `central`); the time step keeps the
+  explicit diffusion limit of the largest diffusivity. Validated per
+  [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms:
+  [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)) in `unit.fluid_proj_heat`: plane
+  Couette flow, conduction, a puff's moments and bounds, sources, natural convection against
+  de Vahl Davis (1983) at Ra 1e3 and 1e4 (on Mars), the lattice Boltzmann solver on the same
+  cavity, a copper plate in a heat module heating the cavity, flow past a cylinder at Re 100
+  (Strouhal number and drag) and checkpoints bit for bit. Each fluid region picks its solver:
+  `examples/world/fluid_convection_two_solvers.json` runs both side by side
+  (`unit.cli_fluid_two_solvers`). Requirements REQ-FLD-001 to REQ-FLD-003.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added
