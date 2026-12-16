@@ -437,6 +437,21 @@ Validated in CI by `unit.fluid_proj_heat` with the lattice Boltzmann cases' tole
 | natural convection at Ra 1e5, 64 x 64, on the GPU (nightly) | de Vahl Davis (1983) | Nu within 3 % of 4.519 |
 | checkpoints and repeated runs on the GPU | the uninterrupted run | bit for bit |
 
+GPU results (Apple M3 Pro, Metal, December 2026): the busy scene within 1.5e-7 of the CPU's peak
+velocity, 3e-5 K, 1.7e-6 of the scalar's peak, 1.2e-6 of the force; the cavity 0.0036 of the
+lid speed from Ghia in 8 pressure iterations a step; natural convection at Ra 1e5 Nu 4.559
+(0.88 % from 4.519); checkpoints and repeated runs bit for bit. The shared multigrid takes
+14, 17 and 20 iterations to 1e-10 on 16, 32 and 64 cells of a masked anisotropic box on the CPU,
+and 12 to 16 iterations to 1e-5 on the GPU.
+
+Results in CI (December 2026): Couette 5.7e-7 of the wall speed; conduction exact to the
+float fields; the puff's amount kept to 2e-15 (central), its values within [0, 0.70] (van
+Leer); natural convection Nu 1.1186 at Ra 1e3 (0.06 % from 1.118) and 2.2529 at Ra 1e4 on Mars
+(0.44 % from 2.243); the lattice Boltzmann solver's Nu 0.23 % below and its centre-line velocity
+within 1.24 % of its peak; the copper plate Nu 2.2528 and 8.816e-4 W through the coupling (0.56 %
+from Nu); the cylinder St 0.1746, mean Cd 1.215 (10 % below 1.35: the staircase cylinder with
+D = 10 cells) and mean Cl -0.0005.
+
 ## Examples
 
 - `examples/world/fluid_cylinder.json`: the vortex street behind a cylinder in water at
