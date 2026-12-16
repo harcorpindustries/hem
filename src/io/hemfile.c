@@ -899,8 +899,8 @@ int hem_file_read(HemFile *f, int i, void *out, uint64_t cap, char *err, size_t 
     free(tmp);
     if (rc == 0 && c->filter == HEM_FILE_FILTER_QUANT) {
         /* 32-bit little-endian step counts to the binary32 values they stand for */
-        for (size_t i = 0; i < size / 4; ++i) {
-            unsigned char *p = dst + 4 * i;
+        for (size_t k = 0; k < size / 4; ++k) {
+            unsigned char *p = dst + 4 * k;
             const uint32_t u = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
                                ((uint32_t)p[3] << 24);
             int32_t q;
