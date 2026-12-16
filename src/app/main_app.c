@@ -2622,11 +2622,21 @@ static int size_slider_test(App *app) {
     } else if (f == 42) {
         button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
     } else if (f == 48) {
-        /* the third item, Off: the list opens under the field, one row per item */
+        /* the third item, Off: three equal rows in the list as it opened (its window's
+         * bounds, read back from Nuklear; under the field if it isn't found) */
         const struct nk_style *st = &app->w->nk->style;
-        const double row = HEM_UI_ROW * app->w->scale, gap = st->window.spacing.y;
-        const double y0 = g.y + g.h + st->window.combo_padding.y + gap;
-        fake_move(app, g.x + 0.5 * g.w, y0 + 2.0 * (row + gap) + 0.5 * row);
+        const double row = (int)(HEM_UI_ROW * app->w->scale), gap = st->window.spacing.y;
+        double y = g.y + g.h + st->window.combo_padding.y + gap + 2.0 * (row + gap) + 0.5 * row;
+        struct nk_window *sw = nk_window_find(app->w->nk, "sheet");
+        if (sw && sw->popup.win && sw->popup.active) {
+            const struct nk_rect pb = sw->popup.win->bounds;
+            const double inner = pb.h - 2.0 * st->window.combo_padding.y;
+            y = pb.y + st->window.combo_padding.y + inner * (2.5 / 3.0);
+        } else {
+            HEM_FAIL("size slider test: the Glass menu did not open");
+            ++fails;
+        }
+        fake_move(app, g.x + 0.5 * g.w, y);
     } else if (f == 49) {
         button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
     } else if (f == 50) {
