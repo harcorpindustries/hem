@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The timeline gets a loop and markers. I and O set the loop's in and out point at the frame
+  on screen (Shift clears them); playback then goes round the loop. M adds a marker and
+  Shift+M removes it; Up and Down go to the previous and next one. On the track the loop is
+  the track twice as thick between two white ticks and a marker is a white diamond above it,
+  so shape, not colour, tells them apart ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). Every
+  command is in the bar's new **Loop and markers** button (keyboard and screen-reader
+  reachable), the timeline's context menu, Simulation > Loop and markers and Go to marker, and
+  the command palette. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `timeline_seek` takes
+  `loop_in`, `loop_out`, `clear_loop`, `add_marker`, `remove_marker`, `clear_markers` and
+  `marker`, and the state reports `timeline.loop` and `timeline.markers`. New tests
+  `unit.timeline_marks` and `gui.smoke_timeline_row_marks`.
 - The welcome screen sits on glass over a bright, slow background: three soft lights drifting
   on 32, 40 and 36 s cycles and two faint ripples on a 20 s cycle, as in the approved
   mock-ups. Nothing flashes ([WCAG 2.2](docs/standards.md#wcag) 2.3.1: no point changes by a
@@ -21,6 +32,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   While it is the only thing moving, the app draws 15 frames a second and no more, and goes
   idle as before once it is still. New tests `gui.smoke_start_glass`,
   `gui.smoke_start_reduced`, `gui.idle_welcome` and `gui.idle_welcome_reduced`.
+
+### Changed
+
+- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
+  are drawn only over the texels it reaches instead of the whole frame at every level, giving
+  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
+  code short. The screenshots are unchanged.
 
 ## [1.9.0] - 2026-12-16
 

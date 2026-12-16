@@ -274,6 +274,7 @@ if(HEM_BUILD_APP)
     src/app/commands.c
     src/app/edit.c
     src/app/glass.c
+    src/app/glass_region.c
     src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
@@ -294,6 +295,7 @@ if(HEM_BUILD_APP)
     src/app/slice.c
     src/app/start.c
     src/app/timeline.c
+    src/app/timeline_marks.c
     src/app/view3d.c
     src/app/volume.c
     src/app/welcome_bg.c

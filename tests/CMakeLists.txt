@@ -270,9 +270,17 @@ set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
 add_test(NAME unit.live_resize COMMAND test_live_resize)
 set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
+# the timeline's loop and markers: points, markers and playback over recorded frames
+hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
+add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
+set_tests_properties(unit.timeline_marks PROPERTIES LABELS "unit" TIMEOUT 60)
 if(TARGET hem_nuklear)
   # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
   # the buffer cap drawn by whole commands
+  # the glass blur drawn only where each container needs it gives the same backdrop
+  hem_test_exe(test_glass_region unit/test_glass_region.c ${CMAKE_SOURCE_DIR}/src/app/glass_region.c)
+  add_test(NAME unit.glass_region COMMAND test_glass_region)
+  set_tests_properties(unit.glass_region PROPERTIES LABELS "unit" TIMEOUT 120)
   hem_test_exe(test_ui_drawdata unit/test_ui_drawdata.c ${CMAKE_SOURCE_DIR}/src/app/ui_drawdata.c)
   target_link_libraries(test_ui_drawdata PRIVATE hem_nuklear)
   add_test(NAME unit.ui_drawdata COMMAND test_ui_drawdata)
@@ -504,7 +512,7 @@ set_tests_properties(unit.cli_run_cpu PROPERTIES LABELS "unit")
 # ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)
   add_test(NAME gui.smoke
-           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke.png)
   set_tests_properties(gui.smoke PROPERTIES LABELS "gui" TIMEOUT 600)
   add_test(NAME gui.smoke_3d
@@ -531,7 +539,13 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_timeline_row_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640
                    --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_narrow.png)
+  # the loop (25 to 75 %) and three markers on the track, replaying at 40 %
+  add_test(NAME gui.smoke_timeline_row_marks
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
+                   --timeline-marks
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_marks.png)
   set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
+                       gui.smoke_timeline_row_marks
                        gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the 3D view's bottom band: the timeline, the volume's colour bar and its labels, and the
@@ -633,7 +647,7 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_checks PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start
-           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
@@ -689,7 +703,7 @@ if(HEM_BUILD_APP)
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
   # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
   add_test(NAME gui.smoke_settings
-           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
   foreach(item plane_wave port monitor photon_detector far_field)
     add_test(NAME gui.smoke_edit_${item}
@@ -770,14 +784,14 @@ if(HEM_BUILD_APP)
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_glass_field
            COMMAND hem --smoke-test 60 --smoke-steps 40 --size 1600x900 --context slice
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
   add_test(NAME gui.smoke_glass_3d
            COMMAND hem --smoke-test 60 --smoke-steps 20 --size 1600x900 --view 3d
                    --menu display:component
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_3d.png)
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_3d.png)
   add_test(NAME gui.smoke_glass_dark
            COMMAND hem --smoke-test 30 --size 1600x900 --menu file
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_dark.png)
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_dark.png)
   set_tests_properties(gui.smoke_glass_field gui.smoke_glass_3d gui.smoke_glass_dark PROPERTIES
                        LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

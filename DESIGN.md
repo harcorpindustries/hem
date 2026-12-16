@@ -845,6 +845,25 @@ With glass on screen the frame is drawn into a copy and copied to the window at 
 bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
 no line.
 
+Each container's passes are drawn only over the texels it reaches (`src/app/glass_region.c`):
+the Gaussian's second pass over the texels its rectangle samples (and one more on each side
+for the antialiased edge and the sampler), the first pass over those grown by the taps, and
+each halving over what the level below it reads. A pass costs its texels on a software
+rasterizer (lavapipe on Linux and WARP on Windows, which CI's GUI tests use), and blurring
+the whole frame at every level for every container was most of a frame there: a menu or a
+sheet over static chrome is blurred at half size with 37 taps a pass. Inside the container
+the texels are the same numbers the whole-frame passes gave. `unit.glass_region` blurs random
+frames both ways in a model of the shader, with every texel outside the regions not a number,
+and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
+screenshot's frame again with every pass over the whole frame and fails if one pixel differs
+(`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
+CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
+drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
+the running slice, glass against solid on lavapipe: the glass's share of a frame went from
+60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
+68.0 ms to 21.8 ms.
+
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
 changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
@@ -1387,6 +1406,10 @@ the check mark and the rest) are vector paths: lines, triangles and circles as s
 their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
 same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
 whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+A software rasterizer runs every branch of the fragment shader for every pixel, so each
+kind's code is kept short: text and images return before the distance is taken, and the
+triangle's three edges are worked out without an array or a loop.
 
 Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
 clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
@@ -1943,7 +1966,8 @@ with the recording when the view returns to its plane.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
   one another (`--draw-check-here`). It shows once two frames exist. Left to right:
   previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
-  the scrubber, which takes the remaining width; 16 px; **Go to** and a typed step field (the
+  the scrubber, which takes the remaining width; 8 px; **Loop and markers** (a "more" button,
+  below); 16 px; **Go to** and a typed step field (the
   recorded frame at or before that solver step is shown); the time in JetBrains Mono,
   right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
   menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
@@ -1958,22 +1982,47 @@ with the recording when the view returns to its plane.
   palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
   moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
   slice, to another plane and back, and fails if the bar goes away.
-- **The full playback bar (to come):** the layout canvas's bar also has a loop region between
-  in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
-  an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
-  it, and the colour bar on its own chip above the bar. These are a follow-up.
+- **Loop and markers** (`src/app/timeline_marks.c`): a loop between an in and an out point,
+  and up to 32 markers, each kept as the solver step of a recorded frame, so they stay put
+  while a run goes on recording; a new recording drops them. Setting the in point after the
+  out point clears the out point, and the other way round; with only one point set, the loop
+  runs from it to the recording's end or from its start. While a loop is set, Play starts at
+  its first frame (unless the frame on screen is inside it) and playback goes round it until
+  paused. On the track the loop is the track twice as thick (8 px) between two white ticks the
+  height of the thumb, played and unplayed as along the rest, and a marker is an 8 px white
+  diamond just above the track: shapes and thickness tell them apart, not colour
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). They are white rather than the layout canvas's
+  orange because the bar is glass over the live view, where a coloured mark would need a solid
+  patch (rule (a)); white on glass over a white backdrop is 9.89:1 (3:1 needed, 1.4.11). The
+  commands are in one place, the timeline's context menu, which the bar's **Loop and markers**
+  button (Tab to it, Space) opens: Set loop in (I), Set loop out (O), Clear loop in
+  (Shift+I), Clear loop out (Shift+O), Clear loop; Add marker (M), Remove marker (Shift+M),
+  Previous marker (Up), Next marker (Down), Go to marker (a list of every marker by step and
+  time) and Clear markers. The same commands are under Simulation > Loop and markers and Go to
+  marker, so the command palette and the macOS menu bar find them. I with an object selected
+  stays Isolate; Shift+I and the menu still reach the loop then. MCP `timeline_seek` takes
+  `loop_in`, `loop_out` (a solver step, or −1 to clear), `clear_loop`, `add_marker`,
+  `remove_marker`, `clear_markers` and `marker` (`next`, `previous`), and the state reports
+  `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers`.
+  `unit.timeline_marks` tests the points, the markers and playback round a loop;
+  `gui.smoke_timeline_row_marks` takes a close-up of the row with a loop and three markers.
+- **The full playback bar (to come):** the layout canvas's bar also has an 18 px knob, the bar
+  across the view's whole bottom edge with the side panels ending above it, and the colour bar
+  on its own chip above the bar. These are a follow-up.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
   the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
-  slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
+  slider for screen readers. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
   screenshots of the row (`--timeline-shot`).
 - **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
   marker at the replayed step next to the warn line at the live step. Play runs at the chosen
   speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
   frame starts again from the first.
 - **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
-  ten; J one frame back, K pause, L play; Space runs or pauses the solver; Esc returns to
-  live. The MCP `timeline_seek` tool takes `step` (Go to), `speed` and `play`, and the state
-  reports `timeline.step` and `timeline.speed`.
+  ten; J one frame back, K pause, L play; I and O set the loop's in and out point, Shift+I and
+  Shift+O clear them; M adds a marker, Shift+M removes it, Up and Down go to the previous and
+  next marker; Space runs or pauses the solver; Esc returns to live. The MCP `timeline_seek`
+  tool takes `step` (Go to), `speed`, `play` and the loop and marker fields above, and the
+  state reports `timeline.step`, `timeline.speed`, `timeline.loop` and `timeline.markers`.
 
 ### Agent link
 
@@ -2372,6 +2421,9 @@ the same without the budget, for comparison.
 | F1 | Keyboard shortcuts |
 | Left / Right | Step through the recorded frames (Shift: ten at a time) |
 | J / K / L | One recorded frame back, pause, play the recording |
+| I / O, Shift+I / Shift+O | Set the timeline's loop in / out point at the frame on screen; clear it (I with an object selected isolates it) |
+| M, Shift+M | Add a marker on the timeline at the frame on screen, remove it |
+| Up / Down | Previous / next marker on the timeline |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard

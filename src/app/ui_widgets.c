@@ -1151,7 +1151,8 @@ int hem_ui_toggle_compact(struct nk_context *ctx, const char *label, int *value,
 
 /* ------------------------------------------------------------------ scrubber */
 
-int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale) {
+int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale,
+                    const HemUiTrackMarks *marks) {
     struct nk_rect b;
     const enum nk_widget_layout_states st = nk_widget(&b, ctx);
     const int old = *v;
@@ -1182,7 +1183,7 @@ int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, f
     if (keyed) {
         *v += 1; /* Space / Enter: the next frame */
     }
-    const float thumb = 12.0f * scale, track = 4.0f * scale;
+    const float thumb = HEM_UI_SCRUB_THUMB * scale, track = HEM_UI_SCRUB_TRACK * scale;
     const float x0 = b.x + 0.5f * thumb, x1 = b.x + b.w - 0.5f * thumb;
     const struct nk_input *in = &ctx->input;
     const int over = nk_input_is_mouse_hovering_rect(in, b);
@@ -1201,6 +1202,40 @@ int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, f
                  hem_nk(over || held ? HEM_COL_TOGGLE_OFF_H : HEM_COL_TOGGLE_OFF, 255));
     nk_fill_rect(cv, nk_rect(x0, cy - 0.5f * track, tx - x0, track), 0.5f * track,
                  hem_nk(HEM_COL_PRIMARY, 255));
+    if (marks && marks->loop_first >= 0) {
+        /* the loop: the track twice as thick between a white tick at each end, played or
+         * not as along the rest; its thickness, not a colour, marks it */
+        const float loop = HEM_UI_SCRUB_LOOP * scale, tick = HEM_UI_SCRUB_TICK * scale;
+        const int f0 = marks->loop_first < max ? marks->loop_first : max;
+        const int f1 =
+            marks->loop_last < f0 ? f0 : (marks->loop_last > max ? max : marks->loop_last);
+        const float lx0 = x0 + (x1 - x0) * (float)f0 / (float)max;
+        const float lx1 = x0 + (x1 - x0) * (float)f1 / (float)max;
+        nk_fill_rect(cv, nk_rect(lx0, cy - 0.5f * loop, lx1 - lx0, loop), HEM_UI_R0 * scale,
+                     hem_nk(over || held ? HEM_COL_TOGGLE_OFF_H : HEM_COL_TOGGLE_OFF, 255));
+        const float played = tx < lx1 ? tx : lx1;
+        if (played > lx0) {
+            nk_fill_rect(cv, nk_rect(lx0, cy - 0.5f * loop, played - lx0, loop), HEM_UI_R0 * scale,
+                         hem_nk(HEM_COL_PRIMARY, 255));
+        }
+        nk_fill_rect(cv, nk_rect(lx0 - 0.5f * tick, cy - 0.5f * thumb, tick, thumb),
+                     HEM_UI_R0 * scale, hem_nk(HEM_COL_PRIMARY, 255));
+        nk_fill_rect(cv, nk_rect(lx1 - 0.5f * tick, cy - 0.5f * thumb, tick, thumb),
+                     HEM_UI_R0 * scale, hem_nk(HEM_COL_PRIMARY, 255));
+    }
+    if (marks) {
+        /* markers: white diamonds just above the track (white keeps 9.89:1 on glass over a
+         * white backdrop, where an orange mark would need a solid patch) */
+        const float d = 0.5f * HEM_UI_SCRUB_MARKER * scale;
+        const float my = cy - 0.5f * thumb - 0.5f * d;
+        for (int i = 0; i < marks->n_marker; ++i) {
+            const int f =
+                marks->marker[i] < 0 ? 0 : (marks->marker[i] > max ? max : marks->marker[i]);
+            const float mx = x0 + (x1 - x0) * (float)f / (float)max;
+            const float pts[8] = {mx, my - d, mx + d, my, mx, my + d, mx - d, my};
+            nk_fill_polygon(cv, pts, 4, hem_nk(HEM_COL_PRIMARY, 255));
+        }
+    }
     nk_fill_circle(cv, nk_rect(tx - 0.5f * thumb, cy - 0.5f * thumb, thumb, thumb),
                    hem_nk(HEM_COL_PRIMARY, 255));
     return *v != old;
