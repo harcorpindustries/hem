@@ -1480,7 +1480,7 @@ void hem_ui_label_fit(struct nk_context *ctx, const char *text, unsigned color, 
     const int cut = hem_ui_fit_text(f, buf, sizeof buf, b.w);
     nk_draw_text(nk_window_get_canvas(ctx),
                  nk_rect(b.x, b.y + (b.h - f->height) * 0.5f, b.w + 2, f->height), buf,
-                 (int)strlen(buf), f, nk_rgba(0, 0, 0, 0), hem_nk(color, 255));
+                 (int)strlen(buf), f, nk_rgba(0, 0, 0, 0), hem_nk(hem_ui_text_color(color), 255));
     if (cut && nk_input_is_mouse_hovering_rect(&ctx->input, b)) {
         nk_tooltip(ctx, text);
     }
