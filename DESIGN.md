@@ -1860,10 +1860,10 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
     (`hem_ui_glass_text`), coloured text keeps its solid patch (rule (a)), and cards and
     buttons are solid fills. `unit.welcome_bg` computes the background on the CPU with the
     shader's sums over a 48 × 27 grid every 0.5 s for 400 s, at 1x and 2x, and checks label
-    and label-2 on the glass at every point (lowest 9.93:1 and 4.79:1).
+    and label-2 on the glass at every point (lowest 11.21:1 and 5.41:1).
   - **No flashing** (2.3.1). Every cycle is 20 s or longer, and no point's relative luminance
     changes by 0.1 within a third of a second even before the glass blurs it (the largest
-    change is 0.002; `unit.welcome_bg`).
+    change is 0.027; `unit.welcome_bg`).
   - **Pause** (2.2.2). **Pause background** in the header (a secondary button with the pause
     icon, before **Open scene…**; **Play background** when paused) stops it where it is; it
     is in the Tab order, a named button for screen readers, and the same setting as
@@ -1882,7 +1882,9 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
     the page glass is one blur (the live setting, 28 px, with no bend: rule (e)). Over a
     moving background the glass is the live kind; held still, it is static and may bend.
     `gui.idle_welcome` counts the frames drawn in 3 s with it moving (at most 18 a second)
-    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4).
+    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4). Measured on an M3 Pro at
+    2x, 1600 × 900 logical px, over 10 s: moving, 13.9 frames a second and 0.19 s of CPU a
+    second for the whole app; held still (Reduce Motion), 1 frame a second and 0.12 s.
   - **Screenshots.** `gui.smoke_start_glass` (`--welcome-time 16`: the lights halfway) and
     `gui.smoke_start_reduced` (Reduce Motion: the same page, still).
 - **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
