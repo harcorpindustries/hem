@@ -483,8 +483,12 @@ set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800
 # convection at Ra 1e5 (de Vahl Davis) on the GPU; checkpoints bit for bit
 hem_test_exe(test_gpu_fluid_proj gpu/test_gpu_fluid_proj.c)
 target_link_libraries(test_gpu_fluid_proj PRIVATE hem_cjson)
-add_test(NAME gpu.fluid_proj COMMAND test_gpu_fluid_proj)
+# every pull request: the GPU against the CPU and checkpoints; nightly: also the cavity and the
+# convection (thousands of steps on the software adapters)
+add_test(NAME gpu.fluid_proj COMMAND test_gpu_fluid_proj --fast)
 set_tests_properties(gpu.fluid_proj PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+add_test(NAME gpu.fluid_proj_full COMMAND test_gpu_fluid_proj)
+set_tests_properties(gpu.fluid_proj_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)

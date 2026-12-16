@@ -433,8 +433,8 @@ Validated in CI by `unit.fluid_proj_heat` with the lattice Boltzmann cases' tole
 | flow past a cylinder, Re 100, D = 10 cells (staircase) | St 0.16-0.21; Cd of Park, Kwon and Choi (1998) | St in range; mean Cd within 15 % of 1.35; mean Cl within 0.1 of zero |
 | checkpoints and repeated runs with heat and a scalar | the uninterrupted run | bit for bit |
 | GPU against CPU (`gpu.fluid_proj`): an inlet, an outlet, a moving wall, symmetry, two bodies, Boussinesq heat, a scalar, sources, a force and a probe | the CPU reference | velocity 1e-3 of its peak; temperature 1e-3 K; scalar 1e-4 of its peak; force and probe series 1e-3 |
-| the lid-driven cavity at Re 100, 64 x 64, on the GPU | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed |
-| natural convection at Ra 1e5, 64 x 64, on the GPU | de Vahl Davis (1983) | Nu within 3 % of 4.519 |
+| the lid-driven cavity at Re 100, 64 x 64, on the GPU (nightly, `gpu.fluid_proj_full`) | Ghia, Ghia and Shin (1982) | 0.02 of the lid speed |
+| natural convection at Ra 1e5, 64 x 64, on the GPU (nightly) | de Vahl Davis (1983) | Nu within 3 % of 4.519 |
 | checkpoints and repeated runs on the GPU | the uninterrupted run | bit for bit |
 
 ## Examples
