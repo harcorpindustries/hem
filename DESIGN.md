@@ -1801,7 +1801,9 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   (`.json`, imported as before); a project reopens as it was left, its windows included.
   A scene opened from a `.json` file is saved back to that file by Save, so a scene file is
   never turned into something else unasked; Save as offers the same name with `.hem`, and
-  File > Export > Scene (.json)… writes the scene alone without changing the open file. A
+  File > Export > Scene (.json)… writes the scene alone without changing the open file. Mesh
+  files go into the project (Settings > Projects > Mesh files: Embed in the project, or Refer
+  to their files), so it opens on any machine. A
   project's settings or layout that do not pass their option sets (`project.settings`,
   `project.layout`) are left out with a warning in the log; the scene still opens. Saving
   goes through a `.part` file that is checked before it replaces the old project, so a full

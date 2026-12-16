@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and offer one click back into it: Resume (the run goes on), Replay (the recording plays)
   and Open, each named with the project's title for screen readers. MCP `project_recent` (app
   link) and the `app_control` action `recent` list the same, with the actions each offers.
+- Portable projects: mesh files are embedded in the project by default (Settings > Projects >
+  Mesh files, `project_save`'s `meshes`, `hem-cli project save --reference-meshes` to name
+  their paths instead), written on opening to a cache under their SHA-256 digest; the scene's
+  digest names each mesh by its contents, so a project moved to another machine still
+  resumes its run.
 
 ## [1.9.0] - 2026-12-16
 
