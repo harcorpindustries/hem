@@ -5,6 +5,7 @@
     { "name": "acoustics",  "paths": ["src/acoustics/", "shaders/acoustics.wgsl"], "docs": ["docs/physics/acoustics.md"] },
     { "name": "thermo",     "paths": ["src/thermo/"], "docs": ["docs/physics/thermo.md"] },
     { "name": "fluid",      "paths": ["src/fluid/", "shaders/fluid"], "docs": ["docs/physics/fluids.md"] },
+    { "name": "rigid",      "paths": ["src/rigid/"], "docs": ["docs/physics/rigid.md"] },
     { "name": "particles",  "paths": ["src/particles/", "src/pic/"], "docs": ["docs/physics/particles.md", "docs/scene-format.md", "docs/world.md"] },
     { "name": "validation", "paths": ["src/validation/", "tests/validation/"], "docs": ["docs/validation.md"] },
     { "name": "fdtd",       "paths": ["src/fdtd/", "shaders/fdtd.wgsl"], "docs": ["docs/scene-format.md", "docs/numerics.md", "docs/api.md", "README.md"] },

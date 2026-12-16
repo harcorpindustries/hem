@@ -135,6 +135,10 @@ set(HEM_CORE_SOURCES
   src/struct/struct_gpu_fe.c
   src/struct/struct_gpu.c
   src/struct/struct_module.c
+  src/rigid/rigid_options.c
+  src/rigid/rigid_setup.c
+  src/rigid/rigid_dyn.c
+  src/rigid/rigid_module.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c

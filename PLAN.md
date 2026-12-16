@@ -276,7 +276,7 @@ Standards followed: ASME V&V 20-2009 (R2021) with ASME VVUQ 20.1-2024 and the GC
 
 ## Phase 5—Structural mechanics & bodies
 
-*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-ST-001, REQ-ST-002, REQ-ST-003, REQ-ST-004, REQ-ST-005, REQ-ST-006.
+*Requirements* ([docs/requirements.md](docs/requirements.md)): REQ-ST-001, REQ-ST-002, REQ-ST-003, REQ-ST-004, REQ-ST-005, REQ-ST-006, REQ-RB-001, REQ-RB-002, REQ-RB-003, REQ-RB-004, REQ-RB-005, REQ-RB-006, REQ-RB-007.
 
 - **Elastic waves** (elastodynamics) on a staggered velocity–stress grid ([Virieux 1986](docs/standards.md#velocity-stress))—again Yee-like; seismic and ultrasonic waves, attenuation.
 - **Statics & slow deformation**: voxel finite elements solved matrix-free with GPU CG/multigrid (works directly on the voxelised scene, no meshing).

@@ -112,6 +112,13 @@ hem_test_exe(test_struct_static unit/test_struct_static.c)
 target_link_libraries(test_struct_static PRIVATE hem_cjson)
 add_test(NAME unit.struct_static COMMAND test_struct_static)
 set_tests_properties(unit.struct_static PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# rigid bodies: mass properties, a projectile, hinged and ball-jointed pendulums against the
+# elliptic integral, a double pendulum, free tops (Dzhanibekov), bounces, friction, a resting
+# stack, colliding spheres, a coupled force density, checkpoints, refusals
+hem_test_exe(test_rigid unit/test_rigid.c)
+target_link_libraries(test_rigid PRIVATE hem_cjson)
+add_test(NAME unit.rigid COMMAND test_rigid ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.rigid PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
