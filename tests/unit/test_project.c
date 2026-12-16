@@ -126,6 +126,7 @@ static void test_roundtrip(void) {
     CHECK(hem_project_save(path, &p, err, sizeof err) == 0);
     CHECK(hem_project_is_file(path));
     HemProject q;
+    hem_project_init(&q);
     HemFile *f = NULL;
     CHECK(hem_project_load(path, &q, &f, warn, sizeof warn, err, sizeof err) == 0);
     CHECK(f != NULL && !warn[0]);
@@ -159,6 +160,7 @@ static void test_roundtrip(void) {
         CHECK(fclose(fp) == 0);
     }
     CHECK(!hem_project_is_file(scene));
+    hem_project_init(&q);
     CHECK(hem_project_load(scene, &q, NULL, NULL, 0, err, sizeof err) == -1);
     (void)remove(scene);
     (void)remove(path);
@@ -181,6 +183,7 @@ static void test_bad_parts(void) {
     cJSON_Delete(meta);
     HemFile *f = hem_file_open_memory(data, size, err, sizeof err);
     HemProject q;
+    hem_project_init(&q);
     CHECK(f && hem_project_read(f, &q, warn, sizeof warn, err, sizeof err) == 0);
     CHECK(!q.settings && !q.layout && q.scene);
     CHECK(strstr(warn, "settings.json ignored") && strstr(warn, "layout.json ignored"));
@@ -392,6 +395,7 @@ static void test_mcp(void) {
     CHECK(d && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d, "file")), app_path) == 0);
     cJSON_Delete(r);
     HemProject q;
+    hem_project_init(&q);
     char warn[256] = "";
     CHECK(hem_project_load(app_path, &q, NULL, warn, sizeof warn, err, sizeof err) == 0);
     cJSON *ks = cJSON_Parse(k_settings), *kl = cJSON_Parse(k_layout);

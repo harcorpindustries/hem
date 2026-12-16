@@ -22,6 +22,7 @@
 #include "io/out_vti.h"
 #include "io/parse_num.h"
 #include "io/scroll_input.h"
+#include "io/text_safe.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
 #include "platform/modal_tick.h"
@@ -4813,8 +4814,8 @@ static void project_info_now(const App *app, HemProjectInfo *info) {
     case HEM_SIM_UNSTABLE:
     case HEM_SIM_ERROR:
         info->state = HEM_PROJECT_FAILED;
-        snprintf(info->error, sizeof info->error, "%s",
-                 sim->error[0] ? sim->error : "the run became unstable");
+        hem_utf8_copy(info->error, sizeof info->error,
+                      sim->error[0] ? sim->error : "the run became unstable");
         break;
     default:
         info->state = info->step > 0 ? HEM_PROJECT_PAUSED : HEM_PROJECT_NEW;
@@ -4822,7 +4823,7 @@ static void project_info_now(const App *app, HemProjectInfo *info) {
     }
     if (app->world.state == HEM_WR_ERROR) {
         info->state = HEM_PROJECT_FAILED;
-        snprintf(info->error, sizeof info->error, "%s", app->world.error);
+        hem_utf8_copy(info->error, sizeof info->error, app->world.error);
     }
 }
 
