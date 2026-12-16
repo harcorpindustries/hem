@@ -660,8 +660,7 @@ int fl_proj_gpu_run(FlProjGpu *g, int steps, const uint8_t *sample, float *rec, 
             p.cz = (uint32_t)*rows;
             if (macro(g) != 0 ||
                 (m->nprobe && run(g, K_PROBE, g->state, NULL, &p, (uint64_t)m->nprobe) != 0) ||
-                (m->nforce &&
-                 run(g, K_FORCE, g->state, g->pres, &p, (uint64_t)m->nforce) != 0)) {
+                (m->nforce && run(g, K_FORCE, g->state, g->pres, &p, (uint64_t)m->nforce) != 0)) {
                 snprintf(err, err_size, "GPU records failed");
                 return -1;
             }
