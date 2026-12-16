@@ -211,6 +211,13 @@ static char *on_device(const char *json) {
             cJSON_DeleteItemFromObjectCaseSensitive(m, "device");
             cJSON_AddStringToObject(m, "device", g_gpu ? "gpu" : "cpu");
         }
+        /* single precision on the GPU stops near a relative residual of 1e-6 (the heat
+         * option's own note): a tighter tolerance only runs every solve to its iteration cap */
+        const cJSON *tol = cJSON_GetObjectItemCaseSensitive(m, "tolerance");
+        if (g_gpu && kind && strcmp(kind, "heat") == 0 && cJSON_IsNumber(tol) &&
+            tol->valuedouble < 1e-6) {
+            cJSON_ReplaceItemInObjectCaseSensitive(m, "tolerance", cJSON_CreateNumber(1e-6));
+        }
     }
     char *out = cJSON_PrintUnformatted(doc);
     cJSON_Delete(doc);
