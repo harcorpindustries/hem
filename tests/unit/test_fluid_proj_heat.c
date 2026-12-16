@@ -145,11 +145,18 @@ static void puff(const char *scheme) {
         return;
     }
     double a0, a1, av, b0, b1, bv, lo, hi, lo1, hi1;
-    const double t1 = 5.0, t2 = 20.0;
-    CHECK(fl_run(w, t1, 0.5) == 0);
+    FlReport r1, r2;
+    memset(&r1, 0, sizeof r1);
+    memset(&r2, 0, sizeof r2);
+    CHECK(fl_run(w, 5.0, 0.5) == 0);
     moments(w, &a0, &a1, &av, &lo1, &hi1);
-    CHECK(fl_run(w, t2, 0.5) == 0);
+    CHECK(fl_module_report(fl_state(w, "fl"), &r1) == 0);
+    CHECK(fl_run(w, 20.0, 0.5) == 0);
     moments(w, &b0, &b1, &bv, &lo, &hi);
+    CHECK(fl_module_report(fl_state(w, "fl"), &r2) == 0);
+    /* the module's own times: its step need not divide the windows, so it lags them by less
+     * than a step */
+    const double t1 = r1.time, t2 = r2.time;
     const double U = 0.01, D = 1e-6;
     const double shift = (b1 - a1) / (U * (t2 - t1));
     const double spread = (bv - av) / (2.0 * D * (t2 - t1));
@@ -203,11 +210,11 @@ static void test_sources(void) {
     if (!w) {
         return;
     }
-    const double t = 2.0;
-    CHECK(fl_run(w, t, 0.25) == 0);
+    CHECK(fl_run(w, 2.0, 0.25) == 0);
     FlReport r;
     memset(&r, 0, sizeof r);
     CHECK(fl_module_report(fl_state(w, "fl"), &r) == 0);
+    const double t = r.time; /* the module's own time (it lags the windows by under a step) */
     void *st = fl_state(w, "fl");
     double *mac = NULL;
     const int d = fl_module_scalar_find(st, "smoke");
