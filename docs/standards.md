@@ -721,6 +721,45 @@ Rules:
 - **Terms:** Lamb's problem
 - **Cite as:** Lamb 1904
 
+<a id="incompatible-modes"></a>
+
+### Incompatible-mode brick elements
+
+- **Standard:** no formal standard. E. L. Wilson, R. L. Taylor, W. P. Doherty and J. Ghaboussi, "Incompatible displacement models", in *Numerical and Computer Methods in Structural Mechanics*, Academic Press, 43–57 (1973); R. L. Taylor, P. J. Beresford and E. L. Wilson, "A non-conforming element for stress analysis", Int. J. Numer. Methods Eng. 10(6), 1211–1219 (1976).
+- **Edition:** 1973 and 1976 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** An 8-node brick enriched with internal quadratic "bubble" displacement modes, condensed out per element, so that the brick bends without the shear locking of plain trilinear bricks; on rectangular bricks it passes the patch test.
+- **Terms:** incompatible modes
+- **Cite as:** Wilson et al. 1973
+
+<a id="beam-plate-theory"></a>
+
+### Beam and plate theory references
+
+- **Standard:** no formal standard. S. P. Timoshenko, "On the correction for shear of the differential equation for transverse vibrations of prismatic bars", Phil. Mag. 41, 744–746 (1921); G. R. Cowper, "The shear coefficient in Timoshenko's beam theory", J. Appl. Mech. 33(2), 335–340 (1966); A. W. Leissa, *Vibration of Plates*, NASA SP-160 (1969).
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** Leissa chapter 4 (rectangular plates, all edges clamped)
+- **Definition:** Closed-form deflections of beams with shear deformation (Timoshenko, with Cowper's shear coefficient of a cross-section) and the natural frequencies of thin plates (Kirchhoff theory), the references of the cantilever and plate-mode verification cases.
+- **Terms:** Timoshenko, Kirchhoff plate
+- **Cite as:** Leissa 1969
+
+<a id="subspace-iteration"></a>
+
+### Subspace iteration for natural frequencies
+
+- **Standard:** no formal standard. K.-J. Bathe and E. L. Wilson, "Large eigenvalue problems in dynamic analysis", J. Eng. Mech. Div. ASCE 98(6), 1471–1485 (1972); K.-J. Bathe, *Finite Element Procedures*, 2nd ed. (2014), 11.6.
+- **Edition:** as cited
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** The lowest eigenpairs of K phi = w^2 M phi from a block of vectors improved by solves with K and projected (Rayleigh–Ritz) at each step.
+- **Terms:** subspace iteration
+- **Cite as:** Bathe and Wilson 1972
+
 <a id="eurocodes"></a>
 
 ### Eurocode and EN material values

@@ -24,6 +24,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and Q = 50), plane P waves (speed and attenuation) and the constant-Q fit
   (docs/physics/structures.md). Examples: a buried explosion under a sediment basin and
   ultrasonic testing of a steel block with a flaw.
+- Structural mechanics, part 2: the `struct` module's `static` and `modal` analyses. Statics
+  by voxel finite elements on the scene's own cells (bricks with
+  [incompatible modes](docs/standards.md#incompatible-modes), so they bend exactly) solved
+  matrix-free by conjugate gradients on the CPU and the GPU: fixed and symmetry faces, held
+  objects, point forces, pressures and tractions, self-weight (standard or the environment's
+  gravity), and thermal expansion from a coupled temperature (`heat.T`), solved again whenever
+  it changes, with an exact energy bookkeeping of the loads' and the expansion's work; a new
+  `yield_ratio` field. Modal analysis by [subspace iteration](docs/standards.md#subspace-iteration)
+  gives the lowest natural frequencies, mode shapes, participation factors and effective masses.
+  Validated against Timoshenko beam theory (a cantilever), [Leissa 1969](docs/standards.md#beam-plate-theory)
+  (clamped plate modes), the thermal expansion of a bar, self-weight, and a heated cantilever
+  bent by a heat module through a coupling.
+- Shared numerics: matrix-free preconditioned conjugate gradients for operators a module
+  supplies, on the CPU (`numerics/krylov.h`) and the GPU (`hem_gpu_pcg_*`).
 - Materials v2 mechanical group: `loss_factor` and `shear_loss_factor` (damping `1/Q`); the
   library gains `structural_steel` (Eurocode ([EN 1993-1-1:2005](docs/standards.md#eurocodes))
   design values), mechanical properties of glass and concrete, and loss factors, every value

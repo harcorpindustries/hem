@@ -105,6 +105,7 @@ set(HEM_CORE_SOURCES
   src/numerics/poisson.c
   src/numerics/gpu_num.c
   src/numerics/stencil.c
+  src/numerics/krylov.c
   src/numerics/signal.c
   src/heat/heat_options.c
   src/heat/heat_setup.c
@@ -128,6 +129,10 @@ set(HEM_CORE_SOURCES
   src/struct/struct_options.c
   src/struct/struct_setup.c
   src/struct/struct_wave.c
+  src/struct/struct_fe.c
+  src/struct/struct_static.c
+  src/struct/struct_modal.c
+  src/struct/struct_gpu_fe.c
   src/struct/struct_gpu.c
   src/struct/struct_module.c
   src/acoustics/acoustics_room.c

@@ -120,6 +120,34 @@ int hem_gpu_stencil_solve(HemGpuStencil *st, double offdiag, int zero_x, double 
 /* out = A x (recorded). */
 int hem_gpu_stencil_apply(HemGpuStencil *st, double offdiag, WGPUBuffer x, WGPUBuffer out);
 
+/* ------------------------------------------------------------------ matrix-free PCG
+ * Conjugate gradients for any symmetric positive definite operator a module records itself
+ * (numerics/krylov.h has the CPU reference): the operator `apply` records y = A x into the
+ * command stream (its kernels may be the module's own, hem_gpu_num_add_kernels); the
+ * preconditioner is `precond` when given, else the pointwise product with `inv_diag` (Jacobi)
+ * when given, else none. Scalars stay on the GPU; one number is read back every ten iterations
+ * and the true residual confirms convergence, as for the stencil solver. */
+
+typedef struct HemGpuOp {
+    int (*apply)(void *ctx, WGPUBuffer x, WGPUBuffer y);
+    int (*precond)(void *ctx, WGPUBuffer r, WGPUBuffer z);
+    WGPUBuffer inv_diag;
+    void *ctx;
+} HemGpuOp;
+
+typedef struct HemGpuPcg HemGpuPcg;
+
+HemGpuPcg *hem_gpu_pcg_create(HemGpuNum *num, uint32_t n, char *err, size_t err_size);
+void hem_gpu_pcg_destroy(HemGpuPcg *s);
+/* The solution x and right-hand side b (n floats each), for modules to fill and read. */
+WGPUBuffer hem_gpu_pcg_x(const HemGpuPcg *s);
+WGPUBuffer hem_gpu_pcg_b(const HemGpuPcg *s);
+/* 0 converged, 1 not in max_iter iterations, -1 error. */
+int hem_gpu_pcg_solve(HemGpuPcg *s, const HemGpuOp *op, int zero_x, double rel_tol, int max_iter,
+                      HemSolveStats *stats);
+/* Recorded: out[i] = diag[i] * a[i] for i < n. */
+int hem_gpu_num_vmul(HemGpuNum *num, WGPUBuffer a, WGPUBuffer diag, WGPUBuffer out, uint32_t n);
+
 /* ------------------------------------------------------------------ Poisson */
 
 typedef struct HemGpuPoisson HemGpuPoisson;

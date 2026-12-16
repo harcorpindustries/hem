@@ -429,12 +429,13 @@ static void test_reachable(McpServer *srv, Cap *c) {
                 call0(srv, c, "item_remove", rm, 1);
             } else if (strncmp(set->id, "struct.", 7) == 0) {
                 /* an entry of one of a structures module's lists, with the key set */
-                static const char *const lists[3][3] = {
+                static const char *const lists[4][3] = {
                     {"struct.boundary", "boundaries", "{\"where\":\"xmin\",\"type\":\"fixed\"}"},
                     {"struct.source", "sources", "{\"kind\":\"force\"}"},
+                    {"struct.load", "loads", "{\"kind\":\"force\"}"},
                     {"struct.probe", "probes", "{\"name\":\"rx\"}"}};
                 int li = 0;
-                while (li < 2 && strcmp(lists[li][0], set->id) != 0) {
+                while (li < 3 && strcmp(lists[li][0], set->id) != 0) {
                     ++li;
                 }
                 cJSON *el = cJSON_Parse(lists[li][2]);

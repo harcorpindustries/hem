@@ -56,6 +56,9 @@ The test approach is in [testing.md](testing.md).
 | REQ-ST-001 | Elastic waves shall reproduce Lamb's problem ([Lamb 1904](standards.md#lamb-problem)), the surface motion of a half-space under a point force, within the tolerance stated in its test, on the CPU and on the GPU. | Phase 5 | T | `unit.struct_wave`, `gpu.struct` |
 | REQ-ST-002 | Material damping shall hold a constant quality factor ([Emmerich and Korn 1987](standards.md#constant-q)) over its frequency band, and elastic waves shall attenuate as the fitted solid predicts, within the tolerances stated in the test. | Phase 5 | T | `unit.struct_wave` |
 | REQ-ST-003 | The structures module's energy budget shall close (stored = put in − lost) within the tolerance stated in its test, and a run restored from a checkpoint shall continue bit for bit. | Phase 5 | T | `unit.struct_wave`, `gpu.struct` |
+| REQ-ST-004 | Static deformation by voxel finite elements shall match beam theory for a cantilever and the exact solutions of uniaxial stress and self-weight within the tolerances stated in the test, on the CPU and on the GPU. | Phase 5 | T | `unit.struct_static`, `gpu.struct` |
+| REQ-ST-005 | Temperature from the heat module shall reach the structures module through a coupling as thermal expansion: a bar's free elongation and held stress, and a heated cantilever's bending, within the tolerances stated in the test, with the energy bookkeeping closed. | Phase 5 | T | `unit.struct_static` |
+| REQ-ST-006 | Modal analysis shall reproduce the natural frequencies of a clamped plate and the rigid-body modes of a free body within the tolerances stated in the test. | Phase 5 | T | `unit.struct_static` |
 | REQ-TH-001 | Water and steam properties shall match the IAPWS verification values for the regions implemented. | Phase 2.5 | T | `unit.thermo` |
 
 ## World runtime and document

@@ -7,8 +7,10 @@
 
 #include "gpu/gpu_context.h"
 #include "numerics/gpu_num.h"
+#include "numerics/krylov.h"
 #include "numerics/philox.h"
 #include "numerics/poisson.h"
+#include "numerics/stencil.h"
 #include "world/transfer.h"
 
 #include <math.h>
@@ -364,6 +366,90 @@ static void test_transfer(HemGpuNum *num) {
     transfer_case(num, &far, HEM_LOC_CELL, &farc, HEM_LOC_CELL, HEM_TRANSFER_CONSERVATIVE, 0.0);
 }
 
+/* The matrix-free conjugate gradients with an operator recorded by the caller (here the
+ * variable-coefficient stencil) and a Jacobi preconditioner from a buffer, against the CPU's
+ * hem_pcg on the same operator. */
+static void st_apply_cpu(void *ctx, const double *x, double *y) {
+    hem_stencil7_apply((const HemStencil7 *)ctx, x, y);
+}
+
+static void st_jacobi_cpu(void *ctx, const double *r, double *z) {
+    const HemStencil7 *op = (const HemStencil7 *)ctx;
+    for (size_t i = 0; i < hem_stencil7_count(op); ++i) {
+        z[i] = r[i] / op->coef[4 * i];
+    }
+}
+
+static int st_apply_gpu(void *ctx, WGPUBuffer x, WGPUBuffer y) {
+    return hem_gpu_stencil_apply((HemGpuStencil *)ctx, 1.0, x, y);
+}
+
+static void test_pcg(HemGpuNum *num) {
+    const uint32_t n3[3] = {17, 13, 11};
+    const size_t n = (size_t)n3[0] * n3[1] * n3[2];
+    double *coef = (double *)calloc(4 * n, sizeof(double));
+    double *b = (double *)calloc(3 * n, sizeof(double));
+    float *f = (float *)calloc(4 * n, sizeof(float));
+    double *x = b + n, *xg = x + n;
+    uint64_t seed = 12345;
+    for (size_t i = 0; i < n; ++i) {
+        double sum = 0.0;
+        for (int a = 1; a < 4; ++a) {
+            seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+            coef[4 * i + (size_t)a] = 0.5 + (double)(seed >> 11) / 9007199254740992.0;
+        }
+        sum = 9.0; /* six weights of at most 1.5: diagonally dominant, so positive definite */
+        coef[4 * i] = sum + 0.01 * (double)(i % 7);
+        b[i] = sin(0.3 * (double)i);
+    }
+    const HemStencil7 op = {{n3[0], n3[1], n3[2]}, 0u, coef, 1.0};
+    HemSolveStats cs;
+    CHECK(hem_pcg(n, st_apply_cpu, st_jacobi_cpu, (void *)&op, b, x, 1e-10, 5000, &cs) == 0);
+    for (size_t i = 0; i < 4 * n; ++i) {
+        f[i] = (float)coef[i];
+    }
+    WGPUBuffer cb = hem_gpu_num_buffer(num, "pcg-coef", 4 * n * 4u);
+    WGPUBuffer dinv = hem_gpu_num_buffer(num, "pcg-dinv", n * 4u);
+    char err[256] = "";
+    HemGpuStencil *st = hem_gpu_stencil_create(num, n3, 0u, cb, err, sizeof err);
+    HemGpuPcg *pcg = hem_gpu_pcg_create(num, (uint32_t)n, err, sizeof err);
+    CHECK(st && pcg);
+    if (st && pcg) {
+        CHECK(hem_gpu_num_upload(num, cb, 0, f, 4 * n * 4u) == 0);
+        for (size_t i = 0; i < n; ++i) {
+            f[i] = (float)(1.0 / coef[4 * i]);
+        }
+        CHECK(hem_gpu_num_upload(num, dinv, 0, f, n * 4u) == 0);
+        for (size_t i = 0; i < n; ++i) {
+            f[i] = (float)b[i];
+        }
+        CHECK(hem_gpu_num_upload(num, hem_gpu_pcg_b(pcg), 0, f, n * 4u) == 0);
+        const HemGpuOp gop = {st_apply_gpu, NULL, dinv, st};
+        HemSolveStats gs;
+        CHECK(hem_gpu_pcg_solve(pcg, &gop, 1, 1e-5, 5000, &gs) == 0);
+        CHECK(hem_gpu_num_download(num, hem_gpu_pcg_x(pcg), 0, f, n * 4u) == 0);
+        double d = 0.0, m = 0.0;
+        for (size_t i = 0; i < n; ++i) {
+            xg[i] = f[i];
+            d = fmax(d, fabs(xg[i] - x[i]));
+            m = fmax(m, fabs(x[i]));
+        }
+        printf("  matrix-free PCG: CPU %d iterations, GPU %d (residual %.1e); solutions %.1e "
+               "apart (relative)\n",
+               cs.iterations, gs.iterations, gs.rel_residual, d / m);
+        CHECK(d < 1e-4 * m);
+    }
+    hem_gpu_pcg_destroy(pcg);
+    hem_gpu_stencil_destroy(st);
+    hem_gpu_num_forget(num, cb);
+    hem_gpu_num_forget(num, dinv);
+    wgpuBufferRelease(cb);
+    wgpuBufferRelease(dinv);
+    free(coef);
+    free(b);
+    free(f);
+}
+
 int main(void) {
     HemGpu gpu;
     memset(&gpu, 0, sizeof gpu);
@@ -389,6 +475,7 @@ int main(void) {
         RUN_TEST_ARG(test_solvers, num);
         RUN_TEST_ARG(test_mg_convergence, num);
         RUN_TEST_ARG(test_transfer, num);
+        RUN_TEST_ARG(test_pcg, num);
         CHECK(hem_gpu_num_error(num) == NULL);
         hem_gpu_num_destroy(num);
     }
