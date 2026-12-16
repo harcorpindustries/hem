@@ -17,8 +17,8 @@ design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 3. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
    red are reserved for warnings and errors, always with an icon and words; OK and ready are
    white. Colour is never used just for decoration.
-4. **Soft but tight corners.** Controls have 8 px corners, panels, menus and dialogs 12 px.
-   The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
+4. **Soft but tight corners.** No corner is rounder than 8 px at 1x, scaled with the
+   interface size (`HEM_UI_RADIUS_MAX`; see "Corner radii").
 5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
    is set in JetBrains Mono so it doesn't jitter while it updates.
 6. **Calm motion.** State changes move on Harc's spring (0.28 s), hover and press fade in a
@@ -322,9 +322,28 @@ right for all three.
 | `HEM_UI_R_THUMB` | 4 px | Thumbnails, small inner shapes |
 | `HEM_UI_R_ICON` | 6 px | Icon tiles |
 | `HEM_UI_R_SM` | 8 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
-| `HEM_UI_R_MD` | 12 px | Panels, the viewport card, menus, popups |
-| `HEM_UI_R_LG` | 12 px | Sheets and dialogs |
-| `HEM_UI_RADIUS_MAX` | 12 px | Hard cap; never exceeded |
+| `HEM_UI_R_MD` | 8 px | Panels, the viewport card, menus, popups |
+| `HEM_UI_R_LG` | 8 px | Sheets and dialogs |
+| `HEM_UI_RADIUS_MAX` | 8 px | Hard cap; never exceeded (a user exception to Harc's 12 px) |
+
+### Corner radii
+
+No component's corner radius is above 8 px at 1x; it scales with the interface size (16 px at
+200 %). That covers panels and glass containers, cards, sheets, menus, buttons, fields,
+segmented controls, the timeline row, chart backgrounds, tooltips and the slider knob. Only
+true circles stay round: status dots and round marks no larger than that. This is a user
+exception to Harc's larger radii (`--r-lg` and `--r-xl`, 12 px), of the same kind as Inter
+and no rims, recorded in the token map as `hem-kept` (b). It holds at three levels:
+
+- the tokens: every radius token is 8 px or less (`HEM_UI_RADIUS_MAX`, `HEM_UI_R_*`), and
+  `hem_theme_radius()` clamps to it;
+- the renderer: `hem_ui_convert()` holds every rounded rectangle to 8 px times the window's
+  scale and draws a circle larger than that as a square with that radius, and the glass
+  layers are held to the same cap, so glass masks and the shapes on them keep matching
+  corners (`hem_ui_set_radius_cap`, set per window);
+- the lint: `tests/lint/radius_cap.py` (`unit.radius_cap`, and the format job) fails a
+  radius token above 8, or a radius written as a number above 8 in `src/app`, and checks the
+  renderer and the glass still apply the cap.
 
 The steps are Harc's. Sliders and scrollbars use 3 px. Toggle tracks, toggle knobs and status
 dots are fully round (pills and circles), which is allowed because they are smaller than the
@@ -603,7 +622,7 @@ written in the map.
 | 7 | Status colours are red `#FF453A` (error) and orange `#FF9F0A` (warning) only, always with an icon and words. No green in the chrome: OK is a white check mark. The colour-vision gate stays. | WCAG 2.2 1.4.1; CIEDE2000 10 or more (CIE 015:2018) |
 | 8 | Glass on containers only (menus, sheets, popovers, panels over the viewport) under rules (a) to (e) below. | WCAG 2.2 1.4.3; [EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7; [ISO 9241-171:2025](docs/standards.md#iso-9241-171) |
 | 9 | No rim, border, edge, outline, inner highlight or stroke on glass, switches or any control. The off switch track is a solid fill. | WCAG 2.2 1.4.11, met by fill contrast |
-| 10 | Radii: controls 6 → 8 px; panels, menus and dialogs 8 → 12 px. | Harc first |
+| 10 | Radii: controls 6 → 8 px; panels, menus and dialogs stay 8 px (the user's 8 px cap replaces Harc's 12 px). | User exception |
 | 11 | Drop shadows on floating layers only (menus, sheets, popovers, tooltips, notices). The panels over the view, plots and the 3D view stay flat. | ISO 9241-112:2025 |
 | 12 | Motion: 0.28 s on the spring cubic-bezier(.32,.72,0,1); none under Reduce Motion. | WCAG 2.2 2.3.3; ISO 9241-171:2025 |
 | 13 | Harc's 4 px spacing grid (`--s-1` to `--s-10`, 4 to 40 px) with no visible size change. | ISO 9241-112:2025 |
@@ -676,14 +695,14 @@ panel. Sizes are logical px.
 | `HEM_COL_PHOTON` | `#EBFFF0` | `#EBFFF0` | none | hem-kept |
 | `HEM_COL_WHITE` | `#FFFFFF` | `#FFFFFF` | none | hem-kept |
 | `HEM_COL_BLACK` | `#000000` | `#000000` | none | hem-kept |
-| `HEM_UI_RADIUS_MAX` | 12 | 12 px | `--r-lg` | harc |
+| `HEM_UI_RADIUS_MAX` | 12 | 8 px | `--r-lg` | hem-kept (b): the user's 8 px cap |
 | `HEM_UI_R0` | 0 | 0 px | none | hem-kept |
 | `HEM_UI_R_XS` | new | 2 px | `--r-xs` | harc |
 | `HEM_UI_R_THUMB` | new | 4 px | `--r-sm` | harc |
 | `HEM_UI_R_ICON` | new | 6 px | `--r-md` | harc |
 | `HEM_UI_R_SM` | 6 | 8 px | `--r-btn-sm` | harc |
-| `HEM_UI_R_MD` | 8 | 12 px | `--r-lg` | harc |
-| `HEM_UI_R_LG` | 8 | 12 px | `--r-xl` | harc |
+| `HEM_UI_R_MD` | 8 | 8 px | `--r-lg` | hem-kept (b): the user's 8 px cap |
+| `HEM_UI_R_LG` | 8 | 8 px | `--r-xl` | hem-kept (b): the user's 8 px cap |
 | `HEM_UI_R_FLOOR` | new | 2 px | `--r-floor` | harc |
 | `HEM_UI_S1` | 4 | 4 px | `--s-1` | harc |
 | `HEM_UI_S2` | 8 | 8 px | `--s-2` | harc |
@@ -992,7 +1011,7 @@ row with a switch is one target.
   gone from the chrome. On a selected (white) row, icons are black.
 - **Links.** White (`HEM_COL_LINK`) and underlined; the underline means colour isn't the only
   cue (WCAG 2.2 1.4.1).
-- **Menus, context menus, sheets, dialogs, popovers.** Glass, radius 12 px, the drop shadow,
+- **Menus, context menus, sheets, dialogs, popovers.** Glass, radius 8 px, the drop shadow,
   no outline. Rows keep HEM's 28 px height.
 
 ### Focus ring
@@ -1249,13 +1268,24 @@ squeezed. This holds for the main window and every view window, on every platfor
   the size is current: the layout, the panels, the fonts (moving to a display with another
   scale re-bakes them) and the view's targets.
 - **HiDPI.** The surface takes the framebuffer's size, and the layout takes the content scale
-  as everywhere else (`display_scale`).
+  as everywhere else (`display_scale`). `--layout-out` writes what a check on a high-density
+  display needs besides the layout: the GLFW platform, the window's size in screen
+  coordinates, the content scale, the primary display's work area and, on macOS, the
+  window's `backingScaleFactor` and the layer's `contentsScale` (`null` elsewhere).
+  `tests/gui/hidpi_layout.py` reads it for the main window, the welcome screen and the
+  Settings sheet: the framebuffer is the window size times its pixels per screen coordinate
+  (the scale on macOS and Wayland, 1 on Windows and X11, where the window grows instead),
+  the UI scale is the display's, and every area and UI window lies inside the framebuffer.
+  CI runs it at 1x, on Wayland at scale 2, on X11 at 200 % and 150 % and on Windows at
+  150 % and 175 %; `tests/gui/hidpi_mac.py` adds `contentsScale == backingScaleFactor` and
+  is run by hand on a Retina Mac before each release (docs/testing.md "HiDPI displays").
 - **macOS.** The window's `CAMetalLayer` keeps its last frame at the top left
   (`contentsGravity` top left) instead of scaling it, so its `contentsScale` follows the
   window's `backingScaleFactor` every frame (2 on Retina; a mismatch shows the interface
   magnified and cropped). Its view asks to be redrawn during
   a live resize, which reaches the app as the refresh callback. While the edge is dragged
   (`NSWindow inLiveResize`), the layer presents inside Core Animation's transaction
+
   (`presentsWithTransaction`), so each frame lands together with the window's new edge.
   Any area no frame has reached yet shows the app's background colour. Outside a live resize
   frames present as usual. The Objective-C stays in `src/platform/surface_glfw.c`.
@@ -1268,6 +1298,26 @@ does. It checks that every frame presented has the framebuffer's size, that no f
 drawn inside another, that a callback inside a frame is refused, and that the solver did not
 step. It also checks that the last frame's layout equals a fresh launch's at that size
 (`hem --resize-test`, `--layout-out`).
+
+### Frames during system loops (`src/platform/modal_tick.c`)
+
+A run never waits for the user to close a menu. While a menu of the system menu bar is open,
+or a window is moved or resized, or an open or save panel is up, macOS and Windows run their
+own event loop inside `glfwPollEvents`, and the frame loop, which steps the solver, would stop
+until it returns. A tick the system's loop runs as well keeps it going: on macOS a CFRunLoop
+timer in the common modes (menu tracking and live resize included), on Windows a window timer
+whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of those loops or a
+dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
+and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
+loops. Every 1/60 s, when
+a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
+the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
+and draws the frame the way a resize callback does (`live_frame_main`), never inside another
+frame. While a window's edge is being dragged the resize callbacks draw instead and the solver
+waits, as "Resizing a window" describes; moving a window, an open menu and the panels keep it
+running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second during a run, on
+macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
+was drawn.
 
 ### Editors and workspaces (structure for later)
 
@@ -1307,13 +1357,53 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
 to match in `src/app/ui_theme.c`.
 
-Nuklear's output is drawn with 32-bit vertex indices (`NK_UINT_DRAW_INDEX` in
-`src/app/nk.h`, `WGPUIndexFormat_Uint32` in `src/app/ui_render.c`), so a frame can pass
-65 535 vertices without wrapping. `hem_ui_convert()` (`src/app/ui_drawdata.c`) checks each
-frame's `nk_convert` result and caps the vertex and index buffers at the device's largest
-buffer. A frame that fails to convert is not drawn. A frame over the cap draws its whole
+### Rendering the interface
+
+Shapes are drawn as exact vector shapes, not tessellated polygons. `hem_ui_convert()`
+(`src/app/ui_drawdata.c`) walks Nuklear's command list itself (`nk_foreach`) in place of
+`nk_convert`, which cut a circle into 22 segments (more than 1/4 px off past a 24 px radius,
+the facets seen on switches, handles and round buttons at large sizes on Retina) and added a
+1 px fringe for antialiasing. Each primitive becomes one quad whose fragment shader
+(`shaders/ui.wgsl`) evaluates its exact signed distance and covers the pixel from the distance
+over its screen-space derivative (`fwidth`):
+
+| Nuklear command | Drawn as |
+| --- | --- |
+| rectangle, rounded rectangle (filled or stroked) | a rounded box, its radius per shape |
+| circle (filled or stroked) | a circle |
+| line | a segment of its thickness, square ends |
+| polyline, polygon outline, triangle outline | segments with round joins and ends |
+| triangle, polygon (filled) | triangles, soft on the outline and hard where they meet |
+| curve, arc | straight pieces within 0.2 px (`HEM_UI_TESS_TOL`) at the device's size, then as above |
+| text, image | the glyph atlas or the image, as before |
+
+Nuklear keeps positions, thicknesses and radii in whole px. That suits rectangles, whose
+edges stay on device pixels at any fractional scale; for round things it would make a small
+circle, a switch's moving knob or an icon's arc wobble, so `ui_widgets.c` draws circles,
+lines, triangles and paths through `hem_vec_*` (same arguments as Nuklear's), which carry
+floats through the command buffer. The icons (play, pause, step, reset, undo, the chevrons,
+the check mark and the rest) are vector paths: lines, triangles and circles as shapes, and
+their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
+same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
+whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
+clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
+the last frame of a run is 6 604 vertices (1 651 quads) in 18 draw calls, where `nk_convert`
+made 9 498 vertices in 17; with the Rodin coil's 2 638 sources it is 11 160 in 18, against
+17 036 in 17 (`hem --draw-check`, which logs both). Scissor rectangles are kept per call.
+
+The output is drawn with 32-bit vertex indices (`NK_UINT_DRAW_INDEX` in `src/app/nk.h`,
+`WGPUIndexFormat_Uint32` in `src/app/ui_render.c`), so a frame can pass 65 535 vertices
+without wrapping, and the vertex and index buffers are capped at the device's largest
+buffer. A frame that runs out of memory is not drawn. A frame over the cap draws its whole
 draw commands from the start that fit, and the rest is left out. Either way the log warns
-once. `unit.ui_drawdata` tests both without a GPU.
+once. `unit.ui_drawdata` tests these without a GPU, and that the edges are exact: along
+circles, rounded corners and round caps the edge the coverage draws is within 1/4 px of the
+true curve at every size, and curves and arcs stay within their tolerance.
+`gui.smoke_controls_*` takes close-ups of the run buttons, the switches, the scrubber and the
+Probes panel at 75 %, 100 %, 150 % and 200 %, and fails if a probe's coloured value runs out
+of its solid box or the box ends past the plot's edge.
 
 ### Menu bar (`src/app/menu.c`)
 
@@ -1343,7 +1433,7 @@ so the work is done in one place in the main loop.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
-- **Menus:** a glass card ("Glass" below) 4 px below the bar with a 12 px radius, the drop
+- **Menus:** a glass card ("Glass" below) 4 px below the bar with an 8 px radius, the drop
   shadow and no outline. 4 px padding, 28 px items, at least 208 px wide. A white check mark
   or radio dot (6 px) sits in the 32 px left column; the label starts at 32 px; the shortcut
   is right-aligned in dim text (label-2 on glass and on the highlighted item); a submenu shows a small
@@ -1806,23 +1896,39 @@ with the recording when the view returns to its plane.
   select, fit), so keyboard and screen-reader users still find them
   ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). In a narrow viewport it moves above the colour bar and spans the width.
   `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
-  one another (`--draw-check-here`). It shows once two frames exist. Left to right: an
-  icon-only Play / Pause button; 16 px; the scrubber, which takes the remaining width; 16 px;
-  the step and the time in JetBrains Mono, right-aligned in fixed widths (the widest step
-  and time of the run), 8 px apart, so the digits never jitter; 16 px; on the right a
-  **Live** status tag (white, pulsing while the solver runs) or, while replaying, a **Live**
-  button that returns to the current fields. The row is padded 8 px. When it is too narrow
-  for a 120 px scrubber, the step goes first, then the time; nothing overlaps.
+  one another (`--draw-check-here`). It shows once two frames exist. Left to right:
+  previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
+  the scrubber, which takes the remaining width; 16 px; **Go to** and a typed step field (the
+  recorded frame at or before that solver step is shown); the time in JetBrains Mono,
+  right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
+  menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
+  right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
+  **Live** button that returns to the current fields. The row is padded 8 px. When it is too
+  narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
+  overlaps.
+- **Everywhere a run is shown:** the bar is on screen whenever there is a recording, in the
+  slice and the 3D view, on the recorded plane or not. On another plane it stays usable (the
+  probe plot, charts and particles follow the scrubber) and shows **Recorded plane**, which puts
+  the slice back on the plane it recorded (also Simulation > Show recorded plane, the command
+  palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
+  moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
+  slice, to another plane and back, and fails if the bar goes away.
+- **The full playback bar (to come):** the layout canvas's bar also has a loop region between
+  in and out handles (Loop in-out, I and O), markers (+ Marker, orange diamonds on the track),
+  an 18 px knob, the bar across the view's whole bottom edge with the side panels ending above
+  it, and the colour bar on its own chip above the bar. These are a follow-up.
 - **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
   the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
   slider for screen readers. `gui.smoke_timeline_row`, `_review` and `_narrow` take close-up
   screenshots of the row (`--timeline-shot`).
-- **Replaying:** the step and time turn warn coloured, and the probe plot gets a
-  title-coloured marker at the replayed step next to the warn line at the live step. Play
-  runs at 30 recorded frames per second and stops on the last frame; Play on the last frame
-  starts again from the first.
-- **Keys:** Left / Right step one recorded frame while the bar is on screen; Esc returns
-  to live.
+- **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
+  marker at the replayed step next to the warn line at the live step. Play runs at the chosen
+  speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
+  frame starts again from the first.
+- **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
+  ten; J one frame back, K pause, L play; Space runs or pauses the solver; Esc returns to
+  live. The MCP `timeline_seek` tool takes `step` (Go to), `speed` and `play`, and the state
+  reports `timeline.step` and `timeline.speed`.
 
 ### Agent link
 
@@ -2217,7 +2323,8 @@ the same without the budget, for comparison.
 | F2 | Rename the selection |
 | H, I | Hide (or show) the selected object, isolate it |
 | F1 | Keyboard shortcuts |
-| Left / Right | Step through the recorded frames |
+| Left / Right | Step through the recorded frames (Shift: ten at a time) |
+| J / K / L | One recorded frame back, pause, play the recording |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard

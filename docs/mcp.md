@@ -190,7 +190,7 @@ the menu item runs:
 | `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
 | `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
 | `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
-| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, or `live` true | Simulation > Replay from the start, Back to live |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane) | Simulation > Replay from the start, Back to live, the timeline's Go to and Speed |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
 | `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
