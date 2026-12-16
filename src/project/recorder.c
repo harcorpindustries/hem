@@ -180,9 +180,10 @@ void hem_recorder_free(HemRecorder *r) {
 int hem_recorder_push(HemRecorder *r, uint32_t step, const float *e, const float *h) {
     hem_mutex_lock(&r->lock);
     const int full = r->info.count >= r->max_frames || r->bytes >= r->max_bytes;
-    const int bad = r->failed || (r->info.count > 0 && step <= r->info.steps[r->info.count - 1]);
+    const int failed = r->failed;
+    const int bad = failed || (r->info.count > 0 && step <= r->info.steps[r->info.count - 1]);
     hem_mutex_unlock(&r->lock);
-    if (full && !r->failed) {
+    if (full && !failed) {
         return 1; /* the plan is done: later frames are not wanted, in order or not */
     }
     if (bad) {
@@ -258,9 +259,12 @@ int hem_recorder_write(HemRecorder *r, HemFileWriter *w, const uint32_t *mat, co
     while ((r->qn > 0 || r->encoded < r->info.count) && !r->failed && r->running) {
         (void)hem_cond_wait(&r->cond, &r->lock, 200);
     }
-    hem_mutex_unlock(&r->lock);
-    if (r->failed) {
+    const int failed = r->failed;
+    if (failed) {
         snprintf(err, n, "recording: %s", r->why);
+    }
+    hem_mutex_unlock(&r->lock);
+    if (failed) {
         return -1;
     }
     if (r->info.count == 0) {
