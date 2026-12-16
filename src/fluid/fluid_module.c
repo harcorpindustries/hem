@@ -35,7 +35,11 @@ typedef struct Fl {
     FlGpu *gpu;
     FlProj *proj;    /* solver projection */
     FlProjGpu *pgpu; /* its GPU twin, when it runs there */
-    int synced;      /* the CPU state matches the GPU's */
+    FlComp *comp;    /* solver compressible */
+    double *pg;      /* compressible: gauge pressure per cell (Pa) */
+    double *mach;    /* compressible: Mach number per cell */
+    int f_mach;
+    int synced; /* the CPU state matches the GPU's */
     HemPool *pool;
     long steps;
     long every; /* steps between samples */
@@ -88,6 +92,9 @@ static void fl_destroy(void *state) {
     fl_gpu_destroy(a->gpu);
     fl_proj_gpu_destroy(a->pgpu);
     fl_proj_destroy(a->proj);
+    fl_comp_destroy(a->comp);
+    free(a->pg);
+    free(a->mach);
     hem_pool_destroy(a->pool);
     fl_state_free(&a->st);
     if (a->have_model) {
@@ -157,7 +164,14 @@ static int fl_declare(void *st, HemWorld *w, int self, char *err, size_t n) {
     a->f_rho = hem_world_provide(w, self, "rho", "kg/m^3", HEM_LOC_CELL, 1);
     a->f_vort = hem_world_provide(w, self, "vorticity", "1/s", HEM_LOC_CELL, 3);
     a->f_lh = hem_world_provide(w, self, "lighthill", "Pa/m^2", HEM_LOC_CELL, 1);
-    a->f_T = a->f_wheat = a->f_grav = a->f_wallt = -1;
+    a->f_T = a->f_wheat = a->f_grav = a->f_wallt = a->f_mach = -1;
+    if (a->cfg.solver == FL_SOLVER_COMPRESSIBLE) {
+        a->f_mach = hem_world_provide(w, self, "mach", "1", HEM_LOC_CELL, 1);
+        if (a->f_mach < 0) {
+            snprintf(err, n, "fluid: cannot declare its fields");
+            return -1;
+        }
+    }
     int bad = a->f_u < 0 || a->f_p < 0 || a->f_rho < 0 || a->f_vort < 0 || a->f_lh < 0;
     if (a->cfg.thermal != FL_THERMAL_NONE) {
         a->f_T = hem_world_provide(w, self, "T", "K", HEM_LOC_CELL, 1);
@@ -236,6 +250,17 @@ static double vel_scale(const Fl *a) {
 
 static double p_scale(const Fl *a) {
     return a->m.units.rho0 * vel_scale(a) * vel_scale(a) * FL_CS2;
+}
+
+/* The module's time (s): the steps taken, or the compressible solver's own clock (its steps vary).
+ */
+static double now(const Fl *a) {
+    return a->comp ? fl_comp_time(a->comp) : (double)a->steps * a->m.units.dt;
+}
+
+/* Gauge pressure (Pa) of cell q from the latest values. */
+static double cell_p(const Fl *a, size_t q) {
+    return a->comp ? a->pg[q] : a->mac[q] * p_scale(a);
 }
 
 /* The gravity of the buoyancy from its field (m/s^2 at each cell, the environment's). */
@@ -347,7 +372,7 @@ static void budget_now(Fl *a) {
         ke += 0.5 * rho * uu * dv;
         /* compression (acoustic potential) energy p'^2 / (2 rho0 c_s^2), the partner of the
          * p' u flux through the faces: with it the budget closes in transients too */
-        ce += 0.5 * ps * dr * dr * dv;
+        ce += a->comp ? 0.0 : 0.5 * ps * dr * dr * dv;
         mass += rho * dv;
         pin += rho * (g[0] * u[0] + g[1] * u[1] + g[2] * u[2]) * dv;
         diss += a->mac[4 * n + q] * ds * dv;
@@ -385,7 +410,7 @@ static void budget_now(Fl *a) {
                     uu += v * v;
                 }
                 mdot += rho * un * da;
-                pin += (a->mac[q] * ps + 0.5 * rho * uu) * un * da;
+                pin += (cell_p(a, q) + 0.5 * rho * uu) * un * da;
             }
         }
     }
@@ -420,7 +445,7 @@ static void budget_now(Fl *a) {
 
 /* Integrate the budget over the time since the last window (trapezoids). */
 static void budget_advance(Fl *a) {
-    const double t = (double)a->steps * a->m.units.dt;
+    const double t = now(a);
     budget_now(a);
     if (a->have_last && t > a->last_t) {
         const double h = t - a->last_t;
@@ -519,8 +544,12 @@ static int write_fields(Fl *a) {
     }
     const FlModel *m = &a->m;
     const size_t n = m->ncell;
-    const double vs = vel_scale(a), ps = p_scale(a), rho0 = m->units.rho0, dx = m->units.dx;
+    const double vs = vel_scale(a), rho0 = m->units.rho0, dx = m->units.dx;
     float *u = hem_world_field_data(a->w, a->f_u);
+    float *mc = a->f_mach >= 0 ? hem_world_field_data(a->w, a->f_mach) : NULL;
+    for (size_t q = 0; mc && q < n; ++q) {
+        mc[q] = (float)a->mach[q];
+    }
     float *p = hem_world_field_data(a->w, a->f_p);
     float *rho = hem_world_field_data(a->w, a->f_rho);
     float *vort = hem_world_field_data(a->w, a->f_vort);
@@ -530,7 +559,7 @@ static int write_fields(Fl *a) {
             u[(size_t)k * n + q] = fl ? (float)(a->mac[(size_t)(1 + k) * n + q] * vs) : 0.0f;
         }
         if (p) {
-            p[q] = fl ? (float)(a->mac[q] * ps) : 0.0f;
+            p[q] = fl ? (float)cell_p(a, q) : 0.0f;
         }
         if (rho) {
             rho[q] = fl ? (float)(rho0 * (1.0 + a->mac[q])) : 0.0f;
@@ -598,6 +627,12 @@ static int start_gpu(Fl *a, char *err, size_t n) {
     a->gpu = NULL;
     if (a->cfg.solver == FL_SOLVER_PROJECTION) {
         return 0; /* the projection's GPU starts with the solver (start_proj) */
+    }
+    if (a->cfg.solver == FL_SOLVER_COMPRESSIBLE) {
+        if (a->cfg.device == FL_DEVICE_GPU) {
+            HEM_WARN("fluid: the compressible solver runs on the CPU");
+        }
+        return 0;
     }
     const int want = a->cfg.device == FL_DEVICE_GPU ||
                      (a->cfg.device == FL_DEVICE_AUTO && a->m.ncell >= GPU_AUTO_CELLS);
@@ -728,6 +763,23 @@ static int fl_setup_cb(void *st, HemWorld *w, char *err, size_t n) {
     if (start_gpu(a, err, n) != 0) {
         return -1;
     }
+    if (a->cfg.solver == FL_SOLVER_COMPRESSIBLE) {
+        a->comp = fl_comp_create(&a->m, a->setup, &a->cfg, err, n);
+        a->pg = (double *)calloc(a->m.ncell ? a->m.ncell : 1, sizeof(double));
+        a->mach = (double *)calloc(a->m.ncell ? a->m.ncell : 1, sizeof(double));
+        if (!a->comp || !a->pg || !a->mach) {
+            if (!err[0]) {
+                snprintf(err, n, "out of memory");
+            }
+            return -1;
+        }
+        if (fl_comp_state_size(a->comp) > (size_t)a->m.q * a->m.ncell) {
+            snprintf(err, n, "fluid: the compressible state does not fit the checkpoint buffer");
+            return -1;
+        }
+        fl_comp_init(a->comp);
+        fl_comp_write(a->comp, a->st.mac[a->st.cur], a->pg, a->mach);
+    }
     if (a->cfg.solver == FL_SOLVER_PROJECTION) {
         a->proj = fl_proj_create(&a->m, a->cfg.p_tolerance, a->cfg.p_iterations,
                                  (int)a->cfg.advection, err, n);
@@ -803,7 +855,7 @@ static void append_sample(Fl *a, long step, const double *probe4, const double *
     const double dx = a->m.units.dx, dt = a->m.units.dt;
     const double fs = a->m.units.rho0 * dx * dx * dx * dx / (dt * dt);
     const size_t np = (size_t)a->cfg.nprobe, nf = (size_t)a->cfg.nforce, i = a->nser;
-    a->t_ser[i] = (double)step * dt;
+    a->t_ser[i] = a->comp ? now(a) : (double)step * dt;
     for (size_t k = 0; k < np; ++k) {
         double *o = a->p_ser + 4 * (i * np + k);
         o[0] = probe4[4 * k + 1] * vs;
@@ -840,6 +892,71 @@ static int cpu_steps(Fl *a, long count) {
     }
     free(pv);
     return 0;
+}
+
+/* The compressible solver's steps up to time `end` (s): each step from the waves of the state
+ * (or the fixed time_step); a step that would pass `end` waits for the next window. Samples
+ * when a multiple of sample_interval is passed (every step when it is 0). */
+static int comp_steps(Fl *a, double end, long *taken, char *err, size_t n) {
+    const size_t np = (size_t)a->cfg.nprobe, nf = (size_t)a->cfg.nforce;
+    double *pv = (double *)calloc(4 * (np ? np : 1) + 3 * (nf ? nf : 1), sizeof(double));
+    if (!pv) {
+        snprintf(err, n, "out of memory");
+        return -1;
+    }
+    double *fv = pv + 4 * (np ? np : 1);
+    const double dx = a->m.units.dx, dt0 = a->m.units.dt;
+    const double fs = a->m.units.rho0 * dx * dx * dx * dx / (dt0 * dt0), ps = p_scale(a);
+    const double si = a->cfg.sample_interval;
+    double *mac = a->st.mac[a->st.cur];
+    *taken = 0;
+    int rc = 0;
+    for (;;) {
+        const double t = fl_comp_time(a->comp);
+        const double dt = fl_comp_next_dt(a->comp);
+        if (!(dt > 0.0)) {
+            snprintf(a->fail, sizeof a->fail,
+                     "fluid: the compressible flow became unstable at t = %.6g s: %s", t,
+                     isnan(dt) ? "the state is not physical"
+                               : "the fixed time_step is above the Courant limit; leave it 0");
+            snprintf(err, n, "%s", a->fail);
+            rc = -1;
+            break;
+        }
+        if (t + dt > end * (1.0 + 1e-12) + 1e-300) {
+            break;
+        }
+        if (fl_comp_step(a->comp, dt, a->wheat) != 0) {
+            snprintf(a->fail, sizeof a->fail,
+                     "fluid: the compressible flow failed at t = %.6g s: %s", t,
+                     fl_comp_error(a->comp));
+            snprintf(err, n, "%s", a->fail);
+            rc = -1;
+            break;
+        }
+        ++a->steps;
+        ++*taken;
+        const double tn = fl_comp_time(a->comp);
+        const int due = si > 0.0 ? floor(tn / si + 1e-9) > floor(t / si + 1e-9) : 1;
+        if (due && (np || nf)) {
+            fl_comp_write(a->comp, mac, a->pg, a->mach);
+            for (size_t k = 0; k < np; ++k) {
+                fl_probe_values(&a->m, mac, (int)k, pv + 4 * k);
+                pv[4 * k] = fl_comp_probe_pressure(a->comp, (int)k) / ps;
+            }
+            for (size_t k = 0; k < nf; ++k) {
+                double f[3];
+                fl_comp_force(a->comp, (int)k, f);
+                for (int c = 0; c < 3; ++c) {
+                    fv[3 * k + (size_t)c] = f[c] / fs;
+                }
+            }
+            append_sample(a, a->steps, pv, fv);
+        }
+    }
+    fl_comp_write(a->comp, mac, a->pg, a->mach);
+    free(pv);
+    return rc;
 }
 
 /* The projection solver's steps on the GPU, in batches, with the records. */
@@ -1024,6 +1141,20 @@ static int fl_advance(void *st, HemWorld *w, double t, double dt, char *err, siz
         return -1;
     }
     const double end = t + dt;
+    if (a->comp) {
+        const double t0 = now(a);
+        long taken = 0;
+        if (comp_steps(a, end, &taken, err, n) != 0) {
+            return -1;
+        }
+        a->mac_fresh = 0;
+        if (fetch_mac(a) != 0) {
+            return -1;
+        }
+        take_wall_heat(a, now(a) - t0);
+        budget_advance(a);
+        return write_fields(a);
+    }
     const long target = (long)floor(end / a->m.units.dt * (1.0 + 1e-12) + 1e-9);
     const long count = target - a->steps;
     if (count <= 0) {
@@ -1100,6 +1231,9 @@ static int fl_checkpoint(void *st, void **blob, size_t *size) {
          * heat and scalars in the advection-diffusion distributions' */
         fl_proj_pack(a->proj, a->st.f[a->st.cur]);
         fl_proj_pack_fields(a->proj, a->st.g[a->st.cur]);
+    }
+    if (a->comp) {
+        fl_comp_pack(a->comp, a->st.f[a->st.cur]);
     }
     const FlModel *m = &a->m;
     const size_t nf = (size_t)m->q * m->ncell, nm = (size_t)FL_NMAC(m) * m->ncell;
@@ -1241,6 +1375,10 @@ static int fl_restore(void *st, const void *blob, size_t size) {
             a->synced = 1;
         }
     }
+    if (a->comp) {
+        fl_comp_unpack(a->comp, a->st.f[0]);
+        fl_comp_write(a->comp, a->st.mac[0], a->pg, a->mach);
+    }
     if (a->gpu) {
         if (fl_gpu_set_state(a->gpu, &a->m, &a->st) != 0 ||
             fl_gpu_upload_fields(a->gpu, &a->m) != 0 ||
@@ -1265,6 +1403,10 @@ static void fl_stats(void *st, HemModuleStats *o) {
     }
     budget_now(a);
     o->energy_stored = a->ke + a->ce + a->eth;
+    if (a->comp) {
+        double mass, mom[3];
+        fl_comp_totals(a->comp, &mass, mom, &o->energy_stored);
+    }
     o->energy_in = a->e_in;
     o->energy_out = a->heat_total;
     o->energy_lost = a->e_diss;
@@ -1390,7 +1532,7 @@ static void plane_report(Fl *a, int k, FlPlaneReport *r) {
     double fi = floor((d->position - g->origin[ax]) / g->cell[ax]);
     fi = fi < 0.0 ? 0.0 : fi > (double)m->n[ax] - 1.0 ? (double)m->n[ax] - 1.0 : fi;
     const uint32_t layer = (uint32_t)fi;
-    const double vs = vel_scale(a), ps = p_scale(a), da = m->units.dx * m->units.dx;
+    const double vs = vel_scale(a), da = m->units.dx * m->units.dx;
     double ps_sum = 0.0;
     for (uint32_t j = 0; j < m->n[c]; ++j) {
         for (uint32_t i = 0; i < m->n[b]; ++i) {
@@ -1406,7 +1548,7 @@ static void plane_report(Fl *a, int k, FlPlaneReport *r) {
             r->flow += u * da;
             r->mass_flow += m->units.rho0 * (1.0 + a->mac[q]) * u * da;
             r->area += da;
-            ps_sum += a->mac[q] * ps * da;
+            ps_sum += cell_p(a, q) * da;
         }
     }
     if (r->area > 0.0) {
@@ -1424,7 +1566,7 @@ int fl_module_report(void *state, FlReport *out) {
     budget_now(a);
     const FlModel *m = &a->m;
     const size_t n = m->ncell;
-    out->time = (double)a->steps * m->units.dt;
+    out->time = now(a);
     out->dt = m->units.dt;
     out->steps = a->steps;
     out->dx = m->units.dx;
@@ -1441,7 +1583,7 @@ int fl_module_report(void *state, FlReport *out) {
     out->p_max = -INFINITY;
     for (size_t q = 0; q < n; ++q) {
         if (is_fluid(a, q)) {
-            const double p = a->mac[q] * p_scale(a);
+            const double p = cell_p(a, q);
             out->p_min = fmin(out->p_min, p);
             out->p_max = fmax(out->p_max, p);
         }
@@ -1469,6 +1611,26 @@ int fl_module_report(void *state, FlReport *out) {
     out->heat_to_walls_total = a->heat_total;
     out->thermal_energy = a->eth;
     out->on_gpu = a->gpu != NULL || a->pgpu != NULL;
+    if (a->comp) {
+        out->compressible = 1;
+        out->mach_max = 0.0;
+        out->rho_min = INFINITY;
+        out->rho_max = -INFINITY;
+        for (size_t q = 0; q < n; ++q) {
+            if (is_fluid(a, q)) {
+                const double rho = m->units.rho0 * (1.0 + a->mac[q]);
+                out->rho_min = fmin(out->rho_min, rho);
+                out->rho_max = fmax(out->rho_max, rho);
+                out->mach_max = fmax(out->mach_max, a->mach[q]);
+            }
+        }
+        double mass = 0.0;
+        fl_comp_totals(a->comp, &mass, out->momentum, &out->energy_total);
+        out->mass = mass;
+        out->gamma = fl_comp_gamma(a->comp);
+        out->sound_speed = fl_comp_sound_speed(a->comp);
+        out->compression_energy = 0.0;
+    }
     out->active = m->active;
     out->nforce = a->cfg.nforce;
     out->nplane = a->cfg.nplane;
@@ -1557,7 +1719,7 @@ int fl_module_value_at(void *state, const double p[3], double u[3], double *pres
     for (int k = 0; k < 3; ++k) {
         u[k] = a->mac[(size_t)(1 + k) * n + q] * vel_scale(a);
     }
-    *pressure = a->mac[q] * p_scale(a);
+    *pressure = cell_p(a, q);
     return 0;
 }
 

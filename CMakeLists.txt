@@ -124,6 +124,7 @@ set(HEM_CORE_SOURCES
   src/fluid/fluid_cpu.c
   src/fluid/fluid_proj.c
   src/fluid/fluid_proj_gpu.c
+  src/fluid/fluid_comp.c
   src/fluid/fluid_gpu.c
   src/fluid/fluid_module.c
   src/fluid/fluid_ops.c

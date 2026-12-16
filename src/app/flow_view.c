@@ -81,6 +81,7 @@ static const Qty k_base[] = {
     {"T", "Temperature", "T", -2},
     {"lighthill", "Lighthill source", "lighthill", -2},
     {"wall_heat", "Heat into walls", "wall_heat", -2},
+    {"mach", "Mach number", "mach", -2},
 };
 #define NBASE ((int)(sizeof k_base / sizeof k_base[0]))
 
@@ -518,8 +519,17 @@ static void side_bar_draw(App *app, struct nk_rect b, const Plane *pl) {
         snprintf(t, sizeof t, "%s to %s", p0, p1);
         row(cv, sf, b, &y, "Pressure", t);
     }
-    snprintf(v, sizeof v, "%.4f  \xc2\xb7  %ld steps", r.tau, r.steps);
-    row(cv, sf, b, &y, "tau", v);
+    if (r.compressible) {
+        snprintf(t, sizeof t, "%.4g to %.4g kg/m\xc2\xb3", r.rho_min, r.rho_max);
+        row(cv, sf, b, &y, "Density", t);
+        hem_format_si(r.sound_speed, "m/s", 4, 0, v, sizeof v);
+        row(cv, sf, b, &y, "Sound speed", v);
+        snprintf(v, sizeof v, "%.4f  \xc2\xb7  %ld steps", r.gamma, r.steps);
+        row(cv, sf, b, &y, "gamma", v);
+    } else {
+        snprintf(v, sizeof v, "%.4f  \xc2\xb7  %ld steps", r.tau, r.steps);
+        row(cv, sf, b, &y, "tau", v);
+    }
     if (r.mass_initial > 0.0) {
         hem_format_sci((r.mass - r.mass_initial - r.mass_inflow) / r.mass_initial, 3, "", v,
                        sizeof v);

@@ -32,17 +32,45 @@ static const HemOption k_fluid[] = {
     O("units", HEM_OPT_OBJECT, "", 0, 0, 0, 0, 0.0, NULL, "units",
       "The module's own units; the fluid module works in SI, so only 1, 1, 1 is accepted.", ADV,
       NULL),
-    O("solver", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "lbm", "lbm|projection",
+    O("solver", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "lbm", "lbm|projection|compressible",
       "The flow solver: lbm (the lattice Boltzmann method: weakly compressible, explicit and "
-      "local, the fastest on GPUs) or projection (incompressible Navier-Stokes on a staggered "
+      "local, the fastest on GPUs), projection (incompressible Navier-Stokes on a staggered "
       "grid, the pressure from a multigrid-preconditioned conjugate-gradient solve each step; "
       "heat, buoyancy and scalars by finite volumes; on the CPU; walls on cell faces; a "
-      "cross-check of the lattice Boltzmann results).",
+      "cross-check of the lattice Boltzmann results) or compressible (finite-volume Euler or "
+      "Navier-Stokes equations of an ideal gas with shock-capturing fluxes: shocks, blasts, "
+      "high-speed and supersonic air, nozzles; walls on cell faces).",
       0, NULL),
-    OW("solver=projection", "cfl", HEM_OPT_NUMBER, "1", 0.01, 0.5, 1, 0, 0.25, NULL, NULL,
-       "Courant number of the velocity scale: the time step is the smaller of cfl dx / U and "
-       "the diffusion limit dx^2 / (4 d D) (d: the axes with more than one cell, D the largest "
-       "of the viscosity and the heat and scalar diffusivities).", ADV, NULL),
+    OW("solver=projection|compressible", "cfl", HEM_OPT_NUMBER, "1", 0.01, 0.5, 1, 0, 0.25,
+       NULL, NULL,
+       "Courant number. projection: of the velocity scale, the time step the smaller of "
+       "cfl dx / U and the diffusion limit dx^2 / (4 d D) (d: the axes with more than one "
+       "cell); compressible: of the fastest wave, every step dt = cfl dx / max(sum over the "
+       "axes of |u| + c), and the diffusion limit.", ADV, NULL),
+    OW("solver=compressible", "equations", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "navier_stokes",
+       "navier_stokes|euler",
+       "navier_stokes (viscous stresses and heat conduction from the gas's viscosity and "
+       "conductivity: boundary layers, no-slip walls) or euler (inviscid: walls slip, no "
+       "conduction; shocks and blasts where viscosity does not matter).", 0, NULL),
+    OW("solver=compressible", "reconstruction", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "muscl",
+       "muscl|weno5|first_order",
+       "Values on the faces from the cells around them: muscl (second order with a slope "
+       "limiter: no oscillations at shocks), weno5 (fifth order where the flow is smooth, "
+       "Jiang and Shu's weights at shocks: sharper waves and less dissipation of vortices) or "
+       "first_order (the cells' values: robust and very diffusive).", 0, NULL),
+    OW("reconstruction=muscl", "limiter", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "van_leer",
+       "van_leer|minmod|mc",
+       "Slope limiter of MUSCL: van_leer (smooth, the usual choice), minmod (the most "
+       "dissipative, the most robust) or mc (monotonised central: the sharpest).", ADV, NULL),
+    OW("solver=compressible", "riemann", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "hllc",
+       "hllc|hll|rusanov",
+       "Flux between the two states at a face: hllc (keeps contact discontinuities and shear "
+       "layers sharp), hll (smears contacts) or rusanov (local Lax-Friedrichs: the most "
+       "dissipative).", ADV, NULL),
+    OW("solver=compressible", "time_integration", HEM_OPT_ENUM, "", 0, 0, 0, 0, 0.0, "ssp_rk3",
+       "ssp_rk3|ssp_rk2",
+       "Strong-stability-preserving Runge-Kutta: ssp_rk3 (third order, three stages) or "
+       "ssp_rk2 (second order, two).", ADV, NULL),
     OW("solver=projection", "pressure_tolerance", HEM_OPT_NUMBER, "1", 1e-14, 1e-3, 1, 0, 1e-9,
        NULL, NULL,
        "Relative residual the pressure solve reaches every step (the divergence left in the "
@@ -313,6 +341,10 @@ static const HemOption k_initial[] = {
       NULL),
     O("temperature", HEM_OPT_NUMBER, "K", 0.0, 1e5, 0, 0, 0.0, NULL, NULL,
       "Temperature there at the start (0: unchanged).", 0, NULL),
+    O("pressure", HEM_OPT_NUMBER, "Pa", 0.0, 1e12, 0, 0, 0.0, NULL, NULL,
+      "Absolute pressure there at the start, for the compressible solver (0: the module's "
+      "reference pressure): with the temperature it sets the density (a shock tube, a "
+      "blast).", 0, NULL),
     O("velocity", HEM_OPT_VEC3, "m/s", -1e6, 1e6, 0, 0, 0.0, NULL, NULL,
       "Velocity there at the start (absent: unchanged).", 0, NULL),
     O("scalars", HEM_OPT_MAP, "", -1e30, 1e30, 0, 0, 0.0, NULL, NULL,

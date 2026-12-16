@@ -338,4 +338,4 @@ runner has no GPU.
 | WebGPU through wgpu-native | One shader language and API for Metal, D3D12 and Vulkan | Vulkan only, CUDA |
 | Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |
 | Document as JSON with operators and merge-patch history | One undo for app, MCP and scripts; diffable | Custom binary model |
-| Flow solvers as choices of one `fluid` module (`solver: lbm` or `projection`), one per region | The same geometry, materials, boundaries, heat, scalars, couplings, reports, Flow view and MCP tools whichever solver runs; regions with different solvers cross-check each other in one scene | A module per solver (each would repeat the boundaries, reports and UI) |
+| Flow solvers as choices of one `fluid` module (`solver: lbm`, `projection` or `compressible`), one per region | The same geometry, materials, boundaries, heat, scalars, couplings, reports, Flow view and MCP tools whichever solver runs; regions with different solvers cross-check each other in one scene | A module per solver (each would repeat the boundaries, reports and UI) |

@@ -13,8 +13,10 @@ solvers. `solver: projection` is a second, incompressible finite-volume solver o
 grid with the same boundaries, heat, buoyancy and scalars, for low-speed, very viscous and long
 runs and to cross-check the lattice Boltzmann results ("The projection solver" below). Each
 fluid module runs on its own region, so one scene can hold several regions, each with its own
-solver (`examples/world/fluid_convection_two_solvers.json`). Free-surface flow follows in a
-later release.
+solver (`examples/world/fluid_convection_two_solvers.json`). `solver: compressible` solves the
+Euler or Navier-Stokes equations of an ideal gas by finite volumes with shock-capturing fluxes:
+shocks, blasts, high-speed and supersonic air ("The compressible solver" below). Free-surface
+flow follows in a later release.
 
 ## Equations
 
@@ -302,12 +304,78 @@ of the lattice Boltzmann centre line on the same grid); checkpoints bit for bit 
 its force. The cases will also be registered with the validation report framework (PR #128)
 once it is in.
 
+## The compressible solver
+
+`solver: compressible` solves the compressible Euler equations (`equations: euler`) or
+Navier-Stokes equations (`navier_stokes`, the default: viscous stresses with Stokes's
+hypothesis and Fourier conduction) of a calorically perfect ideal gas by finite volumes on the
+region's cells (`src/fluid/fluid_comp.c`, on the CPU in double precision).
+
+- **Unknowns**: each cell's density, momentum and total energy `E = p / (gamma - 1) + rho
+  |u|^2 / 2`, and `rho phi` of each passive scalar. Each face's flux leaves one cell and enters
+  the next, walls pass no mass or energy, so mass, energy and (but for the walls' pressure)
+  momentum are conserved to round-off (tested to 1e-12).
+- **The gas** comes from the thermodynamics library (docs/physics/thermo.md): the environment's
+  gas mixture (its heat capacity ratio, molar mass, viscosity and conductivity by Sutherland's
+  law and Wilke's rule) or a material whose `fluid` group has `eos: ideal_gas` with `gamma` and
+  `molar_mass`. The module's `temperature` and `pressure` are the reference state: its density
+  and sound speed `c0 = sqrt(gamma R T0 / M)` set the units the solver works in (cells, `rho0`,
+  `c0`), so single-precision storage keeps its digits. One gas per region; liquids are refused.
+- **Reconstruction** (`reconstruction`) of the primitive values to each side of a face:
+  MUSCL ([Toro 2009](../standards.md#compressible-flow)) with a slope limiter (`limiter`:
+  `van_leer`, `minmod`, `mc`), fifth-order WENO (Jiang and Shu 1996; smooth flow to fifth order,
+  shocks without oscillations) or `first_order`. A face whose reconstructed density or pressure
+  is not positive falls back to first order.
+- **Fluxes** (`riemann`): HLLC (Toro, Spruce and Speares 1994) with Einfeldt's wave speeds
+  (contacts and shear layers stay sharp), HLL, or Rusanov.
+- **Time**: strong-stability-preserving Runge-Kutta (`time_integration`: `ssp_rk3`, Shu and
+  Osher 1988, or `ssp_rk2`). Every step is chosen from the state: `dt = cfl dx / max(sum over
+  the axes of |u| + c)` and the explicit diffusion limit; a step that would pass a window's end
+  waits for the next, so results do not depend on the windows. A fixed `time_step` is checked
+  every step and the run stops if it is above the Courant limit.
+- **Boundaries**: walls and symmetry faces mirror the cells (the normal velocity reversed) and
+  pass only their pressure; with viscosity, walls are no-slip (moving walls and spinning bodies
+  as for the other solvers) and `thermal` holds a temperature, a heat flux, the coupled solid's
+  temperature (`name.wall_heat` reports the heat into each solid cell) or nothing. Velocity
+  inlets bring their velocity and `inlet_temperature` with the pressure of the cell inside
+  while the inflow is subsonic, the reference pressure when it is supersonic; pressure outlets
+  hold their pressure while the outflow is subsonic; outflow faces copy the cell inside.
+- **Initial state**: the reference pressure and temperature and `initial_velocity`, then the
+  `initial` entries with their `temperature`, `pressure` (absolute) and velocity: a shock tube or
+  a blast is two entries.
+- **Fields and reports**: `u`, `p` (gauge, relative to the reference pressure), `rho`, `T`,
+  `vorticity`, `lighthill`, `mach` and the scalars; forces on bodies (pressure and shear), probes,
+  planes; `fluid_report`'s `compressible` block has the Mach number, the density range, the total
+  energy and momentum, `gamma` and the sound speed. Gravity acts through `body_force` (the full
+  buoyancy of the density); `thermal: boussinesq` and turbulence models are refused with a
+  message.
+- Not yet: the GPU (the compressible solver runs on the CPU), real-gas and liquid equations of
+  state, temperature-dependent viscosity and turbulence models.
+
+### Validation
+
+`unit.fluid_comp`, with tolerances fixed before the runs:
+
+| Case | Reference | Tolerance |
+| --- | --- | --- |
+| Sod's shock tube ([Toro 2009](../standards.md#compressible-flow)), 200 cells, at Sod's time 0.2 | the exact solution of the Riemann problem (Toro, ch. 4) | L1 density error below 0.006 kg/m^2 (MUSCL and WENO5 with HLLC), 0.009 (minmod with HLL; MC with Rusanov and SSP-RK2), 0.015 (first order, and at least 1.3 times MUSCL's); star pressure and velocity within 1 %; the shock within 2 cells |
+| a smooth density wave carried at Mach 0.2 for one crossing, 32, 64, 128 cells | the exact translation | observed L1 order at least 1.6 (MUSCL) and 2.7 (WENO5 with SSP-RK3) |
+| a 1 % sound pulse in the environment's air at 293.15 K | the thermodynamics library's ideal-gas sound speed | 1 % (the report's sound speed to 1e-12) |
+| Couette flow at Mach 0.1 (Navier-Stokes), 16 cells | the exact line | 1 % of the wall speed |
+| a blast in a periodic box, and in a closed box with a body | conservation | mass and energy 1e-12; momentum 1e-12 (periodic) |
+| checkpoints and repeated runs (an inlet, an outlet, a hot wall, a body, a scalar, sources) | the uninterrupted run | bit for bit |
+
+Examples: `examples/world/fluid_shock_tube.json` (Sod's tube in air, 200 cells) and
+`examples/world/fluid_blast.json` (a 10 bar blast in a street with a concrete pillar, WENO5, the
+force on the pillar and a pressure gauge).
+
 ## In the app: the Flow view
 
 The **Flow** tab of the working area (also View ▸ Flow, `--view flow`, `app_control` view
 mode `flow`, `window_open` mode `flow`) runs the scene's world and shows its first fluid module
 on a plane of cells: speed, a velocity component, pressure, vorticity, density, temperature,
-Lighthill's source, the heat into walls or any passive scalar, with the bodies in grey, arrows
+Lighthill's source, the heat into walls, the Mach number (compressible) or any passive scalar,
+with the bodies in grey, arrows
 of the in-plane velocity and a colour bar ([viridis](../standards.md#colormaps) for magnitudes, a diverging map centred on
 zero for signed quantities). The plane defaults to the middle of the thinnest axis, the plane of
 a 2D run. The side bar has the Reynolds number, the fastest cell's Mach number and speed, the

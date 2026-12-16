@@ -99,6 +99,12 @@ hem_test_exe(test_fluid_proj_heat unit/test_fluid_proj_heat.c)
 target_link_libraries(test_fluid_proj_heat PRIVATE hem_cjson)
 add_test(NAME unit.fluid_proj_heat COMMAND test_fluid_proj_heat)
 set_tests_properties(unit.fluid_proj_heat PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the compressible solver: Sod's shock tube against the exact Riemann solution, orders of
+# accuracy, the speed of sound, Couette flow, conservation, checkpoints
+hem_test_exe(test_fluid_comp unit/test_fluid_comp.c)
+target_link_libraries(test_fluid_comp PRIVATE hem_cjson)
+add_test(NAME unit.fluid_comp COMMAND test_fluid_comp)
+set_tests_properties(unit.fluid_comp PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
 # convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
 # convection, and a heat module coupled to the flow (conjugate heat transfer)
@@ -337,6 +343,13 @@ add_test(NAME unit.cli_fluid_two_solvers COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/fluid_convection_two_solvers.json --until 0.5
          --window 0.25)
 set_tests_properties(unit.cli_fluid_two_solvers PROPERTIES LABELS "unit" TIMEOUT 300)
+# the compressible examples: a shock tube and a blast in a street
+add_test(NAME unit.cli_fluid_shock_tube COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_shock_tube.json)
+add_test(NAME unit.cli_fluid_blast COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_blast.json --until 0.001 --window 0.0005)
+set_tests_properties(unit.cli_fluid_shock_tube unit.cli_fluid_blast PROPERTIES LABELS "unit"
+                                                                    TIMEOUT 300)
 set_tests_properties(unit.cli_fluid PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_fluid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 

@@ -217,7 +217,7 @@ const McpTool mcp_tools_app[] = {
      "glass .. 1 the lightest tint that keeps text at 4.5:1; never past that) and "
      "refraction_bend (Settings > Appearance), "
      "and the Flow view's flow_quantity (speed / ux / uy / uz / p / vorticity / rho / T / "
-     "lighthill / wall_heat or a scalar's name; the state's view.flow.quantities lists them), "
+     "lighthill / wall_heat / mach or a scalar's name; the state's view.flow.quantities lists them), "
      "flow_axis x / y / z / auto (the thinnest axis), flow_position (m along it, null the "
      "middle), flow_arrows, flow_range ([low, high], 0 automatic)); "
      "speed (auto_speed, steps_per_frame); layout (focus on the working area, fullscreen, "

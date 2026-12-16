@@ -101,8 +101,33 @@ static cJSON *module_report(void *st, const char *name) {
         cJSON_AddNumberToObject(pr, "pressure_residual", rep.pressure_residual);
         cJSON_AddNumberToObject(pr, "divergence", rep.divergence);
     }
+    if (rep.compressible) {
+        static const char *const k_recon[] = {"muscl", "weno5", "first_order"};
+        static const char *const k_lim[] = {"van_leer", "minmod", "mc"};
+        static const char *const k_riem[] = {"hllc", "hll", "rusanov"};
+        cJSON *cp = cJSON_AddObjectToObject(o, "compressible");
+        if (cfg) {
+            cJSON_AddStringToObject(cp, "equations",
+                                    cfg->equations == FL_EQ_EULER ? "euler" : "navier_stokes");
+            cJSON_AddStringToObject(cp, "reconstruction", k_recon[cfg->reconstruction]);
+            cJSON_AddStringToObject(cp, "limiter", k_lim[cfg->limiter]);
+            cJSON_AddStringToObject(cp, "riemann", k_riem[cfg->riemann]);
+            cJSON_AddStringToObject(cp, "time_integration",
+                                    cfg->time_scheme == FL_RK_SSP2 ? "ssp_rk2" : "ssp_rk3");
+        }
+        cJSON_AddNumberToObject(cp, "gamma", rep.gamma);
+        cJSON_AddNumberToObject(cp, "sound_speed_m_s", rep.sound_speed);
+        add_num(cp, "mach_max", rep.mach_max);
+        add_num(cp, "density_min_kg_m3", rep.rho_min);
+        add_num(cp, "density_max_kg_m3", rep.rho_max);
+        cJSON_AddNumberToObject(cp, "total_energy_j", rep.energy_total);
+        cJSON_AddItemToObject(cp, "momentum_kg_m_s", cJSON_CreateDoubleArray(rep.momentum, 3));
+    }
     cJSON_AddStringToObject(o, "solver",
-                            cfg && cfg->solver == FL_SOLVER_PROJECTION ? "projection" : "lbm");
+                            !cfg                                    ? "lbm"
+                            : cfg->solver == FL_SOLVER_PROJECTION   ? "projection"
+                            : cfg->solver == FL_SOLVER_COMPRESSIBLE ? "compressible"
+                                                                    : "lbm");
     cJSON *fl = cJSON_AddObjectToObject(o, "fluid");
     cJSON_AddNumberToObject(fl, "density", rep.rho0);
     cJSON_AddNumberToObject(fl, "kinematic_viscosity", rep.nu);
@@ -347,7 +372,7 @@ static int t_fluid_slice(McpCall *c, const cJSON *args, McpResult *r) {
     if (rc == 0 && (fi < 0 || hem_world_field_info(w, fi, &info) != 0)) {
         rc = mcp_fail(r,
                       "no quantity '%s': speed, ux, uy, uz, p, rho, vorticity, lighthill, T, "
-                      "wall_heat, or a scalar's name",
+                      "wall_heat, mach (compressible), or a scalar's name",
                       qty);
     }
     const HemGridSpec *g = rc == 0 ? hem_world_region_grid(w, info.region) : NULL;
@@ -442,7 +467,8 @@ const McpTool mcp_tools_fluid[] = {
      MCP_READ_ONLY | MCP_IDEMPOTENT, t_fluid_series},
     {"fluid_slice", "Fluid slice",
      "One quantity on a plane of cells a page at a time: speed, ux, uy, uz (m/s), p (Pa "
-     "gauge), rho, vorticity (magnitude, 1/s), lighthill (Pa/m^2), T (K), wall_heat (W/m^3) or a "
+     "gauge), rho, vorticity (magnitude, 1/s), lighthill (Pa/m^2), T (K), wall_heat (W/m^3), mach "
+     "(the compressible solver's Mach number) or a "
      "scalar by its name; axis x|y|z and position (m; default the middle). The whole field is "
      "also world_field.",
      "{'type':'object','properties':{" WORLD_P "," MODULE_P ",'quantity':{'type':'string'},"

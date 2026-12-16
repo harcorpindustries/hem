@@ -57,7 +57,18 @@ typedef enum FlTurbulence { FL_LES_NONE = 0, FL_LES_SMAGORINSKY, FL_LES_WALE } F
 typedef enum FlDevice { FL_DEVICE_AUTO = 0, FL_DEVICE_CPU, FL_DEVICE_GPU } FlDevice;
 /* The flow solver: lattice Boltzmann (weakly compressible) or incompressible projection on a
  * staggered grid (fluid_proj.c). */
-typedef enum FlSolver { FL_SOLVER_LBM = 0, FL_SOLVER_PROJECTION } FlSolver;
+typedef enum FlSolver { FL_SOLVER_LBM = 0, FL_SOLVER_PROJECTION, FL_SOLVER_COMPRESSIBLE } FlSolver;
+/* The compressible solver (fluid_comp.c): equations, reconstruction, limiter, Riemann solver and
+ * time integration. */
+typedef enum FlEquations { FL_EQ_NAVIER_STOKES = 0, FL_EQ_EULER } FlEquations;
+typedef enum FlReconstruction {
+    FL_RECON_MUSCL = 0,
+    FL_RECON_WENO5,
+    FL_RECON_FIRST
+} FlReconstruction;
+typedef enum FlLimiter { FL_LIMITER_VAN_LEER = 0, FL_LIMITER_MINMOD, FL_LIMITER_MC } FlLimiter;
+typedef enum FlRiemann { FL_RIEMANN_HLLC = 0, FL_RIEMANN_HLL, FL_RIEMANN_RUSANOV } FlRiemann;
+typedef enum FlTimeScheme { FL_RK_SSP3 = 0, FL_RK_SSP2 } FlTimeScheme;
 /* How the projection solver advects heat and scalars: central (second order, not bounded) or
  * van Leer's limited upwind-biased values (second order where smooth, no new extrema). */
 typedef enum FlAdvection { FL_ADVECTION_VAN_LEER = 0, FL_ADVECTION_CENTRAL } FlAdvection;
@@ -110,13 +121,14 @@ void fl_lattice_get(FlLattice l, FlLatticeDef *out);
 /* A fluid material: its properties at the reference state. */
 typedef struct FlMaterial {
     char name[HEM_NAME_MAX];
-    double rho;  /* kg/m^3 */
-    double mu;   /* Pa s */
-    double nu;   /* m^2/s */
-    double k;    /* W/(m K) (0: not given) */
-    double cp;   /* J/(kg K) (0: not given) */
-    double beta; /* 1/K: volumetric thermal expansion (0: not given) */
-    int gas;     /* an ideal gas: beta = 1 / T */
+    double rho;               /* kg/m^3 */
+    double mu;                /* Pa s */
+    double nu;                /* m^2/s */
+    double k;                 /* W/(m K) (0: not given) */
+    double cp;                /* J/(kg K) (0: not given) */
+    double beta;              /* 1/K: volumetric thermal expansion (0: not given) */
+    int gas;                  /* an ideal gas: beta = 1 / T */
+    double gamma, molar_mass; /* of an ideal gas (1, kg/mol; 0: not given) */
     int ambient;
 } FlMaterial;
 
@@ -234,6 +246,7 @@ typedef struct FlSourceDef {
 typedef struct FlInitDef {
     FlPlace at;
     double temperature;
+    double pressure; /* Pa absolute (compressible solver; 0: none) */
     int has_velocity;
     double velocity[3];
     unsigned scalar_set; /* bit k: scalar k given */
@@ -247,6 +260,11 @@ typedef struct FlConfig {
     double p_tolerance;    /* projection: relative residual of the pressure solve */
     int p_iterations;      /* projection: most preconditioned CG iterations per step */
     FlAdvection advection; /* projection: of heat and scalars */
+    FlEquations equations; /* compressible */
+    FlReconstruction reconstruction;
+    FlLimiter limiter;
+    FlRiemann riemann;
+    FlTimeScheme time_scheme;
     FlDevice device;
     FlLattice lattice;
     FlCollision collision;
@@ -520,6 +538,12 @@ typedef struct FlReport {
     double heat_to_walls;         /* W into solid bodies now (over the last window) */
     double heat_to_walls_total;   /* J so far */
     double thermal_energy;        /* J: rho cp (T - t0) over the fluid */
+    /* compressible: the density range (kg/m^3), the total energy (J) and momentum (kg m/s) of
+     * the fluid, the gas's heat capacity ratio and reference sound speed (m/s) */
+    int compressible;
+    double rho_min, rho_max;
+    double energy_total, momentum[3];
+    double gamma, sound_speed;
     int on_gpu;
     int active;
     int nforce, nplane, nprobe;
@@ -633,6 +657,46 @@ int fl_proj_gpu_get_mac(FlProjGpu *g, float *mac);
 int fl_proj_gpu_take_wall_heat(FlProjGpu *g, double *acc);
 /* Gravity and coupled wall temperatures from the model. */
 int fl_proj_gpu_upload_fields(FlProjGpu *g);
+
+/* ------------------------------------------------------------------ compressible solver */
+
+typedef struct FlComp FlComp;
+/* The reference density (kg/m^3), sound speed (m/s) and heat capacity ratio of the region's gas
+ * at the configuration's temperature and pressure. 0, or -1 with a message. */
+int fl_comp_reference(const FlSetup *s, const FlConfig *cfg, double *rho0, double *c0,
+                      double *gamma, char *err, size_t err_size);
+/* The solver of a model; it keeps the setup and configuration pointers. NULL with a message. */
+FlComp *fl_comp_create(const FlModel *m, const FlSetup *s, const FlConfig *cfg, char *err,
+                       size_t err_size);
+void fl_comp_destroy(FlComp *c);
+/* The initial state from the configuration (reference state, initial velocity, initial
+ * conditions with their temperature, pressure, velocity and scalars). */
+void fl_comp_init(FlComp *c);
+/* The step (s) the next step takes: from the Courant number, or the fixed time_step; negative
+ * when the fixed step is above the stable one, NAN when the state is not physical. */
+double fl_comp_next_dt(FlComp *c);
+/* One step of dt (s); the heat into each wall cell (J) is added to acc (or NULL). 0, or -1 when
+ * the state stops being physical (fl_comp_error says where). */
+int fl_comp_step(FlComp *c, double dt, double *acc);
+const char *fl_comp_error(const FlComp *c);
+double fl_comp_time(const FlComp *c); /* s */
+void fl_comp_set_time(FlComp *c, double t);
+double fl_comp_sound_speed(const FlComp *c); /* m/s at the reference state */
+double fl_comp_gamma(const FlComp *c);
+/* The module's values now: mac (FL_NMAC * ncell, the model's lattice units: rho / rho0 - 1,
+ * velocity, dissipation, T - t0, scalars), the gauge pressure (Pa) and the Mach number per cell. */
+void fl_comp_write(FlComp *c, double *mac, double *p_gauge, double *mach);
+/* Mass (kg), momentum (kg m/s) and total energy (J) of the fluid. */
+void fl_comp_totals(const FlComp *c, double *mass, double mom[3], double *energy);
+/* The force (N) on the walls of force definition k; the gauge pressure (Pa) at probe k. */
+void fl_comp_force(FlComp *c, int k, double out[3]);
+double fl_comp_probe_pressure(FlComp *c, int k);
+/* Checkpoints: the conserved values and the time (doubles). */
+size_t fl_comp_state_size(const FlComp *c);
+void fl_comp_pack(const FlComp *c, double *dst);
+void fl_comp_unpack(FlComp *c, const double *src);
+/* The conserved values (nv per cell, cell after cell, dimensionless), for the GPU. */
+double *fl_comp_state(FlComp *c, int *nv);
 
 /* The state of module `module` of a world when it is a fluid module (its name in *name). */
 void *fl_world_module(HemWorld *w, int module, const char **name);
