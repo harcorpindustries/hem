@@ -173,9 +173,12 @@ static void start_header(App *app, float colw) {
     const struct nk_user_font *f = ctx->style.font;
     const float h = S(48), bh = S(32), by = (h - bh) * 0.5f;
     const float w_open = S(152), w_cont = S(168), gap = S(HEM_UI_GAP);
-    nk_layout_space_begin(ctx, NK_STATIC, h, 3);
+    /* the background's Pause button, while the background is shown (WCAG 2.2 2.2.2) */
+    const float w_bg = hem_start_bg_button_width(app);
+    const float w_bgg = w_bg > 0.0f ? w_bg + gap : 0.0f;
+    nk_layout_space_begin(ctx, NK_STATIC, h, 4);
     /* the mark, the name and the version on one baseline */
-    nk_layout_space_push(ctx, nk_rect(0, 0, colw - w_open - w_cont - 2 * gap, h));
+    nk_layout_space_push(ctx, nk_rect(0, 0, colw - w_open - w_cont - 2 * gap - w_bgg, h));
     struct nk_rect b;
     if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
         struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
@@ -209,6 +212,11 @@ static void start_header(App *app, float colw) {
                 bx + S(1) + S(fit.tight ? HEM_UI_BRAND_PAD_TIGHT : HEM_UI_BRAND_PAD),
                 cy - fit.h * 0.5f, fit.h, nk_rect(x0, b.y, b.x + b.w - x0, b.h));
         }
+    }
+    if (w_bg > 0.0f) {
+        nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap - w_bgg, by, w_bg, bh));
+        hem_brand_near(&app->brand, HEM_BRAND_HEADER, nk_widget_bounds(ctx));
+        hem_start_bg_button(app);
     }
     nk_layout_space_push(ctx, nk_rect(colw - w_open - w_cont - gap, by, w_open, bh));
     hem_brand_near(&app->brand, HEM_BRAND_HEADER, nk_widget_bounds(ctx));

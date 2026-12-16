@@ -760,11 +760,14 @@ static void settings_page(App *app, int tab) {
         settings_mode(app, "Increase contrast", &app->prefs.increase_contrast);
         settings_mode(app, "Reduce motion", &app->prefs.reduce_motion);
         settings_toggle(app, "Refraction bend", &app->prefs.refraction_bend, 1);
+        settings_toggle(app, "Moving welcome background", &app->prefs.welcome_motion, 1);
         settings_note(app, "Glass and Increase contrast draw menus, sheets and the panels over "
                            "the view solid when they ask for it; Auto and Follow the system use "
                            "the system's setting of the same name. However transparent, glass "
                            "keeps text at 4.5:1 over what is behind it. The bend shows only "
-                           "over a still background, and not under Reduce motion.");
+                           "over a still background, and not under Reduce motion. The welcome "
+                           "screen's background holds still under Reduce motion, while HEM is "
+                           "in the background, or when this is off.");
         {
             /* a preview: glass over a sample gradient (an illustration, not data) */
             nk_layout_row_dynamic(ctx, S(88), 1);

@@ -296,6 +296,7 @@ if(HEM_BUILD_APP)
     src/app/timeline.c
     src/app/view3d.c
     src/app/volume.c
+    src/app/welcome_bg.c
     src/app/tour.c
     src/app/ui_drawdata.c
     src/app/ui_render.c

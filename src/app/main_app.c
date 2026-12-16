@@ -14,6 +14,7 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/welcome_bg.h"
 #include "app/windows.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
@@ -71,6 +72,8 @@ typedef struct AppArgs {
     int reduce_transparency;   /* --reduce-transparency: glass drawn solid this run */
     int increase_contrast;     /* --increase-contrast: the same, as Increase Contrast */
     int reduce_motion;         /* --reduce-motion: no springs, no bend this run */
+    double welcome_time;       /* --welcome-time S: the welcome background at S s (< 0: 0) */
+    int welcome_motion;        /* --welcome-motion: it moves without the focus too (CI) */
     int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
     int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
     int ui_size;               /* --ui-size PCT: the interface size for this run */
@@ -112,6 +115,8 @@ static void usage(void) {
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
+        "  --welcome-time S      the start screen's background as it is S s in\n"
+        "  --welcome-motion      its background moves without the window's focus (CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -312,6 +317,13 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->increase_contrast = 1;
         } else if (strcmp(s, "--reduce-motion") == 0) {
             a->reduce_motion = 1;
+        } else if (strcmp(s, "--welcome-motion") == 0) {
+            a->welcome_motion = 1;
+        } else if (strcmp(s, "--welcome-time") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 86400.0, &a->welcome_time) != 0) {
+                fprintf(stderr, "bad --welcome-time (seconds)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--timeline-views-test") == 0) {
             a->timeline_views_test = 1;
         } else if (strcmp(s, "--size-slider-test") == 0) {
@@ -2327,6 +2339,21 @@ static void wait_or_poll(App *app) {
         glfwPollEvents();
         return;
     }
+    if (app->welcome_moving) {
+        /* only the welcome screen's background moves: its next frame, at HEM_WELCOME_FPS;
+         * any input still wakes the app at once */
+        const double next = app->welcome_last + 1.0 / HEM_WELCOME_FPS - now;
+        if (next > 0.0) {
+            glfwWaitEventsTimeout(next);
+        } else {
+            glfwPollEvents();
+        }
+        const double after = glfwGetTime();
+        if (next > 0.0 && after - now < 0.9 * next) {
+            app->t_active = after; /* woken by input */
+        }
+        return;
+    }
     glfwWaitEventsTimeout(IDLE_WAIT_S);
     const double after = glfwGetTime();
     if (after - now < 0.9 * IDLE_WAIT_S) {
@@ -2483,11 +2510,35 @@ static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
     out[3] = (uint32_t)(y1 - y0);
 }
 
+/* The welcome screen's background (app/welcome_bg.h): drawn on the main window while the
+ * welcome screen is open and glass is drawn; its clock runs only while it moves. */
+static void welcome_tick(App *app) {
+    HemBackdrop *b = &app->w->backdrop;
+    const int main_w = app->win_index == 0;
+    b->welcome = hem_start_bg_shown(app);
+    b->welcome_scale = app->w->scale;
+    if (!main_w) {
+        return;
+    }
+    const double now = glfwGetTime();
+    const int focused = glfwGetWindowAttrib(app->w->window, GLFW_FOCUSED) != 0;
+    app->welcome_moving =
+        hem_welcome_moving(app->start_open, 1, focused || app->force_welcome_motion,
+                           hem_ui_glass_solid(), hem_ui_reduce_motion(), app->prefs.welcome_motion);
+    if (app->welcome_moving && app->welcome_last > 0.0 && now > app->welcome_last) {
+        /* a long gap (the window was away) resumes where it stopped, not with a jump */
+        const double dt = now - app->welcome_last;
+        b->welcome_t += dt < 0.25 ? dt : 1.0 / HEM_WELCOME_FPS;
+    }
+    app->welcome_last = now;
+}
+
 /* Upload per-frame uniforms; must happen before encoding the pass. */
 static void prepare_frame(App *app, float t) {
     /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
     const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
     const HemRect safe = app->w->r_view;
+    welcome_tick(app);
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;
@@ -2516,7 +2567,8 @@ static void prepare_frame(App *app, float t) {
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
     /* glass containers: over the live field or 3D view, the stronger blur and no bend */
-    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3;
+    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3 ||
+                          (app->w->backdrop.welcome && app->welcome_moving);
     const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
     /* the time since this window's last frame eases the adaptive tint (glass_tint.h) */
     const double now = glfwGetTime();
@@ -3373,6 +3425,13 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
     cJSON_AddNumberToObject(v, "glass_transparency", app->prefs.glass_transparency);
     cJSON_AddBoolToObject(v, "refraction_bend", app->prefs.refraction_bend);
+    /* the welcome screen's background: the setting, and what it does now (moving, still, or
+     * not shown: the screen is closed or glass is solid) */
+    cJSON_AddBoolToObject(v, "welcome_motion", app->prefs.welcome_motion);
+    cJSON_AddStringToObject(v, "welcome_background",
+                            !app->main_w.backdrop.welcome ? "hidden"
+                            : app->welcome_moving         ? "moving"
+                                                          : "still");
     {
         cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
         const HemOsPrefs *op = &app->os_prefs;
@@ -3925,6 +3984,11 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             const cJSON *rb = cJSON_GetObjectItemCaseSensitive(req, "refraction_bend");
             if (cJSON_IsBool(rb)) {
                 app->prefs.refraction_bend = cJSON_IsTrue(rb);
+                changed = 1;
+            }
+            const cJSON *wm = cJSON_GetObjectItemCaseSensitive(req, "welcome_motion");
+            if (cJSON_IsBool(wm)) { /* the welcome screen's Pause background */
+                app->prefs.welcome_motion = cJSON_IsTrue(wm);
                 changed = 1;
             }
             if (changed) {
@@ -6190,6 +6254,8 @@ int main(int argc, char **argv) {
     app.force_reduce_transparency = args.reduce_transparency;
     app.force_increase_contrast = args.increase_contrast;
     app.force_reduce_motion = args.reduce_motion;
+    app.force_welcome_motion = args.welcome_motion;
+    app.w->backdrop.welcome_t = args.welcome_time;
     {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
@@ -6802,9 +6868,12 @@ int main(int argc, char **argv) {
             } else if (t_count >= 0.0 && t >= t_count + args.idle_test) {
                 const double span = t - t_count;
                 const long frames = app.frame - f_count;
-                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
-                         (double)frames / span);
-                if ((double)frames / span > 4.0) {
+                /* the welcome screen's background moving: frames at its rate, no more */
+                const double most = app.welcome_moving ? 1.2 * HEM_WELCOME_FPS : 4.0;
+                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second, at most %.0f%s)", frames,
+                         span, (double)frames / span, most,
+                         app.welcome_moving ? ", the welcome background moving" : "");
+                if ((double)frames / span > most) {
                     HEM_FAIL("idle: the app kept drawing with nothing to show");
                     rc = 1;
                 }
