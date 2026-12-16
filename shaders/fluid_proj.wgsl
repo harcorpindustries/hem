@@ -31,8 +31,6 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> S: array<f32>;
 @group(0) @binding(5) var<storage, read_write> U: array<u32>;
 
-var<workgroup> acc3: array<vec3<f32>, 256>;
-
 // cell and face coordinates: arrays, never vectors written at a run-time index (FXC)
 alias I3 = array<i32, 3>;
 
@@ -756,18 +754,19 @@ fn pj_probe(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
     }
 }
 
-// one workgroup per force definition: the pressure and the shear on its axis links
+// one thread per force definition: the pressure and the shear on its axis links, summed in
+// their order (no workgroup barrier: FXC wants those in uniform control flow)
 @compute @workgroup_size(256)
 fn pj_force(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
             @builtin(local_invocation_index) li: u32) {
-    let k = wg.x + wg.y * nw.x;
+    let k = flat(wg, nw, li);
     if (k >= h(H_NFORCE)) {
         return;
     }
     let first = h(h(H_FDEF) + 2u * k);
     let count = h(h(H_FDEF) + 2u * k + 1u);
     var s = array<f32, 3>(0.0, 0.0, 0.0);
-    for (var e = li; e < count; e = e + 256u) {
+    for (var e = 0u; e < count; e = e + 1u) {
         let base = h(H_FLINK) + 3u * (first + e);
         let q = h(base);
         let axis = h(base + 1u);
@@ -779,18 +778,8 @@ fn pj_force(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             }
         }
     }
-    acc3[li] = vec3<f32>(s[0], s[1], s[2]);
-    for (var st = 128u; st > 0u; st = st >> 1u) {
-        workgroupBarrier();
-        if (li < st) {
-            acc3[li] = acc3[li] + acc3[li + st];
-        }
-    }
-    workgroupBarrier();
-    if (li == 0u) {
-        let np = h(H_NPROBE);
-        rec_put(4u * np + 3u * k, acc3[0].x);
-        rec_put(4u * np + 3u * k + 1u, acc3[0].y);
-        rec_put(4u * np + 3u * k + 2u, acc3[0].z);
-    }
+    let np = h(H_NPROBE);
+    rec_put(4u * np + 3u * k, s[0]);
+    rec_put(4u * np + 3u * k + 1u, s[1]);
+    rec_put(4u * np + 3u * k + 2u, s[2]);
 }
