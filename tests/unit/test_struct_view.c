@@ -55,7 +55,11 @@ static void test_quantities(void) {
     CHECK(n == 12);
     for (int i = 0; i < n; ++i) {
         const HemStructQty *q = hem_struct_qty(i);
-        CHECK(q && hem_struct_qty_find(q->key) == i);
+        CHECK(q != NULL);
+        if (!q) {
+            continue;
+        }
+        CHECK(hem_struct_qty_find(q->key) == i);
         /* the components are signed, magnitudes and ratios are not */
         CHECK(q->sgn == (q->comp >= 0));
     }
