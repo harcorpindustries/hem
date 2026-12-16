@@ -132,6 +132,26 @@ try:
           "slice set by position")
     res, d = call("timeline_seek", {"start": True})
     check(d.get("timeline", {}).get("frame") == 0, "timeline back to the start")
+    # the loop and markers (DESIGN.md, "Timeline"): set, read back, go round, clear
+    res, d = call("timeline_seek", {"fraction": 1.0})
+    last_step = d.get("timeline", {}).get("step", 0)
+    res, d = call("timeline_seek", {"loop_in": 0, "loop_out": last_step // 2,
+                                    "add_marker": last_step // 2, "clear_markers": False})
+    tl = d.get("timeline", {})
+    check(not res.get("isError") and tl.get("loop", {}).get("on") is True and
+          tl["loop"].get("in") == 0 and tl["loop"].get("out") is not None and
+          tl["loop"]["out"] <= last_step // 2, "loop set by step")
+    check(len(tl.get("markers", [])) == 1, "marker added")
+    res, d = call("timeline_seek", {"start": True, "marker": "next"})
+    check(d.get("timeline", {}).get("step") == (tl.get("markers") or [None])[0],
+          "next marker shown")
+    res, d = call("timeline_seek", {"marker": "next"})
+    check(res.get("isError") is True, "no marker after the last one: an error")
+    res, d = call("timeline_seek", {"clear_loop": True, "clear_markers": True})
+    tl = d.get("timeline", {})
+    check(tl.get("loop", {}).get("on") is False and tl.get("markers") == [],
+          "loop and markers cleared")
+    res, d = call("timeline_seek", {"start": True})
     res, d = call("timeline_seek", {"live": True})
     check(d.get("timeline", {}).get("reviewing") is False, "timeline live again")
     res, d = call("probe_add_at", {"position": mid})
