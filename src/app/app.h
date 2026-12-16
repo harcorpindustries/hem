@@ -283,7 +283,8 @@ typedef struct App {
     char *autosave_scene;     /* the scene as last autosaved (or saved) */
     char recover_path[1024];  /* a recovery project waiting for the user's answer */
     char recover_lock[1024];
-    int recover_scanned; /* recovery projects were looked for at this start */
+    int recover_in_scripted; /* --offer-recovery: offer it in a scripted run too (CI) */
+    int recover_scanned;     /* recovery projects were looked for at this start */
 
     /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
     char palette_query[96]; /* what was typed */

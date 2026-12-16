@@ -755,7 +755,7 @@ if(HEM_BUILD_APP)
                   ${_gp}/projects/replay.hem --open-mode replay --smoke-test 60 --smoke-steps 0
                   --size 1600x900)
   hem_gui_project(project_recovery cfg_recovery "recovery: .* is waiting"
-                  --smoke-test 30 --smoke-steps 0 --size 1600x900)
+                  --offer-recovery --smoke-test 30 --smoke-steps 0 --size 1600x900)
   hem_gui_project(settings_projects cfg_plain ""
                   --smoke-test 20 --size 1600x900 --sheet settings:4)
   hem_gui_project(recent_projects cfg_recent ""

@@ -55,6 +55,7 @@ typedef struct AppArgs {
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
     int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
+    int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
@@ -120,6 +121,8 @@ static void usage(void) {
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
         "  --open-mode M         a project given: open (default), resume or replay\n"
+        "  --offer-recovery      with --smoke-test: still offer to recover work left by a\n"
+        "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -246,6 +249,8 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
+        } else if (strcmp(s, "--offer-recovery") == 0) {
+            a->offer_recovery = 1;
         } else if (strcmp(s, "--open-mode") == 0 && i + 1 < argc) {
             ++i;
             a->open_mode = strcmp(argv[i], "resume") == 0   ? 1
@@ -5273,7 +5278,8 @@ static void autosave_tick(App *app) {
 /* Offer the next recovery project a session that did not close left behind (one at a time:
  * the dialog's answer comes back through recovery_answer). */
 static void recovery_offer(App *app) {
-    if (app->confirm_open || app->recover_path[0] || app->prefs.read_only) {
+    if (app->confirm_open || app->recover_path[0] ||
+        (app->prefs.read_only && !app->recover_in_scripted)) {
         return;
     }
     char dir[1024];
@@ -5286,6 +5292,9 @@ static void recovery_offer(App *app) {
         HemProjectInfo info;
         char err[256];
         if (hem_project_peek(found[i].path, &info, err, sizeof err) != 0) {
+            if (app->prefs.read_only) {
+                continue; /* a scripted run changes nothing */
+            }
             HEM_WARN("recovery: %s cannot be read (%s); it is removed", found[i].path, err);
             hem_recovery_remove(found[i].path, found[i].lock);
             continue;
@@ -7027,6 +7036,7 @@ int main(int argc, char **argv) {
     app.log_follow = 1;
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
+    app.recover_in_scripted = args.offer_recovery;
     if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
         hem_prefs_defaults(&app.prefs);
     } else {
