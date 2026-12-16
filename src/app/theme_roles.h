@@ -10,10 +10,11 @@
 #define HEM_APP_THEME_ROLES_H
 
 /* ---- fine geometry ------------------------------------------------------------------------ */
-#define HEM_UI_NUDGE_SM    1.0f /* a 1 px optical nudge: a mark or a tip moved onto the pixel grid */
-#define HEM_UI_NUDGE       2.0f /* a 2 px optical nudge: text and marks; slack beside measured text */
-#define HEM_UI_HAIRLINE_PX 1.0f /* one device pixel at any scale (not scaled): grid lines, guides  \
-                                 */
+#define HEM_UI_NUDGE_SM 1.0f /* a 1 px optical nudge: a mark or a tip moved onto the pixel grid */
+#define HEM_UI_NUDGE    2.0f /* a 2 px optical nudge: text and marks; slack beside measured text */
+
+/* one device pixel at any scale (not scaled): grid lines and guides */
+#define HEM_UI_HAIRLINE_PX 1.0f
 
 /* stroke widths */
 #define HEM_UI_STROKE_GLYPH     1.1f  /* flow arrows */
@@ -318,14 +319,16 @@
 #define HEM_COL_AXIS_Y      0x5BFF8F
 #define HEM_COL_AXIS_Z      0x4FA3FF
 /* the 3D view's object colours, in order */
-#define HEM_OBJECT_COLORS {0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A}
+#define HEM_OBJECT_COLORS                                                                          \
+    { 0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A }
 /* viridis (van der Walt and Smith 2015) at nine stops: the flow view's speed */
 #define HEM_VIRIDIS_STOPS                                                                          \
-    {0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725}
+    { 0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C, 0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725 }
 #define HEM_COL_VIRIDIS_LO  0x440154 /* its ends and middle: the Appearance preview's gradient */
 #define HEM_COL_VIRIDIS_MID 0x21918C
 #define HEM_COL_VIRIDIS_HI  0xFDE725
 /* the particles' energy ramp, low to high */
-#define HEM_ENERGY_RAMP {0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0}
+#define HEM_ENERGY_RAMP                                                                            \
+    { 0x5B2A9B, 0xB0368F, 0xF05F5A, 0xFFAA66, 0xFFF3B0 }
 
 #endif
