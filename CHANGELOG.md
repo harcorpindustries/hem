@@ -225,6 +225,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
+  integer atomics (it was a float added by compare-and-swap, whose result depended on the
+  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
+  bit; the resume test found it.
 - After a run, the playback bar no longer disappears when the slice shows another plane than
   the recorded one: it is shown whenever there is a recording, in the slice and the 3D view, and
   offers **Recorded plane** (also Simulation > Show recorded plane and MCP `timeline_seek`
