@@ -69,7 +69,10 @@ operator (`hem_stencil7_mg_create`):
   a hole), with no geometric rule for walls. Cells with a zero diagonal take no part.
 - **Smoother**: damped Jacobi (0.8), two sweeps before and two after the coarse correction, sixty
   on the coarsest level: the V-cycle is a symmetric preconditioner, so conjugate gradients
-  converge.
+  converge. The coarse correction is scaled by 1.6 before it is added (over-correction):
+  piecewise-constant aggregation under-corrects smooth errors, and with the factor the
+  iterations to 1e-10 on a masked, anisotropic box are 14, 17 and 20 on 16, 32 and 64 cells
+  (19, 27 and 37 without it).
 - **Singular operators**: when no cell holds more on its diagonal than its weights (pure
   Neumann walls, the pressure of a closed box), the problem is solved orthogonally to the
   constants: the right side, the residuals and every coarse right side have their mean over the
@@ -79,5 +82,9 @@ operator (`hem_stencil7_mg_create`):
 unequal weights along the axes, Neumann and Dirichlet walls and a periodic axis (to 1e-8), and
 that its iterations to 1e-10 stay at or below 40 and at most double from 16 to 64 cells.
 `gpu.numerics` checks the GPU version against the CPU reference (to 1e-4, in at most 40
-iterations to a relative residual of 1e-5). The GPU uploads the CPU's levels, so both run the
+iterations to a relative residual of 1e-5). On the GPU convergence is judged by the conjugate
+gradients' own (recurrence) residual: the true residual `b - A x` cannot be measured in single
+precision below about `1e-7 diag |x| / |b|` (a few 1e-4 on a 64 x 64 Poisson problem, as in
+"Precision" above), while the recurrence's keeps falling as the solution improves; the solution
+itself is what the tests compare. The GPU uploads the CPU's levels, so both run the
 same cycle; its scalars, means and vectors stay on the GPU.

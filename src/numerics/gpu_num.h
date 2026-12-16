@@ -123,8 +123,9 @@ int hem_gpu_stencil_apply(HemGpuStencil *st, double offdiag, WGPUBuffer x, WGPUB
 /* Multigrid preconditioning: the levels of mg (built on the CPU from the same operator) to the
  * GPU; call again when the coefficients change. Then conjugate gradients preconditioned by one
  * V-cycle of the CPU reference's (hem_stencil7_mgpcg), every vector and scalar on the GPU, one
- * number read back every four iterations; the operator is the levels' fine one. 0 converged, 1
- * not, -1 error. */
+ * number read back every four iterations; the operator is the levels' fine one. Converged when
+ * the recurrence's relative residual is at most rel_tol (single precision cannot measure the
+ * true one below about 1e-7 diag |x| / |b|). 0 converged, 1 not, -1 error. */
 int hem_gpu_stencil_multigrid(HemGpuStencil *st, const HemStencilMg *mg, char *err,
                               size_t err_size);
 int hem_gpu_stencil_mgpcg(HemGpuStencil *st, int zero_x, double rel_tol, int max_iter,

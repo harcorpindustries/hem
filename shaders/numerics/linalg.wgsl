@@ -660,7 +660,7 @@ fn mg_restrict(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     B[Q] = s;
 }
 
-// The coarse correction (B: coarse x) added to the fine x (A), P.n fine cells.
+// The coarse correction (B: coarse x) times omega added to the fine x (A), P.n fine cells.
 @compute @workgroup_size(256)
 fn mg_prolong(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
               @builtin(local_invocation_index) li: u32) {
@@ -668,7 +668,7 @@ fn mg_prolong(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw:
     if (q < P.n && C[P.u3 + 4u * q] > 0.0) {
         let x = st_cell(q);
         let X = x / 2u;
-        A[q] = A[q] + B[X.x + P.cx * (X.y + P.cy * X.z)];
+        A[q] = A[q] + P.omega * B[X.x + P.cx * (X.y + P.cy * X.z)];
     }
 }
 
