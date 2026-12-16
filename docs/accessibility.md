@@ -21,9 +21,25 @@ certifies this, and HEM claims no conformance.
 
 ## Interface size
 
-**View > Interface size** (or **Cmd/Ctrl+=**, **Cmd/Ctrl+-** and **Cmd/Ctrl+0**) makes text and
-controls larger together, from 100 % to 200 % in 25 % steps. **Settings > General** has the same
-choice.
+At 100 %, the default, HEM is the size the system gives apps: the display scale set in the
+system's settings. **View > Interface size** and **Settings > Appearance** make text and
+controls larger or smaller together, from 75 % to 200 % in 5 % steps (the slider shows the
+value); **Cmd/Ctrl+=** and **Cmd/Ctrl+-** move it 5 % and **Cmd/Ctrl+0** goes back to 100 %.
+200 % is what WCAG ([WCAG 2.2](standards.md#wcag)) 1.4.4 asks text to reach. At 100 % controls
+are 24 logical pixels, the 24 CSS pixel target of WCAG 2.5.8. On a small screen the largest
+size is what still leaves the layout 960 x 540 points; the slider ends there and says so.
+
+**Comfortable for this screen** sizes text for reading at arm's length from the monitor's
+physical size: capital letters about 21 minutes of arc tall at 600 mm, after ISO 9241-303
+([ISO 9241-303:2011](standards.md#iso-9241-303)), never under 16 (values not checked against
+the standard's text, which isn't freely available). It is off by default: at 100 % text can be
+under that size on common monitors. Moving the window to another monitor sizes it for that
+one.
+
+When the window is narrow (under 1200 logical pixels) the side columns close to their strips,
+which open as drawers, so the view keeps its room; they open again when the window widens.
+When it is wide (2200 and more), the Simulation and Probes panels sit side by side so the plots
+get the room.
 
 ## Screen readers
 

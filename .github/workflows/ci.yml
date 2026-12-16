@@ -239,6 +239,11 @@ jobs:
         if: env.RUN == 'true' && matrix.gui
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
+          # a monitor with no physical size: Auto keeps the system's scale, so the screenshots
+          # are at the sizes their tests name (the adaptive-size tests set their own monitor)
+          HEM_SCREEN: "3840x2160:0x0:1"
+        # the X screen is as large as the largest window a test asks for (3840 x 2160), or
+        # the server shrinks the window to it
         run: xvfb-run -a -s "-screen 0 3840x2160x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
       # High-density displays (docs/testing.md "HiDPI displays"): the same layout checks
@@ -433,6 +438,7 @@ jobs:
       - name: GUI smoke tests (a representative subset; software Vulkan under ASan is slow)
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
+          HEM_SCREEN: "3840x2160:0x0:1"
           # memory errors and undefined behaviour fail the tests; leak reports do not: Mesa's
           # software Vulkan driver is unloaded before the leak check, so its allocations show
           # as unknown frames that no suppression can match (the CLI, MCP and solver leak
@@ -590,6 +596,14 @@ jobs:
             cat format.patch
             exit 1
           fi
+      - name: Design tokens (the map's checks, the generated headers, no rims)
+        env:
+          HEM_CLANG_FORMAT: clang-format-18
+        run: |
+          python3 tools/design_tokens.py check
+          python3 tools/design_tokens.py check-header
+          python3 tests/lint/no_rims.py .
+          python3 tests/lint/radius_cap.py .
       - name: Upload format patch
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

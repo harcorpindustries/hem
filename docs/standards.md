@@ -1376,7 +1376,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Edition:** V4.1.1 (2026)
 - **Status:** current (V3.2.1 stays the version cited in the EU Official Journal until V4.1.1 is cited)
 - **Last checked:** 2026-12-10
-- **Clause:** Clause 11 (software)
+- **Clause:** Clause 11 (software), including 11.7 (user preferences: the app follows the platform's settings)
 - **Definition:** The European accessibility requirements for ICT under the European Accessibility Act; its software clause includes the WCAG 2.2 level AA criteria.
 - **Terms:** EN 301 549
 - **Cite as:** EN 301 549 V4.1.1
@@ -1536,6 +1536,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Each desktop platform's conventions for menus, shortcuts (Cmd on macOS, Ctrl elsewhere), dialogs and file pickers.
 - **Terms:** Human Interface Guidelines, Fluent 2, GNOME HIG
 - **Cite as:** Apple HIG, Fluent 2, GNOME HIG
+
+<a id="harc-design"></a>
+
+### Harc Design System
+
+- **Standard:** no formal standard. Harc, *Harc Design System* (the company's house design system: tokens, the glass material, components and their rules), internal repository `Harc-Services/design-system`
+- **Edition:** commit `1474c8fc7565ef9cb58cc512c746a5d469a8572a` (read 2026-12-14; rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`, which adds a UX audit and leaves the tokens unchanged)
+- **Status:** no formal standard (internal house design system; private, no public edition)
+- **Last checked:** 2026-12-14
+- **Clause:** `tokens.css` (colour, material, shape, motion tokens); the Material, Accessibility, Shape, Motion and Controls pages; `UX-AUDIT.md` (finding F1, control edges)
+- **Definition:** The design system HEM's interface moves to; HEM takes its token values wherever they pass the standards HEM follows, and records each mapping in `docs/design/harc-tokens.json`.
+- **Terms:** Harc Design System
+- **Cite as:** Harc Design System
 
 <a id="colormaps"></a>
 
