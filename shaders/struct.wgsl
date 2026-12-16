@@ -447,8 +447,7 @@ fn fe_apply(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: v
             }
         }
     }
-    for (var q = 0u; q < 3u; q = q + 1u) {
-        let yi = q * n + p;
-        B[yi] = select(acc[q], A[yi], C[o_fix + yi] != 0.0);
-    }
+    B[p] = select(acc.x, A[p], C[o_fix + p] != 0.0);
+    B[n + p] = select(acc.y, A[n + p], C[o_fix + n + p] != 0.0);
+    B[2u * n + p] = select(acc.z, A[2u * n + p], C[o_fix + 2u * n + p] != 0.0);
 }
