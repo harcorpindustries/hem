@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Structural mechanics, part 1: the `struct` world module solves elastic waves on the
+  staggered velocity-stress grid ([Virieux 1986](docs/standards.md#velocity-stress)) (seismic
+  waves in the ground, ultrasound in parts, vibration): every solid the scene paints on its grid,
+  void elsewhere (free surfaces with no meshing), free, fixed, symmetry and CPML ([Roden and Gedney 2000](docs/standards.md#cpml),
+  [Komatitsch and Martin 2007](docs/standards.md#elastic-cpml)) faces, constant-Q attenuation
+  from the materials' loss factors by standard linear solids
+  ([Emmerich and Korn 1987](docs/standards.md#constant-q)), point forces, explosions, moment
+  tensors, transducers and plane waves with the shared signals, receivers recording velocity
+  and displacement, an energy budget exact to round-off, checkpoints bit for bit, and the same
+  scheme on the GPU in single precision. It publishes `u`, `v`, `stress` and `von_mises`, so
+  deformation reaches every other module through a coupling. Validated in CI against
+  [Lamb's problem](docs/standards.md#lamb-problem) (a wavenumber-integral reference, elastic
+  and Q = 50), plane P waves (speed and attenuation) and the constant-Q fit
+  (docs/physics/structures.md). Examples: a buried explosion under a sediment basin and
+  ultrasonic testing of a steel block with a flaw.
+- Materials v2 mechanical group: `loss_factor` and `shear_loss_factor` (damping `1/Q`); the
+  library gains `structural_steel` (Eurocode ([EN 1993-1-1:2005](docs/standards.md#eurocodes))
+  design values), mechanical properties of glass and concrete, and loss factors, every value
+  with its source.
+
+### Changed
+
+- The source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](docs/standards.md#wav))) move from the acoustics module to the
+  shared numerics (`src/numerics/signal.c`), so every wave module uses the same ones.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added

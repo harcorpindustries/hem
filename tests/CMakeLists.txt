@@ -99,6 +99,12 @@ hem_test_exe(test_fluid_thermal unit/test_fluid_thermal.c)
 target_link_libraries(test_fluid_thermal PRIVATE hem_cjson)
 add_test(NAME unit.fluid_thermal COMMAND test_fluid_thermal ${CMAKE_SOURCE_DIR}/examples)
 set_tests_properties(unit.fluid_thermal PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# elastodynamics on the CPU reference: constant Q, plane P waves, Lamb's problem against the
+# wavenumber integral, energy conservation and budget, checkpoints, refusals
+hem_test_exe(test_struct_wave unit/test_struct_wave.c)
+target_link_libraries(test_struct_wave PRIVATE hem_cjson)
+add_test(NAME unit.struct_wave COMMAND test_struct_wave ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.struct_wave PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # room acoustics (ISO 3382-1), auralisation, and a reverberant room against Sabine and Eyring
 hem_test_exe(test_acoustics_room unit/test_acoustics_room.c)
 target_link_libraries(test_acoustics_room PRIVATE hem_cjson)
@@ -445,6 +451,11 @@ hem_test_exe(test_gpu_acoustics gpu/test_gpu_acoustics.c)
 target_link_libraries(test_gpu_acoustics PRIVATE hem_cjson)
 add_test(NAME gpu.acoustics COMMAND test_gpu_acoustics)
 set_tests_properties(gpu.acoustics PROPERTIES LABELS "gpu;validation" TIMEOUT 1200)
+# elastodynamics on the GPU against the CPU reference; Lamb's problem; checkpoints bit for bit
+hem_test_exe(test_gpu_struct gpu/test_gpu_struct.c)
+target_link_libraries(test_gpu_struct PRIVATE hem_cjson)
+add_test(NAME gpu.struct COMMAND test_gpu_struct)
+set_tests_properties(gpu.struct PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 # fluid flow on the GPU against the CPU reference; Poiseuille in f32 and f16 storage; flow past
 # a cylinder (Strouhal number and drag); checkpoints bit for bit
 hem_test_exe(test_gpu_fluid gpu/test_gpu_fluid.c)

@@ -43,7 +43,7 @@ The test approach is in [testing.md](testing.md).
 | REQ-PIC-002 | The CPU (threaded) and GPU particle backends shall give the same totals for the same scene. | Phase 6 | T | `unit.pic_backends`, `unit.pic_threads` |
 | REQ-PIC-003 | Photon detectors shall convert the field energy flux through them into photon counts. | Shipped | T | `unit.photons`, `gui.smoke_photons` |
 
-## Heat, acoustics and thermodynamics
+## Heat, acoustics, structures and thermodynamics
 
 | ID | Requirement | Source | Verification | Tests |
 | --- | --- | --- | --- | --- |
@@ -53,6 +53,9 @@ The test approach is in [testing.md](testing.md).
 | REQ-HEAT-004 | Electromagnetic losses shall heat materials, and temperature-dependent materials shall feed back into the field solution. | Phase 2.2 | T | `unit.heat_em` |
 | REQ-AC-001 | Linear acoustics shall reproduce the modes of a rigid room and a Helmholtz resonator. | Phase 3 | T | `unit.acoustics`, `gpu.acoustics` |
 | REQ-AC-002 | Room-acoustic parameters shall be computed from impulse responses following the procedure of ISO 3382-1. | Phase 3 | T | `unit.acoustics_room` |
+| REQ-ST-001 | Elastic waves shall reproduce Lamb's problem ([Lamb 1904](standards.md#lamb-problem)), the surface motion of a half-space under a point force, within the tolerance stated in its test, on the CPU and on the GPU. | Phase 5 | T | `unit.struct_wave`, `gpu.struct` |
+| REQ-ST-002 | Material damping shall hold a constant quality factor ([Emmerich and Korn 1987](standards.md#constant-q)) over its frequency band, and elastic waves shall attenuate as the fitted solid predicts, within the tolerances stated in the test. | Phase 5 | T | `unit.struct_wave` |
+| REQ-ST-003 | The structures module's energy budget shall close (stored = put in − lost) within the tolerance stated in its test, and a run restored from a checkpoint shall continue bit for bit. | Phase 5 | T | `unit.struct_wave`, `gpu.struct` |
 | REQ-TH-001 | Water and steam properties shall match the IAPWS verification values for the regions implemented. | Phase 2.5 | T | `unit.thermo` |
 
 ## World runtime and document

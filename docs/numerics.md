@@ -14,6 +14,7 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
 | Damped Jacobi, conjugate gradients, multigrid V(2,2) with red-black Gauss–Seidel | `poisson.c` (double) | `gpu_num.c` (float) |
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
+| Source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](standards.md#wav)) recordings) shared by the wave modules | `signal.c` | — |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`) | — | the shared parameter block and bindings |
 
 ## Poisson solves

@@ -608,7 +608,7 @@ held constant beyond the ends). A `"source"` key beside a value is allowed and i
 | --- | --- |
 | `thermal` | `density` (kg/m³), `conductivity` (W/(m K)), `heat_capacity` (J/(kg K)), `emissivity` (0–1): properties |
 | `fluid` | `eos` (`"incompressible"` or `"ideal_gas"`), `viscosity` (Pa s, property), `density` (property), `molar_mass` (kg/mol), `gamma`, `surface_tension` (N/m), `expansion` (1/K: volumetric thermal expansion of a liquid, for buoyancy) |
-| `mechanical` | `density`, `youngs_modulus` (Pa), `poisson_ratio`, `thermal_expansion` (1/K, linear), `yield_strength` (Pa): properties |
+| `mechanical` | `density`, `youngs_modulus` (Pa), `poisson_ratio`, `thermal_expansion` (1/K, linear), `yield_strength` (Pa): properties; `loss_factor` and `shear_loss_factor` (1: damping `1/Q` of compressional and shear deformation) |
 | `acoustic` | `density`, `sound_speed` (m/s), `attenuation` (Np/m): properties; `relaxation_frequency` (Hz) and `relaxation_strength` (1): up to four relaxation processes; `absorption` (1): of the material's surfaces where it is a wall to sound |
 | `phase_change` | `melting_point` (K), `latent_fusion` (J/kg), `boiling_point` (K), `latent_vaporization` (J/kg): numbers |
 
@@ -687,7 +687,9 @@ and `heat` (heat conduction: `scheme`, `initial_temperature`, `background`, `bou
 acoustics: `background`, `temperature_source`, `air_absorption`, `boundaries`, `sources`,
 `probes`, `monitors`, ...; docs/physics/acoustics.md) and `fluid` (fluid flow: `background`,
 `lattice`, `collision`, `turbulence`, `velocity_scale`, `mach`, `body_force`, `boundaries`,
-`forces`, `probes`, `planes`, ...; docs/physics/fluids.md). `world_schema` (MCP) lists
+`forces`, `probes`, `planes`, ...; docs/physics/fluids.md) and `struct` (structural mechanics:
+`analysis`, `background`, `attenuation`, `boundaries`, `sources`, `probes`, ...;
+docs/physics/structures.md). `world_schema` (MCP) lists
 every key of every kind with its unit, range and default.
 
 ### couplings

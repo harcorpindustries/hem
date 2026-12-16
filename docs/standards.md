@@ -667,6 +667,73 @@ Rules:
 - **Terms:** air absorption, atmospheric absorption
 - **Cite as:** ISO 9613-1:1993
 
+## Structural mechanics
+
+<a id="velocity-stress"></a>
+
+### Velocity-stress staggered grid for elastic waves
+
+- **Standard:** no formal standard. J. Virieux, "P-SV wave propagation in heterogeneous media: velocity-stress finite-difference method", Geophysics 51(4), 889–901 (1986); R. W. Graves, "Simulating seismic wave propagation in 3D elastic media using staggered-grid finite differences", Bull. Seismol. Soc. Am. 86(4), 1091–1106 (1996).
+- **Edition:** 1986 and 1996 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** Elastodynamics as first-order equations in particle velocity and stress, with velocities and normal and shear stresses on staggered points of the grid and leapfrogged in time (the elastic form of the Yee scheme).
+- **Terms:** velocity-stress
+- **Cite as:** Virieux 1986
+
+<a id="elastic-cpml"></a>
+
+### CPML for elastic waves
+
+- **Standard:** no formal standard. D. Komatitsch and R. Martin, "An unsplit convolutional perfectly matched layer improved at grazing incidence for the seismic wave equation", Geophysics 72(5), SM155–SM167 (2007).
+- **Edition:** 2007 paper
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** The convolutional, complex-frequency-shifted PML applied to every spatial derivative of the velocity-stress equations, absorbing body and surface waves leaving the grid.
+- **Terms:** —
+- **Cite as:** Komatitsch and Martin 2007
+
+<a id="constant-q"></a>
+
+### Constant-Q attenuation by standard linear solids
+
+- **Standard:** no formal standard. H. Emmerich and M. Korn, "Incorporation of attenuation into time-domain computations of seismic wave fields", Geophysics 52(9), 1252–1264 (1987); J. O. A. Robertsson, J. O. Blanch and W. W. Symes, "Viscoelastic finite-difference modeling", Geophysics 59(9), 1444–1456 (1994).
+- **Edition:** 1987 and 1994 papers
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** A viscoelastic solid made of several relaxation mechanisms (generalised standard linear solid, memory variables in time) whose weights are fitted so that the quality factor Q, the inverse of the loss factor, is nearly constant over a frequency band.
+- **Terms:** quality factor, standard linear solid, loss factor
+- **Cite as:** Emmerich and Korn 1987
+
+<a id="lamb-problem"></a>
+
+### Lamb's problem
+
+- **Standard:** no formal standard. H. Lamb, "On the propagation of tremors over the surface of an elastic solid", Phil. Trans. R. Soc. Lond. A 203, 1–42 (1904); C. L. Pekeris, "The seismic surface pulse", Proc. Natl. Acad. Sci. 41(7), 469–480 (1955); E. Kausel, *Fundamental Solutions in Elastodynamics*, Cambridge University Press (2006).
+- **Edition:** 1904 paper (with the later closed forms)
+- **Status:** no formal standard
+- **Last checked:** 2026-12-16
+- **Clause:** —
+- **Definition:** The motion of the free surface of an elastic half-space under a point force on the surface: P, S and Rayleigh waves with an exact solution, the classic verification case of elastic-wave codes.
+- **Terms:** Lamb's problem
+- **Cite as:** Lamb 1904
+
+<a id="eurocodes"></a>
+
+### Eurocode and EN material values
+
+- **Standard:** CEN, EN 1992-1-1 *Eurocode 2: Design of concrete structures*; EN 1993-1-1 *Eurocode 3: Design of steel structures, general rules*; EN 1993-1-2 *Eurocode 3, structural fire design*; EN 572-1 *Glass in building, basic soda lime silicate glass products*.
+- **Edition:** EN 1992-1-1:2004; EN 1993-1-1:2005; EN 1993-1-2:2005; EN 572-1:2012+A1:2016 (second-generation Eurocodes, EN 1992-1-1:2023 and EN 1993-1-1:2022, are published and being adopted nationally)
+- **Status:** revision in progress
+- **Last checked:** 2026-12-16
+- **Clause:** EN 1992-1-1 3.1.3 and Table 3.1; EN 1993-1-1 3.2.6 and Table 3.1; EN 1993-1-2 3.2 and 3.4; EN 572-1 4.2
+- **Definition:** Design values of the elastic modulus, Poisson's ratio, thermal expansion, yield strength, density and thermal properties of structural steel, concrete and glass.
+- **Terms:** Eurocode
+- **Cite as:** EN 1993-1-1:2005
+
 ## Other physics references (future phases)
 
 <a id="fluid-benchmarks"></a>

@@ -214,6 +214,7 @@ flowchart TB
     em["electromagnetics, PIC<br/>src/fdtd"]
     heat["heat<br/>src/heat"]
     ac["acoustics<br/>src/acoustics"]
+    st["structures<br/>src/struct"]
     thermo["thermodynamic properties<br/>src/thermo"]
     num["GPU numerics<br/>src/numerics"]
     gpu["GPU context<br/>src/gpu"]
@@ -233,10 +234,12 @@ flowchart TB
   world --> em
   world --> heat
   world --> ac
+  world --> st
   heat --> thermo
   em --> num
   heat --> num
   ac --> num
+  st --> num
   num --> gpu
   em --> gpu
   world --> io

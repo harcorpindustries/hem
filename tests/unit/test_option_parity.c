@@ -150,7 +150,10 @@ static const char *k_base =
     "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"velocity\"}],"
     "\"forces\":[{\"name\":\"drag\"}],\"probes\":[{\"name\":\"pr\"}],"
     "\"planes\":[{\"name\":\"pl\"}],\"scalars\":[{\"name\":\"smoke\"}],"
-    "\"sources\":[{\"quantity\":\"smoke\"}],\"initial\":[{\"temperature\":300}]}],"
+    "\"sources\":[{\"quantity\":\"smoke\"}],\"initial\":[{\"temperature\":300}]},"
+    "{\"name\":\"st\",\"kind\":\"struct\",\"region\":\"r\","
+    "\"boundaries\":[{\"where\":\"xmin\",\"type\":\"fixed\"}],"
+    "\"sources\":[{\"kind\":\"force\"}],\"probes\":[{\"name\":\"rx\"}]}],"
     "\"couplings\":[{\"from\":\"a.q\",\"to\":\"b.source\"}],"
     "\"outputs\":[{\"field\":\"b.u\",\"kind\":\"volume\",\"file\":\"u.vti\"}]}";
 
@@ -191,6 +194,10 @@ static const struct {
     {"fluid.scalar", "physics/fl/scalars/0"},
     {"fluid.source", "physics/fl/sources/0"},
     {"fluid.initial", "physics/fl/initial/0"},
+    {"module.struct", "physics/st"},
+    {"struct.boundary", "physics/st/boundaries/0"},
+    {"struct.source", "physics/st/sources/0"},
+    {"struct.probe", "physics/st/probes/0"},
     {"units", "physics/a/units"},
     {"coupling", "couplings/0"},
     {"output", "outputs/0"},
