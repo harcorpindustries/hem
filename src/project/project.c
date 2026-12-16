@@ -290,7 +290,8 @@ static HemFileWriter *add_contents(HemFileWriter *w, const HemProject *p, char *
                                HEM_FILE_FILTER_NONE,
                                HEM_FILE_CODEC_NONE,
                                0,
-                               NULL};
+                               NULL,
+                               0.0};
         rc = hem_file_add(w, &s, p->thumbnail, p->thumbnail_size, err, n);
     }
     if (rc != 0) {

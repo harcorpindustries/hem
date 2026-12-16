@@ -124,10 +124,10 @@ static void *make_file(size_t *size) {
                             sizeof err) == 0);
     CHECK(hem_file_add_f32(w, "run/em/E", g_field, 3000, attrs, 1, err, sizeof err) == 0);
     const HemFileSpec raw = {
-        "thumb.png", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE, 0, NULL};
+        "thumb.png", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE, 0, NULL, 0.0};
     CHECK(hem_file_add(w, &raw, "\x89PNGdata", 8, err, sizeof err) == 0);
     const HemFileSpec empty = {
-        "empty", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, 0, NULL};
+        "empty", HEM_FILE_BYTES, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, 0, NULL, 0.0};
     CHECK(hem_file_add(w, &empty, NULL, 0, err, sizeof err) == 0);
     cJSON_Delete(attrs);
     cJSON *meta = cJSON_CreateObject();
@@ -217,7 +217,8 @@ static void test_roundtrip_file(void) {
         const HemFileChunk *c = hem_file_chunk(src, i);
         size_t n = 0;
         void *p = hem_file_read_alloc(src, i, 1u << 20, &n, err, sizeof err);
-        const HemFileSpec s = {c->name, c->dtype, c->filter, c->codec, c->required, c->attrs};
+        const HemFileSpec s = {c->name,     c->dtype, c->filter,     c->codec,
+                               c->required, c->attrs, c->error_bound};
         CHECK(hem_file_add(w, &s, p, n, err, sizeof err) == 0);
         free(p);
     }
@@ -284,7 +285,7 @@ static void test_writer_refusals(void) {
     hem_file_writer_abort(w);
     w = hem_file_writer_memory();
     const HemFileSpec odd = {
-        "odd", HEM_FILE_BYTES, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD, 0, NULL};
+        "odd", HEM_FILE_BYTES, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD, 0, NULL, 0.0};
     CHECK(hem_file_add(w, &odd, "abc", 3, err, sizeof err) == -1);
     hem_file_writer_abort(w);
     const float inf_value = INFINITY;
@@ -494,8 +495,8 @@ static void test_damage(void) {
     {
         float v[4] = {1.0f, 2.0f, 3.0f, 4.0f};
         HemFileWriter *w = hem_file_writer_memory();
-        const HemFileSpec s = {"x", HEM_FILE_F32, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE,
-                               1,   NULL};
+        const HemFileSpec s = {"x",  HEM_FILE_F32, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_NONE, 1,
+                               NULL, 0.0};
         CHECK(hem_file_add(w, &s, v, sizeof v, err, sizeof err) == 0);
         void *data = NULL;
         size_t n = 0;

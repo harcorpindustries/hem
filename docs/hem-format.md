@@ -220,7 +220,7 @@ keeps the scene and the state `failed`.
 | Inspect a project | the welcome screen's recent projects | `project info FILE.hem [--verify] [--json]` | `project_info` |
 | Save a run to resume | File > Save (the run is kept unless the scene has edits not applied) | `run --stop-at K --save-project F.hem`, `world --save-project F.hem` | `project_save` with `job` or `world` |
 | Resume a run | File > Open (paused), then Run; mode `resume` in MCP | `run F.hem --resume`, `world F.hem --resume` | `project_open` with mode `resume`, then `job_continue` or `world_run` |
-| Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem [--component C] [--format png|csv]` | `project_recording`; `project_open` with mode `replay` in the app |
+| Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem` (`--component C`, `--format png` or `csv`) | `project_recording`; `project_open` with mode `replay` in the app |
 
 The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
 the run and the recording, the recording's error bounds, compression level) and
