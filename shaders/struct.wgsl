@@ -122,6 +122,45 @@ fn vt(c: u32, q: i32, a: u32, ca: i32) -> f32 {
     return A[u32(base + q)];
 }
 
+// Components picked by a run-time index without indexing a vector or array as an l-value (some
+// shader compilers cannot address those and give up unrolling).
+fn pickf(v: vec3<f32>, i: u32) -> f32 {
+    if (i == 0u) {
+        return v.x;
+    }
+    if (i == 1u) {
+        return v.y;
+    }
+    return v.z;
+}
+
+fn picku(v: vec3<u32>, i: u32) -> u32 {
+    if (i == 0u) {
+        return v.x;
+    }
+    if (i == 1u) {
+        return v.y;
+    }
+    return v.z;
+}
+
+// The memory variables of one normal stress (component c, strain rate ec) over the mechanisms:
+// updated in place, their mean over the step returned.
+fn memory_normal(c: u32, p: u32, th: f32, ec: f32) -> f32 {
+    let n = P.n;
+    var rs = 0.0;
+    for (var l = 0u; l < P.color; l = l + 1u) {
+        let yp = C[hdr(H_YP) + l * n + p];
+        let ys2 = 2.0 * C[hdr(H_YS) + l * n + p];
+        let ri = 6u * n + (l * 6u + c) * n + p;
+        let old = B[ri];
+        let nv = C[H_RA + l] * old + C[H_RB + l] * (yp * th - ys2 * (th - ec));
+        B[ri] = nv;
+        rs = rs + 0.5 * (old + nv);
+    }
+    return rs;
+}
+
 @compute @workgroup_size(256)
 fn sm_stress(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
              @builtin(local_invocation_index) li: u32) {
@@ -148,26 +187,13 @@ fn sm_stress(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         let th = dx + dy + dz;
         let lam = C[hdr(H_LAM) + p];
         let mu2 = 2.0 * mu_c;
-        let e = vec3<f32>(dx, dy, dz);
-        var rs = vec3<f32>(0.0, 0.0, 0.0);
-        for (var l = 0u; l < L; l = l + 1u) {
-            let yp = C[hdr(H_YP) + l * n + p];
-            let ys2 = 2.0 * C[hdr(H_YS) + l * n + p];
-            let ra = C[H_RA + l];
-            let rb = C[H_RB + l];
-            for (var c = 0u; c < 3u; c = c + 1u) {
-                let ri = 6u * n + (l * 6u + c) * n + p;
-                let old = B[ri];
-                let nv = ra * old + rb * (yp * th - ys2 * (th - e[c]));
-                B[ri] = nv;
-                rs[c] = rs[c] + 0.5 * (old + nv);
-            }
-        }
-        for (var c = 0u; c < 3u; c = c + 1u) {
-            B[c * n + p] = B[c * n + p] + dt * (lam * th + mu2 * e[c] - rs[c]);
-        }
+        let rx = memory_normal(0u, p, th, dx);
+        let ry = memory_normal(1u, p, th, dy);
+        let rz = memory_normal(2u, p, th, dz);
+        B[p] = B[p] + dt * (lam * th + mu2 * dx - rx);
+        B[n + p] = B[n + p] + dt * (lam * th + mu2 * dy - ry);
+        B[2u * n + p] = B[2u * n + p] + dt * (lam * th + mu2 * dz - rz);
     }
-    let gi = vec3<i32>(i32(g.x), i32(g.y), i32(g.z));
     for (var ef = 0u; ef < 3u; ef = ef + 1u) {
         let mu = C[hdr(H_MUE) + ef * n + p];
         if (!(mu > 0.0)) {
@@ -178,11 +204,13 @@ fn sm_stress(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
         let pi = i32(p);
         let sb = i32(stride(b));
         let sa = i32(stride(a));
-        var d1 = (vt(a, pi, b, gi[b]) - vt(a, pi - sb, b, gi[b] - 1)) * ih[b];
-        var d2 = (vt(b, pi, a, gi[a]) - vt(b, pi - sa, a, gi[a] - 1)) * ih[a];
+        let gb = i32(picku(g, b));
+        let ga = i32(picku(g, a));
+        var d1 = (vt(a, pi, b, gb) - vt(a, pi - sb, b, gb - 1)) * pickf(ih, b);
+        var d2 = (vt(b, pi, a, ga) - vt(b, pi - sa, a, ga - 1)) * pickf(ih, a);
         if (cpml) {
-            d1 = cpml_s(hdr(H_CPI + b) + 3u * g[b], (3u + 2u * ef) * n + p, d1);
-            d2 = cpml_s(hdr(H_CPI + a) + 3u * g[a], (4u + 2u * ef) * n + p, d2);
+            d1 = cpml_s(hdr(H_CPI + b) + 3u * picku(g, b), (3u + 2u * ef) * n + p, d1);
+            d2 = cpml_s(hdr(H_CPI + a) + 3u * picku(g, a), (4u + 2u * ef) * n + p, d2);
         }
         let gm = d1 + d2;
         var rs = 0.0;
@@ -197,6 +225,37 @@ fn sm_stress(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: 
     }
 }
 
+// One term of the velocity update of component c: the derivative along axis a of the stress
+// family that drives it, with its CPML memory.
+fn vel_term(c: u32, a: u32, p: u32, g: vec3<u32>, cpml: bool) -> f32 {
+    let n = P.n;
+    let ga = picku(g, a);
+    var d = 0.0;
+    if (a == c) {
+        var up = 0.0;
+        var dn = 0.0;
+        if (ga < dims(c)) {
+            up = B[c * n + p];
+        }
+        if (ga > 0u) {
+            dn = B[c * n + p - stride(c)];
+        }
+        d = (up - dn) * pickf(vec3<f32>(P.ga.y, P.ga.z, P.ga.w), a);
+    } else {
+        let e = 3u - c - a;
+        let se = (3u + e) * n;
+        d = (B[se + p + stride(a)] - B[se + p]) * pickf(vec3<f32>(P.ga.y, P.ga.z, P.ga.w), a);
+    }
+    if (cpml) {
+        var prof = hdr(H_CPH + a) + 3u * ga;
+        if (a == c) {
+            prof = hdr(H_CPI + a) + 3u * ga;
+        }
+        d = cpml_v(prof, (3u * c + a) * n + p, d);
+    }
+    return d;
+}
+
 @compute @workgroup_size(256)
 fn sm_velocity(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
                @builtin(local_invocation_index) li: u32) {
@@ -206,7 +265,6 @@ fn sm_velocity(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
     }
     let n = P.n;
     let dt = P.ga.x;
-    let ih = vec3<f32>(P.ga.y, P.ga.z, P.ga.w);
     let g = ijk_of(p);
     let cpml = (P.u1 & 1u) != 0u;
     for (var c = 0u; c < 3u; c = c + 1u) {
@@ -216,32 +274,11 @@ fn sm_velocity(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw
         if (!(ir > 0.0)) {
             continue;
         }
-        var up = 0.0;
-        var dn = 0.0;
-        if (g[c] < dims(c)) {
-            up = B[c * n + p];
-        }
-        if (g[c] > 0u) {
-            dn = B[c * n + p - stride(c)];
-        }
-        var d = vec3<f32>(0.0, 0.0, 0.0);
-        d[c] = (up - dn) * ih[c];
-        for (var t = 1u; t < 3u; t = t + 1u) {
-            let b = (c + t) % 3u;
-            let e = 3u - c - b;
-            let se = (3u + e) * n;
-            d[b] = (B[se + p + stride(b)] - B[se + p]) * ih[b];
-        }
-        if (cpml) {
-            for (var a = 0u; a < 3u; a = a + 1u) {
-                var prof = hdr(H_CPH + a) + 3u * g[a];
-                if (a == c) {
-                    prof = hdr(H_CPI + a) + 3u * g[a];
-                }
-                d[a] = cpml_v(prof, (3u * c + a) * n + p, d[a]);
-            }
-        }
-        A[vi] = A[vi] + dt * ir * (d.x + d.y + d.z);
+        // the same order of summation as the CPU: x, y, z terms
+        let d0 = vel_term(c, 0u, p, g, cpml);
+        let d1 = vel_term(c, 1u, p, g, cpml);
+        let d2 = vel_term(c, 2u, p, g, cpml);
+        A[vi] = A[vi] + dt * ir * (d0 + d1 + d2);
     }
 }
 
@@ -270,9 +307,9 @@ fn sm_ssrc(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: ve
     }
     let n = P.n;
     if (comp == 3u) {
-        for (var q = 0u; q < 3u; q = q + 1u) {
-            B[q * n + index] = B[q * n + index] + inc[q];
-        }
+        B[index] = B[index] + inc.x;
+        B[n + index] = B[n + index] + inc.y;
+        B[2u * n + index] = B[2u * n + index] + inc.z;
     } else {
         let si = (comp - 1u) * n + index; // comp 4..6: sigma yz xz xy at 3..5
         B[si] = B[si] + inc.x;
