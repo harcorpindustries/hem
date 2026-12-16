@@ -182,11 +182,11 @@ int hem_recorder_push(HemRecorder *r, uint32_t step, const float *e, const float
     const int full = r->info.count >= r->max_frames || r->bytes >= r->max_bytes;
     const int bad = r->failed || (r->info.count > 0 && step <= r->info.steps[r->info.count - 1]);
     hem_mutex_unlock(&r->lock);
+    if (full && !r->failed) {
+        return 1; /* the plan is done: later frames are not wanted, in order or not */
+    }
     if (bad) {
         return -1;
-    }
-    if (full) {
-        return 1;
     }
     float *eh = (float *)malloc(6 * r->plane * sizeof(float));
     if (!eh) {
