@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-16
+
 ### Added
 
 - Tests on high-density displays. CI now checks the layout of the main window, the welcome
@@ -1677,7 +1679,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.8.4...HEAD
+[1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1
