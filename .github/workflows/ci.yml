@@ -241,6 +241,51 @@ jobs:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: xvfb-run -a -s "-screen 0 3840x2160x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
 
+      # High-density displays (docs/testing.md "HiDPI displays"): the same layout checks
+      # as gui.hidpi_layout (1x above) on displays at 2x and 1.5x
+      - name: HiDPI displays, Linux (Wayland at scale 2, X11 at 200 % and 150 %)
+        if: env.RUN == 'true' && matrix.gui
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: |
+          sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
+          tests/gui/hidpi_linux.sh build/hem build/hidpi
+
+      # The runner's display goes up to 1920 x 1080, where Windows offers 100 to 175 %; 200 %
+      # would need a larger display or a custom scale (which needs signing out), so 175 % is
+      # the highest checked (docs/testing.md "HiDPI displays").
+      - name: HiDPI displays, Windows (150 % and 175 %)
+        if: env.RUN == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: |
+          foreach ($p in 150, 175) {
+            pwsh .github/scripts/win_display_scale.ps1 -Width 1920 -Height 1080 -Percent $p
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tests/gui/hidpi_layout.py build/Release/hem.exe "build/hidpi/win-$p" `
+              --expect-scale ($p / 100) --platform win32
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      # the release check run by hand on a Retina Mac; here the display is 1x and it must pass
+      - name: HiDPI layout, macOS (contentsScale == backingScaleFactor)
+        if: env.RUN == 'true' && matrix.name == 'macos-arm64'
+        run: python3 tests/gui/hidpi_mac.py build/hem build/hidpi/mac
+
+      - name: Upload HiDPI screenshots
+        if: always() && env.RUN == 'true' && (matrix.gui || runner.os == 'Windows' || matrix.name == 'macos-arm64')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hidpi-${{ matrix.name }}
+          path: |
+            build/hidpi/**/*.png
+            build/hidpi/**/*.json
+            build/hidpi/**/*.log
+            build/hidpi-display/*.png
+            build/hidpi-display/*.json
+          if-no-files-found: warn
+
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
         run: |
