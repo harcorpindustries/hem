@@ -3644,8 +3644,8 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
                     snprintf(err, err_size, "'%s' is not a recovery project (recovery op list)",
                              path);
                 } else {
-                    snprintf(app->recover_path, sizeof app->recover_path, "%s", found[k].path);
-                    snprintf(app->recover_lock, sizeof app->recover_lock, "%s", found[k].lock);
+                    hem_utf8_copy(app->recover_path, sizeof app->recover_path, found[k].path);
+                    hem_utf8_copy(app->recover_lock, sizeof app->recover_lock, found[k].lock);
                 }
             }
             if (rc == 0) {
@@ -5238,8 +5238,8 @@ static void recovery_offer(App *app) {
             hem_recovery_remove(found[i].path, found[i].lock);
             continue;
         }
-        snprintf(app->recover_path, sizeof app->recover_path, "%s", found[i].path);
-        snprintf(app->recover_lock, sizeof app->recover_lock, "%s", found[i].lock);
+        hem_utf8_copy(app->recover_path, sizeof app->recover_path, found[i].path);
+        hem_utf8_copy(app->recover_lock, sizeof app->recover_lock, found[i].lock);
         app->confirm_kind = HEM_CONFIRM_RECOVER;
         app->confirm_open = 1;
         app->confirm_choice = 0;
@@ -5265,10 +5265,10 @@ static int recovery_answer(App *app, int choice, char *err, size_t err_size) {
         rc = peeked ? project_open(app, app->recover_path, 0, err, err_size) : -1;
         if (rc == 0) {
             /* the work belongs to its own file (or to none) and is not saved there yet */
-            snprintf(app->current_path, sizeof app->current_path, "%s", info.origin);
-            snprintf(app->path_edit, sizeof app->path_edit, "%s", info.origin);
-            snprintf(app->sim.source, sizeof app->sim.source, "%s",
-                     info.origin[0] ? info.origin : "recovered");
+            hem_utf8_copy(app->current_path, sizeof app->current_path, info.origin);
+            hem_utf8_copy(app->path_edit, sizeof app->path_edit, info.origin);
+            hem_utf8_copy(app->sim.source, sizeof app->sim.source,
+                          info.origin[0] ? info.origin : "recovered");
             app->project_created[0] = '\0';
             hem_history_mark_unsaved(&app->hist);
             hem_app_notice(app, HEM_COL_ACCENT, "Recovered %s; save it to keep it",
