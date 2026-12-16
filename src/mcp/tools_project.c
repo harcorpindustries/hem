@@ -197,7 +197,7 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
             McpResult rw = *r;
             rc = mcp_world_save_state(c, args, w, run_info, NULL, &t, &e, &rw);
             if (rc != 0) {
-                snprintf(err, sizeof err, "%s", rw.error);
+                snprintf(err, sizeof err, "%.900s", rw.error);
             }
         }
         if (rc == 0 && run_info) {

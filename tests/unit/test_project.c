@@ -28,8 +28,8 @@ static const char *g_dir = ".";
 static const char k_scene[] =
     "{\"schema_version\":1,\"name\":\"Plate\",\"domain\":{\"min\":[0,0,0],\"max\":[0.02,0.02,"
     "0.02],\"cell\":0.002},\"time\":{\"steps\":40},\"boundaries\":\"cpml\","
-    "\"sources\":[{\"name\":\"s\",\"position\":[0.01,0.01,0.01],\"component\":\"Ez\","
-    "\"waveform\":{\"type\":\"gaussian\",\"f0\":3e9,\"bandwidth\":2e9}}],"
+    "\"sources\":[{\"name\":\"s\",\"type\":\"current\",\"position\":[0.01,0.01,0.01],"
+    "\"component\":\"Ez\",\"waveform\":{\"type\":\"ricker\",\"f0\":3e9,\"amplitude\":1}}],"
     "\"probes\":[{\"name\":\"p\",\"position\":[0.012,0.01,0.01],\"component\":\"Ez\"}]}";
 
 static const char k_settings[] =

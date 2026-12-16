@@ -1430,8 +1430,8 @@ int hem_file_add(HemFileWriter *w, const HemFileSpec *spec, const void *data, si
 
 int hem_file_add_json(HemFileWriter *w, const char *name, const char *json, int required, char *err,
                       size_t en) {
-    const HemFileSpec s = {name,     HEM_FILE_JSON, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD,
-                           required, NULL};
+    const HemFileSpec s = {
+        name, HEM_FILE_JSON, HEM_FILE_FILTER_NONE, HEM_FILE_CODEC_ZSTD, required, NULL, 0.0};
     return hem_file_add(w, &s, json, json ? strlen(json) : 0, err, en);
 }
 
@@ -1455,8 +1455,8 @@ int hem_file_add_f32(HemFileWriter *w, const char *name, const float *v, size_t 
         say(err, en, "chunk '%s' is too large", name ? name : "");
         return -1;
     }
-    const HemFileSpec s = {name,     HEM_FILE_F32, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD,
-                           required, attrs};
+    const HemFileSpec s = {
+        name, HEM_FILE_F32, HEM_FILE_FILTER_SHUFFLE4, HEM_FILE_CODEC_ZSTD, required, attrs, 0.0};
     return hem_file_add(w, &s, v, count * sizeof(float), err, en);
 }
 

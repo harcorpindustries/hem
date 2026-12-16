@@ -222,7 +222,7 @@ keeps the scene and the state `failed`.
 | Save a run to resume | File > Save (the run is kept unless the scene has edits not applied) | `run --stop-at K --save-project F.hem`, `world --save-project F.hem` | `project_save` with `job` or `world` |
 | Resume a run | File > Open (paused), then Run; mode `resume` in MCP | `run F.hem --resume`, `world F.hem --resume` | `project_open` with mode `resume`, then `job_continue` or `world_run` |
 | Autosave and recover | Settings > Projects > Autosave; "Recover unsaved work?" at the next start | `run --autosave MIN --save-project F.hem` | `project_autosave`, `project_recovery` (app link) |
-| Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem [--component C] [--format png|csv]` | `project_recording`; `project_open` with mode `replay` in the app |
+| Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem` (`--component C`, `--format png` or `csv`) | `project_recording`; `project_open` with mode `replay` in the app |
 
 The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
 the run and the recording, the recording's error bounds, compression level) and
