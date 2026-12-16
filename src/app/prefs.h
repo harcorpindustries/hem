@@ -13,9 +13,9 @@
 #define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
 /* interface size (View > Interface size, Settings > General), percent */
-#define HEM_UI_SIZE_MIN  100
-#define HEM_UI_SIZE_MAX  200
-#define HEM_UI_SIZE_STEP 25
+#define HEM_UI_SIZE_MIN  75
+#define HEM_UI_SIZE_MAX  200 /* WCAG 2.2 1.4.4: text to 200 % */
+#define HEM_UI_SIZE_STEP 5
 
 /** `pct` on the interface-size steps, within HEM_UI_SIZE_MIN..MAX. */
 int hem_ui_size_clamp(int pct);
@@ -71,10 +71,14 @@ typedef struct HemPrefs {
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */
     int ui_size;              /* interface size, percent of the display's own scale
-                                 (HEM_UI_SIZE_MIN..MAX): text and controls grow together */
+                                 (HEM_UI_SIZE_MIN..MAX; 100 the system's): text and controls */
+    int ui_comfortable;       /* "Comfortable for this screen": the scale fine-tuned to the
+                                 monitor's physical size first (ui_scale.h) */
     int reduce_transparency;  /* HEM_PREF_*: glass drawn solid */
     int increase_contrast;    /* HEM_PREF_*: glass drawn solid */
     int reduce_motion;        /* HEM_PREF_*: no springs, no glass bend, no pulse */
+    float glass_transparency; /* 1 the lightest contrast-safe glass tint, 0 the most solid */
+    int refraction_bend;      /* glass bends what is behind it (over static backdrops only) */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */
@@ -85,6 +89,8 @@ typedef struct HemPrefs {
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
 } HemPrefs;
 
+/** The defaults, without reading the saved file (`read_only` is kept). */
+void hem_prefs_defaults(HemPrefs *p);
 /** Defaults, then whatever the settings file holds. */
 void hem_prefs_load(HemPrefs *p);
 void hem_prefs_save(const HemPrefs *p);

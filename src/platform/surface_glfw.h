@@ -23,4 +23,9 @@ void hem_glfw_surface_transaction(GLFWwindow *window, int on, unsigned bg_rgb);
  *  Elsewhere it does nothing. */
 void hem_glfw_surface_sync_scale(GLFWwindow *window);
 
+/** macOS: the window's backingScaleFactor and its CAMetalLayer's contentsScale, as the system
+ *  has them now (for --layout-out and the HiDPI checks). Returns 0, or -1 (both 0) without a
+ *  Metal layer or elsewhere. */
+int hem_glfw_surface_scales(GLFWwindow *window, double *backing_scale, double *contents_scale);
+
 #endif

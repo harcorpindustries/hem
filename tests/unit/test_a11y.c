@@ -125,11 +125,11 @@ static void test_collide(void) {
 }
 
 static void test_interface_size(void) {
-    /* text and controls go from 100 % to 200 % (1.4.4) in 25 % steps */
+    /* text and controls go from 75 % to 200 % (1.4.4) in 5 % steps */
     CHECK(hem_ui_size_clamp(50) == HEM_UI_SIZE_MIN);
     CHECK(hem_ui_size_clamp(100) == 100);
-    CHECK(hem_ui_size_clamp(130) == 125);
-    CHECK(hem_ui_size_clamp(140) == 150);
+    CHECK(hem_ui_size_clamp(132) == 130); /* 5 % steps */
+    CHECK(hem_ui_size_clamp(133) == 135);
     CHECK(hem_ui_size_clamp(200) == 200);
     CHECK(hem_ui_size_clamp(400) == HEM_UI_SIZE_MAX);
     CHECK(HEM_UI_SIZE_MAX >= 200);

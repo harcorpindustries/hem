@@ -184,3 +184,22 @@ void hem_glfw_surface_sync_scale(GLFWwindow *window) {
     (void)window;
 #endif
 }
+
+int hem_glfw_surface_scales(GLFWwindow *window, double *backing_scale, double *contents_scale) {
+    *backing_scale = *contents_scale = 0.0;
+#if defined(__APPLE__)
+    typedef double (*MsgSendRetDouble)(id, SEL);
+    id ns_window = window ? glfwGetCocoaWindow(window) : NULL;
+    id layer = metal_layer(window);
+    if (!ns_window || !layer) {
+        return -1;
+    }
+    *backing_scale =
+        ((MsgSendRetDouble)objc_msgSend)(ns_window, sel_registerName("backingScaleFactor"));
+    *contents_scale = ((MsgSendRetDouble)objc_msgSend)(layer, sel_registerName("contentsScale"));
+    return 0;
+#else
+    (void)window;
+    return -1;
+#endif
+}
