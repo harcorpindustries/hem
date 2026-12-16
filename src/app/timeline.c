@@ -25,6 +25,7 @@ int hem_timeline_init(HemTimeline *t, HemGpu *gpu) {
     t->gpu = gpu;
     t->axis = -1;
     t->budget = BUDGET;
+    t->speed = HEM_TL_SPEED_1X;
     WGPUShaderModule m = hem_gpu_shader_module(gpu, "record", hem_embed_record_wgsl);
     if (!m) {
         return -1;
@@ -71,7 +72,7 @@ void hem_timeline_clear(HemTimeline *t) {
     t->next_step = 0;
     t->axis = -1;
     t->reviewing = 0;
-    t->playing = 0;
+    t->playing = 0; /* (the speed chosen stays) */
     t->cursor = 0;
 }
 
@@ -223,6 +224,24 @@ void hem_timeline_seek(HemTimeline *t, int i) {
 void hem_timeline_live(HemTimeline *t) {
     t->reviewing = 0;
     t->playing = 0;
+}
+
+const char *const hem_timeline_speed_names[HEM_TL_SPEEDS] = {"0.25x", "1x",     "4x",
+                                                             "16x",   "30 fps", "60 fps"};
+
+double hem_timeline_fps(int speed) {
+    static const double fps[HEM_TL_SPEEDS] = {7.5, 30.0, 120.0, 480.0, 30.0, 60.0};
+    return speed >= 0 && speed < HEM_TL_SPEEDS ? fps[speed] : 30.0;
+}
+
+int hem_timeline_frame_at_step(const HemTimeline *t, uint32_t step) {
+    int best = 0;
+    for (int i = 0; i < t->count; ++i) {
+        if (t->step[i] <= step) {
+            best = i;
+        }
+    }
+    return best;
 }
 
 void hem_timeline_update(HemTimeline *t, double dt, double fps) {
