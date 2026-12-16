@@ -3083,10 +3083,10 @@ static void colour_bar(App *app, struct nk_command_buffer *cv, const struct nk_u
     const int magnetic = comp == 3 || comp == 4 || comp == 5 || comp == 7;
     const double bound = magnetic ? tl->bound_h : tl->bound_e;
     if (tl->reviewing && tl->from_file && bound > 0.0) {
-        char q[48];
+        char q[48], lbl[96];
         hem_format_si(bound, magnetic ? "A/m" : "V/m", 3, 1, q, sizeof q);
-        snprintf(buf, sizeof buf, "Recorded within \xc2\xb1%s", q);
-        overlay_text(cv, f, cbx, cby - f->height - S(4), buf, HEM_COL_TEXT_DIM, 255);
+        snprintf(lbl, sizeof lbl, "Recorded within \xc2\xb1%s", q);
+        overlay_text(cv, f, cbx, cby - f->height - S(4), lbl, HEM_COL_TEXT_DIM, 255);
     }
 }
 
