@@ -373,7 +373,7 @@ static void test_meshes(void) {
     path_in(path, sizeof path, "test_project_mesh.hem");
     path_in(ref, sizeof ref, "test_project_mesh_ref.hem");
     CHECK(copy_file(src, stl) == 0);
-    char scene[2048];
+    char scene[4096];
     snprintf(scene, sizeof scene,
              "{\"schema_version\":1,\"name\":\"Mesh\",\"domain\":{\"min\":[-0.1,-0.1,-0.1],"
              "\"max\":[0.1,0.1,0.1],\"cell\":0.01},\"time\":{\"steps\":10},"
