@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report: fluid cases (`hem-cli validate --case fluid.`, the app's Validation report
+  and MCP `validation_run`): Sod's shock tube against the exact Riemann solution
+  ([Toro 2009](docs/standards.md#compressible-flow)) at the quick level, and at the full
+  (nightly) level the lid-driven cavity by projection against Ghia et al. (1982) with its grid
+  convergence index and E against u_val, and natural convection against de Vahl Davis (1983);
+  each on the CPU or, with `--gpu`, the GPU.
+
 - Fluid: `solver: compressible` (Phase 4.3), the compressible Euler and Navier-Stokes
   equations of an ideal gas by finite volumes: MUSCL with van Leer, minmod or MC limiters, or
   WENO5 reconstruction; HLLC, HLL or Rusanov fluxes; SSP Runge-Kutta of third or second order

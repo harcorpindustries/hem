@@ -227,6 +227,28 @@ Full-level results on a standard runner (December 2026):
 - Concentric spheres: oscillatory convergence (staircased surfaces move with the grid);
   E = 0.047 against u_val 0.068.
 
+## Fluid-flow cases
+
+The fluid cases follow the procedure of ASME V&V 20-2009 (R2021) with the scenes and
+tolerances of the authoritative ctests `unit.fluid_comp`, `unit.fluid_proj` and
+`unit.fluid_proj_heat`; each has a GPU path (`--gpu`).
+
+| Case | Reference | Grids (full level) | Tolerance (source) |
+| --- | --- | --- | --- |
+| `fluid.sod` | the exact solution of the Riemann problem ([Toro 2009](standards.md#compressible-flow), ch. 4) | 100, 200, 400 cells | L1 density error 0.006 kg/m^2 on 200 cells (`unit.fluid_comp`); the order is informational (discontinuities) |
+| `fluid.cavity` | Ghia, Ghia and Shin (1982) | 16, 32, 64 cells across | 0.02 of the lid speed on 64; order >= 1.5 (`unit.fluid_proj`) |
+| `fluid.natural_convection` | de Vahl Davis (1983), Nu 2.243 at Ra 1e4 | 48 x 48 | 3 % (`unit.fluid_proj_heat`) |
+
+Full-level results on the CPU (Apple M3 Pro, December 2026):
+
+- Sod: L1 density error 0.0028 kg/m^2 on 200 cells; observed order 1.07 over 100, 200 and 400
+  cells (first order is expected with a shock and a contact). On the GPU the same within the
+  tolerance.
+- Cavity: observed order 2.02 of u(0.5, 0.4531), fine-grid GCI 0.77 %; E = -0.0016 against
+  u_val = 0.0013 (u_num only): the 64-cell solution sits just outside its own discretisation
+  band around Ghia's value, which is itself a 129 x 129 solution without a stated uncertainty.
+- Natural convection: Nu 2.2529, 0.44 % from 2.243.
+
 ## Known limits
 
 - Correctness is measured on the CPU reference solvers, and on GPUs where a case has a GPU
