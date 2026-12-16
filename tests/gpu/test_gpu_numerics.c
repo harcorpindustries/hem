@@ -377,7 +377,9 @@ static void stencil_mg_gpu(HemGpuNum *num, uint32_t n, uint32_t nz, int dirichle
             f[q] = (float)c.b[q];
         }
         CHECK(hem_gpu_num_upload(num, hem_gpu_stencil_b(st), 0, f, c.n * 4u) == 0);
-        /* single precision: the residual can be measured down to about 1e-6 */
+        /* the recurrence's residual to 1e-5 (single precision measures the true one only to
+         * about 1e-7 diag |x| / |b|, a few 1e-4 here; the solution is checked against the CPU's
+         * instead) */
         const int rc = hem_gpu_stencil_mgpcg(st, 1, 1e-5, 100, &sg);
         CHECK(hem_gpu_num_download(num, hem_gpu_stencil_x(st), 0, f, c.n * 4u) == 0);
         for (size_t q = 0; q < c.n; ++q) {

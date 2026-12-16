@@ -567,7 +567,11 @@ fn pj_scalar_flux(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups)
         F = u * fvl - D * (phi(k, hi) - phi(k, lo));
     } else if (lf != hf && lo != NONE && hi != NONE) {
         let qf = select(hi, lo, lf);
-        let inflow = body_flux(k, qf, select(x, lx, lf), a, select(-1, 1, lf));
+        var fx = x;
+        if (lf) {
+            fx = lx;
+        }
+        let inflow = body_flux(k, qf, fx, a, select(-1, 1, lf));
         F = select(inflow, -inflow, lf);
     } else if (lf != hf) {
         let qf = select(hi, lo, lf);

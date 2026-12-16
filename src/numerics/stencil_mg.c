@@ -5,11 +5,11 @@
  * Coarse levels are Galerkin products P^T A P with piecewise-constant aggregation of 2 x 2 x 2
  * cells (P^T sums the residual of an aggregate's cells, P adds the coarse correction to each),
  * so every level is symmetric and keeps the fine level's masking whatever the shape of the
- * cells that take part. One V-cycle with damped Jacobi (the same sweeps before and after the
- * coarse correction) is a symmetric preconditioner. A singular operator (pure Neumann: no cell
- * holds more on its diagonal than its weights) is solved orthogonally to the constants: the
- * right side, the residuals and the coarse right sides have their mean over the cells that take
- * part removed.
+ * cells that take part, the coarse correction scaled by 1.6 (over-correction). One V-cycle with
+ * damped Jacobi (the same sweeps before and after the coarse correction) is a symmetric
+ * preconditioner. A singular operator (pure Neumann: no cell holds more on its diagonal than its
+ * weights) is solved orthogonally to the constants: the right side, the residuals and the coarse
+ * right sides have their mean over the cells that take part removed.
  */
 #include "numerics/stencil.h"
 
@@ -22,6 +22,10 @@
 #define MG_POST      2
 #define MG_OMEGA     0.8
 #define MG_COARSE_IT 60
+/* The coarse correction is scaled up: piecewise-constant aggregation under-corrects smooth
+ * errors, and 1.6 keeps the iterations nearly independent of the grid (unit.numerics); a
+ * constant factor keeps the V-cycle symmetric. */
+#define MG_OVERCORRECT 1.6
 
 typedef struct MgLevel {
     uint32_t n[3];
@@ -351,7 +355,7 @@ static void vcycle(HemStencilMg *mg, int l) {
             for (long i = 0; i < (long)L->n[0]; ++i) {
                 const size_t q = lidx(L, i, j, k);
                 if (L->on[q]) {
-                    L->x[q] += C->x[lidx(C, i / 2, j / 2, k / 2)];
+                    L->x[q] += MG_OVERCORRECT * C->x[lidx(C, i / 2, j / 2, k / 2)];
                 }
             }
         }
