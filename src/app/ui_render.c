@@ -22,8 +22,10 @@ static const nk_rune k_glyph_ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2010,
 static struct nk_font *add_font(HemUiRenderer *r, const char *data, unsigned long size, float px) {
     struct nk_font_config cfg = nk_font_config(px);
     cfg.range = k_glyph_ranges;
-    cfg.oversample_h = 3;
-    cfg.oversample_v = 2;
+    /* small text is oversampled for smooth edges; large text (the 200 % and 3x sizes) doesn't
+     * need it, and oversampled it would outgrow the GPU's largest texture */
+    cfg.oversample_h = px >= 40.0f ? 1 : 3;
+    cfg.oversample_v = px >= 40.0f ? 1 : 2;
     cfg.pixel_snap = 0;
     return nk_font_atlas_add_from_memory(&r->atlas, (void *)data, (nk_size)size, px, &cfg);
 }
@@ -81,9 +83,6 @@ int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format
     r->gpu = gpu;
     /* no vertex or index buffer larger than the device takes (256 MiB if it says nothing) */
     r->max_bytes = gpu->limits.maxBufferSize ? gpu->limits.maxBufferSize : (uint64_t)256 << 20;
-    nk_buffer_init_default(&r->cmds);
-    nk_buffer_init_default(&r->verts);
-    nk_buffer_init_default(&r->idx);
     if (create_font(r, px) != 0) {
         return -1;
     }
@@ -103,7 +102,7 @@ int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format
     if (!mod) {
         return -1;
     }
-    WGPUVertexAttribute attrs[3];
+    WGPUVertexAttribute attrs[6];
     memset(attrs, 0, sizeof attrs);
     attrs[0].format = WGPUVertexFormat_Float32x2;
     attrs[0].offset = offsetof(UiVertex, pos);
@@ -114,10 +113,19 @@ int hem_ui_renderer_init(HemUiRenderer *r, HemGpu *gpu, WGPUTextureFormat format
     attrs[2].format = WGPUVertexFormat_Unorm8x4;
     attrs[2].offset = offsetof(UiVertex, col);
     attrs[2].shaderLocation = 2;
+    attrs[3].format = WGPUVertexFormat_Float32;
+    attrs[3].offset = offsetof(UiVertex, kind);
+    attrs[3].shaderLocation = 3;
+    attrs[4].format = WGPUVertexFormat_Float32x4;
+    attrs[4].offset = offsetof(UiVertex, a);
+    attrs[4].shaderLocation = 4;
+    attrs[5].format = WGPUVertexFormat_Float32x4;
+    attrs[5].offset = offsetof(UiVertex, b);
+    attrs[5].shaderLocation = 5;
     WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
     vbl.arrayStride = sizeof(UiVertex);
     vbl.stepMode = WGPUVertexStepMode_Vertex;
-    vbl.attributeCount = 3;
+    vbl.attributeCount = 6;
     vbl.attributes = attrs;
 
     WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
@@ -225,23 +233,34 @@ static void ensure_buffer(HemGpu *gpu, WGPUBuffer *buf, uint64_t *cap, uint64_t 
 
 void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t fb_w,
                              uint32_t fb_h) {
-    struct nk_convert_config cfg;
-    hem_ui_convert_config(&cfg, r->tex_null, 22);
+    hem_glass_record_begin(r->glass, &r->n_glass); /* where the glass containers fall */
     const HemUiDrawData d =
-        hem_ui_convert(ctx, &r->cmds, &r->verts, &r->idx, &cfg, r->max_bytes & ~(uint64_t)3u);
+        hem_ui_convert(ctx, &r->mesh, r->tex_null.uv, r->max_bytes & ~(uint64_t)3u);
+    hem_glass_record_end();
+    if (r->compare) { /* (outside the recording: its glass requests do nothing) */
+        hem_ui_nk_convert_counts(ctx, r->tex_null, &r->nk_vertices, &r->nk_commands);
+        r->nk_commands += (size_t)r->n_glass;
+        r->compare = 0;
+    }
+    r->last_primitives = d.primitives;
     r->drawable = d.drawable;
     r->last_vertices = d.vertices;
+    r->last_commands = d.commands + (size_t)r->n_glass; /* each glass layer splits a call */
     if (d.vertices > r->peak_vertices) {
         r->peak_vertices = d.vertices;
         r->peak_indices = d.indices;
+    }
+    if (r->last_commands > r->peak_commands) {
+        r->peak_commands = r->last_commands;
     }
     if (d.overflow) {
         r->overflow_frames++;
         if (!r->overflow_warned) {
             r->overflow_warned = 1;
-            HEM_WARN("ui: a frame's draw data did not fit (convert 0x%x, %zu vertices, %zu "
-                     "indices, cap %llu bytes): the part that did not fit is not drawn",
-                     (unsigned)d.convert, d.vertices, d.indices, (unsigned long long)r->max_bytes);
+            HEM_WARN("ui: a frame's draw data did not fit (%s, %zu vertices, %zu indices, cap "
+                     "%llu bytes): the part that did not fit is not drawn",
+                     r->mesh.oom ? "out of memory" : "over the cap", d.vertices, d.indices,
+                     (unsigned long long)r->max_bytes);
         }
     }
 
@@ -252,12 +271,10 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
     ensure_buffer(r->gpu, &r->ibuf, &r->icap, ibytes ? ibytes : 4, r->max_bytes,
                   WGPUBufferUsage_Index, "ui-indices");
     if (vbytes) {
-        wgpuQueueWriteBuffer(r->gpu->queue, r->vbuf, 0, nk_buffer_memory_const(&r->verts),
-                             (size_t)vbytes);
+        wgpuQueueWriteBuffer(r->gpu->queue, r->vbuf, 0, r->mesh.v, (size_t)vbytes);
     }
     if (ibytes) {
-        wgpuQueueWriteBuffer(r->gpu->queue, r->ibuf, 0, nk_buffer_memory_const(&r->idx),
-                             (size_t)ibytes);
+        wgpuQueueWriteBuffer(r->gpu->queue, r->ibuf, 0, r->mesh.i, (size_t)ibytes);
     }
     const float L = 0.0f, R = (float)fb_w, T = 0.0f, B = (float)fb_h;
     const float proj[16] = {
@@ -269,31 +286,38 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
 
 void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
                           uint32_t fb_w, uint32_t fb_h) {
-    if (r->drawable == 0) {
+    hem_ui_renderer_draw_range(r, ctx, pass, fb_w, fb_h, 0, UINT32_MAX);
+}
+
+void hem_ui_renderer_draw_range(HemUiRenderer *r, struct nk_context *ctx,
+                                WGPURenderPassEncoder pass, uint32_t fb_w, uint32_t fb_h,
+                                uint32_t first, uint32_t last) {
+    if (r->drawable == 0 || last <= first) {
         return;
     }
     wgpuRenderPassEncoderSetPipeline(pass, r->pipeline);
     wgpuRenderPassEncoderSetBindGroup(pass, 0, r->bind_group, 0, NULL);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, r->vbuf, 0, r->vcap);
     wgpuRenderPassEncoderSetIndexBuffer(pass, r->ibuf, WGPUIndexFormat_Uint32, 0, r->icap);
+    (void)ctx;
     uint32_t offset = 0;
     int bound = 0; /* texture id of the bind group in use: 0 the font atlas */
-    const struct nk_draw_command *cmd;
-    nk_draw_foreach(cmd, ctx, &r->cmds) {
+    for (size_t ci = 0; ci < r->mesh.nc; ++ci) {
+        const HemUiCmd *cmd = &r->mesh.c[ci];
         if (!cmd->elem_count) {
             continue;
         }
         if (cmd->elem_count > r->drawable - offset) {
             break; /* the rest of the frame did not fit (hem_ui_convert) */
         }
-        const int tex = cmd->texture.id > 0 && cmd->texture.id <= r->n_img ? cmd->texture.id : 0;
+        const int tex = cmd->texture > 0 && cmd->texture <= r->n_img ? cmd->texture : 0;
         if (tex != bound) {
             wgpuRenderPassEncoderSetBindGroup(pass, 0, tex ? r->img_bind[tex - 1] : r->bind_group,
                                               0, NULL);
             bound = tex;
         }
-        float x0 = cmd->clip_rect.x, y0 = cmd->clip_rect.y;
-        float x1 = x0 + cmd->clip_rect.w, y1 = y0 + cmd->clip_rect.h;
+        float x0 = cmd->clip.x, y0 = cmd->clip.y;
+        float x1 = x0 + cmd->clip.w, y1 = y0 + cmd->clip.h;
         if (x0 < 0.0f) {
             x0 = 0.0f;
         }
@@ -306,12 +330,18 @@ void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPa
         if (y1 > (float)fb_h) {
             y1 = (float)fb_h;
         }
-        if (x1 > x0 && y1 > y0) {
+        /* the part of this command inside [first, last) */
+        const uint32_t a = offset > first ? offset : first;
+        const uint32_t b = offset + cmd->elem_count < last ? offset + cmd->elem_count : last;
+        if (x1 > x0 && y1 > y0 && b > a) {
             wgpuRenderPassEncoderSetScissorRect(pass, (uint32_t)x0, (uint32_t)y0,
                                                 (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
-            wgpuRenderPassEncoderDrawIndexed(pass, cmd->elem_count, 1, offset, 0, 0);
+            wgpuRenderPassEncoderDrawIndexed(pass, b - a, 1, a, 0, 0);
         }
         offset += cmd->elem_count;
+        if (offset >= last) {
+            break;
+        }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, fb_w, fb_h);
 }
@@ -321,9 +351,7 @@ void hem_ui_renderer_destroy(HemUiRenderer *r) {
         return;
     }
     nk_font_atlas_clear(&r->atlas);
-    nk_buffer_free(&r->cmds);
-    nk_buffer_free(&r->verts);
-    nk_buffer_free(&r->idx);
+    hem_ui_mesh_free(&r->mesh);
     if (r->bind_group) {
         wgpuBindGroupRelease(r->bind_group);
     }

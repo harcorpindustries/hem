@@ -143,6 +143,7 @@ enum {
     M_COPY_VALUE,
     M_COPY_PROBES,
     M_TL_START,
+    M_TL_PLANE,
     M_TL_LIVE,
     M_LOG_COPY_LINE,
     M_LOG_COPY_ALL,
@@ -389,6 +390,7 @@ static void add_copy_rows(App *app, MList *l) {
 static void add_timeline_rows(App *app, MList *l) {
     add(l, MI_ACTION, M_TL_START, "Replay from the start", "", app->tl.count > 0, 0);
     add(l, MI_ACTION, M_TL_LIVE, "Back to live", "Esc", app->tl.reviewing, 0);
+    add(l, MI_ACTION, M_TL_PLANE, "Show recorded plane", "", hem_app_off_recorded_plane(app), 0);
 }
 
 static void add_log_rows(App *app, MList *l) {
@@ -687,7 +689,7 @@ static void menu_items(App *app, int menu, MList *l) {
         add(l, MI_HEAD, 0, "Interface size", "", 0, 0);
         add(l, MI_ACTION, M_UI_LARGER, "Larger text and controls", MOD "=", 1, 0);
         add(l, MI_ACTION, M_UI_SMALLER, "Smaller text and controls", MOD "-", 1, 0);
-        add(l, MI_ACTION, M_UI_ACTUAL, "Actual size", MOD "0", 1, 0);
+        add(l, MI_ACTION, M_UI_ACTUAL, "Automatic size", MOD "0", 1, 0);
         break;
     case MENU_DISPLAY: /* how the field, and what moves in it, is drawn */
         add(l, MI_HEAD, 0, "Slice", "", 0, 0);
@@ -1232,14 +1234,14 @@ static void menu_do(App *app, int menu, int id) {
         app->prefs.scroll_zoom = !app->prefs.scroll_zoom;
         hem_prefs_save(&app->prefs);
         break;
-    case M_UI_LARGER: /* the interface size, in 25 % steps up to 200 % */
-        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+    case M_UI_LARGER: /* the interface size, in 25 % steps from 75 % up to 200 % */
+        hem_app_step_ui_size(app, 1);
         break;
     case M_UI_SMALLER:
-        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, -1);
         break;
     case M_UI_ACTUAL:
-        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
+        hem_app_step_ui_size(app, 0);
         break;
     case M_PREV_SLICE:
         app->w->view.index = app->w->view.index > 0 ? app->w->view.index - 1 : 0;
@@ -1329,6 +1331,9 @@ static void menu_do(App *app, int menu, int id) {
         break;
     case M_TL_LIVE:
         hem_timeline_live(&app->tl);
+        break;
+    case M_TL_PLANE:
+        hem_app_show_recorded_plane(app);
         break;
     case M_LOG_COPY_LINE: /* the line the menu was opened on, else the latest */
         hem_app_copy_log(app,
@@ -1743,9 +1748,10 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
     const Geo g = geo(app);
     int pressed_row = -1;
     hem_a11y_ui_pane(ctx, HEM_A11Y_MENU, NULL);
-    /* the raised surface, no outline: tone and spacing keep it apart (DESIGN.md, "No rims, no
-     * borders") */
-    nk_fill_rect(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, hem_nk(HEM_COL_RAISED, 255));
+    /* a floating layer: glass with the drop shadow, no outline (DESIGN.md, "Glass" and "No
+     * rims, no borders"); its text keeps to label and label-2 */
+    hem_ui_glass(cv, r, hem_theme_radius(HEM_UI_R_MD) * app->w->scale, HEM_GLASS_SHADOW);
+    hem_ui_glass_text(1);
     /* a list taller than the window scrolls: clip to the card, and show where we are */
     const float content = list_height(app, l);
     nk_push_scissor(cv, nk_rect(r.x, r.y + 1, r.w, r.h - 2));
@@ -1767,7 +1773,8 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             nk_draw_text(cv,
                          nk_rect(r.x + S(12), y + (g.item_h - f->height) * 0.5f + S(2),
                                  f->width(f->userdata, f->height, it->label, hn) + 2, f->height),
-                         it->label, hn, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TEXT_DIM, 255));
+                         it->label, hn, f, nk_rgba(0, 0, 0, 0),
+                         hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             y += g.item_h;
             continue;
         }
@@ -1801,7 +1808,11 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             nk_fill_rect(cv, row, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
                          hem_nk(i == hot ? HEM_COL_PRESSED : HEM_COL_HOVER, 255));
         }
-        const unsigned col = !it->enabled ? HEM_COL_TEXT_DIM : (lit ? HEM_COL_TITLE : HEM_COL_TEXT);
+        /* on glass a disabled item is label-2 and an enabled one label (label-3 is never on
+         * glass); on the solid fallback, label-3 and label-2 as elsewhere */
+        const unsigned col = !it->enabled               ? hem_ui_text_color(HEM_COL_TEXT_DIM)
+                             : lit || hem_ui_on_glass() ? HEM_COL_TITLE
+                                                        : HEM_COL_TEXT;
         const float cy = y + g.item_h * 0.5f;
         if (it->checked && it->kind == MI_CHECK) {
             const float cx = r.x + g.check_x;
@@ -1814,13 +1825,14 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         } else if (it->checked) { /* an action that is "on" (e.g. the welcome screen) */
             const float d = S(6);
             nk_fill_rect(cv, nk_rect(r.x + g.check_x + S(2), cy - d * 0.5f, d, d), d * 0.5f,
-                         hem_nk(HEM_COL_TEXT_DIM, 255));
+                         hem_nk(hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
         }
         float right = r.x + r.w - g.right_pad;
         if (it->kind == MI_SUB) {
             const float ax = right - S(4), s = S(4);
-            nk_fill_triangle(cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
-                             hem_nk(it->enabled ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255));
+            nk_fill_triangle(
+                cv, ax - s, cy - s, ax + S(1), cy, ax - s, cy + s,
+                hem_nk(it->enabled ? HEM_COL_TEXT : hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             right -= g.arrow_w + S(8);
         }
         const float lw = right - (r.x + g.text_x);
@@ -1834,7 +1846,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
             /* label-3 is below 4.5:1 on a fill: on a lit row the shortcut steps up to label-2 */
             nk_draw_text(cv, nk_rect(right - kw, cy - f->height * 0.5f, kw + 2, f->height), key, kn,
                          f, nk_rgba(0, 0, 0, 0),
-                         hem_nk(lit ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 255));
+                         hem_nk(lit ? HEM_COL_TEXT : hem_ui_text_color(HEM_COL_TEXT_DIM), 255));
             hem_ui_fit_text(f, label, sizeof label, lw - kw - g.key_gap);
         } else {
             hem_ui_fit_text(f, label, sizeof label, lw);
@@ -1847,6 +1859,7 @@ static int draw_list(App *app, const MList *l, struct nk_rect r, float scroll, i
         y += g.item_h;
     }
     nk_push_scissor(cv, r);
+    hem_ui_glass_text(0);
     return pressed_row;
 }
 
@@ -2071,6 +2084,24 @@ int hem_menu_commands(App *app, HemCommand *out, int max) {
                 }
             }
         }
+    }
+    /* the view's navigation, findable by its words: the view no longer draws a hint line, so
+     * the palette lists each gesture (WCAG 2.2 3.3.2); picking one opens the shortcuts list */
+    static const char *const nav[][2] = {
+        {"Orbit the 3D view, pan the slice", "Drag or two fingers"},
+        {"Pan the view", "Shift+drag"},
+        {"Zoom about the pointer", "Pinch or " MOD "scroll"},
+        {"Select an object in the 3D view", "Click"},
+        {"Fit the view", "F"},
+    };
+    for (size_t k = 0; k < sizeof nav / sizeof nav[0] && n < max; ++k) {
+        HemCommand *c = &out[n++];
+        memset(c, 0, sizeof *c);
+        c->menu = MENU_HELP;
+        c->id = M_SHORTCUTS;
+        c->enabled = 1;
+        snprintf(c->path, sizeof c->path, "Navigate" PATH_SEP "%s", nav[k][0]);
+        snprintf(c->key, sizeof c->key, "%s", nav[k][1]);
     }
     return n;
 }

@@ -156,14 +156,31 @@ The view action's `colormap`, like the `colormap` argument of the picture tools,
 
 `app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
 vignette), `scroll_zoom` (trackpad scrolling zooms instead of panning) and `interface_size`
-(text and controls in percent, 100 to 200 in steps of 25: View > Interface size), `speed` sets
+(text and controls in percent of the system's display scale, 75 to 200 in steps of 25: View >
+Interface size; 75 to 200 in 5 % steps, 100 the system's own size;
+`interface_size_comfortable` true sizes it for the screen first), `speed` sets
 `auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),
 `layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
 restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
-The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size`, `speed`,
+The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size` (the size in
+effect, after the window's limit), `view.interface_size_chosen`, `view.interface_size_comfortable`,
+`view.display_size` (the scale, the system's scale, the
+monitor's density, the capital height in minutes of arc, whether a floor applied and the
+layout class), `speed`,
 `focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
 `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
 `view.flow` in the state.
+
+Glass and motion follow the system's accessibility settings unless the user overrides them
+(Settings > Appearance; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
+`increase_contrast` and `reduce_motion`, each `system` (follow the system), `on` or `off`.
+Either of the first two draws menus, sheets, dialogs and the panels over the view solid
+instead of glass; the third stops springs and the glass bend. The state reports the three
+settings, `view.system_display` (what the system asks, `null` where the platform has no such
+setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`). It also
+takes `glass_transparency` (0 the most solid glass, 1 the lightest tint that keeps text at
+4.5:1, never past it) and `refraction_bend` (true or false), Settings > Appearance's other two
+settings, reported under the same names.
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
@@ -173,7 +190,7 @@ the menu item runs:
 | `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
 | `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
 | `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
-| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, or `live` true | Simulation > Replay from the start, Back to live |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane) | Simulation > Replay from the start, Back to live, the timeline's Go to and Speed |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
 | `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
