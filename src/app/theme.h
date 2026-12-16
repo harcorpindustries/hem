@@ -32,6 +32,13 @@ typedef struct HemRgba {
 /* hairline and stroke widths (logical px) */
 #define HEM_UI_HAIRLINE 1.0f
 
+/* the timeline's scrubber (logical px; DESIGN.md, "Timeline") */
+#define HEM_UI_SCRUB_TRACK  4.0f  /* the track */
+#define HEM_UI_SCRUB_THUMB  12.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_LOOP   8.0f  /* the track inside the loop: twice as thick */
+#define HEM_UI_SCRUB_TICK   2.0f  /* the loop's in and out ticks, wide (the thumb's height) */
+#define HEM_UI_SCRUB_MARKER 8.0f  /* a marker's diamond, across, above the track */
+
 /* categorical colours: probe and S-parameter traces, in order, and particle species. Every
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
  * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
