@@ -76,6 +76,7 @@ void hem_timeline_clear(HemTimeline *t) {
     t->reviewing = 0;
     t->playing = 0; /* (the speed chosen stays) */
     t->cursor = 0;
+    hem_tl_marks_clear(&t->marks); /* they belong to the recording */
 }
 
 /* Size the recording for this plane and run; (re)allocate the frame buffer if needed. */
@@ -242,28 +243,25 @@ double hem_timeline_fps(int speed) {
 }
 
 int hem_timeline_frame_at_step(const HemTimeline *t, uint32_t step) {
-    int best = 0;
-    for (int i = 0; i < t->count; ++i) {
-        if (t->step[i] <= step) {
-            best = i;
-        }
-    }
-    return best;
+    return hem_tl_frame_at_step(t->step, t->count, step);
 }
 
 void hem_timeline_update(HemTimeline *t, double dt, double fps) {
     if (!t->playing || !t->reviewing) {
         return;
     }
+    int first, last;
+    const int looping = hem_tl_loop_frames(&t->marks, t->step, t->count, &first, &last);
     t->play_acc += dt * fps;
     while (t->play_acc >= 1.0) {
         t->play_acc -= 1.0;
-        if (t->cursor + 1 >= t->count) {
+        const int next = hem_tl_play_next(t->cursor, t->count, looping, first, last);
+        if (next < 0) {
             t->playing = 0; /* stop on the last frame */
             t->play_acc = 0.0;
             break;
         }
-        t->cursor++;
+        t->cursor = next;
     }
 }
 
@@ -344,4 +342,65 @@ void hem_timeline_load_materials(HemTimeline *t, const uint32_t *mat) {
     if (t->mat) {
         wgpuQueueWriteBuffer(t->gpu->queue, t->mat, 0, mat, (size_t)t->w * t->h * sizeof(uint32_t));
     }
+}
+
+void hem_timeline_play(HemTimeline *t) {
+    if (t->count < 1) {
+        return;
+    }
+    int first, last;
+    const int looping = hem_tl_loop_frames(&t->marks, t->step, t->count, &first, &last);
+    hem_timeline_seek(t, hem_tl_play_from(t->reviewing ? t->cursor : t->count - 1, t->reviewing,
+                                          t->count, looping, first, last));
+    t->playing = 1;
+    t->play_acc = 0.0;
+}
+
+int hem_timeline_at(const HemTimeline *t) {
+    return t->count < 1 ? -1 : (t->reviewing ? t->cursor : t->count - 1);
+}
+
+int hem_timeline_set_in_here(HemTimeline *t) {
+    const int at = hem_timeline_at(t);
+    if (at < 0) {
+        return -1;
+    }
+    hem_tl_set_in(&t->marks, t->step[at]);
+    return 0;
+}
+
+int hem_timeline_set_out_here(HemTimeline *t) {
+    const int at = hem_timeline_at(t);
+    if (at < 0) {
+        return -1;
+    }
+    hem_tl_set_out(&t->marks, t->step[at]);
+    return 0;
+}
+
+int hem_timeline_marker_here(HemTimeline *t, int add) {
+    const int at = hem_timeline_at(t);
+    if (at < 0) {
+        return -1;
+    }
+    if (add) {
+        return hem_tl_marker_add(&t->marks, t->step[at]) < 0 ? -1 : 0;
+    }
+    hem_tl_marker_remove(&t->marks, t->step[at]);
+    return 0;
+}
+
+int hem_timeline_go_marker(HemTimeline *t, int dir) {
+    const int at = hem_timeline_at(t);
+    uint32_t to;
+    if (at < 0 || !hem_tl_marker_near(&t->marks, t->step[at], dir, &to)) {
+        return 0;
+    }
+    t->playing = 0;
+    hem_timeline_seek(t, hem_tl_frame_at_step(t->step, t->count, to));
+    return 1;
+}
+
+uint32_t hem_timeline_snap(const HemTimeline *t, uint32_t step) {
+    return t->count < 1 ? step : t->step[hem_tl_frame_at_step(t->step, t->count, step)];
 }
