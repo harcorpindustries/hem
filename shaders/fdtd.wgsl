@@ -1150,17 +1150,17 @@ fn pic_add_heat(x: vec3<f32>, s: u32, u: vec3<f32>) {
     let wm = select(select(select(v.x, v.y, k == 1u), v.z, k == 2u), v.w, k == 3u);
     let e = wm * (b2 / (sqrt(1.0 + b2) + 1.0));
     let idx = Q.seed.w + 2u * (q.x + Q.grid.x * (q.y + Q.grid.y * q.z));
-    var s = round(e * Q.heat.x);
-    if (!(s >= 0.0)) {
+    var units = round(e * Q.heat.x);
+    if (!(units >= 0.0)) {
         atomicAdd(&pstate[PS_SAT], 1u); // NaN: dropped
         return;
     }
-    if (s > 4503599627370496.0) { // 2^52: far past any particle the scale is made for
+    if (units > 4503599627370496.0) { // 2^52: far past any particle the scale is made for
         atomicAdd(&pstate[PS_SAT], 1u);
-        s = 4503599627370496.0;
+        units = 4503599627370496.0;
     }
-    let hi = floor(s / 4294967296.0);
-    let lo = u32(s - hi * 4294967296.0); // exact: s has at most 24 significant bits
+    let hi = floor(units / 4294967296.0);
+    let lo = u32(units - hi * 4294967296.0); // exact: units has at most 24 significant bits
     let old = atomicAdd(&pstate[idx], lo);
     let carry = select(0u, 1u, old + lo < old);
     let up = u32(hi) + carry;
