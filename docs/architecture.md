@@ -152,7 +152,9 @@ target, and it saves through a `.part` file that is flushed, read back and check
 replaces the old one, so a full disk or a crash never leaves a damaged project. The project
 layer above it, `src/project/project.h`, decides what a project holds (the scene, the app's
 settings and layout, later the run's state and recording) and is the one path through which
-the app, `hem-cli` and the MCP server save and open projects. The parameters of those actions
+the app, `hem-cli` and the MCP server save and open projects. `hem-cli` and MCP runs record
+a field plane through `src/project/recorder.c`, which compresses each frame on a worker
+thread (`hem_file_encode`, thread-safe and apart from any writer) while the run goes on. The parameters of those actions
 are option sets of the one schema (`op.project.save`, `op.project.open`), and the settings
 and layout a project keeps are checked against theirs (`project.settings`, `project.layout`);
 MCP's input schemas for `project_save` and `project_open` are made from those sets. A run's

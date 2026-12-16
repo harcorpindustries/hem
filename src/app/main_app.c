@@ -54,6 +54,7 @@ typedef struct AppArgs {
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
+    int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
@@ -118,6 +119,7 @@ static void usage(void) {
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
+        "  --open-mode M         a project given: open (default), resume or replay\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -244,6 +246,16 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
+        } else if (strcmp(s, "--open-mode") == 0 && i + 1 < argc) {
+            ++i;
+            a->open_mode = strcmp(argv[i], "resume") == 0   ? 1
+                           : strcmp(argv[i], "replay") == 0 ? 2
+                           : strcmp(argv[i], "open") == 0   ? 0
+                                                            : -1;
+            if (a->open_mode < 0) {
+                fprintf(stderr, "bad --open-mode (open, resume or replay)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
             a->agent = 1;
             if (hem_parse_int(argv[++i], 0, 65535, &a->agent_port) != 0) {
@@ -843,6 +855,7 @@ static void load_path(App *app, const char *path) {
         const int mode = app->load_mode;
         app->load_mode = 0;
         if (project_open(app, p, mode, err, sizeof err) != 0) {
+            HEM_WARN("Could not open %s: %s", p, err);
             hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
             app->start_view = 0;
         }
@@ -7055,6 +7068,7 @@ int main(int argc, char **argv) {
     }
     g_a11y.on = args.a11y;
     if (args.scene) {
+        app.load_mode = args.open_mode;
         load_path(&app, args.scene);
     }
     if (!app.sim.has_scene) {

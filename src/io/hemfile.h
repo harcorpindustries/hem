@@ -163,6 +163,28 @@ int hem_file_add_f32(HemFileWriter *w, const char *name, const float *v, size_t 
 int hem_file_add_f32_bounded(HemFileWriter *w, const char *name, const float *v, size_t count,
                              double bound, const struct cJSON *attrs, int required, char *err,
                              size_t err_size);
+/** A chunk encoded apart from any writer (filtered, compressed, its digest taken), so the
+ *  work can run on another thread while a run goes on; hem_file_add_encoded then writes it. */
+typedef struct HemFileBlob {
+    unsigned char *data; /* `stored` bytes as they go into the file (malloc'd) */
+    size_t stored;
+    uint64_t size; /* bytes once decoded */
+    unsigned char sha256[32];
+    HemFileDtype dtype;
+    HemFileFilter filter;
+    HemFileCodec codec;
+    double error_bound;
+} HemFileBlob;
+
+/** Encode a chunk as hem_file_add would (its name is checked, not used) at Zstandard
+ *  `level`. Thread-safe: no writer involved. 0, or -1 with the reason. */
+int hem_file_encode(const HemFileSpec *spec, const void *data, size_t size, int level,
+                    HemFileBlob *out, char *err, size_t err_size);
+void hem_file_blob_free(HemFileBlob *b);
+/** Add an encoded chunk under `name`. 0, or -1 with the reason. */
+int hem_file_add_encoded(HemFileWriter *w, const char *name, int required,
+                         const struct cJSON *attrs, const HemFileBlob *b, char *err,
+                         size_t err_size);
 /** Write the manifest (with a copy of `meta`, an object or NULL) and trailer, then, for a
  *  file, flush it to the disk, check it and rename it over the target. The writer is freed
  *  either way. 0, or -1 with the reason (the target is left as it was). */
