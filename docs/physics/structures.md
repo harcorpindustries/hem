@@ -175,6 +175,58 @@ modes come out at zero frequency. Each mode reports its frequency, participation
 effective mass along x, y and z (the share of the total mass the mode carries in that
 direction); the fields show mode `mode_shown` scaled to a largest displacement of `mode_scale`.
 
+## In the app
+
+The **Structures** tab of the working area (also View ▸ Structures, `--view structures`,
+`app_control` view mode `structures`, `window_open` mode `structures`) shows the scene's first
+structures module on a plane of cells: the displacement's magnitude or a component, the von
+Mises stress, a stress component or the yield ratio, with void cells left empty and a colour
+bar in the quantity's unit ([viridis](../standards.md#colormaps) for magnitudes, a diverging map
+centred on zero for components). The plane defaults to the middle of the thinnest axis; the
+controls above it pick the quantity, the axis and the position along it. **Deformed shape**
+draws the plane's cells moved by their in-plane displacement times a scale, over the undeformed
+plane drawn faint. The automatic scale draws the largest displacement as a tenth to a
+twenty-fifth of the plane (1, 2 or 5 times a power of ten, never below 1); typing a scale keeps
+it, and **Auto** goes back. The side bar has the module's report: the analysis, the solid
+cells and the device, the steps and time (waves) or solves with the last solve's iterations
+and residual (statics), the energy stored and put in, the largest displacement and von Mises
+stress, and for a modal analysis the natural frequencies. The **Mode** picker shows another
+mode of a modal analysis: it sets the scene's `mode_shown` (so Edit ▸ Undo takes it back, and
+the saved scene keeps it), and the module writes that mode into its fields without solving
+again. Hovering a cell reads its value and position; the context menu has the same choices and
+exports the plane (`_struct.csv`: the quantity and the three displacement components).
+
+Agents set the same through `app_control` view: `struct_quantity` (`displacement`, `ux`, `uy`,
+`uz`, `von_mises`, `sxx`, `syy`, `szz`, `syz`, `sxz`, `sxy`, `yield_ratio`), `struct_axis` (x,
+y, z, auto), `struct_position` (m, null the middle), `struct_range` (`[low, high]`, 0
+automatic), `struct_deformed`, `struct_magnification` (0 automatic) and `struct_mode` (the
+mode shown, 1 the lowest); the app's state lists them under `view.structures` with the
+module, its analysis, the report, the frequencies, the mode shown and what is drawn.
+
+Examples: `examples/world/struct_bracket.json` (a steel cantilever with a hole under a tip
+load: statics, the stress round the hole) and `examples/world/struct_plate_modes.json` (the
+lowest six modes of a clamped steel plate).
+
+## Tools
+
+- **Operator** `struct.setup` (document undo, `op_call`, `batch`): an object (its region
+  follows its bounds) or a region gets a structures module with its options, and
+  `temperature_from` couples another module's temperature (`heat.T`) into it for thermal
+  stress (the analysis becomes `static`, its temperature from the coupling).
+- **MCP** ([MCP 2026-07-28](../standards.md#mcp)): `struct_setup`, `struct_report`
+  (displacement, stress, energy, solver iterations, the modes' frequencies, participation
+  factors and effective masses), `struct_series` (a probe's velocity and displacement, paged),
+  `struct_slice` (a plane of any field, paged) and `struct_modes` (the modes, and the one the
+  fields show) (docs/mcp.md). Every option is also a property path for `prop_get` /
+  `prop_set`.
+- **CLI**: `hem-cli world scene.json` with `--struct KEY=VALUE` (every structures module),
+  `--st-device`, `--st-probes FILE.csv`; a report of each structures module is printed after
+  the run.
+- **Examples**: `examples/world/struct_bracket_cli.json` (a steel bracket bolted to a concrete
+  wall, held where it touches the wall, under a pressure, a point load and its own weight) and
+  `examples/world/struct_bracket_modes.json` (its natural frequencies), besides the waves of
+  `struct_seismic.json` and `struct_ultrasound.json`.
+
 ## Limits
 
 - Statics and modes: linear, small displacements (no buckling, no contact); the stresses at

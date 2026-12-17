@@ -144,6 +144,11 @@ set(HEM_CORE_SOURCES
   src/struct/struct_gpu_fe.c
   src/struct/struct_gpu.c
   src/struct/struct_module.c
+  src/struct/struct_ops.c
+  src/rigid/rigid_options.c
+  src/rigid/rigid_setup.c
+  src/rigid/rigid_dyn.c
+  src/rigid/rigid_module.c
   src/acoustics/acoustics_room.c
   src/acoustics/acoustics_ops.c
   src/thermo/if97.c
@@ -246,6 +251,8 @@ add_library(hem_mcp STATIC
   src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
+  src/mcp/tools_struct.c
+  src/mcp/tools_rigid.c
   src/mcp/limits.c
   src/mcp/tools_doc.c
   src/mcp/tools_validation.c
@@ -317,6 +324,8 @@ if(HEM_BUILD_APP)
     src/app/photons_view.c
     src/app/sound_view.c
     src/app/flow_view.c
+    src/app/struct_model.c
+    src/app/struct_view.c
     src/app/world_run.c
     src/app/project_state.c
     src/app/recovery.c

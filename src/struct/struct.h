@@ -400,6 +400,13 @@ double sm_module_face_mean(void *state, int axis, double at, int c);
 double sm_module_mean_stress(void *state, int c);
 const double *sm_module_frequencies(void *state, int *count);
 const SmModes *sm_module_modes(void *state);
+/* Modal analysis: write mode `mode` (1 the lowest) into the fields, scaled as mode_scale says,
+ * without solving again (the app's Structures view shows the mode the scene's mode_shown names).
+ * 0, or -1 when there is no such mode. */
+int sm_module_show_mode(void *state, int mode);
+/* Per cell of the module's grid (natural index): its material (>= 0), or -1 (void); NULL before
+ * set-up. */
+const int *sm_module_cell_materials(void *state);
 int sm_module_probe_find(void *state, const char *name);
 /* A probe's samples: 6 per sample (velocity x y z, displacement x y z), sample i at (i + 1) dt. */
 const double *sm_module_probe_series(void *state, int probe, size_t *count, double *dt);

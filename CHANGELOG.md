@@ -36,6 +36,44 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   Validated against Timoshenko beam theory (a cantilever), [Leissa 1969](docs/standards.md#beam-plate-theory)
   (clamped plate modes), the thermal expansion of a bar, self-weight, and a heated cantilever
   bent by a heat module through a coupling.
+- App: the **Structures** view (View ▸ Structures, `--view structures`) shows the `struct`
+  module's results on a plane of cells: the displacement or a component, the von Mises stress,
+  a stress component or the yield ratio, with a colour bar in its unit, on the deformed shape
+  with an automatic or typed magnification over the undeformed plane; a side bar with the
+  module's report (analysis, energy, steps or solves, the largest displacement and von Mises
+  stress) and a modal analysis's natural frequencies; a **Mode** picker that sets the scene's
+  `mode_shown`, so the mode shown is undone like any edit and the module redraws it without
+  solving again (`sm_module_show_mode`); a plane export (`_struct.csv`). Every control is in
+  the accessibility tree and the same settings are on the agent link (`app_control` view
+  `struct_quantity`, `struct_axis`, `struct_position`, `struct_range`, `struct_deformed`,
+  `struct_magnification`, `struct_mode`; `view.structures` in the state; `window_open` mode
+  `structures`). Examples: a steel bracket with a hole under a tip load, and the modes of a
+  clamped plate.
+- Structures in the CLI and over MCP: the `struct.setup` operator (one undo step: a
+  structures module on an object or region, with `temperature_from` coupling `heat.T` in for
+  thermal stress), the [MCP 2026-07-28](docs/standards.md#mcp) tools `struct_setup`, `struct_report`, `struct_series`,
+  `struct_slice` and `struct_modes` (paged, with modal frequencies, participation factors and
+  effective masses, and the mode shown), and `hem-cli world` flags `--struct KEY=VALUE`,
+  `--st-device` and `--st-probes FILE.csv` with a report after the run. Examples: a steel
+  bracket bolted to a wall under load and self-weight, and its natural frequencies.
+- Rigid-body dynamics: the `rigid` world module moves scene objects as rigid bodies, with
+  mass, centre of mass and inertia from their shape and density (exact for boxes, spheres and
+  cylinders, summed over the region's cells for meshes, or given), fixed and kinematic bodies,
+  gravity from the environment, a [velocity Verlet](docs/standards.md#rattle) step with the
+  rotation by the [DLM splitting](docs/standards.md#rigid-splitting) (angular momentum kept
+  exactly), ball and hinge joints held at every step, contacts against a ground plane and
+  between spheres, boxes and cylinders with a
+  [coefficient of restitution](docs/standards.md#rigid-contact) and Coulomb friction, and
+  forces and torques from a force density (N/m³) another module couples in. It publishes
+  `body_id` and `velocity` on its region's cells, records each body's motion and energy, keeps an
+  energy budget and checkpoints bit for bit; every option is in the shared schema
+  (`module.rigid`, `rigid.body`, `rigid.joint`), and the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) tools `rigid_report` and
+  `rigid_series` give the bodies, joints, energy budget and each body's motion. Validated in CI against a projectile's
+  parabola, a hinged and a ball-jointed pendulum (small-amplitude period and the
+  [complete elliptic integral](docs/standards.md#elliptic-integrals)), free tops (the
+  [Dzhanibekov](docs/standards.md#tennis-racket) flip, a symmetric top's precession), bounce
+  heights, sliding friction, a resting stack and colliding spheres (docs/physics/rigid.md).
+  Example: `examples/world/rigid_playground.json`.
 - Shared numerics: matrix-free preconditioned conjugate gradients for operators a module
   supplies, on the CPU (`numerics/krylov.h`) and the GPU (`hem_gpu_pcg_*`).
 - Materials v2 mechanical group: `loss_factor` and `shear_loss_factor` (damping `1/Q`); the
