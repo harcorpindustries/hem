@@ -8,7 +8,7 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 
 | Piece | CPU | GPU (`shaders/numerics/linalg.wgsl`) |
 | --- | --- | --- |
-| Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers) |
+| Sums, sums of squares, dot products | plain loops | partial sums per 256-thread workgroup, added on the host in double precision (or on the GPU in a fixed order for solvers); within a workgroup through subgroup operations where the GPU has them ([Subgroup reductions](#subgroup-reductions)) |
 | Exclusive prefix sum (u32), stream compaction to an index list | — | blocked scan, recursive over block sums; exact |
 | Random numbers | `philox.h`: Philox4x32-10 | the same function; bit-identical words |
 | Poisson operator `A = -Laplacian` (7-point, zero Dirichlet boundary) | `poisson.c` | matrix-free |
@@ -16,6 +16,29 @@ and the GPU version is tested against it (`tests/unit/test_numerics.c`,
 | Variable-coefficient 7-point operator (per-cell diagonal, a weight per face, periodic axes) and Jacobi-preconditioned conjugate gradients | `stencil.c` (double) | `hem_gpu_stencil_*` (float; scalars stay on the GPU, one readback per ten iterations, restarted from the true residual when the recurrence drifts) |
 | Multigrid-preconditioned conjugate gradients for the same operators: coarse levels by Galerkin aggregation of 2 x 2 x 2 cells, one V-cycle of damped Jacobi; masked cells and singular (pure Neumann) operators | `stencil_mg.c` (double) | `hem_gpu_stencil_multigrid`, `hem_gpu_stencil_mgpcg` (float; the cycle, the means and every scalar on the GPU, one readback per four iterations) |
 | A module's own kernels in the same command stream (`hem_gpu_num_add_kernels`, `hem_gpu_num_run`), and their partial results read from the scalar buffer (`hem_gpu_num_read_scalars`: the compressible solver's fastest wave) | — | the shared parameter block and bindings |
+
+## Subgroup reductions
+
+A workgroup's sum (or maximum) is found in one of two ways, chosen when the shader is compiled
+(`hem_gpu_shader_module` in `src/gpu/gpu_context.c`):
+
+- **Workgroup memory** (every GPU): each thread writes its value, then a tree of eight steps
+  with a barrier after each halves the values until one is left.
+- **Subgroup operations** (GPUs that offer the WebGPU `subgroups` feature: Apple GPUs through
+  Metal SIMD groups, most Vulkan GPUs, D3D12 with DXC): each subgroup (32 threads on Apple
+  GPUs) adds its values in registers (`subgroupAdd`, `subgroupMax`), one value per subgroup
+  goes to workgroup memory, and one thread adds those in a fixed order. One barrier instead of
+  nine.
+
+Each reduction shader holds both versions between marker comments; the device's features
+decide which is compiled. `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. The order of
+the additions differs between the two, so sums can differ in the last bits; maxima are equal.
+Both paths are tested against the same CPU references and tolerances (`gpu.reduce`,
+`gpu.numerics` and their `_workgroup` runs), and the tolerances are those of the
+workgroup-memory path. The reductions that use it: the FDTD field and kinetic energy
+(`shaders/reduce.wgsl`), sums, sums of squares and dot products of the shared numerics (the
+conjugate gradients' scalars, `shaders/numerics/linalg.wgsl`) and the compressible solver's
+fastest wave (`shaders/fluid_comp.wgsl`).
 
 ## Poisson solves
 

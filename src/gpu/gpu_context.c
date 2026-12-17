@@ -384,8 +384,13 @@ static int open_device(HemGpu *gpu) {
     size_t nfeat = 0;
     const int want_sg = gpu->subgroups >= 0;
     gpu->subgroups = 0;
-    if (want_sg && wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_Subgroups)) {
-        feats[nfeat++] = WGPUFeatureName_Subgroups;
+    /* wgpu-native offers subgroups as its own feature (the standard one may follow) */
+    const WGPUFeatureName sg_std = WGPUFeatureName_Subgroups;
+    const WGPUFeatureName sg_native = (WGPUFeatureName)WGPUNativeFeature_Subgroup;
+    if (want_sg && wgpuAdapterHasFeature(gpu->adapter, sg_std)) {
+        feats[nfeat++] = sg_std;
+    } else if (want_sg && wgpuAdapterHasFeature(gpu->adapter, sg_native)) {
+        feats[nfeat++] = sg_native;
     }
 
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
@@ -415,7 +420,9 @@ static int open_device(HemGpu *gpu) {
     }
     gpu->device = w.device;
     gpu->queue = wgpuDeviceGetQueue(gpu->device);
-    gpu->subgroups = nfeat && wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_Subgroups);
+    gpu->subgroups =
+        nfeat && (wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_Subgroups) ||
+                  wgpuDeviceHasFeature(gpu->device, (WGPUFeatureName)WGPUNativeFeature_Subgroup));
 
     WGPULimits dl = WGPU_LIMITS_INIT;
     wgpuDeviceGetLimits(gpu->device, &dl);
