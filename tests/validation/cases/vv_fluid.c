@@ -3,7 +3,7 @@
  * observed order of accuracy against exact solutions; solution verification by the grid
  * convergence index (Celik et al. 2008); validation against published benchmarks with E and
  * u_val. The scenes and tolerances are those of the authoritative ctests unit.fluid_comp,
- * unit.fluid_proj and unit.fluid_proj_heat.
+ * unit.fluid_proj and unit.fluid_proj_convection.
  */
 #include "validation/vv.h"
 
@@ -304,7 +304,7 @@ static int run_convection(const VvContext *ctx, VvResult *r) {
         return -1;
     }
     vv_check(r, "mean Nusselt number, Ra 1e4, 48 x 48", "1", nus, 2.243, VV_ERR_REL, 0.03,
-             "unit.fluid_proj_heat: the lattice Boltzmann case's tolerance");
+             "unit.fluid_proj_convection: the lattice Boltzmann case's tolerance");
     vv_note(r, "Reference: de Vahl Davis (1983), benchmark Nu = 2.243 at Ra 1e4, Pr 0.71.");
     return 0;
 }
@@ -343,9 +343,9 @@ const VvCase vv_cases_fluid[] = {
      .clause = "validation against a benchmark solution",
      .reference = "de Vahl Davis (1983), Int. J. Numer. Methods Fluids 3, 249-264",
      .quantity = "mean Nusselt number",
-     .tolerance = "3 % (unit.fluid_proj_heat)",
+     .tolerance = "3 % (unit.fluid_proj_convection)",
      .grids = "48 x 48",
-     .ctest = "unit.fluid_proj_heat",
+     .ctest = "unit.fluid_proj_convection",
      .quick = 0,
      .gpu = 1,
      .run = run_convection},

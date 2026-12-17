@@ -231,13 +231,13 @@ Full-level results on a standard runner (December 2026):
 
 The fluid cases follow the procedure of ASME V&V 20-2009 (R2021) with the scenes and
 tolerances of the authoritative ctests `unit.fluid_comp`, `unit.fluid_proj` and
-`unit.fluid_proj_heat`; each has a GPU path (`--gpu`).
+`unit.fluid_proj_convection`; each has a GPU path (`--gpu`).
 
 | Case | Reference | Grids (full level) | Tolerance (source) |
 | --- | --- | --- | --- |
 | `fluid.sod` | the exact solution of the Riemann problem ([Toro 2009](standards.md#compressible-flow), ch. 4) | 100, 200, 400 cells | L1 density error 0.006 kg/m^2 on 200 cells (`unit.fluid_comp`); the order is informational (discontinuities) |
 | `fluid.cavity` | Ghia, Ghia and Shin (1982) | 16, 32, 64 cells across | 0.02 of the lid speed on 64; order >= 1.5 (`unit.fluid_proj`) |
-| `fluid.natural_convection` | de Vahl Davis (1983), Nu 2.243 at Ra 1e4 | 48 x 48 | 3 % (`unit.fluid_proj_heat`) |
+| `fluid.natural_convection` | de Vahl Davis (1983), Nu 2.243 at Ra 1e4 | 48 x 48 | 3 % (`unit.fluid_proj_convection`) |
 
 Full-level results on the CPU (Apple M3 Pro, December 2026):
 
