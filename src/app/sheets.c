@@ -855,14 +855,14 @@ static void settings_page(App *app, int tab) {
         {
             static const char *const how[2] = {"Embed in the project", "Refer to their files"};
             nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-            nk_layout_row_template_push_static(ctx, S(160));
+            nk_layout_row_template_push_static(ctx, S(HEM_UI_SETTINGS_LABEL_W));
             nk_layout_row_template_push_dynamic(ctx);
             nk_layout_row_template_end(ctx);
             hem_ui_label(ctx, "Mesh files", HEM_COL_TEXT_DIM, NK_TEXT_LEFT);
             const float mw = nk_widget_width(ctx);
             const int cur = app->prefs.reference_meshes ? 1 : 0;
             const int next = hem_ui_combo(ctx, how, 2, cur, (int)S(HEM_UI_ROW),
-                                          nk_vec2(mw, S(HEM_UI_ROW + 4) * 2 + S(12)));
+                                          nk_vec2(mw, S(HEM_UI_LIST_ROW) * 2 + S(HEM_UI_S3)));
             if (next != cur) {
                 app->prefs.reference_meshes = next;
                 hem_prefs_save(&app->prefs);
