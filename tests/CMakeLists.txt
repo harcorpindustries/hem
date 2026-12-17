@@ -1173,7 +1173,12 @@ if(HEM_BUILD_APP)
            COMMAND hem ${CMAKE_SOURCE_DIR}/examples/plasma_slab.json
                    --smoke-test 150 --smoke-steps 6 --size 1600x900)
   add_test(NAME gui.idle COMMAND hem --idle-test 3 --size 1600x900)
-  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle PROPERTIES LABELS "gui"
+  # a run at the app's own pace: frames drawn at most at the pacing rate (when the display is
+  # faster), and the solver steps (DESIGN.md "Frame pacing during a run")
+  add_test(NAME gui.run_pacing
+           COMMAND hem ${CMAKE_SOURCE_DIR}/examples/demo_tactical.json --perf-run 4
+                   --size 1600x900)
+  set_tests_properties(gui.perf_beam gui.perf_plasma gui.idle gui.run_pacing PROPERTIES LABELS "gui"
                        TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)

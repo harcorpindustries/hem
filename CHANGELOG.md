@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- The app draws at most 30 frames a second while a run goes on and nothing else changes on
+  screen, on a display that refreshes faster, and spends the time on solver steps; any input
+  (keys, typing, clicks, scrolling, the pointer moving) still draws at once, at the display's
+  rate. On an M3 Pro this ran 1.6 to 2.0 times as many steps a second
+  ([DESIGN.md](DESIGN.md#motion), "Frame pacing during a run").
+
 ## [1.10.0] - 2026-12-17
 
 ### Added
