@@ -72,13 +72,18 @@ static void test_numerics(void) {
                 memset(back, 0, N * sizeof(float));
                 CHECK(hem_gpu_num_download(num, b, (uint64_t)first[k] * 4u, back,
                                            (uint64_t)count[k] * 4u) == 0);
-                CHECK(memcmp(back, pat + first[k], (size_t)count[k] * sizeof(float)) == 0);
+                const int ok = memcmp(back, pat + first[k], (size_t)count[k] * sizeof(float)) == 0;
+                if (!ok) {
+                    printf("  read of %d floats at float %d (%s) differs\n", count[k], first[k],
+                           gpu.direct_read ? "in place allowed" : "staged");
+                }
+                CHECK(ok);
             }
             hem_gpu_num_forget(num, b);
             wgpuBufferRelease(b);
         }
         hem_gpu_num_destroy(num);
-        printf("  numerics, readbacks %s: the pattern comes back exactly\n",
+        printf("  numerics, readbacks %s: checked\n",
                gpu.direct_read ? "in place" : "through a staging copy");
         hem_gpu_destroy(&gpu);
     }

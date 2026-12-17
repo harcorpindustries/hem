@@ -498,6 +498,9 @@ const void *hem_gpu_map_begin(HemGpu *gpu, WGPUBuffer buffer, size_t offset, siz
     cb.mode = WGPUCallbackMode_AllowProcessEvents;
     cb.callback = on_map;
     cb.userdata1 = w;
+    /* queue writes wait for the next submit: an empty one sends them, so a buffer mapped in
+     * place (unified memory) shows what was written to it, as a copy submitted after them would */
+    wgpuQueueSubmit(gpu->queue, 0, NULL);
     wgpuBufferMapAsync(buffer, WGPUMapMode_Read, offset, size, cb);
     for (int i = 0; !w->done && i < HEM_GPU_MAX_PUMP; ++i) {
         wgpuDevicePoll(gpu->device, 1u, NULL);
