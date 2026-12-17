@@ -331,6 +331,7 @@ if(HEM_BUILD_APP)
     src/app/recovery.c
     src/app/prefs.c
     src/app/sim.c
+    src/app/sim_speed.c
     src/app/slice.c
     src/app/start.c
     src/app/timeline.c
