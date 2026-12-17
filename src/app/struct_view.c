@@ -228,7 +228,7 @@ static void plane_image(App *app, struct nk_rect r, const HemStructPlane *pl, do
     if (img.handle.id > 0) {
         stv->img_owner[slot] = ui;
         stv->img_id[slot] = img.handle.id;
-        nk_draw_image(nk_window_get_canvas(app->w->nk), r, &img, hem_nk(HEM_COL_WHITE, alpha));
+        nk_draw_image(nk_window_get_canvas(app->w->nk), r, &img, hem_nk(HEM_COL_WHITE, (unsigned char)alpha));
     }
 }
 
