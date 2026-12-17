@@ -72,6 +72,10 @@ endif()
 add_test(NAME unit.fft COMMAND test_fft)
 add_test(NAME bench.fft COMMAND test_fft bench)
 set_tests_properties(bench.fft PROPERTIES LABELS "bench")
+hem_test_exe(test_nf2ff unit/test_nf2ff.c)
+add_test(NAME unit.nf2ff COMMAND test_nf2ff)
+add_test(NAME bench.nf2ff COMMAND test_nf2ff bench)
+set_tests_properties(bench.nf2ff PROPERTIES LABELS "bench")
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -378,7 +382,7 @@ set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robu
                      unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
                      unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.fft unit.options unit.decomp unit.contrast unit.welcome_bg
+                     unit.dft_decim unit.fft unit.nf2ff unit.options unit.decomp unit.contrast unit.welcome_bg
                      unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json

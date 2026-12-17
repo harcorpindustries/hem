@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   faster than the portable transform on an Apple M3 Pro; auralising a 30 s recording takes 0.42 s instead of
   2.1 s. Other systems keep the portable transform, now with its twiddle factors computed once
   per stage (same results, bit for bit). The CMake option `HEM_ACCELERATE` turns it off.
+- Speed: the far-field ([IEEE Std 145-2025](docs/standards.md#far-field)) CSV ([RFC 4180](docs/standards.md#csv)) export (`farfield.csv` of `hem-cli run`, the MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `far_field` tool's
+  `file`, `hem_solver_write_far_field_csv`) transforms all directions of a frequency at once as complex
+  matrix products (`cblas_zgemm` from Accelerate on macOS, a plain loop elsewhere): 5.5 times
+  faster for an eight-frequency sphere scene on an Apple M3 Pro (2.5 s to 0.46 s); the values
+  agree with the one-direction transform to about 1e-13.
 
 ## [1.10.0] - 2026-12-17
 
