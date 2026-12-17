@@ -174,8 +174,8 @@ static int cmp_d(const void *a, const void *b) {
 /* Median time (ms) of `reps` calls of one readback; -1 when one fails. */
 static double time_reads(HemSolver *sv, int what, int axis, int index, float *buf, size_t cap,
                          int reps) {
-    double t[64];
-    reps = reps > 64 ? 64 : reps;
+    double t[64] = {0.0};
+    reps = reps < 1 ? 1 : (reps > 64 ? 64 : reps);
     for (int r = 0; r < reps; ++r) {
         const double t0 = now_s();
         const int rc = what == 0 ? hem_solver_read_field(sv, HEM_EZ, buf, cap)
