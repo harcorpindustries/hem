@@ -16,6 +16,7 @@
 #include "api/solver_state.h"
 #include "io/run_state.h"
 #include "project/project.h"
+#include "project/recorder.h"
 #include "scene/scene_json.h"
 
 #include <cJSON.h>
@@ -45,7 +46,8 @@ static void usage(void) {
            "usage: hem-cli [options]\n"
            "       hem-cli run <scene.json|project.hem> [-o probes.csv] [--cpu] [--steps N]\n"
            "                   [--stop-at K] [--save-project F.hem] [--resume] [--level N]\n"
-           "                   [--autosave MIN]\n"
+           "                   [--autosave MIN] [--record x|y|z:POS[:FRAMES]]\n"
+           "                   [--record-error-e V/m] [--record-error-h A/m]\n"
            "                   [--out-dir DIR] [--fields-vti FILE] [--particle-dump N]\n"
            "                   [--dft-decimation N|auto] [--gpu-tiling on|off]\n"
            "                   [--gpus N|all|same:N] [--halo K]\n"
@@ -347,7 +349,7 @@ static int load_scene_any(const char *path, HemScene *scene, char *err, size_t n
 /* Save `scene` and the solver's state as a project at `out`; the settings and layout of the
  * project it came from (`in`, when that is one) are kept. 0, or -1. */
 static int save_run_project(const char *out, const char *in, const HemScene *scene, HemSolver *sv,
-                            int level) {
+                            int level, HemRecorder *rec) {
     char err[1024] = "";
     HemProject pr;
     hem_project_init(&pr);
@@ -370,6 +372,7 @@ static int save_run_project(const char *out, const char *in, const HemScene *sce
     pr.info.steps = si.steps;
     pr.info.state = done >= si.steps ? HEM_PROJECT_DONE : HEM_PROJECT_PAUSED;
     pr.info.has_run = 1;
+    pr.info.has_recording = rec && hem_recorder_count(rec) > 0;
     HemState st;
     hem_state_init(&st);
     cJSON *info = hem_project_run_info_new(scene);
@@ -384,6 +387,9 @@ static int save_run_project(const char *out, const char *in, const HemScene *sce
     }
     if (rc == 0) {
         rc = hem_project_put_run_info(w, info, err, sizeof err);
+    }
+    if (rc == 0 && pr.info.has_recording) {
+        rc = hem_recorder_write_solver(rec, sv, w, err, sizeof err);
     }
     if (rc == 0) {
         rc = hem_project_finish(w, &pr.info, err, sizeof err);
@@ -456,10 +462,38 @@ static int cmd_run(int argc, char **argv) {
     long stop_at = 0;         /* stop after this step (the scene keeps its length) */
     const char *save_project = NULL;
     int resume = 0, level = 3;
-    double autosave_min = 0.0; /* minutes between autosaves of the project (0: none) */
+    double autosave_min = 0.0;           /* minutes between autosaves of the project (0: none) */
+    int rec_axis = -1, rec_frames = 200; /* --record: a field plane into the project */
+    double rec_pos = 0.0, rec_err_e = 0.0, rec_err_h = 0.0;
     for (int i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
+        } else if (strcmp(argv[i], "--record") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            char *end = NULL;
+            rec_axis = (v[0] == 'x' || v[0] == 'y' || v[0] == 'z') && v[1] == ':' ? v[0] - 'x' : -1;
+            rec_pos = rec_axis >= 0 ? strtod(v + 2, &end) : 0.0;
+            if (rec_axis >= 0 && end && *end == ':') {
+                const long f = strtol(end + 1, &end, 10);
+                rec_frames = f >= 1 && f <= HEM_PROJECT_REC_MAX_FRAMES - 1 ? (int)f : -1;
+            }
+            if (rec_axis < 0 || !end || *end != '\0' || !isfinite(rec_pos) || rec_frames < 1) {
+                fprintf(stderr,
+                        "run: --record needs x|y|z:POSITION[:FRAMES] (position in m, "
+                        "1 to %d frames)\n",
+                        HEM_PROJECT_REC_MAX_FRAMES - 1);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--record-error-e") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 1e30, &rec_err_e) != 0) {
+                fprintf(stderr, "run: --record-error-e needs a bound in V/m (0: exact)\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--record-error-h") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 1e30, &rec_err_h) != 0) {
+                fprintf(stderr, "run: --record-error-h needs a bound in A/m (0: exact)\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--stop-at") == 0 && i + 1 < argc) {
             if (arg_long("run", "--stop-at", argv[++i], 1, LONG_MAX, &stop_at) != 0) {
                 return 2;
@@ -605,19 +639,49 @@ static int cmd_run(int argc, char **argv) {
         hem_scene_free(&scene);
         return 2;
     }
+    HemRecorder *rec = NULL;
+    if (rec_axis >= 0) {
+        char rerr[256] = "";
+        if (!save_project) {
+            fprintf(stderr, "run: --record needs --save-project (where the recording goes)\n");
+            rc = 2;
+        } else if (!(rec = hem_recorder_for_solver(sv, rec_axis, rec_pos, rec_frames, rec_err_e,
+                                                   rec_err_h, rerr, sizeof rerr))) {
+            fprintf(stderr, "run: %s\n", rerr);
+            rc = 2;
+        } else {
+            rc = hem_recorder_capture(rec, sv) < 0 ? 1 : 0;
+        }
+        if (rc != 0) {
+            hem_recorder_free(rec);
+            hem_solver_destroy(sv);
+            hem_scene_free(&scene);
+            return rc;
+        }
+    }
     double saved_at = hem_clock_seconds();
-    if (!has_particles && limit == info.steps && !resume && autosave_min <= 0.0) {
+    if (!has_particles && limit == info.steps && !resume && autosave_min <= 0.0 && !rec) {
         rc = hem_solver_run(sv, report_progress, &next) == 0 ? 0 : 1;
     } else if (!has_particles) {
         while (rc == 0 && hem_solver_steps_done(sv) < limit) {
-            const long left = limit - hem_solver_steps_done(sv);
-            const long done = hem_solver_step(sv, left < 1000 ? left : 1000);
+            const long at = hem_solver_steps_done(sv);
+            long n = limit - at < 1000 ? limit - at : 1000;
+            if (rec) {
+                /* stop at each frame's step; the worker compresses it while the run goes on */
+                const long every = (long)hem_recorder_interval(rec);
+                n = every - at % every < n ? every - at % every : n;
+            }
+            const long done = hem_solver_step(sv, n);
             rc = done < 0 ? 1 : 0;
+            if (rc == 0 && rec && hem_recorder_capture(rec, sv) < 0) {
+                rc = 1;
+            }
             report_progress(done, info.steps, &next);
             /* autosave: the run so far, so a crash loses at most this much */
             if (rc == 0 && autosave_min > 0.0 && done < limit &&
                 hem_clock_seconds() - saved_at >= 60.0 * autosave_min) {
-                rc = save_run_project(save_project, scene_path, &scene, sv, level) == 0 ? 0 : 1;
+                rc = save_run_project(save_project, scene_path, &scene, sv, level, NULL) == 0 ? 0
+                                                                                              : 1;
                 saved_at = hem_clock_seconds();
             }
         }
@@ -652,6 +716,10 @@ static int cmd_run(int argc, char **argv) {
                 break;
             }
             last_span = done - before;
+            if (rec && hem_recorder_capture(rec, sv) < 0) {
+                rc = 1;
+                break;
+            }
             particle_out_row(&po, sv, &scene, info.dt);
             report_progress(done, info.steps, &next);
         }
@@ -667,9 +735,10 @@ static int cmd_run(int argc, char **argv) {
         }
     }
     if (rc == 0 && save_project &&
-        save_run_project(save_project, scene_path, &scene, sv, level) != 0) {
+        save_run_project(save_project, scene_path, &scene, sv, level, rec) != 0) {
         rc = 1;
     }
+    hem_recorder_free(rec);
     hem_scene_free(&scene);
     const double elapsed = hem_clock_seconds() - t0;
     if (rc != 0) {
