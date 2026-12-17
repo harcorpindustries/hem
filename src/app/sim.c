@@ -264,8 +264,8 @@ static void run_steps(HemSim *sim, uint32_t n) {
     hem_sim_settle(sim); /* anything still in flight from an earlier call */
     /* auto speed times the steps alone now and then (src/app/sim_speed.h): nothing queued
      * ahead of them (the frame drawn last can take longer than the steps), waited for at once */
-    const int timed = sim->auto_speed && !sim->throttle &&
-                      sim->speed_turns++ % HEM_SIM_SPEED_EVERY == 0;
+    const int timed =
+        sim->auto_speed && !sim->throttle && sim->speed_turns++ % HEM_SIM_SPEED_EVERY == 0;
     if (timed) {
         hem_gpu_wait_idle(sim->gpu);
     }
