@@ -326,6 +326,12 @@ right for all three.
 | `HEM_UI_R_LG` | 8 px | Sheets and dialogs |
 | `HEM_UI_RADIUS_MAX` | 8 px | Hard cap; never exceeded (a user exception to Harc's 12 px) |
 
+The component roles in `theme_roles.h` name the radii that have a job of their own:
+`HEM_UI_R_CHIP` (`HEM_UI_R_ICON`, 6 px: cards and chips over the view and plots, tooltips),
+`HEM_UI_R_TRACK` (3 px: slider and scroll tracks and thumbs), `HEM_UI_R_INSET` (3 px: the
+small chip in a plot's corner), `HEM_UI_R_SCROLL` (1.5 px: a menu's scroll indicator),
+`HEM_UI_R_SWATCH` (1 device px: plot legend swatches) and `HEM_UI_R_BACKDROP` (`HEM_UI_R_MD`).
+
 ### Corner radii
 
 No component's corner radius is above 8 px at 1x; it scales with the interface size (16 px at
@@ -428,18 +434,57 @@ of ISO 9241-125:2017 (visual presentation of information). In HEM that means:
 - Related items are grouped by space and alignment, not by lines.
 - Colour, size and position are consistent, so the same thing always looks the same.
 
-`src/app/theme.h` holds every value as a token: the palette and derived tones, the type
-sizes (`HEM_TYPE_*`), the radii and the 4 px grid (`HEM_UI_*`). CI checks that the app's
-drawing code uses them (`unit.ui_tokens`, `tests/lint/ui_tokens.py`):
+Every colour, radius, size, stroke width, opacity and type size the app draws is a **token
+named for its role** (PLAN.md Phase 12c item 3), never a number in the drawing code. The
+tokens live in three headers under `src/app/`:
 
-- **Type sizes are gated.** No font size is written as a number in `src/app/*.c`.
-- **Colours are gated as a ratchet.** A six-digit hex colour belongs in `theme.h`. Files that
-  still hold some (the 3D view's object palette, the particles' energy ramp, the plot
-  defines of the results and sound views) are listed in `tests/lint/ui_tokens_baseline.json`
-  with their count. The count may go down but not up. A new file gets a warning.
-- **Literal sizes in `S(...)` are reported.** A file with more than its baseline gets a
-  warning. Strokes, icon geometry and 1–3 px offsets are fine as numbers, so this check is
-  not gated. New layout code uses the `HEM_UI_*` tokens.
+| Header | Holds |
+| --- | --- |
+| `theme_tokens.h` | generated from the Harc map: the palette and text levels, the radii (`HEM_UI_R_*`), the 4 px spacing scale (`HEM_UI_S1` to `HEM_UI_S10`), glass, shadow, motion and the focus ring |
+| `theme.h` | the type sizes (`HEM_TYPE_*`), the layout grid (`HEM_UI_ROW`, `HEM_UI_GAP` and the rest below), the brand sizes and the trace and species colours |
+| `theme_roles.h` | the component roles: each sheet's, card's, plot's and bar's sizes, stroke widths (`HEM_UI_STROKE_*`), opacities over data and glass (`HEM_A_*`), the column and log limits, and the data colours of the plots and the 3D view |
+
+A role whose value is a step of a Harc scale is written as that step
+(`#define HEM_UI_SHEET_PAD HEM_UI_S6`), so the scale stays the one source and a later density
+or touch mode changes the scale, not the code. Gaps, padding and offsets on the 4 px grid use
+the spacing scale directly (`S(HEM_UI_S3)`); a size with its own job (a column width, a card
+height, a sheet's size, a breakpoint) has a role token. Two small roles cover the fine
+geometry the grid can't: `HEM_UI_NUDGE` (2 px) and `HEM_UI_NUDGE_SM` (1 px), the optical
+nudges of text and marks and the slack beside measured text, and `HEM_UI_HAIRLINE_PX`, one
+device pixel at any scale for grid lines and guides. Icon shapes are drawn in their own unit
+box (`draw_icon()`: a point at `0.45f * s` where `s` is the icon's size) and HEM's mark in the
+100-unit square of its SVG; those proportions are the shapes themselves, not sizes.
+
+The data colours (the result plots' wells and grids, the flow view's bodies and arrows, the
+3D view's objects and axes, viridis, the particles' energy ramp) are tokens too, with the
+values they had, so moving them changed no pixel. The result, sound and flow plots still
+draw their wells and grids in the HEM 1.7 greens (`HEM_COL_PLOT_WELL`, `HEM_COL_PLOT_GRID`,
+`HEM_COL_PLOT_GRID_2`), a shade off the chrome's `HEM_COL_WELL` and `HEM_COL_GRID`; bringing
+them together is a visible change, left for its own review.
+
+**The check** (`tests/lint/ui_tokens.py`, `unit.ui_tokens`, and the format job) is a gate with
+no baseline. In `src/app/*.c` and the app's headers other than the three token headers, with
+comments and strings left out, it fails:
+
+1. a colour as a number: a hex colour, a Nuklear colour made from numbers (`nk_rgb()`,
+   `nk_rgba()`, `nk_rgb_f()` and the rest, `(struct nk_color){...}`), `HEM_RGB()` of a number,
+   or an opacity as a number in `hem_nk(colour, alpha)` other than 255 (the token as it is) or
+   0 (nothing drawn);
+2. a size as a number: a number in `S(...)`, or a number times the window's scale
+   (`8.0f * s`, `scale * 2`, `(HEM_UI_INSET_Y + 28.0f) * s`), where the scale is
+   `app->w->scale`, `g_fs->scale`, a parameter named `scale` or a local set to one of them in
+   the same function; a count of a token (`3 * HEM_UI_TOOL_ICON`) is not a size;
+3. a radius as a number other than 0 in `nk_fill_rect`, `nk_stroke_rect` and `hem_ui_glass`;
+4. a stroke width as a number in a Nuklear or `hem_vec_*` stroke;
+5. a type size as a number (the base is `HEM_TYPE_BASE`, each role a `HEM_TYPE_*` multiple);
+6. a `#define` in a source file whose value is a float (`300.0f`): a size or a layout fraction
+   belongs in `theme_roles.h`.
+
+A line that must keep a number for a reason that is not a design value says why with
+`token-lint: ok: <reason>` on it or on the line above (the reason is required): the
+comfortable scale's sixteenths, the reach of the glass's shadow and a test's crop are the
+only three. `unit.ui_tokens_self_test` feeds the check snippets that must fail and pass, so a
+change that blinds it fails too.
 
 ### The grid
 
@@ -845,6 +890,25 @@ With glass on screen the frame is drawn into a copy and copied to the window at 
 bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
 no line.
 
+Each container's passes are drawn only over the texels it reaches (`src/app/glass_region.c`):
+the Gaussian's second pass over the texels its rectangle samples (and one more on each side
+for the antialiased edge and the sampler), the first pass over those grown by the taps, and
+each halving over what the level below it reads. A pass costs its texels on a software
+rasterizer (lavapipe on Linux and WARP on Windows, which CI's GUI tests use), and blurring
+the whole frame at every level for every container was most of a frame there: a menu or a
+sheet over static chrome is blurred at half size with 37 taps a pass. Inside the container
+the texels are the same numbers the whole-frame passes gave. `unit.glass_region` blurs random
+frames both ways in a model of the shader, with every texel outside the regions not a number,
+and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
+screenshot's frame again with every pass over the whole frame and fails if one pixel differs
+(`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
+CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
+drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
+the running slice, glass against solid on lavapipe: the glass's share of a frame went from
+60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
+68.0 ms to 21.8 ms.
+
 The containers that are glass today: menus and submenus, context menus, every sheet (About,
 Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
 changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
@@ -1043,7 +1107,7 @@ glass doesn't bend.
 | --- | --- | --- | --- | --- |
 | Reduce Transparency | Reduce transparency | Transparency effects off | none (HEM's own setting only) | All glass solid |
 | Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
-| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant |
+| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant; the welcome background holds still |
 
 HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
 Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
@@ -1068,6 +1132,7 @@ accessibility tree and each readable and settable over MCP (`app_control` view a
 | Increase contrast | Follow the system, On, Off | `increase_contrast` |
 | Reduce motion | Follow the system, On, Off | `reduce_motion` |
 | Refraction bend | On (default), Off; only ever over a still backdrop | `refraction_bend` |
+| Moving welcome background | On (default), Off; the welcome screen's Pause background does the same | `welcome_motion` |
 
 Glass transparency only biases the adaptive tint between the lightest contrast-safe tint
 (Most transparent) and 82 % (More solid): it can't take the glass under 4.5:1 for label-2. A
@@ -1386,6 +1451,10 @@ the check mark and the rest) are vector paths: lines, triangles and circles as s
 their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
 same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
 whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+A software rasterizer runs every branch of the fragment shader for every pixel, so each
+kind's code is kept short: text and images return before the distance is taken, and the
+triangle's three edges are worked out without an array or a loop.
 
 Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
 clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
@@ -1855,16 +1924,17 @@ startup** toggle turns that off) and from File or Help > Welcome screen. It repl
 Scene, viewport and Simulation columns with one panel, and the log stays, so load errors
 remain visible. There is no separate header bar: the brand line (the mark, HEM, the version,
 the divider and the HARCORP wordmark) sits on the page at the top left, with its controls on
-the right as plain controls, no bar background, glass or solid, behind them. Where the menus
+the right as plain controls, no bar background behind them: they share the page's one glass
+layer (Background, below). Where the menus
 are the system's (macOS) the top bar is not drawn and the page starts at the top; where HEM
 draws its own menus (Windows, Linux) they stay above the page as plain controls, with no bar.
 
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene…**
-    (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
-    centred in the band.
+    and the version in dim text on the same baseline; on the right **Pause background**
+    (secondary, while the background is shown), **Open scene…** (primary, 152 px) and
+    **Continue to editor** (secondary, 168 px), 32 px high and centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
     ×1.22), then examples on the left and a 320 px side column on the right.
   - **Footer (24 px):** dim "HEM version (commit) · GPU · backend" (cut with an ellipsis
@@ -1880,7 +1950,50 @@ draws its own menus (Windows, Linux) they stay above the page as plain controls,
   name as title and the folder as body; files that no longer exist are hidden. Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
-  secondary button. No border, no shadow.
+  secondary button. No border, no shadow. The fill is solid, so a card's text keeps its
+  contrast whatever the background does.
+- **Background** (`src/app/welcome_bg.c`, `shaders/backdrop.wgsl`; PLAN.md Phase 12b item 6):
+  the whole page, the brand line and HEM's own menus included, sits on one glass layer over a
+  bright, slow background, as in the approved mock-ups: a dark sky (`HEM_COL_WELCOME_TOP` to
+  `HEM_COL_WELCOME_BASE`), three soft lights (warm upper left, cool right, deep at the bottom;
+  `HEM_COL_WELCOME_*` and their `HEM_A_WELCOME_*` opacities in `theme.h`) drifting and
+  breathing on 32, 40 and 36 s cycles, and two faint ripples (rings `HEM_UI_WELCOME_RING_GAP`
+  apart, at most 5 % white) growing and fading on a 20 s cycle (the mock-ups' 16 s, lengthened
+  to the plan's 20 s or more). It is decoration: no meaning rides on its colours, and no data
+  is drawn on it.
+  - **Contrast** ([WCAG 2.2](docs/standards.md#wcag) 1.4.3). The page's glass takes its
+    adaptive tint from the brightest channel of the background under it, so label and
+    label-2 keep 4.5:1 over every frame; label-3 steps up to label-2 on the page
+    (`hem_ui_glass_text`), coloured text keeps its solid patch (rule (a)), and cards and
+    buttons are solid fills. `unit.welcome_bg` computes the background on the CPU with the
+    shader's sums over a 48 × 27 grid every 0.5 s for 400 s, at 1x and 2x, and checks label
+    and label-2 on the glass at every point (lowest 11.21:1 and 5.41:1).
+  - **No flashing** (2.3.1). Every cycle is 20 s or longer, and no point's relative luminance
+    changes by 0.1 within a third of a second even before the glass blurs it (the largest
+    change is 0.027; `unit.welcome_bg`).
+  - **Pause** (2.2.2). **Pause background** in the header (a secondary button with the pause
+    icon, before **Open scene…**; **Play background** when paused) stops it where it is; it
+    is in the Tab order, a named button for screen readers, and the same setting as
+    Settings > Appearance > Moving welcome background and MCP `app_control` view
+    `welcome_motion` (saved in the prefs).
+  - **When it moves.** Only while the welcome screen is open on the main window, the window
+    has the focus, glass is drawn and motion is not reduced (the system's setting or HEM's
+    own), and it isn't paused. Otherwise it holds still where it was (and with glass drawn
+    solid the page is solid `HEM_COL_PANEL` as before, the background not drawn at all).
+    The state's `view.welcome_background` is `moving`, `still` or `hidden`.
+  - **Cost.** While the background is the only thing that moves, the app draws
+    `HEM_WELCOME_FPS` (15) frames a second and waits for input between them, instead of
+    drawing at the display's rate; still, it goes idle as before. A light's edge moves about
+    1 px a frame and the page's glass blurs it by 28 px, so 15 frames look smooth. The
+    background is one full-window triangle of a few dozen arithmetic operations a pixel, and
+    the page glass is one blur (the live setting, 28 px, with no bend: rule (e)). Over a
+    moving background the glass is the live kind; held still, it is static and may bend.
+    `gui.idle_welcome` counts the frames drawn in 3 s with it moving (at most 18 a second)
+    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4). Measured on an M3 Pro at
+    2x, 1600 × 900 logical px, over 10 s: moving, 13.9 frames a second and 0.19 s of CPU a
+    second for the whole app; held still (Reduce Motion), 1 frame a second and 0.12 s.
+  - **Screenshots.** `gui.smoke_start_glass` (`--welcome-time 16`: the lights halfway) and
+    `gui.smoke_start_reduced` (Reduce Motion: the same page, still).
 - **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
   work, other shortcuts are ignored while it is open.
 - **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
@@ -2332,11 +2445,13 @@ the value is when the target changes. Hover and press fade exponentially toward 
 Because both use frame time, they behave the same at any frame rate. First appearance never
 animates: switches and segmented controls start at their current value. Under Reduce Motion
 (the system's or HEM's own setting, "OS preferences" above) every value jumps to its target,
-the running status stops pulsing and glass doesn't bend.
+the running status stops pulsing, glass doesn't bend and the welcome screen's background
+holds still.
 
 **Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
 notice, drag or read in flight), frames continue for 1 s after the last input so easing and
 reads settle, then the app waits for the next event and draws once a second for the clock.
+The welcome screen's moving background alone draws 15 frames a second ("Start screen").
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
 
