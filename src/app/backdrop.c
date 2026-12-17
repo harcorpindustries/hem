@@ -1,5 +1,7 @@
 #include "app/backdrop.h"
 
+#include "app/theme.h"
+#include "app/welcome_bg.h"
 #include "hem/hem.h"
 
 #include <string.h>
@@ -12,6 +14,9 @@ typedef struct BackdropUniforms {
     float effects;
     float origin[2];
     float pad[2];
+    float welcome[4]; /* 1 the welcome background, the display scale, its time */
+    float ring[4];    /* the ripples: radius, spacing, width */
+    float pal[HEM_WELCOME_PALETTE][4];
 } BackdropUniforms;
 
 int hem_backdrop_init(HemBackdrop *b, HemGpu *gpu, WGPUTextureFormat format) {
@@ -81,6 +86,15 @@ void hem_backdrop_update_rect(HemBackdrop *b, HemGpu *gpu, float x, float y, flo
     u.resolution[1] = height;
     u.time = time;
     u.effects = effects ? 1.0f : 0.0f;
+    u.welcome[0] = b->welcome ? 1.0f : 0.0f;
+    u.welcome[1] = b->welcome_scale;
+    u.welcome[2] = (float)b->welcome_t;
+    u.welcome[3] = 0.0f;
+    u.ring[0] = HEM_UI_WELCOME_RING_R;
+    u.ring[1] = HEM_UI_WELCOME_RING_GAP;
+    u.ring[2] = HEM_UI_WELCOME_RING_W;
+    u.ring[3] = 0.0f;
+    hem_welcome_palette(u.pal);
     wgpuQueueWriteBuffer(gpu->queue, b->uniforms, 0, &u, sizeof u);
 }
 
