@@ -198,72 +198,100 @@ fn vcopy(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3
 
 // ---------------------------------------------------------------- reductions
 
-// Sum acc[0..256) into acc[0]; every thread of the workgroup calls it.
-fn tree(li: u32) {
+// The sum of v over the workgroup, in thread 0 (other threads get a partial value); every
+// thread of the workgroup calls it. Through workgroup memory by default; on a device with
+// subgroup operations (gpu_context.c hem_gpu_reduce_variant) each subgroup adds its values in
+// registers and thread 0 adds the subgroups' sums, in a fixed order.
+// @reduce-workgroup-begin
+struct RedIn {
+    @builtin(local_invocation_index) li: u32,
+};
+
+fn group_sum(r: RedIn, v: f32) -> f32 {
+    acc[r.li] = v;
     for (var s = 128u; s > 0u; s = s >> 1u) {
         workgroupBarrier();
-        if (li < s) {
-            acc[li] = acc[li] + acc[li + s];
+        if (r.li < s) {
+            acc[r.li] = acc[r.li] + acc[r.li + s];
         }
     }
     workgroupBarrier();
+    return acc[0];
 }
+// @reduce-workgroup-end
+// @reduce-subgroup-begin
+//| struct RedIn {
+//|     @builtin(local_invocation_index) li: u32,
+//|     @builtin(subgroup_invocation_id) lane: u32,
+//|     @builtin(subgroup_id) sg: u32,
+//|     @builtin(num_subgroups) nsg: u32,
+//| };
+//|
+//| fn group_sum(r: RedIn, v: f32) -> f32 {
+//|     let s = subgroupAdd(v);
+//|     if (r.lane == 0u) {
+//|         acc[r.sg] = s;
+//|     }
+//|     workgroupBarrier();
+//|     var t = 0.0;
+//|     if (r.li == 0u) {
+//|         for (var k = 0u; k < r.nsg; k = k + 1u) {
+//|             t = t + acc[k];
+//|         }
+//|     }
+//|     return t;
+//| }
+// @reduce-subgroup-end
 
 // S[u1 + group] = sum of A over the group (n items)
 @compute @workgroup_size(256)
-fn vsum(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
-        @builtin(local_invocation_index) li: u32) {
-    let q = flat_id(wg, nw, li);
-    acc[li] = select(0.0, A[min(q, P.n - 1u)], q < P.n);
-    tree(li);
-    if (li == 0u) {
-        S[P.u1 + group_index(wg, nw)] = acc[0];
+fn vsum(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>, r: RedIn) {
+    let q = flat_id(wg, nw, r.li);
+    let t = group_sum(r, select(0.0, A[min(q, P.n - 1u)], q < P.n));
+    if (r.li == 0u) {
+        S[P.u1 + group_index(wg, nw)] = t;
     }
 }
 
 // S[u1 + group] = sum of A^2 over the group
 @compute @workgroup_size(256)
 fn vsumsq(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
-          @builtin(local_invocation_index) li: u32) {
-    let q = flat_id(wg, nw, li);
+          r: RedIn) {
+    let q = flat_id(wg, nw, r.li);
     var v = 0.0;
     if (q < P.n) {
         v = A[q] * A[q];
     }
-    acc[li] = v;
-    tree(li);
-    if (li == 0u) {
-        S[P.u1 + group_index(wg, nw)] = acc[0];
+    let t = group_sum(r, v);
+    if (r.li == 0u) {
+        S[P.u1 + group_index(wg, nw)] = t;
     }
 }
 
 // S[u1 + group] = sum of A * B over the group
 @compute @workgroup_size(256)
-fn vdot(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
-        @builtin(local_invocation_index) li: u32) {
-    let q = flat_id(wg, nw, li);
+fn vdot(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>, r: RedIn) {
+    let q = flat_id(wg, nw, r.li);
     var v = 0.0;
     if (q < P.n) {
         v = A[q] * B[q];
     }
-    acc[li] = v;
-    tree(li);
-    if (li == 0u) {
-        S[P.u1 + group_index(wg, nw)] = acc[0];
+    let t = group_sum(r, v);
+    if (r.li == 0u) {
+        S[P.u1 + group_index(wg, nw)] = t;
     }
 }
 
 // One workgroup: S[u0] = sum of the u2 partial sums at S[u1..]. Fixed order: deterministic.
 @compute @workgroup_size(256)
-fn finalize(@builtin(local_invocation_index) li: u32) {
+fn finalize(r: RedIn) {
     var v = 0.0;
-    for (var m = li; m < P.u2; m += 256u) {
+    for (var m = r.li; m < P.u2; m += 256u) {
         v += S[P.u1 + m];
     }
-    acc[li] = v;
-    tree(li);
-    if (li == 0u) {
-        S[P.u0] = acc[0];
+    let t = group_sum(r, v);
+    if (r.li == 0u) {
+        S[P.u0] = t;
     }
 }
 

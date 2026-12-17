@@ -36,6 +36,10 @@ void hem_gpu_options_from_env(HemGpuOptions *opt) {
     opt->force_fallback = env_flag("HEM_FORCE_FALLBACK_ADAPTER");
     opt->validation = env_flag("HEM_GPU_VALIDATION");
     opt->tiling = env_flag("HEM_GPU_TILING");
+    {
+        const char *sg = getenv("HEM_GPU_SUBGROUPS");
+        opt->no_subgroups = sg && strcmp(sg, "0") == 0;
+    }
     const char *b = getenv("HEM_GPU_BACKEND");
     if (b) {
         if (strcmp(b, "vulkan") == 0) {
@@ -257,6 +261,7 @@ const char *hem_gpu_error_since(const HemGpu *gpu, unsigned long mark) {
 int hem_gpu_create_device(HemGpu *gpu, const HemGpuOptions *opt, WGPUSurface compatible_surface) {
     gpu->adapter = NULL;
     gpu->tiling = opt->tiling;
+    gpu->subgroups = opt->no_subgroups ? -1 : 0; /* -1: do not ask (open_device) */
     if (opt->force_fallback) {
         gpu->adapter = request_adapter(gpu, compatible_surface, 1);
         if (!gpu->adapter) {
@@ -291,6 +296,7 @@ int hem_gpu_create_device_at(HemGpu *gpu, const HemGpuOptions *opt, int index) {
         return hem_gpu_create_device(gpu, opt, NULL);
     }
     gpu->tiling = opt->tiling;
+    gpu->subgroups = opt->no_subgroups ? -1 : 0;
     WGPUAdapter list[HEM_GPU_MAX_ADAPTERS];
     const int n = enumerate(gpu, list);
     if (n < 0) {
@@ -348,6 +354,8 @@ static int open_device(HemGpu *gpu) {
         hem_sv_copy(gpu->adapter_driver, sizeof gpu->adapter_driver, info.description);
         gpu->backend_type = info.backendType;
         gpu->adapter_type = info.adapterType;
+        gpu->subgroup_min = info.subgroupMinSize;
+        gpu->subgroup_max = info.subgroupMaxSize;
         wgpuAdapterInfoFreeMembers(info);
     }
 
@@ -369,9 +377,23 @@ static int open_device(HemGpu *gpu) {
         return -1;
     }
 
+    /* Subgroup operations for the reductions, where the adapter has them (Metal SIMD groups,
+     * Vulkan subgroups, D3D12 wave operations with DXC) and the subgroups hold at least 4
+     * threads (the kernels' second stage sums 256 / size partials in one thread). */
+    WGPUFeatureName feats[1];
+    size_t nfeat = 0;
+    const int want_sg = gpu->subgroups >= 0;
+    gpu->subgroups = 0;
+    if (want_sg && wgpuAdapterHasFeature(gpu->adapter, WGPUFeatureName_Subgroups) &&
+        gpu->subgroup_min >= 4u && gpu->subgroup_max <= 128u) {
+        feats[nfeat++] = WGPUFeatureName_Subgroups;
+    }
+
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.label = hem_sv("hem-device");
     dd.requiredLimits = &req;
+    dd.requiredFeatureCount = nfeat;
+    dd.requiredFeatures = nfeat ? feats : NULL;
     dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowProcessEvents;
     dd.deviceLostCallbackInfo.callback = on_device_lost;
     dd.deviceLostCallbackInfo.userdata1 = gpu->status;
@@ -394,6 +416,7 @@ static int open_device(HemGpu *gpu) {
     }
     gpu->device = w.device;
     gpu->queue = wgpuDeviceGetQueue(gpu->device);
+    gpu->subgroups = nfeat && wgpuDeviceHasFeature(gpu->device, WGPUFeatureName_Subgroups);
 
     WGPULimits dl = WGPU_LIMITS_INIT;
     wgpuDeviceGetLimits(gpu->device, &dl);
@@ -402,6 +425,10 @@ static int open_device(HemGpu *gpu) {
     HEM_INFO("gpu: %s [%s, %s] vendor='%s'", gpu->adapter_name,
              hem_gpu_backend_name(gpu->backend_type), hem_gpu_adapter_type_name(gpu->adapter_type),
              gpu->adapter_vendor);
+    if (gpu->subgroups) {
+        HEM_INFO("gpu: subgroups of %u to %u threads (reductions use them)", gpu->subgroup_min,
+                 gpu->subgroup_max);
+    }
     HEM_INFO("gpu: maxStorageBufferBindingSize=%llu MiB maxBufferSize=%llu MiB",
              (unsigned long long)(gpu->limits.maxStorageBufferBindingSize >> 20),
              (unsigned long long)(gpu->limits.maxBufferSize >> 20));
@@ -430,12 +457,21 @@ void hem_gpu_wait_idle(HemGpu *gpu) {
 }
 
 WGPUShaderModule hem_gpu_shader_module(HemGpu *gpu, const char *label, const char *wgsl) {
+    /* reductions through subgroup operations where the device has them */
+    char *variant = NULL;
+    if (gpu->subgroups && strstr(wgsl, "// @reduce-subgroup-begin")) {
+        variant = hem_gpu_reduce_variant(gpu, wgsl);
+        if (variant) {
+            wgsl = variant;
+        }
+    }
     WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
     src.code = hem_sv(wgsl);
     WGPUShaderModuleDescriptor desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     desc.nextInChain = &src.chain;
     desc.label = hem_sv(label);
     WGPUShaderModule m = wgpuDeviceCreateShaderModule(gpu->device, &desc);
+    free(variant);
     if (!m) {
         HEM_FAIL("gpu: shader module '%s' failed to compile", label);
     }
@@ -509,4 +545,69 @@ int hem_gpu_map_read(HemGpu *gpu, WGPUBuffer buffer, size_t offset, size_t size,
     memcpy(dst, src, size);
     wgpuBufferUnmap(buffer);
     return 0;
+}
+
+/* ---------------------------------------------------------------- reduction variants */
+
+/* The text between a line holding `begin` and a line holding `end` (both lines excluded):
+ * *from and *to; 0, or -1 when there is no such pair. */
+static int marked(const char *s, const char *begin, const char *end, const char **from,
+                  const char **to) {
+    const char *b = strstr(s, begin);
+    if (!b) {
+        return -1;
+    }
+    const char *nl = strchr(b, '\n');
+    if (!nl) {
+        return -1;
+    }
+    const char *e = strstr(nl, end);
+    if (!e) {
+        return -1;
+    }
+    while (e > nl && e[-1] != '\n') {
+        --e;
+    }
+    *from = nl + 1;
+    *to = e;
+    return 0;
+}
+
+char *hem_gpu_reduce_variant(const HemGpu *gpu, const char *wgsl) {
+    const size_t len = strlen(wgsl);
+    const char *wb = NULL, *we = NULL, *sb = NULL, *se = NULL;
+    const int ok =
+        gpu && gpu->subgroups &&
+        marked(wgsl, "// @reduce-workgroup-begin", "// @reduce-workgroup-end", &wb, &we) == 0 &&
+        marked(wgsl, "// @reduce-subgroup-begin", "// @reduce-subgroup-end", &sb, &se) == 0;
+    static const char enable[] = "enable subgroups;\n";
+    char *out = (char *)malloc(len + sizeof enable + (ok ? (size_t)(se - sb) : 0u) + 1);
+    if (!out) {
+        return NULL;
+    }
+    if (!ok) {
+        memcpy(out, wgsl, len + 1);
+        return out;
+    }
+    char *o = out;
+    memcpy(o, enable, sizeof enable - 1);
+    o += sizeof enable - 1;
+    memcpy(o, wgsl, (size_t)(wb - wgsl));
+    o += wb - wgsl;
+    /* the subgroup text without its comment prefix ("//| " or "//|" on an empty line) */
+    for (const char *p = sb; p < se;) {
+        const char *eol = memchr(p, '\n', (size_t)(se - p));
+        const char *line_end = eol ? eol + 1 : se;
+        if (strncmp(p, "//| ", 4) == 0) {
+            p += 4;
+        } else if (strncmp(p, "//|", 3) == 0) {
+            p += 3;
+        }
+        memcpy(o, p, (size_t)(line_end - p));
+        o += line_end - p;
+        p = line_end;
+    }
+    const size_t rest = len - (size_t)(we - wgsl);
+    memcpy(o, we, rest + 1);
+    return out;
 }
