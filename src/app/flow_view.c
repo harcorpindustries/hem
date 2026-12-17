@@ -20,10 +20,10 @@
 #include <string.h>
 
 #define S(x)      ((x) * app->w->scale)
-#define NO_BG     nk_rgba(0, 0, 0, 0)
-#define WELL      0x0C0F0E
-#define BODY      0x3A4440
-#define ARROW     0xE7EEEA
+#define NO_BG     hem_nk(HEM_COL_NONE, 0)
+#define WELL      HEM_COL_PLOT_WELL
+#define BODY      HEM_COL_FLOW_BODY
+#define ARROW     HEM_COL_FLOW_ARROW
 #define MAX_ARROW 32 /* arrows across the longer side */
 
 void hem_flow_init(HemFlowView *fv) {
@@ -224,8 +224,7 @@ static int is_signed(const Plane *pl) {
 
 /* viridis, as a few stops interpolated */
 static unsigned viridis(double t) {
-    static const unsigned k[9] = {0x440154, 0x472D7B, 0x3B528B, 0x2C728E, 0x21918C,
-                                  0x28AE80, 0x5EC962, 0xADDC30, 0xFDE725};
+    static const unsigned k[9] = HEM_VIRIDIS_STOPS;
     t = !(t > 0.0) ? 0.0 : t > 1.0 ? 1.0 : t; /* NaN too */
     const double x = t * 8.0;
     const int i = x >= 8.0 ? 7 : (int)x;
@@ -309,12 +308,15 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
     const HemGridSpec *g = pl->g;
     const long n1 = (long)g->n[pl->a1], n2 = (long)g->n[pl->a2];
     const double w1 = n1 * g->cell[pl->a1], w2 = n2 * g->cell[pl->a2];
-    const float bar = S(38);
+    const float bar = S(HEM_UI_FLOW_BAR_H);
     const float aw = b.w, ah = b.h - bar;
     const float sc = (float)fmin(aw / w1, ah / w2);
     const float pw = (float)(w1 * sc), ph = (float)(w2 * sc);
     const float x0 = b.x + (aw - pw) * 0.5f, y0 = b.y + (ah - ph) * 0.5f;
-    nk_fill_rect(cv, nk_rect(x0 - S(2), y0 - S(2), pw + S(4), ph + S(4)), S(3), hem_nk(WELL, 255));
+    nk_fill_rect(cv,
+                 nk_rect(x0 - S(HEM_UI_NUDGE), y0 - S(HEM_UI_NUDGE), pw + 2 * S(HEM_UI_NUDGE),
+                         ph + 2 * S(HEM_UI_NUDGE)),
+                 S(HEM_UI_R_INSET), hem_nk(WELL, 255));
     /* the colour range: automatic over the fluid cells, or the one set */
     const int sgn = is_signed(pl);
     double lo = INFINITY, hi = -INFINITY;
@@ -402,7 +404,7 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
     if (img.handle.id > 0) {
         fv->img_owner[slot] = ui;
         fv->img_id[slot] = img.handle.id;
-        nk_draw_image(cv, nk_rect(x0, y0, pw, ph), &img, nk_rgba(255, 255, 255, 255));
+        nk_draw_image(cv, nk_rect(x0, y0, pw, ph), &img, hem_nk(HEM_COL_WHITE, 255));
     }
     const float cw = pw / (float)n1, ch = ph / (float)n2;
     /* arrows: the in-plane velocity, scaled to the fastest cell of the plane */
@@ -433,8 +435,8 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
                     continue; /* NaN coordinates would spoil the whole frame's drawing */
                 }
                 const float cx = x0 + ((float)i + 0.5f) * cw, cy = y0 + ph - ((float)j + 0.5f) * ch;
-                arrow(cv, cx, cy, (float)(a / umax) * span, -(float)(c / umax) * span, S(1.1f),
-                      hem_nk(ARROW, 200));
+                arrow(cv, cx, cy, (float)(a / umax) * span, -(float)(c / umax) * span,
+                      S(HEM_UI_STROKE_GLYPH), hem_nk(ARROW, HEM_A_GLYPH));
             }
         }
     }
@@ -444,22 +446,26 @@ static int plane_plot(App *app, struct nk_rect b, const Plane *pl, long *hi_i, l
     /* inside the plane's corners, on a dark chip, so nothing outside it is covered */
     snprintf(buf, sizeof buf, "%c \xe2\x86\x92  %c \xe2\x86\x91", ax[pl->a1], ax[pl->a2]);
     {
-        const float tw = text_w(sf, buf) + S(10), th = sf->height + S(6);
-        nk_fill_rect(cv, nk_rect(x0 + S(4), y0 + ph - th - S(4), tw, th), S(3), hem_nk(WELL, 200));
-        text_at(cv, sf, x0 + S(9), y0 + ph - S(4) - th * 0.5f, buf, HEM_COL_TEXT, 0);
+        const float tw = text_w(sf, buf) + S(HEM_UI_FLOW_CHIP_PAD_X),
+                    th = sf->height + S(HEM_UI_FLOW_CHIP_PAD_Y);
+        nk_fill_rect(cv, nk_rect(x0 + S(HEM_UI_S1), y0 + ph - th - S(HEM_UI_S1), tw, th),
+                     S(HEM_UI_R_INSET), hem_nk(WELL, HEM_A_GLYPH));
+        text_at(cv, sf, x0 + S(HEM_UI_FLOW_LABEL_X), y0 + ph - S(HEM_UI_S1) - th * 0.5f, buf,
+                HEM_COL_TEXT, 0);
     }
-    const float bx = x0, bw = pw < S(160) ? S(160) : pw, by = b.y + b.h - S(18);
+    const float bx = x0, bw = pw < S(HEM_UI_FLOW_BAR_MIN_W) ? S(HEM_UI_FLOW_BAR_MIN_W) : pw,
+                by = b.y + b.h - S(HEM_UI_FLOW_BAR_Y);
     const int nb = 64;
     for (int k = 0; k < nb; ++k) {
         const double t = (k + 0.5) / nb;
-        nk_fill_rect(cv, nk_rect(bx + bw * (float)k / nb, by, bw / nb + 0.5f, S(8)), 0,
+        nk_fill_rect(cv, nk_rect(bx + bw * (float)k / nb, by, bw / nb + 0.5f, S(HEM_UI_S2)), 0,
                      hem_nk(sgn ? diverging(t) : viridis(t), 255));
     }
     hem_format_si(lo, pl->unit, 3, 0, la, sizeof la);
     hem_format_si(hi, pl->unit, 3, 0, lb, sizeof lb);
-    text_at(cv, sf, bx, by - S(8), la, HEM_COL_TEXT_DIM, 0);
-    text_at(cv, sf, bx + bw, by - S(8), lb, HEM_COL_TEXT_DIM, 2);
-    text_at(cv, sf, bx + bw * 0.5f, by - S(8), pl->label, HEM_COL_TEXT, 1);
+    text_at(cv, sf, bx, by - S(HEM_UI_S2), la, HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, bx + bw, by - S(HEM_UI_S2), lb, HEM_COL_TEXT_DIM, 2);
+    text_at(cv, sf, bx + bw * 0.5f, by - S(HEM_UI_S2), pl->label, HEM_COL_TEXT, 1);
     const struct nk_input *in = &ctx->input;
     if (in->mouse.pos.x >= x0 && in->mouse.pos.x < x0 + pw && in->mouse.pos.y >= y0 &&
         in->mouse.pos.y < y0 + ph) {
@@ -493,16 +499,16 @@ static void side_bar(App *app, struct nk_rect b, const Plane *pl) {
 static void side_bar_draw(App *app, struct nk_rect b, const Plane *pl) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *sf = small_font(app->w->nk);
-    nk_fill_rect(cv, b, S(6), hem_nk(HEM_COL_HEADER, 200));
+    nk_fill_rect(cv, b, S(HEM_UI_R_CHIP), hem_nk(HEM_COL_HEADER, HEM_A_CARD));
     FlReport r;
     memset(&r, 0, sizeof r);
     if (fl_module_report(pl->st, &r) != 0) {
         return;
     }
     char v[64], t[96];
-    float y = b.y + S(14);
-    text_at(cv, app->w->nk->style.font, b.x + S(10), y, pl->mname, HEM_COL_TITLE, 0);
-    y += S(22);
+    float y = b.y + S(HEM_UI_CARD_TITLE_Y);
+    text_at(cv, app->w->nk->style.font, b.x + S(HEM_UI_CARD_INSET), y, pl->mname, HEM_COL_TITLE, 0);
+    y += S(HEM_UI_CARD_HEAD);
     snprintf(v, sizeof v, "%d cells, %s", r.active, r.on_gpu ? "GPU" : "CPU");
     row(cv, sf, b, &y, "Fluid", v);
     hem_format_number(r.reynolds, 4, v, sizeof v);
@@ -532,9 +538,9 @@ static void side_bar_draw(App *app, struct nk_rect b, const Plane *pl) {
         row(cv, sf, b, &y, "Heat into bodies", v);
     }
     for (int k = 0; k < r.nforce; ++k) {
-        y += S(6);
-        text_at(cv, sf, b.x + S(10), y, r.force[k].name, HEM_COL_TITLE, 0);
-        y += sf->height + S(6);
+        y += S(HEM_UI_CARD_GAP);
+        text_at(cv, sf, b.x + S(HEM_UI_CARD_INSET), y, r.force[k].name, HEM_COL_TITLE, 0);
+        y += sf->height + S(HEM_UI_CARD_GAP);
         snprintf(v, sizeof v, "%.3f  (now %.3f)", r.force[k].cd, r.force[k].cd_now);
         row(cv, sf, b, &y, "Cd", v);
         snprintf(v, sizeof v, "%.3f  (now %.3f)", r.force[k].cl, r.force[k].cl_now);
@@ -557,10 +563,10 @@ void hem_flow_draw(App *app, struct nk_rect area) {
     HemWorldRun *wr = &app->world;
     char buf[768];
     /* the run bar, as in the Sound view */
-    nk_layout_row_template_begin(ctx, S(26));
-    nk_layout_row_template_push_static(ctx, S(120));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_PLOT_TOOL_H));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W));
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(120));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W));
     nk_layout_row_template_end(ctx);
     const int can_run =
         wr->state == HEM_WR_READY || wr->state == HEM_WR_PAUSED || wr->state == HEM_WR_RUNNING;
@@ -587,7 +593,7 @@ void hem_flow_draw(App *app, struct nk_rect area) {
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
     const float used = nk_widget_bounds(ctx).y - c.y;
-    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    nk_layout_row_dynamic(ctx, c.h - used - S(HEM_UI_S1), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
@@ -604,9 +610,10 @@ void hem_flow_draw(App *app, struct nk_rect area) {
     fv->shown_axis = pl.axis;
     fv->shown_position = pl.g->origin[pl.axis] + ((double)pl.layer + 0.5) * pl.g->cell[pl.axis];
     snprintf(fv->shown_unit, sizeof fv->shown_unit, "%s", pl.unit);
-    const float side = b.w > S(720) ? S(280) : 0.0f;
+    const float side = b.w > S(HEM_UI_SIDE_BREAK) ? S(HEM_UI_SIDE_W) : 0.0f;
     const struct nk_rect plot =
-        nk_rect(b.x, b.y + S(18), b.w - side - (side > 0 ? S(12) : 0), b.h - S(18));
+        nk_rect(b.x, b.y + S(HEM_UI_FLOW_TOP), b.w - side - (side > 0 ? S(HEM_UI_S3) : 0),
+                b.h - S(HEM_UI_FLOW_TOP));
     long hi = -1, hj = -1;
     const int hover = plane_plot(app, plot, &pl, &hi, &hj);
     if (side > 0) {
@@ -637,7 +644,7 @@ void hem_flow_draw(App *app, struct nk_rect area) {
         snprintf(buf, sizeof buf, "%s.%s  \xc2\xb7  plane %c = %s", pl.mname, fv->quantity,
                  "xyz"[pl.axis], pos);
     }
-    text_at(cv, mf, plot.x + plot.w - S(4), b.y + S(8), buf, HEM_COL_TEXT, 2);
+    text_at(cv, mf, plot.x + plot.w - S(HEM_UI_S1), b.y + S(HEM_UI_S2), buf, HEM_COL_TEXT, 2);
 }
 
 /* ------------------------------------------------------------------ export */
