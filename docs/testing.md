@@ -30,7 +30,7 @@ claims no certification. Requirements and the tests that verify them are traced 
 | API and ABI | The installed SDK, its exported symbols and struct layouts | `unit.api`, `unit.abi`, SDK step | Every build job |
 | Performance | CPU and GPU solver speed; frames drawn while idle | `bench`, `gui.perf_*`, `gui.idle` | `bench` job (informational) |
 | Memory and thread safety | Address, undefined-behaviour and thread sanitizers over the unit, GPU and GUI tests | (all) | `sanitize`, `sanitize-app`, `tsan` |
-| Fuzzing | The parsers of files and requests from outside (scenes, STL, WAV ([RIFF WAVE 1991](standards.md#wav)), checkpoints, MCP messages, numbers) under libFuzzer with the address and undefined-behaviour sanitizers; the inputs found are replayed as unit tests | `unit` (`fuzz.*`, replay) | ClusterFuzzLite on pull requests and daily ([Fuzzing](#fuzzing)) |
+| Fuzzing | The parsers of files and requests from outside (scenes, STL, WAV ([RIFF WAVE 1991](standards.md#wav)), checkpoints, `.hem` project files, MCP messages, numbers) under libFuzzer with the address and undefined-behaviour sanitizers; the inputs found are replayed as unit tests | `unit` (`fuzz.*`, replay) | ClusterFuzzLite on pull requests and daily ([Fuzzing](#fuzzing)) |
 | Static analysis | clang-tidy, cppcheck, MSVC `/analyze` | | `analyze`, `analyze-msvc` |
 
 ## Entry and exit criteria
@@ -89,6 +89,7 @@ targets live in `tests/fuzz/`; each is a libFuzzer entry point (`LLVMFuzzerTestO
 | `fuzz_stl` | STL meshes, binary and ASCII (`hem_mesh_load_stl`, through a temporary file), then the voxeliser (`hem_mesh_contains`) at three scales | `examples/meshes/`, `corpus/stl/` | The triangle count matches |
 | `fuzz_wav` | WAV files: PCM 8 to 32 bit, float 32 and 64 bit, `WAVE_FORMAT_EXTENSIBLE`, odd-sized chunks (`hem_wav_read`, `src/numerics/signal.c`, shared by the wave modules) | `corpus/wav/` | Every sample is finite; a refused file returns nothing |
 | `fuzz_checkpoint` | World checkpoints and the heat and acoustics states in them (`hem_world_load_memory`), with the checksums recomputed so inputs get past them | `corpus/checkpoint/` (the world's own checkpoint, edited) | |
+| `fuzz_hemfile` | `.hem` project files ([docs/hem-format.md](hem-format.md)): header, trailer, manifest, Zstandard ([RFC 8878](standards.md#zstd)) frames, the byte shuffle, digests and binary32 ([IEEE 754-2019](standards.md#ieee-754)) data (`hem_file_open_memory`, `hem_file_read`). Odd inputs are a chunk area and a manifest text that the target wraps in a real header and trailer, so they get past the manifest's digest | `corpus/hemfile/` | Every chunk of a file that opens is read under a 4 MiB limit |
 | `fuzz_mcp` | MCP JSON-RPC ([JSON-RPC 2.0](standards.md#json-rpc)) messages, one per line, on a fresh server (`mcp_server_handle`): the handshake revisions and revision 2026-07-28, batches, malformed messages, resources, prompts and the session tools | `corpus/mcp/` | |
 | `fuzz_parse_num` | Strict number parsing (`hem_parse_*`) | `corpus/parse_num/` | A value accepted is in range; a refused call leaves its output alone |
 
@@ -115,7 +116,10 @@ How CI runs them:
   artifacts; the pull request runs start from that corpus.
 
 The fuzz build compiles the core library, the MCP library and cJSON with the fuzzer's
-instrumentation. wgpu-native is linked but never started: no GPU is needed.
+instrumentation. wgpu-native is linked but never started: no GPU is needed. Its image
+(`.clusterfuzzlite/Dockerfile`) is the OSS-Fuzz base builder pinned by its SHA-256 digest,
+with CMake from its release archive checked against its SHA-256; Dependabot proposes each new
+digest as a pull request.
 
 To fix a crash the fuzzers found:
 

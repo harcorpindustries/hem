@@ -26,4 +26,14 @@ int hem_path_absolute(const char *path, char *out, size_t size);
 /** 1 when a regular file can be opened for reading. */
 int hem_path_is_file(const char *path);
 
+/** The folder autosaves and crash recovery use: `recovery` in the settings folder (created
+ *  if missing). */
+int hem_path_recovery_dir(char *out, size_t size);
+/** This process's id, and whether a process with that id is running. */
+long hem_process_id(void);
+int hem_process_alive(long pid);
+/** Files in `dir` whose names end with `suffix` (not hidden ones), as full paths, at most
+ *  `max`. Returns how many. */
+int hem_path_list(const char *dir, const char *suffix, char (*out)[1024], int max);
+
 #endif

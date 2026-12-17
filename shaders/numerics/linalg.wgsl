@@ -613,3 +613,81 @@ fn vsub(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<
         A[q] = B[q] - C[q];
     }
 }
+
+// ---------------------------------------------------------------- multigrid for the stencil
+// src/numerics/stencil_mg.c is the CPU reference. Each level keeps x (A) and bt (B: its right
+// side b in [0, n), the scratch t = A x in [n, 2n)); C holds the level's coefficients from float
+// offset u3. A cell with diag 0 takes no part.
+
+// B[n + q] = (A x)_q
+@compute @workgroup_size(256)
+fn mg_apply(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+            @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        let d = C[P.u3 + 4u * q];
+        B[P.n + q] = select(d * A[q] - st_neigh_sum(q), 0.0, d == 0.0);
+    }
+}
+
+// damped Jacobi: x += omega (b - t) / diag
+@compute @workgroup_size(256)
+fn mg_jacobi(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+             @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        let d = C[P.u3 + 4u * q];
+        if (d > 0.0) {
+            A[q] = A[q] + P.omega * (B[q] - B[P.n + q]) / d;
+        }
+    }
+}
+
+// The coarse right side (B: coarse bt, P.n coarse cells of P.cx * P.cy * P.cz) from the fine
+// residual b - t (A: fine bt of u0 cells, P.nx * P.ny * P.nz): the sum over each aggregate.
+@compute @workgroup_size(256)
+fn mg_restrict(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+               @builtin(local_invocation_index) li: u32) {
+    let Q = flat_id(wg, nw, li);
+    if (Q >= P.n) {
+        return;
+    }
+    let X = vec3<u32>(Q % P.cx, (Q / P.cx) % P.cy, Q / (P.cx * P.cy));
+    var s = 0.0;
+    for (var dk = 0u; dk < 2u; dk = dk + 1u) {
+        for (var dj = 0u; dj < 2u; dj = dj + 1u) {
+            for (var di = 0u; di < 2u; di = di + 1u) {
+                let x = 2u * X + vec3<u32>(di, dj, dk);
+                if (x.x < P.nx && x.y < P.ny && x.z < P.nz) {
+                    let q = st_index(x.x, x.y, x.z);
+                    if (C[P.u3 + 4u * q] > 0.0) {
+                        s = s + (A[q] - A[P.u0 + q]);
+                    }
+                }
+            }
+        }
+    }
+    B[Q] = s;
+}
+
+// The coarse correction (B: coarse x) times omega added to the fine x (A), P.n fine cells.
+@compute @workgroup_size(256)
+fn mg_prolong(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+              @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n && C[P.u3 + 4u * q] > 0.0) {
+        let x = st_cell(q);
+        let X = x / 2u;
+        A[q] = A[q] + P.omega * B[X.x + P.cx * (X.y + P.cy * X.z)];
+    }
+}
+
+// A -= S[u0] * omega on the cells that take part (omega 1 / their count), 0 on the others.
+@compute @workgroup_size(256)
+fn mg_demean(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) nw: vec3<u32>,
+             @builtin(local_invocation_index) li: u32) {
+    let q = flat_id(wg, nw, li);
+    if (q < P.n) {
+        A[q] = select(A[q] - S[P.u0] * P.omega, 0.0, C[P.u3 + 4u * q] == 0.0);
+    }
+}

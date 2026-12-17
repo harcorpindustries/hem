@@ -79,11 +79,18 @@ typedef struct HemPrefs {
     int reduce_motion;        /* HEM_PREF_*: no springs, no glass bend, no pulse */
     float glass_transparency; /* 1 the lightest contrast-safe glass tint, 0 the most solid */
     int refraction_bend;      /* glass bends what is behind it (over static backdrops only) */
+    int welcome_motion;       /* the welcome screen's background moves (its Pause background) */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */
     int wins[HEM_PREFS_WINS][6];       /* each: kind, view mode, x, y, width, height */
     int read_only;                     /* scripted runs (smoke, tour): never write */
+    /* Settings > Projects: what Save keeps (op.project.save: run, recording,
+     * recording_error_e, recording_error_h) */
+    int save_run, save_recording;
+    int autosave_minutes; /* Settings > Projects: every so many minutes (0: off) */
+    int reference_meshes; /* Settings > Projects: mesh files referred to by path, not embedded */
+    double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
     /* names of the objects hidden in the views */
     int n_hidden;
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];

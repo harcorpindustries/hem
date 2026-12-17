@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "A blast wave in a street with a pillar",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "materials": [ { "name": "concrete", "library": "concrete" } ],
+  "objects": [
+    { "name": "pillar", "type": "box", "material": "concrete", "min": [1.2, 0.7, -1], "max": [1.5, 1.0, 1] }
+  ],
+  "environment": { "ambient": { "pressure": 101325, "temperature": 293.15 } },
+  "world": { "window": 0.0005, "end_time": 0.006 },
+  "regions": [ { "name": "street", "min": [0, 0, 0], "max": [2.4, 1.6, 0.02], "cell": 0.02 } ],
+  "physics": [
+    { "name": "air", "kind": "fluid", "region": "street", "solver": "compressible",
+      "equations": "euler", "reconstruction": "weno5", "cfl": 0.4,
+      "initial": [ { "min": [0.3, 0.6, -1], "max": [0.5, 0.8, 1], "pressure": 1000000, "temperature": 1500 } ],
+      "boundaries": [
+        { "where": "xmax", "type": "outflow" },
+        { "where": "ymax", "type": "outflow" },
+        { "where": "zmin", "type": "periodic" }, { "where": "zmax", "type": "periodic" }
+      ],
+      "forces": [ { "name": "on_pillar", "entity": "pillar" } ],
+      "probes": [ { "name": "gauge", "position": [1.1, 0.85, 0.01] } ] }
+  ]
+}

@@ -23,7 +23,7 @@
 #include <string.h>
 
 #define S(x)        ((x) * app->w->scale)
-#define NO_BG       nk_rgba(0, 0, 0, 0)
+#define NO_BG       hem_nk(HEM_COL_NONE, 0)
 #define WELL        HEM_COL_WELL
 #define GRID        HEM_COL_GRID
 #define GRID_2      HEM_COL_GRID_2
@@ -247,9 +247,11 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
     struct nk_context *ctx = app->w->nk;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
-    nk_fill_rect(cv, box, S(6), hem_nk(WELL, 255));
-    const struct nk_rect in = nk_rect(box.x + S(10), box.y + S(10), box.w - S(20), box.h - S(20));
-    if (in.w < S(20) || in.h < S(20)) {
+    nk_fill_rect(cv, box, S(HEM_UI_R_CHIP), hem_nk(WELL, 255));
+    const struct nk_rect in =
+        nk_rect(box.x + S(HEM_UI_PLOT_INSET), box.y + S(HEM_UI_PLOT_INSET),
+                box.w - 2 * S(HEM_UI_PLOT_INSET), box.h - 2 * S(HEM_UI_PLOT_INSET));
+    if (in.w < S(HEM_UI_S5) || in.h < S(HEM_UI_S5)) {
         return;
     }
     const double lu = pv->nu * pv->du, lv = pv->nv * pv->dv;
@@ -276,7 +278,7 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
         stretched = 1;
     }
     const struct nk_rect p = nk_rect(in.x + (in.w - pw) * 0.5f, in.y + (in.h - ph) * 0.5f, pw, ph);
-    nk_stroke_rect(cv, p, 0.0f, 1.0f, hem_nk(GRID_2, 255));
+    nk_stroke_rect(cv, p, 0.0f, HEM_UI_HAIRLINE_PX, hem_nk(GRID_2, 255));
 
     /* density grid: about GRID_CELLS cells with the plane's on-screen aspect */
     int gu = (int)floor(sqrt((double)GRID_CELLS * pw / ph));
@@ -306,11 +308,11 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
         free(val);
     }
     if (!app->pv.show_flux) {
-        const float r = S(1.6f);
+        const float r = S(HEM_UI_PHOTON_DOT);
         for (long i = k > RECENT_DOTS ? k - RECENT_DOTS : 0; i < k; ++i) {
             const float x = p.x + (float)(pv->hits[2 * i] / pv->nu) * p.w;
             const float y = p.y + p.h - (float)(pv->hits[2 * i + 1] / pv->nv) * p.h;
-            nk_fill_rect(cv, nk_rect(x - r, y - r, 2 * r, 2 * r), 0.0f, hem_nk(DOT, 235));
+            nk_fill_rect(cv, nk_rect(x - r, y - r, 2 * r, 2 * r), 0.0f, hem_nk(DOT, HEM_A_MARK));
         }
     }
     /* axis labels: u along the bottom, extents with the SI prefix that suits them */
@@ -321,14 +323,14 @@ static void plane_panel(App *app, struct nk_rect box, long k) {
     char buf[96], a[32], b2[32];
     hem_format_length(pv->ou, a, sizeof a);
     snprintf(buf, sizeof buf, "%s %s", ax[ua], a);
-    text_at(cv, sf, p.x, p.y + p.h + S(9), buf, HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, p.x, p.y + p.h + S(HEM_UI_PLOT_TITLE_Y), buf, HEM_COL_TEXT_DIM, 0);
     hem_format_length(pv->ou + lu, a, sizeof a);
-    text_at(cv, sf, p.x + p.w, p.y + p.h + S(9), a, HEM_COL_TEXT_DIM, 2);
+    text_at(cv, sf, p.x + p.w, p.y + p.h + S(HEM_UI_PLOT_TITLE_Y), a, HEM_COL_TEXT_DIM, 2);
     hem_format_length(pv->ov, a, sizeof a);
     hem_format_length(pv->ov + lv, b2, sizeof b2);
     snprintf(buf, sizeof buf, "%s %s to %s%s", ax[va], a, b2,
              stretched ? " (stretched to fit)" : "");
-    text_at(cv, sf, p.x, p.y - S(9), buf, HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, p.x, p.y - S(HEM_UI_PLOT_TITLE_Y), buf, HEM_COL_TEXT_DIM, 0);
 }
 
 /* Photons per bin along u, against the counts the flux predicts for the same number. */
@@ -337,10 +339,10 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const HemPhotonView *pv = &app->pv;
     const struct nk_user_font *sf = small_font(ctx);
-    nk_fill_rect(cv, box, S(6), hem_nk(WELL, 255));
-    const float l = box.x + S(44), r = box.x + box.w - S(10), t = box.y + S(32),
-                bt = box.y + box.h - S(20);
-    if (r - l < S(40) || bt - t < S(24)) {
+    nk_fill_rect(cv, box, S(HEM_UI_R_CHIP), hem_nk(WELL, 255));
+    const float l = box.x + S(HEM_UI_PLOT_AXIS_W), r = box.x + box.w - S(HEM_UI_PLOT_INSET),
+                t = box.y + S(HEM_UI_S8), bt = box.y + box.h - S(HEM_UI_S5);
+    if (r - l < S(HEM_UI_S10) || bt - t < S(HEM_UI_S6)) {
         return;
     }
     const int bins = pv->nu < 60 ? pv->nu : 60;
@@ -368,16 +370,16 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
     char buf[48];
     for (int g = 0; g <= 4; ++g) {
         const float y = bt - (bt - t) * (float)g / 4.0f;
-        nk_stroke_line(cv, l, y, r, y, 1.0f, hem_nk(g == 0 ? GRID_2 : GRID, 255));
+        nk_stroke_line(cv, l, y, r, y, HEM_UI_HAIRLINE_PX, hem_nk(g == 0 ? GRID_2 : GRID, 255));
         snprintf(buf, sizeof buf, "%.0f", ymax * g / 4.0);
-        text_at(cv, sf, l - S(6), y, buf, HEM_COL_TEXT_DIM, 2);
+        text_at(cv, sf, l - S(HEM_UI_PLOT_TICK_GAP), y, buf, HEM_COL_TEXT_DIM, 2);
     }
     const float bw = (r - l) / (float)bins;
     for (int b = 0; b < bins; ++b) {
         const float h = (float)(count[b] / ymax) * (bt - t);
         if (h > 0.0f) {
             nk_fill_rect(cv, nk_rect(l + bw * (float)b + 0.5f, bt - h, bw - 1.0f, h), 0.0f,
-                         hem_nk(HEM_COL_ACCENT, 170));
+                         hem_nk(HEM_COL_ACCENT, HEM_A_BAR));
         }
     }
     float pts[2 * 60];
@@ -385,15 +387,24 @@ static void histogram_panel(App *app, struct nk_rect box, long k) {
         pts[2 * b] = l + bw * ((float)b + 0.5f);
         pts[2 * b + 1] = bt - (float)(expect[b] / ymax) * (bt - t);
     }
-    nk_stroke_polyline(cv, pts, bins, S(1.5f), hem_nk(HEM_COL_WARN, 240));
+    nk_stroke_polyline(cv, pts, bins, S(HEM_UI_STROKE_TRACE),
+                       hem_nk(HEM_COL_WARN, HEM_A_TRACE_EMPH));
     /* title and legend along the top */
-    text_at(cv, sf, box.x + S(10), box.y + S(11), "Photons per bin", HEM_COL_TEXT_DIM, 0);
-    float x = r - S(250);
-    nk_fill_rect(cv, nk_rect(x, box.y + S(7), S(10), S(8)), 0.0f, hem_nk(HEM_COL_ACCENT, 170));
-    text_at(cv, sf, x + S(16), box.y + S(11), "Detected", HEM_COL_TEXT, 0);
-    x += S(96);
-    nk_fill_rect(cv, nk_rect(x, box.y + S(10), S(14), S(2)), 0.0f, hem_nk(HEM_COL_WARN, 240));
-    text_at(cv, sf, x + S(20), box.y + S(11), "Predicted by the wave", HEM_COL_TEXT, 0);
+    text_at(cv, sf, box.x + S(HEM_UI_PLOT_INSET), box.y + S(HEM_UI_PHOTON_LEGEND_Y),
+            "Photons per bin", HEM_COL_TEXT_DIM, 0);
+    float x = r - S(HEM_UI_PHOTON_LEGEND_W);
+    nk_fill_rect(
+        cv, nk_rect(x, box.y + S(HEM_UI_PHOTON_SWATCH_Y), S(HEM_UI_PHOTON_SWATCH_W), S(HEM_UI_S2)),
+        0.0f, hem_nk(HEM_COL_ACCENT, HEM_A_BAR));
+    text_at(cv, sf, x + S(HEM_UI_S4), box.y + S(HEM_UI_PHOTON_LEGEND_Y), "Detected", HEM_COL_TEXT,
+            0);
+    x += S(HEM_UI_PHOTON_LEGEND_STEP);
+    nk_fill_rect(cv,
+                 nk_rect(x, box.y + S(HEM_UI_PHOTON_LINE_Y), S(HEM_UI_LEGEND_SWATCH_W),
+                         S(HEM_UI_PHOTON_LINE_H)),
+                 0.0f, hem_nk(HEM_COL_WARN, HEM_A_TRACE_EMPH));
+    text_at(cv, sf, x + S(HEM_UI_S5), box.y + S(HEM_UI_PHOTON_LEGEND_Y), "Predicted by the wave",
+            HEM_COL_TEXT, 0);
 }
 
 static void side_bar_draw(App *app, struct nk_rect box, long k);
@@ -412,13 +423,13 @@ static void side_bar_draw(App *app, struct nk_rect box, long k) {
     const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
     const struct nk_user_font *sf = small_font(ctx);
     /* rows on the 4 px grid; label and value on one baseline; nothing below the box */
-    const float x = box.x + S(16), xr = box.x + box.w - S(4);
+    const float x = box.x + S(HEM_UI_S4), xr = box.x + box.w - S(HEM_UI_S1);
     const float bottom_limit = box.y + box.h;
-    float y = box.y + S(16);
+    float y = box.y + S(HEM_UI_S4);
     char buf[96];
     const HemFdtdMonitor *m = &app->sim.setup.mon[pv->mi];
     text_at(cv, f, x, y, m->name, HEM_COL_TITLE, 0);
-    y += S(28);
+    y += S(HEM_UI_PHOTON_ROW);
     const double photon_j = HEM_PLANCK * pv->frequency;
     struct {
         const char *label;
@@ -435,24 +446,24 @@ static void side_bar_draw(App *app, struct nk_rect box, long k) {
     rows[3].label = "Photon density";
     hem_format_si(photon_j / 1.602176634e-19, "eV", 4, 0, rows[4].value, sizeof rows[4].value);
     rows[4].label = "Photon energy";
-    for (int i = 0; i < 5 && y + S(12) < bottom_limit; ++i) {
+    for (int i = 0; i < 5 && y + S(HEM_UI_S3) < bottom_limit; ++i) {
         const float base = y + f->height * 0.5f;
         hem_ui_text_bottom(cv, f, x, base, rows[i].label, HEM_COL_TEXT_DIM);
         const float vw =
             mf->width(mf->userdata, mf->height, rows[i].value, (int)strlen(rows[i].value));
         hem_ui_text_bottom(cv, mf, xr - vw, base, rows[i].value, HEM_COL_TITLE);
-        y += S(24);
+        y += S(HEM_UI_S6);
     }
-    y += S(12);
+    y += S(HEM_UI_S3);
     static const char *const note[] = {
         "Each photon lands with a probability", "set by the wave's energy flux at",
         "this frequency. Semi-classical:", "quantum states of light are not", "simulated."};
-    for (size_t i = 0; i < sizeof note / sizeof note[0] && y + S(8) < bottom_limit; ++i) {
+    for (size_t i = 0; i < sizeof note / sizeof note[0] && y + S(HEM_UI_S2) < bottom_limit; ++i) {
         text_at(cv, sf, x, y, note[i], HEM_COL_TEXT_DIM, 0);
-        y += S(16);
+        y += S(HEM_UI_S4);
     }
-    if (pv->photons > pv->n && y + S(16) < bottom_limit) {
-        y += S(8);
+    if (pv->photons > pv->n && y + S(HEM_UI_S4) < bottom_limit) {
+        y += S(HEM_UI_S2);
         snprintf(buf, sizeof buf, "Showing %ld of %ld; export has all", pv->n, pv->photons);
         text_at(cv, sf, x, y, buf, HEM_COL_TEXT_DIM, 0);
     }
@@ -493,14 +504,14 @@ void hem_photons_draw(App *app, struct nk_rect area) {
         names[d] = sim->setup.mon[detector_monitor(&sim->setup, d)].name;
     }
     nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
-    nk_layout_row_template_push_static(ctx, S(200));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PHOTON_PLANE_W));
     if (nd > 1) {
-        nk_layout_row_template_push_static(ctx, S(12));
-        nk_layout_row_template_push_static(ctx, S(110.0f * (float)shown_det));
+        nk_layout_row_template_push_static(ctx, S(HEM_UI_S3));
+        nk_layout_row_template_push_static(ctx, S(HEM_UI_PHOTON_DET_W * (float)shown_det));
     }
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(96));
-    nk_layout_row_template_push_static(ctx, S(112));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PHOTON_MODE_W));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PHOTON_ACTION_W));
     nk_layout_row_template_end(ctx);
     pv->show_flux = hem_ui_segmented(ctx, modes, 2, pv->show_flux, app->w->scale);
     if (nd > 1) {
@@ -518,16 +529,16 @@ void hem_photons_draw(App *app, struct nk_rect area) {
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
     const float used = nk_widget_bounds(ctx).y - c.y;
-    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    nk_layout_row_dynamic(ctx, c.h - used - S(HEM_UI_S1), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
     }
     const long k = shown(pv);
-    const float side = b.w > S(700) ? S(230) : 0.0f;
-    const float mw = b.w - side - (side > 0 ? S(12) : 0.0f);
-    const float h1 = b.h * 0.56f, gap = S(12);
-    plane_panel(app, nk_rect(b.x, b.y + S(10), mw, h1 - S(10)), k);
+    const float side = b.w > S(HEM_UI_PHOTON_BREAK) ? S(HEM_UI_PHOTON_SIDE_W) : 0.0f;
+    const float mw = b.w - side - (side > 0 ? S(HEM_UI_S3) : 0.0f);
+    const float h1 = b.h * 0.56f, gap = S(HEM_UI_S3);
+    plane_panel(app, nk_rect(b.x, b.y + S(HEM_UI_PLOT_INSET), mw, h1 - S(HEM_UI_PLOT_INSET)), k);
     histogram_panel(app, nk_rect(b.x, b.y + h1 + gap, mw, b.h - h1 - gap), k);
     if (side > 0) {
         side_bar(app, nk_rect(b.x + b.w - side, b.y, side, b.h), k);

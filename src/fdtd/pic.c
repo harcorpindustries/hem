@@ -4,8 +4,10 @@
 #include "fdtd/pic.h"
 
 #include "fdtd/fdtd.h"
+#include "io/run_state.h"
 #include "platform/pool.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -666,6 +668,110 @@ void hem_pic_free(HemPic *p) {
     }
     free(p->jt);
     memset(p, 0, sizeof *p);
+}
+
+/* ------------------------------------------------------------------ run state */
+
+static size_t at_least1(uint64_t n) {
+    return n > 0 ? (size_t)n : 1u;
+}
+
+int hem_pic_state_get(const HemPic *p, HemState *st, const char *prefix) {
+    const HemPicSetup *ps = p->ps;
+    const uint64_t counts[5] = {(uint64_t)p->n, (uint64_t)p->injected, (uint64_t)p->removed,
+                                (uint64_t)p->dropped, p->rng};
+    const size_t n = (size_t)p->n;
+    hem_state_put_u64(st, prefix, "counts", counts, 5);
+    hem_state_put_f64(st, prefix, "x", p->x, 3 * n);
+    hem_state_put_f64(st, prefix, "u", p->u, 3 * n);
+    hem_state_put(st, prefix, "species", 0, p->sp, n);
+    hem_state_put_f32(st, prefix, "hold", p->hold, 3 * n);
+    hem_state_put_f64(st, prefix, "carry", p->carry, at_least1((uint64_t)ps->nsrc));
+    hem_state_put_f64(st, prefix, "emit_carry", p->ecarry, at_least1(ps->emit_cells));
+    hem_state_put_f64(st, prefix, "collected", p->collected, at_least1((uint64_t)ps->nshapes));
+    hem_state_put_f64(st, prefix, "escaped", &p->escaped, 1);
+    hem_state_put_f64(st, prefix, "wall_heat", p->wall_heat, at_least1(ps->nn));
+    return st->oom ? -1 : 0;
+}
+
+int hem_pic_state_set(HemPic *p, const HemState *st, const char *prefix, char *err, size_t en) {
+    const HemPicSetup *ps = p->ps;
+    uint64_t counts[5];
+    if (hem_state_get_u64(st, prefix, "counts", counts, 5, err, en) != 0) {
+        return -1;
+    }
+    if (counts[0] > (uint64_t)ps->max || counts[1] > (uint64_t)LONG_MAX ||
+        counts[2] > (uint64_t)LONG_MAX || counts[3] > (uint64_t)LONG_MAX) {
+        snprintf(err, en, "the saved run has more particles than this scene's store holds");
+        return -1;
+    }
+    const size_t n = (size_t)counts[0];
+    /* every part checked before anything changes */
+    if (hem_state_check(st, prefix, "x", 0, 24 * n, err, en) != 0 ||
+        hem_state_check(st, prefix, "u", 0, 24 * n, err, en) != 0 ||
+        hem_state_check(st, prefix, "species", 0, n, err, en) != 0 ||
+        hem_state_check(st, prefix, "hold", 1, 12 * n, err, en) != 0 ||
+        hem_state_check(st, prefix, "carry", 0, 8 * at_least1((uint64_t)ps->nsrc), err, en) != 0 ||
+        hem_state_check(st, prefix, "emit_carry", 0, 8 * at_least1(ps->emit_cells), err, en) != 0 ||
+        hem_state_check(st, prefix, "collected", 0, 8 * at_least1((uint64_t)ps->nshapes), err,
+                        en) != 0 ||
+        hem_state_check(st, prefix, "escaped", 0, 8, err, en) != 0 ||
+        hem_state_check(st, prefix, "wall_heat", 0, 8 * at_least1(ps->nn), err, en) != 0) {
+        return -1;
+    }
+    double *x = (double *)malloc(24 * (n ? n : 1)), *u = (double *)malloc(24 * (n ? n : 1));
+    if (!x || !u) {
+        free(x);
+        free(u);
+        snprintf(err, en, "out of memory");
+        return -1;
+    }
+    (void)hem_state_get_f64(st, prefix, "x", x, 3 * n, err, en);
+    (void)hem_state_get_f64(st, prefix, "u", u, 3 * n, err, en);
+    const unsigned char *sp = (const unsigned char *)hem_state_find(st, prefix, "species")->data;
+    for (size_t i = 0; i < n; ++i) {
+        /* a particle where none may be would index outside the grid: the same test as a
+         * particle added (hem_pic_add) */
+        int ok = sp[i] < (unsigned)ps->nspecies;
+        for (int a = 0; a < 3 && ok; ++a) {
+            ok = isfinite(x[3 * i + (size_t)a]) && isfinite(u[3 * i + (size_t)a]);
+        }
+        if (!ok || absorbed(ps, &x[3 * i]) != -1) {
+            free(x);
+            free(u);
+            snprintf(err, en, "the saved run has a particle outside where particles may be");
+            return -1;
+        }
+    }
+    while (p->cap < (long)n) {
+        if (grow(p) != 0) {
+            free(x);
+            free(u);
+            snprintf(err, en, "out of memory for the saved particles");
+            return -1;
+        }
+    }
+    if (n > 0) { /* no particles: the arrays may not exist yet */
+        memcpy(p->x, x, 24 * n);
+        memcpy(p->u, u, 24 * n);
+        memcpy(p->sp, sp, n);
+    }
+    free(x);
+    free(u);
+    (void)hem_state_get_f32(st, prefix, "hold", p->hold, 3 * n, err, en);
+    (void)hem_state_get_f64(st, prefix, "carry", p->carry, at_least1((uint64_t)ps->nsrc), err, en);
+    (void)hem_state_get_f64(st, prefix, "emit_carry", p->ecarry, at_least1(ps->emit_cells), err,
+                            en);
+    (void)hem_state_get_f64(st, prefix, "collected", p->collected, at_least1((uint64_t)ps->nshapes),
+                            err, en);
+    (void)hem_state_get_f64(st, prefix, "escaped", &p->escaped, 1, err, en);
+    (void)hem_state_get_f64(st, prefix, "wall_heat", p->wall_heat, at_least1(ps->nn), err, en);
+    p->n = (long)n;
+    p->injected = (long)counts[1];
+    p->removed = (long)counts[2];
+    p->dropped = (long)counts[3];
+    p->rng = counts[4];
+    return 0;
 }
 
 void hem_pic_inject_beams(HemPic *p, uint32_t step) {

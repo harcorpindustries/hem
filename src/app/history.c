@@ -115,6 +115,11 @@ int hem_history_revert(HemHistory *h, HemScene *s) {
     return hem_history_track(h, s) ? 0 : -1;
 }
 
+void hem_history_mark_unsaved(HemHistory *h) {
+    free(h->saved);
+    h->saved = NULL;
+}
+
 void hem_history_mark_saved(HemHistory *h) {
     free(h->saved);
     h->saved = dup_str(h->cur);
