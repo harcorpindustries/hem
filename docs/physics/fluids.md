@@ -350,7 +350,8 @@ Tolerances are fixed before the runs and are not loosened.
 | checkpoints with heat and scalars | the uninterrupted run | bit for bit (CPU and GPU) |
 | gas transport | Incropera et al., table A.4; CRC | air viscosity 1 %, conductivity 3 %; CO2 3 % and 6 %; argon 3 % |
 
-Validated in CI by `unit.fluid_proj_heat` with the lattice Boltzmann cases' tolerances:
+Validated in CI by `unit.fluid_proj_heat`, `unit.fluid_proj_convection` and
+`unit.fluid_proj_cylinder` with the lattice Boltzmann cases' tolerances:
 
 | Case | Reference | Tolerance |
 | --- | --- | --- |
