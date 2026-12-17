@@ -9,6 +9,10 @@
  * On an adapter without unified memory (or without wgpu's mappable storage buffers) both runs
  * take the staging path and the test still checks they agree.
  */
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* setenv */
+#endif
+
 #include "gpu/gpu_context.h"
 #include "hem/hem.h"
 #include "hem_test.h"
