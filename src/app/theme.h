@@ -19,6 +19,9 @@ typedef struct HemRgba {
  * Harc design-token map (docs/design/harc-tokens.json, tools/design_tokens.py) */
 #include "app/theme_tokens.h"
 
+/* the components' sizes, opacities and data colours, by role */
+#include "app/theme_roles.h"
+
 /* typography (ISO 9241-112:2025 and 9241-125:2017: a few sizes, one face per role). The base
  * size in logical px, then each role as a multiple of it; all are multiplied by the display
  * scale. DESIGN.md, "Typography" */

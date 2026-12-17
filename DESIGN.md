@@ -326,6 +326,12 @@ right for all three.
 | `HEM_UI_R_LG` | 8 px | Sheets and dialogs |
 | `HEM_UI_RADIUS_MAX` | 8 px | Hard cap; never exceeded (a user exception to Harc's 12 px) |
 
+The component roles in `theme_roles.h` name the radii that have a job of their own:
+`HEM_UI_R_CHIP` (`HEM_UI_R_ICON`, 6 px: cards and chips over the view and plots, tooltips),
+`HEM_UI_R_TRACK` (3 px: slider and scroll tracks and thumbs), `HEM_UI_R_INSET` (3 px: the
+small chip in a plot's corner), `HEM_UI_R_SCROLL` (1.5 px: a menu's scroll indicator),
+`HEM_UI_R_SWATCH` (1 device px: plot legend swatches) and `HEM_UI_R_BACKDROP` (`HEM_UI_R_MD`).
+
 ### Corner radii
 
 No component's corner radius is above 8 px at 1x; it scales with the interface size (16 px at
@@ -428,18 +434,57 @@ of ISO 9241-125:2017 (visual presentation of information). In HEM that means:
 - Related items are grouped by space and alignment, not by lines.
 - Colour, size and position are consistent, so the same thing always looks the same.
 
-`src/app/theme.h` holds every value as a token: the palette and derived tones, the type
-sizes (`HEM_TYPE_*`), the radii and the 4 px grid (`HEM_UI_*`). CI checks that the app's
-drawing code uses them (`unit.ui_tokens`, `tests/lint/ui_tokens.py`):
+Every colour, radius, size, stroke width, opacity and type size the app draws is a **token
+named for its role** (PLAN.md Phase 12c item 3), never a number in the drawing code. The
+tokens live in three headers under `src/app/`:
 
-- **Type sizes are gated.** No font size is written as a number in `src/app/*.c`.
-- **Colours are gated as a ratchet.** A six-digit hex colour belongs in `theme.h`. Files that
-  still hold some (the 3D view's object palette, the particles' energy ramp, the plot
-  defines of the results and sound views) are listed in `tests/lint/ui_tokens_baseline.json`
-  with their count. The count may go down but not up. A new file gets a warning.
-- **Literal sizes in `S(...)` are reported.** A file with more than its baseline gets a
-  warning. Strokes, icon geometry and 1–3 px offsets are fine as numbers, so this check is
-  not gated. New layout code uses the `HEM_UI_*` tokens.
+| Header | Holds |
+| --- | --- |
+| `theme_tokens.h` | generated from the Harc map: the palette and text levels, the radii (`HEM_UI_R_*`), the 4 px spacing scale (`HEM_UI_S1` to `HEM_UI_S10`), glass, shadow, motion and the focus ring |
+| `theme.h` | the type sizes (`HEM_TYPE_*`), the layout grid (`HEM_UI_ROW`, `HEM_UI_GAP` and the rest below), the brand sizes and the trace and species colours |
+| `theme_roles.h` | the component roles: each sheet's, card's, plot's and bar's sizes, stroke widths (`HEM_UI_STROKE_*`), opacities over data and glass (`HEM_A_*`), the column and log limits, and the data colours of the plots and the 3D view |
+
+A role whose value is a step of a Harc scale is written as that step
+(`#define HEM_UI_SHEET_PAD HEM_UI_S6`), so the scale stays the one source and a later density
+or touch mode changes the scale, not the code. Gaps, padding and offsets on the 4 px grid use
+the spacing scale directly (`S(HEM_UI_S3)`); a size with its own job (a column width, a card
+height, a sheet's size, a breakpoint) has a role token. Two small roles cover the fine
+geometry the grid can't: `HEM_UI_NUDGE` (2 px) and `HEM_UI_NUDGE_SM` (1 px), the optical
+nudges of text and marks and the slack beside measured text, and `HEM_UI_HAIRLINE_PX`, one
+device pixel at any scale for grid lines and guides. Icon shapes are drawn in their own unit
+box (`draw_icon()`: a point at `0.45f * s` where `s` is the icon's size) and HEM's mark in the
+100-unit square of its SVG; those proportions are the shapes themselves, not sizes.
+
+The data colours (the result plots' wells and grids, the flow view's bodies and arrows, the
+3D view's objects and axes, viridis, the particles' energy ramp) are tokens too, with the
+values they had, so moving them changed no pixel. The result, sound and flow plots still
+draw their wells and grids in the HEM 1.7 greens (`HEM_COL_PLOT_WELL`, `HEM_COL_PLOT_GRID`,
+`HEM_COL_PLOT_GRID_2`), a shade off the chrome's `HEM_COL_WELL` and `HEM_COL_GRID`; bringing
+them together is a visible change, left for its own review.
+
+**The check** (`tests/lint/ui_tokens.py`, `unit.ui_tokens`, and the format job) is a gate with
+no baseline. In `src/app/*.c` and the app's headers other than the three token headers, with
+comments and strings left out, it fails:
+
+1. a colour as a number: a hex colour, a Nuklear colour made from numbers (`nk_rgb()`,
+   `nk_rgba()`, `nk_rgb_f()` and the rest, `(struct nk_color){...}`), `HEM_RGB()` of a number,
+   or an opacity as a number in `hem_nk(colour, alpha)` other than 255 (the token as it is) or
+   0 (nothing drawn);
+2. a size as a number: a number in `S(...)`, or a number times the window's scale
+   (`8.0f * s`, `scale * 2`, `(HEM_UI_INSET_Y + 28.0f) * s`), where the scale is
+   `app->w->scale`, `g_fs->scale`, a parameter named `scale` or a local set to one of them in
+   the same function; a count of a token (`3 * HEM_UI_TOOL_ICON`) is not a size;
+3. a radius as a number other than 0 in `nk_fill_rect`, `nk_stroke_rect` and `hem_ui_glass`;
+4. a stroke width as a number in a Nuklear or `hem_vec_*` stroke;
+5. a type size as a number (the base is `HEM_TYPE_BASE`, each role a `HEM_TYPE_*` multiple);
+6. a `#define` in a source file whose value is a float (`300.0f`): a size or a layout fraction
+   belongs in `theme_roles.h`.
+
+A line that must keep a number for a reason that is not a design value says why with
+`token-lint: ok: <reason>` on it or on the line above (the reason is required): the
+comfortable scale's sixteenths, the reach of the glass's shadow and a test's crop are the
+only three. `unit.ui_tokens_self_test` feeds the check snippets that must fail and pass, so a
+change that blinds it fails too.
 
 ### The grid
 

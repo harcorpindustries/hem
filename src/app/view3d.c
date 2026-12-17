@@ -240,13 +240,13 @@ static void marker_tris(Buf *b, const double p[3], double s, const float c[4]) {
     }
 }
 
-static const unsigned k_palette[6] = {0x4FA3FF, 0xFF8A3D, 0xB07CFF, 0x3DD6C6, 0xF2D04B, 0xFF5C8A};
-#define COL_PEC    0xA9B4C0
-#define COL_SHEET  0xD49A5A
-#define COL_FFBOX  0x4FA3FF
-#define COL_AXIS_X 0xFF5C5C
-#define COL_AXIS_Y 0x5BFF8F
-#define COL_AXIS_Z 0x4FA3FF
+static const unsigned k_palette[6] = HEM_OBJECT_COLORS;
+#define COL_PEC    HEM_COL_3D_PEC
+#define COL_SHEET  HEM_COL_3D_SHEET
+#define COL_FFBOX  HEM_COL_3D_FFBOX
+#define COL_AXIS_X HEM_COL_AXIS_X
+#define COL_AXIS_Y HEM_COL_AXIS_Y
+#define COL_AXIS_Z HEM_COL_AXIS_Z
 
 static int shape_visible(const HemScene *s, const HemShape *sh) {
     const HemMaterial *m = &s->materials[sh->material];
@@ -475,7 +475,7 @@ static void build_geometry(HemView3D *v, const HemScene *s, const HemFdtdSetup *
         marker_tris(&t, s->sources[i].position, ms, c);
     }
     for (int i = 0; i < s->n_probes; ++i) {
-        hex_rgba(0x3DD6C6, 1.0f, c);
+        hex_rgba(HEM_COL_PROBE_3D, 1.0f, c);
         if (sel_kind == 4 && sel_index == i) {
             hex_rgba(HEM_COL_ACCENT, 1.0f, c);
         }

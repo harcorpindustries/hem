@@ -46,6 +46,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   are drawn only over the texels it reaches instead of the whole frame at every level, giving
   the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
   code short. The screenshots are unchanged.
+- Every colour, radius, size, stroke width, opacity and type size the app draws is now a
+  design token named for its role (PLAN.md Phase 12c item 3): about 1 000 numbers in
+  `src/app` became tokens of the Harc scales or of the new `src/app/theme_roles.h` (sheet,
+  card, plot, bar and column sizes, `HEM_UI_STROKE_*`, `HEM_A_*` opacities, the plots' and the
+  3D view's data colours), with their values unchanged, so no pixel moves. The token check
+  `unit.ui_tokens` (`tests/lint/ui_tokens.py`) is now a gate with no baseline: a colour,
+  size, radius, stroke, opacity or type size written as a number in `src/app` fails it, as
+  does a float `#define` in a source file, and `unit.ui_tokens_self_test` checks the check.
+  Presentation follows [ISO 9241-112:2025](docs/standards.md#iso-9241-112) and
+  [ISO 9241-125:2017](docs/standards.md#iso-9241-125).
 
 ## [1.9.0] - 2026-12-16
 

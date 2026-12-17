@@ -74,7 +74,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     struct nk_style *s = &ctx->style;
     const float rs = hem_theme_radius(HEM_UI_R_SM) * scale;
     const float rm = hem_theme_radius(HEM_UI_R_MD) * scale;
-    const struct nk_color none = nk_rgba(0, 0, 0, 0);
+    const struct nk_color none = hem_nk(HEM_COL_NONE, 0);
 
     s->window.rounding = rm;
     s->window.border = 0.0f;
@@ -84,13 +84,13 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->window.contextual_border = 0.0f;
     s->window.tooltip_border = 0.0f;
     s->window.padding = nk_vec2(HEM_UI_PAD_X * scale, HEM_UI_PAD_Y * scale);
-    s->window.group_padding = nk_vec2(0, 2 * scale);
-    s->window.popup_padding = nk_vec2(6 * scale, 6 * scale);
-    s->window.combo_padding = nk_vec2(6 * scale, 6 * scale);
-    s->window.tooltip_padding = nk_vec2(8 * scale, 4 * scale);
+    s->window.group_padding = nk_vec2(0, HEM_UI_GROUP_PAD_Y * scale);
+    s->window.popup_padding = nk_vec2(HEM_UI_POPUP_PAD * scale, HEM_UI_POPUP_PAD * scale);
+    s->window.combo_padding = nk_vec2(HEM_UI_POPUP_PAD * scale, HEM_UI_POPUP_PAD * scale);
+    s->window.tooltip_padding = nk_vec2(HEM_UI_BUTTON_PAD_X * scale, HEM_UI_BUTTON_PAD_Y * scale);
     s->window.spacing = nk_vec2(HEM_UI_GAP * scale, HEM_UI_GAP * scale);
-    s->window.scrollbar_size = nk_vec2(6 * scale, 6 * scale);
-    s->window.min_row_height_padding = 6 * scale;
+    s->window.scrollbar_size = nk_vec2(HEM_UI_SCROLLBAR_W * scale, HEM_UI_SCROLLBAR_W * scale);
+    s->window.min_row_height_padding = HEM_UI_ROW_PAD * scale;
     s->window.border_color = none;
     s->window.fixed_background = nk_style_item_color(hem_nk(HEM_COL_PANEL, 255));
     s->window.background = hem_nk(HEM_COL_PANEL, 255);
@@ -101,7 +101,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->button.text_normal = hem_nk(HEM_COL_TEXT, 255);
     s->button.text_hover = hem_nk(HEM_COL_TITLE, 255);
     s->button.text_active = hem_nk(HEM_COL_TITLE, 255);
-    s->button.padding = nk_vec2(8 * scale, 4 * scale);
+    s->button.padding = nk_vec2(HEM_UI_BUTTON_PAD_X * scale, HEM_UI_BUTTON_PAD_Y * scale);
     s->contextual_button.rounding = rs;
     s->menu_button.rounding = rs;
 
@@ -109,7 +109,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->option.border = 0.0f;
 
     s->selectable.rounding = rs;
-    s->selectable.padding = nk_vec2(8 * scale, 2 * scale);
+    s->selectable.padding = nk_vec2(HEM_UI_BUTTON_PAD_X * scale, HEM_UI_SELECT_PAD_Y * scale);
     s->selectable.normal = nk_style_item_color(none);
     s->selectable.hover = nk_style_item_color(hem_nk(HEM_COL_HOVER, 255));
     s->selectable.pressed = nk_style_item_color(hem_nk(HEM_COL_PRESSED, 255));
@@ -124,9 +124,9 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->selectable.text_hover_active = hem_nk(HEM_COL_ON_PRIMARY, 255);
     s->selectable.text_pressed_active = hem_nk(HEM_COL_ON_PRIMARY, 255);
 
-    s->slider.rounding = 3.0f * scale;
-    s->slider.bar_height = 4.0f * scale;
-    s->slider.cursor_size = nk_vec2(14 * scale, 14 * scale);
+    s->slider.rounding = HEM_UI_R_TRACK * scale;
+    s->slider.bar_height = HEM_UI_SLIDER_TRACK_H * scale;
+    s->slider.cursor_size = nk_vec2(HEM_UI_SLIDER_KNOB * scale, HEM_UI_SLIDER_KNOB * scale);
     s->slider.normal = nk_style_item_color(none);
     s->slider.hover = nk_style_item_color(none);
     s->slider.active = nk_style_item_color(none);
@@ -174,7 +174,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
 
     s->edit.rounding = rs;
     s->edit.border = 0.0f;
-    s->edit.padding = nk_vec2(8 * scale, 4 * scale);
+    s->edit.padding = nk_vec2(HEM_UI_BUTTON_PAD_X * scale, HEM_UI_BUTTON_PAD_Y * scale);
     s->edit.text_normal = hem_nk(HEM_COL_TITLE, 255);
     s->edit.text_hover = hem_nk(HEM_COL_TITLE, 255);
     s->edit.text_active = hem_nk(HEM_COL_TITLE, 255);
@@ -189,10 +189,10 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->chart.rounding = rs;
     s->chart.border = 0.0f;
 
-    s->scrollh.rounding = 3.0f * scale;
-    s->scrollh.rounding_cursor = 3.0f * scale;
-    s->scrollv.rounding = 3.0f * scale;
-    s->scrollv.rounding_cursor = 3.0f * scale;
+    s->scrollh.rounding = HEM_UI_R_TRACK * scale;
+    s->scrollh.rounding_cursor = HEM_UI_R_TRACK * scale;
+    s->scrollv.rounding = HEM_UI_R_TRACK * scale;
+    s->scrollv.rounding_cursor = HEM_UI_R_TRACK * scale;
     s->scrollh.border = 0.0f;
     s->scrollv.border = 0.0f;
     s->scrollh.show_buttons = 0;
@@ -202,7 +202,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->tab.border = 0.0f;
     s->tab.background = nk_style_item_color(none);
     s->tab.text = hem_nk(HEM_COL_TEXT_DIM, 255);
-    s->tab.indent = 6.0f * scale;
+    s->tab.indent = HEM_UI_TREE_INDENT * scale;
     s->tab.node_minimize_button.normal = nk_style_item_color(none);
     s->tab.node_maximize_button.normal = nk_style_item_color(none);
     s->tab.node_minimize_button.hover = nk_style_item_color(none);
@@ -230,7 +230,7 @@ void hem_theme_apply(struct nk_context *ctx, float scale) {
     s->combo.button.hover = nk_style_item_color(none);
     s->combo.button.active = nk_style_item_color(none);
     s->combo.button.border = 0.0f;
-    s->combo.content_padding = nk_vec2(8 * scale, 4 * scale);
+    s->combo.content_padding = nk_vec2(HEM_UI_BUTTON_PAD_X * scale, HEM_UI_BUTTON_PAD_Y * scale);
 }
 
 void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
@@ -244,8 +244,9 @@ void hem_ui_section(struct nk_context *ctx, const char *title, float scale) {
     const struct nk_user_font *f = g_font_title ? g_font_title : ctx->style.font;
     const int n = (int)strlen(title);
     const float tw = f->width(f->userdata, f->height, title, n);
-    nk_draw_text(cv, nk_rect(b.x, b.y + b.h - f->height - 4.0f * scale, tw + 2, f->height), title,
-                 n, f, nk_rgba(0, 0, 0, 0), hem_nk(HEM_COL_TITLE, 255));
+    nk_draw_text(
+        cv, nk_rect(b.x, b.y + b.h - f->height - HEM_UI_TITLE_BASELINE * scale, tw + 2, f->height),
+        title, n, f, hem_nk(HEM_COL_NONE, 0), hem_nk(HEM_COL_TITLE, 255));
 }
 
 /* Rule (a): a status colour on glass sits on a solid patch. The patch holds the whole text
@@ -276,7 +277,7 @@ static int patched_label(struct nk_context *ctx, struct nk_rect b, const char *t
     const struct nk_rect t = nk_rect(x, w.y + 0.5f * (w.h - f->height), tw, f->height);
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     hem_ui_text_patch(cv, t, hex);
-    nk_draw_text(cv, nk_rect(t.x, t.y, t.w + 1.0f, t.h), text, n, f, nk_rgba(0, 0, 0, 0),
+    nk_draw_text(cv, nk_rect(t.x, t.y, t.w + 1.0f, t.h), text, n, f, hem_nk(HEM_COL_NONE, 0),
                  hem_nk(hem_ui_text_color(hex), 255));
     hem_ui_audit_patch(t, hex);
     return 1;

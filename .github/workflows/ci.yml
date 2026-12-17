@@ -615,7 +615,7 @@ jobs:
             cat format.patch
             exit 1
           fi
-      - name: Design tokens (the map's checks, the generated headers, no rims)
+      - name: Design tokens (the map's checks, the generated headers, no rims, tokens by role)
         env:
           HEM_CLANG_FORMAT: clang-format-18
         run: |
@@ -623,6 +623,8 @@ jobs:
           python3 tools/design_tokens.py check-header
           python3 tests/lint/no_rims.py .
           python3 tests/lint/radius_cap.py .
+          python3 tests/lint/ui_tokens.py --self-test
+          python3 tests/lint/ui_tokens.py .
       - name: Upload format patch
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
