@@ -121,7 +121,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   does a float `#define` in a source file, and `unit.ui_tokens_self_test` checks the check.
   Presentation follows [ISO 9241-112:2025](docs/standards.md#iso-9241-112) and
   [ISO 9241-125:2017](docs/standards.md#iso-9241-125).
-
 - CI: the ClusterFuzzLite build image (`.clusterfuzzlite/Dockerfile`) moves to the current
   OSS-Fuzz base builder, still pinned by its SHA-256 digest.
 
