@@ -40,6 +40,18 @@ workgroup-memory path. The reductions that use it: the FDTD field and kinetic en
 conjugate gradients' scalars, `shaders/numerics/linalg.wgsl`) and the compressible solver's
 fastest wave (`shaders/fluid_comp.wgsl`).
 
+Measured with `tests/bench/bench_numerics.c` (`bench.numerics` and
+`bench.numerics_workgroup`) on an Apple M3 Pro (Metal), best of three alternating rounds:
+
+| Case | Workgroup memory | Subgroups | Change |
+| --- | --- | --- | --- |
+| FDTD field energy, 3.31 M nodes (sums per second) | 352 | 502 | +43 % |
+| Sum of 16 M floats, result read back (ms) | 10.6 | 5.9 | 1.8x faster |
+| Poisson conjugate gradients, 128^3 nodes, 200 iterations (iterations per second) | 349 | 362 | +4 % |
+
+The conjugate gradients gain least: their stencil and vector updates, not the dot products,
+take most of each iteration.
+
 ## Poisson solves
 
 `A u = f` on the interior nodes of a box (`nx * ny * nz`, spacing `hx, hy, hz`), with `u = 0` on

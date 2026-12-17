@@ -15,7 +15,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   and the compressible solver's fastest wave. Each subgroup adds its values in registers and
   one thread adds the subgroups' sums in a fixed order, instead of a tree through workgroup
   memory. Results stay within the existing tolerances (tested on both paths);
-  `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. MEASURED.
+  `HEM_GPU_SUBGROUPS=0` keeps the workgroup-memory path. On an Apple M3 Pro (Metal):
+  the FDTD field energy of a 3.3 M-node grid 43 % faster (352 to 502 sums per second), a sum
+  of 16 M floats read back 1.8x faster (10.6 to 5.9 ms) and Poisson conjugate gradients on
+  128^3 nodes 4 % faster (349 to 362 iterations per second); `bench_numerics` (new, label
+  `bench`) measures both paths.
 
 ## [1.10.0] - 2026-12-17
 
