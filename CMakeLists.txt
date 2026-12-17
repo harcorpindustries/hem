@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hem VERSION 1.7.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
+project(hem VERSION 1.9.0 DESCRIPTION "GPU multiphysics world engine" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -91,6 +91,9 @@ set(HEM_CORE_SOURCES
   src/io/out_csv.c
   src/io/out_vti.c
   src/io/si_units.c
+  src/io/sha256.c
+  src/io/hemfile.c
+  src/io/run_state.c
   src/io/volume_map.c
   src/platform/thread.c
   src/platform/pool.c
@@ -139,6 +142,12 @@ set(HEM_CORE_SOURCES
   src/doc/doc.c
   src/doc/entity.c
   src/doc/ops.c
+  src/project/project.c
+  src/project/project_options.c
+  src/project/run.c
+  src/project/recorder.c
+  src/project/recording.c
+  src/project/meshes.c
 )
 
 # the CPU solver runs its loops on a thread pool
@@ -152,7 +161,7 @@ target_include_directories(hem_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(hem_core SYSTEM PRIVATE ${HEM_STB_DIR})
 target_compile_definitions(hem_core PUBLIC HEM_STATIC)
-target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson)
+target_link_libraries(hem_core PUBLIC wgpu_native Threads::Threads PRIVATE hem_cjson hem_zstd)
 if(UNIX)
   target_link_libraries(hem_core PUBLIC m)
 endif()
@@ -199,7 +208,7 @@ hem_set_warnings(hem_validation)
 add_executable(hem-cli src/cli/main_cli.c src/cli/cli_validate.c)
 hem_version_resource(hem-cli hem-cli "HEM command-line runner")
 target_include_directories(hem-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(hem-cli PRIVATE hem_core hem_validation)
+target_link_libraries(hem-cli PRIVATE hem_core hem_validation hem_cjson)
 hem_set_warnings(hem-cli)
 
 # ---------------------------------------------------------------- MCP server
@@ -216,6 +225,7 @@ add_library(hem_mcp STATIC
   src/mcp/tools_app.c
   src/mcp/tools_particles.c
   src/mcp/tools_world.c
+  src/mcp/tools_project.c
   src/mcp/tools_acoustics.c
   src/mcp/tools_fluid.c
   src/mcp/limits.c
@@ -245,6 +255,7 @@ hem_set_warnings(hem-mcp)
 if(HEM_BUILD_APP)
   hem_embed_files(HEM_APP_EMBEDS
     shaders/ui.wgsl
+    shaders/glass.wgsl
     shaders/slice.wgsl
     shaders/slice_quad.wgsl
     shaders/record.wgsl
@@ -254,10 +265,7 @@ if(HEM_BUILD_APP)
     "${HEM_FONT_FILE}"
     "${HEM_INTER_DIR}/Inter-Regular.ttf"
     "${HEM_INTER_DIR}/Inter-Medium.ttf"
-    assets/brand/harcorp_mark_256.png
-    assets/brand/harcorp_mark_64.png
     assets/brand/harcorp_wordmark.png
-    assets/brand/harcorp_wordmark_48.png
   )
   add_custom_target(hem_app_embeds DEPENDS ${HEM_APP_EMBEDS})
 
@@ -265,15 +273,22 @@ if(HEM_BUILD_APP)
     src/app/main_app.c
     src/app/a11y.c
     src/app/a11y_ak.c
+    src/app/a11y_json.c
     src/app/a11y_tree.c
     src/app/a11y_ui.c
     src/app/agent.c
+    src/app/agent_ui.c
     src/app/backdrop.c
     src/app/brand.c
+    src/app/brand_fit.c
     src/app/commands.c
     src/app/edit.c
+    src/app/glass.c
+    src/app/glass_region.c
+    src/app/glass_tint.c
     src/app/history.c
     src/app/inspect.c
+    src/app/live_resize.c
     src/app/logbuf.c
     src/app/menu.c
     src/app/panels.c
@@ -285,20 +300,28 @@ if(HEM_BUILD_APP)
     src/app/sound_view.c
     src/app/flow_view.c
     src/app/world_run.c
+    src/app/project_state.c
+    src/app/recovery.c
     src/app/prefs.c
     src/app/sim.c
     src/app/slice.c
     src/app/start.c
     src/app/timeline.c
+    src/app/timeline_marks.c
     src/app/view3d.c
     src/app/volume.c
+    src/app/welcome_bg.c
     src/app/tour.c
+    src/app/ui_drawdata.c
     src/app/ui_render.c
+    src/app/ui_scale.c
     src/app/ui_theme.c
     src/app/ui_widgets.c
     src/app/validation_sheet.c
     src/platform/file_dialog.c
     src/platform/gestures.c
+    src/platform/os_prefs.c
+    src/platform/modal_tick.c
     src/platform/paths.c
     src/platform/surface_glfw.c
   )
@@ -344,6 +367,10 @@ if(HEM_BUILD_APP)
       file(WRITE ${CMAKE_BINARY_DIR}/hem_icon.rc "1 ICON \"${_hem_ico}\"\n")
       target_sources(hem PRIVATE ${CMAKE_BINARY_DIR}/hem_icon.rc)
     endif()
+  endif()
+  if(WIN32)
+    # the system's display settings (src/platform/os_prefs.c): registry and SystemParametersInfo
+    target_link_libraries(hem PRIVATE advapi32 user32)
   endif()
   if(APPLE)
     # the menus in the system menu bar (Objective-C runtime from C)

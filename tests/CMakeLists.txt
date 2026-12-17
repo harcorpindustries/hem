@@ -35,8 +35,17 @@ add_test(NAME unit.click_queue COMMAND test_click_queue)
 hem_test_exe(test_options unit/test_options.c)
 target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
-hem_test_exe(test_contrast unit/test_contrast.c)
+hem_test_exe(test_contrast unit/test_contrast.c ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
+# the welcome screen's background: the page's text at 4.5:1 over every frame, no flashing
+hem_test_exe(test_welcome_bg unit/test_welcome_bg.c ${CMAKE_SOURCE_DIR}/src/app/welcome_bg.c
+             ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
+add_test(NAME unit.welcome_bg COMMAND test_welcome_bg)
+hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
+add_test(NAME unit.ui_scale COMMAND test_ui_scale)
+# the HARCORP wordmark's sizing: never under its least height, padding shrinks first
+hem_test_exe(test_brand_fit unit/test_brand_fit.c ${CMAKE_SOURCE_DIR}/src/app/brand_fit.c)
+add_test(NAME unit.brand_fit COMMAND test_brand_fit)
 # accessibility checks without a window (focus ring, target size, order, interface size)
 hem_test_exe(test_a11y unit/test_a11y.c ${CMAKE_SOURCE_DIR}/src/app/a11y.c
              ${CMAKE_SOURCE_DIR}/src/app/prefs.c ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
@@ -50,6 +59,12 @@ if(TARGET hem_accesskit)
   hem_accesskit_copy(test_a11y_tree)
 endif()
 add_test(NAME unit.a11y_tree COMMAND test_a11y_tree)
+# the same tree as JSON for agents (MCP app_ui_tree): ids, filters, caps and paging, changes
+# since a revision, roots, secrets and long text
+hem_test_exe(test_a11y_json unit/test_a11y_json.c ${CMAKE_SOURCE_DIR}/src/app/a11y_json.c
+             ${CMAKE_SOURCE_DIR}/src/app/a11y_tree.c)
+target_link_libraries(test_a11y_json PRIVATE hem_cjson)
+add_test(NAME unit.a11y_json COMMAND test_a11y_json)
 hem_test_exe(test_dft_decim unit/test_dft_decim.c)
 add_test(NAME unit.dft_decim COMMAND test_dft_decim)
 hem_test_exe(test_decomp unit/test_decomp.c)
@@ -129,6 +144,58 @@ add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+# the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
+hem_test_exe(test_hemfile unit/test_hemfile.c)
+target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
+add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
+# projects: round trips, settings and layout checked by their option sets, the MCP tools
+hem_test_exe(test_project unit/test_project.c)
+target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.project PROPERTIES FIXTURES_SETUP project_recording)
+# hem-cli replays a project's recording as pictures and values (the project unit.project leaves)
+add_test(NAME unit.cli_export_recording
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DIN=${CMAKE_BINARY_DIR}/test_project_rec.hem
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_recording
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_export_recording.cmake)
+set_tests_properties(unit.cli_export_recording PROPERTIES LABELS "unit" TIMEOUT 120
+                     FIXTURES_REQUIRED project_recording)
+if(TARGET hem_nuklear)
+  # the app writes and reads every project setting its option sets describe
+  hem_test_exe(test_project_app unit/test_project_app.c
+               ${CMAKE_SOURCE_DIR}/src/app/project_state.c)
+  target_link_libraries(test_project_app PRIVATE hem_nuklear glfw hem_cjson)
+  add_test(NAME unit.project_app COMMAND test_project_app)
+  set_tests_properties(unit.project_app PROPERTIES LABELS "unit" TIMEOUT 60)
+endif()
+# resume bit for bit through a project file: every engine and world module, on the CPU
+# (unit.resume) and the GPU (gpu.resume); and through hem-cli (unit.cli_resume)
+hem_test_exe(test_resume unit/test_resume.c)
+target_link_libraries(test_resume PRIVATE hem_cjson)
+add_test(NAME unit.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.resume PROPERTIES LABELS "unit" TIMEOUT 900)
+add_test(NAME gpu.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR} gpu)
+# software GPUs on CI runners take most of half an hour for every world module
+set_tests_properties(gpu.resume PROPERTIES LABELS "gpu" TIMEOUT 2700)
+add_test(NAME unit.cli_resume
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_resume
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_resume.cmake)
+set_tests_properties(unit.cli_resume PROPERTIES LABELS "unit" TIMEOUT 600)
+# hem-cli records a plane while a run goes on, into the project it saves
+add_test(NAME unit.cli_record
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_record
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_record.cmake)
+set_tests_properties(unit.cli_record PROPERTIES LABELS "unit" TIMEOUT 300)
+# crash recovery: which autosaved projects a start offers to recover
+hem_test_exe(test_recovery unit/test_recovery.c ${CMAKE_SOURCE_DIR}/src/app/recovery.c
+             ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
+add_test(NAME unit.recovery COMMAND ${CMAKE_COMMAND} -E env --
+         $<TARGET_FILE:test_recovery> ${CMAKE_BINARY_DIR}/recovery-test)
+set_tests_properties(unit.recovery PROPERTIES LABELS "unit" TIMEOUT 60)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/recovery-test)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
@@ -189,6 +256,12 @@ hem_test_exe(test_mcp_modern unit/test_mcp_modern.c)
 target_link_libraries(test_mcp_modern PRIVATE hem_mcp)
 add_test(NAME unit.mcp_modern COMMAND test_mcp_modern ${CMAKE_BINARY_DIR}/mcp-modern-out)
 set_tests_properties(unit.mcp_modern PROPERTIES LABELS "unit" TIMEOUT 600)
+# the app's UI tree over MCP with a stand-in app: app_ui_tree / app_ui_act only with the app,
+# arguments passed on, the hem://ui/tree resource and its subscribers
+hem_test_exe(test_mcp_ui unit/test_mcp_ui.c)
+target_link_libraries(test_mcp_ui PRIVATE hem_mcp)
+add_test(NAME unit.mcp_ui COMMAND test_mcp_ui ${CMAKE_BINARY_DIR}/mcp-ui-out)
+set_tests_properties(unit.mcp_ui PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_mcp_doc unit/test_mcp_doc.c)
 target_link_libraries(test_mcp_doc PRIVATE hem_mcp)
 add_test(NAME unit.mcp_doc COMMAND test_mcp_doc ${CMAKE_BINARY_DIR}/mcp-doc-out)
@@ -205,11 +278,33 @@ if(Python3_FOUND)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 if(Python3_FOUND)
-  # the app's drawing code uses the design tokens of theme.h (ISO 9241-112, 9241-125)
+  # every colour, radius, size and type size the app draws is a token by role (ISO 9241-112,
+  # 9241-125; PLAN.md Phase 12c item 3)
   add_test(NAME unit.ui_tokens
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py
                    ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit.ui_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
+  # ... and the check itself fails on the literals it is meant to catch
+  add_test(NAME unit.ui_tokens_self_test
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py --self-test)
+  set_tests_properties(unit.ui_tokens_self_test PROPERTIES LABELS "unit" TIMEOUT 60)
+
+  # no rim, border or stroke on glass, switches or controls (DESIGN.md, "No rims, no borders")
+  add_test(NAME unit.no_rims
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/no_rims.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.no_rims PROPERTIES LABELS "unit" TIMEOUT 60)
+  # no corner radius above 8 px at 1x (DESIGN.md, "Corner radii")
+  add_test(NAME unit.radius_cap
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/radius_cap.py
+                   ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit.radius_cap PROPERTIES LABELS "unit" TIMEOUT 60)
+
+  # the design-token map's checks are its tokens' (tools/design_tokens.py)
+  add_test(NAME unit.design_tokens
+           COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/design_tokens.py check
+                   ${CMAKE_SOURCE_DIR}/docs/design/harc-tokens.json)
+  set_tests_properties(unit.design_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
 
   # numbers on screen go through the SI helpers (ISO 80000-1, SI Brochure)
   add_test(NAME unit.units_on_screen
@@ -228,6 +323,26 @@ add_test(NAME unit.history COMMAND test_history ${CMAKE_SOURCE_DIR}/examples)
 hem_test_exe(test_logbuf unit/test_logbuf.c ${CMAKE_SOURCE_DIR}/src/app/logbuf.c)
 add_test(NAME unit.logbuf COMMAND test_logbuf)
 set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
+# frames drawn while a window is resized: never nested, only in the loop's wait, not at 0 x 0
+hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
+add_test(NAME unit.live_resize COMMAND test_live_resize)
+set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
+# the timeline's loop and markers: points, markers and playback over recorded frames
+hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
+add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
+set_tests_properties(unit.timeline_marks PROPERTIES LABELS "unit" TIMEOUT 60)
+if(TARGET hem_nuklear)
+  # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
+  # the buffer cap drawn by whole commands
+  # the glass blur drawn only where each container needs it gives the same backdrop
+  hem_test_exe(test_glass_region unit/test_glass_region.c ${CMAKE_SOURCE_DIR}/src/app/glass_region.c)
+  add_test(NAME unit.glass_region COMMAND test_glass_region)
+  set_tests_properties(unit.glass_region PROPERTIES LABELS "unit" TIMEOUT 120)
+  hem_test_exe(test_ui_drawdata unit/test_ui_drawdata.c ${CMAKE_SOURCE_DIR}/src/app/ui_drawdata.c)
+  target_link_libraries(test_ui_drawdata PRIVATE hem_nuklear)
+  add_test(NAME unit.ui_drawdata COMMAND test_ui_drawdata)
+  set_tests_properties(unit.ui_drawdata PROPERTIES LABELS "unit" TIMEOUT 120)
+endif()
 if(APPLE)
   # the system menu bar built from a menu model, without an event loop
   hem_test_exe(test_menubar unit/test_menubar.c ${CMAKE_SOURCE_DIR}/src/platform/menubar_macos.c)
@@ -237,9 +352,13 @@ if(APPLE)
 endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
+                     unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
+                     unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.a11y unit.a11y_tree
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.welcome_bg
+                     unit.ui_scale unit.brand_fit
+                     unit.a11y unit.a11y_tree
+                     unit.a11y_json
                      unit.colormap_cvd
                      unit.parse_num
                      PROPERTIES LABELS "unit")
@@ -447,11 +566,19 @@ add_test(NAME unit.cli_run_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --cpu --steps 200
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_cpu.csv)
 set_tests_properties(unit.cli_run_cpu PROPERTIES LABELS "unit")
+# hem-cli projects: a scene saved as a project, inspected and checked, its scene exported,
+# and run from the project (docs/hem-format.md)
+add_test(NAME unit.cli_project
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DSCENE=${CMAKE_SOURCE_DIR}/examples/pec_cavity.json
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_project
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_project.cmake)
+set_tests_properties(unit.cli_project PROPERTIES LABELS "unit" TIMEOUT 300)
 
 # ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)
   add_test(NAME gui.smoke
-           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke.png)
   set_tests_properties(gui.smoke PROPERTIES LABELS "gui" TIMEOUT 600)
   add_test(NAME gui.smoke_3d
@@ -467,6 +594,71 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_timeline.png)
   set_tests_properties(gui.smoke_timeline PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the timeline row close up: live, and reviewing a recorded frame, wide and narrow
+  add_test(NAME gui.smoke_timeline_row
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row.png)
+  add_test(NAME gui.smoke_timeline_row_review
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_review.png)
+  add_test(NAME gui.smoke_timeline_row_narrow
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_narrow.png)
+  # the loop (25 to 75 %) and three markers on the track, replaying at 40 %
+  add_test(NAME gui.smoke_timeline_row_marks
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
+                   --timeline-marks
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_marks.png)
+  set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
+                       gui.smoke_timeline_row_marks
+                       gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the 3D view's bottom band: the timeline, the volume's colour bar and its labels, and the
+  # navigation hint on its own row never drawn over one another (hem --draw-check-here); and
+  # the toolbar's glass over a PEC plate close up
+  add_test(NAME gui.overlap_3d
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --volume iso
+                   --draw-check-here --screenshot ${CMAKE_BINARY_DIR}/smoke_overlap_3d.png)
+  add_test(NAME gui.overlap_3d_narrow
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 900x700 --view 3d --volume iso
+                   --draw-check-here --screenshot ${CMAKE_BINARY_DIR}/smoke_overlap_3d_narrow.png)
+  add_test(NAME gui.smoke_3d_toolbar_zoomed
+           COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --view 3d --zoom3d 9
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_zoomed.png)
+  # the 3D toolbar never reaches out of the view (a11y_check_regions): narrow windows and
+  # interface sizes from 75 % to 200 %, where it folds Fit and X, Y, Z into its More menu and
+  # then its switches to the switch alone; and that menu open
+  foreach(case 1024x640:75 1024x640:100 1280x800:100 1440x900:125 1536x960:150
+               1600x900:175 2048x1280:200)
+    string(REPLACE ":" ";" _c ${case})
+    list(GET _c 0 _size)
+    list(GET _c 1 _pct)
+    add_test(NAME gui.a11y_3d_${_size}_${_pct}
+             COMMAND hem --a11y-test --smoke-steps 2 --view 3d --size ${_size} --ui-size ${_pct})
+    set_tests_properties(gui.a11y_3d_${_size}_${_pct} PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  # the controls as vector shapes, close up, at 75 % to 200 % (DESIGN.md, "Rendering the
+  # interface"): the run buttons, the switches, the scrubber
+  foreach(pct 75 100 150 200)
+    add_test(NAME gui.smoke_controls_${pct}
+             COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1920x1080 --view 3d
+                     --ui-size ${pct} --controls-shot ${CMAKE_BINARY_DIR}/smoke_controls_${pct})
+    set_tests_properties(gui.smoke_controls_${pct} PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  # the playback bar after a run: in 3D, the slice, 3D, the slice, on another plane (with
+  # Recorded plane) and back; the switches don't move the plane (hem --timeline-views-test)
+  add_test(NAME gui.timeline_views
+           COMMAND hem --smoke-test 100 --smoke-steps 60 --size 1600x900 --timeline-views-test)
+  set_tests_properties(gui.timeline_views PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  add_test(NAME gui.smoke_3d_toolbar_more
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1280x800 --view 3d --more3d
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_3d_toolbar_more.png)
+  set_tests_properties(gui.overlap_3d gui.overlap_3d_narrow gui.smoke_3d_toolbar_zoomed
+                       gui.smoke_3d_toolbar_more PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the smallest window the layout is made for, and a 150 % display scale
   add_test(NAME gui.smoke_narrow
@@ -521,9 +713,25 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_checks PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start
-           COMMAND hem --start --smoke-test 20 --size 1600x900
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the welcome screen's background under the page's glass (DESIGN.md, "Start screen"): its
+  # lights halfway through their drift, and the same page held still under Reduce Motion; then
+  # the frames drawn while it moves (at most 15 a second) and while it is still (idle)
+  add_test(NAME gui.smoke_start_glass
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --welcome-time 16
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_glass.png)
+  add_test(NAME gui.smoke_start_reduced
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --reduce-motion
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_reduced.png)
+  add_test(NAME gui.idle_welcome
+           COMMAND hem --start --idle-test 3 --welcome-motion --size 1600x900)
+  add_test(NAME gui.idle_welcome_reduced
+           COMMAND hem --start --idle-test 3 --welcome-motion --reduce-motion --size 1600x900)
+  set_tests_properties(gui.smoke_start_glass gui.smoke_start_reduced gui.idle_welcome
+                       gui.idle_welcome_reduced PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # menus and sheets: File with its Export submenu, Display with Component at the smallest
   # window, Insert, View and Display (group captions), the keyboard shortcuts sheet and the
@@ -560,8 +768,44 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
   # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
+  # projects (docs/hem-format.md): a paused run opened and resumed, a recording replayed, the
+  # recovery dialog, Settings > Projects, the welcome screen's recent projects with their
+  # state and actions, and the recording budget under Run; each writes a screenshot
+  add_test(NAME gui.projects_setup
+           COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                   -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/gui_projects
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/gui_projects_setup.cmake)
+  set_tests_properties(gui.projects_setup PROPERTIES LABELS "gui" TIMEOUT 600
+                       FIXTURES_SETUP gui_projects)
+  set(_gp ${CMAKE_BINARY_DIR}/gui_projects)
+  function(hem_gui_project name config expect)
+    add_test(NAME gui.${name}
+             COMMAND ${CMAKE_COMMAND} -DHEM=$<TARGET_FILE:hem> -DCONFIG=${_gp}/${config}
+                     -DSHOT=${CMAKE_BINARY_DIR}/smoke_${name}.png "-DEXPECT=${expect}"
+                     "-DARGS=${ARGN}" -P ${CMAKE_CURRENT_SOURCE_DIR}/gui_project.cmake)
+    set_tests_properties(gui.${name} PROPERTIES LABELS "gui" TIMEOUT 600
+                         FIXTURES_REQUIRED gui_projects)
+  endfunction()
+  hem_gui_project(project_open cfg_plain "the run is back at step 300"
+                  ${_gp}/projects/paused.hem --smoke-test 30 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(project_resume cfg_plain "the run is back at step 300"
+                  ${_gp}/projects/paused.hem --open-mode resume --smoke-test 40
+                  --smoke-steps 6 --size 1600x900)
+  hem_gui_project(project_replay cfg_plain "25 recorded frames"
+                  ${_gp}/projects/replay.hem --open-mode replay --smoke-test 60 --smoke-steps 0
+                  --size 1600x900)
+  hem_gui_project(project_recovery cfg_recovery "recovery: .* is waiting"
+                  --offer-recovery --smoke-test 30 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(settings_projects cfg_plain ""
+                  --smoke-test 20 --size 1600x900 --sheet settings:4)
+  hem_gui_project(recent_projects cfg_recent ""
+                  --start --smoke-test 20 --size 1600x900)
+  hem_gui_project(recent_projects_narrow cfg_recent ""
+                  --start --smoke-test 20 --size 1024x640)
+  hem_gui_project(recording_budget cfg_plain ""
+                  ${_gp}/projects/cavity.hem --smoke-test 20 --smoke-steps 0 --size 1600x900)
   add_test(NAME gui.smoke_settings
-           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:2
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
   foreach(item plane_wave port monitor photon_detector far_field)
     add_test(NAME gui.smoke_edit_${item}
@@ -610,12 +854,189 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_validation PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_about
-           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_about.png)
   set_tests_properties(gui.smoke_about PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # glass drawn solid, as under the system's Reduce Transparency or Increase Contrast, and
+  # with Reduce Motion (DESIGN.md, "Glass", rule (c))
+  # the adaptive tint: glass over the bright running field, over the 3D view and over dark
+  # chrome (DESIGN.md, "Glass": the tint follows the brightest backdrop under each container)
+  # a Slice drag during a run: frame times against the same run without the drag; fails when
+  # the drag's p95 is over 33 ms and 1.5 times the running baseline (main_app.c, drag_time);
+  # the _before run reports the same without the drag's frame budget, for comparison
+  add_test(NAME gui.slice_drag
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  # the glass's frame cost: the same timing in the slice and the 3D view, glass on and drawn
+  # solid (DESIGN.md, "Glass", Cost)
+  add_test(NAME gui.glass_cost_slice COMMAND hem --smoke-test 260 --drag-slice --size 1600x900)
+  add_test(NAME gui.glass_cost_slice_solid
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --reduce-transparency)
+  add_test(NAME gui.glass_cost_3d
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --view 3d)
+  add_test(NAME gui.glass_cost_3d_solid
+           COMMAND hem --smoke-test 260 --drag-slice --size 1600x900 --view 3d
+                   --reduce-transparency)
+  set_tests_properties(gui.glass_cost_slice gui.glass_cost_slice_solid gui.glass_cost_3d
+                       gui.glass_cost_3d_solid PROPERTIES LABELS "gui" TIMEOUT 1200
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  add_test(NAME gui.slice_drag_before
+           COMMAND hem --smoke-test 260 --drag-slice --no-drag-budget --size 1600x900)
+  set_tests_properties(gui.slice_drag gui.slice_drag_before PROPERTIES LABELS "gui" TIMEOUT 1200
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  add_test(NAME gui.smoke_glass_field
+           COMMAND hem --smoke-test 60 --smoke-steps 40 --size 1600x900 --context slice
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
+  add_test(NAME gui.smoke_glass_3d
+           COMMAND hem --smoke-test 60 --smoke-steps 20 --size 1600x900 --view 3d
+                   --menu display:component
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_3d.png)
+  add_test(NAME gui.smoke_glass_dark
+           COMMAND hem --smoke-test 30 --size 1600x900 --menu file
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_dark.png)
+  set_tests_properties(gui.smoke_glass_field gui.smoke_glass_3d gui.smoke_glass_dark PROPERTIES
+                       LABELS "gui" TIMEOUT 900
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  add_test(NAME gui.smoke_menu_solid
+           COMMAND hem --smoke-test 30 --smoke-steps 6 --size 1600x900 --menu file:export
+                   --reduce-transparency --reduce-motion
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_solid.png)
+  add_test(NAME gui.smoke_about_solid
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet about --increase-contrast
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_about_solid.png)
+  set_tests_properties(gui.smoke_menu_solid gui.smoke_about_solid PROPERTIES LABELS "gui"
+                       TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # glass menus and sheets at desktop sizes: the smallest window (1024 x 640), 1920 x 1080 at
+  # 1x and 2x, and 200 % text (WCAG 2.2 1.4.4, 1.4.10): nothing clipped or overlapping
+  foreach(size small fhd fhd2x)
+    if(size STREQUAL "small")
+      set(_args --size 1024x640)
+    elseif(size STREQUAL "fhd")
+      set(_args --size 1920x1080)
+    else()
+      set(_args --size 1920x1080 --scale 2)
+    endif()
+    add_test(NAME gui.smoke_menu_${size}
+             COMMAND hem --smoke-test 30 --smoke-steps 6 ${_args} --menu file:export
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_menu_${size}.png)
+    add_test(NAME gui.smoke_settings_${size}
+             COMMAND hem --smoke-test 20 ${_args} --sheet settings:1
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_settings_${size}.png)
+    add_test(NAME gui.smoke_about_${size}
+             COMMAND hem --smoke-test 20 ${_args} --sheet about
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_about_${size}.png)
+    add_test(NAME gui.a11y_${size} COMMAND hem --a11y-test --smoke-steps 2 ${_args})
+    set_tests_properties(gui.smoke_menu_${size} gui.smoke_settings_${size}
+                         gui.smoke_about_${size} gui.a11y_${size} PROPERTIES LABELS "gui"
+                         TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  endforeach()
+  # adaptive size on simulated monitors (HEM_SCREEN: mode, physical mm and the system's
+  # scale), each with its screenshot and the keyboard walk at 200 % text: a 13 in laptop, 24,
+  # 27 and 32 in desktops (DESIGN.md, "Adaptive size")
+  foreach(screen laptop13 desk24 desk27 desk32_15 desk32_2)
+    if(screen STREQUAL "laptop13")
+      set(_size 2560x1600)
+      set(_env "HEM_SCREEN=2560x1600:286x179:2")
+    elseif(screen STREQUAL "desk24")
+      set(_size 1920x1080)
+      set(_env "HEM_SCREEN=1920x1080:531x299:1")
+    elseif(screen STREQUAL "desk27")
+      set(_size 2560x1440)
+      set(_env "HEM_SCREEN=2560x1440:597x336:1")
+    elseif(screen STREQUAL "desk32_15")
+      set(_size 3840x2160)
+      set(_env "HEM_SCREEN=3840x2160:708x399:1.5")
+    else()
+      set(_size 3840x2160)
+      set(_env "HEM_SCREEN=3840x2160:708x399:2")
+    endif()
+    add_test(NAME gui.smoke_screen_${screen}
+             COMMAND hem --smoke-test 30 --smoke-steps 6 --size ${_size}
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_screen_${screen}.png)
+    add_test(NAME gui.smoke_screen_${screen}_comfortable
+             COMMAND hem --smoke-test 30 --smoke-steps 6 --size ${_size} --ui-size comfortable
+                     --screenshot ${CMAKE_BINARY_DIR}/smoke_screen_${screen}_comfortable.png)
+    add_test(NAME gui.a11y_size_${screen}
+             COMMAND hem --a11y-test --smoke-steps 2 --size ${_size} --ui-size 200)
+    set_tests_properties(gui.smoke_screen_${screen} gui.smoke_screen_${screen}_comfortable
+                         gui.a11y_size_${screen} PROPERTIES
+                         LABELS "gui" TIMEOUT 1800
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config;${_env}")
+  endforeach()
+  # Settings > Appearance: drag the Interface size slider (the window rescales under the
+  # pointer), let go, pick Off in the Glass menu, drag the slider back, then Cmd/Ctrl + and -
+  # with the sheet open; each must take effect (hem --size-slider-test)
+  add_test(NAME gui.size_slider
+           COMMAND hem --size-slider-test --size 1600x900 --screenshot ${CMAKE_BINARY_DIR}/smoke_size_slider.png)
+  # the same with the welcome screen behind the sheet, from a size other than 100 %
+  add_test(NAME gui.size_slider_welcome
+           COMMAND hem --start --ui-size 85 --size-slider-test --size 1600x900
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_size_slider_welcome.png)
+  set_tests_properties(gui.size_slider gui.size_slider_welcome PROPERTIES LABELS "gui"
+                       TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  add_test(NAME gui.smoke_settings_200
+           COMMAND hem --smoke-test 20 --size 1600x900 --ui-size 200 --sheet settings:1
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_settings_200.png)
+  # 200 % in the smallest window the layout supports: 1024 x 640 logical px, so 2048 x 1280
+  # framebuffer px at 200 % (the window can't be made smaller at that size)
+  add_test(NAME gui.a11y_small_200
+           COMMAND hem --a11y-test --smoke-steps 2 --size 2048x1280 --ui-size 200)
+  set_tests_properties(gui.smoke_settings_200 gui.a11y_small_200 PROPERTIES LABELS "gui"
+                       TIMEOUT 900 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the HARCORP wordmark at 200 %: the welcome screen's header and the About sheet
+  add_test(NAME gui.smoke_start_2x
+           COMMAND hem --start --smoke-test 20 --size 1920x1080 --scale 2 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_2x.png)
+  add_test(NAME gui.smoke_about_2x
+           COMMAND hem --smoke-test 20 --size 1920x1080 --scale 2 --sheet about --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_about_2x.png)
+  set_tests_properties(gui.smoke_start_2x gui.smoke_about_2x PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the HARCORP wordmark at other desktop sizes, display scales and the largest text size:
+  # each run checks its size (never under 16 logical px), room and overlap (--brand-check)
+  add_test(NAME gui.brand_start_720
+           COMMAND hem --start --size 1280x720 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_720.png)
+  add_test(NAME gui.brand_start_900
+           COMMAND hem --start --size 1440x900 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_900.png)
+  add_test(NAME gui.brand_start_1440
+           COMMAND hem --start --size 2560x1440 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_1440.png)
+  add_test(NAME gui.brand_start_2160
+           COMMAND hem --start --size 3840x2160 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_2160.png)
+  add_test(NAME gui.brand_start_min_2x
+           COMMAND hem --start --size 2048x1280 --scale 2 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_min_2x.png)
+  add_test(NAME gui.brand_start_3x
+           COMMAND hem --start --size 3840x2160 --scale 3 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_3x.png)
+  add_test(NAME gui.brand_start_text200
+           COMMAND hem --start --size 1920x1080 --ui-size 200 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_start_text200.png)
+  add_test(NAME gui.brand_about_720
+           COMMAND hem --sheet about --size 1280x720 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_720.png)
+  add_test(NAME gui.brand_about_2160
+           COMMAND hem --sheet about --size 3840x2160 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_2160.png)
+  add_test(NAME gui.brand_about_3x
+           COMMAND hem --sheet about --size 3840x2160 --scale 3 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_3x.png)
+  add_test(NAME gui.brand_about_text200
+           COMMAND hem --sheet about --size 1920x1080 --ui-size 200 --smoke-test 20 --brand-check
+                   --screenshot ${CMAKE_BINARY_DIR}/brand_about_text200.png)
+  set_tests_properties(gui.brand_start_720 gui.brand_start_900 gui.brand_start_1440
+                       gui.brand_start_2160 gui.brand_start_min_2x gui.brand_start_3x
+                       gui.brand_start_text200 gui.brand_about_720 gui.brand_about_2160
+                       gui.brand_about_3x gui.brand_about_text200
+                       PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start_narrow
-           COMMAND hem --start --smoke-test 20 --size 1024x640
+           COMMAND hem --start --smoke-test 20 --size 1024x640 --brand-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start_narrow.png)
   # a 600 nm domain with 5 nm cells: rulers, readouts and editors in nm, THz and fs
   add_test(NAME gui.smoke_nano
@@ -717,6 +1138,45 @@ if(HEM_BUILD_APP)
                      $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/smoke_agent.png)
     set_tests_properties(gui.smoke_agent PROPERTIES LABELS "gui" TIMEOUT 600
                          ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the UI tree over MCP with screen-reader support off (the flag, then the environment
+    # variable): read it, act on a switch and a value field, open and close Settings
+    add_test(NAME gui.agent_ui_tree
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_ui_tree.py
+                     $<TARGET_FILE:hem> flag)
+    add_test(NAME gui.agent_ui_tree_env
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/agent_ui_tree.py
+                     $<TARGET_FILE:hem> env)
+    set_tests_properties(gui.agent_ui_tree gui.agent_ui_tree_env PROPERTIES LABELS "gui"
+                         TIMEOUT 600 ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # thousands of point sources (a Rodin coil, 2638 sources): 3D, then the XY slice; no
+    # frame's UI draw data overflows and no labels on the view overlap (hem --draw-check)
+    add_test(NAME gui.smoke_many_sources
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/many_sources.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
+    set_tests_properties(gui.smoke_many_sources PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the solver goes on while the system holds the frame loop (a menu of the menu bar open,
+    # on macOS a real one): hem --modal-run-test (DESIGN.md, "Frames during system loops")
+    add_test(NAME gui.modal_run
+             COMMAND hem --smoke-test 40 --smoke-steps 6 --size 1600x900 --modal-run-test)
+    set_tests_properties(gui.modal_run PROPERTIES LABELS "gui" TIMEOUT 600
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the window resized as a drag on its edge does: frames drawn only by the resize
+    # callbacks, each at the framebuffer's size, none inside another, the last one laid out
+    # as a fresh launch at that size (screenshots smoke_resize_<W>x<H>.png)
+    add_test(NAME gui.live_resize
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/live_resize.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR})
+    set_tests_properties(gui.live_resize PROPERTIES LABELS "gui" TIMEOUT 900
+                         ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+    # the layout on the display at hand (1x under xvfb): framebuffer == window x scale, the
+    # UI scale is the display's, every area and UI window (the welcome screen and the
+    # Settings sheet too) inside the framebuffer; CI runs the same script on 2x and 1.5x
+    # displays (docs/testing.md "HiDPI displays")
+    add_test(NAME gui.hidpi_layout
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/gui/hidpi_layout.py
+                     $<TARGET_FILE:hem> ${CMAKE_BINARY_DIR}/hidpi-display)
+    set_tests_properties(gui.hidpi_layout PROPERTIES LABELS "gui" TIMEOUT 900)
   endif()
   add_test(NAME gui.tour_record
            COMMAND hem --tour ${CMAKE_SOURCE_DIR}/examples --record ${CMAKE_BINARY_DIR}/tour.mp4

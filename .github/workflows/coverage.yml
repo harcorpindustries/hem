@@ -30,7 +30,10 @@ jobs:
   coverage:
     name: coverage (gcc, gcov)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # the instrumented GUI suite takes 50 to 60 minutes with the glass panels drawn over the
+    # live view, more on a slow runner; with the build and the unit and GPU tests the job
+    # needs more than 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install packages
@@ -61,11 +64,18 @@ jobs:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
         run: ctest --test-dir build -L gpu --output-on-failure
       - name: GUI tests (xvfb, software adapter)
+        # the timing runs (slice drag, glass cost), the close-ups, the larger 3D walks and the
+        # run to the end (timeline_views) are left to ci.yml: instrumented they would pass the
+        # job's time, and they add no code the others don't reach
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
+          # as in ci.yml: a monitor with no physical size, and an X screen as large as the
+          # largest test window (3840 x 2160), or the server shrinks the window to it
+          HEM_SCREEN: "3840x2160:0x0:1"
         run: >-
-          xvfb-run -a -s "-screen 0 1920x1080x24"
-          ctest --test-dir build -L gui --output-on-failure -E "^gui\.(tour_record|perf_beam|perf_plasma)$"
+          xvfb-run -a -s "-screen 0 3840x2160x24"
+          ctest --test-dir build -L gui --output-on-failure
+          -E "^gui\.(tour_record|perf_beam|perf_plasma|slice_drag.*|glass_cost_.*|smoke_controls_.*|smoke_screen_.*_comfortable|a11y_3d_(1440|1536|1600|2048).*|timeline_views)$"
       - name: Report
         if: always()
         run: |

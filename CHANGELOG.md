@@ -9,6 +9,425 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- The timeline gets a loop and markers. I and O set the loop's in and out point at the frame
+  on screen (Shift clears them); playback then goes round the loop. M adds a marker and
+  Shift+M removes it; Up and Down go to the previous and next one. On the track the loop is
+  the track twice as thick between two white ticks and a marker is a white diamond above it,
+  so shape, not colour, tells them apart ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). Every
+  command is in the bar's new **Loop and markers** button (keyboard and screen-reader
+  reachable), the timeline's context menu, Simulation > Loop and markers and Go to marker, and
+  the command palette. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `timeline_seek` takes
+  `loop_in`, `loop_out`, `clear_loop`, `add_marker`, `remove_marker`, `clear_markers` and
+  `marker`, and the state reports `timeline.loop` and `timeline.markers`. New tests
+  `unit.timeline_marks` and `gui.smoke_timeline_row_marks`.
+- The welcome screen sits on glass over a bright, slow background: three soft lights drifting
+  on 32, 40 and 36 s cycles and two faint ripples on a 20 s cycle, as in the approved
+  mock-ups. Nothing flashes ([WCAG 2.2](docs/standards.md#wcag) 2.3.1: no point changes by a
+  tenth of its luminance within a third of a second), and the page's adaptive glass tint keeps
+  its text at 4.5:1 over every frame (1.4.3); `unit.welcome_bg` checks both. It holds still
+  under Reduce Motion, while HEM's window is in the background, with glass drawn solid, or when
+  paused with the page's **Pause background** button (2.2.2), Settings > Appearance > Moving
+  welcome background, or MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view
+  `welcome_motion`; the state's `view.welcome_background` says `moving`, `still` or `hidden`.
+  While it is the only thing moving, the app draws 15 frames a second and no more, and goes
+  idle as before once it is still. New tests `gui.smoke_start_glass`,
+  `gui.smoke_start_reduced`, `gui.idle_welcome` and `gui.idle_welcome_reduced`.
+- The `.hem` project container (Phase 11b, first part): a versioned header, chunks compressed
+  with Zstandard ([RFC 8878](docs/standards.md#zstd)) and checked by SHA-256
+  ([FIPS 180-4](docs/standards.md#sha2)), binary32 ([IEEE 754-2019](docs/standards.md#ieee-754))
+  arrays byte-shuffled before compression, and a JSON ([RFC 8259](docs/standards.md#json))
+  manifest found from a fixed trailer, so a large file opens without reading its chunks. The
+  reader treats every file as untrusted (size and count limits, every offset, name and digest
+  checked, non-finite values refused) and says which format and HEM a newer file needs; the
+  writer saves through a `.part` file that is flushed, read back and checked before it
+  replaces the target. Specified in [docs/hem-format.md](docs/hem-format.md) with the media
+  type `application/vnd.harcorp.hem` ([RFC 6838](docs/standards.md#media-types)); tested by
+  `unit.hemfile` and the new `hemfile` fuzz target. Zstandard 1.6.0 (BSD-3-Clause) joins the
+  pinned dependencies.
+- Projects: File > Save and Save as… (Cmd/Ctrl+S, Cmd/Ctrl+Shift+S) write a `.hem` project
+  with the scene and its materials, the view settings (view, slice, 3D camera, volume, run
+  speed, particles, Flow and Sound views, selection, hidden objects) and the workspace layout
+  (columns, panels, focus, view and panel windows); File > Open… takes a project or a scene
+  file, and a project reopens as it was left. A scene opened from `.json` is still saved to
+  its own file by Save, and File > Export > Scene (.json)… writes the scene alone. The same
+  in `hem-cli project save | info | export-scene` (and `run`, `sparams` and `world` take a
+  project) and in MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `project_save`,
+  `project_open` and `project_info` (`scene_open` opens projects too; on the app's scene
+  they act through the app, also as `app_control` actions). The parameters of Save and Open
+  are the option sets `op.project.save` and `op.project.open`, from which MCP's input
+  schemas are now made, and a project's settings and layout are checked against
+  `project.settings` and `project.layout`. New tests `unit.project`, `unit.project_app` and
+  `unit.cli_project`.
+- Resume a run bit for bit: a project keeps the run's state (Save's `run`, on by default),
+  losslessly; opening it brings the run back paused where it stopped, and it then goes on
+  exactly as a run that never stopped. This covers the time-domain solver on the CPU, the GPU
+  and several GPUs (fields, absorbing layers, plane waves, dispersive materials, ports,
+  monitors, probes, charged particles and their random-number state) and every world module
+  (em, heat, acoustics, fluid, particles, source, relaxation). `hem-cli run --stop-at K
+  --save-project F.hem` and `run F.hem --resume`, `hem-cli world --save-project / --resume`,
+  and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `project_save` with `job` or `world` and
+  `project_open` with mode `resume` (a paused job for `job_continue`, an open world). A
+  changed scene, another backend or a part that does not fit is refused with the reason.
+  New tests `unit.resume`, `gpu.resume` and `unit.cli_resume` run N steps against K, save,
+  reopen and N - K, and compare bit for bit.
+- Replay without running again: a project keeps the run's recording (the timeline's frames,
+  all six field components on the recorded plane, and every probe). Opening it loads the
+  recording into the timeline; MCP `project_open` mode `replay` plays it. Recordings are
+  exact by default; Settings > Projects (and `project_save`'s `recording_error_e` and
+  `recording_error_h`) can keep them within an absolute error bound per field, stored with
+  every frame (the container's new `quant` filter) and shown above the colour bar, in MCP
+  answers and in exported files; never for the run or the probes. New: Settings >
+  Projects (keep the run, keep the recording, recording precision), MCP
+  `project_recording`, and `hem-cli project export-recording` (PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) or CSV ([RFC 4180](docs/standards.md#csv)) frames, probes,
+  recording.json). Tests `unit.project`, `unit.hemfile` (bounded round trip) and
+  `unit.cli_export_recording`.
+- Autosave and crash recovery: Settings > Projects > Autosave (off, or every 1 to 15
+  minutes; 5 by default) keeps a copy of changed work, its run included, in the recovery
+  folder, one per running HEM beside a lock with its process id. After a session that did
+  not close, the next start asks "Recover unsaved work?" (Recover, Discard, Not now); the
+  recovered work is unsaved and belongs to its own file. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `project_autosave` and `project_recovery` (app
+  link), `app_control` actions `autosave` and `recovery`, and `hem-cli run --autosave MIN`
+  (the project is saved as the run goes). Tests `unit.recovery` and `unit.cli_resume`.
+- The welcome screen's recent projects say what each is, read from its manifest alone: its
+  title and its run's state ("Not run", "Paused at step 400 of 1000", "Done", "Failed: …"),
+  and offer one click back into it: Resume (the run goes on), Replay (the recording plays)
+  and Open, each named with the project's title for screen readers. MCP `project_recent` (app
+  link) and the `app_control` action `recent` list the same, with the actions each offers.
+- Recording outside the app: `hem-cli run --record x|y|z:POS[:FRAMES]` (with
+  `--record-error-e`, `--record-error-h`) and MCP `run`'s `record` keep a field plane in the
+  project they save; each frame is compressed on a worker thread while the run goes on.
+- The recording budget before a run: frames, plane, GPU memory and about the saved size,
+  under Run above the pre-run checks.
+- Portable projects: mesh files are embedded in the project by default (Settings > Projects >
+  Mesh files, `project_save`'s `meshes`, `hem-cli project save --reference-meshes` to name
+  their paths instead), written on opening to a cache under their SHA-256 digest; the scene's
+  digest names each mesh by its contents, so a project moved to another machine still
+  resumes its run.
+
+### Changed
+
+- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
+  are drawn only over the texels it reaches instead of the whole frame at every level, giving
+  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
+  code short. The screenshots are unchanged.
+- Every colour, radius, size, stroke width, opacity and type size the app draws is now a
+  design token named for its role (PLAN.md Phase 12c item 3): about 1 000 numbers in
+  `src/app` became tokens of the Harc scales or of the new `src/app/theme_roles.h` (sheet,
+  card, plot, bar and column sizes, `HEM_UI_STROKE_*`, `HEM_A_*` opacities, the plots' and the
+  3D view's data colours), with their values unchanged, so no pixel moves. The token check
+  `unit.ui_tokens` (`tests/lint/ui_tokens.py`) is now a gate with no baseline: a colour,
+  size, radius, stroke, opacity or type size written as a number in `src/app` fails it, as
+  does a float `#define` in a source file, and `unit.ui_tokens_self_test` checks the check.
+  Presentation follows [ISO 9241-112:2025](docs/standards.md#iso-9241-112) and
+  [ISO 9241-125:2017](docs/standards.md#iso-9241-125).
+
+### Fixed
+
+- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
+  integer atomics (it was a float added by compare-and-swap, whose result depended on the
+  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
+  bit; the resume test found it.
+
+## [1.9.0] - 2026-12-16
+
+### Added
+
+- The timeline row gains previous and next frame buttons around Play (now the white primary),
+  **Go to** with a typed step, and **Speed** (0.25x, 1x, 4x, 16x, 30 fps, 60 fps); Shift with
+  Left and Right steps ten frames, and J, K and L step back, pause and play. MCP ([MCP 2026-07-28](docs/standards.md#mcp))
+  `timeline_seek` takes `step`, `speed` and `play`.
+- Settings > Appearance: interface size, glass (Auto, On, Off), glass transparency (a slider
+  that only biases the adaptive tint, never under 4.5:1), increase contrast, reduce motion and
+  the refraction bend, with a live preview of glass over a sample gradient. Each is saved in the
+  prefs, is a named control for screen readers and is read and set over MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)): `glass_transparency` and `refraction_bend` join
+  the `app_control` view action. The glass and motion settings move here from Display, and
+  the interface size from General.
+- Adaptive glass tint: each frame the glass renderer reads the brightest backdrop under every
+  container (the largest channel of its blurred backdrop, never a mean) and takes the lightest
+  black tint, from Harc's 60 % to 82 %, that keeps label and label-2 text at 4.5:1
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.3) over it. More tint comes at once; less eases in
+  over about 150 ms, at once under Reduce Motion. `unit.contrast` proves the tint over every
+  backdrop; new screenshots `smoke_glass_field`, `smoke_glass_3d` and `smoke_glass_dark`.
+- Adaptive size: text and controls are sized for the screen. Auto (the new default) starts
+  from the system's display scale and fine-tunes it within -20 % and +25 % so the body text's
+  capitals are about 21 minutes of arc tall at 600 mm
+  ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)), from the monitor's physical size,
+  and keeps the system's scale when the monitor reports none or an implausible one. A chosen
+  size now runs from 75 % to 200 %; whichever, the capital stays at 16 minutes of arc or more
+  and a row at the 24 CSS px target size or more ([WCAG 2.2](docs/standards.md#wcag) 2.5.8).
+  Moving the window to another monitor re-sizes it. Cmd/Ctrl+0 goes back to Auto; the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) view action takes `interface_size_auto` and
+  reports `view.display_size`. The layout follows the window's width with hysteresis:
+  compact windows close the side columns to drawers, wide ones put Simulation beside Probes.
+  `HEM_SCREEN` simulates a monitor; new tests `unit.ui_scale`, `gui.smoke_screen_*` and
+  `gui.a11y_size_*` (13 in laptop, 24, 27 and 32 in displays); requirements REQ-UI-008 and
+  REQ-UI-009. Prefs that had the old default 100 % read as Auto.
+
+- Components in the Harc Design System's form
+  ([Harc Design System](docs/standards.md#harc-design)): destructive buttons (Reset, Delete,
+  Don't save, Cancel sweep, Stop) are red-filled `#D70015` with white text from the start
+  (5.38:1); the selected scene-tree row and the selected segment are white with black text,
+  so a selection is a fill change, never a colour alone
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.1, 1.4.11); status tags and notes show a mark next
+  to their words (a red disc with a cross for errors, an orange triangle for warnings, a
+  white check mark for OK and ready); links are white and underlined; a setting that is on
+  in the command palette shows a white check mark. Switches and segmented controls move on
+  Harc's spring (0.28 s, cubic-bezier(.32,.72,0,1)); under Reduce Motion every change is
+  instant and the running status stops pulsing.
+
+- Glass: menus, context menus, sheets, dialogs, combo lists and the view tabs over the
+  viewport are glass, the Harc Design System's material
+  ([Harc Design System](docs/standards.md#harc-design)): the backdrop blurred (12 px over
+  static chrome, with a refraction bend inside the edge; 28 px and no bend over the live field
+  or 3D view), tinted 82 % black and lifted by a 10 % white fill, with no rim, edge or
+  outline. Floating layers get Harc's two-layer drop shadow. Text on glass keeps to label and
+  label-2, so it stays 4.5:1 over any backdrop ([WCAG 2.2](docs/standards.md#wcag) 1.4.3);
+  dimmer text steps up and status colours get a solid patch. The system's Reduce
+  Transparency and Increase Contrast make glass solid, and Reduce Motion removes the bend
+  ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7), read on macOS, Windows
+  and Linux (GNOME). Settings > Appearance has each as follow the system, on or off, the MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view action reads and sets them,
+  and `--reduce-transparency`, `--increase-contrast` and `--reduce-motion` force one for a
+  run. Every glass size (blur, bend, shadow, patches) scales with the display and the
+  interface size, and combo lists stay inside the window. New tests:
+  `gui.smoke_menu_solid`, `gui.smoke_about_solid`, menus, Settings and About at 1024 × 640 and
+  at 1920 × 1080 at 1x and 2x (`gui.smoke_*_small`, `_fhd`, `_fhd2x`), Settings at 200 % text,
+  and the keyboard walk at those sizes (`gui.a11y_small`, `_fhd`, `_fhd2x`, `_small_200`); new
+  requirements REQ-UI-006 (no rims) and REQ-UI-007 (glass follows the display settings).
+
+### Changed
+
+- No corner is rounder than 8 px at 1x (scaled with the interface size): panels, glass, menus,
+  sheets and dialogs drop from 12 px to 8 px, and a circle larger than that, such as a big
+  slider knob, is drawn as a square with 8 px corners. Only status dots and small round marks
+  stay round. A user exception to the Harc design system's 12 px radii, held by the tokens,
+  the renderer and a new lint (`unit.radius_cap`).
+- Switches, slider handles, round buttons, icons and every other shape are drawn as exact vector
+  shapes: each is one quad whose shader works out its edge from the shape's distance, so
+  nothing shows facets at large sizes on high-density screens. Text keeps its glyph atlas.
+  Icons are vector paths at any size. The glass has the same corners as the shapes on it.
+- The view fills the window, and the header, the side columns and the log float over it as
+  live glass, as the timeline does. Fit, the axis views, the first view and the slice frame
+  the part the panels leave clear, so nothing starts under a panel; input over a panel goes to
+  it and anywhere else to the view. The probe plot keeps its solid well. Glass Off, Increase
+  Contrast and Reduce Transparency draw the panels solid. A coloured value on glass (a probe's
+  reading) sits wholly in its solid box, the box's edge on the chart's, and the probe plot's
+  grid and traces keep inside its rounded corners. The welcome screen has no header
+  bar: its brand line and controls sit on the page.
+- Interface size: 100 % is again the size the system gives apps, exactly HEM 1.8's, and the
+  default; the size is a slider from 75 % to 200 % in 5 % steps with its value shown
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.4), and Cmd/Ctrl+= and - move it 5 % and Cmd/Ctrl+0
+  goes back to 100 %. While the slider is dragged the layout follows at once and the fonts are
+  baked again on release. Sizing text from the monitor's physical size is now an option,
+  "Comfortable for this screen", off by default (MCP `interface_size_comfortable` in place of
+  `interface_size_auto`). A size the screen can't fit is held at the largest that fits: the
+  slider ends there and the setting, the notice and the log say so. Sizes under the physical
+  floor are no longer raised to it outside the comfortable mode, so 75 %, 100 % and 125 % are
+  three sizes on a high-density laptop too. After the slider was dragged, every control in the Settings sheet stopped
+  answering until it was closed and opened again (the size's notice left the sheet read-only);
+  the sheet now always takes the input, and Cmd/Ctrl + and - work with it open.
+- Timeline: one glass row on the 4 px grid, everything centred on it: Play, the scrubber (the
+  remaining width), then the step and the time right-aligned in fixed monospace widths so
+  the digits don't jitter, then Live; 8 px within a group and 16 px between groups. The
+  scrubber has one 4 px track with the played part in white. The colour bar beside it is
+  centred on the same row. A narrow row drops the step, then the time, before anything
+  overlaps. New close-up screenshots `smoke_timeline_row`, `_review` and `_narrow`.
+- Smoother Slice slider during a run: while a control is dragged, the solver keeps to 4 ms of
+  steps per frame at its measured rate, so the frame stays near 16 ms (the results are the
+  same; only the pace changes, and it comes back on release), and the slice follows the slider
+  in the same frame instead of the next. `gui.slice_drag` times a scripted drag during a run
+  and fails when the drag's 95th-percentile frame time is over 33 ms and 1.5 times the
+  undisturbed run's.
+- Combos: the large solid triangle at the end of every combo (Field, Colour map, the interface
+  size, Insert and the others) is a small chevron in label-2, the size of the panel headers'
+  chevrons and scaled with the interface (6.62:1 on the control fill,
+  [WCAG 2.2](docs/standards.md#wcag) 1.4.11); the Insert list is glass like the other combo
+  lists.
+- Design: the app now draws with the Harc Design System tokens
+  ([Harc Design System](docs/standards.md#harc-design)). `src/app/theme_tokens.h` is generated
+  from `docs/design/harc-tokens.json` by `tools/design_tokens.py`, and CI checks it is in
+  step and recomputes every contrast number in the map. The chrome is monochrome: neutral
+  greys (`#0B0B0D`, `#15151A`, `#1C1C1F`), white text at three levels, a white primary
+  button with black text and white selected tabs; warnings are orange `#FF9F0A` and errors red
+  `#FF453A`; there is no green. Text and value fields and switch, slider and progress tracks
+  are a 40 % white fill (3:1 against the panel, WCAG ([WCAG 2.2](docs/standards.md#wcag))
+  1.4.11) with no rim. Controls have 8 px corners, panels, menus and dialogs 12 px. The focus
+  ring is 3 px of 70 % white, 2 px outside the control. Menus, sheets and dialogs are the
+  solid raised surface with no outline, and the menu separators, the About sheet's rule and
+  the colour bars' frames are gone. `unit.contrast` checks every text, surface and non-text
+  pair of the map, including glass over a white backdrop; `unit.colormap_cvd` checks the
+  white, orange and red semantic set; the new `unit.no_rims` fails a rim, border or outline
+  on glass, switches or controls.
+- Design (planned): HEM's interface is to move to the company's house design system, the
+  Harc Design System ([Harc Design System](docs/standards.md#harc-design)), in the approved
+  18-point form. This change documents the target only; the app still draws with the current
+  values. `docs/design/harc-tokens.json` (schema 2) maps every Harc token HEM uses to its HEM
+  token, with the current and new values, the value drawn, a decision (`harc`,
+  `harc-adjusted`, `hem-kept` or `retired`), its reason and standard, and every contrast
+  check ([WCAG 2.2](docs/standards.md#wcag)) for every text and surface pair, including glass
+  over a white backdrop. The chrome becomes monochrome (white primary with black text, no
+  green), status colours are red and orange only, always with an icon and words, links are
+  white and underlined, and nothing has a rim or border: a 3:1 boundary is a solid fill.
+  DESIGN.md's "Harc Design System (planned)" section gives the rules, the glass material and
+  its five rules, the OS preference fallbacks
+  ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7) and the contrast tables.
+  The standards registry gains the Harc Design System entry.
+
+### Fixed
+
+- After a run, the playback bar no longer disappears when the slice shows another plane than
+  the recorded one: it is shown whenever there is a recording, in the slice and the 3D view, and
+  offers **Recorded plane** (also Simulation > Show recorded plane and MCP `timeline_seek`
+  `recorded_plane`) to go back to it.
+- The 3D view's bar no longer runs over the Simulation panel when the view is narrow: it is
+  clipped to the view, moves Fit and X, Y, Z into a More menu when short of room, then shows
+  its switches without their words (names and tooltips kept). The accessibility walk now fails
+  if any control reaches out of its own area.
+- The 3D view's bar (X-ray, Slice, the volume, Fit, X, Y, Z) is on adaptive glass, so its
+  labels stay readable over a bright plate close up.
+- The 3D view's navigation hint no longer runs over the volume's colour-bar labels: the colour
+  bar sits in the timeline's band as on the slice, and the hint line is gone, so the view keeps
+  that space; the gestures are in Help > Keyboard shortcuts and the command palette, under
+  Navigate. A GUI check fails if two labels on the 3D view overlap.
+
+## [1.8.4] - 2026-12-16
+
+### Added
+
+- Tests on high-density displays. CI now checks the layout of the main window, the welcome
+  screen and the Settings sheet on a 2x Wayland display (Weston nested in Xvfb), on X11 at 200 %
+  and 150 % and on Windows at 150 % and 175 % (the most a CI runner's display allows): the framebuffer matches the window size and
+  scale, the interface takes the display's scale, and nothing lies outside the window.
+  `hem --layout-out` also reports the platform, the window size, the content scale, the
+  display's work area and, on macOS, the window's backing scale and the layer's
+  `contentsScale`. `tests/gui/hidpi_mac.py` checks that those two agree; it runs on macOS
+  CI and by hand on a Retina Mac before each release, which would have caught the 1.8.2
+  regression.
+
+### Fixed
+
+- App: a run no longer pauses while a menu of the menu bar is open, a window is moved or an
+  open or save panel is up (while a window's edge is dragged it still waits, so the picture
+  follows the edge). The system runs its own event loop then, and
+  the frame loop that steps the solver waited for it; a timer that loop runs too (macOS: a
+  run-loop timer in the common modes; Windows: a window timer, acted on only inside those loops) now steps the solver and draws
+  the frame while the loop is held. `gui.modal_run` holds the loop during a run (on macOS with
+  the Simulation menu open) and checks the solver went on.
+
+## [1.8.3] - 2026-12-15
+
+### Fixed
+
+- macOS: windows on a Retina display show at their real size again. 1.8.2 pinned each frame to
+  the window's top left without telling the layer the display's pixel density, so the whole
+  interface showed at double size and was cut off at the right and bottom. The window's
+  CAMetalLayer now keeps `contentsScale` equal to the window's backing scale, also when the
+  window moves between displays.
+
+## [1.8.2] - 2026-12-15 [YANKED]
+
+Withdrawn: on Retina displays the interface shows at double size and is cut off. Use 1.8.1 or
+the next release.
+
+### Fixed
+
+- App: dragging a window's edge no longer squeezes or stretches the picture until the mouse
+  is let go. On macOS and Windows the system runs its own event loop during the drag, so the
+  frame loop drew nothing and macOS scaled the last frame to the new size. Every window now
+  has GLFW's framebuffer-size and window-refresh callbacks, which configure the surface at
+  the new framebuffer size and draw a whole frame at once: the UI and the view, laid out for
+  that size. These frames never nest, never step the solver, and skip a minimised window.
+  On macOS the Metal layer keeps old pixels at the top left instead of scaling them, and
+  presents in step with the window's edge while it is dragged. Tests: `unit.live_resize`
+  covers the rules. `gui.live_resize` drags the window through four sizes with the new
+  `hem --resize-test`. It checks that every frame has the framebuffer's size, that no frame
+  nests, and that the last frame's layout equals a fresh launch at that size (`--layout-out`,
+  screenshots `smoke_resize_<W>x<H>.png`).
+
+## [1.8.1] - 2026-12-15
+
+### Fixed
+
+- App: a scene with thousands of point sources (a Rodin coil of 2638) no longer garbles the
+  slice view. The UI was drawn with 16-bit vertex indices, so once a frame passed 65 535
+  vertices the indices wrapped and joined unrelated vertices into large stray triangles and
+  stripes. It's now drawn with 32-bit indices. Each frame's `nk_convert` result is
+  checked, and the vertex and index buffers are capped at the device's largest buffer. A
+  frame that doesn't fit is drawn only as far as it fits, with one warning in the log, and
+  never as garbage.
+- App: the slice view draws sources and probes only on the plane or one cell from it.
+  Those further off are faint dots with no name, at most one per few pixels. A marker's
+  name is drawn only where it covers no other label, and the axis caption, header and
+  colour bar always stay clear. With more than 40 markers on the plane there are no names,
+  and the pointer readout names the marker under the pointer. Probe rings use 12 segments
+  instead of 22, and all markers reach the GPU in one draw call. The 3D view already drew
+  its markers as part of the scene's mesh with no names, and is unchanged. Tests:
+  `gui.smoke_many_sources` opens the coil in 3D, switches to the slice and checks with
+  the new `hem --draw-check` that no frame's draw data overflows and no labels overlap
+  (screenshot `smoke_many_sources.png`); `unit.ui_drawdata` converts 2638 markers past
+  65 535 vertices with every index in range.
+
+## [1.8.0] - 2026-12-14
+
+### Added
+
+- MCP ([MCP 2026-07-28](docs/standards.md#mcp)): the whole app interface for agents, through
+  its accessibility tree (the tree screen readers get through
+  [AccessKit 0.24.0](docs/standards.md#accesskit)). On the app's agent link, `app_ui_tree`
+  returns the tree as JSON ([RFC 8259](docs/standards.md#json)): every panel, sheet, menu and
+  control with a stable id, role, name, value, description, states, actions and bounds in
+  logical pixels, the same facts [WCAG 2.2](docs/standards.md#wcag) SC 4.1.2 asks for. It
+  starts from any node or a named panel (`scene`, `simulation`, `log`, `menu`, `sheet`,
+  `view`, ...) or a view window, filters to what is visible, focused, interactive or changed
+  since a revision, and answers with a summary within stated caps that says how to page.
+  `app_ui_act` clicks, focuses, sets a value, steps, opens, closes or scrolls to one node
+  through the screen reader's own action path, and returns its new state; a stale id, a
+  disabled control, a control behind an open dialog and anything while the app asks the user
+  a question are refused with the reason. The resource `hem://ui/tree` tells subscribers when
+  the tree changes (at most four times a second). The tree is built while an agent reads it,
+  also with screen-reader support off, and not at all otherwise. A password-like field's
+  value and the link's token are never returned. Docs: docs/mcp.md "The UI tree",
+  docs/accessibility.md "The tree for agents", and the how-to guide "Drive the app through its
+  UI tree". Tests: `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree` and
+  `gui.agent_ui_tree_env`; the MCP fuzz target gains the new tools' argument shapes.
+- App: the log scale's range field in the Simulation panel has a name for screen readers
+  ("Log scale range").
+
+### Changed
+
+- Branding: HEM's Harcorp logo is now the HARCORP wordmark alone, with no INDUSTRIES line and
+  no Harcorp symbol, in the welcome screen's header (16 px tall), the About sheet (24 px), the
+  README banner and the social card (24 px after "POWERED BY"). The artwork's vector source,
+  `assets/brand/harcorp_wordmark.svg`, is in the repository; `packaging/make_wordmark.py`
+  rasterises it the same way on every machine, and CI fails if the committed images differ
+  from it by a single pixel. HARCORP is as tall as before or taller, and screen readers name
+  the image "Harcorp", the word it shows (WCAG 2.2 SC 2.5.3, Label in Name). The one-line
+  and stacked INDUSTRIES lockups and the Harcorp symbol images are removed. The company's
+  name stays "Harcorp Industries" in text: the credit line, the copyright, the window title,
+  `--version`, the licence and the package metadata.
+- Branding: the HARCORP wordmark is responsive in the app. The welcome header's wordmark
+  grows with the window (16 logical px tall up to 1280 px wide, 20 from 1600); both places
+  follow the display scale and the interface size, and are baked again at the exact pixel
+  size whenever that changes. When room is short the padding shrinks first, and the wordmark
+  never goes under 16 logical px: it is left out rather than clipped. `hem --brand-check`
+  checks its size, room and overlap on the last frame, and CI runs it from the smallest
+  window to 3840 × 2160, at 200 % and 300 % and at 200 % interface size (new `gui.brand_*`
+  tests and the unit test `unit.brand_fit`).
+
+### Fixed
+
+- App (found by the UI tree's end-to-end test, `gui.agent_ui_tree`): a button, card or link that the pointer was not over was marked disabled for screen
+  readers and ignored their press, and Space or Enter on it with the focus ring did nothing
+  (Nuklear's "read-only" widget state only means the pointer is elsewhere). Only a disabled
+  widget is disabled now, so a screen reader, the keyboard and `app_ui_act` can press any
+  button, such as the Close button of Settings.
+
+## [1.7.1] - 2026-12-14
+
+### Added
+
 - Docs: organised by reader need after Diátaxis ([Diátaxis](docs/standards.md#diataxis)):
   an index (`docs/README.md`), two tutorials (a first simulation in the app, a first agent
   session), and how-to guides (export S-parameters ([Kurokawa 1965](docs/standards.md#s-parameters)), run a world scene headless, verify a
@@ -35,11 +454,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   line: blank lines around headings, lists and tables, spaced table rows, fence
   languages, unspaced em dashes, and "for example" instead of "e.g.".
 
-<!-- Released sections below are kept exactly as released (Keep a Changelog), including
-     their older Markdown layout. -->
-<!-- markdownlint-disable MD022 MD032 MD034 -->
-
 ### Fixed
+
+- Branding: the Harcorp Industries wordmark is readable everywhere it appears. The welcome
+  screen's header, the About sheet, the README banner and the social card now use a
+  one-line lockup (HARCORP, then INDUSTRIES on its baseline at half its height, in the
+  artwork's own letters, from the new `packaging/make_wordmark.py`). INDUSTRIES was 1.5 to
+  4 px tall; it's now 8 px in the header, 10 px in About and 12 px on the banner and card,
+  character height after ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)).
+  The header no longer dims it, the app bakes the mark and the wordmark at the exact pixel
+  size for the display scale (sharp at 100 % to 300 %, and again when the scale changes), and
+  screen readers read the lockup as one image named "Harcorp Industries". CI adds
+  screenshots of the welcome screen and About at 200 % and checks the lockup against its
+  script. `assets/brand/README.md` gives the minimum size of each lockup and which goes where;
+  the unused 48 px stacked wordmark is removed.
 
 Found by the new fuzzers; each crashing input is a regression file under
 `tests/fuzz/regressions/`.
@@ -57,6 +485,48 @@ Found by the new fuzzers; each crashing input is a regression file under
   saved as `null`, which does not load.
 - Scenes: a physics entry giving `name`, `kind` or `region` twice is saved with one copy, so the
   saved scene loads again (it was refused before).
+- Scenes: a photon detector whose `min` or `max` is beyond the 32-bit float range
+  (±3.4 × 10³⁸ m) is refused. It became infinite in the detector's rectangle and was
+  saved in a form that did not load again. Scenes built through the API are checked the same
+  way.
+- App: Help > About HEM (and About in the macOS app menu) shows its **Close** button again.
+  The sheet laid the button out in a second layout space, which starts below the first one
+  (as tall as the window), so the button was off the screen and only Esc or another sheet
+  closed it. The harcorp.ai link and Close now share one layout space, like every other
+  sheet.
+- App: a click on the dimmed backdrop outside the card closes About HEM, Keyboard shortcuts
+  and Find a command, as platform interface guidelines
+  ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)) close informational
+  surfaces. Settings, the validation report and the Open / Save as path prompt still need
+  Close, Cancel or Esc.
+- App: Tab in the Open / Save as path prompt moves from the text field to its buttons
+  instead of staying in the field, and the field is in the sheet's Tab order.
+- App: the Validation report sheet is a named modal dialog for screen readers, like the
+  other sheets, and keeps the keyboard focus inside its card.
+- App: the slice view's axis length ("Y ^ 140 mm") no longer sits under the dim hint line
+  ("drag or two-finger scroll to pan") when the slice reaches up beside the header; it moves
+  below the header's lines.
+- App: the slice view's pointer readout stays wholly inside the view (at 200 % its left part
+  was cut off) and keeps clear of the view's labels: it moves to another side of the pointer
+  instead of covering the axis lengths, the header or the colour bar.
+- App: empty states (the Probes panel's "No probes", the Sound and Flow views) end their
+  lines with an ellipsis in a narrow panel instead of being cut off at both edges, and the
+  Sound view's last time label ends at the plot's right edge instead of running out of the
+  view.
+- App: the keyboard focus ring of a control at the edge of its panel (the Log panel's
+  collapse button at 200 %) is drawn whole instead of being cut off by the panel's edge.
+- Tests: `hem --a11y-test` (`gui.a11y` and the other accessibility runs) opens every sheet,
+  not only Settings: About HEM, Keyboard shortcuts, Validation report, both path prompts and
+  Find a command. Each must have every control wholly on the screen, a Close or Cancel button
+  that Tab reaches (the command palette: a search field with the cursor), and close with Esc
+  with the focus back where it was; failures name the [WCAG 2.2](docs/standards.md#wcag)
+  success criterion. It also fails when two labels drawn on a view cover each other, when a
+  focus ring is cut off by its panel's edge, and when the "Discard this run?" dialog has no
+  Cancel button that Tab reaches.
+
+<!-- Released sections below are kept exactly as released (Keep a Changelog), including
+     their older Markdown layout. -->
+<!-- markdownlint-disable MD022 MD032 MD034 -->
 
 ## [1.7.0] - 2026-12-14
 
@@ -1494,7 +1964,14 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/harcorpindustries/hem/compare/v1.8.4...v1.9.0
+[1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
+[1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
+[1.8.2]: https://github.com/harcorpindustries/hem/compare/v1.8.1...v1.8.2
+[1.8.1]: https://github.com/harcorpindustries/hem/compare/v1.8.0...v1.8.1
+[1.8.0]: https://github.com/harcorpindustries/hem/compare/v1.7.1...v1.8.0
+[1.7.1]: https://github.com/harcorpindustries/hem/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/harcorpindustries/hem/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/harcorpindustries/hem/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/harcorpindustries/hem/compare/v1.4.1...v1.5.0

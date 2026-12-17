@@ -50,8 +50,7 @@ jobs:
           is_docs() {
             case "$1" in
               docs/scene-format.md | docs/mcp.md | LICENSE | THIRD_PARTY_NOTICES.md) return 1 ;;
-              assets/brand/harcorp_mark_256.png | assets/brand/harcorp_mark_64.png) return 1 ;;
-              assets/brand/harcorp_wordmark.png | assets/brand/harcorp_wordmark_48.png) return 1 ;;
+              assets/brand/harcorp_wordmark.png | assets/brand/harcorp_wordmark.svg) return 1 ;;
               *.md | docs/* | assets/brand/* | LICENSE* | .vale.ini | .vale/*) return 0 ;;
               .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/pull_request_template.md) return 0 ;;
               .github/workflows/docs.yml | .github/workflows/standards-review.yml) return 0 ;;
@@ -240,7 +239,76 @@ jobs:
         if: env.RUN == 'true' && matrix.gui
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
+          # a monitor with no physical size: Auto keeps the system's scale, so the screenshots
+          # are at the sizes their tests name (the adaptive-size tests set their own monitor)
+          HEM_SCREEN: "3840x2160:0x0:1"
+        # the X screen is as large as the largest window a test asks for (3840 x 2160), or
+        # the server shrinks the window to it
+        run: xvfb-run -a -s "-screen 0 3840x2160x24" ctest --test-dir build -C Release -L gui --output-on-failure -V
+
+      # High-density displays (docs/testing.md "HiDPI displays"): the same layout checks
+      # as gui.hidpi_layout (1x above) on displays at 2x and 1.5x
+      - name: HiDPI displays, Linux (Wayland at scale 2, X11 at 200 % and 150 %)
+        if: env.RUN == 'true' && matrix.gui
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: |
+          sudo apt-get install -y -qq weston x11-xserver-utils > /dev/null
+          tests/gui/hidpi_linux.sh build/hem build/hidpi
+
+      # The runner's display goes up to 1920 x 1080, where Windows offers 100 to 175 %; 200 %
+      # would need a larger display or a custom scale (which needs signing out), so 175 % is
+      # the highest checked (docs/testing.md "HiDPI displays").
+      - name: HiDPI displays, Windows (150 % and 175 %)
+        if: env.RUN == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+        run: |
+          foreach ($p in 150, 175) {
+            pwsh .github/scripts/win_display_scale.ps1 -Width 1920 -Height 1080 -Percent $p
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tests/gui/hidpi_layout.py build/Release/hem.exe "build/hidpi/win-$p" `
+              --expect-scale ($p / 100) --platform win32
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      # the release check run by hand on a Retina Mac; here the display is 1x and it must pass
+      - name: HiDPI layout, macOS (contentsScale == backingScaleFactor)
+        if: env.RUN == 'true' && matrix.name == 'macos-arm64'
+        run: python3 tests/gui/hidpi_mac.py build/hem build/hidpi/mac
+
+      - name: Upload HiDPI screenshots
+        if: always() && env.RUN == 'true' && (matrix.gui || runner.os == 'Windows' || matrix.name == 'macos-arm64')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hidpi-${{ matrix.name }}
+          path: |
+            build/hidpi/**/*.png
+            build/hidpi/**/*.json
+            build/hidpi/**/*.log
+            build/hidpi-display/*.png
+            build/hidpi-display/*.json
+          if-no-files-found: warn
+
+      # what the glass blur costs on the software rasterizers (lavapipe, WARP), with one solver
+      # step a frame: each container's region (now), the whole frame per container (HEM 1.9) and
+      # glass drawn solid (DESIGN.md, "How HEM draws glass"); informational
+      - name: Glass cost on the software rasterizer (informational)
+        if: env.RUN == 'true' && (matrix.gui || runner.os == 'Windows')
+        continue-on-error: true
+        shell: bash
+        env:
+          HEM_FORCE_FALLBACK_ADAPTER: "1"
+          HEM_SCREEN: "3840x2160:0x0:1"
+          HEM_CONFIG_DIR: build/glass-cost-config
+        run: |
+          hem=build/hem; run=""
+          if [ "$RUNNER_OS" = "Windows" ]; then hem=build/Release/hem.exe; else run="xvfb-run -a -s '-screen 0 1920x1080x24'"; fi
+          for mode in "" --glass-whole --reduce-transparency; do
+            echo "glass cost: ${mode:-regions}"
+            eval $run "$hem" --smoke-test 20 --smoke-steps 1 --size 1600x900 --menu file $mode 2>&1 | grep -E "perf:|gpu:" || true
+          done
 
       - name: Colour-vision check of the screenshots
         if: env.RUN == 'true' && matrix.gui
@@ -255,6 +323,7 @@ jobs:
           name: smoke-screenshot-${{ matrix.name }}
           path: |
             build/smoke*.png
+            build/brand_*.png
             build/tour.mp4
             build/cvd/*.png
           if-no-files-found: warn
@@ -388,6 +457,7 @@ jobs:
       - name: GUI smoke tests (a representative subset; software Vulkan under ASan is slow)
         env:
           HEM_FORCE_FALLBACK_ADAPTER: "1"
+          HEM_SCREEN: "3840x2160:0x0:1"
           # memory errors and undefined behaviour fail the tests; leak reports do not: Mesa's
           # software Vulkan driver is unloaded before the leak check, so its allocations show
           # as unknown frames that no suppression can match (the CLI, MCP and solver leak
@@ -397,7 +467,7 @@ jobs:
         run: >-
           xvfb-run -a -s "-screen 0 1920x1080x24"
           ctest --test-dir build -L gui --output-on-failure
-          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent)$"
+          -R "^gui\.(smoke|smoke_start|smoke_menu|smoke_menu_insert|smoke_context_object|smoke_palette|smoke_settings|smoke_edit_port|smoke_window_view|smoke_shortcuts|smoke_photons|smoke_particles|smoke_volume|smoke_layout|smoke_agent|agent_ui_tree|live_resize)$"
 
   tsan:
     name: tsan (threads)
@@ -431,7 +501,7 @@ jobs:
       - name: Threaded tests (MCP server, jobs, particles on the CPU, the app log)
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
-        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_modern|mcp_smoke|pic|pic_backends|core|logbuf)$"
+        run: ctest --test-dir build -L unit --output-on-failure -R "^unit\.(mcp|mcp_modern|mcp_ui|mcp_smoke|pic|pic_backends|core|logbuf)$"
 
   analyze:
     name: analyze (clang-tidy, cppcheck)
@@ -545,6 +615,16 @@ jobs:
             cat format.patch
             exit 1
           fi
+      - name: Design tokens (the map's checks, the generated headers, no rims, tokens by role)
+        env:
+          HEM_CLANG_FORMAT: clang-format-18
+        run: |
+          python3 tools/design_tokens.py check
+          python3 tools/design_tokens.py check-header
+          python3 tests/lint/no_rims.py .
+          python3 tests/lint/radius_cap.py .
+          python3 tests/lint/ui_tokens.py --self-test
+          python3 tests/lint/ui_tokens.py .
       - name: Upload format patch
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -563,6 +643,22 @@ jobs:
           echo "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e  inter.zip" | sha256sum -c -
           mkdir -p inter && unzip -q -o -j inter.zip "*/Inter-Regular.ttf" "*/Inter-Medium.ttf" "*/Inter-SemiBold.ttf" -d inter
           python3 packaging/make_brand.py inter build-brand
+      - name: Harcorp wordmark matches its SVG
+        if: success()
+        run: |
+          python3 packaging/make_wordmark.py build-wordmark
+          python3 - <<'EOF'
+          import sys
+          from PIL import Image, ImageChops
+          bad = 0
+          for n in ("harcorp_wordmark.png", "harcorp_wordmark_dark.png"):
+              a = Image.open("assets/brand/" + n).convert("RGBA")
+              b = Image.open("build-wordmark/" + n).convert("RGBA")
+              diff = max(hi for _, hi in ImageChops.difference(a, b).getextrema()) if a.size == b.size else 255
+              print(f"{n}: {a.size} vs {b.size}, largest difference {diff}")
+              bad += diff > 0  # rasterised in plain Python floating point: the same everywhere
+          sys.exit(1 if bad else 0)
+          EOF
       - name: Upload README banner and social card
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -21,9 +21,25 @@ certifies this, and HEM claims no conformance.
 
 ## Interface size
 
-**View > Interface size** (or **Cmd/Ctrl+=**, **Cmd/Ctrl+-** and **Cmd/Ctrl+0**) makes text and
-controls larger together, from 100 % to 200 % in 25 % steps. **Settings > General** has the same
-choice.
+At 100 %, the default, HEM is the size the system gives apps: the display scale set in the
+system's settings. **View > Interface size** and **Settings > Appearance** make text and
+controls larger or smaller together, from 75 % to 200 % in 5 % steps (the slider shows the
+value); **Cmd/Ctrl+=** and **Cmd/Ctrl+-** move it 5 % and **Cmd/Ctrl+0** goes back to 100 %.
+200 % is what WCAG ([WCAG 2.2](standards.md#wcag)) 1.4.4 asks text to reach. At 100 % controls
+are 24 logical pixels, the 24 CSS pixel target of WCAG 2.5.8. On a small screen the largest
+size is what still leaves the layout 960 x 540 points; the slider ends there and says so.
+
+**Comfortable for this screen** sizes text for reading at arm's length from the monitor's
+physical size: capital letters about 21 minutes of arc tall at 600 mm, after ISO 9241-303
+([ISO 9241-303:2011](standards.md#iso-9241-303)), never under 16 (values not checked against
+the standard's text, which isn't freely available). It is off by default: at 100 % text can be
+under that size on common monitors. Moving the window to another monitor sizes it for that
+one.
+
+When the window is narrow (under 1200 logical pixels) the side columns close to their strips,
+which open as drawers, so the view keeps its room; they open again when the window widens.
+When it is wide (2200 and more), the Simulation and Probes panels sit side by side so the plots
+get the room.
 
 ## Screen readers
 
@@ -93,11 +109,58 @@ running, the support costs almost nothing: the system asks for the tree only whe
 
 ### Not covered yet
 
+## The tree for agents
+
+The same tree is open to an AI agent connected to the app's agent link (Agent > Start link),
+through two tools of the Model Context Protocol ([MCP 2026-07-28](standards.md#mcp)):
+`app_ui_tree` reads it and `app_ui_act` acts on a node. An agent sees what a screen reader is
+told, and can do what a screen reader can do, by the same path: its action goes into the
+screen reader's queue, and the control carries it out on the next frame. A control that works
+with VoiceOver, Narrator or Orca works for the agent; nothing else does. The reference, with
+every field and example, is in [docs/mcp.md](mcp.md#the-ui-tree-app-link-only), and
+[a how-to guide](how-to/drive-the-app-through-the-ui-tree.md) walks through a session.
+
+What the agent gets:
+
+- **The tree as data** ([RFC 8259](standards.md#json) JSON): each node's id, role, name,
+  value, description, number and range, states, actions and bounds in logical pixels, the
+  same information WCAG 2.2 SC 4.1.2 Name, Role, Value asks for.
+- **Ids that stay put**: a node's id comes from its panel, role, name and place, so it is the
+  same from frame to frame and across calls.
+- **A summary first**: a few levels and at most 150 nodes unless the agent asks for more,
+  breadth first, with a count of what was left out under each node. Lists of the focused
+  control, of everything that takes an action, or of what changed since a revision, page
+  with a cursor.
+- **Changes**: every answer carries the tree's revision, and the resource `hem://ui/tree`
+  tells a subscribed agent when the tree changes, so it need not ask again and again.
+
+How it differs from the screen reader's side:
+
+- **It does not need screen-reader support.** With Settings > General > Screen reader
+  support off, `--no-screen-reader` or `HEM_SCREEN_READER=0`, the system's adapter does not
+  start, but the app still builds the tree while an agent reads it (and for 30 s after its
+  last request). While neither a screen reader nor an agent reads it, the app does not build
+  it.
+- **The same limits as a person at the window.** A control behind an open sheet or dialog
+  cannot be used until the dialog closes, a disabled control refuses with the reason the app
+  shows, and while the app asks the user a question (Save changes?) the agent waits.
+- **Private things stay private.** The tools exist only on the agent link, which listens on
+  this computer only and needs its token; `hem-mcp` on its own never offers them. A
+  password-like field's value and the link's token are never in an answer, and every string
+  is bounded.
+
 ## Testing
 
 Each pull request runs these checks in CI:
 
 - `unit.a11y_tree` checks the tree: roles, names, focus order and live updates.
+- `unit.a11y_json` checks the agents' view of it: stable ids, filters, caps and paging,
+  changes since a revision, and that secrets are left out. `unit.mcp_ui` checks that the
+  tools and the resource exist only on the app's link.
+- `gui.agent_ui_tree` and `gui.agent_ui_tree_env` start the app with screen-reader support
+  off (the flag, then the environment variable). An agent reads the tree, turns on the log
+  scale with its switch, sets the range field, and opens and closes Settings through the
+  tree alone.
 - `gui.a11y` and `gui.a11y_size` walk the real window with the keyboard. Every control in
   view must have a named node in the tree, and the screen reader's focus must follow the ring.
 - `hem --a11y-adapter-test` starts the platform's adapter on every runner and asks the

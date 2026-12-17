@@ -156,14 +156,35 @@ The view action's `colormap`, like the `colormap` argument of the picture tools,
 
 `app_control` also covers the rest of the menus: `view` takes `effects` (scanlines and
 vignette), `scroll_zoom` (trackpad scrolling zooms instead of panning) and `interface_size`
-(text and controls in percent, 100 to 200 in steps of 25: View > Interface size), `speed` sets
+(text and controls in percent of the system's display scale, 75 to 200 in steps of 25: View >
+Interface size; 75 to 200 in 5 % steps, 100 the system's own size;
+`interface_size_comfortable` true sizes it for the screen first), `speed` sets
 `auto_speed` or a fixed `steps_per_frame` (Simulation > Auto speed, Steps per frame),
 `layout` sets `focus` (Focus on the working area) and `fullscreen` or, with `reset` true,
 restores the default layout, and `apply` / `revert` are Edit > Apply edits / Revert edits.
-The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size`, `speed`,
+The state reports them (`view.effects`, `view.scroll_zoom`, `view.interface_size` (the size in
+effect, after the window's limit), `view.interface_size_chosen`, `view.interface_size_comfortable`,
+`view.display_size` (the scale, the system's scale, the
+monitor's density, the capital height in minutes of arc, whether a floor applied and the
+layout class), `speed`,
 `focus`, `fullscreen`, `edits_pending`). The Flow view (view mode `flow`) takes
 `flow_quantity`, `flow_axis`, `flow_position`, `flow_arrows` and `flow_range`, reported under
 `view.flow` in the state.
+
+Glass and motion follow the system's accessibility settings unless the user overrides them
+(Settings > Appearance; DESIGN.md, "OS preferences"). `view` takes `reduce_transparency`,
+`increase_contrast` and `reduce_motion`, each `system` (follow the system), `on` or `off`.
+Either of the first two draws menus, sheets, dialogs and the panels over the view solid
+instead of glass; the third stops springs and the glass bend. The state reports the three
+settings, `view.system_display` (what the system asks, `null` where the platform has no such
+setting), `view.glass` (`glass` or `solid`) and `view.motion` (`full` or `reduced`). It also
+takes `glass_transparency` (0 the most solid glass, 1 the lightest tint that keeps text at
+4.5:1, never past it) and `refraction_bend` (true or false), Settings > Appearance's other two
+settings, reported under the same names. `welcome_motion` (true or false) is the welcome
+screen's **Pause background** and Settings > Appearance > Moving welcome background: false
+holds the welcome screen's background still. The state reports it and
+`view.welcome_background`: `moving`, `still` (paused, Reduce Motion, or the window in the
+background) or `hidden` (the welcome screen is closed or glass is drawn solid).
 
 The commands of the app's context menus are tools too (app link only), each the same function
 the menu item runs:
@@ -173,7 +194,7 @@ the menu item runs:
 | `view_visibility` | `op` `hide`, `show` or `isolate` an `object` (by name), or `show_all`: what the 3D view draws; kept with the user's preferences, not in the scene | View > Hide, Isolate, Show all |
 | `slice_set` | the slice plane: `axis` and `position` (metres) | Display > Cut across here, Slice through the selection |
 | `probe_add_at` | a probe at `position` [x, y, z], selected; one undo step | Insert > Probe at the pointer |
-| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, or `live` true | Simulation > Replay from the start, Back to live |
+| `timeline_seek` | `start` true (first recorded frame), `frame`, `fraction`, `step` (the recorded frame at or before that solver step), or `live` true; `play`; `speed` (`0.25x`, `1x`, `4x`, `16x`, `30 fps`, `60 fps`); `recorded_plane` true (the slice back on the recorded plane); the loop and markers: `loop_in` and `loop_out` (a solver step, snapped to the recorded frame at or before it; −1 clears that point), `clear_loop`, `add_marker`, `remove_marker` (solver steps), `clear_markers`, `marker` (`next` or `previous` from the frame on screen); the state's `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers` (steps, ascending) | Simulation > Replay from the start, Back to live, Loop and markers, Go to marker, the timeline's Go to, Speed and Loop and markers |
 | `log_get` | the log panel's lines (time, level, text), the `last` N | (what the log shows) |
 | `log_clear` | empty the log panel | View > Log lines > Clear |
 | `window_open` | a `view` window (`mode` `field`, `far_field`, `sparams`, `3d` or `photons`) or the `scene`, `simulation` or `log` panel in a window of its own; opens on the next frame | View > New view window, ... in a window |
@@ -186,10 +207,121 @@ pointer is `field_at`, Copy probe values is `probes`, Copy line / Copy all is `l
 app's state (`app_control` `status` and every answer above) also lists `hidden_objects` and
 the `panels`' states.
 
+### The UI tree (app link only)
+
+`app_ui_tree` and `app_ui_act` let an agent see and use the whole interface, as a screen
+reader does: every panel, sheet, menu and control is a node of the app's accessibility tree
+(the tree the app hands to [AccessKit 0.24.0](standards.md#accesskit), docs/accessibility.md
+"The tree for agents"). Each control that a screen reader can use, an agent can use, through
+the same path: the action goes into the screen reader's queue and the control carries it out
+on the next frame, exactly as a click or a key would. What has no control has no node, so the
+tree never reaches past the interface.
+
+The tree is built on demand: while an agent has read it in the last 30 s or watches
+`hem://ui/tree`, even with screen-reader support off (Settings > General, `--no-screen-reader`
+or `HEM_SCREEN_READER=0` turn off only the system's adapter). While nobody reads it, the app
+does not build it.
+
+`app_ui_tree` (read-only) answers with the tree as JSON ([RFC 8259](standards.md#json)):
+
+| Argument | Meaning |
+| --- | --- |
+| `root` | Where to start: a node `id`, or a name: `window` (the default), `scene`, `properties`, `simulation`, `probes`, `log`, `view` (the working area), `timeline`, `results`, `top` (the top bar), `menu` (the menu bar), `sheet` (the dialog in front), or any panel's or control's name (letter case ignored) |
+| `window` | A view window's `index` (from `window_list`); the main window when absent (or `"main"`) |
+| `filter` | `visible` (the default): what is on screen, as a tree. `all`: every node, as a tree (nodes outside their panel carry `offscreen`). `focused`: the focused control and the nodes above it, a list. `interactive`: every node that takes an action, a list. `changed_since`: the nodes changed after revision `since`, a list, with `removed` ids |
+| `since` | With `changed_since`: the `revision` of an earlier answer |
+| `max_depth` | Levels below the root: default 4, at most 16 |
+| `max_nodes` | Nodes in the answer: default 150, at most 2048 |
+| `cursor` | The lists: the `next_cursor` of the previous page |
+| `include_text` | Whole descriptions (a plot's summary, the field view's description); otherwise each is cut to 120 bytes and marked `description_cut` |
+
+Each node has these fields; a field that does not apply is left out:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable from frame to frame: `n` and hex digits. It changes only when the control's panel, role or name does |
+| `role` | `window`, `pane`, `dialog`, `button`, `switch`, `radio_group`, `radio_button`, `text`, `combo_box`, `tree_item`, `link`, `label`, `status`, `heading`, `image`, `slider`, `menu_bar`, `menu`, `menu_item`, `check_menu_item`, `radio_menu_item`, `tab`, `table`, `row`, `cell`, `column_header` |
+| `name`, `value`, `description` | What a screen reader reads: the label, the text or choice, and the tooltip, shortcut, the reason a menu item is greyed out, or a picture described in words |
+| `number` | A value field's number in SI base units ([SI Brochure 9th ed.](standards.md#si-units)): `value`, `min`, `max`, `step` |
+| `states` | `focused`, `selected`, `checked` / `unchecked`, `expanded` / `collapsed`, `disabled`, `modal`, `offscreen`, `live_polite`, `live_assertive` |
+| `actions` | What `app_ui_act` takes on this node (none while it is disabled) |
+| `bounds` | `[x, y, width, height]` in logical pixels (the window's pixels over its scale) |
+| `rev` | The revision at which the node last changed |
+| `children`, `more` | The nodes under it, and how many more were left out by the caps |
+| `parent`, `path` | In the lists: the parent's id and the names above it (`Simulation > Display`) |
+
+The answer also has the tree's `revision` (one more each time the tree changes), the
+window's `title` and `size`, the `focus`, the open modal `dialog` if any, `shown` and `total`
+nodes, and `truncated`. The default answer is a summary that fits a model's context: the
+tree is taken breadth first, so the panels are always there before any control, and a node
+with `more` can be read in full with `root` set to its id. A `hint` says how to go on, and a
+list's `next_cursor` gives the next page. A password-like field's value is never returned
+(the node says `redacted`), nor is the agent link's token, wherever it shows.
+
+`app_ui_act` does one thing to one node: `click`, `focus`, `set_value` (`value`: text, or a
+number in SI base units for a value field), `increment`, `decrement`, `expand`, `collapse` or
+`scroll_into_view` (moves the focus there, which scrolls the control's panel). It answers once
+the control has acted, with the node's new state (`node`; `null` and `gone` true when the
+control went away, as a Close button does), the `focus` and the `revision`. It is refused,
+with the reason, when:
+
+- the id is not in the tree now (a stale id: read the tree again);
+- the control is disabled (the message gives the reason the app shows);
+- the control does not take that action (see its `actions`);
+- a modal dialog is open and the control is behind it: act inside the dialog (`root` `sheet`)
+  or close it first, as the user would have to;
+- the app waits for the user to answer a question (Save changes?, Discard this run?), the same
+  lock as `app_control`;
+- no control took the action when it reached the window (the control went away meanwhile).
+
+**Watching for changes.** The resource `hem://ui/tree` reads as `app_ui_tree`'s default
+answer. Subscribe to it (`subscriptions/listen` with `resourceSubscriptions`, or
+`resources/subscribe` on the earlier revisions) and the app sends
+`notifications/resources/updated` when any window's tree changes, at most four times a
+second, so an agent need not poll: on a notification, ask for `changed_since` the last
+`revision` it read.
+
+**Who can use it.** Like every app tool, both tools and the resource exist only on the app's
+agent link, which listens on 127.0.0.1 and needs the link's token. They are never offered by
+`hem-mcp`, over stdio or HTTP, which has no app behind it. Text fields can hold file paths and
+other things the user typed, so give the token only to agents you would let read the screen.
+
+An example: turn on the field's log scale from the Simulation panel, then set its range.
+
+```text
+app_ui_tree {root: "simulation", filter: "interactive"}
+  -> nodes: ..., {id: "n6c1f0e9a2b7d4c31", role: "switch", name: "Log",
+                  states: ["unchecked"], actions: ["focus", "click", "scroll_into_view"],
+                  path: "Simulation"}, ...
+app_ui_act {id: "n6c1f0e9a2b7d4c31", action: "click"}
+  -> done: true, node: {..., states: ["checked"]}, revision: 42
+app_ui_tree {filter: "changed_since", since: 41}
+  -> nodes: [the switch, {id: "n91d2...", role: "text", name: "Log scale range",
+             value: "60 dB", number: {value: 60, min: 10, max: 120}}]
+app_ui_act {id: "n91d2...", action: "set_value", value: 40}
+  -> node: {..., value: "40 dB", number: {value: 40, ...}}
+```
+
+And open Settings and close it again, with the tree alone:
+
+```text
+app_ui_tree {root: "menu"}                       -> the File menu item
+app_ui_act {id: <File>, action: "click"}         -> the menu opens
+app_ui_tree {filter: "interactive"}              -> "Settings…" in the open menu
+app_ui_act {id: <Settings…>, action: "click"}    -> dialog: the Settings sheet's id
+app_ui_tree {root: "sheet", max_depth: 8}        -> its tabs, switches and Close button
+app_ui_act {id: <Close>, action: "click"}        -> gone: true
+```
+
+A step-by-step guide is in
+[Drive the app through its UI tree](how-to/drive-the-app-through-the-ui-tree.md).
+
 ## How the tools fit together
 
 ```text
 examples / scene_open / scene_new        get a scene
+project_open, project_save, project_info .hem projects: the scene with its settings and layout
+project_recording                        replay a project's recording: frames, pictures, probes
 scene_get, scene_set, scene_patch,       read and edit it
 item_add / _update / _remove / _duplicate
 scene_check, scene_fix                   advice before a run
@@ -231,6 +363,8 @@ view_visibility, slice_set, probe_add_at, the context menus' commands (app link 
 timeline_seek, log_get, log_clear,
 panel_set
 window_open, window_close, window_list   the app's view and panel windows (app link only)
+app_ui_tree, app_ui_act                  the whole interface as its UI tree: read it, act on it
+                                         (app link only)
 ```
 
 Scenes and jobs have ids (`s1`, job `1`). Tools take `scene` or `job`; without one they use
@@ -272,6 +406,60 @@ as it was.
   compatibility, and the reply carries `warnings`: one message per ignored key, with the same
   reason (`outputs/0/axis: 'axis' applies only when kind is slice, not volume; it is
   ignored`).
+
+### Projects
+
+A project (`.hem`, [docs/hem-format.md](hem-format.md)) holds a scene with its materials, the
+app's view settings and workspace layout, and (as later parts of Phase 11b add them) the
+run's state and its recording. The parameters of `project_save` and `project_open` are the
+option sets `op.project.save` and `op.project.open`, the ones the app's File menu uses, so
+their input schemas come from `options_schema` too.
+
+- `project_save` writes a scene as a project: `path` (default: the project's own file, else
+  `<scene id>.hem` in the output folder; a `.json` path is refused, `scene_save` writes
+  scenes) and `level` (Zstandard ([RFC 8878](standards.md#zstd)) compression, 1 to 19,
+  default 3). The file is written next to its target and checked before it replaces it,
+  so a failed save never damages the old project. The answer has the project's information.
+- `project_save` embeds the mesh files the scene names unless `meshes` is `reference`, so the
+  project opens on any machine.
+- `project_open` opens a project as a new scene (`id` names it). Its settings and layout are
+  kept with the scene and written back by the next `project_save`, so a project made in the
+  app keeps them when an agent edits its scene. `scene_open` with a project's `path` does the
+  same.
+- `project_info` reads what a project file says about itself without opening it: title, run
+  state (`new`, `running`, `paused`, `done`, `failed`), steps or simulated time done, the HEM
+  that wrote it, and every chunk with its size. `settings` true adds its settings and layout;
+  `verify` true reads every chunk and checks its SHA-256 digest ([FIPS 180-4](standards.md#sha2)).
+- Runs: `project_save` with `job` (a run job that is paused, done or cancelled) and / or
+  `world` (an open world) keeps their state, so the project can resume; the scene saved is
+  the one they ran. `project_open` with `mode` `resume` brings the run back: a paused job
+  (`job_continue` runs it on) and / or an open world (`world_run`), bit for bit as a run that
+  never stopped. It is refused when the project holds no run, when the scene changed after
+  the run was saved, or when the job's backend is not the one that saved it.
+- `run` takes `record` (`axis` x, y or z, `position` in m, `frames`, default 200, and the
+  bounds `error_e` V/m and `error_h` A/m, default 0: exact) to record that field plane while
+  the job runs, each frame compressed on a worker thread; `project_save` with that `job`
+  keeps the recording (unless `recording` is false), as the app and `hem-cli run --record` do.
+- Recordings: `project_save` keeps the app's recording unless `recording` is false;
+  `recording_error_e` (V/m) and `recording_error_h` (A/m) keep it within those bounds instead
+  of exactly (never the run or the probes). `project_recording` replays a project's recording
+  without running it: the plane, the step of every frame and the bounds; with `frame` or
+  `step`, that frame's component as a picture and its range (`values` true adds the numbers,
+  each within the bound); `probes` true adds every probe's series. In the app,
+  `project_open` with mode `replay` loads the recording and plays it.
+- Autosave and crash recovery (app link only): `project_autosave` sets the minutes between
+  autosaves (0 off) or autosaves `now`; `project_recovery` lists (`op` `list`) what a session
+  that did not close left, and recovers or discards the copy the app offered at start (or
+  the one at `path`). `app_control` takes the same as the actions `autosave` and
+  `recovery`, and its state reports `autosave_minutes` and `recovery_offered`.
+- `project_recent` (app link) lists the app's recent projects and scenes as its welcome
+  screen shows them: for a project its title, state, progress, whether its run and recording
+  are kept, and the `actions` it offers (`resume`, `replay`, `open`), each one `project_open`
+  with that `mode` and `scene` `app`. `app_control` has it as the action `recent`.
+- On the app's scene (`scene` `app`, app link only), `project_save` and `project_open` are
+  the app's File > Save as and File > Open, with the same results; `project_open` is refused
+  while the app has unsaved changes unless `discard_unsaved` is true. `app_control`
+  takes them as the actions `project_save` and `project_open` with the same arguments.
 
 ### Jobs
 
@@ -456,6 +644,7 @@ export {kind: "fields_vti"}               -> file:///.../job1_fields.vti
 | `hem://docs/mcp` | This guide |
 | `hem://examples/{name}` | An example scene |
 | `hem://scene/{id}` | An open scene |
+| `hem://ui/tree` | The app's UI tree, as `app_ui_tree` answers by default; subscribe to hear when it changes (app link only) |
 | `file:///{path}` | Any file, for example, a result |
 
 Prompts: `antenna_design`, `rcs_study`, `debug_scene`, `material_sweep`, `beam_study`.

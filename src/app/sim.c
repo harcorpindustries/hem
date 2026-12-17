@@ -3,6 +3,8 @@
 #include "hem/hem.h"
 
 #include "fdtd/nf2ff.h"
+#include "io/run_state.h"
+#include "scene/scene_json.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -155,6 +157,17 @@ int hem_sim_load_file(HemSim *sim, const char *path) {
     return adopt_scene(sim, &scene, path);
 }
 
+int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file) {
+    char err[512];
+    HemScene scene;
+    if (hem_scene_parse_json_in(json, file, &scene, err, sizeof err) != 0) {
+        HEM_FAIL("scene: %s", err);
+        snprintf(sim->error, sizeof sim->error, "%s", err);
+        return -1;
+    }
+    return adopt_scene(sim, &scene, file);
+}
+
 int hem_sim_load_text(HemSim *sim, const char *json, const char *label) {
     char err[512];
     HemScene scene;
@@ -235,7 +248,7 @@ void hem_sim_settle(HemSim *sim) {
     if (dt > 0.0) {
         const double rate = (double)sim->setup.n * n / dt * 1e-6;
         sim->rate_mcells = sim->rate_mcells > 0.0 ? 0.8 * sim->rate_mcells + 0.2 * rate : rate;
-        if (sim->auto_speed) {
+        if (sim->auto_speed && !sim->throttle) {
             /* aim for ~12 ms of solver time per frame */
             double target = (double)n * 0.012 / dt;
             int next = (int)(0.7 * sim->steps_per_frame + 0.3 * target);
@@ -432,7 +445,14 @@ void hem_sim_frame(HemSim *sim) {
         return;
     }
     if (sim->state == HEM_SIM_RUNNING) {
-        run_steps(sim, (uint32_t)sim->steps_per_frame);
+        uint32_t n = (uint32_t)sim->steps_per_frame;
+        if (sim->throttle && sim->rate_mcells > 0.0 && sim->setup.n > 0) {
+            /* a drag: the steps that fit the drag budget at the measured rate, at least one */
+            const double fit = sim->rate_mcells * 1e6 * HEM_SIM_DRAG_BUDGET / (double)sim->setup.n;
+            const uint32_t cap = fit < 1.0 ? 1u : (fit > 2000.0 ? 2000u : (uint32_t)fit);
+            n = n < cap ? n : cap;
+        }
+        run_steps(sim, n);
     }
     hem_gpu_pump(sim->gpu);
     pump_probes(sim);
@@ -476,4 +496,52 @@ const char *hem_sim_state_name(HemSimState s) {
         return "ERROR";
     }
     return "?";
+}
+
+/* ------------------------------------------------------------------ run state (projects) */
+
+int hem_sim_state_get(HemSim *sim, HemState *st, char *err, size_t n) {
+    if (!sim->has_solver) {
+        snprintf(err, n, "there is no run");
+        return -1;
+    }
+    if (sim->sweep_active) {
+        snprintf(err, n, "an S-parameter sweep is running");
+        return -1;
+    }
+    if (sim->state == HEM_SIM_UNSTABLE || sim->state == HEM_SIM_ERROR) {
+        snprintf(err, n, "the run failed");
+        return -1;
+    }
+    hem_sim_settle(sim);
+    if (hem_fdtd_gpu_state_get(&sim->solver, st, "") != 0) {
+        snprintf(err, n, "%s", sim->solver.error[0] ? sim->solver.error : "GPU readback failed");
+        return -1;
+    }
+    return 0;
+}
+
+int hem_sim_state_set(HemSim *sim, const HemState *st, char *err, size_t n) {
+    if (hem_sim_reset(sim) != 0) {
+        snprintf(err, n, "%s", sim->error);
+        return -1;
+    }
+    if (hem_fdtd_gpu_state_set(&sim->solver, st, "", err, n) != 0) {
+        (void)hem_sim_reset(sim); /* nothing of the saved run stays half loaded */
+        return -1;
+    }
+    hem_gpu_wait_idle(sim->gpu);
+    /* the probes' history up to the saved step, read at once */
+    const HemFdtdSetup *s = &sim->setup;
+    if (s->nprobe && sim->probe_hist &&
+        hem_fdtd_gpu_read_probes(&sim->solver, sim->probe_hist) == 0) {
+        sim->probe_upto = sim->solver.step;
+    }
+    if (sim->solver.step >= s->steps) {
+        sim->state = HEM_SIM_DONE;
+        sim->completed_pending = 1; /* far field and the rest, as after a run */
+    } else {
+        sim->state = sim->solver.step > 0 ? HEM_SIM_PAUSED : HEM_SIM_READY;
+    }
+    return 0;
 }

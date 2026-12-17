@@ -21,6 +21,7 @@ typedef enum HemIcon {
     HEM_ICON_PLAY,
     HEM_ICON_PAUSE,
     HEM_ICON_STEP,
+    HEM_ICON_STEP_BACK, /* the step mirrored: one frame back */
     HEM_ICON_RESET,
     HEM_ICON_LOAD,
     HEM_ICON_RELOAD,
@@ -37,11 +38,27 @@ typedef enum HemIcon {
     HEM_ICON_CHEVRON_UP,
     HEM_ICON_CHEVRON_DOWN,
     HEM_ICON_MAXIMISE, /* four corners pointing out */
-    HEM_ICON_RESTORE   /* four corners pointing in */
+    HEM_ICON_RESTORE,  /* four corners pointing in */
+    HEM_ICON_MORE      /* three dots: an overflow menu */
 } HemIcon;
 
 /** Quiet icon button at `r` in the current window (no layout cell): `HOVER` fill on hover,
  *  text colour icon, tooltip. Returns 1 when clicked. */
+/** Text drawn from here on sits on glass (DESIGN.md, "Glass", rule (a)): label-3 steps up to
+ *  label-2, and any other colour (a status, a dim mark) gets a small solid HEM_COL_RAISED patch
+ *  behind it. Set by the containers that draw glass; off when glass is drawn solid. */
+void hem_ui_glass_text(int on);
+/** The dropdown chevron of a combo whose header is `b` (drawn after the combo's begin, or its
+ *  end when it is open). */
+void hem_ui_combo_chevron(struct nk_context *ctx, struct nk_rect b);
+/** The size of the window being built (framebuffer px): popovers stay inside it. */
+void hem_ui_set_window_size(float w, float h);
+int hem_ui_on_glass(void);
+/** The colour to draw text of colour `hex` in, here. */
+unsigned hem_ui_text_color(unsigned hex);
+/** Under text of colour `hex` drawn at r on glass, the solid patch rule (a) asks for. */
+void hem_ui_text_patch(struct nk_command_buffer *cv, struct nk_rect r, unsigned hex);
+
 int hem_ui_icon_at(struct nk_context *ctx, struct nk_rect r, HemIcon icon, const char *tooltip,
                    float scale);
 
@@ -119,6 +136,10 @@ void hem_ui_state(struct nk_context *ctx, struct nk_rect area, HemUiStateKind ki
 /** Button with optional icon. `accent` is the palette colour (0xRRGGBB) of the style. */
 int hem_ui_button(struct nk_context *ctx, const char *label, HemIcon icon, HemButtonKind kind,
                   unsigned accent, float scale);
+/** A text button whose name for screen readers differs from its label (several "Resume"
+ *  buttons, each "Resume <project>"). */
+int hem_ui_button_named(struct nk_context *ctx, const char *label, const char *name,
+                        HemButtonKind kind, float scale);
 
 /** Square icon-only button with a tooltip on hover. */
 int hem_ui_icon_button(struct nk_context *ctx, HemIcon icon, HemButtonKind kind, unsigned accent,
@@ -130,6 +151,25 @@ int hem_ui_segmented(struct nk_context *ctx, const char *const *items, int count
 
 /** Toggle switch with a label on its right. Returns 1 when the value changed. */
 int hem_ui_toggle(struct nk_context *ctx, const char *label, int *value, float scale);
+/** The switch alone, for a toolbar short of room: `label` stays its accessible name and
+ *  becomes its tooltip. */
+int hem_ui_toggle_compact(struct nk_context *ctx, const char *label, int *value, float scale);
+
+/** What a scrubber's track shows besides the position: a loop between frames `loop_first` and
+ *  `loop_last` (none when `loop_first` < 0) and markers at frames `marker[0..n_marker)`. */
+typedef struct HemUiTrackMarks {
+    int loop_first, loop_last;
+    const int *marker;
+    int n_marker;
+} HemUiTrackMarks;
+
+/** A scrubber: one track thickness (4 px), the part played filled white, a round white thumb;
+ *  click or drag on it, or step it with the keys of a slider. `*v` in 0..max; 1 if it moved.
+ *  `name` names it for screen readers. `marks` (or NULL) adds the loop, drawn as the track
+ *  twice as thick between two white ticks, and the markers, white diamonds above the track:
+ *  shapes, not colours, tell them apart (WCAG 2.2 1.4.1). */
+int hem_ui_scrubber(struct nk_context *ctx, const char *name, int *v, int max, float scale,
+                    const HemUiTrackMarks *marks);
 
 /** Clickable card: optional kicker line in `kicker_color`, a title, and a dim body that
  *  wraps onto as many lines as fit. Returns 1 when clicked. */
@@ -196,6 +236,7 @@ typedef struct HemUiAuditItem {
     int index;                 /* its place in that ring's Tab order (1-based) */
     struct nk_rect hit, ring, clip;
     int focused, drawn; /* it had the ring; the ring was drawn */
+    int ring_whole;     /* the ring was drawn whole, not cut by its panel's edge */
     const char *panel;  /* the nk window (or group) it is in, for the report */
 } HemUiAuditItem;
 
@@ -212,6 +253,20 @@ typedef struct HemUiAuditOverlay {
 #define HEM_UI_AUDIT_MAX          2048
 #define HEM_UI_AUDIT_OVERLAYS_MAX 32
 #define HEM_UI_AUDIT_NOTES_MAX    16
+#define HEM_UI_AUDIT_TEXTS_MAX    128
+#define HEM_UI_AUDIT_PATCHES_MAX  64
+
+/* A status-coloured text on glass and the solid patch under it (rule (a)). */
+typedef struct HemUiAuditPatch {
+    struct nk_rect text, box;
+} HemUiAuditPatch;
+
+/* A label drawn straight on a canvas (the views' captions, axis names and hints), so the
+ * checks can find two drawn over one another. */
+typedef struct HemUiAuditText {
+    struct nk_rect r;
+    char text[48];
+} HemUiAuditText;
 
 typedef struct HemUiAudit {
     int on;
@@ -222,12 +277,24 @@ typedef struct HemUiAudit {
     int n_colour_only;                      /* alert-coloured status without the word "Error" */
     char notes[HEM_UI_AUDIT_NOTES_MAX][96]; /* the first problems, for the test's report */
     int n_notes;
+    /* this frame's labels on the views' canvases (cleared with n) */
+    HemUiAuditText texts[HEM_UI_AUDIT_TEXTS_MAX];
+    int n_texts;
+    int n_texts_lost; /* labels past HEM_UI_AUDIT_TEXTS_MAX, not recorded */
+    HemUiAuditPatch patches[HEM_UI_AUDIT_PATCHES_MAX];
+    int n_patches;
 } HemUiAudit;
 
 /** The audit (NULL: off). Clear it before the frame it records. */
 HemUiAudit *hem_ui_audit(void);
 void hem_ui_audit_set(HemUiAudit *a);
 void hem_ui_audit_overlay(struct nk_rect r, HemUiOverlayKind kind);
+/** A label `text` drawn in `r` on a canvas. */
+void hem_ui_audit_text(struct nk_rect r, const char *text);
+/** Rule (a)'s patch is needed under text in `hex` on glass. */
+int hem_ui_text_patch_needed(unsigned hex);
+/** A status text drawn on a patch (`text` its rect): the checks find text outside its box. */
+void hem_ui_audit_patch(struct nk_rect text, unsigned hex);
 /** A text shown in `color` that may carry a state: alert red needs the word "Error". */
 void hem_ui_audit_status(const char *text, unsigned color);
 

@@ -13,12 +13,20 @@
 #define HEM_HIDDEN_NAME 48 /* HEM_NAME_MAX */
 
 /* interface size (View > Interface size, Settings > General), percent */
-#define HEM_UI_SIZE_MIN  100
-#define HEM_UI_SIZE_MAX  200
-#define HEM_UI_SIZE_STEP 25
+#define HEM_UI_SIZE_MIN  75
+#define HEM_UI_SIZE_MAX  200 /* WCAG 2.2 1.4.4: text to 200 % */
+#define HEM_UI_SIZE_STEP 5
 
 /** `pct` on the interface-size steps, within HEM_UI_SIZE_MIN..MAX. */
 int hem_ui_size_clamp(int pct);
+
+/** An accessibility display setting: follow the system's, or HEM's own on or off
+ *  (EN 301 549 clause 11.7: the user's preferences). DESIGN.md, "OS preferences". */
+enum { HEM_PREF_SYSTEM = 0, HEM_PREF_ON = 1, HEM_PREF_OFF = 2 };
+
+/** "system", "on" or "off" for a HEM_PREF_* value; -1 from the name when it is none of them. */
+const char *hem_pref_mode_name(int mode);
+int hem_pref_mode_from_name(const char *name);
 
 /** How a side column or the log is shown. */
 enum { HEM_PANEL_OPEN = 0, HEM_PANEL_COLLAPSED = 1, HEM_PANEL_HIDDEN = 2 };
@@ -63,17 +71,33 @@ typedef struct HemPrefs {
     int scroll_zoom;          /* trackpad scrolling zooms the view (as a wheel does) instead of
                                  panning the slice and orbiting the 3D view */
     int ui_size;              /* interface size, percent of the display's own scale
-                                 (HEM_UI_SIZE_MIN..MAX): text and controls grow together */
+                                 (HEM_UI_SIZE_MIN..MAX; 100 the system's): text and controls */
+    int ui_comfortable;       /* "Comfortable for this screen": the scale fine-tuned to the
+                                 monitor's physical size first (ui_scale.h) */
+    int reduce_transparency;  /* HEM_PREF_*: glass drawn solid */
+    int increase_contrast;    /* HEM_PREF_*: glass drawn solid */
+    int reduce_motion;        /* HEM_PREF_*: no springs, no glass bend, no pulse */
+    float glass_transparency; /* 1 the lightest contrast-safe glass tint, 0 the most solid */
+    int refraction_bend;      /* glass bends what is behind it (over static backdrops only) */
+    int welcome_motion;       /* the welcome screen's background moves (its Pause background) */
     int n_recent;
     char recent[HEM_RECENT_MAX][1024]; /* absolute paths, most recent first */
     int n_wins;                        /* view windows open at the last exit */
     int wins[HEM_PREFS_WINS][6];       /* each: kind, view mode, x, y, width, height */
     int read_only;                     /* scripted runs (smoke, tour): never write */
+    /* Settings > Projects: what Save keeps (op.project.save: run, recording,
+     * recording_error_e, recording_error_h) */
+    int save_run, save_recording;
+    int autosave_minutes; /* Settings > Projects: every so many minutes (0: off) */
+    int reference_meshes; /* Settings > Projects: mesh files referred to by path, not embedded */
+    double rec_error_e, rec_error_h; /* V/m, A/m; 0: the recording is exact */
     /* names of the objects hidden in the views */
     int n_hidden;
     char hidden[HEM_HIDDEN_MAX][HEM_HIDDEN_NAME];
 } HemPrefs;
 
+/** The defaults, without reading the saved file (`read_only` is kept). */
+void hem_prefs_defaults(HemPrefs *p);
 /** Defaults, then whatever the settings file holds. */
 void hem_prefs_load(HemPrefs *p);
 void hem_prefs_save(const HemPrefs *p);

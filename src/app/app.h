@@ -6,6 +6,7 @@
 #include "app/brand.h"
 #include "scene/checks.h"
 #include "app/history.h"
+#include "app/live_resize.h"
 #include "app/logbuf.h"
 #include "app/nk.h"
 #include "app/particles_view.h"
@@ -19,11 +20,13 @@
 #include "app/timeline.h"
 #include "app/tour.h"
 #include "app/ui_render.h"
+#include "app/ui_scale.h"
 #include "app/ui_widgets.h"
 #include "app/view3d.h"
 #include "app/volume.h"
 #include "io/click_queue.h"
 #include "io/scroll_input.h"
+#include "platform/os_prefs.h"
 #include "platform/surface_glfw.h"
 
 typedef struct HemRect {
@@ -47,6 +50,18 @@ typedef struct HemWindow {
     struct nk_context *nk;
     HemUiRenderer ui;
     HemBackdrop backdrop;
+    HemGlass glass;          /* glass for its containers (app/glass.h) */
+    HemScaleInfo scale_info; /* how its scale was worked out (app/ui_scale.h) */
+    int scale_source_logged; /* the HEM_SCALE_* last logged, + 1 */
+    int layout_class;        /* HEM_LAYOUT_* (main window; valid once layout_seen) */
+    int layout_seen;
+    int compact_closed; /* what compact closed (bit 0 left, 1 right, 2 the log): reopened when
+                           the window widens again */
+    int glass_blur;     /* this frame has glass to blur: it is drawn through glass's frame copy */
+    double glass_last;  /* when its last frame was drawn (glfwGetTime), for the tint's easing */
+    double scale_changed_at; /* when its scale last changed (glfwGetTime): fonts wait */
+    int more3d_open;         /* the 3D toolbar's overflow menu is open */
+    HemRect r_toolbar;       /* the view's toolbar as drawn (clipped to the view), or empty */
     HemSlice *slice;
     HemView3D v3d;
     HemSliceSettings view;
@@ -60,11 +75,20 @@ typedef struct HemWindow {
     int pinch;
     double press_x, press_y, orbit_travel;
     double mouse_x, mouse_y;
+    int mouse_fake; /* a scripted pointer (tests): fake_x, fake_y in window coords */
+    double fake_x, fake_y;
+    HemRect r_size_slider, r_glass_combo; /* Settings > Appearance, as drawn (tests) */
+    HemRect r_plot;                       /* the Probes panel's plot, as drawn (tests) */
     HemClickQueue clicks[3];
     int cursor_u, cursor_v;
     HemRect r_status, r_left, r_right, r_log, r_view, r_slice, r_timeline;
+    HemRect r_canvas; /* where the view is drawn: the whole window under the header, with the
+                         side columns and the log floating over it as glass; r_view is its
+                         safe area, the part they leave clear (fit, framing, overlays) */
     HemRect r_scene, r_props, r_sim, r_probes, r_agent;
     int narrow_head, narrow_bottom;
+    int slice_glyphs, slice_dots, slice_names; /* the slice's last markers: glyphs, faint dots
+                                                  and names drawn (DESIGN.md "View markers") */
     int menu_open, menu_hot, menu_sub_hot, menu_sub, menu_keyboard, menu_alt_armed;
     HemRect menu_title[10];
     int menu_count;
@@ -84,6 +108,7 @@ typedef struct HemWindow {
     float point_value;
     HemLayout *layout; /* main: &App.prefs.layout (saved); a view window: its own */
     int ff_freq;
+    HemLiveMark live; /* the frame its resize callbacks last drew (live_resize.h) */
 } HemWindow;
 
 typedef struct App {
@@ -117,8 +142,11 @@ typedef struct App {
     double t_start;
     long frame;
     /* waiting for input while nothing changes (see wait_or_poll in main_app.c) */
-    int idle_ok;     /* 0: always draw frames (smoke tests, tour, recording) */
-    double t_active; /* glfwGetTime of the last input or wake-up */
+    int idle_ok;         /* 0: always draw frames (smoke tests, tour, recording) */
+    double t_active;     /* glfwGetTime of the last input or wake-up */
+    double t_loop_frame; /* glfwGetTime the frame loop last started a frame */
+    long modal_frames;   /* frames drawn by the modal tick while the loop was held */
+    double t_live_drawn; /* glfwGetTime a resize callback last drew a frame */
     int request_reload, request_demo, request_load;
     int request_apply, request_revert, request_save;
     int request_export_fields, request_export_probes;
@@ -144,11 +172,24 @@ typedef struct App {
     int particle_slab;        /* slice: cells across the slab shown around the plane (0 all) */
     int scene_dirty;          /* in-memory scene edited since the grid was last built */
 
-    HemPrefs prefs;                          /* recent files, start screen setting */
-    int start_open;                          /* start screen covers the middle columns */
-    int start_view;                          /* view to show after the pending load, + 1 */
-    char examples_dir[1024];                 /* bundled examples, empty if not found */
+    HemPrefs prefs;                /* recent files, start screen setting */
+    HemOsPrefs os_prefs;           /* the system's display settings, last read */
+    double os_prefs_at;            /* when (glfwGetTime) */
+    int force_reduce_transparency; /* --reduce-transparency and the others: on for */
+    int force_increase_contrast;   /* this run, whatever the settings say */
+    int force_reduce_motion;
+    int force_welcome_motion; /* --welcome-motion: the welcome background moves unfocused too */
+    int start_open;           /* start screen covers the middle columns */
+    int welcome_moving;       /* its background moves this frame (app/welcome_bg.h) */
+    double welcome_last;      /* glfwGetTime of the main window's last frame, for its clock */
+    int start_view;           /* view to show after the pending load, + 1 */
+    char examples_dir[1024];  /* bundled examples, empty if not found */
     unsigned char recent_ok[HEM_RECENT_MAX]; /* recent file still exists */
+    /* the welcome screen's recent projects: what each says about itself (read from its
+     * manifest when the screen opens), and whether it is one */
+    struct HemProjectInfo *recent_info; /* [HEM_RECENT_MAX] */
+    unsigned char recent_project[HEM_RECENT_MAX];
+    int load_mode; /* the next load_path of a project: 0 open, 1 resume, 2 replay */
 
     HemCheckReport checks; /* pre-run checks on the in-memory scene */
     long checks_frame;     /* frame they were last computed; -1 forces a refresh */
@@ -222,12 +263,31 @@ typedef struct App {
 
     /* viewport layout of this frame: overlays share these (compute_layout) */
 
-    int request_new;         /* File > New scene */
-    int request_quit;        /* File > Quit */
-    int request_screenshot;  /* frames until the screenshot export (menu gone) */
-    int request_fix_all;     /* Edit > Fixes > Apply all */
-    int request_load_direct; /* path prompt: load path_edit (already confirmed) */
-    int request_save_path;   /* path prompt: save to sheet_path */
+    int request_new;          /* File > New scene */
+    int request_quit;         /* File > Quit */
+    int request_screenshot;   /* frames until the screenshot export (menu gone) */
+    int request_fix_all;      /* Edit > Fixes > Apply all */
+    int request_load_direct;  /* path prompt: load path_edit (already confirmed) */
+    int request_save_path;    /* path prompt: save to sheet_path */
+    int request_export_scene; /* File > Export > Scene (.json) */
+
+    /* projects (.hem; src/project, app/project_state.h) */
+    char project_created[32]; /* the open project's creation time, kept when it is saved */
+    int pending_wins[6][6];   /* windows a project's layout lists: kind, view, x, y, w, h */
+    int n_pending_wins;
+    int request_wins_restore; /* close the open windows and open pending_wins */
+
+    /* autosave and crash recovery (app/recovery.h) */
+    char autosave_path[1024]; /* this session's recovery project ("": none) */
+    char autosave_lock[1024]; /* its lock */
+    double autosave_at;       /* glfwGetTime of the last autosave or change of what is saved */
+    long autosave_step;       /* solver step at the last autosave */
+    double autosave_wtime;    /* world time then */
+    char *autosave_scene;     /* the scene as last autosaved (or saved) */
+    char recover_path[1024];  /* a recovery project waiting for the user's answer */
+    char recover_lock[1024];
+    int recover_in_scripted; /* --offer-recovery: offer it in a scripted run too (CI) */
+    int recover_scanned;     /* recovery projects were looked for at this start */
 
     /* command palette (Help > Find a command, Cmd/Ctrl+K): every menu command, searchable */
     char palette_query[96]; /* what was typed */
@@ -249,6 +309,12 @@ typedef struct App {
     int request_window_close; /* close view window i + 1 (a panel goes back) */
     int request_dock_current; /* the view window being drawn asked to be put back */
 
+    /* frames drawn from GLFW's size and refresh callbacks while a window is resized
+     * (live_resize.h, DESIGN.md "Resizing a window") */
+    HemLive live;
+    int live_callback; /* the frame being drawn is a callback's */
+    double t_ui_last;  /* glfwGetTime of the last frame's UI clock */
+
 } App;
 
 /** Collapsible sections of the Simulation panel (HemPrefs.folded bits). */
@@ -266,9 +332,21 @@ typedef enum HemSplit {
 
 /** Layout actions shared by the menus, keys and panel buttons (src/app/main_app.c). */
 void hem_app_toggle_focus(App *app);
-/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 25 %
+/** Interface size in percent (View > Interface size; Cmd/Ctrl +, -, 0): clamped to the 5 %
  *  steps from HEM_UI_SIZE_MIN to HEM_UI_SIZE_MAX, saved, applied on the next frame. */
 void hem_app_set_ui_size(App *app, int pct);
+/** The slice shows another plane than the one the timeline recorded. */
+int hem_app_off_recorded_plane(const App *app);
+/** The slice back on the recorded plane (the playback bar's Recorded plane, Simulation >
+ *  Show recorded plane, MCP timeline_seek recorded_plane). */
+void hem_app_show_recorded_plane(App *app);
+/** One 5 % step larger (+1) or smaller (-1), or back to 100 % (0). */
+void hem_app_step_ui_size(App *app, int dir);
+/** The interface size in effect, percent of the system's scale (after the work-area cap). */
+int hem_app_ui_size_now(const App *app);
+/** Work out this frame's display settings (glass solid, reduced motion) from HEM's own
+ *  settings, the system's and the command line, and hand them to the widgets. */
+void hem_app_update_display(App *app);
 void hem_app_toggle_fullscreen(App *app);
 /** Cycle or set a panel's state: which 0 left, 1 right, 2 log; state HEM_PANEL_*. */
 void hem_app_set_panel(App *app, int which, int state);
@@ -409,9 +487,18 @@ int hem_menu_insert_rows(const char **labels, int *kinds, int max);
  *  Returns 1 when done (app->native_menu); elsewhere 0, and the menus stay in the window. */
 int hem_menu_native_install(App *app);
 
-/** Sheets (src/app/sheets.c): draw the open one; Esc closes it. */
+/** Sheets (src/app/sheets.c): draw the open one; Esc closes it, and so does a click on the
+ *  dimmed backdrop for the sheets hem_sheet_light_dismiss() names. */
 void hem_sheet_frame(App *app);
 void hem_sheet_open(App *app, HemSheet sheet);
+/** 1 when a click outside the card closes `sheet`: About, the shortcuts and the command
+ *  palette. Never Settings, the validation report or the path prompt. */
+int hem_sheet_light_dismiss(HemSheet sheet);
+/** Dim the window and draw a sheet's card, `w` x `h` (less on a small window); returns it. */
+struct nk_rect hem_sheet_card(App *app, float w, float h);
+/** Draw a sheet's title at the top of card `c` and name the dialog with it; returns the
+ *  title's bottom. */
+float hem_sheet_title(App *app, struct nk_rect c, const char *title);
 /* Help > Validation report (validation_sheet.c): drawn as a sheet; the worker is joined and
  * the results freed at exit. */
 void hem_validation_sheet(App *app);
@@ -431,7 +518,8 @@ int hem_open_url(const char *url);
 /** What the confirmation dialog asks. */
 typedef enum HemConfirmKind {
     HEM_CONFIRM_SAVE = 0, /* "Save changes?": Save / Don't save / Cancel */
-    HEM_CONFIRM_RESET     /* "Discard this run?": Reset / Cancel */
+    HEM_CONFIRM_RESET,    /* "Discard this run?": Reset / Cancel */
+    HEM_CONFIRM_RECOVER   /* "Recover unsaved work?": Recover / Discard / Not now */
 } HemConfirmKind;
 
 /** Actions that discard the current scene (or run) and so ask first. */
@@ -573,6 +661,12 @@ void hem_app_load(App *app, const char *path);
 /** Start screen (src/app/start.c): open it, and build it for this frame. */
 void hem_start_show(App *app);
 void hem_start_screen(App *app);
+/** The welcome screen's background (app/welcome_bg.h) is drawn on this window this frame:
+ *  the welcome screen is open on the main window and glass is not drawn solid (panels.c). */
+int hem_start_bg_shown(const App *app);
+/** Its Pause background button and the button's width (0: not shown), panels.c. */
+float hem_start_bg_button_width(App *app);
+void hem_start_bg_button(App *app);
 
 /** The confirmation dialog (src/app/panels.c): "Save changes?" or "Discard this run?"
  *  (app->confirm_kind); sets app->confirm_choice. */

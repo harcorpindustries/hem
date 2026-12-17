@@ -31,7 +31,17 @@ typedef struct HemAgent {
     int port;
     char token[40];
     double last_use;
+    /* the UI tree (agent_ui.c) */
+    int deferred;      /* the request waits for more frames */
+    double ui_until;   /* build the trees until then (an agent read them lately) */
+    int ui_watched;    /* a client subscribes to hem://ui/tree */
+    double ui_checked; /* when that was last looked up */
+    int ui_dirty;      /* a tree changed since subscribers were last told */
+    double ui_told;    /* when they were last told */
 } HemAgent;
+
+#define UI_WANTED_S   30.0 /* the trees are built this long after an agent last read them */
+#define UI_DEBOUNCE_S 0.25 /* subscribers are told at most this often (s) */
 
 static HemAgent *g_agent; /* one link per app */
 
@@ -120,6 +130,16 @@ static unsigned char *host_shot(void *user, size_t *size, char *err, size_t err_
     return (unsigned char *)out;
 }
 
+static char *host_ui(void *user, const char *request, char *err, size_t err_size) {
+    (void)user;
+    char *out = NULL;
+    if (marshal(HEM_AGENT_UI, request, &out, NULL, NULL, 0, err, err_size) != 0) {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
 int hem_agent_start(App *app, int port) {
     if (g_agent) {
         return 0;
@@ -153,6 +173,7 @@ int hem_agent_start(App *app, int port) {
     a->host.save = host_save;
     a->host.control = host_control;
     a->host.screenshot = host_shot;
+    a->host.ui = host_ui;
     a->host.user = app;
     g_agent = a;
 
@@ -253,17 +274,59 @@ void hem_agent_frame(App *app) {
     if (!a) {
         return;
     }
+    const double now = hem_clock_seconds();
     hem_mutex_lock(&a->lock);
     if (a->kind != HEM_AGENT_NONE && !a->done) {
         char *out = NULL;
         size_t out_size = 0;
-        a->rc = hem_app_agent_request(app, a->kind, a->in, &out, &out_size, a->path, sizeof a->path,
-                                      a->err, sizeof a->err);
-        a->out = out;
-        a->out_size = out_size;
-        a->done = 1;
-        a->last_use = hem_clock_seconds();
-        hem_cond_broadcast(&a->cond);
+        if (a->kind == HEM_AGENT_UI) {
+            a->ui_until = now + UI_WANTED_S;
+            a->rc = hem_app_agent_ui(app, a->in, !a->deferred, &out, a->err, sizeof a->err);
+            out_size = out ? strlen(out) : 0;
+        } else {
+            a->rc = hem_app_agent_request(app, a->kind, a->in, &out, &out_size, a->path,
+                                          sizeof a->path, a->err, sizeof a->err);
+        }
+        if (a->rc == 1) { /* it needs another frame: draw one soon */
+            a->deferred = 1;
+            app->t_active = glfwGetTime();
+            glfwPostEmptyEvent();
+        } else {
+            a->deferred = 0;
+            a->out = out;
+            a->out_size = out_size;
+            a->done = 1;
+            a->last_use = hem_clock_seconds();
+            hem_cond_broadcast(&a->cond);
+        }
     }
     hem_mutex_unlock(&a->lock);
+    /* subscribers of the UI tree: who watches (looked up twice a second), and the news */
+    McpServer *srv = mcp_http_server(a->http);
+    if (now - a->ui_checked >= 0.5) {
+        a->ui_checked = now;
+        a->ui_watched = srv && mcp_server_watched(srv, HEM_AGENT_UI_URI);
+    }
+    if (a->ui_dirty && !a->ui_watched) {
+        a->ui_dirty = 0;
+    } else if (a->ui_dirty && now - a->ui_told >= UI_DEBOUNCE_S) {
+        a->ui_dirty = 0;
+        a->ui_told = now;
+        mcp_server_notify_updated(srv, HEM_AGENT_UI_URI);
+    } else if (a->ui_dirty) {
+        app->t_active = glfwGetTime(); /* keep drawing frames until the news goes out */
+    }
+}
+
+int hem_agent_wants_ui(const App *app) {
+    (void)app;
+    const HemAgent *a = g_agent;
+    return a && (a->ui_watched || hem_clock_seconds() < a->ui_until || a->deferred);
+}
+
+void hem_agent_ui_changed(App *app) {
+    (void)app;
+    if (g_agent && g_agent->ui_watched) {
+        g_agent->ui_dirty = 1;
+    }
 }

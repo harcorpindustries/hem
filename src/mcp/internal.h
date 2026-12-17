@@ -86,6 +86,11 @@ extern const McpTool mcp_tools_particles[];
 extern const int mcp_tools_particles_count;
 extern const McpTool mcp_tools_world[];
 extern const int mcp_tools_world_count;
+/** A tool's input schema as JSON (caller deletes): written out, or made from an option set
+ *  ("@<set id>|<extra properties>"). NULL when it does not parse. */
+cJSON *mcp_tool_schema(const McpTool *t);
+extern const McpTool mcp_tools_project[];
+extern const int mcp_tools_project_count;
 extern const McpTool mcp_tools_acoustics[];
 extern const int mcp_tools_acoustics_count;
 extern const McpTool mcp_tools_fluid[];
@@ -115,6 +120,10 @@ typedef struct McpScene {
     int dirty;
     int host;                   /* backed by the hosting app */
     struct HemDocHistory *hist; /* undo history (doc/doc.h), made on the first edit */
+    /* opened from a project (.hem): its settings and layout (JSON text or NULL), kept and
+     * written back by project_save; and the project's creation time */
+    char *project_settings, *project_layout;
+    char project_created[32];
 } McpScene;
 
 typedef enum McpJobState {
@@ -152,6 +161,7 @@ typedef struct McpPartHist {
     double *rows; /* [MCP_PH_MAX][MCP_PH_COLS + nobj] */
 } McpPartHist;
 
+struct HemRecorder;
 typedef struct McpJob {
     McpServer *srv;
     int id;
@@ -171,7 +181,10 @@ typedef struct McpJob {
     int users;           /* tool calls holding the job (srv->lock) */
     int closing;         /* job_close has removed it from the list (srv->lock) */
     double t_start, t_end;
-    McpPartHist *ph; /* particle totals over time (scenes with particles), or NULL */
+    McpPartHist *ph;          /* particle totals over time (scenes with particles), or NULL */
+    struct HemRecorder *rec;  /* a field plane recorded while the run goes on, or NULL */
+    int rec_axis, rec_frames; /* run's record argument (rec_axis -1: none) */
+    double rec_pos, rec_e, rec_h;
     char error[1024];
 } McpJob;
 
@@ -229,6 +242,27 @@ struct McpServer {
 int mcp_scene_read(McpServer *srv, const char *id, HemScene *out, char resolved[64], McpResult *r);
 /** Normalised JSON of a scene (malloc'd). */
 char *mcp_scene_json(McpServer *srv, const char *id, char resolved[64], McpResult *r);
+/** Open a new scene `doc` (checked by the scene loader) under `id` (NULL or "": the next free
+ *  one), with `path` as its file (NULL: none). Returns the stored scene (caller deletes), or
+ *  NULL with r failed. */
+cJSON *mcp_scene_add(McpServer *srv, const char *id, cJSON *doc, const char *path,
+                     char resolved[64], McpResult *r);
+/** Open the project at `abs` (a checked path) as a new scene `id` (tools_project.c); fills r
+ *  as scene_open does, plus the project's info. 0, or -1. */
+int mcp_project_open_into(McpCall *c, const char *abs, const char *id, const cJSON *args,
+                          McpResult *r);
+/** Keep a project's settings and layout (JSON text, NULL: none) and creation time with scene
+ *  `id`; and read them back (copies to free, "" when none), with the scene's file. */
+void mcp_scene_set_project(McpServer *srv, const char *id, const char *settings, const char *layout,
+                           const char *created);
+int mcp_scene_get_project(McpServer *srv, const char *id, char **settings, char **layout,
+                          char created[32], char path[MCP_PATH_MAX]);
+/** The scene was saved to `path` (it becomes its file; not dirty any more). */
+void mcp_scene_saved(McpServer *srv, const char *id, const char *path);
+/** Free a scene's own memory (not the entry). */
+void mcp_scene_free(McpScene *sc);
+/** 1 when scene `id` is the hosting app's. */
+int mcp_scene_is_host(McpServer *srv, const char *id);
 
 /** Read-modify-store of a scene document: `edit` changes the parsed document (0, or fails r),
  *  then the scene loader checks and normalises it. `list` names the list whose edited item
@@ -281,6 +315,30 @@ void mcp_jobs_free(McpServer *srv);
 /** Solver options from the backend, fallback_adapter, gpu_validation and gpu_api arguments. */
 int mcp_solver_options(const cJSON *args, HemBackend def, HemSolverOptions *opt, McpResult *r);
 
+/** Projects (tools_run.c): the state of a run job (args.job) that is paused, done or
+ *  cancelled, with the scene it ran (malloc'd JSON), its backend and progress; and a new
+ *  paused job of scene `scene_id` resumed from a project's run. 0, or -1 with r filled. */
+struct HemState;
+struct HemFile;
+struct HemFileWriter;
+/** Write the recording of the job `args` names (if it records) into `w`; *wrote 1 when it
+ *  did. 0, or -1 with the reason in r. */
+int mcp_job_put_recording(McpCall *c, const cJSON *args, struct HemFileWriter *w, int *wrote,
+                          McpResult *r);
+int mcp_job_save_state(McpCall *c, const cJSON *args, struct HemState *st, char **scene_json,
+                       char *backend, size_t backend_size, long *step, long *steps, McpResult *r);
+int mcp_job_resume(McpCall *c, const char *scene_id, const cJSON *args, struct HemFile *f,
+                   const cJSON *info, McpResult *r);
+
+/** Projects (tools_world.c): put world args.world into a project being written (w may be
+ *  NULL: only the scene and times), with the scene it was built from; and a new world of scene
+ *  `scene_id` resumed from a project's run. 0, or -1 with r filled. */
+struct HemFileWriter;
+int mcp_world_save_state(McpCall *c, const cJSON *args, struct HemFileWriter *w, cJSON *info,
+                         char **scene_json, double *time, double *end_time, McpResult *r);
+int mcp_world_resume(McpCall *c, const char *scene_id, struct HemFile *f, const cJSON *info,
+                     McpResult *r);
+
 /* particles (tools_particles.c) */
 /** Record the particle totals of a job that holds a solver (call with job->lock held). With
  *  `force` 0 a row is added at most every 0.25 s of clock time. */
@@ -320,6 +378,8 @@ void mcp_send_json(McpServer *srv, McpChannel *ch, cJSON *msg); /* takes ownersh
 void mcp_log_to_client(McpServer *srv, HemLogLevel level, const char *message);
 
 /* resources (resources.c) */
+/** The app's UI tree (host only): its subscribers hear when the tree changes. */
+#define MCP_UI_TREE_URI "hem://ui/tree"
 cJSON *mcp_resources_list(McpServer *srv);
 cJSON *mcp_resource_templates(void);
 /** contents array for resources/read, or NULL with a message. */

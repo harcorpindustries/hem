@@ -18,9 +18,9 @@
 
 #define S(x)   ((x) * app->w->scale)
 #define RS_PI  3.14159265358979323846
-#define NO_BG  nk_rgba(0, 0, 0, 0)
-#define GRID   0x1C2420
-#define GRID_2 0x27312C
+#define NO_BG  hem_nk(HEM_COL_NONE, 0)
+#define GRID   HEM_COL_PLOT_GRID
+#define GRID_2 HEM_COL_PLOT_GRID_2
 
 static const unsigned k_colors[HEM_TRACE_COUNT] = HEM_TRACE_COLORS;
 
@@ -61,11 +61,12 @@ static void empty_state(App *app, struct nk_rect area, const char *title, const 
 
 HemRect hem_results_tabs_rect(const App *app) {
     const HemRect v = app->w->r_view;
-    float w = S(600);
+    float w = S(HEM_UI_RESULTS_TABS_W);
     if (w > v.w - 2 * S(HEM_UI_INSET)) {
         w = v.w - 2 * S(HEM_UI_INSET); /* narrow viewport: the tabs shrink (shorter labels) */
     }
-    return (HemRect){v.x + v.w - w - S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w, S(28)};
+    return (HemRect){v.x + v.w - w - S(HEM_UI_INSET), v.y + S(HEM_UI_INSET_Y), w,
+                     S(HEM_UI_VIEW_TABS_H)};
 }
 
 void hem_results_tabs(App *app) {
@@ -86,8 +87,14 @@ void hem_results_tabs(App *app) {
         static const int tab_of[7] = {0, 2, 3, 1, 4, 5, 6};
         nk_layout_row_dynamic(ctx, h, 1);
         hem_a11y_ui_name_next(ctx, "View");
-        const int tab = hem_ui_segmented(ctx, t.w < S(560) ? short_items : items, 7,
-                                         tab_of[app->w->view_mode % 7], app->w->scale);
+        /* a panel over the viewport: glass, no shadow (DESIGN.md, "Glass") */
+        hem_ui_glass(nk_window_get_canvas(ctx), r, hem_theme_radius(HEM_UI_R_SM) * app->w->scale,
+                     0);
+        hem_ui_glass_text(1);
+        const int tab =
+            hem_ui_segmented(ctx, t.w < S(HEM_UI_RESULTS_TABS_SHORT) ? short_items : items, 7,
+                             tab_of[app->w->view_mode % 7], app->w->scale);
+        hem_ui_glass_text(0);
         app->w->view_mode = mode_of[tab];
     }
     nk_end(ctx);
@@ -162,27 +169,28 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
     }
     const float top = 5.0f * ceilf(vmax / 5.0f), range = 40.0f;
     const float cx = b.x + b.w * 0.5f, cy = b.y + b.h * 0.5f;
-    const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(26);
-    if (R < S(40)) {
+    const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(HEM_UI_POLAR_MARGIN);
+    if (R < S(HEM_UI_S10)) {
         return;
     }
     /* rings every 10 dB, spokes every 30 deg */
     char buf[32];
     for (int k = 0; k <= 4; ++k) {
         const float r = R * (float)(4 - k) / 4.0f;
-        nk_stroke_circle(cv, nk_rect(cx - r, cy - r, 2 * r, 2 * r), 1.0f,
+        nk_stroke_circle(cv, nk_rect(cx - r, cy - r, 2 * r, 2 * r), HEM_UI_HAIRLINE_PX,
                          hem_nk(k == 0 ? GRID_2 : GRID, 255));
         if (k < 4) {
             hem_format_number((double)(top - 10.0f * (float)k), 3, buf, sizeof buf);
-            text_at(cv, sf, cx + S(4), cy - r + S(8), buf, HEM_COL_TEXT_DIM, 0);
+            text_at(cv, sf, cx + S(HEM_UI_S1), cy - r + S(HEM_UI_S2), buf, HEM_COL_TEXT_DIM, 0);
         }
     }
     for (int d = 0; d < 360; d += 30) {
         const float a = (float)(d * RS_PI / 180.0);
-        nk_stroke_line(cv, cx, cy, cx + R * sinf(a), cy - R * cosf(a), 1.0f, hem_nk(GRID, 255));
+        nk_stroke_line(cv, cx, cy, cx + R * sinf(a), cy - R * cosf(a), HEM_UI_HAIRLINE_PX,
+                       hem_nk(GRID, 255));
         hem_format_fixed(d <= 180 ? d : d - 360, 0, "\xc2\xb0", 0, buf, sizeof buf);
-        text_at(cv, sf, cx + (R + S(14)) * sinf(a), cy - (R + S(12)) * cosf(a), buf,
-                HEM_COL_TEXT_DIM, 1);
+        text_at(cv, sf, cx + (R + S(HEM_UI_POLAR_LABEL)) * sinf(a),
+                cy - (R + S(HEM_UI_S3)) * cosf(a), buf, HEM_COL_TEXT_DIM, 1);
     }
     /* traces: two full planes */
     float pts[2 * (2 * (HEM_FF_POINTS - 1) + 1)];
@@ -196,7 +204,7 @@ static void polar_plot(App *app, struct nk_rect b, int f) {
             pts[m++] = cx + R * r * sinf(ang);
             pts[m++] = cy - R * r * cosf(ang);
         }
-        nk_stroke_polyline(cv, pts, m / 2, S(1.6f), hem_nk(k_colors[p], 235));
+        nk_stroke_polyline(cv, pts, m / 2, S(HEM_UI_STROKE_EMPH), hem_nk(k_colors[p], HEM_A_MARK));
     }
 }
 
@@ -232,10 +240,10 @@ static void far_field_view(App *app, struct nk_rect area) {
         hem_format_si(sim->ff_freq[f], "Hz", 3, 1, labels[f], sizeof labels[f]);
         items[f] = labels[f];
     }
-    nk_layout_row_template_begin(ctx, S(26));
-    nk_layout_row_template_push_static(ctx, S(80.0f * (float)sim->ff_nfreq));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_PLOT_TOOL_H));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W_FREQ * (float)sim->ff_nfreq));
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(110));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W_SM));
     nk_layout_row_template_end(ctx);
     hem_a11y_ui_name_next(ctx, "Frequency");
     app->w->ff_freq = hem_ui_segmented(ctx, items, sim->ff_nfreq, app->w->ff_freq, app->w->scale);
@@ -246,13 +254,13 @@ static void far_field_view(App *app, struct nk_rect area) {
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
     const float used = nk_widget_bounds(ctx).y - c.y;
-    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    nk_layout_row_dynamic(ctx, c.h - used - S(HEM_UI_S1), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
     }
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
-    const float side = S(210);
+    const float side = S(HEM_UI_PLOT_SIDE_W);
     struct nk_rect plot = nk_rect(b.x, b.y, b.w - side, b.h);
     polar_plot(app, plot, app->w->ff_freq);
 
@@ -260,16 +268,19 @@ static void far_field_view(App *app, struct nk_rect area) {
     g_say = ctx;
     const struct nk_user_font *f = ctx->style.font;
     const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
-    float y = b.y + S(16);
-    const float x = b.x + b.w - side + S(8);
+    float y = b.y + S(HEM_UI_S4);
+    const float x = b.x + b.w - side + S(HEM_UI_S2);
     static const char *const plane_names[2] = {"\xcf\x86 = 0\xc2\xb0 / 180\xc2\xb0 plane",
                                                "\xcf\x86 = 90\xc2\xb0 / 270\xc2\xb0 plane"};
     for (int p = 0; p < 2; ++p) {
-        nk_fill_rect(cv, nk_rect(x, y - S(1), S(14), S(3)), 1.0f, hem_nk(k_colors[p], 255));
-        text_at(cv, f, x + S(22), y, plane_names[p], HEM_COL_TEXT, 0);
-        y += S(22);
+        nk_fill_rect(cv,
+                     nk_rect(x, y - S(HEM_UI_NUDGE_SM), S(HEM_UI_LEGEND_SWATCH_W),
+                             S(HEM_UI_LEGEND_SWATCH_H)),
+                     HEM_UI_R_SWATCH, hem_nk(k_colors[p], 255));
+        text_at(cv, f, x + S(HEM_UI_LEGEND_TEXT_X), y, plane_names[p], HEM_COL_TEXT, 0);
+        y += S(HEM_UI_LEGEND_ROW);
     }
-    y += S(10);
+    y += S(HEM_UI_LEGEND_GAP);
     char buf[64];
     const HemPlaneWave *pw = &sim->scene.plane_wave;
     const int fi = app->w->ff_freq;
@@ -309,8 +320,8 @@ static void far_field_view(App *app, struct nk_rect area) {
         }
         text_at(cv, f, x, y, rows[i].label, HEM_COL_TEXT_DIM, 0);
         hem_format_fixed(rows[i].value, 2, "dBsm", 0, buf, sizeof buf);
-        text_at(cv, mf, b.x + b.w - S(4), y, buf, HEM_COL_TITLE, 2);
-        y += S(20);
+        text_at(cv, mf, b.x + b.w - S(HEM_UI_S1), y, buf, HEM_COL_TITLE, 2);
+        y += S(HEM_UI_S5);
     }
     {
         char ta[16], pa[16];
@@ -319,7 +330,7 @@ static void far_field_view(App *app, struct nk_rect area) {
         snprintf(buf, sizeof buf, "at \xce\xb8 %s  \xcf\x86 %s", ta, pa);
     }
     text_at(cv, small_font(ctx), x, y, buf, HEM_COL_TEXT_DIM, 0);
-    y += S(26);
+    y += S(HEM_UI_SECTION_STEP);
     text_at(cv, small_font(ctx), x, y, "Bistatic RCS, 40 dB range", HEM_COL_TEXT_DIM, 0);
     g_say = NULL;
 }
@@ -347,30 +358,31 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     const struct nk_user_font *sf = small_font(ctx);
     const HemSParams *sp = &app->sim.sp;
-    const float l = b.x + S(44), r = b.x + b.w - S(8), t = b.y + S(8), bt = b.y + b.h - S(20);
-    if (r - l < S(40) || bt - t < S(30)) {
+    const float l = b.x + S(HEM_UI_PLOT_AXIS_W), r = b.x + b.w - S(HEM_UI_S2),
+                t = b.y + S(HEM_UI_S2), bt = b.y + b.h - S(HEM_UI_S5);
+    if (r - l < S(HEM_UI_S10) || bt - t < S(HEM_UI_PLOT_MIN_H)) {
         return -1;
     }
-    nk_fill_rect(cv, nk_rect(l, t, r - l, bt - t), 0, hem_nk(0x0C0F0E, 255));
+    nk_fill_rect(cv, nk_rect(l, t, r - l, bt - t), 0, hem_nk(HEM_COL_PLOT_WELL, 255));
     char buf[32];
     /* an integer counter: a float loop counter can stall or skip (FLP30-C) */
     const int ny = ystep > 0.0 && ymax >= ymin ? (int)floor((ymax + 1e-9 - ymin) / ystep) : -1;
     for (int k = 0; k <= ny; ++k) {
         const double y = ymin + k * ystep;
         const float py = bt - (float)((y - ymin) / (ymax - ymin)) * (bt - t);
-        nk_stroke_line(cv, l, py, r, py, 1.0f, hem_nk(GRID, 255));
+        nk_stroke_line(cv, l, py, r, py, HEM_UI_HAIRLINE_PX, hem_nk(GRID, 255));
         hem_format_fixed(y, 0, "", 0, buf, sizeof buf);
-        text_at(cv, sf, l - S(6), py, buf, HEM_COL_TEXT_DIM, 2);
+        text_at(cv, sf, l - S(HEM_UI_PLOT_TICK_GAP), py, buf, HEM_COL_TEXT_DIM, 2);
     }
-    text_at(cv, sf, b.x, t + S(2), ylabel, HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, b.x, t + S(HEM_UI_NUDGE), ylabel, HEM_COL_TEXT_DIM, 0);
     const double f0 = sp->freq[0], f1 = sp->freq[sp->nfreq - 1];
     const double fspan = f1 > f0 ? f1 - f0 : 1.0;
     const double fscale = hem_si_prefix(f1, NULL); /* GHz, THz, ... for the axis */
     for (int k = 0; k <= 5; ++k) {
         const float px = l + (r - l) * (float)k / 5.0f;
-        nk_stroke_line(cv, px, t, px, bt, 1.0f, hem_nk(GRID, 255));
+        nk_stroke_line(cv, px, t, px, bt, HEM_UI_HAIRLINE_PX, hem_nk(GRID, 255));
         hem_format_number((f0 + fspan * k / 5.0) / fscale, 3, buf, sizeof buf);
-        text_at(cv, sf, px, bt + S(10), buf, HEM_COL_TEXT_DIM, 1);
+        text_at(cv, sf, px, bt + S(HEM_UI_PLOT_TICK_Y), buf, HEM_COL_TEXT_DIM, 1);
     }
     const struct nk_rect old_clip = cv->clip;
     nk_push_scissor(cv, nk_rect(l, t, r - l, bt - t));
@@ -390,7 +402,8 @@ static int xy_plot(App *app, struct nk_rect b, int phase, double ymin, double ym
                 pts[m++] = l + (float)((sp->freq[f] - f0) / fspan) * (r - l);
                 pts[m++] = bt - (float)y * (bt - t);
             }
-            nk_stroke_polyline(cv, pts, m / 2, S(1.5f), hem_nk(k_colors[idx % 6], 235));
+            nk_stroke_polyline(cv, pts, m / 2, S(HEM_UI_STROKE_TRACE),
+                               hem_nk(k_colors[idx % 6], HEM_A_MARK));
         }
     }
     nk_push_scissor(cv, old_clip);
@@ -440,18 +453,18 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
     struct nk_command_buffer *cv = nk_window_get_canvas(app->w->nk);
     const struct nk_user_font *sf = small_font(app->w->nk);
     const HemSParams *sp = &app->sim.sp;
-    const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(14);
-    if (R < S(40)) {
+    const float R = (b.w < b.h ? b.w : b.h) * 0.5f - S(HEM_UI_POLAR_MARGIN_SM);
+    if (R < S(HEM_UI_S10)) {
         return;
     }
     const float cx = b.x + b.w * 0.5f, cy = b.y + b.h * 0.5f;
-    nk_fill_circle(cv, nk_rect(cx - R, cy - R, 2 * R, 2 * R), hem_nk(0x0C0F0E, 255));
+    nk_fill_circle(cv, nk_rect(cx - R, cy - R, 2 * R, 2 * R), hem_nk(HEM_COL_PLOT_WELL, 255));
     /* constant resistance circles: centre r/(1+r), radius 1/(1+r) */
     static const double rs[4] = {0.0, 0.5, 1.0, 2.0};
     for (int k = 0; k < 4; ++k) {
         const double c = rs[k] / (1.0 + rs[k]), rad = 1.0 / (1.0 + rs[k]);
         const float px = cx + (float)c * R, pr = (float)rad * R;
-        nk_stroke_circle(cv, nk_rect(px - pr, cy - pr, 2 * pr, 2 * pr), 1.0f,
+        nk_stroke_circle(cv, nk_rect(px - pr, cy - pr, 2 * pr, 2 * pr), HEM_UI_HAIRLINE_PX,
                          hem_nk(k == 0 ? GRID_2 : GRID, 255));
     }
     /* constant reactance arcs: centre (1, 1/x), radius 1/|x|, clipped to the unit circle */
@@ -467,19 +480,19 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
                 pts[m++] = cx + (float)u * R;
                 pts[m++] = cy - (float)v * R;
             } else if (m >= 4) {
-                nk_stroke_polyline(cv, pts, m / 2, 1.0f, hem_nk(GRID, 255));
+                nk_stroke_polyline(cv, pts, m / 2, HEM_UI_HAIRLINE_PX, hem_nk(GRID, 255));
                 m = 0;
             } else {
                 m = 0;
             }
         }
         if (m >= 4) {
-            nk_stroke_polyline(cv, pts, m / 2, 1.0f, hem_nk(GRID, 255));
+            nk_stroke_polyline(cv, pts, m / 2, HEM_UI_HAIRLINE_PX, hem_nk(GRID, 255));
         }
     }
-    nk_stroke_line(cv, cx - R, cy, cx + R, cy, 1.0f, hem_nk(GRID_2, 255));
-    text_at(cv, sf, cx - R, cy - S(8), "0", HEM_COL_TEXT_DIM, 0);
-    text_at(cv, sf, cx + R, cy - S(8), "\xe2\x88\x9e", HEM_COL_TEXT_DIM, 2);
+    nk_stroke_line(cv, cx - R, cy, cx + R, cy, HEM_UI_HAIRLINE_PX, hem_nk(GRID_2, 255));
+    text_at(cv, sf, cx - R, cy - S(HEM_UI_S2), "0", HEM_COL_TEXT_DIM, 0);
+    text_at(cv, sf, cx + R, cy - S(HEM_UI_S2), "\xe2\x88\x9e", HEM_COL_TEXT_DIM, 2);
     /* reflection traces S_ii */
     static float pts[2 * 2048];
     const int nf = sp->nfreq < 2048 ? sp->nfreq : 2048;
@@ -499,9 +512,10 @@ static void smith_chart(App *app, struct nk_rect b, int hover_f) {
             pts[m++] = cx + (float)u * R;
             pts[m++] = cy - (float)v * R;
         }
-        nk_stroke_polyline(cv, pts, m / 2, S(1.6f), hem_nk(k_colors[idx % 6], 240));
+        nk_stroke_polyline(cv, pts, m / 2, S(HEM_UI_STROKE_EMPH),
+                           hem_nk(k_colors[idx % 6], HEM_A_TRACE_EMPH));
         if (hover_f >= 0 && hover_f < nf) {
-            const float d = S(6);
+            const float d = S(HEM_UI_POLAR_PEAK);
             nk_fill_circle(
                 cv, nk_rect(pts[2 * hover_f] - d * 0.5f, pts[2 * hover_f + 1] - d * 0.5f, d, d),
                 hem_nk(k_colors[idx % 6], 255));
@@ -520,11 +534,11 @@ static void sparams_view(App *app, struct nk_rect area) {
     }
     char buf[160];
     /* controls */
-    nk_layout_row_template_begin(ctx, S(26));
-    nk_layout_row_template_push_static(ctx, S(130));
+    nk_layout_row_template_begin(ctx, S(HEM_UI_PLOT_TOOL_H));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W_LG));
     nk_layout_row_template_push_dynamic(ctx);
-    nk_layout_row_template_push_static(ctx, S(110));
-    nk_layout_row_template_push_static(ctx, S(100));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W_SM));
+    nk_layout_row_template_push_static(ctx, S(HEM_UI_PLOT_TOOL_W_XS));
     nk_layout_row_template_end(ctx);
     if (sim->sweep_active) {
         if (hem_ui_button(ctx, "Cancel sweep", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
@@ -567,7 +581,7 @@ static void sparams_view(App *app, struct nk_rect area) {
     }
     const struct nk_rect c = nk_window_get_content_region(ctx);
     const float used = nk_widget_bounds(ctx).y - c.y;
-    nk_layout_row_dynamic(ctx, c.h - used - S(4), 1);
+    nk_layout_row_dynamic(ctx, c.h - used - S(HEM_UI_S1), 1);
     struct nk_rect b;
     if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) {
         return;
@@ -582,9 +596,9 @@ static void sparams_view(App *app, struct nk_rect area) {
     const HemSParams *sp = &sim->sp;
     struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
     /* legend rows at the bottom (wrapping when many ports): click to toggle */
-    const float row_h = S(22);
+    const float row_h = S(HEM_UI_LEGEND_ROW);
     const struct nk_user_font *f = ctx->style.font;
-    const float lx0 = b.x + S(44);
+    const float lx0 = b.x + S(HEM_UI_PLOT_AXIS_W);
     int leg_rows = 1;
     for (int pass = 0; pass < 2; ++pass) {
         float lx = lx0;
@@ -596,7 +610,7 @@ static void sparams_view(App *app, struct nk_rect area) {
                     continue;
                 }
                 snprintf(buf, sizeof buf, "S%d%d", i + 1, j + 1);
-                const float w = S(18) + text_w(f, buf) + S(16);
+                const float w = S(HEM_UI_LEGEND_TEXT_X_SM) + text_w(f, buf) + S(HEM_UI_S4);
                 if (lx > lx0 && lx + w > b.x + b.w) {
                     lx = lx0;
                     ++row;
@@ -605,9 +619,12 @@ static void sparams_view(App *app, struct nk_rect area) {
                     const float ly = b.y + b.h - (float)(leg_rows - row) * row_h + row_h * 0.5f;
                     const struct nk_rect hit = nk_rect(lx, ly - row_h * 0.5f, w, row_h);
                     const int vis = trace_visible(app, idx);
-                    nk_fill_rect(cv, nk_rect(lx, ly - S(1.5f), S(12), S(3)), 1.0f,
-                                 hem_nk(k_colors[idx % 6], vis ? 255 : 60));
-                    text_at(cv, f, lx + S(18), ly, buf, vis ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 0);
+                    nk_fill_rect(cv,
+                                 nk_rect(lx, ly - S(HEM_UI_LEGEND_SWATCH_H * 0.5f),
+                                         S(HEM_UI_LEGEND_SWATCH_W_SM), S(HEM_UI_LEGEND_SWATCH_H)),
+                                 HEM_UI_R_SWATCH, hem_nk(k_colors[idx % 6], vis ? 255 : 60));
+                    text_at(cv, f, lx + S(HEM_UI_LEGEND_TEXT_X_SM), ly, buf,
+                            vis ? HEM_COL_TEXT : HEM_COL_TEXT_DIM, 0);
                     if (hem_ui_clicked(ctx, hit)) {
                         app->sp_hidden ^= 1u << idx;
                     }
@@ -619,9 +636,9 @@ static void sparams_view(App *app, struct nk_rect area) {
     }
     const float leg_h = row_h * (float)leg_rows;
     /* plots: magnitude (top) and phase (bottom) on the left, Smith chart on the right */
-    const float body_h = b.h - leg_h - S(4);
+    const float body_h = b.h - leg_h - S(HEM_UI_S1);
     const float smith_w = body_h < b.w * 0.42f ? body_h : b.w * 0.42f;
-    const float pw = b.w - smith_w - S(12);
+    const float pw = b.w - smith_w - S(HEM_UI_S3);
     double lo = 0.0;
     for (int fi = 0; fi < sp->nfreq; ++fi) {
         for (int i = 0; i < sp->nports; ++i) {
@@ -642,48 +659,50 @@ static void sparams_view(App *app, struct nk_rect area) {
     const int h2 = xy_plot(app, nk_rect(b.x, b.y + body_h * 0.58f, pw, body_h * 0.42f), 1, -180.0,
                            180.0, 90.0, "deg");
     const int hover = h1 >= 0 ? h1 : h2;
-    smith_chart(app, nk_rect(b.x + pw + S(12), b.y, smith_w, body_h), hover);
+    smith_chart(app, nk_rect(b.x + pw + S(HEM_UI_S3), b.y, smith_w, body_h), hover);
     {
         const char *pre = "";
         hem_si_prefix(sp->freq[sp->nfreq - 1], &pre);
         char unit[16];
         snprintf(unit, sizeof unit, "%sHz", pre);
-        text_at(cv, small_font(ctx), b.x + pw * 0.5f + S(22), b.y + body_h * 0.58f - S(6), unit,
-                HEM_COL_TEXT_DIM, 1);
+        text_at(cv, small_font(ctx), b.x + pw * 0.5f + S(HEM_UI_GAUGE_UNIT_X),
+                b.y + body_h * 0.58f - S(HEM_UI_GAUGE_UNIT_Y), unit, HEM_COL_TEXT_DIM, 1);
     }
     if (hover >= 0) {
         /* readout box */
         const struct nk_user_font *mf = hem_theme_font_mono() ? hem_theme_font_mono() : f;
-        float bx = ctx->input.mouse.pos.x + S(14), by = ctx->input.mouse.pos.y + S(14);
+        float bx = ctx->input.mouse.pos.x + S(HEM_UI_POINTER_GAP),
+              by = ctx->input.mouse.pos.y + S(HEM_UI_POINTER_GAP);
         int rows = 1;
         for (int k = 0; k < sp->nports * sp->nports && k < 32; ++k) {
             rows += trace_visible(app, k);
         }
-        const float bw = S(210), bh = S(18) * (float)rows + S(8);
+        const float bw = S(HEM_UI_TIP_W), bh = S(HEM_UI_TIP_ROW) * (float)rows + S(HEM_UI_S2);
         if (bx + bw > b.x + b.w) {
-            bx -= bw + S(28);
+            bx -= bw + S(HEM_UI_TIP_FLIP);
         }
         if (by + bh > b.y + b.h) {
-            by -= bh + S(28);
+            by -= bh + S(HEM_UI_TIP_FLIP);
         }
-        nk_fill_rect(cv, nk_rect(bx, by, bw, bh), S(6), hem_nk(HEM_COL_HEADER, 245));
+        nk_fill_rect(cv, nk_rect(bx, by, bw, bh), S(HEM_UI_R_CHIP),
+                     hem_nk(HEM_COL_HEADER, HEM_A_POPOVER));
         hem_format_si(sp->freq[hover], "Hz", 4, 0, buf, sizeof buf);
-        float yy = by + S(13);
-        text_at(cv, mf, bx + S(8), yy, buf, HEM_COL_TITLE, 0);
+        float yy = by + S(HEM_UI_TIP_TEXT_Y);
+        text_at(cv, mf, bx + S(HEM_UI_S2), yy, buf, HEM_COL_TITLE, 0);
         for (int i = 0; i < sp->nports; ++i) {
             for (int j = 0; j < sp->nports; ++j) {
                 const int idx = i * sp->nports + j;
                 if (idx >= 32 || !trace_visible(app, idx)) {
                     continue;
                 }
-                yy += S(18);
+                yy += S(HEM_UI_TIP_ROW);
                 char mag[24], ph[24];
                 hem_format_fixed(sp_db(sp, hover, i, j), 2, "dB", 0, mag, sizeof mag);
                 hem_format_fixed(sp_phase(sp, hover, i, j), 1, "\xc2\xb0", 0, ph, sizeof ph);
                 hem_text_pad_left(mag, sizeof mag, 10); /* columns line up in the mono font */
                 hem_text_pad_left(ph, sizeof ph, 7);
                 snprintf(buf, sizeof buf, "S%d%d %s %s", i + 1, j + 1, mag, ph);
-                text_at(cv, mf, bx + S(8), yy, buf, k_colors[idx % 6], 0);
+                text_at(cv, mf, bx + S(HEM_UI_S2), yy, buf, k_colors[idx % 6], 0);
             }
         }
     }
@@ -698,17 +717,17 @@ void hem_results_view(App *app) {
     struct nk_context *ctx = app->w->nk;
     const HemRect v = app->w->r_view;
     nk_style_push_style_item(ctx, &ctx->style.window.fixed_background, nk_style_item_hide());
-    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(16), S(12)));
+    nk_style_push_vec2(ctx, &ctx->style.window.padding, nk_vec2(S(HEM_UI_S4), S(HEM_UI_S3)));
     if (nk_begin(ctx, "results", rr(v), NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         const struct nk_user_font *tf =
             hem_theme_font_title() ? hem_theme_font_title() : ctx->style.font;
         /* the title shares the tabs' row while there is room beside them, else goes under */
         const HemRect tabs = hem_results_tabs_rect(app);
-        if (tabs.x - v.x < S(240)) {
+        if (tabs.x - v.x < S(HEM_UI_RESULTS_TABS_MIN)) {
             nk_layout_row_dynamic(ctx, tabs.h, 1);
             nk_spacing(ctx, 1);
         }
-        nk_layout_row_dynamic(ctx, S(28), 1);
+        nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_TITLE), 1);
         struct nk_rect tb;
         if (nk_widget(&tb, ctx) != NK_WIDGET_INVALID) {
             text_at(nk_window_get_canvas(ctx), tf, tb.x, tb.y + tb.h * 0.5f,

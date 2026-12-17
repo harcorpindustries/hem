@@ -67,6 +67,26 @@ The test approach is in [testing.md](testing.md).
 | REQ-DOC-002 | Undo shall restore the document exactly as it was before the edit, and a batch shall undo as one step. | Phase C0 | T | `unit.history`, `unit.doc` |
 | REQ-DOC-003 | Removing or renaming an entity shall update or remove everything that refers to it. | Phase C0 | T | `unit.entity` |
 
+## Project files
+
+| ID | Requirement | Source | Verification | Tests |
+| --- | --- | --- | --- | --- |
+| REQ-PRJ-001 | The `.hem` container shall store every chunk losslessly, compressed with Zstandard ([RFC 8878](standards.md#zstd)) and checked by its SHA-256 digest ([FIPS 180-4](standards.md#sha2)), and read back exactly the bytes and binary32 ([IEEE 754-2019](standards.md#ieee-754)) values written. | Phase 11b | T | `unit.hemfile` |
+| REQ-PRJ-002 | The reader shall treat every file as untrusted: it shall apply the stated size and count limits before allocating, refuse a damaged, truncated, overlapping or non-finite chunk with a message, and never return data other than what was written. | Phase 11b, Phase 14 | T | `unit.hemfile`, `fuzz.hemfile` |
+| REQ-PRJ-003 | Every later HEM shall open a file of an earlier format version, and a file that needs a newer HEM shall be refused with the format version it needs and the HEM that wrote it. | Phase 11b | T | `unit.hemfile` |
+| REQ-PRJ-004 | Saving shall never leave a damaged file at the target path: the file shall be written beside it, flushed to the disk, read back and checked, and only then renamed over it. | Phase 11b, Phase 12d | T | `unit.hemfile` |
+| REQ-PRJ-005 | A project shall hold the scene with its materials, the view settings and the workspace layout, and reopen with each of them as saved; settings or a layout that do not pass their option sets shall be left out with a warning while the scene still opens. | Phase 11b | T | `unit.project`, `unit.project_app` |
+| REQ-PRJ-007 | A run saved in a project and resumed shall continue bit for bit as a run that never stopped, for the electromagnetic solver (with dispersive materials, plane waves, ports, monitors and charged particles) on the CPU and the GPU, and for every world module. | Phase 11b, Phase 1.8 | T | `unit.resume`, `gpu.resume`, `unit.cli_resume`, `unit.project`, `gui.project_open`, `gui.project_resume` |
+| REQ-PRJ-008 | A resume shall be refused, with the reason and with nothing changed, when the scene differs from the one the run was saved from, when the run was saved on another backend, or when any part does not fit the scene. | Phase 11b | T | `unit.resume`, `unit.cli_resume` |
+| REQ-PRJ-009 | A project shall keep the run's recording (the recorded plane's frames and every probe) so a finished run replays without running again, in the app, through `hem-cli` and through MCP ([MCP 2026-07-28](standards.md#mcp)). | Phase 11b | T | `unit.project`, `unit.cli_export_recording`, `gui.project_replay` |
+| REQ-PRJ-010 | Recordings shall be exact by default; with an error bound, every recorded value shall be within it, the bound shall be stored with the data and shown with every view and export of it, and it shall never apply to the run's state or the probes. | Phase 11b | T | `unit.hemfile`, `unit.project`, `unit.cli_export_recording` |
+| REQ-PRJ-011 | The app shall autosave unsaved work and its run at a chosen interval, apart from the user's files, and after a session that did not close offer to recover it as unsaved work belonging to its file; a running session's autosave shall never be offered to another. `hem-cli` shall autosave a running project at a chosen interval. | Phase 11b, Phase 12d | T | `unit.recovery`, `unit.cli_resume`, `gui.project_recovery`, `gui.settings_projects` |
+| REQ-PRJ-012 | The welcome screen shall list recent projects with the state of their run (not run, paused with its progress, done, failed) read from their manifests alone, and offer one-click Resume, Replay and Open where the project allows it, each named for screen readers; MCP ([MCP 2026-07-28](standards.md#mcp)) shall list the same and offer the same actions. | Phase 11b, Phase 12b | T, I | `unit.project`, `gui.smoke_start_narrow`, `gui.recent_projects`, `gui.recent_projects_narrow` |
+| REQ-PRJ-014 | `hem-cli` runs and the MCP server's run jobs shall record a field plane into the project they save, as the app does, compressing each frame on a worker thread while the run goes on, exactly or within error bounds that are never the default. | Phase 11b | T | `unit.cli_record`, `unit.project`, `gui.project_replay` |
+| REQ-PRJ-015 | Before a run, the app shall show what the recording will take: frames, plane size, GPU memory and about the size saved. | Phase 11b | T, I | `gui.recording_budget` |
+| REQ-PRJ-013 | A project shall embed the mesh files its scene names unless asked to refer to them by path, open on a machine without those files, and keep the same scene digest there so its run can resume. | Phase 11b | T | `unit.project` |
+| REQ-PRJ-006 | Saving and opening a project shall be available in the app, in `hem-cli` and through MCP ([MCP 2026-07-28](standards.md#mcp)) with the same parameters, taken from one option set per action; scene `.json` files shall still open and export. | Phase 11b, UI/MCP parity rule | T | `unit.project`, `unit.project_app`, `unit.cli_project` |
+
 ## Scene format and option schema
 
 | ID | Requirement | Source | Verification | Tests |
@@ -88,6 +108,8 @@ The test approach is in [testing.md](testing.md).
 | REQ-MCP-001 | The MCP server shall expose every scene, run and result operation the app offers. | UI/MCP parity rule | T | `unit.mcp`, `unit.mcp_world`, `unit.mcp_acoustics`, `unit.mcp_doc`, `unit.option_parity` |
 | REQ-MCP-002 | Safety limits on the MCP server shall be configurable, and paging shall return every item. | Phase 13 | T | `unit.mcp_limits` |
 | REQ-MCP-003 | The MCP server shall run as a separate process over stdio and over HTTP bound to 127.0.0.1. | Shipped | T | `unit.mcp_smoke` |
+| REQ-MCP-004 | The app's agent link shall serve the app's accessibility tree (`app_ui_tree`, resource `hem://ui/tree`) with ids stable across frames, filters, answers within stated caps that say how to page, the nodes changed since a revision, and change notifications to subscribers, also with screen-reader support off. | Phase 13, UI/MCP parity rule | T | `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
+| REQ-MCP-005 | `app_ui_act` shall act on a node only through the screen reader's action path, return the node's new state, and refuse a stale id, a disabled control, an action the control does not take, a control behind a modal dialog, and any action while the app waits for the user to answer a question. | Phase 13, UI/MCP parity rule | T | `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
 
 ## App
 
@@ -96,8 +118,13 @@ The test approach is in [testing.md](testing.md).
 | REQ-UI-001 | Text shall meet a contrast ratio of at least 4.60:1 against its background in every theme. | Phase 12, DESIGN.md | T | `unit.contrast` |
 | REQ-UI-002 | Every command shall be reachable from the menus, the command palette and, where listed in DESIGN.md, a keyboard shortcut. | Phase 12 | T | `gui.smoke_menu*`, `gui.smoke_palette*`, `gui.smoke_shortcuts`, `unit.menubar` |
 | REQ-UI-003 | Keyboard focus shall move between a window's controls in order and be visible. | Phase 12 | T | `gui.smoke_focus` |
-| REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow` |
+| REQ-UI-004 | The app shall stay usable at narrow window sizes and on high-density displays. | Phase 12 | T | `gui.smoke_narrow`, `gui.smoke_hidpi`, `gui.smoke_start_narrow`, `gui.a11y_small`, `gui.a11y_fhd`, `gui.a11y_fhd2x`, `gui.a11y_small_200`, `gui.smoke_settings_200` |
 | REQ-UI-005 | The app shall draw no frames while nothing changes. | Phase 0 | T | `gui.idle` |
+| REQ-UI-006 | No surface, glass container, switch or control shall have a rim, border, outline or stroke; where a 3:1 boundary is needed, a solid fill shall give it. | Phase 12, DESIGN.md | T, I | `unit.no_rims`, `unit.design_tokens`, `unit.contrast` |
+| REQ-UI-008 | Text and controls shall be drawn at the system's own scale at 100 %, and at the system's scale times the chosen percentage from 75 % to 200 % in 5 % steps, set in the app and over MCP; an optional comfortable mode shall size them from the monitor's physical size, never under the physical floors; where the screen is too small for a size, the largest that fits shall be used and shown; the size shall follow the window to another monitor. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.smoke_screen_*`, `gui.a11y_size_*` |
+| REQ-UI-009 | The layout shall follow the window's width (compact, regular, wide) with hysteresis, keeping the view's room in compact windows, and nothing shall clip or overlap at 200 % text. | Phase 12, DESIGN.md | T | `unit.ui_scale`, `gui.a11y_size_*`, `gui.a11y_small_200` |
+| REQ-UI-007 | Glass shall be drawn solid when the system's or the user's Reduce Transparency or Increase Contrast setting is on, and shall not bend under Reduce Motion; each setting shall be readable and settable in the app and over MCP. | Phase 12, DESIGN.md, docs/mcp.md | T, I | `gui.smoke_menu_solid`, `gui.smoke_about_solid` |
+| REQ-UI-010 | While a window is resized, every frame shall be drawn at the window's framebuffer size and laid out for it, without stretching the last frame, without nesting frames and without stepping the solver. | Phase 12 | T | `unit.live_resize`, `gui.live_resize` |
 
 ## Platform, quality and security
 
@@ -108,3 +135,4 @@ The test approach is in [testing.md](testing.md).
 | REQ-QA-001 | The unit and GPU tests shall pass under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer. | Phase 14 | T | `ci:sanitize`, `ci:sanitize-app`, `ci:tsan` |
 | REQ-SEC-001 | Third-party components shall be pinned by version and SHA-256, and the configure step shall fail on a hash mismatch. | Phase 14 | I | Review of cmake/HemDeps.cmake and cmake/WgpuNative.cmake |
 | REQ-SEC-002 | The MCP HTTP transport shall refuse requests whose Origin is another site. | Phase 13 | T | `unit.mcp_smoke` |
+| REQ-SEC-003 | The UI tree tools and resource shall exist only when the app hosts the server, and no answer shall contain a password-like field's value or the agent link's token; every string in an answer shall be bounded. | Phase 13 | T | `unit.mcp_ui`, `unit.a11y_json`, `gui.agent_ui_tree` |

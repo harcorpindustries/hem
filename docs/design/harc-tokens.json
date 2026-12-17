@@ -1,0 +1,3579 @@
+{
+  "$comment": "HEM <- Harc Design System token map, schema 2. The source of truth for HEM's colours, radii, spacing, glass, shadow, motion and focus ring: tools/design_tokens.py generates src/app/theme_tokens.h and tests/unit/theme_pairs.h from it and recomputes every number in 'checks'; CI fails on drift. DESIGN.md, 'Harc Design System', explains each decision.",
+  "schema_version": 2,
+  "status": "tokens adopted; glass renderer and components to follow",
+  "source": {
+    "name": "Harc Design System",
+    "repository": "Harc-Services/design-system (private, internal)",
+    "commit": "1474c8fc7565ef9cb58cc512c746a5d469a8572a",
+    "read_on": "2026-12-14",
+    "rechecked": {
+      "commit": "ff7cc872675a81abb176c90931fd721e74261a02",
+      "on": "2026-12-14",
+      "note": "tokens.css unchanged; adds a UX audit whose finding F1 (control edges at 1.2 to 1.4:1) HEM_COL_FIELD and HEM_COL_TOGGLE_OFF answer with a fill, not an edge"
+    },
+    "files": [
+      "design-system/src/styles/tokens.css",
+      "design-system/src/styles/components.css",
+      "design-system/design.md",
+      "design-system/UX-AUDIT.md",
+      "design-system/src/docs/pages/Material.tsx",
+      "design-system/src/docs/pages/Accessibility.tsx",
+      "design-system/src/docs/pages/Color.tsx",
+      "design-system/src/docs/pages/Shape.tsx",
+      "design-system/src/docs/pages/Motion.tsx",
+      "design-system/src/docs/pages/Controls.tsx"
+    ]
+  },
+  "rule": "Harc is the primary choice wherever it passes every standard HEM follows. A HEM value stays only where (a) Harc's breaks a standard (criterion and number given), (b) the user made an exception (embedded Inter and JetBrains Mono at the 14 px base, HEM's control sizes and row heights, no rim or border anywhere, no corner radius above 8 px), or (c) Harc has nothing to take (plot internals, data colours). Where Harc and a standard conflict, the standard wins.",
+  "decisions": {
+    "harc": "Harc's value or pattern as is.",
+    "harc-adjusted": "Harc's look with a value or its use changed to pass a standard or an approved point; the reason names it and gives the numbers.",
+    "hem-kept": "HEM's value stays: reason (a), (b) or (c).",
+    "retired": "The token is removed."
+  },
+  "value_formats": {
+    "colour": "#RRGGBB, or #RRGGBBAA with straight alpha. 'opaque' is the value drawn: the colour composited on HEM_COL_PANEL in 8-bit sRGB. A colour marked draw: alpha is drawn with its alpha (on glass) and gets a HEM_A_* byte.",
+    "px": "logical px, multiplied by the display scale",
+    "alpha": "0..1",
+    "s": "seconds",
+    "bezier": "[x1, y1, x2, y2]",
+    "shadow": "[x, y, blur, spread, alpha]"
+  },
+  "principles": [
+    {
+      "n": 1,
+      "rule": "Monochrome chrome: the primary button, active tabs, on switches and selected items are white with black text; one primary per view.",
+      "standard": "ISO 9241-112:2025 (discriminability)"
+    },
+    {
+      "n": 2,
+      "rule": "Harc neutrals: bg #0b0b0d, surface #15151a, surface-2 #1c1c1f; hover and pressed are Harc's lens fills (10, 14, 20 % white).",
+      "standard": "Harc first"
+    },
+    {
+      "n": 3,
+      "rule": "Text levels label, label-2, label-3; label-3 only on solid surfaces.",
+      "standard": "WCAG 2.2 1.4.3"
+    },
+    {
+      "n": 4,
+      "rule": "Selection is never colour alone: a fill, a weight or indicator change, or a check mark; selected-state indicators keep 3:1.",
+      "standard": "WCAG 2.2 1.4.1, 1.4.11"
+    },
+    {
+      "n": 5,
+      "rule": "Focus ring 3 px, 70 % white, 2 px outside the control.",
+      "standard": "WCAG 2.2 2.4.7, 2.4.13"
+    },
+    {
+      "n": 6,
+      "rule": "Red-filled buttons (#d70015, white text) for destructive actions only.",
+      "standard": "WCAG 2.2 1.4.3; ISO 9241-110:2020 (error tolerance)"
+    },
+    {
+      "n": 7,
+      "rule": "Status colours red #ff453a and orange #ff9f0a only, always with an icon and words; no green in the chrome; OK is a white check mark.",
+      "standard": "WCAG 2.2 1.4.1; HEM colour-vision gate (CIEDE2000 >= 10)"
+    },
+    {
+      "n": 8,
+      "rule": "Glass on containers only (menus, sheets, popovers, panels over the viewport) under rules (a) to (e).",
+      "standard": "WCAG 2.2 1.4.3; EN 301 549 V4.1.1 clause 11.7; ISO 9241-171:2025"
+    },
+    {
+      "n": 9,
+      "rule": "No rims, borders, edges, outlines, inner highlights or strokes on glass, switches or any control; a 3:1 boundary is a solid fill.",
+      "standard": "WCAG 2.2 1.4.11 (met by fill contrast)"
+    },
+    {
+      "n": 10,
+      "rule": "Radii: controls 8 px, panels, menus and dialogs 12 px.",
+      "standard": "Harc first"
+    },
+    {
+      "n": 11,
+      "rule": "Drop shadows on floating layers only; docked panels, plots and the 3D view stay flat.",
+      "standard": "ISO 9241-112:2025"
+    },
+    {
+      "n": 12,
+      "rule": "Motion 0.28 s on the spring cubic-bezier(.32,.72,0,1); none under Reduce Motion.",
+      "standard": "WCAG 2.2 2.3.3; ISO 9241-171:2025"
+    },
+    {
+      "n": 13,
+      "rule": "Harc's 4 px grid (s-1 to s-10), no visible size change.",
+      "standard": "ISO 9241-112:2025"
+    },
+    {
+      "n": 14,
+      "rule": "Inter at the 14 px base; Harc's 17 px scale is not adopted.",
+      "standard": "user exception (b)"
+    },
+    {
+      "n": 15,
+      "rule": "HEM's control sizes and 24 / 20 / 28 px rows; Harc's switch drawn at HEM's size.",
+      "standard": "WCAG 2.2 2.5.8 (met at 24 px)"
+    },
+    {
+      "n": 16,
+      "rule": "Data colours (colour maps, plot series, colour bars) unchanged.",
+      "standard": "CIE 015:2018; Machado et al. 2009"
+    },
+    {
+      "n": 17,
+      "rule": "No refraction over moving or live data.",
+      "standard": "ISO 9241-112:2025 (freedom from distraction)"
+    },
+    {
+      "n": 18,
+      "rule": "Links are white and underlined, not blue.",
+      "standard": "WCAG 2.2 1.4.1"
+    }
+  ],
+  "colours": [
+    {
+      "hem": "HEM_COL_BG",
+      "section": "surfaces (solid; glass is drawn by the glass renderer)",
+      "harc": {
+        "name": "--bg",
+        "value": "#0b0b0d"
+      },
+      "value": "#0B0B0D",
+      "current": "#090B0A",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "app background, gaps between panels"
+    },
+    {
+      "hem": "HEM_COL_PANEL",
+      "section": "surfaces (solid; glass is drawn by the glass renderer)",
+      "harc": {
+        "name": "--surface",
+        "value": "#15151a"
+      },
+      "value": "#15151A",
+      "current": "#111514",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "docked panels: solid and flat, never glass"
+    },
+    {
+      "hem": "HEM_COL_RAISED",
+      "section": "surfaces (solid; glass is drawn by the glass renderer)",
+      "harc": {
+        "name": "--surface-2",
+        "value": "#1c1c1f"
+      },
+      "value": "#1C1C1F",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "solid patch on glass; the solid fallback of floating glass"
+    },
+    {
+      "hem": "HEM_COL_WELL",
+      "section": "surfaces (solid; glass is drawn by the glass renderer)",
+      "harc": {
+        "name": "--bg",
+        "value": "#0b0b0d"
+      },
+      "value": "#0B0B0D",
+      "current": "#0C0F0E",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "data wells: field view, plots, colour bars (never glass)"
+    },
+    {
+      "hem": "HEM_COL_SCRIM",
+      "section": "surfaces (solid; glass is drawn by the glass renderer)",
+      "harc": null,
+      "value": "#0B0B0DAA",
+      "draw": "alpha",
+      "current": "#0B0B0DAA",
+      "decision": "hem-kept",
+      "reason": "(c) Harc has no scrim token; HEM's scrim (the canvas at 67 %) stays. It also bounds the backdrop of sheet glass, which the contrast checks use.",
+      "role": "the scrim behind sheets and dialogs"
+    },
+    {
+      "hem": "HEM_COL_BORDER",
+      "section": "surfaces (solid; glass is drawn by the glass renderer)",
+      "harc": null,
+      "value": "#1F2623",
+      "current": "#1F2623",
+      "decision": "retired",
+      "reason": "Approved point 9 and the no-rim rule: surfaces separate by tint, blur, fill and the floating-layer shadow only. Its three uses (menu outline, colour-bar frame, particle legend frame) go.",
+      "role": "retired: no borders, rims, edges or hairlines anywhere"
+    },
+    {
+      "hem": "HEM_COL_HEADER",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "--lens-fill",
+        "value": "rgba(255,255,255,.10)"
+      },
+      "value": "#FFFFFF1A",
+      "opaque": "#2D2D31",
+      "current": "#161B19",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "idle control fill: buttons, combos, segmented track"
+    },
+    {
+      "hem": "HEM_COL_HOVER",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "--lens-fill-strong",
+        "value": "rgba(255,255,255,.14)"
+      },
+      "value": "#FFFFFF24",
+      "opaque": "#36363A",
+      "current": "#1D2421",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "control hover"
+    },
+    {
+      "hem": "HEM_COL_PRESSED",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "--lens-fill-press",
+        "value": "rgba(255,255,255,.20)"
+      },
+      "value": "#FFFFFF33",
+      "opaque": "#444448",
+      "current": "#262E2A",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "control pressed"
+    },
+    {
+      "hem": "HEM_COL_FIELD",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "--lens-fill",
+        "value": "rgba(255,255,255,.10)"
+      },
+      "value": "#FFFFFF65",
+      "opaque": "#727275",
+      "current": "#161B19",
+      "decision": "harc-adjusted",
+      "reason": "(a) Harc's field is the 10 % fill with a rim: 1.25:1 against the panel (Harc's own UX audit F1), and the rim is not adopted. WCAG 2.2 1.4.11 needs the field to be told from its surface at 3:1, so the fill rises to 40 % white, the least that is 3:1 on the panel, the raised surface and sheet glass over a white backdrop, and keeps label text at 4.5:1.",
+      "standard": "WCAG 2.2 1.4.11",
+      "role": "text fields and value fields: a 3:1 fill, no rim"
+    },
+    {
+      "hem": "HEM_COL_TOGGLE_OFF",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "--lens-fill-strong",
+        "value": "rgba(255,255,255,.14)"
+      },
+      "value": "#FFFFFF65",
+      "opaque": "#727275",
+      "current": "#5C6862",
+      "decision": "harc-adjusted",
+      "reason": "(a) Harc's off track is the 14 % fill with a rim: 1.51:1 on the panel, below WCAG 2.2 1.4.11's 3:1, and the rim is not adopted. A solid fill of 40 % white is the least that is 3:1 on every surface a switch sits on (Harc's 33 % is 2.99:1 once drawn in 8 bits).",
+      "standard": "WCAG 2.2 1.4.11",
+      "role": "switch track off; slider and progress track"
+    },
+    {
+      "hem": "HEM_COL_TOGGLE_OFF_H",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": null,
+      "value": "#FFFFFF80",
+      "opaque": "#8A8A8D",
+      "current": "#6A7770",
+      "decision": "harc-adjusted",
+      "reason": "As HEM_COL_TOGGLE_OFF, one step lighter.",
+      "role": "... hovered"
+    },
+    {
+      "hem": "HEM_COL_KNOB_OFF",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "switch knob",
+        "value": "#fff"
+      },
+      "value": "#FFFFFF",
+      "current": "#C9D2CD",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "switch knob when off"
+    },
+    {
+      "hem": "HEM_COL_SCROLL",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": {
+        "name": "scroll thumb",
+        "value": "rgba(255,255,255,.28)"
+      },
+      "value": "#FFFFFF84",
+      "opaque": "#8E8E91",
+      "current": "#2A322E",
+      "decision": "harc-adjusted",
+      "reason": "(a) Harc's 28 % thumb is 2.50:1 on the panel. 52 % is the least that is 3:1 on every surface a thumb sits on, page glass over white included (WCAG 2.2 1.4.11).",
+      "standard": "WCAG 2.2 1.4.11",
+      "role": "scroll thumb, idle"
+    },
+    {
+      "hem": "HEM_COL_SCROLL_HOVER",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": null,
+      "value": "#FFFFFFAD",
+      "opaque": "#B4B4B5",
+      "current": "#37413C",
+      "decision": "harc-adjusted",
+      "reason": "One step above the idle thumb.",
+      "role": "scroll thumb, hovered"
+    },
+    {
+      "hem": "HEM_COL_SCROLL_DRAG",
+      "section": "control fills on solid surfaces (Harc lens fills, drawn opaque)",
+      "harc": null,
+      "value": "#FFFFFFAD",
+      "opaque": "#B4B4B5",
+      "current": "#45514B",
+      "decision": "harc-adjusted",
+      "reason": "As hovered.",
+      "role": "scroll thumb, dragged"
+    },
+    {
+      "hem": "HEM_COL_GLASS_HOVER",
+      "section": "control fills on glass (drawn with alpha)",
+      "harc": {
+        "name": "--lens-fill-strong",
+        "value": "rgba(255,255,255,.14)"
+      },
+      "value": "#FFFFFF24",
+      "draw": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "hover on glass: menu and popover rows"
+    },
+    {
+      "hem": "HEM_COL_GLASS_PRESSED",
+      "section": "control fills on glass (drawn with alpha)",
+      "harc": {
+        "name": "--lens-fill-press",
+        "value": "rgba(255,255,255,.20)"
+      },
+      "value": "#FFFFFF33",
+      "draw": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "pressed on glass"
+    },
+    {
+      "hem": "HEM_COL_TITLE",
+      "section": "text (Harc labels, drawn opaque)",
+      "harc": {
+        "name": "--label",
+        "value": "#fff"
+      },
+      "value": "#FFFFFF",
+      "current": "#E7EEEA",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "label: titles, values, text on fills and on glass"
+    },
+    {
+      "hem": "HEM_COL_TEXT",
+      "section": "text (Harc labels, drawn opaque)",
+      "harc": {
+        "name": "--label-2",
+        "value": "rgba(255,255,255,.68)"
+      },
+      "value": "#FFFFFFAD",
+      "opaque": "#B4B4B5",
+      "current": "#B9C6BF",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "label-2: body text, idle control labels; allowed on glass"
+    },
+    {
+      "hem": "HEM_COL_TEXT_DIM",
+      "section": "text (Harc labels, drawn opaque)",
+      "harc": {
+        "name": "--label-3",
+        "value": "rgba(255,255,255,.48)"
+      },
+      "value": "#FFFFFF7A",
+      "opaque": "#858588",
+      "current": "#8B9791",
+      "decision": "harc",
+      "reason": "Harc's value; where it goes is narrowed (approved point 3): it is below 4.5:1 on the control fills and on glass over a bright backdrop.",
+      "role": "label-3: units, hints; solid surfaces only"
+    },
+    {
+      "hem": "HEM_COL_LINK",
+      "section": "text (Harc labels, drawn opaque)",
+      "harc": {
+        "name": "--label",
+        "value": "#fff"
+      },
+      "value": "#FFFFFF",
+      "current": null,
+      "decision": "harc-adjusted",
+      "reason": "Approved point 18. Harc's --blue is reserved in Harc and is 3.30 to 3.77:1 on the control fills; a white underlined link is 9.89:1 or more wherever text may go, and the underline means colour is not the only cue (WCAG 2.2 1.4.1).",
+      "standard": "WCAG 2.2 1.4.1, 1.4.3",
+      "role": "links: white and underlined"
+    },
+    {
+      "hem": "HEM_COL_PRIMARY",
+      "section": "primary (monochrome: white with black on it)",
+      "harc": {
+        "name": "--tint",
+        "value": "#fff"
+      },
+      "value": "#FFFFFF",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "primary button, on switches, selected items, tabs"
+    },
+    {
+      "hem": "HEM_COL_PRIMARY_HOVER",
+      "section": "primary (monochrome: white with black on it)",
+      "harc": {
+        "name": "--tint at brightness(.92)",
+        "value": "#ebebeb"
+      },
+      "value": "#EBEBEB",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "... hovered (brightness 0.92)"
+    },
+    {
+      "hem": "HEM_COL_PRIMARY_PRESS",
+      "section": "primary (monochrome: white with black on it)",
+      "harc": {
+        "name": "--tint at brightness(.94)",
+        "value": "#f0f0f0"
+      },
+      "value": "#F0F0F0",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "... pressed (brightness 0.94)"
+    },
+    {
+      "hem": "HEM_COL_ON_PRIMARY",
+      "section": "primary (monochrome: white with black on it)",
+      "harc": {
+        "name": "--on-tint",
+        "value": "#000"
+      },
+      "value": "#000000",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "text, icons and knobs on the primary fill"
+    },
+    {
+      "hem": "HEM_COL_ACCENT",
+      "section": "primary (monochrome: white with black on it)",
+      "harc": {
+        "name": "--tint",
+        "value": "#fff"
+      },
+      "value": "#FFFFFF",
+      "current": "#5BFF8F",
+      "decision": "harc-adjusted",
+      "reason": "Approved points 1 and 7: the chrome is monochrome. Green as a state colour also fails HEM's colour-vision gate next to orange (7.0 for protanopia, 9.7 for deuteranopia; the gate needs 10).",
+      "role": "the old accent: now the primary (no green in the chrome)"
+    },
+    {
+      "hem": "HEM_COL_WARN",
+      "section": "status (always with an icon and words)",
+      "harc": {
+        "name": "--orange",
+        "value": "#ff9f0a"
+      },
+      "value": "#FF9F0A",
+      "current": "#FFB000",
+      "decision": "harc-adjusted",
+      "reason": "Harc keeps orange in reserve; approved point 7 uses it for warnings, always with an icon and words (WCAG 2.2 1.4.1).",
+      "standard": "WCAG 2.2 1.4.1",
+      "role": "warnings, running: with a warning icon and a word"
+    },
+    {
+      "hem": "HEM_COL_ALERT",
+      "section": "status (always with an icon and words)",
+      "harc": {
+        "name": "--red",
+        "value": "#ff453a"
+      },
+      "value": "#FF453A",
+      "current": "#FF5D54",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "standard": "WCAG 2.2 1.4.1",
+      "role": "errors, instability: with an error icon and a word"
+    },
+    {
+      "hem": "HEM_COL_DANGER",
+      "section": "status (always with an icon and words)",
+      "harc": {
+        "name": "--red-fill",
+        "value": "#d70015"
+      },
+      "value": "#D70015",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "destructive buttons only: red fill, white text"
+    },
+    {
+      "hem": "HEM_COL_DANGER_HOVER",
+      "section": "status (always with an icon and words)",
+      "harc": {
+        "name": "--red-fill at brightness(.92)",
+        "value": "#c60013"
+      },
+      "value": "#C60013",
+      "current": "#3A1A18",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "... hovered (brightness 0.92)"
+    },
+    {
+      "hem": "HEM_COL_DANGER_PRESS",
+      "section": "status (always with an icon and words)",
+      "harc": {
+        "name": "--red-fill at brightness(.94)",
+        "value": "#ca0014"
+      },
+      "value": "#CA0014",
+      "current": "#4A1F1C",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "... pressed (brightness 0.94)"
+    },
+    {
+      "hem": "HEM_COL_DANGER_TEXT",
+      "section": "status (always with an icon and words)",
+      "harc": {
+        "name": "--label",
+        "value": "#fff"
+      },
+      "value": "#FFFFFF",
+      "current": "#FF7A70",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "label on the destructive fill"
+    },
+    {
+      "hem": "HEM_COL_FOCUS",
+      "section": "focus and shadow",
+      "harc": {
+        "name": "focus ring",
+        "value": "rgba(255,255,255,.7)"
+      },
+      "value": "#FFFFFFB3",
+      "draw": "alpha",
+      "current": "#5BFF8F",
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "standard": "WCAG 2.2 2.4.7, 2.4.13",
+      "role": "focus ring: 3 px, 2 px outside the control"
+    },
+    {
+      "hem": "HEM_COL_SHADOW",
+      "section": "focus and shadow",
+      "harc": {
+        "name": "--lens-shadow",
+        "value": "rgba(0,0,0,.7) / rgba(0,0,0,.3)"
+      },
+      "value": "#000000",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "drop shadow of floating layers (alphas in HEM_UI_SHADOW_*)"
+    },
+    {
+      "hem": "HEM_COL_GRID",
+      "section": "plot internals (no Harc counterpart)",
+      "harc": null,
+      "value": "#222222",
+      "current": "#1C2420",
+      "decision": "hem-kept",
+      "reason": "(c) No Harc counterpart. Same luminance as before, without the green cast.",
+      "role": "plot grid lines"
+    },
+    {
+      "hem": "HEM_COL_GRID_2",
+      "section": "plot internals (no Harc counterpart)",
+      "harc": null,
+      "value": "#2F2F2F",
+      "current": "#27312C",
+      "decision": "hem-kept",
+      "reason": "(c) No Harc counterpart. Same luminance as before, without the green cast. Axis lines are part of the data graphic, not borders; wells get no outline.",
+      "role": "plot axis and zero lines"
+    },
+    {
+      "hem": "HEM_COL_PHOTON",
+      "section": "plot internals (no Harc counterpart)",
+      "harc": null,
+      "value": "#EBFFF0",
+      "current": "#EBFFF0",
+      "decision": "hem-kept",
+      "reason": "(c) A data colour (approved point 16).",
+      "role": "the newest photons on a detector (data colour)"
+    },
+    {
+      "hem": "HEM_COL_WHITE",
+      "section": "plot internals (no Harc counterpart)",
+      "harc": null,
+      "value": "#FFFFFF",
+      "current": "#FFFFFF",
+      "decision": "hem-kept",
+      "reason": "(c)",
+      "role": "tint target"
+    },
+    {
+      "hem": "HEM_COL_BLACK",
+      "section": "plot internals (no Harc counterpart)",
+      "harc": null,
+      "value": "#000000",
+      "current": "#000000",
+      "decision": "hem-kept",
+      "reason": "(c)",
+      "role": "shade target"
+    }
+  ],
+  "sizes": [
+    {
+      "hem": "HEM_UI_RADIUS_MAX",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-lg",
+        "value": "12px"
+      },
+      "value": 8,
+      "unit": "px",
+      "current": 12,
+      "decision": "hem-kept",
+      "reason": "(b) User exception (review round 1): no corner radius above 8 px at 1x, scaled with the interface size, for every component (panels, glass, cards, sheets, menus, buttons, fields, segments, the timeline row, chart backgrounds, tooltips, the slider knob); only true circles of 8 px or less stay round. Harc's 12 px is not adopted.",
+      "role": "hard cap (user exception: 8 px)"
+    },
+    {
+      "hem": "HEM_UI_R0",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": null,
+      "value": 0,
+      "unit": "px",
+      "current": 0,
+      "decision": "hem-kept",
+      "reason": "(c) No Harc counterpart.",
+      "role": "full-bleed areas"
+    },
+    {
+      "hem": "HEM_UI_R_XS",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-xs",
+        "value": "2px"
+      },
+      "value": 2,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "legend swatches, small marks, progress bars"
+    },
+    {
+      "hem": "HEM_UI_R_THUMB",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-sm",
+        "value": "4px"
+      },
+      "value": 4,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "thumbnails, small inner shapes"
+    },
+    {
+      "hem": "HEM_UI_R_ICON",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-md",
+        "value": "6px"
+      },
+      "value": 6,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "icon tiles, icon-only buttons"
+    },
+    {
+      "hem": "HEM_UI_R_SM",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-btn-sm",
+        "value": "8px"
+      },
+      "value": 8,
+      "unit": "px",
+      "current": 6,
+      "decision": "harc",
+      "reason": "Approved point 10: Harc's radius for compact controls (HEM's controls are 24 px; --r-btn's 10 px would turn a 20 px row into a capsule).",
+      "role": "controls: buttons, fields, combos, rows, tabs, segments"
+    },
+    {
+      "hem": "HEM_UI_R_MD",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-lg",
+        "value": "12px"
+      },
+      "value": 8,
+      "unit": "px",
+      "current": 8,
+      "decision": "hem-kept",
+      "reason": "(b) User exception (review round 1): no corner radius above 8 px at 1x, scaled with the interface size, for every component (panels, glass, cards, sheets, menus, buttons, fields, segments, the timeline row, chart backgrounds, tooltips, the slider knob); only true circles of 8 px or less stay round. Harc's 12 px is not adopted.",
+      "role": "panels, cards, menus, popovers"
+    },
+    {
+      "hem": "HEM_UI_R_LG",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-xl",
+        "value": "12px"
+      },
+      "value": 8,
+      "unit": "px",
+      "current": 8,
+      "decision": "hem-kept",
+      "reason": "(b) User exception (review round 1): no corner radius above 8 px at 1x, scaled with the interface size, for every component (panels, glass, cards, sheets, menus, buttons, fields, segments, the timeline row, chart backgrounds, tooltips, the slider knob); only true circles of 8 px or less stay round. Harc's 12 px is not adopted.",
+      "role": "sheets and dialogs"
+    },
+    {
+      "hem": "HEM_UI_R_FLOOR",
+      "section": "radius (logical px; never above HEM_UI_RADIUS_MAX)",
+      "harc": {
+        "name": "--r-floor",
+        "value": "2px"
+      },
+      "value": 2,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "the least inner radius of a nested shape (concentric rule)"
+    },
+    {
+      "hem": "HEM_UI_S1",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-1",
+        "value": "4px"
+      },
+      "value": 4,
+      "unit": "px",
+      "current": 4,
+      "decision": "harc",
+      "reason": "Approved point 13: the same grid HEM already uses.",
+      "role": "s-1"
+    },
+    {
+      "hem": "HEM_UI_S2",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-2",
+        "value": "8px"
+      },
+      "value": 8,
+      "unit": "px",
+      "current": 8,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-2 (HEM_UI_GAP)"
+    },
+    {
+      "hem": "HEM_UI_S3",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-3",
+        "value": "12px"
+      },
+      "value": 12,
+      "unit": "px",
+      "current": 12,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-3 (HEM_UI_PAD_Y)"
+    },
+    {
+      "hem": "HEM_UI_S4",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-4",
+        "value": "16px"
+      },
+      "value": 16,
+      "unit": "px",
+      "current": 16,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-4 (HEM_UI_PAD_X)"
+    },
+    {
+      "hem": "HEM_UI_S5",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-5",
+        "value": "20px"
+      },
+      "value": 20,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-5"
+    },
+    {
+      "hem": "HEM_UI_S6",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-6",
+        "value": "24px"
+      },
+      "value": 24,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-6"
+    },
+    {
+      "hem": "HEM_UI_S8",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-8",
+        "value": "32px"
+      },
+      "value": 32,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-8"
+    },
+    {
+      "hem": "HEM_UI_S10",
+      "section": "spacing: Harc's 4 px grid (logical px)",
+      "harc": {
+        "name": "--s-10",
+        "value": "40px"
+      },
+      "value": 40,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 13.",
+      "role": "s-10"
+    },
+    {
+      "hem": "HEM_UI_GLASS_TINT",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "--page-tint",
+        "value": "rgba(0,0,0,.82)"
+      },
+      "value": 0.82,
+      "unit": "alpha",
+      "current": null,
+      "decision": "harc-adjusted",
+      "reason": "(a) Harc's page tint, the most glass takes. Over a white backdrop label-2 needs 80.6 %; Harc's 60 % overlay tint there leaves label-2 at 3.06:1 (WCAG 2.2 1.4.3).",
+      "role": "the most tint: glass over a white backdrop"
+    },
+    {
+      "hem": "HEM_UI_GLASS_TINT_MIN",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "--overlay-tint",
+        "value": "rgba(0,0,0,.6)"
+      },
+      "value": 0.6,
+      "unit": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc's floating-layer tint, the least glass takes: over a dark backdrop it keeps label-2 above 4.5:1. The tint between it and HEM_UI_GLASS_TINT follows the brightest backdrop under each container (src/app/glass_tint.c).",
+      "role": "the least tint: glass over a dark backdrop"
+    },
+    {
+      "hem": "HEM_UI_GLASS_FILL",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "--lens-fill",
+        "value": "rgba(255,255,255,.10)"
+      },
+      "value": 0.1,
+      "unit": "alpha",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc is the primary choice and passes every check it takes part in.",
+      "role": "white fill on top of the tint"
+    },
+    {
+      "hem": "HEM_UI_GLASS_BLUR_LIVE",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "--page-blur",
+        "value": "28px"
+      },
+      "value": 28,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Glass rules (a) and (e): Harc's page setting over moving data.",
+      "role": "blur over the live field and 3D views (no bend)"
+    },
+    {
+      "hem": "HEM_UI_GLASS_BLUR_STATIC",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "--overlay-blur",
+        "value": "12px"
+      },
+      "value": 12,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Glass rule (e): Harc's floating-layer blur over a still backdrop.",
+      "role": "blur over static chrome (the bend is allowed)"
+    },
+    {
+      "hem": "HEM_UI_GLASS_BEND_W",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "the lens bend",
+        "value": "Material.tsx"
+      },
+      "value": 12,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc's lens bends what is behind it at the rim; only over a still backdrop and not under Reduce Motion (glass rules (c) and (e)). It moves pixels; it draws no line.",
+      "role": "width of the refraction band inside the edge"
+    },
+    {
+      "hem": "HEM_UI_GLASS_BEND_PX",
+      "section": "glass (containers only: DESIGN.md, \"Glass\")",
+      "harc": {
+        "name": "the lens bend",
+        "value": "Material.tsx"
+      },
+      "value": 6,
+      "unit": "px",
+      "current": null,
+      "decision": "harc",
+      "reason": "As above.",
+      "role": "largest displacement of the bend"
+    },
+    {
+      "hem": "HEM_UI_SHADOW_1",
+      "section": "drop shadow: floating layers only ([x, y, blur, spread, alpha], logical px)",
+      "harc": {
+        "name": "--lens-shadow",
+        "value": "0 14px 34px -10px rgba(0,0,0,.7)"
+      },
+      "value": [
+        0,
+        14,
+        34,
+        -10,
+        0.7
+      ],
+      "unit": "shadow",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 11.",
+      "role": "the far layer"
+    },
+    {
+      "hem": "HEM_UI_SHADOW_2",
+      "section": "drop shadow: floating layers only ([x, y, blur, spread, alpha], logical px)",
+      "harc": {
+        "name": "--lens-shadow",
+        "value": "0 2px 6px rgba(0,0,0,.3)"
+      },
+      "value": [
+        0,
+        2,
+        6,
+        0,
+        0.3
+      ],
+      "unit": "shadow",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 11.",
+      "role": "the near layer"
+    },
+    {
+      "hem": "HEM_UI_DUR",
+      "section": "motion (none under Reduce Motion)",
+      "harc": {
+        "name": "--dur",
+        "value": "280ms"
+      },
+      "value": 0.28,
+      "unit": "s",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 12.",
+      "role": "state changes"
+    },
+    {
+      "hem": "HEM_UI_DUR_FAST",
+      "section": "motion (none under Reduce Motion)",
+      "harc": {
+        "name": "slider",
+        "value": "120ms"
+      },
+      "value": 0.12,
+      "unit": "s",
+      "current": null,
+      "decision": "harc",
+      "reason": "Harc's controls page.",
+      "role": "a slider fill following the pointer"
+    },
+    {
+      "hem": "HEM_UI_EASE_SPRING",
+      "section": "motion (none under Reduce Motion)",
+      "harc": {
+        "name": "--ease-spring",
+        "value": "cubic-bezier(.32,.72,0,1)"
+      },
+      "value": [
+        0.32,
+        0.72,
+        0.0,
+        1.0
+      ],
+      "unit": "bezier",
+      "current": null,
+      "decision": "harc",
+      "reason": "Approved point 12.",
+      "role": "cubic Bezier x1, y1, x2, y2"
+    },
+    {
+      "hem": "HEM_UI_FOCUS_W",
+      "section": "focus ring",
+      "harc": {
+        "name": "focus ring",
+        "value": "3px"
+      },
+      "value": 3,
+      "unit": "px",
+      "current": 2,
+      "decision": "harc",
+      "reason": "Approved point 5; thicker than WCAG 2.2 2.4.13's 2 px.",
+      "role": "ring width"
+    },
+    {
+      "hem": "HEM_UI_FOCUS_OFFSET",
+      "section": "focus ring",
+      "harc": {
+        "name": "focus ring",
+        "value": "2px"
+      },
+      "value": 2,
+      "unit": "px",
+      "current": 2,
+      "decision": "harc",
+      "reason": "Approved point 5.",
+      "role": "gap between control and ring"
+    },
+    {
+      "hem": "HEM_UI_SWITCH_W",
+      "section": "switch (Harc's shape at HEM's size)",
+      "harc": null,
+      "value": 28,
+      "unit": "px",
+      "current": 28,
+      "decision": "hem-kept",
+      "reason": "(b) HEM's control size (approved point 15); Harc's shape is drawn at it.",
+      "role": "track width"
+    },
+    {
+      "hem": "HEM_UI_SWITCH_H",
+      "section": "switch (Harc's shape at HEM's size)",
+      "harc": null,
+      "value": 16,
+      "unit": "px",
+      "current": 16,
+      "decision": "hem-kept",
+      "reason": "(b) As the width.",
+      "role": "track height"
+    }
+  ],
+  "glass": {
+    "layers": [
+      "the backdrop, blurred (and bent inside the edge where allowed)",
+      "the tint: black at HEM_UI_GLASS_TINT",
+      "the fill: white at HEM_UI_GLASS_FILL",
+      "the content"
+    ],
+    "settings": {
+      "live": {
+        "tint": 0.82,
+        "blur_px": 28,
+        "bend": false,
+        "where": "any part of a container over the live field view or 3D view"
+      },
+      "static": {
+        "tint": 0.82,
+        "blur_px": 12,
+        "bend": true,
+        "where": "containers wholly over static chrome"
+      }
+    },
+    "fill": "#FFFFFF1A",
+    "scrim": {
+      "colour": "#0B0B0DAA",
+      "where": "behind sheets and dialogs"
+    },
+    "containers": [
+      "menus and submenus",
+      "context menus",
+      "sheets and dialogs",
+      "popovers: combo lists, tooltips, notices",
+      "panels over the viewport: view tabs, the 3D view's bar, captions"
+    ],
+    "never_on": [
+      "docked panels (solid HEM_COL_PANEL)",
+      "plots",
+      "colour bars",
+      "legend swatches",
+      "the field view and 3D view",
+      "controls (they stay flat: rule (d))"
+    ],
+    "rules": {
+      "a": "Surfaces over the live viewport use the page setting (82 % tint, 28 px blur). Only label and label-2 sit on glass; anything dimmer or coloured sits on a solid HEM_COL_RAISED patch. Text on a fill on glass is label. The worst case, glass over a pure white backdrop, is in the checks.",
+      "b": "Data (plots, colour bars, swatches, the field) is never on glass.",
+      "c": "Reduce Transparency or Increase Contrast (the system's or HEM's own setting) makes every glass surface solid HEM_COL_RAISED; Reduce Motion removes the bend and every spring.",
+      "d": "Glass is on containers only; controls stay flat.",
+      "e": "The bend appears only over a static backdrop; over moving data the stronger 28 px blur is used and nothing bends."
+    },
+    "no_rim": "No rim, edge, outline, inner highlight or stroke on any glass surface, switch or control. Surfaces separate from what is behind them by tint, blur, fill and the floating-layer shadow only; a 3:1 boundary is met by fill contrast. tests/lint/no_rims.py fails a change that adds one.",
+    "fallbacks": {
+      "reduce_transparency": "every glass surface draws solid HEM_COL_RAISED; no blur",
+      "increase_contrast": "as reduce_transparency",
+      "reduce_motion": "no bend; every duration 0; changes are instant"
+    }
+  },
+  "shadow": {
+    "on": [
+      "menus and submenus",
+      "context menus",
+      "sheets and dialogs",
+      "popovers and tooltips",
+      "notices"
+    ],
+    "never_on": [
+      "docked panels",
+      "panels over the viewport",
+      "plots",
+      "the 3D view",
+      "controls"
+    ]
+  },
+  "surfaces": {
+    "bg": {
+      "token": "HEM_COL_BG",
+      "what": "canvas"
+    },
+    "surface": {
+      "token": "HEM_COL_PANEL",
+      "what": "docked panel (solid)"
+    },
+    "surface-2": {
+      "token": "HEM_COL_RAISED",
+      "what": "raised surface; solid patch on glass"
+    },
+    "well": {
+      "token": "HEM_COL_WELL",
+      "what": "data well"
+    },
+    "fill": {
+      "token": "HEM_COL_HEADER",
+      "what": "idle control fill (10 %)"
+    },
+    "fill-strong": {
+      "token": "HEM_COL_HOVER",
+      "what": "hover fill (14 %)"
+    },
+    "fill-press": {
+      "token": "HEM_COL_PRESSED",
+      "what": "pressed fill (20 %)"
+    },
+    "field": {
+      "token": "HEM_COL_FIELD",
+      "what": "text and value fields (40 %)"
+    },
+    "glass/black": {
+      "glass": {
+        "setting": "live",
+        "backdrop": "#000000"
+      },
+      "what": "glass over a black backdrop"
+    },
+    "glass/canvas": {
+      "glass": {
+        "setting": "static",
+        "backdrop": "#0B0B0D"
+      },
+      "what": "glass over the canvas"
+    },
+    "glass/white": {
+      "glass": {
+        "setting": "live",
+        "backdrop": "#FFFFFF"
+      },
+      "what": "worst case: glass over a pure white backdrop (menus, popovers, panels over the field view)"
+    },
+    "glass-hover/white": {
+      "over": {
+        "colour": "#FFFFFF24",
+        "on": "glass/white"
+      },
+      "what": "a hovered row on glass over white"
+    },
+    "glass-press/white": {
+      "over": {
+        "colour": "#FFFFFF33",
+        "on": "glass/white"
+      },
+      "what": "a pressed row on glass over white"
+    },
+    "sheet-glass/white": {
+      "glass": {
+        "setting": "static",
+        "backdrop": "#FFFFFF",
+        "scrim": true
+      },
+      "what": "worst case for sheets and dialogs: glass over the scrim over white"
+    },
+    "primary": {
+      "token": "HEM_COL_PRIMARY",
+      "what": "primary fill; selected items"
+    },
+    "primary-hover": {
+      "token": "HEM_COL_PRIMARY_HOVER",
+      "what": "primary fill, hovered"
+    },
+    "red-fill": {
+      "token": "HEM_COL_DANGER",
+      "what": "destructive fill"
+    },
+    "red-fill-hover": {
+      "token": "HEM_COL_DANGER_HOVER",
+      "what": "destructive fill, hovered"
+    }
+  },
+  "text": {
+    "label": "HEM_COL_TITLE",
+    "label-2": "HEM_COL_TEXT",
+    "label-3": "HEM_COL_TEXT_DIM",
+    "orange": "HEM_COL_WARN",
+    "red": "HEM_COL_ALERT",
+    "on-primary": "HEM_COL_ON_PRIMARY"
+  },
+  "allowed_text": {
+    "label": [
+      "bg",
+      "surface",
+      "surface-2",
+      "well",
+      "fill",
+      "fill-strong",
+      "fill-press",
+      "field",
+      "glass/black",
+      "glass/canvas",
+      "glass/white",
+      "sheet-glass/white",
+      "glass-hover/white",
+      "glass-press/white",
+      "red-fill",
+      "red-fill-hover"
+    ],
+    "label-2": [
+      "bg",
+      "surface",
+      "surface-2",
+      "well",
+      "fill",
+      "fill-strong",
+      "fill-press",
+      "glass/black",
+      "glass/canvas",
+      "glass/white",
+      "sheet-glass/white"
+    ],
+    "label-3": [
+      "bg",
+      "surface",
+      "surface-2",
+      "well"
+    ],
+    "orange": [
+      "bg",
+      "surface",
+      "surface-2",
+      "well",
+      "fill",
+      "fill-strong",
+      "fill-press"
+    ],
+    "red": [
+      "bg",
+      "surface",
+      "surface-2",
+      "well"
+    ],
+    "on-primary": [
+      "primary",
+      "primary-hover"
+    ]
+  },
+  "non_text": [
+    {
+      "check": "Harc switch off track (14 %) on the panel",
+      "fg": {
+        "colour": "#FFFFFF24",
+        "on": "surface"
+      },
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": false
+    },
+    {
+      "check": "Harc 33 % off track, drawn in 8 bits, on the panel",
+      "fg": {
+        "colour": "#FFFFFF54",
+        "on": "surface"
+      },
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": false
+    },
+    {
+      "check": "switch off track on surface",
+      "fg": "HEM_COL_TOGGLE_OFF",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch off track on surface-2",
+      "fg": "HEM_COL_TOGGLE_OFF",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch off track on sheet-glass/white",
+      "fg": "HEM_COL_TOGGLE_OFF",
+      "bg": "sheet-glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch off track on glass over white (switches never sit there)",
+      "fg": "HEM_COL_TOGGLE_OFF",
+      "bg": "glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": false
+    },
+    {
+      "check": "switch knob (white) on the off track",
+      "fg": "HEM_COL_KNOB_OFF",
+      "bg": "HEM_COL_TOGGLE_OFF",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch on track (white) on surface",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch on track (white) on surface-2",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch on track (white) on sheet-glass/white",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "sheet-glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "switch knob (black) on the on track",
+      "fg": "HEM_COL_ON_PRIMARY",
+      "bg": "primary",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "text field fill on surface",
+      "fg": "HEM_COL_FIELD",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "text field fill on surface-2",
+      "fg": "HEM_COL_FIELD",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "text field fill on sheet-glass/white",
+      "fg": "HEM_COL_FIELD",
+      "bg": "sheet-glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "Harc field fill (10 %) on the panel",
+      "fg": "HEM_COL_HEADER",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": false
+    },
+    {
+      "check": "slider and progress track on the panel",
+      "fg": "HEM_COL_TOGGLE_OFF",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "slider and progress fill (white) on the track",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "HEM_COL_TOGGLE_OFF",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "scroll thumb on surface",
+      "fg": "HEM_COL_SCROLL",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "scroll thumb on surface-2",
+      "fg": "HEM_COL_SCROLL",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "scroll thumb on glass/white",
+      "fg": "HEM_COL_SCROLL",
+      "bg": "glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "scroll thumb on sheet-glass/white",
+      "fg": "HEM_COL_SCROLL",
+      "bg": "sheet-glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "Harc scroll thumb (28 %) on the panel",
+      "fg": {
+        "colour": "#FFFFFF47",
+        "on": "surface"
+      },
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": false
+    },
+    {
+      "check": "selected item (white fill) on surface",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11 (approved point 4)",
+      "used": true
+    },
+    {
+      "check": "selected item (white fill) on surface-2",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11 (approved point 4)",
+      "used": true
+    },
+    {
+      "check": "selected item (white fill) on glass/white",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11 (approved point 4)",
+      "used": true
+    },
+    {
+      "check": "selected item (white fill) on glass/black",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "glass/black",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11 (approved point 4)",
+      "used": true
+    },
+    {
+      "check": "selected item (white fill) on sheet-glass/white",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "sheet-glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11 (approved point 4)",
+      "used": true
+    },
+    {
+      "check": "focus ring on bg",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "bg",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on surface",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on surface-2",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on fill",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "fill",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on fill-press",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "fill-press",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on field",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "field",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on glass/white",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on glass/black",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "glass/black",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on sheet-glass/white",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "sheet-glass/white",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring on well",
+      "fg": {
+        "colour": "#FFFFFFB3"
+      },
+      "bg": "well",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": true
+    },
+    {
+      "check": "focus ring next to a white primary button (2 px of surface between them)",
+      "fg": {
+        "colour": "#FFFFFFB3",
+        "on": "surface"
+      },
+      "bg": "primary",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 2.4.13",
+      "used": false
+    },
+    {
+      "check": "error icon (red) on surface",
+      "fg": "HEM_COL_ALERT",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "warning icon (orange) on surface",
+      "fg": "HEM_COL_WARN",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "error icon (red) on surface-2",
+      "fg": "HEM_COL_ALERT",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "warning icon (orange) on surface-2",
+      "fg": "HEM_COL_WARN",
+      "bg": "surface-2",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "error icon (red) on fill-strong",
+      "fg": "HEM_COL_ALERT",
+      "bg": "fill-strong",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "warning icon (orange) on fill-strong",
+      "fg": "HEM_COL_WARN",
+      "bg": "fill-strong",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "warning icon (orange) on a selected row (white): icons there are black",
+      "fg": "HEM_COL_WARN",
+      "bg": "primary",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": false
+    },
+    {
+      "check": "icon (black) on a selected row (white)",
+      "fg": "HEM_COL_ON_PRIMARY",
+      "bg": "primary",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "OK check mark (white) on the panel",
+      "fg": "HEM_COL_TITLE",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "destructive fill on the panel",
+      "fg": "HEM_COL_DANGER",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "primary fill on the panel",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "active tab (white fill) on the segmented track",
+      "fg": "HEM_COL_PRIMARY",
+      "bg": "fill",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "link underline (white) on the panel",
+      "fg": "HEM_COL_LINK",
+      "bg": "surface",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.1 (the underline)",
+      "used": true
+    },
+    {
+      "check": "combo chevron (label-2) on the control fill",
+      "fg": "HEM_COL_TEXT",
+      "bg": "fill",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    },
+    {
+      "check": "combo chevron (label-2) on the hover fill",
+      "fg": "HEM_COL_TEXT",
+      "bg": "fill-strong",
+      "min": 3.0,
+      "criterion": "WCAG 2.2 1.4.11",
+      "used": true
+    }
+  ],
+  "cvd": {
+    "min": 10,
+    "gated": [
+      "semantic"
+    ],
+    "sets": {
+      "semantic": [
+        "HEM_COL_PRIMARY",
+        "HEM_COL_WARN",
+        "HEM_COL_ALERT"
+      ],
+      "with green (not adopted)": [
+        "#30D158",
+        "HEM_COL_WARN",
+        "HEM_COL_ALERT"
+      ],
+      "before (HEM 1.7)": [
+        "#5BFF8F",
+        "#FFB000",
+        "#FF5D54"
+      ]
+    }
+  },
+  "traces_as_text": {
+    "colours": [
+      "#5BFF8F",
+      "#FFB000",
+      "#7FC8FF",
+      "#FF5E9C",
+      "#C9D9CE",
+      "#9C7BFF"
+    ],
+    "on": [
+      "surface",
+      "well"
+    ]
+  },
+  "hem_kept": [
+    {
+      "hem": "HEM_TYPE_BASE",
+      "value": 14.0,
+      "reason": "(b) Approved point 14: 14 px base; Harc's 17 px body is not adopted."
+    },
+    {
+      "hem": "HEM_TYPE_TITLE, _SMALL, _MONO, _DISPLAY, _LEAD",
+      "value": [
+        1.05,
+        0.86,
+        0.92,
+        1.75,
+        1.22
+      ],
+      "reason": "(b) As the base."
+    },
+    {
+      "hem": "fonts",
+      "value": "Inter Regular and Medium, JetBrains Mono (embedded)",
+      "reason": "(b) Harc's system-ui resolves to San Francisco, which cannot be bundled; Harc's weight 600 maps to Inter Medium."
+    },
+    {
+      "hem": "HEM_UI_ROW, _ROW_KV, _ROW_TITLE, _MENU_ROW, _BAR_H",
+      "value": [
+        24,
+        20,
+        28,
+        28,
+        44
+      ],
+      "reason": "(b) Approved point 15; WCAG 2.2 2.5.8 is met at 24 px."
+    },
+    {
+      "hem": "HEM_UI_UNIT, _GAP, _PAD_Y, _PAD_X, _LABEL_W, _INSET, _INSET_Y, _ICON_GAP",
+      "value": [
+        4,
+        8,
+        12,
+        16,
+        72,
+        16,
+        12,
+        8
+      ],
+      "reason": "(b) Layout kept; each is on Harc's grid (s-1 to s-4)."
+    },
+    {
+      "hem": "HEM_UI_HAIRLINE",
+      "value": 1.0,
+      "reason": "(c) Stroke width of plot lines and icons: data graphics, never a border."
+    },
+    {
+      "hem": "HEM_TRACE_COLORS",
+      "value": [
+        "#5BFF8F",
+        "#FFB000",
+        "#7FC8FF",
+        "#FF5E9C",
+        "#C9D9CE",
+        "#9C7BFF"
+      ],
+      "reason": "(c) Approved point 16: data colours, tested for colour vision; still 4.5:1 or more as legend text (checks.traces_as_text)."
+    },
+    {
+      "hem": "HEM_SPECIES_COLORS",
+      "value": [
+        "#56B4E9",
+        "#E69F00",
+        "#009E73",
+        "#F0E442",
+        "#CC79A7",
+        "#D55E00"
+      ],
+      "reason": "(c) Okabe-Ito, approved point 16."
+    },
+    {
+      "hem": "colour maps (viridis, cividis, diverging, night vision)",
+      "value": "unchanged",
+      "reason": "(c) Approved point 16."
+    }
+  ],
+  "not_adopted": [
+    {
+      "harc": "--font",
+      "value": "system-ui, sans-serif",
+      "reason": "(b) Embedded Inter kept."
+    },
+    {
+      "harc": "--fs-* / --lh-*",
+      "value": "large-title 34 px to caption 12 px, body 17 px",
+      "reason": "(b) Approved point 14."
+    },
+    {
+      "harc": "--tap, --tap-lg, --tap-sm, --tap-gap",
+      "value": "44, 52, 34, 8 px",
+      "reason": "(b) Approved point 15."
+    },
+    {
+      "harc": "--r-btn, --r-btn-lg",
+      "value": "10px, 12px",
+      "reason": "(b) HEM's controls are 24 px; every control takes --r-btn-sm (8 px)."
+    },
+    {
+      "harc": "--r-pill",
+      "value": "999px",
+      "reason": "Switches, sliders and dots are drawn round at half their height; no token needed."
+    },
+    {
+      "harc": "--rim-edge",
+      "value": "rgba(255,255,255,.085)",
+      "reason": "(b) No rim, edge or inner highlight on glass, switches or controls."
+    },
+    {
+      "harc": "--rim-edge-active",
+      "value": "rgba(255,255,255,.45)",
+      "reason": "(b) No rim; a focused field shows the focus ring."
+    },
+    {
+      "harc": "--fill-inner",
+      "value": "transparent",
+      "reason": "Nothing to adopt."
+    },
+    {
+      "harc": "--blur, --lens-tint",
+      "value": "6px, rgba(0,0,0,.6)",
+      "reason": "Docked panels are solid, not glass (approved point 8); the lens setting is not used."
+    },
+    {
+      "harc": "--blue",
+      "value": "#0a84ff",
+      "reason": "Reserved in Harc; links are white and underlined (approved point 18)."
+    },
+    {
+      "harc": "--green",
+      "value": "#30d158",
+      "reason": "Approved point 7: no green in the chrome. As a state colour it also fails the colour-vision gate (checks.cvd, set 'with green')."
+    },
+    {
+      "harc": "press scale 0.96",
+      "value": "transform: scale(.96)",
+      "reason": "(b) Approved point 15 keeps control sizes; the press shows through the 20 % fill or the brightness step."
+    },
+    {
+      "harc": "color-scheme",
+      "value": "dark",
+      "reason": "Same as HEM: dark only."
+    }
+  ],
+  "checks": {
+    "surfaces": {
+      "bg": "#0B0B0D",
+      "surface": "#15151A",
+      "surface-2": "#1C1C1F",
+      "well": "#0B0B0D",
+      "fill": "#2D2D31",
+      "fill-strong": "#36363A",
+      "fill-press": "#444448",
+      "field": "#727275",
+      "glass/black": "#1A1A1A",
+      "glass/canvas": "#1C1C1C",
+      "glass/white": "#434343",
+      "glass-hover/white": "#5E5E5E",
+      "glass-press/white": "#696969",
+      "sheet-glass/white": "#292929",
+      "primary": "#FFFFFF",
+      "primary-hover": "#EBEBEB",
+      "red-fill": "#D70015",
+      "red-fill-hover": "#C60013"
+    },
+    "text": [
+      {
+        "text": "label",
+        "surface": "bg",
+        "ratio": 19.66,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "surface",
+        "ratio": 18.2,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "surface-2",
+        "ratio": 17.0,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "well",
+        "ratio": 19.66,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "fill",
+        "ratio": 13.71,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "fill-strong",
+        "ratio": 12.03,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "fill-press",
+        "ratio": 9.69,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "field",
+        "ratio": 4.8,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass/black",
+        "ratio": 17.4,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass/canvas",
+        "ratio": 17.04,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass/white",
+        "ratio": 9.89,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass-hover/white",
+        "ratio": 6.48,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "glass-press/white",
+        "ratio": 5.49,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "sheet-glass/white",
+        "ratio": 14.55,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "primary",
+        "ratio": 1.0,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label",
+        "surface": "primary-hover",
+        "ratio": 1.19,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label",
+        "surface": "red-fill",
+        "ratio": 5.38,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label",
+        "surface": "red-fill-hover",
+        "ratio": 6.16,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "bg",
+        "ratio": 9.49,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "surface",
+        "ratio": 8.78,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "surface-2",
+        "ratio": 8.21,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "well",
+        "ratio": 9.49,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "fill",
+        "ratio": 6.62,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "fill-strong",
+        "ratio": 5.81,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "fill-press",
+        "ratio": 4.68,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "field",
+        "ratio": 2.31,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-2",
+        "surface": "glass/black",
+        "ratio": 8.4,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass/canvas",
+        "ratio": 8.23,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass/white",
+        "ratio": 4.78,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "glass-hover/white",
+        "ratio": 3.13,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-2",
+        "surface": "glass-press/white",
+        "ratio": 2.65,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-2",
+        "surface": "sheet-glass/white",
+        "ratio": 7.02,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-2",
+        "surface": "primary",
+        "ratio": 2.07,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-2",
+        "surface": "primary-hover",
+        "ratio": 1.74,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-2",
+        "surface": "red-fill",
+        "ratio": 2.6,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-2",
+        "surface": "red-fill-hover",
+        "ratio": 2.97,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "bg",
+        "ratio": 5.34,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "surface",
+        "ratio": 4.95,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "surface-2",
+        "ratio": 4.62,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "well",
+        "ratio": 5.34,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "label-3",
+        "surface": "fill",
+        "ratio": 3.73,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "fill-strong",
+        "ratio": 3.27,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "fill-press",
+        "ratio": 2.63,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "field",
+        "ratio": 1.3,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "glass/black",
+        "ratio": 4.73,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "glass/canvas",
+        "ratio": 4.63,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "glass/white",
+        "ratio": 2.69,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "glass-hover/white",
+        "ratio": 1.76,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "glass-press/white",
+        "ratio": 1.49,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "sheet-glass/white",
+        "ratio": 3.95,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "primary",
+        "ratio": 3.68,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "primary-hover",
+        "ratio": 3.09,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "red-fill",
+        "ratio": 1.46,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "label-3",
+        "surface": "red-fill-hover",
+        "ratio": 1.67,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "bg",
+        "ratio": 9.57,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "surface",
+        "ratio": 8.85,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "surface-2",
+        "ratio": 8.27,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "well",
+        "ratio": 9.57,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "fill",
+        "ratio": 6.67,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "fill-strong",
+        "ratio": 5.85,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "fill-press",
+        "ratio": 4.72,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "orange",
+        "surface": "field",
+        "ratio": 2.33,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "glass/black",
+        "ratio": 8.47,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "glass/canvas",
+        "ratio": 8.29,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "glass/white",
+        "ratio": 4.81,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "glass-hover/white",
+        "ratio": 3.15,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "glass-press/white",
+        "ratio": 2.67,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "sheet-glass/white",
+        "ratio": 7.08,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "primary",
+        "ratio": 2.06,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "primary-hover",
+        "ratio": 1.72,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "red-fill",
+        "ratio": 2.62,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "orange",
+        "surface": "red-fill-hover",
+        "ratio": 3.0,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "bg",
+        "ratio": 5.77,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "surface",
+        "ratio": 5.34,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "surface-2",
+        "ratio": 4.99,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "well",
+        "ratio": 5.77,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "red",
+        "surface": "fill",
+        "ratio": 4.03,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "fill-strong",
+        "ratio": 3.53,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "fill-press",
+        "ratio": 2.85,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "field",
+        "ratio": 1.41,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "glass/black",
+        "ratio": 5.11,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "glass/canvas",
+        "ratio": 5.0,
+        "min": 4.5,
+        "result": "pass",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "glass/white",
+        "ratio": 2.9,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "glass-hover/white",
+        "ratio": 1.9,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "glass-press/white",
+        "ratio": 1.61,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "sheet-glass/white",
+        "ratio": 4.27,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "primary",
+        "ratio": 3.41,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "primary-hover",
+        "ratio": 2.86,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "red-fill",
+        "ratio": 1.58,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "red",
+        "surface": "red-fill-hover",
+        "ratio": 1.81,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "bg",
+        "ratio": 1.07,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "surface",
+        "ratio": 1.15,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "surface-2",
+        "ratio": 1.24,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "well",
+        "ratio": 1.07,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "fill",
+        "ratio": 1.53,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "fill-strong",
+        "ratio": 1.75,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "fill-press",
+        "ratio": 2.17,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "field",
+        "ratio": 4.38,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "glass/black",
+        "ratio": 1.21,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "glass/canvas",
+        "ratio": 1.23,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "glass/white",
+        "ratio": 2.12,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "glass-hover/white",
+        "ratio": 3.24,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "glass-press/white",
+        "ratio": 3.83,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "sheet-glass/white",
+        "ratio": 1.44,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "primary",
+        "ratio": 21.0,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "on-primary",
+        "surface": "primary-hover",
+        "ratio": 17.62,
+        "min": 4.5,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "text": "on-primary",
+        "surface": "red-fill",
+        "ratio": 3.9,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "text": "on-primary",
+        "surface": "red-fill-hover",
+        "ratio": 3.41,
+        "min": 4.5,
+        "result": "fail",
+        "used": false
+      }
+    ],
+    "non_text": [
+      {
+        "check": "Harc switch off track (14 %) on the panel",
+        "ratio": 1.51,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "Harc 33 % off track, drawn in 8 bits, on the panel",
+        "ratio": 2.99,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "switch off track on surface",
+        "ratio": 3.79,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch off track on surface-2",
+        "ratio": 3.55,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch off track on sheet-glass/white",
+        "ratio": 3.03,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch off track on glass over white (switches never sit there)",
+        "ratio": 2.06,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "switch knob (white) on the off track",
+        "ratio": 4.8,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch on track (white) on surface",
+        "ratio": 18.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch on track (white) on surface-2",
+        "ratio": 17.0,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch on track (white) on sheet-glass/white",
+        "ratio": 14.55,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "switch knob (black) on the on track",
+        "ratio": 21.0,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "text field fill on surface",
+        "ratio": 3.79,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "text field fill on surface-2",
+        "ratio": 3.55,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "text field fill on sheet-glass/white",
+        "ratio": 3.03,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Harc field fill (10 %) on the panel",
+        "ratio": 1.33,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "slider and progress track on the panel",
+        "ratio": 3.79,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "slider and progress fill (white) on the track",
+        "ratio": 4.8,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "scroll thumb on surface",
+        "ratio": 5.57,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "scroll thumb on surface-2",
+        "ratio": 5.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "scroll thumb on glass/white",
+        "ratio": 3.03,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "scroll thumb on sheet-glass/white",
+        "ratio": 4.45,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "Harc scroll thumb (28 %) on the panel",
+        "ratio": 2.49,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "selected item (white fill) on surface",
+        "ratio": 18.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "selected item (white fill) on surface-2",
+        "ratio": 17.0,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "selected item (white fill) on glass/white",
+        "ratio": 9.89,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "selected item (white fill) on glass/black",
+        "ratio": 17.4,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "selected item (white fill) on sheet-glass/white",
+        "ratio": 14.55,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on bg",
+        "ratio": 9.7,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on surface",
+        "ratio": 9.29,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on surface-2",
+        "ratio": 8.86,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on fill",
+        "ratio": 7.55,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on fill-press",
+        "ratio": 5.74,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on field",
+        "ratio": 3.27,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on glass/white",
+        "ratio": 5.85,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on glass/black",
+        "ratio": 9.07,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on sheet-glass/white",
+        "ratio": 7.91,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring on well",
+        "ratio": 9.7,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "focus ring next to a white primary button (2 px of surface between them)",
+        "ratio": 1.96,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "error icon (red) on surface",
+        "ratio": 5.34,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "warning icon (orange) on surface",
+        "ratio": 8.85,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "error icon (red) on surface-2",
+        "ratio": 4.99,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "warning icon (orange) on surface-2",
+        "ratio": 8.27,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "error icon (red) on fill-strong",
+        "ratio": 3.53,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "warning icon (orange) on fill-strong",
+        "ratio": 5.85,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "warning icon (orange) on a selected row (white): icons there are black",
+        "ratio": 2.06,
+        "min": 3.0,
+        "result": "fail",
+        "used": false
+      },
+      {
+        "check": "icon (black) on a selected row (white)",
+        "ratio": 21.0,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "OK check mark (white) on the panel",
+        "ratio": 18.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "destructive fill on the panel",
+        "ratio": 3.38,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "primary fill on the panel",
+        "ratio": 18.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "active tab (white fill) on the segmented track",
+        "ratio": 13.71,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "link underline (white) on the panel",
+        "ratio": 18.2,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "combo chevron (label-2) on the control fill",
+        "ratio": 6.62,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      },
+      {
+        "check": "combo chevron (label-2) on the hover fill",
+        "ratio": 5.81,
+        "min": 3.0,
+        "result": "pass",
+        "used": true
+      }
+    ],
+    "cvd": [
+      {
+        "set": "semantic",
+        "vision": "normal",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_WARN",
+        "ciede2000": 33.5,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "normal",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_ALERT",
+        "ciede2000": 41.4,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "normal",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 30.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "protanopia",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_WARN",
+        "ciede2000": 34.4,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "protanopia",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_ALERT",
+        "ciede2000": 43.3,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "protanopia",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 22.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "deuteranopia",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_WARN",
+        "ciede2000": 31.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "deuteranopia",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_ALERT",
+        "ciede2000": 35.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "deuteranopia",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 11.7,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "tritanopia",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_WARN",
+        "ciede2000": 31.7,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "tritanopia",
+        "pair": "HEM_COL_PRIMARY / HEM_COL_ALERT",
+        "ciede2000": 44.5,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "semantic",
+        "vision": "tritanopia",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 16.9,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "normal",
+        "pair": "#30D158 / HEM_COL_WARN",
+        "ciede2000": 47.9,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "normal",
+        "pair": "#30D158 / HEM_COL_ALERT",
+        "ciede2000": 77.1,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "normal",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 30.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "protanopia",
+        "pair": "#30D158 / HEM_COL_WARN",
+        "ciede2000": 7.0,
+        "min": 10,
+        "result": "fail"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "protanopia",
+        "pair": "#30D158 / HEM_COL_ALERT",
+        "ciede2000": 26.2,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "protanopia",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 22.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "deuteranopia",
+        "pair": "#30D158 / HEM_COL_WARN",
+        "ciede2000": 9.7,
+        "min": 10,
+        "result": "fail"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "deuteranopia",
+        "pair": "#30D158 / HEM_COL_ALERT",
+        "ciede2000": 7.9,
+        "min": 10,
+        "result": "fail"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "deuteranopia",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 11.7,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "tritanopia",
+        "pair": "#30D158 / HEM_COL_WARN",
+        "ciede2000": 61.1,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "tritanopia",
+        "pair": "#30D158 / HEM_COL_ALERT",
+        "ciede2000": 73.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "with green (not adopted)",
+        "vision": "tritanopia",
+        "pair": "HEM_COL_WARN / HEM_COL_ALERT",
+        "ciede2000": 16.9,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "normal",
+        "pair": "#5BFF8F / #FFB000",
+        "ciede2000": 44.3,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "normal",
+        "pair": "#5BFF8F / #FF5D54",
+        "ciede2000": 77.6,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "normal",
+        "pair": "#FFB000 / #FF5D54",
+        "ciede2000": 36.4,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "protanopia",
+        "pair": "#5BFF8F / #FFB000",
+        "ciede2000": 14.5,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "protanopia",
+        "pair": "#5BFF8F / #FF5D54",
+        "ciede2000": 31.2,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "protanopia",
+        "pair": "#FFB000 / #FF5D54",
+        "ciede2000": 23.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "deuteranopia",
+        "pair": "#5BFF8F / #FFB000",
+        "ciede2000": 13.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "deuteranopia",
+        "pair": "#5BFF8F / #FF5D54",
+        "ciede2000": 15.6,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "deuteranopia",
+        "pair": "#FFB000 / #FF5D54",
+        "ciede2000": 13.8,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "tritanopia",
+        "pair": "#5BFF8F / #FFB000",
+        "ciede2000": 60.0,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "tritanopia",
+        "pair": "#5BFF8F / #FF5D54",
+        "ciede2000": 78.1,
+        "min": 10,
+        "result": "pass"
+      },
+      {
+        "set": "before (HEM 1.7)",
+        "vision": "tritanopia",
+        "pair": "#FFB000 / #FF5D54",
+        "ciede2000": 17.8,
+        "min": 10,
+        "result": "pass"
+      }
+    ],
+    "traces_as_text": {
+      "#5BFF8F": {
+        "surface": 13.99,
+        "well": 15.12
+      },
+      "#FFB000": {
+        "surface": 9.93,
+        "well": 10.73
+      },
+      "#7FC8FF": {
+        "surface": 10.06,
+        "well": 10.87
+      },
+      "#FF5E9C": {
+        "surface": 6.35,
+        "well": 6.87
+      },
+      "#C9D9CE": {
+        "surface": 12.39,
+        "well": 13.39
+      },
+      "#9C7BFF": {
+        "surface": 5.8,
+        "well": 6.27
+      }
+    },
+    "min_tint_over_white_for_4_5": {
+      "label": 0.595,
+      "label-2": 0.806,
+      "label-3": 0.979,
+      "orange": 0.802,
+      "red": 0.955
+    }
+  }
+}

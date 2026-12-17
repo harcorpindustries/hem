@@ -11,9 +11,12 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "app/project_state.h"
+#include "app/recovery.h"
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "app/welcome_bg.h"
 #include "app/windows.h"
 #include "gpu/gpu_context.h"
 #include "io/image_png.h"
@@ -21,10 +24,15 @@
 #include "io/out_vti.h"
 #include "io/parse_num.h"
 #include "io/scroll_input.h"
+#include "io/text_safe.h"
 #include "platform/file_dialog.h"
 #include "platform/gestures.h"
+#include "platform/modal_tick.h"
 #include "platform/paths.h"
 #include "platform/thread.h"
+#include "io/run_state.h"
+#include "project/project.h"
+#include "schema/options.h"
 
 #include <cJSON.h>
 #include <math.h>
@@ -36,17 +44,21 @@
 #include "embed/demo_tactical_json.h"
 
 typedef struct AppArgs {
-    int smoke_frames;       /* > 0: run N frames then exit (CI) */
-    int smoke_steps;        /* fixed solver steps per frame in smoke mode */
-    const char *screenshot; /* PNG of the final frame in smoke mode */
-    const char *scene;      /* scene file to open */
+    int smoke_frames;          /* > 0: run N frames then exit (CI) */
+    int smoke_steps;           /* fixed solver steps per frame in smoke mode */
+    const char *screenshot;    /* PNG of the final frame in smoke mode */
+    const char *timeline_shot; /* --timeline-shot FILE: the timeline row and colour bar, close */
+    const char *scene;         /* scene file to open */
     int width, height;
     int view3d;         /* start in the 3D view (1) or the Photons view (2) */
     int plane;          /* --plane: slice normal 0..2 + 1, 0 = the default */
     const char *tour;   /* examples directory for the scripted tour */
     const char *record; /* MP4 path: pipe every frame to ffmpeg at 30 fps */
     int start;          /* open the start screen even with a scene or in smoke mode */
+    int open_mode;      /* a project given: 0 open, 1 resume, 2 replay */
+    int offer_recovery; /* scripted runs too look for work to recover (shown, never changed) */
     double review;      /* smoke mode: end on the recorded frame at this fraction (0..1) */
+    int timeline_marks; /* smoke mode: a loop over 25..75 % and markers at 10, 50 and 90 % */
     int agent;          /* start the agent link */
     int agent_port;     /* its port (0: the default, or any free one) */
     double scale;       /* > 0: UI scale instead of the display's (tests) */
@@ -61,12 +73,31 @@ typedef struct AppArgs {
     int gesture;        /* --gesture trackpad: scripted trackpad navigation (screenshots) */
     const char *select; /* --select KIND[:INDEX] or --insert KIND: an item for Properties */
     const char *window; /* --window KIND[:VIEW]: open a view window (screenshots) */
-    const char *window_shot; /* --window-screenshot FILE: its last frame */
-    int insert;              /* the item is added first (HemAddKind + 1) */
-    int a11y;                /* --a11y-test: walk the window with the keyboard and check it */
-    int a11y_adapter_test;   /* --a11y-adapter-test: start the screen-reader adapter, ask it */
-    int no_screen_reader;    /* --no-screen-reader: no accessibility tree this run */
-    int ui_size;             /* --ui-size PCT: the interface size for this run */
+    const char *window_shot;   /* --window-screenshot FILE: its last frame */
+    int insert;                /* the item is added first (HemAddKind + 1) */
+    int a11y;                  /* --a11y-test: walk the window with the keyboard and check it */
+    int a11y_adapter_test;     /* --a11y-adapter-test: start the screen-reader adapter, ask it */
+    int no_screen_reader;      /* --no-screen-reader: no accessibility tree this run */
+    int reduce_transparency;   /* --reduce-transparency: glass drawn solid this run */
+    int increase_contrast;     /* --increase-contrast: the same, as Increase Contrast */
+    int reduce_motion;         /* --reduce-motion: no springs, no bend this run */
+    double welcome_time;       /* --welcome-time S: the welcome background at S s (< 0: 0) */
+    int welcome_motion;        /* --welcome-motion: it moves without the focus too (CI) */
+    int drag_slice;            /* --drag-slice: a scripted Slice drag during a run, timed */
+    int no_drag_budget;        /* --no-drag-budget: without the drag's frame budget (to compare) */
+    int ui_size;               /* --ui-size PCT: the interface size for this run */
+    int brand_check;           /* --brand-check: check the wordmark's size and room (CI) */
+    int draw_check;            /* --draw-check: the UI's draw data and the views' labels (CI) */
+    int draw_stay;             /* --draw-check-here: ... without leaving the starting view */
+    double zoom3d;             /* --zoom3d STEPS: the 3D camera nearer by this many steps */
+    int more3d;                /* --more3d: the 3D toolbar's overflow menu open (screenshots) */
+    const char *controls_shot; /* --controls-shot PREFIX: close-ups of the controls */
+    const char *resize_test;   /* --resize-test WxH,...: resize the window as a drag would (CI) */
+    const char *resize_shot;   /* --resize-screenshot PREFIX: its first and last steps */
+    const char *layout_out;    /* --layout-out FILE: the main window's layout as JSON (CI) */
+    int size_slider_test;      /* --size-slider-test: drag Settings' size slider, then use it */
+    int timeline_views_test;   /* --timeline-views-test: the bar in every view after a run */
+    int modal_run_test;        /* --modal-run-test: a menu held open during a run (CI) */
 } AppArgs;
 
 static void usage(void) {
@@ -79,9 +110,30 @@ static void usage(void) {
         "  --smoke-steps K       solver steps per frame in smoke mode (default 6)\n"
         "  --idle-test S         count the frames drawn in S idle seconds, then exit (CI)\n"
         "  --screenshot FILE     with --smoke-test: write the final frame as PNG\n"
+        "  --glass-check         with --screenshot: fail unless the glass drawn over each\n"
+        "                        container's region matches the whole-frame blur\n"
+        "  --glass-whole         blur the whole frame for every glass container, as HEM 1.9\n"
+        "                        did (to time the two)\n"
+        "  --timeline-shot FILE  ... and the timeline row with the colour bar, close up\n"
+        "  --timeline-marks      with --smoke-test: a loop and three markers on the timeline\n"
+        "  --drag-slice          with --smoke-test: time a scripted Slice drag during a run\n"
+        "  --timeline-views-test with --smoke-test: after the run, switch 3D and slice, move\n"
+        "                        the plane and come back; fail if the playback bar goes (CI)\n"
+        "  --size-slider-test    open Settings > Appearance on the default settings (the saved\n"
+        "                        ones are not read or written), drag the Interface size\n"
+        "                        slider, use the sheet's controls and Cmd/Ctrl + and -, then\n"
+        "                        exit, non-zero if any did not take effect (CI)\n"
+        "  --no-drag-budget      ... without the drag's frame budget and same-frame slice\n"
+        "  --reduce-transparency, --increase-contrast, --reduce-motion\n"
+        "                        as the system settings of these names, for this run\n"
         "  --view 3d|photons|sound|flow  start in the 3D, Photons, Sound or Flow view\n"
         "                        (sound, flow: the scene's world runs)\n"
         "  --start               open the start screen (examples, recent files)\n"
+        "  --welcome-time S      the start screen's background as it is S s in\n"
+        "  --welcome-motion      its background moves without the window's focus (CI)\n"
+        "  --open-mode M         a project given: open (default), resume or replay\n"
+        "  --offer-recovery      with --smoke-test: still offer to recover work left by a\n"
+        "                        session that did not close (the dialog only; CI)\n"
         "  --review F            with --smoke-test: end on the recorded frame at fraction F\n"
         "  --tour DIR            play the scripted tour over the examples in DIR\n"
         "  --record FILE.mp4     record every frame at 30 fps (needs ffmpeg on PATH)\n"
@@ -108,8 +160,30 @@ static void usage(void) {
         "                        the platform for its tree, then exit (CI); with missing,\n"
         "                        check the app runs on without the AccessKit library; with\n"
         "                        hold, stay up 60 s for a reader in another process\n"
-        "  --ui-size PCT         interface size for this run, 100 to 200 (View > Interface\n"
+        "  --ui-size PCT         interface size: 75 to 200, or comfortable (View > Interface\n"
         "                        size)\n"
+        "  --brand-check         with --smoke-test: on the last frame, check the Harcorp\n"
+        "                        wordmark's size, room and overlap, fail if wrong (CI)\n"
+        "  --draw-check          with --smoke-test: a run that starts in 3D switches to the\n"
+        "                        slice half way; fail if a frame's UI draw data did not fit\n"
+        "                        or labels on the view cover one another on the last frame (CI)\n"
+        "  --draw-check-here     ... staying in the view the run starts in\n"
+        "  --zoom3d STEPS        the 3D camera this many zoom steps nearer (screenshots)\n"
+        "  --more3d              open the 3D toolbar's More menu when it has one (screenshots)\n"
+        "  --controls-shot P     with --smoke-test, in 3D: close-ups of the run buttons, the\n"
+        "                        switches and the scrubber (P_buttons.png and so on)\n"
+        "  --modal-run-test      with --smoke-test: at frame 30, hold the frame loop for a\n"
+        "                        second as a menu of the menu bar does (on macOS a real one);\n"
+        "                        fail if the solver did not go on (CI)\n"
+        "  --resize-test WxH,... with --smoke-test: at frame 20, resize the window through\n"
+        "                        these sizes as a drag on its edge does, with frames drawn\n"
+        "                        only by the resize callbacks; fail if a frame was drawn at\n"
+        "                        the wrong size or inside another frame (CI)\n"
+        "  --resize-screenshot P with --resize-test: write P_WxH.png at the first and last\n"
+        "                        sizes, from the frames drawn during the resize\n"
+        "  --layout-out FILE     with --smoke-test: write the main window's layout as JSON,\n"
+        "                        of frame 19, or with --resize-test of the last frame drawn\n"
+        "                        during the resize (CI)\n"
         "  --verbose             debug logging\n",
         hem_version_string());
 }
@@ -126,6 +200,10 @@ static int want_native_menu(const AppArgs *a) {
     return 0;
 #endif
 }
+
+/* --glass-check (glass_check() below); --glass-whole: every glass pass over the whole frame,
+ * as before the regions (to time the two on one machine) */
+static int g_glass_check, g_glass_whole;
 
 static int parse_args(int argc, char **argv, AppArgs *a) {
     memset(a, 0, sizeof *a);
@@ -167,8 +245,16 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
                         : strcmp(argv[i], "sound") == 0   ? 3
                         : strcmp(argv[i], "flow") == 0    ? 4
                                                           : 0;
+        } else if (strcmp(s, "--timeline-marks") == 0) {
+            a->timeline_marks = 1;
+        } else if (strcmp(s, "--timeline-shot") == 0 && i + 1 < argc) {
+            a->timeline_shot = argv[++i];
         } else if (strcmp(s, "--screenshot") == 0 && i + 1 < argc) {
             a->screenshot = argv[++i];
+        } else if (strcmp(s, "--glass-check") == 0) {
+            g_glass_check = 1;
+        } else if (strcmp(s, "--glass-whole") == 0) {
+            g_glass_whole = 1;
         } else if (strcmp(s, "--size") == 0 && i + 1 < argc) {
             int wh[2];
             if (hem_parse_ints(argv[++i], 'x', 1, 32768, wh, 2) != 0) {
@@ -184,6 +270,18 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--start") == 0) {
             a->start = 1;
+        } else if (strcmp(s, "--offer-recovery") == 0) {
+            a->offer_recovery = 1;
+        } else if (strcmp(s, "--open-mode") == 0 && i + 1 < argc) {
+            ++i;
+            a->open_mode = strcmp(argv[i], "resume") == 0   ? 1
+                           : strcmp(argv[i], "replay") == 0 ? 2
+                           : strcmp(argv[i], "open") == 0   ? 0
+                                                            : -1;
+            if (a->open_mode < 0) {
+                fprintf(stderr, "bad --open-mode (open, resume or replay)\n");
+                return -1;
+            }
         } else if (strcmp(s, "--agent-port") == 0 && i + 1 < argc) {
             a->agent = 1;
             if (hem_parse_int(argv[++i], 0, 65535, &a->agent_port) != 0) {
@@ -212,6 +310,30 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             a->insert = 1;
         } else if (strcmp(s, "--layout") == 0 && i + 1 < argc) {
             a->layout = argv[++i];
+        } else if (strcmp(s, "--brand-check") == 0) {
+            a->brand_check = 1;
+        } else if (strcmp(s, "--draw-check") == 0) {
+            a->draw_check = 1;
+        } else if (strcmp(s, "--draw-check-here") == 0) {
+            a->draw_check = 1;
+            a->draw_stay = 1;
+        } else if (strcmp(s, "--controls-shot") == 0 && i + 1 < argc) {
+            a->controls_shot = argv[++i];
+        } else if (strcmp(s, "--more3d") == 0) {
+            a->more3d = 1;
+        } else if (strcmp(s, "--zoom3d") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], -40.0, 40.0, &a->zoom3d) != 0) {
+                fprintf(stderr, "bad --zoom3d (-40 to 40)\n");
+                return -1;
+            }
+        } else if (strcmp(s, "--modal-run-test") == 0) {
+            a->modal_run_test = 1;
+        } else if (strcmp(s, "--resize-test") == 0 && i + 1 < argc) {
+            a->resize_test = argv[++i];
+        } else if (strcmp(s, "--resize-screenshot") == 0 && i + 1 < argc) {
+            a->resize_shot = argv[++i];
+        } else if (strcmp(s, "--layout-out") == 0 && i + 1 < argc) {
+            a->layout_out = argv[++i];
         } else if (strcmp(s, "--a11y-test") == 0) {
             a->a11y = 1;
             if (a->smoke_frames <= 0) {
@@ -228,8 +350,33 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             }
         } else if (strcmp(s, "--no-screen-reader") == 0) {
             a->no_screen_reader = 1;
+        } else if (strcmp(s, "--reduce-transparency") == 0) {
+            a->reduce_transparency = 1;
+        } else if (strcmp(s, "--increase-contrast") == 0) {
+            a->increase_contrast = 1;
+        } else if (strcmp(s, "--reduce-motion") == 0) {
+            a->reduce_motion = 1;
+        } else if (strcmp(s, "--welcome-motion") == 0) {
+            a->welcome_motion = 1;
+        } else if (strcmp(s, "--welcome-time") == 0 && i + 1 < argc) {
+            if (hem_parse_double(argv[++i], 0.0, 86400.0, &a->welcome_time) != 0) {
+                fprintf(stderr, "bad --welcome-time (seconds)\n");
+                return -1;
+            }
+        } else if (strcmp(s, "--timeline-views-test") == 0) {
+            a->timeline_views_test = 1;
+        } else if (strcmp(s, "--size-slider-test") == 0) {
+            a->size_slider_test = 1;
+        } else if (strcmp(s, "--drag-slice") == 0) {
+            a->drag_slice = 1;
+        } else if (strcmp(s, "--no-drag-budget") == 0) {
+            a->no_drag_budget = 1;
         } else if (strcmp(s, "--ui-size") == 0 && i + 1 < argc) {
-            if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) != 0) {
+            if (strcmp(argv[i + 1], "comfortable") == 0) {
+                a->ui_size = -1; /* comfortable for this screen, this run */
+                ++i;
+            } else if (hem_parse_int(argv[++i], HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX, &a->ui_size) !=
+                       0) {
                 fprintf(stderr, "bad --ui-size (%d to %d)\n", HEM_UI_SIZE_MIN, HEM_UI_SIZE_MAX);
                 return -1;
             }
@@ -273,6 +420,18 @@ static int parse_args(int argc, char **argv, AppArgs *a) {
             fprintf(stderr, "unknown option: %s\n", s);
             usage();
             return -1;
+        }
+    }
+    if (a->size_slider_test) {
+        /* self-contained: a smoke run of its own length with Settings > Appearance open, on
+         * default settings (the saved ones are neither read nor written), exiting non-zero on
+         * a problem */
+        if (a->smoke_frames <= 0) {
+            a->smoke_frames = 110;
+            a->smoke_steps = a->smoke_steps > 0 ? a->smoke_steps : 2;
+        }
+        if (!a->sheet) {
+            a->sheet = "settings:1";
         }
     }
     return 0;
@@ -418,13 +577,43 @@ static void apply_edits(App *app) {
 static void load_path(App *app, const char *path);
 
 static int save_as_dialog(App *app);
+static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
+                        size_t err_size);
+static void autosave_saved(App *app);
+static void autosave_tick(App *app);
+static int recovery_answer(App *app, int choice, char *err, size_t err_size);
 
-/* Save to `path`, which becomes the scene's file. 0 when saved. */
+/* `path` ends with ".json" (any case): a scene file rather than a project */
+static int is_json_path(const char *path) {
+    const size_t n = strlen(path);
+    if (n < 5) {
+        return 0;
+    }
+    char e[6];
+    for (int i = 0; i < 5; ++i) {
+        const char c = path[n - 5 + (size_t)i];
+        e[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    e[5] = '\0';
+    return strcmp(e, ".json") == 0;
+}
+
+/* Save to `path`, which becomes the scene's file: a project (.hem), or the scene alone when
+ * the path ends with .json. 0 when saved. */
 static int save_to(App *app, const char *path) {
     HemSim *sim = &app->sim;
     char p[sizeof app->current_path];
     snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
     char err[512];
+    if (!is_json_path(p)) {
+        if (project_save(app, p, app->prefs.save_run, app->prefs.save_recording, 3, err,
+                         sizeof err) != 0) {
+            HEM_FAIL("save: %s", err);
+            hem_app_notice(app, HEM_COL_ALERT, "Not saved: %s", err);
+            return -1;
+        }
+        return 0;
+    }
     if (hem_scene_save_json(&sim->scene, p, err, sizeof err) != 0) {
         HEM_FAIL("save: %s", err);
         return -1;
@@ -432,9 +621,11 @@ static int save_to(App *app, const char *path) {
     snprintf(sim->source, sizeof sim->source, "%s", p);
     snprintf(app->current_path, sizeof app->current_path, "%s", p);
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    app->project_created[0] = '\0';
     hem_history_track(&app->hist, &sim->scene);
     hem_history_mark_saved(&app->hist);
     hem_prefs_add_recent(&app->prefs, p);
+    autosave_saved(app);
     HEM_INFO("scene saved to %s", p);
     hem_app_notice(app, HEM_COL_ACCENT, "Saved %s", p);
     return 0;
@@ -454,7 +645,8 @@ static int save_scene(App *app) {
 
 static void open_dialog(App *app) {
     char path[sizeof app->path_edit];
-    const HemDialogResult r = hem_dialog_open_json("Open scene", path, sizeof path);
+    const HemDialogResult r =
+        hem_dialog_open_types("Open", "hem;json", "HEM projects and scenes", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         load_path(app, path);
     } else if (r == HEM_DIALOG_UNAVAILABLE) {
@@ -492,10 +684,16 @@ static int save_as_dialog(App *app) {
         while (j > 0 && name[j - 1] == '_') {
             --j;
         }
-        snprintf(name + j, sizeof name - j, "%s", j ? ".json" : "scene.json");
+        snprintf(name + j, sizeof name - j, "%s", j ? ".hem" : "project.hem");
+    }
+    /* a scene file's name becomes the project's: plate.json -> plate.hem */
+    const size_t nl = strlen(name);
+    if (is_json_path(name) && nl - 5 + 5 < sizeof name) {
+        memcpy(name + nl - 5, ".hem", 5);
     }
     char path[sizeof app->path_edit];
-    const HemDialogResult r = hem_dialog_save_json("Save scene as", name, path, sizeof path);
+    const HemDialogResult r =
+        hem_dialog_save_file("Save project as", name, "hem", "HEM projects", path, sizeof path);
     if (r == HEM_DIALOG_OK) {
         return save_to(app, path);
     }
@@ -680,9 +878,22 @@ static void load_new(App *app) {
     }
 }
 
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
+
 static void load_path(App *app, const char *path) {
     char p[sizeof app->path_edit];
     snprintf(p, sizeof p, "%s", path); /* path may be app->path_edit itself */
+    if (hem_project_is_file(p)) {
+        char err[512];
+        const int mode = app->load_mode;
+        app->load_mode = 0;
+        if (project_open(app, p, mode, err, sizeof err) != 0) {
+            HEM_WARN("Could not open %s: %s", p, err);
+            hem_app_notice(app, HEM_COL_ALERT, "Could not open %s: %s", p, err);
+            app->start_view = 0;
+        }
+        return;
+    }
     snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
     if (hem_sim_load_file(&app->sim, p) == 0) {
         hem_prefs_add_recent(&app->prefs, p);
@@ -931,23 +1142,8 @@ static void run_pending(App *app) {
 
 /* ------------------------------------------------------------------ layout */
 
-/* Layout limits (logical px). Columns: default, smallest and largest width; the log's
- * height; the stacked panels' smallest height; a collapsed column or log. */
-#define LEFT_DEF        300.0f
-#define LEFT_MIN        220.0f
-#define LEFT_MAX        640.0f
-#define RIGHT_DEF       360.0f
-#define RIGHT_MIN       260.0f
-#define RIGHT_MAX       720.0f
-#define LOG_DEF         132.0f
-#define LOG_MIN         64.0f
-#define VIEW_MIN        480.0f
-#define BODY_MIN        240.0f
-#define STACK_MIN       96.0f
-#define STRIP_W         36.0f
-#define STRIP_LOG       36.0f
-#define SPLIT_LEFT_DEF  0.48f
-#define SPLIT_RIGHT_DEF 0.60f
+/* Layout limits: the HEM_UI_LEFT_*, _RIGHT_*, _LOG_*, _VIEW_MIN, _BODY_MIN, _STACK_MIN and
+ * _STRIP_* tokens of theme_roles.h (columns, the log, the stacked panels, a collapsed column). */
 
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -955,23 +1151,74 @@ static float clampf(float v, float lo, float hi) {
 
 static void compute_layout(App *app) {
     const float s = app->w->scale, W = (float)app->w->fb_w, H = (float)app->w->fb_h;
-    const float gap = HEM_UI_GAP * s;                           /* gap between floating panels */
-    const float top = app->win_index ? 0.0f : HEM_UI_BAR_H * s; /* view windows: no top bar */
+    const float gap = HEM_UI_GAP * s; /* gap between floating panels */
+    /* view windows have no top bar; nor has the welcome page where the menus are the
+     * system's (its brand line is on the page itself) */
+    const float top =
+        app->win_index || (app->start_open && app->native_menu) ? 0.0f : HEM_UI_BAR_H * s;
     HemLayout *L = app->w->layout;
+    /* the layout class by the window's width in logical px (DESIGN.md, "Adaptive size"), with
+     * hysteresis. Compact closes the open side columns to their 36 px strips, which open as
+     * drawers, so the view keeps its room; they open again when the window widens. Wide puts
+     * Simulation beside Probes, so plots get the room rather than everything growing. */
+    if (app->win_index == 0 && s > 0.0f) {
+        const int prev = app->w->layout_seen ? app->w->layout_class : -1;
+        const int cls = hem_layout_class(W / s, prev);
+        if (cls != prev) {
+            if (cls == HEM_LAYOUT_COMPACT) {
+                app->w->compact_closed = 0;
+                if (L->left == HEM_PANEL_OPEN) {
+                    L->left = HEM_PANEL_COLLAPSED;
+                    app->w->compact_closed |= 1;
+                }
+                /* the right column (Simulation, the probe plot) stays when the view keeps its
+                 * least width beside it at its least width */
+                const float need = (2.0f * HEM_UI_GAP + HEM_UI_STRIP_W + HEM_UI_RIGHT_MIN +
+                                    2.0f * HEM_UI_GAP + HEM_UI_VIEW_MIN);
+                if (L->right == HEM_PANEL_OPEN && W / s < need) {
+                    L->right = HEM_PANEL_COLLAPSED;
+                    app->w->compact_closed |= 2;
+                }
+                if (L->log == HEM_PANEL_OPEN && H / s < 720.0f) { /* short too: the log */
+                    L->log = HEM_PANEL_COLLAPSED;
+                    app->w->compact_closed |= 4;
+                }
+            } else if (prev == HEM_LAYOUT_COMPACT) {
+                if ((app->w->compact_closed & 1) && L->left == HEM_PANEL_COLLAPSED) {
+                    L->left = HEM_PANEL_OPEN;
+                }
+                if ((app->w->compact_closed & 2) && L->right == HEM_PANEL_COLLAPSED) {
+                    L->right = HEM_PANEL_OPEN;
+                }
+                if ((app->w->compact_closed & 4) && L->log == HEM_PANEL_COLLAPSED) {
+                    L->log = HEM_PANEL_OPEN;
+                }
+                app->w->compact_closed = 0;
+            }
+            app->w->layout_class = cls;
+            app->w->layout_seen = 1;
+        }
+    }
+    const int wide = app->win_index == 0 && app->w->layout_class == HEM_LAYOUT_WIDE;
     /* Side columns at their saved widths (defaults 300 and 360), a collapsed one as a 36 px
      * strip, a hidden one gone (its rectangle stays at the edge with no width). When the
      * window is too narrow for the viewport's 480 px, open columns give way in proportion,
      * down to their smallest width; the saved widths are kept for when it grows again. */
     float left = L->left == HEM_PANEL_HIDDEN ? 0.0f
                  : L->left == HEM_PANEL_COLLAPSED
-                     ? STRIP_W * s
-                     : clampf(L->left_w > 0 ? L->left_w : LEFT_DEF, LEFT_MIN, LEFT_MAX) * s;
+                     ? HEM_UI_STRIP_W * s
+                     : clampf(L->left_w > 0 ? L->left_w : HEM_UI_LEFT_DEF, HEM_UI_LEFT_MIN,
+                              HEM_UI_LEFT_MAX) *
+                           s;
     float right = L->right == HEM_PANEL_HIDDEN ? 0.0f
                   : L->right == HEM_PANEL_COLLAPSED
-                      ? STRIP_W * s
-                      : clampf(L->right_w > 0 ? L->right_w : RIGHT_DEF, RIGHT_MIN, RIGHT_MAX) * s;
+                      ? HEM_UI_STRIP_W * s
+                      : clampf(L->right_w > 0 ? L->right_w
+                                              : (wide ? HEM_UI_RIGHT_WIDE_DEF : HEM_UI_RIGHT_DEF),
+                               HEM_UI_RIGHT_MIN, wide ? HEM_UI_RIGHT_WIDE_MAX : HEM_UI_RIGHT_MAX) *
+                            s;
     const float lgap = left > 0.0f ? gap : 0.0f, rgap = right > 0.0f ? gap : 0.0f;
-    const float min_view = VIEW_MIN * s;
+    const float min_view = HEM_UI_VIEW_MIN * s;
     const float room = W - 2 * gap - lgap - rgap - min_view;
     const int lopen = L->left == HEM_PANEL_OPEN, ropen = L->right == HEM_PANEL_OPEN;
     if (left + right > room && (lopen || ropen)) {
@@ -979,20 +1226,21 @@ static void compute_layout(App *app) {
         const float k =
             fmaxf(0.0f, room - fixed) / ((lopen ? left : 0.0f) + (ropen ? right : 0.0f));
         if (lopen) {
-            left = fmaxf(left * k, LEFT_MIN * s);
+            left = fmaxf(left * k, HEM_UI_LEFT_MIN * s);
         }
         if (ropen) {
-            right = fmaxf(right * k, RIGHT_MIN * s);
+            right = fmaxf(right * k, HEM_UI_RIGHT_MIN * s);
         }
     }
     /* the log: saved height (default 132), at most what leaves the body 240 px */
-    float log_h = L->log == HEM_PANEL_HIDDEN ? 0.0f
-                  : L->log == HEM_PANEL_COLLAPSED
-                      ? STRIP_LOG * s
-                      : clampf(L->log_h > 0 ? L->log_h : LOG_DEF, LOG_MIN, 4000.0f) * s;
-    const float max_log = H - (gap + top + gap) - gap - BODY_MIN * s - gap;
+    float log_h =
+        L->log == HEM_PANEL_HIDDEN ? 0.0f
+        : L->log == HEM_PANEL_COLLAPSED
+            ? HEM_UI_STRIP_LOG * s
+            : clampf(L->log_h > 0 ? L->log_h : HEM_UI_LOG_DEF, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX) * s;
+    const float max_log = H - (gap + top + gap) - gap - HEM_UI_BODY_MIN * s - gap;
     if (L->log == HEM_PANEL_OPEN && log_h > max_log) {
-        log_h = fmaxf(max_log, LOG_MIN * s);
+        log_h = fmaxf(max_log, HEM_UI_LOG_MIN * s);
     }
     const float body_y = top > 0.0f ? gap + top + gap : gap;
     const float body_h = H - body_y - gap - log_h - (log_h > 0.0f ? gap : 0.0f);
@@ -1002,30 +1250,41 @@ static void compute_layout(App *app) {
     app->w->r_log = (HemRect){gap, H - gap - log_h, W - 2 * gap, log_h};
     app->w->r_view =
         (HemRect){gap + left + lgap, body_y, W - left - right - 2 * gap - lgap - rgap, body_h};
+    /* the view is drawn under the panels and the header to the window's edges (DESIGN.md,
+     * "Glass"): they float over it; a view window has no panels */
+    app->w->r_canvas = app->win_index ? app->w->r_view : (HemRect){0.0f, 0.0f, W, H};
     /* stacked panels: Scene tree over Properties, Simulation over Probes, split at the saved
      * share, each at least 96 px */
     {
-        const float sl = L->split_left > 0.0f ? L->split_left : SPLIT_LEFT_DEF;
+        const float sl = L->split_left > 0.0f ? L->split_left : HEM_UI_SPLIT_LEFT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sl, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
+        const float th = clampf(avail * sl, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
         app->w->r_scene = (HemRect){app->w->r_left.x, body_y, left, th};
         app->w->r_props = (HemRect){app->w->r_left.x, body_y + th + gap, left, avail - th};
     }
     {
-        const float sr = L->split_right > 0.0f ? L->split_right : SPLIT_RIGHT_DEF;
+        const float sr = L->split_right > 0.0f ? L->split_right : HEM_UI_SPLIT_RIGHT_DEF;
         const float avail = body_h - gap;
-        const float th =
-            clampf(avail * sr, STACK_MIN * s, fmaxf(STACK_MIN * s, avail - STACK_MIN * s));
-        app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, th};
-        app->w->r_probes = (HemRect){app->w->r_right.x, body_y + th + gap, right, avail - th};
+        const float th = clampf(avail * sr, HEM_UI_STACK_MIN * s,
+                                fmaxf(HEM_UI_STACK_MIN * s, avail - HEM_UI_STACK_MIN * s));
+        if (wide && right >= (2.0f * HEM_UI_RIGHT_MIN + HEM_UI_GAP) * s) {
+            /* wide: side by side, each the column's full height */
+            const float half = (right - gap) * 0.5f;
+            app->w->r_sim = (HemRect){app->w->r_right.x, body_y, half, body_h};
+            app->w->r_probes = (HemRect){app->w->r_right.x + half + gap, body_y, half, body_h};
+        } else {
+            app->w->r_sim = (HemRect){app->w->r_right.x, body_y, right, th};
+            app->w->r_probes = (HemRect){app->w->r_right.x, body_y + th + gap, right, avail - th};
+        }
     }
 
     /* narrow viewports: the field header goes under the view tabs, the timeline above the
      * colour bar (the bar is 180 px plus the insets; the timeline wants 320) */
     const float vw = app->w->r_view.w;
-    app->w->narrow_head = vw < 760.0f * s;
-    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (180.0f + 2 * HEM_UI_GAP) * s < 320.0f * s;
+    app->w->narrow_head = vw < HEM_UI_VIEW_NARROW_W * s;
+    app->w->narrow_bottom = vw - 2 * HEM_UI_INSET * s - (HEM_UI_COLOUR_BAR_W + 2 * HEM_UI_GAP) * s <
+                            HEM_UI_TIMELINE_MIN_W * s;
 
     app->w->r_slice = (HemRect){0, 0, 0, 0};
     HemSim *sim = &app->sim;
@@ -1038,21 +1297,23 @@ static void compute_layout(App *app) {
     const double d[3] = {g->dx, g->dy, g->dz};
     const int ua = app->w->view.axis == 0 ? 1 : 0, va = app->w->view.axis == 2 ? 1 : 2;
     const float pw = (float)(w * d[ua]), ph = (float)(h * d[va]);
-    const float margin = 48.0f * s; /* left and right: ticks and their labels */
+    const float margin = HEM_UI_SLICE_MARGIN * s; /* left and right: ticks and their labels */
     const HemRect v = app->w->r_view;
-    const float fh = app->w->nk->style.font ? app->w->nk->style.font->height : 16.0f * s;
+    const float fh =
+        app->w->nk->style.font ? app->w->nk->style.font->height : HEM_UI_FONT_FALLBACK * s;
     /* top band: the view tabs (12 + 28) with the two header lines beside them, or, narrow,
      * the tabs then the header under them; bottom band: the colour bar with the timeline
      * beside it, or, narrow, the timeline above it. The slice fits between, so nothing
      * covers it at zoom 1. */
-    const float tabs_band = (HEM_UI_INSET_Y + 28.0f) * s;
-    const float above = app->w->narrow_head
-                            ? tabs_band + HEM_UI_GAP * s + 2 * fh + 6.0f * s + 12.0f * s
-                            : tabs_band + fh + 12.0f * s;
-    const float colour_bar = (8.0f + 4.0f) * s + fh;
-    const float below = app->w->narrow_bottom
-                            ? (HEM_UI_INSET_Y + HEM_UI_GAP + 40.0f + 12.0f) * s + colour_bar
-                            : (HEM_UI_INSET_Y + 40.0f + 12.0f) * s;
+    const float tabs_band = (HEM_UI_INSET_Y + HEM_UI_VIEW_TABS_H) * s;
+    const float above = app->w->narrow_head ? tabs_band + HEM_UI_GAP * s + 2 * fh +
+                                                  HEM_UI_HEADER_GAP * s + HEM_UI_S3 * s
+                                            : tabs_band + fh + HEM_UI_S3 * s;
+    const float colour_bar = (HEM_UI_COLOUR_BAR_H + HEM_UI_COLOUR_BAR_GAP) * s + fh;
+    const float below =
+        app->w->narrow_bottom
+            ? (HEM_UI_INSET_Y + HEM_UI_GAP + HEM_UI_TIMELINE_H + HEM_UI_S3) * s + colour_bar
+            : (HEM_UI_INSET_Y + HEM_UI_TIMELINE_H + HEM_UI_S3) * s;
     float fit = fminf((v.w - 2 * margin) / pw, (v.h - above - below) / ph);
     if (fit <= 0.0f) {
         fit = 1e-3f;
@@ -1173,13 +1434,13 @@ static void splitter_drag(App *app) {
     const float avail = app->w->r_left.h - HEM_UI_GAP * s;
     switch (app->w->split_drag) {
     case HEM_SPLIT_LEFT:
-        L->left_w = clampf(a->left_w + dx, LEFT_MIN, LEFT_MAX);
+        L->left_w = clampf(a->left_w + dx, HEM_UI_LEFT_MIN, HEM_UI_LEFT_MAX);
         break;
     case HEM_SPLIT_RIGHT:
-        L->right_w = clampf(a->right_w - dx, RIGHT_MIN, RIGHT_MAX);
+        L->right_w = clampf(a->right_w - dx, HEM_UI_RIGHT_MIN, HEM_UI_RIGHT_MAX);
         break;
     case HEM_SPLIT_LOG:
-        L->log_h = clampf(a->log_h - dy, LOG_MIN, 4000.0f);
+        L->log_h = clampf(a->log_h - dy, HEM_UI_LOG_MIN, HEM_UI_LOG_MAX);
         break;
     case HEM_SPLIT_LEFT_INNER:
         if (avail > 0.0f) {
@@ -1272,10 +1533,22 @@ static int mouse_in_view(const App *app) {
     if (app->start_open || app->w->menu_open || app->sheet || app->confirm_open) {
         return 0;
     }
-    const HemRect v = app->w->r_view;
-    if (!(app->w->mouse_x >= v.x && app->w->mouse_x < v.x + v.w && app->w->mouse_y >= v.y &&
-          app->w->mouse_y < v.y + v.h)) {
+    /* anywhere on the drawn view that no floating panel covers: the panels take their own
+     * input, the gaps between them reach the view */
+    const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
+    const double mx = app->w->mouse_x, my = app->w->mouse_y;
+    if (!(mx >= v.x && mx < v.x + v.w && my >= v.y && my < v.y + v.h)) {
         return 0;
+    }
+    if (app->win_index == 0) {
+        const HemRect over[4] = {app->w->r_status, app->w->r_left, app->w->r_right, app->w->r_log};
+        for (int i = 0; i < 4; ++i) {
+            const HemRect p = over[i];
+            if (p.w > 0.0f && p.h > 0.0f && mx >= p.x && mx < p.x + p.w && my >= p.y &&
+                my < p.y + p.h) {
+                return 0;
+            }
+        }
     }
     const HemRect g = app->w->r_agent;
     if (app->agent_card && app->w->mouse_x >= g.x && app->w->mouse_x < g.x + g.w &&
@@ -1318,10 +1591,10 @@ static void on_char(GLFWwindow *w, unsigned int cp) {
     nk_input_unicode(app_from(w)->w->nk, cp);
 }
 
-/* The timeline bar is on screen: a field or 3D view of the recorded plane. */
+/* The timeline bar is on screen: a field or 3D view with a recording, on the recorded plane
+ * or not (the bar's Recorded plane goes back to it). */
 static int timeline_shown(const App *app) {
-    return app->tl.count > 1 && (app->w->view_mode == 0 || app->w->view_mode == 3) &&
-           app->tl.axis == app->w->view.axis && app->tl.index == app->w->view.index;
+    return app->tl.count > 1 && (app->w->view_mode == 0 || app->w->view_mode == 3);
 }
 
 static int in_rect(HemRect r, double x, double y) {
@@ -1510,6 +1783,10 @@ static void on_smart_zoom(void *user) {
 static void update_mouse(App *app) {
     double x, y;
     glfwGetCursorPos(app->w->window, &x, &y);
+    if (app->w->mouse_fake) { /* a scripted pointer (--size-slider-test) */
+        x = app->w->fake_x;
+        y = app->w->fake_y;
+    }
     const double sx = app->w->win_w > 0 ? (double)app->w->fb_w / app->w->win_w : 1.0;
     const double sy = app->w->win_h > 0 ? (double)app->w->fb_h / app->w->win_h : 1.0;
     app->w->mouse_x = x * sx;
@@ -1572,7 +1849,7 @@ static void button_input(App *app, int button, int action, int mods) {
             app->w->orbit_travel = 0.0;
         } else if (action == GLFW_RELEASE && app->w->orbiting) {
             app->w->orbiting = 0;
-            if (app->w->orbit_travel < 4.0 * app->w->scale && app->sim.has_scene) {
+            if (app->w->orbit_travel < HEM_UI_DRAG_SLOP * app->w->scale && app->sim.has_scene) {
                 /* a click, not a drag: select what is under the pointer */
                 const HemPick pk = hem_view3d_pick(&app->w->v3d, &app->sim.scene, app->w->mouse_x,
                                                    app->w->mouse_y);
@@ -1592,8 +1869,13 @@ static void button_input(App *app, int button, int action, int mods) {
     }
 }
 
+/* The app's own input handlers: a resize they cause (full screen, say) is drawn by the loop's
+ * next frame, not by a callback in the middle of the handler (live_resize.h). */
 static void on_mouse_button(GLFWwindow *w, int button, int action, int mods) {
-    button_input(app_from(w), button, action, mods);
+    App *app = app_from(w);
+    hem_live_handler_begin(&app->live);
+    button_input(app, button, action, mods);
+    hem_live_handler_end(&app->live);
 }
 
 static void on_focus(GLFWwindow *w, int focused) {
@@ -1636,9 +1918,11 @@ static void on_drop(GLFWwindow *w, int count, const char **paths) {
     App *app = app_from(w);
     if (count > 0) {
         HEM_INFO("scene dropped: %s", paths[0]);
+        hem_live_handler_begin(&app->live);
         if (may_discard(app, HEM_PENDING_LOAD, paths[0])) {
             load_path(app, paths[0]);
         }
+        hem_live_handler_end(&app->live);
     }
 }
 
@@ -1725,6 +2009,21 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         }
         return;
     }
+    if (app->sheet && ctrl && !hem_ui_text_editing(ctx)) {
+        /* the interface size, with a sheet open too (the Appearance sheet shows it) */
+        if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD) {
+            hem_app_step_ui_size(app, 1);
+            return;
+        }
+        if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT) {
+            hem_app_step_ui_size(app, -1);
+            return;
+        }
+        if (key == GLFW_KEY_0 || key == GLFW_KEY_KP_0) {
+            hem_app_step_ui_size(app, 0);
+            return;
+        }
+    }
     if (app->sheet) { /* sheets: Esc closes; the path prompt's field takes the rest */
         if (app->sheet == HEM_SHEET_PALETTE) { /* arrows choose, Enter runs, the field types */
             if (key == GLFW_KEY_DOWN || key == GLFW_KEY_UP) {
@@ -1753,6 +2052,13 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
                                  : key == GLFW_KEY_DOWN    ? 1
                                  : key == GLFW_KEY_PAGE_UP ? -10
                                                            : 10;
+        } else if ((app->sheet == HEM_SHEET_OPEN_PATH || app->sheet == HEM_SHEET_SAVE_PATH) &&
+                   key == GLFW_KEY_TAB && hem_ui_text_editing(ctx)) {
+            /* the path prompt's field gives up the cursor to Tab, as a dialog's field does:
+             * the ring goes on from the field (its first stop) to the buttons */
+            app->sheet_focus = -1;
+            hem_ui_focus_set(&app->w->modal_focus, 1);
+            modal_focus_key(app, key, mods);
         } else if (app->sheet != HEM_SHEET_PALETTE && !hem_ui_text_editing(ctx)) {
             modal_focus_key(app, key, mods); /* Tab and Space / Enter in the sheet */
         }
@@ -1823,17 +2129,17 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
         hem_sheet_open(app, HEM_SHEET_SETTINGS);
         return;
     }
-    /* interface size: Cmd/Ctrl + and - in 25 % steps, Cmd/Ctrl+0 back to 100 % */
+    /* interface size: Cmd/Ctrl + and - in 5 % steps, Cmd/Ctrl+0 back to 100 % */
     if (ctrl && (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD)) {
-        hem_app_set_ui_size(app, app->prefs.ui_size + HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, 1);
         return;
     }
     if (ctrl && (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT)) {
-        hem_app_set_ui_size(app, app->prefs.ui_size - HEM_UI_SIZE_STEP);
+        hem_app_step_ui_size(app, -1);
         return;
     }
     if (ctrl && (key == GLFW_KEY_0 || key == GLFW_KEY_KP_0)) {
-        hem_app_set_ui_size(app, HEM_UI_SIZE_MIN);
+        hem_app_step_ui_size(app, 0);
         return;
     }
     /* layout: F11 (and Ctrl+Cmd+F on macOS) full screen, Cmd/Ctrl+Shift+F focus on the
@@ -1906,10 +2212,42 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
     } else if (ctrl) {
         /* other Ctrl / Cmd chords are not shortcuts here */
     } else if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) && timeline_shown(app)) {
-        /* step through the recorded frames */
+        /* step through the recorded frames; with Shift, ten at a time */
         const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
         app->tl.playing = 0;
-        hem_timeline_seek(&app->tl, at + (key == GLFW_KEY_LEFT ? -1 : 1));
+        hem_timeline_seek(&app->tl, at + (key == GLFW_KEY_LEFT ? -1 : 1) * (shift ? 10 : 1));
+    } else if ((key == GLFW_KEY_J || key == GLFW_KEY_K || key == GLFW_KEY_L) &&
+               timeline_shown(app)) {
+        /* J one frame back, K pause, L play (from the start when live or at the end) */
+        HemTimeline *tl = &app->tl;
+        if (key == GLFW_KEY_J) {
+            tl->playing = 0;
+            hem_timeline_seek(tl, (tl->reviewing ? tl->cursor : tl->count - 1) - 1);
+        } else if (key == GLFW_KEY_K) {
+            tl->playing = 0;
+        } else {
+            hem_timeline_play(tl);
+        }
+    } else if ((key == GLFW_KEY_I || key == GLFW_KEY_O) && timeline_shown(app) &&
+               (shift || key == GLFW_KEY_O || app->sel_kind != HEM_SEL_OBJECT)) {
+        /* the loop's in and out points at the frame on screen; Shift clears one (I with an
+         * object selected stays Isolate) */
+        HemTimeline *tl = &app->tl;
+        if (key == GLFW_KEY_I) {
+            if (shift) {
+                hem_tl_clear_in(&tl->marks);
+            } else {
+                hem_timeline_set_in_here(tl);
+            }
+        } else if (shift) {
+            hem_tl_clear_out(&tl->marks);
+        } else {
+            hem_timeline_set_out_here(tl);
+        }
+    } else if (key == GLFW_KEY_M && timeline_shown(app)) {
+        hem_timeline_marker_here(&app->tl, !shift); /* M adds a marker, Shift+M removes it */
+    } else if ((key == GLFW_KEY_UP || key == GLFW_KEY_DOWN) && timeline_shown(app)) {
+        hem_timeline_go_marker(&app->tl, key == GLFW_KEY_DOWN ? 1 : -1); /* the previous, next */
     } else if (key == GLFW_KEY_ESCAPE && app->tl.reviewing) {
         hem_timeline_live(&app->tl);
     } else if (key == GLFW_KEY_SPACE) {
@@ -1958,7 +2296,10 @@ static void key_input(App *app, int key, int scancode, int action, int mods) {
 }
 
 static void on_key(GLFWwindow *w, int key, int scancode, int action, int mods) {
-    key_input(app_from(w), key, scancode, action, mods);
+    App *app = app_from(w);
+    hem_live_handler_begin(&app->live);
+    key_input(app, key, scancode, action, mods);
+    hem_live_handler_end(&app->live);
 }
 
 /* ------------------------------------------------------------------ view windows' input */
@@ -2095,6 +2436,21 @@ static void wait_or_poll(App *app) {
         glfwPollEvents();
         return;
     }
+    if (app->welcome_moving) {
+        /* only the welcome screen's background moves: its next frame, at HEM_WELCOME_FPS;
+         * any input still wakes the app at once */
+        const double next = app->welcome_last + 1.0 / HEM_WELCOME_FPS - now;
+        if (next > 0.0) {
+            glfwWaitEventsTimeout(next);
+        } else {
+            glfwPollEvents();
+        }
+        const double after = glfwGetTime();
+        if (next > 0.0 && after - now < 0.9 * next) {
+            app->t_active = after; /* woken by input */
+        }
+        return;
+    }
     glfwWaitEventsTimeout(IDLE_WAIT_S);
     const double after = glfwGetTime();
     if (after - now < 0.9 * IDLE_WAIT_S) {
@@ -2133,7 +2489,7 @@ static void input_finish(App *app) {
         const double dx = app->w->mouse_x - app->w->pan_last_x,
                      dy = app->w->mouse_y - app->w->pan_last_y;
         app->w->orbit_travel += fabs(dx) + fabs(dy);
-        if (app->w->orbit_travel >= 4.0 * app->w->scale) {
+        if (app->w->orbit_travel >= HEM_UI_DRAG_SLOP * app->w->scale) {
             hem_view3d_orbit(&app->w->v3d, dx / app->w->scale, dy / app->w->scale);
         }
         app->w->pan_last_x = app->w->mouse_x;
@@ -2162,14 +2518,37 @@ static void input_finish(App *app) {
     hem_ui_input(ctx);
 }
 
+static void resize_test_run(App *app);
+
+/* The frame's events. While the loop waits for them, the resize callbacks may draw whole
+ * frames (live_resize.h): the OS's own loop for a drag on the window's edge runs in here. */
 static void poll_input(App *app) {
     nk_input_begin(app->w->nk);
     app->w->scroll_px_y = 0.0;
+    hem_live_wait_begin(&app->live);
     wait_or_poll(app);
+    resize_test_run(app); /* --resize-test: a drag, scripted, inside the same wait */
+    hem_live_wait_end(&app->live);
     input_finish(app);
 }
 
 /* ------------------------------------------------------------------ rendering */
+
+/* A window moved to a display with another scale, or a display came or went: wake the loop,
+ * whose next frame works out the scale again (follow_display_scale) and re-bakes the fonts
+ * and the brand images when it changed. */
+static void on_content_scale(GLFWwindow *w, float x, float y) {
+    (void)w;
+    (void)x;
+    (void)y;
+    glfwPostEmptyEvent();
+}
+
+static void on_monitor(GLFWmonitor *m, int event) {
+    (void)m;
+    (void)event;
+    glfwPostEmptyEvent();
+}
 
 static void on_glfw_error(int code, const char *desc) {
     HEM_FAIL("glfw: error %d: %s", code, desc);
@@ -2228,9 +2607,35 @@ static void clamp_rect(const App *app, HemRect r, uint32_t out[4]) {
     out[3] = (uint32_t)(y1 - y0);
 }
 
+/* The welcome screen's background (app/welcome_bg.h): drawn on the main window while the
+ * welcome screen is open and glass is drawn; its clock runs only while it moves. */
+static void welcome_tick(App *app) {
+    HemBackdrop *b = &app->w->backdrop;
+    const int main_w = app->win_index == 0;
+    b->welcome = hem_start_bg_shown(app);
+    b->welcome_scale = app->w->scale;
+    if (!main_w) {
+        return;
+    }
+    const double now = glfwGetTime();
+    const int focused = glfwGetWindowAttrib(app->w->window, GLFW_FOCUSED) != 0;
+    app->welcome_moving =
+        hem_welcome_moving(app->start_open, 1, focused || app->force_welcome_motion,
+                           hem_ui_glass_solid(), hem_ui_reduce_motion(), app->prefs.welcome_motion);
+    if (app->welcome_moving && app->welcome_last > 0.0 && now > app->welcome_last) {
+        /* a long gap (the window was away) resumes where it stopped, not with a jump */
+        const double dt = now - app->welcome_last;
+        b->welcome_t += dt < 0.25 ? dt : 1.0 / HEM_WELCOME_FPS;
+    }
+    app->welcome_last = now;
+}
+
 /* Upload per-frame uniforms; must happen before encoding the pass. */
 static void prepare_frame(App *app, float t) {
-    const HemRect v = app->w->r_view;
+    /* the view is drawn over the whole canvas; the camera frames the safe area (r_view) */
+    const HemRect v = app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view;
+    const HemRect safe = app->w->r_view;
+    welcome_tick(app);
     hem_backdrop_update_rect(&app->w->backdrop, &app->gpu, v.x, v.y, v.w, v.h, t,
                              app->w->view.effects);
     const HemRect r = app->w->r_slice;
@@ -2245,8 +2650,9 @@ static void prepare_frame(App *app, float t) {
         app->w->v3d.volume_set = app->prefs.volume;
         app->w->v3d.interacting = app->w->orbiting || app->w->panning ||
                                   glfwGetTime() < app->w->nav_until ||
-                                  app->sim.state == HEM_SIM_RUNNING;
+                                  app->sim.state == HEM_SIM_RUNNING || app->live_callback;
         hem_app_hidden_sync(app); /* objects hidden by View > Hide / Isolate */
+        hem_view3d_set_safe(&app->w->v3d, safe.x, safe.y, safe.w, safe.h);
         hem_view3d_prepare(&app->w->v3d, app->sim.has_scene ? &app->sim.scene : NULL,
                            app->sim.has_setup ? &app->sim.setup : NULL, app->w->slice,
                            &app->w->view, app->sel_kind, app->sel_index, v.x, v.y, v.w, v.h,
@@ -2254,16 +2660,317 @@ static void prepare_frame(App *app, float t) {
     } else {
         app->w->v3d.ready = 0;
     }
+    hem_ui_set_radius_cap(HEM_UI_RADIUS_MAX * app->w->scale); /* this window's 8 px */
     hem_ui_renderer_prepare(&app->w->ui, app->w->nk, (uint32_t)app->w->fb_w,
                             (uint32_t)app->w->fb_h);
+    /* glass containers: over the live field or 3D view, the stronger blur and no bend */
+    const int live_view = app->w->view_mode == 0 || app->w->view_mode == 3 ||
+                          (app->w->backdrop.welcome && app->welcome_moving);
+    const float live[4] = {v.x, v.y, live_view ? v.w : 0.0f, live_view ? v.h : 0.0f};
+    /* the time since this window's last frame eases the adaptive tint (glass_tint.h) */
+    const double now = glfwGetTime();
+    const float dt = app->w->glass_last > 0.0 ? (float)(now - app->w->glass_last) : 0.0f;
+    app->w->glass_last = now;
+    app->w->glass_blur = hem_glass_prepare(&app->w->glass, app->w->ui.glass, app->w->ui.n_glass,
+                                           (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, live,
+                                           app->w->scale, hem_ui_glass_solid(),
+                                           hem_ui_reduce_motion(), dt, hem_ui_glass_solidness());
+    app->w->glass.whole = g_glass_whole;
 }
 
-static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
-    hem_view3d_encode(&app->w->v3d, enc);
+/* --drag-slice: the frames of a scripted Slice drag during a run, against a baseline of the
+ * same run without the drag. Frames [DRAG_BASE0, DRAG_BASE1) are the baseline, [DRAG_0,
+ * DRAG_1) the drag, which moves the slice a cell each frame, back and forth, as a pointer on
+ * the slider would. The run fails when the drag's 95th-percentile frame time is over 33 ms
+ * and over 1.5 times the baseline's (software GPUs make absolute times noisy). */
+#define DRAG_BASE0 40
+#define DRAG_BASE1 120
+#define DRAG_0     130
+#define DRAG_1     250
+#define DRAG_N     (DRAG_1 - DRAG_0)
+static double g_drag_t[DRAG_1];
+
+static int drag_script_active(const App *app, const AppArgs *args) {
+    return args->drag_slice && app->frame >= DRAG_0 && app->frame < DRAG_1;
+}
+
+static void drag_script(App *app, const AppArgs *args) {
+    if (!drag_script_active(app, args) || !app->sim.has_setup) {
+        return;
+    }
+    const HemFdtdSetup *g = &app->sim.setup;
+    const int ax = app->w->view.axis;
+    const int n = (int)(ax == 0 ? g->nx : (ax == 1 ? g->ny : g->nz));
+    const int k = (int)(app->frame - DRAG_0) % (2 * (n > 1 ? n - 1 : 1));
+    app->w->view.index = k < n ? k : 2 * (n - 1) - k; /* snapped to cells, as the slider is */
+}
+
+static int cmp_double(const void *a, const void *b) {
+    const double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static double pct(double *v, int n, double p) {
+    qsort(v, (size_t)n, sizeof *v, cmp_double);
+    const int i = (int)(p * (double)(n - 1) + 0.5);
+    return v[i < 0 ? 0 : (i >= n ? n - 1 : i)];
+}
+
+static void drag_time(App *app, const AppArgs *args, int last, int *rc) {
+    if (!args->drag_slice) {
+        return;
+    }
+    static double t_prev = -1.0;
+    const double now = glfwGetTime();
+    if (t_prev >= 0.0 && app->frame > 0 && app->frame <= DRAG_1) {
+        g_drag_t[app->frame - 1] = (now - t_prev) * 1000.0;
+    }
+    t_prev = now;
+    if (!last) {
+        return;
+    }
+    if (app->frame < DRAG_1) {
+        HEM_FAIL("slice drag: run --smoke-test with at least %d frames", DRAG_1);
+        *rc = 1;
+        return;
+    }
+    double base[DRAG_BASE1 - DRAG_BASE0], drag[DRAG_N];
+    memcpy(base, g_drag_t + DRAG_BASE0, sizeof base);
+    memcpy(drag, g_drag_t + DRAG_0, sizeof drag);
+    const int nb = DRAG_BASE1 - DRAG_BASE0;
+    const double b50 = pct(base, nb, 0.5), b95 = pct(base, nb, 0.95);
+    const double d50 = pct(drag, DRAG_N, 0.5), d95 = pct(drag, DRAG_N, 0.95);
+    HEM_INFO("slice drag%s: running %.1f ms median, %.1f ms p95; dragging %.1f ms median, "
+             "%.1f ms p95 (%d steps per frame, %.0f Mcell/s)",
+             args->no_drag_budget ? " (no frame budget)" : "", b50, b95, d50, d95,
+             app->sim.steps_per_frame, app->sim.rate_mcells);
+    if (!args->no_drag_budget && d95 > 33.0 && d95 > 1.5 * b95) {
+        HEM_FAIL("slice drag: p95 frame time %.1f ms while dragging (running %.1f ms)", d95, b95);
+        *rc = 1;
+    }
+}
+
+/* hem --size-slider-test (gui.size_slider, with --sheet settings:1): the pointer, scripted,
+ * drags the Interface size slider in Settings > Appearance and lets go, then opens the Glass
+ * menu and picks Off, drags the slider back, and presses Cmd/Ctrl + and - with the sheet
+ * open. Each must take effect: after a drag that rescales the window under the pointer,
+ * the sheet's controls keep working. Returns the failures, once, at the end. */
+static void fake_move(App *app, double fx, double fy) {
+    const double sx = app->w->win_w > 0 ? (double)app->w->fb_w / app->w->win_w : 1.0;
+    const double sy = app->w->win_h > 0 ? (double)app->w->fb_h / app->w->win_h : 1.0;
+    app->w->mouse_fake = 1;
+    app->w->fake_x = fx / sx;
+    app->w->fake_y = fy / sy;
+}
+
+static double slider_x(const App *app, int pct) {
+    /* Nuklear's slider: the value runs across the bounds less the cursor's width */
+    const HemRect r = app->w->r_size_slider;
+    const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN ? app->w->scale_info.max_pct
+                                                                   : HEM_UI_SIZE_MAX;
+    const double cur = app->w->nk->style.slider.cursor_size.x;
+    const double t = (double)(pct - HEM_UI_SIZE_MIN) / (double)(most - HEM_UI_SIZE_MIN);
+    return r.x + 0.5 * cur + t * (r.w - cur);
+}
+
+static int size_slider_test(App *app) {
+    static int fails, done, sz0, sz1, up, down, glass0;
+    const long f = app->frame;
+    const HemRect s = app->w->r_size_slider, g = app->w->r_glass_combo;
+    if (done || f < 15) {
+        return 0;
+    }
+    /* drag 1: from the handle at the size now to 130 %, through the rescale it causes */
+    if (f == 15) {
+        sz0 = app->prefs.ui_size;
+        glass0 = app->prefs.reduce_transparency;
+        fake_move(app, slider_x(app, sz0), s.y + 0.5 * s.h);
+    } else if (f == 16) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f > 16 && f <= 26) {
+        const int to = sz0 + (130 - sz0) * (int)(f - 16) / 10;
+        fake_move(app, slider_x(app, to), s.y + 0.5 * s.h);
+    } else if (f == 27) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 40) {
+        sz1 = app->prefs.ui_size;
+        up = sz1;
+        if (!(sz1 > sz0)) {
+            HEM_FAIL("size slider test: the first drag left the size at %d %%", sz1);
+            ++fails;
+        }
+        /* then the Glass menu: open it */
+        fake_move(app, g.x + 0.5 * g.w, g.y + 0.5 * g.h);
+    } else if (f == 41) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f == 42) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 48) {
+        /* the third item, Off: three equal rows in the list as it opened (its window's
+         * bounds, read back from Nuklear; under the field if it isn't found) */
+        const struct nk_style *st = &app->w->nk->style;
+        const double row = (int)(HEM_UI_ROW * app->w->scale), gap = st->window.spacing.y;
+        double y = g.y + g.h + st->window.combo_padding.y + gap + 2.0 * (row + gap) + 0.5 * row;
+        struct nk_window *sw = nk_window_find(app->w->nk, "sheet");
+        if (sw && sw->popup.win && sw->popup.active) {
+            const struct nk_rect pb = sw->popup.win->bounds;
+            const double inner = pb.h - 2.0 * st->window.combo_padding.y;
+            y = pb.y + st->window.combo_padding.y + inner * (2.5 / 3.0);
+        } else {
+            HEM_FAIL("size slider test: the Glass menu did not open");
+            ++fails;
+        }
+        fake_move(app, g.x + 0.5 * g.w, y);
+    } else if (f == 49) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f == 50) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 58) {
+        if (app->prefs.reduce_transparency == glass0 ||
+            app->prefs.reduce_transparency != HEM_PREF_ON) {
+            HEM_FAIL("size slider test: the Glass menu did not take Off after the drag");
+            ++fails;
+        }
+        fake_move(app, slider_x(app, app->prefs.ui_size), s.y + 0.5 * s.h);
+    } else if (f == 59) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+    } else if (f > 59 && f <= 69) {
+        const int goal = sz1 - 20 > HEM_UI_SIZE_MIN ? sz1 - 20 : HEM_UI_SIZE_MIN;
+        const int to = sz1 + (goal - sz1) * (int)(f - 59) / 10;
+        fake_move(app, slider_x(app, to), s.y + 0.5 * s.h);
+    } else if (f == 70) {
+        button_input(app, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+    } else if (f == 84) {
+        if (!(app->prefs.ui_size < sz1)) {
+            HEM_FAIL("size slider test: the second drag left the size at %d %%",
+                     app->prefs.ui_size);
+            ++fails;
+        }
+        sz1 = app->prefs.ui_size;
+        down = sz1;
+#ifdef __APPLE__
+        const int mod = GLFW_MOD_SUPER;
+#else
+        const int mod = GLFW_MOD_CONTROL;
+#endif
+        key_input(app, GLFW_KEY_EQUAL, 0, GLFW_PRESS, mod);
+        key_input(app, GLFW_KEY_EQUAL, 0, GLFW_RELEASE, mod);
+    } else if (f == 90) {
+        if (app->prefs.ui_size != sz1 + HEM_UI_SIZE_STEP) {
+            HEM_FAIL("size slider test: Cmd/Ctrl + with the sheet open gave %d %% (from %d %%)",
+                     app->prefs.ui_size, sz1);
+            ++fails;
+        }
+#ifdef __APPLE__
+        const int mod = GLFW_MOD_SUPER;
+#else
+        const int mod = GLFW_MOD_CONTROL;
+#endif
+        key_input(app, GLFW_KEY_MINUS, 0, GLFW_PRESS, mod);
+        key_input(app, GLFW_KEY_MINUS, 0, GLFW_RELEASE, mod);
+    } else if (f == 96) {
+        if (app->prefs.ui_size != sz1) {
+            HEM_FAIL("size slider test: Cmd/Ctrl - with the sheet open gave %d %%",
+                     app->prefs.ui_size);
+            ++fails;
+        }
+        done = 1;
+        app->w->mouse_fake = 0;
+        HEM_INFO("size slider test: %d %% -> %d %% by dragging, the Glass menu, back to %d %%, "
+                 "Cmd/Ctrl + and -: %d problem(s)",
+                 sz0, up, down, fails);
+        return fails > 0 ? fails : (app->sheet == HEM_SHEET_SETTINGS ? 0 : 1);
+    }
+    return 0;
+}
+
+/* hem --timeline-views-test (gui.timeline_views): run the scene to its end, then go 3D, slice,
+ * 3D, slice, ten frames each; the playback bar must be on screen in every one, and the slice
+ * plane must not move. Returns the failures on the last frame. */
+static int timeline_views_test(App *app, int frames) {
+    static int fails, axis0 = -1, index0 = -1;
+    const long f = app->frame, start = frames - 65;
+    if (f < start) {
+        return 0;
+    }
+    if (f == start) {
+        if (app->sim.state == HEM_SIM_RUNNING || app->tl.count < 2) {
+            HEM_FAIL("timeline views test: the run had not ended with a recording by frame %ld "
+                     "(%d frames recorded)",
+                     f, app->tl.count);
+            ++fails;
+        }
+        axis0 = app->w->view.axis;
+        index0 = app->w->view.index;
+    }
+    /* 0 3D, 1 slice, 2 3D, 3 slice, 4 another plane, 5 Show recorded plane */
+    const int k = (int)((f - start) / 10), at = (int)((f - start) % 10);
+    if (k < 4 && at == 0) {
+        app->w->view_mode = (k % 2 == 0) ? 3 : 0; /* as the V key does */
+    } else if (k == 4 && at == 0) {
+        app->w->view.index = index0 > 5 ? index0 - 5 : index0 + 5;
+    } else if (k == 5 && at == 0) {
+        hem_app_show_recorded_plane(app);
+    }
+    if (k < 6 && at == 8) {
+        const HemRect t = app->w->r_timeline;
+        if (t.w <= 0.0f || t.h <= 0.0f) {
+            HEM_FAIL("timeline views test: no playback bar in the %s view%s (step %u)",
+                     app->w->view_mode == 3 ? "3D" : "slice", k == 4 ? " on another plane" : "",
+                     hem_sim_step_index(&app->sim));
+            ++fails;
+        }
+        const int moved = app->w->view.axis != axis0 || app->w->view.index != index0;
+        if (k != 4 && moved) {
+            HEM_FAIL("timeline views test: the slice plane is %c %d, not the recorded %c %d",
+                     "xyz"[app->w->view.axis], app -> w -> view.index, "xyz"[axis0], index0);
+            ++fails;
+        }
+        if (k == 4 && !hem_app_off_recorded_plane(app)) {
+            HEM_FAIL("timeline views test: another plane is not told from the recorded one");
+            ++fails;
+        }
+    }
+    if (f == frames - 1) {
+        HEM_INFO("timeline views test: 3D, slice, 3D, slice, another plane and back after the "
+                 "run: %d problem(s)",
+                 fails);
+        return fails;
+    }
+    return 0;
+}
+
+/* Settings the user and the system choose for glass and motion, in effect this frame: the
+ * system's are read every two seconds (DESIGN.md, "OS preferences"). */
+static int display_pref(int mode, int os, int forced) {
+    if (forced || mode == HEM_PREF_ON) {
+        return 1;
+    }
+    return mode == HEM_PREF_OFF ? 0 : os > 0;
+}
+
+void hem_app_update_display(App *app) {
+    const double now = glfwGetTime();
+    if (app->os_prefs_at <= 0.0 || now - app->os_prefs_at > 2.0 || now < app->os_prefs_at) {
+        hem_os_prefs_read(&app->os_prefs);
+        app->os_prefs_at = now > 0.0 ? now : 1e-6;
+    }
+    const int rt = display_pref(app->prefs.reduce_transparency, app->os_prefs.reduce_transparency,
+                                app->force_reduce_transparency);
+    const int ic = display_pref(app->prefs.increase_contrast, app->os_prefs.increase_contrast,
+                                app->force_increase_contrast);
+    const int rm = display_pref(app->prefs.reduce_motion, app->os_prefs.reduce_motion,
+                                app->force_reduce_motion);
+    hem_ui_set_display(rt || ic, rm);
+    hem_ui_set_glass_solidness(1.0f - app->prefs.glass_transparency);
+    hem_ui_set_bend(app->prefs.refraction_bend);
+}
+
+static WGPURenderPassEncoder begin_pass(WGPUCommandEncoder enc, WGPUTextureView target, int clear) {
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target;
     ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-    ca.loadOp = WGPULoadOp_Clear;
+    ca.loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load;
     ca.storeOp = WGPUStoreOp_Store;
     ca.clearValue.r = hem_theme_channel(HEM_COL_BG, 16);
     ca.clearValue.g = hem_theme_channel(HEM_COL_BG, 8);
@@ -2272,9 +2979,41 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
     WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rp.colorAttachmentCount = 1;
     rp.colorAttachments = &ca;
-    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    return wgpuCommandEncoderBeginRenderPass(enc, &rp);
+}
+
+/* The UI on top of the views, in segments split at its glass containers: before each one, the
+ * frame so far is blurred (when glass isn't drawn solid), then the container is drawn, then
+ * what the window draws on it (DESIGN.md, "Glass"). */
+static WGPURenderPassEncoder encode_ui(App *app, WGPUCommandEncoder enc, WGPUTextureView dst,
+                                       WGPURenderPassEncoder pass) {
+    const uint32_t fw = (uint32_t)app->w->fb_w, fh = (uint32_t)app->w->fb_h;
+    HemUiRenderer *ui = &app->w->ui;
+    HemGlass *g = &app->w->glass;
+    uint32_t done = 0;
+    for (int i = 0; i < g->n; ++i) {
+        hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, ui->glass[i].elem);
+        done = ui->glass[i].elem;
+        if (g->blur[i]) {
+            wgpuRenderPassEncoderEnd(pass);
+            wgpuRenderPassEncoderRelease(pass);
+            hem_glass_blur(g, enc, i);
+            pass = begin_pass(enc, dst, 0);
+        }
+        hem_glass_draw(g, pass, i);
+    }
+    hem_ui_renderer_draw_range(ui, app->w->nk, pass, fw, fh, done, UINT32_MAX);
+    return pass;
+}
+
+static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView target) {
+    hem_view3d_encode(&app->w->v3d, enc);
+    /* with glass to blur, the frame is drawn into the glass's copy and copied out at the end */
+    const int via = app->w->glass_blur && hem_glass_frame_view(&app->w->glass);
+    const WGPUTextureView dst = via ? hem_glass_frame_view(&app->w->glass) : target;
+    WGPURenderPassEncoder pass = begin_pass(enc, dst, 1);
     uint32_t sc[4];
-    clamp_rect(app, app->w->r_view, sc);
+    clamp_rect(app, app->w->r_canvas.w > 0.0f ? app->w->r_canvas : app->w->r_view, sc);
     if (sc[2] > 0 && sc[3] > 0) {
         wgpuRenderPassEncoderSetScissorRect(pass, sc[0], sc[1], sc[2], sc[3]);
         hem_backdrop_draw(&app->w->backdrop, pass);
@@ -2286,11 +3025,34 @@ static void encode_frame(App *app, WGPUCommandEncoder enc, WGPUTextureView targe
         }
     }
     wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h);
-    hem_ui_renderer_draw(&app->w->ui, app->w->nk, pass, (uint32_t)app->w->fb_w,
-                         (uint32_t)app->w->fb_h);
+    pass = encode_ui(app, enc, dst, pass);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
+    if (via) {
+        hem_glass_blit(&app->w->glass, enc, target);
+    }
 }
+
+/* hem --resize-test (CI, DESIGN.md "Resizing a window"): at frame HEM_RESIZE_FRAME, inside
+ * the loop's wait for events, the window goes through the given sizes as a drag on its edge
+ * would take it, and only the resize callbacks draw. Every frame presented while the test
+ * runs is checked against the window's framebuffer size. */
+#define HEM_RESIZE_STEPS 8
+#define HEM_RESIZE_FRAME 20
+typedef struct ResizeTest {
+    int n;                           /* sizes to go through (0: no test) */
+    int size[HEM_RESIZE_STEPS][2];   /* window sizes, in the window system's units */
+    int step;                        /* the step being drawn: 0 .. n - 1, n the last refresh */
+    int done, failed;                /* the resize ran; something was wrong */
+    int poked;                       /* a frame was asked for inside a frame (refused) */
+    int shot_done[HEM_RESIZE_STEPS]; /* the steps' screenshots are written */
+    long presented, wrong;           /* frames presented while the test ran, at a wrong size */
+    const char *shot;                /* --resize-screenshot PREFIX */
+    const char *layout;              /* --layout-out FILE */
+    int draw_check;                  /* --draw-check: also on the last frame of the resize */
+} ResizeTest;
+
+static ResizeTest g_rt = {.step = -1};
 
 static int present_frame(App *app) {
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
@@ -2315,13 +3077,24 @@ static int present_frame(App *app) {
             if (st.texture) {
                 wgpuTextureRelease(st.texture);
             }
-            if (app->win_index == 0) {
-                glfwWaitEventsTimeout(0.016);
+            if (app->win_index == 0 && !app->live_callback) {
+                glfwWaitEventsTimeout(0.016); /* never inside a resize callback's frame */
             }
             return 0;
         }
         HEM_FAIL("surface: get current texture failed (%d)", (int)st.status);
         return -1;
+    }
+    if (g_rt.n > 0) {
+        /* the frame is the window's size now: not stretched, not cut */
+        int fw = 0, fh = 0;
+        glfwGetFramebufferSize(app->w->window, &fw, &fh);
+        const uint32_t tw = wgpuTextureGetWidth(st.texture), th = wgpuTextureGetHeight(st.texture);
+        ++g_rt.presented;
+        if ((int)tw != fw || (int)th != fh) {
+            ++g_rt.wrong;
+            HEM_FAIL("resize test: a %ux%u frame presented in a %dx%d framebuffer", tw, th, fw, fh);
+        }
     }
     WGPUTextureView view = wgpuTextureCreateView(st.texture, NULL);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(app->gpu.device, NULL);
@@ -2397,12 +3170,162 @@ static uint8_t *capture_frame(App *app, uint32_t *row_out) {
     return px;
 }
 
+/* The timeline's row across the view's width, 8 px around it, as PNG (a close-up for review). */
+static int timeline_shot(App *app, const char *path) {
+    const HemRect t = app->w->r_timeline, v = app->w->r_view;
+    if (t.w <= 0.0f || t.h <= 0.0f) {
+        HEM_FAIL("timeline shot: no timeline on screen");
+        return -1;
+    }
+    uint32_t row = 0;
+    uint8_t *px = capture_frame(app, &row);
+    if (!px) {
+        return -1;
+    }
+    const float m = HEM_UI_S2 * app->w->scale;
+    int x0 = (int)(v.x), y0 = (int)(t.y - m), x1 = (int)(v.x + v.w), y1 = (int)(t.y + t.h + m);
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
+    y1 = y1 > app->w->fb_h ? app->w->fb_h : y1;
+    int rc = -1;
+    if (x1 > x0 && y1 > y0) {
+        rc = hem_write_png_rgba8(path, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0),
+                                 px + (size_t)y0 * row + (size_t)x0 * 4u, row);
+    }
+    free(px);
+    if (rc == 0) {
+        HEM_INFO("timeline shot: wrote %s (%dx%d)", path, x1 - x0, y1 - y0);
+    }
+    return rc;
+}
+
+/* Close-ups of the controls drawn as vector shapes (DESIGN.md, "Rendering the interface"):
+ * PREFIX_buttons.png (the Simulation panel's run buttons, progress and marks),
+ * PREFIX_switches.png (the 3D toolbar's switches) and PREFIX_scrubber.png (the timeline). */
+static HemUiAudit g_draw_audit; /* (defined below, with the draw check) */
+
+static int controls_shot(App *app, const char *prefix) {
+    uint32_t row = 0;
+    uint8_t *px = capture_frame(app, &row);
+    if (!px) {
+        return -1;
+    }
+    const float s = app->w->scale;
+    const HemRect sim = app->w->r_sim;
+    const HemRect parts[4] = {
+        {sim.x, sim.y, sim.w, fminf(sim.h, 150.0f * s)}, /* token-lint: ok: a test's crop */
+        app->w->r_toolbar,
+        app->w->r_timeline,
+        app->w->r_probes};
+    static const char *const names[4] = {"buttons", "switches", "scrubber", "probes"};
+    int rc = 0;
+    /* each coloured value on glass in the Probes panel lies inside its solid box, and the box
+     * ends at the plot's right edge, not past it (DESIGN.md, "Glass", rule (a)) */
+    hem_ui_audit_set(NULL);
+    const HemRect pr = app->w->r_probes, pl = app->w->r_plot;
+    int boxes = 0;
+    for (int i = 0; i < g_draw_audit.n_patches; ++i) {
+        const struct nk_rect t = g_draw_audit.patches[i].text, b = g_draw_audit.patches[i].box;
+        const float cx = b.x + 0.5f * b.w, cy = b.y + 0.5f * b.h;
+        if (!(cx >= pr.x && cx < pr.x + pr.w && cy >= pr.y && cy < pr.y + pr.h)) {
+            continue;
+        }
+        ++boxes;
+        const int inside = t.x >= b.x - 0.5f && t.y >= b.y - 0.5f &&
+                           t.x + t.w <= b.x + b.w + 0.5f && t.y + t.h <= b.y + b.h + 0.5f;
+        const int aligned = pl.w <= 0.0f || b.x + b.w <= pl.x + pl.w + 1.0f;
+        if (!inside || !aligned) {
+            HEM_FAIL("controls shot: a probe value's text (%.0f, %.0f, %.0f x %.0f) %s its box "
+                     "(%.0f, %.0f, %.0f x %.0f)%s",
+                     (double)t.x, (double)t.y, (double)t.w, (double)t.h,
+                     inside ? "is in" : "runs out of", (double)b.x, (double)b.y, (double)b.w,
+                     (double)b.h, aligned ? "" : ", which ends past the plot");
+            rc = -1;
+        }
+    }
+    HEM_INFO("controls shot: %d probe values checked in their boxes", boxes);
+    for (int k = 0; k < 4; ++k) {
+        const HemRect r = parts[k];
+        int x0 = (int)r.x, y0 = (int)r.y, x1 = (int)(r.x + r.w), y1 = (int)(r.y + r.h);
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > app->w->fb_w ? app->w->fb_w : x1;
+        y1 = y1 > app->w->fb_h ? app->w->fb_h : y1;
+        if (x1 <= x0 || y1 <= y0) {
+            HEM_FAIL("controls shot: no %s on screen", names[k]);
+            rc = -1;
+            continue;
+        }
+        char path[1024];
+        snprintf(path, sizeof path, "%s_%s.png", prefix, names[k]);
+        if (hem_write_png_rgba8(path, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0),
+                                px + (size_t)y0 * row + (size_t)x0 * 4u, row) != 0) {
+            rc = -1;
+        } else {
+            HEM_INFO("controls shot: wrote %s (%dx%d)", path, x1 - x0, y1 - y0);
+        }
+    }
+    free(px);
+    return rc;
+}
+
+/* --glass-check: the frame drawn again with every glass pass over the whole of its level, as
+ * before the passes were cut to each container's region (src/app/glass_region.h), must be the
+ * same to the bit (DESIGN.md, "How HEM draws glass") */
+
+static int glass_check(App *app, const uint8_t *px, uint32_t row) {
+    HemGlass *g = &app->w->glass;
+    int layers = 0;
+    for (int i = 0; i < g->n; ++i) {
+        layers += g->blur[i];
+    }
+    const int was = g->whole;
+    g->whole = 1;
+    uint32_t row2 = 0;
+    uint8_t *ref = capture_frame(app, &row2);
+    g->whole = was;
+    if (!ref || row2 != row) {
+        free(ref);
+        HEM_FAIL("glass check: cannot draw the frame again");
+        return -1;
+    }
+    const uint32_t w = (uint32_t)app->w->fb_w, h = (uint32_t)app->w->fb_h;
+    size_t differ = 0;
+    int worst = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint8_t *a = px + (size_t)y * row, *b = ref + (size_t)y * row;
+        for (uint32_t x = 0; x < w; ++x) {
+            int d = 0;
+            for (int c = 0; c < 4; ++c) {
+                const int e = abs((int)a[4 * x + c] - (int)b[4 * x + c]);
+                d = e > d ? e : d;
+            }
+            differ += d > 0;
+            worst = d > worst ? d : worst;
+        }
+    }
+    free(ref);
+    if (differ) {
+        HEM_FAIL("glass check: %zu of %u pixels differ from the whole-frame blur (at most %d)",
+                 differ, w * h, worst);
+        return -1;
+    }
+    HEM_INFO("glass check: %d blurred layer(s), every one of %u pixels the same as the "
+             "whole-frame blur",
+             layers, w * h);
+    return 0;
+}
+
 /* Render the current frame offscreen and save it as PNG (smoke test). */
 static int screenshot(App *app, const char *path) {
     uint32_t row = 0;
     uint8_t *px = capture_frame(app, &row);
     int rc = px ? hem_write_png_rgba8(path, (uint32_t)app->w->fb_w, (uint32_t)app->w->fb_h, px, row)
                 : -1;
+    if (rc == 0 && g_glass_check && glass_check(app, px, row) != 0) {
+        rc = -1;
+    }
     free(px);
     if (rc == 0) {
         HEM_INFO("screenshot: wrote %s (%dx%d)", path, app->w->fb_w, app->w->fb_h);
@@ -2556,6 +3479,10 @@ static char *agent_state(App *app) {
     cJSON_AddStringToObject(o, "scene_name", sim->has_scene ? sim->scene.name : "");
     cJSON_AddStringToObject(o, "file", app->current_path);
     cJSON_AddBoolToObject(o, "unsaved_changes", sim->has_scene && hem_history_unsaved(&app->hist));
+    cJSON_AddNumberToObject(o, "autosave_minutes", app->prefs.autosave_minutes);
+    if (app->recover_path[0]) {
+        cJSON_AddStringToObject(o, "recovery_offered", app->recover_path);
+    }
     cJSON_AddBoolToObject(o, "edits_not_applied", app->scene_dirty);
     if (sim->has_setup) {
         cJSON_AddNumberToObject(o, "step", hem_sim_step_index(sim));
@@ -2619,7 +3546,61 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(v, "smooth", app->w->view.smooth);
     cJSON_AddBoolToObject(v, "effects", app->w->view.effects);
     cJSON_AddBoolToObject(v, "scroll_zoom", app->prefs.scroll_zoom);
-    cJSON_AddNumberToObject(v, "interface_size", hem_ui_size_clamp(app->prefs.ui_size));
+    cJSON_AddNumberToObject(v, "interface_size", hem_app_ui_size_now(app));
+    cJSON_AddNumberToObject(v, "interface_size_chosen", hem_ui_size_clamp(app->prefs.ui_size));
+    cJSON_AddBoolToObject(v, "interface_size_comfortable", app->prefs.ui_comfortable);
+    {
+        /* how the size was worked out (DESIGN.md, "Adaptive size") */
+        static const char *const sources[3] = {"physical", "no_size", "implausible"};
+        static const char *const classes[3] = {"compact", "regular", "wide"};
+        const HemScaleInfo *si = &app->w->scale_info;
+        cJSON *ds = cJSON_AddObjectToObject(v, "display_size");
+        cJSON_AddNumberToObject(ds, "scale", si->scale);
+        cJSON_AddNumberToObject(ds, "system_scale",
+                                si->factor > 0.0f ? si->scale / si->factor : 0.0);
+        cJSON_AddNumberToObject(ds, "ppi", si->ppi);
+        cJSON_AddNumberToObject(ds, "capital_arcmin", si->cap_arcmin);
+        cJSON_AddStringToObject(ds, "source",
+                                sources[si->source >= 0 && si->source < 3 ? si->source : 1]);
+        cJSON_AddBoolToObject(ds, "floored", si->floored);
+        cJSON_AddBoolToObject(ds, "capped", si->capped);
+        cJSON_AddStringToObject(
+            ds, "layout",
+            classes[app->w->layout_class >= 0 && app->w->layout_class < 3 ? app->w->layout_class
+                                                                          : 1]);
+    }
+    /* glass and motion (DESIGN.md, "OS preferences"): HEM's own settings, the system's, and
+     * what is in effect */
+    cJSON_AddStringToObject(v, "reduce_transparency",
+                            hem_pref_mode_name(app->prefs.reduce_transparency));
+    cJSON_AddStringToObject(v, "increase_contrast",
+                            hem_pref_mode_name(app->prefs.increase_contrast));
+    cJSON_AddStringToObject(v, "reduce_motion", hem_pref_mode_name(app->prefs.reduce_motion));
+    cJSON_AddNumberToObject(v, "glass_transparency", app->prefs.glass_transparency);
+    cJSON_AddBoolToObject(v, "refraction_bend", app->prefs.refraction_bend);
+    /* the welcome screen's background: the setting, and what it does now (moving, still, or
+     * not shown: the screen is closed or glass is solid) */
+    cJSON_AddBoolToObject(v, "welcome_motion", app->prefs.welcome_motion);
+    cJSON_AddStringToObject(v, "welcome_background",
+                            !app->main_w.backdrop.welcome ? "hidden"
+                            : app->welcome_moving         ? "moving"
+                                                          : "still");
+    {
+        cJSON *sys = cJSON_AddObjectToObject(v, "system_display");
+        const HemOsPrefs *op = &app->os_prefs;
+        const int vals[3] = {op->reduce_transparency, op->increase_contrast, op->reduce_motion};
+        static const char *const keys[3] = {"reduce_transparency", "increase_contrast",
+                                            "reduce_motion"};
+        for (int k = 0; k < 3; ++k) {
+            if (vals[k] < 0) {
+                cJSON_AddNullToObject(sys, keys[k]); /* the platform has none, or can't say */
+            } else {
+                cJSON_AddBoolToObject(sys, keys[k], vals[k]);
+            }
+        }
+        cJSON_AddStringToObject(v, "glass", hem_ui_glass_solid() ? "solid" : "glass");
+        cJSON_AddStringToObject(v, "motion", hem_ui_reduce_motion() ? "reduced" : "full");
+    }
     cJSON_AddBoolToObject(v, "show_particles", app->show_particles);
     cJSON_AddStringToObject(v, "particle_color",
                             app->particle_color == HEM_PART_COLOR_SPECIES ? "species" : "energy");
@@ -2692,6 +3673,43 @@ static char *agent_state(App *app) {
     cJSON_AddBoolToObject(tl, "reviewing", app->tl.reviewing);
     cJSON_AddNumberToObject(tl, "frame", app->tl.reviewing ? app->tl.cursor : -1);
     cJSON_AddBoolToObject(tl, "playing", app->tl.playing);
+    cJSON_AddBoolToObject(tl, "on_recorded_plane", !hem_app_off_recorded_plane(app));
+    cJSON_AddStringToObject(
+        tl, "speed",
+        hem_timeline_speed_names[app->tl.speed >= 0 && app->tl.speed < HEM_TL_SPEEDS
+                                     ? app->tl.speed
+                                     : HEM_TL_SPEED_1X]);
+    if (app->tl.count > 0) {
+        const int at = app->tl.reviewing ? app->tl.cursor : app->tl.count - 1;
+        cJSON_AddNumberToObject(tl, "step", app->tl.step[at]);
+    }
+    {
+        /* the loop (steps of recorded frames, null when unset; first_frame and last_frame
+         * are what playback loops over) and the markers, ascending */
+        const HemTlMarks *mk = &app->tl.marks;
+        cJSON *loop = cJSON_AddObjectToObject(tl, "loop");
+        if (mk->has_in) {
+            cJSON_AddNumberToObject(loop, "in", mk->in);
+        } else {
+            cJSON_AddNullToObject(loop, "in");
+        }
+        if (mk->has_out) {
+            cJSON_AddNumberToObject(loop, "out", mk->out);
+        } else {
+            cJSON_AddNullToObject(loop, "out");
+        }
+        int first = 0, last = 0;
+        const int on = hem_tl_loop_frames(mk, app->tl.step, app->tl.count, &first, &last);
+        cJSON_AddBoolToObject(loop, "on", on);
+        if (on) {
+            cJSON_AddNumberToObject(loop, "first_frame", first);
+            cJSON_AddNumberToObject(loop, "last_frame", last);
+        }
+        cJSON *marks = cJSON_AddArrayToObject(tl, "markers");
+        for (int i = 0; i < mk->n; ++i) {
+            cJSON_AddItemToArray(marks, cJSON_CreateNumber(mk->marker[i]));
+        }
+    }
     cJSON_AddBoolToObject(o, "can_undo", hem_history_can_undo(&app->hist));
     cJSON_AddBoolToObject(o, "can_redo", hem_history_can_redo(&app->hist));
     if (sim->has_setup) {
@@ -2724,6 +3742,86 @@ static int unsaved_work(App *app) {
     return hem_history_unsaved(&app->hist);
 }
 
+/* MCP timeline_seek's loop and markers (the bar's Loop and markers menu): loop_in and
+ * loop_out set a point at the recorded frame at or before a solver step, -1 clears it;
+ * clear_loop clears both; add_marker and remove_marker take a solver step, clear_markers
+ * drops them all; marker "next" or "previous" shows the next or previous one from the frame
+ * on screen (after any frame, fraction or step in the same request). 0, or -1 with `err`. */
+static int timeline_marks_request(App *app, const cJSON *req, int navigate, char *err,
+                                  size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    if (navigate) {
+        const cJSON *mk = cJSON_GetObjectItemCaseSensitive(req, "marker");
+        if (!mk) {
+            return 0;
+        }
+        const char *dir = cJSON_GetStringValue(mk);
+        if (!dir || (strcmp(dir, "next") != 0 && strcmp(dir, "previous") != 0)) {
+            snprintf(err, err_size, "marker: next or previous");
+            return -1;
+        }
+        if (!hem_timeline_go_marker(tl, strcmp(dir, "next") == 0 ? 1 : -1)) {
+            snprintf(err, err_size, "no marker %s the frame on screen",
+                     strcmp(dir, "next") == 0 ? "after" : "before");
+            return -1;
+        }
+        return 0;
+    }
+    static const char *const keys[] = {"loop_in", "loop_out", "add_marker", "remove_marker"};
+    uint32_t at[4] = {0, 0, 0, 0};
+    int set[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(req, keys[k]);
+        if (!v) {
+            continue;
+        }
+        const double lo = k < 2 ? -1.0 : 0.0;
+        if (!cJSON_IsNumber(v) || v->valuedouble < lo || v->valuedouble > 4294967295.0 ||
+            v->valuedouble != floor(v->valuedouble)) {
+            snprintf(err, err_size, "%s: a solver step, 0 or more%s", keys[k],
+                     k < 2 ? " (-1 clears it)" : "");
+            return -1;
+        }
+        if (v->valuedouble >= 0.0 && tl->count < 1) {
+            snprintf(err, err_size, "%s: nothing recorded yet: run first", keys[k]);
+            return -1;
+        }
+        set[k] = v->valuedouble < 0.0 ? -1 : 1;
+        at[k] = set[k] > 0 ? hem_timeline_snap(tl, (uint32_t)v->valuedouble) : 0;
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_loop"))) {
+        hem_tl_clear_loop(&tl->marks);
+    }
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "clear_markers"))) {
+        tl->marks.n = 0;
+    }
+    if (set[0] < 0) {
+        hem_tl_clear_in(&tl->marks);
+    }
+    if (set[1] < 0) {
+        hem_tl_clear_out(&tl->marks);
+    }
+    if (set[0] > 0 && set[1] > 0 && at[0] > at[1]) {
+        snprintf(err, err_size, "loop_in is after loop_out");
+        return -1;
+    }
+    if (set[0] > 0) {
+        hem_tl_set_in(&tl->marks, at[0]);
+    }
+    if (set[1] > 0) {
+        hem_tl_set_out(&tl->marks, at[1]);
+    }
+    if (set[3] > 0 && hem_tl_marker_remove(&tl->marks, at[3]) != 0) {
+        snprintf(err, err_size, "remove_marker: no marker at step %u", at[3]);
+        return -1;
+    }
+    if (set[2] > 0 && hem_tl_marker_add(&tl->marks, at[2]) < 0) {
+        snprintf(err, err_size, "add_marker: at most %d markers", HEM_TL_MAX_MARKERS);
+        return -1;
+    }
+    return 0;
+}
+
 static int agent_control(App *app, const char *request, char **out, char *err, size_t err_size) {
     HemSim *sim = &app->sim;
     cJSON *req = cJSON_Parse(request ? request : "{}");
@@ -2734,6 +3832,215 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
     app->start_open = 0; /* show the scene the agent works on */
     if (strcmp(a, "status") == 0) {
         /* nothing to do */
+    } else if (strcmp(a, "recent") == 0) {
+        /* the welcome screen's recent projects and scenes, with what each project says about
+         * itself (state, progress, run and recording kept) */
+        cJSON *o = cJSON_CreateObject();
+        cJSON *arr = cJSON_AddArrayToObject(o, "recent");
+        for (int i = 0; i < app->prefs.n_recent && i < HEM_RECENT_MAX; ++i) {
+            const char *rp = app->prefs.recent[i];
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "path", rp);
+            const int exists = hem_path_is_file(rp);
+            cJSON_AddBoolToObject(e, "exists", exists);
+            HemProjectInfo info;
+            char why[256];
+            if (exists && hem_project_is_file(rp) &&
+                hem_project_peek(rp, &info, why, sizeof why) == 0) {
+                cJSON_AddItemToObject(e, "project", hem_project_info_json(&info));
+                cJSON *acts = cJSON_AddArrayToObject(e, "actions");
+                if (info.has_run && info.state != HEM_PROJECT_DONE &&
+                    info.state != HEM_PROJECT_FAILED) {
+                    cJSON_AddItemToArray(acts, cJSON_CreateString("resume"));
+                }
+                if (info.has_recording) {
+                    cJSON_AddItemToArray(acts, cJSON_CreateString("replay"));
+                }
+                cJSON_AddItemToArray(acts, cJSON_CreateString("open"));
+            }
+            cJSON_AddItemToArray(arr, e);
+        }
+        answer = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+    } else if (strcmp(a, "autosave") == 0) {
+        /* Settings > Projects > Autosave: minutes (0 off); now true autosaves at once */
+        const cJSON *mn = cJSON_GetObjectItemCaseSensitive(req, "minutes");
+        if (mn && (!cJSON_IsNumber(mn) || mn->valuedouble < 0.0 || mn->valuedouble > 60.0 ||
+                   mn->valuedouble != floor(mn->valuedouble))) {
+            rc = -1;
+            snprintf(err, err_size, "minutes is a whole number from 0 (off) to 60");
+        } else {
+            if (mn) {
+                app->prefs.autosave_minutes = (int)mn->valuedouble;
+                hem_prefs_save(&app->prefs);
+            }
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "now"))) {
+                app->autosave_at = -1e30;
+                free(app->autosave_scene); /* counts as changed */
+                app->autosave_scene = NULL;
+                autosave_tick(app);
+            }
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "minutes", app->prefs.autosave_minutes);
+            cJSON_AddStringToObject(o, "path", app->autosave_path);
+            HemProjectInfo info;
+            char why[256];
+            if (app->autosave_path[0] &&
+                hem_project_peek(app->autosave_path, &info, why, sizeof why) == 0) {
+                cJSON_AddItemToObject(o, "last", hem_project_info_json(&info));
+            }
+            answer = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+        }
+    } else if (strcmp(a, "recovery") == 0) {
+        /* crash recovery: list what a session that did not close left, and recover or
+         * discard the one offered (the start's "Recover unsaved work?") */
+        const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "op"));
+        if (!op || strcmp(op, "list") == 0) {
+            char dir[1024];
+            cJSON *o = cJSON_CreateObject();
+            cJSON *arr = cJSON_AddArrayToObject(o, "projects");
+            if (hem_path_recovery_dir(dir, sizeof dir) == 0) {
+                HemRecovery found[16];
+                const int n = hem_recovery_scan(dir, hem_process_id(), found, 16);
+                for (int i = 0; i < n; ++i) {
+                    HemProjectInfo info;
+                    char why[256];
+                    cJSON *e = cJSON_CreateObject();
+                    cJSON_AddStringToObject(e, "path", found[i].path);
+                    if (hem_project_peek(found[i].path, &info, why, sizeof why) == 0) {
+                        cJSON_AddItemToObject(e, "project", hem_project_info_json(&info));
+                    }
+                    cJSON_AddItemToArray(arr, e);
+                }
+            }
+            cJSON_AddStringToObject(o, "offered", app->recover_path);
+            answer = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+        } else if (strcmp(op, "recover") == 0 || strcmp(op, "discard") == 0) {
+            const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+            if (path && path[0]) {
+                char dir[1024];
+                HemRecovery found[16];
+                const int n = hem_path_recovery_dir(dir, sizeof dir) == 0
+                                  ? hem_recovery_scan(dir, hem_process_id(), found, 16)
+                                  : 0;
+                int k = -1;
+                for (int i = 0; i < n; ++i) {
+                    k = strcmp(found[i].path, path) == 0 ? i : k;
+                }
+                if (k < 0) {
+                    rc = -1;
+                    snprintf(err, err_size, "'%s' is not a recovery project (recovery op list)",
+                             path);
+                } else {
+                    hem_utf8_copy(app->recover_path, sizeof app->recover_path, found[k].path);
+                    hem_utf8_copy(app->recover_lock, sizeof app->recover_lock, found[k].lock);
+                }
+            }
+            if (rc == 0) {
+                const int recovering = strcmp(op, "recover") == 0;
+                if (recovering && unsaved_work(app) &&
+                    !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "discard_unsaved"))) {
+                    rc = -1;
+                    snprintf(err, err_size,
+                             "the open scene has unsaved changes: save it first, "
+                             "or pass discard_unsaved true");
+                } else {
+                    rc = recovery_answer(app, recovering ? 1 : 2, err, err_size);
+                    if (app->confirm_kind == HEM_CONFIRM_RECOVER) {
+                        app->confirm_open = 0; /* answered here, not in the dialog */
+                    }
+                }
+            }
+        } else {
+            rc = -1;
+            snprintf(err, err_size, "recovery op is list, recover or discard");
+        }
+    } else if (strcmp(a, "project_save") == 0 || strcmp(a, "project_open") == 0) {
+        /* File > Save, Save as, Open (MCP project_save, project_open): the parameters are the
+         * option sets op.project.save and op.project.open */
+        const int save = strcmp(a, "project_save") == 0;
+        const HemOptionSet *set = hem_option_set_find(save ? "op.project.save" : "op.project.open");
+        const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "path"));
+        char target[sizeof app->current_path];
+        snprintf(target, sizeof target, "%s", path && path[0] ? path : app->current_path);
+        if (!set || hem_option_check(set, req, a, err, err_size) != 0) {
+            rc = -1;
+        } else if (save) {
+            if (!target[0]) {
+                rc = -1;
+                snprintf(err, err_size, "give a path: the scene has no project file yet");
+            } else if (is_json_path(target)) {
+                rc = -1;
+                snprintf(err, err_size, "a project is a .hem file (scene_save writes .json)");
+            } else {
+                const cJSON *rq = cJSON_GetObjectItemCaseSensitive(req, "recording");
+                const int run = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(req, "run"));
+                const int keep_ref = app->prefs.reference_meshes;
+                const char *mm =
+                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "meshes"));
+                if (mm) {
+                    app->prefs.reference_meshes = strcmp(mm, "reference") == 0;
+                }
+                const int rec = rq ? cJSON_IsTrue(rq) : app->prefs.save_recording;
+                /* this save's bounds (else the Settings' ones) */
+                const double keep_e = app->prefs.rec_error_e, keep_h = app->prefs.rec_error_h;
+                const cJSON *re = cJSON_GetObjectItemCaseSensitive(req, "recording_error_e");
+                const cJSON *rh = cJSON_GetObjectItemCaseSensitive(req, "recording_error_h");
+                if (cJSON_IsNumber(re)) {
+                    app->prefs.rec_error_e = re->valuedouble;
+                }
+                if (cJSON_IsNumber(rh)) {
+                    app->prefs.rec_error_h = rh->valuedouble;
+                }
+                rc = project_save(app, target, run, rec, (int)hem_option_number(set, req, "level"),
+                                  err, err_size);
+                app->prefs.rec_error_e = keep_e;
+                app->prefs.rec_error_h = keep_h;
+                app->prefs.reference_meshes = keep_ref;
+            }
+        } else {
+            const char *mode = hem_option_string(set, req, "mode");
+            const int m = mode && strcmp(mode, "resume") == 0   ? 1
+                          : mode && strcmp(mode, "replay") == 0 ? 2
+                                                                : 0;
+            const int discard =
+                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "discard_unsaved"));
+            if (!path || !path[0]) {
+                rc = -1;
+                snprintf(err, err_size, "give the path of the project or scene to open");
+            } else if (unsaved_work(app) && !discard) {
+                rc = -1;
+                snprintf(err, err_size,
+                         "the open scene has unsaved changes: save it first, or pass "
+                         "discard_unsaved true");
+            } else if (hem_project_is_file(path)) {
+                rc = project_open(app, path, m, err, err_size);
+            } else if (m != 0) {
+                rc = -1;
+                snprintf(err, err_size, "only a project (.hem) can resume or replay");
+            } else {
+                load_path(app, path);
+                if (strcmp(app->current_path, path) != 0) {
+                    rc = -1;
+                    snprintf(err, err_size, "%s",
+                             app->sim.error[0] ? app->sim.error : "not opened");
+                }
+            }
+        }
+        if (rc == 0) {
+            HemProjectInfo info;
+            char why[256];
+            if (!is_json_path(app->current_path) &&
+                hem_project_peek(app->current_path, &info, why, sizeof why) == 0) {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "path", app->current_path);
+                cJSON_AddItemToObject(o, "project", hem_project_info_json(&info));
+                answer = cJSON_PrintUnformatted(o);
+                cJSON_Delete(o);
+            }
+        }
     } else if (strcmp(a, "log") == 0) {
         /* the log panel's lines, oldest first (the last `last` of them) */
         const cJSON *last = cJSON_GetObjectItemCaseSensitive(req, "last");
@@ -2947,21 +4254,60 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
         const cJSON *fr = cJSON_GetObjectItemCaseSensitive(req, "frame");
         const cJSON *fx = cJSON_GetObjectItemCaseSensitive(req, "fraction");
         const cJSON *pl = cJSON_GetObjectItemCaseSensitive(req, "play");
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
+        const cJSON *sp = cJSON_GetObjectItemCaseSensitive(req, "speed");
+        const cJSON *st = cJSON_GetObjectItemCaseSensitive(req, "step");
+        if (sp) {
+            int k = -1;
+            for (int i = 0; i < HEM_TL_SPEEDS && cJSON_IsString(sp); ++i) {
+                if (strcmp(sp->valuestring, hem_timeline_speed_names[i]) == 0) {
+                    k = i;
+                }
+            }
+            if (k < 0) {
+                rc = -1;
+                snprintf(err, err_size, "speed: one of 0.25x, 1x, 4x, 16x, 30 fps, 60 fps");
+            } else {
+                app->tl.speed = k;
+            }
+        }
+        if (rc == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "recorded_plane"))) {
+            hem_app_show_recorded_plane(app); /* the bar's Recorded plane */
+        }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 0, err, err_size);
+        }
+        const int marks_only = !fr && !fx && !st && !pl &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "live") &&
+                               !cJSON_GetObjectItemCaseSensitive(req, "marker");
+        if (rc != 0) {
+            /* (a bad speed: nothing else changes) */
+        } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"))) {
             hem_timeline_live(&app->tl);
-        } else if (app->tl.count < 1) {
+        } else if (app->tl.count < 1 && !marks_only) {
             rc = -1;
             snprintf(err, err_size, "nothing recorded yet: run first");
         } else if (cJSON_IsNumber(fr)) {
             hem_timeline_seek(&app->tl, fr->valueint);
         } else if (cJSON_IsNumber(fx)) {
             hem_timeline_seek(&app->tl, (int)lround(fx->valuedouble * (app->tl.count - 1)));
+        } else if (cJSON_IsNumber(st)) {
+            if (st->valuedouble < 0.0 || st->valuedouble > 4294967295.0) {
+                rc = -1;
+                snprintf(err, err_size, "step: a solver step, 0 or more");
+            } else { /* Go to: the recorded frame at or before that step */
+                hem_timeline_seek(&app->tl,
+                                  hem_timeline_frame_at_step(&app->tl, (uint32_t)st->valuedouble));
+            }
+        }
+        if (rc == 0) {
+            rc = timeline_marks_request(app, req, 1, err, err_size);
         }
         if (rc == 0 && cJSON_IsBool(pl)) {
-            if (cJSON_IsTrue(pl) && !app->tl.reviewing) {
-                hem_timeline_seek(&app->tl, 0);
+            if (cJSON_IsTrue(pl)) {
+                hem_timeline_play(&app->tl); /* within the loop when one is set */
+            } else {
+                app->tl.playing = 0;
             }
-            app->tl.playing = cJSON_IsTrue(pl);
         }
     } else if (strcmp(a, "apply") == 0) {
         /* Edit > Apply edits: the grid is rebuilt from the scene as edited */
@@ -3093,9 +4439,50 @@ static int agent_control(App *app, const char *request, char **out, char *err, s
             app->prefs.scroll_zoom = cJSON_IsTrue(sz);
             hem_prefs_save(&app->prefs);
         }
+        {
+            /* glass and motion: "system", "on" or "off" */
+            int *modes[3] = {&app->prefs.reduce_transparency, &app->prefs.increase_contrast,
+                             &app->prefs.reduce_motion};
+            static const char *const keys[3] = {"reduce_transparency", "increase_contrast",
+                                                "reduce_motion"};
+            int changed = 0;
+            for (int k = 0; k < 3; ++k) {
+                const int m = hem_pref_mode_from_name(
+                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, keys[k])));
+                if (m >= 0 && m != *modes[k]) {
+                    *modes[k] = m;
+                    changed = 1;
+                }
+            }
+            const cJSON *gt = cJSON_GetObjectItemCaseSensitive(req, "glass_transparency");
+            if (cJSON_IsNumber(gt)) { /* 0 the most solid .. 1 the lightest safe tint */
+                const double x = gt->valuedouble;
+                app->prefs.glass_transparency = (float)(x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x));
+                changed = 1;
+            }
+            const cJSON *rb = cJSON_GetObjectItemCaseSensitive(req, "refraction_bend");
+            if (cJSON_IsBool(rb)) {
+                app->prefs.refraction_bend = cJSON_IsTrue(rb);
+                changed = 1;
+            }
+            const cJSON *wm = cJSON_GetObjectItemCaseSensitive(req, "welcome_motion");
+            if (cJSON_IsBool(wm)) { /* the welcome screen's Pause background */
+                app->prefs.welcome_motion = cJSON_IsTrue(wm);
+                changed = 1;
+            }
+            if (changed) {
+                hem_prefs_save(&app->prefs);
+                hem_app_update_display(app);
+            }
+        }
         const cJSON *uis = cJSON_GetObjectItemCaseSensitive(req, "interface_size");
-        if (cJSON_IsNumber(uis)) { /* percent: text and controls, 100 to 200 */
-            hem_app_set_ui_size(app, (int)(uis->valuedouble + 0.5));
+        if (cJSON_IsNumber(uis)) { /* percent: text and controls, 75 to 200 */
+            hem_app_set_ui_size(app, hem_ui_size_clamp((int)(uis->valuedouble + 0.5)));
+        }
+        const cJSON *uic = cJSON_GetObjectItemCaseSensitive(req, "interface_size_comfortable");
+        if (cJSON_IsBool(uic) && cJSON_IsTrue(uic) != app->prefs.ui_comfortable) {
+            app->prefs.ui_comfortable = cJSON_IsTrue(uic);
+            hem_prefs_save(&app->prefs);
         }
         const cJSON *shp = cJSON_GetObjectItemCaseSensitive(req, "show_particles");
         if (cJSON_IsBool(shp)) {
@@ -3273,6 +4660,7 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
         *out_size = size;
         return 0;
     }
+    case HEM_AGENT_UI: /* agent.c hands these to hem_app_agent_ui (agent_ui.c) */
     case HEM_AGENT_NONE:
         break;
     }
@@ -3284,7 +4672,8 @@ int hem_app_agent_request(App *app, HemAgentKind kind, const char *in, char **ou
 
 /* UI pixels per logical pixel. macOS reports Retina through the framebuffer (fb / window
  * size); Windows and X11 through the content scale with fb == window size. --scale wins. */
-static float display_scale(App *app) {
+/* The system's content scale for the window (framebuffer px per logical px); --scale wins. */
+static float system_scale(App *app) {
     if (app->forced_scale > 0.0f) {
         return app->forced_scale;
     }
@@ -3294,24 +4683,171 @@ static float display_scale(App *app) {
     if (cx > s) {
         s = cx;
     }
-    /* the interface size (View > Interface size): text and controls grow together, up to
-     * 200 % (WCAG 2.2 SC 1.4.4) */
-    if (app->prefs.ui_size > 0) {
-        s *= (float)hem_ui_size_clamp(app->prefs.ui_size) / 100.0f;
+    return s;
+}
+
+/* The monitor the window is mostly on: the one under its centre (else the primary). */
+static GLFWmonitor *window_monitor(GLFWwindow *win) {
+    int wx = 0, wy = 0, ww = 0, wh = 0, n = 0;
+    glfwGetWindowPos(win, &wx, &wy);
+    glfwGetWindowSize(win, &ww, &wh);
+    const int cx = wx + ww / 2, cy = wy + wh / 2;
+    GLFWmonitor **ms = glfwGetMonitors(&n);
+    for (int i = 0; i < n; ++i) {
+        const GLFWvidmode *vm = glfwGetVideoMode(ms[i]);
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(ms[i], &mx, &my);
+        if (vm && cx >= mx && cx < mx + vm->width && cy >= my && cy < my + vm->height) {
+            return ms[i];
+        }
     }
-    s = roundf(s * 4.0f) / 4.0f; /* 1, 1.25, 1.5, ...: fonts stay crisp */
-    return s < 1.0f ? 1.0f : (s > 4.0f ? 4.0f : s);
+    return glfwGetPrimaryMonitor();
+}
+
+/* What is known of the window's monitor: its mode, physical size and the system's scale.
+ * HEM_SCREEN=WxH:MMWxMMH:SCALE stands in for the monitor (CI, where xvfb has none). */
+static int parse_screen(const char *env, HemScreen *scr, float *scale) {
+    char buf[96];
+    if (!env || strlen(env) >= sizeof buf) {
+        return -1;
+    }
+    snprintf(buf, sizeof buf, "%s", env);
+    char *a = buf, *b = strchr(a, ':'), *c = b ? strchr(b + 1, ':') : NULL;
+    if (!b || !c) {
+        return -1;
+    }
+    *b++ = '\0';
+    *c++ = '\0';
+    for (char *p = buf; *p; ++p) {
+        *p = *p == 'x' ? ',' : *p;
+    }
+    for (char *p = b; *p; ++p) {
+        *p = *p == 'x' ? ',' : *p;
+    }
+    int mode[2], mm[2];
+    if (hem_parse_ints(a, ',', 0, 100000, mode, 2) != 0 ||
+        hem_parse_ints(b, ',', 0, 100000, mm, 2) != 0 ||
+        hem_parse_float(c, 0.0f, 8.0f, scale) != 0) {
+        return -1;
+    }
+    scr->mode_w = mode[0];
+    scr->mode_h = mode[1];
+    scr->mm_w = mm[0];
+    scr->mm_h = mm[1];
+    return 0;
+}
+
+static HemScreen window_screen(App *app) {
+    HemScreen scr = {system_scale(app), 0, 0, 0, 0, 0, 0, 0};
+    const char *env = getenv("HEM_SCREEN"); // NOLINT(concurrency-mt-unsafe): read at start
+    float es = 0.0f;
+    if (env && parse_screen(env, &scr, &es) == 0) {
+        if (es > 0.0f && app->forced_scale <= 0.0f) {
+            scr.os_scale = es;
+        }
+        scr.work_w = scr.mode_w; /* the simulated monitor's mode is in framebuffer px */
+        scr.work_h = scr.mode_h;
+        return scr;
+    }
+    GLFWmonitor *m = app->w->window ? window_monitor(app->w->window) : NULL;
+    const GLFWvidmode *vm = m ? glfwGetVideoMode(m) : NULL;
+    if (vm) {
+        scr.mode_w = vm->width;
+        scr.mode_h = vm->height;
+        glfwGetMonitorPhysicalSize(m, &scr.mm_w, &scr.mm_h);
+        int wx = 0, wy = 0, ww = 0, wh = 0;
+        glfwGetMonitorWorkarea(m, &wx, &wy, &ww, &wh);
+        /* screen coordinates to framebuffer px: the window's own ratio */
+        const float k = app->w->win_w > 0 ? (float)app->w->fb_w / (float)app->w->win_w : 1.0f;
+        scr.work_w = (int)((float)ww * k);
+        scr.work_h = (int)((float)wh * k);
+#ifdef __APPLE__
+        scr.mode_in_points = 1; /* macOS gives the mode in points */
+#endif
+    }
+    return scr;
+}
+
+/* The UI's scale: the system's, fine-tuned to the screen on Auto, or the size chosen, never
+ * below the floors (app/ui_scale.h; DESIGN.md, "Adaptive size"). */
+static float display_scale(App *app) {
+    const HemScreen scr = window_screen(app);
+    HemScaleInfo info;
+    const float s =
+        hem_ui_scale_compute(&scr, app->prefs.ui_size, app->prefs.ui_comfortable, &info);
+    /* logged when the monitor or the size in effect changes, so the log tells the truth */
+    if (app->w->scale_source_logged != info.source + 1 ||
+        fabsf(app->w->scale_info.scale - info.scale) > 0.001f) {
+        app->w->scale_source_logged = info.source + 1;
+        if (info.source == HEM_SCALE_PHYSICAL) {
+            HEM_INFO("display: %.0f ppi, scale %.3f (x%.2f of the system's: %d %%%s), capital "
+                     "%.1f'",
+                     (double)info.ppi, (double)s, (double)info.factor, info.pct,
+                     info.capped ? ", the largest that fits this screen" : "",
+                     (double)info.cap_arcmin);
+        } else {
+            HEM_INFO("display: %s physical size (%d x %d mm): the system's scale %.2f is used",
+                     info.source == HEM_SCALE_NO_SIZE ? "no" : "an implausible", scr.mm_w, scr.mm_h,
+                     (double)scr.os_scale);
+        }
+    }
+    app->w->scale_info = info;
+    return s;
+}
+
+int hem_app_ui_size_now(const App *app) {
+    const float f = app->w->scale_info.factor;
+    return f > 0.0f ? (int)lroundf(f * 100.0f) : 100;
+}
+
+void hem_app_step_ui_size(App *app, int dir) {
+    if (dir == 0) {
+        hem_app_set_ui_size(app, 100); /* back to the system's own size */
+        return;
+    }
+    hem_app_set_ui_size(app, hem_ui_size_clamp(app->prefs.ui_size + dir * HEM_UI_SIZE_STEP));
+}
+
+int hem_app_off_recorded_plane(const App *app) {
+    return app->tl.count > 1 && app->tl.axis >= 0 &&
+           (app->tl.axis != app->w->view.axis || app->tl.index != app->w->view.index);
+}
+
+void hem_app_show_recorded_plane(App *app) {
+    if (app->tl.count < 1 || app->tl.axis < 0) {
+        return;
+    }
+    app->w->view.axis = app->tl.axis;
+    app->w->view.index = app->tl.index;
 }
 
 void hem_app_set_ui_size(App *app, int pct) {
-    const int v = hem_ui_size_clamp(pct);
-    if (v == hem_ui_size_clamp(app->prefs.ui_size)) {
-        app->prefs.ui_size = v;
+    /* no further than the screen takes (the work-area cap, app/ui_scale.h): what is asked
+     * past it would not change anything, so it is held there and the notice says why */
+    const int most = app->w->scale_info.max_pct >= HEM_UI_SIZE_MIN ? app->w->scale_info.max_pct
+                                                                   : HEM_UI_SIZE_MAX;
+    int v = hem_ui_size_clamp(pct);
+    const int held = v > most;
+    v = held ? hem_ui_size_clamp(most) : v;
+    if (v == app->prefs.ui_size) {
+        if (held) {
+            hem_app_notice(app, HEM_COL_ACCENT,
+                           "Interface size %d %%, the largest that fits this "
+                           "screen",
+                           v);
+        }
         return;
     }
     app->prefs.ui_size = v;
     hem_prefs_save(&app->prefs);
-    hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
+    if (held) {
+        hem_app_notice(app, HEM_COL_ACCENT,
+                       "Interface size %d %%, the largest that fits this "
+                       "screen",
+                       v);
+    } else {
+        hem_app_notice(app, HEM_COL_ACCENT, "Interface size %d %%", v); /* the frame re-scales */
+    }
 }
 
 /* Usable area of the primary display in screen coordinates (0 x 0 if unknown). */
@@ -3360,7 +4896,7 @@ static void fit_window_to_display(App *app) {
 static void style_for_scale(App *app) {
     nk_style_set_font(app->w->nk, &app->w->ui.font->handle);
     hem_theme_apply(app->w->nk, app->w->scale);
-    app->w->backdrop.radius = 8.0f * app->w->scale;
+    app->w->backdrop.radius = HEM_UI_R_BACKDROP * app->w->scale;
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }
@@ -3369,16 +4905,30 @@ static void style_for_scale(App *app) {
  * fonts and resize everything that is sized in pixels. */
 static void follow_display_scale(App *app) {
     const float s = display_scale(app);
-    if (fabsf(s - app->w->scale) < 0.01f) {
+    const double now = glfwGetTime();
+    if (fabsf(s - app->w->scale) >= 0.01f) {
+        /* the layout follows at once (a drag on the size slider moves it live) */
+        HEM_INFO("display scale %.2f", (double)s);
+        app->w->scale = s;
+        app->w->scale_changed_at = now;
+        style_for_scale(app);
+        set_size_limits(app);
+    }
+    /* the fonts and the brand images are baked again only once the size rests: when the
+     * pointer is released, or, during a drag, after 0.25 s without a change; never every
+     * frame of a drag */
+    const float px = HEM_TYPE_BASE * app->w->scale;
+    const int down = app->w->nk && app->w->nk->input.mouse.buttons[NK_BUTTON_LEFT].down;
+    if (fabsf(px - app->w->ui.font_px) < 0.01f || (down && now - app->w->scale_changed_at < 0.25)) {
         return;
     }
-    if (hem_ui_renderer_set_font_size(&app->w->ui, HEM_TYPE_BASE * s) != 0) {
+    if (hem_ui_renderer_set_font_size(&app->w->ui, px) != 0) {
         return;
     }
-    HEM_INFO("display scale %.2f", (double)s);
-    app->w->scale = s;
     style_for_scale(app);
-    set_size_limits(app);
+    if (app->win_index == 0) { /* the company lockup lives in the main window's renderer */
+        hem_brand_load(&app->brand, &app->w->ui, app->w->scale);
+    }
 }
 
 /* ------------------------------------------------------------------ notices */
@@ -3448,6 +4998,7 @@ static void win_enter(App *app, int i) {
     app->w = &w->st;
     app->win_index = i + 1;
     hem_ui_focus_use(&app->w->focus, app->w->scale);
+    hem_ui_set_window_size((float)app->w->fb_w, (float)app->w->fb_h);
     if (w->ui_ready) {
         hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                             &app->w->ui.font_small->handle);
@@ -3459,6 +5010,7 @@ static void win_leave(App *app, int i) {
     app->w = &app->main_w;
     app->win_index = 0;
     hem_ui_focus_use(&app->w->focus, app->w->scale);
+    hem_ui_set_window_size((float)app->w->fb_w, (float)app->w->fb_h);
     hem_theme_set_fonts(&app->w->ui.font_title->handle, &app->w->ui.font_mono->handle,
                         &app->w->ui.font_small->handle);
 }
@@ -3484,6 +5036,9 @@ static void windows_to_prefs(App *app) {
 
 /* Close view window i: its GPU resources, its OS window; a panel goes back to the main
  * window when `redock`. */
+static void win_on_fb_size(GLFWwindow *w, int width, int height);
+static void win_on_refresh(GLFWwindow *w);
+
 static void window_close(App *app, int i, int redock) {
     if (i < 0 || i >= app->n_wins) {
         return;
@@ -3499,6 +5054,9 @@ static void window_close(App *app, int i, int redock) {
     }
     if (w->backdrop_ready) {
         hem_backdrop_destroy(&app->w->backdrop);
+    }
+    if (w->glass_ready) {
+        hem_glass_destroy(&app->w->glass);
     }
     if (w->nk_ready) {
         nk_free(app->w->nk);
@@ -3585,14 +5143,18 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     glfwSetScrollCallback(gw, win_on_scroll);
     glfwSetWindowCloseCallback(gw, win_on_close);
     glfwSetWindowFocusCallback(gw, win_on_focus);
+    glfwSetWindowContentScaleCallback(gw, on_content_scale);
+    glfwSetFramebufferSizeCallback(gw, win_on_fb_size); /* drawn while it is resized */
+    glfwSetWindowRefreshCallback(gw, win_on_refresh);
+    hem_live_mark_init(&w->st.live);
     w->st.window = gw;
-    /* screen readers: the window's own tree, hub and adapter */
-    if (app->a11y_on) {
-        w->hub = hem_a11y_hub_new();
-        w->st.a11y_ui = w->hub ? hem_a11y_ui_new(w->hub) : NULL;
-        if (w->st.a11y_ui && app->a11y_adapters) {
-            w->st.a11y = hem_a11y_adapter_new(gw, a11y_wake, w->hub);
-        }
+    /* screen readers: the window's own tree and hub (an agent may read the tree even with
+     * screen-reader support off; it is built only while something reads it), and the adapter
+     * while the support is on */
+    w->hub = hem_a11y_hub_new();
+    w->st.a11y_ui = w->hub ? hem_a11y_ui_new(w->hub) : NULL;
+    if (w->st.a11y_ui && app->a11y_on && app->a11y_adapters) {
+        w->st.a11y = hem_a11y_adapter_new(gw, a11y_wake, w->hub);
     }
     glfwShowWindow(gw);
     const int i = app->n_wins++;
@@ -3616,6 +5178,9 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
     if (ok) {
         ok = w->backdrop_ready =
             hem_backdrop_init(&app->w->backdrop, &app->gpu, app->w->format) == 0;
+    }
+    if (ok) {
+        ok = w->glass_ready = hem_glass_init(&app->w->glass, &app->gpu, app->w->format) == 0;
     }
     if (ok) {
         ok = w->slice_ready = hem_slice_init(app->w->slice, &app->gpu, app->w->format) == 0;
@@ -3645,6 +5210,577 @@ static int window_open(App *app, HemWinKind kind, int view_mode, const int *geom
 }
 
 /* Window > ...: a panel window toggles (open, or put back); a working area always opens. */
+/* ------------------------------------------------------------------ projects (.hem) */
+
+/* The open windows as a layout lists them (kind, view, x, y, width, height). */
+static int windows_now(const App *app, int (*wins)[6], int max) {
+    int n = 0;
+    for (int i = 0; i < app->n_wins && n < max; ++i) {
+        const HemWin *w = app->wins[i];
+        wins[n][0] = (int)w->kind;
+        wins[n][1] = w->st.view_mode;
+        glfwGetWindowPos(w->st.window, &wins[n][2], &wins[n][3]);
+        glfwGetWindowSize(w->st.window, &wins[n][4], &wins[n][5]);
+        ++n;
+    }
+    return n;
+}
+
+/* Where the run stands, as a project records it. */
+static void project_info_now(const App *app, HemProjectInfo *info) {
+    const HemSim *sim = &app->sim;
+    memset(info, 0, sizeof *info);
+    snprintf(info->title, sizeof info->title, "%s", sim->has_scene ? sim->scene.name : "");
+    snprintf(info->saved_by, sizeof info->saved_by, "app");
+    if (sim->has_setup) {
+        info->step = (long)hem_sim_step_index(sim);
+        info->steps = (long)sim->setup.steps;
+    }
+    if (app->world.w) {
+        info->time = hem_world_run_time(&app->world);
+        info->end_time = app->world.end_time;
+    }
+    switch (sim->state) {
+    case HEM_SIM_DONE:
+        info->state = HEM_PROJECT_DONE;
+        break;
+    case HEM_SIM_UNSTABLE:
+    case HEM_SIM_ERROR:
+        info->state = HEM_PROJECT_FAILED;
+        hem_utf8_copy(info->error, sizeof info->error,
+                      sim->error[0] ? sim->error : "the run became unstable");
+        break;
+    default:
+        info->state = info->step > 0 ? HEM_PROJECT_PAUSED : HEM_PROJECT_NEW;
+        break;
+    }
+    if (app->world.state == HEM_WR_ERROR) {
+        info->state = HEM_PROJECT_FAILED;
+        hem_utf8_copy(info->error, sizeof info->error, app->world.error);
+    }
+}
+
+/* Add the run's state (the electromagnetic solver and the world) to a project being written,
+ * when there is one to keep: 1 when added, 0 when there is none or it cannot be kept (with a
+ * warning), -1 when writing failed. */
+static int project_put_run(App *app, HemFileWriter *w, char *err, size_t err_size) {
+    HemSim *sim = &app->sim;
+    if (app->scene_dirty) {
+        HEM_WARN("save: the run is not kept: the scene has edits that are not applied yet");
+        return 0;
+    }
+    const int em = sim->has_solver && hem_sim_step_index(sim) > 0;
+    const int world = app->world.w && hem_world_time(app->world.w) > 0.0;
+    if (!em && !world) {
+        return 0;
+    }
+    cJSON *info = hem_project_run_info_new(&sim->scene);
+    if (!info) {
+        snprintf(err, err_size, "out of memory");
+        return -1;
+    }
+    int added = 0, rc = 0;
+    if (em) {
+        HemState st;
+        hem_state_init(&st);
+        char why[256] = "";
+        if (hem_sim_state_get(sim, &st, why, sizeof why) != 0 || !hem_state_finite(&st)) {
+            HEM_WARN("save: the run is not kept: %s", why[0] ? why : "it is not finite");
+        } else {
+            rc = hem_project_put_em(w, info, &st, "gpu", (long)hem_sim_step_index(sim),
+                                    (long)sim->setup.steps, err, err_size);
+            added = rc == 0;
+        }
+        hem_state_free(&st);
+    }
+    if (rc == 0 && world) {
+        rc = hem_project_put_world(w, info, app->world.w, err, err_size);
+        added |= rc == 0;
+    }
+    if (rc == 0 && added) {
+        rc = hem_project_put_run_info(w, info, err, err_size);
+    }
+    cJSON_Delete(info);
+    return rc != 0 ? -1 : added;
+}
+
+/* Add the timeline's recording and the probes to a project being written: 1 when added, 0 when
+ * there is none, -1 when writing failed. */
+static int project_put_recording(App *app, HemFileWriter *w, char *err, size_t err_size) {
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (!sim->has_setup || tl->count < 1 || tl->axis < 0 || tl->generation != sim->generation) {
+        return 0;
+    }
+    hem_sim_settle(sim);
+    const size_t plane = (size_t)tl->w * tl->h;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    uint32_t *mat = (uint32_t *)malloc(plane * sizeof(uint32_t));
+    int rc = e && h && mat ? 0 : -1;
+    if (rc != 0) {
+        snprintf(err, err_size, "out of memory saving the recording");
+    }
+    const double be = app->prefs.rec_error_e, bh = app->prefs.rec_error_h;
+    for (int i = 0; i < tl->count && rc == 0; ++i) {
+        if (hem_timeline_read_frame(tl, i, e, h) != 0) {
+            snprintf(err, err_size, "reading recorded frame %d from the GPU failed", i);
+            rc = -1;
+        } else {
+            rc = hem_project_put_frame(w, i, e, h, plane, be, bh, err, err_size);
+        }
+    }
+    HemRecordingInfo info;
+    memset(&info, 0, sizeof info);
+    info.axis = tl->axis;
+    info.index = tl->index;
+    info.width = tl->w;
+    info.height = tl->h;
+    info.count = tl->count;
+    info.steps = tl->step;
+    info.interval = tl->interval;
+    info.dt = sim->setup.dt;
+    info.bound_e = be;
+    info.bound_h = bh;
+    info.nprobe = sim->setup.nprobe;
+    info.probe_steps = sim->probe_upto;
+    if (rc == 0) {
+        const int have_mat = hem_timeline_read_materials(tl, mat) == 0;
+        rc = hem_project_put_recording(w, &info, have_mat ? mat : NULL,
+                                       sim->probe_upto && sim->probe_hist ? sim->probe_hist : NULL,
+                                       err, err_size);
+    }
+    free(e);
+    free(h);
+    free(mat);
+    return rc == 0 ? 1 : -1;
+}
+
+/* Take a project's recording back into the timeline (and the probes, when the run did not
+ * bring them); `replay`: play it from the first frame. */
+static void project_get_recording(App *app, HemFile *f, const char *path, int replay) {
+    HemRecordingInfo ri;
+    char err[512] = "";
+    const int got = hem_project_recording(f, &ri, err, sizeof err);
+    if (got != 0) {
+        if (got < 0) {
+            HEM_WARN("open %s: the recording is not opened: %s", path, err);
+        }
+        if (replay) {
+            hem_app_notice(app, HEM_COL_WARN, "%s holds no recording to replay", path);
+        }
+        return;
+    }
+    HemTimeline *tl = &app->tl;
+    HemSim *sim = &app->sim;
+    if (hem_timeline_load_begin(tl, sim, ri.axis, ri.index, ri.interval) != 0 ||
+        tl->w != ri.width || tl->h != ri.height) {
+        HEM_WARN("open %s: the recording does not fit this scene's grid", path);
+        hem_timeline_clear(tl);
+        hem_recording_info_free(&ri);
+        return;
+    }
+    const size_t plane = (size_t)ri.width * ri.height;
+    float *e = (float *)malloc(3 * plane * sizeof(float));
+    float *h = (float *)malloc(3 * plane * sizeof(float));
+    int ok = e && h;
+    for (int i = 0; ok && i < ri.count && i < tl->cap; ++i) {
+        ok = hem_project_read_frame(f, &ri, i, e, h, err, sizeof err) == 0 &&
+             hem_timeline_load_frame(tl, ri.steps[i], e, h) == 0;
+    }
+    free(e);
+    free(h);
+    if (ok && ri.has_materials) {
+        uint32_t *mat = (uint32_t *)malloc(plane * sizeof(uint32_t));
+        if (mat && hem_project_read_rec_materials(f, &ri, mat, err, sizeof err) == 0) {
+            hem_timeline_load_materials(tl, mat);
+        }
+        free(mat);
+    }
+    if (!ok) {
+        HEM_WARN("open %s: the recording is not opened: %s", path, err[0] ? err : "out of memory");
+        hem_timeline_clear(tl);
+        hem_recording_info_free(&ri);
+        return;
+    }
+    tl->bound_e = ri.bound_e;
+    tl->bound_h = ri.bound_h;
+    /* the probes, when the run did not bring them back */
+    if (sim->probe_upto == 0 && sim->probe_hist && ri.nprobe == sim->setup.nprobe &&
+        ri.probe_steps > 0 && ri.probe_steps <= sim->setup.steps &&
+        hem_project_read_rec_probes(f, &ri, sim->probe_hist, err, sizeof err) == 0) {
+        sim->probe_upto = ri.probe_steps;
+    }
+    /* the view on the recorded plane */
+    app->main_w.view.axis = ri.axis;
+    app->main_w.view.index = ri.index;
+    if (ri.bound_e > 0.0 || ri.bound_h > 0.0) {
+        HEM_INFO("open %s: the recording keeps E within %g V/m and H within %g A/m", path,
+                 ri.bound_e, ri.bound_h);
+    }
+    if (replay) {
+        if (app->main_w.view_mode != 0 && app->main_w.view_mode != 3) {
+            app->main_w.view_mode = 0;
+        }
+        hem_timeline_seek(tl, 0);
+        tl->playing = 1;
+        tl->play_acc = 0.0;
+    }
+    HEM_INFO("open %s: %d recorded frames", path, tl->count);
+    hem_recording_info_free(&ri);
+}
+
+/* Take a project's run back: the solver paused at its step (or done), the world at its time. */
+static void project_get_run(App *app, HemFile *f, const char *path) {
+    char err[512] = "";
+    cJSON *info = hem_project_get_run_info(f, err, sizeof err);
+    if (!info) {
+        if (err[0]) {
+            HEM_WARN("open %s: the run is not resumed: %s", path, err);
+        }
+        return;
+    }
+    if (hem_project_check_scene(info, &app->sim.scene, err, sizeof err) != 0) {
+        HEM_WARN("open %s: %s", path, err);
+        cJSON_Delete(info);
+        return;
+    }
+    HemState st;
+    const int em = hem_project_get_em(f, info, "gpu", &st, err, sizeof err);
+    if (em == 0 && hem_sim_state_set(&app->sim, &st, err, sizeof err) == 0) {
+        HEM_INFO("open %s: the run is back at step %u of %u", path, hem_sim_step_index(&app->sim),
+                 app->sim.setup.steps);
+    } else if (em != 1) {
+        HEM_WARN("open %s: the run is not resumed: %s", path, err);
+    }
+    hem_state_free(&st);
+    if (app->world.w) {
+        const int wr = hem_project_get_world(f, info, app->world.w, err, sizeof err);
+        if (wr == 0) {
+            const double t = hem_world_time(app->world.w);
+            app->world.state = app->world.end_time > 0.0 && t >= app->world.end_time * (1.0 - 1e-12)
+                                   ? HEM_WR_DONE
+                                   : HEM_WR_PAUSED;
+            ++app->world.serial;
+            HEM_INFO("open %s: the world is back at t = %g s", path, t);
+        } else if (wr != 1) {
+            HEM_WARN("open %s: the world is not resumed: %s", path, err);
+        }
+    }
+    cJSON_Delete(info);
+}
+
+/* Save the open scene, the view settings and the layout as a project at `path`, which becomes
+ * the scene's file; with `run`, the run's state too, so it resumes bit for bit. `recording`:
+ * the run's recording (a later part of Phase 11b). 0, or -1 with the reason. */
+/* ------------------------------------------------------------------ autosave and recovery */
+
+static long run_step_now(const App *app) {
+    return app->sim.has_setup ? (long)hem_sim_step_index(&app->sim) : 0;
+}
+
+/* The work was saved to its own file: the autosave copy is no longer needed until it changes
+ * again. */
+static void autosave_saved(App *app) {
+    free(app->autosave_scene);
+    app->autosave_scene = app->sim.has_scene ? hem_scene_to_json(&app->sim.scene) : NULL;
+    app->autosave_step = run_step_now(app);
+    app->autosave_wtime = hem_world_run_time(&app->world);
+    if (app->autosave_path[0]) {
+        (void)remove(app->autosave_path);
+    }
+}
+
+static int project_write(App *app, const char *p, int run, int recording, int level, int autosave,
+                         char *err, size_t err_size);
+
+/* Autosave (Settings > Projects): every so many minutes, when the scene or the run changed
+ * since the last save or autosave, the work goes to this session's recovery project. */
+static void autosave_tick(App *app) {
+    if (app->prefs.read_only || app->prefs.autosave_minutes <= 0 || !app->autosave_path[0] ||
+        !app->sim.has_scene || app->confirm_open || app->sim.sweep_active) {
+        return;
+    }
+    const double now = glfwGetTime();
+    if (now - app->autosave_at < 60.0 * app->prefs.autosave_minutes) {
+        return;
+    }
+    app->autosave_at = now;
+    char *scene = hem_scene_to_json(&app->sim.scene);
+    const long step = run_step_now(app);
+    const double wt = hem_world_run_time(&app->world);
+    const int changed = scene && (!app->autosave_scene || strcmp(scene, app->autosave_scene) != 0 ||
+                                  step != app->autosave_step || wt != app->autosave_wtime);
+    if (!changed) {
+        free(scene);
+        return;
+    }
+    char err[512] = "";
+    const double t0 = hem_clock_seconds();
+    if (project_write(app, app->autosave_path, app->prefs.save_run, 0, 1, 1, err, sizeof err) !=
+        0) {
+        HEM_WARN("autosave: %s", err);
+        free(scene);
+        return;
+    }
+    free(app->autosave_scene);
+    app->autosave_scene = scene;
+    app->autosave_step = step;
+    app->autosave_wtime = wt;
+    HEM_INFO("autosaved to %s in %.2f s", app->autosave_path, hem_clock_seconds() - t0);
+}
+
+/* Offer the next recovery project a session that did not close left behind (one at a time:
+ * the dialog's answer comes back through recovery_answer). */
+static void recovery_offer(App *app) {
+    if (app->confirm_open || app->recover_path[0] ||
+        (app->prefs.read_only && !app->recover_in_scripted)) {
+        return;
+    }
+    char dir[1024];
+    if (hem_path_recovery_dir(dir, sizeof dir) != 0) {
+        return;
+    }
+    HemRecovery found[4];
+    const int n = hem_recovery_scan(dir, hem_process_id(), found, 4);
+    for (int i = 0; i < n; ++i) {
+        HemProjectInfo info;
+        char err[256];
+        if (hem_project_peek(found[i].path, &info, err, sizeof err) != 0) {
+            if (app->prefs.read_only) {
+                continue; /* a scripted run changes nothing */
+            }
+            HEM_WARN("recovery: %s cannot be read (%s); it is removed", found[i].path, err);
+            hem_recovery_remove(found[i].path, found[i].lock);
+            continue;
+        }
+        hem_utf8_copy(app->recover_path, sizeof app->recover_path, found[i].path);
+        hem_utf8_copy(app->recover_lock, sizeof app->recover_lock, found[i].lock);
+        app->confirm_kind = HEM_CONFIRM_RECOVER;
+        app->confirm_open = 1;
+        app->confirm_choice = 0;
+        app->pending = HEM_PENDING_NONE;
+        HEM_INFO("recovery: %s (%s, autosaved %s) is waiting", found[i].path, info.title,
+                 info.modified);
+        return;
+    }
+}
+
+/* Recover (1), discard (2) or keep for later (3) the offered recovery project. 0, or -1 with
+ * the reason. */
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size);
+static int recovery_answer(App *app, int choice, char *err, size_t err_size) {
+    if (!app->recover_path[0]) {
+        snprintf(err, err_size, "there is no work to recover");
+        return -1;
+    }
+    int rc = 0;
+    if (choice == 1) {
+        HemProjectInfo info;
+        const int peeked = hem_project_peek(app->recover_path, &info, err, err_size) == 0;
+        rc = peeked ? project_open(app, app->recover_path, 0, err, err_size) : -1;
+        if (rc == 0) {
+            /* the work belongs to its own file (or to none) and is not saved there yet */
+            hem_utf8_copy(app->current_path, sizeof app->current_path, info.origin);
+            hem_utf8_copy(app->path_edit, sizeof app->path_edit, info.origin);
+            hem_utf8_copy(app->sim.source, sizeof app->sim.source,
+                          info.origin[0] ? info.origin : "recovered");
+            app->project_created[0] = '\0';
+            hem_history_mark_unsaved(&app->hist);
+            hem_app_notice(app, HEM_COL_ACCENT, "Recovered %s; save it to keep it",
+                           info.title[0] ? info.title : "your work");
+            hem_recovery_remove(app->recover_path, app->recover_lock);
+        }
+    } else if (choice == 2) {
+        hem_recovery_remove(app->recover_path, app->recover_lock);
+        HEM_INFO("recovery: %s discarded", app->recover_path);
+    }
+    app->recover_path[0] = app->recover_lock[0] = '\0';
+    return rc;
+}
+
+/* A normal exit: this session's recovery project and lock go. */
+static void recovery_end(App *app) {
+    hem_recovery_remove(app->autosave_path, app->autosave_lock);
+    app->autosave_path[0] = app->autosave_lock[0] = '\0';
+    free(app->autosave_scene);
+    app->autosave_scene = NULL;
+}
+
+/* Write the project to `p` (Save, Save as, autosave). `autosave`: an autosave of this
+ * session's work (the meta says so, and where the work belongs). 0, or -1 with the reason. */
+static int project_write(App *app, const char *p, int run, int recording, int level, int autosave,
+                         char *err, size_t err_size) {
+    HemSim *sim = &app->sim;
+    HemProject pr;
+    hem_project_init(&pr);
+    pr.scene = hem_scene_to_json(&sim->scene);
+    pr.settings = hem_app_settings_capture(app);
+    int wins[HEM_PREFS_WINS][6];
+    const int nw = windows_now(app, wins, HEM_PREFS_WINS);
+    pr.layout = hem_app_layout_capture(app, (const int(*)[6])wins, nw);
+    pr.reference_meshes = app->prefs.reference_meshes;
+    project_info_now(app, &pr.info);
+    if (autosave) {
+        pr.info.autosave = 1;
+        snprintf(pr.info.origin, sizeof pr.info.origin, "%s", app->current_path);
+        if (sim->state == HEM_SIM_RUNNING || app->world.state == HEM_WR_RUNNING) {
+            pr.info.state = HEM_PROJECT_RUNNING;
+        }
+    }
+    HemFileWriter *w =
+        pr.scene && pr.settings && pr.layout
+            ? hem_project_begin(p, &pr,
+                                app->project_created[0] && !autosave ? app->project_created : NULL,
+                                err, err_size)
+            : NULL;
+    if (!pr.scene || !pr.settings || !pr.layout) {
+        snprintf(err, err_size, "out of memory");
+    }
+    hem_file_writer_level(w, level);
+    int rc = w ? 0 : -1;
+    if (rc == 0 && run) {
+        const int kept = project_put_run(app, w, err, err_size);
+        rc = kept < 0 ? -1 : 0;
+        pr.info.has_run = kept > 0;
+    }
+    if (rc == 0 && recording) {
+        const int kept = project_put_recording(app, w, err, err_size);
+        rc = kept < 0 ? -1 : 0;
+        pr.info.has_recording = kept > 0;
+    }
+    if (rc == 0) {
+        rc = hem_project_finish(w, &pr.info, err, err_size);
+    } else {
+        hem_file_writer_abort(w);
+    }
+    hem_project_free(&pr);
+    return rc;
+}
+
+static int project_save(App *app, const char *path, int run, int recording, int level, char *err,
+                        size_t err_size) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        snprintf(err, err_size, "there is no scene to save");
+        return -1;
+    }
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
+    if (project_write(app, p, run, recording, level, 0, err, err_size) != 0) {
+        return -1;
+    }
+    if (!app->project_created[0]) {
+        HemProjectInfo back;
+        char why[256];
+        if (hem_project_peek(p, &back, why, sizeof why) == 0) {
+            snprintf(app->project_created, sizeof app->project_created, "%s", back.created);
+        }
+    }
+    snprintf(sim->source, sizeof sim->source, "%s", p);
+    snprintf(app->current_path, sizeof app->current_path, "%s", p);
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    hem_history_track(&app->hist, &sim->scene);
+    hem_history_mark_saved(&app->hist);
+    hem_prefs_add_recent(&app->prefs, p);
+    autosave_saved(app);
+    HEM_INFO("project saved to %s", p);
+    hem_app_notice(app, HEM_COL_ACCENT, "Saved %s", p);
+    return 0;
+}
+
+/* Open a project: its scene, its run paused where it stopped, then its settings and layout
+ * (windows on the next frame). `mode`: 0 open, 1 resume (the run goes on at once; 2 replay
+ * joins in a later part of Phase 11b). 0, or -1 with the reason (the open scene is kept). */
+static int project_open(App *app, const char *path, int mode, char *err, size_t err_size) {
+    char p[sizeof app->current_path];
+    snprintf(p, sizeof p, "%s", path); /* path may be one of the app's own buffers */
+    HemProject pr;
+    HemFile *f = NULL;
+    char warning[512] = "";
+    if (hem_project_load(p, &pr, &f, warning, sizeof warning, err, err_size) != 0) {
+        HEM_FAIL("open: %s: %s", p, err);
+        return -1;
+    }
+    if (hem_sim_load_text_in(&app->sim, pr.scene, p) != 0) {
+        snprintf(err, err_size, "%s", app->sim.error);
+        hem_file_close(f);
+        hem_project_free(&pr);
+        return -1;
+    }
+    snprintf(app->path_edit, sizeof app->path_edit, "%s", p);
+    loaded(app);
+    snprintf(app->project_created, sizeof app->project_created, "%s", pr.info.created);
+    project_get_run(app, f, p);
+    project_get_recording(app, f, p, mode == 2);
+    hem_file_close(f);
+    if (mode == 1) {
+        /* Resume: the run goes on where it stopped */
+        if (app->sim.state == HEM_SIM_PAUSED) {
+            app->sim.state = HEM_SIM_RUNNING;
+        }
+        if (app->world.state == HEM_WR_PAUSED) {
+            app->world.state = HEM_WR_RUNNING;
+        }
+        if (!pr.info.has_run) {
+            hem_app_notice(app, HEM_COL_WARN, "%s holds no run to resume; it opened as saved", p);
+        }
+    }
+    if (pr.settings) {
+        hem_app_settings_apply(app, pr.settings);
+    }
+    if (pr.layout) {
+        app->n_pending_wins = hem_app_layout_apply(app, pr.layout, app->pending_wins, 6);
+        app->request_wins_restore = 1;
+        const int focus = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pr.layout, "focus"));
+        if (focus != app->focus) {
+            hem_app_toggle_focus(app);
+        }
+    }
+    if (!hem_app_selection_valid(app)) {
+        app->sel_kind = 0;
+    }
+    if (warning[0]) {
+        HEM_WARN("open %s: %s", p, warning);
+    }
+    hem_prefs_add_recent(&app->prefs, p);
+    HEM_INFO("project %s opened (%s, %s)", p, pr.info.title, hem_project_state_name(pr.info.state));
+    hem_project_free(&pr);
+    return 0;
+}
+
+/* File > Export > Scene (.json): the scene alone, for other tools and older HEM; the open
+ * file stays the scene's file. */
+static void export_scene(App *app) {
+    HemSim *sim = &app->sim;
+    if (!sim->has_scene) {
+        return;
+    }
+    char path[sizeof app->path_edit];
+    char name[160];
+    snprintf(name, sizeof name, "%s.json", sim->scene.name[0] ? sim->scene.name : "scene");
+    for (char *q = name; *q; ++q) {
+        if (*q == '/' || *q == '\\' || *q == ':') {
+            *q = '_';
+        }
+    }
+    const HemDialogResult r = hem_dialog_save_json("Export scene", name, path, sizeof path);
+    if (r == HEM_DIALOG_UNAVAILABLE) {
+        HEM_WARN("no native file dialog available (on Linux install zenity or kdialog)");
+        return;
+    }
+    if (r != HEM_DIALOG_OK) {
+        return;
+    }
+    char err[512];
+    if (hem_scene_save_json(&sim->scene, path, err, sizeof err) != 0) {
+        HEM_FAIL("export: %s", err);
+        return;
+    }
+    HEM_INFO("scene exported to %s", path);
+    hem_app_notice(app, HEM_COL_ACCENT, "Scene written to %s", path);
+}
+
 static void window_toggle(App *app, HemWinKind kind, int view_mode) {
     if (kind != HEM_WIN_VIEW) {
         for (int i = 0; i < app->n_wins; ++i) {
@@ -3659,9 +5795,20 @@ static void window_toggle(App *app, HemWinKind kind, int view_mode) {
     }
 }
 
+/* A window's layer presents inside Core Animation's transaction only while it is resized
+ * live (macOS; nothing elsewhere): App.w's window, on or off. */
+static void live_transaction(App *app, int on) {
+    hem_glfw_surface_sync_scale(app->w->window); /* Retina: frames at their real size */
+    if (app->w->live.transaction != on) {
+        hem_glfw_surface_transaction(app->w->window, on, HEM_COL_BG);
+        app->w->live.transaction = on;
+    }
+}
+
 /* One frame of view window i: its input, layout, contents and picture (written to `shot`
- * when given). */
-static void window_frame(App *app, int i, const char *shot, float t) {
+ * when given). `light`: a frame drawn while the window is resized (live_resize.h), which
+ * keeps the field pictures it has instead of updating them from the solver. */
+static void window_frame(App *app, int i, const char *shot, float t, int light) {
     HemWin *w = app->wins[i];
     const int main_mode = w->st.view_mode; /* the main window's, before the swap */
     win_enter(app, i);
@@ -3681,14 +5828,15 @@ static void window_frame(App *app, int i, const char *shot, float t) {
         configure_surface(app);
     }
     follow_display_scale(app);
+    live_transaction(app, light && hem_glfw_in_live_resize(app->w->window));
     if (app->w->configured) {
         if (w->kind == HEM_WIN_VIEW) {
             compute_layout(app);
-            if (app->w->view_mode == 0 || app->w->view_mode == 3) {
+            if (!light && (app->w->view_mode == 0 || app->w->view_mode == 3)) {
                 hem_slice_update(app->w->slice, &app->sim, &app->w->view, app->w->cursor_u,
                                  app->w->cursor_v, &app->tl);
             }
-            if (app->w->view_mode == 3 && main_mode != 3 &&
+            if (!light && app->w->view_mode == 3 && main_mode != 3 &&
                 app->prefs.volume.mode != HEM_VOLUME_OFF) {
                 hem_volume_update(&app->volume, &app->sim, &app->w->view, &app->prefs.volume);
             }
@@ -3706,12 +5854,16 @@ static void window_frame(App *app, int i, const char *shot, float t) {
                          w->kind == HEM_WIN_VIEW ? view_mode_title(app->w->view_mode)
                                                  : hem_win_kind_title(w->kind),
                          "");
-            hem_a11y_ui_begin(app->w->a11y_ui, app->a11y_on && app->w->a11y_ui != NULL, wt,
+            const int tree = app->a11y_on || hem_agent_wants_ui(app);
+            hem_a11y_ui_begin(app->w->a11y_ui, tree && app->w->a11y_ui != NULL, wt,
                               (float)app->w->fb_w, (float)app->w->fb_h);
         }
         hem_panels_build_window(app, (int)w->kind);
-        if (hem_a11y_ui_end() && app->w->a11y) {
-            hem_a11y_adapter_update(app->w->a11y);
+        if (hem_a11y_ui_end()) {
+            hem_agent_ui_changed(app);
+            if (app->w->a11y) {
+                hem_a11y_adapter_update(app->w->a11y);
+            }
         }
         if (app->request_dock_current) {
             w->closing = 1;
@@ -3841,6 +5993,68 @@ static int run_a11y_adapter_test(int missing, int hold) {
     return failed;
 }
 
+/* ------------------------------------------------------------------ brand check */
+
+/* `hem --brand-check` (gui.smoke_start, gui.smoke_about and the gui.brand_* tests): on the last
+ * frame, the HARCORP wordmark must have been drawn, at least HEM_UI_BRAND_MIN_H logical px
+ * tall, whole inside the room it was given and the window, and over nothing drawn next to
+ * it: the size and overlap rules of the accessibility check (1.4.4, a11y.h) applied to the
+ * logo. Returns the number of problems. */
+static int brand_overlap(HemA11yRect a, HemA11yRect b) {
+    return a.x + 1.0f < b.x + b.w && b.x + 1.0f < a.x + a.w && a.y + 1.0f < b.y + b.h &&
+           b.y + 1.0f < a.y + a.h;
+}
+
+static int brand_inside(struct nk_rect r, struct nk_rect box) {
+    return r.x >= box.x - 1.0f && r.y >= box.y - 1.0f && r.x + r.w <= box.x + box.w + 1.0f &&
+           r.y + r.h <= box.y + box.h + 1.0f;
+}
+
+static int brand_check(const App *app) {
+    static const char *const where[HEM_BRAND_PLACES] = {"welcome header", "About"};
+    const HemBrand *b = &app->brand;
+    const float s = app->w->scale > 0.0f ? app->w->scale : 1.0f;
+    const struct nk_rect win = nk_rect(0.0f, 0.0f, (float)app->w->fb_w, (float)app->w->fb_h);
+    int bad = 0, drawn = 0;
+    for (int p = 0; p < HEM_BRAND_PLACES; ++p) {
+        if (!b->drawn[p]) {
+            continue;
+        }
+        ++drawn;
+        const struct nk_rect r = b->at[p];
+        const float h = r.h / s;
+        if (h < HEM_UI_BRAND_MIN_H - 0.01f) {
+            HEM_FAIL("brand: %s: the wordmark is %.1f logical px tall, under %.0f", where[p],
+                     (double)h, (double)HEM_UI_BRAND_MIN_H);
+            ++bad;
+        }
+        if (!brand_inside(r, b->room[p]) || !brand_inside(r, win)) {
+            HEM_FAIL("brand: %s: the wordmark at (%.0f, %.0f) %.0f x %.0f px is cut off", where[p],
+                     (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+            ++bad;
+        }
+        const HemA11yRect a = {r.x, r.y, r.w, r.h};
+        for (int i = 0; i < b->n_beside[p]; ++i) {
+            const struct nk_rect n = b->beside[p][i];
+            if (brand_overlap(a, (HemA11yRect){n.x, n.y, n.w, n.h})) {
+                HEM_FAIL("brand: %s: the wordmark overlaps what is drawn at (%.0f, %.0f) "
+                         "%.0f x %.0f px",
+                         where[p], (double)n.x, (double)n.y, (double)n.w, (double)n.h);
+                ++bad;
+            }
+        }
+        printf("brand: %s: %.0f x %.0f px (%.1f logical px tall, least %.0f) at scale %.2f in a "
+               "%d x %d window, %d neighbours, %s\n",
+               where[p], (double)r.w, (double)r.h, (double)h, (double)HEM_UI_BRAND_MIN_H, (double)s,
+               app->w->fb_w, app->w->fb_h, b->n_beside[p], bad ? "FAILED" : "ok");
+    }
+    if (!drawn) {
+        HEM_FAIL("brand: the wordmark was not drawn (no room for it at its least size)");
+        ++bad;
+    }
+    return bad;
+}
+
 /* ------------------------------------------------------------------ accessibility test */
 
 /* `hem --a11y-test` (gui.a11y, and gui.a11y_size at 200 %): the keyboard walks the window the
@@ -3851,8 +6065,29 @@ static int run_a11y_adapter_test(int missing, int hold) {
 typedef struct A11yTest {
     int on;
     int step, wait, k, want, n_main, n_modal, saved_focus, fails, done, have_prev;
+    int sheet_i;    /* the sheet of k_a11y_sheets being checked */
+    int start;      /* the control with the ring when the sheet opened (0: none) */
+    int close_seen; /* Tab reached the sheet's Close or Cancel button */
     HemA11yRect prev;
 } A11yTest;
+
+/* Every sheet, opened in turn: each is checked for controls out of view, Tabbed round (it
+ * must reach a way to close it), and closed with Esc. */
+typedef struct A11ySheet {
+    HemSheet sheet;
+    const char *name;
+} A11ySheet;
+
+static const A11ySheet k_a11y_sheets[] = {
+    {HEM_SHEET_SETTINGS, "Settings"},
+    {HEM_SHEET_ABOUT, "About HEM"},
+    {HEM_SHEET_SHORTCUTS, "Keyboard shortcuts"},
+    {HEM_SHEET_VALIDATION, "Validation report"},
+    {HEM_SHEET_OPEN_PATH, "Open scene"},
+    {HEM_SHEET_SAVE_PATH, "Save scene as"},
+    {HEM_SHEET_PALETTE, "Find a command"},
+};
+#define A11Y_SHEETS ((int)(sizeof k_a11y_sheets / sizeof k_a11y_sheets[0]))
 
 static A11yTest g_a11y;
 static HemUiAudit g_a11y_audit; /* large: keep off the stack */
@@ -3896,6 +6131,17 @@ static const HemUiAuditItem *a11y_focused(const HemUiFocus *ring) {
     return NULL;
 }
 
+/* The name of control `index` of `ring` in the accessibility tree ("" when it has none). */
+static const char *a11y_name_of(const App *app, const HemUiFocus *ring, int index) {
+    const HemA11yTree *t = hem_a11y_ui_tree(app->main_w.a11y_ui);
+    for (int k = 0; t && k < t->n; ++k) {
+        if (t->nodes[k].ring == ring && t->nodes[k].ring_index == index) {
+            return t->nodes[k].name;
+        }
+    }
+    return "";
+}
+
 /* fully inside its panel's visible area and the window (1 px slack) */
 static int a11y_in_view(const App *app, const HemUiAuditItem *it) {
     const struct nk_rect h = it->hit, c = it->clip;
@@ -3903,6 +6149,59 @@ static int a11y_in_view(const App *app, const HemUiAuditItem *it) {
     return h.w > 0.0f && h.h > 0.0f && h.x >= c.x - 1.0f && h.y >= c.y - 1.0f &&
            h.x + h.w <= c.x + c.w + 1.0f && h.y + h.h <= c.y + c.h + 1.0f && h.x >= -1.0f &&
            h.y >= -1.0f && h.x + h.w <= W + 1.0f && h.y + h.h <= H + 1.0f;
+}
+
+/* 1.4.4 and 1.4.10 at any size: a control stays in its own area. The areas are the header,
+ * the side columns, the log, the view's toolbar and timeline, then the view; a control's
+ * area is the first of these its centre is in, it must lie wholly inside it (1 px slack),
+ * and it must not reach into any other area listed before the view (a toolbar button over
+ * the Simulation panel fails). */
+static void a11y_check_regions(App *app, const HemUiFocus *ring) {
+    const HemRect areas[] = {app->w->r_status,  app->w->r_left,     app->w->r_right, app->w->r_log,
+                             app->w->r_toolbar, app->w->r_timeline, app->w->r_view};
+    static const char *const names[] = {"header",  "left column", "right column", "log",
+                                        "toolbar", "timeline",    "view"};
+    const int n_areas = (int)(sizeof areas / sizeof areas[0]);
+    int bad = 0, n = 0;
+    for (int i = 0; i < g_a11y_audit.n; ++i) {
+        const HemUiAuditItem *it = &g_a11y_audit.items[i];
+        if (it->ring_of != ring || !a11y_in_view(app, it)) {
+            continue;
+        }
+        ++n;
+        const struct nk_rect h = it->hit;
+        const float cx = h.x + 0.5f * h.w, cy = h.y + 0.5f * h.h;
+        int home = -1;
+        for (int k = 0; k < n_areas && home < 0; ++k) {
+            const HemRect r = areas[k];
+            if (r.w > 0.0f && r.h > 0.0f && cx >= r.x && cx < r.x + r.w && cy >= r.y &&
+                cy < r.y + r.h) {
+                home = k;
+            }
+        }
+        if (home < 0) {
+            continue; /* the window's own chrome outside every area */
+        }
+        const HemRect r = areas[home];
+        const int out = h.x < r.x - 1.0f || h.y < r.y - 1.0f || h.x + h.w > r.x + r.w + 1.0f ||
+                        h.y + h.h > r.y + r.h + 1.0f;
+        int into = -1;
+        for (int k = 0; k < n_areas - 1 && into < 0; ++k) {
+            const HemRect o = areas[k];
+            if (k != home && o.w > 0.0f && o.h > 0.0f && h.x < o.x + o.w - 1.0f &&
+                o.x < h.x + h.w - 1.0f && h.y < o.y + o.h - 1.0f && o.y < h.y + h.h - 1.0f) {
+                into = k;
+            }
+        }
+        if (out || into >= 0) {
+            const HemA11yRect ar = a11y_rect(app, h);
+            a11y_fail("1.4.10 reflow: control %d (%s) at (%.0f, %.0f) %s the %s", it->index,
+                      it->panel ? it->panel : "?", (double)ar.x, (double)ar.y,
+                      into >= 0 ? "reaches into" : "runs out of", names[into >= 0 ? into : home]);
+            ++bad;
+        }
+    }
+    printf("a11y: %d controls checked to stay in their areas, %d do not\n", n, bad);
 }
 
 /* 2.5.8 target size, and controls drawn over one another (1.4.4 at a larger size) */
@@ -3931,6 +6230,68 @@ static void a11y_check_targets(App *app, const HemUiFocus *ring) {
         }
     }
     printf("a11y: %d controls in view checked for size and overlap\n", n);
+}
+
+/* 1.4.4 at any size, nothing drawn over another: no two labels drawn straight on a view's
+ * canvas (captions, axis names, hints) cover each other. */
+static void a11y_check_texts(App *app) {
+    int bad = 0;
+    for (int i = 0; i < g_a11y_audit.n_texts; ++i) {
+        for (int j = i + 1; j < g_a11y_audit.n_texts; ++j) {
+            const HemA11yRect a = a11y_rect(app, g_a11y_audit.texts[i].r);
+            const HemA11yRect b = a11y_rect(app, g_a11y_audit.texts[j].r);
+            if (hem_a11y_collide(a, b)) {
+                a11y_fail("1.4.4 resize text: \"%s\" at (%.0f, %.0f) and \"%s\" at (%.0f, %.0f) "
+                          "are drawn over one another",
+                          g_a11y_audit.texts[i].text, (double)a.x, (double)a.y,
+                          g_a11y_audit.texts[j].text, (double)b.x, (double)b.y);
+                ++bad;
+            }
+        }
+    }
+    printf("a11y: %d labels on the views checked for overlap, %d overlap\n", g_a11y_audit.n_texts,
+           bad);
+}
+
+/* `hem --draw-check` (gui.smoke_many_sources): on the last frame, no two labels drawn on the
+ * view cover each other, by the accessibility check's rule (1.4.4, a11y.h), and none went
+ * unchecked. */
+static HemUiAudit g_draw_audit; /* large: keep off the stack */
+
+static void draw_check_begin(void) {
+    g_draw_audit.n = 0;
+    g_draw_audit.n_overlays = 0;
+    g_draw_audit.n_texts = 0;
+    g_draw_audit.n_texts_lost = 0;
+    g_draw_audit.n_patches = 0;
+    g_draw_audit.on = 1;
+    hem_ui_audit_set(&g_draw_audit);
+}
+
+static int draw_check_texts(const App *app) {
+    hem_ui_audit_set(NULL);
+    int bad = 0;
+    for (int i = 0; i < g_draw_audit.n_texts; ++i) {
+        for (int j = i + 1; j < g_draw_audit.n_texts; ++j) {
+            const HemA11yRect a = a11y_rect(app, g_draw_audit.texts[i].r);
+            const HemA11yRect b = a11y_rect(app, g_draw_audit.texts[j].r);
+            if (hem_a11y_collide(a, b)) {
+                HEM_FAIL("draw check: \"%s\" at (%.0f, %.0f) and \"%s\" at (%.0f, %.0f) are "
+                         "drawn over one another",
+                         g_draw_audit.texts[i].text, (double)a.x, (double)a.y,
+                         g_draw_audit.texts[j].text, (double)b.x, (double)b.y);
+                ++bad;
+            }
+        }
+    }
+    if (g_draw_audit.n_texts_lost > 0) {
+        HEM_FAIL("draw check: %d more labels than the check holds (%d)", g_draw_audit.n_texts_lost,
+                 HEM_UI_AUDIT_TEXTS_MAX);
+        ++bad;
+    }
+    printf("draw check: %d labels on the view checked for overlap, %d overlap\n",
+           g_draw_audit.n_texts + g_draw_audit.n_texts_lost, bad);
+    return bad;
 }
 
 /* After a Tab: the control with the ring is the expected one, its ring is drawn, it is in
@@ -3989,9 +6350,12 @@ static void a11y_check_tree(App *app, const HemUiFocus *ring) {
     if (!field || !field->description[0]) {
         a11y_fail("1.1.1 non-text content: the field view has no description in words");
     }
-    if (!plot || !strstr(plot->description, "peak")) {
+    /* (a compact window may have closed the right column, plot and all, to a drawer: there
+     * is no plot on screen then, so nothing to describe) */
+    const int plot_shown = app->main_w.layout->right == HEM_PANEL_OPEN;
+    if (plot_shown && (!plot || !strstr(plot->description, "peak"))) {
         a11y_fail("1.1.1 non-text content: the probe plot has no summary with its peaks");
-    } else {
+    } else if (plot) {
         int cells = 0, table = 0;
         for (int k = 0; k < t->n; ++k) {
             if (t->nodes[k].role == HEM_A11Y_TABLE && t->nodes[k].parent == plot->id) {
@@ -4037,6 +6401,10 @@ static void a11y_check_focus(App *app, const HemUiFocus *ring, int modal) {
     if (!it->drawn) {
         a11y_fail("2.4.7 focus visible: control %d at (%.0f, %.0f) has no ring drawn", it->index,
                   (double)r.x, (double)r.y);
+    } else if (!it->ring_whole) {
+        a11y_fail("2.4.7 focus visible: control %d in %s at (%.0f, %.0f) has its ring cut off "
+                  "by the edge of its panel",
+                  it->index, it->panel, (double)r.x, (double)r.y);
     }
     if (!a11y_in_view(app, it)) {
         /* the whole control, not just part of it: 2.4.12 (AAA), above 2.4.11's "not entirely
@@ -4088,6 +6456,7 @@ static void a11y_before(App *app) {
     }
     g_a11y_audit.n = 0;
     g_a11y_audit.n_overlays = 0;
+    g_a11y_audit.n_texts = 0;
     g_a11y_audit.on = 1;
     hem_ui_audit_set(&g_a11y_audit);
     if (g_a11y.wait > 0) {
@@ -4095,10 +6464,11 @@ static void a11y_before(App *app) {
     }
     switch (g_a11y.step) {
     case 1: /* the main window, Tab by Tab, once round and back to the first */
-    case 4: /* the Settings sheet, Tab by Tab */
+    case 4: /* the open sheet, Tab by Tab from where its ring starts */
     case 7: /* the "Discard this run?" dialog */
         g_a11y.k++;
-        g_a11y.want = (g_a11y.k - 1) % (g_a11y.step == 1 ? g_a11y.n_main : g_a11y.n_modal) + 1;
+        g_a11y.want = g_a11y.step == 1 ? g_a11y.n_main : g_a11y.n_modal; /* the ring's length */
+        g_a11y.want = ((g_a11y.step == 4 ? g_a11y.start : 0) + g_a11y.k - 1) % g_a11y.want + 1;
         a11y_key(app, GLFW_KEY_TAB, 0);
         g_a11y.wait = 2; /* a frame to scroll it into view, one to look */
         break;
@@ -4110,7 +6480,7 @@ static void a11y_before(App *app) {
         break;
     case 3: /* a sheet opens over the panels */
         g_a11y.saved_focus = app->w->focus.focus;
-        hem_sheet_open(app, HEM_SHEET_SETTINGS);
+        hem_sheet_open(app, k_a11y_sheets[g_a11y.sheet_i].sheet);
         g_a11y.wait = 3;
         break;
     case 5: /* Esc closes it: the ring is back where it was */
@@ -4143,6 +6513,7 @@ static void a11y_after(App *app, AppArgs *args) {
         return;
     }
     const HemUiFocus *main_ring = &app->main_w.focus, *modal_ring = &app->main_w.modal_focus;
+    const char *sheet = k_a11y_sheets[g_a11y.sheet_i < A11Y_SHEETS ? g_a11y.sheet_i : 0].name;
     switch (g_a11y.step) {
     case 0:
         g_a11y.n_main = a11y_count(main_ring);
@@ -4154,7 +6525,9 @@ static void a11y_after(App *app, AppArgs *args) {
             break;
         }
         a11y_check_targets(app, main_ring);
+        a11y_check_regions(app, main_ring);
         a11y_check_tree(app, main_ring);
+        a11y_check_texts(app);
         /* a notice stays up over the view while the ring goes round */
         hem_app_notice(app, HEM_COL_ACCENT, "Checking the keyboard focus");
         app->notice_until = glfwGetTime() + 3600.0;
@@ -4170,40 +6543,82 @@ static void a11y_after(App *app, AppArgs *args) {
         a11y_check_focus(app, main_ring, 0);
         g_a11y.step = 3;
         break;
-    case 3:
+    case 3: {
+        const HemSheet want = k_a11y_sheets[g_a11y.sheet_i].sheet;
         g_a11y.n_modal = a11y_count(modal_ring);
-        printf("a11y: %d controls in the Settings sheet\n", g_a11y.n_modal);
+        printf("a11y: %d controls in the %s sheet\n", g_a11y.n_modal, sheet);
+        g_a11y.step = 5; /* unless it can be Tabbed through: close it */
+        if (app->sheet != (int)want) {
+            a11y_fail("2.1.1 keyboard: the %s sheet did not open", sheet);
+            break;
+        }
         for (int i = 0; i < g_a11y_audit.n; ++i) {
             if (g_a11y_audit.items[i].ring_of == main_ring && g_a11y_audit.items[i].drawn) {
                 a11y_fail("2.4.11 focus not obscured: the panels' ring is drawn behind a sheet");
             }
         }
+        /* every control of the sheet wholly on the screen: none laid out past the card (a
+         * Close button drawn below the window can be neither seen nor clicked) */
+        for (int i = 0; i < g_a11y_audit.n; ++i) {
+            const HemUiAuditItem *it = &g_a11y_audit.items[i];
+            if (it->ring_of == modal_ring && !a11y_in_view(app, it)) {
+                const HemA11yRect r = a11y_rect(app, it->hit);
+                a11y_fail("2.4.12 focus not obscured (enhanced): control %d of the %s sheet at "
+                          "(%.0f, %.0f) %.0f x %.0f is not wholly in the window",
+                          it->index, sheet, (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+            }
+        }
+        if (want == HEM_SHEET_PALETTE) {
+            /* the search field has the cursor as the palette opens: typing needs no Tab, and
+             * Esc (checked next) closes it */
+            if (!hem_ui_text_editing(app->w->nk)) {
+                a11y_fail("2.1.1 keyboard: the %s sheet's search field does not have the "
+                          "keyboard focus",
+                          sheet);
+            }
+            break;
+        }
         if (g_a11y.n_modal < 1) {
-            a11y_fail("2.1.1 keyboard: the Settings sheet has no control that takes the focus");
-            g_a11y.step = 9;
+            a11y_fail("2.1.1 keyboard: the %s sheet has no control that takes the focus", sheet);
             break;
         }
         a11y_check_targets(app, modal_ring);
         a11y_check_tree(app, modal_ring);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        g_a11y.start = f ? f->index : 0; /* the path prompt's field has it on opening */
         g_a11y.k = 0;
         g_a11y.have_prev = 0;
+        g_a11y.close_seen = 0;
         g_a11y.step = 4;
         break;
-    case 4:
+    }
+    case 4: {
         a11y_check_focus(app, modal_ring, 1);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        if (f) {
+            const char *name = a11y_name_of(app, modal_ring, f->index);
+            g_a11y.close_seen |= strcmp(name, "Close") == 0 || strcmp(name, "Cancel") == 0;
+        }
         if (g_a11y.k == g_a11y.n_modal + 1) {
+            if (!g_a11y.close_seen) {
+                a11y_fail("2.1.1 keyboard: Tab does not reach a Close or Cancel button in the "
+                          "%s sheet",
+                          sheet);
+            }
             g_a11y.step = 5;
         }
         break;
+    }
     case 5:
         if (app->sheet != HEM_SHEET_NONE) {
-            a11y_fail("2.1.2 no keyboard trap: Esc did not close the sheet");
+            a11y_fail("2.1.2 no keyboard trap: Esc did not close the %s sheet", sheet);
+            app->sheet = HEM_SHEET_NONE;
         }
         if (app->w->focus.focus != g_a11y.saved_focus) {
-            a11y_fail("2.4.3 focus order: after the sheet closed the ring is on %d, not %d",
-                      app->w->focus.focus, g_a11y.saved_focus);
+            a11y_fail("2.4.3 focus order: after the %s sheet closed the ring is on %d, not %d",
+                      sheet, app->w->focus.focus, g_a11y.saved_focus);
         }
-        g_a11y.step = 6;
+        g_a11y.step = ++g_a11y.sheet_i < A11Y_SHEETS ? 3 : 6;
         break;
     case 6:
         g_a11y.n_modal = a11y_count(modal_ring);
@@ -4214,16 +6629,26 @@ static void a11y_after(App *app, AppArgs *args) {
             g_a11y.step = 8;
             break;
         }
+        a11y_check_targets(app, modal_ring);
         g_a11y.k = 0;
         g_a11y.have_prev = 0;
+        g_a11y.close_seen = 0;
         g_a11y.step = 7;
         break;
-    case 7:
+    case 7: {
         a11y_check_focus(app, modal_ring, 1);
+        const HemUiAuditItem *f = a11y_focused(modal_ring);
+        if (f) { /* the dialog has a visible way out, not only Esc */
+            g_a11y.close_seen |= strcmp(a11y_name_of(app, modal_ring, f->index), "Cancel") == 0;
+        }
         if (g_a11y.k == g_a11y.n_modal) {
+            if (!g_a11y.close_seen) {
+                a11y_fail("2.1.1 keyboard: Tab does not reach a Cancel button in the dialog");
+            }
             g_a11y.step = 8;
         }
         break;
+    }
     case 8:
         if (app->confirm_open) {
             a11y_fail("2.1.2 no keyboard trap: Esc did not cancel the dialog");
@@ -4278,11 +6703,481 @@ static void a11y_after(App *app, AppArgs *args) {
     }
 }
 
+/* ------------------------------------------------------------------ live resize */
+
+/* While the user drags a window's edge, macOS and Windows run their own event loop inside
+ * glfwPollEvents and the frame loop stops; the system would stretch the last frame. GLFW's
+ * framebuffer-size and window-refresh callbacks draw whole frames at the new size instead,
+ * when live_resize.h says it is safe (DESIGN.md "Resizing a window"). */
+
+static char g_main_title[128]; /* the main window's name in its accessibility tree */
+
+/* The UI's clock for a frame (animations, the focus ring's frame). Returns the time step. */
+static double ui_clock(App *app, double fixed_dt) {
+    const double now = glfwGetTime();
+    const double dt =
+        fixed_dt > 0.0 ? fixed_dt : (app->t_ui_last > 0.0 ? now - app->t_ui_last : 1.0 / 60.0);
+    hem_app_update_display(app); /* glass solid, reduced motion: this frame */
+    hem_ui_frame(dt);
+    hem_ui_focus_use(&app->w->focus, app->w->scale); /* the main window's ring */
+    hem_ui_set_window_size((float)app->w->fb_w, (float)app->w->fb_h);
+    app->t_ui_last = now;
+    return dt;
+}
+
+/* The main window's UI for this frame: panels, menus and sheets, with its accessibility tree
+ * (for screen readers, or while an agent reads it: app_ui_tree, hem://ui/tree; not built at
+ * all otherwise). */
+static void build_main_ui(App *app) {
+    hem_brand_frame_begin(&app->brand);
+    hem_a11y_ui_begin(app->w->a11y_ui, app->a11y_on || hem_agent_wants_ui(app), g_main_title,
+                      (float)app->w->fb_w, (float)app->w->fb_h);
+    hem_panels_build(app);
+    if (hem_a11y_ui_end()) {
+        hem_agent_ui_changed(app);
+        if (app->w->a11y) {
+            hem_a11y_adapter_update(app->w->a11y); /* only works while a screen reader listens */
+        }
+    }
+}
+
+static void json_name(FILE *f, const char *s) {
+    for (; *s; ++s) {
+        if (*s == '"' || *s == '\\') {
+            fputc('\\', f);
+        }
+        if ((unsigned char)*s >= 0x20) {
+            fputc(*s, f);
+        }
+    }
+}
+
+/* --layout-out: App.w's layout as JSON: the GLFW platform, the window's size and content
+ * scale, the primary display's work area, on macOS its backingScaleFactor and the CAMetalLayer's
+ * contentsScale, the framebuffer, the UI scale, the areas compute_layout gave and the bounds of
+ * every UI window built this frame. */
+static int write_layout(const App *app, const char *path) {
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        HEM_FAIL("layout: cannot write %s", path);
+        return -1;
+    }
+    const HemWindow *w = app->w;
+    const struct {
+        const char *name;
+        HemRect r;
+    } rects[] = {
+        {"status", w->r_status},     {"left", w->r_left},     {"right", w->r_right},
+        {"log", w->r_log},           {"view", w->r_view},     {"slice", w->r_slice},
+        {"timeline", w->r_timeline}, {"scene", w->r_scene},   {"props", w->r_props},
+        {"sim", w->r_sim},           {"probes", w->r_probes}, {"agent", w->r_agent},
+    };
+    /* what the HiDPI checks (tests/gui/hidpi_*.py) compare: the window in screen coordinates,
+     * the content scale the system reports and, on macOS, the scale of the window's backing
+     * store and of the CAMetalLayer that shows its frames */
+    static const struct {
+        int id;
+        const char *name;
+    } platforms[] = {{GLFW_PLATFORM_COCOA, "cocoa"},
+                     {GLFW_PLATFORM_WIN32, "win32"},
+                     {GLFW_PLATFORM_WAYLAND, "wayland"},
+                     {GLFW_PLATFORM_X11, "x11"},
+                     {GLFW_PLATFORM_NULL, "null"}};
+    const int platform = glfwGetPlatform();
+    const char *platform_name = "unknown";
+    for (size_t k = 0; k < sizeof platforms / sizeof platforms[0]; ++k) {
+        if (platforms[k].id == platform) {
+            platform_name = platforms[k].name;
+        }
+    }
+    int win_w = 0, win_h = 0;
+    float cx = 1.0f, cy = 1.0f;
+    double backing = 0.0, contents = 0.0;
+    glfwGetWindowSize(w->window, &win_w, &win_h);
+    glfwGetWindowContentScale(w->window, &cx, &cy);
+    const int have_layer = hem_glfw_surface_scales(w->window, &backing, &contents) == 0;
+    int wa_x = 0, wa_y = 0, wa_w = 0, wa_h = 0; /* the primary display's usable area */
+    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    if (monitor) {
+        glfwGetMonitorWorkarea(monitor, &wa_x, &wa_y, &wa_w, &wa_h);
+    }
+    fprintf(f, "{\n  \"platform\": \"%s\",\n  \"window\": [%d, %d],\n", platform_name, win_w,
+            win_h);
+    fprintf(f, "  \"workarea\": [%d, %d, %d, %d],\n", wa_x, wa_y, wa_w, wa_h);
+    fprintf(f, "  \"content_scale\": [%.3f, %.3f],\n", (double)cx, (double)cy);
+    if (have_layer) {
+        fprintf(f, "  \"backing_scale_factor\": %.3f,\n  \"contents_scale\": %.3f,\n", backing,
+                contents);
+    } else {
+        fprintf(f, "  \"backing_scale_factor\": null,\n  \"contents_scale\": null,\n");
+    }
+    fprintf(f, "  \"framebuffer\": [%d, %d],\n  \"scale\": %.3f,\n  \"rects\": {", w->fb_w, w->fb_h,
+            (double)w->scale);
+    for (size_t k = 0; k < sizeof rects / sizeof rects[0]; ++k) {
+        const HemRect r = rects[k].r;
+        fprintf(f, "%s\n    \"%s\": [%.2f, %.2f, %.2f, %.2f]", k ? "," : "", rects[k].name,
+                (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+    }
+    fprintf(f, "\n  },\n  \"windows\": [");
+    int n = 0;
+    for (const struct nk_window *win = w->nk->begin; win; win = win->next) {
+        if (win->seq != w->nk->seq || (win->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED))) {
+            continue; /* not built this frame, or not shown */
+        }
+        fprintf(f, "%s\n    {\"name\": \"", n++ ? "," : "");
+        json_name(f, win->name_string);
+        fprintf(f, "\", \"bounds\": [%.2f, %.2f, %.2f, %.2f]}", (double)win->bounds.x,
+                (double)win->bounds.y, (double)win->bounds.w, (double)win->bounds.h);
+    }
+    fprintf(f, "\n  ]\n}\n");
+    if (fclose(f) != 0) {
+        HEM_FAIL("layout: cannot write %s", path);
+        return -1;
+    }
+    HEM_INFO("layout: wrote %s (%dx%d, %d UI windows)", path, w->fb_w, w->fb_h, n);
+    return 0;
+}
+
+static void live_redraw(App *app, GLFWwindow *gw, HemLiveCause cause);
+
+/* --resize-test: what the frames drawn during the resize leave behind (screenshots of the
+ * first and last sizes, the last frame's layout). */
+static void live_test_outputs(App *app) {
+    const int k = g_rt.step;
+    if (g_rt.shot && k < g_rt.n && (k == 0 || k == g_rt.n - 1) && !g_rt.shot_done[k]) {
+        char path[1100];
+        snprintf(path, sizeof path, "%s_%dx%d.png", g_rt.shot, app->w->fb_w, app->w->fb_h);
+        g_rt.shot_done[k] = 1;
+        if (screenshot(app, path) != 0) {
+            HEM_FAIL("resize test: cannot write %s", path);
+            g_rt.failed = 1;
+        }
+    }
+    if (g_rt.layout && k == g_rt.n && write_layout(app, g_rt.layout) != 0) {
+        g_rt.failed = 1;
+    }
+}
+
+/* A whole frame of the main window from a resize callback, inside the loop's wait for events:
+ * the input so far, the layout at the new size, the UI and the view as they are. The solver,
+ * the world, the timeline and the field pictures wait for the loop; the 3D view draws as it
+ * does while it is turned (prepare_frame). */
+static void live_frame_main(App *app) {
+    input_finish(app); /* the wait's events so far are this frame's */
+    int fw, fh;
+    glfwGetFramebufferSize(app->w->window, &fw, &fh);
+    if (fw != app->w->fb_w || fh != app->w->fb_h) {
+        configure_surface(app);
+    }
+    follow_display_scale(app);
+    live_transaction(app, hem_glfw_in_live_resize(app->w->window));
+    if (app->w->configured) {
+        compute_layout(app);
+        ui_clock(app, 0.0);
+        const int last = g_rt.n > 0 && g_rt.step == g_rt.n;
+        if (last && g_rt.draw_check) {
+            draw_check_begin();
+        }
+        build_main_ui(app);
+        if (last && g_rt.draw_check && draw_check_texts(app) > 0) {
+            g_rt.failed = 1;
+        }
+        if (g_rt.step >= 0 && !g_rt.poked) {
+            /* the test: a callback inside this frame must be refused, never drawn */
+            g_rt.poked = 1;
+            live_redraw(app, app->w->window, HEM_LIVE_CAUSE_REFRESH);
+        }
+        prepare_frame(app, (float)(glfwGetTime() - app->t_start));
+        if (present_frame(app) == 0 && g_rt.step >= 0) {
+            live_test_outputs(app);
+        }
+    }
+    nk_clear(app->w->nk);
+    nk_input_begin(app->w->nk); /* the wait goes on: its next events are the next frame's */
+    app->w->scroll_px_y = 0.0;
+}
+
+/* A window's framebuffer changed size, or the system asked for its contents: draw it now, at
+ * the size it has, when that is safe; otherwise the loop's next frame draws it. */
+static void live_redraw(App *app, GLFWwindow *gw, HemLiveCause cause) {
+    int i = -1;
+    if (gw != app->main_w.window) {
+        for (i = 0; i < app->n_wins && app->wins[i]->st.window != gw; ++i) {
+        }
+        if (i >= app->n_wins) {
+            return; /* a view window being made or closed */
+        }
+    }
+    HemWindow *hw = i < 0 ? &app->main_w : &app->wins[i]->st;
+    int fw = 0, fh = 0;
+    glfwGetFramebufferSize(gw, &fw, &fh);
+    const HemLiveAction a = hem_live_ask(&app->live, &hw->live, fw, fh);
+    HEM_DEBUG("live resize: %s %dx%d in window %d: %s",
+              cause == HEM_LIVE_CAUSE_SIZE ? "size" : "refresh", fw, fh, i + 1,
+              hem_live_action_name(a));
+    if (a == HEM_LIVE_BUSY || a == HEM_LIVE_DEFER) {
+        app->t_active = glfwGetTime(); /* the loop draws the new size next, without idling */
+        return;
+    }
+    if (a != HEM_LIVE_DRAW || app->w != &app->main_w || !hw->surface) {
+        return;
+    }
+    hem_live_frame_begin(&app->live);
+    app->live_callback = 1;
+    if (i < 0) {
+        live_frame_main(app);
+    } else {
+        window_frame(app, i, NULL, (float)(glfwGetTime() - app->t_start), 1);
+    }
+    app->live_callback = 0;
+    hem_live_frame_end(&app->live);
+    hem_live_drawn(&app->live, &hw->live, cause, hw->fb_w, hw->fb_h);
+    app->t_active = glfwGetTime();
+    app->t_live_drawn = app->t_active;
+}
+
+/* The modal tick (platform/modal_tick.h): while the system runs a loop of its own (a menu of
+ * the menu bar held open, a window moved or resized, an open or save panel), the frame loop is
+ * held inside its wait for events and nothing steps the solver. The tick keeps coming then;
+ * when the loop has started no frame for 50 ms and a run is going on, it steps the solver as
+ * the loop does and draws the frame the live-resize way. It never nests in a frame and never
+ * acts while the loop runs. */
+static void modal_frame(App *app) {
+    hem_sim_frame(&app->sim);
+    hem_world_run_frame(&app->world);
+    hem_particles_update(&app->part, &app->sim,
+                         app->show_particles && (app->w->view_mode == 0 || app->w->view_mode == 3));
+    hem_timeline_capture(&app->tl, &app->sim, app->w->view.axis, app->w->view.index);
+    hem_slice_update(app->w->slice, &app->sim, &app->w->view, app->w->cursor_u, app->w->cursor_v,
+                     &app->tl);
+    if (app->w->view_mode == 3 && app->prefs.volume.mode != HEM_VOLUME_OFF) {
+        hem_volume_update(&app->volume, &app->sim, &app->w->view, &app->prefs.volume);
+    }
+    live_frame_main(app);
+}
+
+static void modal_tick(void *user) {
+    App *app = (App *)user;
+    const double now = glfwGetTime();
+    /* not while a window's edge is being dragged: those frames come from the resize callbacks,
+     * which keep the solver still so the picture follows the edge (DESIGN.md, "Resizing a
+     * window") */
+    if (!app->live.waiting || app->live.drawing || app->live.handling || app->w != &app->main_w ||
+        !app->w->configured || app->sim.state != HEM_SIM_RUNNING ||
+        now - app->t_loop_frame < 0.05 || now - app->t_live_drawn < 0.25) {
+        return;
+    }
+    hem_live_frame_begin(&app->live);
+    app->live_callback = 1;
+    modal_frame(app);
+    app->live_callback = 0;
+    hem_live_frame_end(&app->live);
+    app->modal_frames++;
+    app->t_active = glfwGetTime();
+}
+
+/* hem --modal-run-test (gui.modal_run): during a run, hold the frame loop for a second inside
+ * its wait as a system loop does (on macOS a real menu of the menu bar held open, elsewhere
+ * the loop held while only the tick comes) and check the solver went on. 0 when it did. */
+static int modal_run_test(App *app) {
+    const uint32_t before = hem_sim_step_index(&app->sim);
+    const long frames0 = app->modal_frames;
+    hem_live_wait_begin(&app->live);
+    const int menu = hem_modal_tick_track_menu("Simulation", 1.0) == 0;
+    if (!menu) {
+        /* no system menu here: the loop held, the tick called as the system's timer would */
+        const double t0 = glfwGetTime();
+        while (glfwGetTime() - t0 < 1.0) {
+            const double t = glfwGetTime();
+            while (glfwGetTime() - t < 1.0 / 60.0) {
+            }
+            modal_tick(app);
+        }
+    }
+    hem_live_wait_end(&app->live);
+    const uint32_t after = hem_sim_step_index(&app->sim);
+    const long drawn = app->modal_frames - frames0;
+    HEM_INFO("modal run test: step %u -> %u, %ld frames drawn while %s", before, after, drawn,
+             menu ? "the Simulation menu was held open" : "the loop was held");
+    if (after <= before || drawn <= 0) {
+        HEM_FAIL("modal run test: the solver %s while the loop was held",
+                 after <= before ? "stopped" : "stepped but nothing was drawn");
+        return 1;
+    }
+    return 0;
+}
+
+static void on_fb_size(GLFWwindow *w, int width, int height) {
+    (void)width;
+    (void)height;
+    live_redraw(app_from(w), w, HEM_LIVE_CAUSE_SIZE);
+}
+
+static void on_refresh(GLFWwindow *w) {
+    live_redraw(app_from(w), w, HEM_LIVE_CAUSE_REFRESH);
+}
+
+static void win_on_fb_size(GLFWwindow *w, int width, int height) {
+    (void)width;
+    (void)height;
+    HemWin *hw = win_from(w);
+    if (hw && hw->app) {
+        live_redraw(hw->app, w, HEM_LIVE_CAUSE_SIZE);
+    }
+}
+
+static void win_on_refresh(GLFWwindow *w) {
+    HemWin *hw = win_from(w);
+    if (hw && hw->app) {
+        live_redraw(hw->app, w, HEM_LIVE_CAUSE_REFRESH);
+    }
+}
+
+/* hem --resize-test: the drag on the window's edge, scripted (see ResizeTest). It runs inside
+ * the loop's wait for events, as the OS's own loop for a drag does, so only the callbacks
+ * draw. Odd steps ask for a refresh before the size event arrives (on Windows a WM_PAINT, on
+ * macOS updateLayer, can come first), even steps after it (then the frame is current and is
+ * not drawn twice). The last step lets go and asks for a refresh in a later wait, as when the
+ * window is uncovered: a whole frame at the size it has. */
+static void resize_test_run(App *app) {
+    if (g_rt.n <= 0 || g_rt.done || app->frame != HEM_RESIZE_FRAME) {
+        return;
+    }
+    g_rt.done = 1;
+    GLFWwindow *gw = app->main_w.window;
+    const uint32_t steps_before = hem_sim_step_index(&app->sim);
+    for (int k = 0; k <= g_rt.n; ++k) {
+        g_rt.step = k;
+        if (k == g_rt.n) {
+            hem_live_wait_end(&app->live);
+            hem_live_wait_begin(&app->live);
+            live_redraw(app, gw, HEM_LIVE_CAUSE_REFRESH);
+        } else {
+            const int want_w = g_rt.size[k][0], want_h = g_rt.size[k][1];
+            glfwSetWindowSize(gw, want_w, want_h);
+            if (k % 2 == 1) {
+                live_redraw(app, gw, HEM_LIVE_CAUSE_REFRESH);
+            }
+            const double t0 = glfwGetTime();
+            for (;;) {
+                glfwWaitEventsTimeout(0.01); /* the system's loop hands out the events */
+                int ww, wh, fw, fh;
+                glfwGetWindowSize(gw, &ww, &wh);
+                glfwGetFramebufferSize(gw, &fw, &fh);
+                const HemLiveMark *m = &app->main_w.live;
+                if (ww == want_w && wh == want_h && m->wait == app->live.wait && m->w == fw &&
+                    m->h == fh) {
+                    break;
+                }
+                if (glfwGetTime() - t0 > 5.0) {
+                    HEM_FAIL("resize test: %dx%d asked, the window is %dx%d after 5 s", want_w,
+                             want_h, ww, wh);
+                    g_rt.failed = 1;
+                    break;
+                }
+            }
+            if (k % 2 == 0) {
+                live_redraw(app, gw, HEM_LIVE_CAUSE_REFRESH);
+            }
+        }
+        int fw, fh;
+        glfwGetFramebufferSize(gw, &fw, &fh);
+        const HemLiveMark *m = &app->main_w.live;
+        if (m->wait != app->live.wait || m->w != fw || m->h != fh) {
+            HEM_FAIL("resize test: step %d: no frame was drawn at %dx%d", k, fw, fh);
+            g_rt.failed = 1;
+        } else {
+            HEM_INFO("resize test: step %d: a frame drawn at %dx%d", k, fw, fh);
+        }
+    }
+    g_rt.step = -1;
+    if (hem_sim_step_index(&app->sim) != steps_before) {
+        HEM_FAIL("resize test: the solver stepped while the window was resized");
+        g_rt.failed = 1;
+    }
+}
+
+/* --resize-test, at the end of the run: did every frame come at the right size, from the
+ * right path, and none inside another? Returns the number of problems. */
+static int resize_test_report(const App *app) {
+    const HemLive *l = &app->live;
+    HEM_INFO("resize test: %d sizes; frames drawn: %ld by size changes, %ld by refreshes; "
+             "callbacks refused: %ld inside a frame, %ld left to the loop, %ld minimised, %ld "
+             "already current; %ld nested; %ld frames presented, %ld at a wrong size",
+             g_rt.n, l->drawn[HEM_LIVE_CAUSE_SIZE], l->drawn[HEM_LIVE_CAUSE_REFRESH],
+             l->asked[HEM_LIVE_BUSY], l->asked[HEM_LIVE_DEFER], l->asked[HEM_LIVE_MINIMISED],
+             l->asked[HEM_LIVE_CURRENT], l->nested, g_rt.presented, g_rt.wrong);
+    int bad = g_rt.failed;
+    if (!g_rt.done) {
+        HEM_FAIL("resize test: the run ended before frame %d", HEM_RESIZE_FRAME);
+        ++bad;
+    }
+    if (l->nested > 0) {
+        HEM_FAIL("resize test: %ld frames were drawn inside another frame", l->nested);
+        ++bad;
+    }
+    if (g_rt.wrong > 0) {
+        ++bad;
+    }
+    if (g_rt.presented == 0) {
+        HEM_FAIL("resize test: no frame reached the screen (is the window hidden or covered?)");
+        ++bad;
+    }
+    if (!g_rt.poked || l->asked[HEM_LIVE_BUSY] == 0) {
+        HEM_FAIL("resize test: a callback inside a frame was not refused");
+        ++bad;
+    }
+    if (l->drawn[HEM_LIVE_CAUSE_SIZE] + l->drawn[HEM_LIVE_CAUSE_REFRESH] < g_rt.n + 1) {
+        HEM_FAIL("resize test: fewer frames drawn than sizes");
+        ++bad;
+    }
+    if (l->drawn[HEM_LIVE_CAUSE_REFRESH] == 0) {
+        HEM_FAIL("resize test: the refresh callback drew no frame");
+        ++bad;
+    }
+    if (l->asked[HEM_LIVE_CURRENT] == 0) {
+        HEM_FAIL("resize test: a refresh at a size already drawn was not recognised");
+        ++bad;
+    }
+    return bad;
+}
+
+/* --resize-test WxH,WxH,...: the sizes. */
+static int resize_test_parse(const char *spec) {
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", spec);
+    g_rt.n = 0;
+    for (char *tok = buf; tok && *tok;) {
+        char *comma = strchr(tok, ',');
+        if (comma) {
+            *comma = '\0';
+        }
+        if (g_rt.n >= HEM_RESIZE_STEPS ||
+            hem_parse_ints(tok, 'x', 1, 32768, g_rt.size[g_rt.n], 2) != 0) {
+            return -1;
+        }
+        ++g_rt.n;
+        tok = comma ? comma + 1 : NULL;
+    }
+    return g_rt.n > 0 ? 0 : -1;
+}
+
 int main(int argc, char **argv) {
     AppArgs args;
     if (parse_args(argc, argv, &args) != 0) {
         return 2;
     }
+    if (args.resize_test &&
+        (resize_test_parse(args.resize_test) != 0 || args.smoke_frames <= HEM_RESIZE_FRAME)) {
+        fprintf(stderr,
+                "bad --resize-test (WxH,WxH,... up to %d sizes, with --smoke-test over "
+                "%d frames)\n",
+                HEM_RESIZE_STEPS, HEM_RESIZE_FRAME);
+        return 2;
+    }
+    g_rt.shot = args.resize_shot;
+    g_rt.layout = args.resize_test ? args.layout_out : NULL;
+    g_rt.draw_check = args.draw_check;
     static App app; /* large; keep off the stack */
     memset(&app, 0, sizeof app);
     app.w = &app.main_w;
@@ -4294,6 +7189,8 @@ int main(int argc, char **argv) {
     hem_sound_init(&app.sv);
     hem_flow_init(&app.fv);
     hem_particles_init(&app.part);
+    hem_live_init(&app.live);
+    hem_live_mark_init(&app.main_w.live);
     Recorder rec;
     memset(&rec, 0, sizeof rec);
     hem_logbuf_attach(&app.log);
@@ -4324,6 +7221,7 @@ int main(int argc, char **argv) {
     app.forced_scale = (float)args.scale;
     char title[128];
     snprintf(title, sizeof title, "HEM %s", hem_version_string());
+    snprintf(g_main_title, sizeof g_main_title, "%s", title);
     app.w->window = glfwCreateWindow(args.width, args.height, title, NULL, NULL);
     glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE); /* view windows show at once */
     if (!app.w->window) {
@@ -4332,6 +7230,8 @@ int main(int argc, char **argv) {
     }
     glfwSetWindowUserPointer(app.w->window, &app);
     glfwSetCharCallback(app.w->window, on_char);
+    glfwSetWindowContentScaleCallback(app.w->window, on_content_scale);
+    glfwSetMonitorCallback(on_monitor);
     glfwSetScrollCallback(app.w->window, on_scroll);
     glfwSetMouseButtonCallback(app.w->window, on_mouse_button);
     glfwSetKeyCallback(app.w->window, on_key);
@@ -4339,6 +7239,12 @@ int main(int argc, char **argv) {
     glfwSetWindowCloseCallback(app.w->window, on_close);
     glfwSetWindowFocusCallback(app.w->window, on_focus);
     glfwSetWindowPosCallback(app.w->window, on_moved);
+    /* a drag on the window's edge: whole frames at the new size, from inside the system's own
+     * loop (DESIGN.md "Resizing a window") */
+    glfwSetFramebufferSizeCallback(app.w->window, on_fb_size);
+    glfwSetWindowRefreshCallback(app.w->window, on_refresh);
+    /* the solver goes on while the system runs a loop of its own (a menu held open) */
+    hem_modal_tick_start(app.w->window, 1.0 / 60.0, modal_tick, &app);
     hem_scroll_classifier_init(&app.w->scroll_cls);
     {
         /* trackpad gestures GLFW does not report (macOS: pinch, rotate, smart zoom) */
@@ -4347,6 +7253,8 @@ int main(int argc, char **argv) {
     }
 
     int rc = 1;
+    int brand_failed = 0;
+    int draw_failed = 0;
     int nk_ready = 0;
     HemGpuOptions opt;
     hem_gpu_options_from_env(&opt);
@@ -4370,6 +7278,7 @@ int main(int argc, char **argv) {
     hem_brand_load(&app.brand, &app.w->ui, app.w->scale);
     nk_ready = nk_init_default(app.w->nk, &app.w->ui.font->handle);
     if (!nk_ready || hem_backdrop_init(&app.w->backdrop, &app.gpu, app.w->format) != 0 ||
+        hem_glass_init(&app.w->glass, &app.gpu, app.w->format) != 0 ||
         hem_slice_init(app.w->slice, &app.gpu, app.w->format) != 0 ||
         hem_timeline_init(&app.tl, &app.gpu) != 0 ||
         hem_view3d_init(&app.w->v3d, &app.gpu, app.w->format) != 0 ||
@@ -4382,10 +7291,33 @@ int main(int argc, char **argv) {
     app.log_follow = 1;
     const int scripted = args.smoke_frames > 0 || args.tour || args.record || args.idle_test > 0;
     app.prefs.read_only = scripted;
-    hem_prefs_load(&app.prefs);
+    app.recover_in_scripted = args.offer_recovery;
+    if (args.size_slider_test) { /* the test runs on the defaults, whatever is saved */
+        hem_prefs_defaults(&app.prefs);
+    } else {
+        hem_prefs_load(&app.prefs);
+    }
+    if (!app.prefs.read_only) {
+        /* this session's recovery project and lock (autosave; app/recovery.h) */
+        char dir[1024];
+        if (hem_path_recovery_dir(dir, sizeof dir) != 0 ||
+            hem_recovery_begin(dir, hem_process_id(), app.autosave_path, sizeof app.autosave_path,
+                               app.autosave_lock, sizeof app.autosave_lock) != 0) {
+            HEM_WARN("autosave: no recovery folder; work is not autosaved");
+            app.autosave_path[0] = app.autosave_lock[0] = '\0';
+        }
+        app.autosave_at = glfwGetTime();
+    }
     if (args.ui_size > 0) {
         app.prefs.ui_size = hem_ui_size_clamp(args.ui_size);
+    } else if (args.ui_size < 0) {
+        app.prefs.ui_comfortable = 1;
     }
+    app.force_reduce_transparency = args.reduce_transparency;
+    app.force_increase_contrast = args.increase_contrast;
+    app.force_reduce_motion = args.reduce_motion;
+    app.force_welcome_motion = args.welcome_motion;
+    app.w->backdrop.welcome_t = args.welcome_time;
     {
         /* screen readers: the tree is built while the switch is on (Settings > General, on
          * unless switched off), or while the accessibility check reads it */
@@ -4403,6 +7335,7 @@ int main(int argc, char **argv) {
     }
     g_a11y.on = args.a11y;
     if (args.scene) {
+        app.load_mode = args.open_mode;
         load_path(&app, args.scene);
     }
     if (!app.sim.has_scene) {
@@ -4530,7 +7463,12 @@ int main(int argc, char **argv) {
         app.sim.ff_budget = 0.5; /* video time does not depend on wall time */
     }
 
-    if (args.smoke_frames > 0) {
+    if (args.smoke_frames > 0 && args.drag_slice) {
+        app.sim.auto_speed = 1; /* the drag test runs at the app's own pace */
+        if (app.sim.state == HEM_SIM_READY) {
+            hem_sim_toggle_run(&app.sim);
+        }
+    } else if (args.smoke_frames > 0) {
         app.sim.auto_speed = 0;
         app.sim.steps_per_frame = args.smoke_steps > 0 ? args.smoke_steps : 6;
         app.pv.anim_s = 0.0; /* the photon build-up is shown complete in screenshots */
@@ -4553,6 +7491,11 @@ int main(int argc, char **argv) {
     app.t_active = app.t_start;
     while (!glfwWindowShouldClose(app.w->window)) {
         poll_input(&app);
+        app.t_loop_frame = glfwGetTime();
+        if (args.modal_run_test && args.smoke_frames > 0 && app.frame == 30 &&
+            modal_run_test(&app) != 0) {
+            rc = 1;
+        }
         int fw, fh;
         glfwGetFramebufferSize(app.w->window, &fw, &fh);
         if (fw != app.w->fb_w || fh != app.w->fb_h) {
@@ -4615,7 +7558,13 @@ int main(int argc, char **argv) {
             app.confirm_open = 0;
             /* the path field may hold the file about to be opened: Save must write to the
              * scene's own file, and Cancel leaves the field as it was */
-            if (app.confirm_kind == HEM_CONFIRM_RESET) {
+            if (app.confirm_kind == HEM_CONFIRM_RECOVER) {
+                char err[512] = "";
+                if (recovery_answer(&app, choice, err, sizeof err) != 0) {
+                    hem_app_notice(&app, HEM_COL_ALERT, "Not recovered: %s", err);
+                }
+                app.pending = HEM_PENDING_NONE;
+            } else if (app.confirm_kind == HEM_CONFIRM_RESET) {
                 if (choice != 2) {
                     app.pending = HEM_PENDING_NONE; /* cancelled: keep the run */
                 }
@@ -4778,6 +7727,29 @@ int main(int argc, char **argv) {
                 window_close(&app, app.n_wins - 1, 1);
             }
         }
+        if (app.request_wins_restore) {
+            /* an opened project's windows: those open now close, its own open */
+            app.request_wins_restore = 0;
+            while (app.n_wins > 0) {
+                window_close(&app, app.n_wins - 1, 1);
+            }
+            for (int i = 0; i < app.n_pending_wins && i < 6; ++i) {
+                const int *v = app.pending_wins[i];
+                if (v[0] >= 0 && v[0] < HEM_WIN_KINDS) {
+                    (void)window_open(&app, (HemWinKind)v[0], v[1], v + 2);
+                }
+            }
+            app.n_pending_wins = 0;
+        }
+        if (app.request_export_scene) {
+            app.request_export_scene = 0;
+            export_scene(&app);
+        }
+        if (!app.recover_scanned && app.frame > 2 && !app.tour.active) {
+            app.recover_scanned = 1;
+            recovery_offer(&app);
+        }
+        autosave_tick(&app);
         if (app.request_window_close) {
             const int k = app.request_window_close - 1;
             app.request_window_close = 0;
@@ -4814,6 +7786,14 @@ int main(int argc, char **argv) {
         if (app.tour.active) {
             tour_done = hem_tour_update(&app, frame_dt > 0.0 ? frame_dt : 1.0 / 60.0);
         }
+        {
+            /* a drag in progress (any control: a slider, a splitter, the view): the solver
+             * keeps to the drag's frame budget (sim.h) */
+            const int down = app.w->nk->input.mouse.buttons[NK_BUTTON_LEFT].down != 0;
+            app.sim.throttle = !args.no_drag_budget && (down || drag_script_active(&app, &args));
+        }
+        drag_script(&app, &args);
+        hem_live_frame_begin(&app.live); /* no resize callback draws inside this frame */
         hem_sim_frame(&app.sim);
         hem_world_run_frame(&app.world);
         /* particles: totals for the plot, and a sample to draw on the slice or in 3D */
@@ -4821,17 +7801,18 @@ int main(int argc, char **argv) {
                              app.show_particles &&
                                  (app.w->view_mode == 0 || app.w->view_mode == 3));
         compute_layout(&app);
-        {
-            static double last = 0.0;
-            const double now = glfwGetTime();
-            const double dt = frame_dt > 0.0 ? frame_dt : (last > 0.0 ? now - last : 1.0 / 60.0);
-            hem_ui_frame(dt);
-            hem_ui_focus_use(&app.w->focus, app.w->scale); /* the main window's ring */
-            hem_timeline_update(&app.tl, dt, 30.0);
-            last = now;
-        }
+        hem_timeline_update(&app.tl, ui_clock(&app, frame_dt), hem_timeline_fps(app.tl.speed));
         if (args.smoke_frames > 0 && args.review > 0.0 && app.frame == args.smoke_frames - 8) {
             hem_timeline_seek(&app.tl, (int)(args.review * (app.tl.count - 1)));
+        }
+        if (args.smoke_frames > 0 && args.timeline_marks && app.frame == args.smoke_frames - 8 &&
+            app.tl.count > 1) {
+            const int last = app.tl.count - 1;
+            hem_tl_set_in(&app.tl.marks, app.tl.step[last / 4]);
+            hem_tl_set_out(&app.tl.marks, app.tl.step[3 * last / 4]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 10]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[last / 2]);
+            hem_tl_marker_add(&app.tl.marks, app.tl.step[9 * last / 10]);
         }
         if (args.gesture && args.smoke_frames > 0) {
             smoke_gesture(&app, app.frame - (args.smoke_frames - 24));
@@ -4874,19 +7855,63 @@ int main(int argc, char **argv) {
         if (app.w->view_mode == 3 && app.prefs.volume.mode != HEM_VOLUME_OFF) {
             hem_volume_update(&app.volume, &app.sim, &app.w->view, &app.prefs.volume);
         }
+        const int draw_last =
+            args.draw_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1;
+        if (args.more3d && app.frame == 1) {
+            app.w->more3d_open = 1;
+        }
+        if (args.zoom3d != 0.0 && app.frame == 1 && app.sim.has_scene) {
+            hem_view3d_reset_camera(&app.w->v3d, &app.sim.scene);
+            hem_view3d_zoom(&app.w->v3d, args.zoom3d);
+        }
+        if (args.draw_check && !args.draw_stay && args.smoke_frames > 0 &&
+            app.frame == args.smoke_frames / 2 && app.w->view_mode == 3) {
+            app.w->view_mode = 0; /* as the V key does */
+            HEM_INFO("draw check: from the 3D view to the slice at frame %ld", app.frame);
+        }
+        if (args.controls_shot && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1) {
+            draw_check_begin(); /* the controls shot reads the last frame's text boxes */
+        }
+        if (draw_last) {
+            draw_check_begin();
+            app.w->ui.compare = 1; /* and what the tessellating path would have made of it */
+        }
         a11y_before(&app);
-        hem_a11y_ui_begin(app.w->a11y_ui, app.a11y_on, title, (float)app.w->fb_w,
-                          (float)app.w->fb_h);
-        hem_panels_build(&app);
-        if (hem_a11y_ui_end() && app.w->a11y) {
-            hem_a11y_adapter_update(app.w->a11y); /* only works while a screen reader listens */
+        const int index_drawn = app.w->view.index, axis_drawn = app.w->view.axis;
+        build_main_ui(&app);
+        if (!args.no_drag_budget &&
+            (app.w->view.index != index_drawn || app.w->view.axis != axis_drawn)) {
+            /* the slider moved the plane while the panels were built: the slice follows in
+             * this frame, not the next, so handle and image agree (nothing here waits on a
+             * readback: the update only records GPU work) */
+            hem_slice_update(app.w->slice, &app.sim, &app.w->view, app.w->cursor_u, app.w->cursor_v,
+                             &app.tl);
         }
         a11y_after(&app, &args);
+        if (args.size_slider_test && size_slider_test(&app) > 0) {
+            rc = 1;
+        }
+        if (args.timeline_views_test && timeline_views_test(&app, args.smoke_frames) > 0) {
+            rc = 1;
+        }
+        if (args.layout_out && !args.resize_test && args.smoke_frames > 0 &&
+            app.frame == HEM_RESIZE_FRAME - 1 && write_layout(&app, args.layout_out) != 0) {
+            rc = 1; /* the layout a fresh launch has where --resize-test ends */
+        }
+        if (args.brand_check && args.smoke_frames > 0 && app.frame == args.smoke_frames - 1 &&
+            brand_check(&app) > 0) {
+            brand_failed = 1;
+        }
+        if (draw_last && draw_check_texts(&app) > 0) {
+            draw_failed = 1;
+        }
         /* the solver's steps ran on the GPU while the frame was built: wait for them now */
         hem_sim_settle(&app.sim);
         prepare_frame(&app, (float)(glfwGetTime() - app.t_start));
+        live_transaction(&app, 0); /* the loop's frames present as usual */
         if (present_frame(&app) != 0) {
             rc = 1;
+            hem_live_frame_end(&app.live);
             nk_clear(app.w->nk);
             break;
         }
@@ -4896,7 +7921,7 @@ int main(int argc, char **argv) {
             const int final = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
             for (int i = 0; i < app.n_wins; ++i) {
                 window_frame(&app, i, final && i == 0 ? args.window_shot : NULL,
-                             (float)(glfwGetTime() - app.t_start));
+                             (float)(glfwGetTime() - app.t_start), 0);
             }
             for (int i = app.n_wins - 1; i >= 0; --i) {
                 if (app.wins[i]->closing) {
@@ -4904,6 +7929,7 @@ int main(int argc, char **argv) {
                 }
             }
         }
+        hem_live_frame_end(&app.live);
         if (app.request_screenshot > 0 && --app.request_screenshot == 0) {
             /* File > Export > Screenshot, frames after the menu closed */
             char shot[1100];
@@ -4943,9 +7969,12 @@ int main(int argc, char **argv) {
             } else if (t_count >= 0.0 && t >= t_count + args.idle_test) {
                 const double span = t - t_count;
                 const long frames = app.frame - f_count;
-                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second)", frames, span,
-                         (double)frames / span);
-                if ((double)frames / span > 4.0) {
+                /* the welcome screen's background moving: frames at its rate, no more */
+                const double most = app.welcome_moving ? 1.2 * HEM_WELCOME_FPS : 4.0;
+                HEM_INFO("idle: %ld frames in %.2f s (%.1f per second, at most %.0f%s)", frames,
+                         span, (double)frames / span, most,
+                         app.welcome_moving ? ", the welcome background moving" : "");
+                if ((double)frames / span > most) {
                     HEM_FAIL("idle: the app kept drawing with nothing to show");
                     rc = 1;
                 }
@@ -4954,6 +7983,7 @@ int main(int argc, char **argv) {
             }
         }
         const int last = args.smoke_frames > 0 && app.frame >= args.smoke_frames;
+        drag_time(&app, &args, last, &rc);
         if (last) {
             HEM_INFO("smoke: %ld frames, step %u, state %s", app.frame,
                      hem_sim_step_index(&app.sim), hem_sim_state_name(app.sim.state));
@@ -4966,8 +7996,41 @@ int main(int argc, char **argv) {
                 !app.sim.has_solver) {
                 rc = 1;
             }
+            if (args.timeline_shot && timeline_shot(&app, args.timeline_shot) != 0) {
+                rc = 1;
+            }
             if (args.screenshot && screenshot(&app, args.screenshot) != 0) {
                 rc = 1;
+            }
+            if (args.controls_shot && controls_shot(&app, args.controls_shot) != 0) {
+                rc = 1;
+            }
+            if (g_rt.n > 0 && resize_test_report(&app) > 0) {
+                rc = 1; /* a frame at a wrong size, nested, or a path that did not draw */
+            }
+            if (args.draw_check) {
+                const HemUiRenderer *u = &app.w->ui;
+                HEM_INFO("draw check: at most %zu UI vertices (%zu indices) in a frame, %zu in "
+                         "the last; %ld frames not drawn whole",
+                         u->peak_vertices, u->peak_indices, u->last_vertices, u->overflow_frames);
+                HEM_INFO("draw check: the last frame: %zu vertices, %zu shapes and glyphs, %zu "
+                         "draw calls (at most %zu); nk_convert would make %zu vertices, %zu draw "
+                         "calls",
+                         u->last_vertices, u->last_primitives, u->last_commands, u->peak_commands,
+                         u->nk_vertices, u->nk_commands);
+                HEM_INFO("draw check: the slice's %d sources and %d probes: %d glyphs near the "
+                         "plane, %d faint dots, %d names",
+                         app.sim.scene.n_sources, app.sim.scene.n_probes, app.w->slice_glyphs,
+                         app.w->slice_dots, app.w->slice_names);
+                if (u->overflow_frames > 0) {
+                    HEM_FAIL("draw check: %ld frames' UI draw data did not fit",
+                             u->overflow_frames);
+                    draw_failed = 1;
+                }
+                if (app.w->view_mode != 0 && !args.draw_stay) {
+                    HEM_FAIL("draw check: the run did not end on the slice view");
+                    draw_failed = 1;
+                }
             }
         }
         nk_clear(app.w->nk);
@@ -4980,6 +8043,12 @@ done:
     if (g_a11y.on && (g_a11y.fails > 0 || !g_a11y.done)) {
         rc = 1; /* the accessibility check found problems, or did not finish */
     }
+    if (brand_failed) {
+        rc = 1; /* the wordmark was too small, cut off, over something or not drawn */
+    }
+    if (draw_failed) {
+        rc = 1; /* the UI's draw data overflowed, or labels on the view overlapped */
+    }
     if (app.n_wins > 0) {
         windows_to_prefs(&app);
         hem_prefs_save(&app.prefs);
@@ -4988,6 +8057,9 @@ done:
         }
     }
     hem_agent_stop(&app);
+    recovery_end(&app);
+    free(app.recent_info);
+    app.recent_info = NULL;
     hem_a11y_adapter_free(app.main_w.a11y);
     app.main_w.a11y = NULL;
     hem_a11y_ui_free(app.main_w.a11y_ui);
@@ -5011,9 +8083,11 @@ done:
     hem_timeline_destroy(&app.tl);
     hem_slice_destroy(app.w->slice);
     hem_backdrop_destroy(&app.w->backdrop);
+    hem_glass_destroy(&app.w->glass);
     if (nk_ready) {
         nk_free(app.w->nk);
     }
+    hem_brand_free(&app.brand);
     hem_ui_renderer_destroy(&app.w->ui);
     if (app.w->surface) {
         if (app.w->configured) {
@@ -5022,6 +8096,7 @@ done:
         wgpuSurfaceRelease(app.w->surface);
     }
     hem_gpu_destroy(&app.gpu);
+    hem_modal_tick_stop();
     if (app.w->window) {
         glfwDestroyWindow(app.w->window);
     }

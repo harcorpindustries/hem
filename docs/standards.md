@@ -775,6 +775,58 @@ Rules:
 - **Terms:** JSON
 - **Cite as:** RFC 8259
 
+<a id="zstd"></a>
+
+### Zstandard
+
+- **Standard:** IETF RFC 8878, *Zstandard Compression and the 'application/zstd' Media Type*
+- **Edition:** RFC 8878 (2021)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** A lossless compression format of frames and blocks, with optional checksums and dictionaries; any level decodes with the same decoder.
+- **Terms:** Zstandard
+- **Cite as:** RFC 8878
+
+<a id="sha2"></a>
+
+### Secure Hash Standard (SHA-2)
+
+- **Standard:** NIST FIPS 180-4, *Secure Hash Standard (SHS)*
+- **Edition:** FIPS 180-4 (August 2015)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 6.2 (SHA-256)
+- **Definition:** The SHA-1 and SHA-2 hash functions; SHA-256 maps any message to a 256-bit digest.
+- **Terms:** FIPS 180-4
+- **Cite as:** FIPS 180-4
+
+<a id="ieee-754"></a>
+
+### Floating-point arithmetic
+
+- **Standard:** IEEE Std 754, *IEEE Standard for Floating-Point Arithmetic*
+- **Edition:** IEEE 754-2019
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 3.6 (interchange formats)
+- **Definition:** Binary and decimal floating-point formats and operations; binary32 is the 32-bit format with a 24-bit significand.
+- **Terms:** IEEE 754, binary32
+- **Cite as:** IEEE 754-2019
+
+<a id="media-types"></a>
+
+### Media type registration
+
+- **Standard:** IETF RFC 6838 (BCP 13), *Media Type Specifications and Registration Procedures*
+- **Edition:** RFC 6838 (2013)
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** 3.2 (vendor tree)
+- **Definition:** How media types are named and registered with IANA; the vendor tree `vnd.` is for products of a company.
+- **Terms:** RFC 6838
+- **Cite as:** RFC 6838
+
 <a id="gltf"></a>
 
 ### glTF 2.0
@@ -1290,6 +1342,32 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** WCAG
 - **Cite as:** WCAG 2.2
 
+<a id="uax9"></a>
+
+### Unicode Bidirectional Algorithm
+
+- **Standard:** Unicode Standard Annex #9, *Unicode Bidirectional Algorithm*
+- **Edition:** the revision for the Unicode version HEM ships with; pinned when right-to-left support is built
+- **Status:** current
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** How text mixing left-to-right and right-to-left scripts (Arabic, Hebrew) is ordered for display.
+- **Terms:** UAX #9
+- **Cite as:** UAX #9
+
+<a id="cldr"></a>
+
+### Unicode Common Locale Data Repository
+
+- **Standard:** no formal standard. Unicode Consortium, *Common Locale Data Repository (CLDR)* and UTS #35, *Unicode Locale Data Markup Language*
+- **Edition:** the release current when localisation is built; pinned then
+- **Status:** no formal standard (consortium data and specification)
+- **Last checked:** 2026-12-15
+- **Clause:** —
+- **Definition:** Locale data (number and date formats, decimal separators, plural rules, translations of language and region names) used by most software.
+- **Terms:** CLDR
+- **Cite as:** Unicode CLDR
+
 <a id="en-301-549"></a>
 
 ### EN 301 549
@@ -1298,7 +1376,7 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Edition:** V4.1.1 (2026)
 - **Status:** current (V3.2.1 stays the version cited in the EU Official Journal until V4.1.1 is cited)
 - **Last checked:** 2026-12-10
-- **Clause:** Clause 11 (software)
+- **Clause:** Clause 11 (software), including 11.7 (user preferences: the app follows the platform's settings)
 - **Definition:** The European accessibility requirements for ICT under the European Accessibility Act; its software clause includes the WCAG 2.2 level AA criteria.
 - **Terms:** EN 301 549
 - **Cite as:** EN 301 549 V4.1.1
@@ -1433,6 +1511,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Terms:** 9241-125
 - **Cite as:** ISO 9241-125:2017
 
+<a id="iso-9241-303"></a>
+
+### Character height on electronic displays
+
+- **Standard:** ISO 9241-303, *Ergonomics of human-system interaction—Part 303: Requirements for electronic visual displays*
+- **Edition:** 2011 (2nd edition; reviewed and confirmed 2022)
+- **Status:** reaffirmed
+- **Last checked:** 2026-12-14
+- **Clause:** 5.5.4 (character height, under 5.5 legibility and readability)
+- **Definition:** Requirements for legible text on electronic displays, among them the least character height, given as the angle the capitals subtend at the eye; HEM keeps the HARCORP wordmark at least 16 px tall, twice the capitals of its smallest text.
+- **Terms:** 9241-303
+- **Cite as:** ISO 9241-303:2011
+
 <a id="platform-hig"></a>
 
 ### Platform interface guidelines
@@ -1445,6 +1536,19 @@ These entries cover how HEM is built, tested and released. Where HEM does not fo
 - **Definition:** Each desktop platform's conventions for menus, shortcuts (Cmd on macOS, Ctrl elsewhere), dialogs and file pickers.
 - **Terms:** Human Interface Guidelines, Fluent 2, GNOME HIG
 - **Cite as:** Apple HIG, Fluent 2, GNOME HIG
+
+<a id="harc-design"></a>
+
+### Harc Design System
+
+- **Standard:** no formal standard. Harc, *Harc Design System* (the company's house design system: tokens, the glass material, components and their rules), internal repository `Harc-Services/design-system`
+- **Edition:** commit `1474c8fc7565ef9cb58cc512c746a5d469a8572a` (read 2026-12-14; rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`, which adds a UX audit and leaves the tokens unchanged)
+- **Status:** no formal standard (internal house design system; private, no public edition)
+- **Last checked:** 2026-12-14
+- **Clause:** `tokens.css` (colour, material, shape, motion tokens); the Material, Accessibility, Shape, Motion and Controls pages; `UX-AUDIT.md` (finding F1, control edges)
+- **Definition:** The design system HEM's interface moves to; HEM takes its token values wherever they pass the standards HEM follows, and records each mapping in `docs/design/harc-tokens.json`.
+- **Terms:** Harc Design System
+- **Cite as:** Harc Design System
 
 <a id="colormaps"></a>
 

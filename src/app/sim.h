@@ -40,6 +40,9 @@ typedef struct HemSim {
 
     int auto_speed;
     int steps_per_frame;
+    /* a control is being dragged: steps this frame are held to HEM_SIM_DRAG_BUDGET of solver
+     * time, so the frame stays near 16 ms; the run's results are the same, only its pace */
+    int throttle;
     double rate_mcells; /* measured Mcell-updates/s */
     /* steps submitted but not yet waited for: the GPU solves while the app builds the frame,
      * and hem_sim_settle() waits for them before the frame is drawn */
@@ -67,14 +70,18 @@ typedef struct HemSim {
     int completed_pending; /* a run just finished; post-processing due */
 } HemSim;
 
-#define HEM_FF_POINTS 91
-#define HEM_FF_CUTS   4
+#define HEM_FF_POINTS       91
+#define HEM_SIM_DRAG_BUDGET 0.004 /* s of solver time per frame while a control is dragged */
+#define HEM_FF_CUTS         4
 
 void hem_sim_init(HemSim *sim, HemGpu *gpu);
 void hem_sim_destroy(HemSim *sim);
 
 int hem_sim_load_file(HemSim *sim, const char *path);
 int hem_sim_load_text(HemSim *sim, const char *json, const char *label);
+/** Load scene text that came from `file` (a project): relative mesh paths resolve against its
+ *  folder, and the file is the source shown. */
+int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file);
 /** Re-discretise the (edited) in-memory scene and restart. On failure the previous grid
  *  is kept and the message is left in sim->error. */
 int hem_sim_apply(HemSim *sim);
@@ -95,6 +102,14 @@ void hem_sim_frame(HemSim *sim);
 void hem_sim_settle(HemSim *sim);
 /** Single step while paused. */
 void hem_sim_step(HemSim *sim, uint32_t n);
+
+struct HemState;
+/** The run's state for a project (waits for the GPU): refused during a sweep and after the
+ *  run failed. 0, or -1 with the reason. */
+int hem_sim_state_get(HemSim *sim, struct HemState *st, char *err, size_t err_size);
+/** Start the run again from a saved state (paused at its step, or done). 0, or -1 with the
+ *  reason (the run is then reset). */
+int hem_sim_state_set(HemSim *sim, const struct HemState *st, char *err, size_t err_size);
 
 uint32_t hem_sim_step_index(const HemSim *sim);
 double hem_sim_time(const HemSim *sim);

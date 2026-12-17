@@ -6,7 +6,9 @@
 #ifndef HEM_APP_UI_RENDER_H
 #define HEM_APP_UI_RENDER_H
 
+#include "app/glass.h"
 #include "app/nk.h"
+#include "app/ui_drawdata.h"
 #include "gpu/gpu_context.h"
 
 #define HEM_UI_MAX_IMAGES 12
@@ -19,6 +21,16 @@ typedef struct HemUiRenderer {
     WGPUBuffer uniforms;
     WGPUBuffer vbuf, ibuf;
     uint64_t vcap, icap;
+    uint64_t max_bytes; /* the device's largest buffer: the cap on vbuf and ibuf */
+    size_t drawable;    /* this frame's indices safe to draw (hem_ui_convert) */
+    /* draw data seen so far, for the log and `hem --draw-check` */
+    size_t last_vertices, peak_vertices, peak_indices;
+    size_t last_commands, peak_commands; /* draw calls (glass splits add to them) */
+    size_t last_primitives;
+    int compare; /* the next frame: also count what nk_convert would have made of it */
+    size_t nk_vertices, nk_commands;
+    long overflow_frames; /* frames whose draw data was not drawn whole */
+    int overflow_warned;
     WGPUTexture font_tex;
     WGPUTextureView font_view;
     WGPUSampler sampler;
@@ -30,14 +42,17 @@ typedef struct HemUiRenderer {
     struct nk_font *font_display; /* Inter Medium, large: tour captions */
     struct nk_font *font_lead;    /* Inter Regular, large: tour caption subtitles */
     struct nk_draw_null_texture tex_null;
-    float font_px; /* size the atlas was baked at */
-    struct nk_buffer cmds, verts, idx;
+    float font_px;  /* size the atlas was baked at */
+    HemUiMesh mesh; /* the frame's quads (app/ui_drawdata.h) */
     /* images drawn with nk_draw_image (nk_image_id(i + 1)); the font atlas is id 0 */
     WGPUTexture img_tex[HEM_UI_MAX_IMAGES];
     WGPUTextureView img_view[HEM_UI_MAX_IMAGES];
     WGPUBindGroup img_bind[HEM_UI_MAX_IMAGES];
     int img_w[HEM_UI_MAX_IMAGES], img_h[HEM_UI_MAX_IMAGES];
     int n_img;
+    /* the glass containers of the last converted frame, in drawing order (app/glass.h) */
+    HemGlassLayer glass[HEM_GLASS_MAX];
+    int n_glass;
 } HemUiRenderer;
 
 /** Bakes the embedded fonts (Inter UI, Inter title/caption, JetBrains Mono) at `px` pixels. */
@@ -51,6 +66,10 @@ void hem_ui_renderer_prepare(HemUiRenderer *r, struct nk_context *ctx, uint32_t 
 /** Record draw calls into an open render pass. */
 void hem_ui_renderer_draw(HemUiRenderer *r, struct nk_context *ctx, WGPURenderPassEncoder pass,
                           uint32_t fb_w, uint32_t fb_h);
+/** Only the indices [first, last) of the frame: the part between two glass containers. */
+void hem_ui_renderer_draw_range(HemUiRenderer *r, struct nk_context *ctx,
+                                WGPURenderPassEncoder pass, uint32_t fb_w, uint32_t fb_h,
+                                uint32_t first, uint32_t last);
 void hem_ui_renderer_destroy(HemUiRenderer *r);
 /** Upload an RGBA8 image (straight alpha) for nk_draw_image. Returns its nk_image (handle id
  *  > 0), or an image with id 0 (draw nothing) on failure. */

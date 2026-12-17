@@ -108,7 +108,10 @@ regions a kilometre from the origin.
 set-up world: its time, every module's checkpoint blob, every field, and each coupling's running
 average and statistics. A world loaded from a checkpoint continues bit for bit like the original
 (the tests compare the serialised state after the same windows). Uses: stop and resume long
-multiphysics runs, and branch one state into several what-if runs.
+multiphysics runs, and branch one state into several what-if runs. A project file
+([docs/hem-format.md](hem-format.md)) keeps a world's checkpoint as its `run/world` chunk, so the
+app, `hem-cli world --save-project / --resume` and MCP ([MCP 2026-07-28](standards.md#mcp)) `project_save` / `project_open` save and
+resume worlds the same way.
 Writing and reading a checkpoint file checks every write, seek and close, so a full disk or a
 cut-short file is an error, never a checkpoint that looks complete.
 

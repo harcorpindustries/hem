@@ -3,21 +3,26 @@
 This document describes the design of the HEM desktop app: who it is for and how it is
 designed and reviewed (human-centred design), and the rules, tokens and components that make
 up its look. The code is the source of truth. When the two disagree,
-fix whichever one is wrong, and keep this file in step with `src/app/theme.h`.
+fix whichever one is wrong, and keep this file in step with `src/app/theme.h` and the
+design-token map `docs/design/harc-tokens.json` ("Harc Design System" below).
 
 ## Principles
 
-1. **Minimal and flat.** Surfaces are separated by spacing and tone, not by borders, shadows
-   or gradients. If a divider seems necessary, try more space first.
+1. **Minimal and flat.** Surfaces are separated by spacing, tone, and on glass by tint and
+   blur, never by borders, rims or gradients. Only floating layers (menus, sheets, popovers)
+   cast a shadow; the panels over the view, plots and the 3D view stay flat. If a divider seems
+   necessary, try more space first.
 2. **Dark and quiet.** The field data is the brightest thing on screen. Chrome stays
    near-black so the colormapped slice and plot traces carry the attention.
-3. **Colour means state.** Green, amber and red are reserved for meaning (ready / active,
-   running / warning, error / unstable). They are never used just for decoration.
-4. **Soft but tight corners.** Corners are rounded, but never more than 8 px in the current
-   style. The hard limit is 12 px (`HEM_UI_RADIUS_MAX`), enforced by `hem_theme_radius()`.
+3. **Monochrome, with colour for state.** The chrome is white, greys and black. Orange and
+   red are reserved for warnings and errors, always with an icon and words; OK and ready are
+   white. Colour is never used just for decoration.
+4. **Soft but tight corners.** No corner is rounder than 8 px at 1x, scaled with the
+   interface size (`HEM_UI_RADIUS_MAX`; see "Corner radii").
 5. **Numbers are monospace.** Every live value (step, time, speed, memory, readouts, log)
    is set in JetBrains Mono so it doesn't jitter while it updates.
-6. **Calm motion.** Hover, press and selection changes ease in over a few frames. Only the
+6. **Calm motion.** State changes move on Harc's spring (0.28 s), hover and press fade in a
+   few frames, and under Reduce Motion everything is instant. Only the
    status dot of a running simulation pulses, and nothing else moves on its own.
 
 ## Human-centred design
@@ -33,6 +38,7 @@ them.
 | ISO 9241-110 ([ISO 9241-110:2020](docs/standards.md#iso-9241-110)) | 2020, "Interaction principles"; confirmed 2025 | The seven interaction principles: the review checklist and the audit below |
 | ISO 9241-112 ([ISO 9241-112:2025](docs/standards.md#iso-9241-112)) | 2025, second edition (replaced 2017) | Principles for the presentation of information ("Design tokens and the visual presentation standards") |
 | ISO 9241-125 ([ISO 9241-125:2017](docs/standards.md#iso-9241-125)) | 2017; confirmed 2022 | Visual presentation of information: type, spacing, alignment, colour |
+| ISO 9241-303 ([ISO 9241-303:2011](docs/standards.md#iso-9241-303)) | 2011, second edition; confirmed 2022 | Character height (clause 5.5.4): the least size of the HARCORP wordmark ("Brand") |
 | ISO 80000-1 and the SI Brochure | ISO 80000-1:2022; SI Brochure 9th edition, text version 4.01 (2026) | Numbers and units on screen ("Typography", writing rules) |
 | CIE 015 | 2018, Colorimetry, 4th edition | CIELAB and CIEDE2000 colour differences ("Field colormaps", "Plot traces") |
 | Apple HIG, Microsoft Fluent 2 ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)), GNOME HIG | Living documents, checked 2026-12-10 | Shortcuts, menus and dialogs per platform ("Platform conventions") |
@@ -160,70 +166,86 @@ accessibility checks.
 
 ## Colour
 
-All colours are defined once, in `src/app/theme.h`. Don't put raw hex values in panel code.
-Use the `HEM_COL_*` tokens (the only exceptions are the small set of derived tones listed
-under "Derived tones" below).
+HEM's colours follow the house design system, the Harc Design System
+([Harc Design System](docs/standards.md#harc-design)). "Harc Design System" below has every
+decision and its contrast checks.
+
+All colours are defined once, in the design-token map `docs/design/harc-tokens.json`, from
+which `tools/design_tokens.py` generates `src/app/theme_tokens.h` (included by
+`src/app/theme.h`); CI fails if the header drifts from the map. Don't put raw hex values in
+panel code. Use the `HEM_COL_*` tokens. A Harc colour with alpha is drawn as its opaque value
+on the panel, given in brackets.
 
 ### Surfaces
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `HEM_COL_BG` | `#090B0A` | App background, the gaps between panels, dark text on accent fills |
-| `HEM_COL_PANEL` | `#111514` | Panel surface (all floating panels) |
-| `HEM_COL_HEADER` | `#161B19` | Raised surface: inputs, idle buttons, sliders, combos |
-| `HEM_COL_HOVER` | `#1D2421` | Control hover, focused text field |
-| `HEM_COL_PRESSED` | `#262E2A` | Pressed control, selected list row, segmented indicator |
-| `HEM_COL_BORDER` | `#1F2623` | Hairline, only where a divider is unavoidable |
+| `HEM_COL_BG` | `#0B0B0D` | App background, the gaps between panels |
+| `HEM_COL_PANEL` | `#15151A` | Panels drawn solid (Glass Off, Increase Contrast, Reduce Transparency), view windows |
+| `HEM_COL_RAISED` | `#1C1C1F` | Solid patches on glass; menus, sheets and dialogs when glass is drawn solid |
+| `HEM_COL_HEADER` | `#FFFFFF1A` (`#2D2D31`) | Idle control fill: buttons, combos, segmented track |
+| `HEM_COL_HOVER` | `#FFFFFF24` (`#36363A`) | Control hover |
+| `HEM_COL_PRESSED` | `#FFFFFF33` (`#444448`) | Pressed control, the highlighted menu item |
+| `HEM_COL_FIELD` | `#FFFFFF65` (`#727275`) | Text and value fields: a 3:1 fill, no rim |
+| `HEM_COL_SCRIM` | `#0B0B0D` at 67 % | Behind sheets and dialogs |
+
+Nothing has a border: `HEM_COL_BORDER` is retired ("No rims, no borders" below).
 
 ### Text
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `HEM_COL_TITLE` | `#E7EEEA` | Section titles, values, hovered or selected text |
-| `HEM_COL_TEXT` | `#B9C6BF` | Body text, idle control labels |
-| `HEM_COL_TEXT_DIM` | `#8B9791` | Secondary labels, units, hints, idle tree headers |
+| `HEM_COL_TITLE` | `#FFFFFF` (label) | Section titles, values, hovered text, all text on fields and on glass fills |
+| `HEM_COL_TEXT` | `#FFFFFFAD` (`#B4B4B5`, label-2) | Body text, idle control labels |
+| `HEM_COL_TEXT_DIM` | `#FFFFFF7A` (`#858588`, label-3) | Secondary labels, units, hints: on solid surfaces only |
+| `HEM_COL_ON_PRIMARY` | `#000000` | Text and icons on the white primary fill and on selected items |
 
-Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA: every text colour (`TITLE`, `TEXT`, `TEXT_DIM`, and `ACCENT`,
-`WARN` and `ALERT` used as text) is at least 4.5:1 on every surface (`BG`, `PANEL`, `HEADER`,
-`HOVER`, `PRESSED`): the lowest pair, dim text or alert red on a selected row, is 4.6:1. CI
-checks every pair (`unit.contrast`), so a palette change that breaks one fails the build.
-Hairlines (`BORDER`) are decorative and never the only thing that tells controls apart.
+Text contrast follows WCAG ([WCAG 2.2](docs/standards.md#wcag)) AA. Every text colour is at
+least 4.5:1 on every surface it is drawn on, and the map lists which pairs those are
+(`allowed_text`): label-3 only on solid surfaces (4.62:1 at the lowest, on the raised
+surface), never on a fill or glass, where it would fall to 3.73:1 or less; on a field only
+label (4.80:1). CI checks every pair of the map, drawn or not (`unit.contrast`), so a palette
+change that breaks one fails the build.
 
 ### Semantic
 
 | Token | Hex | Meaning |
 | --- | --- | --- |
-| `HEM_COL_ACCENT` | `#5BFF8F` | Primary action, active toggle, ready / complete, INFO log tag |
-| `HEM_COL_WARN` | `#FFB000` | Running, sources, TF/SF box, WARN log tag |
-| `HEM_COL_ALERT` | `#FF5D54` | Error, numerical instability, FAIL log tag |
+| `HEM_COL_PRIMARY` | `#FFFFFF` | The primary action, an active toggle, selected items and tabs, ready / complete, INFO log tag |
+| `HEM_COL_ACCENT` | `#FFFFFF` | The old accent, now the same as `HEM_COL_PRIMARY` |
+| `HEM_COL_WARN` | `#FF9F0A` | Running, warnings, sources, TF/SF box, WARN log tag |
+| `HEM_COL_ALERT` | `#FF453A` | Error, numerical instability, FAIL log tag |
+| `HEM_COL_DANGER` | `#D70015` | The fill of destructive buttons, with white text |
+| `HEM_COL_FOCUS` | `#FFFFFF` at 70 % | The focus ring |
 
 Colour never carries meaning alone: notes say "Error:" or "Warning:", and states have a
-word next to their dot.
+word next to their dot. There is no green in the chrome.
 
 Simulation state maps to colour in `state_color()` (`src/app/panels.c`):
 
 | State | Colour |
 | --- | --- |
 | No scene | text dim |
-| Ready / Paused / Complete | accent |
+| Ready / Paused / Complete | primary (white) |
 | Running | warn (pulsing dot) |
 | Unstable / Error | alert |
 
 ### Derived tones
 
 These tones are used inside widgets and plots, never as a surface or for text. They are
-tokens in `theme.h` too:
+tokens too:
 
 | Token | Hex | Where |
 | --- | --- | --- |
-| `HEM_COL_WELL` | `#0C0F0E` | Recessed wells: viewport card, segmented-control track, plots |
-| `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#1C2420` / `#27312C` | Plot grid lines / axis and zero lines, well outlines |
-| `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#5C6862` → `#6A7770` | Toggle track when off (idle → hover), 3.2:1 on the panel |
-| `HEM_COL_KNOB_OFF` | `#C9D2CD` | Toggle knob when off |
-| `HEM_COL_SCROLL` / `_HOVER` / `_DRAG` | `#2A322E` / `#37413C` / `#45514B` | Scrollbar thumb (idle / hover / drag), menu scroll thumb |
-| `HEM_COL_DANGER_HOVER` / `_PRESS` / `_TEXT` | `#3A1A18` / `#4A1F1C` / `#FF7A70` | Danger button hover fill / press fill / hover label |
+| `HEM_COL_WELL` | `#0B0B0D` | Recessed wells: viewport card, segmented-control track, plots |
+| `HEM_COL_GRID` / `HEM_COL_GRID_2` | `#222222` / `#2F2F2F` | Plot grid lines / axis and zero lines |
+| `HEM_COL_TOGGLE_OFF` → `HEM_COL_TOGGLE_OFF_H` | `#727275` → `#8A8A8D` | Switch track when off (idle → hover), slider and progress track: 3.79:1 on the panel |
+| `HEM_COL_KNOB_OFF` | `#FFFFFF` | Switch knob when off |
+| `HEM_COL_SCROLL` / `_HOVER` / `_DRAG` | `#8E8E91` / `#B4B4B5` / `#B4B4B5` | Scrollbar thumb (idle / hover / drag), menu scroll thumb |
+| `HEM_COL_PRIMARY_HOVER` / `_PRESS` | `#EBEBEB` / `#F0F0F0` | The primary fill hovered / pressed |
+| `HEM_COL_DANGER_HOVER` / `_PRESS` / `_TEXT` | `#C60013` / `#CA0014` / `#FFFFFF` | Destructive fill hovered / pressed / its label |
 | `HEM_COL_PHOTON` | `#EBFFF0` | The newest photons on a detector |
-| `HEM_COL_WHITE` / `HEM_COL_BLACK` | `#FFFFFF` / `#000000` | Tint and shade targets of hover and press |
+| `HEM_COL_WHITE` / `HEM_COL_BLACK` | `#FFFFFF` / `#000000` | Tint and shade targets |
 
 ### Plot traces
 
@@ -296,15 +318,43 @@ right for all three.
 | Token | Radius | Use |
 | --- | --- | --- |
 | `HEM_UI_R0` | 0 px | Full-bleed areas |
-| `HEM_UI_R_SM` | 6 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
-| `HEM_UI_R_MD` | 8 px | Panels, the viewport card, popups |
-| `HEM_UI_R_LG` | 8 px | Dialogs |
-| `HEM_UI_RADIUS_MAX` | 12 px | Hard cap; never exceeded |
+| `HEM_UI_R_XS` | 2 px | Legend swatches, small marks, progress bars |
+| `HEM_UI_R_THUMB` | 4 px | Thumbnails, small inner shapes |
+| `HEM_UI_R_ICON` | 6 px | Icon tiles |
+| `HEM_UI_R_SM` | 8 px | Buttons, inputs, combos, segmented controls, selectable rows, tabs |
+| `HEM_UI_R_MD` | 8 px | Panels, the viewport card, menus, popups |
+| `HEM_UI_R_LG` | 8 px | Sheets and dialogs |
+| `HEM_UI_RADIUS_MAX` | 8 px | Hard cap; never exceeded (a user exception to Harc's 12 px) |
 
-Small exceptions, all below the 6 px step: sliders and scrollbars use 3 px, progress bars
-2 px. Toggle tracks, toggle knobs and status dots are fully round (pills and circles), which
-is allowed because they are smaller than the cap. Every value is multiplied by the display
-scale, and nothing has a border (`border = 0` throughout `hem_theme_apply()`).
+The component roles in `theme_roles.h` name the radii that have a job of their own:
+`HEM_UI_R_CHIP` (`HEM_UI_R_ICON`, 6 px: cards and chips over the view and plots, tooltips),
+`HEM_UI_R_TRACK` (3 px: slider and scroll tracks and thumbs), `HEM_UI_R_INSET` (3 px: the
+small chip in a plot's corner), `HEM_UI_R_SCROLL` (1.5 px: a menu's scroll indicator),
+`HEM_UI_R_SWATCH` (1 device px: plot legend swatches) and `HEM_UI_R_BACKDROP` (`HEM_UI_R_MD`).
+
+### Corner radii
+
+No component's corner radius is above 8 px at 1x; it scales with the interface size (16 px at
+200 %). That covers panels and glass containers, cards, sheets, menus, buttons, fields,
+segmented controls, the timeline row, chart backgrounds, tooltips and the slider knob. Only
+true circles stay round: status dots and round marks no larger than that. This is a user
+exception to Harc's larger radii (`--r-lg` and `--r-xl`, 12 px), of the same kind as Inter
+and no rims, recorded in the token map as `hem-kept` (b). It holds at three levels:
+
+- the tokens: every radius token is 8 px or less (`HEM_UI_RADIUS_MAX`, `HEM_UI_R_*`), and
+  `hem_theme_radius()` clamps to it;
+- the renderer: `hem_ui_convert()` holds every rounded rectangle to 8 px times the window's
+  scale and draws a circle larger than that as a square with that radius, and the glass
+  layers are held to the same cap, so glass masks and the shapes on them keep matching
+  corners (`hem_ui_set_radius_cap`, set per window);
+- the lint: `tests/lint/radius_cap.py` (`unit.radius_cap`, and the format job) fails a
+  radius token above 8, or a radius written as a number above 8 in `src/app`, and checks the
+  renderer and the glass still apply the cap.
+
+The steps are Harc's. Sliders and scrollbars use 3 px. Toggle tracks, toggle knobs and status
+dots are fully round (pills and circles), which is allowed because they are smaller than the
+cap. Every value is multiplied by the display scale, and nothing has a border
+(`border = 0` throughout `hem_theme_apply()`, checked by `tests/lint/no_rims.py`).
 
 ## Typography
 
@@ -384,18 +434,57 @@ of ISO 9241-125:2017 (visual presentation of information). In HEM that means:
 - Related items are grouped by space and alignment, not by lines.
 - Colour, size and position are consistent, so the same thing always looks the same.
 
-`src/app/theme.h` holds every value as a token: the palette and derived tones, the type
-sizes (`HEM_TYPE_*`), the radii and the 4 px grid (`HEM_UI_*`). CI checks that the app's
-drawing code uses them (`unit.ui_tokens`, `tests/lint/ui_tokens.py`):
+Every colour, radius, size, stroke width, opacity and type size the app draws is a **token
+named for its role** (PLAN.md Phase 12c item 3), never a number in the drawing code. The
+tokens live in three headers under `src/app/`:
 
-- **Type sizes are gated.** No font size is written as a number in `src/app/*.c`.
-- **Colours are gated as a ratchet.** A six-digit hex colour belongs in `theme.h`. Files that
-  still hold some (the 3D view's object palette, the particles' energy ramp, the plot
-  defines of the results and sound views) are listed in `tests/lint/ui_tokens_baseline.json`
-  with their count. The count may go down but not up. A new file gets a warning.
-- **Literal sizes in `S(...)` are reported.** A file with more than its baseline gets a
-  warning. Strokes, icon geometry and 1–3 px offsets are fine as numbers, so this check is
-  not gated. New layout code uses the `HEM_UI_*` tokens.
+| Header | Holds |
+| --- | --- |
+| `theme_tokens.h` | generated from the Harc map: the palette and text levels, the radii (`HEM_UI_R_*`), the 4 px spacing scale (`HEM_UI_S1` to `HEM_UI_S10`), glass, shadow, motion and the focus ring |
+| `theme.h` | the type sizes (`HEM_TYPE_*`), the layout grid (`HEM_UI_ROW`, `HEM_UI_GAP` and the rest below), the brand sizes and the trace and species colours |
+| `theme_roles.h` | the component roles: each sheet's, card's, plot's and bar's sizes, stroke widths (`HEM_UI_STROKE_*`), opacities over data and glass (`HEM_A_*`), the column and log limits, and the data colours of the plots and the 3D view |
+
+A role whose value is a step of a Harc scale is written as that step
+(`#define HEM_UI_SHEET_PAD HEM_UI_S6`), so the scale stays the one source and a later density
+or touch mode changes the scale, not the code. Gaps, padding and offsets on the 4 px grid use
+the spacing scale directly (`S(HEM_UI_S3)`); a size with its own job (a column width, a card
+height, a sheet's size, a breakpoint) has a role token. Two small roles cover the fine
+geometry the grid can't: `HEM_UI_NUDGE` (2 px) and `HEM_UI_NUDGE_SM` (1 px), the optical
+nudges of text and marks and the slack beside measured text, and `HEM_UI_HAIRLINE_PX`, one
+device pixel at any scale for grid lines and guides. Icon shapes are drawn in their own unit
+box (`draw_icon()`: a point at `0.45f * s` where `s` is the icon's size) and HEM's mark in the
+100-unit square of its SVG; those proportions are the shapes themselves, not sizes.
+
+The data colours (the result plots' wells and grids, the flow view's bodies and arrows, the
+3D view's objects and axes, viridis, the particles' energy ramp) are tokens too, with the
+values they had, so moving them changed no pixel. The result, sound and flow plots still
+draw their wells and grids in the HEM 1.7 greens (`HEM_COL_PLOT_WELL`, `HEM_COL_PLOT_GRID`,
+`HEM_COL_PLOT_GRID_2`), a shade off the chrome's `HEM_COL_WELL` and `HEM_COL_GRID`; bringing
+them together is a visible change, left for its own review.
+
+**The check** (`tests/lint/ui_tokens.py`, `unit.ui_tokens`, and the format job) is a gate with
+no baseline. In `src/app/*.c` and the app's headers other than the three token headers, with
+comments and strings left out, it fails:
+
+1. a colour as a number: a hex colour, a Nuklear colour made from numbers (`nk_rgb()`,
+   `nk_rgba()`, `nk_rgb_f()` and the rest, `(struct nk_color){...}`), `HEM_RGB()` of a number,
+   or an opacity as a number in `hem_nk(colour, alpha)` other than 255 (the token as it is) or
+   0 (nothing drawn);
+2. a size as a number: a number in `S(...)`, or a number times the window's scale
+   (`8.0f * s`, `scale * 2`, `(HEM_UI_INSET_Y + 28.0f) * s`), where the scale is
+   `app->w->scale`, `g_fs->scale`, a parameter named `scale` or a local set to one of them in
+   the same function; a count of a token (`3 * HEM_UI_TOOL_ICON`) is not a size;
+3. a radius as a number other than 0 in `nk_fill_rect`, `nk_stroke_rect` and `hem_ui_glass`;
+4. a stroke width as a number in a Nuklear or `hem_vec_*` stroke;
+5. a type size as a number (the base is `HEM_TYPE_BASE`, each role a `HEM_TYPE_*` multiple);
+6. a `#define` in a source file whose value is a float (`300.0f`): a size or a layout fraction
+   belongs in `theme_roles.h`.
+
+A line that must keep a number for a reason that is not a design value says why with
+`token-lint: ok: <reason>` on it or on the line above (the reason is required): the
+comfortable scale's sixteenths, the reach of the glass's shadow and a test's crop are the
+only three. `unit.ui_tokens_self_test` feeds the check snippets that must fail and pass, so a
+change that blinds it fails too.
 
 ### The grid
 
@@ -431,8 +520,7 @@ Alignment rules:
   whole text in a tooltip (`hem_ui_label_fit()`); scene names, tree rows, file names and
   key–value values all do this.
 - **Overlays share edges.** The field header, the 3D toolbar and the view tabs share the
-  top row (12 px down, 28 px high); the colour bar, the timeline and the 3D hint share the
-  bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
+  top row (12 px down, 28 px high); the colour bar and the timeline share the bottom inset. The slice is laid out between these two bands (`compute_layout()`), so at
   zoom 1 nothing covers it.
 
 ```text
@@ -507,6 +595,686 @@ Alignment rules:
 - **Viewport overlays** keep clear of the view tabs in the top-right corner: the field
   header sits beside them while it fits, else under them (with a shorter hint line); the 3D
   toolbar moves under them when both don't fit on one row; the agent card opens under them.
+  The 3D toolbar is responsive and never wider than the view (its window is clipped to it):
+  when the whole row doesn't fit, Fit and X, Y, Z move into a More menu (three dots; a glass
+  popover of ordinary buttons, so Tab and screen readers reach them; MCP is unchanged), and
+  when that doesn't fit either the X-ray and Slice switches drop their words, which stay their
+  accessible names and become their tooltips. The accessibility walk fails if a control's
+  rectangle runs out of its own area (header, columns, log, toolbar, timeline, view) or into
+  another (`a11y_check_regions`; `gui.a11y_3d_*` at narrow windows and 75 % to 200 %).
+  The slice's vertical length ("Y ^ 140 mm", at its top left) moves below the header's two
+  lines when the slice reaches up beside them. The pointer readout goes below right of the
+  pointer, else below left, above right or above left: the first place wholly inside the
+  view that covers none of the view's labels (the axis lengths, the header, the colour
+  bar and the marker names).
+
+## Harc Design System
+
+**Status: adopted.** The colours, text levels, radii, spacing tokens, focus ring, glass, drop
+shadow, components and motion below are what the app draws with: `src/app/theme_tokens.h` is
+generated from the map, and `src/app/glass.c` with `shaders/glass.wgsl` draws the glass. HEM adopts its company's house design system, the Harc Design System
+([Harc Design System](docs/standards.md#harc-design)), read at commit
+`1474c8fc7565ef9cb58cc512c746a5d469a8572a` and rechecked at `ff7cc872675a81abb176c90931fd721e74261a02`
+on 2026-12-14 (the tokens did not change). The machine-readable map is
+`docs/design/harc-tokens.json` ([JSON](docs/standards.md#json)). It holds every Harc token HEM
+uses, the HEM token it becomes, the current and new values, the decision and its reason, the
+standard behind it, and every contrast check with its result. `tools/design_tokens.py` generates the
+theme header (`src/app/theme_tokens.h`) and the pairs `unit.contrast` checks
+(`tests/unit/theme_pairs.h`) from the map and recomputes every number in it; CI fails if
+either drifts.
+
+Contrast is the [WCAG 2.2](docs/standards.md#wcag) relative-luminance ratio. HEM draws a Harc
+colour with alpha as its opaque value on the panel (`#FFFFFFAD` is drawn `#B4B4B5`), in 8-bit
+sRGB as the frame buffer holds it, and every ratio below is for the value actually drawn. Only
+the focus ring, the scrim and the fills on glass keep their alpha. A glass surface is the
+white fill over the black tint over the backdrop.
+
+### The rule: Harc first, standards above Harc
+
+Harc is the primary choice. Wherever Harc's value or pattern passes every standard HEM
+follows, HEM takes it, even where HEM's current value also passes. Where Harc and a standard
+conflict, the standard wins; no compromise with a standard is accepted. A HEM value stays only
+where:
+
+- **(a)** Harc's value breaks a standard. The map names the criterion and the measured
+  number.
+- **(b)** The user made an exception: HEM's embedded Inter and JetBrains Mono at the 14 px
+  base, HEM's control sizes and row heights (24 / 20 / 28 px), and no rim or border anywhere.
+- **(c)** Harc has nothing to take: plot internals and data colours.
+
+Each token in the map carries a `decision`:
+
+| Decision | Meaning |
+| --- | --- |
+| `harc` | Harc's value or pattern as it is |
+| `harc-adjusted` | Harc's look, with a value or its use changed to pass a standard or an approved point; the reason gives the criterion and the numbers |
+| `hem-kept` | HEM's value stays, for reason (a), (b) or (c) |
+| `retired` | The token goes |
+
+A new token or component starts from Harc, and leaving Harc needs reason (a), (b) or (c)
+written in the map.
+
+### The approved design
+
+| # | Rule | Standard behind it |
+| --- | --- | --- |
+| 1 | Monochrome chrome. The primary button, active tabs, on switches and selected items are white `#FFFFFF` with black text. One primary per view. | [ISO 9241-112:2025](docs/standards.md#iso-9241-112) (discriminability) |
+| 2 | Harc's neutrals: canvas `#0B0B0D`, surface `#15151A`, surface-2 `#1C1C1F`. Hover and pressed are Harc's lens fills (10, 14 and 20 % white). | Harc first |
+| 3 | Harc's text levels: label `#FFFFFF`, label-2 `#FFFFFFAD`, label-3 `#FFFFFF7A`. label-3 sits only on solid surfaces, never on glass or a fill. | WCAG 2.2 1.4.3 |
+| 4 | Selection is never shown by colour alone: a fill, a weight or indicator change, or a check mark. Selected-state indicators keep 3:1 or more. | WCAG 2.2 1.4.1, 1.4.11 |
+| 5 | Focus ring: 3 px, 70 % white, 2 px outside the control. | WCAG 2.2 2.4.7, 2.4.13 |
+| 6 | Red-filled buttons (`#D70015`, white text, 5.38:1) for destructive actions only. | WCAG 2.2 1.4.3; [ISO 9241-110:2020](docs/standards.md#iso-9241-110) (error tolerance) |
+| 7 | Status colours are red `#FF453A` (error) and orange `#FF9F0A` (warning) only, always with an icon and words. No green in the chrome: OK is a white check mark. The colour-vision gate stays. | WCAG 2.2 1.4.1; CIEDE2000 10 or more (CIE 015:2018) |
+| 8 | Glass on containers only (menus, sheets, popovers, panels over the viewport) under rules (a) to (e) below. | WCAG 2.2 1.4.3; [EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7; [ISO 9241-171:2025](docs/standards.md#iso-9241-171) |
+| 9 | No rim, border, edge, outline, inner highlight or stroke on glass, switches or any control. The off switch track is a solid fill. | WCAG 2.2 1.4.11, met by fill contrast |
+| 10 | Radii: controls 6 → 8 px; panels, menus and dialogs stay 8 px (the user's 8 px cap replaces Harc's 12 px). | User exception |
+| 11 | Drop shadows on floating layers only (menus, sheets, popovers, tooltips, notices). The panels over the view, plots and the 3D view stay flat. | ISO 9241-112:2025 |
+| 12 | Motion: 0.28 s on the spring cubic-bezier(.32,.72,0,1); none under Reduce Motion. | WCAG 2.2 2.3.3; ISO 9241-171:2025 |
+| 13 | Harc's 4 px spacing grid (`--s-1` to `--s-10`, 4 to 40 px) with no visible size change. | ISO 9241-112:2025 |
+| 14 | Inter at the current 14 px base; Harc's 17 px type scale is not adopted. | User exception (b) |
+| 15 | HEM's control sizes and row heights stay; Harc's switch shape is drawn at HEM's row height. | WCAG 2.2 2.5.8 (met at 24 px) |
+| 16 | Data colours (colour maps, plot series, colour bars) are untouched. | CIE 015:2018; [Machado et al. 2009](docs/standards.md#cvd-simulation) |
+| 17 | No refraction over moving or live data. | ISO 9241-112:2025 (freedom from distraction) |
+| 18 | Links are white and underlined, not blue. | WCAG 2.2 1.4.1 |
+
+### No rims, no borders
+
+Nothing in HEM has a rim, border, edge, outline, inner highlight or stroke: not glass (menus,
+sheets, popovers, panels over the viewport), not switches, not any control. Harc's
+`--rim-edge` and `--rim-edge-active` are not adopted. A surface separates from what is behind
+it by tint, blur, fill and, on floating layers, the drop shadow only. Where WCAG 2.2 1.4.11
+needs a 3:1 boundary (a text field, a switch track, a slider track), the boundary is a solid
+fill with 3:1 contrast against its surface, never a line. Harc's own UX audit (finding F1)
+measures its control edges at 1.2 to 1.4:1; HEM answers it with the fill, not an edge.
+`HEM_COL_BORDER` is retired, with its three uses (the menu outline, the colour-bar frame and
+the particle legend frame); the menu separators and the About sheet's rule became space.
+`tests/lint/no_rims.py` (`unit.no_rims`, and the format job) fails a change that adopts a
+rim, border, edge or stroke token, gives a Nuklear style a border, or draws an outline or a
+rule in a function that draws glass, a floating layer or a switch. The map's own check
+(`unit.design_tokens`) also refuses a map that adopts such a token.
+
+### Tokens, old and new
+
+The map gives each Harc colour with alpha its drawn value (in brackets): the colour on the
+panel. Sizes are logical px.
+
+| HEM token | Now | New (drawn) | Harc token | Decision |
+| --- | --- | --- | --- | --- |
+| `HEM_COL_BG` | `#090B0A` | `#0B0B0D` | `--bg` | harc |
+| `HEM_COL_PANEL` | `#111514` | `#15151A` | `--surface` | harc |
+| `HEM_COL_RAISED` | new | `#1C1C1F` | `--surface-2` | harc |
+| `HEM_COL_WELL` | `#0C0F0E` | `#0B0B0D` | `--bg` | harc |
+| `HEM_COL_SCRIM` | `#0B0B0DAA` | `#0B0B0DAA` (alpha) | none | hem-kept |
+| `HEM_COL_BORDER` | `#1F2623` | retired | none | retired |
+| `HEM_COL_HEADER` | `#161B19` | `#FFFFFF1A` (`#2D2D31`) | `--lens-fill` | harc |
+| `HEM_COL_HOVER` | `#1D2421` | `#FFFFFF24` (`#36363A`) | `--lens-fill-strong` | harc |
+| `HEM_COL_PRESSED` | `#262E2A` | `#FFFFFF33` (`#444448`) | `--lens-fill-press` | harc |
+| `HEM_COL_GLASS_HOVER` | new | `#FFFFFF24` (alpha) | `--lens-fill-strong` | harc |
+| `HEM_COL_GLASS_PRESSED` | new | `#FFFFFF33` (alpha) | `--lens-fill-press` | harc |
+| `HEM_COL_FIELD` | `#161B19` | `#FFFFFF65` (`#727275`) | `--lens-fill` | harc-adjusted |
+| `HEM_COL_TOGGLE_OFF` | `#5C6862` | `#FFFFFF65` (`#727275`) | `--lens-fill-strong` | harc-adjusted |
+| `HEM_COL_TOGGLE_OFF_H` | `#6A7770` | `#FFFFFF80` (`#8A8A8D`) | none | harc-adjusted |
+| `HEM_COL_KNOB_OFF` | `#C9D2CD` | `#FFFFFF` | switch knob | harc |
+| `HEM_COL_SCROLL` | `#2A322E` | `#FFFFFF84` (`#8E8E91`) | scroll thumb | harc-adjusted |
+| `HEM_COL_SCROLL_HOVER` | `#37413C` | `#FFFFFFAD` (`#B4B4B5`) | none | harc-adjusted |
+| `HEM_COL_SCROLL_DRAG` | `#45514B` | `#FFFFFFAD` (`#B4B4B5`) | none | harc-adjusted |
+| `HEM_COL_TITLE` | `#E7EEEA` | `#FFFFFF` | `--label` | harc |
+| `HEM_COL_TEXT` | `#B9C6BF` | `#FFFFFFAD` (`#B4B4B5`) | `--label-2` | harc |
+| `HEM_COL_TEXT_DIM` | `#8B9791` | `#FFFFFF7A` (`#858588`) | `--label-3` | harc |
+| `HEM_COL_LINK` | new | `#FFFFFF` | `--label` | harc-adjusted |
+| `HEM_COL_PRIMARY` | new | `#FFFFFF` | `--tint` | harc |
+| `HEM_COL_PRIMARY_HOVER` | new | `#EBEBEB` | `--tint at brightness(.92)` | harc |
+| `HEM_COL_PRIMARY_PRESS` | new | `#F0F0F0` | `--tint at brightness(.94)` | harc |
+| `HEM_COL_ON_PRIMARY` | new | `#000000` | `--on-tint` | harc |
+| `HEM_COL_ACCENT` | `#5BFF8F` | `#FFFFFF` | `--tint` | harc-adjusted |
+| `HEM_COL_WARN` | `#FFB000` | `#FF9F0A` | `--orange` | harc-adjusted |
+| `HEM_COL_ALERT` | `#FF5D54` | `#FF453A` | `--red` | harc |
+| `HEM_COL_DANGER` | new | `#D70015` | `--red-fill` | harc |
+| `HEM_COL_DANGER_HOVER` | `#3A1A18` | `#C60013` | `--red-fill at brightness(.92)` | harc |
+| `HEM_COL_DANGER_PRESS` | `#4A1F1C` | `#CA0014` | `--red-fill at brightness(.94)` | harc |
+| `HEM_COL_DANGER_TEXT` | `#FF7A70` | `#FFFFFF` | `--label` | harc |
+| `HEM_COL_FOCUS` | `#5BFF8F` | `#FFFFFFB3` (alpha) | focus ring | harc |
+| `HEM_COL_SHADOW` | new | `#000000` | `--lens-shadow` | harc |
+| `HEM_COL_GRID` | `#1C2420` | `#222222` | none | hem-kept |
+| `HEM_COL_GRID_2` | `#27312C` | `#2F2F2F` | none | hem-kept |
+| `HEM_COL_PHOTON` | `#EBFFF0` | `#EBFFF0` | none | hem-kept |
+| `HEM_COL_WHITE` | `#FFFFFF` | `#FFFFFF` | none | hem-kept |
+| `HEM_COL_BLACK` | `#000000` | `#000000` | none | hem-kept |
+| `HEM_UI_RADIUS_MAX` | 12 | 8 px | `--r-lg` | hem-kept (b): the user's 8 px cap |
+| `HEM_UI_R0` | 0 | 0 px | none | hem-kept |
+| `HEM_UI_R_XS` | new | 2 px | `--r-xs` | harc |
+| `HEM_UI_R_THUMB` | new | 4 px | `--r-sm` | harc |
+| `HEM_UI_R_ICON` | new | 6 px | `--r-md` | harc |
+| `HEM_UI_R_SM` | 6 | 8 px | `--r-btn-sm` | harc |
+| `HEM_UI_R_MD` | 8 | 8 px | `--r-lg` | hem-kept (b): the user's 8 px cap |
+| `HEM_UI_R_LG` | 8 | 8 px | `--r-xl` | hem-kept (b): the user's 8 px cap |
+| `HEM_UI_R_FLOOR` | new | 2 px | `--r-floor` | harc |
+| `HEM_UI_S1` | 4 | 4 px | `--s-1` | harc |
+| `HEM_UI_S2` | 8 | 8 px | `--s-2` | harc |
+| `HEM_UI_S3` | 12 | 12 px | `--s-3` | harc |
+| `HEM_UI_S4` | 16 | 16 px | `--s-4` | harc |
+| `HEM_UI_S5` | new | 20 px | `--s-5` | harc |
+| `HEM_UI_S6` | new | 24 px | `--s-6` | harc |
+| `HEM_UI_S8` | new | 32 px | `--s-8` | harc |
+| `HEM_UI_S10` | new | 40 px | `--s-10` | harc |
+| `HEM_UI_GLASS_TINT` | new | 0.82 alpha | `--page-tint` | harc-adjusted |
+| `HEM_UI_GLASS_FILL` | new | 0.1 alpha | `--lens-fill` | harc |
+| `HEM_UI_GLASS_BLUR_LIVE` | new | 28 px | `--page-blur` | harc |
+| `HEM_UI_GLASS_BLUR_STATIC` | new | 12 px | `--overlay-blur` | harc |
+| `HEM_UI_GLASS_BEND_W` | new | 12 px | the lens bend | harc |
+| `HEM_UI_GLASS_BEND_PX` | new | 6 px | the lens bend | harc |
+| `HEM_UI_SHADOW_1` | new | 0, 14, 34, -10, 0.7 shadow | `--lens-shadow` | harc |
+| `HEM_UI_SHADOW_2` | new | 0, 2, 6, 0, 0.3 shadow | `--lens-shadow` | harc |
+| `HEM_UI_DUR` | new | 0.28 s | `--dur` | harc |
+| `HEM_UI_DUR_FAST` | new | 0.12 s | slider | harc |
+| `HEM_UI_EASE_SPRING` | new | 0.32, 0.72, 0.0, 1.0 bezier | `--ease-spring` | harc |
+| `HEM_UI_FOCUS_W` | 2 | 3 px | focus ring | harc |
+| `HEM_UI_FOCUS_OFFSET` | 2 | 2 px | focus ring | harc |
+| `HEM_UI_SWITCH_W` | 28 | 28 px | none | hem-kept |
+| `HEM_UI_SWITCH_H` | 16 | 16 px | none | hem-kept |
+
+### What stays HEM's
+
+- **Type.** Inter Regular and Medium for text and JetBrains Mono for numbers stay embedded
+  (b): Harc's `system-ui` resolves to San Francisco, which can't be bundled. Harc's weight
+  600 maps to Inter Medium. The type sizes (`HEM_TYPE_*`, 14 px base) stay (b); Harc's 17 px
+  body and its type scale are not adopted.
+- **Form factor.** Rows of 24, 20 and 28 px, the 72 px label column, the 44 px top bar, the
+  28 px menu rows and the panel layout stay (b). Harc's 44, 52 and 34 px tap sizes are not
+  adopted; HEM already meets 2.5.8 Target size (minimum) at 24 px. The switch stays 28 × 16 px
+  and the slider thumb fits the 24 px row. Harc's 0.96 press scale is left out with them:
+  controls keep their size, and a press shows through the fill or brightness step.
+- **Data colours.** The trace colours, the Okabe–Ito species colours and every colour map
+  stay (c). Harc has no data palette, and these are tested for colour-vision deficiency
+  ([Machado et al. 2009](docs/standards.md#cvd-simulation)). The traces keep 4.5:1 or more
+  as legend text on the new panel (lowest 5.80:1, violet).
+
+`not_adopted` in the map lists every Harc token HEM leaves out, each with its reason.
+
+### Glass
+
+Glass goes on containers only: menus and submenus, context menus, sheets and dialogs,
+popovers (combo lists, tooltips, notices) and the panels over the viewport (the view tabs,
+the 3D view's bar, tour captions) and the panels that float over the view (below). A glass
+surface has four layers, from the back:
+
+1. the backdrop, blurred (and bent just inside the edge, where the bend is allowed);
+2. the tint: black, from 60 % (`HEM_UI_GLASS_TINT_MIN`, Harc's floating-layer tint) to 82 %
+   (`HEM_UI_GLASS_TINT`, Harc's page tint), following the backdrop (below);
+3. the fill: white at 10 % (`HEM_UI_GLASS_FILL`);
+4. the content.
+
+| Setting | Tint | Blur | Bend | Where |
+| --- | --- | --- | --- | --- |
+| Live | 60 to 82 % | 28 px (Harc's page setting) | no | any container that overlaps the live field view or 3D view |
+| Static | 60 to 82 % | 12 px (Harc's floating-layer blur) | yes | containers wholly over static chrome |
+
+**The adaptive tint.** Each frame, after a container's backdrop is blurred, one more pass
+reads the blurred backdrop under it at 32 × 32 points and keeps the brightest channel (sRGB),
+never a mean, so one bright spot can't break contrast. From it, `tint_for()` in
+`shaders/glass.wgsl` (the same sums as `hem_glass_tint_for()` in `src/app/glass_tint.c`) takes
+the lightest tint that keeps the glass grey dark enough for label-2 at 4.6:1 (4.5:1 and a
+margin for the 8-bit frame buffer), between 60 % and 82 %. Over a dark backdrop that is 60 %,
+Harc's floating tint; over a white one it is 80.7 %. A container that needs more tint gets it
+at once; one that can do with less eases toward it over about 150 ms (at once under Reduce
+Motion), so the text never drops under 4.5:1. `unit.contrast` proves the tint over every grey
+backdrop from black to white (a coloured backdrop whose brightest channel is the same is
+darker). Harc's lens setting (60 %, 6 px) isn't used. CI
+takes screenshots of glass over the bright running field (`smoke_glass_field`), over the 3D
+view (`smoke_glass_3d`), over dark chrome (`smoke_glass_dark`), and of the 3D view's bar
+over a PEC plate close up (`smoke_3d_toolbar_zoomed`): the whole bar is one glass panel, its
+switches on solid patches.
+
+**Panels over the view.** The view (the slice, the 3D view, the other tabs' backdrop) is drawn
+over the whole window (`r_canvas`), and the header (logo, status, clock; on macOS the system
+menu bar stays as it is), the left column (Scene, Properties, or its strip), the right column
+(Simulation with Grid and Display, Probes, or its strip) and the log (or its bar) float over
+it as live glass, like the timeline row: no solid background
+for the panel or the groups in it, the adaptive tint under the whole panel, text on glass.
+The view keeps a **safe area** (`r_view`), the part the header and the panels leave clear: Fit, the axis
+views, the first view and the 3D camera's centre frame on it (a lens shift in
+`view_proj`, so the picture still fills the window), the slice is fitted in it, and every
+overlay (tabs, toolbar, timeline, colour bar, hint, notices) sits in it. Input over a panel
+goes to the panel; anywhere else on the view, the gaps between panels included, it goes to
+the view (orbit, pan, zoom, pick). The probe plot keeps its opaque well (`HEM_COL_WELL`)
+inside the glass, so its thin traces keep at least 6.27:1 whatever is behind the panel
+(`unit.contrast`, `test_glass_panels`, which also proves label-2 on panel glass over grey
+backdrops from black to white). Glass Off, Increase Contrast and Reduce Transparency draw every
+panel and the header solid again. `smoke_3d_toolbar_zoomed` shows the zoomed 3D view under
+the header, the toolbar and the panels. Collapsed columns float as glass strips; in a compact window the columns
+close to them as before.
+
+**Cost.** Blurring the panels every frame is the largest glass area HEM draws. Measured the way
+`gui.slice_drag` measures a drag (`--drag-slice`: 1600 × 900, the solver on auto speed, so
+the frame stays near its budget and the cost shows as solver throughput), glass on against
+drawn solid, before and after the panels became glass. CI runs the same four cases
+(`gui.glass_cost_*`) and prints them; the numbers are in the pull request.
+
+The five rules:
+
+- **(a) Over the live viewport: the page blur, and bright text only.** Surfaces over the
+  live simulation viewport use the page setting's 28 px blur and the adaptive tint. Only label and
+  label-2 text sit on glass. Anything dimmer or coloured (label-3, orange, red, a status)
+  sits on a small solid `HEM_COL_RAISED` patch, and text on a fill on glass is label. Over a
+  pure white backdrop, label is 9.89:1 and label-2 4.78:1; label-3 (2.69:1) and red
+  (2.90:1) would fail without the patch. `unit.contrast` checks this worst case.
+- **(b) Data is never on glass.** Plots, colour bars, legend swatches and the field stay on
+  solid wells (`HEM_COL_WELL`).
+- **(c) The OS settings win.** Reduce Transparency or Increase Contrast makes every glass
+  surface solid `HEM_COL_RAISED`. Reduce Motion removes the bend and every spring
+  ([EN 301 549 V4.1.1](docs/standards.md#en-301-549) clause 11.7, user preferences;
+  [ISO 9241-171:2025](docs/standards.md#iso-9241-171)).
+- **(d) Glass on containers only.** Controls inside stay flat: fills, no blur, no rim.
+  Controls that need a 3:1 boundary (fields, switches, sliders) sit only on solid surfaces
+  or in sheets and dialogs, whose scrim bounds the backdrop (see the contrast table).
+- **(e) The bend only over a still backdrop.** The refraction bend runs only where
+  everything behind the container is static. Over moving data the stronger 28 px blur is
+  used and nothing bends, so nothing at the edge of view moves on its own
+  ([ISO 9241-112:2025](docs/standards.md#iso-9241-112), freedom from distraction). The bend
+  moves backdrop pixels; it draws no line.
+
+The least tint that keeps 4.5:1 over a pure white backdrop (10 % fill on top) is 59.5 % for
+label, 80.6 % for label-2 as drawn, 80.2 % for orange, 95.5 % for red and 97.9 % for label-3.
+The adaptive tint covers label and label-2 (at most 80.7 %), which is why rule (a) limits the
+text.
+
+### How HEM draws glass
+
+A container asks for glass with `hem_ui_glass()` where it would have filled its background.
+The UI renderer records where in the frame's draw list each request falls, and the frame is
+drawn in segments: everything up to a container, then the frame so far is halved (one to
+four times, until the blur's sigma is at most 6 texels), blurred with a separable Gaussian
+(`shaders/glass.wgsl`), and drawn inside the container's rounded rectangle with the tint and
+fill composed in sRGB, as the contrast checks compose them; then the container's contents.
+With glass on screen the frame is drawn into a copy and copied to the window at the end. The
+bend moves the backdrop sample inward within 12 px of the edge, more near the edge; it draws
+no line.
+
+Each container's passes are drawn only over the texels it reaches (`src/app/glass_region.c`):
+the Gaussian's second pass over the texels its rectangle samples (and one more on each side
+for the antialiased edge and the sampler), the first pass over those grown by the taps, and
+each halving over what the level below it reads. A pass costs its texels on a software
+rasterizer (lavapipe on Linux and WARP on Windows, which CI's GUI tests use), and blurring
+the whole frame at every level for every container was most of a frame there: a menu or a
+sheet over static chrome is blurred at half size with 37 taps a pass. Inside the container
+the texels are the same numbers the whole-frame passes gave. `unit.glass_region` blurs random
+frames both ways in a model of the shader, with every texel outside the regions not a number,
+and fails if a single sample the glass takes differs; on the GPU, `--glass-check` draws the
+screenshot's frame again with every pass over the whole frame and fails if one pixel differs
+(`gui.smoke`, `gui.smoke_start`, `gui.smoke_settings` and `gui.smoke_glass_*`, on lavapipe in
+CI). `--glass-whole` draws the old way for timing: the Linux and Windows build jobs print the
+frame rate on their software rasterizer with the regions, with `--glass-whole` and with glass
+drawn solid (step "Glass cost on the software rasterizer"). The `gui.glass_cost_*` cases over
+the running slice, glass against solid on lavapipe: the glass's share of a frame went from
+60.5 ms (137.9 against 77.4 ms) to 21.5 ms (73.8 against 52.3 ms), and over the 3D view from
+68.0 ms to 21.8 ms.
+
+The containers that are glass today: menus and submenus, context menus, every sheet (About,
+Settings, Shortcuts, the command palette, Open and Save paths, Validation), the "Save
+changes?" dialog, combo lists, and the view tabs over the viewport. Tooltips and notices stay
+solid for now. While a container is glass, `hem_ui_glass_text()` makes the text helpers keep
+rule (a): label-3 steps up to label-2, and a status colour or a coloured mark gets a small
+solid `HEM_COL_RAISED` patch. The 3D view's X-ray switch sits on a patch too.
+
+### Desktop sizes
+
+HEM keeps its desktop sizes (Inter at the 14 px base, 24 / 20 / 28 px rows). Every token is in
+logical px and is multiplied by the window's scale, which is the display's scale (100 to 300 %)
+times the interface size (Settings > Appearance, up to 200 %): radii, spacing, the focus ring,
+the solid patches on glass, the blur radius, the bend and the shadow's offsets, blur and
+spread. Glass and shadows therefore look the same on a 1x and a Retina display, and the
+proportions hold at every size. Menus and submenus open on the side that fits and are cut to
+the window, sheets shrink to the window less 16 px a side, and combo lists get shorter (and
+scroll) near the bottom edge, so no popover leaves the window. CI takes screenshots of a menu,
+Settings > Appearance and About at the smallest window (1024 × 640), at 1920 × 1080 at 1x and at
+2x (`gui.smoke_menu_*`, `gui.smoke_settings_*`, `gui.smoke_about_*`) and of Settings at 200 %
+text (`gui.smoke_settings_200`), and walks every sheet with the keyboard checking for clipped,
+hidden or overlapping controls at each of those sizes and at 200 % text in the smallest
+window the layout supports, 1024 × 640 logical px (`gui.a11y_small`, `gui.a11y_fhd`, `gui.a11y_fhd2x`, `gui.a11y_small_200`; WCAG 2.2
+1.4.4 and 1.4.10).
+
+### Interface size
+
+**100 % is the platform's size.** HEM's default is the system's own content scale, as each
+platform sizes its apps ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)): on a Mac the
+backing scale, on Windows and Linux the display scale. It is exactly the size of HEM 1.8. That
+size may be under the 16 minutes of arc ISO 9241-303
+([ISO 9241-303:2011](docs/standards.md#iso-9241-303) character height, clause 5.5.4) gives for
+a 600 mm viewing distance (see the table and the note below); the interface size makes it
+larger.
+
+**The interface size** (Settings > Appearance, View > Interface size) is a slider from 75 %
+to 200 % of the system's scale in 5 % steps, with its value shown; 200 % is what WCAG 2.2
+1.4.4 asks text to reach. Cmd/Ctrl+= and Cmd/Ctrl+- move it 5 %, Cmd/Ctrl+0 goes back to
+100 %. While the slider is dragged the layout follows at once; the fonts and the brand images
+are baked again when the pointer is released, or after 0.25 s without a change, never every
+frame. A sheet is modal and always takes the input: Nuklear marks a window read-only
+when another window was above it as it began (the size's notice comes up after the sheet), so
+the sheet clears that mark every frame, and `gui.size_slider` drags the slider, lets go, uses
+the Glass menu, drags it back and presses Cmd/Ctrl + and - with the sheet open (they work
+there too), failing if any of it does nothing. The test is self-contained: it opens the sheet
+itself, runs on the default settings without reading or writing the saved ones, and exits
+non-zero on a problem; `gui.size_slider_welcome` runs it over the welcome screen from 85 %. Nuklear's command buffer holds rectangles, lines, text and glass in whole device
+pixels, so edges stay crisp at any fractional scale. The size is saved in the prefs, is a
+named slider in the accessibility tree, and the MCP `app_control` view action reads and sets
+it (`interface_size`, a number from 75 to 200, rounded to its 5 % step).
+
+**Comfortable for this screen** (a switch under the slider, off by default) first fine-tunes
+the system's scale from the monitor's physical size (`src/app/ui_scale.c`:
+`glfwGetMonitorPhysicalSize`, its video mode and the content scale give the density) so the
+body text's capital height subtends about 21 minutes of arc at 600 mm, within -20 % and
++25 %, never under 16 minutes; the slider then applies on top. Where the monitor reports no
+size, or one that can't be right (0 mm, under 50 or over 600 ppi, pixels that aren't square:
+a projector or EDID junk), it keeps the system's scale and the log says so. In this mode only,
+a 24 px row is also held at the physical size of 24 CSS reference pixels (0.0213° each) at
+600 mm or more. Without it, a chosen size is the system's scale times the percentage and
+nothing else: WCAG 2.2 2.5.8's 24 CSS px target is met at the system's scale, because a CSS
+pixel is the system's logical pixel, and HEM's controls are 24 logical px at 100 %.
+The density is of the pixels HEM draws: on macOS the mode in points times the scale, which
+under a "More Space" setting is a backing store larger than the panel that the system scales
+down (a 14 in MacBook Pro: 254 px per inch at its default, 304 at "More Space").
+The scale is worked out again every frame from the monitor under the window's centre, so a
+window moved to another display follows it.
+
+The capital height is measured on the font as HEM draws it. Nuklear sizes a font with
+stb_truetype's `ScaleForPixelHeight`, so the 14 px base is ascender to descender (Inter 4.1:
+hhea 1984 + 494 = 2478 units), and the capital (OS/2 `sCapHeight` 1490) is 0.6013 of it:
+8.42 px at the 14 px base:
+
+| Monitor | Density | At 100 % | Comfortable | Capital when comfortable |
+| --- | --- | --- | --- | --- |
+| 24 in, 1920 × 1080 at 1x | 91.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
+| 27 in, 2560 × 1440 at 1x | 108.9 ppi | 11.2 minutes of arc | ×1.44 (the 16-minute floor) | 16.2 minutes of arc |
+| 13 in laptop, 2560 × 1600 at 2x | 227.4 ppi | 10.8 minutes of arc | ×1.31 (the work area) | 14.1 minutes of arc |
+| 32 in, 3840 × 2160 at 1.5x | 137.8 ppi | 13.3 minutes of arc | ×1.25 (the bound) | 16.7 minutes of arc |
+| 32 in, 3840 × 2160 at 2x | 137.8 ppi | 17.8 minutes of arc | ×1.19 | 21.1 minutes of arc |
+
+`unit.ui_scale` prints these for each run.
+
+One limit sits above the floors: the layout is proven down to 960 × 540 logical px
+(`gui.a11y_size`), so a scale that would leave the monitor's work area smaller than that is
+held at the largest that doesn't, and the slider ends at the largest 5 % step that fits, shows
+the size in effect and says why ("155 %, the largest that fits this screen"), as do the
+notice and the log; the state's `view.display_size.capped` says so too. On a 13 in laptop at 2x that is ×1.31 whether comfortable or 200 %
+is asked for. Its capital is then 14.1
+minutes of arc at 600 mm, under the 16-minute floor; at the 500 mm a laptop is usually seen
+from it is 17.0. The screen is too small for both the floor at 600 mm and the layout, and the
+layout wins, so nothing is cut off.
+
+Note: the arcminute values are the ones HEM was asked to meet; the text of ISO 9241-303 is
+not freely available, and the clause number and the 16 / 20-22 minute values have not been
+checked against it here. They drive only the comfortable mode.
+
+The layout follows the window's width in logical px, with 40 px of hysteresis at each
+breakpoint (`hem_layout_class`): **compact** under 1200 closes the open left column (the right one too when the view would fall under 480 px beside it, and, under 720 px tall, the log) to their
+strips (drawers), so the view keeps its room, and opens them again when the window widens;
+**regular** is the layout described above; **wide** from 2200 puts Simulation beside Probes
+at full height, so plots get the room rather than everything growing. Settings > Appearance and
+View > Interface size choose the size; the MCP `app_control` view action reads and sets it
+(`interface_size`, `interface_size_comfortable`; the state's `view.display_size` explains it).
+
+CI simulates monitors with `HEM_SCREEN=WxH:MMWxMMH:SCALE`: a 13 in laptop (2560 × 1600 at
+2x), 24 in (1920 × 1080 at 1x), 27 in (2560 × 1440 at 1x) and 32 in (3840 × 2160 at 1.5x and
+2x) displays, each with a screenshot at 100 % (`gui.smoke_screen_*`), one comfortable
+(`gui.smoke_screen_*_comfortable`) and the keyboard walk at 200 % (`gui.a11y_size_*`);
+`unit.ui_scale` tests 100 % against the system's scale, the 5 % steps, the density, the
+comfortable mode's bounds, the fallbacks, the floors, the cap and the hysteresis.
+
+### Drop shadow
+
+Floating layers (menus, context menus, sheets, dialogs, popovers, tooltips, notices) take
+Harc's `--lens-shadow`: two layers, y 14 px, blur 34 px, spread −10 px at 70 % black, and
+y 2 px, blur 6 px at 30 % black. The side panels and the log, the panels over the viewport, plots and the
+3D view stay flat. The shadow is never a line: it fades out from the layer's edge.
+
+### Switch
+
+Harc's switch shape at HEM's size: a 28 × 16 px pill, no rim and no border.
+
+| Part | Off | On |
+| --- | --- | --- |
+| Track | `HEM_COL_TOGGLE_OFF` (`#FFFFFF65`, drawn `#727275`), `#8A8A8D` on hover | `HEM_COL_PRIMARY` (white) |
+| Knob | white | `HEM_COL_ON_PRIMARY` (black) |
+
+Harc's off track (14 % white with a rim) is 1.51:1 on the panel. WCAG 2.2 1.4.11 needs 3:1
+for the track, so the off track is a solid fill (harc-adjusted, (a)). Harc's 33 % drawn in 8
+bits is 2.99:1, just short. 40 % is the least fill that is 3:1 on the panel (3.79:1), on the
+raised surface (3.55:1) and on sheet glass over a white backdrop (3.03:1). The knob is 4.80:1
+on the off track and black on white (21:1) when on. The knob slides on the spring. A whole
+row with a switch is one target.
+
+### Other components
+
+- **Buttons.** Primary: white fill with black text (21:1), `#EBEBEB` on hover and `#F0F0F0`
+  when pressed (Harc's brightness 0.92 and 0.94). One primary per view. Secondary: the 10 %
+  fill, 14 % on hover, 20 % when pressed, label-2 text that steps up to label. Destructive:
+  `HEM_COL_DANGER` fill with white text from the start (5.38:1; 6.16:1 hovered), for
+  destructive actions only. Radius 8 px.
+- **Selected items, active tabs and segments.** A white fill with black text and black icons,
+  so selection shows as a fill change of 18.20:1 against the panel (13.71:1 against the
+  segmented track), not as a colour alone. The selected segment and tab also take Inter
+  Medium.
+- **Check marks.** A selected menu item or option shows a white check mark.
+- **Text and value fields.** `HEM_COL_FIELD`, a 40 % white fill (3.79:1 on the panel), label
+  text (4.80:1), no rim. Harc's 10 % field is 1.33:1 on the panel, and WCAG 2.2 1.4.11 asks
+  that a field be told from its surface at 3:1. The focus ring shows focus.
+- **Combos.** As secondary buttons, with a small chevron (10 px wide at 1x, scaled with the
+  interface, 1.6 px strokes, the size of the panel headers' chevrons) in label-2: 6.62:1 on the
+  control fill and 5.81:1 on the hover fill, where it brightens to label. Their lists, the
+  Insert list included, are glass.
+- **Rows and lists.** Hover is the 14 % fill, and dim text on it steps up to label-2. A
+  status on a row is an icon and a word: on the hover fill the red icon is 3.53:1.
+- **Slider and progress.** A pill track of `HEM_COL_TOGGLE_OFF` (3.79:1), a white fill
+  (4.80:1 on the track) and a white round thumb sized to the row.
+- **Scroll thumbs.** `HEM_COL_SCROLL` (52 % white), `HEM_COL_SCROLL_HOVER` when hovered or
+  dragged: 3:1 or more on every surface a thumb sits on, glass over white included (Harc's
+  28 % is 2.49:1).
+- **Status.** Red `#FF453A` for errors and orange `#FF9F0A` for warnings, each always with
+  its icon (a cross in a circle, a warning triangle) and words. OK, ready and complete are a
+  white check mark and a word. Running is the orange dot, pulsing, with its word. Green is
+  gone from the chrome. On a selected (white) row, icons are black.
+- **Links.** White (`HEM_COL_LINK`) and underlined; the underline means colour isn't the only
+  cue (WCAG 2.2 1.4.1).
+- **Menus, context menus, sheets, dialogs, popovers.** Glass, radius 8 px, the drop shadow,
+  no outline. Rows keep HEM's 28 px height.
+
+### Focus ring
+
+Harc's ring: 3 px wide, 2 px outside the control, white at 70 % (`HEM_COL_FOCUS`), following
+the control's radius plus the offset. It replaces HEM's 2 px green ring.
+
+- **2.4.7 Focus visible and 2.4.13 Focus appearance.** The ring is thicker than the 2 px
+  2.4.13 asks for, and it is 3.27:1 or more against the pixels it replaces on every surface it
+  can sit on (9.29:1 on the panel; the least is a ring next to a text field).
+- **2.4.11 Focus not obscured (minimum).** Unchanged: the focused control scrolls into view,
+  and the ring, which reaches 5 px outside the control, stays inside the panel's 16 px and
+  12 px padding.
+- Next to a white primary button the ring is 1.96:1 against the button. 2.4.13 compares the
+  ring with the pixels it replaces, and the 2 px offset leaves panel colour between them, so
+  no pair fails.
+
+### Motion
+
+Harc's motion replaces the exponential easing. State changes take 0.28 s on the spring
+cubic-bezier(.32,.72,0,1), and a slider fill follows the pointer in 0.12 s. Nothing blocks
+input while it animates, and first appearance doesn't animate. The status dot of a running
+simulation still pulses. Under Reduce Motion every change is instant, the pulse stops, and the
+glass doesn't bend.
+
+### OS preferences
+
+| Setting | macOS | Windows | Linux (GNOME) | Effect in HEM |
+| --- | --- | --- | --- | --- |
+| Reduce Transparency | Reduce transparency | Transparency effects off | none (HEM's own setting only) | All glass solid |
+| Increase Contrast | Increase contrast | A contrast theme on | High Contrast | All glass solid |
+| Reduce Motion | Reduce motion | Animation effects off | Animations off | No bend, no spring; changes are instant; the welcome background holds still |
+
+HEM reads them (`src/platform/os_prefs.c`) every two seconds on macOS (`NSWorkspace`) and
+Windows (the `EnableTransparency` registry value and `SystemParametersInfo`), and once at start
+on Linux (`gsettings`, and a `HighContrast` GTK theme). Each also has a setting of HEM's own
+(Settings > Appearance: follow the system, on, or off), so every platform has all three
+(EN 301 549 V4.1.1 clause 11.7). `--reduce-transparency`, `--increase-contrast` and
+`--reduce-motion` turn one on for a run; `gui.smoke_menu_solid` and `gui.smoke_about_solid`
+take their screenshots that way. They are settings like any other, so the
+[MCP 2026-07-28](docs/standards.md#mcp) server can read and set them too.
+
+### Settings > Appearance
+
+One tab holds how HEM looks, each saved in the prefs, each a named control in the
+accessibility tree and each readable and settable over MCP (`app_control` view action):
+
+| Setting | Values | MCP |
+| --- | --- | --- |
+| Interface size | a slider, 75 % to 200 % in 5 % steps (100 % the system's size, default); Cmd/Ctrl + − 0 | `interface_size` |
+| Comfortable for this screen | Off (default), On | `interface_size_comfortable` |
+| Glass | Auto (follows the system's Reduce Transparency), On, Off | `reduce_transparency` (`system`, `off`, `on`) |
+| Glass transparency | a slider from More solid to Most transparent (default) | `glass_transparency` (0 to 1) |
+| Increase contrast | Follow the system, On, Off | `increase_contrast` |
+| Reduce motion | Follow the system, On, Off | `reduce_motion` |
+| Refraction bend | On (default), Off; only ever over a still backdrop | `refraction_bend` |
+| Moving welcome background | On (default), Off; the welcome screen's Pause background does the same | `welcome_motion` |
+
+Glass transparency only biases the adaptive tint between the lightest contrast-safe tint
+(Most transparent) and 82 % (More solid): it can't take the glass under 4.5:1 for label-2. A
+preview at the foot of the tab shows a glass card over a sample gradient, an illustration, so
+the rule that data is never on glass is untouched.
+
+### Contrast
+
+Text against every surface, as a ratio to 1. A plain number passes 4.5:1 and the pair is
+drawn. A number in brackets passes but the pair is never drawn. `✗` marks a pair below 4.5:1,
+and none of them is ever drawn; the rule that keeps each one out follows the table. `fill`,
+`fill-strong` and `fill-press` are the 10, 14 and 20 % fills on the panel, and `field` the
+40 % field. `glass/white` is glass over a pure white backdrop, the worst case for menus,
+popovers and panels over the field view. `glass-hover/white` and `glass-press/white` are
+rows on it. `sheet-glass/white` is the worst case for sheets and dialogs: glass over the
+scrim over white.
+
+| Surface | Hex | label | label-2 | label-3 | orange | red | on-primary |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| bg | `#0B0B0D` | 19.66 | 9.49 | 5.34 | 9.57 | 5.77 | 1.07 ✗ |
+| surface | `#15151A` | 18.20 | 8.78 | 4.95 | 8.85 | 5.34 | 1.15 ✗ |
+| surface-2 | `#1C1C1F` | 17.00 | 8.21 | 4.62 | 8.27 | 4.99 | 1.24 ✗ |
+| well | `#0B0B0D` | 19.66 | 9.49 | 5.34 | 9.57 | 5.77 | 1.07 ✗ |
+| fill | `#2D2D31` | 13.71 | 6.62 | 3.73 ✗ | 6.67 | 4.03 ✗ | 1.53 ✗ |
+| fill-strong | `#36363A` | 12.03 | 5.81 | 3.27 ✗ | 5.85 | 3.53 ✗ | 1.75 ✗ |
+| fill-press | `#444448` | 9.69 | 4.68 | 2.63 ✗ | 4.72 | 2.85 ✗ | 2.17 ✗ |
+| field | `#727275` | 4.80 | 2.31 ✗ | 1.30 ✗ | 2.33 ✗ | 1.41 ✗ | 4.38 ✗ |
+| glass/black | `#1A1A1A` | 17.40 | 8.40 | (4.73) | (8.47) | (5.11) | 1.21 ✗ |
+| glass/canvas | `#1C1C1C` | 17.04 | 8.23 | (4.63) | (8.29) | (5.00) | 1.23 ✗ |
+| glass/white | `#434343` | 9.89 | 4.78 | 2.69 ✗ | (4.81) | 2.90 ✗ | 2.12 ✗ |
+| glass-hover/white | `#5E5E5E` | 6.48 | 3.13 ✗ | 1.76 ✗ | 3.15 ✗ | 1.90 ✗ | 3.24 ✗ |
+| glass-press/white | `#696969` | 5.49 | 2.65 ✗ | 1.49 ✗ | 2.67 ✗ | 1.61 ✗ | 3.83 ✗ |
+| sheet-glass/white | `#292929` | 14.55 | 7.02 | 3.95 ✗ | (7.08) | 4.27 ✗ | 1.44 ✗ |
+| primary | `#FFFFFF` | 1.00 ✗ | 2.07 ✗ | 3.68 ✗ | 2.06 ✗ | 3.41 ✗ | 21.00 |
+| primary-hover | `#EBEBEB` | 1.19 ✗ | 1.74 ✗ | 3.09 ✗ | 1.72 ✗ | 2.86 ✗ | 17.62 |
+| red-fill | `#D70015` | 5.38 | 2.60 ✗ | 1.46 ✗ | 2.62 ✗ | 1.58 ✗ | 3.90 ✗ |
+| red-fill-hover | `#C60013` | 6.16 | 2.97 ✗ | 1.67 ✗ | 3.00 ✗ | 1.81 ✗ | 3.41 ✗ |
+
+What keeps the failing pairs out:
+
+- **Control fills.** Text on a fill is label, label-2 or orange; dim text steps up to label-2
+  on hover. A status on a row is an icon and a word, never red text.
+- **Fields.** Only label sits on a field.
+- **Glass.** Only label and label-2 sit on glass (rule (a)), and text on a fill on glass is
+  label. label-3, orange and red sit on a solid `HEM_COL_RAISED` patch: orange and red pass
+  on dark glass but take the patch too, so the rule stays one line.
+- **Primary and destructive fills.** Only black sits on the primary fill and only white on
+  the destructive fill.
+
+Non-text contrast (WCAG 2.2 1.4.11, and 2.4.13 for the ring):
+
+| Check | Ratio | Needs | Result |
+| --- | --- | --- | --- |
+| Harc switch off track (14 %) on the panel | 1.51 | 3:1 | fails: not used |
+| Harc 33 % off track, drawn in 8 bits, on the panel | 2.99 | 3:1 | fails: not used |
+| switch off track on surface | 3.79 | 3:1 | pass |
+| switch off track on surface-2 | 3.55 | 3:1 | pass |
+| switch off track on sheet-glass/white | 3.03 | 3:1 | pass |
+| switch off track on glass over white (switches never sit there) | 2.06 | 3:1 | fails: not used |
+| switch knob (white) on the off track | 4.80 | 3:1 | pass |
+| switch on track (white) on surface | 18.20 | 3:1 | pass |
+| switch on track (white) on surface-2 | 17.00 | 3:1 | pass |
+| switch on track (white) on sheet-glass/white | 14.55 | 3:1 | pass |
+| switch knob (black) on the on track | 21.00 | 3:1 | pass |
+| text field fill on surface | 3.79 | 3:1 | pass |
+| text field fill on surface-2 | 3.55 | 3:1 | pass |
+| text field fill on sheet-glass/white | 3.03 | 3:1 | pass |
+| Harc field fill (10 %) on the panel | 1.33 | 3:1 | fails: not used |
+| slider and progress track on the panel | 3.79 | 3:1 | pass |
+| slider and progress fill (white) on the track | 4.80 | 3:1 | pass |
+| scroll thumb on surface | 5.57 | 3:1 | pass |
+| scroll thumb on surface-2 | 5.20 | 3:1 | pass |
+| scroll thumb on glass/white | 3.03 | 3:1 | pass |
+| scroll thumb on sheet-glass/white | 4.45 | 3:1 | pass |
+| Harc scroll thumb (28 %) on the panel | 2.49 | 3:1 | fails: not used |
+| selected item (white fill) on surface | 18.20 | 3:1 | pass |
+| selected item (white fill) on surface-2 | 17.00 | 3:1 | pass |
+| selected item (white fill) on glass/white | 9.89 | 3:1 | pass |
+| selected item (white fill) on glass/black | 17.40 | 3:1 | pass |
+| selected item (white fill) on sheet-glass/white | 14.55 | 3:1 | pass |
+| focus ring on bg | 9.70 | 3:1 | pass |
+| focus ring on surface | 9.29 | 3:1 | pass |
+| focus ring on surface-2 | 8.86 | 3:1 | pass |
+| focus ring on fill | 7.55 | 3:1 | pass |
+| focus ring on fill-press | 5.74 | 3:1 | pass |
+| focus ring on field | 3.27 | 3:1 | pass |
+| focus ring on glass/white | 5.85 | 3:1 | pass |
+| focus ring on glass/black | 9.07 | 3:1 | pass |
+| focus ring on sheet-glass/white | 7.91 | 3:1 | pass |
+| focus ring on well | 9.70 | 3:1 | pass |
+| focus ring next to a white primary button (2 px of surface between them) | 1.96 | 3:1 | fails: not used |
+| error icon (red) on surface | 5.34 | 3:1 | pass |
+| warning icon (orange) on surface | 8.85 | 3:1 | pass |
+| error icon (red) on surface-2 | 4.99 | 3:1 | pass |
+| warning icon (orange) on surface-2 | 8.27 | 3:1 | pass |
+| error icon (red) on fill-strong | 3.53 | 3:1 | pass |
+| warning icon (orange) on fill-strong | 5.85 | 3:1 | pass |
+| warning icon (orange) on a selected row (white): icons there are black | 2.06 | 3:1 | fails: not used |
+| icon (black) on a selected row (white) | 21.00 | 3:1 | pass |
+| OK check mark (white) on the panel | 18.20 | 3:1 | pass |
+| destructive fill on the panel | 3.38 | 3:1 | pass |
+| primary fill on the panel | 18.20 | 3:1 | pass |
+| active tab (white fill) on the segmented track | 13.71 | 3:1 | pass |
+| link underline (white) on the panel | 18.20 | 3:1 | pass |
+| combo chevron (label-2) on the control fill | 6.62 | 3:1 | pass |
+| combo chevron (label-2) on the hover fill | 5.81 | 3:1 | pass |
+
+| Set | Pair | Normal | Protanopia | Deuteranopia | Tritanopia |
+| --- | --- | --- | --- | --- | --- |
+| semantic | white / orange | 33.5 | 34.4 | 31.8 | 31.7 |
+| semantic | white / red | 41.4 | 43.3 | 35.0 | 44.5 |
+| semantic | orange / red | 30.8 | 22.0 | 11.7 | 16.9 |
+| with green (not adopted) | #30D158 / orange | 47.9 | 7.0 ✗ | 9.7 ✗ | 61.1 |
+| with green (not adopted) | #30D158 / red | 77.1 | 26.2 | 7.9 ✗ | 73.8 |
+| with green (not adopted) | orange / red | 30.8 | 22.0 | 11.7 | 16.9 |
+| before (HEM 1.7) | #5BFF8F / #FFB000 | 44.3 | 14.5 | 13.0 | 60.0 |
+| before (HEM 1.7) | #5BFF8F / #FF5D54 | 77.6 | 31.2 | 15.6 | 78.1 |
+| before (HEM 1.7) | #FFB000 / #FF5D54 | 36.4 | 23.0 | 13.8 | 17.8 |
+
+**Colour vision.** HEM's gate (`unit.colormap_cvd` and `tests/gui/cvd_screens.py`) keeps
+every pair of the semantic set at least 10 apart in CIEDE2000 for normal vision and the three
+simulated deficiencies. The semantic set is now white (OK, ready, primary), orange and red;
+its lowest pair is orange and red for deuteranopia, at 11.7. Harc's green next to orange would
+fail (7.0 for protanopia, 9.7 for deuteranopia), which is a second reason it stays out of the
+chrome.
+
+### Rollout
+
+1. This map and section (documentation only).
+2. Tokens: the theme header generated from `docs/design/harc-tokens.json` by
+   `tools/design_tokens.py`, with a CI check that it is in step; the new colours, text
+   levels, radii and focus ring; `unit.contrast` and the colour-vision checks over every pair
+   in the map, the white-backdrop glass case included; `tests/lint/no_rims.py`.
+3. The glass renderer: blur, tint and fill for containers in WGSL, the bend only over a
+   still backdrop, and the Reduce Transparency, Increase Contrast and Reduce Motion
+   fallbacks (system and HEM's own settings, in the UI and over MCP).
+4. Components: buttons, switches, selection, status icons with words, links, the shadow on
+   floating layers, spring motion.
+
+Each of steps 2 to 4 carries before-and-after screenshots in its CI artifacts for approval.
+Step 2 replaced the colour and shape values above and principles 3 and 4; step 4 rewrote
+principles 1 and 6 and the component sections.
 
 ## Windows, editors and workspaces
 
@@ -535,6 +1303,86 @@ undo or a redo made in any window shows in all of them in the same frame, since 
 keeps only how it looks (its own view, camera, layout and input in its `HemWindow`) and shares
 the document, selection, history and run. Open windows and where they are come back at the next
 start; closing the main window closes them all.
+
+### Resizing a window (`src/app/live_resize.c`, `src/platform/surface_glfw.c`)
+
+While the user drags a window's edge, the picture follows the edge: every frame is the whole
+window, laid out for the size it has at that moment, never the last frame stretched or
+squeezed. This holds for the main window and every view window, on every platform.
+
+- **Why it needs care.** On macOS and Windows a drag on the edge runs the system's own event
+  loop inside `glfwPollEvents`, so the frame loop does not run until the mouse is let go.
+  Without frames, macOS scales the old picture to the new size and Windows leaves it stale.
+- **Frames from the callbacks.** Each window has GLFW's framebuffer-size and window-refresh
+  callbacks. Inside them the app configures the surface at the framebuffer's size and draws a
+  whole frame at once: the input so far, the layout (`compute_layout`), the UI and the view.
+  The main window and the view windows draw the way the frame loop draws them
+  (`build_main_ui`, `window_frame`).
+- **The rules** (`live_resize.h`, `unit.live_resize`):
+  - a callback that arrives while a frame is being drawn is refused, so frames never nest;
+  - callbacks draw only inside the frame loop's wait for events, and never inside the app's
+    own key, mouse or drop handlers (a key that switches to full screen resizes the window
+    halfway through its handler). Elsewhere they leave the new size to the loop's next
+    frame, which comes at once, without an idle wait;
+  - a minimised window (a 0 x 0 framebuffer) is neither configured nor drawn;
+  - a size change and the refresh that follows it draw one frame, not two.
+- **Light frames, still correct.** A frame drawn from a callback never steps the solver or
+  the world, never advances the timeline, and keeps the field pictures it has (the slice and
+  the volume) instead of reading the field again. The solver goes on in the frame loop when
+  the drag ends. The 3D view draws as it does while it is turned. Everything that depends on
+  the size is current: the layout, the panels, the fonts (moving to a display with another
+  scale re-bakes them) and the view's targets.
+- **HiDPI.** The surface takes the framebuffer's size, and the layout takes the content scale
+  as everywhere else (`display_scale`). `--layout-out` writes what a check on a high-density
+  display needs besides the layout: the GLFW platform, the window's size in screen
+  coordinates, the content scale, the primary display's work area and, on macOS, the
+  window's `backingScaleFactor` and the layer's `contentsScale` (`null` elsewhere).
+  `tests/gui/hidpi_layout.py` reads it for the main window, the welcome screen and the
+  Settings sheet: the framebuffer is the window size times its pixels per screen coordinate
+  (the scale on macOS and Wayland, 1 on Windows and X11, where the window grows instead),
+  the UI scale is the display's, and every area and UI window lies inside the framebuffer.
+  CI runs it at 1x, on Wayland at scale 2, on X11 at 200 % and 150 % and on Windows at
+  150 % and 175 %; `tests/gui/hidpi_mac.py` adds `contentsScale == backingScaleFactor` and
+  is run by hand on a Retina Mac before each release (docs/testing.md "HiDPI displays").
+- **macOS.** The window's `CAMetalLayer` keeps its last frame at the top left
+  (`contentsGravity` top left) instead of scaling it, so its `contentsScale` follows the
+  window's `backingScaleFactor` every frame (2 on Retina; a mismatch shows the interface
+  magnified and cropped). Its view asks to be redrawn during
+  a live resize, which reaches the app as the refresh callback. While the edge is dragged
+  (`NSWindow inLiveResize`), the layer presents inside Core Animation's transaction
+
+  (`presentsWithTransaction`), so each frame lands together with the window's new edge.
+  Any area no frame has reached yet shows the app's background colour. Outside a live resize
+  frames present as usual. The Objective-C stays in `src/platform/surface_glfw.c`.
+- **Windows.** The same callbacks run inside the system's size loop (`WM_SIZE`, `WM_PAINT`).
+- **Linux.** X11 and Wayland have no such loop: the callbacks draw during the frame loop's
+  own wait, and the result is the same.
+
+`gui.live_resize` resizes the main window through four sizes inside one wait, as a drag
+does. It checks that every frame presented has the framebuffer's size, that no frame is
+drawn inside another, that a callback inside a frame is refused, and that the solver did not
+step. It also checks that the last frame's layout equals a fresh launch's at that size
+(`hem --resize-test`, `--layout-out`).
+
+### Frames during system loops (`src/platform/modal_tick.c`)
+
+A run never waits for the user to close a menu. While a menu of the system menu bar is open,
+or a window is moved or resized, or an open or save panel is up, macOS and Windows run their
+own event loop inside `glfwPollEvents`, and the frame loop, which steps the solver, would stop
+until it returns. A tick the system's loop runs as well keeps it going: on macOS a CFRunLoop
+timer in the common modes (menu tracking and live resize included), on Windows a window timer
+whose `WM_TIMER` the menu and size loops dispatch, acted on only while one of those loops or a
+dialog the window owns is running (`GetGUIThreadInfo`), since the frame loop dispatches it too
+and on a slow GPU a tick there would keep `glfwPollEvents` from returning; Linux has no such
+loops. Every 1/60 s, when
+a run is going on and the frame loop has started no frame for 50 ms while it waits for events,
+the tick steps the solver as the loop does (the world, particles, timeline and slice with it)
+and draws the frame the way a resize callback does (`live_frame_main`), never inside another
+frame. While a window's edge is being dragged the resize callbacks draw instead and the solver
+waits, as "Resizing a window" describes; moving a window, an open menu and the panels keep it
+running. `gui.modal_run` (`hem --modal-run-test`) holds the loop for a second during a run, on
+macOS with the Simulation menu really open, and fails if the solver did not go on or nothing
+was drawn.
 
 ### Editors and workspaces (structure for later)
 
@@ -574,6 +1422,58 @@ and simulated (PLAN.md). The UI is organised so that grows without a redesign:
 All custom widgets live in `src/app/ui_widgets.c`. Nuklear's built-in widgets are styled
 to match in `src/app/ui_theme.c`.
 
+### Rendering the interface
+
+Shapes are drawn as exact vector shapes, not tessellated polygons. `hem_ui_convert()`
+(`src/app/ui_drawdata.c`) walks Nuklear's command list itself (`nk_foreach`) in place of
+`nk_convert`, which cut a circle into 22 segments (more than 1/4 px off past a 24 px radius,
+the facets seen on switches, handles and round buttons at large sizes on Retina) and added a
+1 px fringe for antialiasing. Each primitive becomes one quad whose fragment shader
+(`shaders/ui.wgsl`) evaluates its exact signed distance and covers the pixel from the distance
+over its screen-space derivative (`fwidth`):
+
+| Nuklear command | Drawn as |
+| --- | --- |
+| rectangle, rounded rectangle (filled or stroked) | a rounded box, its radius per shape |
+| circle (filled or stroked) | a circle |
+| line | a segment of its thickness, square ends |
+| polyline, polygon outline, triangle outline | segments with round joins and ends |
+| triangle, polygon (filled) | triangles, soft on the outline and hard where they meet |
+| curve, arc | straight pieces within 0.2 px (`HEM_UI_TESS_TOL`) at the device's size, then as above |
+| text, image | the glyph atlas or the image, as before |
+
+Nuklear keeps positions, thicknesses and radii in whole px. That suits rectangles, whose
+edges stay on device pixels at any fractional scale; for round things it would make a small
+circle, a switch's moving knob or an icon's arc wobble, so `ui_widgets.c` draws circles,
+lines, triangles and paths through `hem_vec_*` (same arguments as Nuklear's), which carry
+floats through the command buffer. The icons (play, pause, step, reset, undo, the chevrons,
+the check mark and the rest) are vector paths: lines, triangles and circles as shapes, and
+their arcs cut at the device's size within 0.2 px. None is a picture. The rounded box is the
+same function as the glass's mask (`sd_box` in `shaders/glass.wgsl`), and the glass keeps
+whole-px radii like Nuklear, so glass and the shapes on it have the same corners.
+
+A software rasterizer runs every branch of the fragment shader for every pixel, so each
+kind's code is kept short: text and images return before the distance is taken, and the
+triangle's three edges are worked out without an array or a loop.
+
+Primitives share one pipeline, so a frame stays a few draw calls: a new call only where the
+clip rectangle or the texture changes, or where a glass layer splits the frame. On the demo
+the last frame of a run is 6 604 vertices (1 651 quads) in 18 draw calls, where `nk_convert`
+made 9 498 vertices in 17; with the Rodin coil's 2 638 sources it is 11 160 in 18, against
+17 036 in 17 (`hem --draw-check`, which logs both). Scissor rectangles are kept per call.
+
+The output is drawn with 32-bit vertex indices (`NK_UINT_DRAW_INDEX` in `src/app/nk.h`,
+`WGPUIndexFormat_Uint32` in `src/app/ui_render.c`), so a frame can pass 65 535 vertices
+without wrapping, and the vertex and index buffers are capped at the device's largest
+buffer. A frame that runs out of memory is not drawn. A frame over the cap draws its whole
+draw commands from the start that fit, and the rest is left out. Either way the log warns
+once. `unit.ui_drawdata` tests these without a GPU, and that the edges are exact: along
+circles, rounded corners and round caps the edge the coverage draws is within 1/4 px of the
+true curve at every size, and curves and arcs stay within their tolerance.
+`gui.smoke_controls_*` takes close-ups of the run buttons, the switches, the scrubber and the
+Probes panel at 75 %, 100 %, 150 % and 200 %, and fails if a probe's coloured value runs out
+of its solid box or the box ends past the plot's edge.
+
 ### Menu bar (`src/app/menu.c`)
 
 On Windows and Linux the menus are drawn in the top bar by the app itself; on macOS they are
@@ -588,7 +1488,7 @@ working area shows and the panels around it), **Display** (how the field is draw
 
 | Menu | Items |
 | --- | --- |
-| File | New scene, Open…, Open recent ▸, Examples ▸, Reload from disk · Save, Save as…, Export ▸ (Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
+| File | New scene, Open… (projects and scenes; a project's run and recording come back), Open recent ▸, Examples ▸, Reload from disk · Save, Save as… (a project, `.hem`), Export ▸ (Scene .json…, Fields .vti ([Kitware VTK file formats](docs/standards.md#vtk)), Probe signals .csv, S-parameters Touchstone ([Touchstone 2.1](docs/standards.md#touchstone)) / .csv, Far field .csv, Photons .csv, Sound at a probe .csv, What a probe hears .wav, Room acoustics .csv, Screenshot .png) · Settings… · Quit (Exit on Windows) |
 | Edit | Undo, Redo · Duplicate, Delete, Rename (F2) · Copy value at the pointer, Copy probe values · Apply edits, Revert edits, Fixes ▸ (each check's fix, Apply all fixes) |
 | Insert | *Geometry:* Box, Sphere, Cylinder, Thin wire, Sheet, Mesh (STL)… *Sources:* Point source, Plane wave, Port *Measurement:* Probe, Probe at the pointer, Field monitor, Photon detector, Far-field box *Materials:* Material *Charged particles:* Particle species, Particle beam, Plasma, Cathode (emission) |
 | Simulation | Run / Pause, Step once, Reset fields, Replay from the start, Back to live (Esc) · Run / Cancel S-parameter sweep, Run / Pause world (acoustics, heat), Rebuild world · Auto speed, Steps per frame ▸ |
@@ -602,16 +1502,14 @@ so the work is done in one place in the main loop.
 
 - **Titles:** text colour on the bar, 10 px each side, 28 px high; hover fills `HOVER`,
   the open menu `PRESSED`, both with title-colour text.
-- **Menus:** a `HEADER` card 4 px below the bar with an 8 px radius and a 1 px `BORDER`
-  hairline (the one place a popup edge is needed: it lies on panels of nearly the same
-  tone). 4 px padding, 28 px items, at least 208 px wide. A check mark (accent strokes) or
-  radio dot (6 px, accent) sits in the 32 px left column; the label starts at 32 px; the
-  shortcut is right-aligned in dim text; a submenu shows a small triangle. The highlighted
-  item fills `PRESSED` (`HOVER` for the item whose submenu is open), inset 4 px with a 6 px
-  radius. Separators are 9 px rows with a 1 px `PRESSED` line. **Group captions** are
-  28 px rows with the group's name in dim text at 12 px (not selectable; the keys skip
-  them), with a 1 px `PRESSED` line above every caption but the first. Disabled items are
-  dim and do nothing.
+- **Menus:** a glass card ("Glass" below) 4 px below the bar with an 8 px radius, the drop
+  shadow and no outline. 4 px padding, 28 px items, at least 208 px wide. A white check mark
+  or radio dot (6 px) sits in the 32 px left column; the label starts at 32 px; the shortcut
+  is right-aligned in dim text (label-2 on glass and on the highlighted item); a submenu shows a small
+  triangle. The highlighted item fills `PRESSED` (`HOVER` for the item whose submenu is
+  open), inset 4 px with an 8 px radius. Separators are 9 px of space, no line. **Group
+  captions** are 28 px rows with the group's name in dim text at 12 px (not selectable; the
+  keys skip them). Disabled items are dim and do nothing.
 - **Submenus** open beside their item, or to the left when there is no room.
 - **Mouse:** a press on a title opens its menu and moving along the bar switches; releasing
   over an item picks it (press, drag, release works too). A press anywhere else closes the
@@ -700,15 +1598,34 @@ is the system's; the theme above applies to everything in the window.
 
 ### Sheets (`src/app/sheets.c`)
 
-Modal cards over the window dimmed with `HEM_COL_BG` at 67 %, like the "Save changes?"
-dialog: `PANEL` card, 8 px radius, 24 px padding, title in the title font, buttons 32 px
-high and 104 px wide along the bottom right. Esc closes.
+Modal cards over the window dimmed with `HEM_COL_SCRIM` (the canvas at 67 %), like the "Save
+changes?" dialog: a glass card with the drop shadow, 12 px radius, no outline, 24 px padding, title in the title font, buttons 32 px
+high and 104 px wide along the bottom right. Every sheet draws its card with
+`hem_sheet_card()` and its title with `hem_sheet_title()`, so each is a named modal dialog
+for screen readers and keeps the keyboard focus inside it.
+
+Every way to close a sheet is visible: each one except the command palette has a **Close**
+or **Cancel** button that Tab reaches, and Esc closes any sheet, with the focus going back
+to where it was. A sheet draws all its controls in **one** Nuklear layout space as tall as
+the window: a second layout space starts below the first, so whatever it holds is off the
+screen (the About sheet's Close button was lost that way).
+
+A click on the dimmed backdrop, pressed and released outside the card, closes the sheets
+that only show things: About HEM, Keyboard shortcuts and Find a command. Platform interface
+guidelines ([Apple HIG, Fluent 2, GNOME HIG](docs/standards.md#platform-hig)) close
+popovers, flyouts and similar informational surfaces this way ("light dismiss"), while a
+surface that holds input waits for an explicit choice. So Settings (a working card, even
+though its edits apply at once), the validation report (a run may be going) and the path
+prompt (a typed path) ignore a click outside; a press that starts inside the card and ends
+outside, or the click that opened the sheet, never closes one.
+`hem_sheet_light_dismiss()` names the sheets that close this way.
 
 - **Keyboard shortcuts** (F1, Help menu): two columns of rows 28 px high, each a key chip
   (`HEADER`, 6 px radius, mono title-colour text) on a 112 px column and the action in text
   colour.
 - **About HEM:** the 40 px mark, HEM in the display font, version and commit, the full
-  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved."
+  name "Holonomic Estimation Machine", the GPU, and "© 2026 Harcorp Industries. All rights reserved.",
+  then the harcorp.ai link and **Close** at the bottom right.
 - **Find a command** (Cmd/Ctrl+K, Help menu): a 640 px card with a search field at the
   top (focused, "Type to find a command" in dim text while empty) and ten 32 px rows of
   matches below. Every command of every menu and submenu is listed as its path,
@@ -733,19 +1650,23 @@ high and 104 px wide along the bottom right. Esc closes.
   thread and writes the report to the settings folder; a **Nightly reports (full set)** link
   opens the nightly workflow; **Close** at the bottom right.
 - **Path prompt:** Open and Save as fall back to it when the system has no file dialog
-  (Linux without zenity or kdialog): one dim line, a text field focused on open, and
-  **Open** / **Save** (primary) and **Cancel**. Enter confirms.
+  (Linux without zenity or kdialog): one dim line, a text field focused on open (the cursor
+  and the focus ring both start there), and **Open** / **Save** (primary) and **Cancel**.
+  A typed path that ends with `.json` saves the scene file; any other saves a project.
+  Enter confirms. Tab takes the cursor out of the field and on to the buttons, as in a
+  system dialog; Tab back to the field and Space or Enter puts the cursor in it again.
 
 ### Keyboard focus
 
 Every control takes the keyboard focus (`hem_ui_focus_widget()`): buttons, icon buttons,
 toggles, segmented controls, tree rows, the Settings categories, number and text fields
-(`hem_ui_focus_edit()`) and choices (`hem_ui_combo()`). Tab moves a **2 px accent ring**, 2 px
-outside the control and following its radius, to the next one in drawing order (Shift+Tab
+(`hem_ui_focus_edit()`) and choices (`hem_ui_combo()`). Tab moves a **3 px ring of 70 % white**
+(`HEM_COL_FOCUS`), 2 px outside the control and following its radius, to the next one in drawing order (Shift+Tab
 back); Space or Enter activates it: a button acts, a field takes the cursor (Enter again
 commits and leaves the ring on it), a choice moves to its next item. The ring only appears
 after Tab, so pointer use looks the same as before; a click anywhere or Esc removes it. Text
-fields keep Tab for themselves while they are being edited.
+fields keep Tab for themselves while they are being edited, except the path prompt's field,
+which hands Tab on to its buttons like a field in a system dialog.
 
 Each window has its own ring (`HemUiFocus` in its `HemWindow`): Tab in a view window or a
 panel's window moves through that window's controls only. A sheet or dialog has a ring of its
@@ -759,10 +1680,16 @@ the right column, the log. Every command is also reachable
 without the pointer: the menus (F10, or Alt and a letter), the command palette (Cmd/Ctrl+K)
 and the context menu of the place under the pointer (Shift+F10 or the Menu key).
 
+The ring lies outside its control, so a control at the edge of its panel's area would lose
+part of it to that edge: `hem_ui_focus_target()` draws the ring with the area grown by the
+ring's width, and the accessibility check fails if a ring is still cut off.
+
 ### Empty, loading and error states (`hem_ui_state()`)
 
 A panel or view with nothing to show says why and what to do, centred in its area: a title
-in the title colour and one dim hint line (the hint is left out when the area is too low).
+in the title colour and one dim hint line (the hint is left out when the area is too low;
+in a narrow area each line ends in an ellipsis, and the whole text stays in the
+accessibility node). The Sound and Flow views use the same state.
 **Empty** says what is missing and how to add it ("No probes": "Insert > Probe, or Probe at
 the pointer on the slice"); **loading** is a title whose dots move ("Computing the far
 field", with its progress as the hint; "Recording"; "Sweep running"); an **error** has the
@@ -783,37 +1710,46 @@ title in the alert colour after "Error:", so the colour is never the only sign.
 
 | Kind | Idle | Hover | Press | Label |
 | --- | --- | --- | --- | --- |
-| Primary | accent fill | +14 % toward white | +18 % toward black | `HEM_COL_BG` |
+| Primary | `PRIMARY` (white) | `PRIMARY_HOVER` (`#EBEBEB`) | `PRIMARY_PRESS` (`#F0F0F0`) | `ON_PRIMARY` (black) |
 | Secondary | `HEADER` | `HOVER` | `PRESSED` | text → title |
-| Danger | `HEADER` | `#3A1A18` | `#4A1F1C` | text → `#FF7A70` |
+| Danger | `DANGER` (`#D70015`) | `DANGER_HOVER` (`#C60013`) | `DANGER_PRESS` (`#CA0014`) | white (5.38:1) |
 
-- There is **one primary button per panel**, at most. Today that is Run / Pause.
+- There is **one primary button per view**, at most. Today that is Run / Pause, white
+  whatever the run's state (the status tag says Running, in words and orange).
 - **Icons** are 10 px vector shapes drawn in the label colour, with a 7 px gap before any
   text. The set is play, pause, step, reset, load, reload, demo, minus, plus, save, export
   and home.
 - **Icon-only buttons** must have a tooltip that includes the shortcut key, for example, "Run (Space)".
-- **Destructive actions** (Reset) use Danger, so they only turn red once the pointer is on
-  them.
+- **Destructive actions** (Reset, Delete, Don't save, Cancel sweep, Stop) and only they use
+  Danger: red-filled with white text from the start, so the action is red before the pointer
+  reaches it.
 - **Clicks:** a button, toggle, segment, card or legend entry acts when the left button is
   released over it *and* was pressed on it (`hem_ui_clicked()`), so a drag that ends over a
   control (an orbit in 3D ending on Delete) does nothing.
 
 ### Segmented control (`hem_ui_segmented`)
 
-A recessed `#0C0F0E` track with a `PRESSED` indicator inset by 3 px that slides to the
-selected segment. The selected label is title colour, a hovered one is text colour, and the
-rest are dim. Use it for small exclusive sets such as the X / Y / Z plane picker.
+A recessed `WELL` track (on a glass panel, the glass itself) with a white indicator inset by
+3 px that slides to the selected segment on Harc's spring. The selected label is black on
+white, so the selection is a fill change of 13.71:1 against the track, not a colour alone; a
+hovered one is text colour, and the rest are dim. Use it for small exclusive sets such as the
+X / Y / Z plane picker.
 
 ### Toggle switch (`hem_ui_toggle`)
 
-A 28 × 16 px pill whose knob slides across and whose track blends from grey to accent. The
-knob turns dark when on. The label sits 9 px to the right and brightens on hover. Use
-toggles for on/off view settings instead of checkboxes.
+Harc's switch at HEM's size: a 28 × 16 px pill with no rim. Off, the track is the solid
+`TOGGLE_OFF` fill (3.79:1 on the panel) with a white knob; on, the track is white with a black
+knob. The knob slides on Harc's spring (instant under Reduce Motion). The label sits 8 px to
+the right and brightens on hover. Over the live 3D view a switch sits on a solid `RAISED`
+patch. Use switches for on/off view settings instead of checkboxes.
 
 ### Status tag (`hem_ui_tag`)
 
-An 8 px dot in the state colour followed by title-colour text. While the simulation is
-running, a soft halo pulses around the dot (sin at 4 rad/s).
+A status mark followed by title-colour words: an error is a red disc with a cross, a warning
+an orange triangle with a bar and a dot, OK, ready and complete a white check mark, anything
+else a dot. While the simulation is running the mark is an orange dot with a soft halo that
+pulses (sin at 4 rad/s), except under Reduce Motion. Notes (`hem_ui_note`) use the same
+marks. Colour is never the only cue: every mark has its words.
 
 ### Section title (`hem_ui_section`)
 
@@ -826,9 +1762,9 @@ The scene tree is drawn by `tree_group()` and `tree_row()` in `src/app/panels.c`
 every label starts on one text column 16 px in from the panel padding: group headers put a
 dim triangle in those first 16 px and their label (`Objects  3`, dim, text on hover) on the
 column; rows ("Grid and time" and the items) put their text on the same column. Rows are
-24 px high and selectable with a 6 px radius: hover shows `HOVER`, and the selected row
-uses `PRESSED` with title-colour text and a 3 px accent bar at its left edge (the row tones
-alone are under 3:1 apart). The tree follows the scene: **Grid and time**,
+24 px high and selectable with an 8 px radius: hover shows `HOVER`, and the selected row is
+white with black text (18.20:1 against the panel), so the selection is a fill change, not a
+colour alone. The tree follows the scene: **Grid and time**,
 **Boundaries** ("absorbing", "metal", "periodic" or "mixed"), **Materials**, **Objects**,
 **Sources** (the plane wave, ports, the S-parameter sweep while there are ports, point
 sources) and **Measurement** (probes, field monitors and photon detectors with their plane,
@@ -840,8 +1776,9 @@ cathodes their direction).
 
 ### Inputs, sliders, combos
 
-- **Inputs and combos:** filled `HEADER` with no border. A focused field turns `HOVER`, its
-  caret is accent, and selected text is dark on accent.
+- **Inputs and combos:** fields are filled `FIELD` and combos `HEADER`, with no border. A
+  field's caret is white, and selected text is black on white. A combo ends in a small
+  label-2 chevron (`hem_ui_combo_chevron`), not Nuklear's triangle.
 - **Sliders:** a 4 px bar that fills in accent, with a 14 px title-colour knob that turns
   white on hover and accent while dragged.
 
@@ -926,6 +1863,52 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
   ellipsis when long) and its tree. If no file has been chosen yet, Save behaves like Save
   as. Save always writes the scene's own file (the one it was loaded from or last saved
   to); Reload reads it again. Exports are named after the scene's file too.
+- **Projects (`.hem`, docs/hem-format.md):** Save as writes a project: the scene with its
+  materials, the view settings (view, slice, camera, volume, run speed, particles, the Flow
+  and Sound views, the selection, hidden objects) and the workspace layout (column sizes,
+  collapsed panels, focus, view and panel windows). Open takes a project or a scene file
+  (`.json`, imported as before); a project reopens as it was left, its windows included.
+  A scene opened from a `.json` file is saved back to that file by Save, so a scene file is
+  never turned into something else unasked; Save as offers the same name with `.hem`, and
+  File > Export > Scene (.json)… writes the scene alone without changing the open file. Mesh
+  files go into the project (Settings > Projects > Mesh files: Embed in the project, or Refer
+  to their files), so it opens on any machine. A
+  project's settings or layout that do not pass their option sets (`project.settings`,
+  `project.layout`) are left out with a warning in the log; the scene still opens. Saving
+  goes through a `.part` file that is checked before it replaces the old project, so a full
+  disk or a crash never damages it; a failed save says why in a notice.
+- **The run in a project:** Save keeps the run's state (the solver and the world), so Open
+  brings the run back paused where it stopped and Run (Space) goes on, bit for bit as if it
+  had never stopped. It is not kept while the scene has edits that are not applied (the log
+  says so), during an S-parameter sweep, or after the run went unstable. A project whose
+  scene was changed after its run was saved opens without the run, with a warning in the
+  log. MCP's `project_open` with mode `resume` (and `app_control`'s `project_open` action)
+  opens and runs on at once.
+- **Autosave and crash recovery:** Settings > Projects > Autosave (Off, every 1, 2, 5, 10 or
+  15 minutes; 5 by default) keeps a copy of the work, its run included, in the recovery
+  folder of the settings folder, apart from the user's files: only when the scene or the run
+  changed since the last save or autosave, and never during a sweep. Each running HEM writes
+  its own copy beside a lock file with its process id and removes both when it closes
+  normally. At the next start, a copy whose session is no longer running opens the
+  "Recover unsaved work?" card (the confirmation card: **Recover** primary, **Discard**
+  danger, **Not now** secondary). Recover opens it as unsaved work that belongs to its own
+  file, so Save writes there; Discard deletes the copy; Not now keeps it for the next start.
+  Scripted runs (smoke tests, the tour) neither autosave nor offer recovery.
+- **The recording in a project:** Save also keeps the timeline's frames and every probe, so a
+  finished run replays and scrubs without running again; Open loads them into the timeline
+  on the recorded plane (mode `replay` plays them from the first frame). Settings >
+  Projects holds what Save keeps: Keep the run, Keep the recording, and Recording: Exact
+  (lossless) or Within an error bound, with the electric and magnetic bounds as quantity
+  fields. A recording kept within a bound says so above the colour bar while it is replayed
+  ("Recorded within ±1 mV/m"), so the bound is shown wherever its frames are. The parameters of
+  Save and Open are the option sets `op.project.save` and `op.project.open`, which MCP's
+  `project_save` and `project_open` take too.
+- **The recording budget before a run:** under Run, above the pre-run checks, one dim note
+  says what the timeline will record of the plane on view before the run starts ("Recording:
+  600 frames of 101 × 101, 147 MB on the GPU, about 70 MB saved"), with "(not saved)" when
+  Settings > Projects does not keep the recording, and the saved size within a bound when one
+  is set, so the memory and the file's size are known before they are spent. The note goes
+  once the run starts (step 0 only), so it takes no room from the panel while it runs.
 - **Native file pickers:** `src/platform/file_dialog.c` uses NSOpenPanel / NSSavePanel on
   macOS, the common file dialogs on Windows, and zenity or kdialog on Linux. If none is
   available, the path prompt sheet asks for the path instead.
@@ -946,15 +1929,20 @@ saying so, and fixes, undo and redo wait until the sweep is done or cancelled.
 
 `src/app/start.c`. It opens at launch when no scene file was given (the **Show at
 startup** toggle turns that off) and from File or Help > Welcome screen. It replaces the
-Scene, viewport and Simulation columns with one panel; the top bar (with its menus) and the
-log stay, so load errors remain visible.
+Scene, viewport and Simulation columns with one panel, and the log stays, so load errors
+remain visible. There is no separate header bar: the brand line (the mark, HEM, the version,
+the divider and the HARCORP wordmark) sits on the page at the top left, with its controls on
+the right as plain controls, no bar background behind them: they share the page's one glass
+layer (Background, below). Where the menus
+are the system's (macOS) the top bar is not drawn and the page starts at the top; where HEM
+draws its own menus (Windows, Linux) they stay above the page as plain controls, with no bar.
 
 - **Layout:** a centred column at most 1180 px wide, 24 px from the panel's top and bottom,
   in three bands on one left and right edge:
   - **Header (48 px):** the 32 px mark, **HEM** in the display font (Inter Medium ×1.75)
-    and the version in dim text on the same baseline; on the right **Open scene…**
-    (primary, 152 px) and **Continue to editor** (secondary, 168 px), 32 px high and
-    centred in the band.
+    and the version in dim text on the same baseline; on the right **Pause background**
+    (secondary, while the background is shown), **Open scene…** (primary, 152 px) and
+    **Continue to editor** (secondary, 168 px), 32 px high and centred in the band.
   - **Body:** scrolls when the window is short. One lead line in text colour (Inter
     ×1.22), then examples on the left and a 320 px side column on the right.
   - **Footer (24 px):** dim "HEM version (commit) · GPU · backend" (cut with an ellipsis
@@ -966,11 +1954,62 @@ log stay, so load errors remain visible.
   Each has a dim kicker naming the category (accent for the built-in demo), a title and a
   wrapped dim description. A card loads its example and opens the view that suits it
   (S-parameters for port examples, 3D for the STL mesh).
-- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards with the file
-  name as title and the folder as body; files that no longer exist are hidden. Tips are
+- **Recent and Tips:** a 320 px side column. Recent files are 60 px cards; files that no
+  longer exist are hidden. A scene file's card has its name as title and its folder as body.
+  A project's card says what it is from its manifest alone (no chunk is read): its title, a
+  kicker with the run's state in words ("Not run", "Paused at step 400 of 1000", "Done",
+  "Failed: …"; paused in the warning colour, failed in the alert colour, the others dim) and
+  its file and folder as body. Under a project that kept its run or its recording, one row
+  of up to three buttons goes straight back into it: **Resume** (primary: opens it and the
+  run goes on; only for a run that is not done or failed), **Replay** (the recording plays
+  from the first frame) and **Open** (as saved; so does a click on the card). Each button's
+  name for screen readers includes the project's title ("Resume Patch antenna"). Tips are
   one-line dim hints.
 - **Cards:** `HEADER` fill with an 8 px radius, easing to `HOVER` and `PRESSED` like a
-  secondary button. No border, no shadow.
+  secondary button. No border, no shadow. The fill is solid, so a card's text keeps its
+  contrast whatever the background does.
+- **Background** (`src/app/welcome_bg.c`, `shaders/backdrop.wgsl`; PLAN.md Phase 12b item 6):
+  the whole page, the brand line and HEM's own menus included, sits on one glass layer over a
+  bright, slow background, as in the approved mock-ups: a dark sky (`HEM_COL_WELCOME_TOP` to
+  `HEM_COL_WELCOME_BASE`), three soft lights (warm upper left, cool right, deep at the bottom;
+  `HEM_COL_WELCOME_*` and their `HEM_A_WELCOME_*` opacities in `theme.h`) drifting and
+  breathing on 32, 40 and 36 s cycles, and two faint ripples (rings `HEM_UI_WELCOME_RING_GAP`
+  apart, at most 5 % white) growing and fading on a 20 s cycle (the mock-ups' 16 s, lengthened
+  to the plan's 20 s or more). It is decoration: no meaning rides on its colours, and no data
+  is drawn on it.
+  - **Contrast** ([WCAG 2.2](docs/standards.md#wcag) 1.4.3). The page's glass takes its
+    adaptive tint from the brightest channel of the background under it, so label and
+    label-2 keep 4.5:1 over every frame; label-3 steps up to label-2 on the page
+    (`hem_ui_glass_text`), coloured text keeps its solid patch (rule (a)), and cards and
+    buttons are solid fills. `unit.welcome_bg` computes the background on the CPU with the
+    shader's sums over a 48 × 27 grid every 0.5 s for 400 s, at 1x and 2x, and checks label
+    and label-2 on the glass at every point (lowest 11.21:1 and 5.41:1).
+  - **No flashing** (2.3.1). Every cycle is 20 s or longer, and no point's relative luminance
+    changes by 0.1 within a third of a second even before the glass blurs it (the largest
+    change is 0.027; `unit.welcome_bg`).
+  - **Pause** (2.2.2). **Pause background** in the header (a secondary button with the pause
+    icon, before **Open scene…**; **Play background** when paused) stops it where it is; it
+    is in the Tab order, a named button for screen readers, and the same setting as
+    Settings > Appearance > Moving welcome background and MCP `app_control` view
+    `welcome_motion` (saved in the prefs).
+  - **When it moves.** Only while the welcome screen is open on the main window, the window
+    has the focus, glass is drawn and motion is not reduced (the system's setting or HEM's
+    own), and it isn't paused. Otherwise it holds still where it was (and with glass drawn
+    solid the page is solid `HEM_COL_PANEL` as before, the background not drawn at all).
+    The state's `view.welcome_background` is `moving`, `still` or `hidden`.
+  - **Cost.** While the background is the only thing that moves, the app draws
+    `HEM_WELCOME_FPS` (15) frames a second and waits for input between them, instead of
+    drawing at the display's rate; still, it goes idle as before. A light's edge moves about
+    1 px a frame and the page's glass blurs it by 28 px, so 15 frames look smooth. The
+    background is one full-window triangle of a few dozen arithmetic operations a pixel, and
+    the page glass is one blur (the live setting, 28 px, with no bend: rule (e)). Over a
+    moving background the glass is the live kind; held still, it is static and may bend.
+    `gui.idle_welcome` counts the frames drawn in 3 s with it moving (at most 18 a second)
+    and `gui.idle_welcome_reduced` with Reduce Motion (at most 4). Measured on an M3 Pro at
+    2x, 1600 × 900 logical px, over 10 s: moving, 13.9 frames a second and 0.19 s of CPU a
+    second for the whole app; held still (Reduce Motion), 1 frame a second and 0.12 s.
+  - **Screenshots.** `gui.smoke_start_glass` (`--welcome-time 16`: the lights halfway) and
+    `gui.smoke_start_reduced` (Reduce Motion: the same page, still).
 - **Keys:** Esc closes the screen; the menus and the file shortcuts (New, Open, Quit, F1)
   work, other shortcuts are ignored while it is open.
 - **Settings:** recent files and the startup toggle are saved in `prefs.txt` in the user
@@ -1015,19 +2054,75 @@ Rebuilding the grid, resetting, or moving the plane while the solver runs starts
 recording. Looking at another plane of a paused or finished run keeps it: the bar comes back
 with the recording when the view returns to its plane.
 
-- **Bar:** a 40 px card on `HEM_COL_PANEL` at 92 % opacity along the bottom of the field
-  view, clear of the colour bar (in 3D it sits above the hint line). In a narrow viewport
-  it moves above the colour bar and spans the width. It shows once two
-  frames exist. Contents: an icon-only Play / Pause button, a slider over the recorded
-  frames, the step and time in mono, and on the right a **Live** status tag (accent, pulsing
-  while the solver runs) or, while replaying, a **Live** button that returns to the current
-  fields.
-- **Replaying:** the step and time turn warn coloured, and the probe plot gets a
-  title-coloured marker at the replayed step next to the warn line at the live step. Play
-  runs at 30 recorded frames per second and stops on the last frame; Play on the last frame
-  starts again from the first.
-- **Keys:** Left / Right step one recorded frame while the bar is on screen; Esc returns
-  to live.
+- **Bar:** one 40 px row of glass (a panel over the viewport, no shadow) along the bottom of
+  the field view, everything vertically centred on it; the colour bar beside it is centred on
+  the same row. The row and the colour bar share this bottom band and nothing else is drawn in
+  it: in 3D the volume's colour bar (when a volume is shown) sits in the band like the slice's,
+  its title over it; with no colour bar the row takes the band's width. The 3D view draws no
+  navigation hint line (the user's decision, so the view keeps that space): the gestures are
+  in Help > Keyboard shortcuts and the command palette, under Navigate (orbit, pan, zoom,
+  select, fit), so keyboard and screen-reader users still find them
+  ([WCAG 2.2](docs/standards.md#wcag) 3.3.2, 2.1.1). In a narrow viewport it moves above the colour bar and spans the width.
+  `gui.overlap_3d` and `gui.overlap_3d_narrow` fail if two labels on the view are drawn over
+  one another (`--draw-check-here`). It shows once two frames exist. Left to right:
+  previous frame, Play / Pause (the one white primary button), next frame, 8 px apart; 16 px;
+  the scrubber, which takes the remaining width; 8 px; **Loop and markers** (a "more" button,
+  below); 16 px; **Go to** and a typed step field (the
+  recorded frame at or before that solver step is shown); the time in JetBrains Mono,
+  right-aligned in a fixed width (the run's longest), so the digits never jitter; **Speed**, a
+  menu of 0.25x, 1x, 4x and 16x (of 30 recorded frames a second), 30 fps and 60 fps; on the
+  right a **Live** status tag (white, pulsing while the solver runs) or, while replaying, a
+  **Live** button that returns to the current fields. The row is padded 8 px. When it is too
+  narrow for a 120 px scrubber, Speed goes first, then Go to, then the time; nothing
+  overlaps.
+- **Everywhere a run is shown:** the bar is on screen whenever there is a recording, in the
+  slice and the 3D view, on the recorded plane or not. On another plane it stays usable (the
+  probe plot, charts and particles follow the scrubber) and shows **Recorded plane**, which puts
+  the slice back on the plane it recorded (also Simulation > Show recorded plane, the command
+  palette, and MCP `timeline_seek` `recorded_plane`). Switching between 3D and the slice never
+  moves the plane. `gui.timeline_views` runs the demo to its end, then goes 3D, slice, 3D,
+  slice, to another plane and back, and fails if the bar goes away.
+- **Loop and markers** (`src/app/timeline_marks.c`): a loop between an in and an out point,
+  and up to 32 markers, each kept as the solver step of a recorded frame, so they stay put
+  while a run goes on recording; a new recording drops them. Setting the in point after the
+  out point clears the out point, and the other way round; with only one point set, the loop
+  runs from it to the recording's end or from its start. While a loop is set, Play starts at
+  its first frame (unless the frame on screen is inside it) and playback goes round it until
+  paused. On the track the loop is the track twice as thick (8 px) between two white ticks the
+  height of the thumb, played and unplayed as along the rest, and a marker is an 8 px white
+  diamond just above the track: shapes and thickness tell them apart, not colour
+  ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). They are white rather than the layout canvas's
+  orange because the bar is glass over the live view, where a coloured mark would need a solid
+  patch (rule (a)); white on glass over a white backdrop is 9.89:1 (3:1 needed, 1.4.11). The
+  commands are in one place, the timeline's context menu, which the bar's **Loop and markers**
+  button (Tab to it, Space) opens: Set loop in (I), Set loop out (O), Clear loop in
+  (Shift+I), Clear loop out (Shift+O), Clear loop; Add marker (M), Remove marker (Shift+M),
+  Previous marker (Up), Next marker (Down), Go to marker (a list of every marker by step and
+  time) and Clear markers. The same commands are under Simulation > Loop and markers and Go to
+  marker, so the command palette and the macOS menu bar find them. I with an object selected
+  stays Isolate; Shift+I and the menu still reach the loop then. MCP `timeline_seek` takes
+  `loop_in`, `loop_out` (a solver step, or −1 to clear), `clear_loop`, `add_marker`,
+  `remove_marker`, `clear_markers` and `marker` (`next`, `previous`), and the state reports
+  `timeline.loop` (`in`, `out`, `on`, `first_frame`, `last_frame`) and `timeline.markers`.
+  `unit.timeline_marks` tests the points, the markers and playback round a loop;
+  `gui.smoke_timeline_row_marks` takes a close-up of the row with a loop and three markers.
+- **The full playback bar (to come):** the layout canvas's bar also has an 18 px knob, the bar
+  across the view's whole bottom edge with the side panels ending above it, and the colour bar
+  on its own chip above the bar. These are a follow-up.
+- **Scrubber** (`hem_ui_scrubber`): one 4 px track, the part played filled white and the rest
+  the off-track fill (3.79:1), a 12 px white thumb; click or drag anywhere on it; a named
+  slider for screen readers. `gui.smoke_timeline_row`, `_review`, `_narrow` and `_marks` take close-up
+  screenshots of the row (`--timeline-shot`).
+- **Replaying:** the time turns warn coloured, and the probe plot gets a title-coloured
+  marker at the replayed step next to the warn line at the live step. Play runs at the chosen
+  speed (30 recorded frames a second at 1x) and stops on the last frame; Play on the last
+  frame starts again from the first.
+- **Keys:** Left / Right step one recorded frame while the bar is on screen, Shift with them
+  ten; J one frame back, K pause, L play; I and O set the loop's in and out point, Shift+I and
+  Shift+O clear them; M adds a marker, Shift+M removes it, Up and Down go to the previous and
+  next marker; Space runs or pauses the solver; Esc returns to live. The MCP `timeline_seek`
+  tool takes `step` (Go to), `speed`, `play` and the loop and marker fields above, and the
+  state reports `timeline.step`, `timeline.speed`, `timeline.loop` and `timeline.markers`.
 
 ### Agent link
 
@@ -1080,6 +2175,21 @@ right after a load or a fix.
   - TF/SF box and source markers: warn. A source marker pulses while it is radiating.
   - Probe markers: accent.
   - Info text: title colour at the top left, with a dim second line.
+- **View markers** (`slice_markers()` in `src/app/panels.c`): a source is a 12 px diamond,
+  a probe a 12 px ring (12 segments, not the 22 of large circles) with four ticks.
+  - Only markers on the plane, or one cell from it (at 47 % opacity), get a glyph. Markers
+    further off are 2 px dots at 27 % opacity with no name, at most one per 3 px bin, so a
+    scene with thousands of sources costs no more than the view's area.
+  - A marker on the plane is named right of its glyph, else left, above or below: the
+    first place wholly in the view that covers no other label (the axis lengths, the header,
+    the colour bar, TF/SF and the names already placed). A name with no clear place is
+    left out.
+  - With more than 40 markers on the plane (`HEM_VIEW_NAMES_MAX`), no names are drawn. The
+    pointer readout names the marker under the pointer (within 10 px) instead, after the
+    value: "X 3 mm  Y 4 mm  Ez +1.2 V/m  ·  w1234".
+  - The axis caption is drawn after the markers, so a glyph never covers it.
+  - All markers go into the overlay's one command buffer, so they reach the GPU in one draw
+    call.
 - The legacy **Effects** toggle (scanlines and vignette) is off by default.
 
 ### 3D view
@@ -1097,7 +2207,9 @@ composited (premultiplied) over the backdrop card, so the dot grid shows through
   - The domain box is text colour at 55 %, and the PML outer box is text dim.
   - The TF/SF box is warn, and the far-field box is `#4FA3FF`.
   - The axis triad at the domain minimum uses X `#FF5C5C`, Y accent and Z `#4FA3FF`.
-- **Markers:** sources are warn octahedra, probes `#3DD6C6`, and ports warn boxes.
+- **Markers:** sources are warn octahedra, probes `#3DD6C6`, and ports warn boxes. They're
+  part of the scene's mesh, built again only when the scene changes, and have no names, so
+  thousands of them cost one draw call and no UI vertices.
 - **Field slice:** the live slice texture is drawn in place at 85 % opacity.
 - **Toolbar:** at the top left, with toggles for **X-ray** (30 % fills, no depth) and
   **Slice**, the **volume** button (112 px; reads Volume off / Cloud / Isosurface /
@@ -1282,20 +2394,45 @@ from a single point; as physics it is an atom.
   the same drawing.
 - **Sizes:** top bar 20 px, welcome header 32 px, About 40 px.
 
-HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's mark and wordmark
-(`assets/brand/`, see its README for the rules) are embedded in the app and drawn as images
-(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the app's icon and
-top-bar mark.
+HEM is made by **Harcorp Industries** (<https://harcorp.ai>). The company's logo in HEM is
+the **HARCORP wordmark** alone, with no symbol and no INDUSTRIES line (`assets/brand/`, see
+its README for the rules). It is embedded in the app and drawn as an image
+(`src/app/brand.c`); HEM's own product mark (`hem_ui_draw_mark`) stays separate and is the
+app's icon and top-bar mark.
 
+- **Wordmark:** `harcorp_wordmark.png`, rasterised from `harcorp_wordmark.svg` by
+  `packaging/make_wordmark.py`. HARCORP's capitals are the image's full height, kept at
+  16 px or more, twice the capitals of HEM's smallest text (character height,
+  ISO 9241-303:2011 clause 5.5.4). `hem_brand_draw_wordmark` draws it and gives screen
+  readers one image named "Harcorp", the word it shows (Label in Name, WCAG 2.2 SC 2.5.3).
 - **Where:** the welcome screen's header (after HEM and its version: a 1 px `PRESSED`
-  hairline, the mark at 20 px and the wordmark 16 px tall, both at 84 % white, shown only
-  while they fit before the buttons) and the **About** sheet (under a hairline: the mark at
-  40 px and the wordmark 22 px tall, "HEM by Harcorp Industries", the copyright and a
-  **harcorp.ai** link in the accent colour). The welcome footer's copyright is a link to
-  the site. Nowhere else in the app: not on panels, not in the top bar.
-- **Rules:** white on HEM's dark surfaces only, proportions kept, clear space of at least a
-  quarter of the mark's height (the gaps above are 8 to 12 px for 20 to 40 px marks). The
-  64 px or 256 px mark and the 48 px or full wordmark are picked for the display scale.
+  hairline, then the wordmark, centred on the band, before the buttons) and the **About**
+  sheet (under a hairline: the wordmark 24 px tall, then "HEM by Harcorp Industries", the
+  copyright and a **harcorp.ai** link in the accent colour). The welcome footer's copyright
+  is a link to the site. Nowhere else in the app: not on panels, not in the top bar.
+- **Size (responsive, `src/app/brand_fit.c`):** sized for a desktop screen seen from 50 to
+  70 cm, in logical px, so the display scale (100 % to 300 %) and the interface size (100 %
+  to 200 %) multiply it. The header's wordmark grows with the window: 16 px tall at 1280
+  logical px wide or less, 1 px more per 80 px, 20 px from 1600. At 96 px per inch 16 px is
+  4.2 mm, about 24 arcminutes at 60 cm (21 at 70 cm); 20 px is about 30. About keeps 24 px.
+  When room is short, the padding shrinks first (the gaps around the header's hairline from
+  20 and 16 px to 12 and 8), then the wordmark, never under `HEM_UI_BRAND_MIN_H` (16 px);
+  if even that does not fit it is left out, never clipped or drawn over anything. At HEM's
+  smallest window (1024 × 640) the header has room to spare. The sizes are the
+  `HEM_UI_BRAND_*` tokens; `unit.brand_fit` tests the rules.
+- **Rules:** white at full opacity on HEM's dark surfaces only (13.9:1 or more on every
+  surface), proportions kept, clear space of at least half the wordmark's height (16 px above
+  and 12 px below it in About). The wordmark is baked at the exact pixel size it is drawn,
+  again whenever that size changes (window, display scale, interface size), by area
+  averaging (the UI sampler has no mipmaps), so it stays sharp. The embedded image is 147 px
+  tall, enough for About at 300 % display scale and 200 % interface size (144 px).
+- **Check:** `hem --brand-check` (with `--smoke-test`) checks the last frame: the wordmark
+  drawn, at least 16 logical px tall, wholly inside its room and the window, and over none of
+  the labels and buttons beside it, the size and overlap rules of `--a11y-test` applied to
+  the logo. CI runs it with the welcome and About screenshots at the smallest window,
+  1280 × 720, 1440 × 900, 1600 × 900, 1920 × 1080, 2560 × 1440 and 3840 × 2160, at 200 % and
+  300 %, and at 200 % interface size (`gui.smoke_start*`, `gui.smoke_about*`,
+  `gui.brand_*`).
 - **Words:** "HEM by Harcorp Industries" is the credit line (About, the MCP server's title,
   the second line of `hem`, `hem-cli` and `hem-mcp --version`). The window title is
   "*scene* [•]—HEM—Harcorp Industries": the scene first (macOS centres titles), a dot
@@ -1310,22 +2447,40 @@ top-bar mark.
 Animation state is kept per widget in a small slot table keyed by window, label and
 position. `hem_ui_frame(dt)` advances it once per frame.
 
-Values ease exponentially toward their target: `v += (target − v) · (1 − e^(−rate·dt))`.
+State changes (a switch's knob, the segmented indicator) move on Harc's spring: 0.28 s
+(`HEM_UI_DUR`) along cubic-bezier(.32,.72,0,1) (`HEM_UI_EASE_SPRING`), restarting from where
+the value is when the target changes. Hover and press fade exponentially toward their target,
+`v += (target − v) · (1 − e^(−rate·dt))`:
 
-| Transition | Rate (1/s) | Settles in about |
+| Transition | Curve | Settles in about |
 | --- | --- | --- |
-| Hover in / out | 20 | 150 ms |
-| Press | 30 | 100 ms |
-| Toggle knob, segmented indicator | 22 | 140 ms |
+| Hover in / out | exponential, rate 20 / s | 150 ms |
+| Press | exponential, rate 30 / s | 100 ms |
+| Switch knob, segmented indicator | Harc's spring | 280 ms |
 
-Because the easing uses frame time, it behaves the same at any frame rate. First appearance
-never animates: toggles and segmented controls start at their current value.
+Because both use frame time, they behave the same at any frame rate. First appearance never
+animates: switches and segmented controls start at their current value. Under Reduce Motion
+(the system's or HEM's own setting, "OS preferences" above) every value jumps to its target,
+the running status stops pulsing, glass doesn't bend and the welcome screen's background
+holds still.
 
 **Idle:** when nothing moves (no run, sweep, timeline playback, photon build-up, fading
 notice, drag or read in flight), frames continue for 1 s after the last input so easing and
 reads settle, then the app waits for the next event and draws once a second for the clock.
+The welcome screen's moving background alone draws 15 frames a second ("Start screen").
 Any input or agent request wakes it at once. While a run moves, the solver's steps run on
 the GPU while the app builds the frame, and the app waits for them only before drawing.
+
+**Dragging during a run.** While a control is dragged (the Slice slider, a splitter, the
+view), the solver's steps per frame are held to 4 ms of solver time at the measured rate
+(`HEM_SIM_DRAG_BUDGET`), so the frame stays near 16 ms; auto speed doesn't learn from those
+frames, and the usual pace comes back on release. The run's results are the same; only its
+pace changes. When the Slice slider moves the plane while the panels are built, the slice is
+updated again in the same frame, so the handle, the readout and the image always show the
+same cell (the slider moves a whole cell at a time). `gui.slice_drag` times a scripted drag
+during a run against the same run undisturbed and fails when the drag's 95th-percentile
+frame time is over 33 ms and 1.5 times the undisturbed one; `gui.slice_drag_before` reports
+the same without the budget, for comparison.
 
 ## Keyboard
 
@@ -1355,7 +2510,7 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | Cmd/Ctrl+Q; Alt+F4 on Windows | Quit, or Exit on Windows (asks about unsaved changes) |
 | Cmd/Ctrl+1, 2, 3 | Show or hide the Scene panel, the Simulation panel, the log |
 | Cmd/Ctrl+K | Find a command |
-| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (25 % steps, 100 % to 200 %), 100 % |
+| Cmd/Ctrl+=, Cmd/Ctrl+-, Cmd/Ctrl+0 | Interface size: larger, smaller (5 % steps, 75 % to 200 %), 100 % |
 | Cmd/Ctrl+Shift+F | Focus on the working area (and back) |
 | F11, Ctrl+Cmd+F | Full screen |
 | Drag / double-click a gap | Resize the panels beside it / back to the default size |
@@ -1364,7 +2519,11 @@ the GPU while the app builds the frame, and the app waits for them only before d
 | F2 | Rename the selection |
 | H, I | Hide (or show) the selected object, isolate it |
 | F1 | Keyboard shortcuts |
-| Left / Right | Step through the recorded frames |
+| Left / Right | Step through the recorded frames (Shift: ten at a time) |
+| J / K / L | One recorded frame back, pause, play the recording |
+| I / O, Shift+I / Shift+O | Set the timeline's loop in / out point at the frame on screen; clear it (I with an object selected isolates it) |
+| M, Shift+M | Add a marker on the timeline at the frame on screen, remove it |
+| Up / Down | Previous / next marker on the timeline |
 | Esc | Close a menu, sheet, the start screen, cancel the dialog, or leave the replay |
 
 Shortcuts are ignored while a text field has focus. The same list is in Help > Keyboard
@@ -1432,7 +2591,8 @@ The viewport is built to be used from a laptop trackpad as easily as from a mous
   whole recording across the bar, at least 6 px per frame.
 - **View > Trackpad scroll zooms:** for those who prefer it, trackpad scrolling zooms like a
   wheel again (kept in the settings file as `scroll_zoom`).
-- The hint lines in the slice header and under the 3D view name the current gestures.
+- The hint line in the slice header names the current gestures; the 3D view has none. Help >
+  Keyboard shortcuts lists them all, and the command palette finds them under Navigate.
 
 ## Accessibility
 
@@ -1453,8 +2613,8 @@ certification.
 | 1.4.3 Contrast (minimum) | Every text colour is at least 4.5:1 on every surface (lowest 4.6:1) | `unit.contrast` |
 | 1.4.4 Resize text | View > Interface size takes text and controls to 200 %; nothing is cut off or drawn over another control | `gui.a11y_size` (200 % on 1920 x 1080), `unit.a11y` |
 | 1.4.11 Non-text contrast | Focus ring, selection bar and switch tracks are at least 3:1 on their surfaces | `unit.a11y` |
-| 2.1.1 Keyboard | Every control takes the focus (Tab), Space or Enter uses it; sheets, dialogs and the start screen too | `gui.a11y` (Tab round the window, a sheet, a dialog) |
-| 2.1.2 No keyboard trap | Tab goes round and back to the first control; Esc closes sheets and dialogs | `gui.a11y` |
+| 2.1.1 Keyboard | Every control takes the focus (Tab), Space or Enter uses it; sheets, dialogs and the start screen too | `gui.a11y` (Tab round the window, every sheet, a dialog) |
+| 2.1.2 No keyboard trap | Tab goes round and back to the first control; Esc closes every sheet and dialog, and each sheet but the command palette has a Close or Cancel button that Tab reaches | `gui.a11y` |
 | 2.4.3 Focus order | Tab follows reading order and stays in an open sheet; the ring comes back when it closes | `gui.a11y`, `unit.a11y` |
 | 2.4.7 Focus visible | A 2 px accent ring, 2 px outside the control | `gui.a11y` (drawn on every stop), `unit.a11y` (3:1) |
 | 2.4.11 Focus not obscured (minimum) | The focused control scrolls into view and no notice or sheet covers it | `gui.a11y` |
@@ -1464,8 +2624,15 @@ certification.
 
 `hem --a11y-test` drives the real window: after the scene settles it records every focusable
 control (`HemUiAudit` in `ui_widgets.h`), checks sizes and overlaps, then presses Tab once per
-control with a notice on screen, Shift+Tab, opens Settings and Tabs through it, presses Esc,
-opens "Discard this run?" and Tabs through it. Any failure names the criterion, the control's
+control with a notice on screen, Shift+Tab, then opens every sheet in turn (Settings, About
+HEM, Keyboard shortcuts, Validation report, the Open and Save as path prompts, Find a
+command). In each sheet it checks that every control is wholly on the screen, Tabs once round
+from where the ring starts (it must reach a Close or Cancel button; the command palette's
+search field must have the cursor instead), and presses Esc, which must close the sheet and
+put the ring back where it was. Then it opens "Discard this run?" and Tabs through it; it must
+reach Cancel. On the first frame it also checks that no two labels drawn straight on a view
+(captions, axis lengths, hints, readouts: `hem_ui_audit_text()`) cover each other, and every
+Tab stop checks that the ring is drawn whole. Any failure names the criterion, the control's
 place in the Tab order and where it is. Sizes are in logical pixels, which stand for CSS
 pixels.
 
@@ -1473,7 +2640,8 @@ pixels.
 
 The UI is drawn by the app (Nuklear on the GPU), so the system sees one window with nothing in
 it unless the app describes it. HEM builds an **accessibility tree** every frame from the same
-widget calls that draw the window, and hands it to the platform's accessibility interface
+widget calls that draw the window (while something reads it: screen-reader support is on, or
+an agent asked for the tree), and hands it to the platform's accessibility interface
 through [AccessKit 0.24.0](docs/standards.md#accesskit):
 [NSAccessibility, UI Automation, AT-SPI](docs/standards.md#platform-accessibility-api), that
 is NSAccessibility (VoiceOver) on macOS, UI Automation (Narrator, NVDA, JAWS) on Windows and
@@ -1515,10 +2683,30 @@ AT-SPI (Orca) on Linux. User instructions are in
     time from beside the app (`cmake/AccessKit.cmake`, pinned and checksummed). Without it, the app logs a warning and runs on.
   - The switch is Settings > General > Screen reader support, `--no-screen-reader` or
     `HEM_SCREEN_READER=0`.
+- **Agents** read the same tree over the app's agent link: `app_ui_tree` returns it as data
+  and `app_ui_act` acts on a node (docs/mcp.md, "The UI tree"). Both go through the screen
+  reader's path, so the interface has one description and one way in for every assistive
+  client, human or not.
+  - `src/app/a11y_json.c` (plain data, `unit.a11y_json`) turns a window's tree into JSON with
+    text ids, the caps, filters and paging, and revisions: each node keeps the revision at
+    which it last changed, so an agent can ask for what changed since its last look.
+  - `src/app/agent_ui.c` serves the requests on the main thread. An action is queued like a
+    screen reader's and answered two frames later with the node's new state; one no widget
+    took is reported as refused. Controls behind a modal sheet or dialog are refused, as the
+    pointer is, and so is everything while the app asks the user a question.
+  - Every window (the main one and each view window) has a tree and a hub whether or not
+    screen-reader support is on; the tree is built only while a screen reader or an agent
+    reads it (an agent: for 30 s after its last request, or while it subscribes to
+    `hem://ui/tree`), so it costs nothing otherwise. Subscribers hear of changes at most four
+    times a second.
+  - A password-like field's value and the agent link's token are never in an answer.
+  - A control with no visible label of its own still gets a name: the log scale's range field
+    is "Log scale range" (`hem_a11y_ui_name_next()`), for screen readers and agents alike.
 
 | Requirement | What the app does | Test |
 | --- | --- | --- |
 | WCAG 2.2 SC 4.1.2 Name, Role, Value | Every control has a node with a role, a name, its state and value, and its actions | `gui.a11y`, `gui.a11y_size`, `gui.a11y_flow` (every control in view has a named node in its Tab place; the reader's focus follows the ring), `unit.a11y_tree` |
+| The UI tree over MCP (agents) | `app_ui_tree` and `app_ui_act` read the tree and act through the screen reader's path, with screen-reader support off too | `unit.a11y_json`, `unit.mcp_ui`, `gui.agent_ui_tree`, `gui.agent_ui_tree_env` |
 | WCAG 2.2 SC 1.3.1 Info and Relationships | Panes, dialogs, headings, labels linked to their controls, radio groups, tree items | `unit.a11y_tree` |
 | WCAG 2.2 SC 4.1.3 Status Messages | Run status, errors, warnings and notices are live regions | `unit.a11y_tree` (live updates) |
 | WCAG 2.2 SC 1.1.1 Non-text Content | The field and 3D views, the planes and every plot are described in words; plot data is a table | `gui.a11y` (the field view's description, the probe plot's summary and table) |

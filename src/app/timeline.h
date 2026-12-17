@@ -11,6 +11,7 @@
 #define HEM_APP_TIMELINE_H
 
 #include "app/sim.h"
+#include "app/timeline_marks.h"
 
 #define HEM_TIMELINE_MAX_FRAMES 600
 
@@ -38,7 +39,23 @@ typedef struct HemTimeline {
     int cursor;
     int playing; /* playing recorded frames forward */
     double play_acc;
+    int speed;        /* HEM_TL_SPEED_*: how fast playback goes */
+    HemTlMarks marks; /* the loop and the markers, in solver steps of recorded frames */
+
+    /* a recording opened from a project (Phase 11b): kept while the run is not running, and
+     * the error bounds it was saved with (0: exact) */
+    int from_file;
+    double bound_e, bound_h; /* V/m, A/m */
 } HemTimeline;
+
+/* playback speeds (the timeline's Speed menu, MCP timeline_seek speed): multiples of the
+ * 30 recorded frames a second of 1x, or a fixed rate */
+enum { HEM_TL_SPEEDS = 6, HEM_TL_SPEED_1X = 1 };
+extern const char *const hem_timeline_speed_names[HEM_TL_SPEEDS];
+/** Frames a second at speed `speed`. */
+double hem_timeline_fps(int speed);
+/** The recorded frame for solver step `step`: the last one at or before it (0 if none). */
+int hem_timeline_frame_at_step(const HemTimeline *t, uint32_t step);
 
 int hem_timeline_init(HemTimeline *t, HemGpu *gpu);
 void hem_timeline_destroy(HemTimeline *t);
@@ -53,5 +70,34 @@ void hem_timeline_update(HemTimeline *t, double dt, double fps);
 void hem_timeline_seek(HemTimeline *t, int i);
 /** Back to the live fields. */
 void hem_timeline_live(HemTimeline *t);
+/** Start playback: from the loop's first frame when outside the loop or at its end, from the
+ *  first frame when live or at the end without a loop. */
+void hem_timeline_play(HemTimeline *t);
+/** The frame on screen: the replayed one, or the latest when live (-1 with no recording). */
+int hem_timeline_at(const HemTimeline *t);
+/** Loop and markers at the frame on screen (the bar's Loop and markers menu, the I, O and M
+ *  keys, MCP timeline_seek): each returns 0, or -1 when there is no recording. */
+int hem_timeline_set_in_here(HemTimeline *t);
+int hem_timeline_set_out_here(HemTimeline *t);
+int hem_timeline_marker_here(HemTimeline *t, int add);
+/** Show the next (dir > 0) or previous marker: 1 moved, 0 none that way. */
+int hem_timeline_go_marker(HemTimeline *t, int dir);
+/** The solver step of the recorded frame at or before `step` (what a loop point or a marker
+ *  at `step` snaps to); `step` itself with no recording. */
+uint32_t hem_timeline_snap(const HemTimeline *t, uint32_t step);
+
+/* Projects (src/project): a recording saved and opened again. A frame is six planes of w * h
+ * floats: Ex, Ey, Ez in `e`, Hx, Hy, Hz in `h`. */
+/** Read recorded frame i (waits for the GPU). 0, or -1. */
+int hem_timeline_read_frame(HemTimeline *t, int i, float *e, float *h);
+/** Read the recorded plane's materials (w * h material indices). 0, or -1. */
+int hem_timeline_read_materials(HemTimeline *t, uint32_t *mat);
+/** Start a recording from a file: plane (axis, index) of the run's grid, every `interval`
+ *  steps. 0, or -1 when it does not fit (the plane is not on this grid, or too large). */
+int hem_timeline_load_begin(HemTimeline *t, const HemSim *sim, int axis, int index,
+                            uint32_t interval);
+/** Append frame of step `step` (after the last one); 0, or -1 when full or out of order. */
+int hem_timeline_load_frame(HemTimeline *t, uint32_t step, const float *e, const float *h);
+void hem_timeline_load_materials(HemTimeline *t, const uint32_t *mat);
 
 #endif

@@ -117,6 +117,9 @@ const HemOption *hem_option_find(const HemOptionSet *set, const char *key);
 const HemOptionSet *hem_option_subset(const HemOption *o);
 /** Operator parameters rather than part of a scene ("operator" location). */
 int hem_option_set_is_operator(const HemOptionSet *set);
+/** Settings a project file keeps beside its scene ("project:" locations: settings.json,
+ *  layout.json), not part of the scene. */
+int hem_option_set_is_project(const HemOptionSet *set);
 
 /* ------------------------------------------------------------------ for people */
 

@@ -1,7 +1,8 @@
 /*
- * Design tokens: palette, derived tones, typography, shape and the layout grid. The single
- * source of truth for every colour, type size, radius and spacing used by the UI, viewport and
- * plots (DESIGN.md). unit.ui_tokens checks that the app's code uses them.
+ * Design tokens: typography, the layout grid and the data colours, plus the generated Harc
+ * tokens (theme_tokens.h: colours, radii, spacing, glass, shadow, motion, focus ring). The
+ * single source of truth for every colour, type size, radius and spacing used by the UI,
+ * viewport and plots (DESIGN.md). unit.ui_tokens checks that the app's code uses them.
  */
 #ifndef HEM_APP_THEME_H
 #define HEM_APP_THEME_H
@@ -14,37 +15,12 @@ typedef struct HemRgba {
     ((HemRgba){(unsigned char)(((hex) >> 16) & 0xFF), (unsigned char)(((hex) >> 8) & 0xFF),        \
                (unsigned char)((hex) & 0xFF), 255})
 
-/* palette (minimal / flat: surfaces separated by spacing and tone, not borders) */
-#define HEM_COL_BG       0x090B0A /* app background */
-#define HEM_COL_PANEL    0x111514 /* panel surface */
-#define HEM_COL_HEADER   0x161B19 /* raised surface: inputs, idle controls */
-#define HEM_COL_BORDER   0x1F2623 /* hairlines where a divider is still needed */
-#define HEM_COL_HOVER    0x1D2421 /* control hover */
-#define HEM_COL_PRESSED  0x262E2A /* control pressed / selected */
-#define HEM_COL_TITLE    0xE7EEEA /* titles and primary text */
-#define HEM_COL_ACCENT   0x5BFF8F /* green: primary actions, active state */
-#define HEM_COL_WARN     0xFFB000 /* amber: running, warnings */
-#define HEM_COL_ALERT    0xFF5D54 /* red: errors, instability (>= 4.5:1 on every surface) */
-#define HEM_COL_TEXT     0xB9C6BF /* body text */
-#define HEM_COL_TEXT_DIM 0x8B9791 /* secondary labels (>= 4.5:1 on every surface) */
+/* colours, radii, the 4 px grid, glass, shadow, motion and the focus ring: generated from the
+ * Harc design-token map (docs/design/harc-tokens.json, tools/design_tokens.py) */
+#include "app/theme_tokens.h"
 
-/* derived tones: used inside widgets and plots, not as surfaces or text (DESIGN.md, "Derived
- * tones") */
-#define HEM_COL_WELL         0x0C0F0E /* recessed wells: viewport card, plots, segmented track */
-#define HEM_COL_GRID         0x1C2420 /* plot grid lines */
-#define HEM_COL_GRID_2       0x27312C /* plot axis and zero lines, well outlines */
-#define HEM_COL_SCROLL       0x2A322E /* scrollbar thumb, idle */
-#define HEM_COL_SCROLL_HOVER 0x37413C /* ... hovered */
-#define HEM_COL_SCROLL_DRAG  0x45514B /* ... dragged; menu scroll thumb */
-#define HEM_COL_DANGER_HOVER 0x3A1A18 /* danger button fill, hovered */
-#define HEM_COL_DANGER_PRESS 0x4A1F1C /* ... pressed */
-#define HEM_COL_DANGER_TEXT  0xFF7A70 /* ... its label when hovered */
-#define HEM_COL_TOGGLE_OFF   0x5C6862 /* toggle track when off (3.2:1 on the panel) */
-#define HEM_COL_TOGGLE_OFF_H 0x6A7770 /* ... hovered */
-#define HEM_COL_KNOB_OFF     0xC9D2CD /* toggle knob when off */
-#define HEM_COL_PHOTON       0xEBFFF0 /* newest photons on a detector */
-#define HEM_COL_WHITE        0xFFFFFF /* tint target: slider and knob hover, button hover */
-#define HEM_COL_BLACK        0x000000 /* shade target: button press */
+/* the components' sizes, opacities and data colours, by role */
+#include "app/theme_roles.h"
 
 /* typography (ISO 9241-112:2025 and 9241-125:2017: a few sizes, one face per role). The base
  * size in logical px, then each role as a multiple of it; all are multiplied by the display
@@ -59,6 +35,13 @@ typedef struct HemRgba {
 /* hairline and stroke widths (logical px) */
 #define HEM_UI_HAIRLINE 1.0f
 
+/* the timeline's scrubber (logical px; DESIGN.md, "Timeline") */
+#define HEM_UI_SCRUB_TRACK  4.0f  /* the track */
+#define HEM_UI_SCRUB_THUMB  12.0f /* the round thumb, across */
+#define HEM_UI_SCRUB_LOOP   8.0f  /* the track inside the loop: twice as thick */
+#define HEM_UI_SCRUB_TICK   2.0f  /* the loop's in and out ticks, wide (the thumb's height) */
+#define HEM_UI_SCRUB_MARKER 8.0f  /* a marker's diamond, across, above the track */
+
 /* categorical colours: probe and S-parameter traces, in order, and particle species. Every
  * pair stays apart (CIEDE2000 >= 10) for protanopia, deuteranopia and tritanopia as well as
  * normal vision (unit.colormap_cvd). The species set is the Okabe-Ito palette (Okabe and Ito
@@ -69,12 +52,28 @@ typedef struct HemRgba {
 #define HEM_SPECIES_COLORS                                                                         \
     { 0x56B4E9, 0xE69F00, 0x009E73, 0xF0E442, 0xCC79A7, 0xD55E00 }
 
-/* shape: radius never exceeds 12px; the minimal style uses at most 8px */
-#define HEM_UI_RADIUS_MAX 12.0f
-#define HEM_UI_R0         0.0f /* full-bleed areas */
-#define HEM_UI_R_SM       6.0f /* buttons, inputs, toggles */
-#define HEM_UI_R_MD       8.0f /* panels, cards, popups */
-#define HEM_UI_R_LG       8.0f /* dialogs */
+/* the welcome screen's background (DESIGN.md, "Start screen"; src/app/welcome_bg.c): soft
+ * light drifting under the page's glass, never seen except through it. Decoration, not data
+ * and not chrome: no meaning rides on these colours, and the adaptive glass tint keeps the
+ * page's text at 4.5:1 over any of them (unit.welcome_bg). Each light is its colour at its
+ * centre and, from 60 % of its radius, its edge colour, fading out at its rim. */
+#define HEM_COL_WELCOME_TOP       0x10131C /* the sky: lightest at the top centre */
+#define HEM_COL_WELCOME_BASE      0x050506 /* ... fading to this */
+#define HEM_COL_WELCOME_WARM      0xFFB040 /* the warm light, upper left */
+#define HEM_COL_WELCOME_WARM_EDGE 0xFF9F0A
+#define HEM_COL_WELCOME_COOL      0x5AD2EB /* the cool light, right */
+#define HEM_COL_WELCOME_COOL_EDGE 0x40C8E0
+#define HEM_COL_WELCOME_DEEP      0x788CFF /* the deep light, bottom */
+#define HEM_COL_WELCOME_RING      0xFFFFFF /* the slow ripples */
+#define HEM_A_WELCOME_WARM        0.80f    /* opacity at the centre ... */
+#define HEM_A_WELCOME_WARM_EDGE   0.25f    /* ... and at 60 % of the radius */
+#define HEM_A_WELCOME_COOL        0.75f
+#define HEM_A_WELCOME_COOL_EDGE   0.22f
+#define HEM_A_WELCOME_DEEP        0.45f
+#define HEM_A_WELCOME_RING        0.10f  /* the first ripple; the second is 0.8 of it */
+#define HEM_UI_WELCOME_RING_R     320.0f /* a ripple's radius (logical px) ... */
+#define HEM_UI_WELCOME_RING_GAP   30.0f  /* ... its rings' spacing ... */
+#define HEM_UI_WELCOME_RING_W     1.5f   /* ... and their width */
 
 /* layout grid (logical px; multiplied by the display scale). Everything sits on a 4 px base
  * unit: see "Spacing and layout" in DESIGN.md */
@@ -91,6 +90,19 @@ typedef struct HemRgba {
 #define HEM_UI_BAR_H     44.0f /* top bar */
 #define HEM_UI_MENU_ROW  28.0f /* menu item */
 #define HEM_UI_ICON_GAP  8.0f  /* icon to text */
+
+/* the Harcorp wordmark (src/app/brand_fit.c, assets/brand/README.md): HARCORP alone, its
+ * capitals the full height of the image, sized for a desktop screen seen from 50 to 70 cm.
+ * Never under HEM_UI_BRAND_MIN_H, twice the capitals of HEM's smallest text (ISO
+ * 9241-303:2011 5.5.4, character height); when room is short the padding shrinks first */
+#define HEM_UI_BRAND_MIN_H        16.0f /* the least height, anywhere */
+#define HEM_UI_BRAND_HEADER_H     16.0f /* welcome header, window 1280 logical px wide or less */
+#define HEM_UI_BRAND_HEADER_MAX_H 20.0f /* ... 1600 or more (1 px per 80 px between) */
+#define HEM_UI_BRAND_ABOUT_H      24.0f /* About sheet */
+#define HEM_UI_BRAND_GAP          20.0f /* header: the version to the hairline */
+#define HEM_UI_BRAND_GAP_TIGHT    12.0f /* ... when room is short */
+#define HEM_UI_BRAND_PAD          16.0f /* header: the hairline to the wordmark */
+#define HEM_UI_BRAND_PAD_TIGHT    8.0f  /* ... when room is short */
 
 static inline float hem_theme_radius(float r) {
     if (r < 0.0f) {

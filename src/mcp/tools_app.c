@@ -145,6 +145,48 @@ static int t_app_screenshot(McpCall *c, const cJSON *args, McpResult *r) {
     return 0;
 }
 
+/* The UI tree: the request goes to the app with `op` set; the app checks every argument (it
+ * reads the tree on its own thread, where the arguments are applied). */
+static int ui_call(McpCall *c, const char *op, const cJSON *args, McpResult *r) {
+    McpServer *srv = c->srv;
+    if (!srv->has_host || !srv->host.ui) {
+        return mcp_fail(r, "only available when the HEM app hosts the server");
+    }
+    if (args && !cJSON_IsObject(args)) {
+        return mcp_fail(r, "arguments must be an object");
+    }
+    cJSON *req = args ? cJSON_Duplicate(args, 1) : cJSON_CreateObject();
+    if (!req) {
+        return mcp_fail(r, "out of memory");
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(req, "op");
+    cJSON_AddStringToObject(req, "op", op);
+    char *text = cJSON_PrintUnformatted(req);
+    cJSON_Delete(req);
+    char err[512] = "";
+    char *answer = text ? srv->host.ui(srv->host.user, text, err, sizeof err) : NULL;
+    free(text);
+    if (!answer) {
+        return mcp_fail(r, "%s", err[0] ? err : "the app did not answer");
+    }
+    cJSON *doc = cJSON_Parse(answer);
+    free(answer);
+    if (!doc) {
+        return mcp_fail(r, "bad answer from the app");
+    }
+    cJSON_Delete(r->data);
+    r->data = doc;
+    return 0;
+}
+
+static int t_app_ui_tree(McpCall *c, const cJSON *args, McpResult *r) {
+    return ui_call(c, "tree", args, r);
+}
+
+static int t_app_ui_act(McpCall *c, const cJSON *args, McpResult *r) {
+    return ui_call(c, "act", args, r);
+}
+
 const McpTool mcp_tools_app[] = {
     {"app_control", "Drive the app",
      "Control the HEM app the user is watching. Actions: status; run (start or resume; edits "
@@ -162,8 +204,20 @@ const McpTool mcp_tools_app[] = {
      "volume_opacity (per cell, 0..1), iso_level_db and iso_level2_db (isosurfaces in dB "
      "below the range; iso_level2_db 0 turns the second off), volume_quality low / medium / "
      "high, xray, effects (scanlines and vignette), scroll_zoom (trackpad scrolling zooms), "
-     "interface_size (text and controls in percent, 100 to 200 in steps of 25: View > "
-     "Interface size), "
+     "interface_size (text and controls in percent of the system's display scale, 75 to 200 "
+     "in steps of 5; 100 is the system's own size: View > Interface size), "
+     "interface_size_comfortable (true: the system's scale first fine-tuned to the screen's "
+     "physical size; the state's view.display_size says how, and view.interface_size the "
+     "size in effect after the window's limit), "
+     "reduce_transparency, increase_contrast and reduce_motion (system / on / off: follow the "
+     "system's setting or override it; Settings > Appearance; either of the first two draws "
+     "menus, sheets and the panels over the view solid instead of glass, the third stops "
+     "springs and the glass bend; the state's view.glass, view.motion and view.system_display "
+     "say what is in effect and what the system asks), glass_transparency (0 the most solid "
+     "glass .. 1 the lightest tint that keeps text at 4.5:1; never past that) and "
+     "refraction_bend (Settings > Appearance), welcome_motion (false pauses the welcome "
+     "screen's background, as its Pause background button does; the state's "
+     "view.welcome_background says moving, still or hidden), "
      "and the Flow view's flow_quantity (speed / ux / uy / uz / p / vorticity / rho / T / "
      "lighthill / wall_heat or a scalar's name; the state's view.flow.quantities lists them), "
      "flow_axis x / y / z / auto (the thinnest axis), flow_position (m along it, null the "
@@ -171,16 +225,30 @@ const McpTool mcp_tools_app[] = {
      "speed (auto_speed, steps_per_frame); layout (focus on the working area, fullscreen, "
      "reset true for the default layout; panel_set opens or collapses one panel); apply and "
      "revert (Edit > Apply edits / Revert edits: the grid follows the edited scene, or the "
-     "edits are dropped). Returns the app's state: "
+     "edits are dropped); project_save and project_open (File > Save as and Open, with the "
+     "parameters of project_save and project_open); autosave (minutes, 0 off; now true "
+     "autosaves at once: Settings > Projects); recovery (op list: what a session that did not "
+     "close left; recover or discard the one offered at start, or the one at path). Returns "
+     "the app's state: "
      "run state, step, time, view, timeline, undo state and, with charged particles, their "
      "count, energies and escaped charge. Analysis runs the user need not watch can use run "
      "instead.",
      "{'type':'object','properties':{'action':{'type':'string','enum':['status','run','pause',"
      "'reset','step','sweep','world','undo','redo','open','timeline','view','speed','layout','"
      "apply',"
-     "'revert']},'steps':{'type':'integer'},"
+     "'revert','project_save','project_open','autosave','recovery','recent']},'steps':{'type':'"
+     "integer'},"
+     "'minutes':{'type':'integer','minimum':0,'maximum':60},'now':{'type':'boolean'},"
+     "'op':{'type':'string','enum':['list','recover','discard']},"
      "'effects':{'type':'boolean'},'scroll_zoom':{'type':'boolean'},"
-     "'interface_size':{'type':'integer','minimum':100,'maximum':200},"
+     "'interface_size':{'type':'integer','minimum':75,'maximum':200},"
+     "'interface_size_comfortable':{'type':'boolean'},"
+     "'reduce_transparency':{'type':'string','enum':['system','on','off']},"
+     "'increase_contrast':{'type':'string','enum':['system','on','off']},"
+     "'reduce_motion':{'type':'string','enum':['system','on','off']},"
+     "'glass_transparency':{'type':'number','minimum':0,'maximum':1},"
+     "'refraction_bend':{'type':'boolean'},"
+     "'welcome_motion':{'type':'boolean'},"
      "'auto_speed':{'type':'boolean'},'steps_per_frame':{'type':'integer'},"
      "'focus':{'type':'boolean'},'fullscreen':{'type':'boolean'},'reset':{'type':'boolean'},"
      "'path':{'type':'string'},'example':{'type':'string'},'frame':{'type':'integer'},"
@@ -233,10 +301,27 @@ const McpTool mcp_tools_app[] = {
      MCP_HOST_ONLY, t_probe_add_at},
     {"timeline_seek", "Replay or go live",
      "Move the app's timeline: start true replays from the first recorded frame (Simulation > "
-     "Replay from the start), frame or fraction picks one, live true goes back to the live "
-     "fields (Back to live). Returns the app's state.",
+     "Replay from the start), frame or fraction picks one, step goes to the recorded frame at "
+     "or before that solver step (the timeline's Go to), live true goes back to the live "
+     "fields (Back to live), play starts or stops playback, speed sets how fast it plays (the "
+     "timeline's Speed: 0.25x, 1x, 4x or 16x of 30 frames a second, or 30 fps, 60 fps), "
+     "recorded_plane true puts the slice back on the recorded plane (Show recorded plane). "
+     "The loop and markers (the timeline's Loop and markers): loop_in and loop_out set the "
+     "loop's in and out point at the recorded frame at or before a solver step (-1 clears "
+     "one; an in point after the out point clears the out point, and the other way round), "
+     "clear_loop clears both, and playback then loops between them; add_marker and "
+     "remove_marker take a solver step, clear_markers removes every marker, and marker "
+     "'next' or 'previous' shows the next or previous marker from the frame on screen. "
+     "Returns the app's state (timeline.step, timeline.speed, timeline.loop with in, out, on, "
+     "first_frame and last_frame, and timeline.markers, the markers' steps).",
      "{'type':'object','properties':{'start':{'type':'boolean'},'frame':{'type':'integer'},"
-     "'fraction':{'type':'number'},'live':{'type':'boolean'}}}",
+     "'fraction':{'type':'number'},'step':{'type':'integer','minimum':0},"
+     "'live':{'type':'boolean'},'play':{'type':'boolean'},'recorded_plane':{'type':'boolean'},"
+     "'speed':{'type':'string','enum':['0.25x','1x','4x','16x','30 fps','60 fps']},"
+     "'loop_in':{'type':'integer','minimum':-1},'loop_out':{'type':'integer','minimum':-1},"
+     "'clear_loop':{'type':'boolean'},'add_marker':{'type':'integer','minimum':0},"
+     "'remove_marker':{'type':'integer','minimum':0},'clear_markers':{'type':'boolean'},"
+     "'marker':{'type':'string','enum':['next','previous']}}}",
      MCP_HOST_ONLY, t_timeline_seek},
     {"log_get", "Read the app's log",
      "The lines of the app's log panel, oldest first: time (s), level and text; last limits "
@@ -272,5 +357,47 @@ const McpTool mcp_tools_app[] = {
      "The app's state, whose windows lists the open view and panel windows (index, kind, and "
      "mode for a view).",
      "{'type':'object','properties':{}}", MCP_HOST_ONLY | MCP_READ_ONLY, t_window_list},
+    {"app_ui_tree", "Read the app's UI tree",
+     "The app's interface as a screen reader gets it (its accessibility tree): every panel, "
+     "sheet, menu and control with a stable id, role, name, value, description, states "
+     "(focused, selected, checked, expanded, disabled, modal, offscreen), the actions it takes "
+     "and its bounds in logical pixels. Built on demand, also with screen-reader support off. "
+     "root: a node id, or a name: window, scene, properties, simulation, probes, log, view, "
+     "timeline, results, top, menu, sheet (the dialog in front) or any panel's or control's "
+     "name. window: a view window's index (window_list), default the main window. filter: "
+     "visible (default, a tree), all (a tree), focused (the focused control and the nodes "
+     "above it), interactive (every node that takes an action, a list), changed_since (what "
+     "changed after revision since, a list, with the ids removed). The default answer is a "
+     "summary: max_depth (default 4, at most 16) levels and max_nodes (default 150, at most "
+     "2048), breadth first; a node with more has that many children left out (call again with "
+     "root set to it), and lists page with cursor / next_cursor. include_text gives whole "
+     "descriptions (else cut to 120 bytes). Every answer has the tree's revision; the "
+     "resource hem://ui/tree tells subscribers when it changes. Act on a node with "
+     "app_ui_act.",
+     "{'type':'object','properties':{'root':{'type':'string','maxLength':95},"
+     "'window':{'type':['integer','string']},"
+     "'filter':{'type':'string','enum':['visible','all','focused','interactive',"
+     "'changed_since']},"
+     "'since':{'type':'integer','minimum':0},"
+     "'max_depth':{'type':'integer','minimum':1,'maximum':16},"
+     "'max_nodes':{'type':'integer','minimum':1,'maximum':2048},"
+     "'cursor':{'type':['string','integer']},'include_text':{'type':'boolean'}}}",
+     MCP_HOST_ONLY | MCP_READ_ONLY | MCP_IDEMPOTENT, t_app_ui_tree},
+    {"app_ui_act", "Act on a UI control",
+     "Do one thing to a node of the app's UI tree (from app_ui_tree), through the same path a "
+     "screen reader uses, so the app does exactly what the control does when the user uses "
+     "it: click, focus, set_value (value: text, or a number in SI base units for a value "
+     "field), increment, decrement, expand, collapse, scroll_into_view (moves the focus there, "
+     "which scrolls its panel). Refused, with the reason, for an id not in the tree now, a "
+     "disabled control, an action the control does not take, a control behind an open dialog "
+     "(act inside the dialog or close it), and while the app waits for the user to answer a "
+     "question. Returns the node's state after the action (node null and gone true when it "
+     "went away, as a Close button does), the focus and the tree's revision.",
+     "{'type':'object','properties':{'id':{'type':'string','maxLength':17},"
+     "'action':{'type':'string','enum':['click','focus','set_value','increment','decrement',"
+     "'expand','collapse','scroll_into_view']},"
+     "'value':{'type':['string','number'],'maxLength':159},"
+     "'window':{'type':['integer','string']}},'required':['id','action']}",
+     MCP_HOST_ONLY | MCP_DESTRUCTIVE, t_app_ui_act},
 };
 const int mcp_tools_app_count = (int)(sizeof mcp_tools_app / sizeof mcp_tools_app[0]);

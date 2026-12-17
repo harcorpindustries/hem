@@ -25,6 +25,7 @@ int hem_timeline_init(HemTimeline *t, HemGpu *gpu) {
     t->gpu = gpu;
     t->axis = -1;
     t->budget = BUDGET;
+    t->speed = HEM_TL_SPEED_1X;
     WGPUShaderModule m = hem_gpu_shader_module(gpu, "record", hem_embed_record_wgsl);
     if (!m) {
         return -1;
@@ -67,12 +68,15 @@ void hem_timeline_destroy(HemTimeline *t) {
 }
 
 void hem_timeline_clear(HemTimeline *t) {
+    t->from_file = 0;
+    t->bound_e = t->bound_h = 0.0;
     t->count = 0;
     t->next_step = 0;
     t->axis = -1;
     t->reviewing = 0;
-    t->playing = 0;
+    t->playing = 0; /* (the speed chosen stays) */
     t->cursor = 0;
+    hem_tl_marks_clear(&t->marks); /* they belong to the recording */
 }
 
 /* Size the recording for this plane and run; (re)allocate the frame buffer if needed. */
@@ -99,9 +103,11 @@ static int prepare(HemTimeline *t, const HemSim *sim, int axis, int index) {
         WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
         bd.label = hem_sv("timeline-frames");
         bd.size = need;
-        bd.usage = WGPUBufferUsage_Storage;
+        /* read back and written for projects (Phase 11b) */
+        bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
         t->frames = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
         bd.label = hem_sv("timeline-materials");
+        bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
         bd.size = align_up((uint64_t)w * h * sizeof(uint32_t)) + 4 * ALIGN;
         t->mat = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
         if (!t->frames || !t->mat) {
@@ -133,6 +139,9 @@ void hem_timeline_capture(HemTimeline *t, HemSim *sim, int axis, int index) {
         return;
     }
     const uint32_t step = hem_sim_step_index(sim);
+    if (t->from_file && sim->state != HEM_SIM_RUNNING) {
+        return; /* a recording from a project stays until the run goes on */
+    }
     const int moved = t->axis != axis || t->index != index;
     const int rebuilt = t->generation != sim->generation;
     const int rewound = t->count > 0 && step < t->step[t->count - 1];
@@ -225,18 +234,173 @@ void hem_timeline_live(HemTimeline *t) {
     t->playing = 0;
 }
 
+const char *const hem_timeline_speed_names[HEM_TL_SPEEDS] = {"0.25x", "1x",     "4x",
+                                                             "16x",   "30 fps", "60 fps"};
+
+double hem_timeline_fps(int speed) {
+    static const double fps[HEM_TL_SPEEDS] = {7.5, 30.0, 120.0, 480.0, 30.0, 60.0};
+    return speed >= 0 && speed < HEM_TL_SPEEDS ? fps[speed] : 30.0;
+}
+
+int hem_timeline_frame_at_step(const HemTimeline *t, uint32_t step) {
+    return hem_tl_frame_at_step(t->step, t->count, step);
+}
+
 void hem_timeline_update(HemTimeline *t, double dt, double fps) {
     if (!t->playing || !t->reviewing) {
         return;
     }
+    int first, last;
+    const int looping = hem_tl_loop_frames(&t->marks, t->step, t->count, &first, &last);
     t->play_acc += dt * fps;
     while (t->play_acc >= 1.0) {
         t->play_acc -= 1.0;
-        if (t->cursor + 1 >= t->count) {
+        const int next = hem_tl_play_next(t->cursor, t->count, looping, first, last);
+        if (next < 0) {
             t->playing = 0; /* stop on the last frame */
             t->play_acc = 0.0;
             break;
         }
-        t->cursor++;
+        t->cursor = next;
     }
+}
+
+/* ------------------------------------------------------------------ projects */
+
+/* Copy `bytes` at `offset` of `src` to the host through a mapped buffer (waits). */
+static int read_back(HemTimeline *t, WGPUBuffer src, uint64_t offset, uint64_t bytes, void *dst) {
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.label = hem_sv("timeline-readback");
+    bd.size = (bytes + 3u) & ~(uint64_t)3u;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer staging = wgpuDeviceCreateBuffer(t->gpu->device, &bd);
+    if (!staging) {
+        return -1;
+    }
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(t->gpu->device, NULL);
+    wgpuCommandEncoderCopyBufferToBuffer(enc, src, offset, staging, 0, bd.size);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, NULL);
+    wgpuQueueSubmit(t->gpu->queue, 1, &cmd);
+    const int rc = hem_gpu_map_read(t->gpu, staging, 0, (size_t)bytes, dst);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    wgpuBufferRelease(staging);
+    return rc;
+}
+
+int hem_timeline_read_frame(HemTimeline *t, int i, float *e, float *h) {
+    if (i < 0 || i >= t->count || !t->frames) {
+        return -1;
+    }
+    const uint64_t plane3 = 3ull * t->w * t->h * sizeof(float);
+    const uint64_t at = (uint64_t)i * t->stride;
+    return read_back(t, t->frames, at, plane3, e) == 0 &&
+                   read_back(t, t->frames, at + t->e_bytes, plane3, h) == 0
+               ? 0
+               : -1;
+}
+
+int hem_timeline_read_materials(HemTimeline *t, uint32_t *mat) {
+    if (!t->mat || t->count == 0) {
+        return -1;
+    }
+    return read_back(t, t->mat, 0, (uint64_t)t->w * t->h * sizeof(uint32_t), mat);
+}
+
+int hem_timeline_load_begin(HemTimeline *t, const HemSim *sim, int axis, int index,
+                            uint32_t interval) {
+    if (!t->pipe || !sim->has_setup || axis < 0 || axis > 2) {
+        return -1;
+    }
+    const uint32_t n[3] = {sim->setup.nx, sim->setup.ny, sim->setup.nz};
+    if (index < 0 || (uint32_t)index >= n[axis]) {
+        return -1;
+    }
+    hem_timeline_clear(t);
+    if (prepare(t, sim, axis, index) != 0) {
+        return -1;
+    }
+    t->interval = interval > 0 ? interval : 1;
+    t->from_file = 1;
+    return 0;
+}
+
+int hem_timeline_load_frame(HemTimeline *t, uint32_t step, const float *e, const float *h) {
+    if (t->count >= t->cap || (t->count > 0 && step <= t->step[t->count - 1])) {
+        return -1;
+    }
+    const size_t plane3 = 3u * (size_t)t->w * t->h * sizeof(float);
+    const uint64_t at = (uint64_t)t->count * t->stride;
+    wgpuQueueWriteBuffer(t->gpu->queue, t->frames, at, e, plane3);
+    wgpuQueueWriteBuffer(t->gpu->queue, t->frames, at + t->e_bytes, h, plane3);
+    t->step[t->count++] = step;
+    t->next_step = step + t->interval;
+    return 0;
+}
+
+void hem_timeline_load_materials(HemTimeline *t, const uint32_t *mat) {
+    if (t->mat) {
+        wgpuQueueWriteBuffer(t->gpu->queue, t->mat, 0, mat, (size_t)t->w * t->h * sizeof(uint32_t));
+    }
+}
+
+void hem_timeline_play(HemTimeline *t) {
+    if (t->count < 1) {
+        return;
+    }
+    int first, last;
+    const int looping = hem_tl_loop_frames(&t->marks, t->step, t->count, &first, &last);
+    hem_timeline_seek(t, hem_tl_play_from(t->reviewing ? t->cursor : t->count - 1, t->reviewing,
+                                          t->count, looping, first, last));
+    t->playing = 1;
+    t->play_acc = 0.0;
+}
+
+int hem_timeline_at(const HemTimeline *t) {
+    return t->count < 1 ? -1 : (t->reviewing ? t->cursor : t->count - 1);
+}
+
+int hem_timeline_set_in_here(HemTimeline *t) {
+    const int at = hem_timeline_at(t);
+    if (at < 0) {
+        return -1;
+    }
+    hem_tl_set_in(&t->marks, t->step[at]);
+    return 0;
+}
+
+int hem_timeline_set_out_here(HemTimeline *t) {
+    const int at = hem_timeline_at(t);
+    if (at < 0) {
+        return -1;
+    }
+    hem_tl_set_out(&t->marks, t->step[at]);
+    return 0;
+}
+
+int hem_timeline_marker_here(HemTimeline *t, int add) {
+    const int at = hem_timeline_at(t);
+    if (at < 0) {
+        return -1;
+    }
+    if (add) {
+        return hem_tl_marker_add(&t->marks, t->step[at]) < 0 ? -1 : 0;
+    }
+    hem_tl_marker_remove(&t->marks, t->step[at]);
+    return 0;
+}
+
+int hem_timeline_go_marker(HemTimeline *t, int dir) {
+    const int at = hem_timeline_at(t);
+    uint32_t to;
+    if (at < 0 || !hem_tl_marker_near(&t->marks, t->step[at], dir, &to)) {
+        return 0;
+    }
+    t->playing = 0;
+    hem_timeline_seek(t, hem_tl_frame_at_step(t->step, t->count, to));
+    return 1;
+}
+
+uint32_t hem_timeline_snap(const HemTimeline *t, uint32_t step) {
+    return t->count < 1 ? step : t->step[hem_tl_frame_at_step(t->step, t->count, step)];
 }
