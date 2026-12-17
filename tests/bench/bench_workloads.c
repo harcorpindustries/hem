@@ -251,7 +251,7 @@ static int run_workload(const Workload *wl, const char *root, int repeat, double
         fprintf(stderr, "%s: scene: %s\n", wl->name, err);
         return 1;
     }
-    double sps[64], mcs[64];
+    double sps[64] = {0}, mcs[64] = {0};
     Result r;
     memset(&r, 0, sizeof r);
     int rc = 0;
