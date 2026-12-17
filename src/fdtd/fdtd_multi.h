@@ -39,6 +39,13 @@ int hem_fdtd_multi_read_dft(HemFdtdMulti *m, float *out);
 int hem_fdtd_multi_read_fields(HemFdtdMulti *m, float *E, float *H);
 int hem_fdtd_multi_read_slice(HemFdtdMulti *m, int comp, int axis, uint32_t index, float *out);
 void hem_fdtd_multi_destroy(HemFdtdMulti *m);
+struct HemState;
+/** The run's state on every device (parts "part<i>/..."), for checkpoints. */
+int hem_fdtd_multi_state_get(HemFdtdMulti *m, struct HemState *st, const char *prefix);
+/** Take it back on the same number of devices. A part refused after others were restored
+ *  leaves the run half restored: the caller must start it again. 0, or -1 with a message. */
+int hem_fdtd_multi_state_set(HemFdtdMulti *m, const struct HemState *st, const char *prefix,
+                             char *err, size_t err_size);
 
 /** Ghost layers for a grid split along an axis with `plane` nodes per layer: balances the
  *  extra work of updating the ghosts (grows with the layers) against the exchanges' fixed

@@ -108,6 +108,14 @@ def components():
     add("cjson", m.group(1), "MIT", f"pkg:github/DaveGamble/cJSON@v{m.group(1)}",
         f"https://github.com/DaveGamble/cJSON/releases/tag/v{m.group(1)}", [m.group(2)])
 
+    # Zstandard (compression of .hem project files; the library's C sources, built in)
+    m = need(r"zstd/releases/download/v([\d.]+)/zstd-[\d.]+\.tar\.gz\s+URL_HASH SHA256=([0-9a-f]{64})",
+             deps, "Zstandard")
+    add("zstd", m.group(1), "BSD-3-Clause", f"pkg:github/facebook/zstd@v{m.group(1)}",
+        f"https://github.com/facebook/zstd/releases/tag/v{m.group(1)}", [m.group(2)],
+        desc="Zstandard compression library (offered under BSD-3-Clause or GPL-2.0-only; used "
+             "under BSD-3-Clause)")
+
     # AccessKit C bindings (app only: the screen-reader library, a shared library shipped beside
     # the app and loaded at run time); the hash is the release archive's, as pinned
     ak = read("cmake/AccessKit.cmake")

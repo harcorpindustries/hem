@@ -3,6 +3,7 @@
  */
 #include "hem/scene.h"
 
+#include "scene/scene_json.h"
 #include "scene/scene_world.h"
 
 #include <cJSON.h>
@@ -1028,6 +1029,27 @@ done:
 
 int hem_scene_parse_json(const char *text, HemScene *s, char *err, size_t err_size) {
     return parse_scene(text, "", s, err, err_size);
+}
+
+int hem_scene_parse_json_in(const char *text, const char *file, HemScene *s, char *err,
+                            size_t err_size) {
+    /* relative mesh paths resolve against the folder of `file` */
+    char base[1024] = "";
+    if (file) {
+        snprintf(base, sizeof base, "%s", file);
+    }
+    char *cut = NULL;
+    for (char *p = base; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            cut = p;
+        }
+    }
+    if (cut) {
+        cut[1] = '\0';
+    } else {
+        base[0] = '\0';
+    }
+    return parse_scene(text, base, s, err, err_size);
 }
 
 int hem_scene_load_json(const char *path, HemScene *s, char *err, size_t err_size) {

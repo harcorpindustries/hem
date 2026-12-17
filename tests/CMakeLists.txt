@@ -37,6 +37,10 @@ target_link_libraries(test_options PRIVATE hem_cjson)
 add_test(NAME unit.options COMMAND test_options)
 hem_test_exe(test_contrast unit/test_contrast.c ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
 add_test(NAME unit.contrast COMMAND test_contrast)
+# the welcome screen's background: the page's text at 4.5:1 over every frame, no flashing
+hem_test_exe(test_welcome_bg unit/test_welcome_bg.c ${CMAKE_SOURCE_DIR}/src/app/welcome_bg.c
+             ${CMAKE_SOURCE_DIR}/src/app/glass_tint.c)
+add_test(NAME unit.welcome_bg COMMAND test_welcome_bg)
 hem_test_exe(test_ui_scale unit/test_ui_scale.c ${CMAKE_SOURCE_DIR}/src/app/ui_scale.c)
 add_test(NAME unit.ui_scale COMMAND test_ui_scale)
 # the HARCORP wordmark's sizing: never under its least height, padding shrinks first
@@ -92,6 +96,22 @@ hem_test_exe(test_fluid_proj unit/test_fluid_proj.c)
 target_link_libraries(test_fluid_proj PRIVATE hem_cjson)
 add_test(NAME unit.fluid_proj COMMAND test_fluid_proj)
 set_tests_properties(unit.fluid_proj PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the projection solver with heat, buoyancy and scalars: Couette, conduction, a puff, sources,
+# natural convection (de Vahl Davis) and its lattice Boltzmann cross-check, conjugate heat
+# transfer, a cylinder at Re 100, checkpoints
+hem_test_exe(test_fluid_proj_heat unit/test_fluid_proj_heat.c)
+target_link_libraries(test_fluid_proj_heat PRIVATE hem_cjson)
+add_test(NAME unit.fluid_proj_heat COMMAND test_fluid_proj_heat basic)
+add_test(NAME unit.fluid_proj_convection COMMAND test_fluid_proj_heat convection)
+add_test(NAME unit.fluid_proj_cylinder COMMAND test_fluid_proj_heat cylinder)
+set_tests_properties(unit.fluid_proj_heat unit.fluid_proj_convection unit.fluid_proj_cylinder
+                     PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
+# the compressible solver: Sod's shock tube against the exact Riemann solution, orders of
+# accuracy, the speed of sound, Couette flow, conservation, checkpoints
+hem_test_exe(test_fluid_comp unit/test_fluid_comp.c)
+target_link_libraries(test_fluid_comp PRIVATE hem_cjson)
+add_test(NAME unit.fluid_comp COMMAND test_fluid_comp)
+set_tests_properties(unit.fluid_comp PROPERTIES LABELS "unit;validation" TIMEOUT 1800)
 # heat and scalars in the fluid module: conduction, a puff in a stream, sources, natural
 # convection against de Vahl Davis (on Earth and on Mars), the onset of Rayleigh-Benard
 # convection, and a heat module coupled to the flow (conjugate heat transfer)
@@ -153,6 +173,58 @@ add_test(NAME unit.doc COMMAND test_doc)
 hem_test_exe(test_entity unit/test_entity.c)
 target_link_libraries(test_entity PRIVATE hem_cjson)
 add_test(NAME unit.entity COMMAND test_entity)
+# the .hem container: SHA-256 vectors, round trips, safe replacement, damaged and newer files
+hem_test_exe(test_hemfile unit/test_hemfile.c)
+target_link_libraries(test_hemfile PRIVATE hem_cjson hem_zstd)
+add_test(NAME unit.hemfile COMMAND test_hemfile ${CMAKE_BINARY_DIR})
+# projects: round trips, settings and layout checked by their option sets, the MCP tools
+hem_test_exe(test_project unit/test_project.c)
+target_link_libraries(test_project PRIVATE hem_mcp hem_cjson)
+add_test(NAME unit.project COMMAND test_project ${CMAKE_BINARY_DIR} ${CMAKE_SOURCE_DIR}/examples)
+set_tests_properties(unit.project PROPERTIES FIXTURES_SETUP project_recording)
+# hem-cli replays a project's recording as pictures and values (the project unit.project leaves)
+add_test(NAME unit.cli_export_recording
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DIN=${CMAKE_BINARY_DIR}/test_project_rec.hem
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_recording
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_export_recording.cmake)
+set_tests_properties(unit.cli_export_recording PROPERTIES LABELS "unit" TIMEOUT 120
+                     FIXTURES_REQUIRED project_recording)
+if(TARGET hem_nuklear)
+  # the app writes and reads every project setting its option sets describe
+  hem_test_exe(test_project_app unit/test_project_app.c
+               ${CMAKE_SOURCE_DIR}/src/app/project_state.c)
+  target_link_libraries(test_project_app PRIVATE hem_nuklear glfw hem_cjson)
+  add_test(NAME unit.project_app COMMAND test_project_app)
+  set_tests_properties(unit.project_app PROPERTIES LABELS "unit" TIMEOUT 60)
+endif()
+# resume bit for bit through a project file: every engine and world module, on the CPU
+# (unit.resume) and the GPU (gpu.resume); and through hem-cli (unit.cli_resume)
+hem_test_exe(test_resume unit/test_resume.c)
+target_link_libraries(test_resume PRIVATE hem_cjson)
+add_test(NAME unit.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR})
+set_tests_properties(unit.resume PROPERTIES LABELS "unit" TIMEOUT 900)
+add_test(NAME gpu.resume COMMAND test_resume ${CMAKE_SOURCE_DIR}/examples ${CMAKE_BINARY_DIR} gpu)
+# software GPUs on CI runners take most of half an hour for every world module
+set_tests_properties(gpu.resume PROPERTIES LABELS "gpu" TIMEOUT 2700)
+add_test(NAME unit.cli_resume
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_resume
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_resume.cmake)
+set_tests_properties(unit.cli_resume PROPERTIES LABELS "unit" TIMEOUT 600)
+# hem-cli records a plane while a run goes on, into the project it saves
+add_test(NAME unit.cli_record
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/cli_record
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_record.cmake)
+set_tests_properties(unit.cli_record PROPERTIES LABELS "unit" TIMEOUT 300)
+# crash recovery: which autosaved projects a start offers to recover
+hem_test_exe(test_recovery unit/test_recovery.c ${CMAKE_SOURCE_DIR}/src/app/recovery.c
+             ${CMAKE_SOURCE_DIR}/src/platform/paths.c)
+add_test(NAME unit.recovery COMMAND ${CMAKE_COMMAND} -E env --
+         $<TARGET_FILE:test_recovery> ${CMAKE_BINARY_DIR}/recovery-test)
+set_tests_properties(unit.recovery PROPERTIES LABELS "unit" TIMEOUT 60)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/recovery-test)
 hem_test_exe(test_checkpoint unit/test_checkpoint.c)
 add_test(NAME unit.checkpoint COMMAND test_checkpoint ${CMAKE_BINARY_DIR})
 hem_test_exe(test_scene_v2 unit/test_scene_v2.c)
@@ -239,11 +311,16 @@ if(Python3_FOUND)
   set_tests_properties(unit.mcp_smoke PROPERTIES LABELS "unit" TIMEOUT 600)
 endif()
 if(Python3_FOUND)
-  # the app's drawing code uses the design tokens of theme.h (ISO 9241-112, 9241-125)
+  # every colour, radius, size and type size the app draws is a token by role (ISO 9241-112,
+  # 9241-125; PLAN.md Phase 12c item 3)
   add_test(NAME unit.ui_tokens
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py
                    ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit.ui_tokens PROPERTIES LABELS "unit" TIMEOUT 60)
+  # ... and the check itself fails on the literals it is meant to catch
+  add_test(NAME unit.ui_tokens_self_test
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/lint/ui_tokens.py --self-test)
+  set_tests_properties(unit.ui_tokens_self_test PROPERTIES LABELS "unit" TIMEOUT 60)
 
   # no rim, border or stroke on glass, switches or controls (DESIGN.md, "No rims, no borders")
   add_test(NAME unit.no_rims
@@ -283,9 +360,17 @@ set_tests_properties(unit.logbuf PROPERTIES LABELS "unit" TIMEOUT 300)
 hem_test_exe(test_live_resize unit/test_live_resize.c ${CMAKE_SOURCE_DIR}/src/app/live_resize.c)
 add_test(NAME unit.live_resize COMMAND test_live_resize)
 set_tests_properties(unit.live_resize PROPERTIES LABELS "unit" TIMEOUT 60)
+# the timeline's loop and markers: points, markers and playback over recorded frames
+hem_test_exe(test_timeline_marks unit/test_timeline_marks.c ${CMAKE_SOURCE_DIR}/src/app/timeline_marks.c)
+add_test(NAME unit.timeline_marks COMMAND test_timeline_marks)
+set_tests_properties(unit.timeline_marks PROPERTIES LABELS "unit" TIMEOUT 60)
 if(TARGET hem_nuklear)
   # the UI's draw data without a GPU: 32-bit indices past 65 535 vertices, and a frame over
   # the buffer cap drawn by whole commands
+  # the glass blur drawn only where each container needs it gives the same backdrop
+  hem_test_exe(test_glass_region unit/test_glass_region.c ${CMAKE_SOURCE_DIR}/src/app/glass_region.c)
+  add_test(NAME unit.glass_region COMMAND test_glass_region)
+  set_tests_properties(unit.glass_region PROPERTIES LABELS "unit" TIMEOUT 120)
   hem_test_exe(test_ui_drawdata unit/test_ui_drawdata.c ${CMAKE_SOURCE_DIR}/src/app/ui_drawdata.c)
   target_link_libraries(test_ui_drawdata PRIVATE hem_nuklear)
   add_test(NAME unit.ui_drawdata COMMAND test_ui_drawdata)
@@ -300,9 +385,11 @@ if(APPLE)
 endif()
 set_tests_properties(unit.core unit.scene unit.checks unit.slice_image unit.robust unit.pic
                      unit.history unit.photons unit.si_units unit.volume_map unit.scale unit.review
-                     unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint
+                     unit.scroll_input unit.click_queue unit.numerics unit.world unit.checkpoint unit.hemfile
+                     unit.project
                      unit.scene_v2 unit.frames unit.world_options unit.doc unit.entity
-                     unit.dft_decim unit.options unit.decomp unit.contrast unit.ui_scale unit.brand_fit
+                     unit.dft_decim unit.options unit.decomp unit.contrast unit.welcome_bg
+                     unit.ui_scale unit.brand_fit
                      unit.a11y unit.a11y_tree
                      unit.a11y_json
                      unit.colormap_cvd
@@ -342,6 +429,18 @@ add_test(NAME unit.cli_fluid COMMAND hem-cli world
          --fl-device cpu --fluid collision=trt --fl-series ${CMAKE_BINARY_DIR}/cli_fl.csv)
 add_test(NAME unit.cli_fluid_refused COMMAND hem-cli world
          ${CMAKE_SOURCE_DIR}/examples/world/fluid_cylinder.json --fluid mach=2)
+# two fluid modules side by side, each with its own solver (lattice Boltzmann and projection)
+add_test(NAME unit.cli_fluid_two_solvers COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_convection_two_solvers.json --until 0.5
+         --window 0.25)
+set_tests_properties(unit.cli_fluid_two_solvers PROPERTIES LABELS "unit" TIMEOUT 300)
+# the compressible examples: a shock tube and a blast in a street
+add_test(NAME unit.cli_fluid_shock_tube COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_shock_tube.json)
+add_test(NAME unit.cli_fluid_blast COMMAND hem-cli world
+         ${CMAKE_SOURCE_DIR}/examples/world/fluid_blast.json --until 0.001 --window 0.0005)
+set_tests_properties(unit.cli_fluid_shock_tube unit.cli_fluid_blast PROPERTIES LABELS "unit"
+                                                                    TIMEOUT 300)
 set_tests_properties(unit.cli_fluid PROPERTIES LABELS "unit" TIMEOUT 300)
 set_tests_properties(unit.cli_fluid_refused PROPERTIES LABELS "unit" WILL_FAIL TRUE)
 # hem-cli world with structures: options from the command line, the probe series, the report
@@ -488,6 +587,22 @@ add_test(NAME gpu.fluid COMMAND test_gpu_fluid ${CMAKE_SOURCE_DIR}/examples)
 # core it takes loses touch with GitHub (macos-x64 did, twice)
 set_tests_properties(gpu.fluid PROPERTIES LABELS "gpu;validation" TIMEOUT 1800
                                           ENVIRONMENT "HEM_THREADS=2")
+# the projection solver on the GPU against the CPU reference; the cavity (Ghia) and natural
+# convection at Ra 1e5 (de Vahl Davis) on the GPU; checkpoints bit for bit
+hem_test_exe(test_gpu_fluid_proj gpu/test_gpu_fluid_proj.c)
+target_link_libraries(test_gpu_fluid_proj PRIVATE hem_cjson)
+# every pull request: the GPU against the CPU and checkpoints; nightly: also the cavity and the
+# convection (thousands of steps on the software adapters)
+add_test(NAME gpu.fluid_proj COMMAND test_gpu_fluid_proj --fast)
+set_tests_properties(gpu.fluid_proj PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
+add_test(NAME gpu.fluid_proj_full COMMAND test_gpu_fluid_proj)
+set_tests_properties(gpu.fluid_proj_full PROPERTIES LABELS "nightly;validation" TIMEOUT 3600)
+# the compressible solver on the GPU against the CPU reference; Sod on the GPU; conservation;
+# checkpoints bit for bit
+hem_test_exe(test_gpu_fluid_comp gpu/test_gpu_fluid_comp.c)
+target_link_libraries(test_gpu_fluid_comp PRIVATE hem_cjson)
+add_test(NAME gpu.fluid_comp COMMAND test_gpu_fluid_comp)
+set_tests_properties(gpu.fluid_comp PROPERTIES LABELS "gpu;validation" TIMEOUT 1800)
 add_test(NAME gpu.selftest COMMAND hem-cli --gpu-selftest)
 add_test(NAME gpu.info COMMAND hem-cli --gpu-info)
 add_test(NAME gpu.vs_cpu COMMAND test_gpu_vs_cpu)
@@ -529,11 +644,19 @@ add_test(NAME unit.cli_run_cpu
          COMMAND hem-cli run ${CMAKE_SOURCE_DIR}/examples/pec_cavity.json --cpu --steps 200
                  -o ${CMAKE_BINARY_DIR}/pec_cavity_cpu.csv)
 set_tests_properties(unit.cli_run_cpu PROPERTIES LABELS "unit")
+# hem-cli projects: a scene saved as a project, inspected and checked, its scene exported,
+# and run from the project (docs/hem-format.md)
+add_test(NAME unit.cli_project
+         COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                 -DSCENE=${CMAKE_SOURCE_DIR}/examples/pec_cavity.json
+                 -DOUT=${CMAKE_BINARY_DIR}/cli_project
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_project.cmake)
+set_tests_properties(unit.cli_project PROPERTIES LABELS "unit" TIMEOUT 300)
 
 # ---------------------------------------------------------------- GUI smoke (needs a display)
 if(HEM_BUILD_APP)
   add_test(NAME gui.smoke
-           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke.png)
   set_tests_properties(gui.smoke PROPERTIES LABELS "gui" TIMEOUT 600)
   add_test(NAME gui.smoke_3d
@@ -560,7 +683,13 @@ if(HEM_BUILD_APP)
   add_test(NAME gui.smoke_timeline_row_narrow
            COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1024x640
                    --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_narrow.png)
+  # the loop (25 to 75 %) and three markers on the track, replaying at 40 %
+  add_test(NAME gui.smoke_timeline_row_marks
+           COMMAND hem --smoke-test 90 --smoke-steps 6 --size 1600x900 --review 0.4
+                   --timeline-marks
+                   --timeline-shot ${CMAKE_BINARY_DIR}/smoke_timeline_row_marks.png)
   set_tests_properties(gui.smoke_timeline_row gui.smoke_timeline_row_review
+                       gui.smoke_timeline_row_marks
                        gui.smoke_timeline_row_narrow PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # the 3D view's bottom band: the timeline, the volume's colour bar and its labels, and the
@@ -662,9 +791,25 @@ if(HEM_BUILD_APP)
   set_tests_properties(gui.smoke_checks PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_start
-           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_start.png)
   set_tests_properties(gui.smoke_start PROPERTIES LABELS "gui" TIMEOUT 600
+                       ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
+  # the welcome screen's background under the page's glass (DESIGN.md, "Start screen"): its
+  # lights halfway through their drift, and the same page held still under Reduce Motion; then
+  # the frames drawn while it moves (at most 15 a second) and while it is still (idle)
+  add_test(NAME gui.smoke_start_glass
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --welcome-time 16
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_glass.png)
+  add_test(NAME gui.smoke_start_reduced
+           COMMAND hem --start --smoke-test 20 --size 1600x900 --brand-check --reduce-motion
+                   --screenshot ${CMAKE_BINARY_DIR}/smoke_start_reduced.png)
+  add_test(NAME gui.idle_welcome
+           COMMAND hem --start --idle-test 3 --welcome-motion --size 1600x900)
+  add_test(NAME gui.idle_welcome_reduced
+           COMMAND hem --start --idle-test 3 --welcome-motion --reduce-motion --size 1600x900)
+  set_tests_properties(gui.smoke_start_glass gui.smoke_start_reduced gui.idle_welcome
+                       gui.idle_welcome_reduced PROPERTIES LABELS "gui" TIMEOUT 600
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   # menus and sheets: File with its Export submenu, Display with Component at the smallest
   # window, Insert, View and Display (group captions), the keyboard shortcuts sheet and the
@@ -701,8 +846,44 @@ if(HEM_BUILD_APP)
            COMMAND hem --smoke-test 20 --size 1024x640 --sheet palette:volume
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_palette_search.png)
   # the Settings sheet and the editors of every kind of scene item (inserted into the demo)
+  # projects (docs/hem-format.md): a paused run opened and resumed, a recording replayed, the
+  # recovery dialog, Settings > Projects, the welcome screen's recent projects with their
+  # state and actions, and the recording budget under Run; each writes a screenshot
+  add_test(NAME gui.projects_setup
+           COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:hem-cli>
+                   -DEXAMPLES=${CMAKE_SOURCE_DIR}/examples -DOUT=${CMAKE_BINARY_DIR}/gui_projects
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/gui_projects_setup.cmake)
+  set_tests_properties(gui.projects_setup PROPERTIES LABELS "gui" TIMEOUT 600
+                       FIXTURES_SETUP gui_projects)
+  set(_gp ${CMAKE_BINARY_DIR}/gui_projects)
+  function(hem_gui_project name config expect)
+    add_test(NAME gui.${name}
+             COMMAND ${CMAKE_COMMAND} -DHEM=$<TARGET_FILE:hem> -DCONFIG=${_gp}/${config}
+                     -DSHOT=${CMAKE_BINARY_DIR}/smoke_${name}.png "-DEXPECT=${expect}"
+                     "-DARGS=${ARGN}" -P ${CMAKE_CURRENT_SOURCE_DIR}/gui_project.cmake)
+    set_tests_properties(gui.${name} PROPERTIES LABELS "gui" TIMEOUT 600
+                         FIXTURES_REQUIRED gui_projects)
+  endfunction()
+  hem_gui_project(project_open cfg_plain "the run is back at step 300"
+                  ${_gp}/projects/paused.hem --smoke-test 30 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(project_resume cfg_plain "the run is back at step 300"
+                  ${_gp}/projects/paused.hem --open-mode resume --smoke-test 40
+                  --smoke-steps 6 --size 1600x900)
+  hem_gui_project(project_replay cfg_plain "25 recorded frames"
+                  ${_gp}/projects/replay.hem --open-mode replay --smoke-test 60 --smoke-steps 0
+                  --size 1600x900)
+  hem_gui_project(project_recovery cfg_recovery "recovery: .* is waiting"
+                  --offer-recovery --smoke-test 30 --smoke-steps 0 --size 1600x900)
+  hem_gui_project(settings_projects cfg_plain ""
+                  --smoke-test 20 --size 1600x900 --sheet settings:4)
+  hem_gui_project(recent_projects cfg_recent ""
+                  --start --smoke-test 20 --size 1600x900)
+  hem_gui_project(recent_projects_narrow cfg_recent ""
+                  --start --smoke-test 20 --size 1024x640)
+  hem_gui_project(recording_budget cfg_plain ""
+                  ${_gp}/projects/cavity.hem --smoke-test 20 --smoke-steps 0 --size 1600x900)
   add_test(NAME gui.smoke_settings
-           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3
+           COMMAND hem --smoke-test 20 --size 1600x900 --sheet settings:3 --glass-check
                    --screenshot ${CMAKE_BINARY_DIR}/smoke_settings.png)
   foreach(item plane_wave port monitor photon_detector far_field)
     add_test(NAME gui.smoke_edit_${item}
@@ -783,14 +964,14 @@ if(HEM_BUILD_APP)
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")
   add_test(NAME gui.smoke_glass_field
            COMMAND hem --smoke-test 60 --smoke-steps 40 --size 1600x900 --context slice
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_field.png)
   add_test(NAME gui.smoke_glass_3d
            COMMAND hem --smoke-test 60 --smoke-steps 20 --size 1600x900 --view 3d
                    --menu display:component
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_3d.png)
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_3d.png)
   add_test(NAME gui.smoke_glass_dark
            COMMAND hem --smoke-test 30 --size 1600x900 --menu file
-                   --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_dark.png)
+                   --glass-check --screenshot ${CMAKE_BINARY_DIR}/smoke_glass_dark.png)
   set_tests_properties(gui.smoke_glass_field gui.smoke_glass_3d gui.smoke_glass_dark PROPERTIES
                        LABELS "gui" TIMEOUT 900
                        ENVIRONMENT "HEM_CONFIG_DIR=${CMAKE_BINARY_DIR}/test-config")

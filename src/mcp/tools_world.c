@@ -5,6 +5,7 @@
  * / item_remove (tools_scene.c), and world settings through scene_patch.
  */
 #include "mcp/internal.h"
+#include "project/project.h"
 
 #include "doc/doc.h"
 #include "heat/heat.h"
@@ -413,6 +414,7 @@ static int t_material_library(McpCall *c, const cJSON *args, McpResult *r) {
 typedef struct McpWorld {
     int id;
     char scene_id[64];
+    char *scene_json; /* the scene it was built from (a project of it saves this one) */
     HemWorld *w;
     double window, end_time, stored0;
     HemMutex lock;
@@ -422,6 +424,7 @@ typedef struct McpWorld {
 
 static void world_free(McpWorld *mw) {
     hem_world_destroy(mw->w);
+    free(mw->scene_json);
     hem_mutex_destroy(&mw->lock);
     free(mw);
 }
@@ -546,11 +549,21 @@ static void add_fields(cJSON *arr, HemWorld *w, int with_stats) {
     }
 }
 
+/* Build a world from scene `scene_id` and open it (world_open); *out the new world, held by
+ * the server's list. */
+static int world_open_scene(McpCall *c, const char *scene_id, McpResult *r, McpWorld **out);
+
 static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
+    McpWorld *mw = NULL;
+    return world_open_scene(c, mcp_arg_str(args, "scene"), r, &mw);
+}
+
+static int world_open_scene(McpCall *c, const char *scene_id, McpResult *r, McpWorld **out) {
     McpServer *srv = c->srv;
     HemScene s;
     char sid[64];
-    if (mcp_scene_read(srv, mcp_arg_str(args, "scene"), &s, sid, r) != 0) {
+    *out = NULL;
+    if (mcp_scene_read(srv, scene_id, &s, sid, r) != 0) {
         return -1;
     }
     /* files a module reads (recordings) are taken from the server's folder, like every path */
@@ -562,16 +575,20 @@ static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
     HemWorld *w = hem_world_from_scene(&s, err, sizeof err);
     const double window = s.world ? s.world->window : 0.0;
     const double end_time = s.world ? s.world->end_time : 0.0;
+    char *scene_json = hem_scene_to_json(&s);
     hem_scene_free(&s);
     if (!w) {
+        free(scene_json);
         return mcp_fail(r, "%s", err);
     }
     McpWorld *mw = (McpWorld *)calloc(1, sizeof *mw);
     if (!mw) {
+        free(scene_json);
         hem_world_destroy(w);
         return mcp_fail(r, "out of memory");
     }
     mw->w = w;
+    mw->scene_json = scene_json;
     mw->window = window;
     mw->end_time = end_time;
     mw->stored0 = total_stored(w);
@@ -604,8 +621,61 @@ static int t_world_open(McpCall *c, const cJSON *args, McpResult *r) {
     cJSON_AddNumberToObject(r->data, "window", window);
     cJSON_AddNumberToObject(r->data, "end_time", end_time);
     add_fields(cJSON_AddArrayToObject(r->data, "fields"), w, 0);
+    *out = mw;
     /* mw is owned by srv->worlds now (world_close / mcp_worlds_free release it) */
     // cppcheck-suppress memleak
+    return 0;
+}
+
+/* ------------------------------------------------------------------ projects */
+
+int mcp_world_save_state(McpCall *c, const cJSON *args, HemFileWriter *w, cJSON *info,
+                         char **scene_json, double *time, double *end_time, McpResult *r) {
+    McpWorld *mw = world_acquire(c, args, r);
+    if (!mw) {
+        return -1;
+    }
+    char err[1024] = "";
+    int rc = mw->scene_json ? 0 : -1;
+    if (rc == 0 && w) {
+        rc = hem_project_put_world(w, info, mw->w, err, sizeof err);
+    }
+    if (scene_json) {
+        const size_t n = mw->scene_json ? strlen(mw->scene_json) + 1 : 1;
+        *scene_json = (char *)malloc(n);
+        if (*scene_json) {
+            memcpy(*scene_json, mw->scene_json ? mw->scene_json : "", n);
+        }
+    }
+    *time = hem_world_time(mw->w);
+    *end_time = mw->end_time;
+    world_release(c->srv, mw);
+    return rc == 0 ? 0 : mcp_fail(r, "%s", err[0] ? err : "out of memory");
+}
+
+int mcp_world_resume(McpCall *c, const char *scene_id, HemFile *f, const cJSON *info,
+                     McpResult *r) {
+    McpWorld *mw = NULL;
+    cJSON *inner = cJSON_CreateObject(); /* world_open's answer, kept apart */
+    McpResult r2 = *r;
+    r2.data = inner;
+    const int made = inner != NULL;
+    if (!made || world_open_scene(c, scene_id, &r2, &mw) != 0) {
+        cJSON_Delete(inner);
+        return mcp_fail(r, "%s", made ? r2.error : "out of memory");
+    }
+    cJSON_Delete(inner);
+    char err[1024] = "";
+    hem_mutex_lock(&mw->lock);
+    const int got = hem_project_get_world(f, info, mw->w, err, sizeof err);
+    const double t = hem_world_time(mw->w);
+    hem_mutex_unlock(&mw->lock);
+    if (got != 0) {
+        return mcp_fail(r, "the world cannot resume: %s",
+                        got == 1 ? "the project holds no world run" : err);
+    }
+    cJSON_AddNumberToObject(r->data, "world", mw->id);
+    cJSON_AddNumberToObject(r->data, "world_time", t);
     return 0;
 }
 

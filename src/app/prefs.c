@@ -99,7 +99,11 @@ void hem_prefs_defaults(HemPrefs *p) {
     p->ui_size = 100;
     p->glass_transparency = 1.0f;
     p->refraction_bend = 1;
+    p->welcome_motion = 1;
     p->screen_reader = 1;
+    p->save_run = 1;
+    p->save_recording = 1;
+    p->autosave_minutes = 5;
     hem_volume_settings_default(&p->volume);
 }
 
@@ -138,10 +142,27 @@ void hem_prefs_load(HemPrefs *p) {
             continue;
         } else if (strncmp(line, "scroll_zoom=", 12) == 0) {
             p->scroll_zoom = line[12] == '1';
+        } else if (strncmp(line, "save_run=", 9) == 0) {
+            p->save_run = line[9] != '0';
+        } else if (strncmp(line, "reference_meshes=", 17) == 0) {
+            p->reference_meshes = line[17] == '1';
+        } else if (strncmp(line, "autosave_minutes=", 17) == 0) {
+            int m = 5;
+            p->autosave_minutes = hem_parse_int(line + 17, 0, 60, &m) == 0 ? m : 5;
+        } else if (strncmp(line, "save_recording=", 15) == 0) {
+            p->save_recording = line[15] != '0';
+        } else if (strncmp(line, "rec_error_e=", 12) == 0) {
+            double d = 0.0;
+            p->rec_error_e = hem_parse_double(line + 12, 0.0, 1e30, &d) == 0 ? d : 0.0;
+        } else if (strncmp(line, "rec_error_h=", 12) == 0) {
+            double d = 0.0;
+            p->rec_error_h = hem_parse_double(line + 12, 0.0, 1e30, &d) == 0 ? d : 0.0;
         } else if (pref_float(line, "glass_transparency", &fv)) {
             p->glass_transparency = fv < 0.0f ? 0.0f : (fv > 1.0f ? 1.0f : fv);
         } else if (pref_int(line, "refraction_bend", &iv)) {
             p->refraction_bend = iv != 0;
+        } else if (pref_int(line, "welcome_motion", &iv)) {
+            p->welcome_motion = iv != 0;
         } else if (pref_int(line, "ui_comfortable", &iv)) {
             p->ui_comfortable = iv != 0;
         } else if (pref_int(line, "ui_size", &iv)) {
@@ -205,7 +226,12 @@ void hem_prefs_save(const HemPrefs *p) {
     fprintf(f, "increase_contrast=%s\n", hem_pref_mode_name(p->increase_contrast));
     fprintf(f, "reduce_motion=%s\n", hem_pref_mode_name(p->reduce_motion));
     fprintf(f, "glass_transparency=%.2f\n", (double)p->glass_transparency);
+    fprintf(f, "autosave_minutes=%d\n", p->autosave_minutes);
+    fprintf(f, "reference_meshes=%d\n", p->reference_meshes ? 1 : 0);
+    fprintf(f, "save_run=%d\nsave_recording=%d\n", p->save_run ? 1 : 0, p->save_recording ? 1 : 0);
+    fprintf(f, "rec_error_e=%.17g\nrec_error_h=%.17g\n", p->rec_error_e, p->rec_error_h);
     fprintf(f, "refraction_bend=%d\n", p->refraction_bend ? 1 : 0);
+    fprintf(f, "welcome_motion=%d\n", p->welcome_motion ? 1 : 0);
     fprintf(f, "folded=%u\n", p->folded);
     for (int i = 0; i < p->n_wins && i < HEM_PREFS_WINS; ++i) {
         fprintf(f, "window=%d,%d,%d,%d,%d,%d\n", p->wins[i][0], p->wins[i][1], p->wins[i][2],

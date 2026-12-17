@@ -79,6 +79,9 @@ void hem_sim_destroy(HemSim *sim);
 
 int hem_sim_load_file(HemSim *sim, const char *path);
 int hem_sim_load_text(HemSim *sim, const char *json, const char *label);
+/** Load scene text that came from `file` (a project): relative mesh paths resolve against its
+ *  folder, and the file is the source shown. */
+int hem_sim_load_text_in(HemSim *sim, const char *json, const char *file);
 /** Re-discretise the (edited) in-memory scene and restart. On failure the previous grid
  *  is kept and the message is left in sim->error. */
 int hem_sim_apply(HemSim *sim);
@@ -99,6 +102,14 @@ void hem_sim_frame(HemSim *sim);
 void hem_sim_settle(HemSim *sim);
 /** Single step while paused. */
 void hem_sim_step(HemSim *sim, uint32_t n);
+
+struct HemState;
+/** The run's state for a project (waits for the GPU): refused during a sweep and after the
+ *  run failed. 0, or -1 with the reason. */
+int hem_sim_state_get(HemSim *sim, struct HemState *st, char *err, size_t err_size);
+/** Start the run again from a saved state (paused at its step, or done). 0, or -1 with the
+ *  reason (the run is then reset). */
+int hem_sim_state_set(HemSim *sim, const struct HemState *st, char *err, size_t err_size);
 
 uint32_t hem_sim_step_index(const HemSim *sim);
 double hem_sim_time(const HemSim *sim);

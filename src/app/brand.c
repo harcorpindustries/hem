@@ -1,6 +1,8 @@
 #include "app/brand.h"
 
 #include "app/a11y_ui.h"
+#include "app/theme.h"
+#include "app/ui_theme.h"
 #include "hem/hem.h"
 #include "embed/harcorp_wordmark_png.h"
 
@@ -177,7 +179,7 @@ float hem_brand_draw_wordmark(struct nk_context *ctx, HemBrand *b, HemUiRenderer
     }
     if (b->wordmark[place].handle.id > 0) {
         nk_draw_image(nk_window_get_canvas(ctx), nk_rect(x, y, w, h), &b->wordmark[place],
-                      nk_rgba(255, 255, 255, 255));
+                      hem_nk(HEM_COL_WHITE, 255));
     }
     b->drawn[place] = 1;
     b->at[place] = nk_rect(x, y, w, h);

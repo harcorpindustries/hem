@@ -308,8 +308,9 @@ static void test_reachable(McpServer *srv, Cap *c) {
     int checked = 0;
     for (int si = 0; si < hem_option_set_count(); ++si) {
         const HemOptionSet *set = hem_option_set_at(si);
-        if (hem_option_set_is_operator(set) || set->bound) {
-            continue; /* operator parameters; bound sets: unit.option_parity */
+        if (hem_option_set_is_operator(set) || set->bound || hem_option_set_is_project(set)) {
+            continue; /* operator parameters; bound sets: unit.option_parity; project settings
+                         (not in the scene): unit.project */
         }
         for (int k = 0; k < set->count; ++k) {
             const HemOption *o = &set->options[k];

@@ -55,6 +55,183 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - The source signals (pulses, tones, sweeps, noise, WAV ([RIFF WAVE 1991](docs/standards.md#wav))) move from the acoustics module to the
   shared numerics (`src/numerics/signal.c`), so every wave module uses the same ones.
 
+## [1.10.0] - 2026-12-17
+
+### Added
+
+- Validation report: fluid cases (`hem-cli validate --case fluid.`, the app's Validation report
+  and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `validation_run`): Sod's shock tube against the exact Riemann solution
+  ([Toro 2009](docs/standards.md#compressible-flow)) at the quick level, and at the full
+  (nightly) level the lid-driven cavity by projection against Ghia et al. (1982) with its grid
+  convergence index and E against u_val
+  ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)), and natural convection against de Vahl Davis (1983);
+  each on the CPU or, with `--gpu`, the GPU.
+
+- Fluid: `solver: compressible` (Phase 4.3), the compressible Euler and Navier-Stokes
+  equations of an ideal gas by finite volumes: MUSCL with van Leer, minmod or MC limiters, or
+  WENO5 reconstruction; HLLC, HLL or Rusanov fluxes; SSP Runge-Kutta of third or second order
+  on a step from the waves ([Toro 2009](docs/standards.md#compressible-flow)). The gas comes from
+  the thermodynamics library (the environment's mixture or an ideal-gas material); walls,
+  symmetry faces, subsonic and supersonic inlets and outlets, moving and heated walls, coupled
+  walls, bodies, forces, probes, planes, scalars, sources and checkpoints as for the other
+  solvers; new options `equations`, `reconstruction`, `limiter`, `riemann`,
+  `time_integration`, `pressure` in `initial`; a `name.mach` field, a Mach number quantity in
+  the Flow view and a `compressible` block in `fluid_report`. It runs on the CPU (double
+  precision) and on the GPU (single precision, the same dimensionless algorithm; `gpu.fluid_comp`
+  checks it against the CPU, Sod on the GPU, conservation and checkpoints). Validated in
+  `unit.fluid_comp`:
+  Sod's shock tube against the exact Riemann solution, observed orders of MUSCL and WENO5, the
+  speed of sound in air against the thermodynamics library, compressible Couette flow and
+  conservation to 1e-12. Examples `examples/world/fluid_shock_tube.json` and
+  `fluid_blast.json`. Requirements REQ-FLD-005 and REQ-FLD-006.
+
+- Numerics: multigrid-preconditioned conjugate gradients for masked variable-coefficient
+  7-point operators (`hem_stencil7_mgpcg`, `hem_gpu_stencil_mgpcg`): coarse levels by Galerkin
+  aggregation, so bodies and holes are masked exactly on every level; singular (pure Neumann)
+  operators solved orthogonally to the constants; the GPU runs the CPU's levels and cycle with
+  every scalar on the GPU. The projection solver's pressure uses it (it was its own copy).
+- Fluid: the projection solver runs on the GPU (`device: gpu`, or `auto` from 32768 cells),
+  kernel for kernel the CPU reference, with heat, scalars, records and checkpoints; the
+  pressure is solved as a correction of the step before's. `gpu.fluid_proj` checks it against
+  the CPU, the cavity against Ghia et al. (1982) and natural convection at Ra 1e5 against
+  de Vahl Davis (1983) on the GPU, and checkpoints bit for bit (REQ-FLD-004).
+- Fluid: the projection solver (`solver: projection`, Phase 4.2) carries heat and passive
+  scalars by finite volumes, with Boussinesq buoyancy from the environment's gravity, the same
+  wall, inlet and outlet conditions, sources, initial conditions and coupled walls (conjugate
+  heat transfer with a heat module) as the lattice Boltzmann solver; each face's flux leaves
+  one cell and enters the next, so heat and scalars are conserved to round-off. New option
+  `advection` (`van_leer`, limited and bounded, or `central`); the time step keeps the
+  explicit diffusion limit of the largest diffusivity. Validated per
+  [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms:
+  [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)) in `unit.fluid_proj_heat`: plane
+  Couette flow, conduction, a puff's moments and bounds, sources, natural convection against
+  de Vahl Davis (1983) at Ra 1e3 and 1e4 (on Mars), the lattice Boltzmann solver on the same
+  cavity, a copper plate in a heat module heating the cavity, flow past a cylinder at Re 100
+  (Strouhal number and drag) and checkpoints bit for bit. Each fluid region picks its solver:
+  `examples/world/fluid_convection_two_solvers.json` runs both side by side
+  (`unit.cli_fluid_two_solvers`). Requirements REQ-FLD-001 to REQ-FLD-003.
+- The timeline gets a loop and markers. I and O set the loop's in and out point at the frame
+  on screen (Shift clears them); playback then goes round the loop. M adds a marker and
+  Shift+M removes it; Up and Down go to the previous and next one. On the track the loop is
+  the track twice as thick between two white ticks and a marker is a white diamond above it,
+  so shape, not colour, tells them apart ([WCAG 2.2](docs/standards.md#wcag) 1.4.1). Every
+  command is in the bar's new **Loop and markers** button (keyboard and screen-reader
+  reachable), the timeline's context menu, Simulation > Loop and markers and Go to marker, and
+  the command palette. MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `timeline_seek` takes
+  `loop_in`, `loop_out`, `clear_loop`, `add_marker`, `remove_marker`, `clear_markers` and
+  `marker`, and the state reports `timeline.loop` and `timeline.markers`. New tests
+  `unit.timeline_marks` and `gui.smoke_timeline_row_marks`.
+- The welcome screen sits on glass over a bright, slow background: three soft lights drifting
+  on 32, 40 and 36 s cycles and two faint ripples on a 20 s cycle, as in the approved
+  mock-ups. Nothing flashes ([WCAG 2.2](docs/standards.md#wcag) 2.3.1: no point changes by a
+  tenth of its luminance within a third of a second), and the page's adaptive glass tint keeps
+  its text at 4.5:1 over every frame (1.4.3); `unit.welcome_bg` checks both. It holds still
+  under Reduce Motion, while HEM's window is in the background, with glass drawn solid, or when
+  paused with the page's **Pause background** button (2.2.2), Settings > Appearance > Moving
+  welcome background, or MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `app_control` view
+  `welcome_motion`; the state's `view.welcome_background` says `moving`, `still` or `hidden`.
+  While it is the only thing moving, the app draws 15 frames a second and no more, and goes
+  idle as before once it is still. New tests `gui.smoke_start_glass`,
+  `gui.smoke_start_reduced`, `gui.idle_welcome` and `gui.idle_welcome_reduced`.
+- The `.hem` project container (Phase 11b, first part): a versioned header, chunks compressed
+  with Zstandard ([RFC 8878](docs/standards.md#zstd)) and checked by SHA-256
+  ([FIPS 180-4](docs/standards.md#sha2)), binary32 ([IEEE 754-2019](docs/standards.md#ieee-754))
+  arrays byte-shuffled before compression, and a JSON ([RFC 8259](docs/standards.md#json))
+  manifest found from a fixed trailer, so a large file opens without reading its chunks. The
+  reader treats every file as untrusted (size and count limits, every offset, name and digest
+  checked, non-finite values refused) and says which format and HEM a newer file needs; the
+  writer saves through a `.part` file that is flushed, read back and checked before it
+  replaces the target. Specified in [docs/hem-format.md](docs/hem-format.md) with the media
+  type `application/vnd.harcorp.hem` ([RFC 6838](docs/standards.md#media-types)); tested by
+  `unit.hemfile` and the new `hemfile` fuzz target. Zstandard 1.6.0 (BSD-3-Clause) joins the
+  pinned dependencies.
+- Projects: File > Save and Save as… (Cmd/Ctrl+S, Cmd/Ctrl+Shift+S) write a `.hem` project
+  with the scene and its materials, the view settings (view, slice, 3D camera, volume, run
+  speed, particles, Flow and Sound views, selection, hidden objects) and the workspace layout
+  (columns, panels, focus, view and panel windows); File > Open… takes a project or a scene
+  file, and a project reopens as it was left. A scene opened from `.json` is still saved to
+  its own file by Save, and File > Export > Scene (.json)… writes the scene alone. The same
+  in `hem-cli project save | info | export-scene` (and `run`, `sparams` and `world` take a
+  project) and in MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `project_save`,
+  `project_open` and `project_info` (`scene_open` opens projects too; on the app's scene
+  they act through the app, also as `app_control` actions). The parameters of Save and Open
+  are the option sets `op.project.save` and `op.project.open`, from which MCP's input
+  schemas are now made, and a project's settings and layout are checked against
+  `project.settings` and `project.layout`. New tests `unit.project`, `unit.project_app` and
+  `unit.cli_project`.
+- Resume a run bit for bit: a project keeps the run's state (Save's `run`, on by default),
+  losslessly; opening it brings the run back paused where it stopped, and it then goes on
+  exactly as a run that never stopped. This covers the time-domain solver on the CPU, the GPU
+  and several GPUs (fields, absorbing layers, plane waves, dispersive materials, ports,
+  monitors, probes, charged particles and their random-number state) and every world module
+  (em, heat, acoustics, fluid, particles, source, relaxation). `hem-cli run --stop-at K
+  --save-project F.hem` and `run F.hem --resume`, `hem-cli world --save-project / --resume`,
+  and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `project_save` with `job` or `world` and
+  `project_open` with mode `resume` (a paused job for `job_continue`, an open world). A
+  changed scene, another backend or a part that does not fit is refused with the reason.
+  New tests `unit.resume`, `gpu.resume` and `unit.cli_resume` run N steps against K, save,
+  reopen and N - K, and compare bit for bit.
+- Replay without running again: a project keeps the run's recording (the timeline's frames,
+  all six field components on the recorded plane, and every probe). Opening it loads the
+  recording into the timeline; MCP `project_open` mode `replay` plays it. Recordings are
+  exact by default; Settings > Projects (and `project_save`'s `recording_error_e` and
+  `recording_error_h`) can keep them within an absolute error bound per field, stored with
+  every frame (the container's new `quant` filter) and shown above the colour bar, in MCP
+  answers and in exported files; never for the run or the probes. New: Settings >
+  Projects (keep the run, keep the recording, recording precision), MCP
+  `project_recording`, and `hem-cli project export-recording` (PNG ([PNG 3rd ed. (W3C 2025)](docs/standards.md#png)) or CSV ([RFC 4180](docs/standards.md#csv)) frames, probes,
+  recording.json). Tests `unit.project`, `unit.hemfile` (bounded round trip) and
+  `unit.cli_export_recording`.
+- Autosave and crash recovery: Settings > Projects > Autosave (off, or every 1 to 15
+  minutes; 5 by default) keeps a copy of changed work, its run included, in the recovery
+  folder, one per running HEM beside a lock with its process id. After a session that did
+  not close, the next start asks "Recover unsaved work?" (Recover, Discard, Not now); the
+  recovered work is unsaved and belongs to its own file. MCP
+  ([MCP 2026-07-28](docs/standards.md#mcp)) `project_autosave` and `project_recovery` (app
+  link), `app_control` actions `autosave` and `recovery`, and `hem-cli run --autosave MIN`
+  (the project is saved as the run goes). Tests `unit.recovery` and `unit.cli_resume`.
+- The welcome screen's recent projects say what each is, read from its manifest alone: its
+  title and its run's state ("Not run", "Paused at step 400 of 1000", "Done", "Failed: …"),
+  and offer one click back into it: Resume (the run goes on), Replay (the recording plays)
+  and Open, each named with the project's title for screen readers. MCP `project_recent` (app
+  link) and the `app_control` action `recent` list the same, with the actions each offers.
+- Recording outside the app: `hem-cli run --record x|y|z:POS[:FRAMES]` (with
+  `--record-error-e`, `--record-error-h`) and MCP `run`'s `record` keep a field plane in the
+  project they save; each frame is compressed on a worker thread while the run goes on.
+- The recording budget before a run: frames, plane, GPU memory and about the saved size,
+  under Run above the pre-run checks.
+- Portable projects: mesh files are embedded in the project by default (Settings > Projects >
+  Mesh files, `project_save`'s `meshes`, `hem-cli project save --reference-meshes` to name
+  their paths instead), written on opening to a cache under their SHA-256 digest; the scene's
+  digest names each mesh by its contents, so a project moved to another machine still
+  resumes its run.
+
+### Changed
+
+- Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
+  are drawn only over the texels it reaches instead of the whole frame at every level, giving
+  the same texels inside it (`unit.glass_region`), and the UI shader keeps each primitive's
+  code short. The screenshots are unchanged.
+- Every colour, radius, size, stroke width, opacity and type size the app draws is now a
+  design token named for its role (PLAN.md Phase 12c item 3): about 1 000 numbers in
+  `src/app` became tokens of the Harc scales or of the new `src/app/theme_roles.h` (sheet,
+  card, plot, bar and column sizes, `HEM_UI_STROKE_*`, `HEM_A_*` opacities, the plots' and the
+  3D view's data colours), with their values unchanged, so no pixel moves. The token check
+  `unit.ui_tokens` (`tests/lint/ui_tokens.py`) is now a gate with no baseline: a colour,
+  size, radius, stroke, opacity or type size written as a number in `src/app` fails it, as
+  does a float `#define` in a source file, and `unit.ui_tokens_self_test` checks the check.
+  Presentation follows [ISO 9241-112:2025](docs/standards.md#iso-9241-112) and
+  [ISO 9241-125:2017](docs/standards.md#iso-9241-125).
+- CI: the ClusterFuzzLite build image (`.clusterfuzzlite/Dockerfile`) moves to the current
+  OSS-Fuzz base builder, still pinned by its SHA-256 digest.
+
+### Fixed
+
+- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
+  integer atomics (it was a float added by compare-and-swap, whose result depended on the
+  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
+  bit; the resume test found it.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added
@@ -1890,7 +2067,8 @@ compatible.
 - CI on Linux (GCC, Clang), Windows (MSVC) and macOS (arm64, x64), sanitizers and format check.
 - Release workflow: packaged binaries for Linux, Windows and macOS on version tags.
 
-[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/harcorpindustries/hem/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/harcorpindustries/hem/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/harcorpindustries/hem/compare/v1.8.4...v1.9.0
 [1.8.4]: https://github.com/harcorpindustries/hem/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/harcorpindustries/hem/compare/v1.8.2...v1.8.3
