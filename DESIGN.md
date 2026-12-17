@@ -2513,8 +2513,8 @@ link is served as usual. The rules:
 Measured on an Apple M3 Pro (120 Hz built-in display, window 1600 x 900 points, Release
 build, `hem --perf-run 6`, three runs alternating with the pacing off): the demo scene ran
 75.6, 56.9 and 73.9 steps a second unpaced and 141.2, 152.6 and 115.9 paced; a 3.3-million-node
-box 37.7, 37.3 and 24.6 against 71.2, 73.3 and 71.8 (slice view) and 36.8 and 37.5 against 75.3
-and 44.0 (3D view); a 0.5-million-node box 337 and 378 against 601 and 600 (a third pair, 31
+box 37.7, 37.3 and 24.6 against 71.2, 73.3 and 71.8 (slice view) and 36.8, 37.5 and 37.6
+against 75.3, 44.0 and 72.1 (3D view); a 0.5-million-node box 337 and 378 against 601 and 600 (a third pair, 31
 against 85, ran while the machine was busy). Frames drawn fell from 30 to 38 a second to 25 to
 29. While paced, auto speed learns its steps per frame only from the turns that just step
 (`HemSim.hold_speed`): the drawn frames' time is mostly drawing.
