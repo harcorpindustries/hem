@@ -351,6 +351,12 @@ tuning off, `force` tunes again on each start, and `HEM_FIELD_WG=x,y,z` sets a s
 benchmarks. `hem-cli gpu-tune`, the MCP tool `gpu_tune` and Settings > Device show the shape
 in use and tune again.
 
+The fields stay in x-fastest order (`i + nx (j + ny k)`). A bricked layout (bricks of 4 x 4 x 4
+to 32 x 4 x 4 nodes, each brick contiguous) was measured against it on an Apple M3 Pro with a
+stand-alone Yee update of 7.1 M and 16.8 M nodes: the best brick ran at 91.5 steps/s against
+93.3 for the x-fastest order with a 32 x 8 x 1 workgroup at 16.8 M nodes, and within 2 % at
+7.1 M nodes, so it was not adopted.
+
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |

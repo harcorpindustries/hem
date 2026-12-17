@@ -121,7 +121,8 @@ static void test_tuner(void) {
     hem_gpu_options_from_env(&opt);
     HemGpu gpu;
     if (hem_gpu_create_instance(&gpu, &opt) != 0 || hem_gpu_create_device(&gpu, &opt, NULL) != 0) {
-        CHECK(0 && "no GPU adapter");
+        fprintf(stderr, "no GPU adapter\n");
+        CHECK(0);
         return;
     }
     set_env("HEM_FIELD_WG", NULL);

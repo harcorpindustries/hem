@@ -140,13 +140,14 @@ int hem_fdtd_tune_box(HemGpu *gpu, int half_cells, HemFdtdTune *out, char *err, 
         memcpy(e->wg, k_cand[c], sizeof e->wg);
         e->steps_per_s = time_shape(gpu, &s, e->wg, 2);
     }
+    /* the built-in shape and the three fastest others */
     int top[4] = {0, -1, -1, -1};
-    for (int i = 1; i < out->n; ++i) {
-        for (int t = 1; t < 4; ++t) {
-            if (top[t] < 0 || out->cand[i].steps_per_s > out->cand[top[t]].steps_per_s) {
-                memmove(&top[t + 1], &top[t], (size_t)(3 - t) * sizeof top[0]);
+    for (int t = 1; t < 4; ++t) {
+        for (int i = 1; i < out->n; ++i) {
+            const int taken = i == top[1] || i == top[2];
+            if (!taken &&
+                (top[t] < 0 || out->cand[i].steps_per_s > out->cand[top[t]].steps_per_s)) {
                 top[t] = i;
-                break;
             }
         }
     }
