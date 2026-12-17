@@ -193,6 +193,9 @@ From 1.0.0 the API follows [Semantic Versioning 2.0.0](https://semver.org):
 - **Breaking changes** need a new major version, with a new library SONAME and a new CMake
   package major version (`find_package(hem 1)` does not accept 2.x).
 
+A run's state can be saved in a project file and resumed bit for bit with `hem-cli` and MCP ([MCP 2026-07-28](standards.md#mcp))
+([docs/hem-format.md](hem-format.md)); the C API does not offer it yet.
+
 Not covered: the contents of log messages, the exact numerical results (they can improve
 between releases; the validation suite bounds the error), file output layout beyond the
 documented columns, the GUI, and command-line output formatting.

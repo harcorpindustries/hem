@@ -53,7 +53,7 @@ Each chunk entry:
 | --- | --- | --- |
 | `name` | string | Unique in the file; 1 to 128 bytes of `A–Z a–z 0–9 . _ -` and `/`, where `/` separates path segments, no segment is empty, `.` or `..`, and the name does not start or end with `/` |
 | `dtype` | string | `bytes` (opaque), `json` (UTF-8 JSON text) or `f32` (little-endian IEEE 754 ([IEEE 754-2019](standards.md#ieee-754)) binary32 values, every one finite) |
-| `filter` | string | `none`, or `shuffle4`: the bytes of 4-byte values grouped by significance before compression (all first bytes, then all second bytes, and so on); lossless |
+| `filter` | string | `none`; `shuffle4`: the bytes of 4-byte values grouped by significance before compression (all first bytes, then all second bytes, and so on), lossless; or `quant`: binary32 values kept within an absolute error bound `e` (recordings only, never by default): each value `v` is stored as the 32-bit integer `q = floor(v / (2e) + 1/2)`, shuffled, and read back as the binary32 nearest to `q · 2e`, so it is within `e` of `v` (plus the binary32 rounding of the result). The bound is the entry's `attrs.error_bound` (required, `1e-30` to `1e30`) |
 | `codec` | string | `zstd` (one Zstandard frame with its content size), or `none` (the bytes as they are, for data that is already compressed) |
 | `offset` | integer | Where the chunk's bytes start |
 | `stored` | integer | How many bytes it takes in the file |
@@ -63,7 +63,7 @@ Each chunk entry:
 | `attrs` | object | Optional: what the project layer records with the chunk (its shape, unit, time) |
 
 The digest covers the data after decoding, so it checks the compression, the filter and the
-storage together. Binary32 values are little-endian on every machine; a reader on a
+storage together; for `quant` it is the digest of the values as they read back. Binary32 values are little-endian on every machine; a reader on a
 big-endian machine swaps them.
 
 ## Limits
@@ -129,9 +129,118 @@ failed or abandoned write removes the `.part` file.
   space, so their exponent bytes repeat and compress well.
 - Project state and run state are always stored losslessly. Data that is already compressed
   (a PNG thumbnail) is stored as is.
+- Recordings are lossless by default. Optionally, the electric and magnetic fields of a
+  recording are kept within an absolute bound each (`quant`); the bound is stored with every
+  frame and shown wherever the frame is shown or exported. It is never used for the run's
+  state, for probes, or for any result checked against a reference.
 
 ## Project contents
 
-The chunks a project holds are added by the project layer and listed here as they are
-introduced. Chunk names a reader does not know are skipped, unless they are marked
-`required`.
+The project layer (`src/project/project.c`) decides which chunks a project has. The app, the
+MCP ([MCP 2026-07-28](standards.md#mcp)) server and `hem-cli` all save and open projects through it. Chunk names a reader does not
+know are skipped, unless they are marked `required`.
+
+| Chunk | Kind | Required | Contents |
+| --- | --- | --- | --- |
+| `scene.json` | `json` | yes | The scene document: the same JSON as a scene file ([docs/scene-format.md](scene-format.md)), materials included. Mesh files are referenced by path, resolved against the project's folder |
+| `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
+| `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
+| `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
+| `meshes.json` | `json` | no | The mesh files the scene names, embedded: `[{"file", "chunk", "sha256"}]` (each file once) |
+| `meshes/<n>` | `bytes` | no | A mesh file's bytes, as they are |
+| `run/state.json` | `json` | yes | What the run is: `scene_sha256` (the SHA-256 ([FIPS 180-4](standards.md#sha2)) of the scene it ran, as normalised JSON with each mesh file named by its contents' digest, so a project moved to another folder or machine is the same scene), `em` (`backend` `cpu`, `gpu` or `multi_gpu`, `step`, `steps`) and `world` (`time`) |
+| `run/em/<part>` | `f32` (shuffled) or `bytes` | yes | The time-domain electromagnetic solver's state: `step` and `counter`; the fields `E` and `H`; the absorbing layers' `psi_e`, `psi_h`; the plane wave's `inc_e`, `inc_h`; dispersive materials' `disp_p`, `disp_dp`; `port_v`, `dft` and `probes`; and, with charged particles, `pic/...` (positions and momenta in binary64, species, carries, collected charge, wall heat, counters and the random-number state; on the GPU its buffers and counters) |
+| `run/world` | `bytes` | yes | The world's checkpoint ([docs/world.md](world.md#checkpoints)): its time, every module's state, every field and every coupling |
+| `recording/index.json` | `json` | no | The recorded plane (`axis`, `index`, `width`, `height`), `steps` (the solver step of each frame, increasing), `interval`, `dt`, `error_bound_e` and `error_bound_h` (0: exact), `materials`, and `probes` (`count`, `steps`) |
+| `recording/e/<frame>`, `recording/h/<frame>` | `f32` (shuffled, or `quant` within the bound) | no | Each frame's Ex, Ey, Ez and Hx, Hy, Hz on the plane, `width` × `height` values each |
+| `recording/materials` | `bytes` | no | The plane's material indices (32-bit) |
+| `recording/probes` | `f32` | no | Every probe at every recorded step, step by step, always exact |
+
+Mesh files are embedded by default (Save's `meshes`: `embed`, or `reference` to name their
+paths only), so a project opens on any machine. On opening, each embedded mesh is written once
+to a cache folder (`HEM_MESH_CACHE`, else `hem-meshes` in the system's temporary folder) under
+the name of its SHA-256 digest, checked against it, and the scene's mesh objects point at those
+copies. A copy that was changed is written again.
+
+The settings and layout belong to the app. `hem-cli` and the MCP server keep them unchanged
+when they save a project they opened. A reader checks them against their option sets (the
+same sets `options_schema` lists for agents); one that does not pass is left out with a
+warning, and the project opens without it.
+
+The manifest's `meta` object says what the project is without opening a chunk, so a list
+of recent projects can show it at once:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `title` | string | The scene's name |
+| `state` | string | `new` (never run, or reset), `running` (saved during a run), `paused` (stopped part way), `done` (ran to its end) or `failed` |
+| `error` | string | Why it failed |
+| `step`, `steps` | integer | Electromagnetic run: steps done, and in all |
+| `time`, `end_time` | number | World run: simulated seconds done, and to run |
+| `has_run` | boolean | The file holds the run's state, so it can resume |
+| `has_recording` | boolean | The file holds a recording, so it can replay |
+| `autosave` | boolean | Written by autosave or crash recovery rather than by Save |
+| `saved_by` | string | `app`, `cli` or `mcp` |
+| `origin` | string | An autosave: the file the work belongs to (empty when it has none yet) |
+
+Every value is checked when it is read: a wrong type or a value out of range reads as absent.
+
+### Replaying a recording
+
+A project saved with its recording (Save's `recording`, on by default) replays and scrubs
+without running again: the timeline's frames (all six field components on the recorded
+plane) and every probe. Opening a project loads its recording into the timeline; mode
+`replay` plays it from the first frame. A recording is exact unless Save is given an error
+bound for the electric field (`recording_error_e`, V/m) or the magnetic field
+(`recording_error_h`, A/m); then every value is within it, the bound is stored with every
+frame, and it is shown wherever the frame is: beside the app's colour bar ("Recorded within
+±…"), in MCP `project_recording` answers, and in the files `hem-cli project
+export-recording` writes. The run's state and the probes are always exact.
+
+The index is checked when it is read: the plane's size, increasing whole steps, at most
+100,000 frames, bounds from 0 to 1e30, and every frame it names present with exactly the
+plane's size.
+
+### Resuming a run
+
+A project saved during or after a run keeps the run's state (Save's `run` parameter, on by
+default), losslessly: binary32 fields are stored exactly, and nothing is rounded. Opening it
+brings the run back paused where it stopped (resume mode goes on at once), and the run then
+continues bit for bit as a run that never stopped: every field, memory, probe, particle and
+random-number state is the same. CI checks this for every engine and world module, on the
+CPU and the GPU (`unit.resume`, `gpu.resume`), through `hem-cli` (`unit.cli_resume`) and MCP
+(`unit.project`).
+
+A resume is refused, with the reason, when the scene was changed after the run was saved
+(its digest differs), when the run was saved on another backend (a CPU run resumes on the
+CPU, a GPU run on the GPU; another GPU continues the same run but is not guaranteed to
+round as the first one did), or when a part does not fit the scene's grid, particle store or
+modules. Every part is checked before anything changes, so a refused resume leaves the open
+run as it was. A run whose fields went unstable (NaN or infinity) is not saved; the project
+keeps the scene and the state `failed`.
+
+## Saving and opening
+
+| Action | App | `hem-cli` | MCP |
+| --- | --- | --- | --- |
+| Save a project | File > Save, Save as… (Cmd/Ctrl+S, Cmd/Ctrl+Shift+S) | `project save SCENE -o FILE.hem` | `project_save` |
+| Open a project or scene | File > Open… (Cmd/Ctrl+O), Open recent | `run`, `sparams` and `world` take a project in place of a scene | `project_open`, `scene_open` |
+| Export the scene alone | File > Export > Scene (.json)… | `project export-scene FILE.hem -o scene.json` | `scene_save` |
+| Inspect a project | the welcome screen's recent projects | `project info FILE.hem [--verify] [--json]` | `project_info` |
+| Save a run to resume | File > Save (the run is kept unless the scene has edits not applied) | `run --stop-at K --save-project F.hem`, `world --save-project F.hem` | `project_save` with `job` or `world` |
+| Resume a run | File > Open (paused), then Run; mode `resume` in MCP | `run F.hem --resume`, `world F.hem --resume` | `project_open` with mode `resume`, then `job_continue` or `world_run` |
+| Autosave and recover | Settings > Projects > Autosave; "Recover unsaved work?" at the next start | `run --autosave MIN --save-project F.hem` | `project_autosave`, `project_recovery` (app link) |
+| Record while running | the timeline records the plane on view; its budget shows under Run before the run starts | `run --record x\|y\|z:POS[:FRAMES] --save-project F.hem` (`--record-error-e`, `--record-error-h`) | `run` with `record` (`axis`, `position`, `frames`, `error_e`, `error_h`), then `project_save` with `job` |
+| Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem` (`--component C`, `--format png` or `csv`) | `project_recording`; `project_open` with mode `replay` in the app |
+
+Outside the app, a run records through `src/project/recorder.c`: each frame is copied into a
+queue of four and compressed (`hem_file_encode`: the same filters, codec and digest as
+`hem_file_add`) on a worker thread while the run goes on, so the run waits only when the
+worker is four frames behind, and memory holds compressed frames; saving writes them as they
+are (`hem_file_add_encoded`). The app's recording stays on the GPU during the run and is
+compressed when it is saved.
+
+The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
+the run and the recording, the recording's error bounds, compression level) and
+`op.project.open` (path, and mode `open`, `resume` or `replay`), shared by the app (File >
+Save and Settings > Projects), `hem-cli` and MCP.
