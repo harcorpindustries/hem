@@ -71,13 +71,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   New tests `unit.resume`, `gpu.resume` and `unit.cli_resume` run N steps against K, save,
   reopen and N - K, and compare bit for bit.
 
-### Fixed
-
-- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
-  integer atomics (it was a float added by compare-and-swap, whose result depended on the
-  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
-  bit; the resume test found it.
-
 ### Changed
 
 - Glass is much cheaper on software rasterizers (lavapipe, WARP): each container's blur passes
@@ -94,6 +87,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   does a float `#define` in a source file, and `unit.ui_tokens_self_test` checks the check.
   Presentation follows [ISO 9241-112:2025](docs/standards.md#iso-9241-112) and
   [ISO 9241-125:2017](docs/standards.md#iso-9241-125).
+
+### Fixed
+
+- GPU solver: the heat charged particles carry into metal is summed in 64-bit fixed point with
+  integer atomics (it was a float added by compare-and-swap, whose result depended on the
+  order threads arrived in), so a run with particles heating a wall repeats and resumes bit for
+  bit; the resume test found it.
 
 ## [1.9.0] - 2026-12-16
 
