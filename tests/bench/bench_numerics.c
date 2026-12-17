@@ -90,6 +90,7 @@ static int bench_cg(HemGpu *gpu) {
     }
     int rc = hem_gpu_poisson_set(p, f, NULL);
     HemSolveStats st;
+    memset(&st, 0, sizeof st);
     double best = 1e30;
     for (int r = 0; r < 3 && rc == 0; ++r) {
         rc = hem_gpu_poisson_set(p, f, NULL);
