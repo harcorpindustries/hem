@@ -127,6 +127,13 @@ filling it in (`memset` or `= {0}`). The JSON format is described in
   workgroup loads the other field over its tile and one layer of neighbours once, then
   updates from there. The results are bit-identical either way; whether it is faster depends
   on the GPU (`hem-cli run --gpu-tiling on|off` to compare).
+- **Workgroup tuning.** The first GPU run on each GPU and driver times the field updates
+  in up to 20 workgroup shapes (about a second on a hardware GPU) and caches the fastest in
+  `gpu-tuning.json` in the settings folder; later runs read it. Every shape gives
+  bit-identical results. `HEM_GPU_TUNE=0` keeps the built-in 8 x 8 x 4, `HEM_GPU_TUNE=force`
+  tunes again on each start, and `HEM_FIELD_WG="x,y,z"` sets a shape (benchmarks). Software
+  adapters are not tuned. On an Apple M3 Pro the tuned shape runs the 3.3 M-node `box`
+  benchmark NN % faster.
 - **Several GPUs.** `HemSolverOptions.gpu_count` (or `HEM_GPUS`) cuts the grid into slabs
   along its longest axis that is not periodic, one per GPU: N (the first N GPUs),
   `HEM_GPUS_ALL` / `all` (every GPU), or adapter numbers `i,j,...` in `HEM_GPUS`. Each slab

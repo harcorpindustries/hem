@@ -9,12 +9,14 @@
 #include "app/theme.h"
 #include "app/ui_theme.h"
 #include "app/ui_widgets.h"
+#include "fdtd/fdtd_tune.h"
 #include "hem/hem.h"
 #include "io/text_safe.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #define S(x) ((x) * app->w->scale)
 
@@ -922,6 +924,38 @@ static void settings_page(App *app, int tab) {
         hem_ui_kv(ctx, "Graphics API", buf, HEM_COL_TITLE);
         settings_note(app, "HEM picks the GPU when it starts. The simulation runs on it "
                            "through compute shaders; without a usable GPU it runs on the CPU.");
+        if (app->gpu.device) {
+            /* the tuned workgroup shape (fdtd_tune.h), read again every two seconds: a run
+             * may tune while the sheet is open */
+            static HemTuneStatus st;
+            static time_t read_at;
+            static int have;
+            char err[160];
+            int forget = 0;
+            if (!have || time(NULL) - read_at >= 2) {
+                have = hem_fdtd_tune_command(&app->gpu, HEM_TUNE_SHOW, &st, NULL, err,
+                                             sizeof err) == 0;
+                read_at = time(NULL);
+            }
+            if (have) {
+                snprintf(buf, sizeof buf, "%u x %u x %u (%s)", st.wg[0], st.wg[1], st.wg[2],
+                         st.from);
+                nk_layout_row_dynamic(ctx, S(HEM_UI_ROW_KV), 1);
+                hem_ui_kv(ctx, "Field workgroups", buf, HEM_COL_TITLE);
+                nk_layout_row_template_begin(ctx, S(HEM_UI_ROW));
+                nk_layout_row_template_push_static(ctx, S(HEM_UI_SHEET_BUTTON_W));
+                nk_layout_row_template_end(ctx);
+                forget = hem_ui_button(ctx, "Tune again", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                                       HEM_COL_ACCENT, app->w->scale);
+            }
+            settings_note(app, "HEM times the workgroup sizes of the field updates once on each "
+                               "GPU, on its first run, and keeps the fastest. Every size gives "
+                               "the same results. Tune again times them on the next run.");
+            if (forget) {
+                (void)hem_fdtd_tune_command(&app->gpu, HEM_TUNE_FORGET, &st, NULL, err, sizeof err);
+                read_at = 0;
+            }
+        }
         break;
     }
     }

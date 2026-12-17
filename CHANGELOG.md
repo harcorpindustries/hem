@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- GPU workgroup tuning: the first FDTD run on each GPU and driver times the field updates
+  in up to 20 workgroup shapes on a throw-away box (about a second) and keeps the fastest in
+  `gpu-tuning.json` in the settings folder; later runs read it. Every shape gives
+  bit-identical results (tested). Software adapters keep the built-in 8 x 8 x 4.
+  `HEM_GPU_TUNE=0|auto|force` controls it; `hem-cli gpu-tune [--show|--forget] [--json]`, the
+  MCP ([MCP 2026-07-28](docs/standards.md#mcp)) tool `gpu_tune` and Settings > Device show
+  the shape in use and tune again. On an Apple M3 Pro the `box` benchmark runs NN % faster.
+
+### Changed
+
+- `HEM_FIELD_WG` takes shapes up to the GPU's own workgroup limits (was 256 threads).
+
 ## [1.10.0] - 2026-12-17
 
 ### Added

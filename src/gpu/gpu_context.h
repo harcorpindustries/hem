@@ -46,6 +46,9 @@ typedef struct HemGpu {
     char adapter_driver[256];
     HemGpuStatus *status; /* heap: the device callbacks hold this pointer */
     int tiling;           /* from HemGpuOptions.tiling: the FDTD solver's tiled kernels */
+    uint32_t field_wg[3]; /* FDTD field update shape to use (tests, the tuner); 0: tuned or
+                           * built-in (fdtd_tune.c) */
+    int tuning;           /* the tuner is timing on this device: no nested tuning */
 } HemGpu;
 
 /** Defaults overridden by env: HEM_FORCE_FALLBACK_ADAPTER=1,

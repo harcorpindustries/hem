@@ -339,6 +339,17 @@ D3D's FXC, so they never write a vector component at a run-time index. Every GPU
 a CPU reference, and CI compares them (`gpu.vs_cpu`), using a software adapter where the
 runner has no GPU.
 
+Workgroup shapes are tuned per GPU (`src/gpu/gpu_tune.c`, `src/fdtd/fdtd_tune.c`). The first
+FDTD run on a hardware GPU times the field updates in each candidate shape on a throw-away
+box and keeps the fastest when it beats the built-in 8 x 8 x 4 by 3 % or more. The result
+goes to `gpu-tuning.json` in the settings folder, under a key naming the adapter, vendor,
+backend, driver and HEM version, so a new driver or a new HEM is timed again. The shapes only
+regroup threads that each update their own node, so every shape gives bit-identical fields
+(`gpu.vs_cpu`, `gpu.tune`). Software adapters keep the built-in shape. `HEM_GPU_TUNE=0` turns
+tuning off, `force` tunes again on each start, and `HEM_FIELD_WG=x,y,z` sets a shape for
+benchmarks. `hem-cli gpu-tune`, the MCP tool `gpu_tune` and Settings > Device show the shape
+in use and tune again.
+
 ### Interface view
 
 | Interface | Audience | Stability | Defined in | Parity check |
