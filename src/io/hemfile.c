@@ -1261,85 +1261,97 @@ static uint64_t put_frame(HemFileWriter *w, const unsigned char *p, size_t n, He
     return w->at - start;
 }
 
-int hem_file_add(HemFileWriter *w, const HemFileSpec *spec, const void *data, size_t size,
-                 char *err, size_t en) {
-    if (!w || !spec) {
-        say(err, en, "no writer");
-        return -1;
-    }
-    if (w->failed) {
-        say(err, en, "%s", w->why);
-        return -1;
-    }
+/* Everything about a chunk that does not depend on the writer. 0, or -1 with the reason. */
+static int check_spec(const HemFileSpec *spec, const void *data, size_t size, char *why,
+                      size_t wn) {
     if (!hem_file_name_ok(spec->name)) {
-        return wfail(w, err, en, "'%s' is not a valid chunk name", spec->name ? spec->name : "");
+        say(why, wn, "'%s' is not a valid chunk name", spec->name ? spec->name : "");
+        return -1;
     }
     if (!hem_file_dtype_name(spec->dtype) || !hem_file_filter_name(spec->filter) ||
         !hem_file_codec_name(spec->codec)) {
-        return wfail(w, err, en, "chunk '%s': unknown dtype, filter or codec", spec->name);
+        say(why, wn, "chunk '%s': unknown dtype, filter or codec", spec->name);
+        return -1;
     }
     if (!data && size) {
-        return wfail(w, err, en, "chunk '%s': no data", spec->name);
+        say(why, wn, "chunk '%s': no data", spec->name);
+        return -1;
     }
     if ((uint64_t)size > HEM_FILE_MAX_CHUNK) {
-        return wfail(w, err, en, "chunk '%s' is larger than %llu bytes", spec->name,
-                     (unsigned long long)HEM_FILE_MAX_CHUNK);
+        say(why, wn, "chunk '%s' is larger than %llu bytes", spec->name,
+            (unsigned long long)HEM_FILE_MAX_CHUNK);
+        return -1;
     }
     if ((spec->dtype == HEM_FILE_F32 || spec->filter != HEM_FILE_FILTER_NONE) && size % 4u) {
-        return wfail(w, err, en, "chunk '%s' is not a whole number of 4-byte values", spec->name);
+        say(why, wn, "chunk '%s' is not a whole number of 4-byte values", spec->name);
+        return -1;
     }
     if (spec->filter == HEM_FILE_FILTER_QUANT &&
         (spec->dtype != HEM_FILE_F32 ||
          !(spec->error_bound >= QUANT_MIN && spec->error_bound <= QUANT_MAX))) {
-        return wfail(w, err, en, "chunk '%s': a quantised chunk needs binary32 data and a bound",
-                     spec->name);
+        say(why, wn, "chunk '%s': a quantised chunk needs binary32 data and a bound", spec->name);
+        return -1;
     }
     if (spec->attrs && !cJSON_IsObject(spec->attrs)) {
-        return wfail(w, err, en, "chunk '%s': attrs is not an object", spec->name);
+        say(why, wn, "chunk '%s': attrs is not an object", spec->name);
+        return -1;
     }
-    if (cJSON_GetArraySize(w->chunks) >= HEM_FILE_MAX_CHUNKS) {
-        return wfail(w, err, en, "more than %d chunks", HEM_FILE_MAX_CHUNKS);
-    }
-    const int added = nameset_add(&w->names, spec->name);
-    if (added <= 0) {
-        return wfail(w, err, en, added < 0 ? "out of memory" : "two chunks are called '%s'",
-                     spec->name);
-    }
+    return 0;
+}
+
+/* A chunk's bytes as stored (before compression) and the digest of what reads back. */
+typedef struct Prep {
+    unsigned char *le, *quant, *shuf; /* owned buffers (may be NULL) */
+    const unsigned char *stored;
+    unsigned char digest[HEM_SHA256_BYTES];
+} Prep;
+
+static void prep_free(Prep *p) {
+    free(p->le);
+    free(p->quant);
+    free(p->shuf);
+    memset(p, 0, sizeof *p);
+}
+
+static int prepare(const HemFileSpec *spec, const void *data, size_t size, Prep *pp, char *why,
+                   size_t wn) {
+    memset(pp, 0, sizeof *pp);
     const unsigned char *payload = (const unsigned char *)data;
-    unsigned char *le = NULL, *shuf = NULL;
     if (spec->dtype == HEM_FILE_F32) {
         if (!host_le() && size) {
-            le = (unsigned char *)malloc(size);
-            if (!le) {
-                return wfail(w, err, en, "out of memory");
+            pp->le = (unsigned char *)malloc(size);
+            if (!pp->le) {
+                say(why, wn, "out of memory");
+                return -1;
             }
-            memcpy(le, data, size);
-            swap4(le, size / 4);
-            payload = le;
+            memcpy(pp->le, data, size);
+            swap4(pp->le, size / 4);
+            payload = pp->le;
         }
         if (!f32_finite_le(payload, size / 4)) {
-            free(le);
-            return wfail(w, err, en, "chunk '%s' holds a value that is not finite", spec->name);
+            prep_free(pp);
+            say(why, wn, "chunk '%s' holds a value that is not finite", spec->name);
+            return -1;
         }
     } else if (spec->dtype == HEM_FILE_JSON) {
         cJSON *j = cJSON_ParseWithLength((const char *)data, size);
         const int ok = j != NULL && memchr(data, 0, size) == NULL;
         cJSON_Delete(j);
         if (!ok) {
-            return wfail(w, err, en, "chunk '%s' is not valid JSON", spec->name);
+            say(why, wn, "chunk '%s' is not valid JSON", spec->name);
+            return -1;
         }
     }
-    unsigned char *quant = NULL;
     if (spec->filter == HEM_FILE_FILTER_QUANT && size) {
         /* each value as a whole number of steps of twice the bound (so it is within the bound),
          * and the digest of the values a reader gets back */
-        quant = (unsigned char *)malloc(size);
+        pp->quant = (unsigned char *)malloc(size);
         unsigned char *back = (unsigned char *)malloc(size);
-        if (!quant || !back) {
-            free(quant);
+        if (!pp->quant || !back) {
             free(back);
-            free(le);
-            return wfail(w, err, en, "out of memory");
+            prep_free(pp);
+            say(why, wn, "out of memory");
+            return -1;
         }
         const double step = 2.0 * spec->error_bound;
         for (size_t i = 0; i < size / 4; ++i) {
@@ -1348,52 +1360,49 @@ int hem_file_add(HemFileWriter *w, const HemFileSpec *spec, const void *data, si
                                ((uint32_t)p[3] << 24);
             float v;
             memcpy(&v, &b, 4);
-            const double s = floor((double)v / step + 0.5);
-            if (!(s >= -2147483647.0 && s <= 2147483647.0)) {
-                free(quant);
+            const double sv = floor((double)v / step + 0.5);
+            if (!(sv >= -2147483647.0 && sv <= 2147483647.0)) {
                 free(back);
-                free(le);
-                return wfail(w, err, en,
-                             "chunk '%s': the error bound %g is too small for values as large as "
-                             "%g",
-                             spec->name, spec->error_bound, (double)v);
+                prep_free(pp);
+                say(why, wn,
+                    "chunk '%s': the error bound %g is too small for values as large as %g",
+                    spec->name, spec->error_bound, (double)v);
+                return -1;
             }
-            const int32_t q = (int32_t)s;
+            const int32_t q = (int32_t)sv;
             uint32_t u;
             memcpy(&u, &q, 4);
             const float r = dequant(q, spec->error_bound);
             uint32_t rb;
             memcpy(&rb, &r, 4);
             for (int k = 0; k < 4; ++k) {
-                quant[4 * i + (size_t)k] = (unsigned char)(u >> (8 * k));
+                pp->quant[4 * i + (size_t)k] = (unsigned char)(u >> (8 * k));
                 back[4 * i + (size_t)k] = (unsigned char)(rb >> (8 * k));
             }
         }
-        free(le);
-        le = back; /* what is hashed: the values as they will read back */
+        free(pp->le);
+        pp->le = back; /* what is hashed: the values as they will read back */
         payload = back;
     }
-    unsigned char digest[HEM_SHA256_BYTES];
-    hem_sha256(payload, size, digest);
-    const unsigned char *stored = quant ? quant : payload;
+    hem_sha256(payload, size, pp->digest);
+    pp->stored = pp->quant ? pp->quant : payload;
     if (spec->filter != HEM_FILE_FILTER_NONE && size) {
-        shuf = (unsigned char *)malloc(size);
-        if (!shuf) {
-            free(le);
-            return wfail(w, err, en, "out of memory");
+        pp->shuf = (unsigned char *)malloc(size);
+        if (!pp->shuf) {
+            prep_free(pp);
+            say(why, wn, "out of memory");
+            return -1;
         }
-        shuffle4(stored, shuf, size / 4);
-        stored = shuf;
+        shuffle4(pp->stored, pp->shuf, size / 4);
+        pp->stored = pp->shuf;
     }
-    const uint64_t offset = w->at;
-    const uint64_t nstored = put_frame(w, stored, size, spec->codec);
-    free(le);
-    free(shuf);
-    free(quant);
-    if (nstored == UINT64_MAX) {
-        say(err, en, "%s", w->why);
-        return -1;
-    }
+    return 0;
+}
+
+/* The manifest entry of a chunk just written. */
+static int add_entry(HemFileWriter *w, const HemFileSpec *spec, uint64_t offset, uint64_t nstored,
+                     uint64_t size, const unsigned char digest[HEM_SHA256_BYTES], char *err,
+                     size_t en) {
     char hex[2 * HEM_SHA256_BYTES + 1];
     hem_sha256_hex(digest, hex);
     cJSON *e = cJSON_CreateObject();
@@ -1426,6 +1435,130 @@ int hem_file_add(HemFileWriter *w, const HemFileSpec *spec, const void *data, si
         return wfail(w, err, en, "out of memory");
     }
     return 0;
+}
+
+/* The writer can take one more chunk called `name`. */
+static int writer_takes(HemFileWriter *w, const char *name, char *err, size_t en) {
+    if (cJSON_GetArraySize(w->chunks) >= HEM_FILE_MAX_CHUNKS) {
+        return wfail(w, err, en, "more than %d chunks", HEM_FILE_MAX_CHUNKS);
+    }
+    const int added = nameset_add(&w->names, name);
+    if (added <= 0) {
+        return wfail(w, err, en, added < 0 ? "out of memory" : "two chunks are called '%s'", name);
+    }
+    return 0;
+}
+
+int hem_file_add(HemFileWriter *w, const HemFileSpec *spec, const void *data, size_t size,
+                 char *err, size_t en) {
+    if (!w || !spec) {
+        say(err, en, "no writer");
+        return -1;
+    }
+    if (w->failed) {
+        say(err, en, "%s", w->why);
+        return -1;
+    }
+    char why[256];
+    if (check_spec(spec, data, size, why, sizeof why) != 0) {
+        return wfail(w, err, en, "%s", why);
+    }
+    if (writer_takes(w, spec->name, err, en) != 0) {
+        return -1;
+    }
+    Prep pp;
+    if (prepare(spec, data, size, &pp, why, sizeof why) != 0) {
+        return wfail(w, err, en, "%s", why);
+    }
+    const uint64_t offset = w->at;
+    const uint64_t nstored = put_frame(w, pp.stored, size, spec->codec);
+    unsigned char digest[HEM_SHA256_BYTES];
+    memcpy(digest, pp.digest, sizeof digest);
+    prep_free(&pp);
+    if (nstored == UINT64_MAX) {
+        say(err, en, "%s", w->why);
+        return -1;
+    }
+    return add_entry(w, spec, offset, nstored, size, digest, err, en);
+}
+
+int hem_file_encode(const HemFileSpec *spec, const void *data, size_t size, int level,
+                    HemFileBlob *out, char *err, size_t en) {
+    memset(out, 0, sizeof *out);
+    if (!spec || check_spec(spec, data, size, err, en) != 0) {
+        return -1;
+    }
+    Prep pp;
+    if (prepare(spec, data, size, &pp, err, en) != 0) {
+        return -1;
+    }
+    size_t cap = spec->codec == HEM_FILE_CODEC_NONE ? size : ZSTD_compressBound(size);
+    out->data = (unsigned char *)malloc(cap ? cap : 1);
+    if (!out->data) {
+        prep_free(&pp);
+        say(err, en, "out of memory");
+        return -1;
+    }
+    if (spec->codec == HEM_FILE_CODEC_NONE) {
+        if (size) {
+            memcpy(out->data, pp.stored, size);
+        }
+        out->stored = size;
+    } else {
+        /* the same frame the writer makes: one frame with its content size */
+        const size_t z = ZSTD_compress(out->data, cap, pp.stored, size,
+                                       level < 1    ? 1
+                                       : level > 19 ? 19
+                                                    : level);
+        if (ZSTD_isError(z)) {
+            prep_free(&pp);
+            hem_file_blob_free(out);
+            say(err, en, "zstd: %s", ZSTD_getErrorName(z));
+            return -1;
+        }
+        out->stored = z;
+    }
+    memcpy(out->sha256, pp.digest, sizeof out->sha256);
+    out->size = (uint64_t)size;
+    out->dtype = spec->dtype;
+    out->filter = spec->filter;
+    out->codec = spec->codec;
+    out->error_bound = spec->error_bound;
+    prep_free(&pp);
+    return 0;
+}
+
+void hem_file_blob_free(HemFileBlob *b) {
+    if (b) {
+        free(b->data);
+        memset(b, 0, sizeof *b);
+    }
+}
+
+int hem_file_add_encoded(HemFileWriter *w, const char *name, int required, const cJSON *attrs,
+                         const HemFileBlob *b, char *err, size_t en) {
+    if (!w || !b) {
+        say(err, en, "no writer");
+        return -1;
+    }
+    if (w->failed) {
+        say(err, en, "%s", w->why);
+        return -1;
+    }
+    const HemFileSpec spec = {name, b->dtype, b->filter, b->codec, required, attrs, b->error_bound};
+    char why[256];
+    if (check_spec(&spec, b->data, (size_t)b->size, why, sizeof why) != 0) {
+        return wfail(w, err, en, "%s", why);
+    }
+    if (writer_takes(w, name, err, en) != 0) {
+        return -1;
+    }
+    const uint64_t offset = w->at;
+    if (sink(w, b->data, b->stored) != 0) {
+        say(err, en, "%s", w->why);
+        return -1;
+    }
+    return add_entry(w, &spec, offset, (uint64_t)b->stored, b->size, b->sha256, err, en);
 }
 
 int hem_file_add_json(HemFileWriter *w, const char *name, const char *json, int required, char *err,

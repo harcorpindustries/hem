@@ -146,13 +146,21 @@ know are skipped, unless they are marked `required`.
 | `settings.json` | `json` | no | The view and run settings, as the option set `project.settings` describes them (view, slice, 3D camera, volume, run speed, particles, Flow and Sound views, selection, hidden objects) |
 | `layout.json` | `json` | no | The workspace layout, as the option set `project.layout` describes it (column sizes, collapsed and hidden panels, focus, view and panel windows) |
 | `thumbnail.png` | `bytes`, stored as is | no | A small PNG of the view |
-| `run/state.json` | `json` | yes | What the run is: `scene_sha256` (the SHA-256 ([FIPS 180-4](standards.md#sha2)) of the scene it ran, as normalised JSON), `em` (`backend` `cpu`, `gpu` or `multi_gpu`, `step`, `steps`) and `world` (`time`) |
+| `meshes.json` | `json` | no | The mesh files the scene names, embedded: `[{"file", "chunk", "sha256"}]` (each file once) |
+| `meshes/<n>` | `bytes` | no | A mesh file's bytes, as they are |
+| `run/state.json` | `json` | yes | What the run is: `scene_sha256` (the SHA-256 ([FIPS 180-4](standards.md#sha2)) of the scene it ran, as normalised JSON with each mesh file named by its contents' digest, so a project moved to another folder or machine is the same scene), `em` (`backend` `cpu`, `gpu` or `multi_gpu`, `step`, `steps`) and `world` (`time`) |
 | `run/em/<part>` | `f32` (shuffled) or `bytes` | yes | The time-domain electromagnetic solver's state: `step` and `counter`; the fields `E` and `H`; the absorbing layers' `psi_e`, `psi_h`; the plane wave's `inc_e`, `inc_h`; dispersive materials' `disp_p`, `disp_dp`; `port_v`, `dft` and `probes`; and, with charged particles, `pic/...` (positions and momenta in binary64, species, carries, collected charge, wall heat, counters and the random-number state; on the GPU its buffers and counters) |
 | `run/world` | `bytes` | yes | The world's checkpoint ([docs/world.md](world.md#checkpoints)): its time, every module's state, every field and every coupling |
 | `recording/index.json` | `json` | no | The recorded plane (`axis`, `index`, `width`, `height`), `steps` (the solver step of each frame, increasing), `interval`, `dt`, `error_bound_e` and `error_bound_h` (0: exact), `materials`, and `probes` (`count`, `steps`) |
 | `recording/e/<frame>`, `recording/h/<frame>` | `f32` (shuffled, or `quant` within the bound) | no | Each frame's Ex, Ey, Ez and Hx, Hy, Hz on the plane, `width` × `height` values each |
 | `recording/materials` | `bytes` | no | The plane's material indices (32-bit) |
 | `recording/probes` | `f32` | no | Every probe at every recorded step, step by step, always exact |
+
+Mesh files are embedded by default (Save's `meshes`: `embed`, or `reference` to name their
+paths only), so a project opens on any machine. On opening, each embedded mesh is written once
+to a cache folder (`HEM_MESH_CACHE`, else `hem-meshes` in the system's temporary folder) under
+the name of its SHA-256 digest, checked against it, and the scene's mesh objects point at those
+copies. A copy that was changed is written again.
 
 The settings and layout belong to the app. `hem-cli` and the MCP server keep them unchanged
 when they save a project they opened. A reader checks them against their option sets (the
@@ -173,6 +181,7 @@ of recent projects can show it at once:
 | `has_recording` | boolean | The file holds a recording, so it can replay |
 | `autosave` | boolean | Written by autosave or crash recovery rather than by Save |
 | `saved_by` | string | `app`, `cli` or `mcp` |
+| `origin` | string | An autosave: the file the work belongs to (empty when it has none yet) |
 
 Every value is checked when it is read: a wrong type or a value out of range reads as absent.
 
@@ -220,7 +229,16 @@ keeps the scene and the state `failed`.
 | Inspect a project | the welcome screen's recent projects | `project info FILE.hem [--verify] [--json]` | `project_info` |
 | Save a run to resume | File > Save (the run is kept unless the scene has edits not applied) | `run --stop-at K --save-project F.hem`, `world --save-project F.hem` | `project_save` with `job` or `world` |
 | Resume a run | File > Open (paused), then Run; mode `resume` in MCP | `run F.hem --resume`, `world F.hem --resume` | `project_open` with mode `resume`, then `job_continue` or `world_run` |
+| Autosave and recover | Settings > Projects > Autosave; "Recover unsaved work?" at the next start | `run --autosave MIN --save-project F.hem` | `project_autosave`, `project_recovery` (app link) |
+| Record while running | the timeline records the plane on view; its budget shows under Run before the run starts | `run --record x\|y\|z:POS[:FRAMES] --save-project F.hem` (`--record-error-e`, `--record-error-h`) | `run` with `record` (`axis`, `position`, `frames`, `error_e`, `error_h`), then `project_save` with `job` |
 | Replay a recording | File > Open, then the timeline; mode `replay` plays it | `project export-recording F.hem` (`--component C`, `--format png` or `csv`) | `project_recording`; `project_open` with mode `replay` in the app |
+
+Outside the app, a run records through `src/project/recorder.c`: each frame is copied into a
+queue of four and compressed (`hem_file_encode`: the same filters, codec and digest as
+`hem_file_add`) on a worker thread while the run goes on, so the run waits only when the
+worker is four frames behind, and memory holds compressed frames; saving writes them as they
+are (`hem_file_add_encoded`). The app's recording stays on the GPU during the run and is
+compressed when it is saved.
 
 The parameters of Save and Open are the option sets `op.project.save` (path, whether to keep
 the run and the recording, the recording's error bounds, compression level) and

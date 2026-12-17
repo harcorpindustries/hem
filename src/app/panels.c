@@ -5,6 +5,7 @@
 #include "app/a11y_ui.h"
 #include "app/agent.h"
 #include "app/app.h"
+#include "project/recorder.h"
 #include "app/inspect.h"
 #include "doc/doc.h"
 #include "app/ui_theme.h"
@@ -2199,6 +2200,36 @@ static void checks_block(App *app) {
         }
     }
     const float w = nk_window_get_content_region(ctx).w;
+    if (sim->has_setup && hem_sim_step_index(sim) == 0) {
+        /* the recording budget before the run (Phase 11b): frames of the plane on view, their
+         * GPU memory, and about what a saved project keeps of them; gone once the run starts,
+         * so it takes no room from the panel while it runs */
+        uint32_t pw = 0, ph = 0;
+        hem_slice_dims(&sim->setup, app->w->view.axis, &pw, &ph);
+        const uint64_t frame = 2ull * ((3ull * pw * ph * 4u + 255u) / 256u * 256u);
+        uint64_t cap = frame ? (256ull << 20) / frame : 0;
+        cap = cap > HEM_TIMELINE_MAX_FRAMES ? HEM_TIMELINE_MAX_FRAMES : cap;
+        if (cap > sim->setup.steps) {
+            cap = sim->setup.steps;
+        }
+        HemRecordingBudget b;
+        hem_recording_budget(pw, ph, (int)cap, &b);
+        const int bounded = app->prefs.rec_error_e > 0.0 || app->prefs.rec_error_h > 0.0;
+        char mem[32], disk[32];
+        hem_format_si((double)(frame * cap), "B", 3, 1, mem, sizeof mem);
+        hem_format_si((double)(bounded ? b.bounded : b.lossless), "B", 2, 1, disk, sizeof disk);
+        if (app->prefs.save_recording) {
+            snprintf(buf, sizeof buf,
+                     "Recording: %d frames of %u \xc3\x97 %u, %s on the GPU, about %s saved",
+                     (int)cap, pw, ph, mem, disk);
+        } else {
+            snprintf(buf, sizeof buf,
+                     "Recording: %d frames of %u \xc3\x97 %u, %s on the GPU (not saved)", (int)cap,
+                     pw, ph, mem);
+        }
+        nk_layout_row_dynamic(ctx, hem_ui_note_height(ctx, buf, w, app->w->scale), 1);
+        hem_ui_note(ctx, buf, HEM_COL_TEXT_DIM, app->w->scale);
+    }
     for (int i = 0; i < r->n && i < 4; ++i) {
         const HemCheck *c = &r->items[i];
         const unsigned col = c->level == HEM_CHECK_ERROR  ? HEM_COL_ALERT
@@ -3706,8 +3737,11 @@ void hem_confirm_dialog(App *app) {
             }
         }
         const int reset = app->confirm_kind == HEM_CONFIRM_RESET;
+        const int recover = app->confirm_kind == HEM_CONFIRM_RECOVER;
         char title[160];
-        if (reset) {
+        if (recover) {
+            snprintf(title, sizeof title, "Recover unsaved work?");
+        } else if (reset) {
             snprintf(title, sizeof title, "Discard the run at step %u?",
                      hem_sim_step_index(&app->sim));
         } else if (name[0]) {
@@ -3723,7 +3757,8 @@ void hem_confirm_dialog(App *app) {
                              w - 2 * S(HEM_UI_SHEET_PAD), tf->height),
                      title, (int)strlen(title), tf, hem_nk(HEM_COL_NONE, 0),
                      hem_nk(HEM_COL_TITLE, 255));
-        const char *body = !reset ? "Your edits are lost if you don't save them."
+        const char *body = recover  ? "HEM closed before your last changes were saved."
+                           : !reset ? "Your edits are lost if you don't save them."
                            : app->scene_dirty
                                ? "Edits are applied; the fields restart from zero."
                                : "Fields, probe traces and recording restart from zero.";
@@ -3739,7 +3774,20 @@ void hem_confirm_dialog(App *app) {
         float bx = card.x + w - S(HEM_UI_S6);
         const float bw[3] = {S(HEM_UI_DIALOG_BTN_W), S(HEM_UI_DIALOG_BTN_W_WIDE),
                              S(HEM_UI_DIALOG_BTN_W)};
-        if (reset) { /* Discard (danger) and Cancel */
+        if (recover) { /* Recover (primary), Discard (danger) and Not now */
+            bx -= bw[0];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[0], bh));
+            if (hem_ui_button(ctx, "Recover", HEM_ICON_NONE, HEM_BTN_PRIMARY, HEM_COL_ACCENT,
+                              app->w->scale)) {
+                app->confirm_choice = 1;
+            }
+            bx -= S(HEM_UI_S2) + bw[1];
+            nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
+            if (hem_ui_button(ctx, "Discard", HEM_ICON_NONE, HEM_BTN_DANGER, HEM_COL_ACCENT,
+                              app->w->scale)) {
+                app->confirm_choice = 2;
+            }
+        } else if (reset) { /* Discard (danger) and Cancel */
             bx -= bw[1];
             nk_layout_space_push(ctx, nk_rect(bx, by, bw[1], bh));
             const char *go = app->pending == HEM_PENDING_RESET  ? "Reset"
@@ -3765,8 +3813,8 @@ void hem_confirm_dialog(App *app) {
         }
         bx -= S(HEM_UI_S2) + bw[2];
         nk_layout_space_push(ctx, nk_rect(bx, by, bw[2], bh));
-        if (hem_ui_button(ctx, "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY, HEM_COL_ACCENT,
-                          app->w->scale)) {
+        if (hem_ui_button(ctx, recover ? "Not now" : "Cancel", HEM_ICON_NONE, HEM_BTN_SECONDARY,
+                          HEM_COL_ACCENT, app->w->scale)) {
             app->confirm_choice = 3;
         }
         nk_layout_space_end(ctx);

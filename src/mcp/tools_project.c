@@ -154,6 +154,10 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
     pr.scene = json;
     pr.settings = settings ? cJSON_Parse(settings) : NULL;
     pr.layout = layout ? cJSON_Parse(layout) : NULL;
+    {
+        const char *mm = mcp_arg_str(args, "meshes");
+        pr.reference_meshes = mm && strcmp(mm, "reference") == 0;
+    }
     HemScene s;
     char err[1024] = "";
     cJSON *run_info = NULL;
@@ -191,6 +195,16 @@ static int t_project_save(McpCall *c, const cJSON *args, McpResult *r) {
         }
         if (rc == 0 && with_job) {
             rc = hem_project_put_em(w, run_info, &em_state, backend, step, steps, err, sizeof err);
+        }
+        if (rc == 0 && with_job &&
+            !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(args, "recording"))) {
+            /* the run's recording (run's record argument), unless recording is false */
+            int wrote = 0;
+            if (mcp_job_put_recording(c, args, w, &wrote, r) != 0) {
+                rc = -1;
+                snprintf(err, sizeof err, "%.900s", r->error);
+            }
+            pr.info.has_recording = wrote;
         }
         if (rc == 0 && with_world) {
             double t = 0.0, e = 0.0;
@@ -510,6 +524,20 @@ static int t_project_recording(McpCall *c, const cJSON *args, McpResult *r) {
     return rc;
 }
 
+/* ------------------------------------------------------------------ project_recovery */
+
+static int t_project_recovery(McpCall *c, const cJSON *args, McpResult *r) {
+    return via_app(c->srv, "recovery", args, r);
+}
+
+static int t_project_recent(McpCall *c, const cJSON *args, McpResult *r) {
+    return via_app(c->srv, "recent", args, r);
+}
+
+static int t_project_autosave(McpCall *c, const cJSON *args, McpResult *r) {
+    return via_app(c->srv, "autosave", args, r);
+}
+
 /* ------------------------------------------------------------------ the tools */
 
 const McpTool mcp_tools_project[] = {
@@ -550,6 +578,30 @@ const McpTool mcp_tools_project[] = {
      "['Ex','Ey','Ez','Hx','Hy','Hz','E','H']},'values':{'type':'boolean'},'picture':{'type':"
      "'boolean'},'probes':{'type':'boolean'}},'required':['path']}",
      MCP_FILES | MCP_READ_ONLY | MCP_IDEMPOTENT, t_project_recording},
+    {"project_recovery", "Recover unsaved work",
+     "Crash recovery in the app (app link only): op list shows the autosaved projects a "
+     "session that did not close left (title, state, when), recover opens the one the app "
+     "offered at start (or the one at path) as unsaved work that belongs to its own file, "
+     "discard removes it. Recover is refused while the app has unsaved changes unless "
+     "discard_unsaved is true.",
+     "{'type':'object','properties':{'op':{'type':'string','enum':['list','recover','discard']},"
+     "'path':{'type':'string'},'discard_unsaved':{'type':'boolean'}}}",
+     MCP_HOST_ONLY | MCP_FILES | MCP_DESTRUCTIVE, t_project_recovery},
+    {"project_recent", "Recent projects",
+     "The app's recent projects and scenes, as its welcome screen lists them (app link only): "
+     "each path, whether it still exists, and for a project its title, run state (new, "
+     "running, paused, done, failed), progress, whether its run and recording are kept, and "
+     "the actions it offers (resume, replay, open: project_open with that mode and scene "
+     "app).",
+     "{'type':'object','properties':{}}", MCP_HOST_ONLY | MCP_READ_ONLY | MCP_IDEMPOTENT,
+     t_project_recent},
+    {"project_autosave", "Autosave",
+     "Autosave in the app (app link only; Settings > Projects): minutes between autosaves "
+     "(0: off), now true to autosave at once. Autosaves go to the app's recovery folder, apart "
+     "from the user's files, and are offered back after a crash.",
+     "{'type':'object','properties':{'minutes':{'type':'integer','minimum':0,'maximum':60},"
+     "'now':{'type':'boolean'}}}",
+     MCP_HOST_ONLY | MCP_FILES, t_project_autosave},
     {"project_info", "Project information",
      "What a HEM project file holds without opening it: its title, run state (new, running, "
      "paused, done, failed), how far the run got, the HEM that wrote it, and every chunk with "
