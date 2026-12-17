@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "name": "Sod's shock tube in air",
+  "domain": { "min": 0, "max": 1, "cell": 0.1 },
+  "time": { "steps": 1 },
+  "environment": { "ambient": { "pressure": 100000, "temperature": 348.4 } },
+  "world": { "window": 0.0001, "end_time": 0.00065 },
+  "regions": [ { "name": "tube", "min": [0, 0, 0], "max": [1, 0.005, 0.005], "cell": 0.005 } ],
+  "physics": [
+    { "name": "flow", "kind": "fluid", "region": "tube", "solver": "compressible",
+      "equations": "euler", "reconstruction": "muscl", "riemann": "hllc", "cfl": 0.45,
+      "initial": [ { "min": [0.5, -1, -1], "max": [2, 2, 2], "pressure": 10000, "temperature": 278.7 } ],
+      "boundaries": [
+        { "where": "xmin", "type": "outflow" },
+        { "where": "xmax", "type": "outflow" },
+        { "where": "ymin", "type": "periodic" }, { "where": "ymax", "type": "periodic" },
+        { "where": "zmin", "type": "periodic" }, { "where": "zmax", "type": "periodic" }
+      ],
+      "probes": [ { "name": "behind_shock", "position": [0.7, 0.0025, 0.0025] } ] }
+  ]
+}

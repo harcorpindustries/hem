@@ -9,6 +9,57 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- Validation report: fluid cases (`hem-cli validate --case fluid.`, the app's Validation report
+  and MCP ([MCP 2026-07-28](docs/standards.md#mcp)) `validation_run`): Sod's shock tube against the exact Riemann solution
+  ([Toro 2009](docs/standards.md#compressible-flow)) at the quick level, and at the full
+  (nightly) level the lid-driven cavity by projection against Ghia et al. (1982) with its grid
+  convergence index and E against u_val
+  ([ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20)), and natural convection against de Vahl Davis (1983);
+  each on the CPU or, with `--gpu`, the GPU.
+
+- Fluid: `solver: compressible` (Phase 4.3), the compressible Euler and Navier-Stokes
+  equations of an ideal gas by finite volumes: MUSCL with van Leer, minmod or MC limiters, or
+  WENO5 reconstruction; HLLC, HLL or Rusanov fluxes; SSP Runge-Kutta of third or second order
+  on a step from the waves ([Toro 2009](docs/standards.md#compressible-flow)). The gas comes from
+  the thermodynamics library (the environment's mixture or an ideal-gas material); walls,
+  symmetry faces, subsonic and supersonic inlets and outlets, moving and heated walls, coupled
+  walls, bodies, forces, probes, planes, scalars, sources and checkpoints as for the other
+  solvers; new options `equations`, `reconstruction`, `limiter`, `riemann`,
+  `time_integration`, `pressure` in `initial`; a `name.mach` field, a Mach number quantity in
+  the Flow view and a `compressible` block in `fluid_report`. It runs on the CPU (double
+  precision) and on the GPU (single precision, the same dimensionless algorithm; `gpu.fluid_comp`
+  checks it against the CPU, Sod on the GPU, conservation and checkpoints). Validated in
+  `unit.fluid_comp`:
+  Sod's shock tube against the exact Riemann solution, observed orders of MUSCL and WENO5, the
+  speed of sound in air against the thermodynamics library, compressible Couette flow and
+  conservation to 1e-12. Examples `examples/world/fluid_shock_tube.json` and
+  `fluid_blast.json`. Requirements REQ-FLD-005 and REQ-FLD-006.
+
+- Numerics: multigrid-preconditioned conjugate gradients for masked variable-coefficient
+  7-point operators (`hem_stencil7_mgpcg`, `hem_gpu_stencil_mgpcg`): coarse levels by Galerkin
+  aggregation, so bodies and holes are masked exactly on every level; singular (pure Neumann)
+  operators solved orthogonally to the constants; the GPU runs the CPU's levels and cycle with
+  every scalar on the GPU. The projection solver's pressure uses it (it was its own copy).
+- Fluid: the projection solver runs on the GPU (`device: gpu`, or `auto` from 32768 cells),
+  kernel for kernel the CPU reference, with heat, scalars, records and checkpoints; the
+  pressure is solved as a correction of the step before's. `gpu.fluid_proj` checks it against
+  the CPU, the cavity against Ghia et al. (1982) and natural convection at Ra 1e5 against
+  de Vahl Davis (1983) on the GPU, and checkpoints bit for bit (REQ-FLD-004).
+- Fluid: the projection solver (`solver: projection`, Phase 4.2) carries heat and passive
+  scalars by finite volumes, with Boussinesq buoyancy from the environment's gravity, the same
+  wall, inlet and outlet conditions, sources, initial conditions and coupled walls (conjugate
+  heat transfer with a heat module) as the lattice Boltzmann solver; each face's flux leaves
+  one cell and enters the next, so heat and scalars are conserved to round-off. New option
+  `advection` (`van_leer`, limited and bounded, or `central`); the time step keeps the
+  explicit diffusion limit of the largest diffusivity. Validated per
+  [ASME V&V 20-2009 (R2021)](docs/standards.md#vv-20) (terms:
+  [ASME VVUQ 1-2022](docs/standards.md#vv-terminology)) in `unit.fluid_proj_heat`: plane
+  Couette flow, conduction, a puff's moments and bounds, sources, natural convection against
+  de Vahl Davis (1983) at Ra 1e3 and 1e4 (on Mars), the lattice Boltzmann solver on the same
+  cavity, a copper plate in a heat module heating the cavity, flow past a cylinder at Re 100
+  (Strouhal number and drag) and checkpoints bit for bit. Each fluid region picks its solver:
+  `examples/world/fluid_convection_two_solvers.json` runs both side by side
+  (`unit.cli_fluid_two_solvers`). Requirements REQ-FLD-001 to REQ-FLD-003.
 - The timeline gets a loop and markers. I and O set the loop's in and out point at the frame
   on screen (Shift clears them); playback then goes round the loop. M adds a marker and
   Shift+M removes it; Up and Down go to the previous and next one. On the track the loop is

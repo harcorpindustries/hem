@@ -239,6 +239,7 @@ flowchart TB
     em["electromagnetics, PIC<br/>src/fdtd"]
     heat["heat<br/>src/heat"]
     ac["acoustics<br/>src/acoustics"]
+    fl["fluid flow<br/>src/fluid"]
     thermo["thermodynamic properties<br/>src/thermo"]
     num["GPU numerics<br/>src/numerics"]
     gpu["GPU context<br/>src/gpu"]
@@ -258,10 +259,13 @@ flowchart TB
   world --> em
   world --> heat
   world --> ac
+  world --> fl
   heat --> thermo
+  fl --> thermo
   em --> num
   heat --> num
   ac --> num
+  fl --> num
   num --> gpu
   em --> gpu
   world --> io
@@ -360,4 +364,5 @@ runner has no GPU.
 | WebGPU through wgpu-native | One shader language and API for Metal, D3D12 and Vulkan | Vulkan only, CUDA |
 | Immediate-mode UI (Nuklear) | Small, portable, no platform UI toolkit | Qt, native toolkits |
 | Document as JSON with operators and merge-patch history | One undo for app, MCP and scripts; diffable | Custom binary model |
+| Flow solvers as choices of one `fluid` module (`solver: lbm`, `projection` or `compressible`), one per region | The same geometry, materials, boundaries, heat, scalars, couplings, reports, Flow view and MCP tools whichever solver runs; regions with different solvers cross-check each other in one scene | A module per solver (each would repeat the boundaries, reports and UI) |
 | Project files as a JSON manifest with Zstandard ([RFC 8878](standards.md#zstd)) chunks checked by SHA-256 ([FIPS 180-4](standards.md#sha2)) | One small, fast, BSD-licensed dependency; chunks stream, so a large file opens at once; the manifest is readable with ordinary tools | HDF5 (large library, own format rules), ZIP (no streaming of large members without extensions, weaker integrity), a custom format without compression |

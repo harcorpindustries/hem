@@ -605,9 +605,12 @@ Another (`unit.option_parity`) sets every option through the app's inspector and
   `prop_set` (`physics/flow/boundaries/0/velocity`). After `world_open` and `world_run`:
   `fluid_report` (lattice, fluid, Reynolds and Mach numbers, pressures, temperatures, heat into
   bodies, the mass and energy budgets, forces with their mean, Cd, Cl and Strouhal number, flow
-  rates through planes, probes, scalars), `fluid_series` (a probe's velocity and pressure or a
+  rates through planes, probes, scalars; the projection solver's pressure iterations and
+  divergence; the compressible solver's schemes, Mach number, density range, total energy,
+  momentum, `gamma` and sound speed), `fluid_series` (a probe's velocity and pressure or a
   force, sample by sample, a page at a time) and `fluid_slice` (speed, a velocity component,
-  pressure, density, vorticity, Lighthill's source, temperature, wall heat or a scalar on a
+  pressure, density, vorticity, Lighthill's source, temperature, wall heat, the Mach number of a
+  compressible run or a scalar on a
   plane of cells, a page at a time).
 - Validation (docs/validation.md): `validation_list` gives the cases with the standard and
   edition whose procedure each follows (IEEE Std 1597.1-2022, ASME V&V 20-2009 (R2021),
